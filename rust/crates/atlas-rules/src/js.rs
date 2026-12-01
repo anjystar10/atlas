@@ -423,8 +423,11 @@ fn needs_fancy(src: &str) -> bool {
 /// `\uXXXX` becomes `\u{XXXX}`. Flags: `i`, `m`, `s`; `g` and `u` change nothing at compile time.
 pub(crate) fn translate(src: &str, flags: &str, fancy: bool) -> String {
     let dot_all = flags.contains('s');
+    // `i` without `u` folds through toUpperCase and never maps a non-ASCII letter to an ASCII one (Canonicalize), so
+    // ASCII letters become `[sS]` (no ſ, no Kelvin sign) and only non-ASCII letters get Unicode folding, one by one
+    let ci = flags.contains('i');
     let mut out = String::new();
-    for f in ['i', 'm', 's'] {
+    for f in ['m', 's'] {
         if flags.contains(f) {
             let _ = write!(out, "(?{f})");
         }
@@ -534,10 +537,34 @@ pub(crate) fn translate(src: &str, flags: &str, fancy: bool) -> String {
             }
             '}' if !in_class => out.push_str(r"\}"),
             '#' => out.push_str(r"\#"),
+            c if ci && in_class && c.is_ascii_alphabetic() => {
+                // a range of letters takes the other case's range too; a single letter both cases
+                if cs.get(i) == Some(&'-') && cs.get(i + 1).is_some_and(|h| *h != ']' && *h != '\\') {
+                    let h = cs[i + 1];
+                    i += 2;
+                    let _ = write!(out, "{c}-{h}");
+                    if h.is_ascii_alphabetic() && c.is_ascii_lowercase() == h.is_ascii_lowercase() {
+                        let _ = write!(out, "{}-{}", swap_case(c), swap_case(h));
+                    }
+                } else {
+                    out.push(c);
+                    out.push(swap_case(c));
+                }
+            }
+            c if ci && c.is_ascii_alphabetic() => {
+                let _ = write!(out, "[{c}{}]", swap_case(c));
+            }
+            c if ci && !in_class && c.is_alphabetic() => {
+                let _ = write!(out, "(?i:{c})");
+            }
             c => out.push(c),
         }
     }
     out
+}
+
+fn swap_case(c: char) -> char {
+    if c.is_ascii_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() }
 }
 
 /// Compiles a JavaScript regular expression (see [`translate`]). The patterns are constants of the rules, so a pattern
@@ -848,6 +875,18 @@ mod tests {
         assert_eq!(split(&cls, "a, b ,c"), vec!["a", "b", "c"]);
         let esc = re(r"[\/\-&~\[]", "");
         assert!(test(&esc, "/") && test(&esc, "-") && test(&esc, "&") && test(&esc, "~") && test(&esc, "["));
+    }
+
+    #[test]
+    fn ignore_case_folds_ascii_letters_only_as_javascript_does() {
+        let s = re(r"\binstall\b", "i");
+        assert!(test(&s, "INSTALL it") && !test(&s, "inſtall"), "the long s is not an s");
+        let k = re(r"^ok$", "i");
+        assert!(test(&k, "OK") && !test(&k, "o\u{212A}"), "the Kelvin sign is not a K");
+        let cls = re(r"^[a-c]+$", "i");
+        assert!(test(&cls, "aBc") && !test(&cls, "d"));
+        let e = re(r"^café$", "i");
+        assert!(test(&e, "CAFÉ"), "non-ASCII letters still fold");
     }
 
     #[test]

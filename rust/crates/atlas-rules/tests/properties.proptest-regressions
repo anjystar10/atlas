@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc dae87bcf1074546023054a9b1b2249414440c60a09662968e32c0825f53099bf # shrinks to (order, inst, market, account, state, plan) = (Object {"symbol": String("BTCUSDT"), "side": String("buy"), "type": String("market"), "closing": Bool(true), "qty": Number(30039.384372658573), "notional": Number(0.0), "limit": Number(0.0), "stop": Number(0.0), "stopLoss": Number(0.0), "takeProfit": Null}, Object {"tickSize": String("0.01"), "qtyStep": String("0.001"), "minQty": String("0.001"), "minNotional": String("1"), "pointValue": Number(1), "futures": Bool(false)}, Object {"bid": Number(0.0), "ask": String("Infinity"), "last": Number(0.0)}, Object {"id": String("a1"), "name": String("Acct"), "mode": String("paper"), "limits": Object {"maxOrderUsd": Number(100), "maxDailyLossUsd": Number(30), "allowDerivatives": Bool(true), "symbols": Array [String("BTC")]}}, Object {"killed": Bool(false), "day": String("2026-11-12"), "openSymbols": Array [], "minuteOfDay": Number(0.0), "isoDay": Number(4), "dayStartEquity": Number(0.0), "equity": Number(0.0), "ordersToday": Number(0.0), "now": Number(0.0)}, Null)

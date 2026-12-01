@@ -4,10 +4,12 @@
 //! never reaches the broker. The model can't change the limits, can't lift the stop switch and can't approve a LIVE
 //! order: only the user can, on screen.
 //!
-//! Fail-closed by construction (and by property test): every comparison is written so that a missing or unreadable
-//! number (NaN) refuses the order rather than letting it through: no price, no size, an equity that can't be read on
-//! a LIVE account, a stop on the wrong side. A LIVE order goes without a tap only inside the user's own confirmed
-//! plan or pre-approved limits, and never with an uncapped worst case.
+//! Fail-closed where the original is: a missing or unreadable price, size, stop or (on a LIVE account) equity
+//! refuses the order, because every check is written so that NaN fails it (`!(x > 0)`). A LIVE order goes without a
+//! tap only inside the user's own confirmed plan or pre-approved limits, and never with an uncapped worst case. The
+//! property tests in `tests/properties.rs` state these. Known gap, kept from the original until the main session
+//! decides (rewrite-findings.md): a non-positive or unreadable instrument `pointValue`, or a non-numeric account
+//! limit, turns that limit off instead of refusing.
 //!
 //! Orders, instruments, accounts and state are JSON as the apps keep them, read with JavaScript's coercions.
 
@@ -159,7 +161,9 @@ pub fn loss_today(state: &Value, equity: Option<&Value>) -> f64 {
     if start.is_none_or(Value::is_null) || equity.is_none_or(Value::is_null) {
         return 0.0;
     }
-    (num(start) - num(equity)).max(0.0)
+    // Math.max(0, x): NaN stays NaN (f64::max would drop it)
+    let lost = num(start) - num(equity);
+    if lost.is_nan() { f64::NAN } else { lost.max(0.0) }
 }
 
 /// One reason an order was refused.

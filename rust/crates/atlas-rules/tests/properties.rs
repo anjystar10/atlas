@@ -87,3 +87,226 @@ proptest! {
         prop_assert!(!consent(&text).yes, "{:?} read as a yes", text);
     }
 }
+
+// ------------------------------------------------------------------------------------------------ autonomy (safety)
+
+mod autonomy_safety {
+    use atlas_rules::autonomy::{self as a, Grant, Policy, Where};
+    use proptest::prelude::*;
+    use std::collections::BTreeMap;
+
+    fn kind() -> impl Strategy<Value = String> {
+        prop_oneof![prop::sample::select(a::kind_ids().collect::<Vec<_>>()).prop_map(str::to_owned), "[a-z_]{0,12}"]
+    }
+    fn level() -> impl Strategy<Value = Option<String>> {
+        prop::option::of(prop_oneof![
+            Just("careful".to_owned()),
+            Just("balanced".to_owned()),
+            Just("autopilot".to_owned()),
+            "[a-z]{0,8}"
+        ])
+    }
+    fn grant() -> impl Strategy<Value = Grant> {
+        (
+            kind(),
+            prop::sample::select(vec!["always", "today", "bot", "mission", "forever"]),
+            prop::option::of("b[0-9]"),
+            prop::option::of("m[0-9]"),
+            prop::option::of("d[0-9]"),
+        )
+            .prop_map(|(kind, scope, bot_id, mission_id, day)| Grant {
+                kind,
+                scope: scope.into(),
+                bot_id,
+                mission_id,
+                day,
+                at: 1,
+            })
+    }
+    fn policy() -> impl Strategy<Value = Option<Policy>> {
+        let modes = prop::collection::btree_map(
+            prop::sample::select(vec![
+                "message", "publish", "purchase", "delete", "account", "terms", "command", "screen", "other",
+            ])
+            .prop_map(str::to_owned),
+            prop::sample::select(vec!["ask", "allow", "deny", "weird"]).prop_map(str::to_owned),
+            0..6,
+        );
+        let bot_levels = prop::collection::btree_map(
+            "b[0-9]",
+            prop_oneof![Just("careful".to_owned()), Just("autopilot".to_owned()), "[a-z]{0,5}"],
+            0..3,
+        );
+        prop::option::of((level(), bot_levels, prop::collection::vec(grant(), 0..8), modes).prop_map(
+            |(level, bot_levels, grants, modes)| Policy { level, bot_levels, grants, modes, ..Policy::default() },
+        ))
+    }
+    fn where_() -> impl Strategy<Value = Where> {
+        (
+            any::<bool>(),
+            prop::option::of("b[0-9]"),
+            prop::option::of("m[0-9]"),
+            prop::option::of("d[0-9]"),
+            prop::option::of(prop::collection::vec(kind(), 0..5)),
+        )
+            .prop_map(|(must_ask, bot_id, mission_id, day, plan_kinds)| Where {
+                must_ask,
+                bot_id,
+                mission_id,
+                day,
+                plan_kinds,
+            })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 3000, ..ProptestConfig::default() })]
+
+        /// The high tier and money always ask (or are denied): no level, grant, mode or plan lets them just happen.
+        #[test]
+        fn high_tier_and_money_never_just_happen(p in policy(), k in kind(), w in where_()) {
+            let d = a::decide(p.as_ref(), &k, &w);
+            if w.must_ask || a::tier_of(d.kind) == "high" {
+                prop_assert!(d.act == "ask" || d.act == "deny", "{k} {w:?} → {d:?}");
+            }
+            prop_assert!(["go", "undo", "ask", "deny"].contains(&d.act));
+        }
+
+        /// "Never" wins for anything that isn't free.
+        #[test]
+        fn never_means_never(p in policy(), k in kind(), w in where_()) {
+            let d = a::decide(p.as_ref(), &k, &w);
+            let denied = a::kind_category(d.kind).and_then(|c| p.as_ref()?.modes.get(c)).is_some_and(|m| m == "deny");
+            if denied && d.tier != "free" {
+                prop_assert_eq!(d.act, "deny");
+            }
+        }
+
+        /// High and free kinds can't be granted in advance, and an unknown kind never can.
+        #[test]
+        fn only_low_and_medium_kinds_are_granted(k in kind(), scope in "[a-z]{0,8}") {
+            if let Ok(g) = a::make_grant(&k, &scope, Some("b1"), Some("m1"), Some("d1"), 1) {
+                prop_assert!(matches!(a::tier_of(&g.kind), "low" | "medium") && a::is_kind(&g.kind));
+            }
+        }
+
+        /// Atlas only gets bolder from the user's own tap or own words.
+        #[test]
+        fn bolder_needs_the_user(from in prop::sample::select(a::LEVELS.to_vec()), to in prop::sample::select(a::LEVELS.to_vec())) {
+            let rank = |l: &str| a::LEVELS.iter().position(|x| *x == l).unwrap();
+            if rank(to) > rank(from) {
+                prop_assert!(a::can_change_level(from, to, false, false).is_err());
+                prop_assert!(a::can_change_level(from, to, true, false).is_ok());
+            }
+        }
+
+        /// A bot never works at a bolder level than the global one.
+        #[test]
+        fn bots_are_never_bolder(p in policy(), b in prop::option::of("b[0-9]")) {
+            let rank = |l: &str| a::LEVELS.iter().position(|x| *x == l).unwrap();
+            prop_assert!(rank(a::effective_level(p.as_ref(), b.as_deref())) <= rank(a::level_of(p.as_ref())));
+        }
+    }
+
+    #[test]
+    fn grants_never_cover_another_kind() {
+        let g = Grant { kind: "publish".into(), scope: "always".into(), ..Grant::default() };
+        assert!(!a::grant_covers(&g, "message_send", None, None, None));
+        let _ = BTreeMap::<String, String>::new();
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ trade (fail-closed)
+
+mod trade_safety {
+    use atlas_rules::trade as t;
+    use proptest::prelude::*;
+    use serde_json::{Value, json};
+
+    /// A loose JSON number the way apps and the model send them: a number, a numeric string, junk, null or nothing.
+    fn loose() -> impl Strategy<Value = Option<Value>> {
+        prop_oneof![
+            3 => (-5.0f64..200_000.0).prop_map(|x| Some(json!(x))),
+            1 => prop::sample::select(vec!["", "abc", "--5", "0x10", "1e3", " 42 ", "NaN", "Infinity", "-0"]).prop_map(|s| Some(json!(s))),
+            1 => Just(Some(Value::Null)),
+            1 => Just(None),
+        ]
+    }
+    fn put(o: &mut Value, k: &str, v: Option<Value>) {
+        if let Some(v) = v {
+            o[k] = v;
+        }
+    }
+
+    prop_compose! {
+        fn case()(side in prop::sample::select(vec!["buy", "sell", "", "BUY", "hold"]), ty in prop::sample::select(vec!["market", "limit", "stop", "", "twap"]),
+                  qty in loose(), notional in loose(), limit in loose(), stop in loose(), sl in loose(), tp in loose(), closing in any::<bool>(),
+                  futures in any::<bool>(), live in any::<bool>(), killed in any::<bool>(), bid in loose(), ask in loose(), last in loose(),
+                  start in loose(), equity in loose(), orders in loose(), now in loose(), plan_on in any::<bool>(), standing_on in any::<bool>(),
+                  minute in 0.0f64..1440.0)
+                 -> (Value, Value, Value, Value, Value, Value) {
+            let mut order = json!({ "symbol": "BTCUSDT", "side": side, "type": ty, "closing": closing });
+            put(&mut order, "qty", qty); put(&mut order, "notional", notional); put(&mut order, "limit", limit);
+            put(&mut order, "stop", stop); put(&mut order, "stopLoss", sl); put(&mut order, "takeProfit", tp);
+            let inst = json!({ "tickSize": "0.01", "qtyStep": "0.001", "minQty": "0.001", "minNotional": "1", "pointValue": 1, "futures": futures });
+            let mut market = json!({});
+            put(&mut market, "bid", bid); put(&mut market, "ask", ask); put(&mut market, "last", last);
+            let account = json!({ "id": "a1", "name": "Acct", "mode": if live { "live" } else { "paper" },
+                "limits": { "maxOrderUsd": 100, "maxDailyLossUsd": 30, "allowDerivatives": true, "symbols": ["BTC"] } });
+            let mut state = json!({ "killed": killed, "day": "2026-11-12", "openSymbols": [], "minuteOfDay": minute, "isoDay": 4 });
+            put(&mut state, "dayStartEquity", start); put(&mut state, "equity", equity); put(&mut state, "ordersToday", orders); put(&mut state, "now", now);
+            if standing_on {
+                state["standing"] = json!({ "accountId": "a1", "enabled": true, "maxOrderUsd": 40, "maxContracts": 1, "maxDailyLossUsd": 20,
+                    "symbols": ["BTC"], "expiresAt": 9e15 });
+            }
+            let plan = if plan_on { json!({ "accountId": "a1", "confirmed": true, "maxOrders": 3, "used": 0, "maxOrderUsd": 60, "maxContracts": 1 }) } else { Value::Null };
+            (order, inst, market, account, state, plan)
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 4000, ..ProptestConfig::default() })]
+
+        #[test]
+        fn the_risk_engine_fails_closed((order, inst, market, account, state, plan) in case()) {
+            let r = t::check(&order, &inst, &market, &account, &state, &plan);
+            let live = account["mode"] == "live";
+            let closing = order["closing"] == true;
+            if let Ok(x) = &r {
+                // the stop switch stops everything but closing
+                prop_assert!(state["killed"] != true || closing, "placed while stopped: {order} {x:?}");
+                // a placed order has a real size and a real reference price behind it (a closing order is the one that may
+                // go at any price the broker quotes, even an absurd one: it only lowers the risk)
+                prop_assert!(x.est_usd > 0.0, "est {} for {order} {market}", x.est_usd);
+                prop_assert!(closing || x.est_usd.is_finite(), "est {} for {order} {market}", x.est_usd);
+                // LIVE without a tap only inside the user's plan or pre-approved limits
+                if live && !x.needs_approval {
+                    prop_assert!(x.covered_by_plan || x.covered_by_limits);
+                }
+                if live && !closing {
+                    // the daily loss can always be checked on a LIVE account
+                    let known = |v: &Value| v.as_f64().is_some_and(f64::is_finite) || v.as_str().is_some_and(|s| !s.trim().is_empty() && s.trim().parse::<f64>().is_ok_and(f64::is_finite));
+                    prop_assert!(known(&state["dayStartEquity"]) && known(&state["equity"]), "LIVE without equity: {state}");
+                    // spot orders stay inside the account's per-order limit; pre-approved ones inside theirs, with a capped worst case
+                    if inst["futures"] == false {
+                        prop_assert!(x.est_usd <= 100.0 + 1e-6, "LIVE spot over the limit: {}", x.est_usd);
+                    }
+                    if x.covered_by_limits {
+                        prop_assert!(x.worst_case_usd.is_some(), "a loss with no cap was pre-approved");
+                    }
+                    if inst["futures"] == true {
+                        prop_assert!(x.order["stopLoss"].is_string(), "LIVE futures without a stop");
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn a_record_never_lifts_a_stop(killed in any::<bool>(), stop in "[a-z-]{0,10}", rec_killed in any::<bool>(), rec_stop in "[a-z-]{0,10}") {
+            let state = json!({ "killed": killed, "stopId": stop, "stops": [stop] });
+            let rec = json!({ "killed": rec_killed, "stop": rec_stop });
+            if let Some(s) = t::stop_from_other(&state, &rec) {
+                prop_assert!(rec_killed && !s.is_empty() && s != stop);
+            }
+        }
+    }
+}

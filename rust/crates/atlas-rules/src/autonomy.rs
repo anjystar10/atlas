@@ -25,7 +25,7 @@ pub const UNDO_MS: i64 = 10_000;
 pub const SUGGEST_AFTER: i64 = 3;
 
 /// Every kind of action that could need an OK: its id, tier and label. The one table both devices follow.
-pub const KINDS: [(&str, &str, &str); 26] = [
+pub const KINDS: [(&str, &str, &str); 25] = [
     ("read", "free", "Read or look things up"),
     ("draft", "free", "Write a draft"),
     ("organize", "free", "Organise (mark read, move, label)"),
@@ -51,11 +51,10 @@ pub const KINDS: [(&str, &str, &str); 26] = [
     ("delete", "high", "Delete or overwrite something for good"),
     ("account", "high", "Change a password, permission or security setting"),
     ("install", "high", "Install an app or software"),
-    ("", "", ""),
 ];
 
 fn kind_entry(kind: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
-    KINDS[..25].iter().find(|k| k.0 == kind)
+    KINDS.iter().find(|k| k.0 == kind)
 }
 
 /// Whether `kind` is one of the known kinds.
@@ -65,7 +64,7 @@ pub fn is_kind(kind: &str) -> bool {
 
 /// The known kind ids, in table order.
 pub fn kind_ids() -> impl Iterator<Item = &'static str> {
-    KINDS[..25].iter().map(|k| k.0)
+    KINDS.iter().map(|k| k.0)
 }
 
 /// A kind's tier (unknown kinds count as `other`: medium).
