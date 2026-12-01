@@ -26,8 +26,11 @@
 //! | [`link`] | `linkcore.js` / `LinkCore.kt` | `tools/link-fixtures.json` (`inputs`) |
 //! | [`updates`] | `updates.js` / `core/Updates.kt` | `tools/updates-fixtures.json` |
 //! | [`around`] | `around.js` / `core/Around.kt`, `aware.js` / `Situation` | `tools/around-fixtures.json` |
-//!
-//! Still to port (phase 1): templates, mail text, browser, bot files, projects.
+//! | [`mail`] | `mailtext.js` / `MailText.kt` | `tools/mail-fixtures.json` |
+//! | [`templates`] | `bottemplates.js` / `BotTemplates.kt` (instantiate, match, validation) | the phone's asset |
+//! | [`browser`] | `BrowserRules.kt` (the phone's; the PC's browser asks on the same money signals) | `BrowserRulesTest.kt` |
+//! | [`bot_files`] | `BotFileRules.kt` (the PC's: `botfiles.js`, `sheets.js`) | `BotFileRulesTest.kt` |
+//! | [`projects`] | `projectrules.js` (laptop only) | `logic.test.mjs` |
 //!
 //! Where JavaScript, Kotlin and Rust disagree about a string operation (whitespace, lowercasing), the rules follow
 //! JavaScript, the fixtures' source (see the `js` module).
@@ -50,13 +53,18 @@ pub mod approvals;
 pub mod around;
 pub mod attach;
 pub mod autonomy;
+pub mod bot_files;
 pub mod bots;
+pub mod browser;
 pub mod consent;
 mod js;
 pub mod link;
+pub mod mail;
 pub mod plain;
+pub mod projects;
 pub mod schedule;
 pub mod sync;
+pub mod templates;
 pub mod threads;
 pub mod trade;
 pub mod triggers;
