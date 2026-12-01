@@ -2,6 +2,18 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+   "version": "0.11.6",
+   "versionCode": 27,
+   "date": "2026-12-01",
+   "released": true,
+   "notes": [
+    "Phone: the app is much smaller — the offline-model library no longer ships ~187 MB of debugging data (download about 75 MB → about 26 MB)"
+   ],
+   "abilities": [
+    "Atlas on the phone now takes far less storage; if the user asks why the update was small or what changed, say the download shrank and nothing else changed"
+   ]
+  },
+  {
    "version": "0.11.5",
    "versionCode": 26,
    "date": "2026-12-01",

@@ -6,13 +6,16 @@ plugins {
 android {
     namespace = "com.anjy.atlas"
     compileSdk = 36
+    // The NDK CI installs (same as llama.cpp's module). Without it Gradle can't strip native libraries and ships
+    // ~187 MB of debug info inside the APK ("Unable to strip the following libraries").
+    ndkVersion = "29.0.13113456"
 
     defaultConfig {
         applicationId = "com.anjy.atlas"
         minSdk = 33
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.11.5"
+        versionCode = 27
+        versionName = "0.11.6"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
