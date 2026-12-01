@@ -21,9 +21,13 @@
 //! | [`plain`] | `plain.js` / `Plain.kt` | `tools/accuracy-fixtures.json` (`plain`) |
 //! | [`bots`] | `crew.js` / `Crew.kt` (access, budgets, plans, missions, dry runs) | `tools/bots2-fixtures.json` |
 //! | [`sync`] | `sync.js`, `keyshare.js` / `SyncPlan.kt`, `KeyShare.kt` | `tools/sync-fixtures.json` |
+//! | [`uishape`] | `uishape.js` / `UiShape.kt` (rows) | inline cases of both apps' tests |
+//! | [`attach`] | `attachrules.js` / `AttachRules.kt` | `tools/attach-fixtures.json` |
+//! | [`link`] | `linkcore.js` / `LinkCore.kt` | `tools/link-fixtures.json` (`inputs`) |
+//! | [`updates`] | `updates.js` / `core/Updates.kt` | `tools/updates-fixtures.json` |
+//! | [`around`] | `around.js` / `core/Around.kt`, `aware.js` / `Situation` | `tools/around-fixtures.json` |
 //!
-//! Still to port (phase 1): templates, UI shape, attachments, mail text, link, updates, around/awareness, browser,
-//! bot files, projects.
+//! Still to port (phase 1): templates, mail text, browser, bot files, projects.
 //!
 //! Where JavaScript, Kotlin and Rust disagree about a string operation (whitespace, lowercasing), the rules follow
 //! JavaScript, the fixtures' source (see the `js` module).
@@ -43,16 +47,21 @@
 )]
 
 pub mod approvals;
+pub mod around;
+pub mod attach;
 pub mod autonomy;
 pub mod bots;
 pub mod consent;
 mod js;
+pub mod link;
 pub mod plain;
 pub mod schedule;
 pub mod sync;
 pub mod threads;
 pub mod trade;
 pub mod triggers;
+pub mod uishape;
+pub mod updates;
 pub mod when;
 
 pub use consent::{Consent, Said, consent, user_said};
