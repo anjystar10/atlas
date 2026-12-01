@@ -1,0 +1,41 @@
+--------- beginning of crash
+12-01 20:03:47.695  8504  8523 F libc    : Fatal signal 4 (SIGILL), code -6 (SI_TKILL) in tid 8523 (atlas-hotword), pid 8504 (y.atlas:hotword)
+12-01 20:03:47.921  8532  8532 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-01 20:03:47.921  8532  8532 F DEBUG   : Build fingerprint: 'google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys'
+12-01 20:03:47.921  8532  8532 F DEBUG   : Revision: '0'
+12-01 20:03:47.921  8532  8532 F DEBUG   : ABI: 'x86_64'
+12-01 20:03:47.921  8532  8532 F DEBUG   : Timestamp: 2026-12-01 20:03:47.725551621+0000
+12-01 20:03:47.921  8532  8532 F DEBUG   : Process uptime: 2s
+12-01 20:03:47.921  8532  8532 F DEBUG   : Cmdline: com.anjy.atlas:hotword
+12-01 20:03:47.921  8532  8532 F DEBUG   : pid: 8504, tid: 8523, name: atlas-hotword  >>> com.anjy.atlas:hotword <<<
+12-01 20:03:47.921  8532  8532 F DEBUG   : uid: 10192
+12-01 20:03:47.921  8532  8532 F DEBUG   : signal 4 (SIGILL), code -6 (SI_TKILL), fault addr --------
+12-01 20:03:47.921  8532  8532 F DEBUG   :     rax 0000000000000000  rbx 0000773e6f0a4050  rcx 0000773e654f4f77  rdx 0000000000000004
+12-01 20:03:47.921  8532  8532 F DEBUG   :     r8  0000000000000001  r9  0000000000000001  r10 00007ffe9cba20a0  r11 0000000000000206
+12-01 20:03:47.921  8532  8532 F DEBUG   :     r12 ffffffffffffffc0  r13 0000773b589e3ad0  r14 0000000000000ad0  r15 0000773b58899c94
+12-01 20:03:47.921  8532  8532 F DEBUG   :     rdi 0000000000002138  rsi 000000000000214b
+12-01 20:03:47.921  8532  8532 F DEBUG   :     rbp 0000773e6f0a4050  rsp 0000773b5d8ae338  rip 0000773e654f4f77
+12-01 20:03:47.921  8532  8532 F DEBUG   : 2 total frames
+12-01 20:03:47.921  8532  8532 F DEBUG   : backtrace:
+12-01 20:03:47.921  8532  8532 F DEBUG   :       #00 pc 00000000000b7f77  /apex/com.android.runtime/lib64/bionic/libc.so (tgkill+7) (BuildId: fa337969c798946280caa45e2d71a2e7)
+12-01 20:03:47.921  8532  8532 F DEBUG   :       #01 pc 00000000003af376  <anonymous:773b63ef0000>
+12-01 20:03:49.176  8545  8565 F libc    : Fatal signal 4 (SIGILL), code -6 (SI_TKILL) in tid 8565 (atlas-hotword), pid 8545 (y.atlas:hotword)
+12-01 20:03:49.290  8570  8570 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-01 20:03:49.290  8570  8570 F DEBUG   : Build fingerprint: 'google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys'
+12-01 20:03:49.290  8570  8570 F DEBUG   : Revision: '0'
+12-01 20:03:49.290  8570  8570 F DEBUG   : ABI: 'x86_64'
+12-01 20:03:49.290  8570  8570 F DEBUG   : Timestamp: 2026-12-01 20:03:49.197988338+0000
+12-01 20:03:49.290  8570  8570 F DEBUG   : Process uptime: 1s
+12-01 20:03:49.290  8570  8570 F DEBUG   : Cmdline: com.anjy.atlas:hotword
+12-01 20:03:49.290  8570  8570 F DEBUG   : pid: 8545, tid: 8565, name: atlas-hotword  >>> com.anjy.atlas:hotword <<<
+12-01 20:03:49.290  8570  8570 F DEBUG   : uid: 10192
+12-01 20:03:49.290  8570  8570 F DEBUG   : signal 4 (SIGILL), code -6 (SI_TKILL), fault addr --------
+12-01 20:03:49.290  8570  8570 F DEBUG   :     rax 0000000000000000  rbx 0000773e6f0a4050  rcx 0000773e654f4f77  rdx 0000000000000004
+12-01 20:03:49.290  8570  8570 F DEBUG   :     r8  0000000000000001  r9  0000000000000001  r10 00007ffe9cba20a0  r11 0000000000000206
+12-01 20:03:49.291  8570  8570 F DEBUG   :     r12 ffffffffffffffc0  r13 0000773b571aead0  r14 0000000000000ad0  r15 0000773b57064c94
+12-01 20:03:49.291  8570  8570 F DEBUG   :     rdi 0000000000002161  rsi 0000000000002175
+12-01 20:03:49.291  8570  8570 F DEBUG   :     rbp 0000773e6f0a4050  rsp 0000773b62753338  rip 0000773e654f4f77
+12-01 20:03:49.291  8570  8570 F DEBUG   : 2 total frames
+12-01 20:03:49.291  8570  8570 F DEBUG   : backtrace:
+12-01 20:03:49.291  8570  8570 F DEBUG   :       #00 pc 00000000000b7f77  /apex/com.android.runtime/lib64/bionic/libc.so (tgkill+7) (BuildId: fa337969c798946280caa45e2d71a2e7)
+12-01 20:03:49.291  8570  8570 F DEBUG   :       #01 pc 00000000003af1b6  <anonymous:773b63ef0000>

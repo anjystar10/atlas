@@ -1,0 +1,26 @@
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  User 0 active services:
+  * ServiceRecord{372379d u0 com.anjy.atlas/.AvatarService}
+    intent={cmp=com.anjy.atlas/.AvatarService}
+    packageName=com.anjy.atlas
+    processName=com.anjy.atlas
+    baseDir=/data/app/~~A26EI0YOQ04Yy4TV1KUqog==/com.anjy.atlas-EtxipLrPdhqOT5zaK1YEdA==/base.apk
+    dataDir=/data/user/0/com.anjy.atlas
+    app=ProcessRecord{dd6a9fe 8220:com.anjy.atlas/u0a192}
+    mAllowWhileInUsePermissionInFgsReason=PROC_STATE_TOP
+    allowUiJobScheduling=true
+    recentCallingPackage=com.android.shell
+    recentCallingUid=0
+    allowStartForeground=PROC_STATE_TOP
+    startForegroundCount=1
+    infoAllowStartForeground=[callingPackage: com.anjy.atlas; callingUid: 10192; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { cmp=com.anjy.atlas/.AvatarService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:35; callerTargetSdkVersion:35; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+    isForeground=true foregroundId=7 types=40000000 foregroundNoti=Notification(channel=atlas_avatar shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 vis=PRIVATE)
+    createTime=-24s769ms startingBgTimeout=--
+    lastActivity=-6s399ms restartTime=-24s769ms createdFromFg=true
+    startRequested=true delayedStop=false stopIfKilled=false callStart=true lastStartId=4
+ startCommandResult=1
+
+  Connection bindings to services:
+  * ConnectionRecord{123cf6b u0 CR FGSA CAPS DEAD com.anjy.atlas/.AtlasAccess:@d52b4ba flags=0x2101001}
+    binding=AppBindRecord{aa99a95 com.anjy.atlas/.AtlasAccess:system}
+    conn=android.app.LoadedApk$ServiceDispatcher$InnerConnection@d52b4ba flags=0x2101001

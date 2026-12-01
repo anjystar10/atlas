@@ -1,0 +1,15 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "role": "model",
+    "parts": [
+     {
+      "text": "Logged it: Logged reminder [5bd3f38c-42fa-444a-bbcb-e7599b718968] 'Pick up my sister' for in 1507 days, Thu 16 Jan 2031, 16:00 (Etc/UTC); at its time: a notification with a sound. Tell the user this stored time exactly."
+     }
+    ]
+   },
+   "finishReason": "STOP"
+  }
+ ]
+}
