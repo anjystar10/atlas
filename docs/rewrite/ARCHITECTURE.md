@@ -24,7 +24,7 @@ friction and unnecessary complexity. Every decision below is scored against the 
 | D6 | JSON (serde) on every boundary; unknown fields always kept | sync, ext, rel | slower than a binary format (irrelevant at Atlas's sizes) |
 | D7 | `tracing` with a `Secret<T>` type and a final scrubber; one user-truthful error type | priv, rel, UX, maint | — |
 | D8 | Android: Kotlin = platform glue (UI, services, accessibility, overlay, alarms, notifications, mic); UniFFI over JNA; cargo-ndk from Gradle | maint, rel, cap | JNA call overhead (µs); Gradle + cargo builds |
-| D9 | Background: WorkManager for sync, AlarmManager for reminders, typed foreground services only while something user-visible runs | bat, auto, rel | Android decides the exact timing, not Atlas |
+| D9 | Background: JobScheduler for sync (as `SyncJob` today), AlarmManager for reminders, typed foreground services only while something user-visible runs | bat, auto, rel | Android decides the exact timing, not Atlas |
 | D10 | Windows: Slint 1.19 (Skia renderer), pure Rust, no webview | res, resp, UX, perf | royalty-free licence requires visible attribution (AboutSlint or badge); less freedom than CSS |
 | D11 | C++ only via bindings: llama.cpp (phone's offline model) and sherpa-onnx (wake word, VAD, offline STT, on-device TTS); the PC keeps using Ollama / LM Studio over HTTP | cap, priv, res, maint | ONNX Runtime is ~15 MB per ABI |
 | D12 | Strangler migration in 8 phases, each shipping; wire and data compatibility with 0.11 enforced in CI | rel, sync, UX | dual paths (Kotlin fallback, JSON mirror) live for one release each |
@@ -111,7 +111,7 @@ never a lock or a raw pointer.
   that don't need precision (sync debounce, budget resets) are rounded to the second so they coalesce. (bat +, res +)
 - On Android the core never holds a wakelock and never schedules its own background wake-ups: while the process is
   frozen or the CPU is suspended, tokio timers simply don't fire. *When* Atlas may run in the background is decided in
-  Kotlin with WorkManager, AlarmManager and foreground services (D9), which call into the core and get a future that
+  Kotlin with JobScheduler, AlarmManager and foreground services (D9), which call into the core and get a future that
   completes when the work is done. (bat +, auto +: Android's rules are respected instead of fought)
 - Why not a single-threaded runtime: one CPU-heavy step (a 50 MB attachment encrypted for sync, a large JSON parse)
   would freeze every chat stream and bot for its duration. Two workers plus `spawn_blocking` for CPU-bound work keep
@@ -244,7 +244,7 @@ Phase 0 (in this branch) wires the core into the **JVM unit tests only**, so the
 |---|---|---|
 | `rustHostBuild` | `cargo build -p atlas-ffi --features bindgen` in `rust/` | `rust/target/debug/libatlas_ffi.so` (host) + `uniffi-bindgen` |
 | `uniffiKotlin` | `rust/target/debug/uniffi-bindgen generate --library … --language kotlin` | `app/build/generated/uniffi/kotlin` (test source set) |
-| `testDebugUnitTest` | JNA loads the host library via `jna.library.path` | `RustCoreTest` runs every consent case through Rust **and** `Crew.kt` |
+| `testDebugUnitTest` | JNA loads the host library (UniFFI's `uniffi.component.atlas_ffi.libraryOverride` property) | `RustCoreTest` runs every consent case through Rust **and** `Crew.kt` |
 
 Phase 1 adds packaging (exact steps):
 
@@ -281,12 +281,12 @@ everyone.
 | "Hey Atlas" listening | foreground service, type `microphone` (as today) | the only way to hold the mic in the background; a microphone service started from the background gets no mic access (since Android 11), the type is mandatory (Android 14), and **Android 15 forbids starting it from `BOOT_COMPLETED`**, so after a reboot listening resumes when the user next opens Atlas or taps its notification |
 | The orb overlay | foreground service, type `specialUse` (as today) | an always-on overlay is not any of the typed categories |
 | A bot mission running now | foreground service `specialUse` with a visible "Ted is working…" notification, stopped when the mission ends | Android 16 applies job runtime quotas even to jobs running beside a foreground service, so long agent work can't hide in a job |
-| Sync soon after an edit | WorkManager expedited work, network constraint | short, quota-friendly; **not** a `dataSync` service (capped at 6 h per 24 h since Android 15 and not startable from boot) |
-| Catch-up sync, trigger checks | WorkManager periodic (15 min floor), network constraint | batched with other apps' work by the OS: cheapest possible wake-ups |
+| Sync soon after an edit | JobScheduler expedited job (`setExpedited`), network constraint | short, quota-friendly; **not** a `dataSync` service (capped at 6 h per 24 h since Android 15 and not startable from boot) |
+| Catch-up sync, trigger checks | JobScheduler periodic job (15 min floor; today's `SyncJob`), network constraint | batched with other apps' work by the OS: cheapest possible wake-ups. JobScheduler directly, not WorkManager: WorkManager would add a library and its own database for nothing Atlas needs |
 | Reminders and alarms | AlarmManager exact alarms with `USE_EXACT_ALARM` (declared today) | exact time is the feature; the receiver calls `core.on_alarm(id)` inside `goAsync()` |
 | Notification replies | `NotificationListenerService` (Kotlin) forwards text to the core | platform API |
 
-Battery: a WorkManager job that finds nothing to do should return in under 100 ms of CPU; the deep rig measures it
+Battery: a background job that finds nothing to do should return in under 100 ms of CPU; the deep rig measures it
 (`dumpsys batterystats`, `dumpsys jobscheduler`) once phase 2 ships.
 
 ### 3.5 What stays Kotlin, and why
@@ -298,7 +298,7 @@ Kotlin stays for what only the platform can do, used through the platform's own 
   measured app is ~60–90 MB PSS on the CI emulator, most of it ART, the Java heap, code and native allocations that a
   Rust UI would not remove.
 - AccessibilityService (phone control), the overlay window, notification listener and replies, AlarmManager /
-  WorkManager / foreground-service lifecycles, permission flows, Intents / share / FileProvider, Android Keystore,
+  JobScheduler / foreground-service lifecycles, permission flows, Intents / share / FileProvider, Android Keystore,
   AudioRecord capture (frames go to Rust), Contacts / Calendar / Location providers, the package installer (updates),
   biometric prompts.
 - The rule: **Kotlin gathers facts and executes platform actions; Rust decides.** If a Kotlin function contains an
@@ -438,7 +438,7 @@ Principles:
 
 | Phase | Ships | Proof | Rollback | Size |
 |---|---|---|---|---|
-| **0** (this) | architecture, workspace, consent rule end to end, CI, baselines | 91 + 19 consent fixture cases in Rust and through UniFFI in Kotlin | n/a (no user-facing change) | done |
+| **0** (this) | architecture, workspace, consent rule end to end, CI, baselines | 91 + 19 consent fixture cases in Rust and through UniFFI in Kotlin (against `Crew.kt` too); 150,000 generated messages per CI run identical to crew.js | n/a (no user-facing change) | done |
 | **1 Rules** | every fixture-backed rule in Rust; the phone calls Rust through UniFFI; `libatlas_ffi.so` in the APK | all ~2,800 fixture cases in Rust, Kotlin parity tests, a differential test that feeds generated inputs to both Rust and the PC's JS | Kotlin implementations kept one release behind `RustCore.enabled`; a library that fails to load falls back automatically and says so | M–L: ~6–8k lines of Rust incl. tests |
 | **2 Storage + sync** | SQLite store, JSON import + mirror, sync and Device Link in Rust on the phone | `sync-fixtures.json`, crypto vectors both ways, import round trips of rig seed states, two-device CI job (0.11 PC JS ↔ Rust phone) | reinstall 0.11.x: its JSON files are current thanks to the mirror; wire format unchanged | L: ~5k |
 | **3 Brain** | providers, KeyRouter, streaming, tools on the phone | recorded provider responses (the deep rig's stand-in AI already covers 429/500/503/HTML/malformed/empty/max-tokens), SSE parser fuzzed | per-provider switch back to the Kotlin path for one release | L: ~5–6k |
