@@ -2,6 +2,18 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+   "version": "0.11.7",
+   "versionCode": 28,
+   "date": "2026-12-01",
+   "released": true,
+   "notes": [
+    "New logo, the same on phone and PC: a dark eight-point star on a blue-violet tile"
+   ],
+   "abilities": [
+    "Atlas's logo is now the same on both devices (dark star on a blue-violet tile); if asked about the new icon, that's what changed"
+   ]
+  },
+  {
    "version": "0.11.6",
    "versionCode": 27,
    "date": "2026-12-01",
