@@ -68,7 +68,7 @@ jobs:
         run: cargo doc --workspace --no-deps --locked
 
   parity:
-    name: fixtures + differential (Rust vs crew.js)
+    name: fixtures + differential (Rust vs the PC's JavaScript)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -93,13 +93,20 @@ jobs:
         with:
           workspaces: rust
           cache-on-failure: true
-      - name: Fixture parity
-        run: cargo test -p atlas-rules --locked --test fixtures
+      - name: Fixture parity (every tools/*.json case through Rust)
+        run: cargo test -p atlas-rules --locked --test fixtures --test autonomy --test bots --test mail --test sync --test threads --test trade --test triggers --test when --test small_rules
       - name: Differential test, 3 x 50,000 generated messages through crew.js and Rust
         run: |
           for seed in 20261201 7 424242; do
             node --no-warnings crates/atlas-rules/tests/js/consent-cases.mjs 50000 "$seed" > "$RUNNER_TEMP/consent-$seed.jsonl"
             ATLAS_DIFF_CASES="$RUNNER_TEMP/consent-$seed.jsonl" cargo test -p atlas-rules --locked --test differential -- --nocapture
+          done
+      - name: Differential test, every other rule through the PC's JavaScript and Rust (4 seeds and zones, ~210,000 cases)
+        run: |
+          for run in "America/New_York 20261201" "Africa/Lagos 7" "Europe/London 424242" "Australia/Lord_Howe 99"; do
+            set -- $run
+            TZ="$1" node --no-warnings crates/atlas-rules/tests/js/rules-cases.mjs 2000 "$2" > "$RUNNER_TEMP/rules-$2.jsonl"
+            ATLAS_DIFF_RULES="$RUNNER_TEMP/rules-$2.jsonl" ATLAS_DIFF_TZ="$1" cargo test -p atlas-rules --locked --test differential_rules -- --nocapture
           done
 
   android:

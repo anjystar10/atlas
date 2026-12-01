@@ -21,7 +21,7 @@ regex = { version = "1.12", default-features = false, features = ["std", "perf",
 # engine above (linear time) and backtracks only inside those constructs (bounded: it fails rather than hangs)
 fancy-regex = { version = "0.20", default-features = false, features = ["std", "perf"] }
 # phase 1: rules over loosely shaped records (bots, triggers, threads) keep unknown fields, in their order
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 # phase 1: wall-clock times in the user's zone (reminders, schedules). The OS's own tz database (Android's tzdata,
 # /usr/share/zoneinfo); bundled only on Windows, which has none
 jiff = { version = "1.0", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo", "tzdb-concatenated"] }
