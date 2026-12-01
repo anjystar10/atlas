@@ -11,14 +11,44 @@
 //! | Module | From | Fixture |
 //! |---|---|---|
 //! | [`mod@consent`] | `crew.js` / `Crew.kt` (`consent`, `userSaid`) | `tools/bots2-fixtures.json` |
+//! | [`autonomy`] | `autonomy.js` / `AutonomyRules.kt` | `tools/autonomy-fixtures.json` |
+//! | [`approvals`] | `botx.js` / `BotExtras.Rules` (approval categories) | via autonomy (`planKindsOf`) |
+//! | [`triggers`] | `trigrules.js` / `TriggerRules.kt` | `tools/trigger-fixtures.json` |
+//! | [`schedule`] | `botx.js` / `BotExtras.Rules` (schedules, slot grid) | via triggers |
+//! | [`threads`] | `threadcore.js` / `ThreadRules.kt` | `tools/threads-fixtures.json` |
+//! | [`trade`] | `traderules.js` / `TradeRules.kt` | `tools/trade-fixtures.json` |
+//! | [`when`] | `when.js` / `core/When.kt`, `nextOcc` (store.js / `core/Engine.kt`) | `tools/accuracy-fixtures.json` |
+//! | [`plain`] | `plain.js` / `Plain.kt` | `tools/accuracy-fixtures.json` (`plain`) |
 //!
-//! Still to port (phase 1): the rest of Bots v2 (access, budgets, plans, missions), autonomy, triggers, threads,
-//! sync plan, trade rules, when/date parsing, UI shape, templates, attachments, mail text, link, updates.
+//! Still to port (phase 1): the rest of Bots v2 (access, budgets, plans, missions, templates), sync plan, UI shape,
+//! attachments, mail text, link, updates, around/awareness, browser, bot files, projects.
 //!
 //! Where JavaScript, Kotlin and Rust disagree about a string operation (whitespace, lowercasing), the rules follow
 //! JavaScript, the fixtures' source (see the `js` module).
 
+// JavaScript has one number type (f64), and these rules are its arithmetic: the casts between f64 and integers are the
+// semantics being ported (each one mirrors a JavaScript Number conversion), and exact float comparisons are what `===`
+// does. Short names (y, mo, d, h, mi) follow the originals so the two read side by side.
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::float_cmp,
+    clippy::many_single_char_names,
+    // `!(x > 0.0)` is how the originals refuse a missing number: NaN fails every comparison, so the negation is true
+    clippy::neg_cmp_op_on_partial_ord
+)]
+
+pub mod approvals;
+pub mod autonomy;
 pub mod consent;
 mod js;
+pub mod plain;
+pub mod schedule;
+pub mod threads;
+pub mod trade;
+pub mod triggers;
+pub mod when;
 
 pub use consent::{Consent, Said, consent, user_said};
