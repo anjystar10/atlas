@@ -265,11 +265,11 @@ pub fn chunk_starts(text: &str, size: usize) -> Vec<usize> {
     let mut at = 0;
     while size > 0 && at + size < units.len() {
         let mut next = at + size;
-        let nl = units[..next].iter().rposition(|&u| u == u16::from(b'\n'));
-        if let Some(nl) = nl
-            && nl + size / 8 > at + size
-        {
-            next = nl + 1;
+        // only a line break inside the last eighth moves the cut (nl > at + size - size / 8), so look only there:
+        // the same cut as lastIndexOf('\n', next - 1), without walking back to the start of a text that has none
+        let from = (next - size / 8 + 1).min(next);
+        if let Some(nl) = units[from..next].iter().rposition(|&u| u == u16::from(b'\n')) {
+            next = from + nl + 1;
         }
         out.push(next);
         at = next;

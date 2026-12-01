@@ -244,7 +244,8 @@ fn chunk_starts_is_linear_and_unchanged() {
     for _ in 0..400 {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         let n = (seed >> 33) as usize % 3000;
-        let text: String = (0..n).map(|i| ["a", "\n", "é", "😀", " "][((seed >> (i % 50)) as usize + i * 7) % 5]).collect();
+        let text: String =
+            (0..n).map(|i| ["a", "\n", "é", "😀", " "][((seed >> (i % 50)) as usize + i * 7) % 5]).collect();
         for size in [1, 2, 7, 8, 9, 16, 100, 1000] {
             assert_eq!(attach::chunk_starts(&text, size), reference(&text, size), "size {size}: {text:?}");
         }
