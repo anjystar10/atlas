@@ -192,8 +192,9 @@ pub(crate) fn to_fixed(x: f64, d: usize) -> String {
     }
     let int_len = digits.len() - d;
     let mut s = String::new();
-    let all_zero = digits.iter().all(|&g| g == 0);
-    if x < 0.0 && !all_zero {
+    // JavaScript: "if x < 0, then let s be '-'", even when every digit shown is 0 ((-0.0001).toFixed(2) is "-0.00");
+    // -0 is not < 0, so it has no sign
+    if x < 0.0 {
         s.push('-');
     }
     for (i, g) in digits.iter().enumerate() {
@@ -212,7 +213,13 @@ pub(crate) fn str_to_num(s: &str) -> f64 {
     if t.is_empty() {
         return 0.0;
     }
-    let radix = |p: &str, r: u32| u64::from_str_radix(p, r).map_or(f64::NAN, |v| v as f64);
+    // digits only: Rust's from_str_radix also takes a leading '+' ("0x+10" is NaN in JavaScript)
+    let radix = |p: &str, r: u32| {
+        if p.is_empty() || !p.chars().all(|c| c.is_digit(r)) {
+            return f64::NAN;
+        }
+        u128::from_str_radix(p, r).map_or(f64::NAN, |v| v as f64)
+    };
     if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         return radix(h, 16);
     }
@@ -231,7 +238,9 @@ pub(crate) fn str_to_num(s: &str) -> f64 {
         return sign * f64::INFINITY;
     }
     // a JavaScript StrDecimalLiteral: digits, one dot, an exponent; Rust's parser also takes "inf", "nan", "1_0"…
+    // one sign at most: Rust's parser would take a second one ("--5" is NaN in JavaScript)
     let ok = !rest.is_empty()
+        && !rest.starts_with(['+', '-'])
         && rest.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-'))
         && rest.bytes().any(|b| b.is_ascii_digit());
     if !ok {
