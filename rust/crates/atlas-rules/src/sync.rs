@@ -371,7 +371,7 @@ fn quote_units(units: &[u16], out: &mut String) {
 /// JavaScript keeps it, so the fingerprint must too. `None` when the text isn't JSON.
 pub fn canonical_text(json_text: &str) -> Option<String> {
     let mut p = Parser { s: json_text.as_bytes(), i: 0 };
-    let v = p.value()?;
+    let v = p.value(0)?;
     p.ws();
     if p.i != p.s.len() {
         return None;
@@ -449,6 +449,46 @@ struct Parser<'a> {
     i: usize,
 }
 
+/// How deep arrays and objects may nest. Records nest a dozen levels at most; the limit keeps the recursion inside a
+/// phone thread's stack (a stack overflow aborts the app, past any catch_unwind), where JSON.parse would go on.
+const MAX_DEPTH: usize = 256;
+
+/// A JSON number exactly as RFC 8259 writes it (`-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`): JSON.parse
+/// rejects "+5", "01", "1." and ".5", which Rust's float parser takes.
+fn json_number(b: &[u8]) -> bool {
+    let digits = |i: &mut usize| {
+        let s = *i;
+        while b.get(*i).is_some_and(u8::is_ascii_digit) {
+            *i += 1;
+        }
+        *i > s
+    };
+    let mut i = usize::from(b.first() == Some(&b'-'));
+    match b.get(i) {
+        Some(b'0') => i += 1,
+        Some(b'1'..=b'9') => {
+            digits(&mut i);
+        }
+        _ => return false,
+    }
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        if !digits(&mut i) {
+            return false;
+        }
+    }
+    if matches!(b.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(b.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        if !digits(&mut i) {
+            return false;
+        }
+    }
+    i == b.len()
+}
+
 impl Parser<'_> {
     fn ws(&mut self) {
         while self.s.get(self.i).is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
@@ -463,7 +503,10 @@ impl Parser<'_> {
             false
         }
     }
-    fn value(&mut self) -> Option<Raw> {
+    fn value(&mut self, depth: usize) -> Option<Raw> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
         self.ws();
         match *self.s.get(self.i)? {
             b'n' if self.eat("null") => Some(Raw::Lit("null")),
@@ -478,7 +521,7 @@ impl Parser<'_> {
                     return Some(Raw::Arr(a));
                 }
                 loop {
-                    a.push(self.value()?);
+                    a.push(self.value(depth + 1)?);
                     self.ws();
                     if self.eat("]") {
                         return Some(Raw::Arr(a));
@@ -502,7 +545,7 @@ impl Parser<'_> {
                     if !self.eat(":") {
                         return None;
                     }
-                    o.push((k, self.value()?));
+                    o.push((k, self.value(depth + 1)?));
                     self.ws();
                     if self.eat("}") {
                         return Some(Raw::Obj(o));
@@ -521,7 +564,11 @@ impl Parser<'_> {
                 {
                     self.i += 1;
                 }
-                std::str::from_utf8(&self.s[start..self.i]).ok()?.parse::<f64>().ok().map(Raw::Num)
+                let text = &self.s[start..self.i];
+                if !json_number(text) {
+                    return None;
+                }
+                std::str::from_utf8(text).ok()?.parse::<f64>().ok().map(Raw::Num)
             }
         }
     }
