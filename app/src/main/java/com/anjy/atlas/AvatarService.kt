@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.widget.LinearLayout
 import android.graphics.PixelFormat
@@ -60,21 +61,42 @@ class AvatarService : Service() {
         super.onCreate()
         instance = this
         Reminders.channels(this)
-        try {
-            startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not start foreground", e)
-            instance = null; stopSelf(); return
+        if (!goForeground()) {
+            // Restarted by Android after it stopped Atlas (START_STICKY), with nothing of Atlas on screen. From the
+            // background, Android 15 lets an app with "Display over other apps" become a foreground service only while
+            // one of its overlay windows is visible: the orb comes back first, then Atlas goes foreground.
+            if (!(settingsOn().first && Settings.canDrawOverlays(this))) { instance = null; stopSelf(); return }
+            pendingForeground = true
         }
         running = true
         wm = getSystemService(WindowManager::class.java)
         Conversation.load(applicationContext)
         Conversation.listen(onChat)
         apply(fromUser = false)
+        if (pendingForeground) handler.postDelayed(foregroundRetry, 500)
         handler.postDelayed(syncTick, 60_000)
     }
 
+    /** Not a foreground service yet: waiting for the orb to be on screen (see [onCreate]). */
+    private var pendingForeground = false
+    private var foregroundTries = 0
+
+    private fun goForeground(): Boolean = try {
+        startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); true
+    } catch (e: Exception) { Log.w(TAG, "Could not start foreground", e); false }
+
+    /** Tries again once a second while the orb comes on screen (the screen may be off for a while); gives up after a minute. */
+    private val foregroundRetry: Runnable = object : Runnable {
+        override fun run() {
+            if (!pendingForeground) return
+            if (goForeground()) { pendingForeground = false; apply(fromUser = false); return }
+            if (++foregroundTries < 60) handler.postDelayed(this, 1000)
+            else { Log.w(TAG, "Android didn't let Atlas on screen come back; it shows again when Atlas is opened"); stopSelf() }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (pendingForeground && goForeground()) pendingForeground = false
         when (intent?.action) {
             ACTION_CELEBRATE -> celebrate()
             ACTION_MIC -> apply(fromUser = true)
@@ -112,7 +134,7 @@ class AvatarService : Service() {
             if (!micGranted && (fromUser || appInFront)) {
                 try {
                     startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-                    micGranted = true
+                    micGranted = true; pendingForeground = false
                 } catch (e: Exception) { Log.w(TAG, "microphone not allowed yet", e) }
             }
             if (fromUser || appInFront) HotwordService.start(this)
@@ -157,6 +179,27 @@ class AvatarService : Service() {
     private val small get() = dp(84)
     private val big get() = dp(140)
 
+    /**
+     * Keeps the orb where it can be seen and reached: at least half of it on screen across (it may tuck into a side),
+     * all of it up and down. A drag past the edge, a spot saved with the phone turned the other way, or turning the
+     * phone (a portrait spot is below the bottom of a landscape screen) could otherwise leave it off screen for good.
+     */
+    private fun keepOnScreen(p: WindowManager.LayoutParams) {
+        val dm = resources.displayMetrics
+        val half = p.width / 2
+        p.x = p.x.coerceIn(-half, (dm.widthPixels - half).coerceAtLeast(-half))
+        p.y = p.y.coerceIn(0, (dm.heightPixels - p.height).coerceAtLeast(0))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val f = orbFrame ?: return; val p = orbParams ?: return
+        restAt = null   // (a spot from before the turn may be off the new screen; it shrinks back where it is)
+        keepOnScreen(p)
+        try { wm?.updateViewLayout(f, p) } catch (_: Exception) {}
+        placeCaption()
+    }
+
     private fun addOrb() {
         if (orbFrame != null) return
         val prefs = getSharedPreferences("avatar", MODE_PRIVATE)
@@ -170,6 +213,7 @@ class AvatarService : Service() {
             x = prefs.getInt("x", resources.displayMetrics.widthPixels - size - dp(6))
             y = prefs.getInt("y", (resources.displayMetrics.heightPixels * 0.55f).toInt())
         }
+        keepOnScreen(params)
         val frame = FrameLayout(this)
         val o = OrbView(this).apply { contentDescription = "Atlas"; still = Prefs.reduceMotion(this@AvatarService) }
         frame.addView(o, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -190,6 +234,9 @@ class AvatarService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (dragging) {
+                        keepOnScreen(params)
+                        try { wm?.updateViewLayout(frame, params) } catch (_: Exception) {}
+                        placeCaption()
                         // remember where the small orb sits
                         val off = (params.width - small) / 2
                         prefs.edit().putInt("x", params.x + off).putInt("y", params.y + off).apply()
@@ -249,6 +296,7 @@ class AvatarService : Service() {
                         pp.width = small; pp.height = small
                         val back = restAt; restAt = null
                         if (back != null) { pp.x = back.first; pp.y = back.second } else { pp.x += d; pp.y += d }
+                        keepOnScreen(pp)
                         o.scaleX = 1f; o.scaleY = 1f
                         try { wm?.updateViewLayout(orbFrame, pp) } catch (_: Exception) {}
                         orbFrame?.visibility = if (appInFront) View.GONE else View.VISIBLE
@@ -290,7 +338,8 @@ class AvatarService : Service() {
             onSend = { t -> panelSend(t) },
             onAnswer = { yes -> panelAnswer(yes) },
             onOpenApp = { closePanel(); try { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Log.w(TAG, "open Atlas", e) } },
-            onDismiss = { closePanel() })
+            onDismiss = { closePanel() },
+            onTouched = { armPanelIdle() })
         p.show()
         if (!p.shown) return false
         panel = p
@@ -315,7 +364,10 @@ class AvatarService : Service() {
         updatePill()
     }
 
-    /** After a quiet spell with nothing going on (and you not typing), the panel goes by itself. */
+    /**
+     * After a quiet spell with nothing going on (and you not typing), the panel goes by itself. A touch on it counts as
+     * something going on: it used to close 30 s after the last word of a reply even while you were scrolling through it.
+     */
     private val panelIdle = Runnable { val p = panel ?: return@Runnable; if (!talking && !Conversation.busy && !Voice.busy && !p.typing) closePanel() else armPanelIdle() }
     private fun armPanelIdle() { handler.removeCallbacks(panelIdle); if (panel != null) handler.postDelayed(panelIdle, 30_000) }
 
@@ -340,6 +392,9 @@ class AvatarService : Service() {
     private fun panelAnswer(yes: Boolean) {
         val bot = try { Bots.visible().firstOrNull { it.state == BotRules.AWAITING_APPROVAL } } catch (_: Exception) { null }
         if (bot != null) Bots.approve(bot.id, yes)
+        // the ask was answered elsewhere (the app, the PC) or expired since the buttons were drawn: a "Yes, allow it."
+        // sent now would answer nothing, and could read as a yes to whatever is proposed next
+        else if (ChatAsk.list().isEmpty()) { panelRefresh(); return }
         else Conversation.send(this, if (yes) "Yes, allow it." else "No, don't do that.", spoken = talking)
         panel?.waitingOn(null)
     }
@@ -362,9 +417,9 @@ class AvatarService : Service() {
 
     /** Starts a spoken conversation (the panel's mic, the orb, "Hey Atlas"). */
     private fun startTalk(afterWake: Boolean = false) {
-        HotwordService.hold(this, true)
+        holdMic(this, true)
         Conversation.hush()
-        talking = true; turns = 0; hearFails = 0
+        talking = true; turns = 0; hearFails = 0; quietMs = 0
         handler.removeCallbacks(pulse); handler.post(pulse)
         Hear.prewarm(this)
         listen(afterWake = afterWake)
@@ -376,22 +431,31 @@ class AvatarService : Service() {
      * opens only when you ask for it.
      */
     private fun wake() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED && openPanel()) {
+        // "Display over other apps" was switched off while Atlas ran: Android hides its windows, so the orb left behind
+        // can't be seen. It goes, and the conversation opens in the sheet instead of talking from an invisible orb.
+        if (orbFrame != null && !Settings.canDrawOverlays(this)) removeOrb()
+        // Over the lock screen, or with the screen off, nothing drawn over other apps can be seen (Android keeps those
+        // windows under the lock screen): the sheet opens there instead, as it's made to (it shows over the lock screen
+        // and turns the screen on), rather than a panel nobody can see listening and answering.
+        val unseen = (getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) ||
+            (getSystemService(android.os.PowerManager::class.java)?.isInteractive == false)
+        if (!unseen && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED && openPanel()) {
             startTalk(afterWake = fromWakeWord)
             fromWakeWord = false
             return
         }
-        if (orbFrame == null || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (unseen || orbFrame == null || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            if (unseen) closePanel()   // (one left open before the phone locked)
             try { startActivity(Intent(this, AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("listen", true).putExtra(EXTRA_FROM_WAKE_WORD, fromWakeWord)); fromWakeWord = false }
-            catch (e: Exception) { Log.w(TAG, "couldn't open the panel", e); HotwordService.hold(this, false) }
+            catch (e: Exception) { Log.w(TAG, "couldn't open the panel", e); holdMic(this, false) }
             return
         }
-        HotwordService.hold(this, true)
+        holdMic(this, true)
         Conversation.hush()
-        talking = true; turns = 0; hearFails = 0
+        talking = true; turns = 0; hearFails = 0; quietMs = 0
         orbFrame?.visibility = View.VISIBLE
         setGrown(true)
-        handler.post(pulse)
+        handler.removeCallbacks(pulse); handler.post(pulse)
         Hear.prewarm(this)
         listen(afterWake = fromWakeWord)
         fromWakeWord = false
@@ -494,12 +558,13 @@ class AvatarService : Service() {
         talking = false
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed(syncTick, 10 * 60_000L)   // (the line above also cleared the sync timer)
+        if (pendingForeground) handler.postDelayed(foregroundRetry, 500)   // (and the wait to go foreground)
         voice?.cancel(); voice = null
         alongside = false; resumeAfterVoice = false
         orb?.level = 0f; orb?.energy = 0f
         hideCaption()
         if (panel == null) setGrown(false)
-        HotwordService.hold(this, false)
+        holdMic(this, false)
         panelRefresh(); armPanelIdle()
     }
 
@@ -567,7 +632,7 @@ class AvatarService : Service() {
         val w = c.measuredWidth; val h = c.measuredHeight
         val left = p.x + p.width / 2 > sw / 2
         lp.x = (if (left) p.x - w - dp(4) else p.x + p.width + dp(4)).coerceIn(dp(4), sw - w - dp(4))
-        lp.y = (p.y + p.height / 2 - h / 2).coerceAtLeast(dp(24))
+        lp.y = (p.y + p.height / 2 - h / 2).coerceIn(dp(24), (resources.displayMetrics.heightPixels - h - dp(4)).coerceAtLeast(dp(24)))
         try { wm?.updateViewLayout(c, lp) } catch (_: Exception) {}
     }
 
@@ -583,10 +648,16 @@ class AvatarService : Service() {
         override fun run() { Sync.syncSoon(this@AvatarService, 0); handler.postDelayed(this, 10 * 60_000L) }
     }
 
+    /**
+     * How long a talk has had nothing listening, thinking or speaking. Starts at 0 with each talk: it was kept from the
+     * last one (which ended at 6 s), so a talk whose first listen failed at once ended on the next tick, before its one
+     * retry and before its message ("no speech recognition…") could be read.
+     */
+    private var quietMs = 0
+
     /** While Atlas speaks, the orb pulses gently with its voice (and settles when it stops). */
     private val pulse = object : Runnable {
         private var t = 0f
-        private var idle = 0
         override fun run() {
             if (!talking) { orb?.level = 0f; return }
             t += 0.05f
@@ -599,9 +670,9 @@ class AvatarService : Service() {
                 if (Conversation.busy) handler.postDelayed({ listenAlongside() }, 400)
             }
             if (voice == null && !Conversation.busy && !Voice.busy) {
-                idle += 50
-                if (idle >= 6000) { endTalk(); return }
-            } else idle = 0
+                quietMs += 50
+                if (quietMs >= 6000) { endTalk(); return }
+            } else quietMs = 0
             if (panel != null && ++ticks % 10 == 0) panelRefresh()   // twice a second
             if (Voice.speaking) {
                 val beat = (0.5f + 0.5f * sin(t * 9.0f)) * (0.6f + 0.4f * sin(t * 2.3f + 1f))
@@ -687,7 +758,10 @@ class AvatarService : Service() {
         fun refresh(ctx: Context) { if (running) send(ctx, ACTION_REFRESH) else startIfEnabled(ctx) }
         fun celebrate(ctx: Context) = send(ctx, ACTION_CELEBRATE)
 
-        /** Atlas is listening itself (or done): the wake word lets go of the microphone meanwhile. */
+        /**
+         * Atlas is listening itself (or done): the wake word lets go of the microphone meanwhile. Only a running
+         * listener is told: a hold sent with Hey Atlas off started its process just to stop it again.
+         */
         fun holdMic(ctx: Context, hold: Boolean) { if (HotwordService.running(ctx)) HotwordService.hold(ctx, hold) }
 
         private fun send(ctx: Context, action: String) {
