@@ -24,7 +24,9 @@ object UiShape {
     }
 
     private val BULLET = Regex("^\\s*(?:[-•*]|\\d{1,2}[.)])\\s+")
-    private val TIME = Regex("^(\\d{1,2}[:.]\\d{2}(?:\\s?[aApP][mM])?)\\s*(?:[-–—·:]\\s*)?(.+)$")
+    // a clock time (0–23 h, 00–59 min) at the start of the line; "8.05" counts only with am/pm or a dash after it, so a
+    // price ("12.50 for a coffee"), a rate ("1.0845 entry"), a version ("0.11.4: …") or "12:30:45" isn't taken for one
+    private val TIME = Regex("^((?:[01]?\\d|2[0-3])(?::[0-5]\\d|\\.[0-5]\\d(?=\\s?[aApP][mM]|\\s*[-–—·:]))(?:\\s?[aApP][mM])?)(?!\\d|[.,:]\\d)\\s*(?:[-–—·:]\\s*)?(.+)$")
     private val LABEL = Regex("^\\**([A-Za-z][A-Za-z0-9 '’/&()-]{0,26}?)\\**\\s*:\\**\\s+(.+)$")
 
     /** A line as a row, or null if it isn't one ("Now: Code Atlas", "23:30 Stretch", "- Blocked: Fix bike"). */
@@ -32,15 +34,28 @@ object UiShape {
         val l = line.replace(BULLET, "").trim()
         if (l.isEmpty() || l.length > 140) return null
         TIME.matchEntire(l)?.let { m ->
-            val v = m.groupValues[2].trim().trim('*').trim()
+            val v = stars(m.groupValues[2])
             if (v.isNotEmpty()) return Row(m.groupValues[1].replace('.', ':').trim(), v, Tone.TIME)
         }
         val m = LABEL.matchEntire(l) ?: return null
         val key = m.groupValues[1].trim()
-        val value = m.groupValues[2].trim().trim('*').trim()
+        val value = stars(m.groupValues[2])
         if (value.isEmpty() || key.split(' ').size > 4 || key.contains("http", ignoreCase = true)) return null
         if (value.startsWith("//")) return null   // "https: //…" isn't a label
         return Row(key, value, toneOf(key))
+    }
+
+    /**
+     * A value with the stray stars of the line's own bold taken off ("**Now: Code Atlas**" → "Code Atlas"), but a pair
+     * inside it kept: "08:00 — **leg day**" lost its closing stars and showed "**leg day".
+     */
+    internal fun stars(v: String): String {
+        var t = v.trim()
+        val lead = t.takeWhile { it == '*' }
+        if (lead.isNotEmpty() && !t.drop(lead.length).contains(lead)) t = t.drop(lead.length).trim()
+        val tail = t.takeLastWhile { it == '*' }
+        if (tail.isNotEmpty() && !t.dropLast(tail.length).contains(tail)) t = t.dropLast(tail.length).trim()
+        return t
     }
 
     fun toneOf(key: String): Tone {

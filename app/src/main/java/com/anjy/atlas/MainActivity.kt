@@ -656,7 +656,9 @@ class MainActivity : Activity() {
      */
     internal fun sheet(icon: String?, title: String, message: String?, content: View? = null,
                       primaryLabel: String? = "OK", primaryColor: Int = BLUE, onPrimary: () -> Unit = {},
-                      secondaryLabel: String? = null, onSecondary: () -> Unit = {}, locked: Boolean = false): () -> Unit {
+                      secondaryLabel: String? = null, onSecondary: () -> Unit = {}, locked: Boolean = false,
+                      /** Runs once when the sheet closes, however it closes (a button, ✕, a tap outside, Back). */
+                      onClose: (() -> Unit)? = null): () -> Unit {
         val root = confetti.parent as ViewGroup
         val scrim = FrameLayout(this).apply { setBackgroundColor(Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
         val d = resources.displayMetrics.density
@@ -675,6 +677,7 @@ class MainActivity : Activity() {
                 scrim.animate().alpha(0f).setDuration(150).withEndAction { root.removeView(scrim) }.start()
                 panel.animate().scaleX(0.96f).scaleY(0.96f).alpha(0f).translationY(dp(12).toFloat()).setDuration(140)
                     .setInterpolator(android.view.animation.AccelerateInterpolator(1.4f)).start()
+                onClose?.invoke()
             }
         }
         // a locked sheet can't be waved away: tapping outside does nothing and Back keeps it up
@@ -695,9 +698,10 @@ class MainActivity : Activity() {
         panel.addView(head, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
         if (message != null) panel.addView(text(noEmoji(L.t(message)), 15f, MUTED), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         if (content != null) panel.addView(content, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
-        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor) { keepSheet = false; onPrimary(); if (!keepSheet) close() }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
+        // a second tap while the card is going away does nothing (a quick double tap on Add made two reminders)
+        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor) { if (!closed) { keepSheet = false; onPrimary(); if (!keepSheet) close() } }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
         if (secondaryLabel != null) panel.addView(text(secondaryLabel, 15f, MUTED, MED).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { close(); onSecondary() }
+            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { if (!closed) { close(); onSecondary() } }
         })
         // a tall card (or one pushed up by the keyboard) scrolls instead of running off the top of the screen
         val holder = QuickScroll(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipChildren = false; clipToPadding = false }
@@ -807,6 +811,8 @@ class MainActivity : Activity() {
     private var brainShown: String? = null
 
     companion object {
+        /** The Notifications and Microphone rows in Me (apart from the asks at start and on first use). */
+        private const val REQ_NOTIF_ROW = 114; private const val REQ_MIC_ROW = 116
         private const val REQ_MODEL = 11; private const val REQ_IMPORT = 13; private const val REQ_NOTIF = 14; private const val REQ_MIC = 15; private const val REQ_MIC_WAKE = 16; private const val REQ_MEDIA = 17; private const val REQ_SNAP = 18
         const val AI_STUDIO_KEYS = "https://aistudio.google.com/apikey"
     }
@@ -899,6 +905,7 @@ class MainActivity : Activity() {
         // Atlas: the ask bar floats over the page above the tab bar, on the Atlas tab
         composer = buildComposer()
         root.addView(composer, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { val g = dp(gutterDp()); leftMargin = g; rightMargin = g; bottomMargin = dp(86) })
+        savedInstanceState?.let { b -> restoreDraft(b) }
         root.addView(nav, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(16) })
 
         confetti = ConfettiView(this).apply { isClickable = false }
@@ -934,6 +941,19 @@ class MainActivity : Activity() {
         render()
     }
 
+    /** The draft and the attachments waiting to be sent, as [onSaveInstanceState] kept them (files that are gone are skipped). */
+    private fun restoreDraft(b: Bundle) {
+        b.getString("draft")?.takeIf { it.isNotEmpty() }?.let { composerField.setText(it); composerField.setSelection(it.length) }
+        val a = try { org.json.JSONArray(b.getString("pending") ?: return) } catch (_: Exception) { return }
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val item = Attach.Item(o.optString("path"), o.optString("mime"), o.optString("name"))
+            if (item.path.isEmpty() || !item.file.exists() || pending.any { it.path == item.path } || pending.size >= Attach.MAX_ITEMS) continue
+            pending.add(item); o.optString("note").takeIf { it.isNotEmpty() }?.let { notes[item.path] = it }
+        }
+        showTray(); updateSend()
+    }
+
     private fun fadeDrawable() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
         intArrayOf(Color.argb(0, Color.red(BG), Color.green(BG), Color.blue(BG)), Color.argb(235, Color.red(BG), Color.green(BG), Color.blue(BG)), BG))
 
@@ -941,6 +961,12 @@ class MainActivity : Activity() {
         outState.putInt("tab", tab)
         // the camera is in front during a snap, and Android often closes Atlas meanwhile: the photo's file is kept here
         snapFile?.let { outState.putString("snap", it.path) }
+        // what you were writing and what's waiting to go with it: Android often closes Atlas while the camera or a picker
+        // is in front, and a font-size change rebuilds the screen; both lost the words and the earlier pictures
+        if (::composerField.isInitialized) outState.putString("draft", composerField.text.toString())
+        if (pending.isNotEmpty()) outState.putString("pending", org.json.JSONArray().apply {
+            pending.forEach { put(org.json.JSONObject().put("path", it.path).put("mime", it.mime).put("name", it.name).put("note", notes[it.path] ?: "")) }
+        }.toString())
         super.onSaveInstanceState(outState)
     }
 
@@ -1019,9 +1045,19 @@ class MainActivity : Activity() {
                 if (ok) enableWake() else showBanner("“Hey Atlas” needs the microphone.", MUTED)
                 if (tab == 2) render(keepScroll = true)
             }
+            REQ_NOTIF_ROW, REQ_MIC_ROW -> {
+                // after two "Don't allow"s Android stops asking: the answer comes straight back and the row seemed dead.
+                // Then its settings page opens instead (a quick answer means no question was shown).
+                if (!ok && android.os.SystemClock.elapsedRealtime() - askedAt < 600) try {
+                    startActivity(if (requestCode == REQ_NOTIF_ROW) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) { showBanner("Android won't ask again: allow it in Settings → Apps → Atlas.", MUTED) }
+                if (tab == 2) render(keepScroll = true)
+            }
             else -> if (tab == 2) render(keepScroll = true)
         }
     }
+    private var askedAt = 0L
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -1029,7 +1065,17 @@ class MainActivity : Activity() {
         val wasDark = dark
         applyPalette()
         if (dark != wasDark) relook()
+        else if (newConfig.screenWidthDp != shownW || newConfig.screenHeightDp != shownH) {
+            // turned, unfolded or resized: the side margins and sizes were worked out for the old width (started in
+            // landscape and turned upright, the page was squeezed into a strip down the middle). Not while typing in
+            // the page, which a redraw would wipe: then only the margins follow.
+            val f = currentFocus
+            if (f is EditText && generateSequence(f.parent) { it.parent }.any { it === body }) { shownW = newConfig.screenWidthDp; shownH = newConfig.screenHeightDp; placeComposer() }
+            else render(keepScroll = true)
+        }
     }
+    private var shownW = 0
+    private var shownH = 0
 
     /** With a Gemini key, the offline model is loaded only when it's needed (it takes a lot of memory). */
     private fun autoLoadModel() {
@@ -1066,7 +1112,9 @@ class MainActivity : Activity() {
         val far = tab == 0 && Conversation.messages.isNotEmpty() && body.height - (scroll.scrollY + scroll.height) > scroll.height * 0.8f
         val chip = latestChip ?: run {
             if (!far) return
-            val host = findViewById<ViewGroup>(android.R.id.content) ?: return
+            // in the page's own frame (padded for the system bars and the keyboard): on the bare content view it sat under
+            // the keyboard, and over the ask bar with three-button navigation
+            val host = confetti.parent as? ViewGroup ?: return
             TextView(this).apply {
                 text = "Latest  ↓"; textSize = 14f; typeface = SEMI; setTextColor(ON)
                 setPadding(dp(18), dp(9), dp(18), dp(9))
@@ -1092,7 +1140,8 @@ class MainActivity : Activity() {
         window.statusBarColor = washTop()
         placeComposer()
         fillChatHead()
-        body.setPadding(body.paddingLeft, dp(if (tab == 0) 6 else 24), body.paddingRight, dp(if (tab == 0) 200 else 120))
+        shownW = resources.configuration.screenWidthDp; shownH = resources.configuration.screenHeightDp
+        body.setPadding(dp(gutterDp()), dp(if (tab == 0) 6 else 24), dp(gutterDp()), dp(if (tab == 0) 200 else 120))
         when (tab) {
             0 -> renderAtlas()
             1 -> renderLog()
@@ -1165,7 +1214,8 @@ class MainActivity : Activity() {
     private fun choose(title: String, options: List<String>, onPick: (Int) -> Unit) {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var close: () -> Unit = {}
-        options.forEachIndexed { i, o -> col.add(secondary(o) { close(); onPick(i) }, if (i == 0) 0 else 8) }
+        var picked = false   // one pick: a double tap sent "Ask Again" twice, or opened the camera twice
+        options.forEachIndexed { i, o -> col.add(secondary(o) { if (!picked) { picked = true; close(); onPick(i) } }, if (i == 0) 0 else 8) }
         close = sheet(null, title, null, content = col, primaryLabel = null, secondaryLabel = "Cancel")
     }
 
@@ -1303,6 +1353,8 @@ class MainActivity : Activity() {
         haptic()
         val kept = Conversation.newChat(applicationContext)
         render()
+        // nothing was kept (no words in it, or it couldn't be saved): don't claim it's under Chats or offer an Undo that does nothing
+        if (kept == null) { showBanner("New chat.", MUTED); return }
         undoBanner("New chat. The last one is under Chats.") {
             // the chat just put away, by its id: the newest in the list is the one with the latest message, which isn't
             // it when it was an older chat opened again
@@ -1318,6 +1370,7 @@ class MainActivity : Activity() {
         var close: () -> Unit = {}
         var query = ""
         var gen = 0
+        var opened = false
         // searching reads every saved chat (up to 200 files): off the main thread, or typing a search froze the screen
         fun fill() { val mine = ++gen; val q = query; scope.launch {
             val found = withContext(Dispatchers.IO) { ChatArchive.search(this@MainActivity, q) }
@@ -1334,8 +1387,12 @@ class MainActivity : Activity() {
                     background = finished(SURFACE, dp(16).toFloat(), glass = true); setPadding(dp(16), dp(11), dp(16), dp(12))
                     contentDescription = "${m.title}, ${UiShape.chatWhen(m.at, now, Engine.zone)}"
                     setOnClickListener {
+                        if (opened) return@setOnClickListener   // a double tap opened it, then said it couldn't
+                        opened = true
                         close()
-                        if (Conversation.openSaved(applicationContext, m.id)) { render(); showBanner("Opened “${m.title}”. The chat you were in is under Chats.") }
+                        // only a chat with something in it is kept (an empty new chat isn't): say so only when it was
+                        val kept = Conversation.messages.any { it.text.isNotBlank() || it.media.isNotEmpty() }
+                        if (Conversation.openSaved(applicationContext, m.id)) { render(); showBanner(if (kept) "Opened “${m.title}”. The chat you were in is under Chats." else "Opened “${m.title}”.") }
                         else showBanner("Couldn't open that chat.", MUTED)
                     }
                     setOnLongClickListener {
@@ -1355,7 +1412,7 @@ class MainActivity : Activity() {
                     pressFx()
                 }
                 r.addView(text(m.title, 15f, FG, MED, keepEmoji = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                r.addView(text("${UiShape.chatWhen(m.at, now, Engine.zone)}  ·  ${m.count} messages", 12f, MUTED), LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(2) })
+                r.addView(text("${UiShape.chatWhen(m.at, now, Engine.zone)}  ·  ${m.count} message${if (m.count == 1) "" else "s"}", 12f, MUTED), LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(2) })
                 listBox.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { if (i > 0) topMargin = dp(8) })
             }
         } }
@@ -1389,10 +1446,27 @@ class MainActivity : Activity() {
 
     /** Draws the conversation into [list]. */
     private fun fillChat(list: LinearLayout) {
-        list.removeAllViews()
         val msgs = Conversation.messages
-        msgs.forEachIndexed { i, m -> list.add(bubble(m, i == msgs.size - 1), if (i == 0) 0 else 10) }
+        // only bubbles that changed are drawn again: the offline model sends its reply a word at a time, and redrawing the
+        // whole conversation (every reply's formatting, every picture decoded again) on each word made long chats stall
+        msgs.forEachIndexed { i, m ->
+            val last = i == msgs.size - 1
+            val sig = bubbleSig(m, last)
+            val old = list.getChildAt(i)
+            if (old != null && old.tag == sig) return@forEachIndexed
+            if (old != null) list.removeViewAt(i)
+            list.addView(bubble(m, last).also { it.tag = sig }, i, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(if (i == 0) 0 else 10) })
+        }
+        while (list.childCount > msgs.size) list.removeViewAt(list.childCount - 1)
         shownCount = msgs.size
+    }
+
+    /** Everything a bubble is drawn from: the same signature means the bubble on screen is still right. */
+    private fun bubbleSig(m: Conversation.Msg, last: Boolean): String {
+        val working = !m.fromUser && last && Conversation.busy
+        return "${m.id}|${m.fromUser}|${m.text.length}:${m.text.hashCode()}|${m.source}|${m.steps.size}:${m.steps.hashCode()}|" +
+            m.media.joinToString(",") { it.path } + "|$working|" + (if (working) Conversation.status.orEmpty() else "") + "|" +
+            (if (m.media.any { it.mime.startsWith("audio/") }) memoPlaying.orEmpty() else "")
     }
 
     /** The conversation moved on: update the Atlas tab in place (or draw it, if it just began). */
@@ -1436,7 +1510,7 @@ class MainActivity : Activity() {
                 setPadding(dp(15), dp(10), dp(15), dp(11))
                 maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
                 setOnLongClickListener(copy)
-            })
+            }, LinearLayout.LayoutParams(WRAP, WRAP))   // without these it filled the width, not "compact, on the right"
             return wrap
         }
         if (m.text.isBlank()) {
@@ -1484,6 +1558,8 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(4), dp(16), dp(4)); setOnLongClickListener(onHold)
         }
         val keyW = (resources.displayMetrics.widthPixels / density * 0.3f).coerceIn(96f, 132f)
+        val rowStyle = Markdown.Style(BODY, SEMI, SEMI, MONO, FG, MUTED, ACCENT_INK,
+            if (dark) Color.argb(40, 255, 255, 255) else Color.argb(26, 10, 11, 31), density, 15f)
         rows.forEachIndexed { i, r ->
             if (i > 0) card.addView(hairline(), LinearLayout.LayoutParams(MATCH, dp(1)))
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(11), 0, dp(11)) }
@@ -1495,7 +1571,14 @@ class MainActivity : Activity() {
                 else text(r.key.uppercase(Locale.getDefault()), 11.5f, keyColor, SEMI).apply { letterSpacing = 0.05f; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
             if (r.tone == UiShape.Tone.ALERT) line.addView(View(this).apply { background = rounded(ACCENT, 99) }, LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(8) })
             line.addView(key, LinearLayout.LayoutParams(dp(keyW.toInt()) - if (r.tone == UiShape.Tone.ALERT) dp(14) else 0, WRAP))
-            line.addView(text(r.value, 15f, FG, keepEmoji = true).apply { setLineSpacing(0f, 1.2f); setTextIsSelectable(false) }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(8) })
+            // the value's own bold, code and links are drawn (they showed as ** and [text](address), and nothing was tappable)
+            val value = linkified(Markdown.inlineText(r.value, rowStyle))
+            line.addView(text("", 15f, FG, keepEmoji = true).apply {
+                text = value; setLineSpacing(0f, 1.2f); setTextIsSelectable(false)
+                if (value is android.text.Spanned && value.getSpans(0, value.length, android.text.style.URLSpan::class.java).isNotEmpty()) {
+                    movementMethod = android.text.method.LinkMovementMethod.getInstance(); setOnLongClickListener(onHold)
+                }
+            }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(8) })
             card.addView(line, LinearLayout.LayoutParams(MATCH, WRAP))
         }
         return card
@@ -1677,7 +1760,12 @@ class MainActivity : Activity() {
                 val uris = mutableListOf<Uri>()
                 for (i in 0 until clip.itemCount) { val u = clip.getItemAt(i).uri; if (u != null) uris.add(u) else tookAll = false }
                 if (uris.isNotEmpty()) addMedia(uris)
-                if (tookAll) null else payload
+                // what wasn't attached (plain text) goes back to the box; the attached files aren't pasted as text too
+                if (tookAll) null else if (uris.isEmpty()) payload else {
+                    val rest = (0 until clip.itemCount).map { clip.getItemAt(it) }.filter { it.uri == null }
+                    val left = ClipData(clip.description, rest[0]).apply { rest.drop(1).forEach { addItem(it) } }
+                    android.view.ContentInfo.Builder(payload).setClip(left).build()
+                }
             }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -1738,7 +1826,7 @@ class MainActivity : Activity() {
     private fun addMedia(uris: List<Uri>, afterEach: (Uri) -> Unit = {}) {
         // one batch after another: a second pick waits for the first to finish copying (Stop stops the one copying now)
         val before = copying
-        copying = scope.launch {
+        copying = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             before?.join()
             for (uri in uris) {
                 try {
@@ -1763,8 +1851,10 @@ class MainActivity : Activity() {
                 } finally { afterEach(uri) }
             }
             copyLine = null; showTray(); updateSend()
-        }
+        }.also { job -> copyJobs.add(job); job.invokeOnCompletion { runOnUiThread { copyJobs.remove(job) } }; job.start() }
     }
+    /** Every batch still adding (a second pick waits for the first): Stop cancels them all. */
+    private val copyJobs = mutableListOf<kotlinx.coroutines.Job>()
 
     // >>> smooth
     /** Hold a message: Copy, Share, Remember (saves it to Atlas's memory), Ask Again (sends the question once more). */
@@ -1855,7 +1945,8 @@ class MainActivity : Activity() {
         copyLine?.let { line ->
             t.addView(text(line, 12f, ACCENT_INK, SEMI).apply {
                 setPadding(dp(6), dp(6), dp(6), 0); isClickable = true; contentDescription = "Stop adding"
-                setOnClickListener { copying?.cancel(); copyLine = null; showTray(); showBanner("Stopped.", MUTED) }
+                // the batch copying now may be an earlier one than the last picked: cancelling only the last left it going
+                setOnClickListener { copyJobs.toList().forEach { it.cancel() }; copying?.cancel(); copyLine = null; showTray(); showBanner("Stopped.", MUTED) }
                 copyView = this
             })
         }
@@ -1886,8 +1977,13 @@ class MainActivity : Activity() {
         if (!::composer.isInitialized) return
         composer.visibility = if (tab == 0) View.VISIBLE else View.GONE
         fade.visibility = if (tab == 0) View.VISIBLE else View.GONE
-        nav.visibility = if (imeOpen && tab == 0) View.GONE else View.VISIBLE
-        (composer.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = dp(if (imeOpen) 10 else 86); composer.layoutParams = it }
+        // with the keyboard open the tab bar steps aside on every page: a field scrolled up to the keyboard's edge sat under it
+        nav.visibility = if (imeOpen) View.GONE else View.VISIBLE
+        (composer.layoutParams as? FrameLayout.LayoutParams)?.let {
+            val g = dp(gutterDp())
+            it.bottomMargin = dp(if (imeOpen) 10 else 86); it.leftMargin = g; it.rightMargin = g; composer.layoutParams = it
+        }
+        if (::body.isInitialized && body.paddingLeft != dp(gutterDp())) body.setPadding(dp(gutterDp()), body.paddingTop, dp(gutterDp()), body.paddingBottom)
     }
 
     private fun submit() {
@@ -1947,7 +2043,9 @@ class MainActivity : Activity() {
         homeOrb?.energy = 1f; headOrb?.energy = 1f
         closeVoiceSheet = sheet(null, "Talk to Atlas", null, content = col, primaryLabel = "Done", onPrimary = {
             keepSheet = true; heard.text = got ?: "One moment…"; vi.finish()
-        }, secondaryLabel = "Cancel", onSecondary = { stopVoice() })
+        }, secondaryLabel = "Cancel", onSecondary = { stopVoice() },
+            // ✕, a tap outside or Back cancels too: before, the microphone kept listening and sent what it heard
+            onClose = { stopVoice() })
         vi.start()
     }
 
@@ -1991,7 +2089,9 @@ class MainActivity : Activity() {
             onError = { msg -> if (!over) { over = true; AvatarService.holdMic(this, false); close(); showBanner(msg, MUTED) } })
         close = sheet(null, "Teach Atlas Your Voice · ${step + 1} of ${phrases.size}", "Read this aloud the way you'd normally say it. Take your time.", content = col,
             primaryLabel = "Done", onPrimary = { keepSheet = true; heard.text = "One moment…"; vi.finish() },
-            secondaryLabel = "Stop", onSecondary = { if (!over) { over = true; vi.cancel(); AvatarService.holdMic(this, false) } })
+            secondaryLabel = "Stop", onSecondary = { if (!over) { over = true; vi.cancel(); AvatarService.holdMic(this, false) } },
+            // ✕, a tap outside or Back stops the reading too (it went on listening and opened the next phrase)
+            onClose = { if (!over) { over = true; vi.cancel(); AvatarService.holdMic(this, false) } })
         vi.start()
     }
 
@@ -2043,7 +2143,7 @@ class MainActivity : Activity() {
         val (label, colr) = when {
             m != null -> "Memory" to GOLD
             t == null -> "" to MUTED
-            t.status == "done" -> "Doing it" to DONE
+            t.status == "done" -> "Done" to DONE   // finished (as the PC's Log says), not "Doing it"
             t.status == "skipped" -> "Not doing" to MUTED
             t.status == "cancelled" -> "Cancelled" to MUTED
             t.status == "planned" && t.startAt != null && t.remindedAt == null -> "Upcoming" to ACCENT
@@ -2309,7 +2409,9 @@ class MainActivity : Activity() {
                 gradientRadius = dp(46) * 0.75f; setGradientCenter(0.34f, 0.28f); colors = intArrayOf(Color.parseColor("#DDE6FF"), Palette.NIGHT.blue, Palette.NIGHT.accent, BG) }
         } else TextView(this).apply {
             val b = BotExtras.specialist(botId)
-            text = b?.optString("icon")?.ifBlank { null } ?: b?.optString("name")?.trim()?.take(1)?.uppercase() ?: "•"
+            // the name's first letter as a whole character: take(1) split an emoji or a non-Latin letter in half (a box)
+            val n = b?.optString("name")?.trim().orEmpty()
+            text = b?.optString("icon")?.ifBlank { null } ?: (if (n.isEmpty()) "•" else n.substring(0, n.offsetByCodePoints(0, 1)).uppercase())
             textSize = 19f; gravity = Gravity.CENTER; setTextColor(FG); typeface = SEMI
             background = quietBg()
         }
@@ -2440,7 +2542,13 @@ class MainActivity : Activity() {
         sheet(null, if (editing == null) "Add a Service" else editing.name, "Any service that speaks the OpenAI chat format, with tool calling. Its keys work like the others: Atlas switches between them when one runs out.",
             content = box, primaryLabel = "Save", onPrimary = {
                 val b = base.trim()
-                if (name.isBlank() || !(b.startsWith("https://") || b.startsWith("http://"))) { showBanner("It needs a name and an address starting with https://", MUTED); return@sheet }
+                // Android lets Atlas use plain http:// only for 127.0.0.1 (network_security_config.xml): any other http://
+                // address saved fine here and then failed on every request. The card stays open so nothing typed is lost.
+                if (name.isBlank() || !(b.startsWith("https://", true) || Regex("^http://127\\.0\\.0\\.1(:\\d+)?(/.*)?$", RegexOption.IGNORE_CASE).matches(b))) {
+                    keepSheet = true
+                    showBanner(if (b.startsWith("http://", true)) "Android only allows https:// addresses (plain http:// works only for 127.0.0.1)." else "It needs a name and an address starting with https://", MUTED)
+                    return@sheet
+                }
                 if (editing == null) { val p = Providers.addCustom(this, name, b, model); brainShown = p.id }
                 else Providers.updateCustom(this, editing.id, name, b, model)
                 render(keepScroll = true)
@@ -2640,7 +2748,7 @@ class MainActivity : Activity() {
         vc.add(secondary("Test Each Voice") {
             showBanner("Testing each voice in turn…")
             Voice.testAll(this) { report ->
-                if (isFinishing) return@testAll
+                if (isFinishing || isDestroyed) return@testAll   // the screen was rebuilt meanwhile (font size, language): its dialog would crash
                 android.app.AlertDialog.Builder(this).setTitle("Atlas's voices").setMessage(report).setPositiveButton("OK", null).show()
                 if (tab == 2) render(keepScroll = true)
             }
@@ -2880,8 +2988,8 @@ class MainActivity : Activity() {
         val pm = getSystemService(PowerManager::class.java)
         val am = getSystemService(android.app.AlarmManager::class.java)
         val notifOk = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        rel.add(settingRow("Notifications", if (notifOk) "Allowed" else "Blocked") { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF) })
-        rel.add(settingRow("Microphone", if (micOk) "Allowed" else "Not allowed") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_WAKE + 100) }, 8)
+        rel.add(settingRow("Notifications", if (notifOk) "Allowed" else "Blocked") { askedAt = android.os.SystemClock.elapsedRealtime(); requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_ROW) })
+        rel.add(settingRow("Microphone", if (micOk) "Allowed" else "Not allowed") { askedAt = android.os.SystemClock.elapsedRealtime(); requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_ROW) }, 8)
         rel.add(settingRow("Exact Alarms", if (am.canScheduleExactAlarms()) "Allowed" else "Not allowed") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }, 8)
@@ -2915,7 +3023,9 @@ class MainActivity : Activity() {
         // Backup
         body.add(eyebrow("Backup"), 16)
         val bk = card()
-        bk.addView(text("Your Log lives only on this phone. The backup doesn't include your keys.", 15f, MUTED))
+        // linked, the Log is on the PC too (Your Devices says they share it): don't say it lives only here
+        bk.addView(text((if (Sync.linked(this)) "Your Log is on this phone and, through the encrypted sync, on your PC." else "Your Log lives only on this phone.") +
+            " The backup doesn't include your keys.", 15f, MUTED))
         val bkr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         bkr.addView(secondary("Copy Backup") {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Atlas backup", Store.exportJson(this)))
@@ -3031,7 +3141,10 @@ class MainActivity : Activity() {
                         }
                         withContext(Dispatchers.IO) { Reminders.tickAndSchedule(applicationContext) }
                         showBanner("Restored $n reminders", DONE)
-                    } catch (e: Exception) { showBanner("Restore failed: ${e.message}", MISS) }
+                    } catch (e: org.json.JSONException) {
+                        // the parser's message quotes the whole file (a wrong pick: a PDF, a photo's text) — never shown raw
+                        showBanner("Restore failed: that file isn't an Atlas backup.", MISS)
+                    } catch (e: Exception) { showBanner("Restore failed: ${(e.message ?: "couldn't read that file.").take(120)}", MISS) }
                     render(keepScroll = true)
                 }
             }
