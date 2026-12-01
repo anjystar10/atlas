@@ -100,3 +100,22 @@ fn a_new_day_resets_the_count_and_the_starting_equity() {
     assert_eq!(same["dayStartEquity"], json!(900), "the first real reading of the day starts it");
     assert!((t::loss_today(&json!({ "dayStartEquity": 1000 }), Some(&json!(970))) - 30.0).abs() < 1e-9);
 }
+
+#[test]
+fn a_size_or_price_with_two_signs_is_no_number() {
+    // traderules.js: Number("--0.001") is NaN, so the order is refused ("size"); a second sign must not slip through
+    let inst = json!({ "tickSize": "0.01", "qtyStep": "0.001", "minQty": "0.0001", "pointValue": 1 });
+    let market = json!({ "ask": 30000, "bid": 30000, "last": 30000 });
+    let account = json!({ "id": "a", "name": "P", "mode": "paper" });
+    let state = json!({ "day": "d", "dayStartEquity": 1000, "equity": 1000, "ordersToday": 0, "openSymbols": [],
+        "minuteOfDay": 600, "isoDay": 2 });
+    for qty in ["--0.001", "+-0.001", "0x+1"] {
+        let order = json!({ "symbol": "BTCUSDT", "side": "buy", "qty": qty, "type": "market" });
+        let r = t::check(&order, &inst, &market, &account, &state, &Value::Null);
+        let codes: Vec<&str> = r.as_ref().err().map(|v| v.iter().map(|x| x.code).collect()).unwrap_or_default();
+        assert_eq!(codes, ["size"], "qty {qty:?}: {r:?}");
+    }
+    let order = json!({ "symbol": "BTCUSDT", "side": "buy", "qty": "0.001", "type": "limit", "limit": "--29000" });
+    let r = t::check(&order, &inst, &market, &account, &state, &Value::Null);
+    assert_eq!(r.err().map(|v| v[0].code), Some("price_needed"));
+}

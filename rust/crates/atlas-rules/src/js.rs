@@ -774,7 +774,9 @@ mod tests {
         assert_eq!(to_fixed(1.005, 2), "1.00", "1.005 is really 1.00499…");
         assert_eq!(to_fixed(2.5, 0), "3");
         assert_eq!(to_fixed(-2.5, 0), "-3");
-        assert_eq!(to_fixed(-0.0001, 2), "0.00", "JavaScript drops the sign of a zero result");
+        assert_eq!(to_fixed(-0.0001, 2), "-0.00", "JavaScript keeps the sign of a negative number (node: '-0.00')");
+        assert_eq!(to_fixed(-1e-7, 0), "-0");
+        assert_eq!(to_fixed(-0.0, 2), "0.00", "-0 < 0 is false, so -0 has no sign");
         assert_eq!(to_fixed(67_000.15, 2), "67000.15");
         assert_eq!(to_fixed(9.995, 2), "9.99");
         assert_eq!(to_fixed(99.995, 2), "100.00");
@@ -798,6 +800,10 @@ mod tests {
         assert!((str_to_num("-1.5e2") + 150.0).abs() < f64::EPSILON);
         assert!(str_to_num("12px").is_nan());
         assert!(str_to_num("Infinity").is_infinite());
+        // one sign at most, and none inside a 0x/0o/0b literal (Rust's parsers take a second one; node says NaN)
+        for s in ["--5", "-+5", "+-5", "++5", "--0.001", "0x+10", "0x-10", "0b+1", "0o+7"] {
+            assert!(str_to_num(s).is_nan(), "Number({s:?}) is NaN in JavaScript");
+        }
     }
 
     #[test]
