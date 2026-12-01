@@ -118,8 +118,15 @@ impl Zone {
     pub fn local_to_ms_lenient(&self, y: i64, mo: i64, d: i64, h: i64, mi: i64) -> i64 {
         let (yy, mm) = add_months(y, 1, mo - 1);
         let Ok(first) = Date::new(clamp_i16(yy), clamp_i8(mm), 1) else { return 0 };
-        let Ok(start) = first.to_datetime(jiff::civil::Time::midnight()).checked_add((d - 1).days()) else { return 0 };
-        let Ok(dt) = start.checked_add(h.hours()).and_then(|x| x.checked_add(mi.minutes())) else { return 0 };
+        // try_*: a part past what a span can hold (a stored "99999999:00") is no time, where .hours() would panic
+        let add = |dt: DateTime, span: Result<jiff::Span, jiff::Error>| span.and_then(|s| dt.checked_add(s)).ok();
+        let midnight = first.to_datetime(jiff::civil::Time::midnight());
+        let Some(start) = add(midnight, jiff::Span::new().try_days(d.saturating_sub(1))) else { return 0 };
+        let Some(dt) =
+            add(start, jiff::Span::new().try_hours(h)).and_then(|x| add(x, jiff::Span::new().try_minutes(mi)))
+        else {
+            return 0;
+        };
         self.civil_to_ms(dt)
     }
 
