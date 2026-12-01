@@ -420,17 +420,23 @@ fn needs_fancy(src: &str) -> bool {
 /// A JavaScript regular expression literal (`/src/flags`) as the same pattern for the Rust engines: `\s`, `\w`, `\d`,
 /// `\b` and `.` mean what they mean in JavaScript (ASCII words and digits, JavaScript's whitespace, `.` stopping at
 /// all four line terminators), a literal `{`, a `[` inside a class and the class operators `&&`/`~~` are escaped, and
-/// `\uXXXX` becomes `\u{XXXX}`. Flags: `i`, `m`, `s`; `g` and `u` change nothing at compile time.
+/// `\uXXXX` becomes `\u{XXXX}`. Flags: `i`, `m`, `s`, and `u` with `i` (Unicode simple case folding, as `/iu` does:
+/// ſ is an s, the Kelvin sign a k); `g` changes nothing at compile time.
 pub(crate) fn translate(src: &str, flags: &str, fancy: bool) -> String {
     let dot_all = flags.contains('s');
     // `i` without `u` folds through toUpperCase and never maps a non-ASCII letter to an ASCII one (Canonicalize), so
     // ASCII letters become `[sS]` (no ſ, no Kelvin sign) and only non-ASCII letters get Unicode folding, one by one
-    let ci = flags.contains('i');
+    // `iu` folds through Unicode simple case folding (Canonicalize with u), which is the regex crate's own `(?i)`
+    let unicode_ci = flags.contains('i') && flags.contains('u');
+    let ci = flags.contains('i') && !unicode_ci;
     let mut out = String::new();
     for f in ['m', 's'] {
         if flags.contains(f) {
             let _ = write!(out, "(?{f})");
         }
+    }
+    if unicode_ci {
+        out.push_str("(?i)");
     }
     let cs: Vec<char> = src.chars().collect();
     let mut i = 0;
@@ -570,7 +576,10 @@ fn swap_case(c: char) -> char {
 /// Compiles a JavaScript regular expression (see [`translate`]). The patterns are constants of the rules, so a pattern
 /// that doesn't compile is a bug caught by the first test that touches it.
 pub(crate) fn re(src: &str, flags: &str) -> Re {
-    let fancy = needs_fancy(src);
+    // under `iu`, ſ and the Kelvin sign are word characters for `\b` (they fold to s and k), which only the
+    // lookaround form of `\b` can say: its classes fold under `(?i)`
+    let fancy = needs_fancy(src)
+        || (flags.contains('i') && flags.contains('u') && (src.contains(r"\b") || src.contains(r"\B")));
     let pattern = translate(src, flags, fancy);
     let built = if fancy {
         fancy_regex::Regex::new(&pattern).map(Re::Fancy).map_err(|e| e.to_string())
@@ -885,6 +894,9 @@ mod tests {
         assert!(test(&re(r"^\w+$", "iu"), "\u{17F}"));
         assert!(test(&re(r"^[a-z]+$", "iu"), "\u{17F}\u{212A}") && !test(&re(r"^[^a-z]$", "iu"), "\u{212A}"));
         assert!(test(&re(r"^OK$", "iu"), "ok"));
+        // node: /\bsend\b/iu.test("ſend it") true (ſ is a word character under iu), /\Bk/iu.test("oK") true
+        assert!(test(&re(r"\bsend\b", "iu"), "\u{17F}end it") && !test(&re(r"\bsend\b", "i"), "\u{17F}end it"));
+        assert!(test(&re(r"\Bk", "iu"), "o\u{212A}") && test(&re(r"\bok\b", "iu"), "x\u{212A} ok"));
     }
 
     #[test]

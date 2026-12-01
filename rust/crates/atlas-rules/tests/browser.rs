@@ -193,7 +193,11 @@ fn money_words_fold_case_as_the_phone_does() {
     // button says "Purchaſe" or "Boo\u{212A} now" still asks on the 0.11 phone. The Rust rule must not ask less.
     assert!(b::risky(Some("Purcha\u{17F}e")));
     assert!(b::risky(Some("\u{17F}end it")));
-    let s = |element_text: &str, url: &str| Signals { url: url.into(), element_text: element_text.into(), ..Signals::default() };
+    let s = |element_text: &str, url: &str| Signals {
+        url: url.into(),
+        element_text: element_text.into(),
+        ..Signals::default()
+    };
     assert!(b::money_risk("browser_click", &s("Boo\u{212A} now", "https://shop.example/p")));
     assert!(b::money_risk("browser_click", &s("PURCHA\u{17F}E", "https://shop.example/p")));
     assert!(b::payment_page(&s("", "https://shop.example/\u{17F}ubscribe")));

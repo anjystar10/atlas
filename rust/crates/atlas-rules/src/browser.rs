@@ -256,10 +256,12 @@ pub fn pick<'a>(target: &str, els: &'a [Element]) -> Option<&'a Element> {
         .or_else(|| els.iter().find(|e| e.label.to_lowercase().contains(&lt)))
 }
 
+// `iu`: the phone's regex folds case by Unicode (Android: "Case-insensitive matching is Unicode-aware"), so "Purchaſe"
+// and a Kelvin-sign "Book now" ask there; these must not ask less
 js_re!(
     RISKY_WORDS,
     r"\b(send|post|publish|share|tweet|reply|buy|purchase|pay|payment|checkout|check out|order|place order|book|reserve|confirm|delete|remove|erase|transfer|donate|subscribe|unsubscribe|submit|sign up|signup|register|create account|join|apply|agree|accept|i agree|sign out|log out|logout|deactivate|close account|cancel subscription|report|block)\b",
-    "i"
+    "iu"
 );
 
 /// Whether an element's words make clicking it need an OK.
@@ -287,12 +289,12 @@ pub const MONEY_TOOLS: [&str; 5] =
 js_re!(
     PAY_PATH,
     r"(check-?out|/pay(ment)?s?(\b|/|\?|$)|/billing|/purchase|/place-?order|/order/(confirm|review|pay)|/cart/pay|/donate|/subscribe)",
-    "i"
+    "iu"
 );
 js_re!(
     MONEY_WORDS,
     r"\b(buy|purchase|pay|payment|checkout|check ?out|place ?order|order now|complete order|confirm order|subscribe|donate|book now|card number|cvv|cvc|iban)\b",
-    "i"
+    "iu"
 );
 
 /// A page where money changes hands: payment fields, or an address whose path reads like checkout/payment.
