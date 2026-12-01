@@ -10,7 +10,7 @@
 //!
 //! | Module | From | Fixture |
 //! |---|---|---|
-//! | [`consent`] | `crew.js` / `Crew.kt` (`consent`, `userSaid`) | `tools/bots2-fixtures.json` |
+//! | [`mod@consent`] | `crew.js` / `Crew.kt` (`consent`, `userSaid`) | `tools/bots2-fixtures.json` |
 //!
 //! Still to port (phase 1): the rest of Bots v2 (access, budgets, plans, missions), autonomy, triggers, threads,
 //! sync plan, trade rules, when/date parsing, UI shape, templates, attachments, mail text, link, updates.

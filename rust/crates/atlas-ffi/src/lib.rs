@@ -36,7 +36,7 @@ impl From<atlas_rules::Said> for Said {
     }
 }
 
-/// Whether a message is the user's consent ([`atlas_rules::consent`]).
+/// Whether a message is the user's consent ([`atlas_rules::consent()`]).
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Consent {
     /// The user's own words give a yes and none of them says no.

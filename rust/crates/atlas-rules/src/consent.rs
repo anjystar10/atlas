@@ -15,7 +15,7 @@
 //! - "always", "every time" or "from now on" with a yes asks to stop asking for this kind of action.
 //!
 //! The regular expressions of the JavaScript original use lookahead, which the `regex` crate (linear time, no
-//! backtracking) deliberately lacks; the anchored word lists are matched by [`starts_with_word`] instead, in the same
+//! backtracking) deliberately lacks; the anchored word lists are matched by `starts_with_word` instead, in the same
 //! order a backtracking engine tries them, and the rest are lookahead-free and kept verbatim.
 
 use crate::js::{self, Word, starts_with_word};

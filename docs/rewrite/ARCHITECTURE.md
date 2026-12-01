@@ -455,11 +455,11 @@ lets drift through.
 | Fixtures as oracle | every case in `tools/*.json` through the Rust rule (`rust/crates/atlas-rules/tests/fixtures.rs`), reported all at once; the same files keep driving `desktop/test` and `app/src/test`, so three implementations agree | `rust.yml` (Linux, Windows), `check.yml` (Kotlin parity) |
 | Fixtures are current | CI regenerates the fixtures from the JS (`node desktop/test/make-*-fixtures.mjs`) and fails if they differ from the committed files: the oracle can't silently go stale | `rust.yml` |
 | Property tests | proptest: invariants that must hold for every input (consent: refusal-first messages are never a yes, nothing after the first line or inside quotes counts, `always` implies `yes`; sync: merge is order-independent and idempotent; crypto: decrypt(encrypt(x)) = x) | `cargo test` |
-| Differential tests | generated inputs through Rust and the PC's JS (node), outputs compared, until the JS is retired | `rust.yml` from phase 1 |
+| Differential tests | generated inputs through Rust and the PC's JS (node), outputs compared, until the JS is retired (consent today: 3 × 50,000 generated messages per run, no difference) | `rust.yml` |
 | Fuzzing | cargo-fuzz targets for everything that parses outside input: sync record JSON, `decrypt` (must fail, never panic, on any bytes), the SSE stream parser, plan and date parsers, Device Link messages | nightly job, corpus committed |
 | Miri | `atlas-rules`, `atlas-core` and the hand-written `unsafe` in `atlas-engines` (pure-Rust parts) | nightly job |
 | Lints | rustfmt, clippy "pedantic-lite" (pedantic minus the noisy lints, plus no `unwrap`, no `dbg!`, no `todo!`), `missing_docs`, `deny(unsafe_code)` outside the two FFI crates, all with `-D warnings` | `rust.yml` |
-| Benchmarks | criterion (`cargo bench -p atlas-rules` today: short messages and 24k-character adversarial lines, since the JS and Kotlin regexes go quadratic on some long lines), with budgets that fail CI when exceeded once stable | manual, then CI |
+| Benchmarks | criterion (`cargo bench -p atlas-rules`): consent takes ~1 µs per ordinary message, and 0.65 ms for 24,000 characters of "not ok", which takes crew.js 525 ms (its backtracking regexes go quadratic; the `regex` crate is linear by construction). Budgets that fail CI once the numbers are stable | manual, then CI |
 | Secret canary | planted secrets must not appear in any log, error or Debug output | `cargo test` from phase 2 |
 | On-device measurement | the deep rig's `dumpsys meminfo` per phase, plus cold start (`am start -W`), `dumpsys batterystats` and `procstats` for the `:hotword` process; Windows: the same probe on the laptop | `deep.yml` / manual |
 
