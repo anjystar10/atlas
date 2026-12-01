@@ -185,3 +185,19 @@ fn the_strongest_risk_decides_the_kind() {
         "purchase"
     );
 }
+
+#[test]
+fn money_words_fold_case_as_the_phone_does() {
+    // BrowserRules.kt runs on Android's regex, where IGNORE_CASE is Unicode-aware (developer.android.com, Pattern:
+    // "Case-insensitive matching is Unicode-aware on Android"): ſ is an s and the Kelvin sign a k there, so a page whose
+    // button says "Purchaſe" or "Boo\u{212A} now" still asks on the 0.11 phone. The Rust rule must not ask less.
+    assert!(b::risky(Some("Purcha\u{17F}e")));
+    assert!(b::risky(Some("\u{17F}end it")));
+    let s = |element_text: &str, url: &str| Signals { url: url.into(), element_text: element_text.into(), ..Signals::default() };
+    assert!(b::money_risk("browser_click", &s("Boo\u{212A} now", "https://shop.example/p")));
+    assert!(b::money_risk("browser_click", &s("PURCHA\u{17F}E", "https://shop.example/p")));
+    assert!(b::payment_page(&s("", "https://shop.example/\u{17F}ubscribe")));
+    // and plain words are unchanged
+    assert!(b::risky(Some("Buy now")) && !b::risky(Some("Read more")));
+    assert!(!b::money_risk("browser_click", &s("Next page", "https://shop.example/p")));
+}

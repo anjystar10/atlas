@@ -878,6 +878,16 @@ mod tests {
     }
 
     #[test]
+    fn ignore_case_with_u_folds_unicode_as_javascript_does() {
+        // node: /^ok$/iu.test("o\u212A") true, /^ok$/i false, /^\w+$/iu.test("ſ") true, /^[a-z]+$/iu.test("ſK") true,
+        // /^[^a-z]$/iu.test("K") false
+        assert!(test(&re(r"^ok$", "iu"), "o\u{212A}") && !test(&re(r"^ok$", "i"), "o\u{212A}"));
+        assert!(test(&re(r"^\w+$", "iu"), "\u{17F}"));
+        assert!(test(&re(r"^[a-z]+$", "iu"), "\u{17F}\u{212A}") && !test(&re(r"^[^a-z]$", "iu"), "\u{212A}"));
+        assert!(test(&re(r"^OK$", "iu"), "ok"));
+    }
+
+    #[test]
     fn ignore_case_folds_ascii_letters_only_as_javascript_does() {
         let s = re(r"\binstall\b", "i");
         assert!(test(&s, "INSTALL it") && !test(&s, "inſtall"), "the long s is not an s");
