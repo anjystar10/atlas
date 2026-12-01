@@ -34,9 +34,11 @@ export function saveState(quiet) {
   tState = setTimeout(() => host.write('state.json', JSON.stringify(db.state)), 250);
   if (!quiet) changed('state');
 }
+/** How much of the conversation is kept on disk (and drawn on screen). */
+export const CHAT_SAVED = 240;
 export function saveChat(quiet) {
   clearTimeout(tChat);
-  tChat = setTimeout(() => host.write('chat.json', JSON.stringify(db.chat.slice(-240))), 400);
+  tChat = setTimeout(() => host.write('chat.json', JSON.stringify(db.chat.slice(-CHAT_SAVED))), 400);
   if (!quiet) changed('chat');
 }
 export function savePrefs() { clearTimeout(tPrefs); tPrefs = setTimeout(() => host.write('prefs.json', JSON.stringify(db.prefs)), 150); changed('prefs'); }
@@ -143,6 +145,7 @@ export function takeDue(now = Date.now()) {
   }
   // a repeating one comes round again even if this one is never answered (before, only Done or Skip made the next)
   for (const t of rang) spawnNext(t, now);
-  if (due.length) saveState();
+  // missed ones too: kept as rung (so they aren't logged as missed again after a restart) and the Log shows it
+  if (rang.length) saveState();
   return due;
 }

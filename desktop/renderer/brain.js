@@ -170,7 +170,7 @@ function explain(service, code, body) {
 async function post(url, headers, body, service, timeout = 180000) {
   const r = await host.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), timeout });
   if (r.status === 0) throw new Failure(r.error === 'timed out' ? `${service} took too long to answer.` : `Couldn't reach ${service}${r.error ? ' (' + r.error + ')' : ''}.`, 0, true);
-  if (!r.ok) { const f = new Failure(explain(service, r.status, r.text || ''), r.status); f.retryAfterMs = retryHint(r.text, r.retryAfter); throw f; }
+  if (!r.ok) { const f = new Failure(explain(service, r.status, r.text || ''), r.status); f.retryAfterMs = retryHint(r.text, r.retryAfter); f.body = String(r.text || '').slice(0, 2000); throw f; }
   try { return JSON.parse(r.text); } catch { throw new Failure(`${service} sent back something unreadable.`); }
 }
 
@@ -181,7 +181,7 @@ export function session(p, key, history, user, media, tools = TOOLS) {
   const model = modelOf(p), base = baseOf(p);
   if (p.style === 'gemini') {
     const contents = history.map(([u, t]) => ({ role: u ? 'user' : 'model', parts: [{ text: t }] }));
-    contents.push({ role: 'user', parts: [...media.map((m) => (m.fileUri ? { file_data: { mime_type: m.mime, file_uri: m.fileUri } } : { inline_data: { mime_type: m.mime, data: m.base64 } })), { text: user }] });
+    contents.push(asked({ role: 'user', parts: [...media.map((m) => (m.fileUri ? { file_data: { mime_type: m.mime, file_uri: m.fileUri } } : { inline_data: { mime_type: m.mime, data: m.base64 } })), { text: user }] }));
     return {
       key, contents,
       async call(system) {
@@ -208,13 +208,29 @@ export function session(p, key, history, user, media, tools = TOOLS) {
   }
   if (p.style === 'anthropic') {
     const messages = history.map(([u, t]) => ({ role: u ? 'user' : 'assistant', content: t }));
-    messages.push({ role: 'user', content: media.length ? [...media.map((m) => ({ type: m.mime === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: m.mime, data: m.base64 } })), { type: 'text', text: user }] : user });
+    messages.push(asked({ role: 'user', content: media.length ? [...media.map((m) => ({ type: m.mime === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: m.mime, data: m.base64 } })), { type: 'text', text: user }] : user }));
     while (messages.length && messages[0].role !== 'user') messages.shift();
+    // Claude's own thinking comes back in its turns and is sent again as it came. Atlas's instructions change every step
+    // (the time, the brief, the Log), and a model with preserved thinking (Sonnet 5.5 and its family) may then refuse
+    // the earlier thinking with a 400 "bound to a different conversation". Leaving all of it out is allowed, so from
+    // then on this request sends Claude's turns without their thinking (the tool calls and words stay).
+    let unbound = false;
+    const bare = (m) => {
+      if (m.role !== 'assistant' || !Array.isArray(m.content)) return m;
+      const c = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
+      return c.length ? { ...m, content: c } : m;
+    };
     return {
       key, messages,
       async call(system) {
-        const r = await post(`${base}/messages`, { 'x-api-key': this.key, 'anthropic-version': '2023-06-01' },
-          { model, max_tokens: 4096, system, messages: trimScreens(messages), tools: tools.map((f) => ({ name: f.name, description: f.description, input_schema: params(f) })) }, 'Claude');
+        const ask = () => post(`${base}/messages`, { 'x-api-key': this.key, 'anthropic-version': '2023-06-01' },
+          { model, max_tokens: 4096, system, messages: trimScreens(unbound ? messages.map(bare) : messages), tools: tools.map((f) => ({ name: f.name, description: f.description, input_schema: params(f) })) }, 'Claude');
+        let r;
+        try { r = await ask(); }
+        catch (e) {
+          if (unbound || !(e instanceof Failure) || e.code !== 400 || !/different conversation/i.test(e.body || e.message)) throw e;
+          unbound = true; r = await ask();
+        }
         let text = ''; const calls = [];
         for (const b of r.content || []) { if (b.type === 'text') text += b.text; if (b.type === 'tool_use') calls.push({ name: b.name, args: b.input || {}, id: b.id }); }
         messages.push({ role: 'assistant', content: r.content || [] });
@@ -229,9 +245,9 @@ export function session(p, key, history, user, media, tools = TOOLS) {
   }
   // OpenAI-style: OpenAI, OpenRouter, Groq, DeepSeek, xAI, a local model, any compatible service
   const messages = history.map(([u, t]) => ({ role: u ? 'user' : 'assistant', content: t }));
-  messages.push({ role: 'user', content: media.length ? [{ type: 'text', text: user }, ...media.map((m) => (m.mime === 'application/pdf'
+  messages.push(asked({ role: 'user', content: media.length ? [{ type: 'text', text: user }, ...media.map((m) => (m.mime === 'application/pdf'
     ? { type: 'file', file: { filename: m.name || 'document.pdf', file_data: `data:application/pdf;base64,${m.base64}` } }
-    : { type: 'image_url', image_url: { url: `data:${m.mime};base64,${m.base64}` } }))] : user });
+    : { type: 'image_url', image_url: { url: `data:${m.mime};base64,${m.base64}` } }))] : user }));
   return {
     key, messages,
     async call(system) {
@@ -265,11 +281,14 @@ export function session(p, key, history, user, media, tools = TOOLS) {
   };
 }
 
+/** The message of this request itself, with the files the user attached: never trimmed, however many screenshots follow. */
+const ASKED = new WeakSet();
+const asked = (m) => { ASKED.add(m); return m; };
 /** Old screenshots and screen readings in a long task are dropped (only the latest two stay), so tasks stay within limits. */
 function trimScreens(list) {
   const isImg = (part) => part && (part.inline_data || part.type === 'image_url' || part.type === 'image');
   const idx = []; list.forEach((m, i) => { const c = m.parts || (Array.isArray(m.content) ? m.content : []); if (c.some((x) => isImg(x) || (x.type === 'tool_result' && Array.isArray(x.content) && x.content.some(isImg)))) idx.push(i); });
-  const old = new Set(idx.slice(0, -2).filter((i) => i !== 0 && i !== list.length - 1));
+  const old = new Set(idx.slice(0, -2).filter((i) => i !== 0 && i !== list.length - 1 && !ASKED.has(list[i])));
   if (!old.size) return list;
   return list.map((m, i) => {
     if (!old.has(i)) return m;
@@ -614,6 +633,8 @@ export async function send(text, { spoken = false, attachments = [] } = {}) {
       if (turn.text) { reply.text = plainReply(turn.text); changed('chat'); }
       const results = [];
       for (const c of turn.calls) {
+        // Stop pressed while an earlier call of this turn ran: the rest (a click, a message, a reminder) doesn't happen
+        if (mine !== convo.stopFlag) throw new Failure('Stopped.');
         convo.status = conn.label(c.name, c.args || {}) || projectLabel(c) || mail.label(c.name, c.args || {}) || (LABEL[c.name] || AWARE_LABEL[c.name] || (() => 'Working'))(c.args || {}); changed('chat');
         const r = await runTool(c);
         if (r.step) reply.steps.push(r.step);
@@ -638,7 +659,7 @@ export function stop() { convo.stopFlag++; convo.busy = false; convo.status = nu
 export class Switch extends Error { constructor(to, msg) { super(msg); this.to = to; } }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The key pool's rules (the same as the phone's KeyRouter):
-// - Persistent first: a failure that can pass (429 limit, busy server 500/502/503/504, timeout or dropped connection)
+// - Persistent first: a failure that can pass (429 limit, busy server 500/502/503/504 or Claude's 529, timeout or dropped connection)
 //   is retried on the SAME key up to RETRIES times before anything switches. A limit waits as long as the service
 //   asked (Gemini's retryDelay, "try again in 20s", a Retry-After header) when that's a minute or less; with no hint,
 //   5, 15 and 40 s, which covers a per-minute window. Busy servers and the network: 2, 5, 10 s.
@@ -681,7 +702,8 @@ export const WAIT_OUT = [30000, 60000];
 export const dontSwitch = () => !!pref('dont_switch', false);
 export function cause(f) {
   if ([401, 403, 402].includes(f.code) || (f.code === 400 && keyProblem(f.message))) return 'key';
-  if ([429, 500, 502, 503, 504].includes(f.code) || f.offline) return 'passing';
+  // 529: Claude's "overloaded" (Anthropic's own code for a busy service), like a 503
+  if ([429, 500, 502, 503, 504, 529].includes(f.code) || f.offline) return 'passing';
   return 'other';
 }
 
