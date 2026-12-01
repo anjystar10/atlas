@@ -17,7 +17,7 @@ import com.anjy.atlas.rust.userSaid as rustUserSaid
  */
 class RustCoreTest {
     private val fx: JSONObject by lazy {
-        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null && !File(dir, "tools/bots2-fixtures.json").exists()) dir = dir.parentFile
         JSONObject(File(dir!!, "tools/bots2-fixtures.json").readText())
     }

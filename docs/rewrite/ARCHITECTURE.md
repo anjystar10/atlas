@@ -159,8 +159,11 @@ kept, on every tick of a checkbox; reading anything means holding all of it in m
   latency and less of the user's data leaving the device. (intel +, priv +, resp +, res +)
 - Rejected: redb / fjall (pure-Rust key-value stores: no query language, no full-text search, far less mileage on
   Android); Room (Kotlin-only, so not shared with Windows); keeping JSON.
-- Secrets (API keys, broker keys, vault entries) are **not** in SQLite: they stay in Android Keystore-wrapped storage
-  and Windows DPAPI, exactly as today. The database is in app-private storage, which Android encrypts per user.
+- Secrets (API keys, broker keys, vault entries) are **not** in SQLite: they live in Android Keystore-wrapped storage
+  and Windows DPAPI (`safeStorage` today), as the phone's broker keys, connections, email and vault already do. The
+  phone's model key pool is the exception today (`keys_<service>` in plain app-private SharedPreferences, with backup
+  off); the rewrite moves it under the Keystore too. (priv +) The database itself is in app-private storage, which
+  Android encrypts per user.
 
 **Schema sketch** (phase 2 writes it as numbered migrations, each in a transaction):
 `records(kind, id, body JSON, updated_at, device, deleted, PRIMARY KEY(kind, id))`, `outbox(kind, id, at)` for
@@ -254,6 +257,10 @@ Phase 1 adds packaging (exact steps):
 4. ABIs: `arm64-v8a` always. `x86_64` only when built with `-Patlas.abis=arm64-v8a,x86_64` (the emulator jobs), so
    the user's APK doesn't grow and the emulator stops running ARM code through translation.
 5. Keep the unstripped `.so` as a CI artefact (not in the APK) for symbolicating native crashes.
+
+Today's cross-compile in `rust.yml` (runner NDK r30, API 33): `libatlas_ffi.so` is 1.6 MB for arm64-v8a with its
+symbol table still in (consent rule, regex engine, UniFFI runtime). That is the floor the APK grows by in phase 1;
+each later phase reports its own growth the same way.
 
 ### 3.3 How the Kotlin app calls the core
 
