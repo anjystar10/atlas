@@ -121,3 +121,22 @@ fn triggers_match_every_case() {
     }
     r.done("triggers");
 }
+
+#[test]
+fn next_run_survives_out_of_range_times() {
+    // botx.js nextRun, TZ=UTC, after = 2026-12-01 12:00Z. Out-of-range parts roll over as new Date() rolls them; a
+    // stored schedule beyond any calendar ("99999999:00", day -1e10) is never due (JS: a date thousands of years out,
+    // or 0) and must not panic (jiff's .hours()/.days() panic past their range)
+    let after = 1_796_126_400_000;
+    let z = Zone::utc();
+    let run = |s: Value| atlas_rules::schedule::next_run(Some(&s), after, &z);
+    assert_eq!(run(json!({ "kind": "daily", "time": "9:00" })), 1_796_202_000_000);
+    assert_eq!(run(json!({ "kind": "daily", "time": "1000:00" })), 1_799_683_200_000);
+    assert_eq!(run(json!({ "kind": "daily", "time": "-5:30" })), 1_796_153_400_000);
+    assert_eq!(run(json!({ "kind": "monthly", "day": -3, "time": "09:00" })), 1_798_448_400_000);
+    assert_eq!(run(json!({ "kind": "monthly", "day": -1e10, "time": "09:00" })), 0);
+    for time in ["99999999:00", "10:99999999999", "-99999999:00"] {
+        let t = run(json!({ "kind": "daily", "time": time }));
+        assert!(t == 0 || t > after + 1_000 * 365 * 86_400_000, "{time}: {t}");
+    }
+}
