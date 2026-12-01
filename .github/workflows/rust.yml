@@ -101,6 +101,12 @@ jobs:
             node --no-warnings crates/atlas-rules/tests/js/consent-cases.mjs 50000 "$seed" > "$RUNNER_TEMP/consent-$seed.jsonl"
             ATLAS_DIFF_CASES="$RUNNER_TEMP/consent-$seed.jsonl" cargo test -p atlas-rules --locked --test differential -- --nocapture
           done
+      - name: Differential test, consent on adversarial text (case mapping into ASCII, zero-width and bidi marks, long messages)
+        run: |
+          for seed in 20261202 11; do
+            node --no-warnings crates/atlas-rules/tests/js/consent-adversarial.mjs 20000 "$seed" > "$RUNNER_TEMP/consent-adv-$seed.jsonl"
+            ATLAS_DIFF_CASES="$RUNNER_TEMP/consent-adv-$seed.jsonl" cargo test -p atlas-rules --locked --test differential -- --nocapture
+          done
       - name: Differential test, every other rule through the PC's JavaScript and Rust (4 seeds and zones, ~210,000 cases)
         run: |
           for run in "America/New_York 20261201" "Africa/Lagos 7" "Europe/London 424242" "Australia/Lord_Howe 99"; do

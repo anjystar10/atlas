@@ -36,10 +36,14 @@ const pick = (a) => a[Math.floor(rnd() * a.length)];
 const maybe = (p, f) => (rnd() < p ? f() : undefined);
 const int = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
 const some = (a, n = 4) => Array.from({ length: int(0, n) }, () => pick(a));
-const text = (vocab, n = 8, marks = [' ', ' ', ', ', '. ', '\n', ': ', ' - ']) => Array.from({ length: int(0, n) }, () => pick(vocab) + pick(marks)).join('');
+const text = (vocab, n = 8, marks = [' ', ' ', ', ', '. ', '\n', ': ', ' - ']) => longer(Array.from({ length: int(0, n) }, () => pick(vocab) + pick(marks)).join(''));
 
 // odd characters every rule must treat as JavaScript does (non-ASCII case folding, whitespace, emoji, scripts)
-const ODD = ['ſ', 'K', 'İ', 'ß', 'é', 'É', '😀', '👍🏾', '\u00a0', '\ufeff', '\u2028', '\u0085', '\t', 'Ẹ', 'Σ', 'ı'];
+const ODD = ['ſ', 'K', '\u212A', 'İ', 'ß', 'ẞ', 'é', 'É', 'e\u0301', '😀', '👍🏾', '👨‍👩‍👧', '\u{1F1F3}\u{1F1EC}', '\u00a0', '\ufeff', '\u2028', '\u2029', '\u0085',
+  '\t', '\r\n', '\r', '\u000b', '\u001c', '\u3000', 'Ẹ', 'Σ', 'ı', 'ﬀ', 'ǅ', '\u200b', '\u200c', '\u200d', '\u2060', '\u00ad', '\u200e', '\u200f',
+  '\u202e', '\u2066', '\u061c', 'شكرا', 'כן', '١٢٣', '１２:３０', '\u{E0041}'];
+// one string in twelve is long: the same few words hundreds of times (clipping at a UTF-16 limit, quadratic paths)
+const longer = (t) => (rnd() < 1 / 12 ? (pick(['😀', 'é', '', 'x', '\u200d']) + t).repeat(int(30, 300)) : t);
 // no NaN or Infinity: JSON can't carry them, so both sides would see different inputs
 const num = () => pick([0, 1, -1, 0.5, 2.5, 3, 10, 49.99, 100, 1e3, 67000.15, '5', ' 42 ', '', 'abc', '--5', '0x10', null, undefined, 'NaN', '1e3', '-0', true, 'Infinity']);
 const loose = () => pick([undefined, null, '', 'x', 0, 1, true, false, [], {}, 'ok', ' a ', '😀']);
