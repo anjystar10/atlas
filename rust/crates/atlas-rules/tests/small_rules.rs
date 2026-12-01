@@ -221,3 +221,37 @@ fn awareness_picks_and_caps_like_both_apps() {
     assert!(c.trim_end_matches("\n…").lines().all(|l| l.starts_with("- line ")));
     assert_eq!(around::cap("short", 500), "short");
 }
+
+#[test]
+fn chunk_starts_is_linear_and_unchanged() {
+    // attachrules.js / AttachRules.kt verbatim: lastIndexOf('\n', next - 1) from each cut
+    fn reference(text: &str, size: usize) -> Vec<usize> {
+        let u: Vec<u16> = text.encode_utf16().collect();
+        let (mut out, mut at) = (vec![0], 0);
+        while size > 0 && at + size < u.len() {
+            let mut next = at + size;
+            if let Some(nl) = u[..next].iter().rposition(|&c| c == 10)
+                && nl + size / 8 > at + size
+            {
+                next = nl + 1;
+            }
+            out.push(next);
+            at = next;
+        }
+        out
+    }
+    let mut seed = 7u64;
+    for _ in 0..400 {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let n = (seed >> 33) as usize % 3000;
+        let text: String = (0..n).map(|i| ["a", "\n", "é", "😀", " "][((seed >> (i % 50)) as usize + i * 7) % 5]).collect();
+        for size in [1, 2, 7, 8, 9, 16, 100, 1000] {
+            assert_eq!(attach::chunk_starts(&text, size), reference(&text, size), "size {size}: {text:?}");
+        }
+    }
+    // text with no line breaks (minified JSON, base64): each cut looked back to the start, O(n²/size)
+    let flat = "x".repeat(2_000_000);
+    let t = std::time::Instant::now();
+    assert_eq!(attach::chunk_starts(&flat, 100).len(), 20_000);
+    assert!(t.elapsed() < std::time::Duration::from_secs(2), "{:?}", t.elapsed());
+}
