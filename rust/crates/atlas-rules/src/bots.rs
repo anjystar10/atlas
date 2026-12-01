@@ -1,7 +1,7 @@
 //! Bots v2: access, the standing bot record, budgets, open-ended plans and missions (docs/BOTS_V2.md).
 //!
 //! From `desktop/renderer/crew.js` and `Crew.kt` (cases: `tools/bots2-fixtures.json`; who may authorize is
-//! [`crate::consent`]). Bots and missions are plain JSON, saved and synced as they are: fields this version doesn't
+//! [`mod@crate::consent`]). Bots and missions are plain JSON, saved and synced as they are: fields this version doesn't
 //! know are kept.
 
 use crate::js::{self, Obj, js_re};
