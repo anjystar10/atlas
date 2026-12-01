@@ -2,6 +2,23 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+   "version": "0.11.5",
+   "versionCode": 26,
+   "date": "2026-12-01",
+   "released": true,
+   "notes": [
+    "Trading: every money path fails closed on both devices (stop entries, unprotected entries, unknown fills, Bybit TP/SL, LIVE limits); the stop switch keeps your stop-losses",
+    "Approvals: Approve All covers exactly what the card showed; a bot can't approve for itself; a stale Allow on the mini panel can't send a yes to nothing",
+    "Hey Atlas: works on a locked phone (opens the sheet); Back closes the panel at once; the panel doesn't close while you're reading; replies show formatting",
+    "Orb: can't get lost off screen; stops with the screen off; recovers after a revoked overlay, a lost graphics context or a restart on Android 15",
+    "Chat: a streaming reply no longer redraws the whole chat; prices and version numbers aren't mistaken for times; Stop stops the offline model and the rest of a turn",
+    "Keys: Claude 529 and OpenRouter 408 are retried; Gemini's daily limit rests the key until it really resets",
+    "Phone: your draft and attachments survive Android closing Atlas; saved chats survive a damaged index; permission rows open Settings when Android stops asking",
+    "PC: Start With Windows shows its real state; adding an MCP connection asks the right question; Claude tool steps no longer fail; chimes don't leave audio running"
+   ],
+   "abilities": []
+  },
+  {
    "version": "0.11.4",
    "versionCode": 25,
    "date": "2026-11-25",
