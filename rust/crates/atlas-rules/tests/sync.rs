@@ -124,3 +124,21 @@ fn sync_plan_matches_every_case() {
     }
     r.done("sync plan");
 }
+
+#[test]
+fn deep_or_lenient_json_text_is_not_json() {
+    // a synced record nested thousands deep must not overflow the stack (an abort no one can catch; JSON.parse takes
+    // it): on a 1 MB thread, like the phone's, the parser gives up with None
+    let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+    let r = std::thread::Builder::new().stack_size(1 << 20).spawn(move || s::canonical_text(&deep)).unwrap().join();
+    assert_eq!(r.ok(), Some(None));
+    let ok = format!("{}1{}", "[".repeat(100), "]".repeat(100));
+    assert!(s::canonical_text(&ok).is_some(), "ordinary nesting still reads");
+    // numbers JSON.parse rejects
+    for t in ["+5", "01", "1.", ".5", "-", "1e", "1e+", "-01", "[01]", "{\"a\":+1}"] {
+        assert_eq!(s::canonical_text(t), None, "{t:?} is not JSON");
+    }
+    for t in ["0", "-0", "1.5", "1e5", "-2.5E-3", "[10,0.1]"] {
+        assert!(s::canonical_text(t).is_some(), "{t:?} is JSON");
+    }
+}
