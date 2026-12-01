@@ -181,3 +181,13 @@ fn autonomy_matches_every_case() {
     }
     r.done("autonomy");
 }
+
+#[test]
+fn times_and_counts_out_of_range_do_not_wrap() {
+    // autonomy.js: now - askedAt > ttl in doubles, so a nonsense askedAt is long expired; in i64 the subtraction
+    // overflowed (a panic in debug, "not expired" in release, where the approval then stayed answerable)
+    assert!(a::expired(i64::MIN, 1_700_000_000_000, "bot"));
+    assert!(a::expired(i64::MIN + 1, 0, "chat"));
+    assert!(!a::expired(1, i64::MIN, "bot"));
+    assert_eq!(a::after_approval(i64::MAX, &[], "message_send"), (i64::MAX, true));
+}
