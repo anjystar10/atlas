@@ -1,0 +1,13 @@
+[package]
+name = "atlas-engines"
+description = "Atlas engines: the only C++ in Atlas, bound from Rust: llama.cpp (local model) and sherpa-onnx (wake word, VAD, speech)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

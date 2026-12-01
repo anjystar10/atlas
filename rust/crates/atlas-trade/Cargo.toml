@@ -1,0 +1,15 @@
+[package]
+name = "atlas-trade"
+description = "Atlas trading: Bybit V5 and ProjectX clients under the shared trade rules (demo and LIVE limits)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+atlas-rules.workspace = true
+
+[lints]
+workspace = true

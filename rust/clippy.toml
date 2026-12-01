@@ -1,0 +1,4 @@
+# tests may unwrap: a failing test should stop loudly, and that is what unwrap does
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true

@@ -1,0 +1,23 @@
+[package]
+name = "atlas-rules"
+description = "Atlas's shared rules (consent, autonomy, triggers, threads, sync plan, trade rules, dates, …): one implementation, proven against tools/*.json."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "rules"
+harness = false
+
+[lints]
+workspace = true
