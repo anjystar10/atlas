@@ -263,10 +263,17 @@ mod trade_safety {
         }
     }
 
-    /// traderules.js `known`: present, not "", and a finite `Number(x)`.
+    /// traderules.js `known`: present, not "", and a finite `Number(x)` (which also reads 0x/0o/0b literals).
     fn known(v: &Value) -> bool {
-        v.as_f64().is_some_and(f64::is_finite)
-            || v.as_str().is_some_and(|s| !s.trim().is_empty() && s.trim().parse::<f64>().is_ok_and(f64::is_finite))
+        let number = |s: &str| {
+            for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
+                if let Some(d) = s.strip_prefix(prefix) {
+                    return !d.is_empty() && d.chars().all(|c| c.is_digit(radix));
+                }
+            }
+            s.parse::<f64>().is_ok_and(f64::is_finite)
+        };
+        v.as_f64().is_some_and(f64::is_finite) || v.as_str().is_some_and(|s| !s.trim().is_empty() && number(s.trim()))
     }
 
     #[test]
