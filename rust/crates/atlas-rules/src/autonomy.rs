@@ -456,7 +456,7 @@ pub fn grant_text(g: &Grant, bot_name: &dyn Fn(&str) -> String) -> String {
 /// After the user approves a kind: the new count, and whether to offer "Always allow this?" now (once per kind,
 /// after [`SUGGEST_AFTER`] approvals, never for high or free kinds).
 pub fn after_approval(count_before: i64, suggested: &[String], kind: &str) -> (i64, bool) {
-    let n = count_before + 1;
+    let n = count_before.saturating_add(1);
     (n, n >= SUGGEST_AFTER && tier_of(kind) == "medium" && !suggested.iter().any(|s| s == kind))
 }
 
@@ -496,7 +496,8 @@ pub fn ask_ttl_ms(where_: &str) -> i64 {
 
 /// Is a waiting approval too old to act on?
 pub fn expired(asked_at: i64, now: i64, where_: &str) -> bool {
-    asked_at != 0 && now - asked_at > ask_ttl_ms(where_)
+    // saturating: JavaScript subtracts doubles, so a nonsense time is long expired rather than wrapping round to "fresh"
+    asked_at != 0 && now.saturating_sub(asked_at) > ask_ttl_ms(where_)
 }
 
 /// Who may change autonomy: the user's tap in Me, or their own message (`consent_yes`) to make Atlas bolder; a
