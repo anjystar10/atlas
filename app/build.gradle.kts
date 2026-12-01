@@ -3,6 +3,11 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.android)
 }
 
+// >>> rust core: the ABIs the APK carries. arm64-v8a always (the user's phone); CI's emulator jobs add x86_64 with
+// -Patlas.abis=arm64-v8a,x86_64 so the emulator runs the core natively instead of through ARM translation.
+val atlasAbis: List<String> = (project.findProperty("atlas.abis") as String?)
+    ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: listOf("arm64-v8a")
+
 android {
     namespace = "com.anjy.atlas"
     compileSdk = 36
@@ -14,7 +19,7 @@ android {
         versionCode = 25
         versionName = "0.11.4"
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += atlasAbis
         }
     }
 
@@ -62,25 +67,28 @@ android.sourceSets.getByName("main").assets.srcDir(changelogAssets)
 tasks.named("preBuild") { dependsOn(copyChangelog) }
 tasks.matching { it.name.endsWith("Assets") && it.name != "copyChangelog" }.configureEach { dependsOn(copyChangelog) }
 
-// >>> rust core (docs/rewrite/ARCHITECTURE.md, section 3.2). Phase 0: the Rust core is built for this computer and its
-// generated Kotlin bindings join the unit tests only, so RustCoreTest runs every consent case through Rust and Crew.kt
-// side by side. Nothing here reaches the APK: no task of an app build depends on these (packaging the .so with
-// cargo-ndk is phase 1). Needs cargo on the PATH for unit tests; rust/rust-toolchain.toml pins the compiler.
+// >>> rust core (docs/rewrite/ARCHITECTURE.md, section 3.2). The app calls the shared rules in Rust (RustCore.kt): the
+// core is built for the phone with cargo-ndk into build/rustJniLibs (libatlas_ffi.so, which the APK packages and AGP
+// strips), and its Kotlin bindings (package com.anjy.atlas.rust) are generated from a host build of the same crate.
+// The unit tests load that host build instead (UniFFI's library override). Needs cargo on the PATH; building the APK
+// also needs cargo-ndk and the Android Rust targets (build.yml installs them). rust/rust-toolchain.toml pins Rust.
 val rustDir = rootProject.file("rust")
 val rustExe = if (System.getProperty("os.name").startsWith("Windows")) ".exe" else ""
 val rustHostLib = rustDir.resolve("target/debug/" + System.mapLibraryName("atlas_ffi"))
 val uniffiKotlinDir = layout.buildDirectory.dir("generated/uniffi/kotlin")
+val rustJniDir = layout.buildDirectory.dir("rustJniLibs")
+val rustSources = fileTree(rustDir) { include("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"); exclude("target/**") }
 val rustHostBuild by tasks.registering(Exec::class) {
     group = "rust"
     description = "Builds the Rust core (atlas-ffi) and its Kotlin generator for this computer."
     workingDir = rustDir
     commandLine("cargo", "build", "--locked", "-p", "atlas-ffi", "--features", "bindgen")
-    inputs.files(fileTree(rustDir) { include("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"); exclude("target/**") })
+    inputs.files(rustSources)
     outputs.file(rustHostLib)
 }
 val uniffiKotlin by tasks.registering(Exec::class) {
     group = "rust"
-    description = "Generates the Kotlin bindings of the Rust core (package com.anjy.atlas.rust) for the unit tests."
+    description = "Generates the Kotlin bindings of the Rust core (package com.anjy.atlas.rust)."
     dependsOn(rustHostBuild)
     val out = uniffiKotlinDir.get().asFile
     workingDir = rustDir
@@ -89,8 +97,23 @@ val uniffiKotlin by tasks.registering(Exec::class) {
     inputs.file(rustHostLib)
     outputs.dir(out)
 }
-android.sourceSets.getByName("test").java.srcDir(uniffiKotlinDir)
-tasks.matching { it.name.endsWith("UnitTestKotlin") }.configureEach { dependsOn(uniffiKotlin) }
+val cargoNdk by tasks.registering(Exec::class) {
+    group = "rust"
+    description = "Builds libatlas_ffi.so for the APK's ABIs with cargo-ndk (release, then stripped by AGP when packaged)."
+    val out = rustJniDir.get().asFile
+    workingDir = rustDir
+    commandLine(listOf("cargo", "ndk") + atlasAbis.flatMap { listOf("-t", it) } +
+        listOf("-P", "33", "-o", out.path, "build", "--release", "--locked", "-p", "atlas-ffi"))
+    // the same NDK the rest of the app builds with, unless the environment already names one
+    doFirst { if (System.getenv("ANDROID_NDK_HOME").isNullOrEmpty()) environment("ANDROID_NDK_HOME", android.ndkDirectory.path) }
+    inputs.files(rustSources)
+    inputs.property("abis", atlasAbis)
+    outputs.dir(out)
+}
+android.sourceSets.getByName("main").java.srcDir(uniffiKotlinDir)
+android.sourceSets.getByName("main").jniLibs.srcDir(rustJniDir)
+tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(uniffiKotlin) }
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(cargoNdk) }
 tasks.withType<Test>().configureEach {
     dependsOn(rustHostBuild)
     // the generated bindings load the library from here (UniFFI's override), not from the APK's jniLibs

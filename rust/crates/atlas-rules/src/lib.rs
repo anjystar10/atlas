@@ -57,6 +57,7 @@ pub mod bot_files;
 pub mod bots;
 pub mod browser;
 pub mod consent;
+pub mod dispatch;
 mod js;
 pub mod link;
 pub mod mail;

@@ -11,7 +11,9 @@
 //! - Strings and records in, records out. Record bodies whose shape belongs to the data (bots, missions, sync
 //!   records) cross as JSON text so fields this version doesn't know survive the round trip.
 //!
-//! Phase 0 exports the consent rule only, as the template for every later export.
+//! Phase 1 exports every shared rule: consent and userSaid as typed functions (they gate approvals and run on every
+//! message), everything else through one JSON entry point, [`rules_call`], shaped as the PC's JavaScript takes and
+//! returns it (`atlas_rules::dispatch`), so the phone's path is the one the differential test proves.
 
 // UniFFI's scaffolding macros expand to the `extern "C"` functions JNA calls; that is this crate's whole purpose.
 #![allow(unsafe_code)]
@@ -58,6 +60,29 @@ pub fn consent(text: &str) -> Consent {
 #[uniffi::export]
 pub fn user_said(text: &str) -> Option<Said> {
     atlas_rules::user_said(text).map(Said::from)
+}
+
+/// Why a rule call failed: an unknown rule, or arguments that aren't JSON. The app then uses its Kotlin copy.
+#[derive(Debug, uniffi::Error)]
+#[uniffi(flat_error)]
+pub enum RuleError {
+    /// The rule isn't in this version of the core, or its arguments couldn't be read.
+    Failed(String),
+}
+
+impl std::fmt::Display for RuleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RuleError::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+/// Runs one shared rule: `rule` names it ("trade.check", "triggers.clean", "when.resolveAny"…), `args_json` is a JSON
+/// object of its arguments, and the answer is JSON (see `atlas_rules::dispatch`).
+#[uniffi::export]
+pub fn rules_call(rule: &str, args_json: &str) -> Result<String, RuleError> {
+    atlas_rules::dispatch::call_json(rule, args_json).map_err(RuleError::Failed)
 }
 
 /// The core's version, for the app's "About" and bug reports.

@@ -1,5 +1,8 @@
 package com.anjy.atlas
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /**
  * Atlas autonomy: when Atlas acts on its own and when it asks. Pure (no Android, no JSON, no clock) and held to the
  * PC's answers (desktop/renderer/autonomy.js) by tools/autonomy-fixtures.json — see AutonomyTest.
@@ -82,7 +85,12 @@ object AutonomyRules {
               val money: Boolean = false, val what: String = "")
 
     /** The kind of an action from the tool, its arguments ([args]: name → text) and what it says. Same as the PC. */
-    fun kindFor(tool: String?, args: Map<String, String> = emptyMap(), category: String? = null, ctx: Ctx = Ctx()): String {
+    fun kindFor(tool: String?, args: Map<String, String> = emptyMap(), category: String? = null, ctx: Ctx = Ctx()): String =
+        RustCore.rule("autonomy.kindFor", RustCore.args("tool" to tool, "args" to JSONObject(args), "category" to category, "ctx" to JSONObject()
+            .put("known", RustCore.jsonList(ctx.known)).put("replyThread", ctx.replyThread).put("to", ctx.to ?: JSONObject.NULL)
+            .put("live", ctx.live).put("money", ctx.money).put("what", ctx.what)), { RustCore.str(it)!! }) { kindForKt(tool, args, category, ctx) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun kindForKt(tool: String?, args: Map<String, String> = emptyMap(), category: String? = null, ctx: Ctx = Ctx()): String {
         when (tool) {
             "email_send" -> return if (ctx.replyThread) "message_reply" else if (allKnown(recipientsIn(ctx.to?.takeIf { it.isNotEmpty() } ?: args["to"]), ctx.known)) "message_send" else "message_new"
             "send_sms" -> return if (allKnown(recipientsIn(args["to"]), ctx.known)) "message_send" else "message_new"
@@ -136,7 +144,26 @@ object AutonomyRules {
         p?.grants?.firstOrNull { grantCovers(it, kind, botId, missionId, day) }
 
     /** What to do with one action: go (just do it), undo (do it after [UNDO_MS] unless Undo is tapped), ask, or deny. Same as the PC. */
-    fun decide(p: Policy?, kind: String, mustAsk: Boolean = false, botId: String? = null, missionId: String? = null, day: String? = null, planKinds: List<String>? = null): Decision {
+    /** The policy as the core reads it (autonomy.js's shape). */
+    fun policyJson(p: Policy?): Any = if (p == null) JSONObject.NULL else JSONObject().put("level", p.level ?: JSONObject.NULL)
+        .put("botLevels", JSONObject(p.botLevels)).put("modes", JSONObject(p.modes))
+        .put("grants", JSONArray().also { a -> p.grants.forEach { a.put(grantJson(it)) } })
+        .put("recipients", RustCore.jsonList(p.recipients)).put("suggested", RustCore.jsonList(p.suggested))
+    fun grantJson(g: Grant): JSONObject = JSONObject().put("kind", g.kind).put("scope", g.scope).put("at", g.at).also { o ->
+        g.day?.let { o.put("day", it) }; g.botId?.let { o.put("botId", it) }; g.missionId?.let { o.put("missionId", it) }
+    }
+    private fun grantOf(o: JSONObject) = Grant(o.optString("kind"), o.optString("scope"), o.optString("botId").ifEmpty { null },
+        o.optString("missionId").ifEmpty { null }, o.optString("day").ifEmpty { null }, o.optLong("at"))
+
+    fun decide(p: Policy?, kind: String, mustAsk: Boolean = false, botId: String? = null, missionId: String? = null, day: String? = null, planKinds: List<String>? = null): Decision =
+        RustCore.rule("autonomy.decide", RustCore.args("policy" to policyJson(p), "kind" to kind, "where" to JSONObject().put("mustAsk", mustAsk)
+            .put("botId", botId ?: JSONObject.NULL).put("missionId", missionId ?: JSONObject.NULL).put("day", day ?: JSONObject.NULL)
+            .put("planKinds", planKinds?.let { RustCore.jsonList(it) } ?: JSONObject.NULL)),
+            { JSONObject(it).let { o -> Decision(o.getString("act"), o.getString("tier"), o.getString("kind"), o.getString("why")) } }) {
+            decideKt(p, kind, mustAsk, botId, missionId, day, planKinds)
+        }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun decideKt(p: Policy?, kind: String, mustAsk: Boolean = false, botId: String? = null, missionId: String? = null, day: String? = null, planKinds: List<String>? = null): Decision {
         val k = if (KINDS.containsKey(kind)) kind else "other"
         val tier = if (mustAsk) "high" else tierOf(k)
         val cat = KIND_CATEGORY[k]
@@ -165,7 +192,13 @@ object AutonomyRules {
     }
 
     /** A new grant (or the reason it can't be made). High kinds can't be granted. */
-    fun makeGrant(kind: String, scope: String, botId: String? = null, missionId: String? = null, day: String? = null, at: Long = 0): Pair<Grant?, String?> {
+    fun makeGrant(kind: String, scope: String, botId: String? = null, missionId: String? = null, day: String? = null, at: Long = 0): Pair<Grant?, String?> =
+        RustCore.rule("autonomy.makeGrant", RustCore.args("kind" to kind, "scope" to scope, "botId" to botId, "missionId" to missionId, "day" to day, "at" to at),
+            { JSONObject(it).let { o -> if (o.has("grant")) grantOf(o.getJSONObject("grant")) to null else null to o.getString("error") } }) {
+            makeGrantKt(kind, scope, botId, missionId, day, at)
+        }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun makeGrantKt(kind: String, scope: String, botId: String? = null, missionId: String? = null, day: String? = null, at: Long = 0): Pair<Grant?, String?> {
         if (!KINDS.containsKey(kind)) return null to "unknown kind"
         if (tierOf(kind) == "high") return null to "“${kindLabel(kind)}” always asks; it can't be allowed in advance."
         if (tierOf(kind) == "free") return null to "That never needs an OK."
@@ -213,7 +246,11 @@ object AutonomyRules {
     }
 
     /** Making Atlas ask LESS from chat needs the user's own message to say so; a tap in Me always may; more careful always may. */
-    fun canChangeLevel(from: String, to: String, byTap: Boolean = false, consentYes: Boolean = false): Pair<Boolean, String?> {
+    fun canChangeLevel(from: String, to: String, byTap: Boolean = false, consentYes: Boolean = false): Pair<Boolean, String?> =
+        RustCore.rule("autonomy.canChangeLevel", RustCore.args("from" to from, "to" to to, "byTap" to byTap, "consentYes" to consentYes),
+            { JSONObject(it).let { o -> o.getBoolean("ok") to (if (o.has("why")) o.getString("why") else null) } }) { canChangeLevelKt(from, to, byTap, consentYes) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun canChangeLevelKt(from: String, to: String, byTap: Boolean = false, consentYes: Boolean = false): Pair<Boolean, String?> {
         if (to !in LEVELS) return false to "unknown level"
         if (byTap || rank(to) <= rank(from)) return true to null
         return if (consentYes) true to null else false to "only the user's own words can make Atlas ask less"

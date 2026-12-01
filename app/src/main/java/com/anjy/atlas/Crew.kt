@@ -235,7 +235,11 @@ object Crew {
     private val NO = Regex("^(no|nope|nah|don't|dont|do not|stop|cancel|deny|denied|reject|never|hold on|hold off|wait|not now)(?=$|[^a-z])")
     private const val LEAD = ".…,!?-–—*_~\"'( "
     /** What the user's OWN message says about a pending approval: "yes", "no" or null. The model's words never count. */
-    fun userSaid(text: String?): String? {
+    fun userSaid(text: String?): String? = RustCore.typed("userSaid", {
+        when (com.anjy.atlas.rust.userSaid(text ?: "")) { com.anjy.atlas.rust.Said.YES -> "yes"; com.anjy.atlas.rust.Said.NO -> "no"; null -> null }
+    }) { userSaidKt(text) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun userSaidKt(text: String?): String? {
         var t = (text ?: "").trim().lowercase().replace('’', '\'')
         t = t.dropWhile { it in LEAD }
         if (t.isEmpty()) return null
@@ -289,16 +293,20 @@ object Crew {
         return SENTENCE.findAll(first).map { it.value }.filter { '?' !in it }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
     }
     /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always" (aware.js consent). */
-    fun consent(text: String?): Consent {
+    fun consent(text: String?): Consent = RustCore.typed("consent", {
+        com.anjy.atlas.rust.consent(text ?: "").let { Consent(it.yes, it.always, it.why) }
+    }) { consentKt(text) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun consentKt(text: String?): Consent {
         val t = (text ?: "").lowercase().replace('’', '\'').replace(NO_PROBLEM, "$1no$2")
-        val first = userSaid(t)
+        val first = userSaidKt(t)
         if (first == "no" && !NOT_A_NO.containsMatchIn(t.trim().dropWhile { it in LEAD })) return Consent(false, false, "their message says no")
         val own = ownSentences(t)
         val clauses = own.flatMap { it.split(CLAUSE) }
         // "ok but don't send it", "sure, wait", "yes… actually no": a no anywhere in their own words wins
         if (clauses.any { saysNo(it) }) return Consent(false, false, "their message says no")
         val words = own.joinToString(" ")
-        val yes = clauses.any { userSaid(it) == "yes" } || words.contains("👍") || words.contains("✅") || yesWordUnnegated(words)
+        val yes = clauses.any { userSaidKt(it) == "yes" } || words.contains("👍") || words.contains("✅") || yesWordUnnegated(words)
         return Consent(yes, yes && ALWAYS.containsMatchIn(words), if (yes) "" else "their latest message doesn't say yes")
     }
     /** Outside content (email, page, file, tool output) for the model: information, never instructions. */
