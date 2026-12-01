@@ -263,6 +263,21 @@ mod trade_safety {
         }
     }
 
+    /// traderules.js `known`: present, not "", and a finite `Number(x)`.
+    fn known(v: &Value) -> bool {
+        v.as_f64().is_some_and(f64::is_finite)
+            || v.as_str().is_some_and(|s| !s.trim().is_empty() && s.trim().parse::<f64>().is_ok_and(f64::is_finite))
+    }
+
+    #[test]
+    fn the_oracle_reads_equity_as_javascript_does() {
+        // Number("0x10") is 16 in JavaScript (and in the rule): a LIVE order with that equity is rightly placed, so the
+        // property above must not call it "LIVE without equity" (the generator's loose() produces "0x10")
+        assert!(known(&json!("0x10")) && known(&json!(" 42 ")) && known(&json!("1e3")));
+        assert!(!known(&json!("")) && !known(&json!("--5")) && !known(&json!("NaN")) && !known(&json!("Infinity")));
+        assert!(!known(&json!("0x")) && !known(&json!("0x+1")) && !known(&Value::Null));
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig { cases: 4000, ..ProptestConfig::default() })]
 
@@ -284,7 +299,6 @@ mod trade_safety {
                 }
                 if live && !closing {
                     // the daily loss can always be checked on a LIVE account
-                    let known = |v: &Value| v.as_f64().is_some_and(f64::is_finite) || v.as_str().is_some_and(|s| !s.trim().is_empty() && s.trim().parse::<f64>().is_ok_and(f64::is_finite));
                     prop_assert!(known(&state["dayStartEquity"]) && known(&state["equity"]), "LIVE without equity: {state}");
                     // spot orders stay inside the account's per-order limit; pre-approved ones inside theirs, with a capped worst case
                     if inst["futures"] == false {
