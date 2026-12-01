@@ -19,9 +19,11 @@
 //! | [`trade`] | `traderules.js` / `TradeRules.kt` | `tools/trade-fixtures.json` |
 //! | [`when`] | `when.js` / `core/When.kt`, `nextOcc` (store.js / `core/Engine.kt`) | `tools/accuracy-fixtures.json` |
 //! | [`plain`] | `plain.js` / `Plain.kt` | `tools/accuracy-fixtures.json` (`plain`) |
+//! | [`bots`] | `crew.js` / `Crew.kt` (access, budgets, plans, missions, dry runs) | `tools/bots2-fixtures.json` |
+//! | [`sync`] | `sync.js`, `keyshare.js` / `SyncPlan.kt`, `KeyShare.kt` | `tools/sync-fixtures.json` |
 //!
-//! Still to port (phase 1): the rest of Bots v2 (access, budgets, plans, missions, templates), sync plan, UI shape,
-//! attachments, mail text, link, updates, around/awareness, browser, bot files, projects.
+//! Still to port (phase 1): templates, UI shape, attachments, mail text, link, updates, around/awareness, browser,
+//! bot files, projects.
 //!
 //! Where JavaScript, Kotlin and Rust disagree about a string operation (whitespace, lowercasing), the rules follow
 //! JavaScript, the fixtures' source (see the `js` module).
@@ -42,10 +44,12 @@
 
 pub mod approvals;
 pub mod autonomy;
+pub mod bots;
 pub mod consent;
 mod js;
 pub mod plain;
 pub mod schedule;
+pub mod sync;
 pub mod threads;
 pub mod trade;
 pub mod triggers;

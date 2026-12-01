@@ -494,6 +494,7 @@ pub(crate) fn translate(src: &str, flags: &str, fancy: bool) -> String {
                 in_class = false;
                 out.push(']');
             }
+            ']' => out.push_str(r"\]"),
             '[' | '&' | '~' if in_class => {
                 out.push('\\');
                 out.push(c);

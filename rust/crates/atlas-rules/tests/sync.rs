@@ -1,0 +1,126 @@
+//! `tools/sync-fixtures.json` through the Rust sync plan: stamping (edits and tombstones), conflicts, the pull
+//! position, batching, problems, the shared profile and the untouched-profile rule, record fingerprints, and
+//! "Share My AI Keys".
+
+#![allow(missing_docs, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+
+mod common;
+use atlas_rules::sync::{self as s, Local};
+use common::{Report, cases, fixture, strs};
+use serde_json::{Map, Value, json};
+
+fn obj(v: &Value) -> Map<String, Value> {
+    v.as_object().cloned().unwrap_or_default()
+}
+
+#[test]
+fn sync_plan_matches_every_case() {
+    let fx = fixture("sync-fixtures.json");
+    let mut r = Report::default();
+    for c in cases(&fx, "stamp") {
+        let mut sent = obj(&c["sent"]);
+        let mut dirty = obj(&c["dirty"]);
+        let local: Vec<(String, Local)> = obj(&c["local"])
+            .iter()
+            .map(|(k, l)| {
+                (k.clone(), Local { fp: l["fp"].as_str().unwrap().into(), own_time: l["ownTime"].as_f64().unwrap() })
+            })
+            .collect();
+        let gone: Vec<(String, f64)> =
+            obj(&c["gone"]).iter().map(|(k, at)| (k.clone(), at.as_f64().unwrap())).collect();
+        s::stamp(
+            &mut sent,
+            &mut dirty,
+            &local,
+            &gone,
+            c["now"].as_f64().unwrap(),
+            c["first"].as_bool().unwrap(),
+            &strs(&c["skip"]),
+            &strs(&c["extraImplicit"]),
+        );
+        r.eq(&format!("stamp sent: {}", c["name"]), &c["expectSent"], &Value::Object(sent));
+        r.eq(&format!("stamp dirty: {}", c["name"]), &c["expectDirty"], &Value::Object(dirty));
+    }
+    for c in cases(&fx, "mineWins") {
+        let got = s::mine_wins(
+            c["myAt"].as_f64().unwrap(),
+            c["me"].as_str().unwrap(),
+            c["theirAt"].as_f64().unwrap(),
+            c["theirDevice"].as_str().unwrap(),
+        );
+        r.eq(&format!("mineWins {c}"), &c["wins"], &json!(got));
+    }
+    for c in cases(&fx, "advance") {
+        let recent: Vec<(f64, f64)> =
+            c["recent"].as_array().unwrap().iter().map(|p| (p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect();
+        let (cur, keep) = s::advance(c["cursor"].as_f64().unwrap(), &recent, c["now"].as_f64().unwrap());
+        r.eq(&format!("advance cursor: {}", c["name"]), &c["expectCursor"], &json!(cur));
+        r.eq(
+            &format!("advance recent: {}", c["name"]),
+            &c["expectRecent"],
+            &json!(keep.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()),
+        );
+    }
+    for c in cases(&fx, "alreadyTaken") {
+        r.eq(
+            &format!("alreadyTaken {c}"),
+            &c["want"],
+            &json!(s::already_taken(c["seen"].as_f64().unwrap(), c["rev"].as_f64().unwrap())),
+        );
+    }
+    for c in cases(&fx, "batches") {
+        let sizes: Vec<usize> = c["sizes"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as usize).collect();
+        r.eq(&format!("batches {}", c["name"]), &c["expect"], &json!(s::batches(&sizes)));
+    }
+    for c in cases(&fx, "problem") {
+        let p = s::problem(c["status"].as_i64().unwrap(), c["body"].as_str().unwrap());
+        r.eq(
+            &format!("problem {} {}", c["status"], c["body"]),
+            &c["expect"],
+            &json!({ "kind": p.kind, "text": p.text, "fix": p.fix }),
+        );
+    }
+    for c in cases(&fx, "profileOf") {
+        r.eq(&format!("profileOf {}", c["settings"]), &c["expect"], &s::profile_of(&c["settings"]));
+    }
+    for c in cases(&fx, "profileFields") {
+        r.eq(&format!("profileFields {}", c["rec"]), &c["expect"], &s::profile_fields(&c["rec"]));
+    }
+    for c in cases(&fx, "presenceDue") {
+        r.eq(
+            &format!("presenceDue {c}"),
+            &c["want"],
+            &json!(s::presence_due(c["last"].as_f64().unwrap(), c["now"].as_f64().unwrap())),
+        );
+    }
+    for c in cases(&fx, "untouchedProfile") {
+        r.eq(&format!("untouchedProfile {}", c["name"]), &c["want"], &json!(s::untouched_profile(&c["profile"])));
+    }
+    for c in cases(&fx, "canonical") {
+        let canon = s::canonical_text(c["json"].as_str().unwrap());
+        r.eq(&format!("canonical {}", c["json"]), &c["canonical"], &json!(canon));
+        r.eq(&format!("sha1 {}", c["json"]), &c["sha1"], &json!(canon.map(|t| s::fingerprint(&t))));
+        // the same answer from a parsed record, when it can be parsed (Rust strings can't hold a lone surrogate)
+        if let Ok(v) = serde_json::from_str::<Value>(c["json"].as_str().unwrap()) {
+            r.eq(&format!("canonical(value) {}", c["json"]), &c["canonical"], &json!(s::canonical(&v)));
+        }
+    }
+    let ks = &fx["keyshare"];
+    for c in cases(ks, "fingerprints") {
+        r.eq(&format!("fingerprint {}", c[0]), &c[1], &json!(s::key_fingerprint(c[0].as_str().unwrap())));
+    }
+    for c in cases(ks, "merge") {
+        r.eq(&format!("keys merge {}", c["name"]), &c["expect"], &s::keys_merge(&c["a"], &c["b"]));
+    }
+    for c in cases(ks, "present") {
+        r.eq(&format!("keys present {}", c["name"]), &c["expect"], &json!(s::keys_present(&c["rec"])));
+    }
+    for c in cases(ks, "observe") {
+        r.eq(
+            &format!("keys observe {}", c["name"]),
+            &c["expect"],
+            &s::keys_observe(&c["rec"], &strs(&c["seen"]), &strs(&c["now"]), c["at"].as_f64().unwrap()),
+        );
+    }
+    r.done("sync plan");
+}
