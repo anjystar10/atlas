@@ -10,3 +10,8 @@ app/src/main/assets/vosk-model/
 
 # the signing key is only ever decrypted inside the build (see build.yml); never commit it
 signing/atlas.jks
+
+# Rust: build output, and the phase-0 UI spikes (throwaway crates, built elsewhere)
+rust/target/
+docs/rewrite/spike/*/target/
+docs/rewrite/spike/*/Cargo.lock
