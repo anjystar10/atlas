@@ -1,0 +1,11 @@
+{
+ "version": "0.11.7",
+ "versionCode": 28,
+ "url": "https://raw.githubusercontent.com/anjystar10/atlas/releases/Atlas.apk",
+ "sha256": "4f62398f7059b0d55136d75f50ede99d9cfd8e47c785b099a3472707c56accfc",
+ "size": 27605618,
+ "notes": [
+  "New logo, the same on phone and PC: a dark eight-point star on a blue-violet tile"
+ ],
+ "builtFrom": "2458892d73a3c928621cfcb05cf874839f862cd6"
+}
