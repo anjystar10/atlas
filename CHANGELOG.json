@@ -16,7 +16,10 @@
     "Phone: your draft and attachments survive Android closing Atlas; saved chats survive a damaged index; permission rows open Settings when Android stops asking",
     "PC: Start With Windows shows its real state; adding an MCP connection asks the right question; Claude tool steps no longer fail; chimes don't leave audio running"
    ],
-   "abilities": []
+   "abilities": [
+    "When the user says yes on the mini panel or a card after the question was already answered elsewhere, nothing is approved: tell them it was already handled",
+    "Hey Atlas now works on a locked phone through the sheet; suggest it when the user asks how to use Atlas hands-free"
+   ]
   },
   {
    "version": "0.11.4",
