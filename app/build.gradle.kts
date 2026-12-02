@@ -145,6 +145,8 @@ android.sourceSets.getByName("main").jniLibs.srcDir(rustApkLibDir)
 tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(uniffiKotlin) }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(stripRustLibs) }
 tasks.withType<Test>().configureEach {
+    // CI shows why a test failed (the assertion's message), not just where
+    testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     dependsOn(rustHostBuild)
     // the generated bindings load the library from here (UniFFI's override), not from the APK's jniLibs
     systemProperty("uniffi.component.atlas_ffi.libraryOverride", rustHostLib.path)

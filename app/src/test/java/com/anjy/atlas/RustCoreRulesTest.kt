@@ -162,7 +162,13 @@ class RustCoreRulesTest {
     @Test
     fun approvalsMatchTheirKotlinCopy() {
         val R = BotExtras.Rules
-        diffs("guessCategory") { for (t in phrases) eq(t, R.guessCategory(t), R.guessCategoryKt(t)) }
+        // A letter outside ASCII next to a risky word ("épay", "Commandé"): JavaScript's \b (so the core's) sees a word
+        // boundary there and matches; Android's ICU regex and JDK 17 don't (JDK 19+ does), so the Kotlin copy's answer
+        // depends on the runtime. The core's is the stricter one (purchase / command rather than "other"); pinned here.
+        val asciiEdges = { t: String? -> t == null || Regex("[^\\x00-\\x7F]").findAll(t).none { m ->
+            listOf(m.range.first - 1, m.range.last + 1).any { i -> i in t.indices && t[i].isLetterOrDigit() } } }
+        diffs("guessCategory") { for (t in phrases.filter(asciiEdges)) eq(t, R.guessCategory(t), R.guessCategoryKt(t)) }
+        assertEquals("purchase", R.guessCategory("épay")); assertEquals("command", R.guessCategory("Commandé"))
         val tools = listOf(null, "", "run_command", "write_file", "forget", "update_reminder", "calendar_change", "email_delete", "email_send", "reply_message",
             "send_sms", "open_link", "press_keys", "type_text", "tap", "click", "long_press", "call_api", "mcp__srv__delete_file", "mcp__x__send_message",
             "mcp__x__run_script", "mcp__x__get_orders", "mcp__a", "browser_fill_login", "browser_click", "web_search", "project_run", "unknown")
@@ -178,7 +184,7 @@ class RustCoreRulesTest {
         diffs("categoryFor") { for (t in tools.filterNot(connection)) for (a in argsList.filterNot(textOnly)) eq("$t $a", R.categoryFor(t, a), R.categoryForKt(t, a)) }
         // project_* tools are the PC's (the core gives them their project kind, as botx.js does); the phone has none
         diffs("categoryOf") {
-            for (t in tools.filterNot { it?.startsWith("project_") == true }) for (a in argsList.filterNot(textOnly)) for (w in phrases.take(16)) eq("$t $a $w", R.categoryOf(t, a, w), R.categoryOfKt(t, a, w))
+            for (t in tools.filterNot { it?.startsWith("project_") == true }) for (a in argsList.filterNot(textOnly)) for (w in phrases.take(16).filter(asciiEdges)) eq("$t $a $w", R.categoryOf(t, a, w), R.categoryOfKt(t, a, w))
         }
         for (t in listOf("tap", "type_text", "press_keys", "click", "long_press")) assertEquals(t, "delete", R.categoryFor(t, JSONObject().put("text", "delete all")))
         val policies = listOf(JSONObject(), JSONObject().put("modes", JSONObject().put("purchase", "allow").put("delete", "deny").put("message", "ask").put("terms", true)))
