@@ -318,4 +318,79 @@ class RustCoreRulesTest {
             }
         }
     }
+
+    // ---------------------------------------------------------------- autonomy, triggers, threads, sync, trade (the rest)
+
+    @Test
+    fun theRestMatchTheirKotlinCopies() {
+        val A = AutonomyRules
+        val recips = listOf(null, "", "Anna <A@X.org>", "+234 803 123 4567", "08031234567, b@y.com; ;", "Mom", "  Two   Words ", "1-800-FLOWERS", "a+b@x.io", "+1 (555) 010-9999")
+        diffs("normRecipient") { for (r in recips) eq(r, A.normRecipient(r), A.normRecipientKt(r)) }
+        diffs("recipientsIn") { for (r in recips) eq(r, A.recipientsIn(r), A.recipientsInKt(r)) }
+        val af = fixture("autonomy-fixtures.json")
+        val policies = listOf<AutonomyRules.Policy?>(null) + af.getJSONArray("policies").let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.map { p -> AutonomyRules.Policy(if (p.has("level") && !p.isNull("level")) p.getString("level") else null,
+            botLevels = p.optJSONObject("botLevels")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } } ?: emptyMap(),
+            grants = p.optJSONArray("grants")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { g -> AutonomyRules.Grant(g.optString("kind"), g.optString("scope"), g.optString("botId").ifEmpty { null }, g.optString("missionId").ifEmpty { null }, g.optString("day").ifEmpty { null }, g.optLong("at")) } } } ?: emptyList()) }
+        diffs("effectiveLevel") { for (p in policies) for (b in listOf(null, "b1", "b2", "nope")) eq("$b", A.effectiveLevel(p, b), A.effectiveLevelKt(p, b)) }
+        diffs("briefLine") { for (p in policies) eq(p?.level, A.briefLine(p), A.briefLineKt(p)) }
+        fun gs(l: List<AutonomyRules.Grant>) = l.map { listOf(it.kind, it.scope, it.botId, it.missionId, it.day, it.at) }
+        val grants = policies.filterNotNull().flatMap { it.grants }.distinct()
+        diffs("addGrant") {
+            for (g in grants + listOf(AutonomyRules.Grant("send_message", "today", null, null, "2026-12-02", 5))) for (today in listOf(null, "2026-12-02", "2026-11-01")) {
+                eq("$g $today", gs(A.addGrant(grants, g, today)), gs(A.addGrantKt(grants, g, today)))
+            }
+            val many = List(120) { AutonomyRules.Grant("send_message", "bot", "b$it", null, null, it.toLong()) }
+            eq("cap", gs(A.addGrant(many, many[3], null)), gs(A.addGrantKt(many, many[3], null)))
+        }
+        val kinds = AutonomyRules.KINDS.keys.toList()
+        diffs("afterApproval") { for (k in kinds + "nope") for (n in 0..4) for (sug in listOf(emptyList(), listOf(k))) eq("$k $n $sug", A.afterApproval(mapOf(k to n), sug, k), A.afterApprovalKt(mapOf(k to n), sug, k)) }
+        // (a negative ask time, which the app never writes, counts as asked in JavaScript and the core, as never in Kotlin)
+        diffs("expired") { for (at in listOf(0L, 1000L, 1764633600000L)) for (now in listOf(0L, 1764633600000L, 1764720000001L, 1767225600000L)) for (w in listOf("bot", "chat", "laptop", "")) eq("$at $now $w", A.expired(at, now, w), A.expiredKt(at, now, w)) }
+        val plans = listOf(emptyList(), listOf("Search flights", "Book the cheapest one", "Email Anna the receipt", "Delete old drafts", "Post it on X", "Read the page"), listOf("", "other"))
+        diffs("planKindsOf") {
+            for (steps in plans) for (guess in listOf<((String) -> String?)?>(null, { BotExtras.Rules.guessCategoryKt(it) }, { if (it.length > 12) "purchase" else null })) {
+                eq("$steps", A.planKindsOf(steps, guess), A.planKindsOfKt(steps, guess))
+            }
+        }
+
+        val T = TriggerRules
+        val tf = fixture("trigger-fixtures.json")
+        val bots = (list(tf, "awake").map { it.optJSONObject("bot") } + list(tf, "where").map { it.optJSONObject("bot") } +
+            listOf(null, JSONObject(), JSONObject().put("home", "pc").put("triggers", JSONArray().put(JSONObject().put("type", "email").put("enabled", true))))).distinctBy { it.toString() }
+        diffs("where") { for (b in bots) for (d in listOf("phone", "pc", "")) eq("$b $d", T.where(b, d), T.whereKt(b, d)) }
+        diffs("awakeLabel") { for (b in bots) eq(b, T.awakeLabel(b), T.awakeLabelKt(b)) }
+        diffs("watchable") { for (t in listOf("email", "price", "notification", "app", "file", "schedule", "manual", "remote", "thread", "")) for (d in listOf("phone", "pc", "any")) eq("$t $d", T.watchable(t, d), T.watchableKt(t, d)) }
+
+        val H = ThreadRules
+        val thf = fixture("threads-fixtures.json")
+        val raws = (thf.keys().asSequence().flatMap { k -> (thf.opt(k) as? JSONArray)?.let { a -> (0 until a.length()).mapNotNull { (a.opt(it) as? JSONObject)?.optJSONObject("thread") } } ?: emptyList() }.toList() +
+            listOf(JSONObject(), JSONObject().put("id", "direct:b1").put("messages", JSONArray().put(JSONObject().put("id", "m").put("at", "12").put("text", "hi").put("mission", false))),
+                JSONObject().put("title", "x".repeat(100)).put("participants", JSONArray().put("b2").put("atlas").put("b2").put(3)).put("custom", 1).put("links", JSONArray().put("l")).put("updatedAt", " 7 "),
+                JSONObject().put("messages", JSONArray().put(JSONObject().put("id", "k").put("kind", "approval").put("from", "b1")).put(JSONObject().put("text", "no id")))))
+        fun th(t: ThreadRules.Thread) = t.json().toString()
+        diffs("cleanThread") { for (r in raws) for (now in listOf(0L, 99L)) eq(r, th(H.cleanThread(copy(r), now, "gen")), th(H.cleanThreadKt(copy(r), now, "gen"))) }
+        val threads = raws.map { H.cleanThreadKt(copy(it), 1, "gen") }
+        val tbots = listOf(ThreadRules.Bot("b1", "Research Bot"), ThreadRules.Bot("b2", "Ana"))
+        diffs("botTurnsSinceUser") { for (t in threads + listOf<ThreadRules.Thread?>(null)) eq(t?.id, H.botTurnsSinceUser(t), H.botTurnsSinceUserKt(t)) }
+        diffs("transcript") { for (t in threads) for (max in listOf(10, 60, 6000)) eq("${t.id} $max", H.transcript(t, tbots, max), H.transcriptKt(t, tbots, max)) }
+
+        val P = SyncPlan
+        diffs("mineWins") { for (a in listOf(0L, 5L, 9L)) for (b in listOf(0L, 5L, 9L)) for ((me, them) in listOf("a" to "b", "b" to "a", "x" to "x", "Phone" to "phone")) eq("$a $b $me $them", P.mineWins(a, me, b, them), P.mineWinsKt(a, me, b, them)) }
+        val now = 1764633600000L
+        val recents = listOf(emptyList(), listOf((now - 3_600_000) to 5L, (now - 1000) to 9L, (now + 3_600_000) to 11L), List(30) { (now - it * 60_000L) to it.toLong() })
+        diffs("advance") { for (c in listOf(0L, 7L, 50L)) for (r in recents) eq("$c $r", P.advance(c, r, now), P.advanceKt(c, r, now)) }
+        diffs("alreadyTaken") { for (a in listOf(0L, 5L, 9L)) for (b in listOf(-1L, 0L, 5L, 9L)) eq("$a $b", P.alreadyTaken(a, b), P.alreadyTakenKt(a, b)) }
+        val sizes = listOf(emptyList(), listOf(10, 20), List(450) { 100 }, listOf(1_000_000, 900_000, 5, 1_799_999, 1), List(10) { 400_000 })
+        diffs("batches") { for (z in sizes) eq(z.size, P.batches(z), P.batchesKt(z)) }
+        diffs("presenceDue") { for (l in listOf(0L, -3L, now - 1, now - 600_000, now - 6_000_000, now + 5)) eq(l, P.presenceDue(l, now), P.presenceDueKt(l, now)) }
+
+        val R = TradeRules
+        diffs("money") { for (x in listOf(0.0, 1.0, 1.005, 2.675, -3.5, 1234567.891, 1e-9, -0.004, Double.NaN, Double.POSITIVE_INFINITY, 0.125, 99.995)) eq(x, R.money(x), R.moneyKt(x)) }
+        val states = listOf(JSONObject(), JSONObject().put("killed", true).put("killedAt", 5), JSONObject().put("killed", false).put("killedAt", 5).put("resumedAt", 9).put("stopId", "s1"),
+            JSONObject().put("stopId", "").put("killed", true), JSONObject().put("stopId", 3).put("killed", "true"))
+        diffs("stopRecord") { for (st in states) eq(st, R.stopRecord(copy(st)!!), R.stopRecordKt(copy(st)!!)) }
+        // (the list is the app's own stop ids; JavaScript keeps a non-string entry, Kotlin dropped it)
+        val stops = listOf(null, JSONArray(), JSONArray().put("a").put("b"), JSONArray(List(25) { "s$it" }), JSONArray().put("a").put("a"))
+        diffs("addStop") { for (s in stops) for (id in listOf("a", "new", "s3")) eq("$s $id", R.addStop(s?.let { JSONArray(it.toString()) }, id), R.addStopKt(s?.let { JSONArray(it.toString()) }, id)) }
+    }
 }

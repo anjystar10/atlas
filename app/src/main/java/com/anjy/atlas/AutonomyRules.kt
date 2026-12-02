@@ -65,15 +65,19 @@ object AutonomyRules {
     private val RISKY_SCHEMES = listOf("tel:", "sms:", "smsto:", "mailto:", "mms:", "whatsapp:")
     private val EMAIL = Regex("[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}")
 
-    fun normRecipient(r: String?): String {
+    fun normRecipient(r: String?): String =
+        RustCore.rule("autonomy.normRecipient", RustCore.args("r" to (r ?: "")), { RustCore.str(it)!! }) { normRecipientKt(r) }
+    internal fun normRecipientKt(r: String?): String {
         val s = (r ?: "").trim().lowercase()
         if (s.isEmpty()) return ""
         EMAIL.find(s)?.let { return it.value }
         val digits = s.replace(Regex("[^\\d+]"), "")
         return if (digits.replace(Regex("\\D"), "").length >= 6) digits.replace(Regex("(?!^)\\+"), "") else s.replace(Regex("\\s+"), " ")
     }
-    fun recipientsIn(to: String?): List<String> = (to ?: "").split(Regex("[,;]+")).map { p ->
-        val m = Regex("<([^>]+)>").find(p); normRecipient(m?.groupValues?.get(1) ?: p)
+    fun recipientsIn(to: String?): List<String> =
+        RustCore.rule("autonomy.recipientsIn", RustCore.args("to" to (to ?: "")), { RustCore.strings(JSONArray(it)) }) { recipientsInKt(to) }
+    internal fun recipientsInKt(to: String?): List<String> = (to ?: "").split(Regex("[,;]+")).map { p ->
+        val m = Regex("<([^>]+)>").find(p); normRecipientKt(m?.groupValues?.get(1) ?: p)
     }.filter { it.isNotEmpty() }
     fun allKnown(recipients: List<String>, known: List<String>): Boolean {
         val set = known.map { normRecipient(it) }.toSet()
@@ -124,7 +128,9 @@ object AutonomyRules {
     private fun rank(lv: String?) = LEVELS.indexOf(lv).coerceAtLeast(0)
     fun levelOf(p: Policy?): String = p?.level?.takeIf { it in LEVELS } ?: DEFAULT_LEVEL
     /** The level a bot works at: its own choice, but never bolder than the global level. */
-    fun effectiveLevel(p: Policy?, botId: String?): String {
+    fun effectiveLevel(p: Policy?, botId: String?): String = RustCore.rule("autonomy.effectiveLevel",
+        RustCore.args("policy" to policyJson(p), "botId" to botId), { RustCore.str(it)!! }) { effectiveLevelKt(p, botId) }
+    internal fun effectiveLevelKt(p: Policy?, botId: String?): String {
         val g = levelOf(p)
         val b = if (botId != null) p?.botLevels?.get(botId) else null
         return if (b != null && b in LEVELS && rank(b) < rank(g)) b else g
@@ -181,7 +187,11 @@ object AutonomyRules {
     }
 
     /** The kinds a plan's steps need (approving the plan approves these for that mission; high kinds never). */
-    fun planKindsOf(steps: List<String>, guess: ((String) -> String?)?): List<String> {
+    fun planKindsOf(steps: List<String>, guess: ((String) -> String?)?): List<String> = RustCore.rule("autonomy.planKindsOf",
+        // the caller's guess runs here, in Kotlin; the core gets its answer for each step
+        RustCore.args("steps" to RustCore.jsonList(steps), "guesses" to JSONArray().also { a -> steps.forEach { a.put(guess?.invoke(it) ?: JSONObject.NULL) } }),
+        { RustCore.strings(JSONArray(it)) }) { planKindsOfKt(steps, guess) }
+    internal fun planKindsOfKt(steps: List<String>, guess: ((String) -> String?)?): List<String> {
         val out = mutableListOf<String>()
         for (text in steps) {
             val k = kindFor(null, emptyMap(), guess?.invoke(text), Ctx(what = text))
@@ -209,7 +219,10 @@ object AutonomyRules {
         return Grant(kind, scope, if (scope == "bot") botId else null, if (scope == "mission") missionId else null, if (scope == "today") day else null, at) to null
     }
     /** The grants with this one added (replacing the same kind + scope + target), old "today" grants dropped, capped at 100. */
-    fun addGrant(grants: List<Grant>, g: Grant, today: String? = null): List<Grant> {
+    fun addGrant(grants: List<Grant>, g: Grant, today: String? = null): List<Grant> = RustCore.rule("autonomy.addGrant",
+        RustCore.args("grants" to JSONArray().also { a -> grants.forEach { a.put(grantJson(it)) } }, "g" to grantJson(g), "today" to today),
+        { JSONArray(it).let { a -> List(a.length()) { i -> grantOf(a.getJSONObject(i)) } } }) { addGrantKt(grants, g, today) }
+    internal fun addGrantKt(grants: List<Grant>, g: Grant, today: String? = null): List<Grant> {
         fun same(x: Grant) = x.kind == g.kind && x.scope == g.scope && x.botId == g.botId && x.missionId == g.missionId
         val out = grants.filter { !same(it) && !(it.scope == "today" && today != null && it.day != today) } + g
         return out.takeLast(100)
@@ -226,7 +239,10 @@ object AutonomyRules {
     }
 
     /** After the user approves a kind: the new count, and whether to offer "Always allow this?" now (once per kind). */
-    fun afterApproval(counts: Map<String, Int>, suggested: List<String>, kind: String): Pair<Int, Boolean> {
+    fun afterApproval(counts: Map<String, Int>, suggested: List<String>, kind: String): Pair<Int, Boolean> = RustCore.rule("autonomy.afterApproval",
+        RustCore.args("count" to (counts[kind] ?: 0), "suggested" to RustCore.jsonList(suggested), "kind" to kind),
+        { JSONObject(it).let { o -> o.getInt("count") to o.getBoolean("offer") } }) { afterApprovalKt(counts, suggested, kind) }
+    internal fun afterApprovalKt(counts: Map<String, Int>, suggested: List<String>, kind: String): Pair<Int, Boolean> {
         val n = (counts[kind] ?: 0) + 1
         return n to (n >= SUGGEST_AFTER && tierOf(kind) == "medium" && kind !in suggested)
     }
@@ -240,7 +256,9 @@ object AutonomyRules {
         return Batch(bulk, single, if (pending.size == 1) "1 thing needs your OK" else "${pending.size} things need your OK")
     }
 
-    fun expired(askedAt: Long, now: Long, where: String = "bot"): Boolean {
+    fun expired(askedAt: Long, now: Long, where: String = "bot"): Boolean =
+        RustCore.rule("autonomy.expired", RustCore.args("at" to askedAt, "now" to now, "where" to where), { RustCore.bool(it) }) { expiredKt(askedAt, now, where) }
+    internal fun expiredKt(askedAt: Long, now: Long, where: String = "bot"): Boolean {
         val ttl = ASK_TTL_MS[where] ?: ASK_TTL_MS.getValue("bot")
         return askedAt > 0 && now - askedAt > ttl
     }
@@ -256,7 +274,8 @@ object AutonomyRules {
         return if (consentYes) true to null else false to "only the user's own words can make Atlas ask less"
     }
 
-    fun briefLine(p: Policy?): String {
+    fun briefLine(p: Policy?): String = RustCore.rule("autonomy.briefLine", RustCore.args("policy" to policyJson(p)), { RustCore.str(it)!! }) { briefLineKt(p) }
+    internal fun briefLineKt(p: Policy?): String {
         val n = p?.grants?.size ?: 0
         return "Autonomy: ${levelOf(p)}${if (n > 0) " ($n standing permission${if (n == 1) "" else "s"})" else ""}. Small private actions just happen with Undo; money, deleting, new people and security always ask."
     }

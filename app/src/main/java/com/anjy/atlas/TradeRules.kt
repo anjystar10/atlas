@@ -71,7 +71,8 @@ object TradeRules {
         val n = Math.floor(value / st + 0.5).toLong()   // Math.round in JS: halves go up
         return BigDecimal(s).multiply(BigDecimal(n)).setScale(decimalsOf(s), RoundingMode.HALF_UP).toPlainString()
     }
-    fun money(x: Double): String = if (!x.isFinite()) "an unknown amount" else "$" + String.format(Locale.US, "%,.2f", (x * 100).roundToLong() / 100.0)
+    fun money(x: Double): String = RustCore.rule("trade.money", RustCore.args("x" to x), { RustCore.str(it)!! }) { moneyKt(x) }
+    internal fun moneyKt(x: Double): String = if (!x.isFinite()) "an unknown amount" else "$" + String.format(Locale.US, "%,.2f", (x * 100).roundToLong() / 100.0)
 
     // ---------------------------------------------------------------- time
 
@@ -271,7 +272,9 @@ object TradeRules {
         return if (state.optBoolean("killed")) "legacy-${state.optLong("killedAt")}" else ""
     }
     /** This device's record for the other device, or null (never stopped here: nothing to say). */
-    fun stopRecord(state: JSONObject): JSONObject? {
+    fun stopRecord(state: JSONObject): JSONObject? =
+        RustCore.rule("trade.stop", RustCore.args("state" to state, "rec" to null), { JSONObject(it).optJSONObject("record") }) { stopRecordKt(state) }
+    internal fun stopRecordKt(state: JSONObject): JSONObject? {
         val stop = stopIdOf(state); if (stop.isEmpty()) return null
         val killed = state.optBoolean("killed"); val k = state.optLong("killedAt"); val r = state.optLong("resumedAt")
         return JSONObject().put("killed", killed).put("stop", stop).put("updatedAt", if (killed) k else maxOf(k, r))
@@ -291,7 +294,9 @@ object TradeRules {
         return stop
     }
     /** The stops this device has had, with [id] added (the last few). */
-    fun addStop(stops: JSONArray?, id: String): JSONArray {
+    fun addStop(stops: JSONArray?, id: String): JSONArray =
+        RustCore.rule("trade.addStop", RustCore.args("stops" to stops, "id" to id), { JSONArray(it) }) { addStopKt(stops, id) }
+    internal fun addStopKt(stops: JSONArray?, id: String): JSONArray {
         val list = (0 until (stops?.length() ?: 0)).mapNotNull { stops!!.opt(it) as? String }.filter { it != id } + id
         return JSONArray(list.takeLast(STOPS_KEPT))
     }
@@ -300,6 +305,7 @@ object TradeRules {
 
     /** The string Bybit signs: timestamp + api key + recv window + (query string for GET | JSON body for POST). */
     fun bybitPayload(ts: String, apiKey: String, recvWindow: String, queryOrBody: String): String = ts + apiKey + recvWindow + queryOrBody
+    // (stays in Kotlin's javax.crypto: the core has the same HMAC, but the API secret has no business in a JSON string)
     fun hmacHex(key: String, data: String): String {
         val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256")) }
         return mac.doFinal(data.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

@@ -120,8 +120,16 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
         "autonomy.normRecipient" => json!(a::norm_recipient(x["r"].as_str().unwrap_or_default())),
         "autonomy.recipientsIn" => json!(a::recipients_in(x["to"].as_str().unwrap_or_default())),
         "autonomy.planKindsOf" => {
-            let g = |t: &str| Some(guess_category(t).to_owned());
-            json!(a::plan_kinds_of(&strs(&x["steps"]), Some(&g)))
+            // `guesses`: the caller's own guess for each step (the phone runs its callback), else the category guess
+            let steps = strs(&x["steps"]);
+            let given: Option<BTreeMap<String, Option<String>>> = x["guesses"].as_array().map(|g| {
+                steps.iter().zip(g).map(|(t, v)| (t.clone(), v.as_str().map(str::to_owned))).collect()
+            });
+            let g = move |t: &str| match &given {
+                Some(m) => m.get(t).cloned().flatten(),
+                None => Some(guess_category(t).to_owned()),
+            };
+            json!(a::plan_kinds_of(&steps, Some(&g)))
         }
         "schedule.parse" => schedule::parse(x["text"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), local).unwrap_or(Value::Null),
         "schedule.describe" => json!(schedule::describe(Some(&x["s"]))),
@@ -167,7 +175,7 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
             json!({ "floor": trade::floor_to(v, st), "round": trade::round_to(v, st) })
         }
         "trade.symbol" => json!(trade::symbol_allowed(x["sym"].as_str().unwrap_or_default(), x["entry"].as_str().unwrap_or_default())),
-        "trade.money" => json!(trade::money(if x["x"] == "NaN" { f64::NAN } else { x["x"].as_f64().unwrap_or_default() })),
+        "trade.money" => json!(trade::money(crate::js::to_num(x.get("x")))),
         "when.resolve" => {
             let z = zone_of(x)?;
             match when::resolve(x["text"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), &z, false) {
@@ -525,7 +533,8 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
                 .unwrap_or_default();
             let (c, keep) =
                 sync::advance(x["cursor"].as_f64().unwrap_or(0.0), &recent, x["now"].as_f64().unwrap_or(0.0));
-            json!({ "cursor": c, "recent": keep.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>() })
+            let n = crate::js::num;
+            json!({ "cursor": n(c), "recent": keep.iter().map(|(a, b)| json!([n(*a), n(*b)])).collect::<Vec<_>>() })
         }
         "sync.alreadyTaken" => {
             json!(sync::already_taken(x["seen"].as_f64().unwrap_or(0.0), x["rev"].as_f64().unwrap_or(0.0)))

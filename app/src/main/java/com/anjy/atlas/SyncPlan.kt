@@ -1,5 +1,6 @@
 package com.anjy.atlas
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -17,7 +18,9 @@ object SyncPlan {
     val WINDOWED = setOf("chat", "log")
 
     /** Does this device's unsent edit beat the one from the cloud? Newer wins; a dead heat goes to the higher device id (the cloud uses the same rule). */
-    fun mineWins(myAt: Long, me: String, theirAt: Long, theirDevice: String) = myAt > theirAt || (myAt == theirAt && me > theirDevice)
+    fun mineWins(myAt: Long, me: String, theirAt: Long, theirDevice: String): Boolean = RustCore.rule("sync.mineWins",
+        RustCore.args("myAt" to myAt, "me" to me, "theirAt" to theirAt, "theirDevice" to theirDevice), { RustCore.bool(it) }) { mineWinsKt(myAt, me, theirAt, theirDevice) }
+    internal fun mineWinsKt(myAt: Long, me: String, theirAt: Long, theirDevice: String) = myAt > theirAt || (myAt == theirAt && me > theirDevice)
 
     /** When a record was last edited, by its own account (0 if it doesn't say). */
     fun ownTime(json: JSONObject) = maxOf(json.optLong("updatedAt"), json.optLong("at"), json.optLong("createdAt"))
@@ -86,7 +89,11 @@ object SyncPlan {
      * Where to pull from next time. [recent]: pulls made lately as (when, highest number seen). Positions older than
      * [OVERLAP_MS] become the kept [cursor]; a position "from the future" (the clock was moved back) is kept as well.
      */
-    fun advance(cursor: Long, recent: List<Pair<Long, Long>>, now: Long): Pair<Long, List<Pair<Long, Long>>> {
+    fun advance(cursor: Long, recent: List<Pair<Long, Long>>, now: Long): Pair<Long, List<Pair<Long, Long>>> = RustCore.rule("sync.advance",
+        RustCore.args("cursor" to cursor, "recent" to JSONArray().also { a -> recent.forEach { (t, r) -> a.put(JSONArray().put(t).put(r)) } }, "now" to now), {
+            JSONObject(it).let { o -> o.getLong("cursor") to o.getJSONArray("recent").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { p -> p.getLong(0) to p.getLong(1) } } } }
+        }) { advanceKt(cursor, recent, now) }
+    internal fun advanceKt(cursor: Long, recent: List<Pair<Long, Long>>, now: Long): Pair<Long, List<Pair<Long, Long>>> {
         var c = cursor
         val keep = mutableListOf<Pair<Long, Long>>()
         for ((t, rev) in recent) {
@@ -96,7 +103,9 @@ object SyncPlan {
     }
 
     /** A record already taken in at this number or later (the overlap pulls it again): skip it. */
-    fun alreadyTaken(seenRev: Long, rev: Long) = rev > 0 && seenRev >= rev
+    fun alreadyTaken(seenRev: Long, rev: Long): Boolean =
+        RustCore.rule("sync.alreadyTaken", RustCore.args("seen" to seenRev, "rev" to rev), { RustCore.bool(it) }) { alreadyTakenKt(seenRev, rev) }
+    internal fun alreadyTakenKt(seenRev: Long, rev: Long) = rev > 0 && seenRev >= rev
 
     // ------------------------------------------------------------------ sending
 
@@ -106,7 +115,10 @@ object SyncPlan {
     const val MAX_BATCH_CHARS = 1_800_000
 
     /** Splits records of these sizes (encrypted length) into sends: at most [MAX_BATCH] records and about [MAX_BATCH_CHARS] characters each. */
-    fun batches(sizes: List<Int>): List<List<Int>> {
+    fun batches(sizes: List<Int>): List<List<Int>> = RustCore.rule("sync.batches", RustCore.args("sizes" to JSONArray(sizes)), {
+        JSONArray(it).let { a -> List(a.length()) { i -> a.getJSONArray(i).let { b -> List(b.length()) { j -> b.getInt(j) } } } }
+    }) { batchesKt(sizes) }
+    internal fun batchesKt(sizes: List<Int>): List<List<Int>> {
         val out = mutableListOf<List<Int>>()
         var cur = mutableListOf<Int>(); var chars = 0L
         sizes.forEachIndexed { i, n ->
@@ -191,6 +203,8 @@ object SyncPlan {
     const val PROTOCOL = 3
     /** How often a device says it's still here (not on every sync: that would send a record every time). */
     const val PRESENCE_EVERY_MS = 10 * 60_000L
-    fun presenceDue(lastSaid: Long, now: Long) = lastSaid <= 0 || now - lastSaid >= PRESENCE_EVERY_MS || now < lastSaid
+    fun presenceDue(lastSaid: Long, now: Long): Boolean =
+        RustCore.rule("sync.presenceDue", RustCore.args("last" to lastSaid, "now" to now), { RustCore.bool(it) }) { presenceDueKt(lastSaid, now) }
+    internal fun presenceDueKt(lastSaid: Long, now: Long) = lastSaid <= 0 || now - lastSaid >= PRESENCE_EVERY_MS || now < lastSaid
 }
 

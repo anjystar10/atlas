@@ -67,7 +67,18 @@ object ThreadRules {
     }
 
     /** A thread in the v2 shape (unknown fields kept, messages kept to the last [MAX_MESSAGES]). */
-    fun cleanThread(x: JSONObject?, now: Long = 0, id: String = ""): Thread {
+    private fun msgOf(o: JSONObject) = Msg(o.getString("id"), o.getLong("at"), o.getString("from"), o.getString("text"), RustCore.strings(o.optJSONArray("mentions")),
+        if (o.isNull("mission")) null else o.getString("mission"), if (o.has("kind") && !o.isNull("kind")) o.getString("kind") else null)
+    private val KNOWN = setOf("id", "v", "kind", "title", "participants", "messages", "updatedAt", "links")
+    fun cleanThread(x: JSONObject?, now: Long = 0, id: String = ""): Thread = RustCore.rule("threads.clean", RustCore.args("thread" to (x ?: JSONObject()), "now" to now, "id" to id), {
+        JSONObject(it).let { o ->
+            val ms = o.getJSONArray("messages")
+            val extra = JSONObject().also { e -> o.keys().forEach { k -> if (k !in KNOWN) e.put(k, o.get(k)) } }   // (links: the phone doesn't keep them)
+            Thread(o.getString("id"), o.getString("kind"), o.getString("title"), RustCore.strings(o.getJSONArray("participants")),
+                MutableList(ms.length()) { i -> msgOf(ms.getJSONObject(i)) }, o.getLong("updatedAt"), extra)
+        }
+    }) { cleanThreadKt(x, now, id) }
+    internal fun cleanThreadKt(x: JSONObject?, now: Long = 0, id: String = ""): Thread {
         val src = x ?: JSONObject()
         val tid = clip(src.opt("id"), 60).ifEmpty { id }
         val kind = if (src.optString("kind") == "direct" || tid.startsWith(DIRECT)) "direct" else "group"
@@ -148,7 +159,9 @@ object ThreadRules {
         return t.replace(Regex("\\s{2,}"), " ").trim()
     }
 
-    fun botTurnsSinceUser(t: Thread?): Int {
+    fun botTurnsSinceUser(t: Thread?): Int =
+        RustCore.rule("threads.turns", RustCore.args("thread" to (t?.json() ?: JSONObject()), "a" to "", "b" to ""), { JSONObject(it).getInt("botTurns") }) { botTurnsSinceUserKt(t) }
+    internal fun botTurnsSinceUserKt(t: Thread?): Int {
         var n = 0
         val ms = t?.messages ?: return 0
         for (i in ms.indices.reversed()) { if (ms[i].from == USER) break; val k = ms[i].kind; if (k == null || k == "message" || k == "report") n++ }
@@ -192,7 +205,9 @@ object ThreadRules {
     }
 
     /** The conversation as text for a bot: newest last, kept under [max] characters. */
-    fun transcript(t: Thread?, bots: List<Bot>, max: Int = 6000): String {
+    fun transcript(t: Thread?, bots: List<Bot>, max: Int = 6000): String = RustCore.rule("threads.transcript",
+        RustCore.args("thread" to (t?.json() ?: JSONObject()), "bots" to botsJson(bots), "max" to max), { RustCore.str(it)!! }) { transcriptKt(t, bots, max) }
+    internal fun transcriptKt(t: Thread?, bots: List<Bot>, max: Int = 6000): String {
         fun nameOf(id: String) = when (id) { USER -> "You (the user)"; ATLAS -> "Atlas"; else -> bots.firstOrNull { it.id == id }?.name ?: id }
         val lines = (t?.messages ?: emptyList()).filter { it.kind != "approval" }
             .map { "${nameOf(it.from)}: ${it.text.replace(Regex("\\s+\\n"), "\n").trim()}" }

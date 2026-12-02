@@ -153,14 +153,19 @@ object TriggerRules {
 
     // ------------------------------------------------------------------ where it runs
 
-    fun where(bot: JSONObject?, device: String): String { val home = bot?.optString("home")?.ifEmpty { "any" } ?: "any"; return if (home == "any" || home == device) "here" else "queue" }
-    fun awakeLabel(bot: JSONObject?): String {
+    fun where(bot: JSONObject?, device: String): String =
+        RustCore.rule("triggers.where", RustCore.args("bot" to bot, "device" to device), { RustCore.str(it)!! }) { whereKt(bot, device) }
+    internal fun whereKt(bot: JSONObject?, device: String): String { val home = bot?.optString("home")?.ifEmpty { "any" } ?: "any"; return if (home == "any" || home == device) "here" else "queue" }
+    fun awakeLabel(bot: JSONObject?): String = RustCore.rule("triggers.awake", RustCore.args("bot" to bot), { RustCore.str(it)!! }) { awakeLabelKt(bot) }
+    internal fun awakeLabelKt(bot: JSONObject?): String {
         val ts = bot?.optJSONArray("triggers") ?: return ""
         val any = (0 until ts.length()).mapNotNull { ts.optJSONObject(it) }.any { it.optBoolean("enabled") && it.optString("type") != "manual" }
         if (!any) return ""
         return when (bot.optString("home")) { "phone" -> "Runs when your phone is awake"; "pc" -> "Runs when your laptop is on and Atlas is open"; else -> "Runs when your phone or laptop is awake" }
     }
-    fun watchable(type: String, device: String): Boolean { val w = TYPES[type]?.where ?: return false; return w == "any" || w == device }
+    fun watchable(type: String, device: String): Boolean =
+        RustCore.rule("triggers.watchable", RustCore.args("type" to type, "device" to device), { RustCore.bool(it) }) { watchableKt(type, device) }
+    internal fun watchableKt(type: String, device: String): Boolean { val w = TYPES[type]?.where ?: return false; return w == "any" || w == device }
 
     // ------------------------------------------------------------------ schedule
 
