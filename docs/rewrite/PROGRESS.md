@@ -116,7 +116,12 @@ That is emulator timing, so treat it as a ceiling, not a phone figure.
 - **Phone crash**: describing a schedule with a weekday outside 1-7 threw; the core answers.
 - Found in the port itself (Rust only): float parsing lost the last bit; a glob could exhaust the regex engine; non-ASCII
   case folding; an unknown time zone read as UTC (now an error, so the phone falls back); numbers written as 5.0 for 5;
-  the core read Android's frozen tzdata instead of the updatable one.
+  the core read Android's frozen tzdata instead of the updatable one. Safety-relevant ones the review caught before
+  they shipped: the phone's browser approval read a stringly `"submit": "true"` as false, so "type and submit" went
+  without the OK the 0.11 rule asked for; `Number("--0.001")` read as 0.001, so a malformed order size was placed where
+  the PC refuses it; approval expiry wrapped round in release builds on a corrupt time (an approval answerable forever);
+  a synced record nested a few thousand deep overflowed the stack (an abort no fallback can catch); a stored schedule
+  with an hour past any calendar panicked the scheduler on every tick.
 
 Behaviour the phone takes from the PC now (the shared rule is the PC's; each is the stricter or more accurate side):
 a tap with typed text but no label is categorised by its text; a risky word next to an accented letter ("épay") counts;
