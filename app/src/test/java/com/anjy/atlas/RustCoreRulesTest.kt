@@ -103,11 +103,11 @@ class RustCoreRulesTest {
         diffs("moneyAllowed") {
             for (c in list(f, "moneyAllowed")) eq(c, Crew.moneyAllowed(obj(c, "budget"), c.getJSONObject("u"), c.getDouble("amount")),
                 Crew.moneyAllowedKt(obj(c, "budget"), c.getJSONObject("u"), c.getDouble("amount")))
-            // no caller today; an unreadable amount (NaN) counts as 0 in JavaScript and the core, where Kotlin refused
-            for (b in budgets) for (u in filled.take(12)) for (amt in listOf(0.0, 1.0, 10.5, -3.0, 1e9, Double.POSITIVE_INFINITY)) {
+            // fails closed in all three: an unreadable, infinite or negative amount is never allowed
+            for (b in budgets) for (u in filled.take(12)) for (amt in listOf(0.0, 1.0, 10.5, -3.0, 1e9, Double.NaN, Double.POSITIVE_INFINITY, -0.0)) {
                 eq("$b $u $amt", Crew.moneyAllowed(copy(b), JSONObject(u.toString()), amt), Crew.moneyAllowedKt(copy(b), JSONObject(u.toString()), amt))
             }
-            Crew.moneyAllowed(null, filled[0], Double.NaN)
+            for (amt in listOf(Double.NaN, -0.01, Double.NEGATIVE_INFINITY)) assertTrue("$amt", !Crew.moneyAllowed(JSONObject().put("moneyPerDay", 20), filled[0], amt))
         }
         diffs("agentSlice") {
             for (calls in listOf(-5L, 0L, 1L, 7L, 8L, 9L, 300L, 100_001L)) for (ms in listOf(-1L, 0L, 59_999L, 120_001L, 7_200_000L, 86_400_001L)) {

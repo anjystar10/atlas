@@ -367,7 +367,15 @@ pub fn budget_check(budget: &Value, u: &Value) -> Value {
 pub fn money_allowed(budget: &Value, u: &Value, amount: &Value) -> bool {
     let b = clean_budget(if js::truthy(Some(budget)) { budget } else { &Value::Null });
     let per_day = js::to_num(b.get("moneyPerDay"));
-    let a = js::num_or0(Some(amount)).max(0.0);
+    // fails closed: an amount that isn't a number of 0 or more (unreadable, missing, negative) is never allowed
+    let a = match amount {
+        Value::Number(_) => js::to_num(Some(amount)),
+        Value::String(t) if !js::trim(t).is_empty() => js::to_num(Some(amount)),
+        _ => f64::NAN,
+    };
+    if !a.is_finite() || a < 0.0 {
+        return false;
+    }
     per_day > 0.0 && js::to_num(u.get("money")) + a <= per_day
 }
 

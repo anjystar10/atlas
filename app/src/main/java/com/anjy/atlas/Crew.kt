@@ -203,7 +203,8 @@ object Crew {
         RustCore.args("budget" to budget, "u" to u, "amount" to amount), { RustCore.bool(it) }) { moneyAllowedKt(budget, u, amount) }
     internal fun moneyAllowedKt(budget: JSONObject?, u: JSONObject, amount: Double): Boolean {
         val limit = cleanBudgetKt(budget).getLong("moneyPerDay")
-        return limit > 0 && u.optDouble("money", 0.0) + maxOf(0.0, amount) <= limit
+        if (!amount.isFinite() || amount < 0) return false   // fails closed: an unreadable or negative amount is never allowed
+        return limit > 0 && u.optDouble("money", 0.0) + amount <= limit
     }
     fun agentSlice(callsLeft: Long, msLeft: Long): JSONObject =
         RustCore.rule("bots.agentSlice", RustCore.args("callsLeft" to callsLeft, "msLeft" to msLeft), { JSONObject(it) }) { agentSliceKt(callsLeft, msLeft) }

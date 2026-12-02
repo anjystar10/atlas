@@ -25,7 +25,18 @@ object RustCore {
     /** A switch back to the Kotlin rules (tests, and a rollback if a Rust rule is ever wrong). */
     @Volatile var forceKotlin = false
 
-    val enabled: Boolean get() = !forceKotlin && (loaded ?: load())
+    /**
+     * Whether rules answer from Rust now. Loading takes a moment (142-328 ms on the CI emulator, JNA included), so
+     * the main thread never waits for it: until the core is loaded, a call there gets the Kotlin copy (the same
+     * answer) and the load carries on in the background.
+     */
+    val enabled: Boolean get() = !forceKotlin && (loaded ?: if (onMainThread()) { loadInBackground(); false } else load())
+
+    private fun onMainThread(): Boolean = try { android.os.Looper.getMainLooper()?.thread === Thread.currentThread() } catch (_: Throwable) { false }
+    private val loading = java.util.concurrent.atomic.AtomicBoolean()
+    private fun loadInBackground() {
+        if (loading.compareAndSet(false, true)) Thread({ load() }, "atlas-core-load").apply { isDaemon = true }.start()
+    }
 
     @Synchronized private fun load(): Boolean {
         loaded?.let { return it }
@@ -39,7 +50,7 @@ object RustCore {
     }
 
     /** Loads the core now (AtlasApp calls this on a background thread at start). */
-    fun warmUp() { enabled }
+    fun warmUp() { loading.set(true); enabled }
 
     fun version(): String = try { com.anjy.atlas.rust.coreVersion() } catch (_: Throwable) { "" }
 
