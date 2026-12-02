@@ -2,6 +2,22 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+   "version": "0.12.0",
+   "versionCode": 29,
+   "date": "2026-12-02",
+   "released": true,
+   "notes": [
+    "Under the hood: the phone's rules (approvals, autonomy, triggers, group chats, sync, trading, dates and reminders, bot browser and files, templates, key sharing) now run on Atlas's new Rust core — one implementation for both devices instead of two copies that could drift apart",
+    "Trading: an order whose instrument data, limits or size can't be read is refused instead of slipping past your limits (phone and PC); closing a position still works, and LIVE closes always ask you",
+    "Fixes from the rewrite review: a schedule time like \"7\" now runs on the PC; a monthly day 0 no longer breaks the phone's alarms; odd text in an email can't turn into code on the PC; bot files can't use Windows device names",
+    "Approvals: a risky word next to an accented letter now counts; a bot's browser can't skip its approval with a crafted flag"
+   ],
+   "abilities": [
+    "Your shared rules now run on the Rust core on the phone; behaviour should be the same as before — if the user notices any change in approvals, reminders, triggers or trading, ask for the exact case so it can be fixed",
+    "Trading refuses opening orders when instrument data or limits are unreadable (bad_instrument / bad_limits / unknown_size); explain this plainly if it happens"
+   ]
+  },
+  {
    "version": "0.11.7",
    "versionCode": 28,
    "date": "2026-12-01",
