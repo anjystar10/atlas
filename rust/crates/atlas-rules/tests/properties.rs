@@ -263,6 +263,41 @@ mod trade_safety {
         }
     }
 
+    /// The values a point value or a limit might hold, sane or not: numbers (0, negative, huge), numbers as text, junk.
+    fn wild() -> impl Strategy<Value = Option<Value>> {
+        prop_oneof![
+            4 => (-10.0f64..2_000.0).prop_map(|x| Some(json!(x))),
+            2 => prop::sample::select(vec![1.0, 2.0, 20.0, 50.0, 100.0]).prop_map(|x| Some(json!(x))),
+            1 => prop::sample::select(vec![0.0, -1.0, 1e300, 1e-300]).prop_map(|x| Some(json!(x))),
+            1 => prop::sample::select(vec!["", "50", "abc", "NaN", "Infinity", " 42 ", "-1", "0x10"]).prop_map(|s| Some(json!(s))),
+            1 => prop::sample::select(vec![Value::Null, json!(true), json!(false), json!([]), json!({})]).prop_map(Some),
+            2 => Just(None),
+        ]
+    }
+    /// A real number above 0 (what the rule requires of a point value or a limit).
+    fn positive(v: &Value) -> bool {
+        v.as_f64().is_some_and(|f| f.is_finite() && f > 0.0)
+    }
+
+    prop_compose! {
+        fn wild_case()(base in case(), pv in wild(), max_usd in wild(), max_contracts in wild(), max_loss in wild(), max_open in wild(),
+                       per_day in wild(), plan_usd in wild(), standing_usd in wild(), open in 0usize..4, huge in prop::sample::select(vec![false, false, false, true]))
+                      -> (Value, Value, Value, Value, Value, Value) {
+            let (order, mut inst, mut market, mut account, mut state, mut plan) = base;
+            match (pv, inst.as_object_mut()) { (Some(v), _) => inst["pointValue"] = v, (None, Some(o)) => { o.remove("pointValue"); } (None, None) => {} }
+            for (k, v) in [("maxOrderUsd", max_usd), ("maxContracts", max_contracts), ("maxDailyLossUsd", max_loss), ("maxOpenPositions", max_open), ("maxOrdersPerDay", per_day)] {
+                if let Some(v) = v { account["limits"][k] = v; }
+            }
+            if huge {
+                market = json!({ "bid": 1e300, "ask": 1e300, "last": 1e300 });
+            }
+            state["openSymbols"] = json!(["ETHUSDT", "SOLUSDT", "XRPUSDT"][..open]);
+            if let (Some(v), false) = (plan_usd, plan.is_null()) { plan["maxOrderUsd"] = v; }
+            if let (Some(v), Some(s)) = (standing_usd, state.get_mut("standing")) { s["maxOrderUsd"] = v; }
+            (order, inst, market, account, state, plan)
+        }
+    }
+
     /// traderules.js `known`: present, not "", and a finite `Number(x)` (which also reads 0x/0o/0b literals).
     fn known(v: &Value) -> bool {
         let number = |s: &str| {
@@ -318,6 +353,52 @@ mod trade_safety {
                         prop_assert!(x.order["stopLoss"].is_string(), "LIVE futures without a stop");
                     }
                 }
+            }
+        }
+
+        /// The module doc's promise, over arbitrary JSON in every field the decision rests on: an opening order that
+        /// passes had a readable point value and readable limits behind it, a finite positive value, and stays inside
+        /// every limit as numbers; nothing whose value can't be worked out is ever covered by a plan or pre-approved
+        /// limits; and a LIVE order without a tap is always one of those.
+        #[test]
+        fn fail_closed_by_construction((order, inst, market, account, state, plan) in wild_case()) {
+            let r = t::check(&order, &inst, &market, &account, &state, &plan);
+            let live = account["mode"] == "live";
+            let closing = order["closing"] == true;
+            let futures = inst["futures"] == true;
+            let Ok(x) = &r else { return Ok(()) };
+            if x.covered_by_plan || x.covered_by_limits {
+                prop_assert!(x.est_usd.is_finite() && x.est_usd > 0.0, "covered with est {}: {order} {inst}", x.est_usd);
+            }
+            if live && !x.needs_approval {
+                prop_assert!(x.covered_by_plan || x.covered_by_limits);
+            }
+            if closing {
+                return Ok(());
+            }
+            let pv = &inst["pointValue"];
+            prop_assert!(pv.is_null() || positive(pv), "placed with point value {pv}");
+            prop_assert!(x.est_usd.is_finite() && x.est_usd > 0.0, "placed with est {}: {order} {inst} {market}", x.est_usd);
+            let l = t::limits_for(&account);
+            let lim = |k: &str| { let v = &l[k]; prop_assert!(positive(v), "placed with {k} = {v}"); Ok(v.as_f64().unwrap()) };
+            let open_max = lim("maxOpenPositions")?;
+            let per_day = lim("maxOrdersPerDay")?;
+            let daily_loss = lim("maxDailyLossUsd")?;
+            if futures {
+                let qty: f64 = x.order["qty"].as_str().unwrap().parse().unwrap();
+                prop_assert!(qty <= lim("maxContracts")?, "{qty} contracts over the limit");
+            } else {
+                prop_assert!(x.est_usd <= lim("maxOrderUsd")? + 1e-6, "{} over the per-order limit", x.est_usd);
+            }
+            let open = state["openSymbols"].as_array().expect("a list");
+            let count = f64::from(u8::try_from(open.len()).expect("a few"));
+            prop_assert!(open.iter().any(|s| s == "BTCUSDT") || count < open_max);
+            if let Some(n) = state["ordersToday"].as_f64() {
+                prop_assert!(n < per_day, "{n} orders today, limit {per_day}");
+            }
+            if live {
+                let lost = (state["dayStartEquity"].as_f64().unwrap_or(f64::NAN) - state["equity"].as_f64().unwrap_or(f64::NAN)).max(0.0);
+                prop_assert!(!known(&state["dayStartEquity"]) || state["dayStartEquity"].as_f64().is_none() || lost < daily_loss, "lost {lost} of {daily_loss}");
             }
         }
 

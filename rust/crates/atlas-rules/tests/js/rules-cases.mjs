@@ -182,6 +182,11 @@ for (let i = 0; i < N(1); i++) {
   const state = { killed: rnd() < 0.15, day: '2026-11-12', dayStartEquity: maybe(0.8, num), equity: maybe(0.8, num), ordersToday: maybe(0.7, () => int(0, 3)), openSymbols: some(SYMS, 2), minuteOfDay: int(0, 1439), isoDay: int(1, 7), now: maybe(0.8, () => 1000),
     standing: maybe(0.3, () => ({ accountId: pick(['a1', 'a2']), enabled: rnd() < 0.8, maxOrderUsd: 40, maxContracts: 1, maxDailyLossUsd: 20, symbols: some(['BTC', 'NQ', ''], 2), expiresAt: pick([5000, 500, 0]) })) };
   const plan = maybe(0.3, () => ({ accountId: pick(['a1', 'a2']), confirmed: rnd() < 0.8, expiresAt: pick([5000, 500, undefined]), maxOrders: 3, used: int(0, 3), symbols: some(['BTC', 'ETH'], 2), sides: some(['buy', 'sell'], 1), maxOrderUsd: 60, maxContracts: 1 })) || null;
+  // sometimes a point value or a limit the engine can't read (it must refuse, or never cover a closing order)
+  const WILD = [0, -1, 'x', '50', null, true, 1e300, 1e-300, [], 2.5];
+  if (rnd() < 0.15) inst.pointValue = pick(WILD);
+  if (rnd() < 0.15) { account.limits = account.limits || {}; account.limits[pick(['maxOrderUsd', 'maxContracts', 'maxDailyLossUsd', 'maxOpenPositions', 'maxOrdersPerDay'])] = pick(WILD); }
+  if (rnd() < 0.05) Object.assign(market, { bid: 1e300, ask: 1e300, last: 1e300 });
   const r = TR.check(order, inst, market, account, state, plan);
   emit('trade.check', { order, inst, market, account, state, plan }, () => (r.ok ? { ok: true, order: r.order, needsApproval: r.needsApproval, coveredByPlan: r.coveredByPlan, coveredByLimits: r.coveredByLimits, estUsd: r.estUsd, worstCaseUsd: r.worstCaseUsd, summary: r.summary } : { ok: false, reasons: r.reasons }));
   const v = pick([0.00123456789, '10', 67000.155, -2.5, 'x', 1e-7, 99.995, '0.125']); const step = pick(['0.000001', '0.25', 0.01, '1', 0, 'x', 1e-7]);

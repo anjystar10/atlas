@@ -4,12 +4,13 @@
 //! never reaches the broker. The model can't change the limits, can't lift the stop switch and can't approve a LIVE
 //! order: only the user can, on screen.
 //!
-//! Fail-closed where the original is: a missing or unreadable price, size, stop or (on a LIVE account) equity
-//! refuses the order, because every check is written so that NaN fails it (`!(x > 0)`). A LIVE order goes without a
-//! tap only inside the user's own confirmed plan or pre-approved limits, and never with an uncapped worst case. The
-//! property tests in `tests/properties.rs` state these. Known gap, kept from the original until the main session
-//! decides (rewrite-findings.md): a non-positive or unreadable instrument `pointValue`, or a non-numeric account
-//! limit, turns that limit off instead of refusing.
+//! Fail-closed by construction: everything the decision rests on must be readable before any limit is compared. A
+//! price, size, stop or (on a LIVE account) equity that is missing or unreadable refuses the order, and so do an
+//! instrument `pointValue` or an account limit that isn't a real number above 0 (`bad_instrument`, `bad_limits`) and
+//! an order value that can't be worked out (`unknown_size`); NaN never reaches a comparison, where it would make
+//! "is it over the limit?" false. A LIVE order goes without a tap only inside the user's own confirmed plan or
+//! pre-approved limits, never with an uncapped worst case or a value that isn't a finite positive number. The
+//! property tests in `tests/properties.rs` (`trade_safety`) state these over arbitrary JSON in every field.
 //!
 //! Orders, instruments, accounts and state are JSON as the apps keep them, read with JavaScript's coercions.
 
@@ -198,6 +199,24 @@ fn s(v: Option<&Value>) -> String {
     js::to_str(v)
 }
 
+/// A point value or account limit the check relies on: a JSON number, finite and above 0 (`positive` in
+/// `traderules.js`). Anything else (a string, null, 0, a negative) refuses the order.
+fn positive(v: Option<&Value>) -> Option<f64> {
+    v.and_then(Value::as_f64).filter(|f| f.is_finite() && *f > 0.0)
+}
+
+/// The account limits an opening order is checked against that aren't readable numbers (`badLimits`).
+fn bad_limits(l: &Value, futures: bool) -> Vec<&'static str> {
+    [if futures { "maxContracts" } else { "maxOrderUsd" }, "maxOpenPositions", "maxOrdersPerDay", "maxDailyLossUsd"]
+        .into_iter()
+        .filter(|k| positive(l.get(*k)).is_none())
+        .collect()
+}
+
+fn finite_pos(x: f64) -> bool {
+    x.is_finite() && x > 0.0
+}
+
 /// Checks one order against the account's limits, the user's plan and today's state.
 /// `order`: `{symbol, side, qty?, notional?, type, limit?, stop?, stopLoss?, takeProfit?, closing?}`;
 /// `inst`: `{tickSize, qtyStep, minQty, minNotional, pointValue, integerQty, futures}`; `market`: `{bid, ask, last}`;
@@ -221,7 +240,11 @@ pub fn check(
     let sym = js::upper(&js::str_or_empty(order.get("symbol")));
     let closing = js::truthy(order.get("closing"));
     let futures = js::truthy(inst.get("futures"));
-    let pv = if js::truthy(inst.get("pointValue")) { num(inst.get("pointValue")) } else { 1.0 };
+    // none: spot (1); otherwise it must be a real number above 0
+    let pv = match inst.get("pointValue") {
+        None | Some(Value::Null) => 1.0,
+        v => positive(v).unwrap_or(f64::NAN),
+    };
 
     if side != "buy" && side != "sell" {
         no("side", "Say buy or sell.".into());
@@ -259,6 +282,13 @@ pub fn check(
         );
     }
 
+    if !closing && !(pv > 0.0) {
+        no(
+            "bad_instrument",
+            "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.".into(),
+        );
+    }
+
     // the price this order will (roughly) fill at
     let mk = |k: &str| market.get(k);
     let reference = match ty.as_str() {
@@ -269,13 +299,13 @@ pub fn check(
             num(if js::truthy(primary) { primary } else { mk("last") })
         }
     };
-    if ty == "limit" && !(num(order.get("limit")) > 0.0) {
+    if ty == "limit" && !finite_pos(num(order.get("limit"))) {
         no("price_needed", "A limit order needs a limit price.".into());
     }
-    if ty == "stop" && !(num(order.get("stop")) > 0.0) {
+    if ty == "stop" && !finite_pos(num(order.get("stop"))) {
         no("price_needed", "A stop order needs a stop price.".into());
     }
-    if !reasons.iter().any(|r| r.code == "price_needed") && !(reference > 0.0) {
+    if !reasons.iter().any(|r| r.code == "price_needed") && !finite_pos(reference) {
         reasons.push(Reason {
             code: "no_price",
             text: "There's no current price for this symbol, so the order can't be sized or checked.".into(),
@@ -295,7 +325,7 @@ pub fn check(
     } else {
         f64::NAN
     };
-    if !(qty > 0.0) {
+    if !finite_pos(qty) {
         no(
             "size",
             if futures {
@@ -322,6 +352,11 @@ pub fn check(
         no(
             "too_small",
             format!("That's below the smallest order value for {sym} ({}).", money_of(inst.get("minNotional"))),
+        );
+    } else if !closing && !finite_pos(est_usd) {
+        no(
+            "unknown_size",
+            "The order's value can't be worked out, so it can't be checked against this account's limits.".into(),
         );
     }
     let tick = inst.get("tickSize").cloned().unwrap_or(Value::Null);
@@ -350,7 +385,16 @@ pub fn check(
         None => None,
     };
     let stop_risk = if sl.is_some() { worst } else { None };
-    if !closing {
+    let bad = if closing { Vec::new() } else { bad_limits(&l, futures) };
+    if !bad.is_empty() {
+        no(
+            "bad_limits",
+            format!(
+                "This account's limits can't be read ({}), so the order can't be checked. The user can set them again in Me → Trading.",
+                bad.join(", ")
+            ),
+        );
+    } else if !closing {
         let lim = |k: &str| num(lg(k));
         if futures && qn > lim("maxContracts") {
             no(
@@ -469,6 +513,9 @@ pub fn standing_covers(
     {
         return false;
     }
+    if !finite_pos(est_usd) {
+        return false; // a value that can't be worked out is never pre-approved
+    }
     let expires = num(st.get("expiresAt"));
     let now = state.get("now").filter(|v| !v.is_null());
     if !(expires > 0.0) || now.is_none() || num(now) > expires {
@@ -499,6 +546,7 @@ pub fn plan_covers(plan: &Value, account: &Value, o: &Value, est_usd: f64, futur
     if !js::truthy(Some(plan))
         || !js::strict_eq(plan.get("accountId"), account.get("id"))
         || !js::truthy(plan.get("confirmed"))
+        || !finite_pos(est_usd)
     {
         return false;
     }

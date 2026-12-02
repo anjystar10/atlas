@@ -1825,6 +1825,985 @@
     "worstCaseUsd": 19.97,
     "estUsd": 19.97
    }
+  },
+  {
+   "name": "fail closed: a LIVE order a plan would cover, point value a word",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": "x"
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": 100,
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_instrument"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: a LIVE order a plan would cover, point value negative",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": -1
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": 100,
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_instrument"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: a LIVE futures order, point value 0",
+   "order": {
+    "symbol": "NQZ6",
+    "side": "buy",
+    "qty": 1,
+    "stopLoss": 20990
+   },
+   "inst": {
+    "tickSize": "0.25",
+    "qtyStep": "1",
+    "minQty": "1",
+    "pointValue": 0,
+    "futures": true
+   },
+   "market": {
+    "bid": 21000,
+    "ask": 21000.25,
+    "last": 21000
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": 100,
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_instrument"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: paper, point value a number as text",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": "1"
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a1",
+    "name": "Bybit demo",
+    "broker": "bybit",
+    "mode": "paper"
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": null,
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_instrument"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: no point value is spot (1)",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": null
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a1",
+    "name": "Bybit demo",
+    "broker": "bybit",
+    "mode": "paper"
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": null,
+   "expect": {
+    "ok": true,
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "buy",
+     "type": "market",
+     "qty": "0.000746",
+     "price": null,
+     "stop": null,
+     "stopLoss": null,
+     "takeProfit": null,
+     "closing": false
+    },
+    "needsApproval": false,
+    "worstCaseUsd": 49.98,
+    "estUsd": 49.98,
+    "summary": "PAPER · Bybit demo: BUY 0.000746 BTCUSDT at market (about $49.98). Worst case: the whole $49.98 if the price went to zero; there's no stop."
+   }
+  },
+  {
+   "name": "fail closed: a LIVE limit that is a word",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": 1
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": "abc",
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_limits"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: a LIVE limit that is null",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": 1
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": null,
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": null,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_limits"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: a LIVE futures contract limit below 0",
+   "order": {
+    "symbol": "NQZ6",
+    "side": "buy",
+    "qty": 1,
+    "stopLoss": 20990
+   },
+   "inst": {
+    "tickSize": "0.25",
+    "qtyStep": "1",
+    "minQty": "1",
+    "pointValue": 20,
+    "futures": true
+   },
+   "market": {
+    "bid": 21000,
+    "ask": 21000.25,
+    "last": 21000
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": 100,
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true,
+     "maxContracts": -1
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_limits"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: a limit as text, even a number",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": 1
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a1",
+    "name": "Bybit demo",
+    "broker": "bybit",
+    "mode": "paper",
+    "limits": {
+     "maxOpenPositions": "2"
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": null,
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_limits"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: a daily loss limit of 0",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": 1
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": 100,
+     "maxDailyLossUsd": 0,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_limits"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: a trades-per-day limit that is true",
+   "order": {
+    "symbol": "NQZ6",
+    "side": "buy",
+    "qty": 1,
+    "stopLoss": 20990
+   },
+   "inst": {
+    "tickSize": "0.25",
+    "qtyStep": "1",
+    "minQty": "1",
+    "pointValue": 20,
+    "futures": true
+   },
+   "market": {
+    "bid": 21000,
+    "ask": 21000.25,
+    "last": 21000
+   },
+   "account": {
+    "id": "a1",
+    "name": "Bybit demo",
+    "broker": "bybit",
+    "mode": "paper",
+    "limits": {
+     "maxOrdersPerDay": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": null,
+   "expect": {
+    "ok": false,
+    "codes": [
+     "bad_limits"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: a LIVE closing order with an unreadable point value is not covered by the plan",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "sell",
+    "qty": 0.0005,
+    "closing": true
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": "x"
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": 100,
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": true,
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "sell",
+     "type": "market",
+     "qty": "0.000500",
+     "price": null,
+     "stop": null,
+     "stopLoss": null,
+     "takeProfit": null,
+     "closing": true
+    },
+    "needsApproval": true,
+    "worstCaseUsd": null,
+    "estUsd": null,
+    "summary": "LIVE · Bybit: SELL 0.000500 BTCUSDT at market (about an unknown amount). This closes or reduces a position."
+   }
+  },
+  {
+   "name": "fail closed: a LIVE closing order with an unreadable point value is not covered by pre-approved limits",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "sell",
+    "qty": 0.0005,
+    "closing": true
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": "x"
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": 100,
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000,
+    "standing": {
+     "accountId": "a2",
+     "enabled": true,
+     "maxOrderUsd": 60,
+     "maxContracts": 2,
+     "maxDailyLossUsd": 30,
+     "symbols": [
+      "BTC",
+      "NQ"
+     ],
+     "expiresAt": 5000
+    }
+   },
+   "plan": null,
+   "expect": {
+    "ok": true,
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "sell",
+     "type": "market",
+     "qty": "0.000500",
+     "price": null,
+     "stop": null,
+     "stopLoss": null,
+     "takeProfit": null,
+     "closing": true
+    },
+    "needsApproval": true,
+    "worstCaseUsd": null,
+    "estUsd": null,
+    "summary": "LIVE · Bybit: SELL 0.000500 BTCUSDT at market (about an unknown amount). This closes or reduces a position."
+   }
+  },
+  {
+   "name": "fail closed: an endless quantity",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "qty": "1e400"
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": 1
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a1",
+    "name": "Bybit demo",
+    "broker": "bybit",
+    "mode": "paper"
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": null,
+   "expect": {
+    "ok": false,
+    "codes": [
+     "size"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: an endless limit price",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "type": "limit",
+    "limit": "Infinity",
+    "qty": 0.001
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": 1
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a1",
+    "name": "Bybit demo",
+    "broker": "bybit",
+    "mode": "paper"
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": null,
+   "expect": {
+    "ok": false,
+    "codes": [
+     "price_needed"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: an order value too big to work out",
+   "order": {
+    "symbol": "NQZ6",
+    "side": "buy",
+    "qty": 10000000000,
+    "stopLoss": 1
+   },
+   "inst": {
+    "tickSize": "0.25",
+    "qtyStep": "1",
+    "minQty": "1",
+    "pointValue": 1e+300,
+    "futures": true
+   },
+   "market": {
+    "bid": 1e+300,
+    "ask": 1e+300,
+    "last": 1e+300
+   },
+   "account": {
+    "id": "a1",
+    "name": "Bybit demo",
+    "broker": "bybit",
+    "mode": "paper",
+    "limits": {
+     "maxContracts": 100000000000,
+     "maxDailyLossUsd": 1e+308
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": null,
+   "expect": {
+    "ok": false,
+    "codes": [
+     "unknown_size",
+     "risk_exceeds"
+    ]
+   }
+  },
+  {
+   "name": "fail closed: everything readable: the plan covers it",
+   "order": {
+    "symbol": "BTCUSDT",
+    "side": "buy",
+    "notional": 50
+   },
+   "inst": {
+    "tickSize": "0.01",
+    "qtyStep": "0.000001",
+    "minQty": "0.000048",
+    "minNotional": "1",
+    "pointValue": 1
+   },
+   "market": {
+    "bid": 67000.1,
+    "ask": 67000.2,
+    "last": 67000.15
+   },
+   "account": {
+    "id": "a2",
+    "name": "Bybit",
+    "broker": "bybit",
+    "mode": "live",
+    "limits": {
+     "maxOrderUsd": 100,
+     "maxDailyLossUsd": 30,
+     "maxOpenPositions": 2,
+     "maxOrdersPerDay": 2,
+     "allowDerivatives": true
+    }
+   },
+   "state": {
+    "killed": false,
+    "day": "2026-11-12",
+    "dayStartEquity": 1000,
+    "equity": 1000,
+    "ordersToday": 0,
+    "openSymbols": [],
+    "minuteOfDay": 600,
+    "isoDay": 4,
+    "now": 1000
+   },
+   "plan": {
+    "accountId": "a2",
+    "confirmed": true,
+    "maxOrders": 3,
+    "used": 0,
+    "maxOrderUsd": 60,
+    "maxContracts": 2,
+    "symbols": [],
+    "sides": []
+   },
+   "expect": {
+    "ok": true,
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "buy",
+     "type": "market",
+     "qty": "0.000746",
+     "price": null,
+     "stop": null,
+     "stopLoss": null,
+     "takeProfit": null,
+     "closing": false
+    },
+    "needsApproval": false,
+    "worstCaseUsd": 49.98,
+    "estUsd": 49.98,
+    "summary": "LIVE · Bybit: BUY 0.000746 BTCUSDT at market (about $49.98). Worst case: the whole $49.98 if the price went to zero; there's no stop."
+   }
   }
  ],
  "rounding": [
