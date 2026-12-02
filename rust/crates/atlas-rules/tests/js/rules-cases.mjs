@@ -182,6 +182,8 @@ for (let i = 0; i < N(1); i++) {
   const state = { killed: rnd() < 0.15, day: '2026-11-12', dayStartEquity: maybe(0.8, num), equity: maybe(0.8, num), ordersToday: maybe(0.7, () => int(0, 3)), openSymbols: some(SYMS, 2), minuteOfDay: int(0, 1439), isoDay: int(1, 7), now: maybe(0.8, () => 1000),
     standing: maybe(0.3, () => ({ accountId: pick(['a1', 'a2']), enabled: rnd() < 0.8, maxOrderUsd: 40, maxContracts: 1, maxDailyLossUsd: 20, symbols: some(['BTC', 'NQ', ''], 2), expiresAt: pick([5000, 500, 0]) })) };
   const plan = maybe(0.3, () => ({ accountId: pick(['a1', 'a2']), confirmed: rnd() < 0.8, expiresAt: pick([5000, 500, undefined]), maxOrders: 3, used: int(0, 3), symbols: some(['BTC', 'ETH'], 2), sides: some(['buy', 'sell'], 1), maxOrderUsd: 60, maxContracts: 1 })) || null;
+  // Bybit spot: a stop loss / take profit only with a limit order (0.11.5)
+  if (!futures && rnd() < 0.3) inst.tpslLimitOnly = pick([true, true, false, 'yes', 0]);
   // sometimes a point value or a limit the engine can't read (it must refuse, or never cover a closing order)
   const WILD = [0, -1, 'x', '50', null, true, 1e300, 1e-300, [], 2.5];
   if (rnd() < 0.15) inst.pointValue = pick(WILD);
@@ -193,6 +195,12 @@ for (let i = 0; i < N(1); i++) {
   emit('trade.round', { value: v, step }, () => ({ floor: TR.floorTo(v, step), round: TR.roundTo(v, step) }));
   const sym = pick(SYMS) + pick(['', ' ', 'ſ']); const entry = pick(['BTC', 'ETH', 'NQ', 'btcusdt', '', ' eth ']);
   emit('trade.symbol', { sym, entry }, () => TR.symbolAllowed(sym, entry));
+  // an open order that guards an open futures position (0.11.5)
+  const pos = some([{ symbol: 'NQZ6', size: 1, type: 1 }, { symbol: 'nqz6 ', size: -2, type: 2 }, { symbol: 'ESZ6', size: 0, type: 1 },
+    { symbol: 'BTCUSDT', size: 0.5 }, { symbol: 'NQZ6', size: 'x', type: '2' }, null, { symbol: 'ESZ6', size: 3, type: ' 1 ' }], 3);
+  const po = maybe(0.9, () => ({ symbol: pick(['NQZ6', 'ESZ6', 'BTCUSDT', '', ' nqz6']), side: pick(['buy', 'sell', 'SELL', '']) }));
+  const positions = rnd() < 0.1 ? pick([null, 'x', {}]) : pos;
+  emit('trade.protects', { order: po ?? null, positions }, () => TR.protectsPosition(po, positions));
   const m = pick([NaN, 0, 1234567.891, -0.005, 0.005, 1e21, 999.995]);
   emit('trade.money', { x: Number.isNaN(m) ? 'NaN' : m }, () => TR.money(m));
 }
@@ -259,7 +267,9 @@ for (let i = 0; i < N(0.3); i++) {
 }
 
 // ---------------------------------------------------------------- the small ones
-const UW = ['Now:', 'Blocked:', 'Done today:', '**Needs:**', '23:30', '8.05', '7:15 pm', '–', 'Gym', 'stretch', 'Code Atlas', 'https://x.com', 'This sentence has many words', '- ', '• ', '1. ', '```', ...ODD];
+const UW = ['Now:', 'Blocked:', 'Done today:', '**Needs:**', '23:30', '8.05', '7:15 pm', '–', 'Gym', 'stretch', 'Code Atlas', 'https://x.com', 'This sentence has many words', '- ', '• ', '1. ', '```',
+  // (0.11.5: prices, rates, versions and seconds aren't times)
+  '12.50', '1.0845', '0.11.4:', '12:30:45', '8.05 am', '8.05 -', '24:00', '9:60', '07:05,', '**leg day**', '—', ...ODD];
 for (let i = 0; i < N(0.3); i++) {
   const t = Array.from({ length: int(1, 8) }, () => text(UW, 4, [' ', ' '])).join('\n');
   emit('uishape.split', { text: t }, () => U.split(t));

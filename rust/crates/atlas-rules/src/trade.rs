@@ -377,6 +377,16 @@ pub fn check(
             no("tp_side", format!("The take profit ({tp}) is on the wrong side of the price ({ref_s})."));
         }
     }
+    // Bybit spot takes a stop loss / take profit only with a limit order (its docs): on a market order it would not
+    // protect anything (0.11.5)
+    if js::truthy(inst.get("tpslLimitOnly")) && ty != "limit" && (sl.is_some() || tp.is_some()) {
+        no(
+            "tpsl_needs_limit",
+            format!(
+                "On {sym} a stop loss or take profit only goes with a limit order. Use a limit order, or leave them out."
+            ),
+        );
+    }
 
     // worst case: with a stop, the distance to it; spot bought with no stop, the whole amount; futures with no stop: no cap
     let worst = match &sl {
@@ -604,6 +614,24 @@ pub fn summary(account: &Value, o: &Value, est_usd: f64, worst: Option<f64>, fut
         }
     });
     parts.join(" ")
+}
+
+/// Whether an open order guards an open futures position: in the same contract, on the other side of it (its stop loss
+/// or its target). Cancelling it would leave the position without its protection, so the stop switch keeps it and a
+/// LIVE cancel refuses it (`protectsPosition`, 0.11.5). `positions`: `[{symbol, size, type: 1 long | 2 short}]`; spot
+/// holdings have no type and are never guarded here.
+pub fn protects_position(order: &Value, positions: &Value) -> bool {
+    let sym = js::upper(js::trim(&js::str_or_empty(order.get("symbol"))));
+    let side = js::lower(&js::str_or_empty(order.get("side")));
+    if sym.is_empty() {
+        return false;
+    }
+    js::arr(Some(positions)).iter().any(|p| {
+        js::truthy(Some(p))
+            && js::upper(js::trim(&js::str_or_empty(p.get("symbol")))) == sym
+            && num(p.get("size")).abs() > 0.0
+            && ((num(p.get("type")) == 1.0 && side == "sell") || (num(p.get("type")) == 2.0 && side == "buy"))
+    })
 }
 
 /// The string Bybit signs: timestamp + api key + recv window + (query string for GET | JSON body for POST).

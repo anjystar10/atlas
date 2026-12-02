@@ -260,6 +260,11 @@ class RustCoreRulesTest {
             "```\n09:00 a\n10:00 b\n11:00 c\n```", "1. Blocked: Fix bike\n2. Done: Taxes\n3. Waiting: Visa\n\nok", "09:00 a\n10:00 b", "**Mon:** x\n**Tue:** y\n**Wed:** z")
         fun segs(l: List<UiShape.Seg>) = l.map { when (it) { is UiShape.Seg.Text -> "T:" + it.text; is UiShape.Seg.Rows -> "R:" + it.rows.joinToString("|") { r -> "${r.key}/${r.value}/${r.tone}" } } }
         diffs("split") { for (r in replies) for (n in listOf(2, 3, 4)) eq("$r $n", segs(UiShape.split(r, n)), segs(UiShape.splitKt(r, n))) }
+        // 0.11.5: prices, rates, versions and seconds aren't times; a bold pair inside a value stays (this screen draws it)
+        val lines = listOf("12.50 for a coffee", "1.0845 entry", "0.11.4: fixes", "12:30:45 log", "8.05 am Gym", "8.05 - Gym", "8.05 Gym", "24:00 late", "23:59 late",
+            "9:60 x", "07:05, then", "08:00 — **leg day**", "**Now: Code Atlas**", "**Now:** **x** y", "Now: ***", "- 7:15 pm stretch", "Done today: **taxes**", "1.5x faster")
+        diffs("row") { for (l in lines) eq(l, UiShape.row(l)?.let { "${it.key}|${it.value}|${it.tone}" }, UiShape.rowKt(l)?.let { "${it.key}|${it.value}|${it.tone}" }) }
+        diffs("split rows") { val t = lines.joinToString("\n"); for (n in listOf(2, 3)) eq(n, segs(UiShape.split(t, n)), segs(UiShape.splitKt(t, n))) }
     }
 
     @Test
@@ -391,6 +396,14 @@ class RustCoreRulesTest {
         diffs("presenceDue") { for (l in listOf(0L, -3L, now - 1, now - 600_000, now - 6_000_000, now + 5)) eq(l, P.presenceDue(l, now), P.presenceDueKt(l, now)) }
 
         val R = TradeRules
+        val tfx = fixture("trade-fixtures.json")
+        diffs("protectsPosition") {
+            for (c in tfx.getJSONArray("protects").let { a -> List(a.length()) { a.getJSONObject(it) } }) {
+                val o = c.optJSONObject("order"); val p = c.optJSONArray("positions")
+                eq(c, R.protectsPosition(o, p), R.protectsPositionKt(o, p))
+                assertEquals(c.toString(), c.getBoolean("want"), R.protectsPosition(o, p))
+            }
+        }
         diffs("money") { for (x in listOf(0.0, 1.0, 1.005, 2.675, -3.5, 1234567.891, 1e-9, -0.004, Double.NaN, Double.POSITIVE_INFINITY, 0.125, 99.995)) eq(x, R.money(x), R.moneyKt(x)) }
         val states = listOf(JSONObject(), JSONObject().put("killed", true).put("killedAt", 5), JSONObject().put("killed", false).put("killedAt", 5).put("resumedAt", 9).put("stopId", "s1"),
             JSONObject().put("stopId", "").put("killed", true), JSONObject().put("stopId", 3).put("killed", "true"))
@@ -420,9 +433,16 @@ class RustCoreRulesTest {
         diffs("pick") { for (t in listOf("", "1", "[12]", " 2 ", "99", "search now", "SEARCH", "pay", "remember", "nothing", "[x]")) eq(t, B.pick(t, parsed)?.n, B.pickKt(t, parsed)?.n) }
         val signals = listOf(BrowserRules.Signals(), BrowserRules.Signals("https://shop.example/checkout/pay", false, "Continue", ""),
             BrowserRules.Signals("https://x.example/a", true, "", ""), BrowserRules.Signals("https://x.example/a", false, "Place order", "card number"),
-            BrowserRules.Signals("https://x.example/payment-methods", false, "", ""), BrowserRules.Signals("https://x.example", false, "Delete account", "Total: $20"))
+            BrowserRules.Signals("https://x.example/payment-methods", false, "", ""), BrowserRules.Signals("https://x.example", false, "Delete account", "Total: $20"),
+            // a page that couldn't be checked counts as a payment page, and is said as it is (0.11.5)
+            BrowserRules.Signals("https://news.example/a", false, "", "", unread = true), BrowserRules.Signals("https://shop.example/checkout", true, "", "", unread = true))
         val tools = listOf("browser_click", "browser_type", "browser_press", "browser_select", "browser_fill_login", "browser_open", "")
         diffs("moneyRisk") { for (t in tools) for (sg in signals) eq("$t ${sg.url}", B.moneyRisk(t, sg), B.moneyRiskKt(t, sg)) }
+        val bargs = listOf(JSONObject().put("target", "Next"), JSONObject().put("text", "hi").put("submit", true), JSONObject().put("option", "Large"),
+            JSONObject().put("key", "Enter"), JSONObject().put("entry", "Amazon"))
+        diffs("approval") { for (t in tools) for (sg in signals) for (a in bargs) for (inForm in listOf(false, true)) {
+            eq("$t ${sg.url} ${sg.unread} $a", B.approval(t, JSONObject(a.toString()), "Buy now", inForm, "shop.example", sg), B.approvalKt(t, JSONObject(a.toString()), "Buy now", inForm, "shop.example", sg))
+        } }
         diffs("riskText") { for (l in listOf(null, "", "Buy now")) for (sg in signals) eq("$l ${sg.url}", B.riskText(l, sg), B.riskTextKt(l, sg)) }
         diffs("host") { for (u in listOf("", "https://www.Amazon.com/x", "http://sub.example.org:8080/p?q", "not a url", "https://user@host.io", "file:///etc/x", "https://[::1]/")) eq(u, B.host(u), B.hostKt(u)) }
 

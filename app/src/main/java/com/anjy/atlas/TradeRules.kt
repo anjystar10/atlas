@@ -328,7 +328,9 @@ object TradeRules {
      * its target). Cancelling it would leave the position without its protection, so the stop switch keeps it and a LIVE
      * cancel refuses it. [positions]: {symbol, size, type: 1 long | 2 short} (spot holdings have no type). Same as the PC.
      */
-    fun protectsPosition(order: JSONObject?, positions: JSONArray?): Boolean {
+    fun protectsPosition(order: JSONObject?, positions: JSONArray?): Boolean =
+        RustCore.rule("trade.protects", RustCore.args("order" to order, "positions" to positions), { RustCore.bool(it) }) { protectsPositionKt(order, positions) }
+    internal fun protectsPositionKt(order: JSONObject?, positions: JSONArray?): Boolean {
         val sym = order?.optString("symbol").orEmpty().trim().uppercase(); val side = order?.optString("side").orEmpty().lowercase()
         if (sym.isEmpty() || positions == null) return false
         return (0 until positions.length()).any { i ->

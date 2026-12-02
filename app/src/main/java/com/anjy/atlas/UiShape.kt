@@ -31,7 +31,8 @@ object UiShape {
 
     /** A line as a row, or null if it isn't one ("Now: Code Atlas", "23:30 Stretch", "- Blocked: Fix bike"). */
     private fun toneNamed(t: String) = when (t) { "time" -> Tone.TIME; "alert" -> Tone.ALERT; "now" -> Tone.NOW; "done" -> Tone.DONE; else -> Tone.PLAIN }
-    fun row(line: String): Row? = RustCore.rule("uishape.row", RustCore.args("line" to line), {
+    // bold: a pair of stars inside a value stays (this screen draws it); the PC strips them
+    fun row(line: String): Row? = RustCore.rule("uishape.row", RustCore.args("line" to line, "bold" to true), {
         RustCore.obj(it)?.let { o -> Row(o.getString("key"), o.getString("value"), toneNamed(o.getString("tone"))) }
     }) { rowKt(line) }
     /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
@@ -77,7 +78,7 @@ object UiShape {
      * Splits a reply into prose and runs of 3+ row-like lines (code blocks are never touched). The prose keeps its
      * Markdown; a run becomes a tidy card of rows. Fewer than 3 such lines stay as they were.
      */
-    fun split(text: String, minRun: Int = 3): List<Seg> = RustCore.rule("uishape.split", RustCore.args("text" to text, "minRun" to minRun), { t ->
+    fun split(text: String, minRun: Int = 3): List<Seg> = RustCore.rule("uishape.split", RustCore.args("text" to text, "minRun" to minRun, "bold" to true), { t ->
         org.json.JSONArray(t).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { o ->
             if (o.has("text")) Seg.Text(o.getString("text"))
             else Seg.Rows(o.getJSONArray("rows").let { r -> List(r.length()) { j -> r.getJSONObject(j).let { x -> Row(x.getString("key"), x.getString("value"), toneNamed(x.getString("tone"))) } } })

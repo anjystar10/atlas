@@ -281,6 +281,9 @@ pub struct Signals {
     pub element_text: String,
     /// Its form's address and submit buttons.
     pub form_text: String,
+    /// The page couldn't be checked (its script failed or didn't answer): money can't be ruled out, so it counts as a
+    /// payment page (0.11.5, `BrowserRules.kt`).
+    pub unread: bool,
 }
 
 /// The browser actions the money rule covers.
@@ -299,9 +302,14 @@ js_re!(
 
 /// A page where money changes hands: payment fields, or an address whose path reads like checkout/payment.
 pub fn payment_page(s: &Signals) -> bool {
+    s.pay_fields || s.unread || pay_path(s)
+}
+
+/// An address that reads like checkout or payment.
+fn pay_path(s: &Signals) -> bool {
     let after_scheme = s.url.split_once("://").map_or(s.url.as_str(), |(_, r)| r);
     let path = after_scheme.split_once('/').map_or("", |(_, p)| p);
-    s.pay_fields || js::test(&PAY_PATH, &format!("/{path}"))
+    js::test(&PAY_PATH, &format!("/{path}"))
 }
 
 /// True when `tool` on this page must always wait for a tap: no standing rule and no "allow on this site" skips it.
@@ -350,17 +358,19 @@ pub fn approval(
 ) -> Option<String> {
     let where_ = if kt::is_blank(site) { String::new() } else { format!(" on {site}") };
     // money first: on a payment page, or where the element or its form says buy/pay/order, every action asks
+    // (a page Atlas couldn't check is said as it is, not called a payment page)
     if money_risk(tool, signals) {
+        let pay = if signals.unread && !signals.pay_fields && !pay_path(signals) {
+            "a page Atlas couldn't check for payments"
+        } else {
+            "a payment page"
+        };
         return Some(match tool {
-            "browser_click" => {
-                format!("Click “{}” on a payment page{where_}", js::take(label.unwrap_or(&args.target), 60))
-            }
-            "browser_type" => {
-                format!("Type into a payment page{where_}{}", if args.submit { " and submit it" } else { "" })
-            }
-            "browser_select" => format!("Choose “{}” on a payment page{where_}", js::take(&args.option, 40)),
-            "browser_press" => format!("Press {} on a payment page{where_}", js::take(&args.key, 20)),
-            _ => format!("Sign in on a payment page{where_} with your saved sign-in “{}”", js::take(&args.entry, 40)),
+            "browser_click" => format!("Click “{}” on {pay}{where_}", js::take(label.unwrap_or(&args.target), 60)),
+            "browser_type" => format!("Type into {pay}{where_}{}", if args.submit { " and submit it" } else { "" }),
+            "browser_select" => format!("Choose “{}” on {pay}{where_}", js::take(&args.option, 40)),
+            "browser_press" => format!("Press {} on {pay}{where_}", js::take(&args.key, 20)),
+            _ => format!("Sign in on {pay}{where_} with your saved sign-in “{}”", js::take(&args.entry, 40)),
         });
     }
     match tool {

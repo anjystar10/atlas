@@ -18,7 +18,8 @@ use serde_json::{Value, json};
 fn trade_rules_match_every_case() {
     let fx = fixture("trade-fixtures.json");
     let mut r = Report::default();
-    for c in cases(&fx, "cases") {
+    // the hand-written cases and the generated ones (desktop/test/make-scan3-fixtures.mjs)
+    for c in cases(&fx, "cases").iter().chain(cases(&fx, "generated")) {
         let e = &c["expect"];
         let got = t::check(&c["order"], &c["inst"], &c["market"], &c["account"], &c["state"], &c["plan"]);
         let name = c["name"].as_str().unwrap();
@@ -31,6 +32,11 @@ fn trade_rules_match_every_case() {
                 let mut want = e.clone();
                 let mut got = json!({ "ok": true, "order": x.order, "needsApproval": x.needs_approval, "summary": x.summary,
                     "estUsd": x.est_usd, "worstCaseUsd": x.worst_case_usd });
+                // the generated cases record what covered the order too
+                if want.get("coveredByPlan").is_some() {
+                    got["coveredByPlan"] = json!(x.covered_by_plan);
+                    got["coveredByLimits"] = json!(x.covered_by_limits);
+                }
                 // the JS test compares these four; estUsd and worstCaseUsd are recorded too, compared to the cent
                 for k in ["estUsd", "worstCaseUsd"] {
                     let (w, g) = (want[k].as_f64(), got[k].as_f64());
@@ -46,6 +52,9 @@ fn trade_rules_match_every_case() {
                 r.eq(name, &want, &got);
             }
         }
+    }
+    for c in cases(&fx, "protects") {
+        r.eq(&format!("protects {c}"), &c["want"], &json!(t::protects_position(&c["order"], &c["positions"])));
     }
     for c in cases(&fx, "rounding") {
         r.eq(&format!("floorTo {c}"), &c["floor"], &json!(t::floor_to(&c["value"], &c["step"])));

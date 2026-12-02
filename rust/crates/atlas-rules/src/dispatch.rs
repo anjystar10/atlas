@@ -243,7 +243,11 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
         }
         "sync.canonical" => json!(sync::canonical(&x["v"])),
         "uishape.split" => json!(
-            uishape::split(x["text"].as_str().unwrap_or_default(), x["minRun"].as_u64().map_or(3, |n| n as usize))
+            uishape::split_with(
+                x["text"].as_str().unwrap_or_default(),
+                x["minRun"].as_u64().map_or(3, |n| n as usize),
+                x["bold"].as_bool().unwrap_or(false)
+            )
                 .iter()
                 .map(|seg| match seg {
                     uishape::Segment::Text(t) => json!({ "text": t }),
@@ -351,6 +355,7 @@ fn signals(sg: &Value) -> browser::Signals {
         pay_fields: sg["payFields"].as_bool().unwrap_or(false),
         element_text: text(sg, "elementText"),
         form_text: text(sg, "formText"),
+        unread: sg["unread"].as_bool().unwrap_or(false),
     }
 }
 
@@ -480,6 +485,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             "record": trade::stop_record(&x["state"]),
             "fromOther": trade::stop_from_other(&x["state"], &x["rec"]),
         }),
+        "trade.protects" => json!(trade::protects_position(&x["order"], &x["positions"])),
         "trade.addStop" => json!(trade::add_stop(&x["stops"], &text(x, "id"))),
         "trade.inHours" => {
             json!(trade::in_hours(&x["hours"], x["minuteOfDay"].as_f64().unwrap_or(f64::NAN), &x["isoDay"]))
@@ -584,7 +590,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
         ),
         "around.detail" => json!(around::detail(&x["f"])),
         "mail.htmlToText" => json!(mail::html_to_text(&text(x, "html"))),
-        "uishape.row" => uishape::row(&text(x, "line"))
+        "uishape.row" => uishape::row_with(&text(x, "line"), x["bold"].as_bool().unwrap_or(false))
             .map_or(Value::Null, |r| json!({ "key": r.key, "value": r.value, "tone": r.tone })),
         "attach.chunkStarts" => json!(attach::chunk_starts(&text(x, "text"), x["size"].as_u64().unwrap_or(0) as usize)),
         "link.accept" => json!(link::accept(&x["msg"], &text(x, "me"))),

@@ -129,7 +129,7 @@ object BrowserRules {
      * [label] is what the target element says; [inForm] whether it sits in a form (Enter would submit it); [site] the page's host.
      */
     fun approval(tool: String, args: JSONObject, label: String?, inForm: Boolean, site: String, signals: Signals = Signals()): String? =
-        RustCore.rule("browser.approval", RustCore.args("tool" to tool, "args" to args, "label" to label, "inForm" to inForm, "site" to site, "signals" to JSONObject().put("url", signals.url).put("payFields", signals.payFields).put("elementText", signals.elementText).put("formText", signals.formText)), { RustCore.str(it) }) { approvalKt(tool, args, label, inForm, site, signals) }
+        RustCore.rule("browser.approval", RustCore.args("tool" to tool, "args" to args, "label" to label, "inForm" to inForm, "site" to site, "signals" to signalsJson(signals)), { RustCore.str(it) }) { approvalKt(tool, args, label, inForm, site, signals) }
     /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
     internal fun approvalKt(tool: String, args: JSONObject, label: String?, inForm: Boolean, site: String, signals: Signals = Signals()): String? {
         val where = if (site.isNotBlank()) " on $site" else ""
@@ -175,6 +175,7 @@ object BrowserRules {
 
     /** True when [tool] on this page must always wait for a tap: no standing rule and no "allow on this site" skips it. */
     private fun signalsJson(s: Signals) = JSONObject().put("url", s.url).put("payFields", s.payFields).put("elementText", s.elementText).put("formText", s.formText)
+        .put("unread", s.unread)
     private fun money(tool: String, label: String?, s: Signals): JSONObject? =
         RustCore.rule("browser.money", RustCore.args("tool" to tool, "label" to label, "signals" to signalsJson(s)), { JSONObject(it) }) { null }
     fun moneyRisk(tool: String, s: Signals): Boolean = money(tool, null, s)?.getBoolean("moneyRisk") ?: moneyRiskKt(tool, s)

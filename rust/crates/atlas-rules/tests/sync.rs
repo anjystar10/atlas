@@ -13,11 +13,16 @@ fn obj(v: &Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
 }
 
+/// The hand-written cases of `key` and the generated ones (`generated`, made by desktop/test/make-scan3-fixtures.mjs).
+fn both<'a>(fx: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    cases(fx, key).iter().chain(cases(&fx["generated"], key))
+}
+
 #[test]
 fn sync_plan_matches_every_case() {
     let fx = fixture("sync-fixtures.json");
     let mut r = Report::default();
-    for c in cases(&fx, "stamp") {
+    for c in both(&fx, "stamp") {
         let mut sent = obj(&c["sent"]);
         let mut dirty = obj(&c["dirty"]);
         let local: Vec<(String, Local)> = obj(&c["local"])
@@ -41,7 +46,7 @@ fn sync_plan_matches_every_case() {
         r.eq(&format!("stamp sent: {}", c["name"]), &c["expectSent"], &Value::Object(sent));
         r.eq(&format!("stamp dirty: {}", c["name"]), &c["expectDirty"], &Value::Object(dirty));
     }
-    for c in cases(&fx, "mineWins") {
+    for c in both(&fx, "mineWins") {
         let got = s::mine_wins(
             c["myAt"].as_f64().unwrap(),
             c["me"].as_str().unwrap(),
@@ -50,7 +55,7 @@ fn sync_plan_matches_every_case() {
         );
         r.eq(&format!("mineWins {c}"), &c["wins"], &json!(got));
     }
-    for c in cases(&fx, "advance") {
+    for c in both(&fx, "advance") {
         let recent: Vec<(f64, f64)> =
             c["recent"].as_array().unwrap().iter().map(|p| (p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect();
         let (cur, keep) = s::advance(c["cursor"].as_f64().unwrap(), &recent, c["now"].as_f64().unwrap());
@@ -61,14 +66,14 @@ fn sync_plan_matches_every_case() {
             &json!(keep.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()),
         );
     }
-    for c in cases(&fx, "alreadyTaken") {
+    for c in both(&fx, "alreadyTaken") {
         r.eq(
             &format!("alreadyTaken {c}"),
             &c["want"],
             &json!(s::already_taken(c["seen"].as_f64().unwrap(), c["rev"].as_f64().unwrap())),
         );
     }
-    for c in cases(&fx, "batches") {
+    for c in both(&fx, "batches") {
         let sizes: Vec<usize> = c["sizes"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as usize).collect();
         r.eq(&format!("batches {}", c["name"]), &c["expect"], &json!(s::batches(&sizes)));
     }
@@ -86,7 +91,7 @@ fn sync_plan_matches_every_case() {
     for c in cases(&fx, "profileFields") {
         r.eq(&format!("profileFields {}", c["rec"]), &c["expect"], &s::profile_fields(&c["rec"]));
     }
-    for c in cases(&fx, "presenceDue") {
+    for c in both(&fx, "presenceDue") {
         r.eq(
             &format!("presenceDue {c}"),
             &c["want"],
