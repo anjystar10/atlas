@@ -3,7 +3,8 @@
 //! (one UniFFI function, `rules_call`, instead of a hand-written binding per rule), and the differential test drives
 //! the same function, so the path the phone uses is the one proven against the JavaScript.
 //!
-//! Rules that need the device's time zone read it from `args.tz` (an IANA name; UTC when missing or unknown).
+//! Rules that need the device's time zone read it from `args.tz` (an IANA name; UTC when missing). A `tz` this tz
+//! database doesn't know is an error, so the app answers with its own copy of the rule in its own zone.
 
 #![allow(clippy::too_many_lines)]
 
@@ -25,8 +26,13 @@ fn strs(v: &Value) -> Vec<String> {
     v.as_array().map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_owned()).collect()).unwrap_or_default()
 }
 
-fn zone_of(x: &Value) -> Zone {
-    x.get("tz").and_then(Value::as_str).and_then(Zone::named).unwrap_or_else(Zone::utc)
+/// The device's zone (`args.tz`). Missing: UTC, for the rules that need none. Given but unknown here (Java takes ids
+/// such as "GMT+01:00" that the tz database lacks): an error, never a silent UTC, which put reminders hours off.
+fn zone_of(x: &Value) -> Result<Zone, String> {
+    match x.get("tz").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        None => Ok(Zone::utc()),
+        Some(name) => Zone::named(name).ok_or_else(|| format!("unknown time zone {name:?}")),
+    }
 }
 
 fn text(x: &Value, k: &str) -> String {
@@ -73,7 +79,7 @@ pub(crate) fn policy(p: &Value) -> Option<Policy> {
 /// Runs rule `rule` on `args` (JSON shaped as the JavaScript takes it) and returns its answer, shaped as the
 /// JavaScript returns it. `Err` for a rule this version doesn't know.
 pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
-    let local = &zone_of(x);
+    let local = &zone_of(x)?;
     Ok(match rule {
         "autonomy.decide" => {
             let w = &x["where"];
@@ -153,7 +159,7 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
         "trade.symbol" => json!(trade::symbol_allowed(x["sym"].as_str().unwrap_or_default(), x["entry"].as_str().unwrap_or_default())),
         "trade.money" => json!(trade::money(if x["x"] == "NaN" { f64::NAN } else { x["x"].as_f64().unwrap_or_default() })),
         "when.resolve" => {
-            let z = zone_of(x);
+            let z = zone_of(x)?;
             match when::resolve(x["text"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), &z, false) {
                 Ok(r) => json!({ "ok": true, "ms": r.ms, "local": r.local, "long": r.long, "relative": r.relative }),
                 Err(e) => json!({ "ok": false, "error": e }),

@@ -112,5 +112,7 @@ fn a_zone_the_core_doesnt_know_is_an_error_not_utc() {
         assert!(call(tz).is_err(), "{tz}: {:?}", call(tz));
     }
     // no zone at all: the rules that need none still answer
-    assert!(atlas_rules::dispatch::call("trade.symbol", &serde_json::json!({ "sym": "BTCUSDT", "entry": "BTC" })).is_ok());
+    assert!(
+        atlas_rules::dispatch::call("trade.symbol", &serde_json::json!({ "sym": "BTCUSDT", "entry": "BTC" })).is_ok()
+    );
 }
