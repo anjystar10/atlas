@@ -62,7 +62,13 @@ object UiShape {
      * Splits a reply into prose and runs of 3+ row-like lines (code blocks are never touched). The prose keeps its
      * Markdown; a run becomes a tidy card of rows. Fewer than 3 such lines stay as they were.
      */
-    fun split(text: String, minRun: Int = 3): List<Seg> {
+    fun split(text: String, minRun: Int = 3): List<Seg> = RustCore.rule("uishape.split", RustCore.args("text" to text, "minRun" to minRun), { t ->
+        org.json.JSONArray(t).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { o ->
+            if (o.has("text")) Seg.Text(o.getString("text"))
+            else Seg.Rows(o.getJSONArray("rows").let { r -> List(r.length()) { j -> r.getJSONObject(j).let { x -> Row(x.getString("key"), x.getString("value"), toneNamed(x.getString("tone"))) } } })
+        } } }
+    }) { splitKt(text, minRun) }
+    internal fun splitKt(text: String, minRun: Int = 3): List<Seg> {
         val lines = text.split('\n')
         val out = mutableListOf<Seg>()
         val prose = StringBuilder()

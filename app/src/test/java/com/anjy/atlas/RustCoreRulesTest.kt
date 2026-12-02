@@ -216,4 +216,106 @@ class RustCoreRulesTest {
         diffs("describeSchedule") { for (s in all) runCatching { R.describeScheduleKt(copy(s)) }.onSuccess { k -> eq(s, R.describeSchedule(copy(s)), k) }.onFailure { R.describeSchedule(copy(s)) } }
         diffs("nextRun") { for (s in all) for (z in zones) for (a in instants) eq("$s $z $a", R.nextRun(copy(s), a, z), R.nextRunKt(copy(s), a, z)) }
     }
+
+    // ---------------------------------------------------------------- mail, attachments, updates, times, around, rows
+
+    private fun presetJson(p: MailText.Preset) = JSONObject().put("id", p.id).put("name", p.name).put("webmail", p.webmail).put("help", p.help).put("known", p.known)
+        .put("imap", p.imap?.let { "${it.host}:${it.port}:${it.secure}" }).put("smtp", p.smtp?.let { "${it.host}:${it.port}:${it.secure}" })
+    private fun queryJson(q: MailText.Query) = listOf(q.from, q.to, q.cc, q.subject, q.unread, q.starred, q.since, q.before, q.text)
+
+    @Test
+    fun mailMatchesItsKotlinCopy() {
+        val f = fixture("mail-fixtures.json")
+        val emails = list(f, "presetFor").map { it.getString("in") } + listOf("", "  King@GMAIL.com ", "a@b", "x@ymail.com", "x@sub.gmail.com", "two@@x.com", "@x.com", "no-at")
+        diffs("presetFor") { for (e in emails) eq(e, presetJson(MailText.presetFor(e)), presetJson(MailText.presetForKt(e))) }
+        val names = listOf(null, "", "Anna", " Anna Smith ", "Smith, Anna", "A \"quoted\" one", "x@y", "(paren)", "back\\slash", "semi;colon")
+        diffs("addr") { for (n in names) for (a in listOf(null, "", "a@x.org")) eq("$n $a", MailText.addr(n, a), MailText.addrKt(n, a)) }
+        val subjects = listOf(null, "", "Lunch", " Re: Lunch", "RE:Lunch", "AW: x", "sv:x", "Antw: y", "Fwd: x", "re lunch", "Ré: x", "Re : spaced")
+        diffs("replySubject") { for (t in subjects) eq(t, MailText.replySubject(t), MailText.replySubjectKt(t)) }
+        val queries = list(f, "parseQuery").map { it.getString("in") } + listOf("", "FROM:Anna", "is:FLAGGED", "after:2026/1/5 before:2026-13-40", "subject:\"two words\" more",
+            "cc:a@b to:c@d hello \"quoted text\"", "newer:2026-01-01 older:2026-02-02", "since:yesterday", "is:read is:unread", "label:x", "  spaced   out  ", "é:x ü")
+        diffs("parseQuery") { for (q in queries) eq(q, queryJson(MailText.parseQuery(q)), queryJson(MailText.parseQueryKt(q))) }
+        val ids = listOf(null, "", "INBOX#12", "a#b#3", "#5", "INBOX#0", "INBOX#-1", "INBOX#x", " Sent#99 ", "INBOX#9999999999999", "INBOX#12.5", "INBOX#+3")
+        diffs("parseId") { for (i in ids) eq(i, MailText.parseId(i)?.let { "${it.folder}|${it.uid}" }, MailText.parseIdKt(i)?.let { "${it.folder}|${it.uid}" }) }
+        val dates = listOf(null, 0L, 1762682400000L, 1762682400123L, 1798761599999L)
+        diffs("quoteForReply") {
+            for (d in dates) for (from in listOf(null, "", "Anna <a@x.org>")) for (o in listOf(null, "", "Lunch?\r\nFriday at 1", "  one\n\ntwo  ")) for (b in listOf(null, " Yes ")) {
+                eq("$d $from $o $b", MailText.quoteForReply(b, d, from, o), MailText.quoteForReplyKt(b, d, from, o))
+            }
+        }
+    }
+
+    @Test
+    fun attachmentsAndRowsMatchTheirKotlinCopy() {
+        diffs("size") { for (b in listOf(0L, 1L, 1023L, 1024L, 1536L, 1048575L, 1048576L, 1572864L, 1073741823L, 1073741824L, 5_368_709_120L, -5L)) eq(b, AttachRules.size(b), AttachRules.sizeKt(b)) }
+        val texts = listOf("", "a", "abc\ndef\nghi", "x".repeat(1000), ("line\n").repeat(300), "é😀".repeat(400), ("a".repeat(97) + "\n").repeat(20), "\n".repeat(50))
+        diffs("chunkStarts") { for (t in texts) for (n in listOf(1, 7, 64, 100, 999, 5000)) eq("${t.take(20)}… $n", AttachRules.chunkStarts(t, n), AttachRules.chunkStartsKt(t, n)) }
+        val replies = listOf("", "Plain prose.", "Here:\n- 09:00 Stand-up\n- 10:30 Review\n- 13:00 Lunch\nDone.", "Now: Code Atlas\nNext: Gym\nLater: Read",
+            "```\n09:00 a\n10:00 b\n11:00 c\n```", "1. Blocked: Fix bike\n2. Done: Taxes\n3. Waiting: Visa\n\nok", "09:00 a\n10:00 b", "**Mon:** x\n**Tue:** y\n**Wed:** z")
+        fun segs(l: List<UiShape.Seg>) = l.map { when (it) { is UiShape.Seg.Text -> "T:" + it.text; is UiShape.Seg.Rows -> "R:" + it.rows.joinToString("|") { r -> "${r.key}/${r.value}/${r.tone}" } } }
+        diffs("split") { for (r in replies) for (n in listOf(2, 3, 4)) eq("$r $n", segs(UiShape.split(r, n)), segs(UiShape.splitKt(r, n))) }
+    }
+
+    @Test
+    fun updatesMatchTheirKotlinCopy() {
+        val f = fixture("updates-fixtures.json")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null && !File(dir, "CHANGELOG.json").exists()) dir = dir.parentFile
+        val text = File(dir!!, "CHANGELOG.json").readText()
+        fun entries(l: List<com.anjy.atlas.core.Updates.Entry>) = l.map { listOf(it.version, it.versionCode, it.date, it.released, it.notes, it.abilities) }
+        val U = com.anjy.atlas.core.Updates
+        // (a note that is JSON null: JavaScript keeps "null", Kotlin dropped it; CHANGELOG.json is ours and has none)
+        diffs("parseChangelog") { for (t in listOf(text, "", "[]", "{\"versions\":[{\"version\":\"1.2\"},{\"version\":\"x\"},{\"version\":\"0.9\",\"notes\":[\"a\",3]}]}", "not json"))
+            eq(t.take(30), entries(U.parseChangelog(t)), entries(U.parseChangelogKt(t))) }
+        val cl = U.parseChangelogKt(text)
+        diffs("updatedMessage") {
+            for (c in list(f, "messages")) eq(c, U.updatedMessage(cl, c.optString("from").ifEmpty { null }, c.getString("to"), c.optString("where")),
+                U.updatedMessageKt(cl, c.optString("from").ifEmpty { null }, c.getString("to"), c.optString("where")))
+            for (from in listOf(null, "", "0.1.0", "9.9.9")) for (to in listOf("0.11.0", cl.firstOrNull()?.version ?: "1.0")) eq("$from $to", U.updatedMessage(cl, from, to), U.updatedMessageKt(cl, from, to))
+        }
+        val latests = list(f, "latest").map { it.getString("in") } + listOf("", "{}", "{\"version\":\"1.0\",\"url\":\"http://x\"}", "{\"version\":\"v2\",\"url\":\"https://x\",\"size\":\"12.7\",\"versionCode\":\"3\"}")
+        fun latestJson(l: com.anjy.atlas.core.Updates.Latest?) = l?.let { listOf(it.version, it.versionCode, it.url, it.sha256, it.size, it.notes, it.builtFrom) }
+        diffs("parseLatest") { for (t in latests) eq(t, latestJson(U.parseLatest(t)), latestJson(U.parseLatestKt(t))) }
+        val ls = latests.mapNotNull { U.parseLatestKt(it) }
+        diffs("isNewer") { for (l in ls) for (v in listOf("0.10.2", "0.11.0", "1.0", "")) for (code in listOf(0, 20, 21, 99)) eq("${l.version} $v $code", U.isNewer(l, v, code), U.isNewerKt(l, v, code)) }
+        diffs("availableMessage") { for (l in ls) for (w in listOf("", "for the phone")) eq("${l.version} $w", U.availableMessage(l, "0.10.2", w), U.availableMessageKt(l, "0.10.2", w)) }
+        diffs("briefLines") {
+            for (c in list(f, "brief")) {
+                val o = c.getJSONObject("s")
+                val others = o.optJSONArray("others")?.let { a -> List(a.length()) { a.getJSONObject(it).let { x -> com.anjy.atlas.core.Updates.Other(x.optString("platform"), x.optString("name"), x.optString("app")) } } } ?: emptyList()
+                val s = com.anjy.atlas.core.Updates.State(o.getString("version"), o.optInt("versionCode"), o.optString("device"), o.optString("from").ifEmpty { null }, o.optLong("updatedAt"), o.optLong("now"),
+                    others, o.optJSONObject("latest")?.let { U.parseLatestKt(it.toString()) })
+                eq(c, U.briefLines(cl, s), U.briefLinesKt(cl, s))
+            }
+        }
+    }
+
+    @Test
+    fun timesMatchTheirKotlinCopy() {
+        val W = com.anjy.atlas.core.When
+        diffs("format") {
+            for (z in zones) for (ms in instants + listOf(0L, -1L, 1774746000000L - 1, 1798761599999L)) for (now in instants.take(3)) {
+                eq("$ms $z", W.fmtLocal(ms, z), W.fmtLocalKt(ms, z)); eq("$ms $z", W.fmtLong(ms, z), W.fmtLongKt(ms, z))
+                eq("$ms $now $z", W.relativeDay(ms, now, z), W.relativeDayKt(ms, now, z))
+            }
+        }
+        val repeats = listOf(null, "", "none", "No", "once", "never", "Daily", "every day", "everyday", "each day", "weekdays", "Every Weekday", "monday to friday", "weekly",
+            "every week", "each week", "monthly", "every-day", "daily!", " weekly ")
+        diffs("normRepeat") { for (r in repeats) eq(r, W.normRepeat(r), W.normRepeatKt(r)) }
+        // ("  ": unreadable in JavaScript and the core, missing in Kotlin; a model's blank duration is now an error it can fix)
+        val mins = listOf<Any?>(null, "", "30", "1.5 hours", "2h", "2 hrs", "90 m", "45 mins", "1 minute", "0", "1441", "abc", 30, 1.5, 600, 601, "10.25", "1e3", "-5", "24 hours")
+        diffs("normMinutes") { for (v in mins) for ((lo, hi) in listOf(1 to 1440, 1 to 600)) eq("$v $lo $hi", W.normMinutes(v, lo, hi), W.normMinutesKt(v, lo, hi)) }
+    }
+
+    @Test
+    fun aroundSectionMatchesItsKotlinCopy() {
+        val f = fixture("around-fixtures.json")
+        diffs("section") {
+            for (c in list(f, "cases")) for (seen in listOf(emptyList(), listOf("battery-low", "offline"), listOf("x"))) {
+                val a = com.anjy.atlas.core.Around.section(c.getJSONObject("facts"), c.optJSONObject("ctx") ?: JSONObject(), seen)
+                val k = com.anjy.atlas.core.Around.sectionKt(c.getJSONObject("facts"), c.optJSONObject("ctx") ?: JSONObject(), seen)
+                eq("${c.optString("name")} $seen", listOf(a.first, a.second), listOf(k.first, k.second))
+            }
+        }
+    }
 }

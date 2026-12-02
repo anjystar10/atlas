@@ -80,9 +80,13 @@ object Around {
         list.map { it.text + if (it.key in seen) "" else " (NEW: mention it briefly if it matters)" } to list.map { it.key }
 
     /** The brief's "Around you" lines and the keys to remember; kept under [SECTION_MAX]. */
-    fun section(f: JSONObject, c: JSONObject, seen: Collection<String>): Pair<List<String>, List<String>> {
-        val n = nowLine(f)
-        val (alertLines, keys) = markNew(alerts(f, c), seen)
+    fun section(f: JSONObject, c: JSONObject, seen: Collection<String>): Pair<List<String>, List<String>> =
+        com.anjy.atlas.RustCore.rule("around.section", com.anjy.atlas.RustCore.args("f" to f, "c" to c, "seen" to JSONArray(seen.toList())), {
+            JSONObject(it).let { o -> com.anjy.atlas.RustCore.strings(o.getJSONArray("lines")) to com.anjy.atlas.RustCore.strings(o.getJSONArray("seen")) }
+        }) { sectionKt(f, c, seen) }
+    internal fun sectionKt(f: JSONObject, c: JSONObject, seen: Collection<String>): Pair<List<String>, List<String>> {
+        val n = nowLineKt(f)
+        val (alertLines, keys) = markNew(alertsKt(f, c), seen)
         val lines = (if (n.isNotEmpty()) listOf("Now: $n") else emptyList()) + alertLines
         val kept = mutableListOf<String>(); var len = 0
         for (l in lines) { if (len + l.length + 1 > SECTION_MAX) break; kept.add(l); len += l.length + 1 }

@@ -187,7 +187,9 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
                 Some(Value::String(t)) => Some(t.clone()),
                 Some(v) => Some(v.to_string()),
             };
-            match when::norm_minutes(v.as_deref(), 1, 1440) {
+            // the range: 1-1440 unless the caller names one (the phone's timers take 1-600)
+            let (lo, hi) = (x["min"].as_i64().unwrap_or(1), x["max"].as_i64().unwrap_or(1440));
+            match when::norm_minutes(v.as_deref(), lo, hi) {
                 Minutes::None => Value::Null,
                 Minutes::Ok(n) => json!(n),
                 Minutes::Bad => json!("NaN"),
@@ -233,7 +235,7 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
         }
         "sync.canonical" => json!(sync::canonical(&x["v"])),
         "uishape.split" => json!(
-            uishape::split(x["text"].as_str().unwrap_or_default(), 3)
+            uishape::split(x["text"].as_str().unwrap_or_default(), x["minRun"].as_u64().map_or(3, |n| n as usize))
                 .iter()
                 .map(|seg| match seg {
                     uishape::Segment::Text(t) => json!({ "text": t }),
@@ -577,6 +579,14 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             .map_or(Value::Null, |r| json!({ "key": r.key, "value": r.value, "tone": r.tone })),
         "attach.chunkStarts" => json!(attach::chunk_starts(&text(x, "text"), x["size"].as_u64().unwrap_or(0) as usize)),
         "link.accept" => json!(link::accept(&x["msg"], &text(x, "me"))),
+        "updates.changelog" => json!(
+            updates::parse_changelog(&x["changelog"])
+                .iter()
+                .map(|e| json!({ "version": e.version, "versionCode": crate::js::num(e.version_code), "date": e.date,
+                    "released": e.released, "notes": e.notes, "abilities": e.abilities }))
+                .collect::<Vec<_>>()
+        ),
+        "updates.available" => json!(updates::available_message(&x["latest"], &x["installed"], &text(x, "where"))),
         "updates.isNewer" => json!(updates::is_newer(&x["latest"], &x["installed"])),
         "updates.launch" => {
             let (kind, from) =

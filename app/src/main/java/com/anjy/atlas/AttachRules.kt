@@ -1,5 +1,8 @@
 package com.anjy.atlas
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /**
  * What an attachment is and how Atlas reads it. Pure rules (no Android), the same as the PC's attachrules.js; both
  * are checked against tools/attach-fixtures.json.
@@ -97,7 +100,8 @@ object AttachRules {
     }
 
     /** "3.4 MB", "820 KB", "1.2 GB". */
-    fun size(bytes: Long): String = when {
+    fun size(bytes: Long): String = RustCore.rule("attach.size", RustCore.args("b" to bytes), { RustCore.str(it)!! }) { sizeKt(bytes) }
+    internal fun sizeKt(bytes: Long): String = when {
         bytes >= 1024 * MB -> "%.1f GB".format(java.util.Locale.ROOT, bytes / (1024.0 * MB))
         bytes >= MB -> "%.1f MB".format(java.util.Locale.ROOT, bytes / MB.toDouble())
         bytes >= 1024 -> "${bytes / 1024} KB"
@@ -125,6 +129,11 @@ object AttachRules {
      * last line break within the final eighth so lines aren't split.
      */
     fun chunkStarts(text: CharSequence, size: Int): List<Int> {
+        require(size > 0)
+        return RustCore.rule("attach.chunkStarts", RustCore.args("text" to text.toString(), "size" to size),
+            { JSONArray(it).let { a -> List(a.length()) { i -> a.getInt(i) } } }) { chunkStartsKt(text, size) }
+    }
+    internal fun chunkStartsKt(text: CharSequence, size: Int): List<Int> {
         require(size > 0)
         val out = mutableListOf(0); var at = 0
         while (at + size < text.length) {
