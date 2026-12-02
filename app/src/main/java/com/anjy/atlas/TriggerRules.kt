@@ -81,7 +81,11 @@ object TriggerRules {
     )
 
     /** A trigger in the v2 shape, its config cleaned for its type. Unknown types are kept (a newer Atlas made them) but never fire here. */
-    fun cleanTrigger(t: JSONObject?, i: Int = 0): JSONObject {
+    fun cleanTrigger(t: JSONObject?, i: Int = 0): JSONObject =
+        RustCore.rule("triggers.clean", RustCore.args("t" to (t ?: JSONObject()), "i" to i, "now" to System.currentTimeMillis(), "tz" to ZoneId.systemDefault().id),
+            { JSONObject(it) }) { cleanTriggerKt(t, i) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun cleanTriggerKt(t: JSONObject?, i: Int = 0): JSONObject {
         val type = clip(t?.opt("type"), 30)
         val raw = t?.optJSONObject("config") ?: JSONObject()
         val def = TYPES[type]
@@ -94,11 +98,16 @@ object TriggerRules {
         return JSONObject().put("id", clip(t?.opt("id"), 60).ifEmpty { "tr-$i" }).put("type", type).put("config", config).put("enabled", t?.opt("enabled") != false)
     }
 
-    fun summary(t: JSONObject?): String { val d = TYPES[t?.optString("type")]; return d?.summary?.invoke(t!!.optJSONObject("config") ?: JSONObject()) ?: "“${t?.optString("type")?.ifEmpty { "?" } ?: "?"}” (needs a newer Atlas)" }
+    fun summary(t: JSONObject?): String = RustCore.rule("triggers.summary", RustCore.args("t" to (t ?: JSONObject())), { RustCore.str(it)!! }) { summaryKt(t) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun summaryKt(t: JSONObject?): String { val d = TYPES[t?.optString("type")]; return d?.summary?.invoke(t!!.optJSONObject("config") ?: JSONObject()) ?: "“${t?.optString("type")?.ifEmpty { "?" } ?: "?"}” (needs a newer Atlas)" }
 
     private fun valueText(v: Any?): String = when (v) { is Double -> js(v); is Float -> js(v.toDouble()); is JSONObject, is JSONArray -> v.toString(); else -> v.toString() }
     /** The mission goal: the trigger's own goal, then what happened (spec §5). */
-    fun goalFor(bot: JSONObject?, t: JSONObject, ev: JSONObject): String {
+    fun goalFor(bot: JSONObject?, t: JSONObject, ev: JSONObject): String =
+        RustCore.rule("triggers.goal", RustCore.args("bot" to (bot ?: JSONObject()), "t" to t, "ev" to ev), { JSONObject(it).getString("goal") }) { goalForKt(bot, t, ev) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun goalForKt(bot: JSONObject?, t: JSONObject, ev: JSONObject): String {
         val goal = t.optJSONObject("config")?.optString("goal").orEmpty()
         val base = goal.ifEmpty { if (bot != null && bot.optString("instructions").isNotEmpty()) "Do your job for this:" else "Handle this:" }
         val d = ev.optJSONObject("data")
@@ -114,7 +123,11 @@ object TriggerRules {
 
     const val DEDUPE_MS = 3L * 24 * 3600000
     class Result<T>(val value: T, val state: JSONObject)
-    fun dedupe(state: JSONObject?, key: String, now: Long): Result<Boolean> {
+    fun dedupe(state: JSONObject?, key: String, now: Long): Result<Boolean> =
+        RustCore.rule("triggers.dedupe", RustCore.args("state" to (state ?: JSONObject()), "key" to key, "now" to now),
+            { JSONObject(it).let { o -> Result(o.getBoolean("fresh"), o.getJSONObject("state")) } }) { dedupeKt(state, key, now) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun dedupeKt(state: JSONObject?, key: String, now: Long): Result<Boolean> {
         val old = state?.optJSONObject("seen") ?: JSONObject()
         val seen = HashMap<String, Long>(); old.keys().forEach { k -> val at = old.optLong(k); if (now - at <= DEDUPE_MS) seen[k] = at }
         val fresh = key !in seen
@@ -123,7 +136,11 @@ object TriggerRules {
         val out = JSONObject(state?.toString() ?: "{}").put("seen", JSONObject().also { o -> seen.forEach { (k, v) -> o.put(k, v) } })
         return Result(fresh, out)
     }
-    fun rateAllow(state: JSONObject?, trigKey: String, perHour: Int, now: Long): Result<Boolean> {
+    fun rateAllow(state: JSONObject?, trigKey: String, perHour: Int, now: Long): Result<Boolean> =
+        RustCore.rule("triggers.rate", RustCore.args("state" to (state ?: JSONObject()), "key" to trigKey, "perHour" to perHour, "now" to now),
+            { JSONObject(it).let { o -> Result(o.getBoolean("ok"), o.getJSONObject("state")) } }) { rateAllowKt(state, trigKey, perHour, now) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun rateAllowKt(state: JSONObject?, trigKey: String, perHour: Int, now: Long): Result<Boolean> {
         val arr = state?.optJSONObject("hits")?.optJSONArray(trigKey)
         val hits = (0 until (arr?.length() ?: 0)).map { arr!!.optLong(it) }.filter { now - it < 3600000 }.toMutableList()
         val ok = hits.size < perHour && (hits.isEmpty() || now - hits.last() >= 60000)
@@ -147,7 +164,11 @@ object TriggerRules {
 
     // ------------------------------------------------------------------ schedule
 
-    fun scheduleDue(state: JSONObject?, schedule: JSONObject?, now: Long, zone: ZoneId = ZoneId.systemDefault()): Result<Long?> {
+    fun scheduleDue(state: JSONObject?, schedule: JSONObject?, now: Long, zone: ZoneId = ZoneId.systemDefault()): Result<Long?> =
+        RustCore.rule("triggers.scheduleDue", RustCore.args("state" to (state ?: JSONObject()), "schedule" to schedule, "now" to now, "tz" to zone.id),
+            { JSONObject(it).let { o -> Result(if (o.isNull("fire")) null else o.getLong("fire"), o.getJSONObject("state")) } }) { scheduleDueKt(state, schedule, now, zone) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun scheduleDueKt(state: JSONObject?, schedule: JSONObject?, now: Long, zone: ZoneId = ZoneId.systemDefault()): Result<Long?> {
         val s = JSONObject(state?.toString() ?: "{}")
         if (schedule == null) return Result(null, s)
         val next = s.optLong("nextAt", 0)
@@ -160,7 +181,15 @@ object TriggerRules {
     // ------------------------------------------------------------------ email
 
     class Mail(val uid: Long, val from: String, val subject: String, val unread: Boolean, val id: String? = null)
-    fun emailEvents(state: JSONObject?, messages: List<Mail>, cfg: JSONObject): Result<List<JSONObject>> {
+    fun emailEvents(state: JSONObject?, messages: List<Mail>, cfg: JSONObject): Result<List<JSONObject>> =
+        RustCore.rule("triggers.email", RustCore.args("state" to (state ?: JSONObject()), "cfg" to cfg, "messages" to JSONArray().also { a ->
+            messages.forEach { m -> a.put(JSONObject().put("uid", m.uid).put("from", m.from).put("subject", m.subject).put("unread", m.unread).put("id", m.id ?: JSONObject.NULL)) }
+        }), { events(it) }) { emailEventsKt(state, messages, cfg) }
+    private fun events(out: String): Result<List<JSONObject>> = JSONObject(out).let { o ->
+        val a = o.getJSONArray("events"); Result(List(a.length()) { a.getJSONObject(it) }, o.getJSONObject("state"))
+    }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun emailEventsKt(state: JSONObject?, messages: List<Mail>, cfg: JSONObject): Result<List<JSONObject>> {
         val folder = cfg.optString("folder")
         val top = messages.maxOfOrNull { it.uid } ?: 0L
         if (state == null || !state.has("lastUid") || state.isNull("lastUid") || state.optString("folder") != folder)
@@ -184,7 +213,12 @@ object TriggerRules {
     // ------------------------------------------------------------------ price
 
     private const val HYSTERESIS = 0.002
-    fun priceEvents(state: JSONObject?, price: Any?, now: Long, cfg: JSONObject): Result<List<JSONObject>> {
+    fun priceEvents(state: JSONObject?, price: Any?, now: Long, cfg: JSONObject): Result<List<JSONObject>> =
+        RustCore.rule("triggers.priceStep", RustCore.args("state" to (state ?: JSONObject()), "price" to price, "now" to now, "cfg" to cfg), { events(it) }) {
+            priceEventsKt(state, price, now, cfg)
+        }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun priceEventsKt(state: JSONObject?, price: Any?, now: Long, cfg: JSONObject): Result<List<JSONObject>> {
         val p = num(price)
         if (p == null || p <= 0) return Result(emptyList(), state ?: JSONObject())
         val s = JSONObject().put("armedAbove", true).put("armedBelow", true)
@@ -229,7 +263,11 @@ object TriggerRules {
     // ------------------------------------------------------------------ notifications
 
     class Note(val pkg: String, val app: String, val title: String, val text: String)
-    fun notificationMatches(cfg: JSONObject, n: Note?): Boolean {
+    private fun noteJson(n: Note) = JSONObject().put("pkg", n.pkg).put("app", n.app).put("title", n.title).put("text", n.text)
+    fun notificationMatches(cfg: JSONObject, n: Note?): Boolean = if (n == null) false else
+        RustCore.rule("triggers.notification", RustCore.args("cfg" to cfg, "n" to noteJson(n), "at" to 0), { JSONObject(it).getBoolean("match") }) { notificationMatchesKt(cfg, n) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun notificationMatchesKt(cfg: JSONObject, n: Note?): Boolean {
         if (n == null) return false
         val app = lc(cfg.opt("app")).trim()
         if (app.isNotEmpty() && lc(n.pkg) != app && !lc(n.app).contains(app)) return false
@@ -246,7 +284,11 @@ object TriggerRules {
 
     class Opened(val pkg: String, val app: String)
     /** Matches the package exactly or the app's name in part; an empty app never fires. */
-    fun appMatches(cfg: JSONObject?, o: Opened?): Boolean {
+    fun appMatches(cfg: JSONObject?, o: Opened?): Boolean = if (o == null) false else
+        RustCore.rule("triggers.app", RustCore.args("cfg" to (cfg ?: JSONObject()), "o" to JSONObject().put("pkg", o.pkg).put("app", o.app), "at" to 0),
+            { JSONObject(it).getBoolean("match") }) { appMatchesKt(cfg, o) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun appMatchesKt(cfg: JSONObject?, o: Opened?): Boolean {
         val app = lc(cfg?.opt("app")).trim()
         if (o == null || app.isEmpty()) return false
         return lc(o.pkg) == app || lc(o.app).contains(app)
@@ -256,7 +298,10 @@ object TriggerRules {
 
     // ------------------------------------------------------------------ files
 
-    fun globMatch(pattern: String?, name: String): Boolean {
+    fun globMatch(pattern: String?, name: String): Boolean =
+        RustCore.rule("triggers.glob", RustCore.args("pattern" to (pattern ?: ""), "name" to name), { RustCore.bool(it) }) { globMatchKt(pattern, name) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun globMatchKt(pattern: String?, name: String): Boolean {
         val p = lc(pattern ?: "*").trim().ifEmpty { "*" }
         val re = StringBuilder("^")
         for (ch in p) re.append(when (ch) { '*' -> ".*"; '?' -> "."; else -> Regex.escape(ch.toString()) })
@@ -264,8 +309,13 @@ object TriggerRules {
     }
     const val SETTLE_MS = 3000L
     class FileInfo(val name: String, val size: Long, val mtime: Long, val path: String? = null)
-    fun fileEvents(state: JSONObject?, listing: List<FileInfo>, now: Long, cfg: JSONObject): Result<List<JSONObject>> {
-        val items = listing.filter { globMatch(cfg.optString("pattern"), it.name) }
+    fun fileEvents(state: JSONObject?, listing: List<FileInfo>, now: Long, cfg: JSONObject): Result<List<JSONObject>> =
+        RustCore.rule("triggers.file", RustCore.args("state" to state, "now" to now, "cfg" to cfg, "listing" to JSONArray().also { a ->
+            listing.forEach { f -> a.put(JSONObject().put("name", f.name).put("size", f.size).put("mtime", f.mtime).put("path", f.path ?: JSONObject.NULL)) }
+        }), { events(it) }) { fileEventsKt(state, listing, now, cfg) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun fileEventsKt(state: JSONObject?, listing: List<FileInfo>, now: Long, cfg: JSONObject): Result<List<JSONObject>> {
+        val items = listing.filter { globMatchKt(cfg.optString("pattern"), it.name) }
         fun entry(f: FileInfo, done: Boolean, since: Long) = JSONObject().put("size", f.size).put("mtime", f.mtime).put("done", done).put("since", since)
         if (state == null || !state.optBoolean("base")) {
             val known = JSONObject(); items.forEach { known.put(it.name, entry(it, true, now)) }

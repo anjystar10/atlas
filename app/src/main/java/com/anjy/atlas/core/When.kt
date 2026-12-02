@@ -73,7 +73,13 @@ object When {
      * "in 90 minutes" / "in 2 hours" / "in 1h30m", "today 6pm", "tonight at 9", "tomorrow at 6:30pm", "monday 9am",
      * "next friday at noon", and a bare "6pm" (the next 6pm).
      */
-    fun resolve(text: String?, now: Long, zone: ZoneId, allowPast: Boolean = false): Result {
+    fun resolve(text: String?, now: Long, zone: ZoneId, allowPast: Boolean = false): Result =
+        com.anjy.atlas.RustCore.rule("when.resolveAny", com.anjy.atlas.RustCore.args("text" to (text ?: ""), "now" to now, "tz" to zone.id, "allowPast" to allowPast),
+            { org.json.JSONObject(it).let { o -> if (o.getBoolean("ok")) Result.Ok(o.getLong("ms"), o.getString("local"), o.getString("long"), o.getString("relative")) else Result.Bad(o.getString("error")) } }) {
+            resolveKt(text, now, zone, allowPast)
+        }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun resolveKt(text: String?, now: Long, zone: ZoneId, allowPast: Boolean = false): Result {
         val raw = (text ?: "").trim()
         if (raw.isEmpty()) return Result.Bad("No time was given.")
         val s = raw.lowercase().replace(Regex("\\s+"), " ").replace(",", "").replace(Regex("\\bat\\b "), "").replace(Regex("^on "), "").trim()

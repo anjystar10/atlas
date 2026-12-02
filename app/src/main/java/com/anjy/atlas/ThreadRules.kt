@@ -106,7 +106,13 @@ object ThreadRules {
      * The bots @mentioned in [text], in the order they appear: "@" followed by a bot's name (any case; spaces allowed;
      * the longest name that fits wins) or its id. "@Atlas" is the chief of staff. Duplicates are dropped.
      */
-    fun mentionsIn(text: String?, bots: List<Bot>): List<String> {
+    private fun botsJson(bots: List<Bot>) = JSONArray().also { a -> bots.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name)) } }
+    fun mentionsIn(text: String?, bots: List<Bot>): List<String> =
+        RustCore.rule("threads.mentions", RustCore.args("text" to (text ?: ""), "bots" to botsJson(bots)), { RustCore.strings(JSONObject(it).getJSONArray("mentions")) }) {
+            mentionsInKt(text, bots)
+        }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun mentionsInKt(text: String?, bots: List<Bot>): List<String> {
         val t = text ?: ""
         val names = mutableListOf<Pair<String, String>>()
         for (b in bots) { if (b.id.isEmpty()) continue; names.add(b.name.lowercase() to b.id); names.add(b.id.lowercase() to b.id) }
@@ -126,7 +132,10 @@ object ThreadRules {
     }
 
     /** The message with the @mentions taken out (what the bot is asked to do). */
-    fun stripMentions(text: String?, bots: List<Bot>): String {
+    fun stripMentions(text: String?, bots: List<Bot>): String =
+        RustCore.rule("threads.mentions", RustCore.args("text" to (text ?: ""), "bots" to botsJson(bots)), { JSONObject(it).getString("stripped") }) { stripMentionsKt(text, bots) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun stripMentionsKt(text: String?, bots: List<Bot>): String {
         var t = text ?: ""
         val keys = mutableListOf<String>()
         for (b in bots) { if (b.name.isNotEmpty()) keys.add(b.name); if (b.id.isNotEmpty()) keys.add(b.id) }
@@ -157,10 +166,15 @@ object ThreadRules {
     }
 
     /** What a new message should set going (see threadcore.js decide). [t] must already include [m] as its last message. */
-    fun decide(t: Thread?, m: Msg, bots: List<Bot>): Decision {
+    fun decide(t: Thread?, m: Msg, bots: List<Bot>): Decision =
+        RustCore.rule("threads.decide", RustCore.args("thread" to (t?.json() ?: JSONObject()), "msg" to m.json(), "bots" to botsJson(bots)), {
+            JSONObject(it).let { o -> Decision(RustCore.strings(o.getJSONArray("starts")), if (o.isNull("waiting")) null else o.getString("waiting"), if (o.isNull("hint")) null else o.getString("hint")) }
+        }) { decideKt(t, m, bots) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun decideKt(t: Thread?, m: Msg, bots: List<Bot>): Decision {
         val known = bots.map { it.id }.toSet()
         val inThread = (t?.participants ?: emptyList()).filter { it != USER }.toSet()
-        val mentions = if (m.mentions.isNotEmpty()) m.mentions else mentionsIn(m.text, bots)
+        val mentions = if (m.mentions.isNotEmpty()) m.mentions else mentionsInKt(m.text, bots)
         if (m.kind != null && m.kind != "message") return Decision(emptyList(), null, null)
         if (m.from == USER) {
             if (t != null && t.direct) return Decision(listOf(t.participants[1]), null, null)
@@ -192,8 +206,11 @@ object ThreadRules {
     }
 
     /** The goal a bot gets from a message (the words without the @mentions). */
-    fun goalFrom(m: Msg, bots: List<Bot>, fromName: String?): String {
-        val g = stripMentions(m.text, bots).ifEmpty { "Pick up from the conversation." }
+    fun goalFrom(m: Msg, bots: List<Bot>, fromName: String?): String =
+        RustCore.rule("threads.goal", RustCore.args("msg" to m.json(), "bots" to botsJson(bots), "fromName" to fromName), { RustCore.str(it)!! }) { goalFromKt(m, bots, fromName) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun goalFromKt(m: Msg, bots: List<Bot>, fromName: String?): String {
+        val g = stripMentionsKt(m.text, bots).ifEmpty { "Pick up from the conversation." }
         return if (m.from == USER) g else "${fromName ?: "Another bot"} handed this to you: $g"
     }
 }

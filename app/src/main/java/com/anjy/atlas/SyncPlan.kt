@@ -32,6 +32,21 @@ object SyncPlan {
      */
     fun stamp(sent: JSONObject, dirty: JSONObject, local: Map<String, Local>, gone: Map<String, Long>, now: Long, first: Boolean,
               skip: Set<String> = emptySet(), extraImplicit: Set<String> = emptySet()) {
+        val out = RustCore.call("sync.stamp", RustCore.args("sent" to sent, "dirty" to dirty, "now" to now, "first" to first,
+            "local" to JSONObject().also { o -> local.forEach { (k, l) -> o.put(k, JSONObject().put("fp", l.fp).put("ownTime", l.ownTime)) } },
+            "gone" to JSONObject().also { o -> gone.forEach { (k, at) -> o.put(k, at) } },
+            "skip" to RustCore.jsonList(skip.toList()), "extraImplicit" to RustCore.jsonList(extraImplicit.toList())))
+        val o = try { out?.let { JSONObject(it) } } catch (t: Throwable) { RustCore.fellBack("sync.stamp", t); null }
+        if (o == null) return stampKt(sent, dirty, local, gone, now, first, skip, extraImplicit)
+        // the same objects the caller holds, now with the core's answer
+        for (target in listOf(sent to o.getJSONObject("sent"), dirty to o.getJSONObject("dirty"))) {
+            target.first.keys().asSequence().toList().forEach { target.first.remove(it) }
+            target.second.keys().forEach { k -> target.first.put(k, target.second.get(k)) }
+        }
+    }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun stampKt(sent: JSONObject, dirty: JSONObject, local: Map<String, Local>, gone: Map<String, Long>, now: Long, first: Boolean,
+              skip: Set<String> = emptySet(), extraImplicit: Set<String> = emptySet()) {
         fun kind(k: String) = k.substringBefore(':')
         local.forEach { (k, l) ->
             if (sent.optString(k) == l.fp) { dirty.remove(k); return@forEach }
@@ -107,7 +122,12 @@ object SyncPlan {
     class Problem(val kind: String, val text: String, val fix: String?)
 
     /** What went wrong, from the cloud's answer (status 0: no answer at all). */
-    fun problem(status: Int, body: String): Problem {
+    fun problem(status: Int, body: String): Problem =
+        RustCore.rule("sync.problem", RustCore.args("status" to status, "body" to body), {
+            JSONObject(it).let { o -> Problem(o.getString("kind"), o.getString("text"), if (o.isNull("fix")) null else o.getString("fix")) }
+        }) { problemKt(status, body) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun problemKt(status: Int, body: String): Problem {
         val b = body.lowercase()
         return when {
             status == 0 -> Problem("offline", "Offline. Changes wait here and go up as soon as you're back online.", null)
@@ -128,7 +148,10 @@ object SyncPlan {
      * What is the same on both devices: your name and how reminders behave. The look, speaking aloud, the floating
      * orb and Hey Atlas stay each device's own. A name that isn't set is left out, so it can never blank the other's.
      */
-    fun profileOf(settings: JSONObject): JSONObject {
+    fun profileOf(settings: JSONObject): JSONObject =
+        RustCore.rule("sync.profile", RustCore.args("s" to settings), { JSONObject(it).getJSONObject("of") }) { profileOfKt(settings) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun profileOfKt(settings: JSONObject): JSONObject {
         val o = JSONObject()
         settings.optString("name").trim().takeIf { it.isNotEmpty() }?.let { o.put("name", it) }
         o.put("tone", settings.optString("tone", "firm")); o.put("quietStart", settings.optString("quietStart", "22:30"))
@@ -141,7 +164,10 @@ object SyncPlan {
      * A profile nobody has touched here (no name, every setting at its default): a fresh install's. It isn't sent, so
      * linking a new device can never reset the name and reminder settings the other device already has.
      */
-    fun untouchedProfile(p: JSONObject) = !p.has("name") && p.optString("tone") == "firm" && p.optString("quietStart") == "22:30" &&
+    fun untouchedProfile(p: JSONObject): Boolean =
+        RustCore.rule("sync.untouched", RustCore.args("p" to p), { RustCore.bool(it) }) { untouchedProfileKt(p) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun untouchedProfileKt(p: JSONObject) = !p.has("name") && p.optString("tone") == "firm" && p.optString("quietStart") == "22:30" &&
         p.optString("quietEnd") == "06:30" && p.optInt("graceMin", -1) == 15 && p.optInt("followUps", -1) == 1
 
     /** The fields of a profile from the other device that may be taken in (an older Atlas sends only the name). */

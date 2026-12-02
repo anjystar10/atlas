@@ -496,6 +496,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
                 .map(|a| a.iter().map(|n| n.as_u64().unwrap_or(0) as usize).collect::<Vec<_>>())
                 .unwrap_or_default()
         )),
+        "sync.untouched" => json!(sync::untouched_profile(&x["p"])),
         "sync.presenceDue" => {
             json!(sync::presence_due(x["last"].as_f64().unwrap_or(0.0), x["now"].as_f64().unwrap_or(0.0)))
         }
