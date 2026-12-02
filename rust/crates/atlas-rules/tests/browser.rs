@@ -205,3 +205,24 @@ fn money_words_fold_case_as_the_phone_does() {
     assert!(b::risky(Some("Buy now")) && !b::risky(Some("Read more")));
     assert!(!b::money_risk("browser_click", &s("Next page", "https://shop.example/p")));
 }
+
+#[test]
+fn submit_reads_as_the_phone_reads_it() {
+    // BotBrowser.kt types and submits when args.optBoolean("submit") is true, and Android's org.json reads the string
+    // "true" (any case) as true; the model often sends booleans as strings. The approval must read it the same way,
+    // or "type and submit" goes without the OK the 0.11 rule asked for.
+    let ask = |submit: Value| {
+        atlas_rules::dispatch::call(
+            "browser.approval",
+            &json!({ "tool": "browser_type", "args": { "text": "hello", "submit": submit }, "label": null, "inForm": true,
+                "site": "example.com", "signals": { "url": "https://example.com/contact" } }),
+        )
+        .unwrap()
+    };
+    for yes in [json!(true), json!("true"), json!("TRUE"), json!("True")] {
+        assert_eq!(ask(yes.clone()), json!("Type “hello” and submit on example.com"), "submit {yes}");
+    }
+    for no in [json!(false), json!("false"), json!(null), json!("no")] {
+        assert_eq!(ask(no.clone()), Value::Null, "submit {no}");
+    }
+}
