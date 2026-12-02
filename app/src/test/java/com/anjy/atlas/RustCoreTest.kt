@@ -53,6 +53,7 @@ class RustCoreTest {
         // an unknown rule is an error the app catches (its Kotlin copy answers), never a crash
         assertTrue(runCatching { com.anjy.atlas.rust.rulesCall("no.such.rule", "{}") }.isFailure)
         assertEquals(null, RustCore.call("no.such.rule", JSONObject()))
+        assertEquals("that call is counted as a fallback", 1, RustCore.fallbacks.getAndSet(0))
     }
 
     @Test
