@@ -8,6 +8,7 @@ const html = [
   '<ul><li>One</li><li>Two</li></ul><a href="https://x.org/a?b=1&amp;c=2">Open</a> <a href="mailto:a@b.c">mail me</a>',
   'Text<br>next<br/>third<table><tr><td>a</td><td>b</td></tr></table><!-- hidden -->',
   '<div>  lots   of\n\n\n spaces </div><div></div><div>end</div>',
+  '<p>a &constructor; b &toString; &AMP; &Eacute; &eacute; &nosuch; c</p>',
 ];
 const strip = [
   'Sounds good, see you then.\n\nOn Mon, 9 Nov 2026 at 10:00, Anna <a@x.org> wrote:\n> Lunch?\n> Friday',

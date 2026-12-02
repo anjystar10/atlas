@@ -58,7 +58,8 @@ const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash
 function decodeEntities(s) {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
     if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ''; }
-    const v = ENT[e] !== undefined ? ENT[e] : ENT[e.toLowerCase()]; return v === undefined ? m : v;
+    // own names only: a plain object also answers &constructor; / &toString; with its prototype's functions
+    const k = Object.hasOwn(ENT, e) ? e : e.toLowerCase(); return Object.hasOwn(ENT, k) ? ENT[k] : m;
   });
 }
 /** Readable text from an email's HTML: no styles or scripts, paragraphs and lists kept, links as "text (url)". */
