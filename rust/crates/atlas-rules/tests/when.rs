@@ -95,3 +95,22 @@ fn reminders_repeat_on_the_same_wall_clock_time() {
     // a missed series catches up to the first one after now
     assert_eq!(when::next_after(t, "daily", t + 3 * 86_400_000 + 1, &lagos), Some(t + 4 * 86_400_000));
 }
+
+#[test]
+fn a_zone_the_core_doesnt_know_is_an_error_not_utc() {
+    // The phone sends ZoneId.id. Java also takes ids this tz database has no entry for ("GMT+01:00", "+01:00",
+    // "UTC+1"); answering those in UTC put "tomorrow at 9am" an hour late for a +1 user while calling it 09:00. An
+    // error makes RustCore answer with the Kotlin rule in the phone's own zone.
+    let call = |tz: &str| {
+        atlas_rules::dispatch::call(
+            "when.resolveAny",
+            &serde_json::json!({ "text": "tomorrow at 9am", "now": 1_796_126_400_000_i64, "tz": tz, "allowPast": false }),
+        )
+    };
+    assert_eq!(call("Africa/Lagos").map(|v| v["ms"].clone()), Ok(serde_json::json!(1_796_198_400_000_i64)));
+    for tz in ["GMT+01:00", "+01:00", "UTC+1", "Africa/Lagoss"] {
+        assert!(call(tz).is_err(), "{tz}: {:?}", call(tz));
+    }
+    // no zone at all: the rules that need none still answer
+    assert!(atlas_rules::dispatch::call("trade.symbol", &serde_json::json!({ "sym": "BTCUSDT", "entry": "BTC" })).is_ok());
+}
