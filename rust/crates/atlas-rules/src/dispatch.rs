@@ -307,7 +307,12 @@ fn browser_args(a: &Value) -> browser::Args {
         option: t("option"),
         key: t("key"),
         entry: t("entry"),
-        submit: a["submit"].as_bool().unwrap_or(false),
+        // org.json's optBoolean, which BotBrowser submits by: true, or the string "true" in any case
+        submit: match &a["submit"] {
+            Value::Bool(b) => *b,
+            Value::String(s) => s.eq_ignore_ascii_case("true"),
+            _ => false,
+        },
     }
 }
 
