@@ -4,7 +4,9 @@ import com.anjy.atlas.rust.Said
 import com.anjy.atlas.rust.coreVersion
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.io.File
 import com.anjy.atlas.rust.consent as rustConsent
@@ -22,6 +24,11 @@ class RustCoreTest {
         while (dir != null && !File(dir, "tools/$name").exists()) dir = dir.parentFile
         return JSONObject(File(dir!!, "tools/$name").readText())
     }
+    // Every comparison goes through the switched functions, which answer from Kotlin when the Rust call or its reader
+    // fails; a misnamed rule or a shape mismatch would then compare Kotlin with Kotlin. So no test may fall back.
+    @Before fun countFallbacks() { RustCore.forceKotlin = false; RustCore.fallbacks.set(0) }
+    @After fun noFallbacks() = assertEquals("Rust calls that fell back to Kotlin", 0, RustCore.fallbacks.get())
+
     private val fx: JSONObject by lazy { fixture("bots2-fixtures.json") }
     private fun list(o: JSONObject, k: String): List<JSONObject> = o.getJSONArray(k).let { a -> List(a.length()) { a.getJSONObject(it) } }
     private fun differences(rule: String, diffs: List<String>, total: Int) {

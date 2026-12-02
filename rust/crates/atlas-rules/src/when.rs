@@ -6,13 +6,41 @@
 //! "2026-11-14 18:00") and this works out the exact moment from the device clock and its time zone. Anything
 //! unreadable, impossible (31 April, 25:00) or already past is refused with a precise message instead of guessed.
 //!
-//! Time zones come from the operating system's own database (Android's tzdata, `/usr/share/zoneinfo`; bundled on
-//! Windows), so a zone whose rules change is right as soon as the phone's tzdata update lands.
+//! Time zones come from the operating system's own database (Android's updatable tzdata, `/usr/share/zoneinfo`;
+//! bundled on Windows), so a zone whose rules change is right as soon as the phone's tzdata update lands.
 
 use crate::js::{self, js_re};
 use jiff::civil::{Date, DateTime};
-use jiff::tz::TimeZone;
+use jiff::tz::{TimeZone, TimeZoneDatabase};
 use jiff::{Timestamp, ToSpan};
+use std::sync::OnceLock;
+
+/// Android's live tzdata since Android 10: the Play-updated APEX. jiff on its own reads only the copy frozen in the
+/// system image (`/system/usr/share/zoneinfo/tzdata`), which bionic keeps as the last fallback, so after a country
+/// changes its rules the core and the phone's own `ZoneId` would disagree.
+#[cfg(target_os = "android")]
+const ANDROID_TZDATA: &str = "/apex/com.android.tzdata/etc/tz/tzdata";
+
+fn zones() -> &'static (TimeZoneDatabase, &'static str) {
+    static DB: OnceLock<(TimeZoneDatabase, &'static str)> = OnceLock::new();
+    DB.get_or_init(|| {
+        #[cfg(target_os = "android")]
+        {
+            if let Ok(db) = TimeZoneDatabase::from_concatenated_path(ANDROID_TZDATA)
+                && !db.is_definitively_empty()
+            {
+                return (db, ANDROID_TZDATA);
+            }
+        }
+        (jiff::tz::db().clone(), "system")
+    })
+}
+
+/// Where the time zone rules come from: the Android tzdata APEX file, or `"system"` (jiff's own search: the system
+/// image's tzdata on Android, `/usr/share/zoneinfo`, or the bundled copy on Windows). The phone logs it at start.
+pub fn zone_rules() -> &'static str {
+    zones().1
+}
 
 const DAY: i64 = 86_400_000;
 const MIN: i64 = 60_000;
@@ -52,9 +80,9 @@ impl Parts {
 }
 
 impl Zone {
-    /// The zone named `name`, from the system's database; `None` when there is no such zone.
+    /// The zone named `name`, from the system's database (see [`zone_rules`]); `None` when there is no such zone.
     pub fn named(name: &str) -> Option<Zone> {
-        TimeZone::get(name).ok().map(Zone)
+        zones().0.get(name).ok().map(Zone)
     }
 
     /// UTC.

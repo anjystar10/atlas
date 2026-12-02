@@ -414,6 +414,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
         "triggers.watchable" => json!(triggers::watchable(&text(x, "type"), &text(x, "device"))),
         "triggers.words" => json!(triggers::words(opt(&x["x"]))),
         // ---------------------------------------------------------------- when
+        "when.zoneRules" => json!(when::zone_rules()),
         "when.nextOccurrence" => json!(when::next_occurrence(int(x, "ms"), &text(x, "rec"), local)),
         "when.nextAfter" => json!(when::next_after(int(x, "start"), &text(x, "rec"), int(x, "now"), local)),
         "when.format" => {

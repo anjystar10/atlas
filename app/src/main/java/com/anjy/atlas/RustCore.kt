@@ -33,7 +33,8 @@ object RustCore {
         val ok = try { com.anjy.atlas.rust.coreVersion().isNotEmpty() } catch (t: Throwable) { failure = t.toString(); false }
         firstCallMs = (System.nanoTime() - t0) / 1e6
         loaded = ok
-        log(if (ok) "Rust core ${version()} ready; first call took ${"%.2f".format(firstCallMs)} ms" else "Rust core unavailable, the Kotlin rules answer: $failure")
+        val zones = if (ok) try { com.anjy.atlas.rust.rulesCall("when.zoneRules", "{}") } catch (t: Throwable) { t.toString() } else ""
+        log(if (ok) "Rust core ${version()} ready; first call took ${"%.2f".format(firstCallMs)} ms; time zones from $zones" else "Rust core unavailable, the Kotlin rules answer: $failure")
         return ok
     }
 
