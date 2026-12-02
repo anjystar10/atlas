@@ -68,8 +68,9 @@ tasks.named("preBuild") { dependsOn(copyChangelog) }
 tasks.matching { it.name.endsWith("Assets") && it.name != "copyChangelog" }.configureEach { dependsOn(copyChangelog) }
 
 // >>> rust core (docs/rewrite/ARCHITECTURE.md, section 3.2). The app calls the shared rules in Rust (RustCore.kt): the
-// core is built for the phone with cargo-ndk into build/rustJniLibs (libatlas_ffi.so, which the APK packages and AGP
-// strips), and its Kotlin bindings (package com.anjy.atlas.rust) are generated from a host build of the same crate.
+// core is built for the phone with cargo-ndk into build/rustJniLibs (libatlas_ffi.so with symbols; the APK packages a
+// fully stripped copy from build/rustApkLibs), and its Kotlin bindings (package com.anjy.atlas.rust) are generated
+// from a host build of the same crate.
 // The unit tests load that host build instead (UniFFI's library override). Needs cargo on the PATH; building the APK
 // also needs cargo-ndk and the Android Rust targets (build.yml installs them). rust/rust-toolchain.toml pins Rust.
 val rustDir = rootProject.file("rust")
@@ -99,7 +100,7 @@ val uniffiKotlin by tasks.registering(Exec::class) {
 }
 val cargoNdk by tasks.registering(Exec::class) {
     group = "rust"
-    description = "Builds libatlas_ffi.so for the APK's ABIs with cargo-ndk (release, then stripped by AGP when packaged)."
+    description = "Builds libatlas_ffi.so for the APK's ABIs with cargo-ndk (release, with its symbol table)."
     val out = rustJniDir.get().asFile
     workingDir = rustDir
     commandLine(listOf("cargo", "ndk") + atlasAbis.flatMap { listOf("-t", it) } +
@@ -110,10 +111,39 @@ val cargoNdk by tasks.registering(Exec::class) {
     inputs.property("abis", atlasAbis)
     outputs.dir(out)
 }
+// AGP's own strip (--strip-unneeded) keeps the symbol table; the APK gets the library with nothing but what it runs,
+// and build/rustJniLibs keeps the symbols for crash reports (CI keeps it as an artefact, never in the APK)
+abstract class StripRustLibs @javax.inject.Inject constructor(private val ops: org.gradle.process.ExecOperations) : DefaultTask() {
+    @get:InputDirectory abstract val from: DirectoryProperty
+    @get:OutputDirectory abstract val into: DirectoryProperty
+    @get:Input abstract val strip: Property<String>
+    @TaskAction fun run() {
+        val src = from.get().asFile; val out = into.get().asFile
+        out.deleteRecursively()
+        src.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.forEach { so ->
+            val dest = out.resolve(so.relativeTo(src).path).also { it.parentFile.mkdirs() }
+            ops.exec { commandLine(strip.get(), "--strip-all", "-o", dest.path, so.path) }
+        }
+    }
+}
+val rustApkLibDir = layout.buildDirectory.dir("rustApkLibs")
+val stripRustLibs by tasks.registering(StripRustLibs::class) {
+    group = "rust"
+    description = "Strips libatlas_ffi.so for the APK (all symbols) with the NDK's llvm-strip."
+    dependsOn(cargoNdk)
+    from.set(rustJniDir)
+    into.set(rustApkLibDir)
+    strip.set(providers.provider {
+        val ndk = System.getenv("ANDROID_NDK_HOME")?.takeIf { it.isNotEmpty() } ?: android.ndkDirectory.path
+        val os = System.getProperty("os.name")
+        val host = when { os.startsWith("Windows") -> "windows-x86_64"; os.startsWith("Mac") -> "darwin-x86_64"; else -> "linux-x86_64" }
+        "$ndk/toolchains/llvm/prebuilt/$host/bin/llvm-strip$rustExe"
+    })
+}
 android.sourceSets.getByName("main").java.srcDir(uniffiKotlinDir)
-android.sourceSets.getByName("main").jniLibs.srcDir(rustJniDir)
+android.sourceSets.getByName("main").jniLibs.srcDir(rustApkLibDir)
 tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(uniffiKotlin) }
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(cargoNdk) }
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(stripRustLibs) }
 tasks.withType<Test>().configureEach {
     dependsOn(rustHostBuild)
     // the generated bindings load the library from here (UniFFI's override), not from the APK's jniLibs
