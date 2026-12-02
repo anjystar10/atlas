@@ -1,0 +1,6 @@
+# One compiler for every machine and CI job, so a green CI means the same thing everywhere. Android targets are added
+# by the jobs that need them (rustup target add), not here, so a plain `cargo test` doesn't download them.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

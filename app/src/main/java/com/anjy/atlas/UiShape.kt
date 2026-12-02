@@ -30,7 +30,12 @@ object UiShape {
     private val LABEL = Regex("^\\**([A-Za-z][A-Za-z0-9 '’/&()-]{0,26}?)\\**\\s*:\\**\\s+(.+)$")
 
     /** A line as a row, or null if it isn't one ("Now: Code Atlas", "23:30 Stretch", "- Blocked: Fix bike"). */
-    fun row(line: String): Row? {
+    private fun toneNamed(t: String) = when (t) { "time" -> Tone.TIME; "alert" -> Tone.ALERT; "now" -> Tone.NOW; "done" -> Tone.DONE; else -> Tone.PLAIN }
+    fun row(line: String): Row? = RustCore.rule("uishape.row", RustCore.args("line" to line), {
+        RustCore.obj(it)?.let { o -> Row(o.getString("key"), o.getString("value"), toneNamed(o.getString("tone"))) }
+    }) { rowKt(line) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun rowKt(line: String): Row? {
         val l = line.replace(BULLET, "").trim()
         if (l.isEmpty() || l.length > 140) return null
         TIME.matchEntire(l)?.let { m ->
@@ -72,7 +77,13 @@ object UiShape {
      * Splits a reply into prose and runs of 3+ row-like lines (code blocks are never touched). The prose keeps its
      * Markdown; a run becomes a tidy card of rows. Fewer than 3 such lines stay as they were.
      */
-    fun split(text: String, minRun: Int = 3): List<Seg> {
+    fun split(text: String, minRun: Int = 3): List<Seg> = RustCore.rule("uishape.split", RustCore.args("text" to text, "minRun" to minRun), { t ->
+        org.json.JSONArray(t).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { o ->
+            if (o.has("text")) Seg.Text(o.getString("text"))
+            else Seg.Rows(o.getJSONArray("rows").let { r -> List(r.length()) { j -> r.getJSONObject(j).let { x -> Row(x.getString("key"), x.getString("value"), toneNamed(x.getString("tone"))) } } })
+        } } }
+    }) { splitKt(text, minRun) }
+    internal fun splitKt(text: String, minRun: Int = 3): List<Seg> {
         val lines = text.split('\n')
         val out = mutableListOf<Seg>()
         val prose = StringBuilder()

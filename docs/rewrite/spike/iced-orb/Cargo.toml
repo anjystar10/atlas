@@ -1,0 +1,19 @@
+[package]
+name = "iced-orb"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Phase-0 spike: an animated orb window in iced, for binary size and idle RAM (docs/rewrite/ARCHITECTURE.md)."
+
+# Not part of rust/ (the product workspace): a throwaway measurement.
+[workspace]
+
+[dependencies]
+iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "canvas", "x11", "thread-pool", "web-colors"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

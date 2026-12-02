@@ -142,13 +142,21 @@ export function parseSchedule(text, now = Date.now()) {
   return { kind: 'daily', time: timeIn(t) || '09:00', days: days.size && days.size < 7 ? [...days].sort((a, b) => a - b) : [] };
 }
 
+// What a schedule's fields mean when they're missing or unreadable (a model or a sync can send any): the same in
+// nextRun and in its description, so it runs when it says (and as the phone's BotExtras.kt reads them).
+const intOr = (x, d) => { const t = String(x ?? ''); if (!/^[+-]?\d+$/.test(t)) return d; const n = parseInt(t, 10); return n >= -2147483648 && n <= 2147483647 ? n : d; };
+const everyOf = (s) => Math.max(MIN_INTERVAL_MIN, Math.trunc(Number(s.everyMin)) || 0);
+const dayOfMonth = (s) => Math.min(31, Math.max(1, Math.trunc(Number(s.day)) || 1));
+const clockOf = (s) => { const [h, m] = String(s.time || '09:00').split(':'); return [Math.min(23, Math.max(0, intOr(h, 9))), Math.min(59, Math.max(0, intOr(m, 0)))]; };
+const hhmm = (s) => clockOf(s).map((n) => String(n).padStart(2, '0')).join(':');
+
 export function describeSchedule(s) {
   if (!s) return '';
-  if (s.kind === 'interval') return s.everyMin % 60 === 0 ? (s.everyMin === 60 ? 'Every hour' : `Every ${s.everyMin / 60} hours`) : `Every ${s.everyMin} minutes`;
-  if (s.kind === 'monthly') { const d = s.day; const suf = d % 10 === 1 && d !== 11 ? 'st' : d % 10 === 2 && d !== 12 ? 'nd' : d % 10 === 3 && d !== 13 ? 'rd' : 'th'; return `Every month on the ${d}${suf} at ${s.time}`; }
+  if (s.kind === 'interval') { const e = everyOf(s); return e % 60 === 0 ? (e === 60 ? 'Every hour' : `Every ${e / 60} hours`) : `Every ${e} minutes`; }
+  if (s.kind === 'monthly') { const d = dayOfMonth(s); const suf = d % 10 === 1 && d !== 11 ? 'st' : d % 10 === 2 && d !== 12 ? 'nd' : d % 10 === 3 && d !== 13 ? 'rd' : 'th'; return `Every month on the ${d}${suf} at ${hhmm(s)}`; }
   const d = s.days || [];
   const which = !d.length || d.length === 7 ? 'Every day' : d.join() === '1,2,3,4,5' ? 'Every weekday' : d.join() === '6,7' ? 'Every weekend' : 'Every ' + d.map((x) => DAY_SHORT[x - 1]).join(', ');
-  return `${which} at ${s.time}`;
+  return `${which} at ${hhmm(s)}`;
 }
 
 /** The next time [s] is due strictly after [after] (ms), in this device's own time zone. */
@@ -156,14 +164,14 @@ export function nextRun(s, after) {
   if (!s) return 0;
   // on a fixed grid (not "N minutes after it was set"), so the phone and the laptop agree on each slot and the cloud
   // claim lets only one of them run it
-  if (s.kind === 'interval') { const p = Math.max(MIN_INTERVAL_MIN, Number(s.everyMin) || 0) * 60000; return (Math.floor(after / p) + 1) * p; }
-  const [hh, mm] = String(s.time || '09:00').split(':').map(Number);
+  if (s.kind === 'interval') { const p = everyOf(s) * 60000; return (Math.floor(after / p) + 1) * p; }
+  const [hh, mm] = clockOf(s);
   const a = new Date(after);
   if (s.kind === 'monthly') {
     for (let i = 0; i < 14; i++) {
       const first = new Date(a.getFullYear(), a.getMonth() + i, 1);
       const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-      const d = new Date(first.getFullYear(), first.getMonth(), Math.min(s.day, last), hh, mm, 0, 0);
+      const d = new Date(first.getFullYear(), first.getMonth(), Math.min(dayOfMonth(s), last), hh, mm, 0, 0);
       if (d.getTime() > after) return d.getTime();
     }
     return 0;

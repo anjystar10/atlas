@@ -1,0 +1,150 @@
+name: Rust core
+
+# The Rust rewrite (docs/rewrite/ARCHITECTURE.md): format, lints, tests on Linux and Windows, the fixture oracle,
+# the differential test against the PC's JavaScript, and an Android cross-compile of the core. Publishes nothing:
+# no releases, no artefacts, no pushes; read-only token.
+on:
+  push:
+    branches: ['rewrite*', 'rewrite/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+defaults:
+  run:
+    working-directory: rust
+    shell: bash
+
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -c rustfmt -c clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          cache-on-failure: true
+      - name: rustfmt
+        run: cargo fmt --all --check
+      - name: clippy (warnings are errors)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -c rustfmt -c clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          cache-on-failure: true
+      - name: Tests, including the fixture oracle (tools/*.json)
+        run: cargo test --workspace --locked
+      - name: Docs build without warnings
+        if: runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --locked
+
+  parity:
+    name: fixtures + differential (Rust vs the PC's JavaScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The oracle is current (fixtures regenerate from the PC's JavaScript unchanged)
+        working-directory: .
+        run: |
+          for g in make-bots2-fixtures.mjs make-autonomy-fixtures.mjs make-thread-fixtures.mjs make-trigger-fixtures.mjs \
+                   make-trade-stop-fixtures.mjs make-mail-fixtures.js; do
+            node --no-warnings "desktop/test/$g" > /dev/null
+          done
+          if ! git diff --exit-code --stat -- tools/; then
+            echo "::error::tools/*.json no longer match what the JavaScript produces: regenerate and commit them"
+            exit 1
+          fi
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -c rustfmt -c clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          cache-on-failure: true
+      - name: Fixture parity (every tools/*.json case through Rust)
+        run: cargo test -p atlas-rules --locked --test fixtures --test autonomy --test bots --test mail --test sync --test threads --test trade --test triggers --test when --test small_rules
+      - name: Differential test, 3 x 50,000 generated messages through crew.js and Rust
+        run: |
+          for seed in 20261201 7 424242; do
+            node --no-warnings crates/atlas-rules/tests/js/consent-cases.mjs 50000 "$seed" > "$RUNNER_TEMP/consent-$seed.jsonl"
+            ATLAS_DIFF_CASES="$RUNNER_TEMP/consent-$seed.jsonl" cargo test -p atlas-rules --locked --test differential -- --nocapture
+          done
+      - name: Differential test, consent on adversarial text (case mapping into ASCII, zero-width and bidi marks, long messages)
+        run: |
+          for seed in 20261202 11; do
+            node --no-warnings crates/atlas-rules/tests/js/consent-adversarial.mjs 20000 "$seed" > "$RUNNER_TEMP/consent-adv-$seed.jsonl"
+            ATLAS_DIFF_CASES="$RUNNER_TEMP/consent-adv-$seed.jsonl" cargo test -p atlas-rules --locked --test differential -- --nocapture
+          done
+      - name: Differential test, every other rule through the PC's JavaScript and Rust (4 seeds and zones, ~210,000 cases)
+        run: |
+          for run in "America/New_York 20261201" "Africa/Lagos 7" "Europe/London 424242" "Australia/Lord_Howe 99"; do
+            set -- $run
+            TZ="$1" node --no-warnings crates/atlas-rules/tests/js/rules-cases.mjs 2000 "$2" > "$RUNNER_TEMP/rules-$2.jsonl"
+            ATLAS_DIFF_RULES="$RUNNER_TEMP/rules-$2.jsonl" ATLAS_DIFF_TZ="$1" cargo test -p atlas-rules --locked --test differential_rules -- --nocapture
+          done
+
+  android:
+    name: Android cross-compile (arm64-v8a, x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml) and Android targets
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: android
+          cache-on-failure: true
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Build libatlas_ffi.so with the runner's NDK
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          echo "NDK: $ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a -t x86_64 -P 33 -o "$RUNNER_TEMP/jniLibs" build --release --locked -p atlas-ffi
+      - name: Sizes (what phase 1 will add to the APK)
+        run: |
+          {
+            echo "### libatlas_ffi.so"
+            echo '| ABI | size |'
+            echo '|---|---|'
+            for f in "$RUNNER_TEMP"/jniLibs/*/libatlas_ffi.so; do
+              echo "| $(basename "$(dirname "$f")") | $(stat -c %s "$f") bytes |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          file "$RUNNER_TEMP"/jniLibs/*/libatlas_ffi.so

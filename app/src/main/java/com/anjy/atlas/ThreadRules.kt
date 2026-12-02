@@ -67,7 +67,18 @@ object ThreadRules {
     }
 
     /** A thread in the v2 shape (unknown fields kept, messages kept to the last [MAX_MESSAGES]). */
-    fun cleanThread(x: JSONObject?, now: Long = 0, id: String = ""): Thread {
+    private fun msgOf(o: JSONObject) = Msg(o.getString("id"), o.getLong("at"), o.getString("from"), o.getString("text"), RustCore.strings(o.optJSONArray("mentions")),
+        if (o.isNull("mission")) null else o.getString("mission"), if (o.has("kind") && !o.isNull("kind")) o.getString("kind") else null)
+    private val KNOWN = setOf("id", "v", "kind", "title", "participants", "messages", "updatedAt", "links")
+    fun cleanThread(x: JSONObject?, now: Long = 0, id: String = ""): Thread = RustCore.rule("threads.clean", RustCore.args("thread" to (x ?: JSONObject()), "now" to now, "id" to id), {
+        JSONObject(it).let { o ->
+            val ms = o.getJSONArray("messages")
+            val extra = JSONObject().also { e -> o.keys().forEach { k -> if (k !in KNOWN) e.put(k, o.get(k)) } }   // (links: the phone doesn't keep them)
+            Thread(o.getString("id"), o.getString("kind"), o.getString("title"), RustCore.strings(o.getJSONArray("participants")),
+                MutableList(ms.length()) { i -> msgOf(ms.getJSONObject(i)) }, o.getLong("updatedAt"), extra)
+        }
+    }) { cleanThreadKt(x, now, id) }
+    internal fun cleanThreadKt(x: JSONObject?, now: Long = 0, id: String = ""): Thread {
         val src = x ?: JSONObject()
         val tid = clip(src.opt("id"), 60).ifEmpty { id }
         val kind = if (src.optString("kind") == "direct" || tid.startsWith(DIRECT)) "direct" else "group"
@@ -106,7 +117,13 @@ object ThreadRules {
      * The bots @mentioned in [text], in the order they appear: "@" followed by a bot's name (any case; spaces allowed;
      * the longest name that fits wins) or its id. "@Atlas" is the chief of staff. Duplicates are dropped.
      */
-    fun mentionsIn(text: String?, bots: List<Bot>): List<String> {
+    private fun botsJson(bots: List<Bot>) = JSONArray().also { a -> bots.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name)) } }
+    fun mentionsIn(text: String?, bots: List<Bot>): List<String> =
+        RustCore.rule("threads.mentions", RustCore.args("text" to (text ?: ""), "bots" to botsJson(bots)), { RustCore.strings(JSONObject(it).getJSONArray("mentions")) }) {
+            mentionsInKt(text, bots)
+        }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun mentionsInKt(text: String?, bots: List<Bot>): List<String> {
         val t = text ?: ""
         val names = mutableListOf<Pair<String, String>>()
         for (b in bots) { if (b.id.isEmpty()) continue; names.add(b.name.lowercase() to b.id); names.add(b.id.lowercase() to b.id) }
@@ -126,7 +143,10 @@ object ThreadRules {
     }
 
     /** The message with the @mentions taken out (what the bot is asked to do). */
-    fun stripMentions(text: String?, bots: List<Bot>): String {
+    fun stripMentions(text: String?, bots: List<Bot>): String =
+        RustCore.rule("threads.mentions", RustCore.args("text" to (text ?: ""), "bots" to botsJson(bots)), { JSONObject(it).getString("stripped") }) { stripMentionsKt(text, bots) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun stripMentionsKt(text: String?, bots: List<Bot>): String {
         var t = text ?: ""
         val keys = mutableListOf<String>()
         for (b in bots) { if (b.name.isNotEmpty()) keys.add(b.name); if (b.id.isNotEmpty()) keys.add(b.id) }
@@ -139,7 +159,9 @@ object ThreadRules {
         return t.replace(Regex("\\s{2,}"), " ").trim()
     }
 
-    fun botTurnsSinceUser(t: Thread?): Int {
+    fun botTurnsSinceUser(t: Thread?): Int =
+        RustCore.rule("threads.turns", RustCore.args("thread" to (t?.json() ?: JSONObject()), "a" to "", "b" to ""), { JSONObject(it).getInt("botTurns") }) { botTurnsSinceUserKt(t) }
+    internal fun botTurnsSinceUserKt(t: Thread?): Int {
         var n = 0
         val ms = t?.messages ?: return 0
         for (i in ms.indices.reversed()) { if (ms[i].from == USER) break; val k = ms[i].kind; if (k == null || k == "message" || k == "report") n++ }
@@ -157,10 +179,15 @@ object ThreadRules {
     }
 
     /** What a new message should set going (see threadcore.js decide). [t] must already include [m] as its last message. */
-    fun decide(t: Thread?, m: Msg, bots: List<Bot>): Decision {
+    fun decide(t: Thread?, m: Msg, bots: List<Bot>): Decision =
+        RustCore.rule("threads.decide", RustCore.args("thread" to (t?.json() ?: JSONObject()), "msg" to m.json(), "bots" to botsJson(bots)), {
+            JSONObject(it).let { o -> Decision(RustCore.strings(o.getJSONArray("starts")), if (o.isNull("waiting")) null else o.getString("waiting"), if (o.isNull("hint")) null else o.getString("hint")) }
+        }) { decideKt(t, m, bots) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun decideKt(t: Thread?, m: Msg, bots: List<Bot>): Decision {
         val known = bots.map { it.id }.toSet()
         val inThread = (t?.participants ?: emptyList()).filter { it != USER }.toSet()
-        val mentions = if (m.mentions.isNotEmpty()) m.mentions else mentionsIn(m.text, bots)
+        val mentions = if (m.mentions.isNotEmpty()) m.mentions else mentionsInKt(m.text, bots)
         if (m.kind != null && m.kind != "message") return Decision(emptyList(), null, null)
         if (m.from == USER) {
             if (t != null && t.direct) return Decision(listOf(t.participants[1]), null, null)
@@ -178,7 +205,9 @@ object ThreadRules {
     }
 
     /** The conversation as text for a bot: newest last, kept under [max] characters. */
-    fun transcript(t: Thread?, bots: List<Bot>, max: Int = 6000): String {
+    fun transcript(t: Thread?, bots: List<Bot>, max: Int = 6000): String = RustCore.rule("threads.transcript",
+        RustCore.args("thread" to (t?.json() ?: JSONObject()), "bots" to botsJson(bots), "max" to max), { RustCore.str(it)!! }) { transcriptKt(t, bots, max) }
+    internal fun transcriptKt(t: Thread?, bots: List<Bot>, max: Int = 6000): String {
         fun nameOf(id: String) = when (id) { USER -> "You (the user)"; ATLAS -> "Atlas"; else -> bots.firstOrNull { it.id == id }?.name ?: id }
         val lines = (t?.messages ?: emptyList()).filter { it.kind != "approval" }
             .map { "${nameOf(it.from)}: ${it.text.replace(Regex("\\s+\\n"), "\n").trim()}" }
@@ -192,8 +221,11 @@ object ThreadRules {
     }
 
     /** The goal a bot gets from a message (the words without the @mentions). */
-    fun goalFrom(m: Msg, bots: List<Bot>, fromName: String?): String {
-        val g = stripMentions(m.text, bots).ifEmpty { "Pick up from the conversation." }
+    fun goalFrom(m: Msg, bots: List<Bot>, fromName: String?): String =
+        RustCore.rule("threads.goal", RustCore.args("msg" to m.json(), "bots" to botsJson(bots), "fromName" to fromName), { RustCore.str(it)!! }) { goalFromKt(m, bots, fromName) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun goalFromKt(m: Msg, bots: List<Bot>, fromName: String?): String {
+        val g = stripMentionsKt(m.text, bots).ifEmpty { "Pick up from the conversation." }
         return if (m.from == USER) g else "${fromName ?: "Another bot"} handed this to you: $g"
     }
 }

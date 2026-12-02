@@ -33,7 +33,10 @@ object BotTemplates {
      * A standing bot (the v2 shape) from [t], like bottemplates.js instantiate: the template's triggers with their
      * schedules read, today's default budget, made by the user. [name] replaces the template's name.
      */
-    fun instantiate(t: JSONObject, name: String?, now: Long, id: String): JSONObject {
+    fun instantiate(t: JSONObject, name: String?, now: Long, id: String): JSONObject = RustCore.rule("templates.instantiate",
+        RustCore.args("template" to t, "opts" to JSONObject().put("name", name?.trim() ?: JSONObject.NULL).put("createdBy", "user"), "now" to now, "id" to id,
+            "tz" to java.time.ZoneId.systemDefault().id), { JSONObject(it) }) { instantiateKt(t, name, now, id) }
+    internal fun instantiateKt(t: JSONObject, name: String?, now: Long, id: String): JSONObject {
         val triggers = JSONArray()
         val src = t.optJSONArray("triggers") ?: JSONArray()
         for (i in 0 until src.length()) {

@@ -29,6 +29,9 @@ class BotFileRulesTest {
         assertEquals("Report.pdf", BotFileRules.fileName("Report", "pdf"))
         assertEquals("Report.PDF".lowercase().substringAfter('.'), BotFileRules.fileName("Report.PDF").substringAfter('.'))
         assertFalse(BotFileRules.fileName("x/../../y.html").contains("/"))
+        assertEquals("nul file.txt", BotFileRules.fileName("nul.txt"))
+        assertEquals("COM1 file.csv", BotFileRules.fileName("COM1.csv"))
+        assertEquals("console.txt", BotFileRules.fileName("console.txt"))
     }
 
     @Test fun freshNamesNeverOverwrite() {

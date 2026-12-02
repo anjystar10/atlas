@@ -28,7 +28,10 @@ object Around {
     private fun pct(d: Double): Long = Math.round(d)
     private fun one(d: Double) = String.format(Locale.US, "%.1f", d)
 
-    fun nowLine(f: JSONObject): String {
+    fun nowLine(f: JSONObject): String =
+        com.anjy.atlas.RustCore.rule("around.now", com.anjy.atlas.RustCore.args("f" to f), { com.anjy.atlas.RustCore.str(it)!! }) { nowLineKt(f) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun nowLineKt(f: JSONObject): String {
         val p = mutableListOf<String>()
         if (has(f, "time")) p.add(str(f, "time") + if (has(f, "zone")) " (${str(f, "zone")})" else "")
         num(f, "battery")?.let { p.add("battery ${pct(it)}%" + if (bool(f, "charging") == true) " charging" else "") }
@@ -49,7 +52,10 @@ object Around {
     }
 
     /** [c]: botsRunning (number), tradingRunning (boolean). */
-    fun alerts(f: JSONObject, c: JSONObject = JSONObject()): List<Alert> {
+    fun alerts(f: JSONObject, c: JSONObject = JSONObject()): List<Alert> =
+        com.anjy.atlas.RustCore.rule("around.alerts", com.anjy.atlas.RustCore.args("f" to f, "c" to c), { org.json.JSONArray(it).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { o -> Alert(o.getString("key"), o.getString("text")) } } } }) { alertsKt(f, c) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun alertsKt(f: JSONObject, c: JSONObject = JSONObject()): List<Alert> {
         val out = mutableListOf<Alert>()
         val bots = c.optDouble("botsRunning", 0.0).let { if (it.isNaN()) 0 else it.toInt() }
         val trading = c.optBoolean("tradingRunning", false)
@@ -74,9 +80,13 @@ object Around {
         list.map { it.text + if (it.key in seen) "" else " (NEW: mention it briefly if it matters)" } to list.map { it.key }
 
     /** The brief's "Around you" lines and the keys to remember; kept under [SECTION_MAX]. */
-    fun section(f: JSONObject, c: JSONObject, seen: Collection<String>): Pair<List<String>, List<String>> {
-        val n = nowLine(f)
-        val (alertLines, keys) = markNew(alerts(f, c), seen)
+    fun section(f: JSONObject, c: JSONObject, seen: Collection<String>): Pair<List<String>, List<String>> =
+        com.anjy.atlas.RustCore.rule("around.section", com.anjy.atlas.RustCore.args("f" to f, "c" to c, "seen" to JSONArray(seen.toList())), {
+            JSONObject(it).let { o -> com.anjy.atlas.RustCore.strings(o.getJSONArray("lines")) to com.anjy.atlas.RustCore.strings(o.getJSONArray("seen")) }
+        }) { sectionKt(f, c, seen) }
+    internal fun sectionKt(f: JSONObject, c: JSONObject, seen: Collection<String>): Pair<List<String>, List<String>> {
+        val n = nowLineKt(f)
+        val (alertLines, keys) = markNew(alertsKt(f, c), seen)
         val lines = (if (n.isNotEmpty()) listOf("Now: $n") else emptyList()) + alertLines
         val kept = mutableListOf<String>(); var len = 0
         for (l in lines) { if (len + l.length + 1 > SECTION_MAX) break; kept.add(l); len += l.length + 1 }
@@ -84,7 +94,10 @@ object Around {
     }
 
     /** Everything known, for the whats_around tool. */
-    fun detail(f: JSONObject): String {
+    fun detail(f: JSONObject): String =
+        com.anjy.atlas.RustCore.rule("around.detail", com.anjy.atlas.RustCore.args("f" to f), { com.anjy.atlas.RustCore.str(it)!! }) { detailKt(f) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun detailKt(f: JSONObject): String {
         val l = mutableListOf<String>()
         fun row(label: String, v: String) { if (v.isNotEmpty()) l.add("$label: $v") }
         row("Time", if (has(f, "time")) str(f, "time") + if (has(f, "zone")) " (${str(f, "zone")})" else "" else "")

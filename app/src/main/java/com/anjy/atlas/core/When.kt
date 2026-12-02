@@ -36,14 +36,19 @@ object When {
     /** Sunday = 0, like the PC. */
     private fun wd(z: ZonedDateTime) = z.dayOfWeek.value % 7
 
-    fun fmtLocal(ms: Long, zone: ZoneId): String { val z = zoned(ms, zone); return "${z.year}-${two(z.monthValue)}-${two(z.dayOfMonth)} ${two(z.hour)}:${two(z.minute)}" }
+    private fun format(ms: Long, now: Long, zone: ZoneId): org.json.JSONObject? =
+        com.anjy.atlas.RustCore.rule("when.format", com.anjy.atlas.RustCore.args("ms" to ms, "now" to now, "tz" to zone.id), { org.json.JSONObject(it) }) { null }
+    fun fmtLocal(ms: Long, zone: ZoneId): String = format(ms, 0, zone)?.getString("local") ?: fmtLocalKt(ms, zone)
+    internal fun fmtLocalKt(ms: Long, zone: ZoneId): String { val z = zoned(ms, zone); return "${z.year}-${two(z.monthValue)}-${two(z.dayOfMonth)} ${two(z.hour)}:${two(z.minute)}" }
     /** "Fri 13 Nov 2026, 18:00": the form tools report back, so the model quotes the stored time, not its own guess. */
-    fun fmtLong(ms: Long, zone: ZoneId): String {
+    fun fmtLong(ms: Long, zone: ZoneId): String = format(ms, 0, zone)?.getString("long") ?: fmtLongKt(ms, zone)
+    internal fun fmtLongKt(ms: Long, zone: ZoneId): String {
         val z = zoned(ms, zone); val w = WEEKDAYS[wd(z)]
         return "${w.substring(0, 1).uppercase()}${w.substring(1, 3)} ${z.dayOfMonth} ${MONTHS[z.monthValue - 1]} ${z.year}, ${two(z.hour)}:${two(z.minute)}"
     }
 
-    fun relativeDay(ms: Long, now: Long, zone: ZoneId): String {
+    fun relativeDay(ms: Long, now: Long, zone: ZoneId): String = format(ms, now, zone)?.getString("relative") ?: relativeDayKt(ms, now, zone)
+    internal fun relativeDayKt(ms: Long, now: Long, zone: ZoneId): String {
         val diff = ChronoUnit.DAYS.between(zoned(now, zone).toLocalDate(), zoned(ms, zone).toLocalDate()).toInt()
         return when { diff == 0 -> "today"; diff == 1 -> "tomorrow"; diff == -1 -> "yesterday"; diff > 1 -> "in $diff days"; else -> "${-diff} days ago" }
     }
@@ -73,7 +78,13 @@ object When {
      * "in 90 minutes" / "in 2 hours" / "in 1h30m", "today 6pm", "tonight at 9", "tomorrow at 6:30pm", "monday 9am",
      * "next friday at noon", and a bare "6pm" (the next 6pm).
      */
-    fun resolve(text: String?, now: Long, zone: ZoneId, allowPast: Boolean = false): Result {
+    fun resolve(text: String?, now: Long, zone: ZoneId, allowPast: Boolean = false): Result =
+        com.anjy.atlas.RustCore.rule("when.resolveAny", com.anjy.atlas.RustCore.args("text" to (text ?: ""), "now" to now, "tz" to zone.id, "allowPast" to allowPast),
+            { org.json.JSONObject(it).let { o -> if (o.getBoolean("ok")) Result.Ok(o.getLong("ms"), o.getString("local"), o.getString("long"), o.getString("relative")) else Result.Bad(o.getString("error")) } }) {
+            resolveKt(text, now, zone, allowPast)
+        }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun resolveKt(text: String?, now: Long, zone: ZoneId, allowPast: Boolean = false): Result {
         val raw = (text ?: "").trim()
         if (raw.isEmpty()) return Result.Bad("No time was given.")
         val s = raw.lowercase().replace(Regex("\\s+"), " ").replace(",", "").replace(Regex("\\bat\\b "), "").replace(Regex("^on "), "").trim()
@@ -146,7 +157,9 @@ object When {
 
     val REPEATS = listOf("none", "daily", "weekdays", "weekly")
     /** "every day" / "Daily" / "" → "daily"; null when it isn't one Atlas can do. */
-    fun normRepeat(v: String?): String? {
+    fun normRepeat(v: String?): String? = com.anjy.atlas.RustCore.rule("when.repeat", com.anjy.atlas.RustCore.args("text" to (v ?: "")),
+        { com.anjy.atlas.RustCore.str(it) }) { normRepeatKt(v) }
+    internal fun normRepeatKt(v: String?): String? {
         val t = (v ?: "").trim().lowercase().replace(Regex("[^a-z ]"), "")
         return when (t) {
             "", "none", "no", "once", "never" -> "none"
@@ -158,7 +171,11 @@ object When {
     }
 
     /** Minutes in [min, max]: "30", "1.5 hours", "2h". null when missing; -1 when unreadable or out of range. */
-    fun normMinutes(v: Any?, min: Int, max: Int): Int? {
+    fun normMinutes(v: Any?, min: Int, max: Int): Int? = com.anjy.atlas.RustCore.rule("when.minutes",
+        com.anjy.atlas.RustCore.args("v" to v, "min" to min, "max" to max), { t ->
+            when (val r = com.anjy.atlas.RustCore.value(t)) { null -> null; is Number -> r.toInt(); else -> -1 }   // "NaN": unreadable or out of range
+        }) { normMinutesKt(v, min, max) }
+    internal fun normMinutesKt(v: Any?, min: Int, max: Int): Int? {
         if (v == null || v.toString().isBlank()) return null
         val m = Regex("^(\\d+(?:\\.\\d+)?) ?(h|hours?|hrs?|m|mins?|minutes?)?$").find(v.toString().trim().lowercase()) ?: return -1
         val n = (m.groupValues[1].toDouble() * (if (m.groupValues[2].startsWith("h")) 60 else 1)).roundToLong().toInt()

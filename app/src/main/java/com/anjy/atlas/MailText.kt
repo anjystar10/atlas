@@ -1,5 +1,8 @@
 package com.anjy.atlas
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /**
  * Email, the plain part (the phone's copy of the PC's mailtext.js): which servers an address uses, HTML → readable
  * text, leaving out the quoted history under a reply, quoting for a reply, reading a search like "from:anna is:unread",
@@ -37,7 +40,13 @@ object MailText {
 
     fun domainOf(email: String?): String = Regex("@([^@\\s]+)$").find((email ?: "").trim().lowercase())?.groupValues?.get(1) ?: ""
 
-    fun presetFor(email: String?): Preset {
+    fun presetFor(email: String?): Preset = RustCore.rule("mail.preset", RustCore.args("email" to (email ?: "")), { t ->
+        JSONObject(t).let { o ->
+            fun server(k: String) = o.optJSONObject(k)?.let { s -> Server(s.getString("host"), s.getInt("port"), s.getBoolean("secure")) }
+            Preset(o.getString("id"), o.getString("name"), server("imap"), server("smtp"), if (o.has("webmail")) o.getString("webmail") else null, o.getString("help"), o.getBoolean("known"))
+        }
+    }) { presetForKt(email) }
+    internal fun presetForKt(email: String?): Preset {
         val d = domainOf(email)
         val p = PROVIDERS.firstOrNull { d in it.domains }
         if (p != null) return Preset(p.id, p.name, p.imap, p.smtp, p.webmail, p.help, true)
@@ -49,14 +58,19 @@ object MailText {
     fun validEmail(s: String?) = emailRe.matches((s ?: "").trim())
 
     /** "Anna <a@x.com>, b@y.com" → ["Anna <a@x.com>", "b@y.com"]; null when one of them isn't an address. */
-    fun splitAddresses(s: String?): List<String>? {
+    fun splitAddresses(s: String?): List<String>? =
+        RustCore.rule("mail.split", RustCore.args("addrs" to (s ?: "")), { org.json.JSONArray("[$it]").optJSONArray(0)?.let { a -> List(a.length()) { i -> a.getString(i) } } }) { splitAddressesKt(s) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun splitAddressesKt(s: String?): List<String>? {
         val parts = (s ?: "").split(Regex("[,;]\\s*(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)")).map { it.trim() }.filter { it.isNotEmpty() }
         for (p in parts) { val m = Regex("<([^>]+)>\\s*$").find(p); if (!validEmail(m?.groupValues?.get(1) ?: p)) return null }
         return parts
     }
 
     /** "Anna Smith <a@x.org>"; a name with a comma or the like is quoted so it stays one address. */
-    fun addr(name: String?, address: String?): String {
+    fun addr(name: String?, address: String?): String =
+        RustCore.rule("mail.addr", RustCore.args("name" to (name ?: ""), "address" to (address ?: "")), { RustCore.str(it)!! }) { addrKt(name, address) }
+    internal fun addrKt(name: String?, address: String?): String {
         val n = (name ?: "").trim(); val a = address ?: ""
         if (n.isEmpty()) return a
         return if (Regex("[,;<>\"@()]").containsMatchIn(n)) "\"${n.replace(Regex("[\"\\\\]"), "")}\" <$a>" else "$n <$a>"
@@ -79,7 +93,10 @@ object MailText {
     }
 
     private val I = setOf(RegexOption.IGNORE_CASE)
-    fun htmlToText(html: String?): String {
+    fun htmlToText(html: String?): String =
+        RustCore.rule("mail.htmlToText", RustCore.args("html" to (html ?: "")), { RustCore.str(it)!! }) { htmlToTextKt(html) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun htmlToTextKt(html: String?): String {
         var s = html ?: ""
         s = s.replace(Regex("<!--[\\s\\S]*?-->"), "").replace(Regex("<(script|style|head|title)\\b[\\s\\S]*?</\\1\\s*>", I), "")
         s = Regex("<a\\b[^>]*?href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)</a\\s*>", I).replace(s) { m ->
@@ -104,7 +121,10 @@ object MailText {
         Regex("^_{5,}\\s*$"),
         Regex("^From:\\s.+$", I),
     )
-    fun stripQuoted(text: String?): Stripped {
+    fun stripQuoted(text: String?): Stripped =
+        RustCore.rule("mail.strip", RustCore.args("body" to (text ?: "")), { org.json.JSONObject(it).let { o -> Stripped(o.getString("text"), o.getBoolean("hidden")) } }) { stripQuotedKt(text) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun stripQuotedKt(text: String?): Stripped {
         val all = (text ?: "")
         val lines = all.replace("\r", "").split("\n")
         var cut = -1
@@ -128,19 +148,30 @@ object MailText {
     }
 
     /** The body of a reply: what they write, then "On <date>, <name> wrote:" and the original, each line with "> ". */
-    fun quoteForReply(body: String?, dateMs: Long?, from: String?, original: String?): String {
+    fun quoteForReply(body: String?, dateMs: Long?, from: String?, original: String?): String = RustCore.rule("mail.quote", RustCore.args("body" to (body ?: ""),
+        "original" to JSONObject().put("date", dateMs?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL).put("from", from ?: "").put("text", original ?: "")),
+        { RustCore.str(it)!! }) { quoteForReplyKt(body, dateMs, from, original) }
+    internal fun quoteForReplyKt(body: String?, dateMs: Long?, from: String?, original: String?): String {
         val d = if (dateMs != null) java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm 'GMT'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(dateMs)) else "an earlier date"
         val who = from?.takeIf { it.isNotEmpty() } ?: "they"
         val quoted = (original ?: "").replace("\r", "").trim().split("\n").joinToString("\n") { "> $it" }
         return "${(body ?: "").trim()}\n\nOn $d, $who wrote:\n$quoted\n"
     }
-    fun replySubject(s: String?): String { val t = (s ?: "").trim(); return if (Regex("^(re|aw|sv|antw)\\s*:", I).containsMatchIn(t)) t else "Re: ${t.ifEmpty { "(no subject)" }}" }
+    fun replySubject(s: String?): String = RustCore.rule("mail.replySubject", RustCore.args("s" to (s ?: "")), { RustCore.str(it)!! }) { replySubjectKt(s) }
+    internal fun replySubjectKt(s: String?): String { val t = (s ?: "").trim(); return if (Regex("^(re|aw|sv|antw)\\s*:", I).containsMatchIn(t)) t else "Re: ${t.ifEmpty { "(no subject)" }}" }
 
     // ---------------------------------------------------------------- searches
 
     class Query(val from: String? = null, val to: String? = null, val cc: String? = null, val subject: String? = null, val unread: Boolean? = null, val starred: Boolean? = null,
                 val since: String? = null, val before: String? = null, val text: String? = null)
-    fun parseQuery(q: String?): Query {
+    fun parseQuery(q: String?): Query = RustCore.rule("mail.query", RustCore.args("q" to (q ?: "")), { t ->
+        JSONObject(t).let { o ->
+            fun str(k: String) = if (o.has(k) && !o.isNull(k)) o.getString(k) else null
+            fun flag(k: String) = if (o.has(k) && !o.isNull(k)) o.getBoolean(k) else null
+            Query(str("from"), str("to"), str("cc"), str("subject"), flag("unread"), flag("starred"), str("since"), str("before"), str("text"))
+        }
+    }) { parseQueryKt(q) }
+    internal fun parseQueryKt(q: String?): Query {
         var from: String? = null; var to: String? = null; var cc: String? = null; var subject: String? = null; var unread: Boolean? = null; var starred: Boolean? = null
         var since: String? = null; var before: String? = null; val rest = mutableListOf<String>()
         val date = Regex("^\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}$")
@@ -166,7 +197,9 @@ object MailText {
 
     class Id(val folder: String, val uid: Long)
     fun makeId(folder: String, uid: Long) = "$folder#$uid"
-    fun parseId(id: String?): Id? {
+    fun parseId(id: String?): Id? = RustCore.rule("mail.parseId", RustCore.args("id" to (id ?: "")),
+        { RustCore.obj(it)?.let { o -> Id(o.getString("folder"), o.getLong("uid")) } }) { parseIdKt(id) }
+    internal fun parseIdKt(id: String?): Id? {
         val s = (id ?: "").trim(); val i = s.lastIndexOf('#')
         if (i <= 0) return null
         val uid = s.substring(i + 1).toLongOrNull() ?: return null

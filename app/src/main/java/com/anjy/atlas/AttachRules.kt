@@ -1,5 +1,8 @@
 package com.anjy.atlas
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /**
  * What an attachment is and how Atlas reads it. Pure rules (no Android), the same as the PC's attachrules.js; both
  * are checked against tools/attach-fixtures.json.
@@ -38,7 +41,10 @@ object AttachRules {
     fun ext(name: String): String = name.substringAfterLast('/').let { if ('.' in it) it.substringAfterLast('.').lowercase() else "" }
 
     /** image, video, audio, pdf, text, docx, xlsx, pptx, zip or binary. The name's extension wins over a vague type. */
-    fun kind(name: String, mime: String?): String {
+    fun kind(name: String, mime: String?): String =
+        RustCore.rule("attach.kind", RustCore.args("name" to name, "mime" to (mime ?: "")), { RustCore.str(it)!! }) { kindKt(name, mime) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun kindKt(name: String, mime: String?): String {
         val e = ext(name); val m = (mime ?: "").lowercase()
         return when {
             e == "svg" || m == "image/svg+xml" -> "text"
@@ -62,7 +68,10 @@ object AttachRules {
      * How a [kind] file of [size] bytes reaches a service of [style] (gemini, anthropic, or openai for every
      * OpenAI-compatible one). [chars]: for text kinds, the length of the text read from it.
      */
-    fun route(kind: String, size: Long, style: String, chars: Int = 0): String {
+    fun route(kind: String, size: Long, style: String, chars: Int = 0): String =
+        RustCore.rule("attach.route", RustCore.args("k" to kind, "size" to size, "style" to style, "chars" to chars), { org.json.JSONObject(it).getString("route") }) { routeKt(kind, size, style, chars) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun routeKt(kind: String, size: Long, style: String, chars: Int = 0): String {
         val gemini = style == "gemini"
         return when (kind) {
             "image" -> "native"
@@ -91,7 +100,8 @@ object AttachRules {
     }
 
     /** "3.4 MB", "820 KB", "1.2 GB". */
-    fun size(bytes: Long): String = when {
+    fun size(bytes: Long): String = RustCore.rule("attach.size", RustCore.args("b" to bytes), { RustCore.str(it)!! }) { sizeKt(bytes) }
+    internal fun sizeKt(bytes: Long): String = when {
         bytes >= 1024 * MB -> "%.1f GB".format(java.util.Locale.ROOT, bytes / (1024.0 * MB))
         bytes >= MB -> "%.1f MB".format(java.util.Locale.ROOT, bytes / MB.toDouble())
         bytes >= 1024 -> "${bytes / 1024} KB"
@@ -119,6 +129,11 @@ object AttachRules {
      * last line break within the final eighth so lines aren't split.
      */
     fun chunkStarts(text: CharSequence, size: Int): List<Int> {
+        require(size > 0)
+        return RustCore.rule("attach.chunkStarts", RustCore.args("text" to text.toString(), "size" to size),
+            { JSONArray(it).let { a -> List(a.length()) { i -> a.getInt(i) } } }) { chunkStartsKt(text, size) }
+    }
+    internal fun chunkStartsKt(text: CharSequence, size: Int): List<Int> {
         require(size > 0)
         val out = mutableListOf(0); var at = 0
         while (at + size < text.length) {

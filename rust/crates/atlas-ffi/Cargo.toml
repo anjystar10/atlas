@@ -1,0 +1,29 @@
+[package]
+name = "atlas-ffi"
+description = "The Rust core as one native library for the Android app: UniFFI bindings, generated Kotlin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "atlas_ffi"
+# cdylib: libatlas_ffi.so for Android (and the JVM unit tests); lib: so the bindgen binary can link it
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+# the Kotlin generator, pinned to the same UniFFI as the library (a mismatch fails at load time, not at build time)
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+atlas-rules.workspace = true
+uniffi.workspace = true
+
+[lints]
+workspace = true

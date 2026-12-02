@@ -55,7 +55,9 @@ object BotExtras {
         private val command = rx("\\b(command|script|install|run)\\b")
 
         /** The kind of risky action a described action is, from its wording (same order as the PC). */
-        fun guessCategory(text: String?): String {
+        fun guessCategory(text: String?): String =
+            RustCore.rule("approvals.guess", RustCore.args("text" to (text ?: "")), { RustCore.str(it)!! }) { guessCategoryKt(text) }
+        internal fun guessCategoryKt(text: String?): String {
             val t = text ?: ""
             return when {
                 purchase.containsMatchIn(t) -> "purchase"
@@ -73,31 +75,39 @@ object BotExtras {
          * The kind of an MCP tool (mcp__server__tool) or web API call (call_api), from the tool's own name or the method
          * and path, so the user's ask / always / never choices cover them too; null when it isn't one. (PC: botx.js.)
          */
-        fun connectionCategory(tool: String?, args: JSONObject?): String? {
+        fun connectionCategory(tool: String?, args: JSONObject?): String? = RustCore.rule("approvals.connection",
+            RustCore.args("tool" to (tool ?: ""), "args" to (args ?: JSONObject())), { RustCore.str(it) }) { connectionCategoryKt(tool, args) }
+        internal fun connectionCategoryKt(tool: String?, args: JSONObject?): String? {
             if (tool == McpWire.CALL_API) {
                 if (args?.optString("method").orEmpty().uppercase() == "DELETE") return "delete"
                 val words = args?.optString("path").orEmpty().replace(Regex("[/_.?=&-]+"), " ")
-                return guessCategory(words + " " + words.replace(Regex("(\\w{3,})s\\b"), "$1")).let { if (it == "command") "other" else it }
+                return guessCategoryKt(words + " " + words.replace(Regex("(\\w{3,})s\\b"), "$1")).let { if (it == "command") "other" else it }
             }
             if (tool == null || !tool.startsWith("mcp__")) return null
-            return guessCategory(tool.split("__").drop(2).joinToString(" ").replace(Regex("_+"), " ")).let { if (it == "command") "other" else it }
+            return guessCategoryKt(tool.split("__").drop(2).joinToString(" ").replace(Regex("_+"), " ")).let { if (it == "command") "other" else it }
         }
-        fun categoryFor(tool: String?, args: JSONObject?): String = when (tool) {
+        fun categoryFor(tool: String?, args: JSONObject?): String = RustCore.rule("approvals.categoryFor",
+            RustCore.args("tool" to (tool ?: ""), "args" to (args ?: JSONObject())), { JSONObject(it).getString("category") }) { categoryForKt(tool, args) }
+        internal fun categoryForKt(tool: String?, args: JSONObject?): String = when (tool) {
             "run_command" -> "command"
             "write_file", "forget", "update_reminder", "calendar_change", "email_delete" -> "delete"
             "email_send", "reply_message", "send_sms" -> "message"   // >>> email; background first (Messages.kt)
             "open_link" -> "message"
-            "press_keys", "type_text", "tap", "click", "long_press" -> guessCategory(args?.optString("label") ?: args?.optString("text")).let { if (it == "other") "message" else it }
+            "press_keys", "type_text", "tap", "click", "long_press" -> guessCategoryKt(args?.optString("label") ?: args?.optString("text")).let { if (it == "other") "message" else it }
             else -> "other"
         }
-        fun categoryOf(tool: String?, args: JSONObject?, what: String): String {
+        fun categoryOf(tool: String?, args: JSONObject?, what: String): String = RustCore.rule("approvals.categoryOf",
+            RustCore.args("tool" to tool, "args" to (args ?: JSONObject()), "what" to what), { RustCore.str(it)!! }) { categoryOfKt(tool, args, what) }
+        internal fun categoryOfKt(tool: String?, args: JSONObject?, what: String): String {
             if (tool == "browser_fill_login") return "account"   // a saved sign-in (vault): always the account kind, whatever the site is called
-            connectionCategory(tool, args)?.let { return it }   // connections: MCP tools and web API calls
-            val g = guessCategory(what)
-            return if (g != "other" || tool == null) g else categoryFor(tool, args)
+            connectionCategoryKt(tool, args)?.let { return it }   // connections: MCP tools and web API calls
+            val g = guessCategoryKt(what)
+            return if (g != "other" || tool == null) g else categoryForKt(tool, args)
         }
         /** "ask" (the default), "allow" or "deny". */
         fun modeFor(policy: JSONObject, category: String): String =
+            RustCore.rule("approvals.modeFor", RustCore.args("policy" to policy, "category" to category), { RustCore.str(it)!! }) { modeForKt(policy, category) }
+        internal fun modeForKt(policy: JSONObject, category: String): String =
             policy.optJSONObject("modes")?.optString(category)?.takeIf { it == "allow" || it == "deny" } ?: "ask"
 
         // ---- routines: schedules in plain words
@@ -126,7 +136,9 @@ object BotExtras {
         }
 
         /** {kind:"interval", everyMin} | {kind:"daily", time, days:[1..7]} | {kind:"monthly", day, time}; null: not a schedule; {error}: not allowed. */
-        fun parseSchedule(text: String?, nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): JSONObject? {
+        fun parseSchedule(text: String?, nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): JSONObject? =
+            RustCore.rule("schedule.parse", RustCore.args("text" to (text ?: ""), "now" to nowMs, "tz" to zone.id), { RustCore.obj(it) }) { parseScheduleKt(text, nowMs, zone) }
+        internal fun parseScheduleKt(text: String?, nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): JSONObject? {
             val t = " " + (text ?: "").lowercase().replace(Regex("[,;]"), " ").replace(Regex("\\s+"), " ").trim() + " "
             if (t.isBlank()) return null
             var m = Regex("\\b(?:every|each)\\s+(\\d+)\\s*(minutes?|mins?|hours?|hrs?)\\b").find(t)
@@ -155,13 +167,23 @@ object BotExtras {
             return JSONObject().put("kind", "daily").put("time", timeIn(t) ?: "09:00").put("days", JSONArray(if (days.isNotEmpty() && days.size < 7) days.toList() else emptyList<Int>()))
         }
 
-        fun describeSchedule(s: JSONObject?): String {
+        fun describeSchedule(s: JSONObject?): String =
+            RustCore.rule("schedule.describe", RustCore.args("s" to s), { RustCore.str(it)!! }) { describeScheduleKt(s) }
+        // What a schedule's fields mean when missing or unreadable (a model or a sync can send any): the same in nextRun
+        // and its description, so it runs when it says (botx.js has the same rule)
+        private fun everyOf(s: JSONObject) = maxOf(MIN_INTERVAL_MIN, s.optInt("everyMin"))
+        private fun dayOfMonth(s: JSONObject) = s.optInt("day", 1).let { if (it == 0) 1 else it }.coerceIn(1, 31)
+        private fun clockOf(s: JSONObject): Pair<Int, Int> = s.optString("time").ifEmpty { "09:00" }.split(":")
+            .let { (it.getOrNull(0)?.toIntOrNull() ?: 9).coerceIn(0, 23) to (it.getOrNull(1)?.toIntOrNull() ?: 0).coerceIn(0, 59) }
+        private fun hhmm(s: JSONObject) = clockOf(s).let { (h, m) -> pad(h) + ":" + pad(m) }
+
+        internal fun describeScheduleKt(s: JSONObject?): String {
             if (s == null) return ""
             return when (s.optString("kind")) {
-                "interval" -> s.optInt("everyMin").let { e -> if (e % 60 == 0) (if (e == 60) "Every hour" else "Every ${e / 60} hours") else "Every $e minutes" }
-                "monthly" -> s.optInt("day").let { d ->
+                "interval" -> everyOf(s).let { e -> if (e % 60 == 0) (if (e == 60) "Every hour" else "Every ${e / 60} hours") else "Every $e minutes" }
+                "monthly" -> dayOfMonth(s).let { d ->
                     val suf = if (d % 10 == 1 && d != 11) "st" else if (d % 10 == 2 && d != 12) "nd" else if (d % 10 == 3 && d != 13) "rd" else "th"
-                    "Every month on the $d$suf at ${s.optString("time")}"
+                    "Every month on the $d$suf at ${hhmm(s)}"
                 }
                 else -> {
                     val d = s.optJSONArray("days")?.let { a -> List(a.length()) { a.optInt(it) } } ?: emptyList()
@@ -171,22 +193,24 @@ object BotExtras {
                         d == listOf(6, 7) -> "Every weekend"
                         else -> "Every " + d.joinToString(", ") { DAY_SHORT[it - 1] }
                     }
-                    "$which at ${s.optString("time")}"
+                    "$which at ${hhmm(s)}"
                 }
             }
         }
 
         /** The next time [s] is due strictly after [after] (ms), in this device's time zone. */
-        fun nextRun(s: JSONObject?, after: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+        fun nextRun(s: JSONObject?, after: Long, zone: ZoneId = ZoneId.systemDefault()): Long = RustCore.rule("schedule.nextRun",
+            RustCore.args("s" to s, "after" to after, "tz" to zone.id), { RustCore.value(it).let { v -> (v as Number).toLong() } }) { nextRunKt(s, after, zone) }
+        internal fun nextRunKt(s: JSONObject?, after: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
             if (s == null) return 0
             // on a fixed grid (not "N minutes after it was set"), so the phone and the laptop agree on each slot (botx.js)
-            if (s.optString("kind") == "interval") { val p = maxOf(MIN_INTERVAL_MIN, s.optInt("everyMin")) * 60_000L; return (Math.floorDiv(after, p) + 1) * p }
-            val (hh, mm) = s.optString("time", "09:00").split(":").let { (it.getOrNull(0)?.toIntOrNull() ?: 9).coerceIn(0, 23) to (it.getOrNull(1)?.toIntOrNull() ?: 0).coerceIn(0, 59) }   // a bad "time" from sync or a model must not throw in the alarm
+            if (s.optString("kind") == "interval") { val p = everyOf(s) * 60_000L; return (Math.floorDiv(after, p) + 1) * p }
+            val (hh, mm) = clockOf(s)   // a bad "time" from sync or a model must not throw in the alarm
             val a = Instant.ofEpochMilli(after).atZone(zone)
             if (s.optString("kind") == "monthly") {
                 for (i in 0 until 14) {
                     val first = LocalDate.of(a.year, a.monthValue, 1).plusMonths(i.toLong())
-                    val day = minOf(s.optInt("day", 1), first.lengthOfMonth())
+                    val day = minOf(dayOfMonth(s), first.lengthOfMonth())
                     val t = LocalDateTime.of(first.withDayOfMonth(day), java.time.LocalTime.of(hh, mm)).atZone(zone).toInstant().toEpochMilli()
                     if (t > after) return t
                 }

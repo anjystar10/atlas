@@ -32,7 +32,8 @@ class TradeRulesTest {
             for (k in listOf("symbol", "side", "type", "qty", "price", "stop", "stopLoss", "takeProfit")) assertEquals("$name: $k", if (eo.isNull(k)) "null" else eo.getString(k), if (o.isNull(k)) "null" else o.getString(k))
             assertEquals("$name: closing", eo.getBoolean("closing"), o.getBoolean("closing"))
             assertEquals("$name: asks", e.getBoolean("needsApproval"), v.needsApproval)
-            assertEquals("$name: est", e.getDouble("estUsd"), Math.round(v.estUsd * 100) / 100.0, 0.001)
+            // (null: a value that can't be worked out, NaN, as JSON writes it)
+            if (e.isNull("estUsd")) assertTrue("$name: est", v.estUsd.isNaN()) else assertEquals("$name: est", e.getDouble("estUsd"), Math.round(v.estUsd * 100) / 100.0, 0.001)
             if (e.isNull("worstCaseUsd")) assertEquals(name, null, v.worstCaseUsd) else assertEquals("$name: worst", e.getDouble("worstCaseUsd"), Math.round(v.worstCaseUsd!! * 100) / 100.0, 0.001)
             assertEquals("$name: summary", e.getString("summary"), v.summary)
         }

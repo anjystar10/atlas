@@ -71,7 +71,8 @@ object TradeRules {
         val n = Math.floor(value / st + 0.5).toLong()   // Math.round in JS: halves go up
         return BigDecimal(s).multiply(BigDecimal(n)).setScale(decimalsOf(s), RoundingMode.HALF_UP).toPlainString()
     }
-    fun money(x: Double): String = if (!x.isFinite()) "an unknown amount" else "$" + String.format(Locale.US, "%,.2f", (x * 100).roundToLong() / 100.0)
+    fun money(x: Double): String = RustCore.rule("trade.money", RustCore.args("x" to x), { RustCore.str(it)!! }) { moneyKt(x) }
+    internal fun moneyKt(x: Double): String = if (!x.isFinite()) "an unknown amount" else "$" + String.format(Locale.US, "%,.2f", (x * 100).roundToLong() / 100.0)
 
     // ---------------------------------------------------------------- time
 
@@ -83,7 +84,10 @@ object TradeRules {
      * Whether [sym] is covered by an allowed-list entry: the same symbol, the entry plus a quote currency (BTC → BTCUSDT),
      * or a futures month of it (NQ → NQZ6). A bare prefix isn't enough: "ETH" must not let ETHFIUSDT through. Same as the PC.
      */
-    fun symbolAllowed(sym: String, entry: String): Boolean {
+    fun symbolAllowed(sym: String, entry: String): Boolean =
+        RustCore.rule("trade.symbol", RustCore.args("sym" to sym, "entry" to entry), { RustCore.bool(it) }) { symbolAllowedKt(sym, entry) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun symbolAllowedKt(sym: String, entry: String): Boolean {
         val s = sym.trim().uppercase(); val e = entry.trim().uppercase()
         if (e.isEmpty() || !s.startsWith(e)) return false
         val rest = s.substring(e.length)
@@ -116,7 +120,34 @@ object TradeRules {
      * state:   { killed, dayStartEquity, equity, ordersToday, openSymbols, minuteOfDay, isoDay, now }
      * plan:    the user's confirmed plan for this account, or null
      */
-    fun check(order: JSONObject, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?): Verdict {
+    fun check(order: JSONObject, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?): Verdict =
+        RustCore.rule("trade.check", RustCore.args("order" to order, "inst" to inst, "market" to market, "account" to account, "state" to state, "plan" to plan),
+            { verdictOf(JSONObject(it)) }) { checkKt(order, inst, market, account, state, plan) }
+
+    /** The core's answer (traderules.js's shape) as a Verdict. */
+    fun verdictOf(o: JSONObject): Verdict {
+        if (!o.getBoolean("ok")) {
+            val a = o.getJSONArray("reasons")
+            return Verdict(false, List(a.length()) { a.getJSONObject(it).let { r -> Reason(r.getString("code"), r.getString("text")) } })
+        }
+        return Verdict(true, emptyList(), o.getJSONObject("order"), o.getBoolean("needsApproval"), o.getBoolean("coveredByPlan"),
+            if (o.isNull("estUsd")) Double.NaN else o.getDouble("estUsd"), if (o.isNull("worstCaseUsd")) null else o.getDouble("worstCaseUsd"),
+            o.getString("summary"), o.getBoolean("coveredByLimits"))
+    }
+
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    // What the risk engine relies on must be a real number, finite and above 0: a point value or an account limit that
+    // isn't one refuses the order instead of switching that check off (traderules.js and the core: the same rule)
+    private fun positive(v: Any?): Double? = (v as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0 }
+    private fun finitePos(x: Double) = x.isFinite() && x > 0
+    /** The account limits an opening order is checked against that aren't readable numbers (their names). */
+    private fun badLimits(account: JSONObject, futures: Boolean): List<String> {
+        val raw = account.optJSONObject("limits") ?: return emptyList()   // a limit not set is the default
+        return listOf(if (futures) "maxContracts" else "maxOrderUsd", "maxOpenPositions", "maxOrdersPerDay", "maxDailyLossUsd")
+            .filter { raw.has(it) && positive(raw.opt(it)) == null }
+    }
+
+    internal fun checkKt(order: JSONObject, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?): Verdict {
         val l = limitsFor(account); val live = account.optString("mode") == "live"
         val reasons = mutableListOf<Reason>(); fun no(c: String, t: String) { reasons.add(Reason(c, t)) }
         val side = order.optString("side").lowercase()
@@ -124,27 +155,29 @@ object TradeRules {
         val sym = order.optString("symbol").uppercase()
         val closing = order.optBoolean("closing", false)
         val futures = inst.optBoolean("futures", false)
-        val pv = num(inst, "pointValue") ?: 1.0
+        val pvRaw = inst.opt("pointValue")
+        val pv = if (pvRaw == null || pvRaw == JSONObject.NULL) 1.0 else positive(pvRaw) ?: Double.NaN   // none: spot (1)
 
         if (side != "buy" && side != "sell") no("side", "Say buy or sell.")
         if (type !in listOf("market", "limit", "stop")) no("type", "The order type must be market, limit or stop.")
         if (state.optBoolean("killed") && !closing) no("killed", "Trading is stopped (the stop switch is on). Only the user can turn it back on, in Me → Trading.")
         if (live && futures && !l.allowDerivatives && !closing) no("derivatives_off", "This is a LIVE futures account and futures trading is off for it. The user can turn it on in Me → Trading.")
-        if (!closing && l.symbols.isNotEmpty() && l.symbols.none { symbolAllowed(sym, it) }) no("symbol", "$sym isn't on this account's allowed list (${l.symbols.joinToString(", ")}).")
+        if (!closing && l.symbols.isNotEmpty() && l.symbols.none { symbolAllowedKt(sym, it) }) no("symbol", "$sym isn't on this account's allowed list (${l.symbols.joinToString(", ")}).")
         if (!closing && !inHours(l.hours, state.optInt("minuteOfDay"), state.optInt("isoDay"))) no("hours", "It's outside the trading hours set for this account (${l.hours?.start}–${l.hours?.end}).")
+        if (!closing && !(pv > 0)) no("bad_instrument", "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.")
 
         val ref = when (type) {
             "limit" -> num(order, "limit") ?: Double.NaN
             "stop" -> num(order, "stop") ?: Double.NaN
             else -> (if (side == "buy") num(market, "ask") else num(market, "bid"))?.takeIf { it > 0 } ?: num(market, "last") ?: Double.NaN
         }
-        if (type == "limit" && !((num(order, "limit") ?: 0.0) > 0)) no("price_needed", "A limit order needs a limit price.")
-        if (type == "stop" && !((num(order, "stop") ?: 0.0) > 0)) no("price_needed", "A stop order needs a stop price.")
-        if (reasons.none { it.code == "price_needed" } && !(ref > 0)) no("no_price", "There's no current price for this symbol, so the order can't be sized or checked.")
+        if (type == "limit" && !finitePos(num(order, "limit") ?: 0.0)) no("price_needed", "A limit order needs a limit price.")
+        if (type == "stop" && !finitePos(num(order, "stop") ?: 0.0)) no("price_needed", "A stop order needs a stop price.")
+        if (reasons.none { it.code == "price_needed" } && !finitePos(ref)) no("no_price", "There's no current price for this symbol, so the order can't be sized or checked.")
         if (reasons.isNotEmpty()) return Verdict(false, reasons)
 
         val qty = num(order, "qty") ?: num(order, "notional")?.let { if (futures) Double.NaN else it / ref } ?: Double.NaN
-        if (!(qty > 0)) { no("size", if (futures) "Say how many contracts." else "Say how much: a quantity, or an amount in dollars."); return Verdict(false, reasons) }
+        if (!finitePos(qty)) { no("size", if (futures) "Say how many contracts." else "Say how much: a quantity, or an amount in dollars."); return Verdict(false, reasons) }
         val step: Any = if (futures || inst.optBoolean("integerQty")) "1" else inst.opt("qtyStep") ?: "1"
         val q = floorTo(qty, step) ?: "0"
         val qn = q.toDouble()
@@ -152,6 +185,7 @@ object TradeRules {
         val minQty = num(inst, "minQty"); val minNotional = num(inst, "minNotional")
         if (!(qn > 0) || (minQty != null && qn < minQty - 1e-12)) no("too_small", "That's below the smallest order for $sym (${inst.optString("minQty").ifEmpty { step.toString() }}).")
         else if (!futures && minNotional != null && estUsd < minNotional - 1e-9) no("too_small", "That's below the smallest order value for $sym (${money(minNotional)}).")
+        else if (!closing && !finitePos(estUsd)) no("unknown_size", "The order's value can't be worked out, so it can't be checked against this account's limits.")
         val tick = inst.opt("tickSize")
         val price = if (type == "limit") roundTo(num(order, "limit")!!, tick) else null
         val stopPx = if (type == "stop") roundTo(num(order, "stop")!!, tick) else null
@@ -168,7 +202,9 @@ object TradeRules {
         if (sl != null) worst = abs(ref - sl.toDouble()) * qn * pv
         else if (!futures && side == "buy") worst = estUsd
         val stopRisk = if (sl != null) worst else null
-        if (!closing) {
+        val bad = if (closing) emptyList() else badLimits(account, futures)
+        if (bad.isNotEmpty()) no("bad_limits", "This account's limits can't be read (${bad.joinToString(", ")}), so the order can't be checked. The user can set them again in Me → Trading.")
+        else if (!closing) {
             if (futures && qn > l.maxContracts) no("contracts", "That's ${fmt(qn)} contracts; this account allows at most ${fmt(l.maxContracts)} per order.")
             if (!futures && estUsd > l.maxOrderUsd + 1e-9) no("order_size", "That's about ${money(estUsd)}; this account allows at most ${money(l.maxOrderUsd)} per order.")
             if (live && futures && sl == null) no("needs_stop", "A LIVE futures order needs a stop loss, so the most it can lose is known.")
@@ -197,11 +233,12 @@ object TradeRules {
      */
     fun standingCovers(s: JSONObject?, account: JSONObject, o: JSONObject, estUsd: Double, worst: Double?, futures: Boolean, state: JSONObject): Boolean {
         if (s == null || !s.optBoolean("enabled") || s.optString("accountId") != account.optString("id")) return false
+        if (!finitePos(estUsd)) return false   // a value that can't be worked out is never pre-approved
         val exp = num(s, "expiresAt") ?: return false; val now = num(state, "now") ?: return false
         if (exp <= 0 || now > exp) return false
         val syms = s.optJSONArray("symbols")?.let { a -> (0 until a.length()).map { a.optString(it).uppercase() }.filter { it.isNotBlank() } } ?: emptyList()
         val sym = o.optString("symbol")
-        if (syms.isEmpty() || syms.none { symbolAllowed(sym, it) }) return false
+        if (syms.isEmpty() || syms.none { symbolAllowedKt(sym, it) }) return false
         if (o.optBoolean("closing")) return true   // closing or reducing on an allowed instrument only lowers the risk
         val sizeOk = if (futures) (o.optString("qty").toDoubleOrNull() ?: Double.MAX_VALUE) <= s.optDouble("maxContracts", 0.0) else estUsd <= s.optDouble("maxOrderUsd", 0.0) + 1e-9
         if (!sizeOk || worst == null) return false   // a loss with no cap is never pre-approved
@@ -214,11 +251,12 @@ object TradeRules {
     /** The user confirmed a plan: LIVE orders inside it don't ask again (they still pass every account limit). */
     fun planCovers(plan: JSONObject?, account: JSONObject, o: JSONObject, estUsd: Double, futures: Boolean, state: JSONObject): Boolean {
         if (plan == null || plan.optString("accountId") != account.optString("id") || !plan.optBoolean("confirmed")) return false
+        if (!finitePos(estUsd)) return false   // nor covered by a plan
         val now = num(state, "now"); val exp = num(plan, "expiresAt")
         if (now != null && exp != null && exp > 0 && now > exp) return false
         if (plan.optInt("used") >= plan.optInt("maxOrders")) return false
         val sym = o.optString("symbol")
-        plan.optJSONArray("symbols")?.let { a -> val list = (0 until a.length()).map { a.getString(it).uppercase() }; if (list.isNotEmpty() && list.none { symbolAllowed(sym, it) }) return false }
+        plan.optJSONArray("symbols")?.let { a -> val list = (0 until a.length()).map { a.getString(it).uppercase() }; if (list.isNotEmpty() && list.none { symbolAllowedKt(sym, it) }) return false }
         plan.optJSONArray("sides")?.let { a -> val list = (0 until a.length()).map { a.getString(it) }; if (list.isNotEmpty() && o.optString("side") !in list) return false }
         return if (futures) o.optString("qty").toDouble() <= plan.optDouble("maxContracts", 0.0) else estUsd <= plan.optDouble("maxOrderUsd", 0.0) + 1e-9
     }
@@ -254,13 +292,20 @@ object TradeRules {
         return if (state.optBoolean("killed")) "legacy-${state.optLong("killedAt")}" else ""
     }
     /** This device's record for the other device, or null (never stopped here: nothing to say). */
-    fun stopRecord(state: JSONObject): JSONObject? {
+    fun stopRecord(state: JSONObject): JSONObject? =
+        RustCore.rule("trade.stop", RustCore.args("state" to state, "rec" to null), { JSONObject(it).optJSONObject("record") }) { stopRecordKt(state) }
+    internal fun stopRecordKt(state: JSONObject): JSONObject? {
         val stop = stopIdOf(state); if (stop.isEmpty()) return null
         val killed = state.optBoolean("killed"); val k = state.optLong("killedAt"); val r = state.optLong("resumedAt")
         return JSONObject().put("killed", killed).put("stop", stop).put("updatedAt", if (killed) k else maxOf(k, r))
     }
     /** The stop to take in from the other device's record ([rec]), or null: only a stop that is still on there and is new here. */
-    fun stopFromOther(state: JSONObject, rec: JSONObject?): String? {
+    fun stopFromOther(state: JSONObject, rec: JSONObject?): String? =
+        RustCore.rule("trade.stop", RustCore.args("state" to state, "rec" to rec), { JSONObject(it).let { o -> if (o.isNull("fromOther")) null else o.getString("fromOther") } }) {
+            stopFromOtherKt(state, rec)
+        }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun stopFromOtherKt(state: JSONObject, rec: JSONObject?): String? {
         if (rec == null || rec.opt("killed") != true) return null
         val raw = rec.opt("stop") as? String ?: return null
         val stop = raw.trim().take(100); if (stop.isEmpty()) return null
@@ -269,7 +314,9 @@ object TradeRules {
         return stop
     }
     /** The stops this device has had, with [id] added (the last few). */
-    fun addStop(stops: JSONArray?, id: String): JSONArray {
+    fun addStop(stops: JSONArray?, id: String): JSONArray =
+        RustCore.rule("trade.addStop", RustCore.args("stops" to stops, "id" to id), { JSONArray(it) }) { addStopKt(stops, id) }
+    internal fun addStopKt(stops: JSONArray?, id: String): JSONArray {
         val list = (0 until (stops?.length() ?: 0)).mapNotNull { stops!!.opt(it) as? String }.filter { it != id } + id
         return JSONArray(list.takeLast(STOPS_KEPT))
     }
@@ -296,6 +343,7 @@ object TradeRules {
 
     /** The string Bybit signs: timestamp + api key + recv window + (query string for GET | JSON body for POST). */
     fun bybitPayload(ts: String, apiKey: String, recvWindow: String, queryOrBody: String): String = ts + apiKey + recvWindow + queryOrBody
+    // (stays in Kotlin's javax.crypto: the core has the same HMAC, but the API secret has no business in a JSON string)
     fun hmacHex(key: String, data: String): String {
         val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256")) }
         return mac.doFinal(data.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

@@ -1,0 +1,78 @@
+# The Atlas core in Rust (docs/rewrite/ARCHITECTURE.md). One implementation of every shared rule and service, used by
+# the Android app through UniFFI (atlas-ffi) and by the native Windows app (atlas-win). Phase 0: the crates exist and
+# compile; atlas-rules carries the first real rule (consent) as the template for the rest.
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.88"   # let-chains (edition 2024)
+repository = "https://github.com/anjystar10/atlas"
+publish = false
+
+[workspace.dependencies]
+# kept to what phase 0 uses; each later phase adds its own, with the reason, in ARCHITECTURE.md
+# no Unicode tables: the rules are ASCII patterns over lowercased text (smaller .so); add a unicode-* feature only if a rule needs it
+regex = { version = "1.12", default-features = false, features = ["std", "perf", "unicode-case"] }
+# phase 1: the JavaScript originals use lookaround and back-references; fancy-regex hands everything else to the regex
+# engine above (linear time) and backtracks only inside those constructs (bounded: it fails rather than hangs)
+fancy-regex = { version = "0.20", default-features = false, features = ["std", "perf"] }
+# phase 1: rules over loosely shaped records (bots, triggers, threads) keep unknown fields, in their order
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+# phase 1: wall-clock times in the user's zone (reminders, schedules). The OS's own tz database (Android's tzdata,
+# /usr/share/zoneinfo); bundled only on Windows, which has none
+jiff = { version = "1.0", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo", "tzdb-concatenated"] }
+# phase 1: key fingerprints for "Share My AI Keys" (keyshare)
+sha2 = { version = "0.11", default-features = false }
+# phase 1: the sync fingerprint of a record (SHA-1 of its canonical JSON, as both 0.11 apps compute it)
+sha1 = { version = "0.11", default-features = false }
+uniffi = "=0.33.0"
+proptest = { version = "1.7", default-features = false, features = ["std"] }
+criterion = { version = "0.8", default-features = false }
+
+atlas-core = { path = "crates/atlas-core" }
+atlas-rules = { path = "crates/atlas-rules" }
+atlas-sync = { path = "crates/atlas-sync" }
+atlas-brain = { path = "crates/atlas-brain" }
+atlas-agents = { path = "crates/atlas-agents" }
+atlas-voice = { path = "crates/atlas-voice" }
+atlas-trade = { path = "crates/atlas-trade" }
+atlas-engines = { path = "crates/atlas-engines" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"            # atlas-ffi (UniFFI scaffolding) and atlas-engines (C++ bindings) opt out, nobody else
+missing_docs = "warn"
+unused_must_use = "deny"
+
+# "pedantic-lite": pedantic on, minus the lints that cost more reading than they save
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+doc_markdown = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+# never in shipped code: a panic on the phone is a crash the user sees
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "warn"
+print_stderr = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+# unwind, not abort: UniFFI turns a Rust panic into a Kotlin exception instead of killing the app's process
+panic = "unwind"
+strip = "debuginfo"
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1                   # dependencies (regex) fast enough in tests, our own code still quick to rebuild

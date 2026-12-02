@@ -1,0 +1,20 @@
+[package]
+name = "atlas-win"
+description = "Atlas for Windows: the native app (Slint, GPU-rendered HUD), tray, hotkeys, notifications and PC control."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+atlas-rules.workspace = true
+atlas-sync.workspace = true
+atlas-brain.workspace = true
+atlas-agents.workspace = true
+atlas-voice.workspace = true
+atlas-trade.workspace = true
+
+[lints]
+workspace = true

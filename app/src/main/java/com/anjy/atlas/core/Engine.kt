@@ -245,7 +245,9 @@ object Engine {
         return best
     }
 
-    fun nextOcc(ms: Long, rec: String): Long? {
+    fun nextOcc(ms: Long, rec: String): Long? = com.anjy.atlas.RustCore.rule("when.nextOccurrence",
+        com.anjy.atlas.RustCore.args("ms" to ms, "rec" to rec, "tz" to zone.id), { (com.anjy.atlas.RustCore.value(it) as? Number)?.toLong() }) { nextOccKt(ms, rec) }
+    internal fun nextOccKt(ms: Long, rec: String): Long? {
         var d = Instant.ofEpochMilli(ms).atZone(zone)
         d = when (rec) {
             "daily" -> d.plusDays(1)

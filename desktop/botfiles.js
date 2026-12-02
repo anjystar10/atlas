@@ -26,7 +26,8 @@ function folderFor(jobId, goal) { return path.join(base(), safeName(goal) + ' ('
 function fileName(name, fallbackExt = '.txt') {
   const raw = path.basename(String(name || '').replace(/\\/g, '/'));
   let ext = path.extname(raw).toLowerCase().replace(/[^\w.]/g, '').slice(0, 10);
-  const stem = safeName(path.basename(raw, path.extname(raw)));
+  // Windows reads "nul", "con", "com1"… (with any extension) as devices: such a name gets " file" after its first part
+  const stem = safeName(path.basename(raw, path.extname(raw))).replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '$1 file');
   if (!ext) ext = fallbackExt;
   return (stem === 'Job' && !raw.trim() ? 'file' : stem) + ext;
 }

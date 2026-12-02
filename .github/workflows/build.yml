@@ -42,6 +42,14 @@ jobs:
           "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
           ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake"
 
+      - name: Rust for the core (pinned by rust/rust-toolchain.toml), the phone's target and cargo-ndk
+        # the shared rules are Rust (rust/, docs/rewrite/ARCHITECTURE.md): Gradle builds libatlas_ffi.so with cargo-ndk
+        working-directory: rust
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
       - name: Unit tests (task and reminder engine, Gemini messages)
         run: ./gradlew --no-daemon :app:testDebugUnitTest
 
@@ -67,6 +75,14 @@ jobs:
             sleep 30
           done
           exit 1
+
+      - name: Keep the core's symbol table (for reading native crash reports; the APK carries the stripped library)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: libatlas_ffi-symbols
+          path: app/build/rustJniLibs
+          retention-days: 30
 
       - name: Name the APK
         run: |

@@ -1,0 +1,119 @@
+name: Rewrite APK measure
+
+# The Rust rewrite's phase-1 measurements (docs/rewrite/PROGRESS.md): build the debug APK with the core in it and the
+# same APK from before the rewrite, show that libatlas_ffi.so is packaged and stripped, report the size difference,
+# and time the core's first call on an x86_64 emulator (the core and the APK built for x86_64, so nothing runs
+# through ARM translation). Signs with a throwaway key made here, so these APKs can't install over the user's app.
+# Publishes nothing: no release, no branch push, no artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The commit to compare with (before the rewrite)
+        required: false
+        default: 113d2db
+  push:
+    branches: ['rewrite']
+    paths: ['rust/**', 'app/build.gradle.kts', 'app/src/main/java/com/anjy/atlas/RustCore.kt', '.github/workflows/rewrite-apk.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rewrite-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LLAMA_CPP_REF: 9e2a04a439edc49f08c5acdafefae19dfa25a658
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ${{ env.LLAMA_CPP_REF }}
+          path: llama.cpp
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: NDK, CMake, Rust targets, cargo-ndk
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
+          cd rust
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: A throwaway signing key (never the user's)
+        run: |
+          keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass measure-only -keypass measure-only \
+            -dname "CN=measure" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
+          echo "ATLAS_KEYSTORE_PASSWORD=measure-only" >> "$GITHUB_ENV"
+      - name: The APK with the core (arm64-v8a, as the user gets it)
+        run: |
+          ./gradlew --no-daemon -q :app:assembleDebug
+          mkdir -p "$RUNNER_TEMP/apk" && cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk/new.apk"
+          cp -r app/build/rustJniLibs "$RUNNER_TEMP/rustJniLibs"
+      - name: The same APK from before the rewrite
+        run: |
+          BASE="${{ github.event.inputs.base || '113d2db' }}"
+          git worktree add -q "$RUNNER_TEMP/base" "$BASE"
+          ln -s "$PWD/llama.cpp" "$RUNNER_TEMP/base/llama.cpp"
+          cp signing/atlas.jks "$RUNNER_TEMP/base/signing/atlas.jks"
+          (cd "$RUNNER_TEMP/base" && ./gradlew --no-daemon -q :app:assembleDebug)
+          cp "$RUNNER_TEMP/base/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/apk/base.apk"
+      - name: Packaged, stripped, and how much it adds
+        run: |
+          cd "$RUNNER_TEMP/apk"
+          unzip -lv new.apk | grep -E "libatlas_ffi|classes.*dex" | tee entries-new.txt
+          unzip -lv base.apk | grep -E "classes.*dex" | tee entries-base.txt
+          grep -q "lib/arm64-v8a/libatlas_ffi.so" entries-new.txt || { echo "::error::libatlas_ffi.so is not in the APK"; exit 1; }
+          unzip -o -q new.apk lib/arm64-v8a/libatlas_ffi.so -d so
+          file so/lib/arm64-v8a/libatlas_ffi.so | tee file.txt
+          grep -q "stripped" file.txt && ! grep -q "not stripped" file.txt || { echo "::error::libatlas_ffi.so in the APK is not stripped"; exit 1; }
+          N=$(stat -c %s new.apk); B=$(stat -c %s base.apk)
+          SO=$(stat -c %s so/lib/arm64-v8a/libatlas_ffi.so); SOZ=$(grep libatlas_ffi entries-new.txt | awk '{print $3}')
+          SYM=$(stat -c %s "$RUNNER_TEMP/rustJniLibs/arm64-v8a/libatlas_ffi.so")
+          {
+            echo "### Rust core in the APK (arm64-v8a)"
+            echo "| | bytes |"
+            echo "|---|---|"
+            echo "| APK before the rewrite | $B |"
+            echo "| APK with the core | $N |"
+            echo "| **difference** | **$((N - B))** |"
+            echo "| libatlas_ffi.so in the APK (stripped) | $SO |"
+            echo "| libatlas_ffi.so compressed in the APK | $SOZ |"
+            echo "| libatlas_ffi.so with its symbol table (CI artifact in build.yml) | $SYM |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The APK for the emulator (arm64-v8a + x86_64, so the core runs natively)
+        run: |
+          ./gradlew --no-daemon -q :app:assembleDebug -Patlas.abis=arm64-v8a,x86_64
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk/x86.apk"
+          unzip -l "$RUNNER_TEMP/apk/x86.apk" | grep "lib/" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The core's first call at start, on the emulator (5 cold starts)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install -r -g "$RUNNER_TEMP/apk/x86.apk"
+            for i in 1 2 3 4 5; do adb shell am force-stop com.anjy.atlas; adb logcat -c; adb shell am start -W -n com.anjy.atlas/.MainActivity | grep -E "TotalTime|WaitTime" | tee -a "$RUNNER_TEMP/start.txt"; sleep 6; adb logcat -d -s AtlasCore:I | grep "first call" | tee -a "$RUNNER_TEMP/core.txt"; done
+            { echo "### First call into the core at app start (x86_64 emulator, 5 cold starts)"; echo '```'; cat "$RUNNER_TEMP/core.txt" "$RUNNER_TEMP/start.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            grep -q "first call" "$RUNNER_TEMP/core.txt" || { echo "::error::the Rust core did not load on the emulator (no AtlasCore 'first call' line): the app answered with its Kotlin rules"; adb logcat -d -s AtlasCore:I | tail -20; exit 1; }

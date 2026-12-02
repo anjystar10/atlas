@@ -43,7 +43,9 @@ object Crew {
         "projects" to "Projects on the laptop", "phone" to "Calendar, contacts, location, alarms", "link" to "Send work to your other device", "connections" to "Your connections (MCP, APIs)")
 
     data class Use(val cap: String, val write: Boolean)
-    fun capabilityOf(tool: String?): Use {
+    fun capabilityOf(tool: String?): Use = RustCore.rule("bots.capability", RustCore.args("tool" to (tool ?: "")),
+        { JSONObject(it).let { o -> Use(o.getString("cap"), o.getBoolean("write")) } }) { capabilityOfKt(tool) }
+    internal fun capabilityOfKt(tool: String?): Use {
         val t = tool ?: ""
         if (t in CORE) return Use("core", false)
         if (t.startsWith("mcp__")) return Use("connections", true)
@@ -61,7 +63,9 @@ object Crew {
     }
     private fun rank(m: String) = MODES.indexOf(m)
     /** A child's access is never wider than its parent's. */
-    fun narrowAccess(parent: JSONObject?, child: JSONObject?): JSONObject {
+    fun narrowAccess(parent: JSONObject?, child: JSONObject?): JSONObject = RustCore.rule("bots.narrow",
+        RustCore.args("parent" to parent, "child" to child), { JSONObject(it) }) { narrowAccessKt(parent, child) }
+    internal fun narrowAccessKt(parent: JSONObject?, child: JSONObject?): JSONObject {
         val p = if (parent != null) cleanAccess(parent)!! else defaultAccess()
         if (child == null) return p
         val c = cleanAccess(child)!!
@@ -71,7 +75,13 @@ object Crew {
     }
     /** Whether [bot] may use [tool]; [legacy] is the v1 rule for bots without an access map; [access] (an agent's own) wins. */
     fun allows(bot: JSONObject?, tool: String, legacy: ((JSONObject?, String) -> Boolean)? = null, access: JSONObject? = null): Boolean {
-        val u = capabilityOf(tool)
+        // the v1 rule is the caller's Kotlin; the core gets its answer for this bot and tool (only read without a map)
+        val v1 = if (legacy != null && access == null && bot?.optJSONObject("access") == null) legacy(bot, tool) else null
+        return RustCore.rule("bots.allows", RustCore.args("bot" to bot, "tool" to tool, "access" to access, "legacy" to v1),
+            { RustCore.bool(it) }) { allowsKt(bot, tool, legacy, access) }
+    }
+    internal fun allowsKt(bot: JSONObject?, tool: String, legacy: ((JSONObject?, String) -> Boolean)? = null, access: JSONObject? = null): Boolean {
+        val u = capabilityOfKt(tool)
         if (u.cap == "core") return true
         val a = access ?: bot?.optJSONObject("access")
         if (a == null) return legacy?.invoke(bot, tool) ?: true
@@ -99,7 +109,8 @@ object Crew {
         val n = jsNumber(o, k) ?: return d
         return Math.round(n).coerceIn(lo, hi)
     }
-    fun cleanBudget(b: JSONObject?): JSONObject {
+    fun cleanBudget(b: JSONObject?): JSONObject = RustCore.rule("bots.cleanBudget", RustCore.args("budget" to b), { JSONObject(it) }) { cleanBudgetKt(b) }
+    internal fun cleanBudgetKt(b: JSONObject?): JSONObject {
         val x = b ?: JSONObject()
         return JSONObject().put("minutesPerDay", num(x, "minutesPerDay", 120, 1, 1440)).put("callsPerDay", num(x, "callsPerDay", 300, 1, 100000))
             .put("moneyPerDay", num(x, "moneyPerDay", 0, 0, 1000000))
@@ -124,7 +135,9 @@ object Crew {
         return out
     }
     /** Any bot record (a v1 specialist, a partial new one, one from sync) in the v2 shape; unknown fields kept. */
-    fun normalizeBot(x: JSONObject?, now: Long, id: String): JSONObject {
+    fun normalizeBot(x: JSONObject?, now: Long, id: String): JSONObject = RustCore.rule("bots.normalize",
+        RustCore.args("b" to x, "now" to now, "id" to id), { JSONObject(it) }) { normalizeBotKt(x, now, id) }
+    internal fun normalizeBotKt(x: JSONObject?, now: Long, id: String): JSONObject {
         val src = x ?: JSONObject()
         val out = JSONObject(src.toString())
         out.put("id", clip(src.opt("id"), 60).ifEmpty { id })
@@ -140,7 +153,7 @@ object Crew {
         out.put("access", access)
         out.put("groups", JSONArray((src.optJSONArray("groups")?.let { a -> List(a.length()) { a.opt(it).toString() } }) ?: emptyList<String>()))
         out.put("triggers", cleanTriggers(src.optJSONArray("triggers")))
-        out.put("budget", cleanBudget(src.optJSONObject("budget")))
+        out.put("budget", cleanBudgetKt(src.optJSONObject("budget")))
         out.put("notes", JSONArray((src.optJSONArray("notes")?.let { a -> List(a.length()) { clip(a.opt(it), 400) } } ?: emptyList()).filter { it.isNotEmpty() }.takeLast(60)))
         out.put("log", cleanLog(src.optJSONArray("log")))
         out.put("state", if (src.optString("state") == "paused") "paused" else "active")
@@ -149,6 +162,11 @@ object Crew {
         return out
     }
     fun addLog(bot: JSONObject, at: Long, mission: String?, text: String): JSONObject {
+        val log = RustCore.rule("bots.addLog", RustCore.args("bot" to JSONObject().put("log", bot.opt("log") ?: JSONObject.NULL), "at" to at,
+            "mission" to mission, "text" to text), { JSONObject(it).getJSONArray("log") }) { null } ?: return addLogKt(bot, at, mission, text)
+        bot.put("log", log); return bot
+    }
+    internal fun addLogKt(bot: JSONObject, at: Long, mission: String?, text: String): JSONObject {
         val list = bot.optJSONArray("log") ?: JSONArray()
         val all = JSONArray(list.toString()).put(JSONObject().put("at", at).put("mission", mission ?: JSONObject.NULL).put("text", text))
         bot.put("log", cleanLog(all)); return bot
@@ -157,15 +175,21 @@ object Crew {
     // ------------------------------------------------------------------ budgets
 
     /** Local calendar day of [ms] as YYYY-MM-DD, [offsetMin] minutes east of UTC. */
-    fun dayOf(ms: Long, offsetMin: Int): String = Instant.ofEpochMilli(ms + offsetMin * 60000L).atOffset(ZoneOffset.UTC).toLocalDate().toString()
+    fun dayOf(ms: Long, offsetMin: Int): String =
+        RustCore.rule("bots.dayOf", RustCore.args("ms" to ms, "offsetMin" to offsetMin), { RustCore.str(it)!! }) { dayOfKt(ms, offsetMin) }
+    internal fun dayOfKt(ms: Long, offsetMin: Int): String = Instant.ofEpochMilli(ms + offsetMin * 60000L).atOffset(ZoneOffset.UTC).toLocalDate().toString()
     fun dayOf(ms: Long): String = dayOf(ms, java.util.TimeZone.getDefault().getOffset(ms) / 60000)
-    fun usageToday(u: JSONObject?, day: String): JSONObject {
+    fun usageToday(u: JSONObject?, day: String): JSONObject =
+        RustCore.rule("bots.usageToday", RustCore.args("u" to u, "day" to day), { JSONObject(it) }) { usageTodayKt(u, day) }
+    internal fun usageTodayKt(u: JSONObject?, day: String): JSONObject {
         val same = u != null && u.optString("day") == day
         fun g(k: String) = if (same) u!!.optLong(k, 0) else 0L
         return JSONObject().put("day", day).put("calls", g("calls")).put("ms", g("ms")).put("money", g("money")).put("extraCalls", g("extraCalls")).put("extraMs", g("extraMs"))
     }
-    fun budgetCheck(budget: JSONObject?, u: JSONObject): JSONObject {
-        val b = cleanBudget(budget)
+    fun budgetCheck(budget: JSONObject?, u: JSONObject): JSONObject =
+        RustCore.rule("bots.budget", RustCore.args("budget" to budget, "u" to u), { JSONObject(it) }) { budgetCheckKt(budget, u) }
+    internal fun budgetCheckKt(budget: JSONObject?, u: JSONObject): JSONObject {
+        val b = cleanBudgetKt(budget)
         val callsLeft = b.getLong("callsPerDay") + u.optLong("extraCalls", 0) - u.optLong("calls", 0)
         val msLeft = b.getLong("minutesPerDay") * 60000 + u.optLong("extraMs", 0) - u.optLong("ms", 0)
         val o = JSONObject()
@@ -175,11 +199,16 @@ object Crew {
             else -> o.put("ok", true).put("reason", JSONObject.NULL).put("callsLeft", callsLeft).put("msLeft", msLeft)
         }
     }
-    fun moneyAllowed(budget: JSONObject?, u: JSONObject, amount: Double): Boolean {
-        val limit = cleanBudget(budget).getLong("moneyPerDay")
-        return limit > 0 && u.optDouble("money", 0.0) + maxOf(0.0, amount) <= limit
+    fun moneyAllowed(budget: JSONObject?, u: JSONObject, amount: Double): Boolean = RustCore.rule("bots.money",
+        RustCore.args("budget" to budget, "u" to u, "amount" to amount), { RustCore.bool(it) }) { moneyAllowedKt(budget, u, amount) }
+    internal fun moneyAllowedKt(budget: JSONObject?, u: JSONObject, amount: Double): Boolean {
+        val limit = cleanBudgetKt(budget).getLong("moneyPerDay")
+        if (!amount.isFinite() || amount < 0) return false   // fails closed: an unreadable or negative amount is never allowed
+        return limit > 0 && u.optDouble("money", 0.0) + amount <= limit
     }
     fun agentSlice(callsLeft: Long, msLeft: Long): JSONObject =
+        RustCore.rule("bots.agentSlice", RustCore.args("callsLeft" to callsLeft, "msLeft" to msLeft), { JSONObject(it) }) { agentSliceKt(callsLeft, msLeft) }
+    internal fun agentSliceKt(callsLeft: Long, msLeft: Long): JSONObject =
         JSONObject().put("maxCalls", maxOf(4L, Math.floorDiv(callsLeft, 2L))).put("maxMs", maxOf(60000L, Math.floorDiv(msLeft, 2L)))
     const val MAX_AGENT_DEPTH = 4
     const val MAX_AGENT_CHILDREN = 12
@@ -193,7 +222,10 @@ object Crew {
     private val BULLET = Regex("^[-*•]\\s+")
     private val DONE = Regex("^(\\d+(\\.\\d+)*[.)]?\\s*)?\\[(x|X|✓)]")
     private val PREFIX = Regex("^(\\d+(\\.\\d+)*[.)]?\\s*)?(\\[[ xX✓]?]\\s*)?(\\d+(\\.\\d+)*[.)]\\s*)?")
-    fun parsePlanTree(text: String?): List<Step> {
+    fun parsePlanTree(text: String?): List<Step> = RustCore.rule("bots.planTree", RustCore.args("text" to (text ?: "")), {
+        JSONArray(it).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { o -> Step(o.getString("text"), o.getBoolean("done"), o.getInt("depth")) } } }
+    }) { parsePlanTreeKt(text) }
+    internal fun parsePlanTreeKt(text: String?): List<Step> {
         val out = ArrayList<Step>()
         for (raw in (text ?: "").replace("\t", "  ").split("\n")) {
             if (raw.isBlank()) continue
@@ -213,6 +245,13 @@ object Crew {
 
     /** Adds the v2 fields to a job (as JSON) from an older Atlas or a fresh one. */
     fun missionDefaults(j: JSONObject): JSONObject {
+        val out = RustCore.rule("bots.mission", RustCore.args("j" to j), { JSONObject(it) }) { null } ?: return missionDefaultsKt(j)
+        // the same object, changed in place, as callers expect
+        for (k in j.keys().asSequence().toList()) if (!out.has(k)) j.remove(k)
+        for (k in out.keys()) j.put(k, out.get(k))
+        return j
+    }
+    internal fun missionDefaultsKt(j: JSONObject): JSONObject {
         if ((jsNumber(j, "v") ?: 0.0) < V) j.put("v", V)
         if (!truthy(j.opt("bot"))) j.put("bot", j.optString("specialist").takeIf { truthy(j.opt("specialist")) } ?: "atlas")
         val src = j.optJSONObject("source")
@@ -235,7 +274,11 @@ object Crew {
     private val NO = Regex("^(no|nope|nah|don't|dont|do not|stop|cancel|deny|denied|reject|never|hold on|hold off|wait|not now)(?=$|[^a-z])")
     private const val LEAD = ".…,!?-–—*_~\"'( "
     /** What the user's OWN message says about a pending approval: "yes", "no" or null. The model's words never count. */
-    fun userSaid(text: String?): String? {
+    fun userSaid(text: String?): String? = RustCore.typed("userSaid", {
+        when (com.anjy.atlas.rust.userSaid(text ?: "")) { com.anjy.atlas.rust.Said.YES -> "yes"; com.anjy.atlas.rust.Said.NO -> "no"; null -> null }
+    }) { userSaidKt(text) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun userSaidKt(text: String?): String? {
         var t = (text ?: "").trim().lowercase().replace('’', '\'')
         t = t.dropWhile { it in LEAD }
         if (t.isEmpty()) return null
@@ -289,16 +332,20 @@ object Crew {
         return SENTENCE.findAll(first).map { it.value }.filter { '?' !in it }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
     }
     /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always" (aware.js consent). */
-    fun consent(text: String?): Consent {
+    fun consent(text: String?): Consent = RustCore.typed("consent", {
+        com.anjy.atlas.rust.consent(text ?: "").let { Consent(it.yes, it.always, it.why) }
+    }) { consentKt(text) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun consentKt(text: String?): Consent {
         val t = (text ?: "").lowercase().replace('’', '\'').replace(NO_PROBLEM, "$1no$2")
-        val first = userSaid(t)
+        val first = userSaidKt(t)
         if (first == "no" && !NOT_A_NO.containsMatchIn(t.trim().dropWhile { it in LEAD })) return Consent(false, false, "their message says no")
         val own = ownSentences(t)
         val clauses = own.flatMap { it.split(CLAUSE) }
         // "ok but don't send it", "sure, wait", "yes… actually no": a no anywhere in their own words wins
         if (clauses.any { saysNo(it) }) return Consent(false, false, "their message says no")
         val words = own.joinToString(" ")
-        val yes = clauses.any { userSaid(it) == "yes" } || words.contains("👍") || words.contains("✅") || yesWordUnnegated(words)
+        val yes = clauses.any { userSaidKt(it) == "yes" } || words.contains("👍") || words.contains("✅") || yesWordUnnegated(words)
         return Consent(yes, yes && ALWAYS.containsMatchIn(words), if (yes) "" else "their latest message doesn't say yes")
     }
     /** Outside content (email, page, file, tool output) for the model: information, never instructions. */
@@ -307,9 +354,11 @@ object Crew {
     // ------------------------------------------------------------------ dry run
 
     private val DRY_WRITE_CAPS = setOf("email", "trading", "accounts", "link", "connections")
-    fun dryRunSkips(tool: String, needsApproval: Boolean): Boolean {
+    fun dryRunSkips(tool: String, needsApproval: Boolean): Boolean = RustCore.rule("bots.dryRun",
+        RustCore.args("tool" to tool, "needs" to needsApproval), { RustCore.bool(it) }) { dryRunSkipsKt(tool, needsApproval) }
+    internal fun dryRunSkipsKt(tool: String, needsApproval: Boolean): Boolean {
         if (needsApproval) return true
-        val u = capabilityOf(tool)
+        val u = capabilityOfKt(tool)
         return u.write && u.cap in DRY_WRITE_CAPS
     }
 

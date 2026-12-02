@@ -26,7 +26,10 @@ object Updates {
         val m = VER.find(v ?: "") ?: return null
         return try { intArrayOf(m.groupValues[1].toInt(), m.groupValues[2].ifEmpty { "0" }.toInt(), m.groupValues[3].ifEmpty { "0" }.toInt()) } catch (_: NumberFormatException) { null }
     }
-    fun compareVersions(a: String?, b: String?): Int {
+    fun compareVersions(a: String?, b: String?): Int =
+        com.anjy.atlas.RustCore.rule("updates.compare", com.anjy.atlas.RustCore.args("a" to a, "b" to b), { com.anjy.atlas.RustCore.value(it).let { v -> (v as Number).toInt() } }) { compareVersionsKt(a, b) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun compareVersionsKt(a: String?, b: String?): Int {
         val x = parseVersion(a); val y = parseVersion(b)
         if (x == null || y == null) return if (x != null) 1 else if (y != null) -1 else 0
         for (i in 0..2) if (x[i] != y[i]) return if (x[i] < y[i]) -1 else 1
@@ -37,7 +40,20 @@ object Updates {
     private fun intOf(o: JSONObject, k: String): Int = o.opt(k)?.toString()?.toDoubleOrNull()?.takeIf { !it.isNaN() && !it.isInfinite() }?.toInt() ?: 0
 
     /** Newest first. Takes the file's text. */
-    fun parseChangelog(text: String): List<Entry> {
+    private fun entriesJson(cl: List<Entry>): JSONArray = JSONArray().also { a -> for (e in cl) a.put(JSONObject().put("version", e.version)
+        .put("versionCode", e.versionCode).put("date", e.date).put("released", e.released).put("notes", JSONArray(e.notes)).put("abilities", JSONArray(e.abilities))) }
+    private fun entryOf(o: JSONObject) = Entry(o.getString("version"), o.getInt("versionCode"), o.getString("date"), o.getBoolean("released"),
+        o.getJSONArray("notes").let { a -> List(a.length()) { a.getString(it) } }, o.getJSONArray("abilities").let { a -> List(a.length()) { a.getString(it) } })
+    private fun latestJson(l: Latest): JSONObject = JSONObject().put("version", l.version).put("versionCode", l.versionCode).put("url", l.url)
+        .put("sha256", l.sha256).put("size", l.size).put("notes", JSONArray(l.notes)).put("builtFrom", l.builtFrom)
+    private fun stateJson(s: State): JSONObject = JSONObject().put("version", s.version).put("versionCode", s.versionCode).put("device", s.device)
+        .put("from", s.from ?: JSONObject.NULL).put("updatedAt", s.updatedAt).put("now", s.now)
+        .put("others", JSONArray().also { a -> s.others.forEach { o -> a.put(JSONObject().put("platform", o.platform).put("name", o.name).put("app", o.app)) } })
+        .put("latest", s.latest?.let { latestJson(it) } ?: JSONObject.NULL)
+
+    fun parseChangelog(text: String): List<Entry> = com.anjy.atlas.RustCore.rule("updates.changelog", com.anjy.atlas.RustCore.args("changelog" to text),
+        { JSONArray(it).let { a -> List(a.length()) { i -> entryOf(a.getJSONObject(i)) } } }) { parseChangelogKt(text) }
+    internal fun parseChangelogKt(text: String): List<Entry> {
         val list = try {
             val t = text.trim()
             if (t.startsWith("[")) JSONArray(t) else JSONObject(t).optJSONArray("versions") ?: JSONArray()
@@ -55,13 +71,18 @@ object Updates {
         return cl.filter { compareVersions(it.version, from) > 0 && compareVersions(it.version, to) <= 0 }
     }
 
-    fun launchState(last: String?, current: String, hadData: Boolean): Launch {
+    fun launchState(last: String?, current: String, hadData: Boolean): Launch =
+        com.anjy.atlas.RustCore.rule("updates.launch", com.anjy.atlas.RustCore.args("last" to last, "current" to current, "hadData" to hadData), { org.json.JSONObject(it).let { o -> Launch(o.getString("kind"), if (o.isNull("from")) null else o.getString("from")) } }) { launchStateKt(last, current, hadData) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun launchStateKt(last: String?, current: String, hadData: Boolean): Launch {
         if (last.isNullOrEmpty()) return Launch(if (hadData) "updated" else "fresh", null)
         val c = compareVersions(current, last)
         return Launch(if (c == 0) "same" else if (c > 0) "updated" else "downgraded", last)
     }
 
-    fun updatedMessage(cl: List<Entry>, from: String?, to: String, where: String = ""): String {
+    fun updatedMessage(cl: List<Entry>, from: String?, to: String, where: String = ""): String = com.anjy.atlas.RustCore.rule("updates.message",
+        com.anjy.atlas.RustCore.args("changelog" to entriesJson(cl), "from" to from, "to" to to, "where" to where), { com.anjy.atlas.RustCore.str(it)!! }) { updatedMessageKt(cl, from, to, where) }
+    internal fun updatedMessageKt(cl: List<Entry>, from: String?, to: String, where: String = ""): String {
         val notes = between(cl, from, to).flatMap { it.notes }
         val head = "I've been updated to $to${if (where.isNotEmpty()) " $where" else ""}" + (if (!from.isNullOrEmpty()) " (from $from)" else "") + "."
         if (notes.isEmpty()) return head
@@ -71,7 +92,9 @@ object Updates {
 
     fun identityLine(version: String?, device: String) = "You are Atlas ${if (version.isNullOrEmpty()) "(unknown version)" else version} on $device."
 
-    fun briefLines(cl: List<Entry>, s: State): List<String> {
+    fun briefLines(cl: List<Entry>, s: State): List<String> = com.anjy.atlas.RustCore.rule("updates.brief",
+        com.anjy.atlas.RustCore.args("changelog" to entriesJson(cl), "s" to stateJson(s), "now" to s.now), { com.anjy.atlas.RustCore.strings(JSONArray(it)) }) { briefLinesKt(cl, s) }
+    internal fun briefLinesKt(cl: List<Entry>, s: State): List<String> {
         val out = mutableListOf<String>()
         if (s.updatedAt > 0 && s.now - s.updatedAt < RECENT_DAYS * DAY) {
             val abil = between(cl, s.from, s.version).flatMap { it.abilities }
@@ -108,7 +131,11 @@ object Updates {
     }
 
     private val SHA = Regex("^[0-9a-f]{64}$")
-    fun parseLatest(text: String): Latest? {
+    fun parseLatest(text: String): Latest? = com.anjy.atlas.RustCore.rule("updates.latest", com.anjy.atlas.RustCore.args("latest" to text), { t ->
+        com.anjy.atlas.RustCore.obj(t)?.let { o -> Latest(o.getString("version"), o.getInt("versionCode"), o.getString("url"), o.getString("sha256"), o.getLong("size"),
+            o.getJSONArray("notes").let { a -> List(a.length()) { a.getString(it) } }, o.getString("builtFrom")) }
+    }) { parseLatestKt(text) }
+    internal fun parseLatestKt(text: String): Latest? {
         val o = try { JSONObject(text) } catch (_: Exception) { return null }
         val url = o.opt("url") as? String ?: return null
         if (parseVersion(o.optString("version")) == null || !o.has("version") || !url.startsWith("https://")) return null
@@ -117,7 +144,9 @@ object Updates {
             o.opt("size")?.toString()?.toDoubleOrNull()?.toLong() ?: 0L, strings(o.optJSONArray("notes")), o.optString("builtFrom"))
     }
 
-    fun isNewer(latest: Latest?, version: String, versionCode: Int): Boolean {
+    fun isNewer(latest: Latest?, version: String, versionCode: Int): Boolean = if (latest == null) false else com.anjy.atlas.RustCore.rule("updates.isNewer",
+        com.anjy.atlas.RustCore.args("latest" to latestJson(latest), "installed" to JSONObject().put("version", version).put("versionCode", versionCode)), { com.anjy.atlas.RustCore.bool(it) }) { isNewerKt(latest, version, versionCode) }
+    internal fun isNewerKt(latest: Latest?, version: String, versionCode: Int): Boolean {
         if (latest == null) return false
         if (latest.versionCode > 0 && versionCode > 0 && latest.versionCode != versionCode) return latest.versionCode > versionCode
         return compareVersions(latest.version, version) > 0
@@ -126,7 +155,9 @@ object Updates {
     fun checkDue(lastCheck: Long, now: Long) = lastCheck <= 0 || now - lastCheck >= CHECK_EVERY_MS || now < lastCheck
     fun shouldAnnounce(latest: Latest?, version: String, versionCode: Int, announced: String?) = latest != null && isNewer(latest, version, versionCode) && announced != latest.version
 
-    fun availableMessage(latest: Latest, version: String, where: String = ""): String {
+    fun availableMessage(latest: Latest, version: String, where: String = ""): String = com.anjy.atlas.RustCore.rule("updates.available",
+        com.anjy.atlas.RustCore.args("latest" to latestJson(latest), "installed" to JSONObject().put("version", version), "where" to where), { com.anjy.atlas.RustCore.str(it)!! }) { availableMessageKt(latest, version, where) }
+    internal fun availableMessageKt(latest: Latest, version: String, where: String = ""): String {
         val notes = latest.notes.take(3)
         return "Atlas ${latest.version} is out${if (where.isNotEmpty()) " for $where" else ""} (you have $version)." +
             (if (notes.isNotEmpty()) " New: " + notes.joinToString("; ") + "." else "") + " Say \"update Atlas\" when you want it."

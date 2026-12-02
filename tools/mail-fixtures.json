@@ -19,6 +19,10 @@
   {
    "in": "<div>  lots   of\n\n\n spaces </div><div></div><div>end</div>",
    "out": "lots of\n\nspaces\n\nend"
+  },
+  {
+   "in": "<p>a &constructor; b &toString; &AMP; &Eacute; &eacute; &nosuch; c</p>",
+   "out": "a &constructor; b &toString; & É é &nosuch; c"
   }
  ],
  "stripQuoted": [

@@ -1,0 +1,714 @@
+//! One entry point to every rule, taking and returning JSON shaped exactly as the PC's JavaScript takes and returns
+//! it: `call("trade.check", {order, inst, market, account, state, plan})`. The phone reaches the rules through this
+//! (one UniFFI function, `rules_call`, instead of a hand-written binding per rule), and the differential test drives
+//! the same function, so the path the phone uses is the one proven against the JavaScript.
+//!
+//! Rules that need the device's time zone read it from `args.tz` (an IANA name; UTC when missing). A `tz` this tz
+//! database doesn't know is an error, so the app answers with its own copy of the rule in its own zone.
+
+#![allow(clippy::too_many_lines)]
+
+use crate::approvals::guess_category;
+use crate::autonomy::{self as a, Ctx, Grant, Policy, Where};
+use crate::when::{self, Clock, Minutes, Zone};
+use crate::{
+    around, attach, bot_files, bots, browser, link, mail, plain, projects, schedule, sync, templates, threads, trade,
+    triggers, uishape, updates,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+fn s(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_owned)
+}
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_owned()).collect()).unwrap_or_default()
+}
+
+/// The device's zone (`args.tz`). Missing: UTC, for the rules that need none. Given but unknown here (Java takes ids
+/// such as "GMT+01:00" that the tz database lacks): an error, never a silent UTC, which put reminders hours off.
+fn zone_of(x: &Value) -> Result<Zone, String> {
+    match x.get("tz").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        None => Ok(Zone::utc()),
+        Some(name) => Zone::named(name).ok_or_else(|| format!("unknown time zone {name:?}")),
+    }
+}
+
+fn call_args(a: &Value) -> crate::approvals::CallArgs {
+    crate::approvals::CallArgs {
+        label: s(&a["label"]),
+        text: s(&a["text"]),
+        method: s(&a["method"]),
+        path: s(&a["path"]),
+        command: s(&a["command"]),
+    }
+}
+
+fn text(x: &Value, k: &str) -> String {
+    x.get(k).and_then(Value::as_str).unwrap_or("").to_owned()
+}
+
+fn int(x: &Value, k: &str) -> i64 {
+    x.get(k).and_then(Value::as_f64).map_or(0, |n| n as i64)
+}
+
+fn bots_list_of(x: &Value) -> Vec<Value> {
+    x.get("bots").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+fn opt(v: &Value) -> Option<&Value> {
+    if v.is_null() { None } else { Some(v) }
+}
+
+fn map(v: &Value) -> BTreeMap<String, String> {
+    v.as_object()
+        .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|x| (k.clone(), x.to_owned()))).collect())
+        .unwrap_or_default()
+}
+
+pub(crate) fn policy(p: &Value) -> Option<Policy> {
+    p.as_object()?;
+    let grant = |g: &Value| Grant {
+        kind: g["kind"].as_str().unwrap_or("").into(),
+        scope: g["scope"].as_str().unwrap_or("").into(),
+        bot_id: s(&g["botId"]),
+        mission_id: s(&g["missionId"]),
+        day: s(&g["day"]),
+        at: g["at"].as_i64().unwrap_or(0),
+    };
+    Some(Policy {
+        level: s(&p["level"]),
+        bot_levels: map(&p["botLevels"]),
+        grants: p["grants"].as_array().map(|a| a.iter().map(grant).collect()).unwrap_or_default(),
+        modes: map(&p["modes"]),
+        ..Policy::default()
+    })
+}
+
+/// Runs rule `rule` on `args` (JSON shaped as the JavaScript takes it) and returns its answer, shaped as the
+/// JavaScript returns it. `Err` for a rule this version doesn't know.
+pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
+    let local = &zone_of(x)?;
+    Ok(match rule {
+        "autonomy.decide" => {
+            let w = &x["where"];
+            let wh = Where {
+                must_ask: w["mustAsk"].as_bool().unwrap_or(false),
+                bot_id: s(&w["botId"]),
+                mission_id: s(&w["missionId"]),
+                day: s(&w["day"]),
+                plan_kinds: w["planKinds"].as_array().map(|_| strs(&w["planKinds"])),
+            };
+            let p = policy(&x["policy"]);
+            let d = a::decide(p.as_ref(), x["kind"].as_str().unwrap_or(""), &wh);
+            json!({ "act": d.act, "tier": d.tier, "kind": d.kind, "why": d.why })
+        }
+        "autonomy.kindFor" => {
+            let c = &x["ctx"];
+            let ctx = Ctx {
+                known: strs(&c["known"]),
+                reply_thread: c["replyThread"].as_bool().unwrap_or(false),
+                to: s(&c["to"]),
+                live: c["live"].as_bool().unwrap_or(false),
+                money: c["money"].as_bool().unwrap_or(false),
+                what: c["what"].as_str().unwrap_or("").into(),
+            };
+            json!(a::kind_for(x["tool"].as_str(), &map(&x["args"]), x["category"].as_str(), &ctx))
+        }
+        "approvals.guess" => json!(guess_category(x["text"].as_str().unwrap_or_default())),
+        "autonomy.normRecipient" => json!(a::norm_recipient(x["r"].as_str().unwrap_or_default())),
+        "autonomy.recipientsIn" => json!(a::recipients_in(x["to"].as_str().unwrap_or_default())),
+        "autonomy.planKindsOf" => {
+            // `guesses`: the caller's own guess for each step (the phone runs its callback), else the category guess
+            let steps = strs(&x["steps"]);
+            let given: Option<BTreeMap<String, Option<String>>> = x["guesses"].as_array().map(|g| {
+                steps.iter().zip(g).map(|(t, v)| (t.clone(), v.as_str().map(str::to_owned))).collect()
+            });
+            let g = move |t: &str| match &given {
+                Some(m) => m.get(t).cloned().flatten(),
+                None => Some(guess_category(t).to_owned()),
+            };
+            json!(a::plan_kinds_of(&steps, Some(&g)))
+        }
+        "schedule.parse" => schedule::parse(x["text"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), local).unwrap_or(Value::Null),
+        "schedule.describe" => json!(schedule::describe(Some(&x["s"]))),
+        "schedule.nextRun" => json!(schedule::next_run(Some(&x["s"]), x["after"].as_i64().unwrap_or_default(), local)),
+        "triggers.clean" => triggers::clean_trigger(&x["t"], x["i"].as_u64().unwrap_or(0) as usize, int(x, "now"), local),
+        "triggers.summary" => json!(triggers::summary(&x["t"])),
+        "triggers.goal" => {
+            let id = x["t"]["id"].as_str().unwrap_or("");
+            json!({ "goal": triggers::goal_for(&x["bot"], &x["t"], &x["ev"]), "key": triggers::event_key("b1", id, &x["ev"]), "claim": triggers::claim_key("b1", id, &x["ev"]) })
+        }
+        "triggers.notification" => {
+            let at = x["at"].as_i64().unwrap_or_default();
+            json!({ "match": triggers::notification_matches(&x["cfg"], &x["n"]), "event": triggers::notification_event(&x["n"], at) })
+        }
+        "triggers.app" => json!({ "match": triggers::app_matches(&x["cfg"], &x["o"]), "event": triggers::app_event(&x["o"], x["at"].as_i64().unwrap_or_default()) }),
+        "triggers.glob" => json!(triggers::glob_match(x["pattern"].as_str().unwrap_or_default(), x["name"].as_str().unwrap_or_default())),
+        "triggers.price" => {
+            let mut st = json!({});
+            let mut out = Vec::new();
+            for step in x["steps"].as_array().map_or(&[][..], Vec::as_slice) {
+                let (events, next) = triggers::price_events(&st, step.get("p").unwrap_or(&Value::Null), step["at"].as_i64().unwrap_or_default(), &x["cfg"]);
+                st = next;
+                out.push(json!({ "events": events, "state": st }));
+            }
+            json!(out)
+        }
+        "threads.mentions" => {
+            let t = x["text"].as_str().unwrap_or_default();
+            json!({ "mentions": threads::mentions_in(t, &bots_list_of(x)), "stripped": threads::strip_mentions(t, &bots_list_of(x)) })
+        }
+        "threads.decide" => {
+            let d = threads::decide(&x["thread"], &x["msg"], &bots_list_of(x));
+            json!({ "starts": d.starts, "waiting": d.waiting, "hint": d.hint })
+        }
+        "threads.transcript" => json!(threads::transcript(&x["thread"], &bots_list_of(x), x["max"].as_u64().unwrap_or_default() as usize)),
+        "trade.check" => match trade::check(&x["order"], &x["inst"], &x["market"], &x["account"], &x["state"], &x["plan"]) {
+            Ok(c) => json!({ "ok": true, "order": c.order, "needsApproval": c.needs_approval, "coveredByPlan": c.covered_by_plan,
+                "coveredByLimits": c.covered_by_limits, "estUsd": c.est_usd, "worstCaseUsd": c.worst_case_usd, "summary": c.summary }),
+            Err(r) => json!({ "ok": false, "reasons": r.iter().map(|r| json!({ "code": r.code, "text": r.text })).collect::<Vec<_>>() }),
+        },
+        "trade.round" => {
+            let (v, st) = (x.get("value").unwrap_or(&Value::Null), x.get("step").unwrap_or(&Value::Null));
+            json!({ "floor": trade::floor_to(v, st), "round": trade::round_to(v, st) })
+        }
+        "trade.symbol" => json!(trade::symbol_allowed(x["sym"].as_str().unwrap_or_default(), x["entry"].as_str().unwrap_or_default())),
+        "trade.money" => json!(trade::money(crate::js::to_num(x.get("x")))),
+        "when.resolve" => {
+            let z = zone_of(x)?;
+            match when::resolve(x["text"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), &z, false) {
+                Ok(r) => json!({ "ok": true, "ms": r.ms, "local": r.local, "long": r.long, "relative": r.relative }),
+                Err(e) => json!({ "ok": false, "error": e }),
+            }
+        }
+        "when.clock" => match when::parse_clock(x["text"].as_str().unwrap_or_default()) {
+            Some(Clock::At(h, m)) => json!([h, m]),
+            Some(Clock::Bad) => json!({ "bad": true }),
+            None => Value::Null,
+        },
+        "when.repeat" => json!(when::norm_repeat(x["text"].as_str().unwrap_or_default())),
+        "when.minutes" => {
+            let v = match x.get("v") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(t)) => Some(t.clone()),
+                Some(v) => Some(v.to_string()),
+            };
+            // the range: 1-1440 unless the caller names one (the phone's timers take 1-600)
+            let (lo, hi) = (x["min"].as_i64().unwrap_or(1), x["max"].as_i64().unwrap_or(1440));
+            match when::norm_minutes(v.as_deref(), lo, hi) {
+                Minutes::None => Value::Null,
+                Minutes::Ok(n) => json!(n),
+                Minutes::Bad => json!("NaN"),
+            }
+        }
+        "plain" => {
+            let t = x["text"].as_str().unwrap_or_default();
+            json!({ "reply": plain::reply(t), "memory": plain::memory(t), "spoken": plain::spoken(t) })
+        }
+        "bots.normalize" => bots::normalize_bot(&x["b"], x["now"].as_i64().unwrap_or_default(), x["id"].as_str().unwrap_or_default()),
+        "bots.capability" => {
+            let (cap, write) = bots::capability_of(x["tool"].as_str().unwrap_or_default());
+            json!({ "cap": cap, "write": write })
+        }
+        "bots.allows" => {
+            // `legacy`: the v1 rule's answer from the caller (the phone computes it in Kotlin), null for no v1 rule;
+            // absent, the v1 rule allows everything (the differential's JavaScript passes `() => true`)
+            let yes = |_: &Value, _: &str| true;
+            let v1 = x.get("legacy").and_then(Value::as_bool).unwrap_or(true);
+            let fixed = move |_: &Value, _: &str| v1;
+            let legacy: Option<&bots::Legacy> = match x.get("legacy") {
+                None => Some(&yes),
+                Some(Value::Null) => None,
+                Some(_) => Some(&fixed),
+            };
+            json!(bots::allows(&x["bot"], x["tool"].as_str().unwrap_or_default(), legacy, opt(&x["access"])))
+        }
+        "bots.budget" => bots::budget_check(&x["budget"], &x["u"]),
+        "bots.money" => {
+            let amount = if x["amount"] == "NaN" { json!("NaN") } else { x.get("amount").cloned().unwrap_or(Value::Null) };
+            json!(bots::money_allowed(&x["budget"], &x["u"], &amount))
+        }
+        "bots.planTree" => json!(bots::parse_plan_tree(x["text"].as_str().unwrap_or_default())),
+        "bots.mission" => bots::mission_defaults(&x["j"]),
+        "bots.dryRun" => json!(bots::dry_run_skips(x["tool"].as_str().unwrap_or_default(), x["needs"].as_bool().unwrap_or_default())),
+        "sync.profile" => {
+            let of = sync::profile_of(&x["s"]);
+            json!({ "of": of, "untouched": sync::untouched_profile(&of), "fields": sync::profile_fields(&x["s"]) })
+        }
+        "sync.problem" => {
+            let p = sync::problem(x["status"].as_i64().unwrap_or_default(), x["body"].as_str().unwrap_or_default());
+            json!({ "kind": p.kind, "text": p.text, "fix": p.fix })
+        }
+        "sync.canonical" => json!(sync::canonical(&x["v"])),
+        "uishape.split" => json!(
+            uishape::split(x["text"].as_str().unwrap_or_default(), x["minRun"].as_u64().map_or(3, |n| n as usize))
+                .iter()
+                .map(|seg| match seg {
+                    uishape::Segment::Text(t) => json!({ "text": t }),
+                    uishape::Segment::Rows(rows) => json!({ "rows": rows.iter().map(|r| json!({ "key": r.key, "value": r.value, "tone": r.tone })).collect::<Vec<_>>() }),
+                })
+                .collect::<Vec<_>>()
+        ),
+        "attach.kind" => json!(attach::kind(x["name"].as_str().unwrap_or_default(), x["mime"].as_str().unwrap_or_default())),
+        "attach.route" => {
+            let k = x["k"].as_str().unwrap_or_default();
+            let style = x["style"].as_str().unwrap_or_default();
+            let r = attach::route(k, x["size"].as_f64().unwrap_or_default(), style, x["chars"].as_f64().unwrap_or_default());
+            json!({ "route": r, "note": attach::note(k, r, if style == "gemini" { "Gemini" } else { "Claude" }) })
+        }
+        "attach.size" => json!(attach::size_text(x["b"].as_f64().unwrap_or_default())),
+        "link.input" => link::input_plan(&x["inp"], x["w"].as_i64().unwrap_or_default(), x["h"].as_i64().unwrap_or_default()).unwrap_or(Value::Null),
+        "updates.compare" => {
+            let t = |v: &Value| v.as_str().unwrap_or("").to_owned();
+            json!(updates::compare_versions(&t(&x["a"]), &t(&x["b"])))
+        }
+        "updates.latest" => updates::parse_latest(&x["latest"]).unwrap_or(Value::Null),
+        "around" => json!({
+            "now": around::now_line(&x["f"]),
+            "alerts": around::alerts(&x["f"], &x["c"]).iter().map(|a| json!({ "key": a.key, "text": a.text })).collect::<Vec<_>>(),
+            "detail": around::detail(&x["f"]),
+        }),
+        "mail.query" => mail::parse_query(x["q"].as_str().unwrap_or_default()),
+        "mail.html" => json!(mail::html_to_text(x["html"].as_str().unwrap_or_default())),
+        "mail.strip" => {
+            let (text, hidden) = mail::strip_quoted(x["body"].as_str().unwrap_or_default());
+            json!({ "text": text, "hidden": hidden })
+        }
+        "mail.split" => json!(mail::split_addresses(x["addrs"].as_str().unwrap_or_default())),
+        "mail.preset" => mail::preset_for(x["email"].as_str().unwrap_or_default()),
+        "projects.check" => match projects::check_command(x["cmd"].as_str().unwrap_or_default(), false) {
+            None => json!({ "ask": false }),
+            Some(q) => json!({ "ask": true, "why": q.why, "category": q.category }),
+        },
+        "projects.relPath" => json!(projects::rel_path(x["p"].as_str().unwrap_or_default())),
+        "projects.name" => json!(projects::project_name(x["p"].as_str().unwrap_or_default())),
+        "templates.match" => {
+            let ts = x.get("templates").and_then(Value::as_array).cloned().unwrap_or_default();
+            json!(templates::match_templates(x["r"].as_str().unwrap_or_default(), &ts).iter().map(|(i, s)| json!([ts[*i]["id"], s])).collect::<Vec<_>>())
+        }
+        "templates.scheduleIn" => templates::schedule_in(x["r"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), local)
+            .map_or(Value::Null, |(text, schedule)| json!({ "text": text, "schedule": schedule })),
+        "aware.pick" => json!(around::pick(&strs(&x["refs"]), x["ref"].as_str())),
+        "keyshare" => {
+            let obs = sync::keys_observe(&x["rec"], &strs(&x["seen"]), &strs(&x["now"]), x["at"].as_f64().unwrap_or_default());
+            json!({ "observe": obs, "present": sync::keys_present(&x["rec"]), "merge": sync::keys_merge(&x["rec"], &obs) })
+        }
+        _ => return call_more(rule, x, local),
+    })
+}
+
+fn grant_json(g: &Grant) -> Value {
+    let mut o = json!({ "kind": g.kind, "scope": g.scope, "at": g.at });
+    if let Some(d) = &g.day {
+        o["day"] = json!(d);
+    }
+    if let Some(b) = &g.bot_id {
+        o["botId"] = json!(b);
+    }
+    if let Some(m) = &g.mission_id {
+        o["missionId"] = json!(m);
+    }
+    o
+}
+
+fn grant_of(g: &Value) -> Grant {
+    Grant {
+        kind: text(g, "kind"),
+        scope: text(g, "scope"),
+        bot_id: s(&g["botId"]),
+        mission_id: s(&g["missionId"]),
+        day: s(&g["day"]),
+        at: int(g, "at"),
+    }
+}
+
+fn browser_args(a: &Value) -> browser::Args {
+    let t = |k: &str| match a.get(k) {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => v.to_string(),
+    };
+    browser::Args {
+        target: t("target"),
+        text: t("text"),
+        option: t("option"),
+        key: t("key"),
+        entry: t("entry"),
+        // org.json's optBoolean, which BotBrowser submits by: true, or the string "true" in any case
+        submit: match &a["submit"] {
+            Value::Bool(b) => *b,
+            Value::String(s) => s.eq_ignore_ascii_case("true"),
+            _ => false,
+        },
+    }
+}
+
+fn signals(sg: &Value) -> browser::Signals {
+    browser::Signals {
+        url: text(sg, "url"),
+        pay_fields: sg["payFields"].as_bool().unwrap_or(false),
+        element_text: text(sg, "elementText"),
+        form_text: text(sg, "formText"),
+    }
+}
+
+fn rows_of(v: &Value) -> Vec<Vec<String>> {
+    v.as_array().map(|r| r.iter().map(strs).collect()).unwrap_or_default()
+}
+
+fn sheets_of(v: &Value) -> Vec<(String, Vec<Vec<String>>)> {
+    v.as_array().map(|a| a.iter().map(|s| (text(s, "name"), rows_of(&s["rows"]))).collect()).unwrap_or_default()
+}
+
+/// The rules the differential set doesn't cover: stateful steps, the phone's own rules, and helpers the apps call.
+fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
+    Ok(match rule {
+        // ---------------------------------------------------------------- autonomy
+        "autonomy.effectiveLevel" => json!(a::effective_level(policy(&x["policy"]).as_ref(), x["botId"].as_str())),
+        "autonomy.makeGrant" => match a::make_grant(
+            &text(x, "kind"),
+            &text(x, "scope"),
+            x["botId"].as_str(),
+            x["missionId"].as_str(),
+            x["day"].as_str(),
+            int(x, "at"),
+        ) {
+            Ok(g) => json!({ "grant": grant_json(&g) }),
+            Err(e) => json!({ "error": e }),
+        },
+        "autonomy.addGrant" => {
+            let gs: Vec<Grant> = x["grants"].as_array().map(|g| g.iter().map(grant_of).collect()).unwrap_or_default();
+            json!(a::add_grant(&gs, grant_of(&x["g"]), x["today"].as_str()).iter().map(grant_json).collect::<Vec<_>>())
+        }
+        "autonomy.afterApproval" => {
+            let (count, offer) = a::after_approval(int(x, "count"), &strs(&x["suggested"]), &text(x, "kind"));
+            json!({ "count": count, "offer": offer })
+        }
+        "autonomy.expired" => json!(a::expired(int(x, "at"), int(x, "now"), &text(x, "where"))),
+        "autonomy.canChangeLevel" => match a::can_change_level(
+            &text(x, "from"),
+            &text(x, "to"),
+            x["byTap"].as_bool().unwrap_or(false),
+            x["consentYes"].as_bool().unwrap_or(false),
+        ) {
+            Ok(()) => json!({ "ok": true }),
+            Err(why) => json!({ "ok": false, "why": why }),
+        },
+        "autonomy.briefLine" => json!(a::brief_line(policy(&x["policy"]).as_ref())),
+        "approvals.connection" => {
+            json!(crate::approvals::connection_category(&text(x, "tool"), &call_args(&x["args"])))
+        }
+        "approvals.categoryOf" => {
+            json!(crate::approvals::category_of(x["tool"].as_str(), &call_args(&x["args"]), &text(x, "what")))
+        }
+        "approvals.modeFor" => json!(crate::approvals::mode_for(x["policy"]["modes"][text(x, "category")].as_str())),
+        "approvals.categoryFor" => {
+            let args = crate::approvals::CallArgs {
+                label: s(&x["args"]["label"]),
+                text: s(&x["args"]["text"]),
+                method: s(&x["args"]["method"]),
+                path: s(&x["args"]["path"]),
+                command: s(&x["args"]["command"]),
+            };
+            json!({
+                "category": crate::approvals::category_for(&text(x, "tool"), &args),
+                "strongest": crate::approvals::strongest_category(&text(x, "text"), x["tool"].as_str(), &args),
+                "project": crate::approvals::project_category(&text(x, "tool"), &args),
+            })
+        }
+        // ---------------------------------------------------------------- triggers and schedules (stateful steps)
+        "triggers.dedupe" => {
+            let (fresh, state) = triggers::dedupe(&x["state"], &text(x, "key"), int(x, "now"));
+            json!({ "fresh": fresh, "state": state })
+        }
+        "triggers.rate" => {
+            let (ok, state) =
+                triggers::rate_allow(&x["state"], &text(x, "key"), x["perHour"].as_f64().unwrap_or(0.0), int(x, "now"));
+            json!({ "ok": ok, "state": state })
+        }
+        "triggers.scheduleDue" => {
+            let (fire, state) = triggers::schedule_due(&x["state"], opt(&x["schedule"]), int(x, "now"), local);
+            json!({ "fire": fire, "state": state })
+        }
+        "triggers.email" => {
+            let (events, state) =
+                triggers::email_events(&x["state"], x["messages"].as_array().map_or(&[][..], Vec::as_slice), &x["cfg"]);
+            json!({ "events": events, "state": state })
+        }
+        "triggers.priceStep" => {
+            let (events, state) = triggers::price_events(&x["state"], &x["price"], int(x, "now"), &x["cfg"]);
+            json!({ "events": events, "state": state })
+        }
+        "triggers.file" => {
+            let (events, state) = triggers::file_events(
+                &x["state"],
+                x["listing"].as_array().map_or(&[][..], Vec::as_slice),
+                int(x, "now"),
+                &x["cfg"],
+            );
+            json!({ "events": events, "state": state })
+        }
+        "triggers.where" => json!(triggers::where_(&x["bot"], &text(x, "device"))),
+        "triggers.awake" => json!(triggers::awake_label(&x["bot"])),
+        "triggers.watchable" => json!(triggers::watchable(&text(x, "type"), &text(x, "device"))),
+        "triggers.words" => json!(triggers::words(opt(&x["x"]))),
+        // ---------------------------------------------------------------- when
+        "when.zoneRules" => json!(when::zone_rules()),
+        "when.nextOccurrence" => json!(when::next_occurrence(int(x, "ms"), &text(x, "rec"), local)),
+        "when.nextAfter" => json!(when::next_after(int(x, "start"), &text(x, "rec"), int(x, "now"), local)),
+        "when.format" => {
+            let ms = int(x, "ms");
+            json!({ "local": when::fmt_local(ms, local), "long": when::fmt_long(ms, local), "relative": when::relative_day(ms, int(x, "now"), local) })
+        }
+        "when.resolveAny" => {
+            match when::resolve(&text(x, "text"), int(x, "now"), local, x["allowPast"].as_bool().unwrap_or(false)) {
+                Ok(r) => json!({ "ok": true, "ms": r.ms, "local": r.local, "long": r.long, "relative": r.relative }),
+                Err(e) => json!({ "ok": false, "error": e }),
+            }
+        }
+        // ---------------------------------------------------------------- threads
+        "threads.clean" => threads::clean_thread(&x["thread"], int(x, "now"), &text(x, "id")),
+        "threads.goal" => json!(threads::goal_from(&x["msg"], &bots_list_of(x), x["fromName"].as_str())),
+        "threads.turns" => {
+            json!({ "botTurns": threads::bot_turns_since_user(&x["thread"]), "pairHops": threads::pair_hops(&x["thread"], &text(x, "a"), &text(x, "b")) })
+        }
+        // ---------------------------------------------------------------- trade
+        "trade.stop" => json!({
+            "stopId": trade::stop_id_of(&x["state"]),
+            "record": trade::stop_record(&x["state"]),
+            "fromOther": trade::stop_from_other(&x["state"], &x["rec"]),
+        }),
+        "trade.addStop" => json!(trade::add_stop(&x["stops"], &text(x, "id"))),
+        "trade.inHours" => {
+            json!(trade::in_hours(&x["hours"], x["minuteOfDay"].as_f64().unwrap_or(f64::NAN), &x["isoDay"]))
+        }
+        "trade.rollDay" => trade::roll_day(&x["state"], &text(x, "day"), &x["equity"]),
+        "trade.hmac" => json!(trade::hmac_sha256_hex(text(x, "key").as_bytes(), text(x, "data").as_bytes())),
+        // ---------------------------------------------------------------- sync
+        "sync.stamp" => {
+            let mut sent = x["sent"].as_object().cloned().unwrap_or_default();
+            let mut dirty = x["dirty"].as_object().cloned().unwrap_or_default();
+            let local_recs: Vec<(String, sync::Local)> = x["local"]
+                .as_object()
+                .map(|o| {
+                    o.iter()
+                        .map(|(k, l)| {
+                            (
+                                k.clone(),
+                                sync::Local { fp: text(l, "fp"), own_time: l["ownTime"].as_f64().unwrap_or(0.0) },
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let gone: Vec<(String, f64)> = x["gone"]
+                .as_object()
+                .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_f64().unwrap_or(0.0))).collect())
+                .unwrap_or_default();
+            let now = x["now"].as_f64().unwrap_or(0.0);
+            sync::stamp(
+                &mut sent,
+                &mut dirty,
+                &local_recs,
+                &gone,
+                now,
+                x["first"].as_bool().unwrap_or(false),
+                &strs(&x["skip"]),
+                &strs(&x["extraImplicit"]),
+            );
+            json!({ "sent": sent, "dirty": dirty })
+        }
+        "sync.mineWins" => json!(sync::mine_wins(
+            x["myAt"].as_f64().unwrap_or(0.0),
+            &text(x, "me"),
+            x["theirAt"].as_f64().unwrap_or(0.0),
+            &text(x, "theirDevice")
+        )),
+        "sync.advance" => {
+            let recent: Vec<(f64, f64)> = x["recent"]
+                .as_array()
+                .map(|a| a.iter().map(|p| (p[0].as_f64().unwrap_or(0.0), p[1].as_f64().unwrap_or(0.0))).collect())
+                .unwrap_or_default();
+            let (c, keep) =
+                sync::advance(x["cursor"].as_f64().unwrap_or(0.0), &recent, x["now"].as_f64().unwrap_or(0.0));
+            let n = crate::js::num;
+            json!({ "cursor": n(c), "recent": keep.iter().map(|(a, b)| json!([n(*a), n(*b)])).collect::<Vec<_>>() })
+        }
+        "sync.alreadyTaken" => {
+            json!(sync::already_taken(x["seen"].as_f64().unwrap_or(0.0), x["rev"].as_f64().unwrap_or(0.0)))
+        }
+        "sync.batches" => json!(sync::batches(
+            &x["sizes"]
+                .as_array()
+                .map(|a| a.iter().map(|n| n.as_u64().unwrap_or(0) as usize).collect::<Vec<_>>())
+                .unwrap_or_default()
+        )),
+        "sync.untouched" => json!(sync::untouched_profile(&x["p"])),
+        "sync.presenceDue" => {
+            json!(sync::presence_due(x["last"].as_f64().unwrap_or(0.0), x["now"].as_f64().unwrap_or(0.0)))
+        }
+        "sync.fingerprint" => {
+            let canon = sync::canonical_text(&text(x, "json"));
+            json!({ "canonical": canon, "sha1": canon.as_deref().map(sync::fingerprint) })
+        }
+        "keyshare.fingerprint" => json!(sync::key_fingerprint(&text(x, "key"))),
+        "keyshare.merge" => sync::keys_merge(&x["a"], &x["b"]),
+        "keyshare.present" => json!(sync::keys_present(&x["rec"])),
+        "keyshare.observe" => {
+            sync::keys_observe(&x["rec"], &strs(&x["seen"]), &strs(&x["now"]), x["at"].as_f64().unwrap_or(0.0))
+        }
+        // ---------------------------------------------------------------- bots v2
+        "bots.narrow" => bots::narrow_access(&x["parent"], &x["child"]),
+        "bots.cleanBudget" => bots::clean_budget(&x["budget"]),
+        "bots.usageToday" => bots::usage_today(&x["u"], &text(x, "day")),
+        "bots.agentSlice" => {
+            let (calls, ms) =
+                bots::agent_slice(x["callsLeft"].as_f64().unwrap_or(0.0), x["msLeft"].as_f64().unwrap_or(0.0));
+            json!({ "maxCalls": crate::js::num(calls), "maxMs": crate::js::num(ms) })
+        }
+        "bots.planText" => json!(bots::plan_text(x["plan"].as_array().map_or(&[][..], Vec::as_slice))),
+        "bots.addLog" => bots::add_log(&x["bot"], int(x, "at"), x["mission"].as_str(), &text(x, "text")),
+        "bots.dayOf" => json!(bots::day_of(int(x, "ms"), int(x, "offsetMin"))),
+        // ---------------------------------------------------------------- the smaller ones
+        "plain.reply" => json!(plain::reply(&text(x, "text"))),
+        "plain.memory" => json!(plain::memory(&text(x, "text"))),
+        "plain.spoken" => json!(plain::spoken(&text(x, "text"))),
+        "around.now" => json!(around::now_line(&x["f"])),
+        "around.alerts" => json!(
+            around::alerts(&x["f"], &x["c"])
+                .iter()
+                .map(|a| json!({ "key": a.key, "text": a.text }))
+                .collect::<Vec<_>>()
+        ),
+        "around.detail" => json!(around::detail(&x["f"])),
+        "mail.htmlToText" => json!(mail::html_to_text(&text(x, "html"))),
+        "uishape.row" => uishape::row(&text(x, "line"))
+            .map_or(Value::Null, |r| json!({ "key": r.key, "value": r.value, "tone": r.tone })),
+        "attach.chunkStarts" => json!(attach::chunk_starts(&text(x, "text"), x["size"].as_u64().unwrap_or(0) as usize)),
+        "link.accept" => json!(link::accept(&x["msg"], &text(x, "me"))),
+        "updates.changelog" => json!(
+            updates::parse_changelog(&x["changelog"])
+                .iter()
+                .map(|e| json!({ "version": e.version, "versionCode": crate::js::num(e.version_code), "date": e.date,
+                    "released": e.released, "notes": e.notes, "abilities": e.abilities }))
+                .collect::<Vec<_>>()
+        ),
+        "updates.available" => json!(updates::available_message(&x["latest"], &x["installed"], &text(x, "where"))),
+        "updates.isNewer" => json!(updates::is_newer(&x["latest"], &x["installed"])),
+        "updates.launch" => {
+            let (kind, from) =
+                updates::launch_state(x["last"].as_str(), &text(x, "current"), x["hadData"].as_bool().unwrap_or(false));
+            json!({ "kind": kind, "from": from })
+        }
+        "updates.message" => json!(updates::updated_message(
+            &updates::parse_changelog(&x["changelog"]),
+            x["from"].as_str(),
+            &text(x, "to"),
+            &text(x, "where")
+        )),
+        "updates.brief" => json!(updates::brief_lines(
+            &updates::parse_changelog(&x["changelog"]),
+            &x["s"],
+            x["now"].as_f64().unwrap_or(0.0)
+        )),
+        "around.section" => {
+            let (lines, seen) = around::section(&x["f"], &x["c"], &strs(&x["seen"]));
+            json!({ "lines": lines, "seen": seen })
+        }
+        "aware.cap" => json!(around::cap(&text(x, "s"), x["max"].as_u64().unwrap_or(2400) as usize)),
+        "mail.quote" => json!(mail::quote_for_reply(&text(x, "body"), &x["original"])),
+        "mail.replySubject" => json!(mail::reply_subject(&text(x, "s"))),
+        "mail.parseId" => {
+            mail::parse_id(&text(x, "id")).map_or(Value::Null, |(folder, uid)| json!({ "folder": folder, "uid": uid }))
+        }
+        "mail.addr" => json!(mail::addr(&text(x, "name"), &text(x, "address"))),
+        "mail.error" => json!(mail::friendly_error(
+            &text(x, "msg"),
+            &text(x, "code"),
+            x["authFailed"].as_bool().unwrap_or(false),
+            &x["preset"]
+        )),
+        // ---------------------------------------------------------------- the phone's own: browser, bot files
+        "browser.normalizeUrl" => json!(browser::normalize_url(&text(x, "url"))),
+        "browser.safeFileName" => {
+            json!(browser::safe_file_name(x["raw"].as_str(), x["fallback"].as_str().unwrap_or("download")))
+        }
+        "browser.nameFromDisposition" => json!(browser::name_from_disposition(x["cd"].as_str())),
+        "browser.pageText" => {
+            json!(browser::page_text(&x["page"], x["chars"].as_u64().unwrap_or(browser::READ_CHARS as u64) as usize))
+        }
+        "browser.pick" => {
+            let els = browser::parse_elements(&x["elements"]);
+            json!(browser::pick(&text(x, "target"), &els).map(|e| e.n))
+        }
+        "browser.approval" => json!(browser::approval(
+            &text(x, "tool"),
+            &browser_args(&x["args"]),
+            x["label"].as_str(),
+            x["inForm"].as_bool().unwrap_or(false),
+            &text(x, "site"),
+            &signals(&x["signals"])
+        )),
+        "browser.money" => {
+            let sg = signals(&x["signals"]);
+            json!({ "moneyRisk": browser::money_risk(&text(x, "tool"), &sg), "paymentPage": browser::payment_page(&sg), "riskText": browser::risk_text(x["label"].as_str(), &sg) })
+        }
+        "browser.host" => json!(browser::host(&text(x, "url"))),
+        "files.fileName" => json!(bot_files::file_name(x["name"].as_str(), x["fallbackExt"].as_str().unwrap_or("txt"))),
+        "files.freshName" => json!(bot_files::fresh_name(&text(x, "name"), &strs(&x["existing"]))),
+        "files.size" => json!(bot_files::size(int(x, "n"))),
+        "files.cleanSpec" => {
+            bot_files::clean_spec(&text(x, "title"), &text(x, "intro"), opt(&x["tables"]), opt(&x["charts"]))
+        }
+        "files.pageHtml" => json!(bot_files::page_html(&text(x, "template"), &x["spec"])),
+        "files.parseCsv" => json!(bot_files::parse_csv(&text(x, "text"))),
+        "files.toCsv" => json!(bot_files::to_csv(&rows_of(&x["rows"]))),
+        "files.xlsxFiles" => json!(
+            bot_files::xlsx_files(&sheets_of(&x["sheets"])).iter().map(|(n, d)| json!([n, d])).collect::<Vec<_>>()
+        ),
+        "files.sheetsFrom" => json!(
+            bot_files::sheets_from(&text(x, "title"), &x["args"])
+                .iter()
+                .map(|(n, r)| json!({ "name": n, "rows": r }))
+                .collect::<Vec<_>>()
+        ),
+        "files.footer" => json!(bot_files::footer(&strs(&x["made"]))),
+        "files.split" => json!(
+            bot_files::split(&text(x, "md"))
+                .iter()
+                .map(|p| match p {
+                    bot_files::Part::Text(t) => json!({ "text": t }),
+                    bot_files::Part::Table(r) => json!({ "table": r }),
+                })
+                .collect::<Vec<_>>()
+        ),
+        "templates.instantiate" => {
+            let o = &x["opts"];
+            let opts = templates::Opts {
+                name: s(&o["name"]),
+                schedule: s(&o["schedule"]),
+                goal: s(&o["goal"]),
+                extra_instructions: s(&o["extraInstructions"]),
+                created_by: s(&o["createdBy"]),
+            };
+            templates::instantiate(&x["template"], &opts, int(x, "now"), &text(x, "id"), local)
+        }
+        "templates.validate" => {
+            json!(templates::validate(x["templates"].as_array().map_or(&[][..], Vec::as_slice), int(x, "now")))
+        }
+        "projects.checkPlan" => {
+            let files = strs(&x["files"]);
+            json!(projects::check_plan(&|n| files.iter().any(|f| f == n), x["check"].as_str()))
+        }
+        "projects.tail" => json!(projects::tail(&text(x, "text"), x["max"].as_u64().unwrap_or(12_000) as usize)),
+        other => return Err(format!("no rule {other:?} in this version of the core")),
+    })
+}
+
+/// [`call`] with JSON text in and out (what crosses to the phone).
+pub fn call_json(rule: &str, args_json: &str) -> Result<String, String> {
+    let args: Value = serde_json::from_str(args_json).map_err(|e| format!("{rule}: the arguments aren't JSON: {e}"))?;
+    call(rule, &args).map(|v| v.to_string())
+}

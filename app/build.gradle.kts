@@ -3,6 +3,11 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.android)
 }
 
+// >>> rust core: the ABIs the APK carries. arm64-v8a always (the user's phone); CI's emulator jobs add x86_64 with
+// -Patlas.abis=arm64-v8a,x86_64 so the emulator runs the core natively instead of through ARM translation.
+val atlasAbis: List<String> = (project.findProperty("atlas.abis") as String?)
+    ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: listOf("arm64-v8a")
+
 android {
     namespace = "com.anjy.atlas"
     compileSdk = 36
@@ -17,7 +22,7 @@ android {
         versionCode = 28
         versionName = "0.11.7"
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += atlasAbis
         }
     }
 
@@ -65,6 +70,91 @@ android.sourceSets.getByName("main").assets.srcDir(changelogAssets)
 tasks.named("preBuild") { dependsOn(copyChangelog) }
 tasks.matching { it.name.endsWith("Assets") && it.name != "copyChangelog" }.configureEach { dependsOn(copyChangelog) }
 
+// >>> rust core (docs/rewrite/ARCHITECTURE.md, section 3.2). The app calls the shared rules in Rust (RustCore.kt): the
+// core is built for the phone with cargo-ndk into build/rustJniLibs (libatlas_ffi.so with symbols; the APK packages a
+// fully stripped copy from build/rustApkLibs), and its Kotlin bindings (package com.anjy.atlas.rust) are generated
+// from a host build of the same crate.
+// The unit tests load that host build instead (UniFFI's library override). Needs cargo on the PATH; building the APK
+// also needs cargo-ndk and the Android Rust targets (build.yml installs them). rust/rust-toolchain.toml pins Rust.
+val rustDir = rootProject.file("rust")
+val rustExe = if (System.getProperty("os.name").startsWith("Windows")) ".exe" else ""
+val rustHostLib = rustDir.resolve("target/debug/" + System.mapLibraryName("atlas_ffi"))
+val uniffiKotlinDir = layout.buildDirectory.dir("generated/uniffi/kotlin")
+val rustJniDir = layout.buildDirectory.dir("rustJniLibs")
+val rustSources = fileTree(rustDir) { include("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"); exclude("target/**") }
+val rustHostBuild by tasks.registering(Exec::class) {
+    group = "rust"
+    description = "Builds the Rust core (atlas-ffi) and its Kotlin generator for this computer."
+    workingDir = rustDir
+    commandLine("cargo", "build", "--locked", "-p", "atlas-ffi", "--features", "bindgen")
+    inputs.files(rustSources)
+    outputs.file(rustHostLib)
+}
+val uniffiKotlin by tasks.registering(Exec::class) {
+    group = "rust"
+    description = "Generates the Kotlin bindings of the Rust core (package com.anjy.atlas.rust)."
+    dependsOn(rustHostBuild)
+    val out = uniffiKotlinDir.get().asFile
+    workingDir = rustDir
+    commandLine(rustDir.resolve("target/debug/uniffi-bindgen$rustExe").path, "generate", "--library", rustHostLib.path,
+        "--language", "kotlin", "--no-format", "--out-dir", out.path)
+    inputs.file(rustHostLib)
+    outputs.dir(out)
+}
+val cargoNdk by tasks.registering(Exec::class) {
+    group = "rust"
+    description = "Builds libatlas_ffi.so for the APK's ABIs with cargo-ndk (release, with its symbol table)."
+    val out = rustJniDir.get().asFile
+    workingDir = rustDir
+    commandLine(listOf("cargo", "ndk") + atlasAbis.flatMap { listOf("-t", it) } +
+        listOf("-P", "33", "-o", out.path, "build", "--release", "--locked", "-p", "atlas-ffi"))
+    // the same NDK the rest of the app builds with, unless the environment already names one
+    doFirst { if (System.getenv("ANDROID_NDK_HOME").isNullOrEmpty()) environment("ANDROID_NDK_HOME", android.ndkDirectory.path) }
+    inputs.files(rustSources)
+    inputs.property("abis", atlasAbis)
+    outputs.dir(out)
+}
+// AGP's own strip (--strip-unneeded) keeps the symbol table; the APK gets the library with nothing but what it runs,
+// and build/rustJniLibs keeps the symbols for crash reports (CI keeps it as an artefact, never in the APK)
+abstract class StripRustLibs @javax.inject.Inject constructor(private val ops: org.gradle.process.ExecOperations) : DefaultTask() {
+    @get:InputDirectory abstract val from: DirectoryProperty
+    @get:OutputDirectory abstract val into: DirectoryProperty
+    @get:Input abstract val strip: Property<String>
+    @TaskAction fun run() {
+        val src = from.get().asFile; val out = into.get().asFile
+        out.deleteRecursively()
+        src.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.forEach { so ->
+            val dest = out.resolve(so.relativeTo(src).path).also { it.parentFile.mkdirs() }
+            ops.exec { commandLine(strip.get(), "--strip-all", "-o", dest.path, so.path) }
+        }
+    }
+}
+val rustApkLibDir = layout.buildDirectory.dir("rustApkLibs")
+val stripRustLibs by tasks.registering(StripRustLibs::class) {
+    group = "rust"
+    description = "Strips libatlas_ffi.so for the APK (all symbols) with the NDK's llvm-strip."
+    dependsOn(cargoNdk)
+    from.set(rustJniDir)
+    into.set(rustApkLibDir)
+    strip.set(providers.provider {
+        val ndk = System.getenv("ANDROID_NDK_HOME")?.takeIf { it.isNotEmpty() } ?: android.ndkDirectory.path
+        val os = System.getProperty("os.name")
+        val host = when { os.startsWith("Windows") -> "windows-x86_64"; os.startsWith("Mac") -> "darwin-x86_64"; else -> "linux-x86_64" }
+        "$ndk/toolchains/llvm/prebuilt/$host/bin/llvm-strip$rustExe"
+    })
+}
+android.sourceSets.getByName("main").java.srcDir(uniffiKotlinDir)
+android.sourceSets.getByName("main").jniLibs.srcDir(rustApkLibDir)
+tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(uniffiKotlin) }
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(stripRustLibs) }
+tasks.withType<Test>().configureEach {
+    // CI shows why a test failed (the assertion's message), not just where
+    testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    dependsOn(rustHostBuild)
+    // the generated bindings load the library from here (UniFFI's override), not from the APK's jniLibs
+    systemProperty("uniffi.component.atlas_ffi.libraryOverride", rustHostLib.path)
+}
+
 dependencies {
     implementation(project(":lib"))
     implementation(libs.kotlinx.coroutines.android)
@@ -77,4 +167,6 @@ dependencies {
     testImplementation(libs.junit)
     // the real org.json for JVM unit tests (Android's copy is only a stub off the phone)
     testImplementation("org.json:json:20240303")
+    // JNA as a plain jar for the JVM unit tests: the aar above carries Android's native dispatch libraries only
+    testImplementation("net.java.dev.jna:jna:5.18.1@jar")
 }

@@ -142,9 +142,13 @@ export function budgetCheck(budget, u) {
   if (msLeft <= 0) return { ok: false, reason: 'time', callsLeft, msLeft: 0 };
   return { ok: true, reason: null, callsLeft, msLeft };
 }
-/** Whether spending [amount] more today stays within moneyPerDay (0 = nothing may be spent without going to the user one by one). */
+/**
+ * Whether spending [amount] more today stays within moneyPerDay (0 = nothing may be spent without going to the user one
+ * by one). Fails closed: an amount that isn't a number of 0 or more (unreadable, missing, negative) is never allowed.
+ */
 export function moneyAllowed(budget, u, amount) {
-  const b = cleanBudget(budget); const a = Math.max(0, Number(amount) || 0);
+  const b = cleanBudget(budget); const a = typeof amount === 'number' ? amount : typeof amount === 'string' && amount.trim() ? Number(amount) : NaN;
+  if (!Number.isFinite(a) || a < 0) return false;
   return b.moneyPerDay > 0 && u.money + a <= b.moneyPerDay;
 }
 /** An agent's slice: half of what its parent has left (at least a little), never more than the parent has. */
