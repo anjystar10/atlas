@@ -28,6 +28,13 @@ class RustCoreTest {
         assertTrue("$rule: no cases", total > 0)
         assertTrue("$rule: ${diffs.size} differences in $total cases:\n" + diffs.take(40).joinToString("\n"), diffs.isEmpty())
     }
+    /** Structural JSON equality (Android's org.json, which the compiler sees, has no `similar`). */
+    private fun Any?.similar(o: Any?): Boolean = when {
+        this is JSONObject && o is JSONObject -> length() == o.length() && keys().asSequence().all { o.has(it) && opt(it).similar(o.opt(it)) }
+        this is org.json.JSONArray && o is org.json.JSONArray -> length() == o.length() && (0 until length()).all { opt(it).similar(o.opt(it)) }
+        this is Number && o is Number -> toDouble() == o.toDouble()
+        else -> this == o
+    }
     private fun cases(k: String): List<JSONObject> = fx.getJSONArray(k).let { a -> List(a.length()) { a.getJSONObject(it) } }
 
     @Test
