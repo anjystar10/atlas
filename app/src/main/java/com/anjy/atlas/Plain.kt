@@ -28,7 +28,10 @@ object Plain {
     }
 
     /** A reply as the user sees and hears it. Real code they asked for stays; tool calls and ids go. */
-    fun reply(s: String): String {
+    fun reply(s: String): String =
+        RustCore.rule("plain.reply", RustCore.args("text" to s), { RustCore.str(it)!! }) { replyKt(s) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun replyKt(s: String): String {
         var t = s.replace(TOKENS, "").replace(WHAT_I_DID, "")
         t = FENCE.replace(t) { m ->
             val lang = m.groupValues[1].lowercase()
@@ -42,7 +45,10 @@ object Plain {
     }
 
     /** Text worth keeping in memory: one plain sentence, never code or JSON. */
-    fun memory(s: String): String {
+    fun memory(s: String): String =
+        RustCore.rule("plain.memory", RustCore.args("text" to s), { RustCore.str(it)!! }) { memoryKt(s) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun memoryKt(s: String): String {
         var t = reply(s)
         if (t.trimStart().startsWith("{")) {
             // a JSON object: keep only its words
@@ -55,7 +61,10 @@ object Plain {
     }
 
     /** For speaking aloud: no symbols, no code blocks, list markers turned into pauses. */
-    fun spoken(s: String): String {
+    fun spoken(s: String): String =
+        RustCore.rule("plain.spoken", RustCore.args("text" to s), { RustCore.str(it)!! }) { spokenKt(s) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun spokenKt(s: String): String {
         var t = reply(s).replace(FENCE, " There's some code on screen. ")
         // links: say the words, not the address; a bare address becomes "a link"
         t = t.replace(Regex("""!?\[([^\]]*)]\((?:[^()\s]|\([^()\s]*\))*\)"""), "$1")

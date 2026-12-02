@@ -20,7 +20,10 @@ object BrowserRules {
      * An address the bot may open: http(s) only. A bare "example.com/x" becomes https. Returns null for anything else
      * (javascript:, file:, intent:, content:, data:), which a web page could otherwise use to reach into the phone.
      */
-    fun normalizeUrl(raw: String): String? {
+    fun normalizeUrl(raw: String): String? =
+        RustCore.rule("browser.normalizeUrl", RustCore.args("url" to raw), { RustCore.str(it) }) { normalizeUrlKt(raw) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun normalizeUrlKt(raw: String): String? {
         val u = raw.trim()
         if (u.isEmpty() || u.any { it.isWhitespace() }) return null
         val lower = u.lowercase()
@@ -35,7 +38,10 @@ object BrowserRules {
     private fun local(rest: String) = rest.startsWith("127.0.0.1") || rest.startsWith("localhost")
 
     /** A file name that's safe on disk: no folders, no odd characters, not empty, not too long. */
-    fun safeFileName(raw: String?, fallback: String = "download"): String {
+    fun safeFileName(raw: String?, fallback: String = "download"): String =
+        RustCore.rule("browser.safeFileName", RustCore.args("raw" to raw, "fallback" to fallback), { RustCore.str(it)!! }) { safeFileNameKt(raw, fallback) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun safeFileNameKt(raw: String?, fallback: String = "download"): String {
         var n = (raw ?: "").substringAfterLast('/').substringAfterLast('\\').substringBefore('?').substringBefore('#')
         n = try { java.net.URLDecoder.decode(n, "UTF-8") } catch (_: Exception) { n }
         n = n.replace(Regex("[^A-Za-z0-9._ ()-]"), "_").trim().trimStart('.')
@@ -113,7 +119,10 @@ object BrowserRules {
      * Browser actions that need the user's OK, as a sentence saying what would happen; null when the bot can go ahead.
      * [label] is what the target element says; [inForm] whether it sits in a form (Enter would submit it); [site] the page's host.
      */
-    fun approval(tool: String, args: JSONObject, label: String?, inForm: Boolean, site: String, signals: Signals = Signals()): String? {
+    fun approval(tool: String, args: JSONObject, label: String?, inForm: Boolean, site: String, signals: Signals = Signals()): String? =
+        RustCore.rule("browser.approval", RustCore.args("tool" to tool, "args" to args, "label" to label, "inForm" to inForm, "site" to site, "signals" to JSONObject().put("url", signals.url).put("payFields", signals.payFields).put("elementText", signals.elementText).put("formText", signals.formText)), { RustCore.str(it) }) { approvalKt(tool, args, label, inForm, site, signals) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun approvalKt(tool: String, args: JSONObject, label: String?, inForm: Boolean, site: String, signals: Signals = Signals()): String? {
         val where = if (site.isNotBlank()) " on $site" else ""
         // money first: on a payment page, or where the element or its form says buy/pay/order, every action asks
         if (moneyRisk(tool, signals)) return when (tool) {

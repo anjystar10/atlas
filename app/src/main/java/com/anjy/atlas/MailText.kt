@@ -49,7 +49,10 @@ object MailText {
     fun validEmail(s: String?) = emailRe.matches((s ?: "").trim())
 
     /** "Anna <a@x.com>, b@y.com" → ["Anna <a@x.com>", "b@y.com"]; null when one of them isn't an address. */
-    fun splitAddresses(s: String?): List<String>? {
+    fun splitAddresses(s: String?): List<String>? =
+        RustCore.rule("mail.split", RustCore.args("addrs" to (s ?: "")), { org.json.JSONArray("[$it]").optJSONArray(0)?.let { a -> List(a.length()) { i -> a.getString(i) } } }) { splitAddressesKt(s) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun splitAddressesKt(s: String?): List<String>? {
         val parts = (s ?: "").split(Regex("[,;]\\s*(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)")).map { it.trim() }.filter { it.isNotEmpty() }
         for (p in parts) { val m = Regex("<([^>]+)>\\s*$").find(p); if (!validEmail(m?.groupValues?.get(1) ?: p)) return null }
         return parts
@@ -79,7 +82,10 @@ object MailText {
     }
 
     private val I = setOf(RegexOption.IGNORE_CASE)
-    fun htmlToText(html: String?): String {
+    fun htmlToText(html: String?): String =
+        RustCore.rule("mail.htmlToText", RustCore.args("html" to (html ?: "")), { RustCore.str(it)!! }) { htmlToTextKt(html) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun htmlToTextKt(html: String?): String {
         var s = html ?: ""
         s = s.replace(Regex("<!--[\\s\\S]*?-->"), "").replace(Regex("<(script|style|head|title)\\b[\\s\\S]*?</\\1\\s*>", I), "")
         s = Regex("<a\\b[^>]*?href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)</a\\s*>", I).replace(s) { m ->
@@ -104,7 +110,10 @@ object MailText {
         Regex("^_{5,}\\s*$"),
         Regex("^From:\\s.+$", I),
     )
-    fun stripQuoted(text: String?): Stripped {
+    fun stripQuoted(text: String?): Stripped =
+        RustCore.rule("mail.strip", RustCore.args("body" to (text ?: "")), { org.json.JSONObject(it).let { o -> Stripped(o.getString("text"), o.getBoolean("hidden")) } }) { stripQuotedKt(text) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun stripQuotedKt(text: String?): Stripped {
         val all = (text ?: "")
         val lines = all.replace("\r", "").split("\n")
         var cut = -1

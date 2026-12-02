@@ -270,4 +270,58 @@ class RustCoreTest {
         differences("sync plan", diffs, stamp.size)
     }
 
+    // ---------------------------------------------------------------- the smaller rules (plain, attach, link, around, updates, mail, ui shape, browser, files)
+
+    @Test
+    fun theSmallerRulesMatchTheirKotlinCopies() {
+        val diffs = mutableListOf<String>()
+        var n = 0
+        fun same(what: String, a: Any?, b: Any?) { n++; if (a != b) diffs += "$what: Rust $a, Kotlin $b" }
+        for (c in fixture("accuracy-fixtures.json").getJSONArray("plain").let { a -> List(a.length()) { a.getJSONArray(it) } }) {
+            val t = c.getString(0)
+            same("plain.reply $t", Plain.reply(t), Plain.replyKt(t)); same("plain.memory $t", Plain.memory(t), Plain.memoryKt(t)); same("plain.spoken $t", Plain.spoken(t), Plain.spokenKt(t))
+        }
+        val at = fixture("attach-fixtures.json")
+        for (c in at.getJSONArray("kinds").let { a -> List(a.length()) { a.getJSONArray(it) } }) same("attach.kind $c", AttachRules.kind(c.getString(0), c.getString(1)), AttachRules.kindKt(c.getString(0), c.getString(1)))
+        for (c in at.getJSONArray("routes").let { a -> List(a.length()) { a.getJSONArray(it) } })
+            same("attach.route $c", AttachRules.route(c.getString(0), c.getLong(1), c.getString(2), c.getInt(3)), AttachRules.routeKt(c.getString(0), c.getLong(1), c.getString(2), c.getInt(3)))
+        for (c in list(fixture("link-fixtures.json"), "inputs"))
+            same("link.input $c", LinkCore.inputPlan(c.getJSONObject("input"), c.getInt("w"), c.getInt("h"))?.toString(), LinkCore.inputPlanKt(c.getJSONObject("input"), c.getInt("w"), c.getInt("h"))?.toString())
+        for (c in list(fixture("around-fixtures.json"), "cases")) {
+            val f = c.getJSONObject("facts"); val x = c.getJSONObject("ctx")
+            same("around.now ${c.getString("name")}", com.anjy.atlas.core.Around.nowLine(f), com.anjy.atlas.core.Around.nowLineKt(f))
+            same("around.alerts ${c.getString("name")}", com.anjy.atlas.core.Around.alerts(f, x).map { it.key to it.text }, com.anjy.atlas.core.Around.alertsKt(f, x).map { it.key to it.text })
+            same("around.detail ${c.getString("name")}", com.anjy.atlas.core.Around.detail(f), com.anjy.atlas.core.Around.detailKt(f))
+        }
+        val uf = fixture("updates-fixtures.json")
+        for (c in list(uf, "compare")) same("updates.compare $c", com.anjy.atlas.core.Updates.compareVersions(c.getString("a"), c.getString("b")), com.anjy.atlas.core.Updates.compareVersionsKt(c.getString("a"), c.getString("b")))
+        for (c in list(uf, "launch")) {
+            val last = if (c.isNull("last")) null else c.getString("last")
+            val r = com.anjy.atlas.core.Updates.launchState(last, c.getString("current"), c.getBoolean("hadData")); val k = com.anjy.atlas.core.Updates.launchStateKt(last, c.getString("current"), c.getBoolean("hadData"))
+            same("updates.launch $c", r.kind to r.from, k.kind to k.from)
+        }
+        val mf = fixture("mail-fixtures.json")
+        for (c in list(mf, "htmlToText")) same("mail.html ${c.getString("in")}", MailText.htmlToText(c.getString("in")), MailText.htmlToTextKt(c.getString("in")))
+        for (c in list(mf, "stripQuoted")) {
+            val r = MailText.stripQuoted(c.getString("in")); val k = MailText.stripQuotedKt(c.getString("in"))
+            same("mail.strip ${c.getString("in")}", r.text to r.hidden, k.text to k.hidden)
+        }
+        for (c in list(mf, "splitAddresses")) same("mail.split ${c.getString("in")}", MailText.splitAddresses(c.getString("in")), MailText.splitAddressesKt(c.getString("in")))
+        for (l in listOf("Now: Code Atlas", "23:30 stretch", "- **Blocked:** Fix bike", "• 8.05 – Gym", "Done today: 1", "Here's your day:", "https://example.com/page", "", "This sentence has far too many words before its colon: really"))
+            same("uishape.row $l", UiShape.row(l), UiShape.rowKt(l))
+        for (u in listOf("https://example.com", "http://127.0.0.1:8080/x", "example.com/a?b=1", "shop.example.co.uk:8443/p", "http://news.example.com/a", "localhost:8000/t", "javascript:alert(1)", "file:///sdcard/x", "intent://scan#Intent;end", "", "hello world", "https://", "notadomain"))
+            same("browser.normalizeUrl $u", BrowserRules.normalizeUrl(u), BrowserRules.normalizeUrlKt(u))
+        for (f in listOf("https://x.com/files/report.pdf?token=1#p", "my%20file.pdf", "../../etc/passwd", "", "...", "a:b*c.txt", "x".repeat(300) + ".pdf", "100%.txt"))
+            same("browser.safeFileName $f", BrowserRules.safeFileName(f), BrowserRules.safeFileNameKt(f))
+        val none = JSONObject()
+        for ((tool, label) in listOf("browser_click" to "Place order", "browser_click" to "Next page", "browser_click" to null, "browser_fill_login" to null, "browser_press" to "Comment"))
+            same("browser.approval $tool $label", BrowserRules.approval(tool, JSONObject().put("key", "Enter"), label, true, "shop.com"), BrowserRules.approvalKt(tool, JSONObject().put("key", "Enter"), label, true, "shop.com"))
+        same("browser.approval money", BrowserRules.approval("browser_click", none, "Reply", false, "mail.example", BrowserRules.Signals(url = "https://mail.example/inbox", formText = "/orders/pay")),
+            BrowserRules.approvalKt("browser_click", none, "Reply", false, "mail.example", BrowserRules.Signals(url = "https://mail.example/inbox", formText = "/orders/pay")))
+        for (f in listOf("../../evil.txt", "..\\..\\evil.txt", "a:b.csv", "", "...", "Report.PDF", "nul.txt", "COM1.csv", "x/../../y.html")) same("files.fileName $f", BotFileRules.fileName(f), BotFileRules.fileNameKt(f))
+        val csv = "Name,Note\r\n\"Pixel, 9a\",\"says \"\"hi\"\"\"\r\n\"two\nlines\",\" padded \"\r\n"
+        same("files.parseCsv", BotFileRules.parseCsv(csv), BotFileRules.parseCsvKt(csv))
+        differences("smaller rules", diffs, n)
+    }
+
 }

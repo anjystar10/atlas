@@ -26,7 +26,10 @@ object Updates {
         val m = VER.find(v ?: "") ?: return null
         return try { intArrayOf(m.groupValues[1].toInt(), m.groupValues[2].ifEmpty { "0" }.toInt(), m.groupValues[3].ifEmpty { "0" }.toInt()) } catch (_: NumberFormatException) { null }
     }
-    fun compareVersions(a: String?, b: String?): Int {
+    fun compareVersions(a: String?, b: String?): Int =
+        com.anjy.atlas.RustCore.rule("updates.compare", com.anjy.atlas.RustCore.args("a" to a, "b" to b), { com.anjy.atlas.RustCore.value(it).let { v -> (v as Number).toInt() } }) { compareVersionsKt(a, b) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun compareVersionsKt(a: String?, b: String?): Int {
         val x = parseVersion(a); val y = parseVersion(b)
         if (x == null || y == null) return if (x != null) 1 else if (y != null) -1 else 0
         for (i in 0..2) if (x[i] != y[i]) return if (x[i] < y[i]) -1 else 1
@@ -55,7 +58,10 @@ object Updates {
         return cl.filter { compareVersions(it.version, from) > 0 && compareVersions(it.version, to) <= 0 }
     }
 
-    fun launchState(last: String?, current: String, hadData: Boolean): Launch {
+    fun launchState(last: String?, current: String, hadData: Boolean): Launch =
+        com.anjy.atlas.RustCore.rule("updates.launch", com.anjy.atlas.RustCore.args("last" to last, "current" to current, "hadData" to hadData), { org.json.JSONObject(it).let { o -> Launch(o.getString("kind"), if (o.isNull("from")) null else o.getString("from")) } }) { launchStateKt(last, current, hadData) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun launchStateKt(last: String?, current: String, hadData: Boolean): Launch {
         if (last.isNullOrEmpty()) return Launch(if (hadData) "updated" else "fresh", null)
         val c = compareVersions(current, last)
         return Launch(if (c == 0) "same" else if (c > 0) "updated" else "downgraded", last)

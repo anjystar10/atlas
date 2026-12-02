@@ -19,7 +19,10 @@ object BotFileRules {
     val TEXT_EXT = setOf("txt", "md", "csv", "json", "html", "htm", "xml", "log", "tsv", "yaml", "yml")
 
     /** A bot's file name → a plain name with no folders, keeping a sensible extension ("../../x.txt" → "x.txt"). */
-    fun fileName(name: String?, fallbackExt: String = "txt"): String {
+    fun fileName(name: String?, fallbackExt: String = "txt"): String =
+        RustCore.rule("files.fileName", RustCore.args("name" to name, "fallbackExt" to fallbackExt), { RustCore.str(it)!! }) { fileNameKt(name, fallbackExt) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun fileNameKt(name: String?, fallbackExt: String = "txt"): String {
         val raw = (name ?: "").replace('\\', '/').substringAfterLast('/')
         val dot = raw.lastIndexOf('.')
         val ext = (if (dot > 0) raw.substring(dot + 1) else "").lowercase().filter { it.isLetterOrDigit() }.take(9)
@@ -90,7 +93,10 @@ object BotFileRules {
 
     // ---------------------------------------------------------------- CSV
 
-    fun parseCsv(text: String): List<List<String>> {
+    fun parseCsv(text: String): List<List<String>> =
+        RustCore.rule("files.parseCsv", RustCore.args("text" to text), { org.json.JSONArray(it).let { a -> List(a.length()) { i -> RustCore.strings(a.getJSONArray(i)) } } }) { parseCsvKt(text) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun parseCsvKt(text: String): List<List<String>> {
         val s = text.removePrefix("\uFEFF")
         val rows = mutableListOf<List<String>>(); var row = mutableListOf<String>(); val cell = StringBuilder()
         var quoted = false; var any = false; var i = 0

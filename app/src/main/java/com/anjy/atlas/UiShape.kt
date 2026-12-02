@@ -28,7 +28,12 @@ object UiShape {
     private val LABEL = Regex("^\\**([A-Za-z][A-Za-z0-9 '’/&()-]{0,26}?)\\**\\s*:\\**\\s+(.+)$")
 
     /** A line as a row, or null if it isn't one ("Now: Code Atlas", "23:30 Stretch", "- Blocked: Fix bike"). */
-    fun row(line: String): Row? {
+    private fun toneNamed(t: String) = when (t) { "time" -> Tone.TIME; "alert" -> Tone.ALERT; "now" -> Tone.NOW; "done" -> Tone.DONE; else -> Tone.PLAIN }
+    fun row(line: String): Row? = RustCore.rule("uishape.row", RustCore.args("line" to line), {
+        RustCore.obj(it)?.let { o -> Row(o.getString("key"), o.getString("value"), toneNamed(o.getString("tone"))) }
+    }) { rowKt(line) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun rowKt(line: String): Row? {
         val l = line.replace(BULLET, "").trim()
         if (l.isEmpty() || l.length > 140) return null
         TIME.matchEntire(l)?.let { m ->

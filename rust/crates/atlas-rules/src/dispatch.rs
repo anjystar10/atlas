@@ -523,6 +523,18 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
         "bots.addLog" => bots::add_log(&x["bot"], int(x, "at"), x["mission"].as_str(), &text(x, "text")),
         "bots.dayOf" => json!(bots::day_of(int(x, "ms"), int(x, "offsetMin"))),
         // ---------------------------------------------------------------- the smaller ones
+        "plain.reply" => json!(plain::reply(&text(x, "text"))),
+        "plain.memory" => json!(plain::memory(&text(x, "text"))),
+        "plain.spoken" => json!(plain::spoken(&text(x, "text"))),
+        "around.now" => json!(around::now_line(&x["f"])),
+        "around.alerts" => json!(
+            around::alerts(&x["f"], &x["c"])
+                .iter()
+                .map(|a| json!({ "key": a.key, "text": a.text }))
+                .collect::<Vec<_>>()
+        ),
+        "around.detail" => json!(around::detail(&x["f"])),
+        "mail.htmlToText" => json!(mail::html_to_text(&text(x, "html"))),
         "uishape.row" => uishape::row(&text(x, "line"))
             .map_or(Value::Null, |r| json!({ "key": r.key, "value": r.value, "tone": r.tone })),
         "attach.chunkStarts" => json!(attach::chunk_starts(&text(x, "text"), x["size"].as_u64().unwrap_or(0) as usize)),

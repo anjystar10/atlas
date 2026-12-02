@@ -20,7 +20,10 @@ object LinkCore {
     private val ACTS = setOf("back", "home", "recents", "notifications", "lock", "volume_up", "volume_down", "mute", "show_desktop", "task_manager")
 
     /** Whether [msg] is a message of ours for device [me] (right version, has a kind and an id, addressed here). */
-    fun accept(msg: JSONObject?, me: String): Boolean {
+    fun accept(msg: JSONObject?, me: String): Boolean =
+        RustCore.rule("link.accept", RustCore.args("msg" to msg, "me" to me), { RustCore.bool(it) }) { acceptKt(msg, me) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun acceptKt(msg: JSONObject?, me: String): Boolean {
         if (msg == null || msg.optInt("v", -1) != VERSION || msg.optString("k").isEmpty() || msg.optString("id").isEmpty()) return false
         val to = msg.optString("to")
         return to.isEmpty() || to == "*" || to == me
@@ -47,7 +50,10 @@ object LinkCore {
         if (!o.has(k) || o.isNull(k)) d else o.opt(k).let { (it as? Number)?.toDouble() ?: it.toString().toDoubleOrNull() ?: Double.NaN }
 
     /** What a remote input turns into on this screen (pixels); null when it's malformed or not allowed. */
-    fun inputPlan(inp: JSONObject?, realW: Int, realH: Int): JSONObject? {
+    fun inputPlan(inp: JSONObject?, realW: Int, realH: Int): JSONObject? =
+        RustCore.rule("link.input", RustCore.args("inp" to (inp ?: JSONObject()), "w" to realW, "h" to realH), { RustCore.obj(it) }) { inputPlanKt(inp, realW, realH) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun inputPlanKt(inp: JSONObject?, realW: Int, realH: Int): JSONObject? {
         val t = inp?.optString("t").orEmpty()
         if (inp == null || t.isEmpty()) return null
         fun p(xk: String, yk: String, d: Double = Double.NaN) = toScreen(num(inp, xk, d), num(inp, yk, d), realW, realH)

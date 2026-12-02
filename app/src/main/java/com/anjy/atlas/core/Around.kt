@@ -28,7 +28,10 @@ object Around {
     private fun pct(d: Double): Long = Math.round(d)
     private fun one(d: Double) = String.format(Locale.US, "%.1f", d)
 
-    fun nowLine(f: JSONObject): String {
+    fun nowLine(f: JSONObject): String =
+        com.anjy.atlas.RustCore.rule("around.now", com.anjy.atlas.RustCore.args("f" to f), { com.anjy.atlas.RustCore.str(it)!! }) { nowLineKt(f) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun nowLineKt(f: JSONObject): String {
         val p = mutableListOf<String>()
         if (has(f, "time")) p.add(str(f, "time") + if (has(f, "zone")) " (${str(f, "zone")})" else "")
         num(f, "battery")?.let { p.add("battery ${pct(it)}%" + if (bool(f, "charging") == true) " charging" else "") }
@@ -49,7 +52,10 @@ object Around {
     }
 
     /** [c]: botsRunning (number), tradingRunning (boolean). */
-    fun alerts(f: JSONObject, c: JSONObject = JSONObject()): List<Alert> {
+    fun alerts(f: JSONObject, c: JSONObject = JSONObject()): List<Alert> =
+        com.anjy.atlas.RustCore.rule("around.alerts", com.anjy.atlas.RustCore.args("f" to f, "c" to c), { org.json.JSONArray(it).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { o -> Alert(o.getString("key"), o.getString("text")) } } } }) { alertsKt(f, c) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun alertsKt(f: JSONObject, c: JSONObject = JSONObject()): List<Alert> {
         val out = mutableListOf<Alert>()
         val bots = c.optDouble("botsRunning", 0.0).let { if (it.isNaN()) 0 else it.toInt() }
         val trading = c.optBoolean("tradingRunning", false)
@@ -84,7 +90,10 @@ object Around {
     }
 
     /** Everything known, for the whats_around tool. */
-    fun detail(f: JSONObject): String {
+    fun detail(f: JSONObject): String =
+        com.anjy.atlas.RustCore.rule("around.detail", com.anjy.atlas.RustCore.args("f" to f), { com.anjy.atlas.RustCore.str(it)!! }) { detailKt(f) }
+    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    internal fun detailKt(f: JSONObject): String {
         val l = mutableListOf<String>()
         fun row(label: String, v: String) { if (v.isNotEmpty()) l.add("$label: $v") }
         row("Time", if (has(f, "time")) str(f, "time") + if (has(f, "zone")) " (${str(f, "zone")})" else "" else "")
