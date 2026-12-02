@@ -33,14 +33,14 @@ object TriggerRules {
     private fun scheduleText(c: JSONObject): String = clip(c.opt("text")?.takeIf { it != JSONObject.NULL && it.toString().isNotEmpty() } ?: (c.opt("schedule") as? String) ?: "", 120)
     private fun scheduleOf(c: JSONObject): JSONObject? {
         val text = scheduleText(c)
-        val s = c.optJSONObject("schedule") ?: c.optJSONObject("parsed") ?: if (text.isNotEmpty()) BotExtras.Rules.parseSchedule(text) else null
+        val s = c.optJSONObject("schedule") ?: c.optJSONObject("parsed") ?: if (text.isNotEmpty()) BotExtras.Rules.parseScheduleKt(text) else null
         return if (s == null || s.has("error")) null else s
     }
 
     val TYPES: LinkedHashMap<String, Type> = linkedMapOf(
         "schedule" to Type("On a schedule", "any",
             { c -> JSONObject().put("text", scheduleText(c)).put("schedule", scheduleOf(c) ?: JSONObject.NULL) },
-            { c -> c.optJSONObject("schedule")?.let { BotExtras.Rules.describeSchedule(it) } ?: "On a schedule (not set yet)" }),
+            { c -> c.optJSONObject("schedule")?.let { BotExtras.Rules.describeScheduleKt(it) } ?: "On a schedule (not set yet)" }),
         "email" to Type("When an email arrives", "any",
             { c -> JSONObject().put("from", clip(c.opt("from"), 200)).put("subject", clip(c.opt("subject"), 200)).put("folder", clip(c.opt("folder"), 80).ifEmpty { "INBOX" }).put("unreadOnly", c.opt("unreadOnly") != false) },
             { c ->
@@ -172,9 +172,9 @@ object TriggerRules {
         val s = JSONObject(state?.toString() ?: "{}")
         if (schedule == null) return Result(null, s)
         val next = s.optLong("nextAt", 0)
-        if (next == 0L) { s.put("nextAt", BotExtras.Rules.nextRun(schedule, now, zone)); return Result(null, s) }
+        if (next == 0L) { s.put("nextAt", BotExtras.Rules.nextRunKt(schedule, now, zone)); return Result(null, s) }
         if (now < next) return Result(null, s)
-        s.put("nextAt", BotExtras.Rules.nextRun(schedule, now, zone)).put("lastAt", now)
+        s.put("nextAt", BotExtras.Rules.nextRunKt(schedule, now, zone)).put("lastAt", now)
         return Result(next, s)
     }
 

@@ -152,21 +152,53 @@ pub fn parse(text: &str, now: i64, zone: &Zone) -> Option<Value> {
     Some(json!({ "kind": "daily", "time": time_in(&t).unwrap_or_else(|| "09:00".into()), "days": days }))
 }
 
+/// `intOr` in `botx.js` (Kotlin's `toIntOrNull() ?: d`): an optionally signed whole number that fits 32 bits.
+fn int_or(x: &str, d: i64) -> i64 {
+    let digits = x.strip_prefix(['+', '-']).unwrap_or(x);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return d;
+    }
+    x.parse::<i64>().ok().filter(|n| i32::try_from(*n).is_ok()).unwrap_or(d)
+}
+
+/// What a schedule's fields mean when missing or unreadable (a model or a sync can send any), the same in
+/// [`next_run`] and [`describe`] so it runs when it says: every 5 minutes at least, day 1-31 (1 when unreadable),
+/// and a clock time with the hour 9 and the minutes 0 when unreadable, each clamped to its range.
+fn every_of(s: &Value) -> f64 {
+    let n = js::to_num(s.get("everyMin")).trunc();
+    (MIN_INTERVAL_MIN as f64).max(if n.is_nan() || n == 0.0 { 0.0 } else { n })
+}
+
+fn day_of_month(s: &Value) -> i64 {
+    let n = js::to_num(s.get("day")).trunc();
+    (if n.is_nan() || n == 0.0 { 1.0 } else { n }).clamp(1.0, 31.0) as i64
+}
+
+fn clock_of(s: &Value) -> (i64, i64) {
+    let t = s.get("time");
+    let time = if js::truthy(t) { js::to_str(t) } else { "09:00".into() };
+    let mut parts = time.split(':');
+    let hh = int_or(parts.next().unwrap_or(""), 9).clamp(0, 23);
+    let mm = int_or(parts.next().unwrap_or(""), 0).clamp(0, 59);
+    (hh, mm)
+}
+
 /// A schedule in words for the bot's settings (`describeSchedule`).
 pub fn describe(s: Option<&Value>) -> String {
     let Some(s) = s.filter(|v| js::truthy(Some(v))) else { return String::new() };
     let kind = js::as_str(s.get("kind"));
     if kind == Some("interval") {
-        let e = js::to_num(s.get("everyMin"));
+        let e = every_of(s);
         return if e % 60.0 == 0.0 {
             if e == 60.0 { "Every hour".into() } else { format!("Every {} hours", js::num_str(e / 60.0)) }
         } else {
             format!("Every {} minutes", js::num_str(e))
         };
     }
-    let time = js::to_str(s.get("time"));
+    let (hh, mm) = clock_of(s);
+    let time = format!("{hh:02}:{mm:02}");
     if kind == Some("monthly") {
-        let d = js::to_num(s.get("day"));
+        let d = day_of_month(s) as f64;
         let suf = if d % 10.0 == 1.0 && d != 11.0 {
             "st"
         } else if d % 10.0 == 2.0 && d != 12.0 {
@@ -208,30 +240,17 @@ pub fn next_run(s: Option<&Value>, after: i64, zone: &Zone) -> i64 {
     let Some(s) = s.filter(|v| js::truthy(Some(v))) else { return 0 };
     let kind = js::as_str(s.get("kind"));
     if kind == Some("interval") {
-        let every = js::num_or0(s.get("everyMin"));
-        let p = (MIN_INTERVAL_MIN as f64).max(every) * 60_000.0;
+        let p = every_of(s) * 60_000.0;
         return ((after as f64 / p).floor() * p + p) as i64;
     }
-    let time = {
-        let t = s.get("time");
-        if js::truthy(t) { js::to_str(t) } else { "09:00".into() }
-    };
-    let mut hm = time.split(':').map(|x| js::to_num(Some(&json!(x))));
-    let (hh, mm) = (hm.next().unwrap_or(f64::NAN), hm.next().unwrap_or(f64::NAN));
-    if !hh.is_finite() || !mm.is_finite() {
-        return 0; // new Date(…, NaN) is an invalid date: no time is "after"
-    }
+    let (hh, mm) = clock_of(s);
     let a = zone.parts(after);
     if kind == Some("monthly") {
-        let day = js::to_num(s.get("day"));
+        let day = day_of_month(s);
         for i in 0..14 {
             let (y, mo) = crate::when::add_months(a.y, a.mo, i);
-            let last = crate::when::days_in_month(y, mo);
-            let d = if day.is_nan() { f64::NAN } else { day.min(last as f64) };
-            if d.is_nan() {
-                return 0;
-            }
-            let t = zone.local_to_ms_lenient(y, mo, d as i64, hh as i64, mm as i64);
+            let d = day.min(crate::when::days_in_month(y, mo));
+            let t = zone.local_to_ms_lenient(y, mo, d, hh, mm);
             if t > after {
                 return t;
             }
@@ -240,7 +259,7 @@ pub fn next_run(s: Option<&Value>, after: i64, zone: &Zone) -> i64 {
     }
     let days = js::arr(s.get("days"));
     for i in 0..9 {
-        let t = zone.local_to_ms_lenient(a.y, a.mo, a.d + i, hh as i64, mm as i64);
+        let t = zone.local_to_ms_lenient(a.y, a.mo, a.d + i, hh, mm);
         let dow = zone.parts(t).iso_weekday();
         let ok = days.is_empty() || days.iter().any(|x| js::strict_eq(Some(x), Some(&json!(dow))));
         if t > after && ok {

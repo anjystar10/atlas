@@ -35,6 +35,16 @@ fn zone_of(x: &Value) -> Result<Zone, String> {
     }
 }
 
+fn call_args(a: &Value) -> crate::approvals::CallArgs {
+    crate::approvals::CallArgs {
+        label: s(&a["label"]),
+        text: s(&a["text"]),
+        method: s(&a["method"]),
+        path: s(&a["path"]),
+        command: s(&a["command"]),
+    }
+}
+
 fn text(x: &Value, k: &str) -> String {
     x.get(k).and_then(Value::as_str).unwrap_or("").to_owned()
 }
@@ -193,8 +203,17 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
             json!({ "cap": cap, "write": write })
         }
         "bots.allows" => {
+            // `legacy`: the v1 rule's answer from the caller (the phone computes it in Kotlin), null for no v1 rule;
+            // absent, the v1 rule allows everything (the differential's JavaScript passes `() => true`)
             let yes = |_: &Value, _: &str| true;
-            json!(bots::allows(&x["bot"], x["tool"].as_str().unwrap_or_default(), Some(&yes), opt(&x["access"])))
+            let v1 = x.get("legacy").and_then(Value::as_bool).unwrap_or(true);
+            let fixed = move |_: &Value, _: &str| v1;
+            let legacy: Option<&bots::Legacy> = match x.get("legacy") {
+                None => Some(&yes),
+                Some(Value::Null) => None,
+                Some(_) => Some(&fixed),
+            };
+            json!(bots::allows(&x["bot"], x["tool"].as_str().unwrap_or_default(), legacy, opt(&x["access"])))
         }
         "bots.budget" => bots::budget_check(&x["budget"], &x["u"]),
         "bots.money" => {
@@ -368,6 +387,13 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             Err(why) => json!({ "ok": false, "why": why }),
         },
         "autonomy.briefLine" => json!(a::brief_line(policy(&x["policy"]).as_ref())),
+        "approvals.connection" => {
+            json!(crate::approvals::connection_category(&text(x, "tool"), &call_args(&x["args"])))
+        }
+        "approvals.categoryOf" => {
+            json!(crate::approvals::category_of(x["tool"].as_str(), &call_args(&x["args"]), &text(x, "what")))
+        }
+        "approvals.modeFor" => json!(crate::approvals::mode_for(x["policy"]["modes"][text(x, "category")].as_str())),
         "approvals.categoryFor" => {
             let args = crate::approvals::CallArgs {
                 label: s(&x["args"]["label"]),
@@ -529,7 +555,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
         "bots.agentSlice" => {
             let (calls, ms) =
                 bots::agent_slice(x["callsLeft"].as_f64().unwrap_or(0.0), x["msLeft"].as_f64().unwrap_or(0.0));
-            json!({ "maxCalls": calls, "maxMs": ms })
+            json!({ "maxCalls": crate::js::num(calls), "maxMs": crate::js::num(ms) })
         }
         "bots.planText" => json!(bots::plan_text(x["plan"].as_array().map_or(&[][..], Vec::as_slice))),
         "bots.addLog" => bots::add_log(&x["bot"], int(x, "at"), x["mission"].as_str(), &text(x, "text")),

@@ -1,0 +1,219 @@
+package com.anjy.atlas
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+
+/**
+ * The rest of the switched rules (RustCoreTest has the first ones): each public function, which now answers from the
+ * Rust core, against its Kotlin copy (`…Kt`), over the fixtures and extra inputs the fixtures don't reach (numbers as
+ * strings, NaN, negatives, nulls). JSON is compared strictly: 5 and 5.0 differ, as they would on screen.
+ */
+class RustCoreRulesTest {
+    @Before fun countFallbacks() { RustCore.forceKotlin = false; RustCore.fallbacks.set(0) }
+    @After fun noFallbacks() = assertEquals("Rust calls that fell back to Kotlin", 0, RustCore.fallbacks.get())
+
+    private fun fixture(name: String): JSONObject {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null && !File(dir, "tools/$name").exists()) dir = dir.parentFile
+        return JSONObject(File(dir!!, "tools/$name").readText())
+    }
+    private fun list(o: JSONObject, k: String): List<JSONObject> = o.getJSONArray(k).let { a -> List(a.length()) { a.getJSONObject(it) } }
+    private fun obj(o: JSONObject, k: String): JSONObject? = o.optJSONObject(k)
+    private fun copy(o: JSONObject?): JSONObject? = o?.let { JSONObject(it.toString()) }
+
+    private fun isInt(n: Number) = n is Int || n is Long || n is Short || n is Byte || n is java.math.BigInteger
+    /** Strict JSON equality: same keys, same types of number (5 isn't 5.0), same values. */
+    private fun same(a: Any?, b: Any?): Boolean = when {
+        a is JSONObject && b is JSONObject -> a.length() == b.length() && a.keys().asSequence().all { b.has(it) && same(a.opt(it), b.opt(it)) }
+        a is JSONArray && b is JSONArray -> a.length() == b.length() && (0 until a.length()).all { same(a.opt(it), b.opt(it)) }
+        a is Number && b is Number -> isInt(a) == isInt(b) && a.toDouble().let { x -> x == b.toDouble() || (x.isNaN() && b.toDouble().isNaN()) }
+        a is List<*> && b is List<*> -> a.size == b.size && a.indices.all { same(a[it], b[it]) }
+        else -> a == b
+    }
+    private class Diffs(val rule: String) {
+        val list = mutableListOf<String>(); var n = 0
+        fun check(what: Any?, rust: Any?, kotlin: Any?, ok: (Any?, Any?) -> Boolean) { n++; if (!ok(rust, kotlin)) list += "$what: Rust $rust, Kotlin $kotlin" }
+    }
+    private val failed = mutableListOf<String>()
+    private fun diffs(rule: String, body: Diffs.() -> Unit) {
+        val d = Diffs(rule).apply(body)
+        assertTrue("$rule: no cases", d.n > 0)
+        if (d.list.isNotEmpty()) failed += "$rule: ${d.list.size} differences in ${d.n} cases:\n" + d.list.take(System.getenv("DIFFS")?.toInt() ?: 12).joinToString("\n")
+    }
+    @After fun noDifferences() = assertTrue(failed.joinToString("\n\n"), failed.isEmpty())
+    private fun Diffs.eq(what: Any?, rust: Any?, kotlin: Any?) = check(what, rust, kotlin) { a, b -> same(a, b) }
+
+    // odd values for numeric fields: what a model or an old record might hold
+    private val odd: List<Any?> = listOf(null, 0, 1, -5, 7, 2.5, 1e12, "30", " 42 ", "", "abc", true, false, JSONObject.NULL, Double.NaN)
+    private fun put(o: JSONObject, k: String, v: Any?): JSONObject = when {
+        v == null -> o
+        v is Double && v.isNaN() -> o.put(k, "NaN")
+        else -> o.put(k, v)
+    }
+
+    // ---------------------------------------------------------------- bots v2 (Crew.kt)
+
+    private val bots2 by lazy { fixture("bots2-fixtures.json") }
+
+    @Test
+    fun crewMatchesItsKotlinCopy() {
+        val f = bots2
+        val tools = (list(f, "capabilityOf").map { it.getString("tool") } + list(f, "allows").map { it.getString("tool") } +
+            listOf("", "mcp__x__y", "MCP__x", "unknown_tool", "web_search ", "email_send")).distinct()
+        diffs("capabilityOf") { for (t in tools) eq(t, Crew.capabilityOf(t), Crew.capabilityOfKt(t)) }
+        diffs("dryRunSkips") { for (t in tools) for (n in listOf(true, false)) eq("$t $n", Crew.dryRunSkips(t, n), Crew.dryRunSkipsKt(t, n)) }
+
+        val bots = list(f, "normalizeBot").map { it.getJSONObject("out") } + listOf(JSONObject(), JSONObject().put("access", JSONObject.NULL),
+            JSONObject().put("access", JSONObject().put("web", "read").put("email", "write")))
+        val accesses = listOf(null, JSONObject().put("web", "write"), JSONObject().put("email", "read").put("other", "write"), JSONObject())
+        diffs("allows") {
+            for (b in bots) for (t in tools) for (a in accesses) for (legacy in listOf<((JSONObject?, String) -> Boolean)?>(null, { _, _ -> true }, { _, tool -> tool.startsWith("web") })) {
+                eq("${b.optString("id")} $t $a ${legacy != null}", Crew.allows(b, t, legacy, a), Crew.allowsKt(b, t, legacy, a))
+            }
+        }
+        val maps = listOf(null, JSONObject(), JSONObject().put("web", "write").put("email", "read"), JSONObject().put("web", "bogus").put("files", 3),
+            Crew.defaultAccess(), JSONObject().put("web", "off").put("other", "read"))
+        diffs("narrowAccess") { for (p in maps) for (c in maps) eq("$p / $c", Crew.narrowAccess(copy(p), copy(c)), Crew.narrowAccessKt(copy(p), copy(c))) }
+
+        val budgets = mutableListOf<JSONObject?>(null, JSONObject())
+        for (v in odd) for (k in listOf("minutesPerDay", "callsPerDay", "moneyPerDay")) budgets += put(JSONObject(), k, v)
+        diffs("cleanBudget") { for (b in budgets) eq(b, Crew.cleanBudget(copy(b)), Crew.cleanBudgetKt(copy(b))) }
+        // usage is the phone's own file (Bots.spend writes whole numbers) and is always read through usageToday, which
+        // fills every field: compared on those. On a malformed record JavaScript (so the core) passes a value through
+        // where Kotlin's optLong coerced it; the core must still answer (no fallback).
+        val usages = mutableListOf(JSONObject(), JSONObject().put("day", "2026-12-02"), JSONObject().put("day", "2026-12-02").put("calls", 4).put("ms", 9).put("money", 1))
+        for (v in listOf(0L, 1L, 299L, 300L, 301L, 7_199_999L, 7_200_000L, 1_000_000_000_000L)) for (k in listOf("calls", "ms", "money", "extraCalls", "extraMs"))
+            usages += JSONObject().put("day", "2026-12-02").put(k, v)
+        diffs("usageToday") {
+            for (c in list(f, "usageToday")) eq(c, Crew.usageToday(obj(c, "u"), c.getString("day")), Crew.usageTodayKt(obj(c, "u"), c.getString("day")))
+            for (u in usages + listOf<JSONObject?>(null)) for (day in listOf("2026-12-02", "2026-12-03", "")) eq("$u $day", Crew.usageToday(copy(u), day), Crew.usageTodayKt(copy(u), day))
+        }
+        for (v in odd) for (k in listOf("calls", "ms", "money", "extraCalls", "extraMs")) Crew.usageToday(put(JSONObject().put("day", "d"), k, v), "d")
+        val filled = usages.map { Crew.usageTodayKt(it, "2026-12-02") }
+        diffs("budgetCheck") {
+            for (c in list(f, "budgetCheck")) eq(c, Crew.budgetCheck(obj(c, "budget"), c.getJSONObject("u")), Crew.budgetCheckKt(obj(c, "budget"), c.getJSONObject("u")))
+            for (b in budgets) for (u in filled) eq("$b $u", Crew.budgetCheck(copy(b), JSONObject(u.toString())), Crew.budgetCheckKt(copy(b), JSONObject(u.toString())))
+        }
+        diffs("moneyAllowed") {
+            for (c in list(f, "moneyAllowed")) eq(c, Crew.moneyAllowed(obj(c, "budget"), c.getJSONObject("u"), c.getDouble("amount")),
+                Crew.moneyAllowedKt(obj(c, "budget"), c.getJSONObject("u"), c.getDouble("amount")))
+            // no caller today; an unreadable amount (NaN) counts as 0 in JavaScript and the core, where Kotlin refused
+            for (b in budgets) for (u in filled.take(12)) for (amt in listOf(0.0, 1.0, 10.5, -3.0, 1e9, Double.POSITIVE_INFINITY)) {
+                eq("$b $u $amt", Crew.moneyAllowed(copy(b), JSONObject(u.toString()), amt), Crew.moneyAllowedKt(copy(b), JSONObject(u.toString()), amt))
+            }
+            Crew.moneyAllowed(null, filled[0], Double.NaN)
+        }
+        diffs("agentSlice") {
+            for (calls in listOf(-5L, 0L, 1L, 7L, 8L, 9L, 300L, 100_001L)) for (ms in listOf(-1L, 0L, 59_999L, 120_001L, 7_200_000L, 86_400_001L)) {
+                eq("$calls $ms", Crew.agentSlice(calls, ms), Crew.agentSliceKt(calls, ms))
+            }
+        }
+        diffs("dayOf") {
+            for (ms in listOf(0L, 1762900000000L, 1798761599999L, -86_400_001L, 1767225600000L)) for (off in listOf(-720, -60, 0, 1, 60, 345, 840)) {
+                eq("$ms $off", Crew.dayOf(ms, off), Crew.dayOfKt(ms, off))
+            }
+        }
+        val plans = list(f, "parsePlanTree").map { it.getString("text") } + listOf("", "\n\n", "- a\n  - b\n    * c\n\t- d", "1.2) [X] done\n[ ] open\n✓ tick",
+            "• one\n• two", "[x]", "1.", "   ", "a".repeat(300), (1..310).joinToString("\n") { "- s$it" }, "1. [✓] 2. inner", "-not a bullet\n- a bullet")
+        diffs("parsePlanTree") { for (t in plans) eq(t, Crew.parsePlanTree(t), Crew.parsePlanTreeKt(t)) }
+
+        val normal = list(f, "normalizeBot").map { it.getJSONObject("in") } + listOf(JSONObject(), JSONObject().put("v", 2), JSONObject().put("v", "2"),
+            JSONObject().put("access", JSONObject.NULL).put("v", 2), JSONObject().put("name", "  ").put("home", "pc").put("state", "paused").put("createdBy", "atlas"),
+            JSONObject().put("name", "x".repeat(60)).put("home", 3).put("updatedAt", "12").put("notes", JSONArray().put("a").put(JSONObject.NULL).put("")),
+            JSONObject().put("triggers", JSONArray().put(JSONObject().put("type", "schedule")).put(JSONObject())).put("budget", JSONObject().put("callsPerDay", "7")))
+        diffs("normalizeBot") {
+            for (b in normal) for (now in listOf(0L, 1762900000000L)) eq(b, Crew.normalizeBot(copy(b), now, "gen-1"), Crew.normalizeBotKt(copy(b), now, "gen-1"))
+            eq("null", Crew.normalizeBot(null, 5, "g"), Crew.normalizeBotKt(null, 5, "g"))
+        }
+        diffs("addLog") {
+            for (b in normal) for (m in listOf(null, "m1")) {
+                val r = copy(b)!!; val k = copy(b)!!
+                val back = Crew.addLog(r, 9, m, "did a thing")
+                assertTrue("addLog changes the bot it is given", back === r)
+                eq("$b $m", r, Crew.addLogKt(k, 9, m, "did a thing"))
+            }
+        }
+        diffs("missionDefaults") {
+            val jobs = list(f, "missionDefaults").map { it.getJSONObject("in") } + listOf(JSONObject(), JSONObject().put("v", "1").put("routine", "r1"),
+                JSONObject().put("parent", "p").put("createdAt", 5L).put("cost", JSONObject.NULL).put("dryRun", true),
+                JSONObject().put("source", JSONObject().put("type", "")).put("plan", JSONArray().put(JSONObject().put("depth", JSONObject.NULL)).put("x")))
+            for (j in jobs) {
+                val r = copy(j)!!; val back = Crew.missionDefaults(r)
+                assertTrue("missionDefaults changes the job it is given", back === r)
+                eq(j, r, Crew.missionDefaultsKt(copy(j)!!))
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- approvals and schedules (BotExtras.Rules)
+
+    private val phrases = listOf("", "Buy now", "PAY", "café payment", "épay", "Delete my account", "Sign up", "post it", "send email", "run script",
+        "İnstall it", "checkout", "check out", "booking", "booked", "pay-pal", "unsubscribe", "re-run", "ＰＡＹ", "naïve order", "orderly",
+        "e-mail", "two-factor", "2FA", "logout", "log out", "Sign Out", "reply publicly", "go live", "whatsapp", "DM me", "transfer money",
+        "Delete", "remove the file", "wipe", "privacy settings", "accept terms", "Tweet this", "upload photo", "Text mom", "invite Ana",
+        "npm install", "Commandé", "Ödeme pay", "über-send", "Ticket", "permission", "access", "role", "agree", "register now")
+
+    @Test
+    fun approvalsMatchTheirKotlinCopy() {
+        val R = BotExtras.Rules
+        diffs("guessCategory") { for (t in phrases) eq(t, R.guessCategory(t), R.guessCategoryKt(t)) }
+        val tools = listOf(null, "", "run_command", "write_file", "forget", "update_reminder", "calendar_change", "email_delete", "email_send", "reply_message",
+            "send_sms", "open_link", "press_keys", "type_text", "tap", "click", "long_press", "call_api", "mcp__srv__delete_file", "mcp__x__send_message",
+            "mcp__x__run_script", "mcp__x__get_orders", "mcp__a", "browser_fill_login", "browser_click", "web_search", "project_run", "unknown")
+        val argsList = listOf(null, JSONObject(), JSONObject().put("label", "Pay now"), JSONObject().put("text", "delete all"),
+            JSONObject().put("label", "Delete").put("text", "pay"), JSONObject().put("method", "delete").put("path", "/x"),
+            JSONObject().put("method", "POST").put("path", "/orders/1"), JSONObject().put("path", "/users?invite=1"), JSONObject().put("method", "GET").put("path", "/scripts"))
+        diffs("connectionCategory") { for (t in tools) for (a in argsList) eq("$t $a", R.connectionCategory(t, a), R.connectionCategoryKt(t, a)) }
+        // A tap or typed text with no label: JavaScript (so the core) goes by the text ("delete all" is a delete), where
+        // Kotlin's optString("label") gave "" and so "message". categoryFor is only reached for tools that aren't
+        // connections (categoryOf asks connectionCategory first), so those aren't compared on their own.
+        val textOnly = { a: JSONObject? -> a != null && !a.has("label") && a.has("text") }
+        val connection = { t: String? -> t == "call_api" || t?.startsWith("mcp__") == true }
+        diffs("categoryFor") { for (t in tools.filterNot(connection)) for (a in argsList.filterNot(textOnly)) eq("$t $a", R.categoryFor(t, a), R.categoryForKt(t, a)) }
+        // project_* tools are the PC's (the core gives them their project kind, as botx.js does); the phone has none
+        diffs("categoryOf") {
+            for (t in tools.filterNot { it?.startsWith("project_") == true }) for (a in argsList.filterNot(textOnly)) for (w in phrases.take(16)) eq("$t $a $w", R.categoryOf(t, a, w), R.categoryOfKt(t, a, w))
+        }
+        for (t in listOf("tap", "type_text", "press_keys", "click", "long_press")) assertEquals(t, "delete", R.categoryFor(t, JSONObject().put("text", "delete all")))
+        val policies = listOf(JSONObject(), JSONObject().put("modes", JSONObject().put("purchase", "allow").put("delete", "deny").put("message", "ask").put("terms", true)))
+        diffs("modeFor") { for (p in policies) for (c in listOf("purchase", "delete", "message", "terms", "other", "")) eq("$p $c", R.modeFor(p, c), R.modeForKt(p, c)) }
+    }
+
+    private val scheduleTexts = listOf("", "   ", "every 5 minutes", "every 4 minutes", "each 2 hours", "every 3 hrs", "hourly", "every hour", "every half hour",
+        "every half an hour", "every 20000 minutes", "monthly", "every month on the 15th", "each month 31st at 6pm", "monthly on the 0", "every month on the 32nd",
+        "every day at 7", "daily at 7:30pm", "every morning", "every evening", "weekdays at 9am", "weekends at noon", "every monday", "on tuesdays at 8",
+        "mon and wed at 10:15", "every weekday", "weekly", "every week at midnight", "tuesday", "thursdays", "every friday at 25:00", "every sat at 9:61",
+        "every day at noon; and midnight", "EVERY MONDAY AT 6PM", "every sunday 6 am", "every workday at 08:00", "each night", "every day at 12am", "every day at 12pm")
+    private val zones = listOf("Africa/Lagos", "America/New_York", "Europe/London", "Australia/Lord_Howe", "UTC").map { java.time.ZoneId.of(it) }
+    private val instants = listOf(1764633600000L, 1774746000000L, 1762000000000L, 1767225599999L, 1793318400000L)
+
+    @Test
+    fun schedulesMatchTheirKotlinCopy() {
+        val R = BotExtras.Rules
+        val parsed = mutableListOf<JSONObject?>()
+        diffs("parseSchedule") {
+            for (t in scheduleTexts) for (z in zones) for (now in instants.take(2)) {
+                val k = R.parseScheduleKt(t, now, z); parsed += k
+                eq("$t $z $now", R.parseSchedule(t, now, z), k)
+            }
+        }
+        val odd = listOf(null, JSONObject(), JSONObject().put("kind", "interval").put("everyMin", 1), JSONObject().put("kind", "interval").put("everyMin", "90"),
+            JSONObject().put("kind", "daily").put("time", "7"), JSONObject().put("kind", "daily").put("time", "x:y").put("days", JSONArray().put(9)),
+            JSONObject().put("kind", "monthly").put("day", 31).put("time", "23:59"), JSONObject().put("kind", "monthly").put("day", 30).put("time", "02:30"),
+            JSONObject().put("kind", "daily").put("time", "02:30").put("days", JSONArray().put(7)), JSONObject().put("kind", "daily").put("time", "01:30"),
+            JSONObject().put("kind", "monthly").put("time", "10:00"), JSONObject().put("kind", "monthly").put("day", "15").put("time", "10:00"),
+            JSONObject().put("kind", "monthly").put("day", 0).put("time", "10:00"), JSONObject().put("kind", "daily").put("time", "25:61"),
+            JSONObject().put("kind", "daily").put("time", "-1:-5"), JSONObject().put("kind", "daily").put("time", ""), JSONObject().put("kind", "daily").put("time", " 7:30"),
+            JSONObject().put("kind", "daily").put("time", "7:30:15"), JSONObject().put("kind", "daily").put("time", 730), JSONObject().put("kind", "interval"))
+        val all = (parsed.filter { it != null && !it.has("error") } + odd).distinctBy { it.toString() }
+        // Kotlin threw on a day outside 1-7 (from sync or a model); the core answers
+        diffs("describeSchedule") { for (s in all) runCatching { R.describeScheduleKt(copy(s)) }.onSuccess { k -> eq(s, R.describeSchedule(copy(s)), k) }.onFailure { R.describeSchedule(copy(s)) } }
+        diffs("nextRun") { for (s in all) for (z in zones) for (a in instants) eq("$s $z $a", R.nextRun(copy(s), a, z), R.nextRunKt(copy(s), a, z)) }
+    }
+}

@@ -108,6 +108,17 @@ for (let i = 0; i < N(0.5); i++) {
     emit('schedule.nextRun', { s, after }, () => X.nextRun(s, after));
   }
 }
+// schedules as a model or a sync might send them: fields missing, unreadable or out of range
+const ODD_TIME = [undefined, null, '', '7', '7:5', '25:61', '-1:-5', ' 7:30', '7:30:15', 'x:y', 730, '+08:00', '99999999999:1'];
+const ODDN = [undefined, null, 0, -3, 2.7, '15', 'abc', 31, 40, 1e9, true];  // (no Infinity: JSON can't carry it)
+for (let i = 0; i < N(0.1); i++) {
+  const kind = pick(['daily', 'monthly', 'interval', undefined, 'weird']);
+  const s = { kind, time: pick(ODD_TIME), day: pick(ODDN), everyMin: pick(ODDN), days: pick([undefined, [], [1, 2, 3, 4, 5], [6, 7], [3]]) };
+  for (const k of Object.keys(s)) if (s[k] === undefined) delete s[k];
+  const after = Date.UTC(2026, int(0, 11), int(1, 28), int(0, 23), int(0, 59));
+  emit('schedule.describe', { s }, () => X.describeSchedule(s));
+  emit('schedule.nextRun', { s, after }, () => X.nextRun(s, after));
+}
 const TTYPES = ['email', 'price', 'notification', 'app', 'file', 'schedule', 'remote', 'thread', 'link', 'manual', 'teleport', ''];
 for (let i = 0; i < N(0.5); i++) {
   const ty = pick(TTYPES);

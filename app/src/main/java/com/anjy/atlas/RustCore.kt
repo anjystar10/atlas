@@ -80,7 +80,16 @@ object RustCore {
 
     // ---------------------------------------------------------------- small JSON helpers for the rule objects
 
-    fun args(vararg kv: Pair<String, Any?>): JSONObject = JSONObject().also { o -> for ((k, v) in kv) o.put(k, v ?: JSONObject.NULL) }
+    /** Arguments for a rule. Lists and maps must be passed as JSONArray / JSONObject (Android's org.json doesn't wrap
+     *  them); a NaN or infinite number goes as "NaN" / "Infinity", which the core's Number() reads back the same. */
+    fun args(vararg kv: Pair<String, Any?>): JSONObject = JSONObject().also { o ->
+        for ((k, v) in kv) o.put(k, when {
+            v == null -> JSONObject.NULL
+            v is Double && !v.isFinite() -> v.toString()
+            v is Float && !v.isFinite() -> v.toString()
+            else -> v
+        })
+    }
     fun strings(a: JSONArray?): List<String> = if (a == null) emptyList() else List(a.length()) { a.optString(it) }
     fun jsonList(list: List<String>): JSONArray = JSONArray().also { a -> list.forEach { a.put(it) } }
     /** A JSON value from the core: null for JSON null, else the string, number, boolean, object or array. */

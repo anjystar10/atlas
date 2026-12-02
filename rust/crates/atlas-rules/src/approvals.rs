@@ -79,13 +79,14 @@ pub fn strongest_category(text: &str, tool: Option<&str>, a: &CallArgs) -> &'sta
     }
 }
 
-/// The kind of risky action a tool call is (`categoryFor`).
+/// The kind of risky action a tool call is (`categoryFor`). The phone's own tools are here too (`calendar_change`,
+/// `reply_message`, `send_sms`, `long_press`, from `BotExtras.kt`); the PC has no tools by those names.
 pub fn category_for(tool: &str, a: &CallArgs) -> &'static str {
     match tool {
         "run_command" => "command",
-        "write_file" | "forget" | "update_reminder" | "email_delete" => "delete",
-        "open_link" | "email_send" => "message",
-        "press_keys" | "type_text" | "tap" | "click" => {
+        "write_file" | "forget" | "update_reminder" | "email_delete" | "calendar_change" => "delete",
+        "open_link" | "email_send" | "reply_message" | "send_sms" => "message",
+        "press_keys" | "type_text" | "tap" | "click" | "long_press" => {
             let words = a.label.as_deref().filter(|s| !s.is_empty()).or(a.text.as_deref()).unwrap_or("");
             match guess_category(words) {
                 "other" => "message",
@@ -93,6 +94,27 @@ pub fn category_for(tool: &str, a: &CallArgs) -> &'static str {
             }
         }
         _ => connection_category(tool, a).unwrap_or("other"),
+    }
+}
+
+/// The kind of an action from its tool, arguments and description, as the approval asks it (`categoryOf` in the
+/// PC's `botx.js` and the phone's `BotExtras.kt`): a saved sign-in is always the account kind, a project action its
+/// project kind, a connection its connection kind; otherwise the description's strongest risk, then the tool's.
+pub fn category_of(tool: Option<&str>, a: &CallArgs, what: &str) -> &'static str {
+    let t = tool.unwrap_or("");
+    if t == "browser_fill_login" {
+        return "account";
+    }
+    if t.starts_with("project_") {
+        return project_category(t, a);
+    }
+    if let Some(c) = connection_category(t, a) {
+        return c;
+    }
+    let g = guess_category(what);
+    match tool {
+        Some(t) if g == "other" && !t.is_empty() => category_for(t, a),
+        _ => g,
     }
 }
 
