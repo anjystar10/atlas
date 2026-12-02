@@ -26,7 +26,13 @@ object BotFileRules {
         val stemRaw = if (dot > 0) raw.substring(0, dot) else raw
         val stem = stemRaw.replace(Regex("[<>:\"/\\\\|?*\\u0000-\\u001f]"), " ").replace(Regex("\\s+"), " ").trim()
             .trim('.', ' ').take(50).trim().ifEmpty { "file" }
-        return "$stem.${ext.ifEmpty { fallbackExt }}"
+        return "${notADevice(stem)}.${ext.ifEmpty { fallbackExt }}"
+    }
+    private val DEVICE = Regex("^(con|prn|aux|nul|com\\d|lpt\\d)$", RegexOption.IGNORE_CASE)
+    /** Windows reads "nul", "con", "com1"… (with any extension) as devices: such a name gets " file" after its first part. */
+    fun notADevice(stem: String): String {
+        val head = stem.substringBefore('.').trim(); val rest = if (stem.contains('.')) "." + stem.substringAfter('.') else ""
+        return if (DEVICE.matches(head)) "$head file$rest" else stem
     }
     fun ext(name: String) = name.substringAfterLast('.', "").lowercase()
     fun isText(name: String) = ext(name) in TEXT_EXT

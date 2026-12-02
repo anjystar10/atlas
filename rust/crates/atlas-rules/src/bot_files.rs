@@ -54,7 +54,20 @@ pub fn file_name(name: Option<&str>, fallback_ext: &str) -> String {
     let stem = kt::trim(&stem).trim_matches(['.', ' ']);
     let stem = kt::trim(js::take(stem, 50));
     let stem = if stem.is_empty() { "file" } else { stem };
-    format!("{stem}.{}", if ext.is_empty() { fallback_ext } else { &ext })
+    format!("{}.{}", not_a_device(stem), if ext.is_empty() { fallback_ext } else { &ext })
+}
+
+js_re!(DEVICE, r"^(con|prn|aux|nul|com\d|lpt\d)$", "i");
+
+/// Windows reads "nul", "con", "com1"… (with any extension) as devices, so writing "nul.txt" loses the data: such a
+/// name gets " file" after its first part ("nul.txt" → "nul file.txt"), as the project rules already do for folders.
+pub fn not_a_device(stem: &str) -> String {
+    let (head, rest) = stem.split_once('.').map_or((stem, None), |(h, r)| (h, Some(r)));
+    if js::test(&DEVICE, kt::trim(head)) {
+        format!("{} file{}", kt::trim(head), rest.map_or(String::new(), |r| format!(".{r}")))
+    } else {
+        stem.to_owned()
+    }
 }
 
 /// The extension, lower case.

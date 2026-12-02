@@ -9,7 +9,7 @@
 //! price crossing's claim has no time in it, since each device sees the crossing at a slightly different moment).
 //! Schedules fire on a fixed slot grid ([`crate::schedule::next_run`]), one firing per due slot ([`schedule_due`]).
 
-use crate::js::{self, Obj, js_re};
+use crate::js::{self, Obj};
 use crate::schedule;
 use crate::when::Zone;
 use serde_json::{Value, json};
@@ -558,18 +558,47 @@ pub fn app_event(o: &Value, at: i64) -> Value {
     })
 }
 
-js_re!(GLOB_META, r"[.+^${}()|[\]\\]", "g");
-js_re!(STAR, r"\*", "g");
-js_re!(QMARK, r"\?", "g");
-
 /// "*.pdf", "report*", "*" → whether `name` matches (case-insensitive).
+///
+/// The same answer as trigrules.js, whose pattern becomes the regex `^…$` with `*` → `.*` and `?` → `.`: both
+/// lowercased, `?` one UTF-16 unit and `*` any run of them, neither crossing a line terminator (JavaScript's `.`).
+/// Matched directly (O(pattern × name) time, O(name) memory) rather than compiling a regex from user text, so any
+/// pattern, however long, is just a slower no.
 pub fn glob_match(pattern: &str, name: &str) -> bool {
     let p0 = js::lower(if pattern.is_empty() { "*" } else { pattern });
     let p = js::trim(&p0);
-    let p = if p.is_empty() { "*" } else { p };
-    let escaped = js::replace_all(&GLOB_META, p, "\\$&");
-    let src = format!("^{}$", js::replace_all(&QMARK, &js::replace_all(&STAR, &escaped, ".*"), "."));
-    js::test(&js::re(&src, ""), &js::lower(name))
+    let p: Vec<u16> = if p.is_empty() { "*" } else { p }.encode_utf16().collect();
+    let n: Vec<u16> = js::lower(name).encode_utf16().collect();
+    let line_end = |u: u16| matches!(u, 0x0A | 0x0D | 0x2028 | 0x2029);
+    // row[j]: the pattern so far matches the first j units of the name
+    let mut row = vec![false; n.len() + 1];
+    row[0] = true;
+    for &pc in &p {
+        let mut next = vec![false; n.len() + 1];
+        match pc {
+            0x2A => {
+                // `*`: what matched before, extended over any run without a line terminator
+                for j in 0..=n.len() {
+                    next[j] = row[j] || (j > 0 && next[j - 1] && !line_end(n[j - 1]));
+                }
+            }
+            0x3F => {
+                for j in 1..=n.len() {
+                    next[j] = row[j - 1] && !line_end(n[j - 1]);
+                }
+            }
+            c => {
+                for j in 1..=n.len() {
+                    next[j] = row[j - 1] && n[j - 1] == c;
+                }
+            }
+        }
+        row = next;
+        if !row.contains(&true) {
+            return false;
+        }
+    }
+    row[n.len()]
 }
 
 /// (events, state) for a new listing of the watched folder (`[{name, size, mtime, path}]`). A file fires once it's

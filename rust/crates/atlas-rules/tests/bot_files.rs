@@ -38,6 +38,11 @@ fn file_names_stay_in_the_folder() {
     assert_eq!(f::file_name(Some("Report"), "pdf"), "Report.pdf");
     assert_eq!(f::file_name(Some("Report.PDF"), "txt"), "Report.pdf");
     assert!(!f::file_name(Some("x/../../y.html"), "txt").contains('/'));
+    // Windows devices: the data would go nowhere
+    assert_eq!(f::file_name(Some("nul.txt"), "txt"), "nul file.txt");
+    assert_eq!(f::file_name(Some("COM1.csv"), "txt"), "COM1 file.csv");
+    assert_eq!(f::file_name(Some("con.tar.gz"), "txt"), "con file.tar.gz");
+    assert_eq!(f::file_name(Some("console.txt"), "txt"), "console.txt");
 }
 
 #[test]

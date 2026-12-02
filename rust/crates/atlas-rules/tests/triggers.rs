@@ -140,3 +140,20 @@ fn next_run_survives_out_of_range_times() {
         assert!(t == 0 || t > after + 1_000 * 365 * 86_400_000, "{time}: {t}");
     }
 }
+
+#[test]
+fn any_glob_is_just_a_match_or_not() {
+    // a pattern a hand-edited config could carry: thousands of wildcards against a long name, never a panic or a hang
+    let pattern = "*?".repeat(2000);
+    let name = "x".repeat(20_000);
+    let t0 = std::time::Instant::now();
+    assert!(t::glob_match(&pattern, &name));
+    assert!(!t::glob_match(&format!("{pattern}y"), &name));
+    assert!(t0.elapsed().as_secs_f64() < 5.0, "{:?}", t0.elapsed());
+    assert!(
+        t::glob_match("a*b", "a-b") && !t::glob_match("a*b", "a\nb"),
+        "* stops at a line break, as JavaScript's . does"
+    );
+    assert!(t::glob_match("??", "😀") && !t::glob_match("?", "😀"), "? is one UTF-16 unit");
+    assert!(t::glob_match("[x].txt", "[x].txt") && t::glob_match("(x).txt", "(X).TXT"));
+}
