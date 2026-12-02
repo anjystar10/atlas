@@ -225,14 +225,17 @@ object Situation {
     }
 
     /** Keeps the brief short: cut at a line end. */
-    fun cap(s: String, max: Int = MAX_CHARS): String {
+    fun cap(s: String, max: Int = MAX_CHARS): String = RustCore.rule("aware.cap", RustCore.args("s" to s, "max" to max), { RustCore.str(it)!! }) { capKt(s, max) }
+    internal fun capKt(s: String, max: Int = MAX_CHARS): String {
         if (s.length <= max) return s
         val cut = s.lastIndexOf('\n', max - 2).takeIf { it > max / 2 } ?: (max - 2)
         return s.take(cut) + "\n…"
     }
 
     /** Which pending item a short "yes"/"no" answers: the one named, or the only one; null when it's unclear. */
-    fun pick(all: List<Pending>, ref: String?): Pending? {
+    fun pick(all: List<Pending>, ref: String?): Pending? = RustCore.rule("aware.pick", RustCore.args("refs" to RustCore.jsonList(all.map { it.ref }), "ref" to ref),
+        { (RustCore.value(it) as? Number)?.toInt()?.let { i -> all.getOrNull(i) } }) { pickKt(all, ref) }
+    internal fun pickKt(all: List<Pending>, ref: String?): Pending? {
         val r = ref?.trim().orEmpty()
         if (r.isNotEmpty()) return all.firstOrNull { it.ref == r } ?: all.firstOrNull { it.ref.substringAfter(':').startsWith(r.substringAfter(':')) && r.substringAfter(':').length >= 4 }
         return all.singleOrNull()

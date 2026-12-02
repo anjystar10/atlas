@@ -399,4 +399,51 @@ class RustCoreRulesTest {
         val stops = listOf(null, JSONArray(), JSONArray().put("a").put("b"), JSONArray(List(25) { "s$it" }), JSONArray().put("a").put("a"))
         diffs("addStop") { for (s in stops) for (id in listOf("a", "new", "s3")) eq("$s $id", R.addStop(s?.let { JSONArray(it.toString()) }, id), R.addStopKt(s?.let { JSONArray(it.toString()) }, id)) }
     }
+
+    // ---------------------------------------------------------------- the bot's browser and files
+
+    @Test
+    fun browserAndFilesMatchTheirKotlinCopies() {
+        val B = BrowserRules
+        val cds = listOf(null, "", "attachment", "attachment; filename=\"report.pdf\"", "inline; filename=a b.txt", "attachment; filename*=UTF-8''na%C3%AFve.csv",
+            "attachment; FILENAME=\"x;y.zip\"", "attachment; filename*=utf-8'en'%E2%82%AC.txt; filename=\"fallback.txt\"")
+        diffs("nameFromDisposition") { for (c in cds) eq(c, B.nameFromDisposition(c), B.nameFromDispositionKt(c)) }
+        val els = JSONArray().put(JSONObject().put("n", 1).put("kind", "button").put("label", "  Search   now ").put("inForm", true))
+            .put(JSONObject().put("n", 2).put("kind", "link").put("label", "Checkout").put("href", "https://shop.example/checkout"))
+            .put(JSONObject().put("n", 3).put("kind", "input").put("label", "Email").put("value", "").put("disabled", true))
+            .put(JSONObject().put("n", 4).put("label", "Remember me").put("checked", false).put("href", "javascript:void(0)"))
+            .put(JSONObject().put("n", 12).put("kind", "button").put("label", "Pay £20.00"))
+        val pages = listOf(JSONObject(), JSONObject().put("title", "Shop").put("url", "https://shop.example/").put("elements", els).put("more", 3)
+            .put("text", "Hello   world\n\n\n\nBuy  things " + "x".repeat(300)), JSONObject().put("password", true).put("captcha", true).put("title", " ").put("text", "short"))
+        diffs("pageText") { for (p in pages) for (n in listOf(10, 100, 4000)) eq("${p.optString("title")} $n", B.pageText(p, n), B.pageTextKt(p, n)) }
+        val parsed = B.parseElements(els)
+        diffs("pick") { for (t in listOf("", "1", "[12]", " 2 ", "99", "search now", "SEARCH", "pay", "remember", "nothing", "[x]")) eq(t, B.pick(t, parsed)?.n, B.pickKt(t, parsed)?.n) }
+        val signals = listOf(BrowserRules.Signals(), BrowserRules.Signals("https://shop.example/checkout/pay", false, "Continue", ""),
+            BrowserRules.Signals("https://x.example/a", true, "", ""), BrowserRules.Signals("https://x.example/a", false, "Place order", "card number"),
+            BrowserRules.Signals("https://x.example/payment-methods", false, "", ""), BrowserRules.Signals("https://x.example", false, "Delete account", "Total: $20"))
+        val tools = listOf("browser_click", "browser_type", "browser_press", "browser_select", "browser_fill_login", "browser_open", "")
+        diffs("moneyRisk") { for (t in tools) for (sg in signals) eq("$t ${sg.url}", B.moneyRisk(t, sg), B.moneyRiskKt(t, sg)) }
+        diffs("riskText") { for (l in listOf(null, "", "Buy now")) for (sg in signals) eq("$l ${sg.url}", B.riskText(l, sg), B.riskTextKt(l, sg)) }
+        diffs("host") { for (u in listOf("", "https://www.Amazon.com/x", "http://sub.example.org:8080/p?q", "not a url", "https://user@host.io", "file:///etc/x", "https://[::1]/")) eq(u, B.host(u), B.hostKt(u)) }
+
+        val F = BotFileRules
+        diffs("size") { for (n in listOf(0L, 1023L, 1024L, 1048575L, 1048576L, 1572864L, 5_000_000_000L)) eq(n, F.size(n), F.sizeKt(n)) }
+        val tables = listOf(null, JSONArray(), JSONArray().put(JSONObject().put("title", "T").put("columns", JSONArray().put("a").put(2)).put("rows", JSONArray().put(JSONArray().put(1).put("x")).put(JSONArray().put(JSONObject.NULL).put(2.5)))))
+        val charts = listOf(null, JSONArray().put(JSONObject().put("type", "bar").put("title", "C").put("labels", JSONArray().put("a")).put("series", JSONArray().put(JSONObject().put("name", "s").put("data", JSONArray().put(1).put("2").put("x"))))))
+        diffs("cleanSpec") { for (t in tables) for (c in charts) for (title in listOf("", "Report " + "x".repeat(300))) eq("$t $c", F.cleanSpec(title, "intro", t?.let { JSONArray(it.toString()) }, c?.let { JSONArray(it.toString()) }),
+            F.cleanSpecKt(title, "intro", t?.let { JSONArray(it.toString()) }, c?.let { JSONArray(it.toString()) })) }
+        val rowsets = listOf(emptyList(), listOf(listOf("a", "b,c", "d\"e"), listOf("1", "", " x ")), listOf(listOf("=SUM(A1)", "007", "1e5", "-0.5", "line\nbreak")))
+        diffs("toCsv") { for (r in rowsets) eq(r, F.toCsv(r), F.toCsvKt(r)) }
+        val sheets = listOf(emptyList(), listOf("Data" to rowsets[1]), listOf("A/B:C*?" to rowsets[2], "a/b:c*?" to rowsets[1], "" to emptyList()))
+        fun unzip(b: ByteArray): Map<String, String> = java.util.zip.ZipInputStream(b.inputStream()).use { z -> generateSequence { z.nextEntry }.associate { it.name to z.readBytes().toString(Charsets.UTF_8) } }
+        diffs("xlsx") { for (sh in sheets) eq(sh.map { it.first }, unzip(F.xlsx(sh)).toSortedMap().toString(), F.xlsxFilesKt(sh).toSortedMap().toString()) }
+        // (built fresh each time, not copied through text: desktop org.json reads 1.0E20 back as a BigDecimal, Android's as a Double)
+        fun argsList() = listOf(JSONObject(), JSONObject().put("columns", JSONArray().put("a").put("b")).put("rows", JSONArray().put(JSONArray().put(1).put(2.5)).put(JSONArray().put(true).put(JSONObject.NULL))),
+            JSONObject().put("sheets", JSONArray().put(JSONObject().put("name", "One").put("columns", JSONArray().put("x")).put("rows", JSONArray().put(JSONArray().put(1e20)))).put(JSONObject().put("rows", JSONArray()))))
+        diffs("sheetsFrom") { for (i in argsList().indices) eq(i, F.sheetsFrom("Title", argsList()[i]), F.sheetsFromKt("Title", argsList()[i])) }
+        diffs("footer") { for (m in listOf(emptyList(), listOf("a.csv"), List(15) { "f$it.txt" })) eq(m.size, F.footer(m), F.footerKt(m)) }
+        fun parts(l: List<BotFileRules.Part>) = l.map { when (it) { is BotFileRules.Part.Text -> "T:" + it.md; is BotFileRules.Part.Table -> "G:" + it.rows } }
+        val mds = listOf("", "plain", "intro\n| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 |\nafter", "```\n| a | b |\n|---|---|\n```", "| x |\r\n| - |\r\n| y |", "|a|b|\n|--|--|")
+        diffs("split") { for (m in mds) eq(m, parts(F.split(m)), parts(F.splitKt(m))) }
+    }
 }

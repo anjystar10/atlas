@@ -42,11 +42,13 @@ object KeyShare {
     // ------------------------------------------------------------------ the rules (as keyshare.js on the PC)
 
     /** A key's fingerprint, for the "removed" list (the key itself isn't kept once it's removed). */
-    fun fingerprint(key: String) = MessageDigest.getInstance("SHA-256").digest("atlas-keyshare:$key".toByteArray(Charsets.UTF_8))
+    fun fingerprint(key: String): String = RustCore.rule("keyshare.fingerprint", RustCore.args("key" to key), { RustCore.str(it)!! }) { fingerprintKt(key) }
+    internal fun fingerprintKt(key: String) = MessageDigest.getInstance("SHA-256").digest("atlas-keyshare:$key".toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }.take(32)
 
     /** Both sides' adds and removes together: the newest time of each. */
-    fun merge(a: JSONObject, b: JSONObject): JSONObject {
+    fun merge(a: JSONObject, b: JSONObject): JSONObject = RustCore.rule("keyshare.merge", RustCore.args("a" to a, "b" to b), { JSONObject(it) }) { mergeKt(a, b) }
+    internal fun mergeKt(a: JSONObject, b: JSONObject): JSONObject {
         fun newest(x: JSONObject?, y: JSONObject?): JSONObject {
             val o = JSONObject()
             listOfNotNull(x, y).forEach { m -> m.keys().forEach { k -> val t = m.optLong(k); if (t > o.optLong(k, Long.MIN_VALUE)) o.put(k, t) } }
@@ -57,22 +59,25 @@ object KeyShare {
     }
 
     /** The keys that are in: added later than they were (last) removed. */
-    fun present(rec: JSONObject): List<String> {
+    fun present(rec: JSONObject): List<String> = RustCore.rule("keyshare.present", RustCore.args("rec" to rec), { RustCore.strings(org.json.JSONArray(it)) }) { presentKt(rec) }
+    internal fun presentKt(rec: JSONObject): List<String> {
         val added = rec.optJSONObject("added") ?: JSONObject(); val removed = rec.optJSONObject("removed") ?: JSONObject()
-        return added.keys().asSequence().filter { k -> added.optLong(k) > removed.optLong(fingerprint(k), Long.MIN_VALUE) }.sorted().toList()
+        return added.keys().asSequence().filter { k -> added.optLong(k) > removed.optLong(fingerprintKt(k), Long.MIN_VALUE) }.sorted().toList()
     }
 
     /**
      * Notes adds and removes since last time, by comparing the pool ([now]: its keys) with what was seen last ([seen]).
      * Returns the updated record (and the keys to remember as seen).
      */
-    fun observe(rec: JSONObject, seen: List<String>, now: List<String>, at: Long): JSONObject {
+    fun observe(rec: JSONObject, seen: List<String>, now: List<String>, at: Long): JSONObject = RustCore.rule("keyshare.observe",
+        RustCore.args("rec" to rec, "seen" to RustCore.jsonList(seen), "now" to RustCore.jsonList(now), "at" to at), { JSONObject(it) }) { observeKt(rec, seen, now, at) }
+    internal fun observeKt(rec: JSONObject, seen: List<String>, now: List<String>, at: Long): JSONObject {
         val added = rec.optJSONObject("added") ?: JSONObject(); val removed = rec.optJSONObject("removed") ?: JSONObject()
         val before = seen.toSet()
         // new here (added, or added again after a removal): stamped now
         now.forEach { k -> if (k !in before || !added.has(k)) added.put(k, at) }
         // gone from here since last time: removed now (only its fingerprint is kept, not the key)
-        seen.forEach { k -> if (k !in now) { removed.put(fingerprint(k), at); added.remove(k) } }
+        seen.forEach { k -> if (k !in now) { removed.put(fingerprintKt(k), at); added.remove(k) } }
         return JSONObject().put("added", added).put("removed", removed)
     }
 

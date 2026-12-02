@@ -51,7 +51,9 @@ object BrowserRules {
     }
 
     /** The file name from a Content-Disposition header, if it gives one. */
-    fun nameFromDisposition(cd: String?): String? {
+    fun nameFromDisposition(cd: String?): String? =
+        RustCore.rule("browser.nameFromDisposition", RustCore.args("cd" to cd), { RustCore.str(it) }) { nameFromDispositionKt(cd) }
+    internal fun nameFromDispositionKt(cd: String?): String? {
         if (cd.isNullOrBlank()) return null
         Regex("filename\\*\\s*=\\s*[^']*'[^']*'([^;]+)", RegexOption.IGNORE_CASE).find(cd)?.let { return it.groupValues[1].trim().trim('"') }
         Regex("filename\\s*=\\s*\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(cd)?.let { return it.groupValues[1].trim() }
@@ -81,7 +83,9 @@ object BrowserRules {
     }
 
     /** The page as text for the model, from what the page script reported. [chars] caps the readable text. */
-    fun pageText(page: JSONObject, chars: Int): String = buildString {
+    fun pageText(page: JSONObject, chars: Int): String =
+        RustCore.rule("browser.pageText", RustCore.args("page" to page, "chars" to chars), { RustCore.str(it)!! }) { pageTextKt(page, chars) }
+    internal fun pageTextKt(page: JSONObject, chars: Int): String = buildString {
         append("Page: ").append(page.optString("title").ifBlank { "(no title)" }.take(150)).append('\n')
         append("URL: ").append(page.optString("url").take(300)).append('\n')
         val warn = mutableListOf<String>()
@@ -104,7 +108,12 @@ object BrowserRules {
     }.trim()
 
     /** Finds an element by number ("12", "[12]") or by its words; exact words first, then the first that contains them. */
-    fun pick(target: String, els: List<Element>): Element? {
+    private fun elementJson(e: Element) = JSONObject().put("n", e.n).put("kind", e.kind).put("label", e.label).put("href", e.href ?: "")
+        .also { o -> e.value?.let { o.put("value", it) }; e.checked?.let { o.put("checked", it) } }.put("disabled", e.disabled).put("inForm", e.inForm)
+    fun pick(target: String, els: List<Element>): Element? = RustCore.rule("browser.pick",
+        RustCore.args("target" to target, "elements" to JSONArray().also { a -> els.forEach { a.put(elementJson(it)) } }),
+        { (RustCore.value(it) as? Number)?.toInt()?.let { n -> els.firstOrNull { e -> e.n == n } } }) { pickKt(target, els) }
+    internal fun pickKt(target: String, els: List<Element>): Element? {
         val t = target.trim().removePrefix("[").removeSuffix("]").trim()
         t.toIntOrNull()?.let { n -> return els.firstOrNull { it.n == n } }
         if (t.isEmpty()) return null
@@ -161,13 +170,19 @@ object BrowserRules {
     fun paymentPage(s: Signals): Boolean = s.payFields || payPath.containsMatchIn("/" + s.url.substringAfter("://").substringAfter('/', ""))
 
     /** True when [tool] on this page must always wait for a tap: no standing rule and no "allow on this site" skips it. */
-    fun moneyRisk(tool: String, s: Signals): Boolean =
+    private fun signalsJson(s: Signals) = JSONObject().put("url", s.url).put("payFields", s.payFields).put("elementText", s.elementText).put("formText", s.formText)
+    private fun money(tool: String, label: String?, s: Signals): JSONObject? =
+        RustCore.rule("browser.money", RustCore.args("tool" to tool, "label" to label, "signals" to signalsJson(s)), { JSONObject(it) }) { null }
+    fun moneyRisk(tool: String, s: Signals): Boolean = money(tool, null, s)?.getBoolean("moneyRisk") ?: moneyRiskKt(tool, s)
+    internal fun moneyRiskKt(tool: String, s: Signals): Boolean =
         tool in moneyTools && (paymentPage(s) || moneyWords.containsMatchIn(s.elementText) || moneyWords.containsMatchIn(s.formText))
 
     /** The text the action's kind is judged by: everything it says, so the strongest risk wins (BotExtras.Rules.guessCategory). */
-    fun riskText(label: String?, s: Signals): String =
+    fun riskText(label: String?, s: Signals): String = money("", label, s)?.getString("riskText") ?: riskTextKt(label, s)
+    internal fun riskTextKt(label: String?, s: Signals): String =
         listOfNotNull(label, s.elementText, s.formText, if (paymentPage(s)) "payment" else null).joinToString(" ")
 
     /** The host of a URL, for messages ("amazon.com"). */
-    fun host(url: String): String = try { java.net.URI(url).host?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
+    fun host(url: String): String = RustCore.rule("browser.host", RustCore.args("url" to url), { RustCore.str(it)!! }) { hostKt(url) }
+    internal fun hostKt(url: String): String = try { java.net.URI(url).host?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
 }
