@@ -116,3 +116,4 @@ jobs:
             adb install -r -g "$RUNNER_TEMP/apk/x86.apk"
             for i in 1 2 3 4 5; do adb shell am force-stop com.anjy.atlas; adb logcat -c; adb shell am start -W -n com.anjy.atlas/.MainActivity | grep -E "TotalTime|WaitTime" | tee -a "$RUNNER_TEMP/start.txt"; sleep 6; adb logcat -d -s AtlasCore:I | grep "first call" | tee -a "$RUNNER_TEMP/core.txt"; done
             { echo "### First call into the core at app start (x86_64 emulator, 5 cold starts)"; echo '```'; cat "$RUNNER_TEMP/core.txt" "$RUNNER_TEMP/start.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            grep -q "first call" "$RUNNER_TEMP/core.txt" || { echo "::error::the Rust core did not load on the emulator (no AtlasCore 'first call' line): the app answered with its Kotlin rules"; adb logcat -d -s AtlasCore:I | tail -20; exit 1; }
