@@ -1,0 +1,15 @@
+{
+ "version": "0.12.0",
+ "versionCode": 29,
+ "url": "https://raw.githubusercontent.com/anjystar10/atlas/releases/Atlas.apk",
+ "sha256": "f0d8f7dd8e4b8db8742a6ecc269eafafce038d41cc1f255f6ea26ddf92aed094",
+ "size": 29258583,
+ "notes": [
+  "Under the hood: the phone's rules (approvals, autonomy, triggers, group chats, sync, trading, dates and reminders, bot browser and files, templates, key sharing) now run on Atlas's new Rust core \u2014 one implementation for both devices instead of two copies that could drift apart",
+  "Trading: an order whose instrument data, limits or size can't be read is refused instead of slipping past your limits (phone and PC); closing a position still works, and LIVE closes always ask you",
+  "Fixes from the rewrite review: a schedule time like \"7\" now runs on the PC; a monthly day 0 no longer breaks the phone's alarms; odd text in an email can't turn into code on the PC; bot files can't use Windows device names",
+  "Approvals: a risky word next to an accented letter now counts; a bot's browser can't skip its approval with a crafted flag",
+  "Your messages in chat now use the same reading font as everything else (they were showing in a bold sans by mistake)"
+ ],
+ "builtFrom": "89adc245af024337e22c3dce9617d64375bf563d"
+}
