@@ -45,6 +45,23 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
     - PCH2: unreadable envelopes survive unrelated writes;
     - PCH3: no plain copy in any file of the data folder after the move, including a leftover `prefs.json.tmp`.
   - The PC already retries an open before moving a plain copy over an envelope (cf. R3).
+- `eda8e7d` Phone fixes for R1–R5 (`SecretStore.kt`, `KeyRing`, `RingBox`, raw1, `#next`, obsolete values). All five
+  are fixed. My phone tests H1–H7 all pass. I also added keystore2-faithful tests:
+  - N1: `aliases()` returns `[]` on an error, as `listBatch` swallows it (AOSP `AndroidKeyStoreSpi.java:1115-1123`).
+    Envelopes are unreadable for that run and a write adds a second key; nothing is lost, and both generations open the
+    next run.
+  - N2: `getKey` throwing makes no key; the write becomes raw1 and is sealed at the next start.
+  - N3 fails: see new finding R8.
+- `ab1b111` PC fixes (`raw:` in place, `#next`, the stuck plain copy). R6 is fixed.
+  - My crash sweep `/home/claude/work/m1-scratch/pc/hostile2.mjs` crashes before and after each fs step of a refused
+    and of a normal page save (60 points). It asserts that whatever newer value reached the disk wins.
+  - It fails 4/60 on `800747c` and passes 60/60 on `ab1b111`. `npm test` is 279/279.
+- `4caa346` Voice caches named by a SHA-256 key fingerprint instead of the last 6 characters of the key; the Voice.kt
+  log line no longer prints the last 4. This was a real leak the builder found; the fix is good. New finding R9.
+- `f4cf688` Secret canary (`tools/secret_canary.sh`, `secrets-canary.yml`), rig resets, R7 tests.
+  - R7 is fixed: deleting `brain.js`'s guard now fails a renderer test.
+  - The workflow signs with a throwaway key, has `contents: read`, publishes nothing and uses no repository secrets.
+  - New finding R10.
 
 ## Findings
 
@@ -79,7 +96,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
 - **Note for the main session (not this patch):** `Email.kt:141-148`, `Connections.kt:76-82`, `Vault.kt:52-58` and
   `Trading.kt` generate a new key whenever `getEntry` returns null, without even the `containsAlias` check. That's the
   same keystore2 behaviour, so it's a pre-existing risk to those stores.
-- **Status:** open
+- **Status:** fixed in `eda8e7d`. Lookups use `getKey`, keys are only ever made under a new alias, and opening tries every key. Verified with keystore2-like stand-ins (N1, N2).
 
 ### R2 (medium): a crash inside the write fallback loses the newest value (the older envelope wins)
 - **Where:** `31279cf` `Secrets.kt:322` (`persist`, fallback branch: `plain.put(name, value); sealed.remove(name)`).
@@ -98,7 +115,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   - Keep the raw value unencoded (not base64), so the secret canary still sees an honest plain copy.
   - `atlas_ui.xml` is then only ever read for the one-time move from 0.12.0.
   - Add H1 to SecretsTest: crash before and after each op of the writer path, not only the migration path.
-- **Status:** open
+- **Status:** fixed in `eda8e7d` (raw1 replaces the envelope in one commit; H1 passes).
 
 ### R3 (low): one failed open in `moveOut` overwrites an envelope that may only have hiccupped
 - **Where:** `31279cf` `Secrets.kt:271` and `280`.
@@ -112,7 +129,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
 - **Fix:** retry the open as in step 2. If it still won't open, use the plain value in memory, keep it plain and
   flagged, and leave the envelope untouched until a later start. Overwriting is only safe once the open failure is
   known to be permanent (e.g. R1's "key truly gone").
-- **Status:** open
+- **Status:** fixed in `eda8e7d` (an envelope that won't open is never written over at the unlock; H4 passes).
 
 ### R4 (low): the migration seals 15 empty pools, so every start costs 19 Keystore opens and the UI thread waits for them
 - **Where:** `31279cf` `Secrets.kt:252` (every plain secret name is moved, including `keys_<id>` = `"[]"`). The wait
@@ -134,7 +151,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   - Optionally, cut the unlock to one Keystore operation: one envelope for the whole map, or a Keystore-wrapped data
     key.
   - Report the first-unlock and later-unlock times with a 0.12.0-shaped seed.
-- **Status:** open
+- **Status:** fixed in `eda8e7d` (empty pools and folded pre-pool keys are deleted, not sealed). H2 now counts 4 envelopes: 4 seals + 4 opens at the move and 4 opens per later start. What's left: the move still does 23 separate `commit()`s (each a full XML rewrite + fsync) at the first start; R8's fix covers that.
 
 ### R5 (low): pre-pool key copies stay forever on upgraded phones (the commit message says they're removed)
 - **Where:** `5998ce6` `app/src/main/java/com/anjy/atlas/Providers.kt:162-166`.
@@ -145,7 +162,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
     disk (encrypted), in contrast to "its own copy removed" in the commit message.
 - **Fix:** in `keys()`, when `raw != null`, remove any legacy names. The pool is authoritative and the legacy names are
   never read again, so this is safe.
-- **Status:** open
+- **Status:** fixed in `eda8e7d` (pre-pool names removed whenever the pool exists).
 
 ### R6 (medium): PC: a crash inside the refused-write fallback loses the newest value (the same bug as R2)
 - **Where:** `66ba758` `desktop/secrets.js:208` then `:211` (`writePrefs`).
@@ -158,7 +175,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   `values`, replacing its envelope in the one atomic `secrets.json` write. Only then is it removed from `prefs.json`.
   The unlock treats `raw:` as "kept in plain text" (status, retry). One file means no window. Add PCH1 to
   `secrets.test.mjs`: a crash before and after each write of `writePrefs`, not only of the unlock.
-- **Status:** open
+- **Status:** fixed in `ab1b111` (crash sweep 60/60).
 
 ### R7 (low): the brain.js guard "an empty pool is never saved over one that couldn't be unlocked" isn't tested
 - **Where:** `800747c` `desktop/renderer/brain.js:106`. There's no equivalent JVM test for the phone's
@@ -171,5 +188,64 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
 - **Fix:** add a test that calls `brain.removeKey`/`wakeKey` on a pool damaged with `damage('keys.gemini')`, and assert
   the envelope is unchanged. Add the same on the phone side if `Providers` can be reached from a JVM test (or state why
   not).
+- **Status:** fixed in `f4cf688` (the renderer test fails without the guard; phone `Providers.mayReplace` is unit-tested, and its call site needs a Context, so I accept that explanation).
+
+### R8 (low): a crash between two "obsolete" deletions at the move can bring back a key the user removed in 0.12.0
+- **Where:** `eda8e7d` `app/src/main/java/com/anjy/atlas/SecretStore.kt:131-134`.
+- **Reproduction:** my test N3 in `/home/claude/work/m1-scratch/phone/Ring.kt`.
+  - 0.12.0 state: `keys_gemini = "[]"` (the user removed their Gemini key) and `gemini_key = "K"` (0.12.0 folded it
+    into the pool long ago and never deleted it).
+  - Each obsolete value is deleted with its own `plain.remove` (one `commit()` each), in `HashMap` order (that's what
+    `SharedPreferences.getAll()` returns).
+  - In the order `keys_gemini` then `gemini_key`, a crash after the first `commit()` leaves only `gemini_key` in
+    `atlas_ui`. The next start sees no pool (`exists("keys_gemini")` is now false), so it **moves** `gemini_key`
+    instead of deleting it. `Providers.keys("gemini")` then finds `raw == null` and folds K back into the pool.
+  - N3 hits this in 1 of the 2 orders. The window is one `commit()` at the first start after the update, so this is
+    unlikely, but the result is a removed (maybe leaked) key quietly back in use.
+- **Fix:** delete all obsolete values in **one** `edit()…commit()`, or at least delete the pre-pool names before the
+  pools. Doing them in one commit also cuts the 23 separate `commit()`s of the first start (R4's leftover) to a few.
+- **Status:** open
+
+### R9 (low): the voice retag deletes the remembered voices when a pool only *reads* empty this run
+- **Where:** `4caa346` `app/src/main/java/com/anjy/atlas/Voice.kt:432` (`retagCaches`) and
+  `desktop/renderer/voice.js:255`.
+- **Reasoning:** `retag` deletes every old-format voice entry whose key isn't in the pool passed in. Both callers pass
+  `Providers.keys(...)` / `brain.keys(...)`, which return `[]` for a pool that couldn't be unlocked this run (R1's N1
+  case, or a damaged value). That run deletes `atlas_voice_designed@…`, `atlas_voice_library@…` and `eleven_voice`
+  (`atlasVoiceDesigned@…` and `elevenVoice` on the PC), although the keys come back at the next start.
+  - Atlas then designs its voice again: an ElevenLabs Voice Design costs credits and produces a **different** voice.
+  - Exposure is limited to the run in which old-format entries still exist, which is normally just the first start
+    after the update, when pools are rarely unreadable. Hence low.
+- **Fix:** skip the retag for a service whose pool is unreadable (`Providers.keysUnreadable(ctx, "gemini")`,
+  `store.secretUnreadable('keys.gemini')`, and the same for `elevenlabs`). The next start will do it.
+- **Status:** open
+
+### R10 (medium): the canary turns the network back on while Atlas is running and linked with the planted code, so Atlas syncs it to the live database
+- **Where:** `f4cf688` `tools/secret_canary.sh:29` (the `trap … airplane-mode disable … EXIT`) with the end of the
+  script (lines 165-171 leave Atlas started after the last cold start). Also `tools/smoke.sh`, which keeps working
+  for several seconds after the canary returns.
+- **Reasoning:** the script says "the sync code only goes in when the network is really off … so Atlas can't reach the
+  live sync database with it". Yet at exit the code is still in `atlas_secrets.xml` and Atlas is in the foreground:
+  - Atlas's syncs failed while offline (`Sync.runOnce` → `post("sync_time")` → IOException → `failures++`).
+  - `Sync.watchNetwork` is registered by `setForeground`.
+  - When the trap disables airplane mode, `onAvailable` sees `failures > 0` and calls `syncSoon(1500)`. `runOnce`
+    then calls the live `sync_time`, `sync_pull` and `sync_push2` with `p_owner` = the hash of the fake code, inserting
+    rows (at least the device record).
+  - In `smoke.sh`, the canary is followed by `ls/pull /data/anr`, `gfxinfo` and two logcat dumps, so the sync almost
+    certainly lands.
+  - In `secrets-canary.yml`, which runs on every push to `m1-secrets` with no main-session say-so, it depends on
+    whether the emulator is killed before the 1.5 s delay plus the network's return. That's a race, not a guarantee of
+    "never".
+- **Why medium, not high:** the smoke test already links a fresh code against the live cloud by design. But the
+  canary's own guarantee is false, and an agent-triggered workflow that may write to the live DB conflicts with
+  ROADMAP §2 rule 7 and REWRITE.md.
+- **Fix:** in the trap (and on every exit path), before turning the network back on:
+  - `adb shell am force-stop com.anjy.atlas`, which also cancels its jobs and alarms;
+  - delete the planted state: `rm -f shared_prefs/atlas_secrets.xml` and `shared_prefs/atlas_ui.xml`, as `app_sh`;
+  - restore what `smoke.sh` had if it needs it afterwards.
+  Only then disable airplane mode.
+- **Also (same script, low):** logcat is checked once, after the first start (line 159). The three later cold starts
+  each clear it (line 166) and are never checked, so a value logged when envelopes are opened at a later start would
+  go unseen. Check logcat before each `adb logcat -c` (or collect it with `logcat -d` into a file each time).
 - **Status:** open
 
