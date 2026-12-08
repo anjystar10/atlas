@@ -257,6 +257,20 @@ class SecretsTest {
         for ((k, v) in secrets) assertTrue("$k survived the passing error", next.get(k) == v)
     }
 
+    @Test fun shareMyAiKeysNeverReadsKeysItCouldntUnlockAsRemoved() {
+        // this device saw two keys; this run its pool couldn't be unlocked, so the pool looks empty
+        val m = JSONObject().put("added", JSONObject().put("TEST-CANARY-KEY-a", 10).put("TEST-CANARY-KEY-b", 10))
+        val seen = listOf("TEST-CANARY-KEY-a", "TEST-CANARY-KEY-b")
+        val other = JSONObject().put("added", JSONObject().put("TEST-CANARY-KEY-c", 20)).put("removed", JSONObject())
+        // the danger: observing the empty pool would mark both as removed, and the other device would delete them too
+        val naive = KeyShare.merge(KeyShare.observe(JSONObject(m.toString()), seen, emptyList(), 30), other)
+        assertEquals(listOf("TEST-CANARY-KEY-c"), KeyShare.present(naive))
+        // what Atlas does: nothing is observed, so nothing is removed, and the other device's keys fill the pool
+        val safe = KeyShare.merge(KeyShare.mine(JSONObject(m.toString()), seen, emptyList(), 30, lost = true), other)
+        assertEquals(listOf("TEST-CANARY-KEY-a", "TEST-CANARY-KEY-b", "TEST-CANARY-KEY-c"), KeyShare.present(safe))
+        assertEquals(0, safe.getJSONObject("removed").length())
+    }
+
     // ------------------------------------------------------------------ speed: one unlock per process
 
     @Test fun afterTheUnlockReadsAndUnchangedWritesNeverTouchTheCipher() {
