@@ -325,6 +325,9 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   - so a plain value that **differs** from an envelope that opens can only have come from an older Atlas after the
     move, which makes it the newer one;
   - a crash during the move leaves two **equal** copies.
+- **Reproduction:** `/home/claude/work/m1-scratch/pc/r13.mjs` against `6ab3a96`.
+  - Steps: the move, then a `prefs.json` written by "0.12.0" with a new key and a new code, then the unlock.
+  - It prints `gemini = FAKE-OLD | syncCode = ATLS-OLD0-…`: the new key and the new code are gone.
 - **Fix:**
   - When both copies open and are **equal**, keep today's rule (drop the plain copy).
   - When they **differ**, treat the plain copy as newer: seal it in place of the envelope, then drop it. For pools, a
