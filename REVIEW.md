@@ -62,6 +62,18 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   - R7 is fixed: deleting `brain.js`'s guard now fails a renderer test.
   - The workflow signs with a throwaway key, has `contents: read`, publishes nothing and uses no repository secrets.
   - New finding R10.
+- `2a9eccb` Fixes for R8, R9, R10.
+  - R8: one `putAll` and one `removeAll` at the move. My N3 now passes in both orders, and H2 counts 2 `commit()`s at
+    the first start (it was 23).
+  - R9: `retag` takes null for an unreadable pool.
+  - R10: cleanup force-stops Atlas and deletes the planted state, and only then turns the network back on, and only if
+    no `sync_code` is left. Logcat is collected before every clear.
+  - All of my H1–H7 and N1–N3 tests pass.
+- `c048662` 0.12.1 changelog, versions and docs.
+  - Versions are consistent: `versionCode 30` / `0.12.1`, `desktop/package.json` and its lock at 0.12.1, and
+    `released: false`.
+  - `desktop/package.json` was only reformatted (semantically equal apart from `version`; checked).
+  - The decision log and CONCEPTS entries match the code. New findings R11, R12.
 
 ## Findings
 
@@ -204,7 +216,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
     unlikely, but the result is a removed (maybe leaked) key quietly back in use.
 - **Fix:** delete all obsolete values in **one** `edit()…commit()`, or at least delete the pre-pool names before the
   pools. Doing them in one commit also cuts the 23 separate `commit()`s of the first start (R4's leftover) to a few.
-- **Status:** open
+- **Status:** fixed in `2a9eccb` (N3 passes in both orders; the first start now does 2 `commit()`s).
 
 ### R9 (low): the voice retag deletes the remembered voices when a pool only *reads* empty this run
 - **Where:** `4caa346` `app/src/main/java/com/anjy/atlas/Voice.kt:432` (`retagCaches`) and
@@ -218,7 +230,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
     after the update, when pools are rarely unreadable. Hence low.
 - **Fix:** skip the retag for a service whose pool is unreadable (`Providers.keysUnreadable(ctx, "gemini")`,
   `store.secretUnreadable('keys.gemini')`, and the same for `elevenlabs`). The next start will do it.
-- **Status:** open
+- **Status:** fixed in `2a9eccb`.
 
 ### R10 (medium): the canary turns the network back on while Atlas is running and linked with the planted code, so Atlas syncs it to the live database
 - **Where:** `f4cf688` `tools/secret_canary.sh:29` (the `trap … airplane-mode disable … EXIT`) with the end of the
@@ -247,5 +259,45 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
 - **Also (same script, low):** logcat is checked once, after the first start (line 159). The three later cold starts
   each clear it (line 166) and are never checked, so a value logged when envelopes are opened at a later start would
   go unseen. Check logcat before each `adb logcat -c` (or collect it with `logcat -d` into a file each time).
+- **Status:** fixed in `2a9eccb` (cleanup on every exit path; the network stays off if a `sync_code` survives; logcat is checked for every start).
+
+### R11 (low): the 0.12.1 notes claim more than the code does and leave out one behaviour change
+- **Where:** `c048662` `CHANGELOG.json`, 0.12.1 `notes`.
+- **Reasoning:**
+  1. "Nothing secret is left in plain text in Atlas's files any more" is absolute. But when the Keystore or Windows
+     refuses, values are deliberately kept in plain text (`raw1:` / `raw:` / 0.12.0's copy, as the brief requires),
+     and Me says so. See also R12. Suggest: "… except while the phone's Keystore (or Windows) can't encrypt; Me → Brain
+     tells you if so".
+  2. "If Atlas ever can't unlock a saved key (say after a phone reset)": a factory reset wipes Atlas's data, and
+     `atlas_secrets.xml` is excluded from backup and transfer. So after a reset there is no saved key to fail to
+     unlock. A realistic example: "say after a system update changes the phone's secure storage" (phone) or "after an
+     administrator resets your Windows password" (PC; DPAPI).
+  3. Missing: a new phone set up with Android's phone-to-phone transfer used to bring the keys and the link code with
+     `atlas_ui.xml`. Since `atlas_secrets.xml` is now excluded from device transfer, it doesn't. Say so: "on a new
+     phone, turn on Share My AI Keys and enter the link code again". The abilities could carry the same line.
+- **Status:** open
+
+### R12 (low, pre-existing): a provider's "wrong key" message can echo part of the key, and Atlas stores and syncs it verbatim
+- **Where:** the wording is built at `app/src/main/java/com/anjy/atlas/Providers.kt:325`, `Gemini.kt:121`,
+  `ElevenLabs.kt:113` and `desktop/renderer/brain.js:170`
+  (`"$service turned the key down: ${msg…take(160)}"`). It travels from there to:
+  - `KeyRouter.giveUp` (`base = f.message`), then `Conversation.kt:311` (`reply.text = f.message`): the chat, which is
+    on disk in plain text and synced to the other device;
+  - `Bots.kt:358` (`Log.e(TAG, "bot failed", e)` plus `fail(j, "Something went wrong: ${e.message}")`): logcat and the
+    bot job record, which BotMirror shows on the other device;
+  - the key's `problem` field: encrypted now, but shown in Me and sent in the self-status lines (`selfwire.js:157-163`,
+    first 60 characters).
+- **Reasoning:** OpenAI-compatible services quote the key masked:
+  - DeepSeek: "Authentication Fails, Your api key: ****abcd is invalid";
+  - OpenAI with a classic `sk-` key: "Incorrect API key provided: sk-ab12**…**wxyz";
+  - both fit in 160 characters.
+
+  This is a partial key in a log line, an exception message and a synced record. That's exactly what the brief's rule
+  "not even partially" forbids. The decision log says bot files and logs hold no secrets. This predates the patch, but
+  the patch's audit is where it belongs.
+- **Fix:** in `explain()` on both devices, cut key-shaped tokens before storing or showing the provider's message, e.g.
+  ``Regex("(?i)\\b(sk|gsk|xai|AIza)[-\\w]*|\\*{3,}[-\\w]*")`` → `[key]`. Or, for 401/403, keep only "not
+  authorised" without the provider's text. Add the DeepSeek and OpenAI strings as test vectors. If out of scope for
+  0.12.1, rebut and list it in the report's audit as a known gap.
 - **Status:** open
 
