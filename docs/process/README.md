@@ -83,4 +83,5 @@ The whole project is this one GitHub repository, **github.com/anjystar10/atlas**
 - `README.md` — this guide.
 - `REWRITE.md` — the brief every rewrite agent reads first (goals, your optimization target, the hard rules).
 - `RULES3.md` — the brief for the deepest bug scan (method: read every line, prove before fixing).
+- `M1-SECRETS.md` — the brief for encrypting your AI keys and sync code (roadmap M1, first patch).
 - `grok-bot-research.md` — the research on Grok Bot that shaped Atlas's bots.
