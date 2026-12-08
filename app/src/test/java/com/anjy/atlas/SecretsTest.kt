@@ -10,84 +10,104 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import java.security.SecureRandom
 import java.util.concurrent.Executor
-import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
- * The rules of Secrets.kt (SecretStore) on the JVM: the Keystore is replaced by a software AES-256-GCM key behind the
- * same Box interface, and the two settings files by maps that can "crash" (stop the process) before or after any
- * operation. Every secret here is a fake made for the test ("TEST-CANARY-…"), and no assertion message ever prints one.
+ * The rules of Secrets.kt (SecretStore, KeyRing, RingBox) on the JVM. The Android Keystore is replaced by software
+ * AES-256 keys behind the same KeyRing.Keys interface (so RingBox's real AES-GCM code runs), and the two settings files
+ * by maps that can "crash" (stop the process) before or after any operation. Every secret here is a fake made for the
+ * test ("TEST-CANARY-…"), and no assertion message ever prints one.
  */
 class SecretsTest {
 
     /** A simulated process death: an Error, so nothing that catches Exception can swallow it. */
     class Crash : Error("simulated crash")
 
-    /** One settings file in memory. [hook] runs before and after every operation ("before put x", "after remove x"…). */
+    /** One settings file in memory. [hook] runs before and after every operation ("before sealed.put x"…). */
     open class MapKv(val label: String, val m: MutableMap<String, String> = LinkedHashMap(), var hook: (String) -> Unit = {}) : SecretStore.Kv {
         override fun all(): Map<String, String> { hook("before $label.all"); return LinkedHashMap(m).also { hook("after $label.all") } }
         override fun get(name: String): String? { hook("before $label.get $name"); return m[name].also { hook("after $label.get $name") } }
         override fun put(name: String, value: String): Boolean { hook("before $label.put $name"); m[name] = value; hook("after $label.put $name"); return true }
         override fun remove(name: String): Boolean { hook("before $label.remove $name"); m.remove(name); hook("after $label.remove $name"); return true }
+        override fun putRemoving(name: String, value: String, gone: String): Boolean {
+            hook("before $label.putRemoving $name"); m[name] = value; m.remove(gone); hook("after $label.putRemoving $name"); return true
+        }
     }
 
-    /** AES-256-GCM in software, standing in for the Keystore. Can refuse, lose its key, or leak data in its errors. */
-    class FakeBox : SecretStore.Box {
-        private var key: SecretKey = newKey()
-        var sealFails = false
-        var openFails = false
-        var calls = 0
-        /** The worst case for leaks: an exception whose message quotes the data it was given. */
-        var leakyErrors = false
-        private fun newKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-        /** The Keystore key is gone (wiped by the OS): envelopes sealed before can never be opened again. */
-        fun wipeKey() { key = newKey() }
+    /**
+     * The Keystore, stood in for: software AES keys under aliases. [lying]: during a passing error it answers "no key"
+     * (as keystore2's getEntry/containsAlias do); [failing]: it throws.
+     */
+    class FakeKeys : KeyRing.Keys<SecretKey> {
+        val store = LinkedHashMap<String, SecretKey>()
+        var lying = false; var failing = false
+        override fun aliases(): List<String> { if (failing) throw IllegalStateException("keystore busy"); return if (lying) emptyList() else store.keys.toList() }
+        override fun find(alias: String): SecretKey? { if (failing) throw IllegalStateException("keystore busy"); return if (lying) null else store[alias] }
+        override fun make(alias: String): SecretKey {
+            if (failing) throw IllegalStateException("refused")
+            check(alias !in store) { "a key was made over an existing alias" }
+            return KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { store[alias] = it }
+        }
+        /** The OS wiped every key: envelopes sealed before can never be opened again. */
+        fun wipe() = store.clear()
+    }
+
+    /** The cipher the phone uses (RingBox over a KeyRing), on [keys]; [sealFails]/[openFails] inject refusals; [leakyErrors] quote data. */
+    class FakeBox(val keys: FakeKeys = FakeKeys()) : SecretStore.Box {
+        private var n = 0
+        private var ring = newRing()
+        private fun newRing() = KeyRing(keys) { "atlas_secrets_k" + "%013d".format(++n + keys.store.size * 1000) }
+        var sealFails = false; var openFails = false; var leakyErrors = false; var calls = 0
+        /** A new process: the ring forgets which keys it had read. */
+        fun restart() { ring = newRing() }
         override fun seal(plain: ByteArray): ByteArray {
             calls++
             if (sealFails) throw IllegalStateException(if (leakyErrors) "refused " + String(plain) else "refused")
-            val iv = ByteArray(SecretStore.IV_BYTES).also { SecureRandom().nextBytes(it) }
-            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv)) }
-            return iv + c.doFinal(plain)
+            return RingBox(ring).seal(plain)
         }
         override fun open(sealed: ByteArray): ByteArray {
             calls++
             if (openFails) throw IllegalStateException(if (leakyErrors) "can't open " + String(sealed) else "can't open")
-            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, SecretStore.IV_BYTES)) }
-            return c.doFinal(sealed, SecretStore.IV_BYTES, sealed.size - SecretStore.IV_BYTES)
+            return RingBox(ring).open(sealed)
         }
     }
 
     private val direct = Executor { it.run() }
     private val logs = mutableListOf<String>()
 
-    // fake secrets, as Atlas keeps them: a key pool, the sync code, Share My AI Keys' bookkeeping, a single pre-pool key
+    // fake secrets as 0.12.0 left them in atlas_ui: a key pool, the sync code, Share My AI Keys' bookkeeping, and a
+    // pre-pool key whose service never got a pool (key_openai): these four are moved and must read back
     private val pool = JSONArray().put(JSONObject().put("key", "TEST-CANARY-KEY-7f3a91c0d2b4e6a8").put("restUntil", 0).put("bad", false).put("fails", 0).put("problem", "")).toString()
     private val code = "ATLS-TQ7M-CANR-Y2K9-XW4P-HB3D"
     private val meta = JSONObject().put("gemini", JSONObject().put("added", JSONObject().put("TEST-CANARY-KEY-7f3a91c0d2b4e6a8", 5)).put("seen", JSONArray().put("TEST-CANARY-KEY-7f3a91c0d2b4e6a8"))).toString()
-    private val legacy = "TEST-CANARY-KEY-legacy-5e1f02aa9c3b"
-    private val secrets = mapOf("keys_gemini" to pool, "sync_code" to code, "keyshare_meta" to meta, "gemini_key" to legacy)
-    private val distinctive = listOf("7f3a91c0d2b4e6a8", "TQ7M-CANR-Y2K9", "legacy-5e1f02aa9c3b")
+    private val single = "TEST-CANARY-KEY-single-5e1f02aa9c3b"
+    private val secrets = mapOf("keys_gemini" to pool, "sync_code" to code, "keyshare_meta" to meta, "key_openai" to single)
+    // and what the move deletes instead of sealing (review R4): empty pools 0.12.0 saved for services it looked at, and
+    // a pre-pool Gemini key 0.12.0 had already folded into keys_gemini (review R5)
+    private val folded = "TEST-CANARY-KEY-folded-0b8c66d41e2f"
+    private val obsoleteOnes = mapOf("keys_groq" to "[]", "keys_cohere" to "[]", "gemini_key" to folded)
+    private val distinctive = listOf("7f3a91c0d2b4e6a8", "TQ7M-CANR-Y2K9", "single-5e1f02aa9c3b", "folded-0b8c66d41e2f")
 
-    private fun store(plain: MapKv, sealed: MapKv, box: FakeBox, writer: Executor = direct) =
-        SecretStore(plain, sealed, box, Secrets::isSecret, { logs.add(it) }, writer)
-
-    private fun oldPhone(): MapKv = MapKv("plain", LinkedHashMap(secrets + ("theme2" to "dark") + ("provider" to "gemini")))
+    private fun store(plain: MapKv, sealed: MapKv, box: FakeBox, writer: Executor = direct): SecretStore {
+        box.restart()
+        return SecretStore(plain, sealed, box, Secrets::isSecret, Secrets::obsolete, { logs.add(it) }, writer)
+    }
+    private fun oldPhone(): MapKv = MapKv("plain", LinkedHashMap(secrets + obsoleteOnes + ("theme2" to "dark") + ("provider" to "gemini")))
+    private fun opens(box: FakeBox, env: String?): String? = try { env?.let { String(box.open(SecretStore.bytes(it))) } } catch (_: Exception) { null }
 
     /** Fails (without printing any secret) if [text] holds a secret or a recognisable piece of one. */
     private fun assertNoSecretIn(what: String, text: String?) {
         if (text == null) return
-        for (v in secrets.values) assertFalse("$what holds a whole secret", text.contains(v))
+        for (v in secrets.values + folded) assertFalse("$what holds a whole secret", text.contains(v))
         for (d in distinctive) assertFalse("$what holds part of a secret", text.contains(d))
     }
 
     private fun assertNoSecretOnDisk(plain: MapKv, sealed: MapKv) {
         for ((k, v) in plain.m) assertNoSecretIn("the plain file ($k)", k + "=" + v)
         for ((k, v) in sealed.m) {
-            assertTrue("envelope $k is enc1", v.startsWith("enc1:"))
+            assertTrue("$k is an enc1 envelope", v.startsWith("enc1:"))
             assertNoSecretIn("envelope $k", v)
             assertNoSecretIn("envelope $k's bytes", String(SecretStore.bytes(v), Charsets.ISO_8859_1))
         }
@@ -95,43 +115,44 @@ class SecretsTest {
 
     // ------------------------------------------------------------------ plain → encrypted
 
-    @Test fun plainSecretsMoveIntoEnvelopesAndOnlyTheyLeaveThePlainFile() {
+    @Test fun plainSecretsMoveIntoEnvelopesWhatIsntWorthKeepingIsDeletedAndOnlyTheyLeaveThePlainFile() {
         val plain = oldPhone(); val sealed = MapKv("sealed"); val box = FakeBox()
         val s = store(plain, sealed, box)
         s.unlock()
-        for ((k, v) in secrets) assertEquals("$k reads back the same", true, s.get(k) == v)
+        for ((k, v) in secrets) assertTrue("$k reads back the same", s.get(k) == v)
+        for (k in obsoleteOnes.keys) assertNull("$k isn't kept", s.get(k))
         assertEquals(setOf("theme2", "provider"), plain.m.keys)          // settings that aren't secret stay where they were
-        assertEquals(secrets.keys, sealed.m.keys)
+        assertEquals(secrets.keys, sealed.m.keys)                         // no envelope for an empty pool or a folded key
         assertNoSecretOnDisk(plain, sealed)
         assertEquals(4, s.moved)
         assertNull(s.problem)
         assertTrue(s.plainNames().isEmpty() && s.unreadableNames().isEmpty())
+        assertEquals("one Keystore key", 1, box.keys.store.size)
     }
 
     @Test fun anEnvelopeIsVersionedWithAFreshRandomIvForEveryValue() {
         val box = FakeBox()
-        val a = SecretStore.bytes(SecretStore.envelope(box.seal("same value".toByteArray())))
-        val b = SecretStore.bytes(SecretStore.envelope(box.seal("same value".toByteArray())))
+        val a = box.seal("same value".toByteArray()); val b = box.seal("same value".toByteArray())
         assertEquals(SecretStore.IV_BYTES + "same value".length + 16, a.size)   // iv ‖ ciphertext ‖ 16-byte tag
         assertFalse("two seals of one value share an IV", a.copyOfRange(0, 12).contentEquals(b.copyOfRange(0, 12)))
         assertTrue(SecretStore.envelope(a).startsWith("enc1:"))
     }
 
-    @Test fun aSecondStartMovesNothingAndReadsTheEnvelopes() {
+    @Test fun aSecondStartMovesNothingAndOpensOneEnvelopePerSecret() {
         val plain = oldPhone(); val sealed = MapKv("sealed"); val box = FakeBox()
         store(plain, sealed, box).unlock()
         val again = store(plain, sealed, box); again.unlock()
         assertEquals(0, again.moved)
+        assertEquals("only the four kept secrets cost a Keystore open", 4, again.opened)
         for ((k, v) in secrets) assertTrue("$k after a restart", again.get(k) == v)
     }
 
     // ------------------------------------------------------------------ a crash between any two steps
 
     @Test fun aCrashAtAnyStepOfTheMoveLeavesAWorkingCopyAndTheNextStartFinishes() {
-        // how many operations a clean move takes: a crash is tried before and after each one of them
         val probe = mutableListOf<String>()
         run { val p = oldPhone(); val q = MapKv("sealed"); p.hook = { probe.add(it) }; q.hook = { probe.add(it) }; store(p, q, FakeBox()).unlock() }
-        assertTrue(probe.size > 10)
+        assertTrue(probe.size > 20)
         for (n in probe.indices) {
             val plain = oldPhone(); val sealed = MapKv("sealed"); val box = FakeBox()
             var i = 0
@@ -140,14 +161,55 @@ class SecretsTest {
             try { store(plain, sealed, box).unlock(); fail("no crash at step $n") } catch (_: Crash) {}
             plain.hook = {}; sealed.hook = {}
             // at the moment of the crash, every secret still has a working copy: plain, or an envelope that opens
-            for ((k, v) in secrets) {
-                val plainOk = plain.m[k] == v
-                val envOk = sealed.m[k]?.let { e -> try { String(box.open(SecretStore.bytes(e))) == v } catch (_: Exception) { false } } ?: false
-                assertTrue("after a crash at step $n (${probe[n]}) $k has no working copy", plainOk || envOk)
-            }
-            // the next start finishes the job: every secret readable, none left in plain text
+            for ((k, v) in secrets) assertTrue("after a crash at step $n (${probe[n]}) $k has no working copy",
+                plain.m[k] == v || opens(box, sealed.m[k]) == v)
             val next = store(plain, sealed, box); next.unlock()
             for ((k, v) in secrets) assertTrue("after a crash at step $n, $k reads back", next.get(k) == v)
+            assertNoSecretOnDisk(plain, sealed)
+        }
+    }
+
+    @Test fun aCrashAtAnyStepOfAWriteKeepsTheNewestValueThatReachedTheDisk() {
+        // review R2: a write the Keystore refuses must not leave an older envelope that wins at the next start
+        val newer = "ATLS-NEW0-NEW0-NEW0-NEW0-NEW0"
+        for (refused in listOf(false, true)) {
+            // the code is sealed, then a newer one is written (the Keystore refusing that seal, if [refused]); a crash at [crashAt]
+            fun run(crashAt: Int, steps: MutableList<String>?): Triple<MapKv, MapKv, FakeBox> {
+                val plain = MapKv("plain", linkedMapOf("sync_code" to code)); val sealed = MapKv("sealed"); val box = FakeBox()
+                val s = store(plain, sealed, box); s.unlock()
+                box.sealFails = refused
+                var i = 0
+                val h: (String) -> Unit = { steps?.add(it); if (i++ == crashAt) throw Crash() }
+                plain.hook = h; sealed.hook = h
+                try { s.put("sync_code", newer) } catch (_: Crash) {}
+                plain.hook = {}; sealed.hook = {}; box.sealFails = false
+                return Triple(plain, sealed, box)
+            }
+            val steps = mutableListOf<String>(); run(-1, steps)
+            assertTrue(steps.isNotEmpty())
+            for (n in steps.indices) {
+                val (plain, sealed, box) = run(n, null)
+                val newOnDisk = plain.m["sync_code"] == newer || sealed.m["sync_code"] == SecretStore.RAW + newer || opens(box, sealed.m["sync_code"]) == newer
+                val next = store(plain, sealed, box); next.unlock()
+                assertTrue("refused=$refused, a crash at write step $n (${steps[n]}): the newest value on disk must win",
+                    next.get("sync_code") == (if (newOnDisk) newer else code))
+            }
+        }
+    }
+
+    @Test fun aCrashWhileSealingAPlainKeptValueLeavesItReadable() {
+        val probe = mutableListOf<String>()
+        fun disk(): Pair<MapKv, MapKv> = MapKv("plain") to MapKv("sealed", linkedMapOf("sync_code" to SecretStore.RAW + code))
+        run { val (p, q) = disk(); p.hook = { probe.add(it) }; q.hook = { probe.add(it) }; store(p, q, FakeBox()).unlock() }
+        assertTrue(probe.any { it.contains("#next") })
+        for (n in probe.indices) {
+            val (plain, sealed) = disk(); val box = FakeBox(); var i = 0
+            val h: (String) -> Unit = { if (i++ == n) throw Crash() }
+            plain.hook = h; sealed.hook = h
+            try { store(plain, sealed, box).unlock() } catch (_: Crash) {}
+            plain.hook = {}; sealed.hook = {}
+            val next = store(plain, sealed, box); next.unlock()
+            assertTrue("crash at step $n (${probe[n]}): the code reads back", next.get("sync_code") == code)
             assertNoSecretOnDisk(plain, sealed)
         }
     }
@@ -157,7 +219,7 @@ class SecretsTest {
     @Test fun bothCopiesTheVerifiedEnvelopeWinsAndThePlainCopyGoes() {
         val box = FakeBox(); val sealed = MapKv("sealed")
         sealed.m["sync_code"] = SecretStore.envelope(box.seal(code.toByteArray()))
-        val plain = MapKv("plain", linkedMapOf("sync_code" to "ATLS-AAAA-BBBB-CCCC-DDDD-EEEE"))   // a different plain copy
+        val plain = MapKv("plain", linkedMapOf("sync_code" to "ATLS-AAAA-BBBB-CCCC-DDDD-EEEE"))   // 0.12.0's older copy
         val before = sealed.m["sync_code"]
         val s = store(plain, sealed, box); s.unlock()
         assertTrue("the envelope's value is used", s.get("sync_code") == code)
@@ -165,21 +227,27 @@ class SecretsTest {
         assertEquals(before, sealed.m["sync_code"])
     }
 
-    @Test fun bothCopiesAnEnvelopeThatWontOpenLosesToThePlainCopy() {
+    @Test fun bothCopiesAnEnvelopeThatWontOpenThisRunIsNeitherOverwrittenNorReplacedByTheOlderCopy() {
+        // review R3: the plain copy 0.12.0 left may be older than the envelope; a passing open error must not let it win
         val box = FakeBox(); val sealed = MapKv("sealed")
-        sealed.m["sync_code"] = SecretStore.envelope(box.seal("ATLS-OLD0-OLD0-OLD0-OLD0-OLD0".toByteArray()))
-        box.wipeKey()                                            // that envelope can't be opened any more
-        val plain = MapKv("plain", linkedMapOf("sync_code" to code))
+        sealed.m["sync_code"] = SecretStore.envelope(box.seal("ATLS-NEW1-NEW1-NEW1-NEW1-NEW1".toByteArray()))
+        val plain = MapKv("plain", linkedMapOf("sync_code" to "ATLS-OLD1-OLD1-OLD1-OLD1-OLD1"))
+        val env = sealed.m["sync_code"]
+        box.openFails = true
         val s = store(plain, sealed, box); s.unlock()
-        assertTrue(s.get("sync_code") == code)
-        assertFalse(s.unreadable("sync_code"))
+        assertNull("neither copy is used this run", s.get("sync_code"))
+        assertTrue(s.unreadable("sync_code"))
+        assertEquals("the envelope is untouched", env, sealed.m["sync_code"])
+        assertTrue("the plain copy is untouched", plain.m["sync_code"] == "ATLS-OLD1-OLD1-OLD1-OLD1-OLD1")
+        box.openFails = false
+        val next = store(plain, sealed, box); next.unlock()
+        assertTrue("the newer envelope wins once it opens", next.get("sync_code") == "ATLS-NEW1-NEW1-NEW1-NEW1-NEW1")
         assertFalse(plain.m.containsKey("sync_code"))
-        assertTrue("moved afresh under the current key", String(box.open(SecretStore.bytes(sealed.m["sync_code"]!!))) == code)
     }
 
     // ------------------------------------------------------------------ the Keystore unavailable
 
-    @Test fun keystoreRefusesThePlainCopyIsKeptAndFlaggedThenMovedAtTheNextStart() {
+    @Test fun keystoreRefusesThePlainCopyIsKeptWhereItIsAndFlaggedThenMovedAtTheNextStart() {
         val plain = oldPhone(); val sealed = MapKv("sealed"); val box = FakeBox().apply { sealFails = true }
         val s = store(plain, sealed, box); s.unlock()
         for ((k, v) in secrets) assertTrue("$k still works", s.get(k) == v)
@@ -187,7 +255,6 @@ class SecretsTest {
         assertTrue(sealed.m.isEmpty())
         assertNotNull(s.problem)
         assertEquals(secrets.keys, s.plainNames())
-        // the next start, with the Keystore working again
         box.sealFails = false
         val next = store(plain, sealed, box); next.unlock()
         assertNull(next.problem)
@@ -195,23 +262,24 @@ class SecretsTest {
         for ((k, v) in secrets) assertTrue(next.get(k) == v)
     }
 
-    @Test fun aWriteTheKeystoreRefusesStaysInPlainTextAndTheOlderEnvelopeGoes() {
+    @Test fun aWriteTheKeystoreRefusesReplacesItsEnvelopeInOneWriteAndIsSealedAtTheNextStart() {
         val plain = oldPhone(); val sealed = MapKv("sealed"); val box = FakeBox()
         val s = store(plain, sealed, box); s.unlock()
         box.sealFails = true
         val newer = "ATLS-NEW0-NEW0-NEW0-NEW0-NEW0"
         s.put("sync_code", newer)
         assertTrue(s.get("sync_code") == newer)
-        assertTrue(plain.m["sync_code"] == newer)
-        assertFalse("an older envelope must not win at the next start", sealed.m.containsKey("sync_code"))
+        assertTrue("kept in plain text in place of the envelope", sealed.m["sync_code"] == SecretStore.RAW + newer)
+        assertFalse(plain.m.containsKey("sync_code"))
         assertNotNull(s.problem)
         box.sealFails = false
         val next = store(plain, sealed, box); next.unlock()
         assertTrue(next.get("sync_code") == newer)
-        assertFalse(plain.m.containsKey("sync_code"))
+        assertNull(next.problem)
+        assertNoSecretOnDisk(plain, sealed)
     }
 
-    @Test fun aCheckThatFailsKeepsThePlainCopyAndPutsTheOldEnvelopeBack() {
+    @Test fun aCheckThatFailsKeepsThePlainCopyAndTakesItsEnvelopeBack() {
         val box = FakeBox()
         // a file that, once written, reads back another value than the one written (a damaged write)
         val sealed = object : MapKv("sealed") {
@@ -231,15 +299,13 @@ class SecretsTest {
         val plain = oldPhone(); val sealed = MapKv("sealed"); val box = FakeBox()
         store(plain, sealed, box).unlock()
         val kept = LinkedHashMap(sealed.m)
-        box.wipeKey()                                            // the OS wiped the Keystore key
+        box.keys.wipe()                                          // the OS wiped the Keystore key
         val s = store(plain, sealed, box); s.unlock()
         for (k in secrets.keys) { assertNull("$k reads as missing", s.get(k)); assertTrue(s.unreadable(k)) }
         assertEquals("nothing was deleted", kept, sealed.m)
-        // another secret written meanwhile leaves the unreadable ones alone
-        s.put("keys_groq", "[]")
+        s.put("keys_groq", "[]")                                  // another secret written meanwhile leaves them alone
         for (k in secrets.keys) assertEquals(kept[k], sealed.m[k])
-        // the user adds the key again: that one envelope is replaced, the rest stay kept
-        s.put("keys_gemini", pool)
+        s.put("keys_gemini", pool)                                // the user adds the key again: that one is replaced
         assertFalse(s.unreadable("keys_gemini"))
         assertNotEquals(kept["keys_gemini"], sealed.m["keys_gemini"])
         assertEquals(kept["sync_code"], sealed.m["sync_code"])
@@ -252,9 +318,45 @@ class SecretsTest {
         box.openFails = true
         val s = store(plain, sealed, box); s.unlock()
         assertTrue(s.unreadable("sync_code"))
-        box.openFails = false                                    // the Keystore is fine again by the next start
+        box.openFails = false
         val next = store(plain, sealed, box); next.unlock()
         for ((k, v) in secrets) assertTrue("$k survived the passing error", next.get(k) == v)
+    }
+
+    // ------------------------------------------------------------------ the Keystore key itself (review R1)
+
+    @Test fun aKeystoreThatWronglySaysNoKeyNeverGetsTheOldKeyReplaced() {
+        val keys = FakeKeys(); val box = FakeBox(keys)
+        val plain = oldPhone(); val sealed = MapKv("sealed")
+        store(plain, sealed, box).unlock()
+        val first = keys.store.keys.single(); val firstKey = keys.store[first]
+        // a passing keystore2 error: the key "isn't there", and the first write of the run has to seal
+        keys.lying = true
+        val s = store(plain, sealed, box); s.unlock()
+        s.put("keys_openai", pool)
+        assertTrue("the old key is still there, unchanged", keys.store[first] === firstKey)
+        assertEquals("the write sealed under a new alias, never the old one", 2, keys.store.size)
+        // the error passes: old and new envelopes both open
+        keys.lying = false
+        val next = store(plain, sealed, box); next.unlock()
+        for ((k, v) in secrets) assertTrue("$k opens after the error", next.get(k) == v)
+        assertTrue(next.get("keys_openai") == pool)
+        assertTrue(next.unreadableNames().isEmpty())
+    }
+
+    @Test fun aKeystoreThatThrowsMakesNoKeyAndKeepsTheValueInPlainText() {
+        val keys = FakeKeys(); val box = FakeBox(keys)
+        val plain = oldPhone(); val sealed = MapKv("sealed")
+        store(plain, sealed, box).unlock()
+        keys.failing = true
+        val s = store(plain, sealed, box); s.unlock()
+        s.put("sync_code", "ATLS-NEW0-NEW0-NEW0-NEW0-NEW0")
+        assertEquals("no key is made during an error", 1, keys.store.size)
+        assertTrue(sealed.m["sync_code"] == SecretStore.RAW + "ATLS-NEW0-NEW0-NEW0-NEW0-NEW0")
+        keys.failing = false
+        val next = store(plain, sealed, box); next.unlock()
+        assertTrue(next.get("sync_code") == "ATLS-NEW0-NEW0-NEW0-NEW0-NEW0")
+        assertTrue(next.get("keys_gemini") == pool)
     }
 
     @Test fun shareMyAiKeysNeverReadsKeysItCouldntUnlockAsRemoved() {
@@ -290,7 +392,7 @@ class SecretsTest {
         assertTrue("readable at once, before the writer runs", s.get("sync_code") == code)
         assertEquals(1, queue.size)                              // two quick writes of one name: one job
         while (queue.isNotEmpty()) queue.removeFirst().run()
-        assertTrue(String(box.open(SecretStore.bytes(sealed.m["sync_code"]!!))) == code)
+        assertTrue(opens(box, sealed.m["sync_code"]) == code)
         s.remove("sync_code"); while (queue.isNotEmpty()) queue.removeFirst().run()
         assertFalse(sealed.m.containsKey("sync_code") || plain.m.containsKey("sync_code"))
     }
@@ -299,19 +401,17 @@ class SecretsTest {
 
     @Test fun noSecretInAnyLogLineProblemOrError() {
         val box = FakeBox().apply { leakyErrors = true }
-        // every path that logs or explains: a clean move, a refusal, a write refused, an envelope that won't open
         val plain = oldPhone(); val sealed = MapKv("sealed")
-        store(plain, sealed, box).unlock()
+        store(plain, sealed, box).unlock()                       // a clean move
         box.sealFails = true
-        val p2 = oldPhone(); val s2 = store(p2, MapKv("sealed2"), box); s2.unlock()
-        s2.put("keys_openai", pool)
+        val p2 = oldPhone(); val s2 = store(p2, MapKv("sealed2"), box); s2.unlock()   // the Keystore refusing the move
+        s2.put("keys_openai", pool)                              // and a write
         box.sealFails = false; box.openFails = true
-        val s3 = store(plain, sealed, box); s3.unlock()
+        val s3 = store(plain, sealed, box); s3.unlock()          // envelopes that won't open
         assertTrue(logs.isNotEmpty())
         for (line in logs) assertNoSecretIn("a log line", line)
         assertNoSecretIn("the problem shown in Me", s2.problem)
         for (n in s3.unreadableNames()) assertNoSecretIn("an unreadable name", n)
-        // the reasons come from exception class names, never their messages
         assertEquals("IllegalStateException", SecretStore.why(IllegalStateException("refused " + code)))
         try { SecretStore.bytes(code); fail() } catch (e: IllegalArgumentException) { assertNoSecretIn("an error message", e.message) }
     }

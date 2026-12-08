@@ -163,8 +163,9 @@ object Providers {
             // the one key saved before the pool existed: folded into the pool, then its own copy goes. (A service with
             // no keys at all saves nothing: each saved pool is one more envelope for the Keystore to open at start.)
             legacyNames(id).firstNotNullOfOrNull { Secrets.get(ctx, it)?.trim()?.takeIf { k -> k.isNotEmpty() } }?.let { list.add(KeyEntry(it)); saveKeys(ctx, id, list) }
-            legacyNames(id).forEach { if (Secrets.get(ctx, it) != null) Secrets.remove(ctx, it) }
         }
+        // the pool is what counts: a pre-pool copy is never read again, so it goes (even of a key since removed from the pool)
+        if (raw != null || list.isNotEmpty()) legacyNames(id).forEach { if (Secrets.get(ctx, it) != null) Secrets.remove(ctx, it) }
         return list
     }
     @Synchronized private fun saveKeys(ctx: Context, id: String, list: List<KeyEntry>) {
