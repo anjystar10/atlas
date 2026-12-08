@@ -183,7 +183,8 @@ Version numbers are a guess, and a milestone can ship several releases.
 Small fixes that make every later number trustworthy.
 
 - [x] Pushes that only change docs no longer rebuild the app (with this roadmap, 2026-12-08).
-- [ ] Pin cargo-ndk to NDK 29. CI quietly builds the core with r27d today.
+- [ ] Pin cargo-ndk to NDK 29. CI quietly builds the core with r27d today. (Built on `m1-secrets` for 0.12.1: the
+  build log's "Atlas NDK:" line names the NDK. Ticked when 0.12.1 ships.)
 - [ ] A **Health** page in Me → About on both devices. It shows:
   - whether the Rust core is on;
   - calls and fallbacks since start;
@@ -216,7 +217,8 @@ milestone sits on the store: memory search, the bots' work logs and the shared f
 - [ ] **AI keys and the sync code get encrypted on both devices.** On the phone they go into the Android Keystore,
   where email, exchange and connection secrets already are. On the PC, Windows DPAPI protects them, as it already does
   for email and trading. After this, nothing secret stays on disk in plain text. The old plain copies are erased only
-  after each move is verified. This ships first, as its own patch, ahead of the rest of M1.
+  after each move is verified. This ships first, as its own patch, ahead of the rest of M1. (Built on `m1-secrets` as
+  0.12.1: `docs/process/M1-SECRETS-REPORT.md`. Ticked when it ships.)
 - [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.

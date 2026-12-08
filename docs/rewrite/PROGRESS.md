@@ -129,3 +129,12 @@ a blank duration is unreadable rather than missing. On input the app never write
 times, non-string ids) the core answers as JavaScript does; RustCoreRulesTest notes each.
 
 The full list with evidence is in the findings file kept during the rewrite.
+
+## Phase 2 (roadmap M1): store, sync and secrets (in progress)
+
+- **First patch, 0.12.1: AI keys and the sync code encrypted at rest on both devices** (branch `m1-secrets`; brief
+  `docs/process/M1-SECRETS.md`, report `docs/process/M1-SECRETS-REPORT.md`). It isn't Rust, by design: the Android
+  Keystore and Windows DPAPI are platform APIs, so this is platform glue (`📱 Secrets.kt` + `SecretStore.kt`,
+  `💻 secrets.js` in the main process). The Rust core never sees a Keystore key. When `atlas-core` (the SQLite store)
+  arrives, it takes secrets through this glue rather than storing them itself. Also M0's NDK pin: the core is always
+  built with NDK 29.0.13113456.

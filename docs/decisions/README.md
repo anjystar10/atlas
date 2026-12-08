@@ -5,6 +5,67 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2026-12-08 · AI keys and the sync code encrypted at rest on both devices (0.12.1, roadmap M1's first patch)
+
+- **Decision:** every secret Atlas keeps on disk is encrypted. On the phone each one is its own AES-256-GCM envelope
+  (`enc1:` + base64(IV ‖ ciphertext ‖ tag)) in `shared_prefs/atlas_secrets.xml`, sealed with a non-exportable Android
+  Keystore key (`Secrets.kt`, `SecretStore.kt`). On the PC each one is a Windows-encrypted value (`safeStorage`, which
+  is DPAPI) in `secrets.json`, owned by the main process (`desktop/secrets.js`). The page still reads and writes one
+  `prefs.json`; the main process splits the secrets out on the way in and puts them back on the way out.
+- **The audit** (what was found at rest before this patch, and what changed; the full table is in
+  `docs/process/M1-SECRETS-REPORT.md`):
+  - plain text before, encrypted now: the AI key pools, including ElevenLabs' (`keys_<id>` / `prefs.keys`); the sync
+    code, which is also the Device Link code; Share My AI Keys' bookkeeping (`keyshare_meta`, `keyshare_inbox` /
+    `keyshareMeta`, `keyshareInbox`), whose `added` and `seen` lists hold raw keys; and the phone's pre-pool single keys
+    (`key_<id>`, `gemini_key`);
+  - a piece of a key in plain text: remembered voices were named by the key's last 6 characters, and a phone log line
+    printed a key's last 4. Both now use a fingerprint, `keyTag` (SHA-256, 12 hex characters);
+  - already encrypted, unchanged: email, connections, trading, the vault;
+  - no secrets: `sync-state.json`, `sync-gone.json` (fingerprints, positions, ciphertext rows), state, chat, bot files
+    and logs (the model never sees a key), and the hotword crash note;
+  - in memory only, never on disk: the PC voice server's per-run token.
+- **Why per value, not one blob:** a passing Keystore error then only ever hides one value, and the user replacing one
+  key never destroys the others. One blob would cost one Keystore call at start instead of N, but adding one key after
+  such an error would replace every other secret too.
+- **Crash-safe moves:** encrypt; write; read back and decrypt; compare; only then delete the plain copy. "Verified"
+  means the envelope opens: GCM's tag proves it is exactly what was sealed. Both copies found: the encrypted side wins,
+  since it is always the newer. If it won't open this run, neither copy is used or touched (0.12.0's plain copy may be
+  older), and the next start tries again (review R3).
+- **When encryption is refused:**
+  - At the move, the value stays in plain text where it was. Atlas works as before, says why in Me → Brain, and tries
+    again at the next start.
+  - At a later write, the value is kept in the secrets file itself, in place of its envelope, in one atomic write (phone
+    `raw1:` + the value; PC `raw:` + base64, the brief's `enc:`/`raw:` convention). A crash can then never leave an
+    older envelope that wins (review R2, R6).
+  - Considered: writing the plain copy back to the old file. Rejected: that takes two files, so there's a window where
+    the older envelope wins.
+- **The Keystore key (review R1):** a key is only ever made under a brand-new alias (`atlas_secrets_k<time>_<random>`).
+  Keys are looked up with `getKey`, which is truthful about absence; on keystore2, `getEntry` and `containsAlias`
+  answer "absent" on any error. A Keystore that wrongly reports no key can then only add a second key, never replace
+  the one the envelopes need. Opening tries every key, newest first.
+- **Unreadable values:**
+  - Read as missing, reported plainly, and kept until that value is written again.
+  - Share My AI Keys never observes a pool it couldn't unlock: it only looks empty, and observing it would mark every key
+    removed and delete them on the other device too.
+  - A share from the other device may fill such a pool ("share it from your other device").
+  - Share My AI Keys' own bookkeeping counts as rebuildable: if it can't be unlocked it starts afresh, which can only add
+    keys, never remove them.
+- **Also decided:**
+  - The phone excludes `atlas_secrets.xml` from cloud backup and device-to-device transfer: sealed with this phone's
+    Keystore key, a copy could never be opened elsewhere.
+  - The move deletes, instead of sealing, an empty pool and a pre-pool key whose pool exists (review R4, R5).
+  - The PC unlocks at app `ready`, before the window exists, so the page never sees a half-loaded state.
+- **Considered and not taken:**
+  - Jetpack's EncryptedSharedPreferences: deprecated, a new Maven dependency, and its own master-key handling.
+  - A Keystore-wrapped data key (one Keystore call per start): it keeps an exportable key in memory, and the brief asks
+    for values sealed directly by a non-exportable key. Measured instead (the report).
+- **Cost:**
+  - Rolling back to 0.12.0 finds no plain keys or code. The user adds them again, or shares them from the other device.
+    No plain copy is kept "for rollback".
+  - Each cold start pays one Keystore open per kept secret, measured on the emulator.
+  - The PC's crash-safety rests on atomic file renames and DPAPI; Windows wasn't run here (the node tests stand
+    `safeStorage` in).
+
 ### 2026-12-08 · A roadmap that steers the work ([ROADMAP.md](../ROADMAP.md))
 
 - **Decision:** one file holds the plan from 0.12.0 to the final Atlas:

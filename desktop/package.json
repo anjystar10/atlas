@@ -1,7 +1,7 @@
 {
   "name": "atlas-desktop",
   "productName": "Atlas",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Atlas, King Anjy's personal AI assistant, on Windows. Synced with Atlas on the phone.",
   "main": "main.js",
   "author": "King Anjy",
@@ -33,11 +33,67 @@
     "appId": "com.anjy.atlas.desktop",
     "productName": "Atlas",
     "artifactName": "Atlas-Setup.${ext}",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "secrets.js", "attach.js", "preload.js", "pc.js", "botbrowser.js", "botfiles.js", "sheets.js", "device.js", "vault.js", "mcp.js", "trading.js", "tradecore.js", "traderules.js", "brokers.js", "remote.js", "projects.js", "projectrules.js", "mail.js", "mailtext.js", "selfhost.js", "atlasvoice.js", "voice-server/**/*", "renderer/**/*", "build/icon.png", "!node_modules/@modelcontextprotocol/sdk/dist/esm/**", "!**/*.map", "!**/*.d.ts"],
-    "extraResources": [{ "from": "../CHANGELOG.json", "to": "CHANGELOG.json" }],
-    "asarUnpack": ["voice-server/**/*"],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "Atlas", "runAfterFinish": true }
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "secrets.js",
+      "attach.js",
+      "preload.js",
+      "pc.js",
+      "botbrowser.js",
+      "botfiles.js",
+      "sheets.js",
+      "device.js",
+      "vault.js",
+      "mcp.js",
+      "trading.js",
+      "tradecore.js",
+      "traderules.js",
+      "brokers.js",
+      "remote.js",
+      "projects.js",
+      "projectrules.js",
+      "mail.js",
+      "mailtext.js",
+      "selfhost.js",
+      "atlasvoice.js",
+      "voice-server/**/*",
+      "renderer/**/*",
+      "build/icon.png",
+      "!node_modules/@modelcontextprotocol/sdk/dist/esm/**",
+      "!**/*.map",
+      "!**/*.d.ts"
+    ],
+    "extraResources": [
+      {
+        "from": "../CHANGELOG.json",
+        "to": "CHANGELOG.json"
+      }
+    ],
+    "asarUnpack": [
+      "voice-server/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Atlas",
+      "runAfterFinish": true
+    }
   }
 }

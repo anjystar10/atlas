@@ -2,6 +2,24 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+   "version": "0.12.1",
+   "versionCode": 30,
+   "date": "2026-12-08",
+   "released": false,
+   "notes": [
+    "Your AI keys and your sync code are now encrypted on both devices. On the phone they're locked with a key kept in Android's secure Keystore; on the PC, Windows encrypts them for your account (the way it already did for email and trading). Nothing secret is left in plain text in Atlas's files any more",
+    "The move happens by itself the first time Atlas starts, and the plain copies are deleted only after each encrypted copy has been checked. Your keys, your link to the other device and Share My AI Keys keep working exactly as before",
+    "If Atlas ever can't unlock a saved key (say after a phone reset), Me → Brain tells you plainly: add the key again, or share it from your other device",
+    "If you go back to an older version (0.12.0 or before), it won't find your keys or your link code: add them again, or share them from your other device",
+    "Under the hood: the phone's Rust core is now always built with the pinned Android NDK (version 29)"
+   ],
+   "abilities": [
+    "You now keep the user's AI keys and sync code encrypted on both devices (phone: the Android Keystore; PC: Windows encryption for their account); if they ask whether their keys are safe on the device, say so plainly",
+    "If Me → Brain says you couldn't unlock a saved key, the fix is to add the key again, or to turn on Share My AI Keys on both devices so the other device sends it; nothing else is needed",
+    "If the user goes back to 0.12.0 or earlier, that version can't read the encrypted keys or link code: they add the keys again (or share them from the other device with Share My AI Keys) and enter the link code again. That's the accepted cost of not keeping secrets in plain text; explain it if they ask why their keys are gone after going back"
+   ]
+  },
+  {
    "version": "0.12.0",
    "versionCode": 29,
    "date": "2026-12-02",
