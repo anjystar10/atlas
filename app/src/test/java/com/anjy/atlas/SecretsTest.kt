@@ -416,6 +416,23 @@ class SecretsTest {
         try { SecretStore.bytes(code); fail() } catch (e: IllegalArgumentException) { assertNoSecretIn("an error message", e.message) }
     }
 
+    @Test fun rememberedVoicesAreNamedByAFingerprintNeverByTheKeysLastCharacters() {
+        val gem = "TEST-CANARY-KEY-voice-3c9e51a0d7b2"; val el = "TEST-CANARY-KEY-eleven-8d2b71f04c6a"
+        val tag = Speech.VoiceCache.keyTag(gem)
+        assertEquals("a787ee0ae709", tag)                         // the same fingerprint the PC's speech.js makes
+        val before = linkedMapOf(
+            "atlas_voice_designed@a0d7b2" to "v3-1|a0d7b2|voice_x|1000",   // a key still in the pool: renamed
+            "atlas_voice_library@zz9zz9" to "v3-1|zz9zz9|-|1000",         // a key that's gone: deleted
+            "eleven_voice" to "f04c6a|voice_e")
+        val edits = Speech.VoiceCache.retag(before, listOf(gem), listOf(el))
+        val after = LinkedHashMap(before); edits.forEach { (k, v) -> if (v == null) after.remove(k) else after[k] = v }
+        assertEquals("v3-1|$tag|voice_x|1000", after["atlas_voice_designed@$tag"])
+        assertEquals(Speech.VoiceCache.keyTag(el) + "|voice_e", after["eleven_voice"])
+        assertEquals(2, after.size)
+        for ((k, v) in after) for (tail in listOf("a0d7b2", "f04c6a", "zz9zz9")) assertFalse("a key's last characters stay in $k", (k + v).contains(tail))
+        assertTrue("a second run changes nothing", Speech.VoiceCache.retag(after, listOf(gem), listOf(el)).isEmpty())
+    }
+
     @Test fun onlySecretNamesAreSecret() {
         for (n in listOf("sync_code", "keys_gemini", "keys_c_lx2", "keys_elevenlabs", "key_openai", "gemini_key", "keyshare_meta", "keyshare_inbox"))
             assertTrue(n, Secrets.isSecret(n))

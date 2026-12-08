@@ -471,6 +471,39 @@ object Speech {
         sealed class Hit { data class Use(val id: String) : Hit(); object Refused : Hit(); object Miss : Hit() }
         fun rev(design: String, model: String) = REV + "-" + Integer.toHexString((design + "|" + model).hashCode())
         fun entry(rev: String, keyTag: String, id: String?, now: Long) = "$rev|$keyTag|${id ?: "-"}|$now"
+
+        /**
+         * Which key a remembered voice belongs to: 12 hex characters of SHA-256("atlas-voice:" + key), never any of the
+         * key's own characters. (Until 0.12.1 it was the key's last 6 characters, a piece of a secret in plain text; the
+         * same rule as voiceKeyTag in the PC's speech.js.)
+         */
+        fun keyTag(key: String): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("atlas-voice:$key".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }.take(12)
+
+        /**
+         * The settings to change so every remembered voice saved before 0.12.1 (named by its key's last 6 characters) is
+         * named by [keyTag] instead: setting name → new value, or null to delete it. [saved]: the voice settings as they
+         * are; [gemini] and [eleven]: the keys in those pools. An entry whose key is gone, or in a form that can't be
+         * read, is deleted (it could never match again). Running it again changes nothing.
+         */
+        fun retag(saved: Map<String, String>, gemini: List<String>, eleven: List<String>): Map<String, String?> {
+            val out = LinkedHashMap<String, String?>()
+            val old = Regex("^(atlas_voice_(?:designed|library))@(.{6})$")
+            for ((name, value) in saved) {
+                val m = old.matchEntire(name) ?: continue
+                out[name] = null
+                val tail = m.groupValues[2]
+                val key = gemini.firstOrNull { it.length > 6 && it.takeLast(6) == tail } ?: continue
+                val p = value.split("|")
+                val renamed = "${m.groupValues[1]}@${keyTag(key)}"
+                if (p.size == 4 && p[1] == tail && renamed !in saved) out[renamed] = listOf(p[0], keyTag(key), p[2], p[3]).joinToString("|")
+            }
+            saved["eleven_voice"]?.split("|", limit = 2)?.takeIf { it.size == 2 && it[0].length == 6 }?.let { (tail, id) ->
+                val key = eleven.firstOrNull { it.length > 6 && it.takeLast(6) == tail }
+                out["eleven_voice"] = if (key != null) "${keyTag(key)}|$id" else ""
+            }
+            return out
+        }
         fun read(saved: String?, rev: String, keyTag: String, now: Long): Hit {
             val p = saved?.split("|") ?: return Hit.Miss
             if (p.size != 4 || p[0] != rev || p[1] != keyTag) return Hit.Miss       // old format, older voice, another key

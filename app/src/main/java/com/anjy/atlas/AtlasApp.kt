@@ -16,7 +16,10 @@ class AtlasApp : Application() {
         try { Themes.load(this) } catch (_: Throwable) { }
         Thread({ RustCore.warmUp() }, "atlas-core-load").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }.start()
         if (Application.getProcessName() == packageName) {
-            Thread({ try { Secrets.warmUp(this) } catch (_: Throwable) { } }, "atlas-secrets-unlock").apply { isDaemon = true }.start()
+            Thread({
+                try { Secrets.warmUp(this) } catch (_: Throwable) { }
+                try { Voice.retagCaches(this) } catch (_: Throwable) { }   // remembered voices named by a key's fingerprint, not its last characters
+            }, "atlas-secrets-unlock").apply { isDaemon = true }.start()
         }
     }
 }

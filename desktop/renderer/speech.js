@@ -191,6 +191,36 @@ export const VOICE_RETRY_MS = 6 * 60 * 60_000;
 function javaHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0; return h; }
 export const voiceRev = (design, model) => VOICE_REV + '-' + (javaHash(design + '|' + model) >>> 0).toString(16);
 export const voiceEntry = (rev, keyTag, id, now) => `${rev}|${keyTag}|${id || '-'}|${now}`;
+/**
+ * Which key a remembered voice belongs to: 12 hex characters of SHA-256("atlas-voice:" + key), never any of the key's
+ * own characters. (Until 0.12.1 it was the key's last 6 characters, a piece of a secret in plain text in prefs.json;
+ * the same rule as Speech.VoiceCache.keyTag on the phone.)
+ */
+export async function voiceKeyTag(key) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('atlas-voice:' + key)));
+  return [...d].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+}
+/**
+ * The prefs to change so every voice remembered before 0.12.1 (named by its key's last 6 characters) is named by
+ * voiceKeyTag instead: { name: new value | null to delete }. [prefs]: this PC's prefs; [gemini], [eleven]: the keys in
+ * those pools. An entry whose key is gone, or in a form that can't be read, is deleted. Running it again changes nothing.
+ */
+export async function retagVoices(prefs, gemini, eleven) {
+  const out = {};
+  for (const [name, value] of Object.entries(prefs || {})) {
+    const m = /^atlasVoiceDesigned@(.{6})$/.exec(name); if (!m) continue;
+    out[name] = null;
+    const key = gemini.find((k) => k.length > 6 && k.slice(-6) === m[1]); if (!key) continue;
+    const p = String(value).split('|'), tag = await voiceKeyTag(key), renamed = 'atlasVoiceDesigned@' + tag;
+    if (p.length === 4 && p[1] === m[1] && !(renamed in prefs)) out[renamed] = [p[0], tag, p[2], p[3]].join('|');
+  }
+  const ev = typeof (prefs || {}).elevenVoice === 'string' ? prefs.elevenVoice.split('|') : null;
+  if (ev && ev.length >= 2 && ev[0].length === 6) {
+    const key = eleven.find((k) => k.length > 6 && k.slice(-6) === ev[0]);
+    out.elevenVoice = key ? (await voiceKeyTag(key)) + '|' + ev.slice(1).join('|') : '';
+  }
+  return out;
+}
 /** { use: id } | { refused: true } | { miss: true } */
 export function voiceRead(saved, rev, keyTag, now) {
   const p = typeof saved === 'string' ? saved.split('|') : null;

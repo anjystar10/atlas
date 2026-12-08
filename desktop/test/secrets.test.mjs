@@ -332,3 +332,21 @@ test('no secret in any log line, status or error, even when safeStorage quotes d
   assert.equal(why(new Error('refused ' + KEY)), 'Error');
   try { s3.writePrefs('{' + KEY); } catch (e) { assertNoSecret('an error message', e.message); }
 });
+
+// ------------------------------------------------------------------ no piece of a key in the settings either
+
+test("remembered voices are named by a key's fingerprint, never by its last characters (the same tag as the phone)", async () => {
+  globalThis.window = globalThis.window || { atlasHost: { read: async () => null, write: async () => true } };
+  const { voiceKeyTag, retagVoices } = await import('../renderer/speech.js');
+  const gem = 'TEST-CANARY-KEY-voice-3c9e51a0d7b2', el = 'TEST-CANARY-KEY-eleven-8d2b71f04c6a';
+  const tag = await voiceKeyTag(gem);
+  assert.equal(tag, 'a787ee0ae709');   // Speech.VoiceCache.keyTag on the phone gives the same
+  const before = { pcLook: 'hud', 'atlasVoiceDesigned@a0d7b2': 'v3-1|a0d7b2|voice_x|1000', 'atlasVoiceDesigned@zz9zz9': 'v3-1|zz9zz9|-|1000', elevenVoice: 'f04c6a|voice_e' };
+  const edits = await retagVoices(before, [gem], [el]);
+  const after = { ...before }; for (const [k, v] of Object.entries(edits)) { if (v === null) delete after[k]; else after[k] = v; }
+  assert.equal(after['atlasVoiceDesigned@' + tag], `v3-1|${tag}|voice_x|1000`);
+  assert.equal(after.elevenVoice, (await voiceKeyTag(el)) + '|voice_e');
+  assert.equal(Object.keys(after).length, 3);
+  for (const tail of ['a0d7b2', 'f04c6a', 'zz9zz9']) assert.ok(!JSON.stringify(after).includes(tail), "a key's last characters stay in prefs");
+  assert.equal(Object.keys(await retagVoices(after, [gem], [el])).length, 0, 'a second run changes nothing');
+});

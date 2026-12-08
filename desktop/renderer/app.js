@@ -1083,6 +1083,7 @@ brain.ui.setting = async (name, value) => {
 
 async function main() {
   await store.load();
+  voice.retagCaches().catch(() => {});   // remembered voices named by a key's fingerprint, not its last characters (0.12.1)
   await bots.init();
   await extras.init();
   // Atlas Bot v2: the ready-made bots, and the conversations with bots (each bot's own, and group chats)

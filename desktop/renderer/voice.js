@@ -4,8 +4,8 @@
 // same "AI system" finish (finish.js), else the best English voice Windows has (which plays as Windows makes it).
 import { keyFor, readyKey, byId, modelOf, keys as poolKeys } from './brain.js';
 import { applyPcm } from './finish.js';
-import { pref, setPref, db } from './store.js';
-import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote } from './speech.js';
+import { pref, setPref, savePrefs, db } from './store.js';
+import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote } from './speech.js';
 import { plainSpoken } from './plain.js';
 const host = window.atlasHost;
 
@@ -199,7 +199,7 @@ async function elevenPost(key, url, body, binary) {
 }
 /** Atlas's designed voice on this key: made the first time (design → create), then remembered with the key it belongs to. */
 async function elevenVoice(key) {
-  const tag = key.slice(-6); const saved = String(pref('elevenVoice', '') || '').split('|');
+  const tag = await voiceKeyTag(key); const saved = String(pref('elevenVoice', '') || '').split('|');   // the key's fingerprint, never a piece of it
   if (saved.length === 2 && saved[0] === tag) { if (saved[1] === '-') throw Object.assign(new Error("ElevenLabs couldn't design Atlas's voice on this key."), { code: 403 }); if (saved[1]) return saved[1]; }
   try {
     const d = await elevenPost(key, `${ELEVEN}/text-to-voice/design?output_format=mp3_22050_32`, { voice_description: ELEVEN_DESIGN, model_id: 'eleven_ttv_v3', auto_generate_text: true, seed: ELEVEN_SEED });
@@ -250,10 +250,16 @@ export function voiceId(o) {
  */
 const TTS_MODEL = 'gemini-3.8-flash-tts';
 const rev = () => voiceRev(ATLAS_DESIGN, TTS_MODEL);
-const designKey = (key) => 'atlasVoiceDesigned@' + key.slice(-6);
+const designKey = (tag) => 'atlasVoiceDesigned@' + tag;
+/** Renames voices remembered before 0.12.1 by their key's fingerprint (retagVoices): run once the prefs are loaded. */
+export async function retagCaches() {
+  const edits = await retagVoices(db.prefs, poolKeys('gemini').map((e) => e.key), poolKeys('elevenlabs').map((e) => e.key));
+  for (const [k, v] of Object.entries(edits)) { if (v === null) delete db.prefs[k]; else db.prefs[k] = v; }
+  if (Object.keys(edits).length) savePrefs();
+}
 async function designedVoice(key) {
-  const tag = key.slice(-6), now = Date.now();
-  const hit = voiceRead(pref(designKey(key), ''), rev(), tag, now);
+  const tag = await voiceKeyTag(key), now = Date.now();
+  const hit = voiceRead(pref(designKey(tag), ''), rev(), tag, now);
   if (hit.use) return hit.use;
   if (hit.refused) return null;
   const body = { store: true, voice: { model: TTS_MODEL, type: 'prompted', display_name: 'Atlas', gender: 'male', language_code: 'en-GB', prompted: { input: ATLAS_DESIGN } } };
@@ -261,11 +267,11 @@ async function designedVoice(key) {
   if (!r.ok) {
     state.engines['gemini-design'] = `Gemini voice design: ${r.status || r.error}`;
     // turned down: not again for a few hours (it used to be never again, so the voice could never change)
-    if (r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 408) setPref(designKey(key), voiceEntry(rev(), tag, null, now));
+    if (r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 408) setPref(designKey(tag), voiceEntry(rev(), tag, null, now));
     return null;
   }
   let id = null; try { id = voiceId(JSON.parse(r.text)); } catch {}
-  setPref(designKey(key), voiceEntry(rev(), tag, id, now));
+  setPref(designKey(tag), voiceEntry(rev(), tag, id, now));
   return id;
 }
 /** Gemini refused the voice itself (not the network, a busy server or a limit). */
@@ -306,7 +312,7 @@ async function geminiSpeechWith(key, text, v) {
   if (!r.ok && designed && !ttsKeyProblem(r.status)) {
     // only Gemini turning the voice down (a 4xx other than 429/408) means it's gone; a dropped connection (status 0),
     // a busy server or a used-up limit says nothing about the voice, so it's kept for next time
-    if (refusedVoice(r.status)) setPref(designKey(key), voiceEntry(rev(), key.slice(-6), null, Date.now()));
+    if (refusedVoice(r.status)) { const tag = await voiceKeyTag(key); setPref(designKey(tag), voiceEntry(rev(), tag, null, Date.now())); }
     r = await geminiCall(key, text, v.voice, style);
   }
   if (!r.ok) {
