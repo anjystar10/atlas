@@ -20,8 +20,10 @@
 //   AI Keys think keys were removed.
 // - Moving out of prefs.json is crash-safe, in this order for every secret: encrypt; write secrets.json; read it back
 //   from disk and decrypt; compare with the original; only then rewrite prefs.json without the plain copy. Both copies
-//   found: secrets.json wins (it's always newer than prefs.json's copy) and the plain copy is removed; if its envelope
-//   won't open this run, neither copy is used or touched (prefs.json's may be older) and it's tried again next start.
+//   found: the same value (a crash during the move) → the plain copy is removed; different values → the plain one is
+//   newer (only an older Atlas writes secrets to prefs.json: a rollback, then forward again), so it's sealed in place
+//   (for a key pool, the keys of both) and then removed; an envelope that won't open this run → neither copy is used or
+//   touched, and it's tried again next start.
 // - An envelope that won't open later (Windows' key for this user changed, the file damaged): that secret reads as
 //   missing, status() says so (Me → Brain tells the user), and the envelope is kept until that value is written again.
 //   A secrets.json that can't even be parsed is moved aside (secrets.unreadable-<time>.json), never deleted.
@@ -92,6 +94,13 @@ function createSecrets({ file, fs, safeStorage, log = () => {}, clock = () => Da
     return p;
   }
   const problem = () => (inPlain.size ? [...inPlain.values()][0] : null);
+  /** Two key pools (JSON text) as one: every entry of [first], then those of [second] whose key isn't in it. */
+  function unionPools(first, second) {
+    let a = [], b = []; try { a = JSON.parse(first); } catch {} try { b = JSON.parse(second); } catch {}
+    if (!Array.isArray(a)) a = []; if (!Array.isArray(b)) b = [];
+    const have = new Set(a.map((e) => e && e.key));
+    return JSON.stringify([...a, ...b.filter((e) => e && !have.has(e.key))]);
+  }
 
   /**
    * Stores [staged] (name → JSON text) in secrets.json in one write: sealed (enc:) when Windows can encrypt, else kept
@@ -121,8 +130,21 @@ function createSecrets({ file, fs, safeStorage, log = () => {}, clock = () => Da
   /** Once per run, before the window exists: open every stored value, and move any secret still in prefs.json. */
   function unlock() {
     if (unlocked) return status();
-    const t0 = clock();
     unlocked = true;
+    try { unlockSteps(); } catch (e) {
+      // never expected (every step handles its own failures), but an unlock must never stop Atlas or lose a key: any
+      // secret still in prefs.json is used as it is and stays there (as a stuck copy), and the next start tries again
+      try {
+        let p = null; try { p = JSON.parse(readText(PREFS) || 'null'); } catch {}
+        for (const [n, t] of Object.entries(secretsOf(p))) if (!mem.has(n) && !unreadable.has(n)) { mem.set(n, t); stuck.set(n, t); inPlain.set(n, `an unexpected error (${why(e)})`); }
+      } catch {}
+      try { log(`the unlock stopped early (${why(e)}); plain-text values used as they are`); } catch {}
+    }
+    return status();
+  }
+
+  function unlockSteps() {
+    const t0 = clock();
     // a prefs.json.tmp left by a write that never finished (it may hold plain-text keys from before 0.12.1)
     try { fs.unlinkSync(file(PREFS) + '.tmp'); } catch {}
     const text = readText(FILE);
@@ -148,8 +170,15 @@ function createSecrets({ file, fs, safeStorage, log = () => {}, clock = () => Da
     let prefs = null; try { prefs = ptext ? JSON.parse(ptext) : null; } catch {}
     const plain = secretsOf(prefs);
     const staged = {}, gone = [];
+    let newer = 0;
     for (const [name, t] of Object.entries(plain)) {
-      if (mem.has(name)) gone.push(name);                 // secrets.json holds it already (always newer): the plain copy goes
+      if (mem.has(name) && mem.get(name) === t) { gone.push(name); continue; }   // the same value twice (a crash during the move): the plain copy goes
+      if (mem.has(name)) {
+        // both copies, and they differ. 0.12.1 never writes a secret to prefs.json, so only an older Atlas did, after
+        // the move: the user went back to 0.12.0 (the installer keeps the data) and came forward again. Its value is
+        // the newer one (review R13), so it's sealed in place of the envelope; for a key pool, the keys of both.
+        staged[name] = name.startsWith(POOL) ? unionPools(t, mem.get(name)) : t; newer++; continue;
+      }
       else if (unreadable.has(name)) stuck.set(name, t);  // its envelope won't open this run: neither copy is used or touched
       else staged[name] = t;
     }
@@ -182,9 +211,9 @@ function createSecrets({ file, fs, safeStorage, log = () => {}, clock = () => Da
     }
     unlockMs = clock() - t0;
     log(`unlocked: ${opened} envelopes opened in ${unlockMs} ms` + (moved ? `; moved ${moved} out of plain text` : '') +
+      (newer ? `; ${newer} newer plain values from an older Atlas taken in` : '') +
       (inPlain.size ? `; ${inPlain.size} kept in plain text (${problem()})` : '') +
       (unreadable.size || damaged ? `; ${unreadable.size + (damaged ? 1 : 0)} couldn't be opened (${[...new Set([...unreadable.values(), ...(damaged ? ['damaged file'] : [])])].join(', ')})` : ''));
-    return status();
   }
   /** prefs.json for the page: as on disk, with every secret it may see put back in. */
   function readPrefs() {
@@ -192,7 +221,11 @@ function createSecrets({ file, fs, safeStorage, log = () => {}, clock = () => Da
     const ptext = readText(PREFS);
     let p = null; try { p = ptext ? JSON.parse(ptext) : null; } catch {}
     if (!p || typeof p !== 'object' || Array.isArray(p)) { if (!mem.size) return ptext; p = {}; }
-    return JSON.stringify(putInto(withoutSecrets(p), mem));
+    // a plain secret still in prefs.json that this run doesn't hold (prefs.json couldn't be read at the unlock) is
+    // shown as it is, never hidden: the page's next save moves it into secrets.json. One beside an envelope that
+    // won't open stays hidden (it may be older).
+    const extra = Object.entries(secretsOf(p)).filter(([n]) => !mem.has(n) && !unreadable.has(n));
+    return JSON.stringify(putInto(withoutSecrets(p), [...extra, ...mem]));
   }
 
   /** prefs.json from the page: the secrets go to secrets.json (encrypted when Windows can), the rest to prefs.json. */

@@ -116,6 +116,19 @@ class SecretStore(
     private fun setProblem() { problem = inPlain.values.firstOrNull() }
 
     private fun unlockNow() {
+        try { unlockSteps() } catch (e: Exception) {
+            // never expected (every step handles its own failures), but an unlock must never crash Atlas or lose a key:
+            // whatever 0.12.0 left in plain text is used as it is, nothing more is deleted, and the next start tries again
+            for ((name, value) in try { plain.all() } catch (_: Exception) { emptyMap() }) if (isSecret(name) && name !in cache) {
+                cache[name] = value; unreadable.remove(name); inPlain[name] = "an unexpected error (${why(e)})"
+            }
+            setProblem()
+            unlocked = true
+            log("the unlock stopped early (${why(e)}); plain-text values used as they are")
+        }
+    }
+
+    private fun unlockSteps() {
         val t0 = clockNs()
         // 0. a "#next" left by a sealing a crash interrupted: its value is still in "<name>" as raw1, so it's done again
         for (n in sealed.all().keys) if (n.endsWith(NEXT)) sealed.remove(n)

@@ -146,20 +146,36 @@ test('a crash before or after any write of the move leaves a working copy, and t
 
 // ------------------------------------------------------------------ both copies present
 
-test('both copies: the envelope that opens wins and the plain copy goes', () => {
-  const t = setup(), ss = fakeSafeStorage();
-  t.make(ss).unlock();
-  // an older Atlas (a rollback) wrote another code in plain text beside the envelope
-  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), syncCode: 'ATLS-AAAA-BBBB-CCCC-DDDD-EEEE' }));
+test('both copies, the same value (a crash during the move): the envelope is kept and the plain copy goes', () => {
+  const t = setup(), ss = fakeSafeStorage(); t.make(ss).unlock();
+  const env = JSON.parse(t.disk('secrets.json')).values.syncCode;
+  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), syncCode: CODE }));
   const s = t.make(ss); s.unlock();
-  assert.ok(JSON.parse(s.readPrefs()).syncCode === CODE, 'the envelope wins');
+  assert.ok(JSON.parse(s.readPrefs()).syncCode === CODE);
   assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'the plain copy goes');
+  assert.ok(JSON.parse(t.disk('secrets.json')).values.syncCode === env, 'the envelope is untouched');
 });
 
-test("both copies: an envelope that won't open this run is neither overwritten nor replaced by the (maybe older) plain copy", () => {
-  // review R3: prefs.json's copy is always older than secrets.json's; a passing open error must not let it win
+test('rollback then forward: what 0.12.0 wrote after the move is newer and wins; a pool keeps the keys of both (review R13)', () => {
   const t = setup(), ss = fakeSafeStorage(); t.make(ss).unlock();
-  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), syncCode: 'ATLS-OLD1-OLD1-OLD1-OLD1-OLD1' }));
+  // the user went back to 0.12.0 (the installer keeps the data), added a key and linked with a new code there
+  const NEWKEY = 'TEST-CANARY-KEY-rollback-3fd1', NEWCODE = 'ATLS-NEW0-NEW0-NEW0-NEW0-NEW0';
+  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), keys: { gemini: [entry(NEWKEY)] }, syncCode: NEWCODE }));
+  const s = t.make(ss); s.unlock();
+  const view = JSON.parse(s.readPrefs());
+  assert.ok(view.syncCode === NEWCODE, 'the newer code wins: the PC stays on the link the user made last');
+  same(view.keys.gemini.map((e) => e.key), [NEWKEY, KEY], 'the pool keeps the new key and the old one');
+  assert.ok(view.keys.groq[0].key === KEY2, 'untouched pools stay');
+  assertNoSecret('prefs.json', t.disk('prefs.json'));
+  assert.ok(!t.disk('prefs.json').includes(NEWKEY) && !t.disk('prefs.json').includes(NEWCODE));
+  const next = t.make(ss); next.unlock();
+  assert.ok(JSON.parse(next.readPrefs()).syncCode === NEWCODE, 'sealed: it survives a restart');
+});
+
+test("both copies: an envelope that won't open this run is neither overwritten nor replaced by the plain copy", () => {
+  // review R3: with the envelope unreadable, there's no telling which copy is newer, so neither is used or touched
+  const t = setup(), ss = fakeSafeStorage(); t.make(ss).unlock();
+  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), syncCode: CODE }));   // a crash during the move left it
   const env = JSON.parse(t.disk('secrets.json')).values.syncCode;
   ss.failDecrypt = true;
   const s = t.make(ss), st = s.unlock();
@@ -167,10 +183,10 @@ test("both copies: an envelope that won't open this run is neither overwritten n
   assert.ok(JSON.parse(s.readPrefs()).syncCode === undefined, 'neither copy is used this run');
   s.writePrefs(JSON.stringify({ ...JSON.parse(s.readPrefs()), pcLook: 'classic' }));   // the page saves something else
   assert.ok(JSON.parse(t.disk('secrets.json')).values.syncCode === env, 'the envelope is untouched');
-  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === 'ATLS-OLD1-OLD1-OLD1-OLD1-OLD1', 'the plain copy is untouched');
+  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === CODE, 'the plain copy is untouched');
   ss.failDecrypt = false;
   const next = t.make(ss); next.unlock();
-  assert.ok(JSON.parse(next.readPrefs()).syncCode === CODE, 'the newer envelope wins once it opens');
+  assert.ok(JSON.parse(next.readPrefs()).syncCode === CODE, 'it opens at the next start');
   assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'and the plain copy goes');
 });
 
@@ -266,6 +282,30 @@ test("an envelope that won't open reads as missing, is reported, and is kept unt
   assert.ok(after['keys.gemini'] !== before['keys.gemini'], 'gemini replaced');
   assert.ok(after['keys.groq'] === before['keys.groq'] && after.syncCode === before.syncCode, 'the others kept');
   assert.ok(!s.status().unreadable.includes('keys.gemini'));
+});
+
+test('an unexpected error in the unlock never stops Atlas or loses a key', () => {
+  const t = setup(), ss = fakeSafeStorage();
+  let first = true;
+  const s = createSecrets({ file: t.file, fs, safeStorage: ss, log: () => { if (first) { first = false; throw new RangeError('unexpected'); } } });
+  s.unlock();
+  same(JSON.parse(s.readPrefs()), OLD, 'the page sees everything');
+  const next = t.make(ss); next.unlock();
+  same(JSON.parse(next.readPrefs()), OLD, 'and at the next start');
+});
+
+test("a prefs.json that can't be read at the unlock (a passing error) hides and loses nothing", () => {
+  const t = setup(), ss = fakeSafeStorage();
+  let n = 0;
+  const odd = { ...fs, readFileSync: (p, e) => { if (String(p).endsWith('prefs.json') && n++ === 0) throw new RangeError('unexpected'); return fs.readFileSync(p, e); } };
+  const s = createSecrets({ file: t.file, fs: odd, safeStorage: ss, log: () => {} });
+  s.unlock();
+  same(JSON.parse(s.readPrefs()), OLD, 'the page sees everything');
+  s.writePrefs(JSON.stringify({ ...OLD, pcLook: 'classic' }));
+  same(JSON.parse(s.readPrefs()), { ...OLD, pcLook: 'classic' }, 'nothing lost after a save');
+  const next = t.make(ss); next.unlock();
+  assert.ok(JSON.parse(next.readPrefs()).pcLook === 'classic' && JSON.parse(next.readPrefs()).syncCode === CODE, 'the next start moves it all');
+  assertNoSecret('prefs.json', t.disk('prefs.json'));
 });
 
 test('a passing error at the unlock destroys nothing', () => {

@@ -28,9 +28,16 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
   key never destroys the others. One blob would cost one Keystore call at start instead of N, but adding one key after
   such an error would replace every other secret too.
 - **Crash-safe moves:** encrypt; write; read back and decrypt; compare; only then delete the plain copy. "Verified"
-  means the envelope opens: GCM's tag proves it is exactly what was sealed. Both copies found: the encrypted side wins,
-  since it is always the newer. If it won't open this run, neither copy is used or touched (0.12.0's plain copy may be
-  older), and the next start tries again (review R3).
+  means the envelope opens: GCM's tag proves it is exactly what was sealed.
+- **Both copies found:**
+  - The envelope won't open this run: neither copy is used or touched, and the next start tries again (review R3).
+  - Phone: the encrypted copy wins (the brief's rule). `atlas_ui.xml` is never written after the move, so its copy can
+    only be the same or older, and a release APK can't be downgraded without wiping the data.
+  - PC (review R13): the same value (a crash during the move) → the plain copy goes. Different values → the plain one
+    is newer, because only an older Atlas writes secrets to `prefs.json`: the user went back to 0.12.0 (the installer
+    keeps the data) and came forward again. It is sealed in place of the envelope; a key pool keeps the keys of both.
+    This refines the brief's literal rule, whose purpose is the crash case (equal values). Without it, the PC would
+    silently go back to an old link code and stop syncing with the phone.
 - **When encryption is refused:**
   - At the move, the value stays in plain text where it was. Atlas works as before, says why in Me → Brain, and tries
     again at the next start.

@@ -331,6 +331,16 @@ class SecretsTest {
         assertTrue(store(plain, sealed, box).let { it.unlock(); it.get("keys_gemini") == pool })
     }
 
+    @Test fun anUnexpectedErrorInTheUnlockNeverCrashesAtlasOrLosesAKey() {
+        val plain = oldPhone()
+        val broken = object : MapKv("sealed") { override fun all(): Map<String, String> = throw IllegalStateException("unexpected") }
+        val s = store(plain, broken, FakeBox())
+        s.unlock()                                               // no exception reaches the caller
+        for ((k, v) in secrets) assertTrue("$k works from its plain copy", s.get(k) == v)
+        for ((k, v) in secrets) assertTrue("$k's plain copy is kept", plain.m[k] == v)
+        assertNotNull(s.problem)
+    }
+
     @Test fun aPassingErrorAtTheUnlockDestroysNothing() {
         val plain = oldPhone(); val sealed = MapKv("sealed"); val box = FakeBox()
         store(plain, sealed, box).unlock()
