@@ -672,6 +672,8 @@ function renderMe(page) {
   const bc = h('<div class="card"></div>'); col.appendChild(bc);
   bc.appendChild(h(`<div style="font:400 24px var(--serif)">${esc(act ? `${act.name} · ${brain.modelOf(act)}` : 'Not set up')}</div>`));
   bc.appendChild(h(`<p class="${act ? 'ok' : 'muted'}" style="margin:4px 0 14px">${act ? `Atlas thinks with ${esc(act.name)}. Add as many keys as you like: when one runs out, Atlas switches to the next and carries on${brain.dontSwitch() ? '.' : ', then to another service.'}` : 'Add a key from any AI service, or use a model running on this PC.'}</p>`));
+  // a saved key that couldn't be unlocked, or keys kept in plain text because Windows couldn't encrypt (secrets.js)
+  const keyNote = store.secretNotices().keys; if (keyNote) bc.appendChild(h(`<p class="small warn" style="margin:-6px 0 14px">${esc(keyNote)}</p>`));
   // the services you use (with keys) stay in view; the rest are one click away under More Services
   const chips = h('<div class="chips"></div>');
   const mine = brain.PROVIDERS.filter((p) => p.id === shown.id || p.id === act?.id || (p.local ? !!brain.modelOf(p) : brain.keys(p.id).some((e) => !e.bad)));
@@ -834,12 +836,14 @@ function renderMe(page) {
   const code = sync.code();
   if (!code) {
     dc.appendChild(h('<div style="font:400 22px var(--serif)">Not linked</div>'));
+    const codeNote = store.secretNotices().code; if (codeNote) dc.appendChild(h(`<p class="small warn">${esc(codeNote)}</p>`));
     dc.appendChild(h('<p class="muted">Link Atlas on your phone and they share everything: reminders, memories, the Log and your conversation. It\'s encrypted with a private code before it leaves either device. On the phone: Atlas → Me → Your Devices.</p>'));
     const r = h('<div class="row"><input class="field grow mono" id="code" placeholder="ATLS-XXXX-XXXX-XXXX-XXXX-XXXX"><button class="btn primary" id="link">Link</button></div>'); dc.appendChild(r);
     r.querySelector('#link').onclick = async () => { if (await sync.link(r.querySelector('#code').value)) { toast('Linked. Syncing…'); render(true); } else toast("That code doesn't look right. Check it and try again."); };
     const n = h('<button class="btn" style="margin-top:10px">Start a New Link Here Instead</button>'); n.onclick = async () => { await sync.link(sync.newCode()); render(true); }; dc.appendChild(n);
   } else {
     dc.appendChild(h(`<div style="font:400 22px var(--serif)">Linked</div>`));
+    const codeNote = store.secretNotices().code; if (codeNote) dc.appendChild(h(`<p class="small warn">${esc(codeNote)}</p>`));
     // how syncing stands, in plain words: when it last worked, what's waiting, the phone, any problem and its fix
     const ss = sync.status, p = ss.problem;
     const whenSaid = (ms) => { const t = logged(ms); return t.startsWith('Today ') ? 'today ' + t.slice(6) : 'on ' + t; };
