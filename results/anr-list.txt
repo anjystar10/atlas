@@ -1,0 +1,4 @@
+total 1100
+drwxrwxr-x  2 system system    4096 2026-12-08 17:15 .
+drwxrwx--x 50 system system    4096 2026-12-08 17:14 ..
+-rw-------  1 system system 1097978 2026-12-08 17:15 anr_2026-12-08-17-15-04-397

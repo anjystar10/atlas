@@ -1,0 +1,67 @@
+--------- beginning of main
+12-08 17:15:17.621  3643  3960 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:15:17.622  3643  3960 E AtlasOrb: orb renderer
+12-08 17:15:17.622  3643  3960 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:15:17.622  3643  3960 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:15:17.622  3643  3960 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:15:18.419  3643  3961 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:15:18.436  3643  3961 E AtlasOrb: orb renderer
+12-08 17:15:18.436  3643  3961 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:15:18.436  3643  3961 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:15:18.436  3643  3961 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:15:21.305  3643  3643 W AtlasOrb: graphics chip can't draw the orb (no frame within 4 s); painting it on the processor instead
+12-08 17:15:21.307  3643  3643 W AtlasOrb: graphics chip can't draw the orb (no frame within 4 s); painting it on the processor instead
+12-08 17:15:29.132  4420  4624 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:15:29.137  4420  4624 E AtlasOrb: orb renderer
+12-08 17:15:29.137  4420  4624 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:15:29.137  4420  4624 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:15:29.137  4420  4624 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:15:29.243  4420  4623 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:15:29.244  4420  4623 E AtlasOrb: orb renderer
+12-08 17:15:29.244  4420  4623 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:15:29.244  4420  4623 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:15:29.244  4420  4623 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:15:31.638  4420  4420 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead
+12-08 17:15:31.651  4420  4420 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead
+12-08 17:16:16.321  6130  6175 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:16:16.322  6130  6175 E AtlasOrb: orb renderer
+12-08 17:16:16.322  6130  6175 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:16:16.322  6130  6175 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:16:16.322  6130  6175 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:16:16.542  6130  6174 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:16:16.543  6130  6174 E AtlasOrb: orb renderer
+12-08 17:16:16.543  6130  6174 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:16:16.543  6130  6174 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:16:16.543  6130  6174 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:16:18.241  6130  6130 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead
+12-08 17:16:18.250  6130  6130 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead
+12-08 17:17:00.781  7146  7184 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:17:00.782  7146  7184 E AtlasOrb: orb renderer
+12-08 17:17:00.782  7146  7184 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:17:00.782  7146  7184 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:17:00.782  7146  7184 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:17:00.788  7146  7185 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:17:00.788  7146  7185 E AtlasOrb: orb renderer
+12-08 17:17:00.788  7146  7185 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:17:00.788  7146  7185 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:17:00.788  7146  7185 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:17:02.749  7146  7146 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead
+12-08 17:17:02.751  7146  7146 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead
+12-08 17:18:04.448  7768  7806 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:18:04.449  7768  7806 E AtlasOrb: orb renderer
+12-08 17:18:04.449  7768  7806 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:18:04.449  7768  7806 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:18:04.449  7768  7806 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:18:06.275  7768  7768 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead
+12-08 17:18:19.115  7768  7913 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:18:19.116  7768  7913 E AtlasOrb: orb renderer
+12-08 17:18:19.116  7768  7913 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:18:19.116  7768  7913 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:18:19.116  7768  7913 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:18:19.144  7768  7768 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead
+12-08 17:19:07.752  8233  8276 I AtlasOrb: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-08 17:19:07.755  8233  8276 E AtlasOrb: orb renderer
+12-08 17:19:07.755  8233  8276 E AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-08 17:19:07.755  8233  8276 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+12-08 17:19:07.755  8233  8276 E AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+12-08 17:19:08.577  8233  8233 W AtlasOrb: graphics chip can't draw the orb (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); painting it on the processor instead

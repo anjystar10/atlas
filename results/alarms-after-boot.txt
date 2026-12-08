@@ -1,0 +1,23 @@
+    RTC_WAKEUP #21: Alarm{e09c4d5 type 0 origWhen 1796757546000 whenElapsed 7484781 com.anjy.atlas}
+      tag=*walarm*:com.anjy.atlas.TICK
+      type=RTC_WAKEUP origWhen=2026-12-08 19:19:06.000 window=0 exactAllowReason=policy_permission repeatInterval=0 count=0 flags=0x3
+      policyWhenElapsed: requester=+1h59m35s374ms app_standby=-4s97ms device_idle=-- battery_saver=-- tare=-4s97ms
+      whenElapsed=+1h59m35s374ms maxWhenElapsed=+1h59m35s374ms
+--
+        showIntent=PendingIntent{5dfe4ea: PendingIntentRecord{b514b0 com.anjy.atlas startActivity}}
+      operation=PendingIntent{f0ff3db: PendingIntentRecord{3f372ae com.anjy.atlas broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=false, android:broadcast.temporaryAppAllowlistReasonCode=301, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=0, android:broadcast.flags=8}]
+    ELAPSED #22: Alarm{c2d084f type 3 origWhen 14516002 whenElapsed 14516002 com.google.android.gms}
+      tag=*alarm*:CMAlarm
+--
+  Next wake from idle: Alarm{e09c4d5 type 0 origWhen 1796757546000 whenElapsed 7484781 com.anjy.atlas}
+    tag=*walarm*:com.anjy.atlas.TICK
+    type=RTC_WAKEUP origWhen=2026-12-08 19:19:06.000 window=0 exactAllowReason=policy_permission repeatInterval=0 count=0 flags=0x3
+    policyWhenElapsed: requester=+1h59m35s374ms app_standby=-4s97ms device_idle=-- battery_saver=-- tare=-4s97ms
+    whenElapsed=+1h59m35s374ms maxWhenElapsed=+1h59m35s374ms
+--
+      showIntent=PendingIntent{5dfe4ea: PendingIntentRecord{b514b0 com.anjy.atlas startActivity}}
+    operation=PendingIntent{f0ff3db: PendingIntentRecord{3f372ae com.anjy.atlas broadcastIntent}}
+    idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=false, android:broadcast.temporaryAppAllowlistReasonCode=301, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=0, android:broadcast.flags=8}]
+  
+  Past-due non-wakeup alarms: (none)
