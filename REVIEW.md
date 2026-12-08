@@ -33,6 +33,18 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
 
   My hostile tests are in `/home/claude/work/m1-scratch/phone/Hostile.kt` (outside the repo). They compile the
   extracted `SecretStore` with kotlinc.
+- `66ba758` PC: `secrets.js`, main.js routing, preload, `build.files`. Finding R6.
+- `800747c` PC page: store/brain/keyshare guards, Me notices, renderer test. Finding R7.
+  - `npm test` at `800747c`: **276/276 pass** locally (257 on main + 19 new).
+  - `secrets.js` is in `build.files`. `store:read`/`store:write` refuse `secrets*`.
+  - The unlock runs at `whenReady` before `createMain()`, and `readPrefs` unlocks if called first, so the page never
+    sees a half-loaded prefs object: the `no keys` flash can't happen.
+  - The only writer of `prefs.json` is `store.js` `savePrefs`. The wire format is unchanged. The existing sync and
+    keyshare tests are unchanged.
+  - My hostile tests in `/home/claude/work/m1-scratch/pc/hostile.mjs` pass for:
+    - PCH2: unreadable envelopes survive unrelated writes;
+    - PCH3: no plain copy in any file of the data folder after the move, including a leftover `prefs.json.tmp`.
+  - The PC already retries an open before moving a plain copy over an envelope (cf. R3).
 
 ## Findings
 
@@ -134,3 +146,30 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
 - **Fix:** in `keys()`, when `raw != null`, remove any legacy names. The pool is authoritative and the legacy names are
   never read again, so this is safe.
 - **Status:** open
+
+### R6 (medium): PC: a crash inside the refused-write fallback loses the newest value (the same bug as R2)
+- **Where:** `66ba758` `desktop/secrets.js:208` then `:211` (`writePrefs`).
+- **Reasoning:** when Windows refuses to encrypt, line 208 first renames a `prefs.json` holding the **newer** value in
+  plain text. Only then does line 211 drop the older envelope from `secrets.json`. A crash between the two leaves both
+  copies, and at the next start `unlock()` step 2 lets the envelope win (`if (mem.has(name)) drop`).
+- **Reproduction:** `/home/claude/work/m1-scratch/pc/hostile.mjs` PCH1 (crash before `write secrets.json.tmp`). The
+  pool `[OLD]` plus an added `NEW` comes back as `[OLD]` after a restart.
+- **Fix:** keep the brief's `enc:`/`raw:` convention inside `secrets.json`. A refused value becomes `raw:` + base64 in
+  `values`, replacing its envelope in the one atomic `secrets.json` write. Only then is it removed from `prefs.json`.
+  The unlock treats `raw:` as "kept in plain text" (status, retry). One file means no window. Add PCH1 to
+  `secrets.test.mjs`: a crash before and after each write of `writePrefs`, not only of the unlock.
+- **Status:** open
+
+### R7 (low): the brain.js guard "an empty pool is never saved over one that couldn't be unlocked" isn't tested
+- **Where:** `800747c` `desktop/renderer/brain.js:106`. There's no equivalent JVM test for the phone's
+  `Providers.saveKeys` guard either (`5998ce6` `Providers.kt:171-172`).
+- **Reproduction:** I deleted line 106 in a scratch worktree, and `test/secrets-renderer.test.mjs` still passed 5/5.
+  Removing the keyshare `list()` guard fails 1 test, and forcing `lost = false` in `take()` fails 2. So those two are
+  covered, and the commit message's "Removing either guard makes these tests fail" holds for them only.
+  - The guard matters: PC `rest()` always calls `saveKeys(id, keys(id).map(...))`, even when the key isn't in the
+    pool. Without the guard, any such call on an unreadable pool would replace its envelope with `[]` for good.
+- **Fix:** add a test that calls `brain.removeKey`/`wakeKey` on a pool damaged with `damage('keys.gemini')`, and assert
+  the envelope is unchanged. Add the same on the phone side if `Providers` can be reached from a JVM test (or state why
+  not).
+- **Status:** open
+
