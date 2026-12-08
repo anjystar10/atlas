@@ -296,7 +296,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   "not even partially" forbids. The decision log says bot files and logs hold no secrets. This predates the patch, but
   the patch's audit is where it belongs.
 - **Fix:** in `explain()` on both devices, cut key-shaped tokens before storing or showing the provider's message, e.g.
-  ``Regex("(?i)\\b(sk|gsk|xai|AIza)[-\\w]*|\\*{3,}[-\\w]*")`` → `[key]`. Or, for 401/403, keep only "not
+  ``Regex("\\b(sk-|gsk_|xai-|AIza)[-\\w*]+|\\*{3,}[-\\w*]*")`` → `[key]` (the prefixes need their `-`/`_`, so words like "skip" are left alone). Or, for 401/403, keep only "not
   authorised" without the provider's text. Add the DeepSeek and OpenAI strings as test vectors. If out of scope for
   0.12.1, rebut and list it in the report's audit as a known gap.
 - **Status:** open
