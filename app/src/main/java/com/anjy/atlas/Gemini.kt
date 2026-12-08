@@ -116,14 +116,14 @@ object Gemini {
         val msg = try { JSONObject(body).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
         val daily = if (code == 429) KeyRouter.dailyResetMs(body, now) else 0L
         if (daily > 0) return "Today's free Gemini limit is used up for this key. It resets at ${com.anjy.atlas.core.When.fmtLong(now + daily, com.anjy.atlas.core.Engine.zone).substringAfter(", ")} your time (midnight Pacific time)."
-        return when (code) {
+        return KeyRouter.scrubKeys(when (code) {   // no piece of a key the service quoted (review R12)
             400 -> if (msg.contains("API key", true)) "That Gemini key isn't valid. Check it in Me." else "Gemini didn't accept the request: ${msg.ifBlank { "bad request" }.take(180)}"
             401, 403 -> "Gemini turned the key down: ${msg.ifBlank { "permission denied" }.take(160)}"
             404 -> "Gemini doesn't know the model name set in Me: ${msg.take(160)}"
             429 -> "The free Gemini limit is used up for now. Wait a minute and try again."
             in 500..599 -> "Gemini is having trouble right now ($code). Try again shortly."
             else -> "Gemini error $code: ${msg.ifBlank { body }.take(160)}"
-        }
+        })
     }
 
     /**

@@ -321,7 +321,7 @@ object Providers {
             val o = JSONObject(body)
             o.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } ?: o.optString("message")
         } catch (_: Exception) { "" }
-        return when (code) {
+        return KeyRouter.scrubKeys(when (code) {
             401, 403 -> "$service turned the key down: ${msg.ifBlank { "not authorised" }.take(160)}"
             400 -> if (KeyRouter.keyProblem(msg) && (msg.contains("invalid", true) || msg.contains("not valid", true))) "That $service key isn't valid. Check it in Me."
                    else "$service didn't accept the request: ${msg.ifBlank { "bad request" }.take(180)}"
@@ -330,7 +330,7 @@ object Providers {
             429 -> "The $service limit is used up for now. Wait a minute and try again."
             in 500..599 -> "$service is having trouble right now ($code). Try again shortly."
             else -> "$service error $code: ${msg.ifBlank { body }.take(160)}"
-        }
+        })   // no piece of a key the service quoted (review R12)
     }
 
     // ---- a conversation with tools, one task long ----

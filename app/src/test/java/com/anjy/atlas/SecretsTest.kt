@@ -463,6 +463,18 @@ class SecretsTest {
         assertEquals(setOf("atlas_voice_designed@a0d7b2", "atlas_voice_library@zz9zz9"), Speech.VoiceCache.retag(before, listOf(gem), null).filterValues { it == null }.keys)
     }
 
+    @Test fun aServicesErrorThatQuotesAKeyKeepsNoPieceOfIt() {
+        // review R12: the same vectors as desktop/test/secrets.test.mjs
+        assertEquals("DeepSeek turned the key down: Authentication Fails, Your api key: [key] is invalid",
+            Providers.explain("DeepSeek", 401, "{\"error\":{\"message\":\"Authentication Fails, Your api key: ****abcd is invalid\"}}"))
+        assertEquals("OpenAI turned the key down: Incorrect API key provided: [key]. You can find your API key at https://platform.openai.com/account/api-keys.",
+            Providers.explain("OpenAI", 401, "{\"error\":{\"message\":\"Incorrect API key provided: sk-ab12************************wxyz. You can find your API key at https://platform.openai.com/account/api-keys.\"}}"))
+        assertEquals("Invalid API key: [key]", KeyRouter.scrubKeys("Invalid API key: gsk_abcdefgh1234"))
+        assertEquals("API key [key] is invalid", KeyRouter.scrubKeys("API key AIzaSyA-abcdefghijklmnopqrstu is invalid"))
+        for (same in listOf("API key not valid. Please pass a valid API key.", "invalid x-api-key", "skip the risk-free sk- path", "press_keys failed"))
+            assertEquals(same, KeyRouter.scrubKeys(same))
+    }
+
     @Test fun onlySecretNamesAreSecret() {
         for (n in listOf("sync_code", "keys_gemini", "keys_c_lx2", "keys_elevenlabs", "key_openai", "gemini_key", "keyshare_meta", "keyshare_inbox"))
             assertTrue(n, Secrets.isSecret(n))

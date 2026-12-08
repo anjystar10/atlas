@@ -81,6 +81,15 @@ object KeyRouter {
      * that must not set the user's key aside for good. The same rule as keyProblem in brain.js.
      */
     fun keyProblem(message: String?) = KEY_400.containsMatchIn(message ?: "")
+
+    /**
+     * A service's own words with any piece of a key taken out: some quote the key they turned down, masked
+     * ("Your api key: ****abcd is invalid", "Incorrect API key provided: sk-ab12****wxyz"). What's left is shown,
+     * stored in the chat and the key's problem line, synced and logged, so no piece of a key may stay in it. The same
+     * rule as scrubKeys in the PC's brain.js (review R12).
+     */
+    fun scrubKeys(text: String): String = KEY_SHAPED.replace(text, "[key]")
+    private val KEY_SHAPED = Regex("""(?<![\w-])(?:sk-|sk_|gsk_|xai-|AIza)[-\w*]+|[-\w]*\*{3,}[-\w*]*""")
     private val KEY_400 = Regex("""key isn't valid|\bapi[ _-]?(?:key|token)\b""", RegexOption.IGNORE_CASE)
 
     /** Whether retrying might help (PASSING), the key itself can't go on (KEY), or neither (OTHER: give up). */

@@ -165,7 +165,14 @@ export async function detectLocal() {
 
 export class Failure extends Error { constructor(msg, code = 0, offline = false) { super(msg); this.code = code; this.offline = offline; } }
 
-function explain(service, code, body) {
+/**
+ * A service's own words with any piece of a key taken out: some quote the key they turned down, masked ("Your api key:
+ * ****abcd is invalid", "Incorrect API key provided: sk-ab12****wxyz"). What's left is shown, stored in the chat and the
+ * key's problem line, synced and logged. The same rule as KeyRouter.scrubKeys on the phone (review R12).
+ */
+export const scrubKeys = (text) => String(text).replace(/(?<![\w-])(?:sk-|sk_|gsk_|xai-|AIza)[-\w*]+|[-\w]*\*{3,}[-\w*]*/g, '[key]');
+function explain(service, code, body) { return scrubKeys(explainRaw(service, code, body)); }
+function explainRaw(service, code, body) {
   let msg = ''; try { const o = JSON.parse(body); msg = (o.error && (o.error.message || o.error)) || o.message || ''; if (typeof msg !== 'string') msg = JSON.stringify(msg); } catch {}
   if (code === 401 || code === 403) return `${service} turned the key down: ${(msg || 'not authorised').slice(0, 160)}`;
   if (code === 400) return keyProblem(msg) && /invalid|not valid/i.test(msg) ? `That ${service} key isn't valid.` : `${service} didn't accept the request: ${(msg || 'bad request').slice(0, 180)}`;

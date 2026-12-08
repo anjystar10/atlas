@@ -333,6 +333,19 @@ test('no secret in any log line, status or error, even when safeStorage quotes d
   try { s3.writePrefs('{' + KEY); } catch (e) { assertNoSecret('an error message', e.message); }
 });
 
+// ------------------------------------------------------------------ no piece of a key in an error either (review R12)
+
+test("a service's error that quotes a key keeps no piece of it (the same vectors as the phone)", async () => {
+  globalThis.window = globalThis.window || { atlasHost: { read: async () => null, write: async () => true } };
+  const { scrubKeys } = await import('../renderer/brain.js');
+  assert.equal(scrubKeys('Authentication Fails, Your api key: ****abcd is invalid'), 'Authentication Fails, Your api key: [key] is invalid');
+  assert.equal(scrubKeys('Incorrect API key provided: sk-ab12************************wxyz. You can find your API key at https://platform.openai.com/account/api-keys.'),
+    'Incorrect API key provided: [key]. You can find your API key at https://platform.openai.com/account/api-keys.');
+  assert.equal(scrubKeys('Invalid API key: gsk_abcdefgh1234'), 'Invalid API key: [key]');
+  assert.equal(scrubKeys('API key AIzaSyA-abcdefghijklmnopqrstu is invalid'), 'API key [key] is invalid');
+  for (const same of ['API key not valid. Please pass a valid API key.', 'invalid x-api-key', 'skip the risk-free sk- path', 'press_keys failed']) assert.equal(scrubKeys(same), same);
+});
+
 // ------------------------------------------------------------------ no piece of a key in the settings either
 
 test("remembered voices are named by a key's fingerprint, never by its last characters (the same tag as the phone)", async () => {

@@ -2,7 +2,7 @@
 // Listening: records until you stop talking, then a Gemini (or OpenAI) key turns it into words.
 // Speaking: the same natural voices as on the phone (Atlas's designed ElevenLabs voice, Gemini's, OpenAI's), with the
 // same "AI system" finish (finish.js), else the best English voice Windows has (which plays as Windows makes it).
-import { keyFor, readyKey, byId, modelOf, keys as poolKeys } from './brain.js';
+import { keyFor, readyKey, byId, modelOf, keys as poolKeys, scrubKeys } from './brain.js';
 import { applyPcm } from './finish.js';
 import { pref, setPref, savePrefs, db, secretUnreadable } from './store.js';
 import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote } from './speech.js';
@@ -190,7 +190,7 @@ const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 /** ElevenLabs' errors come as {"detail": {"message": …}}. */
 function elevenError(r) {
   let msg = ''; try { const o = JSON.parse(r.text || '{}'); msg = (o.detail && (o.detail.message || (Array.isArray(o.detail) && o.detail[0] && o.detail[0].msg))) || (typeof o.detail === 'string' ? o.detail : ''); } catch {}
-  const e = new Error(`ElevenLabs ${r.status || r.error}${msg ? ': ' + String(msg).slice(0, 160) : ''}`); e.code = r.status || 0; return e;
+  const e = new Error(scrubKeys(`ElevenLabs ${r.status || r.error}${msg ? ': ' + String(msg).slice(0, 160) : ''}`)); e.code = r.status || 0; return e;
 }
 async function elevenPost(key, url, body, binary) {
   const r = await host.fetch(url, { method: 'POST', binary, headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body), timeout: 90000 });
