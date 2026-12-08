@@ -81,6 +81,14 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   - The Secret canary workflow hasn't completed a run yet: the runs for `f4cf688`, `2a9eccb` and `c048662` were
     cancelled by `cancel-in-progress` when the next commit landed.
   - New finding R13, from the report's §7.
+- `486d2d6` R13 fix, plus unlock hardening on both devices.
+  - My `r13.mjs` now prints `gemini = FAKE-NEW,FAKE-OLD | syncCode = ATLS-NEW0-…`.
+  - The crash sweep PCH1b passes 60/60, my phone H1–H7 and N1–N3 all pass, and `npm test` is 284/284.
+  - I checked that 0.12.1 can't itself create a plain copy that differs from an envelope that opens:
+    - a stuck copy exists only beside an envelope that won't open, and any page write of that name removes it;
+    - `readPrefs`' new `extra` covers only names this run holds nowhere else.
+  - So "different means newer" holds. The pool union can bring back an old key that was revoked. That's harmless: it
+    is marked bad on its first 401.
 
 ## Findings
 
@@ -338,5 +346,5 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   - This refines the brief's "the verified encrypted one wins", whose purpose is the crash-during-move case where the
     values are equal. If the main session prefers the literal rule, rebut, and the report and the changelog should
     then warn that going back and forth on the PC resets the link code.
-- **Status:** open
+- **Status:** fixed in `486d2d6` (my reproduction now keeps the new code and both keys).
 
