@@ -74,6 +74,13 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
     `released: false`.
   - `desktop/package.json` was only reformatted (semantically equal apart from `version`; checked).
   - The decision log and CONCEPTS entries match the code. New findings R11, R12.
+- `6ab3a96` Fixes for R11 and R12, plus the first version of `docs/process/M1-SECRETS-REPORT.md`.
+  - `scrubKeys` sanity-checked on the real DeepSeek, OpenAI and xAI wordings; `risk-free` and `press_keys` are left
+    alone.
+  - The report still has the placeholders MEASUREMENTS, TESTS, NDKLINK, FINDINGS and UNVERIFIED.
+  - The Secret canary workflow hasn't completed a run yet: the runs for `f4cf688`, `2a9eccb` and `c048662` were
+    cancelled by `cancel-in-progress` when the next commit landed.
+  - New finding R13, from the report's §7.
 
 ## Findings
 
@@ -275,7 +282,7 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   3. Missing: a new phone set up with Android's phone-to-phone transfer used to bring the keys and the link code with
      `atlas_ui.xml`. Since `atlas_secrets.xml` is now excluded from device transfer, it doesn't. Say so: "on a new
      phone, turn on Share My AI Keys and enter the link code again". The abilities could carry the same line.
-- **Status:** open
+- **Status:** fixed in `6ab3a96`.
 
 ### R12 (low, pre-existing): a provider's "wrong key" message can echo part of the key, and Atlas stores and syncs it verbatim
 - **Where:** the wording is built at `app/src/main/java/com/anjy/atlas/Providers.kt:325`, `Gemini.kt:121`,
@@ -299,5 +306,34 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
   ``Regex("\\b(sk-|gsk_|xai-|AIza)[-\\w*]+|\\*{3,}[-\\w*]*")`` → `[key]` (the prefixes need their `-`/`_`, so words like "skip" are left alone). Or, for 401/403, keep only "not
   authorised" without the provider's text. Add the DeepSeek and OpenAI strings as test vectors. If out of scope for
   0.12.1, rebut and list it in the report's audit as a known gap.
+- **Status:** fixed in `6ab3a96` (`KeyRouter.scrubKeys` / `brain.js` `scrubKeys` on every `explain()` and on ElevenLabs' errors; vectors tested on both devices).
+
+### R13 (medium): PC, rollback then forward: keys and a link code entered under 0.12.0 are dropped, and the PC silently goes back to the old link code
+- **Where:** `ab1b111` and later, `desktop/secrets.js` `unlock()` step 2 (`if (mem.has(name)) gone.push(name)`). The
+  report's §7 describes this as an accepted cost.
+- **Reasoning:** on the PC a rollback keeps the data. The NSIS installer installs 0.12.0 over 0.12.1 and leaves
+  `%APPDATA%/Atlas`, including `secrets.json`, in place. The changelog tells the user what to do next: add the keys
+  again and enter the link code again. 0.12.0 writes them to `prefs.json` in plain text. When 0.12.1 (or the next
+  release) is installed again, the move finds both copies, and the old `secrets.json` value wins:
+  - keys added under 0.12.0 vanish, and possibly-revoked old keys come back;
+  - if the user re-linked with a **new** code under 0.12.0, the PC quietly reverts to the old code. It then syncs with
+    the old link and no longer with the phone, while Me says "Linked".
+
+  The rule "secrets.json is always newer" holds only for what 0.12.1 itself wrote:
+  - since `ab1b111`, 0.12.1 never writes a secret to `prefs.json` except the stuck copy, which is 0.12.0's own value
+    beside an envelope that won't open, and is dropped when that value is written;
+  - so a plain value that **differs** from an envelope that opens can only have come from an older Atlas after the
+    move, which makes it the newer one;
+  - a crash during the move leaves two **equal** copies.
+- **Fix:**
+  - When both copies open and are **equal**, keep today's rule (drop the plain copy).
+  - When they **differ**, treat the plain copy as newer: seal it in place of the envelope, then drop it. For pools, a
+    union of both (by key) is also safe. Log it as "a newer plain value from an older Atlas was moved", with no value.
+  - Add a test: move, then 0.12.0 writes new keys and a new code to `prefs.json`, then unlock. The new values must win.
+  - The phone can't hit this: a release APK can't be downgraded without uninstalling, which wipes the data. The same
+    rule would still be harmless there.
+  - This refines the brief's "the verified encrypted one wins", whose purpose is the crash-during-move case where the
+    values are equal. If the main session prefers the literal rule, rebut, and the report and the changelog should
+    then warn that going back and forth on the PC resets the link code.
 - **Status:** open
 
