@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The vault (saved sign-ins) and the email account never leaves this phone: not in a cloud backup (off for Atlas anyway) and not in a
-     phone-to-phone transfer. Its key lives in this phone's Keystore, so a copy would be unreadable elsewhere too. -->
+     phone-to-phone transfer. Its key lives in this phone's Keystore, so a copy would be unreadable elsewhere too.
+     Since 0.12.1 the same goes for the AI keys and the sync code (atlas_secrets.xml, Secrets.kt): they are sealed with this phone's
+     Keystore key, which never leaves it, so a transferred copy could never be opened; the new phone gets them by Share My AI Keys
+     and by entering the link code instead. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="vault.enc" />
         <exclude domain="file" path="email.json" />
+        <exclude domain="sharedpref" path="atlas_secrets.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="vault.enc" />
         <exclude domain="file" path="email.json" />
+        <exclude domain="sharedpref" path="atlas_secrets.xml" />
     </device-transfer>
 </data-extraction-rules>

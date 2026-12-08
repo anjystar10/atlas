@@ -59,9 +59,13 @@ object Store {
     }
 
     // ---- small settings, the way Stoa's UI code reads and writes them ----
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("atlas_ui", Context.MODE_PRIVATE)
-    fun getString(ctx: Context, key: String): String? = prefs(ctx).getString(key, null)
-    fun putString(ctx: Context, key: String, value: String) { prefs(ctx).edit().putString(key, value).apply() }
+    // Secrets (AI keys, the sync code: Secrets.isSecret) never go into this file: those names are read and written
+    // through Secrets, encrypted with the Android Keystore, whoever asks.
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE)
+    fun getString(ctx: Context, key: String): String? = if (Secrets.isSecret(key)) Secrets.get(ctx, key) else prefs(ctx).getString(key, null)
+    fun putString(ctx: Context, key: String, value: String) {
+        if (Secrets.isSecret(key)) Secrets.put(ctx, key, value) else prefs(ctx).edit().putString(key, value).apply()
+    }
     fun getFlag(ctx: Context, key: String, default: Boolean = false): Boolean = prefs(ctx).getBoolean(key, default)
     fun setFlag(ctx: Context, key: String, value: Boolean = true) { prefs(ctx).edit().putBoolean(key, value).apply() }
 
