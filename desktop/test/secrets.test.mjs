@@ -156,51 +156,95 @@ test('both copies: the envelope that opens wins and the plain copy goes', () => 
   assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'the plain copy goes');
 });
 
-test("both copies: an envelope that doesn't open loses to the plain copy, which is moved afresh", () => {
-  const t = setup(), ss = fakeSafeStorage();
-  t.make(ss).unlock();
-  ss.wipe();
-  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), syncCode: CODE }));
-  const s = t.make(ss); const st = s.unlock();
-  assert.ok(JSON.parse(s.readPrefs()).syncCode === CODE);
-  assert.ok(!st.unreadable.includes('syncCode'));
+test("both copies: an envelope that won't open this run is neither overwritten nor replaced by the (maybe older) plain copy", () => {
+  // review R3: prefs.json's copy is always older than secrets.json's; a passing open error must not let it win
+  const t = setup(), ss = fakeSafeStorage(); t.make(ss).unlock();
+  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), syncCode: 'ATLS-OLD1-OLD1-OLD1-OLD1-OLD1' }));
   const env = JSON.parse(t.disk('secrets.json')).values.syncCode;
-  assert.ok(JSON.parse(ss.decryptString(Buffer.from(env.slice(4), 'base64'))) === CODE, 'sealed under the current key');
-  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'the plain copy goes');
+  ss.failDecrypt = true;
+  const s = t.make(ss), st = s.unlock();
+  assert.ok(st.unreadable.includes('syncCode'));
+  assert.ok(JSON.parse(s.readPrefs()).syncCode === undefined, 'neither copy is used this run');
+  s.writePrefs(JSON.stringify({ ...JSON.parse(s.readPrefs()), pcLook: 'classic' }));   // the page saves something else
+  assert.ok(JSON.parse(t.disk('secrets.json')).values.syncCode === env, 'the envelope is untouched');
+  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === 'ATLS-OLD1-OLD1-OLD1-OLD1-OLD1', 'the plain copy is untouched');
+  ss.failDecrypt = false;
+  const next = t.make(ss); next.unlock();
+  assert.ok(JSON.parse(next.readPrefs()).syncCode === CODE, 'the newer envelope wins once it opens');
+  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'and the plain copy goes');
 });
 
 // ------------------------------------------------------------------ encryption unavailable
 
-test("Windows can't encrypt: the plain values are kept and work, the reason is shown, the move is retried at the next start", () => {
+test("Windows can't encrypt: the values are kept as raw: in secrets.json and work, the reason is shown, they're sealed at the next start", () => {
   const t = setup(), ss = fakeSafeStorage(); ss.available = false;
   const s = t.make(ss), st = s.unlock();
-  same(JSON.parse(s.readPrefs()), OLD, 'the plain values work');
-  same(JSON.parse(t.disk('prefs.json')), OLD, 'prefs.json untouched');
+  same(JSON.parse(s.readPrefs()), OLD, 'the values work');
+  const vals = JSON.parse(t.disk('secrets.json')).values;
+  for (const n of SECRET_NAMES) assert.ok(vals[n].startsWith('raw:'), `${n} kept as raw:`);
+  assertNoSecret('prefs.json', t.disk('prefs.json'));
   assert.ok(st.notEncrypted && st.notEncrypted.length > 0);
   assert.deepEqual([...st.plain].sort(), [...SECRET_NAMES].sort());
-  // the page saves a change meanwhile: still plain, still working
+  // the page saves a new key meanwhile: kept as raw: too, still working
   s.writePrefs(JSON.stringify({ ...OLD, keys: { ...OLD.keys, openai: [entry('TEST-CANARY-KEY-openai-77')] } }));
-  assert.ok(JSON.parse(t.disk('prefs.json')).keys.openai[0].key === 'TEST-CANARY-KEY-openai-77', 'the new key is kept in plain text');
+  assert.ok(JSON.parse(t.disk('secrets.json')).values['keys.openai'].startsWith('raw:'));
   ss.available = true;
   const next = t.make(ss), st2 = next.unlock();
   assert.equal(st2.notEncrypted, null);
-  assert.ok(JSON.parse(next.readPrefs()).keys.openai[0].key === 'TEST-CANARY-KEY-openai-77', 'and works after the move');
-  assertNoSecret('prefs.json', t.disk('prefs.json'));
-  assert.ok(!t.disk('prefs.json').includes('TEST-CANARY-KEY-openai-77'));
+  assert.ok(JSON.parse(next.readPrefs()).keys.openai[0].key === 'TEST-CANARY-KEY-openai-77', 'and works after sealing');
+  assertNoSecretOnDisk(t, ss);
 });
 
-test('a write Windows refuses mid-run stays in plain text and its older envelope goes (it must not win later)', () => {
+test('a write Windows refuses mid-run replaces its envelope with raw: in one write (no older envelope can win later)', () => {
   const t = setup(), ss = fakeSafeStorage(), s = t.make(ss); s.unlock();
   ss.failEncrypt = true;
   const view = JSON.parse(s.readPrefs());
   s.writePrefs(JSON.stringify({ ...view, syncCode: 'ATLS-NEW0-NEW0-NEW0-NEW0-NEW0' }));
-  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === 'ATLS-NEW0-NEW0-NEW0-NEW0-NEW0', 'kept in plain text');
-  assert.ok(JSON.parse(t.disk('secrets.json')).values.syncCode === undefined, 'the older envelope is gone');
+  assert.ok(JSON.parse(t.disk('secrets.json')).values.syncCode.startsWith('raw:'), 'kept as raw: in place of the envelope');
+  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'never in prefs.json');
   assert.ok(s.status().notEncrypted);
   ss.failEncrypt = false;
   const next = t.make(ss); next.unlock();
   assert.ok(JSON.parse(next.readPrefs()).syncCode === 'ATLS-NEW0-NEW0-NEW0-NEW0-NEW0', 'the newer code wins');
-  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'moved at the next start');
+  assertNoSecretOnDisk(t, ss);
+});
+
+test('a crash before or after any write of a page save keeps the newest value that reached the disk (review R2)', () => {
+  const NEW = 'ATLS-NEW0-NEW0-NEW0-NEW0-NEW0';
+  for (const refused of [false, true]) {
+    const run = (crashAt) => {
+      const t = setup(), ss = fakeSafeStorage(), f = crashableFs();
+      const s = t.make(ss, f); s.unlock();
+      const view = JSON.parse(s.readPrefs());
+      ss.failEncrypt = refused; f.steps.length = 0; f.crashAt = crashAt;
+      try { s.writePrefs(JSON.stringify({ ...view, syncCode: NEW })); } catch {}
+      ss.failEncrypt = false;
+      return { t, ss, steps: [...f.steps] };
+    };
+    const { steps } = run(-1);
+    assert.ok(steps.length >= 4);
+    for (let n = 0; n < steps.length; n++) {
+      const { t, ss } = run(n);
+      let v; try { v = JSON.parse(t.disk('secrets.json')).values.syncCode; } catch {}
+      let onDisk; try { onDisk = JSON.parse(v.startsWith('raw:') ? Buffer.from(v.slice(4), 'base64').toString() : ss.decryptString(Buffer.from(v.slice(4), 'base64'))); } catch {}
+      const next = t.make(ss); next.unlock();
+      const got = JSON.parse(next.readPrefs()).syncCode;
+      assert.ok(got === (onDisk === NEW ? NEW : CODE), `refused=${refused}, a crash at step ${n} (${steps[n]}): the newest value on disk must win`);
+    }
+  }
+});
+
+test('a crash while sealing values kept as raw: leaves them readable', () => {
+  const make = () => { const t = setup(), ss = fakeSafeStorage(); ss.available = false; t.make(ss).unlock(); ss.available = true; return { t, ss }; };
+  const probe = make(), pf = crashableFs(); probe.t.make(probe.ss, pf).unlock();
+  assert.ok(pf.steps.some((x) => x.includes('secrets.json')));
+  for (let n = 0; n < pf.steps.length; n++) {
+    const { t, ss } = make(), f = crashableFs(); f.crashAt = n;
+    try { t.make(ss, f).unlock(); } catch {}
+    const next = t.make(ss); next.unlock();
+    same(JSON.parse(next.readPrefs()), OLD, `a crash at step ${n} (${pf.steps[n]}): everything reads back`);
+    assertNoSecretOnDisk(t, ss);
+  }
 });
 
 // ------------------------------------------------------------------ an envelope that won't open later
