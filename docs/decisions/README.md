@@ -5,6 +5,30 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2026-12-08 · A roadmap that steers the work ([ROADMAP.md](../ROADMAP.md))
+
+- **Decision:** one file holds the plan from 0.12.0 to the final Atlas:
+  - milestones M0–M8, then P (polish), then U (the ultimate Atlas);
+  - each milestone has items, measurable "done when" targets, what it needs from you, and its decisions, each with a
+    default.
+
+  I follow it in order without being prompted.
+- **Why this order:**
+  - Encrypting your AI keys and sync code comes first, because both sit in plain text on both devices today.
+  - The store comes next, because memory, bots and files all sit on it.
+  - Then the brain, with an eval set so intelligence is measured.
+  - Then bots, then voice.
+  - Shared files come before trading.
+  - The Windows app comes last among the big pieces, because it needs every other crate in Rust.
+  - Polish comes after the Windows app, so the PC is polished once, in its final toolkit.
+- **Also decided:**
+  - A Health page counts reliability, resource and speed numbers on your devices. It records counts only, never
+    content.
+  - The CI-only x86_64 build is for the deep rig's measurements only. The smoke test keeps installing your exact arm64
+    APK.
+  - Pushes that only change docs no longer rebuild the app.
+- **Where the spec and your later word differ**, the later word wins. ROADMAP.md §9 lists each difference.
+
 ### 2026-12-08 · Your messages use the reading font (bug fix, 0.12.0)
 - **Cause:** `MainActivity.text()` turns small headings (HEAD under 18sp) into Geist SemiBold. HEAD and READ are the
   *same* Newsreader typeface object, so the 17sp message text was mistaken for a heading.

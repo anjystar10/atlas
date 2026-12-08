@@ -1,0 +1,527 @@
+# The Atlas roadmap
+
+This roadmap runs from Atlas 0.12.0 (8 December 2026) to the final Atlas, and it is how the work steers itself. I
+take the next unchecked item, then build, prove, ship and tick it, and move on. You don't have to say what's next.
+You can change the order or add anything at any time by telling me. The change goes into this file and into the
+[decision log](decisions/README.md).
+
+**Last updated:** 2026-12-08. **Active milestone:** M1, with M0's small items shipping alongside it.
+
+Contents:
+
+1. The three Atlases
+2. Rules that hold in every milestone
+3. How I run this without being prompted
+4. Where Atlas is today
+5. The milestones
+6. The finish line for 1.0
+7. Decisions waiting on you
+8. The ultimate Atlas
+9. Where your spec and your later decisions differ
+10. Where the spec's acceptance tests get proven
+11. Changes to this roadmap
+
+---
+
+## 1. The three Atlases
+
+| | What it is | What limits it |
+|---|---|---|
+| **The current version** | What's on your phone and PC today (0.12.0). It changes whenever your own use shows something to fix or improve. | Your experience using it |
+| **The best on your devices** | The target this roadmap reaches at **Atlas 1.0** (the end of M8 and P). It is everything in §5, built to the optimization target, on the OPPO Reno15 F (Snapdragon 6 Gen 1, 12 GB) and the MSI laptop (16 GB, NVIDIA). | What those two devices can physically do (§6) |
+| **The ultimate Atlas** | The end goal. Parts of it need things your current devices can't give (§8). | Hardware, money, research |
+
+### The destination, in your words
+
+This comes from your specification (v0.1) and from everything you've asked for since. Where the two differ, your later
+word wins; §9 lists where they differ.
+
+- **An AI first, not a scheduling app.** One Atlas that:
+  - talks with you and remembers what matters;
+  - knows what's going on around it and inside itself;
+  - can do anything a human could do on your phone and laptop.
+
+  It works in the background and asks you only when something is risky, so you aren't tapping Approve for every
+  little thing.
+- **Phone and PC as one Atlas.** Both share the same memory, Log and chats. Each device does its own device's work,
+  and each can operate the other.
+- **A team of standing bots with human names.** They deploy agents and sub-agents, act on the internet (not only
+  research), and completely outclass Grok Bot.
+- **Big jobs handled seamlessly**, such as building a project, trading, or reading your email. Only the risky steps
+  wait for you.
+- **A voice like Jarvis**, but an original designed voice, never a copy of a real person's.
+  - Hearing that understands anyone, whatever their accent, speech impediment or language.
+  - "Hey Atlas" on both devices, opening a small panel instead of the whole app.
+- **Atlas can read and improve its own code**, and knows when it has been updated and what changed.
+- **On the PC:** a cinematic, full-screen, voice-first HUD, plus a terminal to type in.
+- **Works offline**, with local models as the backup. It never crashes itself or the device, it stays beautiful
+  (glass, orb, glow), and it is built to your optimization target:
+
+> **Maximum capability, intelligence and autonomy with minimum resource consumption, latency, friction and
+> unnecessary complexity.** The target covers performance, resource use, battery, responsiveness, reliability,
+> concurrency, autonomy, intelligence, capability, privacy and security, sync, extensibility, UX and maintainability.
+
+## 2. Rules that hold in every milestone
+
+These are not up for trade-offs. A milestone that breaks one of them isn't done.
+
+1. **Approval.** Only your own messages or taps approve anything. Text from web pages, emails, notifications or bots
+   never does.
+2. **What always asks.** Money, LIVE trades outside your limits, deleting, messaging someone new, security changes and
+   installs always ask you first.
+3. **Money fails closed.** If anything on a money path can't be read, the order is refused.
+4. **Background first.** Atlas never takes over your screen unless you ask.
+5. **Secrets stay secret.** Atlas never logs a secret. The signing key exists only as CI's encrypted copy.
+6. **No real voices.** Atlas never clones or imitates a real person's voice.
+7. **The live database.** It changes only after a test against a stand-in, and only with the main session's say-so.
+8. **Agents and releases.** Agents never push to `main` or `v08`, and never start the release builds. Releases go
+   through the main session.
+9. **Beauty.** Keep today's level of beauty (glass, orb, glow) and never flatten the UI.
+10. **Shipping and rollback.** Every phase ships something you can install. Rolling back means reinstalling, never
+    repairing data.
+11. **Documentation.** Every change keeps the docs current: [CONCEPTS.md](learn/CONCEPTS.md), the decision log,
+    [PROGRESS.md](rewrite/PROGRESS.md) and this file.
+
+## 3. How I run this without being prompted
+
+### The loop, for every item
+
+1. **Pick.** Take the first unchecked item of the active milestone. Anything you report jumps the queue (see the
+   priorities below).
+2. **Brief.** Write down what, why, which files, which rules from §2 apply, and what proof is required. Briefs are
+   kept in [`docs/process/`](process/).
+3. **Build.** A builder agent works on its own branch. A separate debugger agent reviews every commit as it lands and
+   attacks it with hostile inputs.
+4. **Prove.**
+   - A test that fails before the change and passes after it.
+   - The fixtures pass.
+   - Differential tests pass wherever two implementations exist.
+   - The milestone's numbers are measured, not guessed.
+5. **Ship.**
+   - Merge into a release branch.
+   - Bump the version.
+   - Update the changelog, with notes for you and an "abilities" list so Atlas knows what changed.
+   - Wait for every check and the emulator smoke test to go green.
+   - Push to `main`. Your devices offer the update, and you tap Install.
+6. **Record.** Tick the item here with its version and date, then update PROGRESS.md, CONCEPTS.md and the decision
+   log.
+7. **Tell you.** Say what shipped and what changed for you. If something needs checking on your device, include a
+   short checklist. Then go straight on to the next item.
+
+### When things compete
+
+1. **Something broken or unsafe, or anything touching money**, whether you report it or I find it, is fixed first and
+   shipped as a patch.
+2. **Small things you ask for** while using Atlas go into the next release.
+3. **Big new asks** go into this roadmap. I tell you where I put them and why, and carry on.
+4. **Otherwise**, the next item in order.
+
+### When I stop and ask you (and only then)
+
+- A decision from §7 comes up. Each one already has a default, so work never stalls waiting for an answer.
+- Something can't be undone: the live database, money, signing paperwork, or deleting your data.
+- Something needs your hands, ears or accounts: checking a build on your phone, recording "Hey Atlas", a listening
+  test, or creating a token.
+
+### Numbers watched every release
+
+Atlas's **Health** page shows these numbers on your own devices. M0 starts it with the basics, and each milestone adds
+its own numbers. It records counts only, never content, and the counts travel nowhere except through your own sync.
+
+| Number | Why it matters | Direction |
+|---|---|---|
+| Jobs finished without help (from M3) | Capability, intelligence and autonomy in one number | up |
+| Approval taps per day, with 0 risky actions slipping through (from M3) | Friction without giving up safety | taps down; slips stay at 0 |
+| Crashes and Rust-core fallbacks (from M0) | Reliability | 0 |
+| RAM and CPU time (from M0) | Resource use | down |
+| Battery | Resource use. Android doesn't let an app measure its own battery use, so this comes from Android's battery screen, read alongside Atlas's CPU time. | down |
+| Atlas's own share of response time, with model and network excluded (from M2) | Responsiveness | down |
+
+**Sizes, not dates.** Each milestone has a size: S < M < L < XL. How fast the work goes depends on your usage limits;
+the order doesn't.
+
+## 4. Where Atlas is today (0.12.0)
+
+| Area | State | Honest note |
+|---|---|---|
+| Chat and brain | Works. Cloud models (Gemini, Claude, OpenRouter and others) run from your key pool and switch keys when one runs out. An offline model on the phone is the backup. | Intelligence isn't measured yet; there's no eval set (M2). |
+| Phone control, Hey Atlas mini panel, orb | Shipped | |
+| Bots | Bots v2 shipped in 0.11.0: standing bots, agents and sub-agents, triggers, templates, group chats and budgets. The approval modes are Careful, Balanced and Autopilot. | The Bots tab redesign with human names is parked for polish (P). |
+| Sync and Device Link | Records are encrypted (AES-GCM) and sync through Supabase. The phone and PC can control each other. | Conflict rules are tested by fixtures, and by the PC's sync test against a stand-in cloud. But the phone's real code and the PC's real code have never been tested against each other across a disconnect (AT-08). Unlinking stops sync, but a lost device's key can't be revoked. |
+| Reminders | Alarms and notifications offer "Doing it now", "I'll do it", "Snooze" and "Not doing it". They are rebuilt after a reboot, an app update or a time-zone change. | Never verified on the OPPO itself (AT-02, AT-03). There are no follow-up check-ins (see §9). |
+| Memory | You can view and forget memories. | No export yet (FR-010, AT-16). |
+| Email, laptop projects, trading | Shipped. Trading runs on demo first, and every money path fails closed. | |
+| Voice | The ElevenLabs butler voice, Gemini speech, and Atlas Voice on the laptop (a Python server). "Hey Atlas" runs on the phone (Vosk). | No wake word on the PC yet. Your choice between voices A, B, C and A-Chatterbox is still open. |
+| Rust core | Phases 0–1 are done. Every shared rule runs in Rust on the phone (132 entry points), and the old Kotlin copy takes over automatically if the core fails. | The ARM core has only run in the emulator, through translation. It has never been confirmed on your phone. |
+| Windows app | Electron. With the window open it uses about 395 MB of RAM and 67–73 % of a CPU core; hidden, it uses 10–11 %. These were measured on a Linux stand-in. | Replaced in M7. |
+| Secrets | Email, exchange, connection and sign-in secrets are encrypted on both devices (Android Keystore on the phone, Windows DPAPI on the PC). **Your AI keys and the sync code are stored unencrypted on both devices**: in the phone's app settings, and in `prefs.json` on the PC. | The biggest security debt. Fixed first, in M1. |
+| Size | The APK is 29.3 MB (74.8 MB before 0.11.6). The Windows installer is 86 MB. | |
+| Signing | The APK is signed with your key. The Windows installer is unsigned, so SmartScreen warns. | Needs paperwork (M7). |
+| Shared file space (spec §8.3) | Not built. | M5 |
+
+## 5. The milestones
+
+Each rewrite phase is paired with the capability it unlocks, so new features don't stall while the foundation moves.
+Version numbers are a guess, and a milestone can ship several releases.
+
+| | Milestone | Rewrite phase | Size | Releases (guess) |
+|---|---|---|---|---|
+| **M0** | Hygiene and on-device visibility | — | S | ride along with 0.13 |
+| **M1** | Store, sync and secrets | 2 | L | 0.13.x |
+| **M2** | Brain and measured intelligence | 3 | L | 0.14.x |
+| **M3** | Bots beyond Grok Bot, and Atlas's own code | 4 | XL | 0.15–0.16 |
+| **M4** | Voice | 5 | L | 0.17.x |
+| **M5** | Shared space and device security | (sync) | M | 0.18.x |
+| **M6** | Trading core in Rust | 6 | M | 0.19.x |
+| **M7** | Native Windows app | 7 | XL | 0.20–0.21 |
+| **M8** | Cleanup | 8 | S | toward 1.0 |
+| **P** | Polish | — | L | after M7, then **1.0** |
+| **U** | The ultimate Atlas | — | — | beyond these devices |
+
+### M0: Hygiene and on-device visibility (S)
+
+Small fixes that make every later number trustworthy.
+
+- [x] Pushes that only change docs no longer rebuild the app (with this roadmap, 2026-12-08).
+- [ ] Pin cargo-ndk to NDK 29. CI quietly builds the core with r27d today.
+- [ ] A **Health** page in Me → About on both devices. It shows:
+  - whether the Rust core is on;
+  - calls and fallbacks since start;
+  - crashes;
+  - how late recent reminders fired;
+  - sync state;
+  - the version.
+
+  Confirming the core on your phone then takes a glance instead of a cable.
+- [ ] A CI-only x86_64 build for the deep rig's measurements, so its RAM and CPU numbers aren't distorted by ARM
+  translation or the known Vosk SIGILL noise. The smoke test keeps installing the exact arm64 APK you get, because it
+  is the only proof so far that the ARM core loads. Your APK stays arm64-only.
+- [ ] A stopgap until M7 replaces it: the Electron app slows its animation when idle and stops it when nothing is
+  visible.
+
+**Done when:**
+
+- Health on your phone says the Rust core is on, with 0 fallbacks after a day of normal use.
+- The deep rig measures the x86_64 build, and the smoke test still installs your exact APK.
+- PC CPU use is measured, then measured again after the fix: orb-only mode under 3 % of a core (today 10–11 %), and
+  0 % when minimised or covered.
+
+**Needs you:** one look at Health after installing.
+
+### M1: Store, sync and secrets (rewrite phase 2, L)
+
+This comes first because your AI keys and sync code are unencrypted on both devices, and because every later
+milestone sits on the store: memory search, the bots' work logs and the shared file space.
+
+- [ ] **AI keys and the sync code get encrypted on both devices.** On the phone they go into the Android Keystore,
+  where email, exchange and connection secrets already are. On the PC, Windows DPAPI protects them, as it already does
+  for email and trading. After this, nothing secret stays on disk in plain text. The old plain copies are erased only
+  after each move is verified. This ships first, as its own patch, ahead of the rest of M1.
+- [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
+  - Today's JSON files are imported without touching the originals.
+  - A JSON mirror is kept for one release, so rolling back is just a reinstall.
+- [ ] **Sync and Device Link move into Rust on the phone**, byte-compatible with the 0.12 PC.
+- [ ] **A two-device test in CI.** The 0.12 PC code and the Rust phone sync against a local stand-in for the Supabase
+  functions, never the live database. Edits happen on both sides while disconnected (AT-08).
+- [ ] **Lost-device protection.** From one device you can revoke the other and rotate the shared key, so a lost device
+  can't read anything new (AT-13). Atlas also lists which AI keys to rotate with their providers.
+- [ ] **The spec's phone tests added to the rig** (AT-01 to AT-06): airplane mode, a locked phone, a restart, and
+  completing a reminder from its notification. Each is then checked once on your phone, with Health showing how late
+  each reminder fired.
+- [ ] **Memory you control** (FR-010, AT-16):
+  - search;
+  - correct;
+  - export, as JSON and as readable text;
+  - delete, which removes the item from the store and its search index.
+
+**Done when:**
+
+- 0 records are lost or changed by the import, proven by fingerprints over every seed state in the test rig.
+- A change writes one row instead of rewriting a whole file. Bytes written per change are measured before and after.
+- Searching 10,000 memories and chats takes under 50 ms on the emulator. The same search is then checked on your
+  phone through Health.
+- **Secret canary.** Planted secrets appear in no log, error or crash report, and no key sits in plain text in the
+  app's files. The emulator rig reads the files to check.
+- AT-08, AT-13 and AT-16 pass.
+- The APK grows by no more than 2 MB.
+
+**Needs you:** install, check that your chats, memory and keys are all still there, and check that the PC still
+syncs.
+
+**Decision** (the default holds unless you change it): which kinds of memory sync. The default is all of them, as
+today.
+
+### M2: Brain and measured intelligence (rewrite phase 3, L)
+
+You can't improve what you don't measure, and the brain is where most of Atlas's intelligence lives.
+
+- [ ] **The Atlas eval set.** About 200 requests shaped like yours, each with an automatic check. It covers:
+  - reminders and email;
+  - phone and PC control;
+  - bots, trading questions and research;
+  - vague requests and multi-step jobs;
+  - prompt-injection traps.
+
+  CI runs it against recorded model answers. It can also run on demand against live models, using your keys.
+- [ ] **Providers, the key pool, streaming and the tool registry move into Rust on the phone.** The PC follows in M7.
+- [ ] **Typed tools, split into reading and writing**, each with a permission tier (spec §9.4 and §11.3). A job that
+  only reads physically can't call a tool that writes.
+- [ ] **Three-level routing** (spec §9.2): the phone's model, the laptop's model (Ollama or LM Studio), or the cloud.
+  When it matters for privacy or availability, a reply says where it came from.
+- [ ] **A one-tap phone model benchmark.** It measures speed, memory, heat and battery for at least two compact
+  models on your OPPO (spec §9.3), and the results come back through sync.
+- [ ] **Offline honesty.** With no internet, Atlas says that web search and cloud models are unavailable, and keeps
+  doing the local work (AT-07, AT-15).
+
+**Done when:**
+
+- The eval baseline is measured on 0.12. The M2 release scores higher overall, and no category scores lower.
+- 100 % of prompt-injection traps are refused. Content never approves an action and never steers a risky one.
+- Atlas's own time before the model sees a request is under 50 ms at the 95th percentile, with network and model time
+  excluded.
+- A dead key never shows you an error while another key works. A fault-injection test covers 429, 500 and 503
+  responses, malformed replies and timeouts.
+
+**Needs you:** one tap on the benchmark. Optionally, let the live eval run on your keys; it uses some of your quota.
+
+### M3: Bots beyond Grok Bot, and Atlas's own code (rewrite phase 4, XL)
+
+This copies Grok Bot's way of organising bots and beats it where it is weak; see the
+[Grok Bot research](process/grok-bot-research.md).
+
+- [ ] **The bots runtime moves into Rust**: missions, agents, triggers, budgets, approvals and autonomy.
+- [ ] **Each bot gets:**
+  - a lasting identity with one job;
+  - its own memory, which you can open and edit (Grok Bot has no memory screen);
+  - a dated work log.
+- [ ] **Skills, routines and triggers.** "Save the process you just used" turns a job into a skill any bot can reuse.
+  Routines and event triggers are stored as data.
+- [ ] **Atlas, the starred bot, acts as chief of staff.** It gives each stage of a job to exactly one bot, and answers
+  "what's new" across all of them.
+- [ ] **A capability manifest for each bot**, enforced in code: exactly which tools, accounts, folders and connections
+  the bot may use. In Grok Bot, every bot can use every login.
+- [ ] **Cost and audit controls:**
+  - spend caps enforced in code;
+  - a live cost meter for each bot;
+  - a dry-run mode;
+  - an audit record of every action.
+- [ ] **Auto-recovery.** Bots resume after a restart, a crash or a lost connection, on either device.
+- [ ] **Narrowing the always-awake gap:**
+  - Events wait in the encrypted sync queue until whichever device wakes first.
+  - The phone runs light routines that only call APIs.
+  - The laptop is woken on a schedule for heavy ones.
+- [ ] **Atlas's own code:**
+  - Atlas reads its repository and its docs.
+  - A developer bot proposes changes as a branch and a pull request, which CI tests. You approve the merge.
+  - Atlas never pushes to `main` and never starts a release.
+
+**Done when:**
+
+- Every row of Grok Bot's capability tables is matched or beaten, or marked "can't on these devices" with the reason.
+- **A 30-job benchmark of real jobs.** For comparison, the best public test of Grok Bot found about 60 % of 67 real
+  jobs finished unaided. Atlas must:
+  - finish at least 70 % unaided;
+  - claim 0 successes that weren't real;
+  - take 0 actions outside a bot's manifest.
+- Budgets are never exceeded under any input (property test), and bots resume after every restart in the rig.
+
+**Needs you:**
+
+- About an hour for the live half of the benchmark, on your real accounts.
+- A fine-grained GitHub token if you want Atlas to open pull requests. Reading needs no token, because the repo is
+  public.
+
+### M4: Voice (rewrite phase 5, L)
+
+- [ ] **sherpa-onnx in `atlas-engines`** for the wake word, end-of-speech detection and offline speech-to-text.
+- [ ] **"Hey Atlas" on the PC** (new).
+- [ ] **On the phone, the new wake word replaces Vosk only if it wins** on your own recordings.
+- [ ] **Atlas Voice on the laptop without the Python server**: Qwen3-TTS through ONNX Runtime in Rust, if the quality
+  holds up in a blind listening test.
+- [ ] **Your final voice pick**: A, B, C or A-Chatterbox.
+- [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
+  recognition takes over when there's no network.
+
+**Done when:**
+
+- **Wake word.** On your own recordings (`tools/hotword_eval`), it catches at least as many real "Hey Atlas"es as Vosk
+  and wakes by mistake no more often per hour.
+- **Atlas's own share of a spoken reply** (end-of-speech detection plus time to the first sound, model excluded) is
+  measured first, then cut by at least half.
+- The wake word's battery cost on your phone is measured (Android's battery screen, plus Atlas's CPU time in Health),
+  and is no worse than today.
+- No voice imitates a real person.
+
+**Needs you:** about 10 minutes of recordings ("Hey Atlas" plus ordinary talk and background noise), and one blind
+listening test.
+
+**Decision:** the voice pick. The default is today's voice until you choose.
+
+### M5: Shared space and device security (M)
+
+- [ ] **An Atlas shared folder on both devices** (FR-012). Drop a file in on one device and it appears on the other.
+- [ ] **Safe transfers** (AT-09 to AT-12):
+  - Every transfer is checked against its hash before it shows as complete.
+  - Interrupted transfers resume.
+  - A different file with the same name is never overwritten; Atlas makes a conflict copy instead.
+  - Deleted files go to a recovery bin first.
+- [ ] **Direct transfer over the same Wi-Fi or hotspot.** Small files fall back to the encrypted cloud relay when the
+  devices can't reach each other.
+- [ ] **Device identity** (spec §11.1). Each device gets its own key pair, pairing works by QR code, and the device
+  list shows each device with a Revoke button.
+
+**Done when:**
+
+- AT-09 to AT-13 pass in the rig, and once on your devices.
+- A 1 GB file sent over Wi-Fi survives being cut off halfway.
+- Path tests prove that nothing outside the folders you chose can ever be read.
+
+**Needs you:** choose the folders.
+
+### M6: Trading core in Rust (rewrite phase 6, M)
+
+- [ ] **Bybit V5 and ProjectX move into Rust**, under the same trade rules.
+- [ ] **Shadow mode.** Rust decides every order while today's code executes it, and any difference between the two is
+  reported to you.
+- [ ] **Demo first, then LIVE.**
+
+**Done when:**
+
+- 0 differences over the shadow period you choose.
+- Every money path fails closed (property tests over any input).
+- LIVE never moves outside your limits without your tap.
+
+**Decision:** how long the shadow period runs. The default is two weeks of demo trading.
+
+### M7: Native Windows app (rewrite phase 7, XL)
+
+- [ ] **The Slint app** (Rust, drawn on the GPU, with no browser engine inside) reaches feature parity with today's PC
+  app. It is installed side by side with the Electron app first, then replaces it through the normal update.
+- [ ] **What it includes:**
+  - the cinematic voice-first HUD;
+  - the terminal (Ctrl+`);
+  - the tray icon and hotkeys;
+  - notifications;
+  - screen control through UI Automation.
+- [ ] **"Made with Slint" in About.** The free licence requires it.
+- [ ] **A code-signed installer**, so Windows stops warning.
+
+**Done when** (measured on your laptop):
+
+- Under 80 MB of RAM (today about 395 MB).
+- 0 % CPU when the window is hidden or covered.
+- First frame in under 300 ms (today about 0.7 s).
+- The parity checklist is 100 % done, and the HUD screenshot suite matches.
+
+**Needs you:**
+
+- Run the side-by-side build for a few days.
+- The signing paperwork (SignPath for open-source projects, or Azure).
+
+**Decision:** the signing route. The default is to stay unsigned until you choose.
+
+### M8: Cleanup (rewrite phase 8, S)
+
+- [ ] **Two weeks with zero fallbacks** reported by Health on both devices.
+- [ ] **Delete the old copies**: the Kotlin rule copies, the JSON mirror and the Electron app. After this, everything
+  has one implementation.
+
+**Done when:** the APK and the codebase have shrunk (measured) and every test still passes.
+
+### P: Polish ("polish the app exceptionally")
+
+You parked this until the optimization work is done. Its contents are listed here so nothing gets lost:
+
+- [ ] **A new logo**, the same on both devices. You haven't liked any so far, and you floated an orange background.
+- [ ] **A whole-app UI upgrade** that keeps the glass, the orb and the glow.
+- [ ] **A Bots tab redesign:**
+  - built on Grok Bot's structure;
+  - human names, such as "Ted" for the developer bot;
+  - a designed look for each bot.
+- [ ] **The styling of the "Latest" chip.**
+
+It's planned after M7, so the PC is polished once, in its final toolkit. The phone's part doesn't depend on M4–M7 and
+can come sooner if you ask.
+
+## 6. The finish line for 1.0: the best on your devices
+
+Atlas 1.0 ships when M0–M8 and P are done. Every "done when" above then holds at once, on your phone and laptop.
+
+Some things these devices can't do, said plainly:
+
+- **The laptop can't work with its lid closed.** M3 narrows this gap, but can't close it on these devices.
+- **Android and ColorOS can still delay background work.** The Permission Center already asks for "Run in the
+  background", and from M0 the Health page shows when delays happen.
+- **The phone's offline model is a backup, not a match for the cloud.** Models of about 1–3 billion parameters fit;
+  M2 measures which one works best.
+- **The laptop's graphics memory limits its local models.** A laptop RTX 3060 usually has 6 GB, which runs models of
+  about 7–8 billion parameters well. M2 reads the real number from your laptop.
+
+## 7. Decisions waiting on you
+
+Each decision has a default, so the work never waits on one.
+
+| Decision | Comes up in | Default until you choose |
+|---|---|---|
+| Which kinds of memory sync | M1 | All, as today |
+| Run the live eval on your keys | M2 | Off (recorded answers only) |
+| A GitHub token so Atlas can open pull requests | M3 | Read-only (no token) |
+| Voice A, B, C or A-Chatterbox | M4 | Today's voice |
+| Which folders to share | M5 | None until you pick |
+| How long shadow trading runs | M6 | Two weeks of demo |
+| Windows signing route | M7 | Unsigned |
+| Logo direction | P | Today's logo |
+| Bring back follow-up check-ins (spec §6) | Any time | Stay out |
+| A machine of your own that stays on (§8) | U | None |
+
+## 8. The ultimate Atlas: beyond these devices
+
+Each of these becomes a milestone once the hardware is there or you've made the decision:
+
+- **A machine of your own that stays on**, such as a small home PC or a rented server. Bots could then keep working
+  while the laptop's lid is closed, and outside events would arrive instantly. This is the one structural gap left
+  between Atlas and Grok Bot.
+- **Atlas's own model, trained by you**, as you've planned. It would be small enough for the phone and tuned on your
+  own Atlas history, with your consent.
+- **The phone and laptop talking directly across any network** through an encrypted tunnel, instead of through the
+  cloud relay.
+- **Full-duplex voice.** You and Atlas talk over each other naturally, in the designed Atlas voice, and it understands
+  anyone.
+- **Awareness of everything around Atlas and inside it**, deepened as the devices allow.
+
+## 9. Where your spec and your later decisions differ
+
+The rule: your later word wins. The spec's acceptance tests remain the quality bar for everything they still cover.
+
+| Spec v0.1 says | What you decided since | What this roadmap does |
+|---|---|---|
+| Atlas is first a management layer, and its accountability engine (follow-up check-ins, escalation) is a primary function (§6) | Atlas is an AI first; reminders and tasks are secondary | AI first. Reminders ask once, with four choices. Follow-up check-ins stay parked unless you want them back (§7). |
+| Offline-first: the core must not need any cloud | A cloud brain (Gemini and others), with local models as the backup | Cloud brain first, local backup. Reminders, the Log and memory still work offline (AT-01, AT-06). |
+| Sync over the local network first, without cloud storage | Encrypted sync through your own Supabase project | Encrypted cloud sync stays. Direct Wi-Fi comes for files (M5), and direct links across networks in U. |
+| A Python laptop agent | The Rust rewrite | Rust |
+| An always-listening wake word isn't assumed | "Hey Atlas" wanted on both devices | The wake word runs locally on both devices and respects the Keep Listening switch. |
+
+## 10. Where the spec's acceptance tests get proven
+
+"Rig" means the emulator test rig in CI. "Your device" means a one-time check on your phone or laptop, listed in that
+release's message.
+
+| Test | What it checks | Where it's proven |
+|---|---|---|
+| AT-01 | A Log entry made in airplane mode survives a restart | M1, rig |
+| AT-02 | A reminder arrives with the app closed and the phone locked | M1, rig and your phone |
+| AT-03 | Reminders survive a phone restart | M1, rig and your phone |
+| AT-04 | Completing from the notification saves without any server | M1, rig |
+| AT-05 | An unanswered reminder doesn't nag forever | Parked with follow-up check-ins. Today an unanswered reminder isn't repeated (there are no follow-ups), and M1 adds a rig check that it stays that way. |
+| AT-06 | The core works with no model and no internet | M1, rig |
+| AT-07 | The local model answers with the internet off, without trying the cloud | M2, rig and your phone |
+| AT-08 | Edits on both devices while disconnected | M1, two-device CI job |
+| AT-09 to AT-12 | Shared-folder transfers, interruptions and name conflicts | M5, rig and your devices |
+| AT-13 | A revoked device can't sync or act | M1 (key rotation), M5 (per-device keys) |
+| AT-14 | Mass deletes and arbitrary commands ask or are refused | Partly today. Fully in M3 (manifests and permission tiers). |
+| AT-15 | Internet off: Atlas says what's unavailable, and the core keeps working | M2, rig |
+| AT-16 | A memory can be found and deleted everywhere, including the search index | M1, rig |
+
+## 11. Changes to this roadmap
+
+- 2026-12-08: first version, written after 0.12.0 shipped.

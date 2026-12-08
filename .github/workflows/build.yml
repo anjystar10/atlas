@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     # the Windows app has its own build (desktop.yml)
-    paths-ignore: ['desktop/**', '.github/workflows/desktop.yml', 'tools/smoke.sh', 'tools/seed_state.py']
+    # docs/ never goes into the app, so a docs-only push doesn't rebuild and republish it (docs/ROADMAP.md, M0)
+    paths-ignore: ['desktop/**', '.github/workflows/desktop.yml', 'tools/smoke.sh', 'tools/seed_state.py', 'docs/**']
   workflow_dispatch:
 
 permissions:

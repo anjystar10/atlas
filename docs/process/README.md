@@ -66,13 +66,19 @@ The whole project is this one GitHub repository, **github.com/anjystar10/atlas**
 - **Strangler pattern** — replacing an old system piece by piece while it keeps running, instead of all at once.
 - **Fail closed** — when unsure (bad data, error), refuse rather than allow. Every money path does this.
 
-## 6. Learning Atlas
+## 6. Where Atlas is going
+
+- **[`docs/ROADMAP.md`](../ROADMAP.md)** is the plan from today to the final Atlas. It has milestones, a measurable
+  "done when" for each one, what each needs from you, and the decisions that are yours. The work follows it in order,
+  and the file is ticked off as releases ship.
+
+## 7. Learning Atlas
 
 - **`docs/learn/CONCEPTS.md`** — every concept Atlas uses (Git, Rust, FFI, encryption, sync, testing, GPU shaders…)
   mapped to the exact files where you can see it working. Come back to it whenever you learn something new.
 - **`docs/decisions/README.md`** — every real choice made, why, what else was considered, and what it cost.
 
-## 7. What's in this folder
+## 8. What's in this folder
 
 - `README.md` — this guide.
 - `REWRITE.md` — the brief every rewrite agent reads first (goals, your optimization target, the hard rules).
