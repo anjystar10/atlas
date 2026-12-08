@@ -113,11 +113,23 @@ function writeAtomic(name, text) {
   fs.renameSync(tmp, f);
 }
 
-// Atlas's own files only: a plain file name inside its data folder (no folders, no "..")
-const okName = (name) => typeof name === 'string' && /^[\w-][\w.-]*$/.test(name) && !name.includes('..');
-ipcMain.handle('store:read', (e, name) => { if (!fromMain(e) || !okName(name)) return null; try { return fs.readFileSync(file(name), 'utf8'); } catch { return null; } });
+// >>> secrets (secrets.js): the AI keys and the sync code live in secrets.json, encrypted by Windows for this user
+// (safeStorage / DPAPI). The page still reads and writes one prefs.json: the secrets are put back in when it reads, and
+// split out again when it writes, so prefs.json on disk never holds one. Unlocked once, when the app is ready.
+const secrets = require('./secrets').createSecrets({ file, fs, safeStorage, log: (line) => console.log('[secrets] ' + line) });
+ipcMain.handle('secrets:status', (e) => (fromMain(e) ? secrets.status() : null));
+// <<< secrets
+
+// Atlas's own files only: a plain file name inside its data folder (no folders, no ".."); never secrets.json
+const okName = (name) => typeof name === 'string' && /^[\w-][\w.-]*$/.test(name) && !name.includes('..') && !secrets.isOwnFile(name);
+ipcMain.handle('store:read', (e, name) => {
+  if (!fromMain(e) || !okName(name)) return null;
+  if (name === 'prefs.json') return secrets.readPrefs();
+  try { return fs.readFileSync(file(name), 'utf8'); } catch { return null; }
+});
 ipcMain.handle('store:write', (e, name, text) => {
   if (!fromMain(e) || !okName(name)) throw new Error('bad name');
+  if (name === 'prefs.json') return secrets.writePrefs(String(text));
   writeAtomic(name, String(text)); return true;
 });
 
@@ -483,6 +495,8 @@ app.whenReady().then(() => {
     return new Response(Readable.toWeb(fs.createReadStream(p, { start, end })), { status: 206, headers: { 'Content-Type': type, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes' } });
   });
   if (!firstInstance) return;
+  // the saved secrets, decrypted once before the window exists: the page never sees them half-loaded (secrets.js)
+  try { secrets.unlock(); } catch (err) { console.log('[secrets] unlock failed: ' + ((err && err.constructor && err.constructor.name) || 'Error')); }
   // the microphone (for talking to Atlas) and the screen (to look at it) are allowed for Atlas's own pages
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'microphone', 'audioCapture', 'clipboard-read', 'clipboard-sanitized-write', 'notifications'].includes(perm)));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => ['media', 'microphone', 'audioCapture', 'clipboard-read', 'clipboard-sanitized-write', 'notifications'].includes(perm));

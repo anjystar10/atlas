@@ -1,0 +1,290 @@
+// secrets.js (the PC's encrypted store for the AI keys and the sync code) in plain Node: Electron's safeStorage is
+// replaced by a stand-in with the same calls (real AES-256-GCM underneath, so a wrong key or a damaged value really
+// fails), and the file system by one that can "crash" (stop the process) before or after any write. Every secret here
+// is a fake made for the test ("TEST-CANARY-…"), and no assertion message prints one.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { createSecrets, why } = require('../secrets.js');
+
+const KEY = 'TEST-CANARY-KEY-9c4e1b7a03d5f826';
+const KEY2 = 'TEST-CANARY-KEY-groq-41aa0f93be27';
+const CODE = 'ATLS-TQ7M-CANR-Y2K9-XW4P-HB3D';
+const PIECES = ['9c4e1b7a03d5f826', 'groq-41aa0f93be27', 'TQ7M-CANR-Y2K9'];
+const entry = (key) => ({ key, restUntil: 0, bad: false, fails: 0, problem: '' });
+// prefs.json as Atlas 0.12.0 left it: secrets in plain text next to ordinary settings
+const OLD = {
+  provider: 'gemini', pcLook: 'hud', speakReplies: false, shareKeys: true,
+  keys: { gemini: [entry(KEY)], groq: [entry(KEY2)] },
+  syncCode: CODE,
+  keyshareMeta: { gemini: { added: { [KEY]: 5 }, removed: {}, seen: [KEY] } },
+};
+const SECRET_NAMES = ['keys.gemini', 'keys.groq', 'syncCode', 'keyshareMeta'];
+
+/** JSON with sorted keys, so two values compare whatever order their fields are in. */
+const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((q) => [q, x[q]])) : x));
+/** Equal values, compared without printing them (assert.deepEqual would print the secrets in its diff). */
+const same = (a, b, msg) => assert.ok(canon(a) === canon(b), msg);
+
+/** Fails (without printing it) if [text] holds a secret or a recognisable piece of one. */
+function assertNoSecret(what, text) {
+  const t = String(text);
+  for (const v of [KEY, KEY2, CODE]) assert.ok(!t.includes(v), `${what} holds a whole secret`);
+  for (const p of PIECES) assert.ok(!t.includes(p), `${what} holds part of a secret`);
+}
+
+/** Electron's safeStorage, stood in for: AES-256-GCM under a per-"user" key. */
+function fakeSafeStorage() {
+  let key = crypto.randomBytes(32);
+  const s = {
+    available: true, failEncrypt: false, failDecrypt: false, leaky: false, encrypts: 0,
+    isEncryptionAvailable() { return s.available; },
+    encryptString(text) {
+      s.encrypts++;
+      if (s.failEncrypt) throw new Error(s.leaky ? 'refused ' + text : 'refused');
+      const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv);
+      const ct = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+      return Buffer.concat([Buffer.from('v10'), iv, ct, c.getAuthTag()]);
+    },
+    decryptString(buf) {
+      if (s.failDecrypt) throw new Error(s.leaky ? "can't " + buf.toString('latin1') : "can't");
+      const iv = buf.subarray(3, 15), tag = buf.subarray(buf.length - 16), ct = buf.subarray(15, buf.length - 16);
+      const d = crypto.createDecipheriv('aes-256-gcm', key, iv); d.setAuthTag(tag);
+      return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+    },
+    /** Windows' key for this user changed (a password reset by an admin, a new profile): old values can't be opened. */
+    wipe() { key = crypto.randomBytes(32); },
+  };
+  return s;
+}
+
+/** The real file system, except that once [crashAt] write steps have happened the "process is dead": nothing more reaches the disk. */
+function crashableFs() {
+  const f = { steps: [], crashAt: -1, dead: false };
+  const step = (what) => {
+    if (f.dead) throw new Error('dead');
+    f.steps.push(what);
+    if (f.steps.length - 1 === f.crashAt) { f.dead = true; throw new Error('crash'); }
+  };
+  f.readFileSync = (p, enc) => { if (f.dead) throw new Error('dead'); return fs.readFileSync(p, enc); };
+  f.writeFileSync = (p, t, enc) => { step('before write ' + path.basename(p)); fs.writeFileSync(p, t, enc); step('after write ' + path.basename(p)); };
+  f.renameSync = (a, b) => { step('before rename ' + path.basename(b)); fs.renameSync(a, b); step('after rename ' + path.basename(b)); };
+  f.unlinkSync = (p) => { step('before unlink ' + path.basename(p)); fs.unlinkSync(p); step('after unlink ' + path.basename(p)); };
+  return f;
+}
+
+function setup(prefs = OLD) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-secrets-'));
+  if (prefs) fs.writeFileSync(path.join(dir, 'prefs.json'), JSON.stringify(prefs));
+  const file = (n) => path.join(dir, n);
+  const logs = [];
+  const make = (safeStorage, ffs = fs) => createSecrets({ file, fs: ffs, safeStorage, log: (l) => logs.push(l) });
+  const disk = (n) => { try { return fs.readFileSync(file(n), 'utf8'); } catch { return null; } };
+  return { dir, file, logs, make, disk };
+}
+
+function assertNoSecretOnDisk(t, ss) {
+  assertNoSecret('prefs.json', t.disk('prefs.json'));
+  const st = JSON.parse(t.disk('secrets.json'));
+  for (const [n, env] of Object.entries(st.values)) {
+    assert.ok(env.startsWith('enc:'), `${n} is an envelope`);
+    assertNoSecret(`envelope ${n}`, env);
+    assertNoSecret(`envelope ${n}'s bytes`, Buffer.from(env.slice(4), 'base64').toString('latin1'));
+    assert.ok(ss.decryptString(Buffer.from(env.slice(4), 'base64')).length > 0);
+  }
+}
+
+// ------------------------------------------------------------------ plain → encrypted
+
+test('the secrets move out of prefs.json into envelopes; the page still sees exactly what it saw', () => {
+  const t = setup(), ss = fakeSafeStorage(), s = t.make(ss);
+  const st = s.unlock();
+  same(JSON.parse(s.readPrefs()), OLD, 'the page sees what it saw before');
+  const onDisk = JSON.parse(t.disk('prefs.json'));
+  same(onDisk, { provider: 'gemini', pcLook: 'hud', speakReplies: false, shareKeys: true }, 'only the ordinary settings stay in prefs.json');
+  assert.deepEqual(Object.keys(JSON.parse(t.disk('secrets.json')).values).sort(), [...SECRET_NAMES].sort());
+  assertNoSecretOnDisk(t, ss);
+  assert.equal(st.moved, 4); assert.equal(st.notEncrypted, null); assert.deepEqual(st.unreadable, []);
+  // the next start moves nothing and reads the envelopes
+  const again = t.make(ss); assert.equal(again.unlock().moved, 0);
+  same(JSON.parse(again.readPrefs()), OLD, 'the same after a restart');
+});
+
+test('a prefs.json.tmp left by an interrupted write (plain-text keys) is removed at the unlock', () => {
+  const t = setup(); fs.writeFileSync(t.file('prefs.json.tmp'), JSON.stringify(OLD));
+  t.make(fakeSafeStorage()).unlock();
+  assert.ok(t.disk('prefs.json.tmp') === null, 'the leftover is gone');
+});
+
+// ------------------------------------------------------------------ a crash between any two steps
+
+test('a crash before or after any write of the move leaves a working copy, and the next start finishes', () => {
+  // how many write steps a clean move takes
+  const probe = setup(), pf = crashableFs(); probe.make(fakeSafeStorage(), pf).unlock();
+  assert.ok(pf.steps.length >= 8, 'the move writes secrets.json and then prefs.json');
+  for (let n = 0; n < pf.steps.length; n++) {
+    const t = setup(), ss = fakeSafeStorage(), f = crashableFs(); f.crashAt = n;
+    try { t.make(ss, f).unlock(); } catch {}
+    // at the moment of the crash every secret still has a working copy: plain in prefs.json, or an envelope that opens
+    let plain = {}; try { plain = JSON.parse(t.disk('prefs.json')); } catch {}
+    let env = {}; try { env = JSON.parse(t.disk('secrets.json')).values; } catch {}
+    const opens = (n2) => { try { return JSON.parse(ss.decryptString(Buffer.from(env[n2].slice(4), 'base64'))); } catch { return undefined; } };
+    for (const [name, want] of [['keys.gemini', OLD.keys.gemini], ['keys.groq', OLD.keys.groq], ['syncCode', OLD.syncCode], ['keyshareMeta', OLD.keyshareMeta]]) {
+      const p = name.startsWith('keys.') ? (plain.keys || {})[name.slice(5)] : plain[name];
+      assert.ok(canon(p) === canon(want) || canon(opens(name)) === canon(want), `crash at step ${n} (${pf.steps[n]}): ${name} has no working copy`);
+    }
+    const next = t.make(ss); next.unlock();
+    same(JSON.parse(next.readPrefs()), OLD, `after a crash at step ${n} everything reads back`);
+    assertNoSecretOnDisk(t, ss);
+  }
+});
+
+// ------------------------------------------------------------------ both copies present
+
+test('both copies: the envelope that opens wins and the plain copy goes', () => {
+  const t = setup(), ss = fakeSafeStorage();
+  t.make(ss).unlock();
+  // an older Atlas (a rollback) wrote another code in plain text beside the envelope
+  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), syncCode: 'ATLS-AAAA-BBBB-CCCC-DDDD-EEEE' }));
+  const s = t.make(ss); s.unlock();
+  assert.ok(JSON.parse(s.readPrefs()).syncCode === CODE, 'the envelope wins');
+  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'the plain copy goes');
+});
+
+test("both copies: an envelope that doesn't open loses to the plain copy, which is moved afresh", () => {
+  const t = setup(), ss = fakeSafeStorage();
+  t.make(ss).unlock();
+  ss.wipe();
+  fs.writeFileSync(t.file('prefs.json'), JSON.stringify({ ...JSON.parse(t.disk('prefs.json')), syncCode: CODE }));
+  const s = t.make(ss); const st = s.unlock();
+  assert.ok(JSON.parse(s.readPrefs()).syncCode === CODE);
+  assert.ok(!st.unreadable.includes('syncCode'));
+  const env = JSON.parse(t.disk('secrets.json')).values.syncCode;
+  assert.ok(JSON.parse(ss.decryptString(Buffer.from(env.slice(4), 'base64'))) === CODE, 'sealed under the current key');
+  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'the plain copy goes');
+});
+
+// ------------------------------------------------------------------ encryption unavailable
+
+test("Windows can't encrypt: the plain values are kept and work, the reason is shown, the move is retried at the next start", () => {
+  const t = setup(), ss = fakeSafeStorage(); ss.available = false;
+  const s = t.make(ss), st = s.unlock();
+  same(JSON.parse(s.readPrefs()), OLD, 'the plain values work');
+  same(JSON.parse(t.disk('prefs.json')), OLD, 'prefs.json untouched');
+  assert.ok(st.notEncrypted && st.notEncrypted.length > 0);
+  assert.deepEqual([...st.plain].sort(), [...SECRET_NAMES].sort());
+  // the page saves a change meanwhile: still plain, still working
+  s.writePrefs(JSON.stringify({ ...OLD, keys: { ...OLD.keys, openai: [entry('TEST-CANARY-KEY-openai-77')] } }));
+  assert.ok(JSON.parse(t.disk('prefs.json')).keys.openai[0].key === 'TEST-CANARY-KEY-openai-77', 'the new key is kept in plain text');
+  ss.available = true;
+  const next = t.make(ss), st2 = next.unlock();
+  assert.equal(st2.notEncrypted, null);
+  assert.ok(JSON.parse(next.readPrefs()).keys.openai[0].key === 'TEST-CANARY-KEY-openai-77', 'and works after the move');
+  assertNoSecret('prefs.json', t.disk('prefs.json'));
+  assert.ok(!t.disk('prefs.json').includes('TEST-CANARY-KEY-openai-77'));
+});
+
+test('a write Windows refuses mid-run stays in plain text and its older envelope goes (it must not win later)', () => {
+  const t = setup(), ss = fakeSafeStorage(), s = t.make(ss); s.unlock();
+  ss.failEncrypt = true;
+  const view = JSON.parse(s.readPrefs());
+  s.writePrefs(JSON.stringify({ ...view, syncCode: 'ATLS-NEW0-NEW0-NEW0-NEW0-NEW0' }));
+  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === 'ATLS-NEW0-NEW0-NEW0-NEW0-NEW0', 'kept in plain text');
+  assert.ok(JSON.parse(t.disk('secrets.json')).values.syncCode === undefined, 'the older envelope is gone');
+  assert.ok(s.status().notEncrypted);
+  ss.failEncrypt = false;
+  const next = t.make(ss); next.unlock();
+  assert.ok(JSON.parse(next.readPrefs()).syncCode === 'ATLS-NEW0-NEW0-NEW0-NEW0-NEW0', 'the newer code wins');
+  assert.ok(JSON.parse(t.disk('prefs.json')).syncCode === undefined, 'moved at the next start');
+});
+
+// ------------------------------------------------------------------ an envelope that won't open later
+
+test("an envelope that won't open reads as missing, is reported, and is kept until the user replaces it", () => {
+  const t = setup(), ss = fakeSafeStorage(); t.make(ss).unlock();
+  const before = JSON.parse(t.disk('secrets.json')).values;
+  ss.wipe();
+  const s = t.make(ss), st = s.unlock();
+  assert.deepEqual([...st.unreadable].sort(), [...SECRET_NAMES].sort());
+  const view = JSON.parse(s.readPrefs());
+  assert.ok(view.keys === undefined && view.syncCode === undefined, 'they read as missing');
+  // the page writes back what it saw (a look change): nothing it couldn't see is lost
+  s.writePrefs(JSON.stringify({ ...view, pcLook: 'classic' }));
+  same(JSON.parse(t.disk('secrets.json')).values, before, 'every envelope kept');
+  // the user adds a Gemini key again: that envelope is replaced, the others stay as they were
+  s.writePrefs(JSON.stringify({ ...view, keys: { gemini: [entry(KEY)] } }));
+  const after = JSON.parse(t.disk('secrets.json')).values;
+  assert.ok(after['keys.gemini'] !== before['keys.gemini'], 'gemini replaced');
+  assert.ok(after['keys.groq'] === before['keys.groq'] && after.syncCode === before.syncCode, 'the others kept');
+  assert.ok(!s.status().unreadable.includes('keys.gemini'));
+});
+
+test('a passing error at the unlock destroys nothing', () => {
+  const t = setup(), ss = fakeSafeStorage(); t.make(ss).unlock();
+  ss.failDecrypt = true;
+  const s = t.make(ss); s.unlock(); s.writePrefs(s.readPrefs());
+  ss.failDecrypt = false;
+  const next = t.make(ss); next.unlock();
+  same(JSON.parse(next.readPrefs()), OLD, 'everything survived');
+});
+
+test("a removed service of the user's own takes its unreadable keys with it", () => {
+  const custom = { ...OLD, custom_services: [{ id: 'c_lx1', name: 'Mine', base: 'https://x.example/v1', model: 'm' }], keys: { ...OLD.keys, c_lx1: [entry('TEST-CANARY-KEY-c-1')] } };
+  const t = setup(custom), ss = fakeSafeStorage(); t.make(ss).unlock();
+  ss.wipe();
+  const s = t.make(ss); s.unlock();
+  const view = JSON.parse(s.readPrefs());
+  s.writePrefs(JSON.stringify({ ...view, custom_services: [] }));
+  assert.ok(JSON.parse(t.disk('secrets.json')).values['keys.c_lx1'] === undefined, 'its pool is gone');
+  assert.ok(JSON.parse(t.disk('secrets.json')).values['keys.gemini'], 'the others are kept');
+});
+
+test('a secrets.json that cannot be parsed is kept aside, never deleted, and reported', () => {
+  const t = setup(), ss = fakeSafeStorage(); t.make(ss).unlock();
+  fs.writeFileSync(t.file('secrets.json'), '{not json');
+  const s = t.make(ss), st = s.unlock();
+  assert.ok(st.unreadable.includes('secrets.json'));
+  assert.ok(fs.readdirSync(t.dir).some((n) => /^secrets\.unreadable-\d+\.json$/.test(n)));
+});
+
+// ------------------------------------------------------------------ steady state
+
+test('the page writing unchanged secrets seals nothing; prefs.json never gets a secret back', () => {
+  const t = setup(), ss = fakeSafeStorage(), s = t.make(ss); s.unlock();
+  const n = ss.encrypts;
+  for (let i = 0; i < 20; i++) s.writePrefs(JSON.stringify({ ...JSON.parse(s.readPrefs()), pcLook: i % 2 ? 'hud' : 'classic' }));
+  assert.equal(ss.encrypts, n);
+  assertNoSecret('prefs.json', t.disk('prefs.json'));
+  // a key the user removes is removed from secrets.json too
+  s.writePrefs(JSON.stringify({ ...JSON.parse(s.readPrefs()), keys: { gemini: [entry(KEY)] } }));
+  assert.ok(JSON.parse(t.disk('secrets.json')).values['keys.groq'] === undefined && JSON.parse(s.readPrefs()).keys.groq === undefined, 'the removed key is gone');
+});
+
+test('the page can never read or write secrets.json itself', () => {
+  const s = setup().make(fakeSafeStorage());
+  for (const n of ['secrets.json', 'secrets.json.tmp', 'secrets.unreadable-1.json']) assert.ok(s.isOwnFile(n), n);
+  for (const n of ['prefs.json', 'state.json', 'my-secrets.json']) assert.ok(!s.isOwnFile(n), n);
+  assert.throws(() => s.writePrefs('not json'));
+});
+
+// ------------------------------------------------------------------ no secret in a log line or an error
+
+test('no secret in any log line, status or error, even when safeStorage quotes data in its errors', () => {
+  const t = setup(), ss = fakeSafeStorage(); ss.leaky = true;
+  t.make(ss).unlock();
+  ss.failEncrypt = true;
+  const t2 = setup(), s2 = t2.make(ss); s2.unlock();
+  s2.writePrefs(JSON.stringify({ ...OLD, syncCode: CODE + 'X' }));
+  ss.failEncrypt = false; ss.failDecrypt = true;
+  const s3 = t.make(ss); s3.unlock();
+  assert.ok(t.logs.length + t2.logs.length > 0);
+  for (const l of [...t.logs, ...t2.logs]) assertNoSecret('a log line', l);
+  assertNoSecret('the status', JSON.stringify(s2.status())); assertNoSecret('the status', JSON.stringify(s3.status()));
+  assert.equal(why(new Error('refused ' + KEY)), 'Error');
+  try { s3.writePrefs('{' + KEY); } catch (e) { assertNoSecret('an error message', e.message); }
+});
