@@ -13,7 +13,8 @@
 # the release APK on a google_apis emulator). Writes canary.txt (and the measurements) to OUT_DIR. Exit 1 if a check
 # fails. The planted values are made fresh each run and never printed: results name files and counts only.
 #
-# The sync code is planted only when the network is really off (airplane mode), and the network comes back only after
+# The sync code is planted only when Atlas can't reach the network (airplane mode, or, where an emulator keeps a wired
+# network up, a firewall rule on Atlas's own user id), and the network comes back only after
 # Atlas is stopped and everything planted is deleted (cleanup), so Atlas can never reach the live sync database with
 # it. Atlas's data is gone afterwards: the canary is the last thing a run does with the app.
 # Called by tools/smoke.sh at the end of the emulator smoke test, and by .github/workflows/secrets-canary.yml (a debug
@@ -65,12 +66,14 @@ put_app_file() { # local-file app-relative-path (the folder exists: Atlas has st
 # ------------------------------------------------------------------ the way out, whatever happens (review R10)
 # The network only comes back once Atlas is stopped (which also cancels its jobs and alarms) and everything planted is
 # deleted, and only if no sync code is left: Atlas must never reach the live sync database with the planted code.
+FIREWALL=""
 cleanup() {
   adb shell am force-stop $PKG >/dev/null 2>&1
   app_sh "rm -f shared_prefs/atlas_secrets.xml shared_prefs/atlas_secrets.xml.bak shared_prefs/atlas_ui.xml shared_prefs/atlas_ui.xml.bak files/sync-state.json files/sync-gone.json" >/dev/null 2>&1
   if app_sh "grep -l sync_code shared_prefs/*.xml 2>/dev/null" | grep -q .; then
     echo "== canary: the planted state couldn't be removed, so the network stays off" | tee -a "$OUT/canary.txt"
   else
+    [ -n "$FIREWALL" ] && adb shell "iptables -D OUTPUT -m owner --uid-owner $FIREWALL -j REJECT; ip6tables -D OUTPUT -m owner --uid-owner $FIREWALL -j REJECT" >/dev/null 2>&1
     adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1
   fi
   rm -rf "$TMP"
@@ -84,7 +87,16 @@ sleep 4
 NET=$(adb shell dumpsys connectivity 2>/dev/null | tr -d '\r' | grep -m1 "Active default network" | sed 's/.*: *//')
 AIR=$(adb shell settings get global airplane_mode_on | tr -d '\r')
 if [ "$AIR" = 1 ] && { [ -z "$NET" ] || [ "$NET" = none ]; }; then PLANT_CODE=1; log "network off (airplane mode)"
-else PLANT_CODE=0; log "the network is still up: the sync code isn't planted, so the live database is never touched"; fi
+else
+  # some emulators keep a wired network in airplane mode: then Atlas alone is cut off, by a firewall rule on its user id
+  # (as root), and the code is planted only once both rules are confirmed in place
+  adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
+  APP_UID=$(adb shell "dumpsys package $PKG" | tr -d '\r' | grep -m1 -o 'userId=[0-9]*' | cut -d= -f2)
+  if [ -n "$APP_UID" ] && adb shell "iptables -I OUTPUT 1 -m owner --uid-owner $APP_UID -j REJECT && ip6tables -I OUTPUT 1 -m owner --uid-owner $APP_UID -j REJECT" >/dev/null 2>&1 \
+     && adb shell "iptables -C OUTPUT -m owner --uid-owner $APP_UID -j REJECT && ip6tables -C OUTPUT -m owner --uid-owner $APP_UID -j REJECT" >/dev/null 2>&1; then
+    FIREWALL=$APP_UID; PLANT_CODE=1; log "a network stays up in airplane mode: Atlas alone is cut off by a firewall rule on its user id"
+  else PLANT_CODE=0; log "the network is still up and Atlas couldn't be cut off: the sync code isn't planted, so the live database is never touched"; fi
+fi
 
 # ------------------------------------------------------------------ plant where 0.12.0 kept them: shared_prefs/atlas_ui.xml
 python3 - "$TMP/atlas_ui.xml" "$KEY" "$KEY2" "$FOLDED" "$CODE" "$PLANT_CODE" <<'PY'
@@ -171,6 +183,9 @@ if [ "$PLANT_CODE" = 1 ]; then
   adb shell am start -W -n $PKG/.MainActivity --es tab me >/dev/null 2>&1; sleep 3
   if seen_on_screen "$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$CODE")"; then log "Me → Your Devices shows the planted link code"; else fail "Your Devices doesn't show the planted link code"; fi
 fi
+
+# the cut-off held: whatever Atlas tried, it reached no server (its sync attempts fail; counted, never printed)
+[ "$PLANT_CODE" = 1 ] && log "sync attempts that failed while cut off: $(adb logcat -d -s AtlasSync:W | grep -c 'sync failed')"
 
 # ------------------------------------------------------------------ later cold starts: the steady unlock
 # (logcat is kept before every clear, so every start is checked for the planted values below)
