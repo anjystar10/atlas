@@ -19,10 +19,9 @@ const dec = (x, d) => Number(x.toFixed(d));
 function appendKeys(text, keys) {
   const o = JSON.parse(text); for (const k of Object.keys(keys)) delete o[k];
   let base = JSON.stringify(o) === JSON.stringify(JSON.parse(text)) ? text : null;
-  if (base == null) {   // drop an earlier run's generated keys (always written last, by this script)
-    const at = Math.min(...Object.keys(keys).map((k) => text.indexOf(`,\n  "${k}": `)).filter((i) => i >= 0));
-    base = text.slice(0, at) + '\n}\n';
-  }
+  // Drop an earlier run's generated keys. Other generators (make-trade-stop-fixtures.mjs) rewrite the whole file with
+  // JSON.stringify(…, null, 1) and may put their keys after these, so rebuild the hand-written part the same way.
+  if (base == null) base = JSON.stringify(o, null, 1) + '\n';
   const body = Object.entries(keys).map(([k, v]) => `  ${JSON.stringify(k)}: ` + (Array.isArray(v) ? '[\n' + v.map((x) => '    ' + JSON.stringify(x)).join(',\n') + '\n  ]'
     : '{\n' + Object.entries(v).map(([k2, v2]) => `    ${JSON.stringify(k2)}: ` + (Array.isArray(v2) ? '[\n' + v2.map((x) => '      ' + JSON.stringify(x)).join(',\n') + '\n    ]' : JSON.stringify(v2))).join(',\n') + '\n  }')).join(',\n');
   const out = base.replace(/\s*}\s*$/, '') + ',\n' + body + '\n}\n';

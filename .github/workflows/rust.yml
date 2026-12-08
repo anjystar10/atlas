@@ -81,7 +81,8 @@ jobs:
         working-directory: .
         run: |
           for g in make-bots2-fixtures.mjs make-autonomy-fixtures.mjs make-thread-fixtures.mjs make-trigger-fixtures.mjs \
-                   make-trade-stop-fixtures.mjs make-mail-fixtures.js; do
+                   make-trade-stop-fixtures.mjs make-trade-failclosed-fixtures.mjs make-mail-fixtures.js \
+                   make-scan3-fixtures.mjs; do   # scan3 last: it writes its compact "generated" keys at the end
             node --no-warnings "desktop/test/$g" > /dev/null
           done
           if ! git diff --exit-code --stat -- tools/; then

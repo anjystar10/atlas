@@ -1505,6 +1505,9 @@ class MainActivity : Activity() {
         if (m.fromUser) {
             if (m.media.isNotEmpty()) wrap.addView(mediaStrip(m.media, dp(84)), LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(6) })
             wrap.addView(text(m.text, Type.READ, FG, READ, keepEmoji = true).apply {
+                // READ and HEAD are the same Newsreader typeface (DISPLAY), so text() took this 17sp message for a small
+                // heading and set it in Geist SemiBold: your messages looked bold and sans next to Atlas's serif replies
+                typeface = READ
                 setLineSpacing(0f, 1.3f)
                 background = Finish(SURFACE, dp(20).toFloat(), dark, density, glass = true)
                 setPadding(dp(15), dp(10), dp(15), dp(11))
