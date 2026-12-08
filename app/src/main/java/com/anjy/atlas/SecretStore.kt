@@ -43,6 +43,10 @@ class SecretStore(
         fun remove(name: String): Boolean
         /** [name] = [value] and [gone] removed, in one write (both or neither reach the disk). */
         fun putRemoving(name: String, value: String, gone: String): Boolean
+        /** Several values put, in one write. */
+        fun putAll(values: Map<String, String>): Boolean
+        /** Several values removed, in one write. */
+        fun removeAll(names: Collection<String>): Boolean
     }
 
     /** The cipher. [seal] returns iv ‖ ciphertext ‖ tag; [open] takes the same and throws if it can't be opened. */
@@ -127,13 +131,18 @@ class SecretStore(
         // 2. what Atlas 0.12.0 left in plain text in atlas_ui
         val old = plain.all().filterKeys(isSecret)
         val exists: (String) -> Boolean = { it in old || it in cache || it in unreadable }
+        val gone = mutableListOf<String>(); val toMove = LinkedHashMap<String, String>()
         var dropped = 0
         for ((name, value) in old) when {
-            name in cache -> plain.remove(name)          // atlas_secrets holds it already (always newer than 0.12.0's copy): the plain copy goes
+            name in cache -> gone.add(name)              // atlas_secrets holds it already (always newer than 0.12.0's copy): the plain copy goes
             name in unreadable -> {}                     // its envelope won't open this run: neither copy is used or touched; tried again next start
-            obsolete(name, value, exists) -> { plain.remove(name); dropped++ }   // nothing worth keeping
-            else -> moveOut(name, value)
+            obsolete(name, value, exists) -> { gone.add(name); dropped++ }   // nothing worth keeping
+            else -> toMove[name] = value
         }
+        gone.addAll(moveOut(toMove))
+        // 5. only now, and in one write (so a crash can't delete a pool and leave the pre-pool key it made obsolete:
+        //    review R8): every plain copy that is sealed, already in atlas_secrets, or not worth keeping
+        if (gone.isNotEmpty() && !plain.removeAll(gone)) log("plain-text copies couldn't be deleted yet; they go at the next start")
         // 3. values kept in plain text when they were saved: sealed now, if the Keystore works again
         for (name in raws) upgrade(name)
         setProblem()
@@ -147,21 +156,24 @@ class SecretStore(
     }
 
     /**
-     * Moves one of 0.12.0's plain-text secrets into atlas_secrets, in this order: encrypt; write the envelope; read it
-     * back and decrypt; compare; only then delete the plain copy. If any step fails, the plain copy stays where it is
-     * (and works), and the move is tried again at the next start.
+     * Moves 0.12.0's plain-text secrets into atlas_secrets, each in this order: encrypt; write the envelope; read it back
+     * and decrypt; compare. Returns the names whose plain copy may now be deleted (step 5, done by the caller). A value
+     * that fails a step stays where it is in plain text (and works); the move is tried again at the next start.
      */
-    private fun moveOut(name: String, value: String) {
-        cache[name] = value
-        val env = try { envelope(box.seal(value.toByteArray(Charsets.UTF_8))) }          // 1. encrypt
-            catch (e: Exception) { inPlain[name] = refused(e); return }
-        if (!sealed.put(name, env)) { inPlain[name] = "the encrypted copy couldn't be saved"; return }   // 2. write it
-        val back = sealed.get(name)?.let { openOrWhy(it).first }                          // 3. read it back and decrypt
-        if (back != value) {                                                               // 4. compare
-            sealed.remove(name); inPlain[name] = "the encrypted copy didn't read back the same"; return
+    private fun moveOut(values: Map<String, String>): List<String> {
+        val envs = LinkedHashMap<String, String>()
+        for ((name, value) in values) {
+            cache[name] = value
+            try { envs[name] = envelope(box.seal(value.toByteArray(Charsets.UTF_8))) }        // 1. encrypt
+            catch (e: Exception) { inPlain[name] = refused(e) }
         }
-        if (!plain.remove(name)) log("a plain-text copy couldn't be deleted yet; it goes at the next start")   // 5. only now
-        moved++
+        if (envs.isEmpty()) return emptyList()
+        if (!sealed.putAll(envs)) { envs.keys.forEach { inPlain[it] = "the encrypted copy couldn't be saved" }; return emptyList() }   // 2. write them
+        val ok = envs.keys.filter { name -> sealed.get(name)?.let { openOrWhy(it).first } == values[name] }   // 3. read back, decrypt; 4. compare
+        val bad = envs.keys - ok.toSet()
+        if (bad.isNotEmpty()) { sealed.removeAll(bad); bad.forEach { inPlain[it] = "the encrypted copy didn't read back the same" } }
+        moved += ok.size
+        return ok
     }
 
     /** Seals a value that was kept in plain text (raw1), in the same order: the new envelope waits beside it until checked. */

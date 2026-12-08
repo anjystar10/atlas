@@ -4,7 +4,7 @@
 // same "AI system" finish (finish.js), else the best English voice Windows has (which plays as Windows makes it).
 import { keyFor, readyKey, byId, modelOf, keys as poolKeys } from './brain.js';
 import { applyPcm } from './finish.js';
-import { pref, setPref, savePrefs, db } from './store.js';
+import { pref, setPref, savePrefs, db, secretUnreadable } from './store.js';
 import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote } from './speech.js';
 import { plainSpoken } from './plain.js';
 const host = window.atlasHost;
@@ -253,7 +253,9 @@ const rev = () => voiceRev(ATLAS_DESIGN, TTS_MODEL);
 const designKey = (tag) => 'atlasVoiceDesigned@' + tag;
 /** Renames voices remembered before 0.12.1 by their key's fingerprint (retagVoices): run once the prefs are loaded. */
 export async function retagCaches() {
-  const edits = await retagVoices(db.prefs, poolKeys('gemini').map((e) => e.key), poolKeys('elevenlabs').map((e) => e.key));
+  // a pool that couldn't be unlocked this run only looks empty: its voices are left for a later start (review R9)
+  const pool = (id) => (secretUnreadable('keys.' + id) ? null : poolKeys(id).map((e) => e.key));
+  const edits = await retagVoices(db.prefs, pool('gemini'), pool('elevenlabs'));
   for (const [k, v] of Object.entries(edits)) { if (v === null) delete db.prefs[k]; else db.prefs[k] = v; }
   if (Object.keys(edits).length) savePrefs();
 }

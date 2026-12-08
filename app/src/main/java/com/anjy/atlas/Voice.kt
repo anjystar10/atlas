@@ -432,7 +432,9 @@ object Voice {
     fun retagCaches(ctx: Context) {
         val saved = Store.voiceSettings(ctx)
         if (saved.isEmpty()) return
-        val edits = Speech.VoiceCache.retag(saved, Providers.keys(ctx, "gemini").map { it.key }, Providers.keys(ctx, ElevenLabs.ID).map { it.key })
+        // a pool that couldn't be unlocked this run only looks empty: its voices are left for a later start (review R9)
+        fun pool(id: String) = if (Providers.keysUnreadable(ctx, id)) null else Providers.keys(ctx, id).map { it.key }
+        val edits = Speech.VoiceCache.retag(saved, pool("gemini"), pool(ElevenLabs.ID))
         if (edits.isNotEmpty()) Store.editSettings(ctx, edits)
     }
 

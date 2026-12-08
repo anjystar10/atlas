@@ -34,6 +34,8 @@ class SecretsTest {
         override fun putRemoving(name: String, value: String, gone: String): Boolean {
             hook("before $label.putRemoving $name"); m[name] = value; m.remove(gone); hook("after $label.putRemoving $name"); return true
         }
+        override fun putAll(values: Map<String, String>): Boolean { hook("before $label.putAll"); m.putAll(values); hook("after $label.putAll"); return true }
+        override fun removeAll(names: Collection<String>): Boolean { hook("before $label.removeAll"); names.forEach { m.remove(it) }; hook("after $label.removeAll"); return true }
     }
 
     /**
@@ -152,7 +154,7 @@ class SecretsTest {
     @Test fun aCrashAtAnyStepOfTheMoveLeavesAWorkingCopyAndTheNextStartFinishes() {
         val probe = mutableListOf<String>()
         run { val p = oldPhone(); val q = MapKv("sealed"); p.hook = { probe.add(it) }; q.hook = { probe.add(it) }; store(p, q, FakeBox()).unlock() }
-        assertTrue(probe.size > 20)
+        assertTrue(probe.size > 10)
         for (n in probe.indices) {
             val plain = oldPhone(); val sealed = MapKv("sealed"); val box = FakeBox()
             var i = 0
@@ -166,6 +168,23 @@ class SecretsTest {
             val next = store(plain, sealed, box); next.unlock()
             for ((k, v) in secrets) assertTrue("after a crash at step $n, $k reads back", next.get(k) == v)
             assertNoSecretOnDisk(plain, sealed)
+        }
+    }
+
+    @Test fun aCrashDuringTheMoveNeverBringsBackAPrePoolKeyTheUserHadRemoved() {
+        // review R8: 0.12.0 left an emptied pool and the pre-pool copy of the key the user removed from it
+        val probe = mutableListOf<String>()
+        fun disk() = MapKv("plain", linkedMapOf("keys_gemini" to "[]", "gemini_key" to folded))
+        run { val p = disk(); val q = MapKv("sealed"); p.hook = { probe.add(it) }; q.hook = { probe.add(it) }; store(p, q, FakeBox()).unlock() }
+        for (n in probe.indices) {
+            val plain = disk(); val sealed = MapKv("sealed"); val box = FakeBox(); var i = 0
+            val h: (String) -> Unit = { if (i++ == n) throw Crash() }
+            plain.hook = h; sealed.hook = h
+            try { store(plain, sealed, box).unlock() } catch (_: Crash) {}
+            plain.hook = {}; sealed.hook = {}
+            val next = store(plain, sealed, box); next.unlock()
+            assertNull("a crash at step $n (${probe[n]}) brought the removed key back", next.get("gemini_key"))
+            assertFalse(sealed.m.containsKey("gemini_key") || plain.m.containsKey("gemini_key"))
         }
     }
 
@@ -439,6 +458,9 @@ class SecretsTest {
         assertEquals(2, after.size)
         for ((k, v) in after) for (tail in listOf("a0d7b2", "f04c6a", "zz9zz9")) assertFalse("a key's last characters stay in $k", (k + v).contains(tail))
         assertTrue("a second run changes nothing", Speech.VoiceCache.retag(after, listOf(gem), listOf(el)).isEmpty())
+        // review R9: a pool that couldn't be unlocked this run (null) leaves its voices alone until a later start
+        assertTrue(Speech.VoiceCache.retag(before, null, null).isEmpty())
+        assertEquals(setOf("atlas_voice_designed@a0d7b2", "atlas_voice_library@zz9zz9"), Speech.VoiceCache.retag(before, listOf(gem), null).filterValues { it == null }.keys)
     }
 
     @Test fun onlySecretNamesAreSecret() {

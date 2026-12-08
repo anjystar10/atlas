@@ -483,13 +483,14 @@ object Speech {
         /**
          * The settings to change so every remembered voice saved before 0.12.1 (named by its key's last 6 characters) is
          * named by [keyTag] instead: setting name → new value, or null to delete it. [saved]: the voice settings as they
-         * are; [gemini] and [eleven]: the keys in those pools. An entry whose key is gone, or in a form that can't be
-         * read, is deleted (it could never match again). Running it again changes nothing.
+         * are; [gemini] and [eleven]: the keys in those pools, or null when that pool couldn't be unlocked this run (its
+         * entries are then left alone until a later start: review R9). An entry whose key is gone, or in a form that
+         * can't be read, is deleted (it could never match again). Running it again changes nothing.
          */
-        fun retag(saved: Map<String, String>, gemini: List<String>, eleven: List<String>): Map<String, String?> {
+        fun retag(saved: Map<String, String>, gemini: List<String>?, eleven: List<String>?): Map<String, String?> {
             val out = LinkedHashMap<String, String?>()
             val old = Regex("^(atlas_voice_(?:designed|library))@(.{6})$")
-            for ((name, value) in saved) {
+            if (gemini != null) for ((name, value) in saved) {
                 val m = old.matchEntire(name) ?: continue
                 out[name] = null
                 val tail = m.groupValues[2]
@@ -498,7 +499,7 @@ object Speech {
                 val renamed = "${m.groupValues[1]}@${keyTag(key)}"
                 if (p.size == 4 && p[1] == tail && renamed !in saved) out[renamed] = listOf(p[0], keyTag(key), p[2], p[3]).joinToString("|")
             }
-            saved["eleven_voice"]?.split("|", limit = 2)?.takeIf { it.size == 2 && it[0].length == 6 }?.let { (tail, id) ->
+            if (eleven != null) saved["eleven_voice"]?.split("|", limit = 2)?.takeIf { it.size == 2 && it[0].length == 6 }?.let { (tail, id) ->
                 val key = eleven.firstOrNull { it.length > 6 && it.takeLast(6) == tail }
                 out["eleven_voice"] = if (key != null) "${keyTag(key)}|$id" else ""
             }

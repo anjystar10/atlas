@@ -203,11 +203,12 @@ export async function voiceKeyTag(key) {
 /**
  * The prefs to change so every voice remembered before 0.12.1 (named by its key's last 6 characters) is named by
  * voiceKeyTag instead: { name: new value | null to delete }. [prefs]: this PC's prefs; [gemini], [eleven]: the keys in
- * those pools. An entry whose key is gone, or in a form that can't be read, is deleted. Running it again changes nothing.
+ * those pools, or null when that pool couldn't be unlocked this run (its voices are then left for a later start:
+ * review R9). An entry whose key is gone, or in a form that can't be read, is deleted. Running it again changes nothing.
  */
 export async function retagVoices(prefs, gemini, eleven) {
   const out = {};
-  for (const [name, value] of Object.entries(prefs || {})) {
+  if (gemini) for (const [name, value] of Object.entries(prefs || {})) {
     const m = /^atlasVoiceDesigned@(.{6})$/.exec(name); if (!m) continue;
     out[name] = null;
     const key = gemini.find((k) => k.length > 6 && k.slice(-6) === m[1]); if (!key) continue;
@@ -215,7 +216,7 @@ export async function retagVoices(prefs, gemini, eleven) {
     if (p.length === 4 && p[1] === m[1] && !(renamed in prefs)) out[renamed] = [p[0], tag, p[2], p[3]].join('|');
   }
   const ev = typeof (prefs || {}).elevenVoice === 'string' ? prefs.elevenVoice.split('|') : null;
-  if (ev && ev.length >= 2 && ev[0].length === 6) {
+  if (eleven && ev && ev.length >= 2 && ev[0].length === 6) {
     const key = eleven.find((k) => k.length > 6 && k.slice(-6) === ev[0]);
     out.elevenVoice = key ? (await voiceKeyTag(key)) + '|' + ev.slice(1).join('|') : '';
   }

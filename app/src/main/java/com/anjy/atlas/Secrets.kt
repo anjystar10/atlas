@@ -130,6 +130,8 @@ object Secrets {
         override fun put(name: String, value: String): Boolean = p.edit().putString(name, value).commit()
         override fun remove(name: String): Boolean = p.edit().remove(name).commit()
         override fun putRemoving(name: String, value: String, gone: String): Boolean = p.edit().putString(name, value).remove(gone).commit()
+        override fun putAll(values: Map<String, String>): Boolean = p.edit().apply { values.forEach { (k, v) -> putString(k, v) } }.commit()
+        override fun removeAll(names: Collection<String>): Boolean = p.edit().apply { names.forEach { remove(it) } }.commit()
     }
 
     /** The Keystore keys, each under its own alias; only [KeyRing] decides when to make one. */

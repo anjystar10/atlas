@@ -349,4 +349,7 @@ test("remembered voices are named by a key's fingerprint, never by its last char
   assert.equal(Object.keys(after).length, 3);
   for (const tail of ['a0d7b2', 'f04c6a', 'zz9zz9']) assert.ok(!JSON.stringify(after).includes(tail), "a key's last characters stay in prefs");
   assert.equal(Object.keys(await retagVoices(after, [gem], [el])).length, 0, 'a second run changes nothing');
+  // review R9: a pool that couldn't be unlocked this run (null) leaves its voices alone until a later start
+  assert.equal(Object.keys(await retagVoices(before, null, null)).length, 0);
+  assert.deepEqual(Object.entries(await retagVoices(before, [gem], null)).filter(([, v]) => v === null).map(([k]) => k).sort(), ['atlasVoiceDesigned@a0d7b2', 'atlasVoiceDesigned@zz9zz9']);
 });

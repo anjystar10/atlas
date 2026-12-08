@@ -13,9 +13,11 @@
 # the release APK on a google_apis emulator). Writes canary.txt (and the measurements) to OUT_DIR. Exit 1 if a check
 # fails. The planted values are made fresh each run and never printed: results name files and counts only.
 #
-# The sync code is planted only when the network is really off (airplane mode), so Atlas can't reach the live sync
-# database with it. Called by tools/smoke.sh at the end of the emulator smoke test, and by .github/workflows/
-# secrets-canary.yml (a debug build of any branch; publishes nothing).
+# The sync code is planted only when the network is really off (airplane mode), and the network comes back only after
+# Atlas is stopped and everything planted is deleted (cleanup), so Atlas can never reach the live sync database with
+# it. Atlas's data is gone afterwards: the canary is the last thing a run does with the app.
+# Called by tools/smoke.sh at the end of the emulator smoke test, and by .github/workflows/secrets-canary.yml (a debug
+# build of any branch; publishes nothing).
 set -u
 PKG=com.anjy.atlas
 OUT=${1:-canary-out}
@@ -26,7 +28,6 @@ log() { echo "== canary: $*" | tee -a "$OUT/canary.txt"; }
 FAIL=0
 fail() { FAIL=1; log "FAIL: $*"; }
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"; adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1' EXIT
 
 # ------------------------------------------------------------------ fresh fake values (never a real key or code)
 eval "$(python3 - <<'PY'
@@ -60,6 +61,22 @@ put_app_file() { # local-file app-relative-path (the folder exists: Atlas has st
     adb shell "mkdir -p $DATA/${2%/*} && chown $o:$o $DATA/${2%/*} && cp /data/local/tmp/canary.tmp $DATA/$2 && chown $o:$o $DATA/$2 && chmod 600 $DATA/$2 && restorecon -R $DATA/${2%/*} && rm /data/local/tmp/canary.tmp"
   fi
 }
+
+# ------------------------------------------------------------------ the way out, whatever happens (review R10)
+# The network only comes back once Atlas is stopped (which also cancels its jobs and alarms) and everything planted is
+# deleted, and only if no sync code is left: Atlas must never reach the live sync database with the planted code.
+cleanup() {
+  adb shell am force-stop $PKG >/dev/null 2>&1
+  app_sh "rm -f shared_prefs/atlas_secrets.xml shared_prefs/atlas_secrets.xml.bak shared_prefs/atlas_ui.xml shared_prefs/atlas_ui.xml.bak files/sync-state.json files/sync-gone.json" >/dev/null 2>&1
+  if app_sh "grep -l sync_code shared_prefs/*.xml 2>/dev/null" | grep -q .; then
+    echo "== canary: the planted state couldn't be removed, so the network stays off" | tee -a "$OUT/canary.txt"
+  else
+    adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1
+  fi
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # ------------------------------------------------------------------ network off, so a planted code can't reach the cloud
 adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1
@@ -155,20 +172,22 @@ if [ "$PLANT_CODE" = 1 ]; then
   if seen_on_screen "$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$CODE")"; then log "Me → Your Devices shows the planted link code"; else fail "Your Devices doesn't show the planted link code"; fi
 fi
 
-# ------------------------------------------------------------------ 3. logcat holds none of them
-adb logcat -d -b all > "$TMP/logcat.txt" 2>/dev/null
-LHITS=0; for p in "${PATTERNS[@]}"; do grep -qaF -e "$p" "$TMP/logcat.txt" && LHITS=$((LHITS + 1)); done
-[ "$LHITS" = 0 ] && log "logcat (all buffers, $(wc -l < "$TMP/logcat.txt") lines): none of the planted values" || fail "planted values in logcat ($LHITS patterns)"
-grep -a "AtlasSecrets" "$TMP/logcat.txt" | sed 's/^.*AtlasSecrets: /  AtlasSecrets: /' | sort -u >> "$OUT/canary.txt"
-
 # ------------------------------------------------------------------ later cold starts: the steady unlock
+# (logcat is kept before every clear, so every start is checked for the planted values below)
+adb logcat -d -b all > "$TMP/logcat.txt" 2>/dev/null
 for i in 1 2 3; do
   adb shell am force-stop $PKG; adb logcat -c
   adb shell am start -W -n $PKG/.MainActivity --es tab me > "$TMP/start.txt" 2>&1
   L=$(unlock_line) || L="no unlock line"
   log "cold start $i: $L $(grep -m1 TotalTime "$TMP/start.txt" | tr -d '\r' | sed 's/^ *//') $(waited_line)"
   sleep 3
+  adb logcat -d -b all >> "$TMP/logcat.txt" 2>/dev/null
 done
+
+# ------------------------------------------------------------------ 3. logcat, from every start, holds none of them
+LHITS=0; for p in "${PATTERNS[@]}"; do grep -qaF -e "$p" "$TMP/logcat.txt" && LHITS=$((LHITS + 1)); done
+[ "$LHITS" = 0 ] && log "logcat (all buffers, every start, $(wc -l < "$TMP/logcat.txt") lines): none of the planted values" || fail "planted values in logcat ($LHITS patterns)"
+grep -a "AtlasSecrets" "$TMP/logcat.txt" | sed 's/^.*AtlasSecrets: /  AtlasSecrets: /' | sort -u >> "$OUT/canary.txt"
 
 if [ "$FAIL" = 0 ]; then log "RESULT: PASS"; else log "RESULT: FAIL"; fi
 exit $FAIL
