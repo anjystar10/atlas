@@ -270,6 +270,8 @@ def prefs(extra_xml):
         f.write('<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="reduceMotion" value="true" />\n' + extra_xml + "\n</map>\n")
     sh(f"am force-stop {PKG}")
     put_file(p, "shared_prefs/atlas_ui.xml")
+    # keys and the sync code live encrypted in atlas_secrets.xml since 0.12.1: a fresh settings file means a fresh one too
+    sh(f"rm -f /data/data/{PKG}/shared_prefs/atlas_secrets.xml")
 
 
 def stub_key_prefs(endpoint=True):

@@ -70,6 +70,7 @@ case "$PART" in
     adb shell setprop debug.strictmode 1 2>/dev/null
     adb shell "echo '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?><map><boolean name=\"reduceMotion\" value=\"true\" /><string name=\"gemini_key\">AIzaDeepTestKey-not-real-0000000000000</string><string name=\"gemini_endpoint\">http://127.0.0.1:8765/v1beta/models/</string></map>' > /data/local/tmp/prefs.xml"
     adb pull /data/local/tmp/prefs.xml "$OUT/prefs.xml" >/dev/null 2>&1 && put_file "$OUT/prefs.xml" shared_prefs/atlas_ui.xml
+    adb shell rm -f /data/data/$PKG/shared_prefs/atlas_secrets.xml   # since 0.12.1 keys live here, encrypted: fresh too
     for SEED in ${SEEDS:-101 202 303}; do
       log "monkey seed $SEED (${EVENTS:-20000} events)"
       adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null 2>&1; sleep 4

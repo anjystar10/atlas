@@ -359,6 +359,14 @@ class SecretsTest {
         assertTrue(next.get("keys_gemini") == pool)
     }
 
+    @Test fun anEmptyPoolIsNeverSavedInPlaceOfKeysThatCouldntBeUnlocked() {
+        // review R7: removeKey, wakeKey, rest and worked save the pool; on an unreadable pool that list is empty
+        val k = Providers.KeyEntry("TEST-CANARY-KEY-r7")
+        assertFalse(Providers.mayReplace(emptyList(), unreadable = true))
+        assertTrue(Providers.mayReplace(listOf(k), unreadable = true))      // a key the user (or a share) adds replaces them
+        assertTrue(Providers.mayReplace(emptyList(), unreadable = false))   // removing the last readable key is fine
+    }
+
     @Test fun shareMyAiKeysNeverReadsKeysItCouldntUnlockAsRemoved() {
         // this device saw two keys; this run its pool couldn't be unlocked, so the pool looks empty
         val m = JSONObject().put("added", JSONObject().put("TEST-CANARY-KEY-a", 10).put("TEST-CANARY-KEY-b", 10))

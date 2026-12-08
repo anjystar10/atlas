@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Emulator smoke test: install, open every screen in Night and Day, talk to Atlas offline, run a scripted Gemini
 # conversation that uses phone control (against a stand-in server), open the Hey Atlas panel, and check reminders
-# and the floating creature. Writes screenshots and logs to smoke-out/. Non-zero exit if Atlas crashed.
+# and the floating creature. At the end, the secret canary (tools/secret_canary.sh): fake keys and a fake sync code
+# planted where 0.12.0 kept them in plain text must end up encrypted, still work, and appear in no file and no log.
+# Writes screenshots and logs to smoke-out/. Non-zero exit if Atlas crashed or the canary failed.
 set -u
 # no single adb call may hang the whole run
 ADB_BIN=$(type -P adb)
@@ -68,6 +70,9 @@ prefs() { # writes Atlas's small settings file: $1 = extra <string> lines
   printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="reduceMotion" value="true" />\n%s\n</map>\n' "$1" > /tmp/atlas_ui.xml
   adb shell am force-stop $PKG
   put_file /tmp/atlas_ui.xml shared_prefs/atlas_ui.xml
+  # since 0.12.1 keys and the sync code live encrypted in atlas_secrets.xml: a fresh settings file means a fresh one of
+  # those too (a key planted in atlas_ui.xml above, like gemini_key, is moved into it at the next start)
+  adb shell rm -f /data/data/$PKG/shared_prefs/atlas_secrets.xml
 }
 tap_desc() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
@@ -226,10 +231,17 @@ log "sync"
 launch me
 for i in 1 2 3 4 5 6 7 8 9 10; do if tap_desc "Link a New Device"; then log "linked"; break; fi; up; done
 sleep 20; shot sync-linked
-adb shell "cat /data/data/$PKG/shared_prefs/atlas_ui.xml" | grep -o 'ATLS-[A-Z0-9-]*' | head -1 > "$OUT/sync-code.txt"
+# the code is kept encrypted since 0.12.1 (it's in no file any more): read it from Your Devices, where Atlas shows it
+for i in 1 2 3 4 5 6; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+  grep -o 'ATLS-[A-Z0-9-]*' /tmp/ui.xml | head -1 > "$OUT/sync-code.txt"; [ -s "$OUT/sync-code.txt" ] && break; up; done
 adb shell "cat /data/data/$PKG/files/sync-state.json" | head -c 300 > "$OUT/sync-state.txt" 2>&1
 adb logcat -d -s AtlasSync:V > "$OUT/sync-log.txt" 2>&1
 log "sync code: $(cat "$OUT/sync-code.txt")"
+
+# The secret canary: fake secrets planted where 0.12.0 kept them in plain text, the network off (see the script)
+log "secret canary"
+bash tools/secret_canary.sh "$OUT" && CANARY=pass || CANARY=fail
+log "secret canary: $CANARY"
 
 # any "not responding" reports, with what each thread was doing
 adb shell "ls -la /data/anr/" > "$OUT/anr-list.txt" 2>&1
@@ -240,4 +252,5 @@ adb logcat -d -b crash > "$OUT/crash.txt"
 adb logcat -d > "$OUT/logcat.txt"
 grep -E "AndroidRuntime|FATAL|$PKG|Atlas" "$OUT/logcat.txt" | head -600 > "$OUT/logcat-atlas.txt"
 if crashed; then log "RESULT: CRASHED"; exit 1; fi
+if [ "$CANARY" != pass ]; then log "RESULT: NO CRASHES, BUT THE SECRET CANARY FAILED (smoke-out/canary.txt)"; exit 1; fi
 log "RESULT: NO CRASHES"

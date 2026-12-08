@@ -168,9 +168,12 @@ object Providers {
         if (raw != null || list.isNotEmpty()) legacyNames(id).forEach { if (Secrets.get(ctx, it) != null) Secrets.remove(ctx, it) }
         return list
     }
+    /** Whether [list] may be saved as a pool: never an empty one in place of keys that couldn't be unlocked ([unreadable]). */
+    internal fun mayReplace(list: List<KeyEntry>, unreadable: Boolean) = list.isNotEmpty() || !unreadable
     @Synchronized private fun saveKeys(ctx: Context, id: String, list: List<KeyEntry>) {
         // nothing to put in place of keys that couldn't be unlocked: they stay as they are until the user replaces them
-        if (list.isEmpty() && keysUnreadable(ctx, id)) return
+        // (removeKey, wakeKey, rest and worked all save the pool; on an unreadable one they'd otherwise save "[]")
+        if (!mayReplace(list, keysUnreadable(ctx, id))) return
         Secrets.put(ctx, poolName(id), JSONArray().apply { list.forEach { put(it.json()) } }.toString())
         // the user's keys replaced ones that couldn't be unlocked: old single-key copies that couldn't be either go too
         legacyNames(id).forEach { if (Secrets.unreadable(ctx, it)) Secrets.remove(ctx, it) }

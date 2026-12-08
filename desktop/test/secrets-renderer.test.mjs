@@ -104,3 +104,11 @@ test("the page writing back what it saw keeps every envelope it couldn't unlock"
   store.setPref('pcLook', 'classic'); await settle();
   assert.ok(JSON.parse(disk('secrets.json')).values['keys.groq'] === before, 'kept until the user replaces it');
 });
+
+test("removing, resting or waking a key never writes an empty pool over one that couldn't be unlocked (review R7)", async () => {
+  await damage('keys.gemini');
+  const before = JSON.parse(disk('secrets.json')).values['keys.gemini'];
+  brain.removeKey('gemini', K1); brain.wakeKey('gemini', K1); await settle();
+  assert.ok(JSON.parse(disk('secrets.json')).values['keys.gemini'] === before, 'the envelope is unchanged');
+  assert.ok(store.secretUnreadable('keys.gemini'), 'and still reported');
+});
