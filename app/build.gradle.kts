@@ -82,6 +82,15 @@ val rustHostLib = rustDir.resolve("target/debug/" + System.mapLibraryName("atlas
 val uniffiKotlinDir = layout.buildDirectory.dir("generated/uniffi/kotlin")
 val rustJniDir = layout.buildDirectory.dir("rustJniLibs")
 val rustSources = fileTree(rustDir) { include("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"); exclude("target/**") }
+// The NDK the core is built and stripped with: always the one pinned above (android.ndkVersion, which AGP finds in the
+// SDK's ndk/ folder), never whatever the machine's ANDROID_NDK_HOME happens to name. GitHub's runners set that variable
+// to their own default NDK (r27d), and until 0.12.1 it quietly won over the pin. Another NDK only when asked for by
+// name, on the command line: ./gradlew :app:assembleDebug -Patlas.ndkHome=/path/to/ndk
+val atlasNdkHome: Provider<String> = providers.gradleProperty("atlas.ndkHome").orElse(providers.provider { android.ndkDirectory.path })
+/** The NDK's own version number, from its source.properties ("unknown" if it can't be read): the build log shows it. */
+fun ndkRevision(dir: String): String = try {
+    File(dir, "source.properties").readLines().firstOrNull { it.trim().startsWith("Pkg.Revision") }?.substringAfter('=')?.trim() ?: "unknown"
+} catch (_: Exception) { "unknown" }
 val rustHostBuild by tasks.registering(Exec::class) {
     group = "rust"
     description = "Builds the Rust core (atlas-ffi) and its Kotlin generator for this computer."
@@ -108,8 +117,16 @@ val cargoNdk by tasks.registering(Exec::class) {
     workingDir = rustDir
     commandLine(listOf("cargo", "ndk") + atlasAbis.flatMap { listOf("-t", it) } +
         listOf("-P", "33", "-o", out.path, "build", "--release", "--locked", "-p", "atlas-ffi"))
-    // the same NDK the rest of the app builds with, unless the environment already names one
-    doFirst { if (System.getenv("ANDROID_NDK_HOME").isNullOrEmpty()) environment("ANDROID_NDK_HOME", android.ndkDirectory.path) }
+    // the pinned NDK (atlasNdkHome), named to cargo-ndk explicitly so the runner's own ANDROID_NDK_HOME can't win;
+    // the log line is the proof of which NDK built the library the APK carries
+    doFirst {
+        val ndk = atlasNdkHome.get()
+        if (!File(ndk).isDirectory) throw GradleException("The NDK for the Rust core isn't at $ndk. Install ndk;${android.ndkVersion} with sdkmanager, or pass -Patlas.ndkHome=<an NDK folder>.")
+        environment("ANDROID_NDK_HOME", ndk)
+        environment("ANDROID_NDK_ROOT", ndk)
+        logger.quiet("Atlas NDK: cargo-ndk builds libatlas_ffi.so with $ndk (NDK ${ndkRevision(ndk)}; pinned ${android.ndkVersion}" +
+            (if (providers.gradleProperty("atlas.ndkHome").isPresent) ", overridden with -Patlas.ndkHome)" else ")"))
+    }
     inputs.files(rustSources)
     inputs.property("abis", atlasAbis)
     outputs.dir(out)
@@ -122,6 +139,7 @@ abstract class StripRustLibs @javax.inject.Inject constructor(private val ops: o
     @get:Input abstract val strip: Property<String>
     @TaskAction fun run() {
         val src = from.get().asFile; val out = into.get().asFile
+        logger.quiet("Atlas NDK: stripping libatlas_ffi.so with ${strip.get()}")
         out.deleteRecursively()
         src.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.forEach { so ->
             val dest = out.resolve(so.relativeTo(src).path).also { it.parentFile.mkdirs() }
@@ -137,7 +155,7 @@ val stripRustLibs by tasks.registering(StripRustLibs::class) {
     from.set(rustJniDir)
     into.set(rustApkLibDir)
     strip.set(providers.provider {
-        val ndk = System.getenv("ANDROID_NDK_HOME")?.takeIf { it.isNotEmpty() } ?: android.ndkDirectory.path
+        val ndk = atlasNdkHome.get()   // the same pinned NDK as cargoNdk, never the environment's
         val os = System.getProperty("os.name")
         val host = when { os.startsWith("Windows") -> "windows-x86_64"; os.startsWith("Mac") -> "darwin-x86_64"; else -> "linux-x86_64" }
         "$ndk/toolchains/llvm/prebuilt/$host/bin/llvm-strip$rustExe"
