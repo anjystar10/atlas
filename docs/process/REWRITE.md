@@ -53,3 +53,10 @@ unnecessary complexity. Every design choice must be justified against this list;
 - Never push to main or v08 (main session ships). Never dispatch build.yml/desktop.yml (they publish to the user).
 - Usage is limited: work efficiently. Let CI do heavy verification. Don't re-read huge old files repeatedly — read
   what you need, rely on fixtures and docs.
+
+## Documentation is part of every change
+The user is learning engineering and will come back to understand Atlas concept by concept. Every change updates what
+it touches: `docs/learn/CONCEPTS.md` (a new concept, or a new place one is used), `docs/decisions/README.md` (any real
+choice between options: what, why, alternatives, cost), `docs/rewrite/PROGRESS.md` (rewrite work), and clear module
+docs at the top of every new file explaining what it does and how it fits. Write for a smart learner, not an expert.
+
