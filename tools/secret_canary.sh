@@ -4,7 +4,9 @@
 #   1. no file under the app's data folders holds any planted value, or a recognisable piece of one;
 #   2. the app still has them: Me → Brain shows the planted key (masked) and Your Devices shows the planted link code,
 #      the empty pool and the already-folded pre-pool key are gone, the lone pre-pool key became a pool;
-#   3. logcat (every buffer) holds none of them;
+#   3. logcat (every buffer, every phase) holds none of them. Each hit is shown with its phase, process and tag, values
+#      masked. The one exception is reported but not counted: a line from a process other than Atlas while the canary's
+#      uiautomator reads the planted code off the screen, which is the test showing the code to the OS;
 # and it measures the unlock: the first start (moving the plain values into Keystore envelopes) and later cold starts,
 # from Secrets' own log line, plus how long the UI thread waited for it.
 #
@@ -165,6 +167,12 @@ echo "$NAMES" | grep -qw keys_openai || fail "the lone pre-pool key has no pool"
 UI_LEFT=$(app_sh "grep -cE 'name=\"(keys_|key_|gemini_key|sync_code|keyshare_)' shared_prefs/atlas_ui.xml" | tr -d '\r')
 [ "${UI_LEFT:-0}" = 0 ] && log "atlas_ui.xml: no secret names left" || fail "atlas_ui.xml still has ${UI_LEFT} secret entries"
 
+# ------------------------------------------------------------------ logcat, kept phase by phase
+# Each phase's logcat (every buffer) is saved before it's cleared, with the process list, so every line is checked and
+# each hit can be put down to a process and a phase. grab PHASE
+grab() { adb logcat -d -b all -v threadtime >> "$TMP/lc-$1.txt" 2>/dev/null; adb shell ps -A -o PID,NAME >> "$TMP/ps.txt" 2>/dev/null; adb logcat -c; }
+grab 1-running
+
 # ------------------------------------------------------------------ 2. the app still has them (seen on screen, never printed)
 read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /' | tr -d '\r')
 seen_on_screen() { # python regex (from the environment, never printed) → 0 if some screen of Me shows it
@@ -179,30 +187,66 @@ seen_on_screen() { # python regex (from the environment, never printed) → 0 if
 adb shell am start -W -n $PKG/.MainActivity --es tab me >/dev/null 2>&1; sleep 4
 MASK="TEST••••${KEY: -4}"
 if seen_on_screen "$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$MASK")"; then log "Me → Brain shows the planted key (masked)"; else fail "Me → Brain doesn't show the planted key"; fi
-if [ "$PLANT_CODE" = 1 ]; then
-  adb shell am start -W -n $PKG/.MainActivity --es tab me >/dev/null 2>&1; sleep 3
-  if seen_on_screen "$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$CODE")"; then log "Me → Your Devices shows the planted link code"; else fail "Your Devices doesn't show the planted link code"; fi
-fi
-
-# the cut-off held: whatever Atlas tried, it reached no server (its sync attempts fail; counted, never printed)
-[ "$PLANT_CODE" = 1 ] && log "sync attempts that failed while cut off: $(adb logcat -d -s AtlasSync:W | grep -c 'sync failed')"
+grab 2-key-on-screen
 
 # ------------------------------------------------------------------ later cold starts: the steady unlock
-# (logcat is kept before every clear, so every start is checked for the planted values below)
-adb logcat -d -b all > "$TMP/logcat.txt" 2>/dev/null
 for i in 1 2 3; do
   adb shell am force-stop $PKG; adb logcat -c
   adb shell am start -W -n $PKG/.MainActivity --es tab me > "$TMP/start.txt" 2>&1
   L=$(unlock_line) || L="no unlock line"
   log "cold start $i: $L $(grep -m1 TotalTime "$TMP/start.txt" | tr -d '\r' | sed 's/^ *//') $(waited_line)"
   sleep 3
-  adb logcat -d -b all >> "$TMP/logcat.txt" 2>/dev/null
+  grab 3-cold-starts
 done
 
-# ------------------------------------------------------------------ 3. logcat, from every start, holds none of them
-LHITS=0; for p in "${PATTERNS[@]}"; do grep -qaF -e "$p" "$TMP/logcat.txt" && LHITS=$((LHITS + 1)); done
-[ "$LHITS" = 0 ] && log "logcat (all buffers, every start, $(wc -l < "$TMP/logcat.txt") lines): none of the planted values" || fail "planted values in logcat ($LHITS patterns)"
-grep -a "AtlasSecrets" "$TMP/logcat.txt" | sed 's/^.*AtlasSecrets: /  AtlasSecrets: /' | sort -u >> "$OUT/canary.txt"
+# ------------------------------------------------------------------ the code on screen: last, as it's the one step that
+# shows the planted code to something outside Atlas (uiautomator reads every text on the screen)
+if [ "$PLANT_CODE" = 1 ]; then
+  adb shell am start -W -n $PKG/.MainActivity --es tab me >/dev/null 2>&1; sleep 3
+  if seen_on_screen "$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$CODE")"; then log "Me → Your Devices shows the planted link code"; else fail "Your Devices doesn't show the planted link code"; fi
+  grab 4-code-on-screen
+fi
+
+# the cut-off held: whatever Atlas tried, it reached no server (its sync attempts failed; counted, never printed)
+[ "$PLANT_CODE" = 1 ] && log "sync attempts that failed while cut off: $(cat "$TMP"/lc-*.txt | grep -a 'AtlasSync' | grep -c 'sync failed')"
+
+# ------------------------------------------------------------------ 3. logcat holds none of them
+# Every hit is shown with its phase, process and tag, the planted values replaced by [planted]. Any hit fails, except
+# one logged by a process other than Atlas's while uiautomator was reading the code off the screen (phase 4): that is
+# the test instrument showing the code to the OS, not Atlas logging it, and it is reported as such.
+printf '%s\n' "${PATTERNS[@]}" > "$TMP/patterns.txt"
+python3 - "$TMP" "$PKG" > "$TMP/hits.txt" <<'PY'
+import glob, os, re, sys
+tmp, pkg = sys.argv[1], sys.argv[2]
+pats = [p for p in open(os.path.join(tmp, "patterns.txt"), encoding="utf-8").read().split("\n") if p]
+names = {}
+for l in open(os.path.join(tmp, "ps.txt"), encoding="utf-8", errors="replace"):
+    m = re.match(r"\s*(\d+)\s+(\S+)", l)
+    if m: names[m.group(1)] = m.group(2)
+line_re = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+\s+[VDIWEFA]\s+(.*?)\s*:\s")
+def mask(t):
+    for p in sorted(pats, key=len, reverse=True): t = t.replace(p, "[planted]")
+    return t
+fails = tolerated = total = 0
+for f in sorted(glob.glob(os.path.join(tmp, "lc-*.txt"))):
+    phase = os.path.basename(f)[3:-4]
+    lines = open(f, encoding="utf-8", errors="replace").read().splitlines()
+    total += len(lines)
+    for l in lines:
+        if not any(p in l for p in pats): continue
+        m = line_re.match(l); pid, tag = (m.group(1), m.group(2)) if m else ("?", "?")
+        proc = names.get(pid, "pid " + pid)
+        atlas = proc.startswith(pkg)
+        ok = phase.startswith("4-") and not atlas
+        if ok: tolerated += 1
+        else: fails += 1
+        print(f"  logcat hit ({'outside Atlas, while uiautomator read the screen' if ok else 'FAIL'}): phase {phase}, {proc}, tag {tag}: {mask(l)[:220]}")
+print(f"== canary: logcat (all buffers, {total} lines in 4 phases): {fails} lines with a planted value from Atlas or before the screen read, {tolerated} from the OS while uiautomator read the code off the screen")
+sys.exit(1 if fails else 0)
+PY
+RC=$?; tee -a "$OUT/canary.txt" < "$TMP/hits.txt"
+[ "$RC" = 0 ] || fail "planted values in logcat (see the hits above)"
+cat "$TMP"/lc-*.txt | grep -a "AtlasSecrets" | sed 's/^.*AtlasSecrets: /  AtlasSecrets: /' | sort -u >> "$OUT/canary.txt"
 
 if [ "$FAIL" = 0 ]; then log "RESULT: PASS"; else log "RESULT: FAIL"; fi
 exit $FAIL
