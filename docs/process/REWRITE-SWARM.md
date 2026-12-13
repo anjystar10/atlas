@@ -22,18 +22,19 @@ this swarm.
 ### Branches and ownership
 
 Every builder works in its own clone (`/home/claude/work/<branch-name-with-dashes>`) on its own branch. Branch names
-start with `rewrite/` so `rust.yml` runs on them; `check.yml` runs on every branch.
+start with `rewrite-` (not `rewrite/`: a branch named `rewrite` already exists, so GitHub refuses `rewrite/…`), so
+`rust.yml`'s `rewrite*` pattern runs on them; `check.yml` runs on every branch.
 
 **Base:** start from `origin/m1-secrets`, which becomes 0.12.1 (your keys encrypted). Once `main` contains it, run
 `git merge origin/main` from time to time.
 
 | Branch | Phase | Owns (only this agent edits these) |
 |---|---|---|
-| `rewrite/p2` | 2: store, sync, Device Link | `rust/crates/atlas-core`, `rust/crates/atlas-sync`, the phone's `Store`/`Sync`/`Link*`/`KeyShare` call sites |
-| `rewrite/p3` | 3: brain | `rust/crates/atlas-brain`, the phone's `Providers`/`KeyRouter`/`Brain`/`Conversation` call sites |
-| `rewrite/p6` | 6: trade (shadow) | `rust/crates/atlas-trade`, the phone's `Trading`/`TradeRules` call sites |
-| `rewrite/p7` | 7: desktop app shell | `rust/crates/atlas-win`, its CI workflow, `desktop/` read-only (it's the reference) |
-| `rewrite/review` | reviewer | `REVIEW.md` only |
+| `rewrite-p2` | 2: store, sync, Device Link | `rust/crates/atlas-core`, `rust/crates/atlas-sync`, the phone's `Store`/`Sync`/`Link*`/`KeyShare` call sites |
+| `rewrite-p3` | 3: brain | `rust/crates/atlas-brain`, the phone's `Providers`/`KeyRouter`/`Brain`/`Conversation` call sites |
+| `rewrite-p6` | 6: trade (shadow) | `rust/crates/atlas-trade`, the phone's `Trading`/`TradeRules` call sites |
+| `rewrite-p7` | 7: desktop app shell | `rust/crates/atlas-win`, its CI workflow, `desktop/` read-only (it's the reference) |
+| `rewrite-review` | reviewer | `REVIEW.md` only |
 
 **Shared files are where swarms break,** so:
 
@@ -90,18 +91,18 @@ start with `rewrite/` so `rust.yml` runs on them; `check.yml` runs on every bran
 
 ### The reviewer
 
-One reviewer agent (`rewrite/review`) reviews every builder branch in batches.
+One reviewer agent (`rewrite-review`) reviews every builder branch in batches.
 
 **Reviewer:**
 
-- Every ~10 minutes, run `git fetch` for all `rewrite/p*` branches and review every new commit since your last pass.
+- Every ~10 minutes, run `git fetch` for all `rewrite-p*` branches and review every new commit since your last pass.
 - Write findings into `REVIEW.md`, one section per branch, with ids `P2-R1`, `P3-R1`… Each finding has a severity
   (high / medium / low), the commit and file:line, a reproduction or reasoning, a suggested fix, and a status you keep
   current.
 
 **Builders:**
 
-- Before each checkpoint and before finishing, run `git fetch origin rewrite/review` and read your section of
+- Before each checkpoint and before finishing, run `git fetch origin rewrite-review` and read your section of
   `REVIEW.md`.
 - Fix every high or medium finding, or rebut it with evidence. Say which finding a commit addresses in its message
   ("fixes P2-R3").
@@ -194,7 +195,7 @@ Start now; you don't need p2's foundation at first.
    < 300 ms.
 5. **"Made with Slint" in About.**
 
-## Reviewer (`rewrite/review`)
+## Reviewer (`rewrite-review`)
 
 **Model:** strongest.
 
