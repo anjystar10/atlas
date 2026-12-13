@@ -176,11 +176,13 @@ grab 1-running
 # ------------------------------------------------------------------ 2. the app still has them (seen on screen, never printed)
 read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /' | tr -d '\r')
 seen_on_screen() { # python regex (from the environment, never printed) → 0 if some screen of Me shows it
-  for _ in $(seq 1 12); do
+  # short, slow swipes (a fifth of the screen, no fling), so every row passes through the visible part: uiautomator
+  # skips a view that is half off the screen
+  for _ in $(seq 1 40); do
     adb shell uiautomator dump /sdcard/canary-ui.xml >/dev/null 2>&1; adb pull /sdcard/canary-ui.xml "$TMP/ui.xml" >/dev/null 2>&1
     adb shell rm -f /sdcard/canary-ui.xml
     WANT="$1" python3 -c 'import os,re,sys,html; x=html.unescape(open(sys.argv[1],encoding="utf-8").read()); sys.exit(0 if re.search(os.environ["WANT"], x) else 1)' "$TMP/ui.xml" && { rm -f "$TMP/ui.xml"; return 0; }
-    adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/4)) 300; sleep 1
+    adb shell input swipe $((W/2)) $((H*3/5)) $((W/2)) $((H*2/5)) 800; sleep 1
   done
   rm -f "$TMP/ui.xml"; return 1
 }
