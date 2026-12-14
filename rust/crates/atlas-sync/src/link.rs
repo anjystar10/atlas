@@ -70,9 +70,9 @@ fn now_ms() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
+#[allow(clippy::cast_possible_truncation)] // a JSON number holding a relay id or a time
 fn long(v: Option<&Value>) -> i64 {
     match v {
-        #[allow(clippy::cast_possible_truncation)]
         Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(0),
         Some(Value::String(s)) => s.trim().parse().unwrap_or(0),
         _ => 0,
@@ -89,7 +89,11 @@ pub fn uuid4() -> Result<String, Failure> {
     SystemRandom::new().fill(&mut b).map_err(|_| Failure::bug("no randomness for a message id"))?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
-    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    let h: String = b.iter().fold(String::with_capacity(32), |mut h, x| {
+        use std::fmt::Write as _;
+        let _ = write!(h, "{x:02x}");
+        h
+    });
     Ok(format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32]))
 }
 
@@ -148,10 +152,10 @@ impl LinkClient {
     /// Messages for this device since the last pull, decrypted, accepted (`link::accept`) and never the same id twice.
     /// `wait_ms` > 0 holds the call open until something arrives (the relay caps it at 2.2 s).
     pub fn pull(&self, wait_ms: i64) -> Result<Vec<Value>, Failure> {
-        let mut cursor = self.cursor.lock().map(|c| *c).unwrap_or(-1);
+        let mut cursor = self.cursor.lock().map_or(-1, |c| *c);
         if cursor < 0 {
             let head = self.rpc("link_head", &json!({"p_owner": self.owner}), 0)?;
-            cursor = head.trim().parse::<f64>().ok().map_or(0, |f| f as i64);
+            cursor = long(Some(&Value::String(head)));
         }
         let wait = wait_ms.clamp(0, WAIT_MAX_MS);
         let body = json!({"p_owner": self.owner, "p_device": self.me, "p_since": cursor, "p_wait_ms": wait});

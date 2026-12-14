@@ -94,15 +94,9 @@ impl Cloud for HttpCloud {
                 .body(text)
                 .send()
                 .await;
-            let resp = match sent {
-                Ok(r) => r,
-                Err(_) => return Ok(Err(CloudError::Unreachable)),
-            };
+            let Ok(resp) = sent else { return Ok(Err(CloudError::Unreachable)) };
             let status = resp.status().as_u16();
-            let body = match resp.text().await {
-                Ok(t) => t,
-                Err(_) => return Ok(Err(CloudError::Unreachable)),
-            };
+            let Ok(body) = resp.text().await else { return Ok(Err(CloudError::Unreachable)) };
             if (200..300).contains(&status) {
                 Ok(Ok(body))
             } else {
@@ -174,6 +168,7 @@ fn now_ms() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
+#[allow(clippy::cast_possible_truncation)] // a JSON number holding a time or a rev, read as the phone's optLong
 fn num(v: Option<&Value>) -> i64 {
     match v {
         Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(0),

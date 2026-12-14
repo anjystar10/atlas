@@ -184,9 +184,9 @@ fn key(kind: &str, id: &str) -> String {
 }
 
 /// `optLong`: a number, or a numeric string, else `d`.
+#[allow(clippy::cast_possible_truncation)] // a JSON double holding a time or a rev: truncation is optLong's
 fn long_or(v: Option<&Value>, d: i64) -> i64 {
     match v {
-        #[allow(clippy::cast_possible_truncation)] // a JSON double holding a time or a rev: truncation is optLong's
         Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(d),
         Some(Value::String(s)) => s.trim().parse::<f64>().ok().map_or(d, |f| f as i64),
         _ => d,
@@ -438,14 +438,12 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
                     .ok()
                     .and_then(|t| serde_json::from_str::<Value>(&t).ok())
                     .filter(Value::is_object);
-                match opened {
-                    Some(v) => Some(v),
-                    None => {
-                        tracing::warn!(target: "atlas::sync", "a record couldn't be read (another code?)");
-                        st.seen.insert(k, json!(rev));
-                        continue;
-                    }
+                if opened.is_none() {
+                    tracing::warn!(target: "atlas::sync", "a record couldn't be read (another code?)");
+                    st.seen.insert(k, json!(rev));
+                    continue;
                 }
+                opened
             };
             st.seen.insert(k.clone(), json!(rev));
             if kind == "device" {
@@ -713,7 +711,7 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
     out.pending = st.dirty.len();
     out.too_big = st.too_big.len();
     out.parked = st.parked.len();
-    out.devices = st.devices.clone();
+    out.devices.clone_from(&st.devices);
     out.last_at = st.last_at;
     out.text = if got + put > 0 { format!("Synced ({got} in, {put} out)") } else { "Synced".to_owned() };
     Ok(())
