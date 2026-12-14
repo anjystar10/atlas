@@ -1,0 +1,622 @@
+// HUD mode: the PC's cinematic, voice-first face of Atlas (desktop/renderer/hud.js and hud.css). A full-window dark
+// screen with the holographic core in the middle, live cards for whatever Atlas and its bots are doing (top left),
+// a toolbar, the microphone and voice meters along the bottom, and a terminal for typing (Ctrl+`).
+//
+// Everything here is drawn from data the window is given; buttons only report what you pressed.
+
+import { Theme, Hud, Motion } from "theme.slint";
+import { HudCore } from "orb.slint";
+import { HudCard, TermLine } from "types.slint";
+
+// .hud-btn: a squared, hairline button in the HUD's mono type. `lit` while its panel is open; `alert` for what
+// needs you (ALLOW); `muted` while Atlas is silenced.
+export component HudBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> hint: "";
+    in property <bool> lit: false;
+    in property <bool> alert: false;
+    in property <bool> muted: false;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    height: 26px;
+    width: lay.preferred-width;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: alert ? Hud.alert : muted ? #FF5D6C : lit || ta.has-hover ? Hud.ice : Hud.line;
+    background: alert ? Hud.alert : lit ? #7FD9FF29 : ta.has-hover ? #7FD9FF1F : #0A1220B3;
+    drop-shadow-color: lit ? #7FD9FF59 : transparent;
+    drop-shadow-blur: lit ? 12px : 0px;
+    animate background, border-color { duration: 150ms; }
+    lay := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-family: Theme.mono;
+            font-size: 11px;
+            font-weight: alert ? 600 : 400;
+            letter-spacing: 1.3px;
+            color: root.alert ? Hud.bg : root.muted ? #FFB3BA : Hud.fg;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            vertical-alignment: center;
+            font-family: Theme.mono;
+            font-size: 9px;
+            letter-spacing: 1.3px;
+            color: Hud.dim;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The bracket corners on cards and panels: short ice lines at the top left and bottom right (hud.css ::before).
+component Corners inherits Rectangle {
+    in property <color> c: Hud.ice;
+    Rectangle { x: -1px; y: -1px; width: 10px; height: 1px; background: c; }
+    Rectangle { x: -1px; y: -1px; width: 1px; height: 10px; background: c; }
+    Rectangle { x: parent.width - 9px; y: parent.height; width: 10px; height: 1px; background: c; }
+    Rectangle { x: parent.width; y: parent.height - 9px; width: 1px; height: 10px; background: c; }
+}
+
+// .hud-card: something being worked on. Its label and time, the job in capitals, the current step, sixteen
+// segments of progress, and the counts. A card that needs you turns the accent and offers DENY / ALLOW.
+component Card inherits Rectangle {
+    in property <HudCard> card;
+    callback approve(string, bool);
+    property <color> tone: card.waiting ? Hud.alert : card.state == "failed" ? Hud.bad : card.state == "completed" ? Hud.ok : Hud.ice;
+    height: lay.preferred-height;
+    background: Hud.panel;
+    border-width: 1px;
+    border-color: card.waiting ? Hud.alert : Hud.line;
+    drop-shadow-color: card.waiting ? Hud.alert.with-alpha(0.30) : #50AAFF24;
+    drop-shadow-blur: 22px;
+    accessible-role: groupbox;
+    accessible-label: card.title;
+    // inset glow
+    Rectangle {
+        background: @radial-gradient(circle, #50AAFF00 60%, #50AAFF0D 100%);
+    }
+    Corners { c: card.waiting ? Hud.alert : Hud.ice; }
+    lay := VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 0px;
+        HorizontalLayout {
+            Text {
+                text: card.label;
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 1.4px;
+                color: tone;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: card.time;
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 1.4px;
+                color: tone;
+            }
+        }
+        Text {
+            text: card.title;
+            font-family: Theme.sans;
+            font-weight: 700;
+            font-size: 16px;
+            letter-spacing: 0.3px;
+            color: Hud.fg;
+            wrap: word-wrap;
+            height: self.preferred-height + 8px;
+            vertical-alignment: bottom;
+        }
+        Text {
+            text: card.step;
+            font-family: Theme.mono;
+            font-size: 11px;
+            letter-spacing: 0.4px;
+            color: card.waiting ? Hud.fg : Hud.dim;
+            wrap: card.waiting ? word-wrap : no-wrap;
+            overflow: elide;
+        }
+        // sixteen segments: filled up to the progress, or one running along for the chat's own work
+        HorizontalLayout {
+            padding-top: 9px;
+            padding-bottom: 7px;
+            spacing: 3px;
+            for i in 16: Rectangle {
+                height: 7px;
+                property <bool> on: card.chat ? i == card.lit : i < card.lit;
+                background: on ? tone : #7FD9FF1F;
+                drop-shadow-color: on ? tone.with-alpha(0.6) : transparent;
+                drop-shadow-blur: on ? 8px : 0px;
+            }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+            for c in card.counts: Text {
+                text: c;
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 1.2px;
+                color: Hud.dim;
+            }
+        }
+        if card.approval: HorizontalLayout {
+            padding-top: 9px;
+            spacing: 6px;
+            alignment: end;
+            HudBtn {
+                text: "DENY";
+                clicked => { root.approve(card.id, false); }
+            }
+            HudBtn {
+                text: "ALLOW";
+                alert: true;
+                clicked => { root.approve(card.id, true); }
+            }
+        }
+    }
+}
+
+// The meters: 24 thin bars lit by the level, red at the top (hud-bars).
+component Meter inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> level;
+    in property <string> word;
+    spacing: 8px;
+    alignment: start;
+    Text {
+        text: root.label;
+        vertical-alignment: center;
+        font-family: Theme.mono;
+        font-size: 10px;
+        letter-spacing: 1.8px;
+        color: Hud.ice;
+    }
+    HorizontalLayout {
+        spacing: 2px;
+        alignment: center;
+        // the same curve as hudcore.js meterLit: quiet sounds still show
+        property <int> lit: round(clamp(sqrt(clamp(root.level, 0, 1)) * 24, 0, 24));
+        for i in 24: Rectangle {
+            width: 3px;
+            height: 10px;
+            y: (parent.height - 10px) / 2;
+            background: i < parent.lit ? (i > 20 ? #FF5D6C : Hud.ice) : #7FD9FF24;
+        }
+    }
+    Text {
+        text: root.word;
+        width: 74px;
+        vertical-alignment: center;
+        font-family: Theme.mono;
+        font-size: 10px;
+        letter-spacing: 0.8px;
+        color: Hud.dim;
+    }
+}
+
+// .hud-term: the terminal. Same conversation as your voice, this window and your phone; /help for commands.
+export component Terminal inherits Rectangle {
+    in property <[TermLine]> lines;
+    in-out property <bool> full: false;
+    in-out property <string> input;
+    callback submit(string);
+    callback close();
+    background: #03060CFB;
+    accessible-role: groupbox;
+    accessible-label: "Terminal";
+    // border-top and the shadow above it
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Hud.line;
+        drop-shadow-color: #00000099;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: -10px;
+    }
+    VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: 34px;
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 12px;
+                Text {
+                    text: "TERMINAL // ATLAS";
+                    vertical-alignment: center;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 1.8px;
+                    color: Hud.ice;
+                }
+                Text {
+                    text: "/help for commands · Esc to close";
+                    vertical-alignment: center;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 1.2px;
+                    color: Hud.dim;
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HudBtn {
+                        text: root.full ? "HALF" : "FULL";
+                        clicked => { root.full = !root.full; }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HudBtn {
+                        text: "CLOSE";
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Hud.line-soft;
+            }
+        }
+        out := Flickable {
+            vertical-stretch: 1;
+            viewport-height: log.preferred-height + 24px;
+            // follow the newest line: keep the view scrolled to the bottom as lines arrive
+            viewport-y: min(0px, self.height - self.viewport-height);
+            log := VerticalLayout {
+                x: 24px;
+                y: 12px;
+                width: out.width - 48px;
+                spacing: 6px;
+                for l in root.lines: HorizontalLayout {
+                    spacing: 8px;
+                    if l.kind == "you" || l.kind == "atlas": Text {
+                        text: l.kind == "you" ? "you ▸" : "atlas ▸";
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        color: l.kind == "you" ? Hud.alert : Hud.ice;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: l.text;
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        color: l.kind == "step" ? Hud.dim : l.kind == "sys" ? #A9C4E0 : l.kind == "err" ? Hud.bad : l.kind == "cmd" ? Hud.violet : l.kind == "you" ? Hud.fg : #CFE0F5;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Hud.line-soft;
+        }
+        HorizontalLayout {
+            height: 44px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 10px;
+            Text {
+                text: "atlas ▸";
+                vertical-alignment: center;
+                font-family: Theme.mono;
+                font-size: 13px;
+                color: Hud.ice;
+            }
+            term-in := TextInput {
+                horizontal-stretch: 1;
+                text <=> root.input;
+                single-line: true;
+                vertical-alignment: center;
+                font-family: Theme.mono;
+                font-size: 13px;
+                color: Hud.fg;
+                selection-background-color: #7FD9FF40;
+                accessible-label: "Type to Atlas";
+                accepted => {
+                    root.submit(self.text);
+                    self.text = "";
+                }
+            }
+        }
+    }
+    public function focus-input() {
+        term-in.focus();
+    }
+}
+
+export component HudScreen inherits Rectangle {
+    in property <string> meta;
+    in property <bool> online: true;
+    in property <string> state: "idle";
+    in property <string> state-words: "STANDING BY";
+    in property <string> line;
+    in property <string> heard;
+    in property <float> mic-level;
+    in property <float> out-level;
+    in property <bool> listening;
+    in property <bool> muted;
+    in property <[HudCard]> cards;
+    in property <[TermLine]> term-lines;
+    in property <bool> term-open;
+    in-out property <bool> term-full;
+    in-out property <string> term-input;
+    in property <[image]> orb-calm;
+    in property <[image]> orb-busy;
+    in property <string> ticks-major;
+    in property <string> ticks-minor;
+    in property <[string]> ticks-lit;
+    in property <float> core-t;
+    in property <length> right-room: 0px;      // space kept free for the window's own buttons
+    callback tool(string);
+    callback talk();
+    callback approve(string, bool);
+    callback term-submit(string);
+    callback term-close();
+
+    background: Hud.bg;
+    accessible-role: groupbox;
+    accessible-label: "Atlas HUD";
+
+    // ---- the ground: a blue light behind the core, a faint 48 px grid and a vignette
+    Rectangle {
+        background: @radial-gradient(circle, #465AC829 0%, #04060B00 55%);
+    }
+    Rectangle {
+        x: -parent.width * 0.3;
+        y: -parent.height * 0.4;
+        width: parent.width * 0.8;
+        height: parent.width * 0.8;
+        background: @radial-gradient(circle, #7FD9FF0D 0%, #04060B00 60%);
+    }
+    for i in ceil(root.width / 48px): Rectangle {
+        x: i * 48px;
+        width: 1px;
+        background: #7FD9FF06;
+    }
+    for i in ceil(root.height / 48px): Rectangle {
+        y: i * 48px;
+        height: 1px;
+        background: #7FD9FF06;
+    }
+    Rectangle {
+        background: @radial-gradient(circle, #00000000 62%, #00000099 100%);
+    }
+
+    // ---- top: who and when, and the toolbar
+    HorizontalLayout {
+        x: 24px;
+        y: 16px;
+        width: root.width - 24px - max(24px, root.right-room);
+        height: 40px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: 4px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 0px;
+                Text {
+                    text: "ATLAS ";
+                    font-family: Theme.mono;
+                    font-size: 13px;
+                    letter-spacing: 2.9px;
+                    color: Hud.fg;
+                }
+                Text {
+                    text: "// ";
+                    font-family: Theme.mono;
+                    font-size: 13px;
+                    letter-spacing: 2.9px;
+                    color: Hud.dim;
+                }
+                Text {
+                    text: root.online ? "ONLINE" : "OFFLINE";
+                    font-family: Theme.mono;
+                    font-size: 13px;
+                    letter-spacing: 2.9px;
+                    color: root.online ? Hud.ice : Hud.alert;
+                }
+            }
+            Text {
+                text: root.meta;
+                font-family: Theme.mono;
+                font-size: 11px;
+                letter-spacing: 0.9px;
+                color: Hud.dim;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            VerticalLayout {
+                alignment: start;
+                HudBtn {
+                    text: "HISTORY";
+                    clicked => { root.tool("history"); }
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                HudBtn {
+                    text: "TEXT";
+                    lit: root.term-open;
+                    clicked => { root.tool("text"); }
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                HudBtn {
+                    text: "CLEAR VIEW";
+                    clicked => { root.tool("clear"); }
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                HudBtn {
+                    text: "CAMERA";
+                    clicked => { root.tool("camera"); }
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                HudBtn {
+                    text: "SCREENS";
+                    clicked => { root.tool("screens"); }
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                HudBtn {
+                    text: "CLASSIC";
+                    clicked => { root.tool("classic"); }
+                }
+            }
+        }
+    }
+
+    // ---- cards: work in progress, top left
+    VerticalLayout {
+        x: 24px;
+        y: 74px;
+        width: 340px;
+        height: min(self.preferred-height, root.height - 140px);
+        spacing: 10px;
+        alignment: start;
+        for c in root.cards: Card {
+            card: c;
+            approve(id, ok) => { root.approve(id, ok); }
+        }
+    }
+
+    // ---- the core and what Atlas says
+    stage := Rectangle {
+        y: 64px;
+        height: root.height - 64px - 52px;
+        property <length> core: min(self.height * 0.66, root.width * 0.46, 520px);
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            HorizontalLayout {
+                alignment: center;
+                HudCore {
+                    width: stage.core;
+                    height: stage.core;
+                    state: root.state;
+                    level: root.listening ? min(1, root.mic-level * 4) : root.state == "speaking" ? min(1, root.out-level * 2.5) : 0;
+                    calm: root.orb-calm;
+                    busy: root.orb-busy;
+                    ticks-major: root.ticks-major;
+                    ticks-minor: root.ticks-minor;
+                    ticks-lit: root.ticks-lit;
+                    t: root.core-t;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.talk(); }
+                    }
+                }
+            }
+            Text {
+                text: root.state-words;
+                horizontal-alignment: center;
+                font-family: Theme.mono;
+                font-size: 11px;
+                letter-spacing: 2.6px;
+                color: Hud.ice;
+                height: 16px;
+            }
+            Text {
+                text: root.line;
+                horizontal-alignment: center;
+                font-family: Theme.serif;
+                font-size: 22px;
+                color: Hud.fg;
+                wrap: word-wrap;
+                max-width: min(760px, root.width * 0.7);
+                min-height: 31px;
+            }
+        }
+    }
+
+    // ---- bottom: microphone and voice meters, what was heard
+    Rectangle {
+        y: root.height - 46px;
+        height: 46px;
+        background: @linear-gradient(180deg, #04060B00 0%, #04060BE6 100%);
+        Rectangle {
+            y: 0;
+            height: 1px;
+            background: Hud.line-soft;
+        }
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 14px;
+            Meter {
+                label: "MIC";
+                level: root.mic-level;
+                word: root.listening ? (root.mic-level > 0.001 ? round(20 * log(root.mic-level, 10)) + " dB" : "-∞ dB") : "STANDBY";
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.heard;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-family: Theme.serif;
+                font-size: 15px;
+                color: Hud.fg;
+                overflow: elide;
+            }
+            Meter {
+                label: "OUT";
+                level: root.out-level;
+                word: root.out-level > 0.001 ? round(20 * log(root.out-level, 10)) + " dB" : "-∞ dB";
+            }
+            VerticalLayout {
+                alignment: center;
+                HudBtn {
+                    text: root.muted ? "MUTED" : "MUTE";
+                    muted: root.muted;
+                    clicked => { root.tool("mute"); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                HudBtn {
+                    text: "TALK";
+                    hint: "SPACE";
+                    lit: root.listening;
+                    clicked => { root.talk(); }
+                }
+            }
+        }
+    }
+
+    // ---- the terminal, over the lower half (or all of it)
+    if root.term-open: term := Terminal {
+        y: root.term-full ? 64px : root.height - 46px - root.height * 0.46;
+        height: root.term-full ? root.height - 64px - 46px : root.height * 0.46;
+        lines: root.term-lines;
+        full <=> root.term-full;
+        input <=> root.term-input;
+        submit(t) => { root.term-submit(t); }
+        close => { root.term-close(); }
+        init => { self.focus-input(); }
+    }
+}

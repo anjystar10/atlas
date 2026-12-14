@@ -1,0 +1,342 @@
+// Atlas's main window, its tray icon and how they fit together.
+//
+// The window holds the two faces of the PC app: the classic window (sidebar and pages) and the HUD (full-window,
+// voice-first). Over the background sits the aurora: two soft lights in the theme's colours, as style.css draws
+// them behind everything. On Windows the window has no system frame (the content runs up to the top, as in the
+// Electron app) and draws its own minimise / maximise / close; on Linux the window manager's frame stays.
+//
+// The window only draws what it's given and reports what you do (callbacks); Rust decides (src/app.rs).
+
+import { Theme, Hud, Motion } from "theme.slint";
+import { Sidebar, AtlasPage, LogPage, BotsPage, MePage } from "classic.slint";
+import { HudScreen } from "hud.slint";
+import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability } from "types.slint";
+
+export { Theme, Hud, Motion, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability }
+
+// The window's own buttons when it has no system frame (Windows): minimise, maximise, close, as the Electron
+// app's title bar overlay shows them.
+component Caption inherits Rectangle {
+    in property <bool> maximized;
+    in property <color> ink;
+    callback minimize();
+    callback maximize();
+    callback close();
+    width: 138px;
+    height: 36px;
+    HorizontalLayout {
+        for b[i] in [{ k: "min", path: "M0 5h10" }, { k: "max", path: "M0.5 0.5h9v9h-9z" }, { k: "close", path: "M0 0l10 10M10 0L0 10" }]: Rectangle {
+            width: 46px;
+            accessible-role: button;
+            accessible-label: b.k == "min" ? "Minimise" : b.k == "max" ? "Maximise" : "Close";
+            background: ta.has-hover ? (b.k == "close" ? #C42B1C : ink.with-alpha(0.10)) : transparent;
+            Path {
+                width: 10px;
+                height: 10px;
+                commands: b.path;
+                viewbox-width: 10;
+                viewbox-height: 10;
+                stroke: ta.has-hover && b.k == "close" ? white : root.ink;
+                stroke-width: 1px;
+                fill: transparent;
+            }
+            ta := TouchArea {
+                clicked => {
+                    if (b.k == "min") {
+                        root.minimize();
+                    } else if (b.k == "max") {
+                        root.maximize();
+                    } else {
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Atlas";
+    icon: @image-url("images/icon.png");
+    preferred-width: 1180px;
+    preferred-height: 820px;
+    min-width: 760px;
+    min-height: 560px;
+    background: hud ? Hud.bg : Theme.bg;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+
+    // ---- what Rust tells the window
+    in property <bool> frameless: false;
+    in-out property <bool> hud: true;
+    in-out property <string> page: "atlas";
+    in property <string> side-foot: "Not linked to your phone";
+    in property <string> version;
+    // the conversation
+    in property <[ChatLine]> chat;
+    in property <string> user-name: "there";
+    in property <string> hello-note;
+    in property <bool> busy;
+    in-out property <string> draft;
+    // the orb's frames (src/orb.rs), the HUD core's tick paths (src/hudpaths.rs)
+    in property <[image]> orb-calm;
+    in property <[image]> orb-busy;
+    in property <string> ticks-major;
+    in property <string> ticks-minor;
+    in property <[string]> ticks-lit;
+    // the HUD
+    in property <string> hud-meta;
+    in property <bool> online: true;
+    in property <string> state: "idle";
+    in property <string> state-words: "STANDING BY";
+    in property <string> hud-line;
+    in property <string> heard;
+    in property <float> mic-level;
+    in property <float> out-level;
+    in property <bool> listening;
+    in property <bool> muted;
+    in property <[HudCard]> cards;
+    in property <[TermLine]> term-lines;
+    in-out property <bool> term-open: false;
+    in-out property <bool> term-full: false;
+    in-out property <string> term-input;
+    // the other pages
+    in property <[LogRow]> log-rows;
+    in-out property <string> memo;
+    in property <[BotRow]> bots;
+    in property <[Swatch]> swatches;
+    in property <string> palette: "midnight";
+    in property <bool> start-with-system;
+    in property <string> system-name: "Windows";
+    in property <[Capability]> capabilities;
+
+    // ---- what you did (Rust acts on it)
+    callback navigate(string);
+    callback send(string);
+    callback listen();
+    callback stop();
+    callback set-hud(bool);
+    callback hud-tool(string);
+    callback approve(string, bool);
+    callback term-submit(string);
+    callback remember(string);
+    callback open-bot(string);
+    callback pick-palette(string);
+    callback set-light(bool);
+    callback set-reduce-motion(bool);
+    callback set-start-with-system(bool);
+    callback hide-to-tray();
+    callback toggle-maximized();
+    callback escape();
+
+    // ---- the one clock (Motion.t): 30 frames a second on the HUD, 15 for the classic orb, none when nothing
+    // animated can be seen. The HUD core's own clock runs faster while Atlas is busy, and never jumps.
+    property <bool> orb-visible: hud || (page == "atlas" && chat.length == 0);
+    property <duration> tick: hud ? 33ms : 66ms;
+    property <float> core-spin: state == "thinking" ? 0.9 : state == "working" ? 0.6 : state == "speaking" ? 0.4 : state == "listening" ? 0.35 : 0.18;
+    out property <float> core-t: 0;
+    frame-timer := Timer {
+        interval: root.tick;
+        running: Motion.live && !Motion.reduce && root.orb-visible;
+        triggered => {
+            Motion.t += root.tick / 1s;
+            if (root.hud) {
+                root.core-t += root.tick / 1s * (0.6 + root.core-spin * 1.6 + (root.listening ? root.mic-level * 1.2 : 0));
+            }
+        }
+    }
+
+    // ---- the aurora behind the classic window (body::before in style.css)
+    if !hud: Rectangle {
+        Rectangle {
+            x: parent.width * 0.20 - self.width / 2;
+            y: parent.height * 0.15 - self.height / 2;
+            width: parent.width * 0.95;
+            height: self.width;
+            background: @radial-gradient(circle, Theme.aurora1 0%, Theme.aurora1.with-alpha(0) 60%);
+        }
+        Rectangle {
+            x: parent.width * 0.85 - self.width / 2;
+            y: parent.height * 0.80 - self.height / 2;
+            width: parent.width * 0.85;
+            height: self.width;
+            background: @radial-gradient(circle, Theme.aurora2 0%, Theme.aurora2.with-alpha(0) 60%);
+        }
+        Rectangle {
+            x: parent.width * 0.70 - self.width / 2;
+            y: parent.height * 0.10 - self.height / 2;
+            width: parent.width * 0.70;
+            height: self.width;
+            background: @radial-gradient(circle, Theme.aurora2 0%, Theme.aurora2.with-alpha(0) 60%);
+        }
+    }
+
+    // ---- keys that work everywhere in the window (hud.js onKey)
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control && event.modifiers.alt && (event.text == "h" || event.text == "H")) {
+                root.set-hud(!root.hud);
+                return accept;
+            }
+            if (root.hud && event.modifiers.control && event.text == "`") {
+                root.term-open = !root.term-open;
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                root.escape();
+                return accept;
+            }
+            if (root.hud && event.text == " " && !root.term-open) {
+                root.listen();
+                return accept;
+            }
+            return reject;
+        }
+
+        // ---- the classic window
+        if !root.hud: HorizontalLayout {
+            spacing: 0px;
+            Sidebar {
+                page: root.page;
+                foot: root.side-foot;
+                navigate(p) => { root.navigate(p); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                // #titlebar: 36 px kept for dragging the window (and the system buttons on Windows)
+                if root.page == "atlas": AtlasPage {
+                    y: 36px;
+                    height: parent.height - 36px;
+                    chat: root.chat;
+                    name: root.user-name;
+                    note: root.hello-note;
+                    orb-calm: root.orb-calm;
+                    orb-busy: root.orb-busy;
+                    energy: root.listening || root.busy ? 1 : 0;
+                    busy: root.busy;
+                    draft <=> root.draft;
+                    send(t) => { root.send(t); }
+                    listen => { root.listen(); }
+                    stop => { root.stop(); }
+                }
+                if root.page == "log": LogPage {
+                    y: 36px;
+                    height: parent.height - 36px;
+                    rows: root.log-rows;
+                    memo <=> root.memo;
+                    remember(t) => { root.remember(t); }
+                }
+                if root.page == "bots": BotsPage {
+                    y: 36px;
+                    height: parent.height - 36px;
+                    bots: root.bots;
+                    open-bot(id) => { root.open-bot(id); }
+                }
+                if root.page == "me": MePage {
+                    y: 36px;
+                    height: parent.height - 36px;
+                    swatches: root.swatches;
+                    palette: root.palette;
+                    light: !Theme.dark;
+                    hud-on: root.hud;
+                    reduce-motion: Motion.reduce;
+                    start-with-system: root.start-with-system;
+                    system-name: root.system-name;
+                    capabilities: root.capabilities;
+                    version: root.version;
+                    pick-palette(id) => { root.pick-palette(id); }
+                    set-light(v) => { root.set-light(v); }
+                    set-hud(v) => { root.set-hud(v); }
+                    set-reduce-motion(v) => { root.set-reduce-motion(v); }
+                    set-start-with-system(v) => { root.set-start-with-system(v); }
+                }
+            }
+        }
+
+        // ---- the HUD
+        if root.hud: HudScreen {
+            meta: root.hud-meta;
+            online: root.online;
+            state: root.state;
+            state-words: root.state-words;
+            line: root.hud-line;
+            heard: root.heard;
+            mic-level: root.mic-level;
+            out-level: root.out-level;
+            listening: root.listening;
+            muted: root.muted;
+            cards: root.cards;
+            term-lines: root.term-lines;
+            term-open: root.term-open;
+            term-full <=> root.term-full;
+            term-input <=> root.term-input;
+            orb-calm: root.orb-calm;
+            orb-busy: root.orb-busy;
+            ticks-major: root.ticks-major;
+            ticks-minor: root.ticks-minor;
+            ticks-lit: root.ticks-lit;
+            core-t: root.core-t;
+            right-room: root.frameless ? 150px : 24px;
+            tool(k) => { root.hud-tool(k); }
+            talk => { root.listen(); }
+            approve(id, ok) => { root.approve(id, ok); }
+            term-submit(t) => { root.term-submit(t); }
+            term-close => {
+                root.term-open = false;
+                keys.focus();
+            }
+        }
+    }
+
+    // ---- no system frame (Windows): a strip along the top to drag the window by, and its own buttons
+    if root.frameless: WindowMoveArea {
+        x: root.hud ? 0px : 232px;
+        width: root.width - self.x - 138px;
+        height: root.hud ? 12px : 36px;
+    }
+    if root.frameless: Caption {
+        x: root.width - self.width;
+        y: 0;
+        maximized: root.maximized;
+        ink: root.hud ? Hud.dim : Theme.muted;
+        minimize => { root.minimized = true; }
+        maximize => { root.toggle-maximized(); }
+        close => { root.hide-to-tray(); }
+    }
+
+    public function focus-keys() {
+        keys.focus();
+    }
+}
+
+// The tray icon (Shell_NotifyIconW on Windows, StatusNotifierItem on Linux): the same menu as the Electron app's.
+export component AtlasTray inherits SystemTrayIcon {
+    icon: @image-url("images/icon.png");
+    tooltip: "Atlas";
+    title: "Atlas";
+    callback open();
+    callback talk();
+    callback stop-trading();
+    callback quit();
+    clicked => { root.open(); }
+    Menu {
+        MenuItem {
+            title: "Open Atlas";
+            activated => { root.open(); }
+        }
+        MenuItem {
+            title: "Talk to Atlas";
+            activated => { root.talk(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Stop All Trading";
+            activated => { root.stop-trading(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit Atlas";
+            activated => { root.quit(); }
+        }
+    }
+}

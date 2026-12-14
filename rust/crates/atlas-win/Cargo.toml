@@ -1,20 +1,48 @@
 [package]
 name = "atlas-win"
-description = "Atlas for Windows: the native app (Slint, GPU-rendered HUD), tray, hotkeys, notifications and PC control."
+description = "Atlas for the PC (Windows x64 and Linux): the native app shell (Slint + Skia), tray, global hotkey, HUD and terminal."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+build = "build.rs"
 
+# The app is a binary; the library holds everything that can be tested without a window (services, the orb's
+# renderer, themes), so `cargo test` checks the logic on a headless CI machine.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "atlas"
+path = "src/main.rs"
+
+# Phase 7 is the shell: every screen talks to services through the traits in src/services.rs, with mock
+# implementations. It doesn't depend on the other atlas-* crates yet; wave 2 plugs them in behind the same traits
+# (ARCHITECTURE.md §1: atlas-win depends on "all but ffi").
 [dependencies]
-atlas-core.workspace = true
-atlas-rules.workspace = true
-atlas-sync.workspace = true
-atlas-brain.workspace = true
-atlas-agents.workspace = true
-atlas-voice.workspace = true
-atlas-trade.workspace = true
+# Slint 1.19 (ARCHITECTURE.md §4.4, D10). Default features off so the build carries exactly what we use:
+# - backend-winit: the window, input and IME on Windows (Win32) and Linux (X11 and Wayland, both loaded at run time)
+# - renderer-skia: Skia on the GPU (Direct3D on Windows, OpenGL/Vulkan on Linux) with its CPU raster as fallback
+# - accessibility: AccessKit (UI Automation on Windows, AT-SPI on Linux), so screen readers can use Atlas
+# - system-tray: the tray icon (Shell_NotifyIconW on Windows, StatusNotifierItem over D-Bus on Linux)
+# - unstable-winit-030: lets us see the window's "occluded" event, so the orb stops drawing when it can't be seen
+#   (pinned with =, because "unstable" means its API may change in any Slint release)
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "accessibility", "system-tray", "unstable-winit-030"] }
+serde_json.workspace = true
+
+# The global hotkey on Linux: our own X11 key grab, woken only by the X server (the global-hotkey crate polls every
+# 50 ms on X11, which would break "0 % CPU when hidden"). x11rb speaks the X protocol in Rust, no libX11 needed.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = { version = "0.13", default-features = false }
+
+# The global hotkey on Windows: RegisterHotKey through the global-hotkey crate, whose hidden window is served by the
+# same message loop as the app's window (no thread, no polling).
+[target.'cfg(windows)'.dependencies]
+global-hotkey = "0.11"
+
+[build-dependencies]
+slint-build = "=1.19.1"
 
 [lints]
 workspace = true

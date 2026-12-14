@@ -1,0 +1,82 @@
+// What the screens show, as plain data. Rust fills these from the services (src/services.rs) and the screens only
+// draw them: the UI never decides anything (ARCHITECTURE.md §1).
+
+// One message in the conversation.
+export struct ChatLine {
+    user: bool,
+    text: string,
+    // which brain answered ("Gemini", "Local model"…), empty for your own messages
+    source: string,
+    // what Atlas did on the way (searched, read a page…), newest last
+    steps: [string],
+}
+
+// A card in the HUD: something Atlas or a bot is working on (desktop/renderer/hudcore.js cardFor).
+export struct HudCard {
+    id: string,
+    // "RESEARCH // ACTIVE", "INBOX // NEEDS YOU"
+    label: string,
+    time: string,
+    title: string,
+    step: string,
+    // how many of the 16 segments are lit (or, for the chat's own card, which one)
+    lit: int,
+    // "2/3 STEPS", "6 SOURCES"
+    counts: [string],
+    // waiting for you: an approval or a question
+    waiting: bool,
+    approval: bool,
+    question: string,
+    // "running", "completed", "failed"…
+    state: string,
+    // the chat's own card: one segment runs along instead of filling up
+    chat: bool,
+}
+
+// A line in the terminal: sys, you, atlas, step, cmd or err (the classes in hud.css).
+export struct TermLine {
+    kind: string,
+    text: string,
+}
+
+// A row on the Bots page.
+export struct BotRow {
+    id: string,
+    name: string,
+    // the letter on its avatar
+    initial: string,
+    about: string,
+    last: string,
+    // live, idle, warn or off: the dot on its avatar
+    status: string,
+    star: bool,
+    // Atlas itself wears the orb instead of an initial
+    orb: bool,
+}
+
+// A row on the Log page: something Atlas keeps for you.
+export struct LogRow {
+    title: string,
+    meta: string,
+    // reminder, memory, note: the small tag on the right
+    tag: string,
+}
+
+// A theme for the picker (Me → Look): each swatch draws itself in its own colours.
+export struct Swatch {
+    id: string,
+    name: string,
+    bg: color,
+    surface: color,
+    fg: color,
+    muted: color,
+    accent: color,
+    blue: color,
+}
+
+// A line of the "This PC" card: what works on this system and what doesn't (say it plainly, e.g. on Linux).
+export struct Capability {
+    name: string,
+    ok: bool,
+    note: string,
+}

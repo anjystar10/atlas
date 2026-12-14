@@ -1,0 +1,364 @@
+// The orb and the HUD's core.
+//
+// Orb: the shader-rendered frames from src/orb.rs, cross-faded back and forth so the light inside drifts. Until the
+// frames are ready (a fraction of a second after start) it shows the still picture the Electron app falls back to,
+// breathing. `energy` fades to the busy frames (brighter, faster light); `level` (the voice) swells it.
+//
+// HudCore: the HUD's holographic gyroscope around the orb (desktop/renderer/hudring.js): three tilted rings turning
+// in 3D, bright on the half that faces you and faint behind; a turning ring of ticks lit by the sound level; arcs on
+// a wider ring turning the other way; orbiting specks; a long diagonal line; a glow behind everything. Each ring is
+// an ellipse worked out from its two tilt angles, so a frame is a few path strings, not thousands of line segments.
+//
+// Both read Motion.t (seconds), which only advances while the window can be seen.
+
+import { Theme, Hud, Motion } from "theme.slint";
+
+export component Orb inherits Rectangle {
+    // frames of the calm orb and of the busy orb (src/orb.rs), empty until rendered
+    in property <[image]> calm;
+    in property <[image]> busy;
+    // 0 resting .. 1 listening / working, and the voice's loudness 0..1
+    in property <float> energy: 0;
+    in property <float> level: 0;
+    // seconds of real time per frame step (each frame is 1.5 s of the shader's time apart)
+    in property <float> step: 1.6;
+    accessible-role: image;
+    accessible-label: "Atlas";
+
+    property <float> shown-energy: energy;
+    animate shown-energy { duration: 900ms; easing: ease-in-out; }
+    property <float> shown-level: level;
+    animate shown-level { duration: 120ms; }
+
+    property <int> n: calm.length;
+    // a position that goes 0 → n-1 → 0 (back and forth, so there is never a jump)
+    property <float> cyc: n > 1 ? mod(Motion.t / step, 2 * (n - 1)) : 0;
+    property <float> pos: cyc <= n - 1 ? cyc : 2 * (n - 1) - cyc;
+    property <int> i0: min(floor(pos), max(n - 2, 0));
+    property <float> k: clamp(pos - i0, 0, 1);
+    property <float> swell: 1 + 0.06 * shown-level + 0.03 * shown-energy;
+
+    // the still picture, until the frames exist (the Electron app's fallback), breathing
+    if n == 0: Image {
+        source: @image-url("images/orb_still.png");
+        width: parent.width;
+        height: parent.height;
+        image-fit: contain;
+        transform-scale-x: (1 + 0.03 * sin(Motion.t / 0.9 * 1rad) + 0.06 * shown-level) * 100%;
+        transform-scale-y: self.transform-scale-x;
+    }
+    if n > 0: Rectangle {
+        transform-scale-x: swell * 100%;
+        transform-scale-y: swell * 100%;
+        Image {
+            source: calm[i0];
+            width: parent.width;
+            height: parent.height;
+            image-rendering: smooth;
+        }
+        Image {
+            source: calm[min(i0 + 1, n - 1)];
+            width: parent.width;
+            height: parent.height;
+            opacity: k;
+            image-rendering: smooth;
+        }
+        if busy.length >= n && shown-energy > 0.01: Rectangle {
+            opacity: shown-energy;
+            Image {
+                source: busy[i0];
+                width: parent.width;
+                height: parent.height;
+                image-rendering: smooth;
+            }
+            Image {
+                source: busy[min(i0 + 1, n - 1)];
+                width: parent.width;
+                height: parent.height;
+                opacity: k;
+                image-rendering: smooth;
+            }
+        }
+    }
+}
+
+// One gyroscope ring, half of it: the front half (facing you) or the back. Coordinates are a 1000 × 1000 box with
+// the centre at 500, 500. The ring is a circle of radius `r` turned by `ax` about the x axis, then by `ay` about the
+// y axis (radians, as in hudring.js); seen from the front it's an ellipse whose long axis keeps the radius and whose
+// short axis shrinks by how much the ring's plane faces you (the z of its normal).
+component RingHalf inherits Path {
+    in property <float> r;
+    in property <float> ax;
+    in property <float> ay;
+    in property <bool> front;
+    property <float> nx: cos(ax * 1rad) * sin(ay * 1rad);
+    property <float> ny: -sin(ax * 1rad);
+    property <float> nz: cos(ax * 1rad) * cos(ay * 1rad);
+    property <angle> major: abs(nx) + abs(ny) < 0.0001 ? 0deg : atan2(ny, nx) + 90deg;
+    property <float> mx: cos(major) * r;
+    property <float> my: sin(major) * r;
+    property <float> minor: max(abs(nz) * r, 0.5);
+    // the half that passes the +90° side of the long axis is the back when the normal points away from you
+    property <bool> plus-side: front ? nz <= 0 : nz > 0;
+    property <string> a: " A " + r + " " + minor + " " + (major / 1deg) + " 0 1 ";
+    commands: plus-side
+        ? "M " + (500 + mx) + " " + (500 + my) + a + (500 - mx) + " " + (500 - my)
+        : "M " + (500 - mx) + " " + (500 - my) + a + (500 + mx) + " " + (500 + my);
+    viewbox-width: 1000;
+    viewbox-height: 1000;
+    fill: transparent;
+    stroke-line-cap: round;
+}
+
+// A ring drawn in three passes of light, as hudring.js does: a wide soft bloom, a glow, and the bright thin line.
+component Ring {
+    in property <float> r;
+    in property <float> ax;
+    in property <float> ay;
+    in property <color> col;
+    in property <length> w;
+    in property <float> glow;    // G in hudring.js
+    in property <float> lvl;     // L
+    in property <bool> dashed;
+    in property <length> scale;  // logical pixels per unit of the 1000-unit box, for the dash pattern
+    property <[length]> dashes: dashed ? [scale * 94, scale * 47] : [];
+    for half in [{ front: false, f: 0.15 }, { front: true, f: 0.85 }]: Rectangle {
+        RingHalf {
+            width: root.width;
+            height: root.height;
+            r: root.r;
+            ax: root.ax;
+            ay: root.ay;
+            front: half.front;
+            stroke: root.col.with-alpha(clamp((0.035 + 0.075 * half.f) * root.glow + root.lvl * 0.06, 0, 1));
+            stroke-width: 12px;
+            stroke-dash-array: root.dashes;
+        }
+        RingHalf {
+            width: root.width;
+            height: root.height;
+            r: root.r;
+            ax: root.ax;
+            ay: root.ay;
+            front: half.front;
+            stroke: root.col.with-alpha(clamp((0.06 + 0.22 * half.f) * root.glow + root.lvl * 0.1, 0, 1));
+            stroke-width: 4px;
+            stroke-dash-array: root.dashes;
+        }
+        RingHalf {
+            width: root.width;
+            height: root.height;
+            r: root.r;
+            ax: root.ax;
+            ay: root.ay;
+            front: half.front;
+            stroke: (half.front ? root.col.mix(#EBF2FF, 0.55) : root.col).with-alpha(clamp((0.14 + 0.8 * half.f) * (0.75 + 0.25 * root.glow) + root.lvl * 0.2, 0, 1));
+            stroke-width: root.w * (0.7 + 0.7 * half.f);
+            stroke-dash-array: root.dashes;
+        }
+    }
+}
+
+export component HudCore inherits Rectangle {
+    // idle, listening, thinking, speaking or working
+    in property <string> state: "idle";
+    // the sound level 0..1 (the mic while listening, the voice while speaking)
+    in property <float> level: 0;
+    // the orb's frames
+    in property <[image]> calm;
+    in property <[image]> busy;
+    // the tick ring as paths in the 1000-unit box (src/hudpaths.rs): every tick, and the lit ones for each level
+    in property <string> ticks-major;
+    in property <string> ticks-minor;
+    in property <[string]> ticks-lit;
+    // the core's own clock: advances faster while busy (set by the window's timer)
+    in property <float> t: 0;
+    accessible-role: button;
+    accessible-label: "Talk to Atlas";
+
+    // how each state looks: how fast the rings turn, how bright, which colour leads (hudring.js LOOK)
+    property <float> spread: state == "listening" ? 0.05 : state == "thinking" ? 0.03 : state == "speaking" || state == "working" ? 0.02 : 0;
+    property <float> glow: state == "listening" ? 0.9 : state == "thinking" ? 0.85 : state == "speaking" ? 1.0 : state == "working" ? 0.8 : 0.55;
+    property <color> lead: state == "listening" || state == "speaking" ? Hud.ice : state == "thinking" || state == "working" ? Hud.violet : Hud.blue;
+    animate glow, spread { duration: 700ms; easing: ease-out; }
+    animate lead { duration: 600ms; }
+    property <float> L: level;
+    animate L { duration: 150ms; }
+
+    property <length> side: min(self.width, self.height);
+    property <length> u: side / 1000;    // one unit of the 1000-unit box
+    // R in hudring.js: 0.27 of the canvas, breathing with the state and the sound
+    property <float> R: 270 * (1 + spread + L * 0.07);
+
+    // the glow behind everything
+    Rectangle {
+        width: side;
+        height: side;
+        border-radius: side / 2;
+        background: @radial-gradient(circle, lead.with-alpha(0.20 * glow + 0.18 * L) 0%, Hud.violet.with-alpha(0.07 * glow) 30%, Hud.blue.with-alpha(0) 60%);
+    }
+
+    // the long diagonal line through the middle
+    Path {
+        width: side;
+        height: side;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        property <float> da: -0.62 + 0.05 * sin(t * 0.3 * 1rad);
+        property <float> dl: R * 1.9;
+        commands: "M " + (500 - cos(da * 1rad) * dl) + " " + (500 - sin(da * 1rad) * dl) + " L " + (500 + cos(da * 1rad) * dl) + " " + (500 + sin(da * 1rad) * dl);
+        stroke: @linear-gradient(90deg, lead.with-alpha(0) 0%, lead.with-alpha(0.55 * glow) 50%, lead.with-alpha(0) 100%);
+        stroke-width: 1.2px;
+    }
+
+    // the outer tick ring, turning slowly; a lit sweep follows the sound level
+    Rectangle {
+        width: side;
+        height: side;
+        transform-rotation: t * 0.05 * 1rad;
+        Path {
+            width: side;
+            height: side;
+            viewbox-width: 1000;
+            viewbox-height: 1000;
+            commands: ticks-minor;
+            stroke: #EBF2FF2E;
+            stroke-width: 1px;
+        }
+        Path {
+            width: side;
+            height: side;
+            viewbox-width: 1000;
+            viewbox-height: 1000;
+            commands: ticks-major;
+            stroke: #EBF2FF6B;
+            stroke-width: 1.6px;
+        }
+        if ticks-lit.length > 0 && L > 0.01: Path {
+            width: side;
+            height: side;
+            viewbox-width: 1000;
+            viewbox-height: 1000;
+            commands: ticks-lit[clamp(round(L * 60), 0, ticks-lit.length - 1)];
+            stroke: lead.with-alpha(0.9);
+            stroke-width: 1.6px;
+        }
+    }
+    // the faint circle inside the ticks
+    Rectangle {
+        width: (R * 1.62 * 2 - 6) * u;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: #EBF2FF1F;
+    }
+
+    // arcs on a wider ring, turning the other way, each with a bright point at its start
+    for i in 3: Rectangle {
+        width: side;
+        height: side;
+        property <float> ar: R * 1.86;
+        property <float> a0: -t * 0.12 + i * 2.0944;
+        property <float> a1: a0 + 0.55 + 0.25 * sin((t * 0.7 + i) * 1rad);
+        Path {
+            width: side;
+            height: side;
+            viewbox-width: 1000;
+            viewbox-height: 1000;
+            commands: "M " + (500 + cos(a0 * 1rad) * ar) + " " + (500 + sin(a0 * 1rad) * ar) + " A " + ar + " " + ar + " 0 0 1 " + (500 + cos(a1 * 1rad) * ar) + " " + (500 + sin(a1 * 1rad) * ar);
+            stroke: (i == 0 ? lead : Hud.blue).with-alpha(0.55 * glow);
+            stroke-width: 2px;
+            fill: transparent;
+        }
+        Rectangle {
+            x: (500 + cos(a0 * 1rad) * ar) * u - 2px;
+            y: (500 + sin(a0 * 1rad) * ar) * u - 2px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: #EBF2FFCC;
+        }
+    }
+
+    // three gyroscope rings in 3D: bright where they face you, faint behind
+    Ring {
+        width: side;
+        height: side;
+        r: R * 1.0;
+        ax: t * 0.9;
+        ay: t * 0.55 + 1.1;
+        col: Hud.ice;
+        w: 1.6px;
+        glow: glow;
+        lvl: L;
+        dashed: false;
+        scale: u;
+    }
+    Ring {
+        width: side;
+        height: side;
+        r: R * 1.17;
+        ax: -t * 0.6 + 0.7;
+        ay: t * 0.8;
+        col: Hud.violet;
+        w: 1.4px;
+        glow: glow;
+        lvl: L;
+        dashed: false;
+        scale: u;
+    }
+    Ring {
+        width: side;
+        height: side;
+        r: R * 1.33;
+        ax: t * 0.35 + 2.0;
+        ay: -t * 0.45;
+        col: lead;
+        w: 1.1px;
+        glow: glow;
+        lvl: L;
+        dashed: true;
+        scale: u;
+    }
+
+    // a bright bead travelling round each ring (its point on the turned circle, in front or behind)
+    for b in [{ r: 1.0, ax0: 0, axk: 0.9, ay0: 1.1, ayk: 0.55 }, { r: 1.17, ax0: 0.7, axk: -0.6, ay0: 0, ayk: 0.8 }, { r: 1.33, ax0: 2.0, axk: 0.35, ay0: 0, ayk: -0.45 }]: Rectangle {
+        property <float> rr: R * b.r;
+        property <float> ph: t * 0.25 * b.r * 6.2832 / 1.0;
+        property <float> ax: b.ax0 + b.axk * t;
+        property <float> ay: b.ay0 + b.ayk * t;
+        property <float> x0: cos(ph * 1rad) * rr;
+        property <float> y0: sin(ph * 1rad) * rr;
+        property <float> X: x0 * cos(ay * 1rad) + y0 * sin(ax * 1rad) * sin(ay * 1rad);
+        property <float> Y: y0 * cos(ax * 1rad);
+        property <float> Z: -x0 * sin(ay * 1rad) + y0 * sin(ax * 1rad) * cos(ay * 1rad);
+        x: (500 + X) * u - 2.4px;
+        y: (500 + Y) * u - 2.4px;
+        width: 4.8px;
+        height: 4.8px;
+        border-radius: 2.4px;
+        background: #EBF2FF.with-alpha(0.5 + 0.5 * (0.5 - Z / rr * 0.5));
+    }
+
+    // orbiting specks
+    for i in 18: Rectangle {
+        property <float> a: t * (0.15 + mod(i, 5) * 0.03) + i * 2.4;
+        property <float> rr: R * (1.42 + mod(i * 37, 23) / 100);
+        x: (500 + cos(a * 1rad) * rr) * u;
+        y: (500 + sin(a * 1rad) * rr) * u;
+        width: 1.6px;
+        height: 1.6px;
+        background: (mod(i, 3) != 0 ? #EBF2FF : lead).with-alpha(0.25 + 0.35 * mod(i * 13, 7) / 7);
+    }
+
+    // the orb in the middle: a third of the core, a little transparent and more saturated, as in hud.css
+    Orb {
+        width: side * 0.34;
+        height: self.width;
+        calm: root.calm;
+        busy: root.busy;
+        energy: root.state == "idle" ? 0 : 1;
+        level: root.L;
+        opacity: 0.92;
+    }
+}

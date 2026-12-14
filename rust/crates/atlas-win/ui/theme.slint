@@ -1,0 +1,109 @@
+// Atlas's look in one place: the same values as the Electron app's style.css and the phone's Design.kt.
+//
+// Colour: everything grows from the theme's palette (tools/themes.json, four themes in day and night). Backgrounds
+// are deep; the accent is kept for what needs your eye; the blue is the quiet second voice. Glass is white at low
+// opacity over that ground, with a brighter rim on top, as light catches the top edge of a pane.
+//
+// Type: Newsreader (a serif made for reading) for titles, replies and what you write; Geist for the small working
+// parts (buttons, labels, tags); Geist Mono for the HUD and code.
+//
+// Rust fills the palette at start and whenever you pick another theme (src/theme.rs); everything here that isn't
+// palette is derived, so a theme is only colours.
+
+import "fonts/newsreader_light.ttf";
+import "fonts/newsreader_regular.ttf";
+import "fonts/newsreader_medium.ttf";
+import "fonts/newsreader_semibold.ttf";
+import "fonts/newsreader_italic.ttf";
+import "fonts/geist_regular.ttf";
+import "fonts/geist_medium.ttf";
+import "fonts/geist_semibold.ttf";
+import "fonts/geist_mono.ttf";
+
+export global Theme {
+    // ---- day or night
+    in-out property <bool> dark: true;
+
+    // ---- the palette (src/theme.rs sets these from tools/themes.json; the defaults are Midnight & Gold, night)
+    in-out property <color> bg: #0A0D16;
+    in-out property <color> surface: #131826;
+    in-out property <color> surface2: #1B2132;
+    in-out property <color> line: #2A3248;
+    in-out property <color> fg: #F3EFE6;
+    in-out property <color> muted: #ABADBC;
+    in-out property <color> faint: #9093A4;
+    in-out property <color> accent: #E8B65A;
+    in-out property <color> accent-ink: #EFC77C;
+    in-out property <color> blue: #7D97FF;
+    in-out property <color> warm: #F5A65B;
+    in-out property <color> done: #63D4A6;
+    in-out property <color> danger: #FF6B5E;
+    in-out property <color> primary-a: #F0C46E;
+    in-out property <color> primary-b: #DCA845;
+    in-out property <color> on-primary: #1A1405;
+    in-out property <color> nav: #151A28;
+    // the two lights of the aurora behind everything (the theme's accent and its second colour)
+    in-out property <color> aurora1-base: #E8B65A;
+    in-out property <color> aurora2-base: #6E8BFF;
+
+    // ---- derived, as style.css derives them
+    out property <color> aurora1: aurora1-base.with-alpha(dark ? 0.16 : 0.30);
+    out property <color> aurora2: aurora2-base.with-alpha(dark ? 0.14 : 0.24);
+    out property <color> glow: aurora1-base.with-alpha(dark ? 0.40 : 0.28);
+    out property <color> glass: dark ? #ffffff0e : #ffffff73;          // rgba(255,255,255,.055) / .45
+    out property <color> glass2: dark ? #ffffff16 : #ffffff99;         // .085 / .6
+    out property <color> rim: dark ? #ffffff24 : #ffffffe6;            // .14 / .9
+    out property <color> rim-low: dark ? accent.with-alpha(0.18) : fg.with-alpha(0.12);
+    out property <color> field: dark ? #ffffff0f : #ffffff8c;          // .06 / .55
+    out property <color> shadow: dark ? #00000073 : #1e1e502e;         // the pane's soft shadow
+    out property <color> select: accent.with-alpha(0.35);
+
+    // ---- type: about 1.2 between steps; reading text is serif and sits a point up
+    out property <string> serif: "Newsreader";
+    out property <string> sans: "Geist";
+    out property <string> mono: "Geist Mono";
+    out property <length> t-display: 40px;
+    out property <length> t-title: 28px;
+    out property <length> t-heading: 22px;
+    out property <length> t-subhead: 19px;
+    out property <length> t-read: 17px;
+    out property <length> t-body: 15px;
+    out property <length> t-label: 13px;
+    out property <length> t-caption: 12px;
+
+    // ---- corners: fields 14, cards 22, pills round; spacing in steps of 4
+    out property <length> r-field: 14px;
+    out property <length> r-card: 22px;
+}
+
+// The HUD's own colours: dark-first, ice-cyan hairlines, blue-violet light, the theme's accent only for what needs
+// you (desktop/renderer/hud.css). Text is checked against the near-black ground: fg 15:1, dim 7.4:1.
+export global Hud {
+    out property <color> bg: #04060B;
+    out property <color> fg: #E6F1FF;
+    out property <color> dim: #93A6C2;
+    out property <color> ice: #9FE8FF;
+    out property <color> line: #7FD9FF80;          // rgba(127,217,255,.5)
+    out property <color> line-soft: #7FD9FF2E;     // .18
+    out property <color> violet: #A98BFF;
+    out property <color> blue: #7D97FF;
+    out property <color> alert: Theme.accent-ink;
+    out property <color> bad: #FF7A86;
+    out property <color> ok: #63D4A6;
+    out property <color> panel: #070D19D6;         // rgba(7,13,25,.84)
+    out property <color> body: #C9D6EA;
+}
+
+// The one clock every animation reads. A Timer in the window advances it only while something animated can be
+// seen (the window is shown, not minimised, not covered, and you haven't asked for less motion), so a hidden Atlas
+// gets no frames and costs no CPU. Rust sets `live` (src/app.rs); the window sets `fps` by what's on screen.
+export global Motion {
+    // true while the window can be seen and motion is allowed
+    in-out property <bool> live: false;
+    // you asked for less movement (Me → Look): one still frame, redrawn only when something changes
+    in-out property <bool> reduce: false;
+    // seconds since start, advanced by the window's timer
+    in-out property <float> t: 0;
+    // how far the orb's light has flowed: faster while Atlas listens or works, so a change never jumps
+    in-out property <float> flow: 0;
+}
