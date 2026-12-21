@@ -55,7 +55,10 @@ object Sync {
     }
 
     /** Turns typed codes into one form: capitals, no spaces, look-alike letters fixed. */
-    fun normalize(code: String): String? {
+    fun normalize(code: String): String? =
+        RustStore.normalizeCode(code) { normalizeKt(code) }
+
+    internal fun normalizeKt(code: String): String? {
         val c = code.uppercase().replace(Regex("[^A-Z0-9]"), "")
         val body = c.removePrefix("ATLS")
         if (body.length != 20 || body.any { it !in ALPHABET }) return null
@@ -79,18 +82,27 @@ object Sync {
         problem = null; others = emptyList(); pendingCount = 0; tooBigCount = 0; parkedCount = 0; loadedFor = null
     }
 
-    internal fun owner(code: String) = hex(sha("atlas-owner:$code"))
+    internal fun owner(code: String): String =
+        RustStore.ownerId(code) { ownerKt(code) }
+
+    internal fun ownerKt(code: String) = hex(sha("atlas-owner:$code"))
     private fun key(code: String) = SecretKeySpec(sha("atlas-key:$code"), "AES")
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
 
     /** AES-256-GCM: base64(iv · ciphertext · tag). The same format Atlas on the PC reads (WebCrypto). */
-    internal fun encrypt(code: String, plain: String): String {
+    internal fun encrypt(code: String, plain: String): String =
+        RustStore.encryptPayload(code, plain) { encryptKt(code, plain) }
+
+    internal fun encryptKt(code: String, plain: String): String {
         val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
         val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, key(code), GCMParameterSpec(128, iv))
         return java.util.Base64.getEncoder().encodeToString(iv + c.doFinal(plain.toByteArray(Charsets.UTF_8)))
     }
-    internal fun decrypt(code: String, payload: String): String {
+    internal fun decrypt(code: String, payload: String): String =
+        RustStore.decryptPayload(code, payload) { decryptKt(code, payload) }
+
+    internal fun decryptKt(code: String, payload: String): String {
         val all = java.util.Base64.getDecoder().decode(payload)
         val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, key(code), GCMParameterSpec(128, all, 0, 12))
         return String(c.doFinal(all, 12, all.size - 12), Charsets.UTF_8)
@@ -111,7 +123,8 @@ object Sync {
     fun setForeground(ctx: Context, on: Boolean) {
         val app = ctx.applicationContext
         main.removeCallbacksAndMessages(POLL)
-        if (!on) return
+        // Atlas is leaving the screen: the store writes atlas-state.json now rather than in two seconds
+        if (!on) { Thread({ RustStore.flush(app) }, "atlas-store-flush").start(); return }
         watchNetwork(app)
         val tick = object : Runnable {
             override fun run() {

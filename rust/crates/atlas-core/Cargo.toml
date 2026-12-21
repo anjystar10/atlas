@@ -16,6 +16,13 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 regex.workspace = true
+# phase 2: the store. A record's fingerprint is the one sync uses (atlas_rules::sync: canonical JSON, SHA-1), so the
+# import is verified with exactly the function both apps already agree on
+atlas-rules.workspace = true
+# phase 2: the hash of the legacy file's bytes, to know whether someone else wrote it since the last mirror
+sha1.workspace = true
+# phase 2: SQLite (WAL, FTS5) compiled in
+rusqlite.workspace = true
 # only atlas-core turns tracing events into lines (one formatter, one scrubber), so these stay out of the workspace list
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 # a secret's bytes are overwritten when it is dropped, so a freed key doesn't linger in the heap

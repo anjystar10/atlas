@@ -20,6 +20,8 @@
 
 uniffi::setup_scaffolding!();
 
+mod p2;
+pub use p2::*;
 pub mod p6;
 
 /// What the user's own message says about a pending approval.

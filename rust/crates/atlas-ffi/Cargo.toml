@@ -22,7 +22,10 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]
+atlas-core.workspace = true
 atlas-rules.workspace = true
+atlas-sync.workspace = true
+serde_json.workspace = true
 # phase 6: trading in shadow mode (decides, never sends)
 atlas-trade.workspace = true
 uniffi.workspace = true
