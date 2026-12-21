@@ -253,7 +253,15 @@ impl TradeModel {
     /// A model over the trading core.
     #[must_use]
     pub fn new(desk: Arc<dyn TradeDesk>) -> Self {
-        Self { desk, sheet: Sheet::None, back: Sheet::None, account: None, status: (String::new(), "muted"), remotes: vec![], confirm: Confirm::default() }
+        Self {
+            desk,
+            sheet: Sheet::None,
+            back: Sheet::None,
+            account: None,
+            status: (String::new(), "muted"),
+            remotes: vec![],
+            confirm: Confirm::default(),
+        }
     }
 
     fn find(&self, id: &str) -> Option<Account> {
@@ -276,7 +284,12 @@ impl TradeModel {
     pub fn connect(&mut self) -> Effect {
         self.open(Sheet::Account, None);
         Effect {
-            fill: Some(Fields { broker: "bybit".into(), mode: "paper".into(), base: "https://api.topstepx.com".into(), ..Fields::default() }),
+            fill: Some(Fields {
+                broker: "bybit".into(),
+                mode: "paper".into(),
+                base: "https://api.topstepx.com".into(),
+                ..Fields::default()
+            }),
             clear_secrets: true,
             ..Effect::default()
         }
@@ -383,7 +396,8 @@ impl TradeModel {
             }
             Broker::ProjectX => {
                 let (u, k) = (f.user.0.trim(), f.api_key.0.trim());
-                (!u.is_empty() && !k.is_empty()).then(|| Keys::ProjectX { user_name: u.to_string(), api_key: k.to_string() })
+                (!u.is_empty() && !k.is_empty())
+                    .then(|| Keys::ProjectX { user_name: u.to_string(), api_key: k.to_string() })
             }
         }
     }
@@ -438,7 +452,12 @@ impl TradeModel {
             ),
             Sheet::Standing => self.desk.set_standing(
                 &id,
-                Some(&StandingForm { symbols: f.symbols.clone(), per_order: f.per_order.clone(), daily_loss: f.daily_loss.clone(), days: f.days.clone() }),
+                Some(&StandingForm {
+                    symbols: f.symbols.clone(),
+                    per_order: f.per_order.clone(),
+                    daily_loss: f.daily_loss.clone(),
+                    days: f.days.clone(),
+                }),
             ),
             Sheet::Stop => self.desk.stop_all("the user, in Me → Trading"),
             Sheet::Confirm => {
@@ -548,13 +567,33 @@ impl TradeModel {
             show_derivatives: futures && account.is_some_and(|a| a.mode == Mode::Live),
             remotes: self.remotes.clone(),
             per_order_label: match (self.sheet, futures) {
-                (Sheet::Standing, true) => format!("Most contracts per order (account allows {})", account.map_or_else(String::new, |a| count(a.limits.max_contracts))),
-                (Sheet::Standing, false) => format!("Most per order, dollars (account allows {})", account.map_or_else(String::new, |a| money(a.limits.max_order_usd))),
+                (Sheet::Standing, true) => format!(
+                    "Most contracts per order (account allows {})",
+                    account.map_or_else(String::new, |a| count(a.limits.max_contracts))
+                ),
+                (Sheet::Standing, false) => format!(
+                    "Most per order, dollars (account allows {})",
+                    account.map_or_else(String::new, |a| money(a.limits.max_order_usd))
+                ),
                 (_, true) => "Most contracts per order".into(),
                 (_, false) => "Most per order (dollars)".into(),
             },
-            standing_note: standing.as_ref().map_or_else(String::new, |s| format!("On now: {}, {} per order, {} a day, {}.", s.symbols.join(", "), s.per_order, s.daily_loss, s.until)),
-            secondary: if self.sheet == Sheet::Standing && standing.is_some() { "Turn Off".into() } else if self.sheet == Sheet::Confirm { self.confirm.no.clone() } else { "Cancel".into() },
+            standing_note: standing.as_ref().map_or_else(String::new, |s| {
+                format!(
+                    "On now: {}, {} per order, {} a day, {}.",
+                    s.symbols.join(", "),
+                    s.per_order,
+                    s.daily_loss,
+                    s.until
+                )
+            }),
+            secondary: if self.sheet == Sheet::Standing && standing.is_some() {
+                "Turn Off".into()
+            } else if self.sheet == Sheet::Confirm {
+                self.confirm.no.clone()
+            } else {
+                "Cancel".into()
+            },
             confirm: self.confirm.clone(),
         }
     }
@@ -592,7 +631,10 @@ mod tests {
         assert_eq!(v.accounts[0].limits_line, "$1,000.00 per order · $1,000.00 daily loss · 20 trades a day · 5 open");
         assert!(!v.accounts[0].live && !v.accounts[0].can_preapprove);
         assert_eq!(v.accounts[1].broker_line, "ProjectX futures · https://api.topstepx.com · account 8812");
-        assert_eq!(v.accounts[1].limits_line, "1 contract(s) per order · $25.00 daily loss · 2 trades a day · 2 open · only MNQ, MES · 14:30–20:00 · futures off");
+        assert_eq!(
+            v.accounts[1].limits_line,
+            "1 contract(s) per order · $25.00 daily loss · 2 trades a day · 2 open · only MNQ, MES · 14:30–20:00 · futures off"
+        );
         assert!(v.accounts[1].live && v.accounts[1].can_preapprove);
         assert_eq!(heading(false, 0), "No accounts yet");
         assert_eq!(heading(false, 1), "1 account");
@@ -616,7 +658,8 @@ mod tests {
     fn saving_a_paper_account_closes_the_sheet_and_empties_the_secret_fields() {
         let (d, mut m) = model();
         let f = m.connect().fill.unwrap_or_default();
-        let fx = m.yes(&Fields { name: "Spot".into(), key: Hidden("k-123".into()), secret: Hidden("s-456".into()), ..f });
+        let fx =
+            m.yes(&Fields { name: "Spot".into(), key: Hidden("k-123".into()), secret: Hidden("s-456".into()), ..f });
         assert_eq!(fx.toast.as_deref(), Some("Saved"));
         assert!(fx.clear_secrets);
         assert_eq!(m.view().sheet, Sheet::None);

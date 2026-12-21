@@ -270,7 +270,11 @@ pub struct Effect {
 /// The trigger kinds and the placeholders of their fields (crewui.js `fields`).
 const TRIGGERS: [(&str, &str, &[&str]); 7] = [
     ("schedule", "On a schedule", &["When: every weekday at 8am, every 2 hours, every Monday at 9…"]),
-    ("email", "An email arrives", &["From (optional: a name or address, commas for several)", "Subject mentions (optional)"]),
+    (
+        "email",
+        "An email arrives",
+        &["From (optional: a name or address, commas for several)", "Subject mentions (optional)"],
+    ),
     ("price", "A price moves", &["Symbol (e.g. BTCUSDT, NQ)", "Goes above", "Goes below", "Moves %"]),
     ("notification", "A notification", &["App (e.g. WhatsApp)", "Mentions (optional: words, commas for several)"]),
     ("app", "You open an app", &["App you open (e.g. Instagram)"]),
@@ -446,7 +450,10 @@ impl BotsModel {
 
     /// Your click on an approval card: Allow Once (`scope` empty), a wider OK, or Deny. Only an open card answers.
     pub fn approve(&mut self, mission: &str, allow: bool, scope: &str) -> Effect {
-        let open = self.crew.mission(mission).and_then(|m| m.approval).is_some_and(|(_, a)| a.open && (scope.is_empty() || !allow || a.wider.iter().any(|(s, _)| s == scope)));
+        let open =
+            self.crew.mission(mission).and_then(|m| m.approval).is_some_and(|(_, a)| {
+                a.open && (scope.is_empty() || !allow || a.wider.iter().any(|(s, _)| s == scope))
+            });
         if !open {
             return Effect::default();
         }
@@ -536,14 +543,27 @@ impl BotsModel {
     pub fn new_bot(&mut self, editing: Option<&str>, input: &Input) -> Effect {
         self.draft = self.crew.draft("", editing.unwrap_or(""));
         let mut fx = self.go(Place::NewBot(editing.map(str::to_string)), input);
-        fx.form = Some((self.draft.icon.clone(), self.draft.name.clone(), self.draft.role.clone(), self.draft.instructions.clone()));
+        fx.form = Some((
+            self.draft.icon.clone(),
+            self.draft.name.clone(),
+            self.draft.role.clone(),
+            self.draft.instructions.clone(),
+        ));
         fx
     }
 
     /// A ready-made bot in New Bot: the form takes its values.
     pub fn template(&mut self, id: &str) -> Effect {
         self.draft = self.crew.draft(id, "");
-        Effect { form: Some((self.draft.icon.clone(), self.draft.name.clone(), self.draft.role.clone(), self.draft.instructions.clone())), ..Effect::default() }
+        Effect {
+            form: Some((
+                self.draft.icon.clone(),
+                self.draft.name.clone(),
+                self.draft.role.clone(),
+                self.draft.instructions.clone(),
+            )),
+            ..Effect::default()
+        }
     }
 
     /// New Bot's chips: where it works, the daily budget, what it may do.
@@ -564,7 +584,13 @@ impl BotsModel {
     /// "Create Bot" / "Save".
     pub fn save_bot(&mut self, input: &Input) -> Effect {
         let Place::NewBot(editing) = self.place.clone() else { return Effect::default() };
-        let d = Draft { icon: input.icon.clone(), name: input.name.clone(), role: input.role.clone(), instructions: input.instructions.clone(), ..self.draft.clone() };
+        let d = Draft {
+            icon: input.icon.clone(),
+            name: input.name.clone(),
+            role: input.role.clone(),
+            instructions: input.instructions.clone(),
+            ..self.draft.clone()
+        };
         match self.crew.save_bot(editing.as_deref().unwrap_or(""), &d) {
             Err(e) => Effect { toast: Some(e), ..Effect::default() },
             Ok(id) => {
@@ -572,7 +598,11 @@ impl BotsModel {
                     Some(_) => self.go(Place::Info(id), input),
                     None => self.open_row(&id, false, input),
                 };
-                fx.toast = Some(if editing.is_some() { "Saved.".into() } else { format!("{} is ready. Tell it what you need.", d.name.trim()) });
+                fx.toast = Some(if editing.is_some() {
+                    "Saved.".into()
+                } else {
+                    format!("{} is ready. Tell it what you need.", d.name.trim())
+                });
                 fx
             }
         }
@@ -606,7 +636,10 @@ impl BotsModel {
             "pause" => {
                 self.crew.set_paused(&bot, true);
                 let name = self.crew.details(&bot).map(|d| d.bot.name).unwrap_or_default();
-                return Effect { toast: Some(format!("{name} is paused: its triggers won't start it.")), ..Effect::default() };
+                return Effect {
+                    toast: Some(format!("{name} is paused: its triggers won't start it.")),
+                    ..Effect::default()
+                };
             }
             "resume" => self.crew.set_paused(&bot, false),
             "duplicate" => {
@@ -663,7 +696,12 @@ impl BotsModel {
             }
             Sheet::Trigger => {
                 let Some(bot) = self.info_bot() else { return Effect::default() };
-                let t = TriggerDraft { kind: self.trigger_kind.clone(), fields: input.fields.clone(), source: self.trigger_source.clone(), goal: input.goal.clone() };
+                let t = TriggerDraft {
+                    kind: self.trigger_kind.clone(),
+                    fields: input.fields.clone(),
+                    source: self.trigger_source.clone(),
+                    goal: input.goal.clone(),
+                };
                 match self.crew.add_trigger(&bot, &t) {
                     Ok(summary) => {
                         self.sheet = Sheet::None;
@@ -707,7 +745,10 @@ impl BotsModel {
             about: if e.bot.role.is_empty() { "A bot of yours".into() } else { e.bot.role.clone() },
             status: e.bot.status.label.clone(),
             tone: e.bot.status.tone.clone(),
-            last: e.last.as_ref().map_or_else(|| "No messages yet. Say what you need.".into(), |p| format!("{}{}", if p.from_you { "You: " } else { "" }, one_line(&p.text, 140))),
+            last: e.last.as_ref().map_or_else(
+                || "No messages yet. Say what you need.".into(),
+                |p| format!("{}{}", if p.from_you { "You: " } else { "" }, one_line(&p.text, 140)),
+            ),
             ago: e.last.as_ref().map(|p| p.ago.clone()).unwrap_or_default(),
             badge: b,
             badge_warn: wb,
@@ -752,7 +793,8 @@ impl BotsModel {
             .collect();
         if t.direct {
             let b: Bot = t.bot.clone().unwrap_or_default();
-            let current = t.busy.as_ref().map(|x| x.current.clone()).filter(|c| !c.is_empty() && b.status.dot == "live");
+            let current =
+                t.busy.as_ref().map(|x| x.current.clone()).filter(|c| !c.is_empty() && b.status.dot == "live");
             Conversation {
                 direct: true,
                 title: b.name.clone(),
@@ -779,7 +821,9 @@ impl BotsModel {
                 line: format!("{} + Atlas", names.join(", ")),
                 icons: t.members.iter().map(|b| b.icon.clone()).collect(),
                 messages: msgs,
-                empty: format!("Say what you need. @mention a bot to give it the job{example}. Without a mention, Atlas takes it and hands parts on."),
+                empty: format!(
+                    "Say what you need. @mention a bot to give it the job{example}. Without a mention, Atlas takes it and hands parts on."
+                ),
                 mentions: names.into_iter().chain(std::iter::once("Atlas".to_string())).collect(),
                 placeholder: "Message the group".into(),
                 ..Conversation::default()
@@ -790,10 +834,19 @@ impl BotsModel {
     /// What the window shows now.
     #[must_use]
     pub fn view(&self) -> View {
-        let mut v = View { place: self.place.id().into(), sheet: self.sheet, status: self.status.clone(), ..View::default() };
+        let mut v =
+            View { place: self.place.id().into(), sheet: self.sheet, status: self.status.clone(), ..View::default() };
         let picked = |id: &str| self.picked.iter().any(|p| p == id);
         let others = |crew: &dyn Crew| -> Vec<Choice> {
-            crew.roster().into_iter().filter(|e| !e.bot.built_in).map(|e| Choice { on: picked(&e.bot.id), id: e.bot.id, label: format!("{} {}", e.bot.icon, e.bot.name).trim().to_string() }).collect()
+            crew.roster()
+                .into_iter()
+                .filter(|e| !e.bot.built_in)
+                .map(|e| Choice {
+                    on: picked(&e.bot.id),
+                    id: e.bot.id,
+                    label: format!("{} {}", e.bot.icon, e.bot.name).trim().to_string(),
+                })
+                .collect()
         };
         match &self.place {
             Place::Home => {
@@ -811,7 +864,16 @@ impl BotsModel {
                             icons: g.icons.into_iter().take(3).collect(),
                             dot: if g.working { "live".into() } else { String::new() },
                             about: g.members,
-                            last: g.last.as_ref().map_or_else(|| "No messages yet.".into(), |p| format!("{}: {}", if p.from_you { "You" } else { p.from.as_str() }, one_line(&p.text, 140))),
+                            last: g.last.as_ref().map_or_else(
+                                || "No messages yet.".into(),
+                                |p| {
+                                    format!(
+                                        "{}: {}",
+                                        if p.from_you { "You" } else { p.from.as_str() },
+                                        one_line(&p.text, 140)
+                                    )
+                                },
+                            ),
                             ago: g.last.map_or(g.ago, |p| p.ago),
                             badge: b,
                             badge_warn: wb,
@@ -828,16 +890,31 @@ impl BotsModel {
             }
             Place::Info(b) => {
                 v.details = self.crew.details(b);
-                v.breathing = v.details.as_ref().is_some_and(|d| d.bot.status.dot == "live" || d.missions.iter().any(|m| m.dot == "live"));
+                v.breathing = v
+                    .details
+                    .as_ref()
+                    .is_some_and(|d| d.bot.status.dot == "live" || d.missions.iter().any(|m| m.dot == "live"));
                 v.about = v.details.as_ref().map(|d| d.bot.name.clone()).unwrap_or_default();
                 v.trigger_kind = self.trigger_kind.clone();
-                v.trigger_fields = TRIGGERS.iter().find(|(k, _, _)| *k == self.trigger_kind).map(|(_, _, f)| f.iter().map(|s| (*s).to_string()).collect()).unwrap_or_default();
+                v.trigger_fields = TRIGGERS
+                    .iter()
+                    .find(|(k, _, _)| *k == self.trigger_kind)
+                    .map(|(_, _, f)| f.iter().map(|s| (*s).to_string()).collect())
+                    .unwrap_or_default();
                 v.trigger_source = self.trigger_source.clone();
             }
             Place::NewBot(editing) => {
                 v.editing = editing.clone().unwrap_or_default();
                 if editing.is_none() {
-                    v.templates = self.crew.templates().into_iter().map(|t| { let on = t.id == self.draft.template; (t, on) }).collect();
+                    v.templates = self
+                        .crew
+                        .templates()
+                        .into_iter()
+                        .map(|t| {
+                            let on = t.id == self.draft.template;
+                            (t, on)
+                        })
+                        .collect();
                 }
                 let (p, h) = self.crew.choices(&self.draft.budget, &self.draft.home);
                 v.presets = p;
@@ -847,7 +924,8 @@ impl BotsModel {
             Place::NewGroup => v.members = others(self.crew.as_ref()),
             Place::Mission(m) => {
                 v.mission = self.crew.mission(m);
-                v.breathing = v.mission.as_ref().is_some_and(|m| m.tone == "accent" || m.agents.iter().any(|a| a.dot == "live"));
+                v.breathing =
+                    v.mission.as_ref().is_some_and(|m| m.tone == "accent" || m.agents.iter().any(|a| a.dot == "live"));
             }
         }
         v
@@ -883,13 +961,19 @@ mod tests {
         assert!(v.bots[0].orb, "Atlas leads, with the orb");
         assert_eq!(v.bots[0].last, "No messages yet. Say what you need.");
         let r = &v.bots[1];
-        assert_eq!((r.name.as_str(), r.status.as_str(), r.tone.as_str(), r.dot.as_str()), ("Research Bot", "Working", "accent", "live"));
+        assert_eq!(
+            (r.name.as_str(), r.status.as_str(), r.tone.as_str(), r.dot.as_str()),
+            ("Research Bot", "Working", "accent", "live")
+        );
         assert!(r.last.starts_with("**Meta still dominates.**"), "{}", r.last);
         assert_eq!((r.badge.as_str(), r.badge_warn), ("1", false));
         let i = &v.bots[2];
         assert_eq!((i.badge.as_str(), i.badge_warn), ("1", true), "an approval wins over unread, in warm");
         assert_eq!(v.groups[0].about, "Research Bot, Planner Bot + Atlas");
-        assert_eq!(v.groups[0].last, "Planner Bot: Here's a first schedule: Monday prep, Wednesday launch, Friday follow-up.");
+        assert_eq!(
+            v.groups[0].last,
+            "Planner Bot: Here's a first schedule: Monday prep, Wednesday launch, Friday follow-up."
+        );
         assert!(v.breathing, "a working bot breathes");
     }
 
@@ -946,7 +1030,10 @@ mod tests {
         m.open_row("inbox", false, &Input::default());
         let card = m.view().conversation.messages.into_iter().find(|x| x.approval).unwrap_or_default();
         assert!(card.open);
-        assert_eq!(card.wider.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), ["For Today", "For This Bot", "Whole Plan"]);
+        assert_eq!(
+            card.wider.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            ["For Today", "For This Bot", "Whole Plan"]
+        );
         // a scope the card doesn't offer is refused
         m.approve("m-mail", true, "forever");
         assert!(c.calls().is_empty(), "{:?}", c.calls());
@@ -1040,7 +1127,11 @@ mod tests {
         let v = m.view();
         assert!(v.templates.iter().any(|(t, on)| *on && t.id == "trader"));
         assert_eq!(v.draft.asks, vec!["Every LIVE trade".to_string(), "Changing a limit".into()]);
-        assert_eq!(v.draft.access.iter().find(|a| a.cap == "trading").map(|a| a.level.as_str()), Some("read"), "money starts look-only");
+        assert_eq!(
+            v.draft.access.iter().find(|a| a.cap == "trading").map(|a| a.level.as_str()),
+            Some("read"),
+            "money starts look-only"
+        );
         m.draft_choice("budget", "Light", "");
         m.draft_choice("home", "pc", "");
         m.draft_choice("access", "trading", "off");

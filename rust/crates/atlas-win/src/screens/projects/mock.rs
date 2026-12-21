@@ -26,7 +26,13 @@ impl MockWorkshop {
             dir: format!("C:\\Users\\you\\Documents\\Atlas Projects\\{name}"),
             ..Project::default()
         };
-        let mut a = p("Expense Tracker", "A small web app to log what I spend each day, with a monthly total and a chart by category. Works offline.", "HTML/CSS/JS site", "checks pass", "2h");
+        let mut a = p(
+            "Expense Tracker",
+            "A small web app to log what I spend each day, with a monthly total and a chart by category. Works offline.",
+            "HTML/CSS/JS site",
+            "checks pass",
+            "2h",
+        );
         a.last_check = Some(LastCheck { when: "today 14:02".into(), command: "npm test".into(), passed: true });
         a.history = vec![
             ("Mon 09:12".into(), "Started the project".into()),
@@ -34,9 +40,18 @@ impl MockWorkshop {
             ("today 13:55".into(), "Ran npm install".into()),
             ("today 14:02".into(), "Checked with npm test → passed".into()),
         ];
-        let mut b = p("Price Watcher", "Watch three shop pages and tell me when the price drops below what I set.", "Python + requests", "checks fail", "yesterday");
+        let mut b = p(
+            "Price Watcher",
+            "Watch three shop pages and tell me when the price drops below what I set.",
+            "Python + requests",
+            "checks fail",
+            "yesterday",
+        );
         b.last_check = Some(LastCheck { when: "yesterday 18:30".into(), command: "pytest".into(), passed: false });
-        b.history = vec![("Sun 17:02".into(), "Started the project".into()), ("yesterday 18:30".into(), "Checked with pytest → failed".into())];
+        b.history = vec![
+            ("Sun 17:02".into(), "Started the project".into()),
+            ("yesterday 18:30".into(), "Checked with pytest → failed".into()),
+        ];
         let c = p("Study Timer", "A Pomodoro timer for the terminal.", "Node.js CLI", "started", "12 Dec");
         Self { s: Mutex::new((vec![a, b, c], vec![])) }
     }

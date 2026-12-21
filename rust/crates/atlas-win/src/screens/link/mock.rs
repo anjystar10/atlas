@@ -18,9 +18,22 @@ fn linked_state() -> LinkState {
         code: Some(LinkCode("ATLS-7KQ2-M9XD-4TPA-QV8C-2HNW".into())),
         synced: "today 14:02".into(),
         pending: 2,
-        others: vec![Other { who: "Your phone".into(), seen: "active now".into(), app: "0.12.1".into(), outdated: false }],
+        others: vec![Other {
+            who: "Your phone".into(),
+            seen: "active now".into(),
+            app: "0.12.1".into(),
+            outdated: false,
+        }],
         share_keys: true,
-        peers: vec![Peer { id: "phone-1".into(), name: "Pixel 8".into(), phone: true, online: true, seen: "online".into(), note: String::new(), may_control: false }],
+        peers: vec![Peer {
+            id: "phone-1".into(),
+            name: "Pixel 8".into(),
+            phone: true,
+            online: true,
+            seen: "online".into(),
+            note: String::new(),
+            may_control: false,
+        }],
         outgoing: vec!["On your phone: Set an alarm for 6:30 — waiting for your OK".into()],
         pc_name: "Laptop".into(),
         ..LinkState::default()
@@ -31,7 +44,9 @@ fn linked_state() -> LinkState {
 #[must_use]
 pub fn code_shaped(s: &str) -> bool {
     let parts: Vec<&str> = s.trim().split('-').collect();
-    parts.len() == 6 && parts[0].eq_ignore_ascii_case("ATLS") && parts[1..].iter().all(|p| p.len() == 4 && p.chars().all(|c| c.is_ascii_alphanumeric()))
+    parts.len() == 6
+        && parts[0].eq_ignore_ascii_case("ATLS")
+        && parts[1..].iter().all(|p| p.len() == 4 && p.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 impl MockDevices {
@@ -53,11 +68,20 @@ impl MockDevices {
         self.s.lock().map(|s| s.1.clone()).unwrap_or_default()
     }
 
+    fn attempt(&self, f: impl FnOnce(&mut LinkState, &mut Vec<String>) -> Result<(), String>) -> Result<(), String> {
+        let mut g = self.s.lock().map_err(|_| "Something went wrong.".to_string())?;
+        let (st, calls) = &mut *g;
+        f(st, calls)
+    }
+
     fn with<T: Default>(&self, f: impl FnOnce(&mut LinkState, &mut Vec<String>) -> T) -> T {
-        self.s.lock().map(|mut s| {
-            let (st, calls) = &mut *s;
-            f(st, calls)
-        }).unwrap_or_default()
+        self.s
+            .lock()
+            .map(|mut s| {
+                let (st, calls) = &mut *s;
+                f(st, calls)
+            })
+            .unwrap_or_default()
     }
 }
 
@@ -67,13 +91,23 @@ impl Devices for MockDevices {
     }
 
     fn link(&self, code: &LinkCode) -> Result<(), String> {
-        self.with(|s, calls| {
+        self.attempt(|s, calls| {
             calls.push("link".into());
             if !code_shaped(&code.0) {
                 return Err("That code doesn't look right. Check it and try again.".into());
             }
             let name = s.pc_name.clone();
-            *s = LinkState { code: Some(LinkCode(code.0.trim().to_uppercase())), others: vec![], peers: vec![], outgoing: vec![], synced: String::new(), pending: 0, last: "Syncing…".into(), pc_name: name, ..linked_state() };
+            *s = LinkState {
+                code: Some(LinkCode(code.0.trim().to_uppercase())),
+                others: vec![],
+                peers: vec![],
+                outgoing: vec![],
+                synced: String::new(),
+                pending: 0,
+                last: "Syncing…".into(),
+                pc_name: name,
+                ..linked_state()
+            };
             Ok(())
         })
     }
@@ -82,7 +116,16 @@ impl Devices for MockDevices {
         self.with(|s, calls| {
             calls.push("new_link".into());
             let name = s.pc_name.clone();
-            *s = LinkState { code: Some(LinkCode("ATLS-N3W1-C0DE-H3R3-AB12-CD34".into())), others: vec![], peers: vec![], outgoing: vec![], synced: String::new(), pending: 0, pc_name: name, ..linked_state() };
+            *s = LinkState {
+                code: Some(LinkCode("ATLS-N3W1-C0DE-H3R3-AB12-CD34".into())),
+                others: vec![],
+                peers: vec![],
+                outgoing: vec![],
+                synced: String::new(),
+                pending: 0,
+                pc_name: name,
+                ..linked_state()
+            };
         });
     }
 
@@ -119,10 +162,12 @@ impl Devices for MockDevices {
     }
 
     fn control_phone(&self, device: &str) -> Result<(), String> {
-        self.with(|s, calls| {
+        self.attempt(|s, calls| {
             calls.push(format!("control_phone {device}"));
             match s.peers.iter().find(|p| p.id == device) {
-                Some(p) if p.online => Err("Viewing the phone's screen comes with the rest of Device Link in wave 2.".into()),
+                Some(p) if p.online => {
+                    Err("Viewing the phone's screen comes with the rest of Device Link in wave 2.".into())
+                }
                 _ => Err("Your phone isn't online.".into()),
             }
         })

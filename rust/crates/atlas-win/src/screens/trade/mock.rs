@@ -56,7 +56,14 @@ pub fn live_limits() -> Limits {
 /// PAPER accounts start at practice-sized limits (traderules.js `PAPER_LIMITS`).
 #[must_use]
 pub fn paper_limits() -> Limits {
-    Limits { max_order_usd: 1000.0, max_contracts: 2.0, max_daily_loss_usd: 1000.0, max_orders_per_day: 20.0, max_open_positions: 5.0, ..live_limits() }
+    Limits {
+        max_order_usd: 1000.0,
+        max_contracts: 2.0,
+        max_daily_loss_usd: 1000.0,
+        max_orders_per_day: 20.0,
+        max_open_positions: 5.0,
+        ..live_limits()
+    }
 }
 
 impl MockDesk {
@@ -81,7 +88,11 @@ impl MockDesk {
                     mode: Mode::Live,
                     base: "https://api.topstepx.com".into(),
                     remote_id: "8812".into(),
-                    limits: Limits { symbols: vec!["MNQ".into(), "MES".into()], hours: Some(("14:30".into(), "20:00".into())), ..live_limits() },
+                    limits: Limits {
+                        symbols: vec!["MNQ".into(), "MES".into()],
+                        hours: Some(("14:30".into(), "20:00".into())),
+                        ..live_limits()
+                    },
                     can_preapprove: true,
                 },
             ];
@@ -219,7 +230,8 @@ impl TradeDesk for MockDesk {
                 return Outcome::Refused("No such account.".into());
             };
             let futures = a.broker == Broker::ProjectX;
-            let read = |v: &str, lo, hi, what: &str| number(v, lo, hi).ok_or_else(|| format!("Write a number for {what}."));
+            let read =
+                |v: &str, lo, hi, what: &str| number(v, lo, hi).ok_or_else(|| format!("Write a number for {what}."));
             let parsed = (|| -> Result<Limits, String> {
                 let mut l = a.limits.clone();
                 if futures {
@@ -231,7 +243,8 @@ impl TradeDesk for MockDesk {
                 l.max_orders_per_day = read(&f.per_day, 1.0, 200.0, "trades a day")?;
                 l.max_open_positions = read(&f.open, 1.0, 50.0, "open positions")?;
                 l.symbols = symbols(&f.symbols);
-                l.hours = (clock(&f.start) && clock(&f.end)).then(|| (f.start.trim().to_string(), f.end.trim().to_string()));
+                l.hours =
+                    (clock(&f.start) && clock(&f.end)).then(|| (f.start.trim().to_string(), f.end.trim().to_string()));
                 if futures && a.mode == Mode::Live {
                     l.allow_derivatives = f.allow_derivatives;
                 }

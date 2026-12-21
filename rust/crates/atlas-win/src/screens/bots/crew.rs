@@ -212,7 +212,7 @@ pub struct MissionRow {
 }
 
 /// A bot's budget today.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Usage {
     /// "12 of 300 AI calls · 4 of 120 minutes today".
     pub line: String,
@@ -245,7 +245,7 @@ pub struct Access {
 }
 
 /// A bot's Details page.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Details {
     /// The bot.
     pub bot: Bot,

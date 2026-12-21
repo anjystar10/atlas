@@ -11,8 +11,11 @@
 //! - this file: the glue that copies the model's [`model::View`] into `TradeData` (ui/screens/trade.slint) and
 //!   sends your clicks back.
 
+#[path = "trade/desk.rs"]
 pub mod desk;
+#[path = "trade/mock.rs"]
 pub mod mock;
+#[path = "trade/model.rs"]
 pub mod model;
 
 use std::cell::RefCell;
@@ -23,7 +26,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::services::Event;
 use crate::shell::{Ctx, Screen};
-use crate::ui::{AppWindow, Shell, TradeAccount, TradeData, TradeRemote};
+use crate::{AppWindow, Shell, TradeAccount, TradeData, TradeRemote};
 
 use self::model::{Effect, Fields, Hidden, TradeModel};
 
@@ -114,7 +117,8 @@ fn show(ui: &AppWindow, m: &TradeModel) {
     d.set_editing(v.editing);
     d.set_futures(v.futures);
     d.set_show_derivatives(v.show_derivatives);
-    let remotes: Vec<TradeRemote> = v.remotes.into_iter().map(|r| TradeRemote { id: r.id.into(), label: r.label.into() }).collect();
+    let remotes: Vec<TradeRemote> =
+        v.remotes.into_iter().map(|r| TradeRemote { id: r.id.into(), label: r.label.into() }).collect();
     d.set_remotes(ModelRc::new(VecModel::from(remotes)));
     d.set_per_order_label(v.per_order_label.into());
     d.set_standing_note(v.standing_note.into());
@@ -143,7 +147,11 @@ fn apply(ui: &AppWindow, m: &TradeModel, fx: Effect) {
 }
 
 /// Connects a callback of `TradeData` to a step of the model: read the fields, run the step, show the result.
-fn wire(ui: &AppWindow, model: &Rc<RefCell<TradeModel>>, step: impl Fn(&mut TradeModel, &Fields) -> Effect + 'static) -> impl Fn() + 'static {
+fn wire(
+    ui: &AppWindow,
+    model: &Rc<RefCell<TradeModel>>,
+    step: impl Fn(&mut TradeModel, &Fields) -> Effect + 'static,
+) -> impl Fn() + 'static {
     let weak = ui.as_weak();
     let model = model.clone();
     move || {
@@ -155,7 +163,11 @@ fn wire(ui: &AppWindow, model: &Rc<RefCell<TradeModel>>, step: impl Fn(&mut Trad
 }
 
 /// Same as [`wire`], for a callback that names an account.
-fn wire_id(ui: &AppWindow, model: &Rc<RefCell<TradeModel>>, step: impl Fn(&mut TradeModel, &str) -> Effect + 'static) -> impl Fn(SharedString) + 'static {
+fn wire_id(
+    ui: &AppWindow,
+    model: &Rc<RefCell<TradeModel>>,
+    step: impl Fn(&mut TradeModel, &str) -> Effect + 'static,
+) -> impl Fn(SharedString) + 'static {
     let weak = ui.as_weak();
     let model = model.clone();
     move |id| {

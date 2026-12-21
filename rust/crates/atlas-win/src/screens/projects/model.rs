@@ -162,13 +162,23 @@ impl ProjectsModel {
             .into_iter()
             .map(|p| Row {
                 tone: tone(&p.status).into(),
-                meta: [p.stack.as_str(), p.updated.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · "),
+                meta: [p.stack.as_str(), p.updated.as_str()]
+                    .iter()
+                    .filter(|s| !s.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" · "),
                 goal: p.goal.lines().next().unwrap_or("").to_string(),
                 status: p.status,
                 name: p.name,
             })
             .collect();
-        let tools = self.shop.tools().into_iter().map(|t| if t.version.is_empty() { t.name } else { format!("{} {}", t.name, t.version) }).collect();
+        let tools = self
+            .shop
+            .tools()
+            .into_iter()
+            .map(|t| if t.version.is_empty() { t.name } else { format!("{} {}", t.name, t.version) })
+            .collect();
         let Some(p) = self.project() else {
             return View { rows, tools, ..View::default() };
         };
@@ -185,7 +195,12 @@ impl ProjectsModel {
                 mono: false,
             });
         } else {
-            facts.push(Fact { label: "Last check".into(), value: "Not checked yet".into(), tone: String::new(), mono: false });
+            facts.push(Fact {
+                label: "Last check".into(),
+                value: "Not checked yet".into(),
+                tone: String::new(),
+                mono: false,
+            });
         }
         View {
             rows,

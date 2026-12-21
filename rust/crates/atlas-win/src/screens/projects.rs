@@ -6,8 +6,11 @@
 //! screen's logic (tested without a window); this file copies the model's view into `ProjectsData`
 //! (ui/screens/projects.slint) and sends your clicks back.
 
+#[path = "projects/mock.rs"]
 pub mod mock;
+#[path = "projects/model.rs"]
 pub mod model;
+#[path = "projects/workshop.rs"]
 pub mod workshop;
 
 use std::cell::RefCell;
@@ -18,7 +21,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::services::Event;
 use crate::shell::{Ctx, Screen};
-use crate::ui::{AppWindow, ProjectFact, ProjectRow, ProjectStep, ProjectsData, Shell};
+use crate::{AppWindow, ProjectFact, ProjectRow, ProjectStep, ProjectsData, Shell};
 
 use self::model::{Effect, ProjectsModel};
 
@@ -47,7 +50,13 @@ fn show(ui: &AppWindow, m: &ProjectsModel) {
     let rows: Vec<ProjectRow> = v
         .rows
         .into_iter()
-        .map(|r| ProjectRow { name: r.name.into(), status: r.status.into(), tone: r.tone.into(), meta: r.meta.into(), goal: r.goal.into() })
+        .map(|r| ProjectRow {
+            name: r.name.into(),
+            status: r.status.into(),
+            tone: r.tone.into(),
+            meta: r.meta.into(),
+            goal: r.goal.into(),
+        })
         .collect();
     d.set_rows(ModelRc::new(VecModel::from(rows)));
     let tools: Vec<SharedString> = v.tools.into_iter().map(SharedString::from).collect();
@@ -63,7 +72,8 @@ fn show(ui: &AppWindow, m: &ProjectsModel) {
         .collect();
     d.set_facts(ModelRc::new(VecModel::from(facts)));
     d.set_running(v.running);
-    let steps: Vec<ProjectStep> = v.history.into_iter().map(|(when, what)| ProjectStep { when: when.into(), what: what.into() }).collect();
+    let steps: Vec<ProjectStep> =
+        v.history.into_iter().map(|(when, what)| ProjectStep { when: when.into(), what: what.into() }).collect();
     d.set_history(ModelRc::new(VecModel::from(steps)));
     d.set_asking_delete(v.asking_delete);
 }
@@ -75,7 +85,11 @@ fn apply(ui: &AppWindow, m: &ProjectsModel, fx: Effect) {
     }
 }
 
-fn act(ui: &slint::Weak<AppWindow>, model: &Rc<RefCell<ProjectsModel>>, step: impl FnOnce(&mut ProjectsModel) -> Effect) {
+fn act(
+    ui: &slint::Weak<AppWindow>,
+    model: &Rc<RefCell<ProjectsModel>>,
+    step: impl FnOnce(&mut ProjectsModel) -> Effect,
+) {
     let Some(ui) = ui.upgrade() else { return };
     let fx = step(&mut model.borrow_mut());
     apply(&ui, &model.borrow(), fx);

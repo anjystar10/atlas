@@ -83,7 +83,11 @@ impl EmailModel {
         self.sheet = Sheet::Connect;
         self.status.clear();
         let now = self.mail.inbox();
-        Effect { fill: Some(Setup { email: now.map(|i| i.email).unwrap_or_default(), ..Setup::default() }), clear_password: true, ..Effect::default() }
+        Effect {
+            fill: Some(Setup { email: now.map(|i| i.email).unwrap_or_default(), ..Setup::default() }),
+            clear_password: true,
+            ..Effect::default()
+        }
     }
 
     /// "Remove": the question first.
@@ -154,7 +158,10 @@ impl EmailModel {
             ),
             Some(i) if i.webmail => (
                 i.email.clone(),
-                format!("{} doesn't let apps sign in with a password any more, so Atlas reads it in Atlas Bot's own browser: ask “check my email” and sign in there the first time.", i.provider),
+                format!(
+                    "{} doesn't let apps sign in with a password any more, so Atlas reads it in Atlas Bot's own browser: ask “check my email” and sign in there the first time.",
+                    i.provider
+                ),
             ),
             Some(i) => (
                 i.email.clone(),
@@ -197,7 +204,10 @@ mod tests {
         let m = EmailModel::new(Arc::new(MockMail::connected()), true);
         let v = m.view();
         assert_eq!(v.heading, "ada@gmail.com");
-        assert_eq!(v.about, "Gmail · 3 unread in the inbox. Ask Atlas about it any time; sending and deleting ask you first.");
+        assert_eq!(
+            v.about,
+            "Gmail · 3 unread in the inbox. Ask Atlas about it any time; sending and deleting ask you first."
+        );
         assert!(v.can_check);
     }
 
@@ -205,7 +215,8 @@ mod tests {
     fn a_refused_connect_keeps_the_sheet_and_says_why() {
         let mut m = EmailModel::new(Arc::new(MockMail::default()), true);
         m.connect();
-        let fx = m.yes(&Setup { email: "me@example.org".into(), password: Password("app-pass".into()), ..Setup::default() });
+        let fx =
+            m.yes(&Setup { email: "me@example.org".into(), password: Password("app-pass".into()), ..Setup::default() });
         assert_eq!(fx.toast, None);
         let v = m.view();
         assert_eq!(v.sheet, Sheet::Connect);
@@ -217,7 +228,11 @@ mod tests {
         let mail = Arc::new(MockMail::default());
         let mut m = EmailModel::new(mail.clone(), true);
         m.connect();
-        let fx = m.yes(&Setup { email: " Me@Gmail.com ".into(), password: Password("abcd efgh".into()), ..Setup::default() });
+        let fx = m.yes(&Setup {
+            email: " Me@Gmail.com ".into(),
+            password: Password("abcd efgh".into()),
+            ..Setup::default()
+        });
         assert_eq!(fx.toast.as_deref(), Some("Connected. 3 unread in the inbox."));
         assert!(fx.clear_password);
         assert_eq!(m.view().sheet, Sheet::None);
@@ -254,6 +269,8 @@ mod tests {
         let mut m = EmailModel::new(Arc::new(MockMail::connected()), true);
         let fx = m.connect();
         assert_eq!(fx.fill.map(|f| f.email), Some("ada@gmail.com".into()));
-        assert!(format!("{:?}", Setup { password: Password("secret!".into()), ..Setup::default() }).contains("redacted"));
+        assert!(
+            format!("{:?}", Setup { password: Password("secret!".into()), ..Setup::default() }).contains("redacted")
+        );
     }
 }

@@ -136,7 +136,10 @@ pub fn lines(s: &LinkState) -> Vec<Note> {
         out.push(Note { text: p.fix.clone(), warn: false });
     }
     if s.others.is_empty() {
-        out.push(Note { text: "Your phone hasn't synced yet. Enter the code below in Atlas there.".into(), warn: false });
+        out.push(Note {
+            text: "Your phone hasn't synced yet. Enter the code below in Atlas there.".into(),
+            warn: false,
+        });
     }
     for o in &s.others {
         let mut t = format!("{} · {}", o.who, o.seen);
@@ -150,11 +153,20 @@ pub fn lines(s: &LinkState) -> Vec<Note> {
     }
     if s.too_big > 0 {
         let (is, stays) = if s.too_big == 1 { ("item is", "stays") } else { ("items are", "stay") };
-        out.push(Note { text: format!("{} {is} too big to sync and {stays} on this PC only.", s.too_big), warn: false });
+        out.push(Note {
+            text: format!("{} {is} too big to sync and {stays} on this PC only.", s.too_big),
+            warn: false,
+        });
     }
     if s.waiting > 0 {
         let (item, needs, them) = if s.waiting == 1 { ("item", "needs", "it") } else { ("items", "need", "them") };
-        out.push(Note { text: format!("{} {item} from your phone {needs} a newer Atlas here. Update Atlas to bring {them} in.", s.waiting), warn: true });
+        out.push(Note {
+            text: format!(
+                "{} {item} from your phone {needs} a newer Atlas here. Update Atlas to bring {them} in.",
+                s.waiting
+            ),
+            warn: true,
+        });
     }
     out
 }
@@ -268,16 +280,31 @@ impl LinkModel {
                     name: p.name.clone(),
                     seen: format!("● {}", if p.online { "online".to_string() } else { p.seen.clone() }),
                     online: p.online,
-                    kind: if p.note.is_empty() { (if p.phone { "Phone" } else { "Computer" }).to_string() } else { format!("{} · {}", if p.phone { "Phone" } else { "Computer" }, p.note) },
+                    kind: if p.note.is_empty() {
+                        (if p.phone { "Phone" } else { "Computer" }).to_string()
+                    } else {
+                        format!("{} · {}", if p.phone { "Phone" } else { "Computer" }, p.note)
+                    },
                     phone: p.phone,
                     allow_title: format!("Let {} Control This PC", p.name),
                     may_control: p.may_control,
                 })
                 .collect(),
-            controlled: if s.controlled_by.is_empty() { String::new() } else { format!("{} is controlling this PC right now (Stop is in the bar at the top of the screen).", s.controlled_by.join(", ")) },
+            controlled: if s.controlled_by.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "{} is controlling this PC right now (Stop is in the bar at the top of the screen).",
+                    s.controlled_by.join(", ")
+                )
+            },
             outgoing: s.outgoing.clone(),
             pc_name: s.pc_name.clone(),
-            relay_error: if s.relay_error.is_empty() { String::new() } else { format!("Link: {} (it keeps trying)", s.relay_error) },
+            relay_error: if s.relay_error.is_empty() {
+                String::new()
+            } else {
+                format!("Link: {} (it keeps trying)", s.relay_error)
+            },
             sheet: self.sheet,
         }
     }
@@ -308,19 +335,31 @@ mod tests {
         assert_eq!(headline(&s).text, "Syncing…");
         s.problem = Some(Problem { text: "You're offline.".into(), fix: String::new(), offline: true });
         assert_eq!(headline(&s), Note { text: "You're offline.".into(), warn: false });
-        s.problem = Some(Problem { text: "The sync service refused the code.".into(), fix: "Link again with the code from your phone.".into(), offline: false });
+        s.problem = Some(Problem {
+            text: "The sync service refused the code.".into(),
+            fix: "Link again with the code from your phone.".into(),
+            offline: false,
+        });
         assert!(headline(&s).warn);
-        s.others = vec![Other { who: "Your phone".into(), seen: "last seen today 08:00".into(), app: String::new(), outdated: true }];
+        s.others = vec![Other {
+            who: "Your phone".into(),
+            seen: "last seen today 08:00".into(),
+            app: String::new(),
+            outdated: true,
+        }];
         s.too_big = 1;
         s.waiting = 2;
         let l: Vec<String> = lines(&s).into_iter().map(|n| n.text).collect();
-        assert_eq!(l, vec![
-            "Link again with the code from your phone.".to_string(),
-            "Your phone · last seen today 08:00".into(),
-            "Update Atlas there so everything syncs both ways.".into(),
-            "1 item is too big to sync and stays on this PC only.".into(),
-            "2 items from your phone need a newer Atlas here. Update Atlas to bring them in.".into(),
-        ]);
+        assert_eq!(
+            l,
+            vec![
+                "Link again with the code from your phone.".to_string(),
+                "Your phone · last seen today 08:00".into(),
+                "Update Atlas there so everything syncs both ways.".into(),
+                "1 item is too big to sync and stays on this PC only.".into(),
+                "2 items from your phone need a newer Atlas here. Update Atlas to bring them in.".into(),
+            ]
+        );
         assert!(lines(&LinkState::default())[0].text.starts_with("Your phone hasn't synced yet"));
     }
 

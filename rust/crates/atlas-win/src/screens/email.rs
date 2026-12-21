@@ -5,8 +5,11 @@
 //! without a window); this file copies the model's view into `EmailData` (ui/screens/email.slint) and sends your
 //! clicks back.
 
+#[path = "email/mail.rs"]
 pub mod mail;
+#[path = "email/mock.rs"]
 pub mod mock;
+#[path = "email/model.rs"]
 pub mod model;
 
 use std::cell::RefCell;
@@ -17,10 +20,10 @@ use slint::{ComponentHandle, SharedString};
 
 use crate::services::Event;
 use crate::shell::{Ctx, Screen};
-use crate::ui::{AppWindow, EmailData, Shell};
+use crate::{AppWindow, EmailData, Shell};
 
 use self::mail::Password;
-use self::model::{EmailModel, Effect, Fields};
+use self::model::{Effect, EmailModel, Fields};
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -85,7 +88,11 @@ fn apply(ui: &AppWindow, m: &EmailModel, fx: Effect) {
     }
 }
 
-fn wire(ui: &AppWindow, model: &Rc<RefCell<EmailModel>>, step: impl Fn(&mut EmailModel, &Fields) -> Effect + 'static) -> impl Fn() + 'static {
+fn wire(
+    ui: &AppWindow,
+    model: &Rc<RefCell<EmailModel>>,
+    step: impl Fn(&mut EmailModel, &Fields) -> Effect + 'static,
+) -> impl Fn() + 'static {
     let weak = ui.as_weak();
     let model = model.clone();
     move || {

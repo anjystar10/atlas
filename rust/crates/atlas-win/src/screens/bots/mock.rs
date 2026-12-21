@@ -27,12 +27,22 @@ const CAPS: [(&str, &str); 12] = [
     ("connections", "Your connections (MCP, APIs)"),
 ];
 
-const PRESETS: [(&str, &str); 3] = [("Light", "Light · 30 min, 80 calls"), ("Moderate", "Moderate · 2 h, 300 calls"), ("Generous", "Generous · 8 h, 1200 calls")];
+const PRESETS: [(&str, &str); 3] = [
+    ("Light", "Light · 30 min, 80 calls"),
+    ("Moderate", "Moderate · 2 h, 300 calls"),
+    ("Generous", "Generous · 8 h, 1200 calls"),
+];
 const HOMES: [(&str, &str); 3] = [("any", "Wherever it’s started"), ("phone", "Phone"), ("pc", "This PC")];
 
 /// Everything starts "write" except trading, which starts look-only (crew.js `defaultAccess`).
 fn default_access() -> Vec<Access> {
-    CAPS.iter().map(|(c, l)| Access { cap: (*c).into(), label: (*l).into(), level: if *c == "trading" { "read" } else { "write" }.into() }).collect()
+    CAPS.iter()
+        .map(|(c, l)| Access {
+            cap: (*c).into(),
+            label: (*l).into(),
+            level: if *c == "trading" { "read" } else { "write" }.into(),
+        })
+        .collect()
 }
 
 #[derive(Clone)]
@@ -79,7 +89,15 @@ fn status(label: &str, tone: &str, dot: &str) -> Status {
 
 fn bot(id: &str, name: &str, icon: &str, role: &str) -> B {
     B {
-        bot: Bot { id: id.into(), name: name.into(), icon: icon.into(), role: role.into(), chief: id == "atlas", built_in: id == "atlas", status: status("Idle", "", "idle") },
+        bot: Bot {
+            id: id.into(),
+            name: name.into(),
+            icon: icon.into(),
+            role: role.into(),
+            chief: id == "atlas",
+            built_in: id == "atlas",
+            status: status("Idle", "", "idle"),
+        },
         instructions: String::new(),
         paused: false,
         home: "any".into(),
@@ -109,15 +127,33 @@ impl MockCrew {
     /// The demo team.
     #[must_use]
     pub fn demo() -> Self {
-        let mut atlas = bot("atlas", "Atlas", "", "Your chief of staff: takes on anything, hands parts to the right bot");
+        let mut atlas =
+            bot("atlas", "Atlas", "", "Your chief of staff: takes on anything, hands parts to the right bot");
         atlas.bot.built_in = true;
         let mut research = bot("research", "Research Bot", "R", "Finds things out and backs them with sources");
         research.bot.status = status("Working", "accent", "live");
         research.instructions = "Find out what I ask about. Read several good sources, compare them, and say where they disagree. Always link the sources.".into();
-        research.notes = vec!["Prefers short summaries with a table when comparing products.".into(), "Trusts uploadvr.com and roadtovr.com for VR news.".into()];
+        research.notes = vec![
+            "Prefers short summaries with a table when comparing products.".into(),
+            "Trusts uploadvr.com and roadtovr.com for VR news.".into(),
+        ];
         research.triggers = vec![
-            Trigger { id: "tr-1".into(), summary: "Every Monday at 9am".into(), then: "Then: the week's VR news, in five lines".into(), more: " · next Mon 09:00".into(), problem: String::new(), enabled: true },
-            Trigger { id: "tr-2".into(), summary: "When an email from the VR newsletter arrives".into(), then: "Then: does its job".into(), more: String::new(), problem: String::new(), enabled: false },
+            Trigger {
+                id: "tr-1".into(),
+                summary: "Every Monday at 9am".into(),
+                then: "Then: the week's VR news, in five lines".into(),
+                more: " · next Mon 09:00".into(),
+                problem: String::new(),
+                enabled: true,
+            },
+            Trigger {
+                id: "tr-2".into(),
+                summary: "When an email from the VR newsletter arrives".into(),
+                then: "Then: does its job".into(),
+                more: String::new(),
+                problem: String::new(),
+                enabled: false,
+            },
         ];
         let mut inbox = bot("inbox", "Inbox Bot", "I", "Reads your email, drafts replies, never sends without you");
         inbox.bot.status = status("Waiting on you", "warn", "warn");
@@ -127,23 +163,53 @@ impl MockCrew {
         dev.bot.status = status("Paused", "", "off");
 
         let (a, r, i) = (atlas.bot.clone(), research.bot.clone(), inbox.bot.clone());
-        let mut q = msg(false, &r, Kind::Question, "Do you want Apple's Vision Pro in the comparison, or only headsets under $600?", "4m");
+        let mut q = msg(
+            false,
+            &r,
+            Kind::Question,
+            "Do you want Apple's Vision Pro in the comparison, or only headsets under $600?",
+            "4m",
+        );
         q.mission = "m-research".into();
-        let mut rep = msg(false, &r, Kind::Report, "**Meta still dominates.** The Quest 3S at $299 is the cheapest way in, and the Quest line has sold about 20 million. I'm now comparing headsets.", "2m");
+        let mut rep = msg(
+            false,
+            &r,
+            Kind::Report,
+            "**Meta still dominates.** The Quest 3S at $299 is the cheapest way in, and the Quest line has sold about 20 million. I'm now comparing headsets.",
+            "2m",
+        );
         rep.mission = "m-research".into();
         rep.see_work = true;
         let mut ask = msg(false, &i, Kind::Approval, "Send the reply to Ada about Thursday’s meeting", "1m");
         ask.mission = "m-mail".into();
-        ask.approval = Some(Approval { open: true, answered: String::new(), wider: vec![("today".into(), "For Today".into()), ("bot".into(), "For This Bot".into()), ("plan".into(), "Whole Plan".into())] });
+        ask.approval = Some(Approval {
+            open: true,
+            answered: String::new(),
+            wider: vec![
+                ("today".into(), "For Today".into()),
+                ("bot".into(), "For This Bot".into()),
+                ("plan".into(), "Whole Plan".into()),
+            ],
+        });
         let threads = vec![
-            T { id: "t-atlas".into(), title: String::new(), members: vec!["atlas".into()], messages: vec![], unread: 0 },
+            T {
+                id: "t-atlas".into(),
+                title: String::new(),
+                members: vec!["atlas".into()],
+                messages: vec![],
+                unread: 0,
+            },
             T {
                 id: "t-research".into(),
                 title: String::new(),
                 members: vec!["research".into()],
                 messages: vec![
                     msg(true, &r, Kind::Text, "What's the state of VR right now? Compare the main headsets.", "6m"),
-                    Message { kind: Kind::Note, text: "Research Bot started: Research the state of VR in 2026".into(), ..Message::default() },
+                    Message {
+                        kind: Kind::Note,
+                        text: "Research Bot started: Research the state of VR in 2026".into(),
+                        ..Message::default()
+                    },
                     q,
                     msg(true, &r, Kind::Text, "Include it, but say it's the premium outlier.", "3m"),
                     rep,
@@ -154,14 +220,33 @@ impl MockCrew {
                 id: "t-inbox".into(),
                 title: String::new(),
                 members: vec!["inbox".into()],
-                messages: vec![msg(true, &i, Kind::Text, "Check my inbox and draft replies.", "9m"), msg(false, &i, Kind::Text, "Three new emails need an answer. I drafted replies; one is ready to send.", "2m"), ask],
+                messages: vec![
+                    msg(true, &i, Kind::Text, "Check my inbox and draft replies.", "9m"),
+                    msg(
+                        false,
+                        &i,
+                        Kind::Text,
+                        "Three new emails need an answer. I drafted replies; one is ready to send.",
+                        "2m",
+                    ),
+                    ask,
+                ],
                 unread: 0,
             },
             T {
                 id: "t-launch".into(),
                 title: "Launch week".into(),
                 members: vec!["research".into(), "planner".into()],
-                messages: vec![msg(true, &a, Kind::Text, "@Planner Bot draft the launch week schedule", "1h"), msg(false, &planner.bot, Kind::Text, "Here's a first schedule: Monday prep, Wednesday launch, Friday follow-up.", "58m")],
+                messages: vec![
+                    msg(true, &a, Kind::Text, "@Planner Bot draft the launch week schedule", "1h"),
+                    msg(
+                        false,
+                        &planner.bot,
+                        Kind::Text,
+                        "Here's a first schedule: Monday prep, Wednesday launch, Friday follow-up.",
+                        "58m",
+                    ),
+                ],
                 unread: 2,
             },
         ];
@@ -176,9 +261,28 @@ impl MockCrew {
                 stats: "14 steps · 3 min · Gemini".into(),
                 can_pause: true,
                 checker: Some(("Checking its work…".into(), "accent".into(), vec![])),
-                agents: vec![MissionRow { id: "m-research-a".into(), who: "Researcher".into(), goal: "Sales numbers for 2025".into(), line: "Done · 6 calls".into(), tone: "ok".into(), dot: "ok".into(), ago: "1m".into(), depth: 0 }],
-                plan: vec![("Search news".into(), true), ("Read reviews".into(), true), ("Sales numbers".into(), true), ("Compare headsets".into(), false), ("Write it up".into(), false)],
-                steps: vec!["Searched the web: Quest 3S sales 2026".into(), "Read uploadvr.com: Quest sales estimates".into(), "Read theverge.com: Vision Pro, a year on".into()],
+                agents: vec![MissionRow {
+                    id: "m-research-a".into(),
+                    who: "Researcher".into(),
+                    goal: "Sales numbers for 2025".into(),
+                    line: "Done · 6 calls".into(),
+                    tone: "ok".into(),
+                    dot: "ok".into(),
+                    ago: "1m".into(),
+                    depth: 0,
+                }],
+                plan: vec![
+                    ("Search news".into(), true),
+                    ("Read reviews".into(), true),
+                    ("Sales numbers".into(), true),
+                    ("Compare headsets".into(), false),
+                    ("Write it up".into(), false),
+                ],
+                steps: vec![
+                    "Searched the web: Quest 3S sales 2026".into(),
+                    "Read uploadvr.com: Quest sales estimates".into(),
+                    "Read theverge.com: Vision Pro, a year on".into(),
+                ],
                 earlier: 11,
                 cost: "Cost: 31 AI calls · 52k tokens in / 6k tokens out (with its agents) · 3 min".into(),
                 ..Mission::default()
@@ -190,7 +294,14 @@ impl MockCrew {
                 now: "Needs your OK".into(),
                 tone: "warn".into(),
                 stats: "9 steps · 1 min · Gemini".into(),
-                approval: Some(("Send the reply to Ada about Thursday’s meeting".into(), Approval { open: true, answered: String::new(), wider: vec![("today".into(), "For Today".into()), ("bot".into(), "For This Bot".into())] })),
+                approval: Some((
+                    "Send the reply to Ada about Thursday’s meeting".into(),
+                    Approval {
+                        open: true,
+                        answered: String::new(),
+                        wider: vec![("today".into(), "For Today".into()), ("bot".into(), "For This Bot".into())],
+                    },
+                )),
                 can_pause: true,
                 plan: vec![("Read new mail".into(), true), ("Draft replies".into(), true), ("Send".into(), false)],
                 steps: vec!["Read 3 new emails".into(), "Drafted 3 replies".into()],
@@ -218,7 +329,12 @@ impl MockCrew {
 }
 
 fn preview(t: &T) -> Option<Preview> {
-    t.messages.iter().rev().find(|m| m.kind != Kind::Note).map(|m| Preview { from_you: m.you, from: m.name.clone(), text: m.text.clone(), ago: m.ago.clone() })
+    t.messages.iter().rev().find(|m| m.kind != Kind::Note).map(|m| Preview {
+        from_you: m.you,
+        from: m.name.clone(),
+        text: m.text.clone(),
+        ago: m.ago.clone(),
+    })
 }
 
 fn approvals(t: &T) -> u32 {
@@ -261,7 +377,12 @@ impl Crew for MockCrew {
                 .iter()
                 .map(|b| {
                     let t = s.threads.iter().find(|t| t.id == b.thread);
-                    Entry { bot: b.bot.clone(), last: t.and_then(preview), approvals: t.map_or(0, approvals), unread: t.map_or(0, |t| t.unread) }
+                    Entry {
+                        bot: b.bot.clone(),
+                        last: t.and_then(preview),
+                        approvals: t.map_or(0, approvals),
+                        unread: t.map_or(0, |t| t.unread),
+                    }
                 })
                 .collect()
         })
@@ -278,7 +399,10 @@ impl Crew for MockCrew {
                         id: t.id.clone(),
                         title: t.title.clone(),
                         icons: bots.iter().map(|b| b.bot.icon.clone()).collect(),
-                        members: format!("{} + Atlas", bots.iter().map(|b| b.bot.name.as_str()).collect::<Vec<_>>().join(", ")),
+                        members: format!(
+                            "{} + Atlas",
+                            bots.iter().map(|b| b.bot.name.as_str()).collect::<Vec<_>>().join(", ")
+                        ),
                         working: bots.iter().any(|b| b.bot.status.dot == "live"),
                         last: preview(t),
                         ago: "1h".into(),
@@ -350,7 +474,8 @@ impl Crew for MockCrew {
                     a.open = false;
                     a.answered = words.into();
                 }
-                m.now = if allow { "Working: Sending the reply".into() } else { "Working: Carrying on without it".into() };
+                m.now =
+                    if allow { "Working: Sending the reply".into() } else { "Working: Carrying on without it".into() };
                 m.tone = "accent".into();
             }
         });
@@ -385,7 +510,13 @@ impl Crew for MockCrew {
             s.next += 1;
             let id = format!("t-group-{}", s.next);
             let title = if title.trim().is_empty() { "Group chat".to_string() } else { title.trim().to_string() };
-            s.threads.push(T { id: id.clone(), title, members: bots.iter().take(6).cloned().collect(), messages: vec![], unread: 0 });
+            s.threads.push(T {
+                id: id.clone(),
+                title,
+                members: bots.iter().take(6).cloned().collect(),
+                messages: vec![],
+                unread: 0,
+            });
             id
         }))
     }
@@ -411,25 +542,54 @@ impl Crew for MockCrew {
     fn details(&self, bot: &str) -> Option<Details> {
         self.with(|s| {
             let b = s.bot(bot)?.clone();
-            let live = s.busy(bot).and_then(|x| s.missions.iter().find(|m| m.id == x.mission).map(|m| (m.id.clone(), m.goal.clone())));
+            let live = s
+                .busy(bot)
+                .and_then(|x| s.missions.iter().find(|m| m.id == x.mission).map(|m| (m.id.clone(), m.goal.clone())));
             let (presets, homes) = choices(&b.budget, &b.home);
             let calls = if b.bot.id == "research" { 42 } else { 3 };
             let cap = if b.extra_today { 450 } else { 300 };
             Some(Details {
                 live,
-                awake: if b.triggers.iter().any(|t| t.enabled) { "Wakes by itself on a schedule".into() } else { String::new() },
+                awake: if b.triggers.iter().any(|t| t.enabled) {
+                    "Wakes by itself on a schedule".into()
+                } else {
+                    String::new()
+                },
                 triggers: b.triggers.clone(),
-                skills: vec![("Weekly VR digest".into(), "When asked for the week's VR news".into()), ("Compare products".into(), "When comparing two or more products".into())],
-                usage: Usage { line: format!("{calls} of {cap} AI calls · {} of 120 minutes today", calls / 6), pct: calls as f32 / cap as f32, ok: true },
+                skills: vec![
+                    ("Weekly VR digest".into(), "When asked for the week's VR news".into()),
+                    ("Compare products".into(), "When comparing two or more products".into()),
+                ],
+                usage: Usage {
+                    line: format!("{calls} of {cap} AI calls · {} of 120 minutes today", calls / 6),
+                    pct: calls as f32 / cap as f32,
+                    ok: true,
+                },
                 presets: if b.bot.built_in { vec![] } else { presets },
                 notes: b.notes.clone(),
                 missions: s
                     .missions
                     .iter()
                     .filter(|m| m.bot == bot)
-                    .map(|m| MissionRow { id: m.id.clone(), who: String::new(), goal: m.goal.clone(), line: m.now.clone(), tone: m.tone.clone(), dot: if m.tone == "accent" { "live".into() } else { m.tone.clone() }, ago: "2m".into(), depth: 0 })
+                    .map(|m| MissionRow {
+                        id: m.id.clone(),
+                        who: String::new(),
+                        goal: m.goal.clone(),
+                        line: m.now.clone(),
+                        tone: m.tone.clone(),
+                        dot: if m.tone == "accent" { "live".into() } else { m.tone.clone() },
+                        ago: "2m".into(),
+                        depth: 0,
+                    })
                     .collect(),
-                actions: if bot == "research" { vec![("2m".into(), "Read theverge.com".into(), false), ("3m".into(), "Searched the web: Quest 3S sales 2026".into(), false)] } else { vec![] },
+                actions: if bot == "research" {
+                    vec![
+                        ("2m".into(), "Read theverge.com".into(), false),
+                        ("3m".into(), "Searched the web: Quest 3S sales 2026".into(), false),
+                    ]
+                } else {
+                    vec![]
+                },
                 instructions: b.instructions.clone(),
                 access: if b.bot.built_in { vec![] } else { b.access.clone() },
                 homes,
@@ -460,7 +620,9 @@ impl Crew for MockCrew {
     fn add_trigger(&self, bot: &str, t: &TriggerDraft) -> Result<String, String> {
         let first = t.fields.first().map(|f| f.trim().to_string()).unwrap_or_default();
         let summary = match t.kind.as_str() {
-            "schedule" if !first.to_lowercase().starts_with("every") => return Err("I couldn’t read that schedule. Try “every day at 7am”.".into()),
+            "schedule" if !first.to_lowercase().starts_with("every") => {
+                return Err("I couldn’t read that schedule. Try “every day at 7am”.".into());
+            }
             "schedule" => first[..1].to_uppercase() + &first[1..],
             "price" if first.is_empty() => return Err("Which symbol?".into()),
             "price" => format!("When {} moves", first.to_uppercase()),
@@ -475,8 +637,19 @@ impl Crew for MockCrew {
             s.next += 1;
             let id = format!("tr-{}", s.next);
             if let Some(b) = s.bot_mut(bot) {
-                let then = if t.goal.trim().is_empty() { "Then: does its job".to_string() } else { format!("Then: {}", t.goal.trim()) };
-                b.triggers.push(Trigger { id, summary: summary.clone(), then, more: String::new(), problem: String::new(), enabled: true });
+                let then = if t.goal.trim().is_empty() {
+                    "Then: does its job".to_string()
+                } else {
+                    format!("Then: {}", t.goal.trim())
+                };
+                b.triggers.push(Trigger {
+                    id,
+                    summary: summary.clone(),
+                    then,
+                    more: String::new(),
+                    problem: String::new(),
+                    enabled: true,
+                });
             }
         });
         Ok(summary)
@@ -534,7 +707,13 @@ impl Crew for MockCrew {
             copy.bot.name = format!("{} 2", copy.bot.name);
             copy.notes.clear();
             copy.thread = format!("t-{}", copy.bot.id);
-            s.threads.push(T { id: copy.thread.clone(), title: String::new(), members: vec![copy.bot.id.clone()], messages: vec![], unread: 0 });
+            s.threads.push(T {
+                id: copy.thread.clone(),
+                title: String::new(),
+                members: vec![copy.bot.id.clone()],
+                messages: vec![],
+                unread: 0,
+            });
             let id = copy.bot.id.clone();
             s.bots.push(copy);
             Some(id)
@@ -550,13 +729,23 @@ impl Crew for MockCrew {
 
     fn templates(&self) -> Vec<Template> {
         [
-            ("trader", "📈", "Trader", "Watches the markets you name and trades inside your limits (every LIVE trade asks you)"),
+            (
+                "trader",
+                "📈",
+                "Trader",
+                "Watches the markets you name and trades inside your limits (every LIVE trade asks you)",
+            ),
             ("inbox", "✉️", "Inbox Checker", "Reads your inbox, flags what matters, drafts replies"),
             ("reels", "🎬", "Reel Poster", "Makes short videos from your clips and posts them when you say"),
             ("research", "🔎", "Researcher", "Finds things out and backs them with sources"),
         ]
         .into_iter()
-        .map(|(id, icon, name, role)| Template { id: id.into(), icon: icon.into(), name: name.into(), role: role.into() })
+        .map(|(id, icon, name, role)| Template {
+            id: id.into(),
+            icon: icon.into(),
+            name: name.into(),
+            role: role.into(),
+        })
         .collect()
     }
 
@@ -577,7 +766,8 @@ impl Crew for MockCrew {
                     .unwrap_or_default()
             });
         }
-        let base = Draft { home: "any".into(), budget: "Moderate".into(), access: default_access(), ..Draft::default() };
+        let base =
+            Draft { home: "any".into(), budget: "Moderate".into(), access: default_access(), ..Draft::default() };
         match self.templates().into_iter().find(|t| t.id == template) {
             None => base,
             Some(t) => Draft {
@@ -586,7 +776,11 @@ impl Crew for MockCrew {
                 name: t.name,
                 role: t.role,
                 instructions: "Do this job carefully and report back in its conversation.".into(),
-                asks: if t.id == "trader" { vec!["Every LIVE trade".into(), "Changing a limit".into()] } else { vec!["Anything it sends or posts".into()] },
+                asks: if t.id == "trader" {
+                    vec!["Every LIVE trade".into(), "Changing a limit".into()]
+                } else {
+                    vec!["Anything it sends or posts".into()]
+                },
                 setup: if t.id == "trader" { vec!["A trading account (Me → Trading)".into()] } else { vec![] },
                 ..base
             },
@@ -615,13 +809,23 @@ impl Crew for MockCrew {
             }
             s.next += 1;
             let id = format!("bot-{}", s.next);
-            let icon = if d.icon.trim().is_empty() { d.name.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() } else { d.icon.trim().to_string() };
+            let icon = if d.icon.trim().is_empty() {
+                d.name.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()
+            } else {
+                d.icon.trim().to_string()
+            };
             let mut b = bot(&id, d.name.trim(), &icon, d.role.trim());
             b.instructions = d.instructions.trim().into();
             b.home = d.home.clone();
             b.budget = d.budget.clone();
             b.access = d.access.clone();
-            s.threads.push(T { id: b.thread.clone(), title: String::new(), members: vec![id.clone()], messages: vec![], unread: 0 });
+            s.threads.push(T {
+                id: b.thread.clone(),
+                title: String::new(),
+                members: vec![id.clone()],
+                messages: vec![],
+                unread: 0,
+            });
             s.bots.push(b);
             id
         }))

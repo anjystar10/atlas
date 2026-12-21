@@ -20,7 +20,12 @@ impl MockMail {
     pub fn connected() -> Self {
         let m = Self::default();
         if let Ok(mut s) = m.s.lock() {
-            s.0 = Some(Inbox { email: "ada@gmail.com".into(), provider: "Gmail".into(), webmail: false, unread: Some(3) });
+            s.0 = Some(Inbox {
+                email: "ada@gmail.com".into(),
+                provider: "Gmail".into(),
+                webmail: false,
+                unread: Some(3),
+            });
         }
         m
     }

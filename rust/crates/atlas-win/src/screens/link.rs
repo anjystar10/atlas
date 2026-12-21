@@ -5,8 +5,11 @@
 //! logic (tested without a window); this file copies the model's view into `LinkData` (ui/screens/link.slint) and
 //! sends your clicks back.
 
+#[path = "link/devices.rs"]
 pub mod devices;
+#[path = "link/mock.rs"]
 pub mod mock;
+#[path = "link/model.rs"]
 pub mod model;
 
 use std::cell::RefCell;
@@ -17,7 +20,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::services::Event;
 use crate::shell::{Ctx, Screen};
-use crate::ui::{AppWindow, LinkData, LinkNote, LinkPeer, Shell};
+use crate::{AppWindow, LinkData, LinkNote, LinkPeer, Shell};
 
 use self::model::{Effect, LinkModel};
 
@@ -89,7 +92,11 @@ fn apply(ui: &AppWindow, m: &LinkModel, fx: Effect) {
 }
 
 /// Runs a step of the model for a callback and shows the result.
-fn act(ui: &slint::Weak<AppWindow>, model: &Rc<RefCell<LinkModel>>, step: impl FnOnce(&mut LinkModel, &LinkData<'_>) -> Effect) {
+fn act(
+    ui: &slint::Weak<AppWindow>,
+    model: &Rc<RefCell<LinkModel>>,
+    step: impl FnOnce(&mut LinkModel, &LinkData<'_>) -> Effect,
+) {
     let Some(ui) = ui.upgrade() else { return };
     let fx = step(&mut model.borrow_mut(), &ui.global::<LinkData>());
     apply(&ui, &model.borrow(), fx);
