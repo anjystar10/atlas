@@ -25,8 +25,9 @@ the swarm. The main Claude session assigns the work; members claim, update and f
 | R5 | Phase 7: desktop shell (Slint; Windows + Linux) | claude | doing | `rewrite-p7` | `atlas-win` except `screens/` | — | WIP checkpoint pushed |
 | R6 | Phase 5: voice engines (sherpa-onnx wake word, VAD, offline STT) for Android arm64, Windows x64, Linux | antigravity | ready | `rewrite-p5` | `atlas-engines`, `atlas-voice` | `atlas-core` | after R3; ARCHITECTURE §5; C++ build plumbing |
 | R7 | Desktop screens A: Chat, Log, Me/Settings, terminal content | antigravity | ready | `rewrite-ui-a` | `atlas-win/ui/screens/{chat,log,me}*`, `atlas-win/src/screens/{chat,log,me}*` | R5 shell | after R6; Electron app is the visual reference; never flatter |
-| R8 | Desktop screens B: Bots, Trade, Link, Projects, Email | open | open | `rewrite-ui-b` | `screens/{bots,trade,link,projects,email}*` | R5 shell | the Trade screen only displays; decisions stay in `atlas-trade` |
+| R8 | Desktop screens B: Bots, Trade, Link, Projects, Email | claude | doing | `rewrite-ui-b` | `screens/{bots,trade,link,projects,email}*` | R5 shell | the Trade screen only displays; decisions stay in `atlas-trade` |
 | R9 | Phase 4: bots runtime (missions, agents, triggers, budgets, approvals) | claude | waiting | `rewrite-p4` | `atlas-agents` | R2, R3 | wave 2 |
 | R10 | Desktop integrations: tray, hotkeys, toasts, UI Automation, installer, updater, side-by-side install | open | waiting | `rewrite-p7-int` | `atlas-win/src/platform/` | R5 | wave 3 |
 | R11 | Desktop parity checklist, screenshot suite, RAM/CPU/first-frame numbers, switch-over | claude | waiting | `rewrite-p7` | — | R5, R7, R8, R10 | wave 3 |
-| RV | Reviewer for every branch above | claude | doing | `rewrite-review` | `REVIEW.md` | — | restricted |
+| R12 | Fix the Keystore key-replacement flaw (0.12.1 review finding R1) in the other secure stores: phone Email, Connections, Vault, Trading; check the PC equivalents → 0.12.2 | claude | doing | `fix-keystore-stores` | those stores' key handling | — | restricted (keys); a passing Keystore error can make them replace their key and lose what they hold |
+| RV | Reviewers: one for p2, p6, p7, R12; a second for Antigravity's branches (p3, p5, ui-a) and R8 | claude | doing | `rewrite-review` | `REVIEW.md` | — | restricted |
