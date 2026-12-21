@@ -75,14 +75,14 @@ object RustSync {
             val me = Store.read(ctx) { it.deviceId }
             val app = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
             val cfg = SyncConfig(
-                baseUrl = Sync.URL_BASE, apiKey = Sync.KEY, code = code, me = me,
+                baseUrl = Sync.URL_BASE, apiKey = Sync.KEY, me = me,
                 statePath = File(ctx.filesDir, "sync-state.json").path,
                 platform = "android", name = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(), app = app,
                 registered = Sync.kinds.keys.toList(),
                 implicit = Sync.kinds.filterValues { it.absentMeansDeleted }.keys.toList(),
                 bootBaseMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime(),
             )
-            syncRunOnce(Host(ctx), cfg)
+            syncRunOnce(Host(ctx), code, cfg)
         } catch (t: Throwable) {
             fallbacks.incrementAndGet()
             try { android.util.Log.i(TAG, "Rust sync couldn't run, the Kotlin sync runs: ${t.javaClass.simpleName}") } catch (_: Throwable) {}

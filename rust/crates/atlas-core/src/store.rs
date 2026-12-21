@@ -21,7 +21,8 @@
 //!    is one write. The phone also flushes when Atlas leaves the screen.
 //! 4. **Whoever wrote the file last wins.** The store remembers the hash of the bytes it last mirrored. If the file
 //!    no longer has that hash, someone else wrote it (the previous Atlas after a rollback, the Kotlin fallback), so it
-//!    is newer than the store: it is imported again, and the mirror never writes over it.
+//!    is newer than the store: it is imported again, and the mirror never writes over it. Edits the store had not
+//!    mirrored yet are kept aside first (`atlas-state.store-<ms>.json`).
 //!
 //! ## What is in the database
 //!
@@ -420,6 +421,14 @@ impl Store {
                 if imported && ours {
                     Attach::Current
                 } else if let Some(doc) = parse_state(&bytes) {
+                    // their file is newer and wins, but edits the file never got (made in the mirror's last moments)
+                    // aren't dropped without a trace: the store's document is kept aside first (P2-R12). If it can't
+                    // be, nothing is imported: the caller's fallback uses the file, and the store keeps its edits.
+                    if imported && meta_get(&conn, "mirror_dirty")?.as_deref() == Some("1") {
+                        let aside = path.with_file_name(format!("atlas-state.store-{now}.json"));
+                        write_atomic(&aside, export_doc(&conn)?.to_string().as_bytes())?;
+                        tracing::warn!(target: "atlas::store", "someone else wrote the state file while the store had unmirrored edits: the store's copy was kept aside");
+                    }
                     import(&mut conn, &doc, &hash, path, now)?;
                     if imported { Attach::Reimported } else { Attach::Imported }
                 } else {
@@ -460,8 +469,7 @@ impl Store {
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(|e| bug("begin", e))?;
         let report = replace_legacy(&tx, doc)?;
-        let back = counts_of(&export_doc(&tx)?);
-        if back != counts_of(doc) {
+        if row_counts(&tx)? != counts_of(doc) {
             return Err(Failure::bug("store: a save didn't keep every record; nothing was changed"));
         }
         if report.rows_written + report.rows_deleted > 0 {
@@ -764,6 +772,18 @@ fn export_doc(conn: &Connection) -> Result<Value, Failure> {
     Ok(Value::Object(out))
 }
 
+/// Rows per legacy kind (what [`counts_of`] counts in a document), without reading their bodies.
+fn row_counts(conn: &Connection) -> Result<BTreeMap<String, usize>, Failure> {
+    let mut c = BTreeMap::new();
+    for kind in LEGACY_ARRAYS.iter().map(|(_, k)| *k).chain([LEGACY_SETTINGS.1]) {
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM records WHERE kind = ?1", params![kind], |r| r.get(0))
+            .map_err(|e| bug("count", e))?;
+        c.insert(kind.to_owned(), usize::try_from(n).unwrap_or(0));
+    }
+    Ok(c)
+}
+
 /// Records per kind in a legacy document.
 fn counts_of(doc: &Value) -> BTreeMap<String, usize> {
     let mut c = BTreeMap::new();
@@ -843,7 +863,7 @@ fn replace_kind(tx: &Connection, kind: &str, items: &[Value], rep: &mut SaveRepo
     let mut old: HashMap<String, (String, f64)> = HashMap::new();
     {
         let mut stmt =
-            tx.prepare_cached("SELECT id, fp, pos FROM records WHERE kind = ?1").map_err(|e| bug("prepare", e))?;
+            tx.prepare_cached("SELECT id, body, pos FROM records WHERE kind = ?1").map_err(|e| bug("prepare", e))?;
         let rows =
             stmt.query_map(params![kind], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))).map_err(|e| bug("read", e))?;
         for row in rows {
@@ -861,14 +881,19 @@ fn replace_kind(tx: &Connection, kind: &str, items: &[Value], rep: &mut SaveRepo
         rep.rows_deleted += 1;
     }
     for ((rid, body), p) in rids.iter().zip(items).zip(pos) {
-        let fp = fingerprint(body);
+        // "Changed" is decided by the exact text, not the fingerprint: it is much cheaper than a canonical form and a
+        // SHA-1 for every record on every save, and it sees what the fingerprint folds together (1 and 1.0), which a
+        // re-import must write or its value check would refuse the file for good.
+        let text = serde_json::to_string(body).map_err(|e| bug("serialize a record", e))?;
+        #[allow(clippy::float_cmp)] // positions are stored and read back exactly: equal means unmoved
+        if old.get(rid).is_some_and(|(t, q)| *t == text && *q == p) {
+            continue;
+        }
         #[allow(clippy::cast_possible_truncation)] // a time in ms read as a double: whole milliseconds are enough
         let at = atlas_rules::sync::own_time(body) as i64;
         let device = body.get("deviceId").and_then(Value::as_str).unwrap_or_default();
         match old.get(rid) {
-            #[allow(clippy::float_cmp)] // positions are stored and read back exactly: equal means unmoved
-            Some((f, q)) if *f == fp && *q == p => {}
-            Some((f, _)) if *f == fp => {
+            Some((t, _)) if *t == text => {
                 // only its place changed: the index isn't touched (the trigger fires on `search` only)
                 tx.prepare_cached("UPDATE records SET pos = ?3 WHERE kind = ?1 AND id = ?2")
                     .and_then(|mut s| s.execute(params![kind, rid, p]))
@@ -876,11 +901,11 @@ fn replace_kind(tx: &Connection, kind: &str, items: &[Value], rep: &mut SaveRepo
                 rep.rows_written += 1;
             }
             Some(_) => {
-                write_row(tx, kind, rid, body, &fp, p, at, device, true)?;
+                write_row(tx, kind, rid, body, &fingerprint(body), p, at, device, true)?;
                 rep.rows_written += 1;
             }
             None => {
-                write_row(tx, kind, rid, body, &fp, p, at, device, false)?;
+                write_row(tx, kind, rid, body, &fingerprint(body), p, at, device, false)?;
                 rep.rows_written += 1;
             }
         }
@@ -910,7 +935,10 @@ fn replace_legacy(tx: &Connection, doc: &Value) -> Result<SaveReport, Failure> {
         meta_set(tx, "legacy.skeleton", &skel_text)?;
         rep.rows_written += 1;
     }
-    meta_set(tx, "legacy.rows", &json!(rows).to_string())?;
+    let rows_text = json!(rows).to_string();
+    if meta_get(tx, "legacy.rows")?.as_deref() != Some(rows_text.as_str()) {
+        meta_set(tx, "legacy.rows", &rows_text)?;
+    }
     for (f, kind) in LEGACY_ARRAYS {
         let items = top.get(f).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         replace_kind(tx, kind, items, &mut rep)?;
@@ -923,7 +951,7 @@ fn replace_legacy(tx: &Connection, doc: &Value) -> Result<SaveReport, Failure> {
 fn replace_settings(tx: &Connection, settings: &[Value], rep: &mut SaveReport) -> Result<(), Failure> {
     let kind = LEGACY_SETTINGS.1;
     let old: Option<String> = tx
-        .query_row("SELECT fp FROM records WHERE kind = ?1 AND id = ?2", params![kind, SETTINGS_ID], |r| r.get(0))
+        .query_row("SELECT body FROM records WHERE kind = ?1 AND id = ?2", params![kind, SETTINGS_ID], |r| r.get(0))
         .optional()
         .map_err(|e| bug("read settings", e))?;
     match (settings.first(), old) {
@@ -933,9 +961,8 @@ fn replace_settings(tx: &Connection, settings: &[Value], rep: &mut SaveReport) -
             rep.rows_deleted += 1;
         }
         (Some(s), old) => {
-            let fp = fingerprint(s);
-            if old.as_deref() != Some(fp.as_str()) {
-                write_row(tx, kind, SETTINGS_ID, s, &fp, 0.0, 0, "", old.is_some())?;
+            if old.as_deref() != Some(s.to_string().as_str()) {
+                write_row(tx, kind, SETTINGS_ID, s, &fingerprint(s), 0.0, 0, "", old.is_some())?;
                 rep.rows_written += 1;
             }
         }
@@ -1113,6 +1140,21 @@ mod tests {
     }
 
     #[test]
+    fn a_reimport_takes_a_change_the_fingerprint_cant_see() {
+        // someone else's file with 1.0 where the store has 1: the same fingerprint. Skipping the row by fingerprint left
+        // the old value, the value check then refused the import, and every later start would have failed the same way
+        let dir = tmp("folded");
+        let path = dir.join("atlas-state.json");
+        std::fs::write(&path, r#"{"settings":{"g":1},"tasks":[{"id":"a","n":1}]}"#).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&path, 1).unwrap();
+        std::fs::write(&path, r#"{"settings":{"g":1.0},"tasks":[{"id":"a","n":1.0}]}"#).unwrap();
+        assert_eq!(s.attach_legacy(&path, 2).unwrap().action, Attach::Reimported);
+        let back = s.export_legacy_atlas_state().unwrap();
+        assert!(back["tasks"][0]["n"].is_f64() && back["settings"]["g"].is_f64());
+    }
+
+    #[test]
     fn verification_sees_what_the_fingerprint_folds_together() {
         // 1 and 1.0 have the same canonical form; a store that turned one into the other must still fail the check
         let conn = Connection::open_in_memory().unwrap();
@@ -1216,6 +1258,14 @@ mod tests {
         assert_eq!(s.export_legacy_atlas_state().unwrap(), theirs);
         let on_disk: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(on_disk, theirs);
+        // the edit only the store had ("l9") is in the copy kept aside, not silently gone (P2-R12)
+        let aside: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("atlas-state.store-"))
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert!(std::fs::read_to_string(&aside[0]).unwrap().contains("\"l9\""));
     }
 
     #[test]

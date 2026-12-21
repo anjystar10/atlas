@@ -146,7 +146,16 @@ object Link {
     private fun pull(waitMs: Int) {
         val c = code(); val own = Sync.owner(c)
         // rewrite phase 2: the relay client in Rust (cursor, decryption, accept, never the same message twice)
-        relay(c)?.let { r -> rustOr("pull") { r.pull(waitMs.toLong()) }?.let { msgs -> msgs.forEach { handle(JSONObject(it)) }; return } }
+        relay(c)?.let { r ->
+            val msgs = rustOr("pull") { r.pull(waitMs.toLong()) }
+            if (msgs != null) {
+                msgs.forEach { try { handle(JSONObject(it)) } catch (e: Exception) { Log.w(TAG, "a message couldn't be handled: ${e.javaClass.simpleName}") } }
+                return
+            }
+            // the Rust client can't go on: the calls below carry on from where it had read to, for good (P2-R13)
+            cursor = try { r.cursor() } catch (_: Throwable) { -1 }
+            path.leave(r)
+        }
         if (cursor < 0) cursor = rpc("link_head", JSONObject().put("p_owner", own)).trim().toLongOrNull() ?: 0
         val rows = JSONArray(rpc("link_pull", JSONObject().put("p_owner", own).put("p_device", me()).put("p_since", cursor).put("p_wait_ms", waitMs), readMs = waitMs + 9000))
         for (i in 0 until rows.length()) {
@@ -240,19 +249,14 @@ object Link {
     /** Times the Kotlin relay calls ran because the Rust client couldn't (Health shows them). */
     val rustFallbacks = java.util.concurrent.atomic.AtomicInteger()
     @Volatile var forceKotlin = false
-    @Volatile private var relay: com.anjy.atlas.rust.LinkRelay? = null
-    @Volatile private var relayFor: String? = null
     private val NO_FRAME = com.anjy.atlas.rust.LinkFrame(-1, "{}")
 
-    /** The Rust relay client for this code (a new one when the code changes), or null: the Kotlin calls below. */
-    private fun relay(code: String): com.anjy.atlas.rust.LinkRelay? {
-        if (forceKotlin || !::app.isInitialized || !RustCore.enabled) return null
-        if (Store.getString(app, "rust_link") == "off") return null
-        relay?.takeIf { relayFor == code }?.let { return it }
-        return try {
-            com.anjy.atlas.rust.LinkRelay(URL_BASE, KEY, code, me()).also { relay = it; relayFor = code }
-        } catch (t: Throwable) { rustFallbacks.incrementAndGet(); null }
+    /** The Rust relay client for a code, or none (then the Kotlin calls), decided once per code: see [LinkPath]. */
+    private val path = LinkPath<com.anjy.atlas.rust.LinkRelay> { code ->
+        if (forceKotlin || !::app.isInitialized || !RustCore.enabled || Store.getString(app, "rust_link") == "off") null
+        else try { com.anjy.atlas.rust.LinkRelay(URL_BASE, KEY, code, me()) } catch (t: Throwable) { rustFallbacks.incrementAndGet(); null }
     }
+    private fun relay(code: String) = path.get(code)
 
     /**
      * [call] in Rust; null when the Rust client couldn't run it at all (counted: the Kotlin call then runs). The
