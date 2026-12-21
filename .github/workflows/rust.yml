@@ -116,6 +116,11 @@ jobs:
             TZ="$1" node --no-warnings crates/atlas-rules/tests/js/rules-cases.mjs 2000 "$2" > "$RUNNER_TEMP/rules-$2.jsonl"
             ATLAS_DIFF_RULES="$RUNNER_TEMP/rules-$2.jsonl" ATLAS_DIFF_TZ="$1" cargo test -p atlas-rules --locked --test differential_rules -- --nocapture
           done
+      - name: Build Rust phone sync CLI for two-device interop test
+        run: cargo build --locked -p atlas-sync --example phone_sync_cli
+      - name: Two-device sync interop (0.12 PC JS vs Rust SQLite phone core, AT-08) and crypto vectors
+        working-directory: .
+        run: node --no-warnings --test desktop/test/rustvectors.test.mjs desktop/test/two-device-sync.test.mjs
 
   android:
     name: Android cross-compile (arm64-v8a, x86_64)

@@ -28,7 +28,9 @@ pub mod log;
 pub mod rt;
 pub mod scrub;
 pub mod secret;
+pub mod store;
 
 pub use events::{Bus, Event};
 pub use failure::{Failure, Kind};
 pub use secret::Secret;
+pub use store::Store;
