@@ -148,8 +148,13 @@ struct Counters {
     rejected: AtomicU64,
 }
 
-static COUNTERS: Counters =
-    Counters { records: AtomicU64::new(0), compared: AtomicU64::new(0), matched: AtomicU64::new(0), mismatched: AtomicU64::new(0), rejected: AtomicU64::new(0) };
+static COUNTERS: Counters = Counters {
+    records: AtomicU64::new(0),
+    compared: AtomicU64::new(0),
+    matched: AtomicU64::new(0),
+    mismatched: AtomicU64::new(0),
+    rejected: AtomicU64::new(0),
+};
 
 /// `{records, compared, matched, mismatched, rejected}` since this process started.
 pub fn stats() -> Value {
@@ -242,7 +247,12 @@ fn compare_inner(record_json: &str) -> Report {
             now: t.now,
         }),
         pre: rec.pre,
-        clock: Clock { day: rec.clock.day, minute_of_day: rec.clock.minute_of_day, iso_day: rec.clock.iso_day, now: rec.clock.now },
+        clock: Clock {
+            day: rec.clock.day,
+            minute_of_day: rec.clock.minute_of_day,
+            iso_day: rec.clock.iso_day,
+            now: rec.clock.now,
+        },
         tag: rec.tag,
     };
     let mut brokers = TapeBrokers { pending: rec.legs, open: Vec::new() };

@@ -124,7 +124,9 @@ pub fn same_json(a: &Value, b: &Value) -> bool {
 
 fn without(v: &Value, keys: &[&str]) -> Value {
     match v {
-        Value::Object(m) => Value::Object(m.iter().filter(|(k, _)| !keys.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()),
+        Value::Object(m) => Value::Object(
+            m.iter().filter(|(k, _)| !keys.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -143,7 +145,10 @@ impl Tape {
 
     /// What Kotlin did that Rust never asked for.
     pub fn leftover(&self) -> Vec<String> {
-        self.items.iter().map(|x| if x.body.is_some() { format!("{} {}", x.op, short(&x.body_json())) } else { x.op.clone() }).collect()
+        self.items
+            .iter()
+            .map(|x| if x.body.is_some() { format!("{} {}", x.op, short(&x.body_json())) } else { x.op.clone() })
+            .collect()
     }
 
     /// The ProjectX sign-ins Kotlin made before its next request, judged as `ProjectX.login` judges them.
@@ -155,7 +160,10 @@ impl Tape {
             }
             let j = if x.unreadable { None } else { x.reply.as_deref().and_then(jvm::parse_object) };
             let Some(j) = j else {
-                return Err(Stop::unsure(format!("The prop firm sent back something unreadable (HTTP {}).", x.code.unwrap_or(0))));
+                return Err(Stop::unsure(format!(
+                    "The prop firm sent back something unreadable (HTTP {}).",
+                    x.code.unwrap_or(0)
+                )));
             };
             if !jvm::opt_bool(&j, "success") || opt_string(&j, "token").is_empty() {
                 let m = opt_string(&j, "errorMessage");
@@ -169,7 +177,9 @@ impl Tape {
     }
 
     fn next(&mut self, wanted: &str) -> Result<Exchange, Stop> {
-        self.items.pop_front().ok_or_else(|| Stop::Diverged(format!("Rust asked for {wanted}; Kotlin made no more requests")))
+        self.items
+            .pop_front()
+            .ok_or_else(|| Stop::Diverged(format!("Rust asked for {wanted}; Kotlin made no more requests")))
     }
 }
 
@@ -187,13 +197,23 @@ impl Reads for Tape {
         }
         match r.op.method() {
             Method::Get if x.query != r.query => {
-                return Err(Stop::Diverged(format!("{}: Rust's query {:?}, Kotlin's {:?}", r.op.name(), r.query, x.query)));
+                return Err(Stop::Diverged(format!(
+                    "{}: Rust's query {:?}, Kotlin's {:?}",
+                    r.op.name(),
+                    r.query,
+                    x.query
+                )));
             }
             Method::Post => {
                 let skip = time_fields(r.op);
                 let (mine, theirs) = (without(&r.body, skip), without(&x.body_json(), skip));
                 if !same_json(&mine, &theirs) {
-                    return Err(Stop::Diverged(format!("{}: Rust's body {}, Kotlin's {}", r.op.name(), short(&mine), short(&theirs))));
+                    return Err(Stop::Diverged(format!(
+                        "{}: Rust's body {}, Kotlin's {}",
+                        r.op.name(),
+                        short(&mine),
+                        short(&theirs)
+                    )));
                 }
             }
             Method::Get => {}
@@ -209,7 +229,10 @@ impl Reads for Tape {
             return Some(Err(e));
         }
         let Some(x) = self.items.pop_front() else {
-            return Some(Err(Stop::Diverged(format!("Rust would send {name} {}; Kotlin sent nothing", short(&m.body)))));
+            return Some(Err(Stop::Diverged(format!(
+                "Rust would send {name} {}; Kotlin sent nothing",
+                short(&m.body)
+            ))));
         };
         if x.op != name || !same_json(&m.body, &x.body_json()) {
             return Some(Err(Stop::Diverged(format!(

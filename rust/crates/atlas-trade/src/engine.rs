@@ -304,7 +304,9 @@ impl Engine<'_> {
         let containing: Vec<&Obj> = list.iter().filter(|a| opt_string(a, "name").to_lowercase().contains(&r)).collect();
         match containing.as_slice() {
             [one] => Ok((*one).clone()),
-            _ => Err(Stop::trade(format!("There's no trading account called \"{reference}\". Connected: {}.", names()))),
+            _ => {
+                Err(Stop::trade(format!("There's no trading account called \"{reference}\". Connected: {}.", names())))
+            }
         }
     }
 
@@ -405,7 +407,13 @@ impl Engine<'_> {
     }
 
     /// `send`: the one place an order leaves Atlas. In this build it leaves only as a recording of what Kotlin sent.
-    fn send(&mut self, a: &Obj, v: &rules::Checked, s: &Assessed, close_contract: Option<&str>) -> Result<String, Stop> {
+    fn send(
+        &mut self,
+        a: &Obj,
+        v: &rules::Checked,
+        s: &Assessed,
+        close_contract: Option<&str>,
+    ) -> Result<String, Stop> {
         let n = v.order.as_object().cloned().unwrap_or_default();
         let side = opt_string(&n, "side");
         // the price it fills at; a stop entry fills at its stop, so its brackets are measured from there
@@ -454,7 +462,10 @@ impl Engine<'_> {
     }
 
     fn issue_ticket(&mut self, kind: &str, a: &Obj, payload: &Value) {
-        self.notes.insert("ticketIssued".into(), json!({ "kind": kind, "accountId": opt_string(a, "id"), "payload": payload }));
+        self.notes.insert(
+            "ticketIssued".into(),
+            json!({ "kind": kind, "accountId": opt_string(a, "id"), "payload": payload }),
+        );
     }
 
     /// `trade_order`.
@@ -554,7 +565,8 @@ impl Engine<'_> {
         let all = opt_bool(&self.f.args, "all");
         let (client, io) = self.b.open(&a)?;
         let acct = client.account(io)?;
-        let orders: Vec<Obj> = opt_array(&acct, "orders").into_iter().flatten().filter_map(|o| o.as_object().cloned()).collect();
+        let orders: Vec<Obj> =
+            opt_array(&acct, "orders").into_iter().flatten().filter_map(|o| o.as_object().cloned()).collect();
         let which: Vec<Obj> = if !oid.is_empty() {
             orders.into_iter().filter(|o| opt_string(o, "id") == oid).collect()
         } else if all {
@@ -743,9 +755,11 @@ fn verdict_note(v: &Result<rules::Checked, Vec<rules::Reason>>) -> Value {
     match v {
         Err(reasons) => json!({ "ok": false, "codes": reasons.iter().map(|r| r.code).collect::<Vec<_>>(),
             "texts": reasons.iter().map(|r| r.text.clone()).collect::<Vec<_>>() }),
-        Ok(c) => json!({ "ok": true, "order": c.order, "needsApproval": c.needs_approval, "coveredByPlan": c.covered_by_plan,
+        Ok(c) => {
+            json!({ "ok": true, "order": c.order, "needsApproval": c.needs_approval, "coveredByPlan": c.covered_by_plan,
             "coveredByLimits": c.covered_by_limits, "estUsd": finite_or_null(c.est_usd),
-            "worstCaseUsd": c.worst_case_usd.map_or(Value::Null, finite_or_null), "summary": c.summary }),
+            "worstCaseUsd": c.worst_case_usd.map_or(Value::Null, finite_or_null), "summary": c.summary })
+        }
     }
 }
 
@@ -766,8 +780,16 @@ impl KtLimits {
         let set = |k: &str| l.contains_key(k) && !jvm::is_null(l, k);
         KtLimits {
             max_order_usd: if set("maxOrderUsd") { jvm::opt_double_or(l, "maxOrderUsd", usd) } else { usd },
-            max_contracts: if set("maxContracts") { jvm::opt_double_or(l, "maxContracts", contracts) } else { contracts },
-            max_orders_per_day: if set("maxOrdersPerDay") { jvm::opt_int_or(l, "maxOrdersPerDay", per_day) } else { per_day },
+            max_contracts: if set("maxContracts") {
+                jvm::opt_double_or(l, "maxContracts", contracts)
+            } else {
+                contracts
+            },
+            max_orders_per_day: if set("maxOrdersPerDay") {
+                jvm::opt_int_or(l, "maxOrdersPerDay", per_day)
+            } else {
+                per_day
+            },
         }
     }
 }

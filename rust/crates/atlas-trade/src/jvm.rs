@@ -308,7 +308,10 @@ pub fn double_string(d: f64) -> String {
 /// `BigDecimal` throw.
 pub fn big_str(d: f64) -> Result<String, NotANumber> {
     if !d.is_finite() {
-        return Err(NotANumber(format!("Character {} is neither a decimal digit number, decimal point, nor \"e\" notation exponential mark.", if d.is_nan() { 'N' } else { 'I' })));
+        return Err(NotANumber(format!(
+            "Character {} is neither a decimal digit number, decimal point, nor \"e\" notation exponential mark.",
+            if d.is_nan() { 'N' } else { 'I' }
+        )));
     }
     if d == 0.0 {
         return Ok("0".into());
@@ -321,7 +324,11 @@ pub fn big_str(d: f64) -> Result<String, NotANumber> {
         format!("0.{}{digits}", "0".repeat(point.unsigned_abs() as usize))
     } else {
         let p = point.unsigned_abs() as usize;
-        if p >= digits.len() { format!("{digits}{}", "0".repeat(p - digits.len())) } else { format!("{}.{}", &digits[..p], &digits[p..]) }
+        if p >= digits.len() {
+            format!("{digits}{}", "0".repeat(p - digits.len()))
+        } else {
+            format!("{}.{}", &digits[..p], &digits[p..])
+        }
     };
     Ok(format!("{neg}{body}"))
 }
@@ -439,7 +446,15 @@ mod tests {
 
     #[test]
     fn big_str_is_plain_without_trailing_zeros() {
-        for (d, s) in [(0.25, "0.25"), (1.0, "1"), (10.0, "10"), (0.0001, "0.0001"), (0.0, "0"), (12.5, "12.5"), (1e7, "10000000")] {
+        for (d, s) in [
+            (0.25, "0.25"),
+            (1.0, "1"),
+            (10.0, "10"),
+            (0.0001, "0.0001"),
+            (0.0, "0"),
+            (12.5, "12.5"),
+            (1e7, "10000000"),
+        ] {
             assert_eq!(big_str(d).unwrap(), s, "{d}");
         }
         assert!(big_str(f64::NAN).is_err());
@@ -464,7 +479,9 @@ mod tests {
 
     #[test]
     fn org_json_reads_fields_as_android_does() {
-        let x = o(json!({ "s": "a", "n": null, "i": 5, "f": 5.0, "e": 0.00001, "b": "TRUE", "ds": "1.5", "big": 3_000_000_000_i64 }));
+        let x = o(
+            json!({ "s": "a", "n": null, "i": 5, "f": 5.0, "e": 0.00001, "b": "TRUE", "ds": "1.5", "big": 3_000_000_000_i64 }),
+        );
         assert_eq!(opt_string(&x, "s"), "a");
         assert_eq!(opt_string(&x, "n"), "null");
         assert_eq!(opt_string(&x, "i"), "5");

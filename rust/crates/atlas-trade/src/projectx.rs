@@ -107,7 +107,9 @@ impl ProjectX {
                 Target::Order(op) => order_reply(io, Mutation { op: *op, body: body.clone() })?,
             };
             let (code, text) = match reply {
-                Reply::Io { host, class } => return Err(Stop::unsure(format!("Couldn't reach {host} ({class}).")).into()),
+                Reply::Io { host, class } => {
+                    return Err(Stop::unsure(format!("Couldn't reach {host} ({class}).")).into());
+                }
                 Reply::Http { code, body } => (code, body),
             };
             if code == 401 && !retried {
@@ -138,7 +140,8 @@ impl ProjectX {
     }
 
     fn acct(&self) -> Result<i64, Stop> {
-        self.account_id.ok_or_else(|| Stop::trade("No trading account is chosen for this connection yet (Me → Trading)."))
+        self.account_id
+            .ok_or_else(|| Stop::trade("No trading account is chosen for this connection yet (Me → Trading)."))
     }
 
     /// A contract by root (NQ), name (NQZ6) or id (CON.F.US.ENQ.Z26), with its tick size and point value
@@ -168,7 +171,9 @@ impl ProjectX {
             }
         };
         let c = found.ok_or_else(|| {
-            Stop::trade(format!("No contract called {sym} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6)."))
+            Stop::trade(format!(
+                "No contract called {sym} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6)."
+            ))
         })?;
         let tick = jvm::opt_double(&c, "tickSize");
         let tv = jvm::opt_double(&c, "tickValue");
@@ -246,7 +251,10 @@ impl ProjectX {
             let x = get_object(x, i)?;
             let cid = opt_string(x, "contractId");
             let t = opt_int(x, "type");
-            let ty = TYPE.iter().find(|(_, c)| *c == i64::from(t)).map_or_else(|| opt_string(x, "type"), |(n, _)| (*n).to_owned());
+            let ty = TYPE
+                .iter()
+                .find(|(_, c)| *c == i64::from(t))
+                .map_or_else(|| opt_string(x, "type"), |(n, _)| (*n).to_owned());
             let mut o = obj(json!({ "id": opt_string(x, "id"), "symbol": sym_of(&cid),
                 "side": if opt_int(x, "side") == 0 { "buy" } else { "sell" }, "type": ty, "qty": opt_string(x, "size") }));
             // opt("limitPrice") unless null, else opt("stopPrice"); put(name, null) leaves the key out
@@ -328,7 +336,11 @@ impl ProjectX {
                 Err(e) => {
                     let why = caught_px(e)?;
                     // close the position at once; a failure to close is swallowed, as in Kotlin
-                    let close = Self::call(io, &Target::Order(MutOp::PxCloseContract), json!({ "accountId": id, "contractId": cid }));
+                    let close = Self::call(
+                        io,
+                        &Target::Order(MutOp::PxCloseContract),
+                        json!({ "accountId": id, "contractId": cid }),
+                    );
                     if let Err(e) = close {
                         caught_px(e)?;
                     }

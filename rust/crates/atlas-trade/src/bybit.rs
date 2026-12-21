@@ -56,17 +56,24 @@ fn clean(params: Vec<(&'static str, P)>) -> Vec<(&'static str, P)> {
 
 /// The query string Kotlin builds and signs: `k=v&k=v`, each side `URLEncoder.encode`d.
 pub(crate) fn query(params: &[(&'static str, P)]) -> String {
-    params.iter().map(|(k, v)| format!("{}={}", jvm::url_encode(k), jvm::url_encode(&v.text()))).collect::<Vec<_>>().join("&")
+    params
+        .iter()
+        .map(|(k, v)| format!("{}={}", jvm::url_encode(k), jvm::url_encode(&v.text())))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 /// The JSON body Kotlin builds (`JSONObject(clean).toString()`), keys in the same order.
 fn body(params: &[(&'static str, P)]) -> Value {
     let mut m = Map::new();
     for (k, v) in params {
-        m.insert((*k).to_owned(), match v {
-            P::S(x) => json!(x),
-            P::I(i) => json!(i),
-        });
+        m.insert(
+            (*k).to_owned(),
+            match v {
+                P::S(x) => json!(x),
+                P::I(i) => json!(i),
+            },
+        );
     }
     Value::Object(m)
 }
@@ -119,7 +126,9 @@ impl Bybit {
                 Reply::Http { code, body } => (code, body),
             };
             if code == 401 || code == 403 {
-                return Err(Stop::trade("Bybit turned down the API key (check it, its permissions and its IP restriction)."));
+                return Err(Stop::trade(
+                    "Bybit turned down the API key (check it, its permissions and its IP restriction).",
+                ));
             }
             let j = jvm::parse_object(&text)
                 .ok_or_else(|| Stop::unsure(format!("Bybit sent back something unreadable (HTTP {code}).")))?;
@@ -141,7 +150,10 @@ impl Bybit {
             }
             if rc != 0 {
                 let msg = opt_string(&j, "retMsg");
-                return Err(Stop::trade(format!("Bybit said: {} (code {rc}).", if msg.is_empty() { "error" } else { &msg })));
+                return Err(Stop::trade(format!(
+                    "Bybit said: {} (code {rc}).",
+                    if msg.is_empty() { "error" } else { &msg }
+                )));
             }
             return Ok(opt_object(&j, "result").cloned().unwrap_or_default());
         }
@@ -153,9 +165,14 @@ impl Bybit {
         if let Some(i) = self.insts.get(&sym) {
             return Ok(i.clone());
         }
-        let r = Self::call(io, &Target::Read(ReadOp::BybitInstruments), vec![("category", s("spot")), ("symbol", s(&sym))])?;
-        let i = first_of_list(&r)
-            .ok_or_else(|| Stop::trade(format!("Bybit has no spot market called {sym}. Use the pair name, like BTCUSDT.")))?;
+        let r = Self::call(
+            io,
+            &Target::Read(ReadOp::BybitInstruments),
+            vec![("category", s("spot")), ("symbol", s(&sym))],
+        )?;
+        let i = first_of_list(&r).ok_or_else(|| {
+            Stop::trade(format!("Bybit has no spot market called {sym}. Use the pair name, like BTCUSDT."))
+        })?;
         let empty = Obj::new();
         let lot = opt_object(i, "lotSizeFilter").unwrap_or(&empty);
         let pf = opt_object(i, "priceFilter").unwrap_or(&empty);
@@ -171,7 +188,11 @@ impl Bybit {
 
     /// The best bid, ask and last price (`quote`).
     pub fn quote(io: &mut dyn Reads, symbol: &str) -> Result<Obj, Stop> {
-        let r = Self::call(io, &Target::Read(ReadOp::BybitTickers), vec![("category", s("spot")), ("symbol", s(symbol.to_uppercase()))])?;
+        let r = Self::call(
+            io,
+            &Target::Read(ReadOp::BybitTickers),
+            vec![("category", s("spot")), ("symbol", s(symbol.to_uppercase()))],
+        )?;
         let t = first_of_list(&r).ok_or_else(|| Stop::trade(format!("No price for {symbol} on Bybit.")))?;
         // String.toDouble() (throws on "" or text), then JSONObject.put (throws on NaN)
         let px = |k: &str| -> Result<f64, Stop> { finite(jvm::parse_double(&opt_string(t, k))?) };

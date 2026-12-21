@@ -161,7 +161,8 @@ pub enum MutOp {
 
 impl MutOp {
     /// Every order action.
-    pub const ALL: [MutOp; 5] = [MutOp::BybitCreate, MutOp::BybitCancel, MutOp::PxPlace, MutOp::PxCancel, MutOp::PxCloseContract];
+    pub const ALL: [MutOp; 5] =
+        [MutOp::BybitCreate, MutOp::BybitCancel, MutOp::PxPlace, MutOp::PxCancel, MutOp::PxCloseContract];
 
     /// The name shared with the phone's recorder.
     pub fn name(self) -> &'static str {
