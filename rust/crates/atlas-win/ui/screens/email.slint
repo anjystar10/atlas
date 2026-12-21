@@ -3,9 +3,8 @@
 
 import { Theme } from "../shell/theme.slint";
 import { Btn, Field } from "../shell/widgets.slint";
-import { Page, PageHead } from "../shell/kit.slint";
 import { Shell } from "../shell/globals.slint";
-import { Card, Line, Serif, Sheet, SecretField, FieldLabel, BackBtn, SectionLabel } from "bots_kit.slint";
+import { Card, Line, Serif, Sheet, SecretField, FieldLabel, BackBtn, ScrollPage, PageTitle } from "bots_kit.slint";
 
 export global EmailData {
     in property <bool> connected;
@@ -35,20 +34,20 @@ export component EmailScreen inherits Rectangle {
     // "Other provider? Server settings" is open
     property <bool> servers: false;
 
-    Page {
+    ScrollPage {
         HorizontalLayout {
             padding-top: 4px;
             alignment: start;
             BackBtn {
                 text: "‹ Me";
+                small: false;
                 clicked => { Shell.navigate("me"); }
             }
         }
-        PageHead {
+        PageTitle {
             title: "Email";
             sub: "Your inbox, for Atlas to read when you ask.";
         }
-        SectionLabel { text: "Email"; }
         Card {
             Serif {
                 text: EmailData.heading;

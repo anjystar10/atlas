@@ -1,0 +1,111 @@
+//! # The Projects screen (Bots → Projects)
+//!
+//! The software Atlas builds for you in Documents › Atlas Projects: the list, each project's page (goal, stack,
+//! folder, last check, what happened) and its handles (open the folder, VS Code, start or stop the app, check, zip
+//! to the Library, delete). [`workshop`] is the service the screen talks to, [`mock`] its stand-in, [`model`] the
+//! screen's logic (tested without a window); this file copies the model's view into `ProjectsData`
+//! (ui/screens/projects.slint) and sends your clicks back.
+
+pub mod mock;
+pub mod model;
+pub mod workshop;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use crate::services::Event;
+use crate::shell::{Ctx, Screen};
+use crate::ui::{AppWindow, ProjectFact, ProjectRow, ProjectStep, ProjectsData, Shell};
+
+use self::model::{Effect, ProjectsModel};
+
+/// The screen, for the shell's registry.
+#[must_use]
+pub fn screen() -> Box<dyn Screen> {
+    Box::new(ProjectsScreen::new(Arc::new(mock::MockWorkshop::demo())))
+}
+
+/// The Projects screen over the project workshop.
+pub struct ProjectsScreen {
+    model: Rc<RefCell<ProjectsModel>>,
+}
+
+impl ProjectsScreen {
+    /// A screen over `shop` (wave 2: the PC's projects module; until then [`mock::MockWorkshop`]).
+    #[must_use]
+    pub fn new(shop: Arc<dyn workshop::Workshop>) -> Self {
+        Self { model: Rc::new(RefCell::new(ProjectsModel::new(shop))) }
+    }
+}
+
+fn show(ui: &AppWindow, m: &ProjectsModel) {
+    let v = m.view();
+    let d = ui.global::<ProjectsData>();
+    let rows: Vec<ProjectRow> = v
+        .rows
+        .into_iter()
+        .map(|r| ProjectRow { name: r.name.into(), status: r.status.into(), tone: r.tone.into(), meta: r.meta.into(), goal: r.goal.into() })
+        .collect();
+    d.set_rows(ModelRc::new(VecModel::from(rows)));
+    let tools: Vec<SharedString> = v.tools.into_iter().map(SharedString::from).collect();
+    d.set_tools(ModelRc::new(VecModel::from(tools)));
+    d.set_open(v.open.into());
+    d.set_status(v.status.into());
+    d.set_tone(v.tone.into());
+    d.set_goal(v.goal.into());
+    let facts: Vec<ProjectFact> = v
+        .facts
+        .into_iter()
+        .map(|f| ProjectFact { label: f.label.into(), value: f.value.into(), tone: f.tone.into(), mono: f.mono })
+        .collect();
+    d.set_facts(ModelRc::new(VecModel::from(facts)));
+    d.set_running(v.running);
+    let steps: Vec<ProjectStep> = v.history.into_iter().map(|(when, what)| ProjectStep { when: when.into(), what: what.into() }).collect();
+    d.set_history(ModelRc::new(VecModel::from(steps)));
+    d.set_asking_delete(v.asking_delete);
+}
+
+fn apply(ui: &AppWindow, m: &ProjectsModel, fx: Effect) {
+    show(ui, m);
+    if let Some(t) = fx.toast {
+        ui.global::<Shell>().invoke_toast(t.into());
+    }
+}
+
+fn act(ui: &slint::Weak<AppWindow>, model: &Rc<RefCell<ProjectsModel>>, step: impl FnOnce(&mut ProjectsModel) -> Effect) {
+    let Some(ui) = ui.upgrade() else { return };
+    let fx = step(&mut model.borrow_mut());
+    apply(&ui, &model.borrow(), fx);
+}
+
+impl Screen for ProjectsScreen {
+    fn id(&self) -> &'static str {
+        "projects"
+    }
+
+    fn attach(&self, ui: &AppWindow, _ctx: &Ctx) {
+        let d = ui.global::<ProjectsData>();
+        let (w, m) = (ui.as_weak(), self.model.clone());
+        d.on_show(move |name| act(&w, &m, |m| m.show(name.as_str())));
+        let (w, m) = (ui.as_weak(), self.model.clone());
+        d.on_back(move || act(&w, &m, ProjectsModel::back));
+        let (w, m) = (ui.as_weak(), self.model.clone());
+        d.on_act(move |what| act(&w, &m, |m| m.act(what.as_str())));
+        let (w, m) = (ui.as_weak(), self.model.clone());
+        d.on_ask_delete(move || act(&w, &m, ProjectsModel::ask_delete));
+        let (w, m) = (ui.as_weak(), self.model.clone());
+        d.on_delete(move || act(&w, &m, ProjectsModel::delete));
+        let (w, m) = (ui.as_weak(), self.model.clone());
+        d.on_dismiss(move || act(&w, &m, ProjectsModel::dismiss));
+    }
+
+    fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
+        // a bot working on a project changes it as a job step (Event::Jobs); the first refresh fills the page
+        if matches!(event, Event::All | Event::Jobs) {
+            show(ui, &self.model.borrow());
+        }
+    }
+}

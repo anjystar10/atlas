@@ -1,0 +1,281 @@
+// The Projects screen (Bots → Projects): the software Atlas builds for you in Documents › Atlas Projects. Today's
+// PC app has no page for it (only the project_* tools); this one is drawn in the Bots page's language (.blist rows,
+// tags, the work page's PLAN / WHAT IT DID lists). Everything comes from ProjectsData (src/screens/projects.rs).
+
+import { Theme } from "../shell/theme.slint";
+import { Btn } from "../shell/widgets.slint";
+import { Shell } from "../shell/globals.slint";
+import { Card, Line, Serif, Tag, Hairline, Sheet, RowButton, BackBtn, ScrollPage, PageTitle, SectionLabel } from "bots_kit.slint";
+
+export struct ProjectRow {
+    name: string,
+    status: string,
+    tone: string,
+    meta: string,
+    goal: string,
+}
+
+export struct ProjectFact {
+    label: string,
+    value: string,
+    tone: string,
+    mono: bool,
+}
+
+export struct ProjectStep {
+    when: string,
+    what: string,
+}
+
+export global ProjectsData {
+    in property <[ProjectRow]> rows;
+    in property <[string]> tools;
+    // the open project ("": the list)
+    in property <string> open;
+    in property <string> status;
+    in property <string> tone;
+    in property <string> goal;
+    in property <[ProjectFact]> facts;
+    in property <bool> running;
+    in property <[ProjectStep]> history;
+    in property <bool> asking-delete;
+    callback show(string);
+    callback back();
+    // folder, editor, app, check, zip
+    callback act(string);
+    callback ask-delete();
+    callback delete();
+    callback dismiss();
+}
+
+// A project's tile: the code mark on glass, as a bot's avatar is its initial on glass.
+component Tile inherits Rectangle {
+    in property <string> tone;
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    background: @radial-gradient(circle, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: tone == "ok" ? Theme.done.with-alpha(0.45) : tone == "bad" ? Theme.danger.with-alpha(0.45) : Theme.rim-low;
+    Text {
+        text: "</>";
+        font-family: Theme.mono;
+        font-size: 15px;
+        color: tone == "ok" ? Theme.done : tone == "bad" ? Theme.danger : Theme.accent-ink;
+    }
+}
+
+export component ProjectsScreen inherits Rectangle {
+    // ---- the list
+    if ProjectsData.open == "": ScrollPage {
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+            BackBtn {
+                text: "‹ Bots";
+                small: false;
+                clicked => { Shell.navigate("bots"); }
+            }
+        }
+        PageTitle {
+            title: "Projects";
+            sub: "Software Atlas builds for you, in Documents › Atlas Projects. Ask Atlas or the Developer bot to build something: it writes the code, runs it, checks it, and it shows up here.";
+        }
+        if ProjectsData.rows.length == 0: Card {
+            Line {
+                text: "No projects yet. Ask Atlas: “build me a …”, and it makes one here.";
+                small: false;
+            }
+        }
+        if ProjectsData.rows.length > 0: Card {
+            pad: 6px;
+            gap: 2px;
+            for r in ProjectsData.rows: RowButton {
+                label: r.name + ", " + r.status;
+                clicked => { ProjectsData.show(r.name); }
+                Tile {
+                    y: (parent.height - self.height) / 2;
+                    tone: r.tone;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: r.name;
+                            font-family: Theme.sans;
+                            font-weight: 500;
+                            font-size: 16px;
+                            color: Theme.fg;
+                            vertical-alignment: center;
+                        }
+                        if r.status != "": Tag {
+                            text: r.status;
+                            tone: r.tone;
+                        }
+                    }
+                    Line {
+                        text: r.meta;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                    Line {
+                        text: r.goal;
+                        tone: "faint";
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                }
+                Text {
+                    text: "›";
+                    font-size: 22px;
+                    color: Theme.faint;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if ProjectsData.tools.length > 0: SectionLabel { text: "ON THIS PC"; }
+        if ProjectsData.tools.length > 0: Card {
+            Line {
+                text: "Developer tools Atlas found here; it builds with what's installed.";
+            }
+            HorizontalLayout {
+                padding-top: 10px;
+                spacing: 8px;
+                alignment: start;
+                for t in ProjectsData.tools: Tag { text: t; }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    // ---- one project
+    if ProjectsData.open != "": ScrollPage {
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+            BackBtn {
+                text: "‹ Projects";
+                small: false;
+                clicked => { ProjectsData.back(); }
+            }
+        }
+        PageTitle {
+            title: ProjectsData.open;
+            size: 30px;
+        }
+        if ProjectsData.status != "": HorizontalLayout {
+            alignment: start;
+            padding-bottom: 8px;
+            Tag {
+                text: ProjectsData.status;
+                tone: ProjectsData.tone;
+            }
+        }
+        Serif {
+            text: ProjectsData.goal;
+            color: Theme.muted;
+        }
+        Rectangle { height: 14px; }
+        Card {
+            for f[i] in ProjectsData.facts: VerticalLayout {
+                if i > 0: Hairline { }
+                HorizontalLayout {
+                    padding-top: 11px;
+                    padding-bottom: 11px;
+                    spacing: 12px;
+                    Line {
+                        width: 110px;
+                        text: f.label;
+                        strong: true;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: f.value;
+                        font-family: f.mono ? Theme.mono : Theme.sans;
+                        font-size: f.mono ? 13px : Theme.t-body;
+                        color: f.tone == "ok" ? Theme.done : f.tone == "bad" ? Theme.danger : Theme.fg;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 14px;
+            spacing: 8px;
+            alignment: start;
+            Btn {
+                text: "Open Folder";
+                clicked => { ProjectsData.act("folder"); }
+            }
+            Btn {
+                text: "Open in VS Code";
+                clicked => { ProjectsData.act("editor"); }
+            }
+            Btn {
+                text: ProjectsData.running ? "Stop App" : "Start App";
+                danger: ProjectsData.running;
+                clicked => { ProjectsData.act("app"); }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 10px;
+            spacing: 8px;
+            alignment: start;
+            Btn {
+                text: "Check";
+                clicked => { ProjectsData.act("check"); }
+            }
+            Btn {
+                text: "Zip to the Library";
+                primary: true;
+                clicked => { ProjectsData.act("zip"); }
+            }
+        }
+        if ProjectsData.history.length > 0: SectionLabel { text: "WHAT HAPPENED"; }
+        // .botsteps: muted lines, newest first
+        for s in ProjectsData.history: HorizontalLayout {
+            padding-top: 5px;
+            padding-bottom: 5px;
+            padding-left: 2px;
+            spacing: 10px;
+            Line {
+                width: 110px;
+                text: s.when;
+                tone: "faint";
+                wrap: no-wrap;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "· " + s.what;
+                font-family: Theme.sans;
+                font-size: 14px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            padding-top: 22px;
+            alignment: start;
+            Btn {
+                text: "Delete Project";
+                danger: true;
+                clicked => { ProjectsData.ask-delete(); }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    if ProjectsData.asking-delete: Sheet {
+        title: "Delete " + ProjectsData.open + "?";
+        body: "The whole project folder goes, on this PC. Zip it to the Library first if you want to keep a copy.";
+        primary: "Delete";
+        danger: true;
+        yes => { ProjectsData.delete(); }
+        no => { ProjectsData.dismiss(); }
+        dismiss => { ProjectsData.dismiss(); }
+    }
+}

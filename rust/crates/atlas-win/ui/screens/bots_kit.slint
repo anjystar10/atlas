@@ -83,8 +83,8 @@ export component Tag inherits Rectangle {
     background: Theme.glass;
     border-width: 1px;
     border-color: Theme.rim-low;
-    accessible-role: text;
-    accessible-label: text;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
     t := Text {
         text: root.text;
         font-family: Theme.sans;
@@ -235,8 +235,8 @@ export component Badge inherits Rectangle {
     border-radius: 11px;
     background: warn ? @linear-gradient(180deg, Theme.warm 0%, Theme.warm 100%)
         : @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%);
-    accessible-role: text;
-    accessible-label: warn ? text + " waiting for your OK" : text + " unread";
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.warn ? root.text + " waiting for your OK" : root.text + " unread";
     t := Text {
         text: root.text;
         font-family: Theme.sans;
@@ -280,8 +280,8 @@ export component RowButton inherits Rectangle {
 export component TextArea inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
-    in property <length> min: 64px;
-    in property <length> max: 220px;
+    in property <length> lowest: 64px;
+    in property <length> highest: 220px;
     callback edited(string);
     // Enter (without Shift) when `send-on-enter`: the conversation's composer sends instead of a new line
     in property <bool> send-on-enter: false;
@@ -292,7 +292,7 @@ export component TextArea inherits Rectangle {
     border-color: input.has-focus ? Theme.accent : Theme.rim-low;
     drop-shadow-color: input.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
     drop-shadow-spread: input.has-focus ? 3px : 0px;
-    height: max(root.min, min(root.max, input.preferred-height + 24px));
+    height: max(root.lowest, min(root.highest, input.preferred-height + 24px));
     clip: true;
     Text {
         x: 16px;
@@ -501,16 +501,34 @@ export component Sheet inherits Rectangle {
             return reject;
         }
     }
-    box := Glass {
-        width: min(520px, root.width * 0.92);
-        height: min(root.height * 0.86, lay.preferred-height);
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
+    // Slint has no backdrop blur for an element, so the pane is the theme's surface (nearly solid) under the glass
+    // sheen: the page behind stays dim and unreadable, as the blurred overlay makes it in the PC app
+    property <length> box-w: min(520px, root.width * 0.92);
+    property <length> box-h: min(root.height * 0.86, lay.preferred-height);
+    Rectangle {
+        x: (root.width - root.box-w) / 2;
+        y: (root.height - root.box-h) / 2;
+        width: root.box-w;
+        height: root.box-h;
+        border-radius: Theme.r-card;
+        background: Theme.surface.with-alpha(0.96);
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 60px;
+        drop-shadow-offset-y: 20px;
+    }
+    Glass {
+        x: (root.width - root.box-w) / 2;
+        y: (root.height - root.box-h) / 2;
+        width: root.box-w;
+        height: root.box-h;
+        raised: false;
         // clicks inside the sheet stay in the sheet
         TouchArea { }
         Flickable {
-            viewport-height: lay.preferred-height;
+            content-height: lay.preferred-height;
             lay := VerticalLayout {
+                height: self.preferred-height;
+                alignment: start;
                 padding: 24px;
                 spacing: 10px;
                 Text {
@@ -519,7 +537,7 @@ export component Sheet inherits Rectangle {
                     font-size: Theme.t-title;
                     color: Theme.fg;
                     wrap: word-wrap;
-                    accessible-role: text;
+                    accessible-role: AccessibleRole.text;
                 }
                 if root.body != "": Text {
                     text: root.body;
@@ -550,6 +568,48 @@ export component Sheet inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+// A page that scrolls: the centred column, 780 px at most (.column in style.css), whose rows keep their own heights
+// and start at the top. (The shell's `Page` gives its column the viewport's height, which squeezes a long page and
+// stretches a short one; docs/rewrite/ui-b.md asks R5 to fix it, then screens B move back to it.)
+export component ScrollPage inherits Flickable {
+    in property <length> top-pad: 8px;
+    content-height: col.preferred-height + root.top-pad + 40px;
+    col := VerticalLayout {
+        x: max(40px, (root.width - 780px) / 2);
+        y: root.top-pad;
+        width: min(780px, root.width - 80px);
+        height: self.preferred-height;
+        alignment: start;
+        @children
+    }
+}
+
+// h1.title and .sub as a sub-page has them (under its ‹ Back button): 8 px above the title, 20 below the line.
+export component PageTitle inherits VerticalLayout {
+    in property <string> title;
+    in property <string> sub;
+    in property <length> size: Theme.t-display;
+    padding-top: 8px;
+    padding-bottom: sub != "" ? 20px : 8px;
+    spacing: 8px;
+    Text {
+        text: root.title;
+        font-family: Theme.serif;
+        font-size: root.size;
+        color: Theme.fg;
+        letter-spacing: -0.6px;
+        wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
+    }
+    if root.sub != "": Text {
+        text: root.sub;
+        font-family: Theme.serif;
+        font-size: Theme.t-read;
+        color: Theme.muted;
+        wrap: word-wrap;
     }
 }
 
