@@ -1,7 +1,7 @@
 //! The trigger watcher: schedules fire once per slot, the first look at a mailbox or a price only sets the baseline,
 //! one event never starts two missions (de-duplication and the cloud claim), a paused bot ignores its triggers, and
 //! the watcher's next deadline comes from the triggers themselves (nothing watched: no deadline at all).
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::needless_pass_by_value)]
 
 mod common;
 use atlas_agents::crew::Crew;
