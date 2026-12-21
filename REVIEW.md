@@ -164,6 +164,36 @@ they are the bar for the redo.
   fingerprint.
 - Status: open.
 
+### Pass 3 (2026-12-22): `efd27f8` (HTTPS-only client), first, as the main session asked; `ab1ee36` below
+
+`efd27f8` checked for the three ways around it the main session named. **Credentials across a redirect:** closed.
+The policy follows only same-scheme, same-host, same-port redirects (at most 10), `previous()` includes the first URL,
+and `https_only(true)` makes reqwest itself refuse an `http` hop on the main client. **The 127.0.0.1 exception by URL
+tricks:** closed. `client_for` compares the parsed `host_str()` exactly, so `http://127.0.0.1@evil.com`,
+`127.0.0.1.nip.io`, `localhost`, `[::1]` and LAN addresses are refused; the numeric forms the URL parser folds into
+`127.0.0.1` (`2130706433`, `0x7f.1`) are still this machine. **A request path that skips `send_idle`'s check:** one,
+below (P2-R11). In p2's own crates every request goes through `send_idle` (`cloud.rs:110-113`); `atlas-trade::net`
+uses `http::client()` (HTTPS only) through `send_idle`.
+
+### P2-R11 (medium): the 127.0.0.1 client sends cleartext to any host when used with a plain `.send()`
+
+- Commit `efd27f8`, `rust/crates/atlas-core/src/http.rs:71-83`. `client_for("http://127.0.0.1/")` hands out a
+  `&'static reqwest::Client` built with `https_only(false)` and no host restriction. The 127.0.0.1-only rule lives in
+  `client_for`'s argument check and in `send_idle`; the client itself goes anywhere. Any caller that picks the client
+  for one URL and sends to another with `.send()` sends keys in cleartext. `client()`, the HTTPS-only client, can't
+  do that, because reqwest enforces `https_only`.
+- Reproduction (scratch program on `atlas-core` at `efd27f8`, outside the repo):
+  `client_for("http://127.0.0.1/")?.get("http://localhost:<port>/v1").header("x-goog-api-key", "AIzaSyCANARY").send()`
+  prints `server got the key in cleartext: true` and `Ok(200)`. A LAN address works the same way.
+- No caller does this today (`cloud.rs` passes the same URL to both). But p3, p4 and p6 merge this, and a provider
+  with a configurable base URL is exactly where "pick the client for the base, send to base + path or a redirect
+  target" gets written.
+- Fix: don't hand out the cleartext client. For example, `http::request_for(method, url) -> Result<RequestBuilder,
+  Failure>`: it checks the URL and returns a builder already bound to it (a builder's URL can't be changed). Keep
+  `client_for` private, or return only `client()` from it. Then `send_idle` is a second check, not the only one. Add
+  the reproduction above as a test.
+- Status: open.
+
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
 
 - `70d4301` and `4ca38ad` are authored "Anjy" with the trailer `Co-Authored-By: Google Antigravity`. `rewrite-p2`
