@@ -1,6 +1,9 @@
 // Atlas's data on this PC, in exactly the same shape as on the phone (so the two sync record for record):
 // state.json (settings, reminders "tasks", the log, memories), chat.json (the conversation), prefs.json (this PC's
 // own settings: AI keys, voice, look). The reminder rules mirror the phone's Engine.kt.
+// Since 0.12.1 the secrets in prefs (the AI keys, the sync code, Share My AI Keys' bookkeeping) are kept encrypted by
+// the main process (secrets.js): this page still reads and writes them as part of prefs, and is told which of them
+// couldn't be unlocked (secretState), so nothing here mistakes a key it couldn't read for one the user removed.
 const host = window.atlasHost;
 const MIN = 60000;
 export const OPEN = new Set(['planned', 'active', 'awaiting', 'blocked']);
@@ -26,6 +29,36 @@ export async function load() {
   if (!db.state.deviceId) db.state.deviceId = uid();
   try { db.chat = JSON.parse((await host.read('chat.json')) || '[]'); } catch { db.chat = []; }
   try { db.prefs = JSON.parse((await host.read('prefs.json')) || '{}'); } catch { db.prefs = {}; }
+  // how the saved secrets stand (names and reasons only): asked before anything reads a key
+  try { secretState = (host.secrets && (await host.secrets.status())) || null; } catch { secretState = null; }
+  unreadableSecrets.clear(); for (const n of (secretState && secretState.unreadable) || []) unreadableSecrets.add(n);
+}
+
+// ------------------------------------------------------------------ secrets the main process couldn't unlock
+
+/** { unreadable: [names], plain: [names], notEncrypted: reason|null, unlockMs } from secrets.js, or null. */
+export let secretState = null;
+const unreadableSecrets = new Set();
+const replacedHooks = new Set();
+/** A saved secret ("keys.gemini", "syncCode", …) that couldn't be unlocked this run: it reads as missing, and is kept. */
+export const secretUnreadable = (name) => unreadableSecrets.has(name);
+/** Called with a secret's name when this page is about to put a value in place of one it couldn't unlock. */
+export function onSecretReplaced(fn) { replacedHooks.add(fn); return () => replacedHooks.delete(fn); }
+/** This page is about to write [name] over a value it couldn't unlock (the user added a key, or one was shared). */
+export function secretReplaced(name) {
+  if (!unreadableSecrets.delete(name)) return;
+  for (const fn of [...replacedHooks]) { try { fn(name); } catch (e) { console.error(e && e.constructor && e.constructor.name); } }
+}
+/** Me → Brain / Your Devices: one plain line each when something is wrong with the saved keys or link code. */
+export function secretNotices() {
+  const s = secretState || {}, plain = s.plain || [];
+  const lost = [...unreadableSecrets];
+  return {
+    keys: lost.some((n) => n.startsWith('keys.') || n === 'secrets.json') ? "Atlas couldn't unlock a saved key; add it again or share it from your other device."
+      : s.notEncrypted && plain.some((n) => n.startsWith('keys.')) ? `Keys aren't encrypted on this device: ${s.notEncrypted}. Atlas tries again the next time it starts.` : null,
+    code: lost.includes('syncCode') ? "Atlas couldn't unlock the saved link code. Enter it again with I Have a Code (Atlas on your phone shows it under Me → Your Devices)."
+      : s.notEncrypted && plain.includes('syncCode') ? `Your link code isn't encrypted on this device: ${s.notEncrypted}. Atlas tries again the next time it starts.` : null,
+  };
 }
 
 let tState = 0, tChat = 0, tPrefs = 0;

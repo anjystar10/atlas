@@ -43,7 +43,7 @@ object ElevenLabs {
      * connection tries again next time. Throws [Failure] when there is no voice to speak with.
      */
     fun voice(ctx: Context, key: String): String {
-        val tag = key.takeLast(6)
+        val tag = Speech.VoiceCache.keyTag(key)   // the key's fingerprint, never a piece of the key itself
         Store.getString(ctx, "eleven_voice")?.split("|", limit = 2)?.takeIf { it.size == 2 && it[0] == tag }?.let { (_, id) ->
             if (id == "-") throw Failure("ElevenLabs couldn't design Atlas's voice on this key.", 403)
             if (id.isNotBlank()) return id
@@ -109,13 +109,13 @@ object ElevenLabs {
                 ?: o.optJSONArray("detail")?.optJSONObject(0)?.optString("msg")
                 ?: o.optString("detail")
         } catch (_: Exception) { "" } ?: ""
-        return when (code) {
+        return KeyRouter.scrubKeys(when (code) {   // no piece of a key the service quoted (review R12)
             401 -> "ElevenLabs turned the key down: ${msg.ifBlank { "not authorised" }.take(160)}"
             402 -> "ElevenLabs says the account has no credit left: ${msg.take(120)}"
             403 -> "ElevenLabs won't allow that on this plan: ${msg.ifBlank { "forbidden" }.take(160)}"
             429 -> "The ElevenLabs limit is used up for now."
             in 500..599 -> "ElevenLabs is having trouble right now ($code)."
             else -> "ElevenLabs error $code: ${msg.ifBlank { body }.take(160)}"
-        }
+        })
     }
 }

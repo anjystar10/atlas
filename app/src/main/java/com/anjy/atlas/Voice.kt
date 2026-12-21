@@ -383,7 +383,7 @@ object Voice {
                 // a used-up limit or a turned-down key: this key rests from speech and the next key in the pool tries
                 if (!Speech.ttsKeyProblem(e.code)) throw e
                 ttsRest[key.takeLast(6)] = System.currentTimeMillis() + Speech.ttsRestMs(e.code, e.message ?: "", e.retryAfterMs.takeIf { it > 0 })
-                Log.w(TAG, "Gemini voice: key …${key.takeLast(4)} ${e.code}, trying the next key")
+                Log.w(TAG, "Gemini voice: a key (${Speech.VoiceCache.keyTag(key)}) got ${e.code}, trying the next key")
             }
         }
         throw last ?: IllegalStateException("Gemini voice")
@@ -401,7 +401,7 @@ object Voice {
             // revision of Atlas's voice). A dropped connection, a busy server or a used-up limit says nothing about the voice.
             val refused = e is Gemini.Failure && !e.offline && e.code in 400..499 && e.code != 429 && e.code != 408
             if (e is Gemini.Failure && Speech.ttsKeyProblem(e.code)) throw e
-            if (refused) Store.putString(ctx, cacheKey(if (voice == designed) "designed" else "library", key), Speech.VoiceCache.entry(rev(), key.takeLast(6), null, System.currentTimeMillis()))
+            if (refused) Store.putString(ctx, cacheKey(if (voice == designed) "designed" else "library", key), Speech.VoiceCache.entry(rev(), Speech.VoiceCache.keyTag(key), null, System.currentTimeMillis()))
             geminiCall(key, text, c.voice, style)
         }
         val b64 = findAudio(r) ?: throw IllegalStateException("Gemini sent no audio")
@@ -422,14 +422,28 @@ object Voice {
     /** The revision a remembered voice was made under: a new design (or [Speech.VoiceCache.REV]) makes it afresh. */
     private fun rev() = Speech.VoiceCache.rev(ATLAS_DESIGN, TTS_MODEL)
     /** One remembered voice per key (a designed voice belongs to the project of the key that made it). */
-    private fun cacheKey(kind: String, key: String) = "atlas_voice_${kind}@${key.takeLast(6)}"
+    private fun cacheKey(kind: String, key: String) = "atlas_voice_${kind}@${Speech.VoiceCache.keyTag(key)}"
+
+    /**
+     * Renames voices remembered before 0.12.1 (named by their key's last 6 characters, in plain text) by the key's
+     * fingerprint instead (Speech.VoiceCache.retag), so no piece of a key stays in the settings file. Run at start, after
+     * the keys are unlocked (AtlasApp); does nothing once done.
+     */
+    fun retagCaches(ctx: Context) {
+        val saved = Store.voiceSettings(ctx)
+        if (saved.isEmpty()) return
+        // a pool that couldn't be unlocked this run only looks empty: its voices are left for a later start (review R9)
+        fun pool(id: String) = if (Providers.keysUnreadable(ctx, id)) null else Providers.keys(ctx, id).map { it.key }
+        val edits = Speech.VoiceCache.retag(saved, pool("gemini"), pool(ElevenLabs.ID))
+        if (edits.isNotEmpty()) Store.editSettings(ctx, edits)
+    }
 
     /**
      * Atlas's own voice, designed on this Gemini key from [ATLAS_DESIGN] and remembered (Google keeps a designed voice
      * for a year after it was last used). Null if it can't be made; a refusal is remembered for a few hours.
      */
     private fun designedVoice(ctx: Context, key: String): String? {
-        val tag = key.takeLast(6); val now = System.currentTimeMillis()
+        val tag = Speech.VoiceCache.keyTag(key); val now = System.currentTimeMillis()
         when (val hit = Speech.VoiceCache.read(Store.getString(ctx, cacheKey("designed", key)), rev(), tag, now)) {
             is Speech.VoiceCache.Hit.Use -> return hit.id
             Speech.VoiceCache.Hit.Refused -> return null
@@ -456,7 +470,7 @@ object Voice {
 
     /** A calm British male voice from Google's voice library, looked up once per key (and voice revision) and remembered. */
     private fun britishVoice(ctx: Context, key: String): String? {
-        val tag = key.takeLast(6); val now = System.currentTimeMillis()
+        val tag = Speech.VoiceCache.keyTag(key); val now = System.currentTimeMillis()
         when (val hit = Speech.VoiceCache.read(Store.getString(ctx, cacheKey("library", key)), rev(), tag, now)) {
             is Speech.VoiceCache.Hit.Use -> return hit.id
             Speech.VoiceCache.Hit.Refused -> return null

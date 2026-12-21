@@ -12,6 +12,11 @@ import java.security.MessageDigest
  * than overwrite each other, so neither can lose a key: a key stays while its newest "added" is later than its newest
  * "removed". Atlas notices adds and removes by comparing the pool with what it saw last time, so the key pool itself
  * needs no changes. Keys are never written to the log.
+ *
+ * The bookkeeping below holds keys too ("added" and "seen" name them), so since 0.12.1 it is kept encrypted with the
+ * Android Keystore like the pools themselves (Secrets.kt). Keys this phone couldn't unlock are never observed: an
+ * empty pool that only *looks* empty must not be read as "every key removed", which would remove them from the other
+ * device as well. If the bookkeeping itself can't be unlocked, it starts afresh (that can only add keys, never remove).
  */
 object KeyShare {
     const val KIND = "keys"
@@ -27,7 +32,7 @@ object KeyShare {
         if (enabled) {
             val inbox = json(ctx, PREF_INBOX)
             inbox.keys().asSequence().toList().forEach { id -> inbox.optJSONObject(id)?.let { take(ctx, id, it) } }
-            Store.putString(ctx, PREF_INBOX, "{}")
+            Secrets.put(ctx, PREF_INBOX, "{}")
         }
         Sync.syncSoon(ctx, 500)
     }
@@ -81,9 +86,16 @@ object KeyShare {
         return JSONObject().put("added", added).put("removed", removed)
     }
 
+    /**
+     * This device's side of a merge: what changed here since [seen] ([now]: the pool's keys). When this device's keys
+     * couldn't be unlocked ([lost]) nothing is observed at all, so keys that only look gone aren't marked removed.
+     */
+    internal fun mine(m: JSONObject, seen: List<String>, now: List<String>, at: Long, lost: Boolean): JSONObject =
+        if (lost) observe(m, emptyList(), emptyList(), at) else observe(m, seen, now, at)
+
     // ------------------------------------------------------------------ the pool
 
-    private fun json(ctx: Context, pref: String) = try { JSONObject(Store.getString(ctx, pref) ?: "{}") } catch (_: Exception) { JSONObject() }
+    private fun json(ctx: Context, pref: String) = try { JSONObject(Secrets.get(ctx, pref) ?: "{}") } catch (_: Exception) { JSONObject() }
     /** The AI services, and the voice-only ones whose keys live in the same pool (ElevenLabs). */
     private fun services() = Providers.all.map { it.id } + ElevenLabs.ID
     private fun pool(ctx: Context, id: String) = Providers.keys(ctx, id).map { it.key }
@@ -94,6 +106,8 @@ object KeyShare {
         val at = System.currentTimeMillis() + Sync.cloudSkew
         val out = LinkedHashMap<String, JSONObject>()
         for (id in services()) {
+            // keys this phone couldn't unlock this run: left exactly as they are (not read as removed, not sent)
+            if (Providers.keysUnreadable(ctx, id)) continue
             val m = meta.optJSONObject(id) ?: JSONObject()
             val seen = m.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
             val now = pool(ctx, id)
@@ -102,7 +116,7 @@ object KeyShare {
             meta.put(id, JSONObject().put("added", rec.getJSONObject("added")).put("removed", rec.getJSONObject("removed")).put("seen", org.json.JSONArray(now)))
             out[id] = rec
         }
-        Store.putString(ctx, PREF_META, meta.toString())
+        Secrets.put(ctx, PREF_META, meta.toString())
         return out
     }
 
@@ -113,22 +127,39 @@ object KeyShare {
         val m = meta.optJSONObject(id) ?: JSONObject()
         val seen = m.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
         val at = System.currentTimeMillis() + Sync.cloudSkew
-        // what changed here since last time counts first, then the other device's record
-        val mine = observe(m, seen, pool(ctx, id), at)
+        // what changed here since last time counts first, then the other device's record. Keys this phone couldn't
+        // unlock aren't observed at all (their pool only looks empty): the other device's keys fill it instead, which is
+        // the "share it from your other device" Me → Brain offers.
+        val lost = Providers.keysUnreadable(ctx, id)
+        val mine = mine(m, seen, if (lost) emptyList() else pool(ctx, id), at, lost)
         val merged = merge(mine, rec)
         val want = present(merged).toSet()
+        if (lost && want.isEmpty()) return       // nothing to put in their place: they stay as they are
         val have = pool(ctx, id)
         have.filter { it !in want }.forEach { Providers.removeKey(ctx, id, it) }
         want.filter { it !in have }.forEach { Providers.addKey(ctx, id, it) }
         meta.put(id, JSONObject().put("added", merged.getJSONObject("added")).put("removed", merged.getJSONObject("removed"))
             .put("seen", org.json.JSONArray(pool(ctx, id))))
-        Store.putString(ctx, PREF_META, meta.toString())
+        Secrets.put(ctx, PREF_META, meta.toString())
+    }
+
+    /**
+     * Forgets which keys this phone last saw in [id]'s pool. Providers calls it when keys are put in place of ones that
+     * couldn't be unlocked, so the old ones aren't later read as removed here (and so removed on the other device).
+     * Forgetting can only make keys be counted as added again, never removed.
+     */
+    @Synchronized fun forgetSeen(ctx: Context, id: String) {
+        val meta = json(ctx, PREF_META)
+        val m = meta.optJSONObject(id) ?: return
+        if ((m.optJSONArray("seen")?.length() ?: 0) == 0) return
+        meta.put(id, m.put("seen", org.json.JSONArray()))
+        Secrets.put(ctx, PREF_META, meta.toString())
     }
 
     /** Sharing is off here: the other device's keys wait, unused, until it's turned on. */
     @Synchronized private fun stash(ctx: Context, id: String, rec: JSONObject) {
         val inbox = json(ctx, PREF_INBOX)
         inbox.put(id, inbox.optJSONObject(id)?.let { merge(it, rec) } ?: rec)
-        Store.putString(ctx, PREF_INBOX, inbox.toString())
+        Secrets.put(ctx, PREF_INBOX, inbox.toString())
     }
 }
