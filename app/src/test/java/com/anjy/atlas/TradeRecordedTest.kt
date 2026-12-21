@@ -66,7 +66,7 @@ class TradeRecordedTest {
         return when {
             x == null || y == null -> x == null && y == null
             x is Number && y is Number -> x.toDouble() == y.toDouble()
-            x is JSONObject && y is JSONObject -> (x.keySet() + y.keySet()).all { same(x.opt(it), y.opt(it)) }
+            x is JSONObject && y is JSONObject -> (x.keys().asSequence().toSet() + y.keys().asSequence().toSet()).all { k -> same(x.opt(k), y.opt(k)) }
             x is JSONArray && y is JSONArray -> x.length() == y.length() && (0 until x.length()).all { same(x.opt(it), y.opt(it)) }
             else -> x == y
         }
