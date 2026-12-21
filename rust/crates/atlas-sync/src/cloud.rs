@@ -65,15 +65,35 @@ pub trait Cloud: Send + Sync {
 }
 
 /// The real cloud over HTTPS. `base` is `https://<project>.supabase.co/rest/v1/rpc` (a local stand-in in tests).
+///
+/// Timeouts are about *progress*, as the phone's `HttpURLConnection` timeouts are (P2-R6): a call fails when the
+/// cloud stays silent for the idle time (30 s for sync, 9 s for Device Link, a long poll's wait plus 9 s), never because
+/// a big send or a big page takes long while bytes keep moving. The connect timeout is the client's (15 s).
 pub struct HttpCloud {
     base: String,
     key: String,
+    idle: Duration,
 }
 
 impl HttpCloud {
-    /// A cloud at `base`, called with the project's publishable key.
+    /// Sync's idle time: `Sync.kt`'s `readTimeout`.
+    pub const SYNC_IDLE: Duration = Duration::from_secs(30);
+    /// Device Link's idle time for ordinary calls: `Link.kt`'s `readTimeout`.
+    pub const LINK_IDLE: Duration = Duration::from_secs(9);
+    /// The slowest upload still counted as progress: 8 KB/s (64 kbit/s, an EDGE uplink). reqwest can't time an
+    /// upload chunk by chunk without streaming the body, so the wait for the answer grows with the body instead.
+    pub const MIN_UPLOAD_BYTES_PER_SEC: u64 = 8 * 1024;
+    /// The largest answer read (a runaway server can't fill the phone's memory).
+    pub const MAX_ANSWER: usize = 256 * 1024 * 1024;
+
+    /// A sync cloud at `base`, called with the project's publishable key.
     pub fn new(base: &str, key: &str) -> Self {
-        HttpCloud { base: base.trim_end_matches('/').to_owned(), key: key.to_owned() }
+        HttpCloud::with_idle(base, key, HttpCloud::SYNC_IDLE)
+    }
+
+    /// The same with another idle time ([`HttpCloud::LINK_IDLE`] for Device Link).
+    pub fn with_idle(base: &str, key: &str, idle: Duration) -> Self {
+        HttpCloud { base: base.trim_end_matches('/').to_owned(), key: key.to_owned(), idle }
     }
 }
 
@@ -82,21 +102,21 @@ impl Cloud for HttpCloud {
         let url = format!("{}/{function}", self.base);
         let key = self.key.clone();
         let text = body.to_string();
-        // the phone's timeouts: 30 s to read an ordinary answer; a long poll gets its wait plus 9 s
-        let timeout = if wait.is_zero() { Duration::from_secs(30) } else { wait + Duration::from_secs(9) };
+        // a long poll may hold the answer for its wait, plus the phone's 9 s
+        let idle = if wait.is_zero() { self.idle } else { wait + Duration::from_secs(9) };
+        let upload = Duration::from_secs(text.len() as u64 / HttpCloud::MIN_UPLOAD_BYTES_PER_SEC);
         let out = rt::block_on(async move {
-            let client = http::client()?;
-            let sent = client
-                .post(url)
-                .header("apikey", key)
-                .header("Content-Type", "application/json")
-                .timeout(timeout)
-                .body(text)
-                .send()
-                .await;
-            let Ok(resp) = sent else { return Ok(Err(CloudError::Unreachable)) };
+            let req =
+                http::client()?.post(url).header("apikey", key).header("Content-Type", "application/json").body(text);
+            // until the answer's headers: the upload at the slowest rate still called progress, then one idle period
+            let Ok(resp) = http::send_idle(req, upload + idle, "sync").await else {
+                return Ok(Err(CloudError::Unreachable));
+            };
             let status = resp.status().as_u16();
-            let Ok(body) = resp.text().await else { return Ok(Err(CloudError::Unreachable)) };
+            // the body: the idle time per read, however long the whole answer takes
+            let Ok(body) = http::read_text_idle(resp, idle, HttpCloud::MAX_ANSWER, "sync").await else {
+                return Ok(Err(CloudError::Unreachable));
+            };
             if (200..300).contains(&status) {
                 Ok(Ok(body))
             } else {

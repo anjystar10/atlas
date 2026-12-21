@@ -238,6 +238,11 @@ test('AT-08: disconnected edits on both sides converge with newest-edit-wins + v
   assert.equal(store.db.state.tasks.find((x) => x.id === 't-new-phone')?.title, 'Offline phone task');
   assert.equal(finalPhone.state.memories.find((m) => m.id === 'm-new-pc')?.text, 'Offline PC memory');
 
+  // Both devices end with exactly the same memories and tasks (every field, not just the ones checked above).
+  const byId = (list) => Object.fromEntries((list || []).map((r) => [r.id, sync.canonical(r)]));
+  assert.deepEqual(byId(finalPhone.state.memories), byId(store.db.state.memories), 'memories converge');
+  assert.deepEqual(byId(finalPhone.state.tasks), byId(store.db.state.tasks), 'tasks converge');
+
   // Verify the Rust phone's legacy JSON mirror is valid and matches SQLite.
   const mirrored = JSON.parse(fs.readFileSync(mirrorPath, 'utf8'));
   assert.equal(mirrored.memories.find((m) => m.id === 'm-phone')?.text, 'Phone newer edit');

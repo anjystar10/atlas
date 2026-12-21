@@ -123,7 +123,8 @@ object Sync {
     fun setForeground(ctx: Context, on: Boolean) {
         val app = ctx.applicationContext
         main.removeCallbacksAndMessages(POLL)
-        if (!on) return
+        // Atlas is leaving the screen: the store writes atlas-state.json now rather than in two seconds
+        if (!on) { Thread({ RustStore.flush(app) }, "atlas-store-flush").start(); return }
         watchNetwork(app)
         val tick = object : Runnable {
             override fun run() {

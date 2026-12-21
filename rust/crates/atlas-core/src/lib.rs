@@ -19,7 +19,8 @@
 //! **The store** (phase 2, `store`): SQLite in WAL mode, one row per record instead of today's whole-file JSON rewrite,
 //! with a read-only import of the phone's JSON files and a JSON mirror for one release.
 //!
-//! Depends on no other Atlas crate.
+//! Depends on `atlas-rules` only (the store's import is verified with sync's own fingerprint, `atlas_rules::sync`:
+//! one implementation, as ARCHITECTURE D1 asks; `atlas-rules` depends on nothing, so there is no cycle).
 
 pub mod events;
 pub mod failure;
