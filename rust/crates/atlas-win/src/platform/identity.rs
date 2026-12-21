@@ -11,7 +11,7 @@
 //! | Install folder (per user, no admin) | `%LOCALAPPDATA%\Programs\Atlas` (NSIS) | `%LOCALAPPDATA%\AtlasNative` (Velopack) |
 //! | Start-menu entry | "Atlas" | "Atlas Native" |
 //! | Settings and data | `%APPDATA%\Atlas` | `%APPDATA%\Atlas Native` |
-//! | AppUserModelID (toasts, taskbar) | `com.anjy.atlas.desktop` | `com.anjy.atlas.native` |
+//! | AppUserModelID (toasts, taskbar) | `com.anjy.atlas.desktop` | `velopack.AtlasNative` (what the installer stamps on its shortcut) |
 //! | Start with Windows (`HKCU\…\Run` value) | `com.anjy.atlas.desktop` (Electron names it after the AUMID) | `Atlas Native` |
 //! | Single-instance lock | Electron's own lock | `\\.\pipe\com.anjy.atlas.native-<user>-<session>` |
 //! | Release assets (GitHub release `desktop`) | `Atlas-Setup.exe`, `latest.json` | `AtlasNative-*`, `latest-native-<os>.json` |
@@ -26,8 +26,11 @@ pub const PACKAGE_ID: &str = "AtlasNative";
 pub const DISPLAY_NAME: &str = "Atlas Native";
 
 /// The Windows AppUserModelID. Toasts are shown under it and clicks come back to it; the taskbar groups by it.
-/// Electron's is `com.anjy.atlas.desktop` (desktop/main.js), so the two never share notifications.
-pub const AUMID: &str = "com.anjy.atlas.native";
+/// Velopack's installer stamps `velopack.<package id>` on the Start-menu and desktop shortcuts it creates (vpk 1.2
+/// has no option to change it), so the running app uses the same one: a pinned shortcut and the running window are
+/// one taskbar button, and toasts carry the shortcut's name and icon. Electron's is `com.anjy.atlas.desktop`
+/// (desktop/main.js), so the two never share notifications.
+pub const AUMID: &str = "velopack.AtlasNative";
 
 /// The folder name for settings and data (`%APPDATA%\…` on Windows; `$XDG_CONFIG_HOME/…` on Linux uses
 /// [`LINUX_DIR`]).

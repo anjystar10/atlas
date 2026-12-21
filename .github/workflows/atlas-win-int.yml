@@ -110,7 +110,7 @@ jobs:
           cargo test -p atlas-win --lib --locked --no-run
       - name: vpk (Velopack's packer)
         run: |
-          dotnet tool install -g vpk
+          dotnet tool install -g vpk --version 1.2.161
           vpk -h | head -5
           vpk pack -h
       - name: Pack 0.0.1 and 0.0.2
@@ -178,7 +178,8 @@ jobs:
         run: |
           $u = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AtlasNative'
           Write-Host "UninstallString: $($u.UninstallString)"
-          $p = Start-Process "$env:LOCALAPPDATA\AtlasNative\Update.exe" -ArgumentList '--uninstall', '--silent' -PassThru
+          # the command Windows itself runs from Settings > Apps, made silent
+          $p = Start-Process cmd.exe -ArgumentList '/c', "$($u.UninstallString) --silent" -PassThru
           if (-not $p.WaitForExit(120000)) { throw 'uninstall did not finish' }
           Start-Sleep 5
           if (Test-Path "$env:LOCALAPPDATA\AtlasNative\current\atlas.exe") { throw 'still installed' }
@@ -211,7 +212,7 @@ jobs:
         run: cargo build -p atlas-win --locked
       - name: Pack, describe, sign, verify
         run: |
-          dotnet tool install -g vpk
+          dotnet tool install -g vpk --version 1.2.161
           mkdir -p "$RUNNER_TEMP/app" && cp target/debug/atlas "$RUNNER_TEMP/app/"
           bash crates/atlas-win/installer/pack-linux.sh 0.0.1 "$RUNNER_TEMP/app" "$RUNNER_TEMP/out"
           img="$(ls "$RUNNER_TEMP"/out/*.AppImage | head -1)"
@@ -257,7 +258,7 @@ jobs:
       - name: Pack
         shell: pwsh
         run: |
-          dotnet tool install -g vpk
+          dotnet tool install -g vpk --version 1.2.161
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\app" | Out-Null
           Copy-Item target\release\atlas.exe "$env:RUNNER_TEMP\app\"
           crates\atlas-win\installer\pack-windows.ps1 -Version $env:ATLAS_VERSION -AppDir "$env:RUNNER_TEMP\app" -Out "$env:RUNNER_TEMP\out"
@@ -283,7 +284,7 @@ jobs:
       - name: Build (release) and pack
         run: |
           cargo build -p atlas-win --release --locked
-          dotnet tool install -g vpk
+          dotnet tool install -g vpk --version 1.2.161
           mkdir -p "$RUNNER_TEMP/app" && cp target/release/atlas "$RUNNER_TEMP/app/"
           bash crates/atlas-win/installer/pack-linux.sh "$ATLAS_VERSION" "$RUNNER_TEMP/app" "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4

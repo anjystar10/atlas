@@ -117,7 +117,17 @@ pub fn parse_release(description: &[u8], prefix: &str) -> Result<Release, Refusa
     let bad = |why: &str| Refusal::BadDescription(why.to_owned());
     let text = std::str::from_utf8(description).map_err(|_| bad("not text"))?;
     let raw: Value = serde_json::from_str(text).map_err(|_| bad("not JSON"))?;
-    let l = atlas_rules::updates::parse_latest(&raw).ok_or_else(|| bad("no version or no https address"))?;
+    let url = raw.get("url").and_then(Value::as_str).unwrap_or_default().to_owned();
+    // The shared rule only reads https addresses. A test build's local feed (http://127.0.0.1:…, compiled in and
+    // never present in a release build) is shown to the rule as https; its real address is checked just below.
+    let mut for_rule = raw.clone();
+    if prefix.starts_with("http://127.0.0.1:")
+        && url.starts_with(prefix)
+        && let Some(o) = for_rule.as_object_mut()
+    {
+        o.insert("url".into(), Value::from("https://127.0.0.1/"));
+    }
+    let l = atlas_rules::updates::parse_latest(&for_rule).ok_or_else(|| bad("no version or no https address"))?;
     let s = |k: &str| l.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
     let version = s("version");
     // selfhost.js's okVersion: digits and dots only, so it can be part of a file name and compared safely
@@ -132,7 +142,6 @@ pub fn parse_release(description: &[u8], prefix: &str) -> Result<Release, Refusa
         // parse_latest empties a malformed hash; an empty one is a refusal here, never "skip the check"
         return Err(bad("no valid SHA-256"));
     }
-    let url = s("url");
     if !url.starts_with(prefix) {
         return Err(bad("the download isn't one of Atlas's own releases"));
     }
@@ -437,6 +446,29 @@ mod tests {
         for v in ["1", "1.2.3.4", "1.2.x", "1..2", "v1.2", "1.2.3-beta", "1.2.3/../x"] {
             assert!(ok(&url, 10, v).is_err(), "version {v} was accepted");
         }
+    }
+
+    #[test]
+    fn any_json_is_refused_without_panicking() {
+        for d in ["[]", "\"x\"", "1", "null", "{}", "{\"url\":5}", "[{\"version\":\"1.0\"}]"] {
+            assert!(parse_release(d.as_bytes(), "http://127.0.0.1:8765/").is_err(), "{d}");
+            assert!(parse_release(d.as_bytes(), identity::RELEASE_PREFIX).is_err(), "{d}");
+        }
+    }
+
+    #[test]
+    fn only_a_test_builds_local_feed_may_be_plain_http() {
+        let d = |url: &str| format!(r#"{{"version":"1.0.0","url":"{url}","sha256":"{SHA}","size":5}}"#);
+        let local = "http://127.0.0.1:8765/";
+        assert!(parse_release(d("http://127.0.0.1:8765/AtlasNative-1.0.0-full.nupkg").as_bytes(), local).is_ok());
+        // with the release prefix (every real build), plain http is refused whatever the host
+        for url in
+            ["http://127.0.0.1:8765/x.nupkg", "http://github.com/anjystar10/atlas/releases/download/desktop/x.nupkg"]
+        {
+            assert!(parse_release(d(url).as_bytes(), identity::RELEASE_PREFIX).is_err(), "{url}");
+        }
+        // and a local prefix doesn't open other http hosts
+        assert!(parse_release(d("http://127.0.0.2:8765/x.nupkg").as_bytes(), local).is_err());
     }
 
     #[test]

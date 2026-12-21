@@ -10,5 +10,5 @@ here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 vpk pack --packId AtlasNative --packVersion "$version" --packDir "$app" --mainExe atlas \
   --packTitle 'Atlas Native' --packAuthors 'King Anjy' --icon "$here/../ui/images/icon.png" \
-  --channel linux --outputDir "$out"
+  --channel linux --runtime linux-x64 --outputDir "$out"
 ls -l "$out"

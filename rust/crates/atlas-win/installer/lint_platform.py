@@ -1,7 +1,8 @@
-"""Fails on any clippy finding in atlas-win/src/platform/ (R10's files) and on any compile error anywhere.
+"""Fails on any clippy finding in atlas-win/src/platform/ (R10's files) and on any compile error (E0xxx) anywhere.
 
-Reads `cargo clippy --message-format=json` from stdin. Warnings in the shell's or the screens' files are their
-owners' to fix and are only counted, so this job says exactly whether R10's own code is clean.
+Reads `cargo clippy --message-format=json` from stdin. Lint findings in the shell's or the screens' files (warnings,
+and deny-level lints such as `todo`) are their owners' to fix and are only counted, so this job says exactly whether
+R10's own code is clean.
 """
 import json
 import sys
@@ -22,7 +23,8 @@ for line in sys.stdin:
     if any("src/platform/" in f for f in files):
         mine += 1
         print(msg.get("rendered", ""), end="")
-    elif level == "error" and not msg.get("message", "").startswith("aborting"):
+    elif level == "error" and (msg.get("code") or {}).get("code", "").startswith("E"):
+        # a real compile error (E0xxx): the crate didn't build, so R10's code wasn't fully checked either
         errors += 1
         print(msg.get("rendered", ""), end="")
     else:

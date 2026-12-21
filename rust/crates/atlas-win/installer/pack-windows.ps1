@@ -22,6 +22,7 @@ vpk pack `
   --packAuthors 'King Anjy' `
   --icon $icon `
   --channel win `
+  --runtime win-x64 `
   --outputDir $Out
 if ($LASTEXITCODE -ne 0) { throw "vpk pack failed ($LASTEXITCODE)" }
 Get-ChildItem $Out | Format-Table Name, Length
