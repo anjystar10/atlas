@@ -17,7 +17,7 @@
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, Once, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use tracing::field::{Field, Visit};
 use tracing::subscriber::Interest;
@@ -35,22 +35,20 @@ pub trait Sink: Send + Sync + 'static {
 static SINK: RwLock<Option<Arc<dyn Sink>>> = RwLock::new(None);
 /// The most verbose level written: 1 = error … 5 = trace.
 static MAX: AtomicU8 = AtomicU8::new(3);
-static INSTALL: Once = Once::new();
+static INSTALLED: OnceLock<bool> = OnceLock::new();
 
 /// Sends every `tracing` event at `max` or above to `sink`, scrubbed. The first call installs the process's
-/// subscriber; later calls replace the sink and the level. Returns false if another subscriber was installed by
-/// someone else first (then nothing from this module is written).
+/// subscriber; later calls replace the sink and the level. Returns the first install's result (false if another
+/// subscriber was installed by someone else first, so nothing from this module is written — P2-R5).
 pub fn init(sink: Arc<dyn Sink>, max: Level) -> bool {
     if let Ok(mut s) = SINK.write() {
         *s = Some(sink);
     }
     MAX.store(rank(max), Ordering::Relaxed);
-    let mut installed = true;
-    INSTALL.call_once(|| {
+    *INSTALLED.get_or_init(|| {
         let subscriber = tracing_subscriber::registry().with(Scrubbed);
-        installed = tracing::subscriber::set_global_default(subscriber).is_ok();
-    });
-    installed
+        tracing::subscriber::set_global_default(subscriber).is_ok()
+    })
 }
 
 /// Changes the most verbose level written (Settings' "detailed logs", a debug build).
@@ -185,5 +183,9 @@ mod tests {
         assert_eq!(mine.len(), 1, "{lines:?}");
         assert_eq!(mine[0], "WARN atlas::test: provider said: bad key [key] for gemini status=401 key=[redacted]");
         assert!(!lines.iter().any(|l| l.contains("CANARY") || l.contains("ECHOED")));
+        // P2-R5: repeated init calls always return the first install's result
+        let first = init(sink.clone(), Level::DEBUG);
+        let second = init(sink, Level::DEBUG);
+        assert_eq!(first, second);
     }
 }

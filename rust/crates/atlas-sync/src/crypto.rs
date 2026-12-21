@@ -12,10 +12,10 @@
 //! | text inside | the record's JSON as UTF-8 |
 //!
 //! AES-GCM is *authenticated*: a payload made with another code, or changed by one bit, fails to open instead of
-//! opening as garbage. [`decrypt`] may fail on any input, never panic (fuzzed by the property tests below).
+//! opening as garbage. [`LinkKey::decrypt`] may fail on any input, never panic (fuzzed by the property tests below).
 //!
 //! The key exists only while a call runs: [`LinkKey`] holds it in ring's key type and the code in a
-//! [`Secret`](atlas_core::Secret); neither prints.
+//! [`Secret`]; neither prints.
 
 use atlas_core::Secret;
 use base64::Engine as _;
