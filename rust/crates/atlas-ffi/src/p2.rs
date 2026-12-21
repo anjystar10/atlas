@@ -261,15 +261,14 @@ pub trait SyncHost: Send + Sync {
     fn drop_gone(&self, keys: Vec<String>);
 }
 
-/// What one sync needs besides the records.
+/// What one sync needs besides the records and the link code (which is its own argument, never in a record: a record
+/// prints all its fields in Rust's `Debug` and Kotlin's `toString()`; P2-R14).
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SyncConfig {
     /// The cloud's RPC address (`https://<project>.supabase.co/rest/v1/rpc`).
     pub base_url: String,
     /// The project's publishable key.
     pub api_key: String,
-    /// The link code (normalized).
-    pub code: String,
     /// This device's id.
     pub me: String,
     /// Where `sync-state.json` is.
@@ -368,14 +367,14 @@ fn count(n: usize) -> u32 {
 /// client, `sync-state.json` in the format the Kotlin path reads. Blocks the calling thread (a background one) until
 /// done; never panics on the cloud's or the phone's data.
 #[uniffi::export]
-pub fn sync_run_once(host: Arc<dyn SyncHost>, config: SyncConfig) -> SyncOutcome {
+pub fn sync_run_once(host: Arc<dyn SyncHost>, code: String, config: SyncConfig) -> SyncOutcome {
     let cloud = atlas_sync::cloud::HttpCloud::new(&config.base_url, &config.api_key);
     let mut presence = serde_json::Map::new();
     presence.insert("platform".into(), json!(config.platform));
     presence.insert("name".into(), json!(config.name));
     presence.insert("app".into(), json!(config.app));
     let cfg = atlas_sync::engine::RunConfig {
-        code: Secret::from(config.code),
+        code: Secret::from(code),
         me: config.me,
         state_path: PathBuf::from(config.state_path),
         presence,
@@ -470,6 +469,11 @@ impl LinkRelay {
     /// Messages for this device since the last pull (decrypted, accepted, never twice), as JSON texts.
     pub fn pull(&self, wait_ms: i64) -> Result<Vec<String>, StoreError> {
         Ok(self.client.pull(wait_ms).map_err(|e| link_failed(&e))?.into_iter().map(|m| m.to_string()).collect())
+    }
+
+    /// How far this client has read in the relay (-1: not started), for the Kotlin calls to carry on from.
+    pub fn cursor(&self) -> i64 {
+        self.client.cursor()
     }
 
     /// Sends one message of kind `k` to `to` with `fields_json`; returns the message as sent (JSON text).

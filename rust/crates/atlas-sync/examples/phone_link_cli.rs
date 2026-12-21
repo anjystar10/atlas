@@ -24,6 +24,7 @@ fn run(link: &LinkClient, cmd: &Value) -> Result<Value, Failure> {
                 .collect(),
         ),
         "pull" => Value::Array(link.pull(int("wait"))?),
+        "cursor" => json!(link.cursor()),
         "send" => link.send(&text("to"), &text("k"), fields("fields"))?,
         "framePut" => link.frame_put(int("seq"), &cmd["frame"]).map(|()| Value::Null)?,
         "frameGet" => link
