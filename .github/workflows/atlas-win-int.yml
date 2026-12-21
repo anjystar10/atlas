@@ -1,0 +1,64 @@
+# Atlas Native's desktop integrations (board item R10, docs/rewrite/p7-int.md): the platform code in
+# rust/crates/atlas-win/src/platform/ on Linux and Windows, and the installer. Publishes nothing: no releases, no
+# pushes; read-only token. (Publishing the native app is the main session's call, at release time.)
+name: Desktop integrations
+
+on:
+  push:
+    branches: ['rewrite-p7-int', 'rewrite-p7', 'main']
+    paths:
+      - 'rust/crates/atlas-win/**'
+      - 'rust/Cargo.lock'
+      - 'rust/rust-toolchain.toml'
+      - '.github/workflows/atlas-win-int.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atlas-win-int-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+defaults:
+  run:
+    working-directory: rust
+    shell: bash
+
+jobs:
+  platform:
+    name: platform (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -c rustfmt -c clippy
+      - name: Linux libraries (Skia's fonts) and a desktop to test on (Xvfb, a D-Bus session, a notification service)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
+            xvfb xauth dbus-x11 dunst
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: atlas-win-int
+          cache-on-failure: true
+      - name: rustfmt (R10's files)
+        run: rustfmt --check --edition 2024 crates/atlas-win/src/platform/*.rs
+      - name: clippy (findings in src/platform/ fail; others' files are only counted)
+        run: |
+          cargo clippy -p atlas-win --all-targets --locked --message-format=json -- -W clippy::pedantic \
+            | "$(command -v python3 || command -v python)" crates/atlas-win/installer/lint_platform.py
+      - name: Unit tests (src/platform/)
+        run: cargo test -p atlas-win --lib --locked platform::

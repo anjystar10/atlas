@@ -45,6 +45,41 @@ x11rb = { version = "0.13", default-features = false }
 [target.'cfg(windows)'.dependencies]
 global-hotkey = "0.11"
 
+# ---- R10 (desktop integrations, src/platform/; docs/rewrite/p7-int.md). Own tables, so the shell's lines above stay
+# untouched; Cargo merges them with the ones above for the same target.
+[target.'cfg(target_os = "windows")'.dependencies]
+# UI Automation, SendInput, the single-instance pipe, toasts (WinRT): the same windows crate version Slint's
+# dependencies already bring, so nothing is compiled twice
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Data_Xml_Dom", "Foundation", "UI_Notifications"] }
+# start with Windows (HKCU\…\Run) and the toast registration, through the registry API (no reg.exe)
+windows-registry = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# clicks and keys on X11 (the XTEST extension), on the hotkey's x11rb
+x11rb = { version = "0.13", default-features = false, features = ["xtest"] }
+# notifications over D-Bus: the zbus the tray (ksni) already brings, blocking API, its async-io reactor (no tokio)
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+[dependencies.atlas-rules]
+# the updater reads release descriptions with the same rules both apps use (updates::parse_latest, is_newer)
+workspace = true
+
+[dependencies.ureq]
+# the updater's HTTPS: rustls with ring (ARCHITECTURE §2.2) and the OS's certificate store; wave 2 can move it onto
+# atlas-core's one HTTP client (the Fetch trait in src/platform/update.rs)
+version = "3.6"
+default-features = false
+features = ["rustls-no-provider", "platform-verifier"]
+
+[dependencies.rustls]
+version = "0.23"
+default-features = false
+features = ["ring", "std", "tls12"]
+
+[dependencies.ring]
+# update signatures (RSA / ECDSA P-256 / Ed25519) and SHA-256
+version = "0.17"
+
 [build-dependencies]
 slint-build = "=1.19.1"
 

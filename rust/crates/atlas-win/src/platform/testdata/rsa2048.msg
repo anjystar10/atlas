@@ -1,0 +1,1 @@
+{"version":"0.13.0","url":"https://github.com/anjystar10/atlas/releases/download/desktop/AtlasNative-0.13.0-full.nupkg","sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","size":1234}

@@ -47,10 +47,13 @@ mod imp {
         };
         let key = HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
         if let Err(e) = manager.register(key) {
-            // usually another app already owns Ctrl+Shift+Space (the Electron Atlas, while both are installed)
+            // usually another app already owns Ctrl+Shift+Space: while both are installed, the Electron Atlas
+            // (whichever of the two starts first gets it; see identity.rs)
             return (
                 Guard { _manager: None },
-                Status::Missing(format!("Ctrl+Shift+Space is taken by another app ({e})")),
+                Status::Missing(format!(
+                    "Ctrl+Shift+Space is taken by another app (the Electron Atlas, if it's running) ({e})"
+                )),
             );
         }
         let id = key.id();
@@ -154,5 +157,29 @@ mod imp {
 
     pub fn register(_on_press: impl Fn() + Send + Sync + 'static) -> (Guard, Status) {
         (Guard {}, Status::Missing("No global hotkey on this system yet".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The X11 grab, pressed through XTEST (our own screen control): needs an X server with XTEST (CI: Xvfb).
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    #[ignore = "needs an X server; CI runs it under Xvfb"]
+    fn the_x11_hotkey_fires_on_ctrl_shift_space_and_nothing_else() {
+        use std::time::Duration;
+
+        use super::super::screen::{Action, Screen};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (_guard, status) = super::register(move || {
+            let _ = tx.send(());
+        });
+        assert!(matches!(status, super::Status::Active(_)), "{status:?}");
+        let screen = Screen::default();
+        screen.act(&Action::Keys("ctrl+space".into())).unwrap();
+        screen.act(&Action::Keys("shift+space".into())).unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(800)).is_err(), "fired without all of Ctrl+Shift+Space");
+        screen.act(&Action::Keys("ctrl+shift+space".into())).unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(()));
     }
 }

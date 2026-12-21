@@ -35,12 +35,9 @@ pub mod shell;
 pub mod shots;
 pub mod theme;
 
-/// The operating system's side: the global hotkey and starting with the system. (Phase 7 seeds it; the desktop
-/// integrations item R10 takes it over: toasts, UI Automation, the installer.)
-pub mod platform {
-    pub mod hotkey;
-    pub mod system;
-}
+/// The operating system's side: hotkey, start with the system, one copy at a time, notifications, the installer
+/// and updater, screen control. Owned by the desktop-integrations item R10 (src/platform/mod.rs).
+pub mod platform;
 
 /// The screens that have a Rust file (`src/screens/*.rs`), found by the build script.
 #[allow(missing_docs)]
