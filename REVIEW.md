@@ -221,7 +221,7 @@ over.
 - Fix: before a re-import while `mirror_dirty` is 1, write the store's current document aside
   (`atlas-state.store-<ms>.json`, as `copy_aside` does for unreadable files) and log/count it, so nothing is lost
   without a trace.
-- Status: open.
+- Status: **fixed in `7e06d14`**: with unmirrored edits, the store's document is written to `atlas-state.store-<ms>.json` before a re-import, and nothing is imported if that copy can't be made. The test checks the store-only edit is in it.
 
 ### Pass 4 (`5883b0d`: sync and Device Link in Rust on the phone)
 
@@ -243,7 +243,7 @@ findings. P2-R12 is still open.
   because `seen` isn't shared.
 - Fix: make `relay()` `@Synchronized` (or lock around check and create); choose the pull path once per code and process,
   or pass the cursor and `seen` ids across on a handover.
-- Status: open.
+- Status: **fixed in `3e3dea6`** (read): `LinkPath` checks and makes the client in one locked step, once per code; when Rust can't go on, Kotlin continues from the Rust client's cursor and keeps the path, so nothing is skipped or repeated.
 
 ### P2-R14 (low): `SyncConfig` derives `Debug` over the link code
 
@@ -251,7 +251,7 @@ findings. P2-R12 is still open.
   `{:?}` prints the code (ARCHITECTURE §2.5: secrets are a type). Nothing logs it today, and the scrubber masks `ATLS-…`
   as a second line. Kotlin's generated data class prints it in `toString()` too.
 - Fix: drop the derive or write `Debug` by hand with `code: [redacted]`; or pass `code` as its own argument.
-- Status: open.
+- Status: **fixed in `3e3dea6`**: the code is its own argument, no longer in the printable record.
 
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
 
@@ -786,7 +786,7 @@ record is built after the run and compared on a daemon thread at minimum priorit
   That's unlikely today, but the doc promises "the shadow can't break trading", and this is the one place it could.
 - Fix: pass it lazily, `RustTrade.leg(a, { b.shadowCache() }, keys = true)`, and call the lambda inside `quietly`
   only when a session is recording.
-- Status: open.
+- Status: **fixed in `b333102`**: the cache is a lambda called inside `quietly`, only while recording; `verdict` and `note` build their copies inside the guard too.
 
 
 ## p7: native desktop app (`rewrite-p7`)
