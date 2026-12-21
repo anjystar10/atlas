@@ -30,6 +30,10 @@ path = "src/main.rs"
 #   (pinned with =, because "unstable" means its API may change in any Slint release)
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "accessibility", "system-tray", "unstable-winit-030"] }
 serde_json.workspace = true
+# the HUD's date and time line, in your own time zone (the OS's tz database; bundled on Windows)
+jiff.workspace = true
+# the screenshot suite writes PNGs (already in the dependency tree through Slint's image loading)
+png = "0.18"
 
 # The global hotkey on Linux: our own X11 key grab, woken only by the X server (the global-hotkey crate polls every
 # 50 ms on X11, which would break "0 % CPU when hidden"). x11rb speaks the X protocol in Rust, no libX11 needed.

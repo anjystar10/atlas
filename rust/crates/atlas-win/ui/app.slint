@@ -66,6 +66,7 @@ export component AppWindow inherits Window {
     preferred-height: 820px;
     min-width: 760px;
     min-height: 560px;
+    no-frame: frameless;
     background: hud ? Hud.bg : Theme.bg;
     default-font-family: Theme.sans;
     default-font-size: Theme.t-body;
@@ -110,7 +111,7 @@ export component AppWindow inherits Window {
     property <bool> orb-visible: hud || Shell.page == "chat";
     property <duration> tick: hud ? 33ms : 66ms;
     property <float> core-spin: state == "thinking" ? 0.9 : state == "working" ? 0.6 : state == "speaking" ? 0.4 : state == "listening" ? 0.35 : 0.18;
-    out property <float> core-t: 0;
+    in-out property <float> core-t: 0;
     frame-timer := Timer {
         interval: root.tick;
         running: Motion.live && !Motion.reduce && !root.minimized && root.orb-visible;

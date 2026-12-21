@@ -15,7 +15,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::services::{
-    Bot, Bots, Chat, Commands, Event, Hub, Job, Link, Log, LogEntry, Message, Services, TermKind, TermOut, Voice,
+    Bot, Bots, Chat, Commands, Device, Event, Hub, Inbox, Job, Link, Log, LogEntry, Mail, Message, Position, Project,
+    Projects, Services, TermKind, TermOut, Trade, Voice,
 };
 
 /// A bot job as the mock keeps it (the real one lives in `atlas-agents`).
@@ -125,7 +126,11 @@ impl MockAtlas {
             Vec::new()
         } else {
             vec![
-                LogEntry { title: "Call mum".into(), meta: "Tomorrow 18:00 · from your phone".into(), tag: "alarm".into() },
+                LogEntry {
+                    title: "Call mum".into(),
+                    meta: "Tomorrow 18:00 · from your phone".into(),
+                    tag: "alarm".into(),
+                },
                 LogEntry {
                     title: "Locker code is on the fridge".into(),
                     meta: "Memory · Saturday".into(),
@@ -162,6 +167,9 @@ impl MockAtlas {
             link: self.clone(),
             log: self.clone(),
             commands: self.clone(),
+            trade: self.clone(),
+            projects: self.clone(),
+            mail: self.clone(),
         }
     }
 
@@ -275,10 +283,7 @@ impl Bots for MockAtlas {
                     title: j.goal.to_uppercase(),
                     step: j.step.clone(),
                     lit,
-                    counts: vec![
-                        format!("{}/{} STEPS", j.plan_done, j.plan_len),
-                        format!("{} SOURCES", j.sources),
-                    ],
+                    counts: vec![format!("{}/{} STEPS", j.plan_done, j.plan_len), format!("{} SOURCES", j.sources)],
                     waiting,
                     approval: waiting,
                     question: String::new(),
@@ -351,10 +356,6 @@ impl Bots for MockAtlas {
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
-
-    fn stop_trading(&self) {
-        self.hub.emit(Event::Notice("Trading is stopped (mock: no trades exist here)".into()));
-    }
 }
 
 impl Voice for MockAtlas {
@@ -424,6 +425,59 @@ impl Link for MockAtlas {
     fn online(&self) -> bool {
         self.lock().online
     }
+
+    fn devices(&self) -> Vec<Device> {
+        vec![Device { name: "Your phone".into(), note: "Not linked yet".into(), online: false }]
+    }
+
+    fn start_link(&self) {
+        self.hub.emit(Event::Notice("Linking comes with the next wave (mock)".into()));
+    }
+}
+
+impl Trade for MockAtlas {
+    fn mode(&self) -> String {
+        "DEMO".into()
+    }
+
+    fn account(&self) -> String {
+        "Bybit demo · $10,000 (stand-in)".into()
+    }
+
+    fn positions(&self) -> Vec<Position> {
+        vec![
+            Position { symbol: "BTCUSDT".into(), side: "Long 0.05 BTC".into(), pnl: "+$12.40".into(), up: true },
+            Position { symbol: "ETHUSDT".into(), side: "Short 0.8 ETH".into(), pnl: "−$3.10".into(), up: false },
+        ]
+    }
+
+    fn rules(&self) -> String {
+        "Demo only. Max loss today $50 · 2 trades left · LIVE always asks you first.".into()
+    }
+
+    fn stop_all(&self) {
+        self.hub.emit(Event::Notice("Trading is stopped (mock: no real trades exist here)".into()));
+    }
+}
+
+impl Projects for MockAtlas {
+    fn projects(&self) -> Vec<Project> {
+        vec![Project { name: "atlas".into(), note: "~/code/atlas · Developer Bot".into(), state: "Idle".into() }]
+    }
+
+    fn add(&self) {
+        self.hub.emit(Event::Notice("Adding projects comes with the next wave (mock)".into()));
+    }
+}
+
+impl Mail for MockAtlas {
+    fn inboxes(&self) -> Vec<Inbox> {
+        Vec::new()
+    }
+
+    fn add(&self) {
+        self.hub.emit(Event::Notice("Adding an inbox comes with the next wave (mock)".into()));
+    }
 }
 
 impl Log for MockAtlas {
@@ -436,7 +490,9 @@ impl Log for MockAtlas {
         if text.is_empty() {
             return;
         }
-        self.lock().log.insert(0, LogEntry { title: text.into(), meta: "Memory · just now".into(), tag: "memory".into() });
+        self.lock()
+            .log
+            .insert(0, LogEntry { title: text.into(), meta: "Memory · just now".into(), tag: "memory".into() });
         self.hub.emit(Event::Log);
     }
 }

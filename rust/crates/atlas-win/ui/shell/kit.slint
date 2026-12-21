@@ -17,7 +17,9 @@ export component Page inherits Flickable {
         x: max(40px, (root.width - 780px) / 2);
         y: root.top-pad;
         width: min(780px, root.width - 80px);
+        height: self.preferred-height;
         spacing: 0px;
+        alignment: start;
         @children
     }
 }
