@@ -1,10 +1,33 @@
 //! # atlas-brain
 //!
-//! Thinking. Phase 3.
+//! Thinking. Phase 3 of the Atlas Rust rewrite.
 //!
-//! - **Providers**: Gemini (first), OpenAI, Anthropic, Groq, OpenRouter, and local servers (Ollama / LM Studio on the
-//!   PC, the on-device model on the phone through `atlas-engines`), each a small adapter over one streaming HTTP client.
-//! - **KeyRouter**: the key pool. A refused key, a 429 or a 5xx (529 included) moves to the next key or service with
-//!   the same rule on both devices (today's `KeyRouter.kt` and `brain.js` drift on this: the rewrite ends that).
-//! - **Streaming**: server-sent events parsed incrementally (fuzzed), cancellable at any point.
-//! - **Tools**: one registry of tool definitions; which side runs a tool is a property of the tool, not a copy.
+//! - [`catalog`]: the 15 built-in AI providers in exact fallback order, key-shape guessing, and custom services.
+//! - [`pool`]: the key pool (`KeyEntry`, `Pool`), retry/cooldown/daily-quota rules, and `KeyRouter` (`route`).
+//! - [`sse`]: incremental, bounded, fuzzed Server-Sent Events parser.
+//! - [`tools`]: provider-neutral tool registry with `Read`/`Write` access marking.
+//! - [`gemini`], [`openai`], [`anthropic`]: wire-format request builders, response parsers, and error explainers.
+//! - [`http`]: pooled HTTP transport with per-read idle timeouts (`P2-R1`), bounded scrubbed error bodies (`P2-R2`),
+//!   and abort-on-drop cancellation (`P2-R4`).
+//! - [`session`]: unified multi-turn `Session`, stateless `call_turn`, and SSE stream accumulators.
+//! - [`types`]: shared `Turn`, `ToolCall`, `Media`, and per-provider Kotlin [`FallbackTracker`].
+//!
+//! The phone's local model (`llama.cpp`) stays in Kotlin/C++ for this wave; engines are a later phase.
+
+pub mod anthropic;
+pub mod catalog;
+pub mod gemini;
+pub mod http;
+pub mod openai;
+pub mod pool;
+pub mod session;
+pub mod sse;
+pub mod tools;
+pub mod types;
+
+pub use catalog::{Provider, Style};
+pub use pool::{CallFailure, Cause, KeyEntry, Pool, RouterError};
+pub use session::{Session, SessionConfig, StreamAccumulator, StreamChunk, TurnRequest};
+pub use sse::{SseError, SseEvent, SseParser};
+pub use tools::{ToolAccess, ToolDef, ToolRegistry};
+pub use types::{FallbackTracker, Media, ToolCall, Turn};

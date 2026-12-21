@@ -104,7 +104,10 @@ object Providers {
      * Which service a pasted key belongs to, from its shape. Only prefixes that belong to one service are used;
      * many services' keys have no telling shape (or look like OpenAI's), so those need choosing by hand.
      */
-    fun guess(key: String): String? {
+    fun guess(key: String): String? =
+        RustBrain.guessProvider(key) { guessKt(key) }
+
+    internal fun guessKt(key: String): String? {
         val k = key.trim()
         return when {
             k.startsWith("AIza") -> "gemini"
@@ -121,8 +124,11 @@ object Providers {
      * Where a pasted key goes: the service its shape names, unless it only looks like an OpenAI key (many services
      * use "sk-…") while the user is on another OpenAI-style service's page, or has no telling shape at all.
      */
-    fun keyTarget(key: String, shownId: String): String {
-        val g = guess(key) ?: return shownId
+    fun keyTarget(key: String, shownId: String): String =
+        RustBrain.keyTarget(all, key, shownId) { keyTargetKt(key, shownId) }
+
+    internal fun keyTargetKt(key: String, shownId: String): String {
+        val g = guessKt(key) ?: return shownId
         val shown = byId(shownId)
         return if (g == "openai" && shown != null && shown.id != "openai" && shown.style == "openai") shownId else g
     }
@@ -266,7 +272,10 @@ object Providers {
     private fun params(f: JSONObject): JSONObject =
         f.optJSONObject("parameters") ?: JSONObject().put("type", "object").put("properties", JSONObject())
 
-    fun openAiTools(decl: JSONArray): JSONArray = JSONArray().apply {
+    fun openAiTools(decl: JSONArray): JSONArray =
+        RustBrain.openAiTools(decl) { openAiToolsKt(decl) }
+
+    internal fun openAiToolsKt(decl: JSONArray): JSONArray = JSONArray().apply {
         for (i in 0 until decl.length()) {
             val f = decl.getJSONObject(i)
             put(JSONObject().put("type", "function").put("function",
@@ -274,7 +283,10 @@ object Providers {
         }
     }
 
-    fun anthropicTools(decl: JSONArray): JSONArray = JSONArray().apply {
+    fun anthropicTools(decl: JSONArray): JSONArray =
+        RustBrain.anthropicTools(decl) { anthropicToolsKt(decl) }
+
+    internal fun anthropicToolsKt(decl: JSONArray): JSONArray = JSONArray().apply {
         for (i in 0 until decl.length()) {
             val f = decl.getJSONObject(i)
             put(JSONObject().put("name", f.getString("name")).put("description", f.getString("description")).put("input_schema", params(f)))
@@ -309,14 +321,20 @@ object Providers {
      * Read as the HTTP error it stands for (a passing 502 when it doesn't say), so it's retried or moved on from,
      * rather than shown as "an empty answer".
      */
-    fun bodyError(service: String, r: JSONObject): Gemini.Failure? {
+    fun bodyError(service: String, r: JSONObject): Gemini.Failure? =
+        RustBrain.openAiBodyError(service, r) { bodyErrorKt(service, r) }
+
+    internal fun bodyErrorKt(service: String, r: JSONObject): Gemini.Failure? {
         val e = r.optJSONObject("error") ?: r.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("error") ?: return null
         val code = e.optInt("code", 0).takeIf { it in 400..599 } ?: 502
         val body = JSONObject().put("error", e).toString()
-        return Gemini.Failure(explain(service, code, body), code = code, retryAfterMs = KeyRouter.retryHint(body, null))
+        return Gemini.Failure(explainKt(service, code, body), code = code, retryAfterMs = KeyRouter.retryHintKt(body, null))
     }
 
-    fun explain(service: String, code: Int, body: String): String {
+    fun explain(service: String, code: Int, body: String): String =
+        RustBrain.providerExplain(service, code, body) { explainKt(service, code, body) }
+
+    internal fun explainKt(service: String, code: Int, body: String): String {
         val msg = try {
             val o = JSONObject(body)
             o.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } ?: o.optString("message")
@@ -405,17 +423,33 @@ object Providers {
             }
         }
         override fun call(system: String): Gemini.Turn {
+            val t = RustBrain.callTurn(
+                style = "openai",
+                providerId = p.id,
+                serviceName = p.name,
+                apiKey = key,
+                model = model,
+                baseUrl = base,
+                system = system,
+                messages = messages,
+                tools = tools,
+            ) { callKt(system) }
+            messages.add(t.content)
+            return t
+        }
+
+        internal fun callKt(system: String): Gemini.Turn {
             if (base.isEmpty()) throw Gemini.Failure("Set the address of your service in Me.")
             if (model.isBlank()) throw Gemini.Failure("Choose a model for ${p.name} in Me.")
             val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", system))
-            trimToolScreens(messages).forEach { msgs.put(it) }
-            val body = JSONObject().put("model", model).put("messages", msgs).put("tools", openAiTools(tools))
+            trimToolScreensKt(messages).forEach { msgs.put(it) }
+            val body = JSONObject().put("model", model).put("messages", msgs).put("tools", openAiToolsKt(tools))
             // OpenAI's GPT-6 models only call functions in this API with reasoning off (their docs)
             if (p.id == "openai" && model.startsWith("gpt-6")) body.put("reasoning_effort", "none")
             val headers = mutableMapOf("Authorization" to "Bearer $key")
             if (p.id == "openrouter") { headers["HTTP-Referer"] = "https://github.com/anjystar10/atlas"; headers["X-Title"] = "Atlas" }
             val r = post("$base/chat/completions", headers, body, p.name)
-            bodyError(p.name, r)?.let { throw it }
+            bodyErrorKt(p.name, r)?.let { throw it }
             val choice = r.optJSONArray("choices")?.optJSONObject(0) ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val m = choice.optJSONObject("message") ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val text = if (m.isNull("content")) "" else m.optString("content", "")
@@ -430,7 +464,6 @@ object Providers {
             // keep the assistant turn as sent, minus fields some services refuse to get back
             val keep = JSONObject().put("role", "assistant").put("content", if (text.isEmpty() && calls.isNotEmpty()) JSONObject.NULL else text)
             m.optJSONArray("tool_calls")?.let { keep.put("tool_calls", it) }
-            messages.add(keep)
             if (calls.isEmpty() && text.isBlank()) throw Gemini.Failure("${p.name} sent back an empty answer (${choice.optString("finish_reason")}).")
             return Gemini.Turn(keep, text.trim(), calls, choice.optString("finish_reason"))
         }
@@ -456,9 +489,25 @@ object Providers {
             while (isNotEmpty() && first().optString("role") != "user") removeAt(0)
         }
         override fun call(system: String): Gemini.Turn {
-            val msgs = JSONArray(); trimToolScreens(messages).forEach { msgs.put(it) }
+            val t = RustBrain.callTurn(
+                style = "anthropic",
+                providerId = "anthropic",
+                serviceName = "Claude",
+                apiKey = key,
+                model = model,
+                baseUrl = base,
+                system = system,
+                messages = messages,
+                tools = tools,
+            ) { callKt(system) }
+            messages.add(t.content)
+            return t
+        }
+
+        internal fun callKt(system: String): Gemini.Turn {
+            val msgs = JSONArray(); trimToolScreensKt(messages).forEach { msgs.put(it) }
             val body = JSONObject().put("model", model).put("max_tokens", 4096).put("system", system)
-                .put("messages", msgs).put("tools", anthropicTools(tools))
+                .put("messages", msgs).put("tools", anthropicToolsKt(tools))
             val r = post("$base/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"), body, "Claude")
             val content = r.optJSONArray("content") ?: JSONArray()
             val text = StringBuilder(); val calls = mutableListOf<Gemini.Call>()
@@ -469,9 +518,9 @@ object Providers {
                     "tool_use" -> calls.add(Gemini.Call(b.optString("name"), b.optJSONObject("input") ?: JSONObject(), b.optString("id")))
                 }
             }
-            messages.add(JSONObject().put("role", "assistant").put("content", content))
+            val keep = JSONObject().put("role", "assistant").put("content", content)
             if (calls.isEmpty() && text.isBlank()) throw Gemini.Failure("Claude sent back an empty answer (${r.optString("stop_reason")}).")
-            return Gemini.Turn(messages.last(), text.toString().trim(), calls, r.optString("stop_reason"))
+            return Gemini.Turn(keep, text.toString().trim(), calls, r.optString("stop_reason"))
         }
         override fun results(results: List<Pair<Gemini.Call, String>>) {
             val parts = JSONArray()
@@ -484,7 +533,10 @@ object Providers {
      * Older screen readings within a task are cut to their first line (the same idea as [Gemini.trimScreens]) so long
      * phone tasks stay within limits. Works on both tool-message shapes; returns copies.
      */
-    fun trimToolScreens(messages: List<JSONObject>, keep: Int = 2): List<JSONObject> {
+    fun trimToolScreens(messages: List<JSONObject>, keep: Int = 2): List<JSONObject> =
+        RustBrain.trimToolScreens(messages, keep) { trimToolScreensKt(messages, keep) }
+
+    internal fun trimToolScreensKt(messages: List<JSONObject>, keep: Int = 2): List<JSONObject> {
         fun isResult(m: JSONObject) = m.optString("role") == "tool" ||
             (m.optString("role") == "user" && m.optJSONArray("content")?.optJSONObject(0)?.optString("type") == "tool_result")
         val idx = messages.indices.filter { isResult(messages[it]) }

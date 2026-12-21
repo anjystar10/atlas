@@ -22,6 +22,7 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]
+atlas-brain.workspace = true
 atlas-core.workspace = true
 atlas-rules.workspace = true
 atlas-sync.workspace = true
