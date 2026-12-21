@@ -276,7 +276,8 @@ scratch crate outside the repo (`H1`…`H13` below name them); none of them is i
 **REVIEWED rewrite-p3 d587248: 16 open** (P3-R1 high; P3-R2…R10 medium; P3-R11…R16 low). Verdict: don't ship until
 P3-R1 is fixed and the mediums are fixed or rebutted.
 
-What holds up, checked line by line against the oracle: the catalog (15 providers, order, ids, URLs, models), `guess` /
+What holds up, by reading against the oracle (the catalog by script: all 105 strings and 15 styles equal
+`Providers.builtIn`; that check was run after this pass was first posted): the catalog, `guess` /
 `keyTarget`, `cause`, `keyProblem`, `waitFor`, `dailyResetMs` (Pacific midnight, DST), `retryHint` on all of
 `KeyRouterTest`'s cases, `route()`'s retry/rest/switch/wait-out/give-up sequence and words, the Gemini request body
 (thinking config, `BLOCK_NONE`), the endpoint guard (as a string check), `parse` of all three dialects on well-formed
@@ -300,6 +301,8 @@ findings" was written before any p3 review.
   key never leaves the phone. reqwest knows nothing of Android's network security config, follows 307/308 with the
   body, and on a redirect to another host strips only `Authorization`/`Cookie`: `x-goog-api-key` (Gemini) and
   `x-api-key` (Claude) go along.
+- How sure: the Rust side is reproduced below. The 0.12 side (cleartext refused, no POST 307/308, no http/https
+  redirect) is from the app's policy file and Android's documented behaviour; I haven't run it on a device.
 - Reproduction (scratch tests against `d587248`):
   - H1: `call_turn` OpenAI-style to `http://localhost:<port>/v1` (not the `127.0.0.1` the policy allows; a LAN address
     is the same): the stand-in receives `authorization: Bearer sk-proj-CLEARTEXT-CANARY` over plain HTTP.
@@ -555,9 +558,10 @@ Reviewer 2. Review range: Antigravity's `9eabd9f..c6ea6b6` on top of `57d7a9e` (
 
 | When (UTC) | p5 head | Result |
 |---|---|---|
-| 2026-12-22 pass 1 (full, after `DONE`) | `c6ea6b6` | `cargo test -p atlas-voice -p atlas-engines`: 11/11 pass here; CI green per phase-5.md. 5 findings: 1 high, 3 medium, 1 low |
+| 2026-12-22 pass 1 (full, after `DONE`) | `c6ea6b6` | `cargo test -p atlas-voice -p atlas-engines`: 11/11 pass here; CI green per phase-5.md (not checked by me). 5 findings: 1 high, 3 medium, 1 low |
+| pass 1, completed | `c6ea6b6` | The first post called this a full pass, but the DSP, endpointer, wake coordinator, clients and STT/TTS wrappers hadn't been read. They have now: `dsp.rs` (finish) and `endpointer.rs` follow the Kotlin line by line; the engine wrappers' ownership and drop order look right apart from P5-R1. One new low, P5-R6 |
 
-**REVIEWED rewrite-p5 c6ea6b6: 5 open** (P5-R1 high; P5-R2…R4 medium; P5-R5 low). Verdict: don't ship the engines
+**REVIEWED rewrite-p5 c6ea6b6: 6 open** (P5-R1 high; P5-R2…R4 medium; P5-R5, R6 low). Verdict: don't ship the engines
 until P5-R1 is fixed; the phone-side rule ports (Speech, Hotword checks, AudioFinish) could ship after P5-R4.
 
 What's right: Vosk stays the wake engine (`useSherpaWakeWord = false`, `WakeBackendChoice::VoskLegacy`) until
@@ -580,7 +584,8 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   | KWS config, online model, VAD configs | match | match |
 
 - Consequences: the wake word (`sherpa/mod.rs:166-170`) reads `tokens_arr` from C's `count` slot and dereferences it
-  as a `char**`, `count` from a pointer, `timestamps` from a float: a crash or garbage on the first detection. Offline
+  as a `char**`, `count` from a pointer, `timestamps` from a float: so a crash or garbage on the first detection is what to expect (derived from the
+  layouts; I haven't run the library). Offline
   STT and TTS pass a 128- / 104-byte struct to code that reads 464 / 328 bytes: the C side reads stack memory past
   the end as pointers (hotwords file, LM, ZipVoice paths), i.e. undefined behaviour. The ZipVoice bundle the manifest
   recommends can't even be configured.
@@ -617,7 +622,8 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
 - `9eabd9f`, `atlas-voice/src/speech.rs:245, 255, 272-273` (`chunks` / `split_long`: `s.len()`), `:183-184`,
   `:310-313` (`memo_text`): Kotlin's `length` is UTF-16 units. A reply in French, Yoruba with diacritics, Russian
   or with emoji is split into shorter, more numerous TTS pieces (Cyrillic: half the size), so the first piece, the
-  number of TTS requests and where the voice pauses all change. Same class as P3-R11, on every spoken reply.
+  number of TTS requests and where the voice pauses all change. Run here: a 365-character Russian reply gives 4
+  pieces (60, 121, 121, 60) with limits 140/320; Kotlin's rule gives 2. Same class as P3-R11, on every spoken reply.
 - `clients.rs:68-97` `validate_voice_url` parses the host by hand. `http://evil.com\@127.0.0.1/v1` passes it (it
   sees host `127.0.0.1`), but reqwest's URL parser (WHATWG) reads host `evil.com` (checked with
   `reqwest::Url::parse`): a cleartext request to another host. Parse with `reqwest::Url` and check `scheme()` and
@@ -633,6 +639,19 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   and keep the bound in the test so it can't drift wider.
 - Status: open.
 
+### P5-R6 (low): the hand-made word boundaries eat a character, and smaller differences
+
+- `9eabd9f`, `speech.rs` `drop_wake_leftover`: Kotlin's `\b` consumes nothing; Rust's `($|[^A-Za-z0-9_])` consumes the
+  next character and treats accented letters as non-letters. Run here: "Lisää muistutus" (Finnish) becomes
+  "Ä muistutus", "atlas's birthday" becomes "S birthday" (Kotlin's regex, by reading: unchanged, and "'s birthday").
+  This function is wired, so the start of a spoken request can be damaged.
+- `fix_heard`'s name rule has the same shape: "atlus atlus stop" gives "Atlas atlus stop" (Kotlin fixes both).
+- `clients.rs` (not wired yet): `transcribe_wav` puts the first 160 characters of the service's raw JSON error in the
+  message shown to the user (ARCHITECTURE §2.6: no raw JSON).
+- Fix: match without consuming (check the following character by hand with `char::is_alphanumeric`, or capture it and
+  put it back); parity cases for the inputs above; give the STT clients an `explain` like the others.
+- Status: open.
+
 ## ui-a: desktop screens A (`rewrite-ui-a`, board R7)
 
 Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the shell is reviewed under p7).
@@ -641,7 +660,7 @@ Pass 1 (2026-12-22): `424e048` is `docs/rewrite/ui-a.md` only (notes). No findin
 Claude builder; findings keep the `UIA-R` ids.)
 
 Pass 2 (2026-12-22): `1ad684b` (chat, terminal content) and `f28262a` (Log, Me, kit, guarded sheets, harness), WIP
-`[skip ci]`, read not built; `723cba3` merges p7 (reviewed under p7). No findings. Checked: a link in a reply opens
+`[skip ci]`, skimmed for security paths (links, keys, terminal), not read in full and not built; `723cba3` merges p7 (reviewed under p7). No findings. Checked: a link in a reply opens
 only `http(s)://` with no whitespace, control characters or quotes, through `rundll32 url.dll` / `xdg-open` as one
 argument (`chat.rs:225-245`), so a model's text can't start a program or open a file; the Me page never gets a key
 back, only the same `AIza••••x9Q2` mask the phone and the PC show (`me/settings.rs:316`); the terminal draws text
@@ -656,8 +675,8 @@ Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the s
 | When (UTC) | ui-b head | Result |
 |---|---|---|
 | 2026-12-22 pass 1 | `5554e30` (WIP, `[skip ci]`, on p7's `c1de189`, which doesn't compile) | read only, not built; 2 medium, 1 low |
-| 2026-12-22 pass 2 | `a582efe` (WIP: Link, Projects, Bots model) | read only; R8-R4 medium, R8-R5 low; R8-R2 widened |
-| 2026-12-22 pass 3 | `b122f9f` (WIP: Bots page Slint + glue; merges p7 `2a49493`) | no new findings; the Bots page's breathing timer is gated on `Motion.live`, the page and `wanted` (0 % hidden). R8-R1…R5 still open (the trade/link model changes are formatting); the Bots glue wires R8-R4's mission-keyed `approve` (`bots.slint:278-290`, `bots.rs:353`) |
+| 2026-12-22 pass 2 | `a582efe` (WIP: Link, Projects, Bots model) | skimmed for approval and secret paths, not read in full; R8-R4 medium, R8-R5 low; R8-R2 widened |
+| 2026-12-22 pass 3 | `b122f9f` (WIP: Bots page Slint + glue; merges p7 `2a49493`) | skimmed (diff of the models, approve wiring, timers); no new findings; the Bots page's breathing timer is gated on `Motion.live`, the page and `wanted` (0 % hidden). R8-R1…R5 still open (the trade/link model changes are formatting); the Bots glue wires R8-R4's mission-keyed `approve` (`bots.slint:278-290`, `bots.rs:353`) |
 
 What's right: the screen decides nothing about money (every save, limit, pre-approval, stop and resume goes to
 `TradeDesk` and shows its answer); an unknown mode reads as PAPER; the broker of an existing account can't change;
