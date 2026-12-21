@@ -712,6 +712,30 @@ and when the HUD is hidden, not only on close); that the cross-faded orb doesn't
 next to `docs/rewrite/phase-7/electron/` (side-by-side screenshots in CI); first frame isn't held up by rendering the
 orb frames (the background thread must not block the window); RAM with the frame sets resident.
 
+Pass 3 (`c1de189`, `d891b48`, `e7f1409`, `c0b99a5`, `2a49493`): the atlas-win CI is red on clippy in `build.rs:125`
+(explicit iteration), so nothing has been built or screenshotted in CI yet; a local build here didn't finish in 30 min
+(Skia), so this pass is a reading. One finding.
+
+### P7-R1 (medium): on Windows and Wayland nothing tells the app it's minimised or covered, so a hidden HUD keeps ticking at 30 fps (and the caption's minimise freezes the orb for good)
+
+- Commit `e7f1409`, `rust/crates/atlas-win/src/app.rs:12-14`, `:571-582` and `ui/app.slint:111-129`, `:239`.
+- `Motion.live` drops only on winit's `WindowEvent::Occluded`, and the docs of the winit this builds with say:
+  "**Android / Wayland / Windows / Orbital:** Unsupported" (`winit-0.30.13/src/event.rs:421`). Windows is the main
+  target, and Wayland is the Linux default the user will dual-boot into. So minimising from the taskbar, Win+D, or a
+  window covering Atlas leaves `frame-timer` (33 ms on the HUD) and the 1 s timer running. That's ~30 wake-ups a
+  second while nothing can be seen, against the brief's "0 % hidden". The CI number won't catch it if it measures by
+  hiding to the tray, which does work (`on_close_requested`, `hide-to-tray`).
+- The one minimise that's handled is the frameless caption's button: `minimize => { root.minimized = true; }`
+  (`app.slint:239`). Nothing ever sets it back (`show_window` calls winit's `set_minimized(false)` but not the Slint
+  property; `grep minimized` finds no reset), so after a minimise from the caption and a restore from the taskbar, the
+  orb and the HUD clock stay frozen until restart.
+- Fix: drive `live` from what each platform does report. On Windows that's winit's `Resized` to 0x0 (a minimise) or
+  `window.is_minimized()` on `Resized`/`Focused`; on Wayland, frame callbacks/`RedrawRequested` stop arriving while
+  hidden, so pace the timer off redraws. Reset `minimized` whenever the window is shown, restored or resized to a
+  non-zero size. Add a CI measurement that minimises (not just hides) and checks idle wake-ups.
+- Status: open.
+
+
 ## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
 
 Range: `origin/m1-secrets..origin/fix-keystore-stores ^origin/main`.
