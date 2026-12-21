@@ -464,9 +464,55 @@ Reviewer 2. _Branch not pushed yet._
 
 Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the shell is reviewed under p7).
 
+Pass 1 (2026-12-22): `424e048` is `docs/rewrite/ui-a.md` only (notes). No findings yet. (The board now has R7 with a
+Claude builder; findings keep the `UIA-R` ids.)
+
 ## ui-b: desktop screens B (`rewrite-ui-b`, board R8)
 
 Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the shell is reviewed under p7).
+
+| When (UTC) | ui-b head | Result |
+|---|---|---|
+| 2026-12-22 pass 1 | `5554e30` (WIP, `[skip ci]`, on p7's `c1de189`, which doesn't compile) | read only, not built; 2 medium, 1 low |
+
+What's right: the screen decides nothing about money (every save, limit, pre-approval, stop and resume goes to
+`TradeDesk` and shows its answer); an unknown mode reads as PAPER; the broker of an existing account can't change;
+keys and the app password are `Hidden` / `Keys` / `Password` with a redacting `Debug` and are emptied once handed
+over; a confirm closed by Esc or a click outside answers "no".
+
+### R8-R1 (medium): a double click answers a follow-up question the user never saw
+
+- `5554e30`, `src/screens/trade/model.rs:417-447` (`yes()` answers `self.confirm.ticket`, the model's *current*
+  ticket) with `outcome()` `:499-507` (a `Confirm` answer opens the next confirm sheet in place, with its own "yes"
+  in the same spot).
+- Path: Make It LIVE → the core asks a second question (or answering one question returns another, e.g. resume then
+  pre-approve) → the second click of a double click, or a held Enter, lands on the new sheet's "yes" and answers a
+  question that was on screen for a few milliseconds. ROADMAP §2 rule 1 means the tap has to be on the question the
+  user read.
+- Fix: the Slint `yes` callback passes the ticket the sheet was drawn with, and the model answers only if it equals
+  `self.confirm.ticket`; ignore "yes" for about 500 ms after a confirm sheet appears. Test: `yes()` twice in a row
+  with a mock whose first answer is another `Confirm` leaves the second unanswered.
+- Status: open.
+
+### R8-R2 (medium): the confirm sheet's "yes" can be pressed by UI Automation
+
+- `5554e30`, `ui/screens/bots_kit.slint:263`, `:392`: `accessible-action-default => { clicked(); }` on the buttons the
+  confirm sheet uses. Any local process, and Atlas's own PC control (UI Automation, board R10), can invoke "Make It
+  LIVE" / "Turn Trading Back On" / pre-approve without a human. The builder raised the UIA side in ui-b.md request 5.
+- Fix: no accessible default action on a confirm sheet's "yes" (keep its name and role so screen readers read it,
+  and keep keyboard activation); and the rule in R10's UIA layer that it never acts on Atlas's own window (I've
+  flagged that to the R10 bar via this note). Test that the confirm "yes" has no default action.
+- Status: open.
+
+### R8-R3 (low): a question left open when you leave the page, and a stop made elsewhere isn't shown
+
+- `5554e30`, `src/screens/trade.rs:188-193`: the page re-reads only on `Event::All` and after its own clicks. A stop
+  from the tray or the phone isn't shown until the next click (the card can say trading is on while it's stopped).
+  Leaving the page (or hiding the window) with a confirm sheet up never answers its ticket, so the core holds the
+  question.
+- Fix: the `Event::Trade` you asked R5 for, and until then re-read on every refresh; answer an open confirm "no" when
+  the page is left or the window hidden (needs a hide hook from R5), or have the core expire tickets.
+- Status: open.
 
 ## p6: trading in shadow mode (`rewrite-p6`)
 
