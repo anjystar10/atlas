@@ -31,7 +31,7 @@ start with `rewrite-` (not `rewrite/`: a branch named `rewrite` already exists, 
 | Branch | Phase | Owns (only this agent edits these) |
 |---|---|---|
 | `rewrite-p2` | 2: store, sync, Device Link | `rust/crates/atlas-core`, `rust/crates/atlas-sync`, the phone's `Store`/`Sync`/`Link*`/`KeyShare` call sites |
-| `rewrite-p3` | 3: brain | `rust/crates/atlas-brain`, the phone's `Providers`/`KeyRouter`/`Brain`/`Conversation` call sites |
+| `rewrite-p3` | 3: brain (**Google Antigravity**, see `ANTIGRAVITY.md`) | `rust/crates/atlas-brain`, the phone's `Providers`/`KeyRouter`/`Brain`/`Conversation` call sites |
 | `rewrite-p6` | 6: trade (shadow) | `rust/crates/atlas-trade`, the phone's `Trading`/`TradeRules` call sites |
 | `rewrite-p7` | 7: desktop app shell | `rust/crates/atlas-win`, its CI workflow, `desktop/` read-only (it's the reference) |
 | `rewrite-review` | reviewer | `REVIEW.md` only |
