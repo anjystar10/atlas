@@ -1,7 +1,6 @@
 package com.anjy.atlas
 
 import com.anjy.atlas.core.Engine
-import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -11,9 +10,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Parity and integration tests for [RustBrain] calling `atlas-brain` through UniFFI.
@@ -114,46 +116,79 @@ class RustBrainTest {
 
     @Test
     fun geminiCallWorksOverLoopbackHttpWithoutFallbacks() {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        var status = 200
-        var body = """{"candidates":[{"content":{"role":"model","parts":[{"text":"Loopback OK"}]},"finishReason":"STOP"}]}"""
-        server.createContext("/") { ex ->
-            ex.requestBody.use { it.readBytes() }
-            val bytes = body.toByteArray(Charsets.UTF_8)
-            ex.responseHeaders.add("Content-Type", "application/json")
-            ex.responseHeaders.add("Connection", "close")
-            ex.sendResponseHeaders(status, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
-        }
-        server.start()
+        val srv = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val status = AtomicInteger(200)
+        val body = AtomicReference("""{"candidates":[{"content":{"role":"model","parts":[{"text":"Loopback OK"}]},"finishReason":"STOP"}]}""")
+        val worker = Thread {
+            while (!srv.isClosed) {
+                val sock = try { srv.accept() } catch (_: Exception) { break }
+                sock.use { so ->
+                    val inp = so.getInputStream().buffered()
+                    fun line(): String {
+                        val b = StringBuilder()
+                        while (true) {
+                            val c = inp.read()
+                            if (c < 0 || c == '\n'.code) break
+                            if (c != '\r'.code) b.append(c.toChar())
+                        }
+                        return b.toString()
+                    }
+                    val first = line().split(" ")
+                    if (first.size < 2) return@use
+                    val headers = mutableMapOf<String, String>()
+                    while (true) {
+                        val l = line()
+                        if (l.isEmpty()) break
+                        headers[l.substringBefore(":").trim().lowercase()] = l.substringAfter(":").trim()
+                    }
+                    val n = headers["content-length"]?.toIntOrNull() ?: 0
+                    val raw = ByteArray(n)
+                    var got = 0
+                    while (got < n) {
+                        val r = inp.read(raw, got, n - got)
+                        if (r < 0) break
+                        got += r
+                    }
+                    val bytes = body.get().toByteArray(Charsets.UTF_8)
+                    val head = "HTTP/1.1 ${status.get()} X\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                        .toByteArray(Charsets.US_ASCII)
+                    so.getOutputStream().apply {
+                        write(head)
+                        write(bytes)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
         try {
-            val base = "http://127.0.0.1:${server.address.port}/v1beta/models/"
+            val base = "http://127.0.0.1:${srv.localPort}/v1beta/models/"
             val req = Gemini.request("sys", listOf(Gemini.userText("hi")), JSONArray(), "gemini-3.8-flash")
 
             val ok = Gemini.call("fake-key", "gemini-3.8-flash", req, base)
             assertEquals("Loopback OK", ok.text)
 
-            status = 429
-            body = """{"error":{"message":"limit","details":[{"retryDelay":"37s"}]}}"""
+            status.set(429)
+            body.set("""{"error":{"message":"limit","details":[{"retryDelay":"37s"}]}}""")
             try { Gemini.call("fake-key", "gemini-3.8-flash", req, base); fail("expected 429") }
             catch (f: Gemini.Failure) { assertEquals(429, f.code); assertEquals(37_000L, f.retryAfterMs) }
 
-            status = 400
-            body = """{"error":{"message":"API key not valid: AIzaSyLeaked12345"}}"""
+            status.set(400)
+            body.set("""{"error":{"message":"API key not valid: AIzaSyLeaked12345"}}""")
             try { Gemini.call("fake-key", "gemini-3.8-flash", req, base); fail("expected 400") }
             catch (f: Gemini.Failure) { assertEquals(400, f.code); assertFalse(f.message!!.contains("AIzaSyLeaked12345")) }
 
-            status = 503
-            body = """{"error":{"message":"overloaded"}}"""
+            status.set(503)
+            body.set("""{"error":{"message":"overloaded"}}""")
             try { Gemini.call("fake-key", "gemini-3.8-flash", req, base); fail("expected 503") }
             catch (f: Gemini.Failure) { assertEquals(503, f.code) }
 
-            status = 200
-            body = "{cut-off"
+            status.set(200)
+            body.set("{cut-off")
             try { Gemini.call("fake-key", "gemini-3.8-flash", req, base); fail("expected malformed") }
             catch (f: Gemini.Failure) { assertTrue(f.message!!.contains("unreadable")) }
         } finally {
-            server.stop(0)
+            srv.close()
+            worker.join(2_000)
         }
     }
 }
