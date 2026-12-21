@@ -4,8 +4,8 @@
   {
    "version": "0.12.1",
    "versionCode": 30,
-   "date": "2026-12-08",
-   "released": false,
+   "date": "2026-12-21",
+   "released": true,
    "notes": [
     "Your AI keys and your sync code are now encrypted on both devices. On the phone they're locked with a key kept in Android's secure Keystore; on the PC, Windows encrypts them for your account (the way it already did for email and trading). Nothing secret is left in plain text in Atlas's files any more, unless the phone's secure storage or Windows refuses to encrypt: then Me → Brain tells you, and Atlas tries again the next time it starts",
     "The move happens by itself the first time Atlas starts, and the plain copies are deleted only after each encrypted copy has been checked. Your keys, your link to the other device and Share My AI Keys keep working exactly as before",
