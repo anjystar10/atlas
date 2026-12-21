@@ -24,7 +24,10 @@ object Gemini {
     /** [retryAfterMs]: how long the service asked us to wait before trying again (0 if it didn't say). */
     class Failure(message: String, val offline: Boolean = false, val code: Int = 0, val retryAfterMs: Long = 0) : Exception(message)
 
-    fun request(system: String, contents: List<JSONObject>, tools: JSONArray, model: String): JSONObject = JSONObject().apply {
+    fun request(system: String, contents: List<JSONObject>, tools: JSONArray, model: String): JSONObject =
+        RustBrain.geminiRequest(system, contents, tools, model) { requestKt(system, contents, tools, model) }
+
+    internal fun requestKt(system: String, contents: List<JSONObject>, tools: JSONArray, model: String): JSONObject = JSONObject().apply {
         put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
         put("contents", JSONArray().apply { contents.forEach { put(it) } })
         put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
@@ -59,7 +62,10 @@ object Gemini {
      * [keep] readings are useful: older ones are cut to their first line ("Tapped “Send”."), which keeps long tasks
      * within the free tier's limits. Returns a new list; the turns themselves aren't changed.
      */
-    fun trimScreens(contents: List<JSONObject>, keep: Int = 2): List<JSONObject> {
+    fun trimScreens(contents: List<JSONObject>, keep: Int = 2): List<JSONObject> =
+        RustBrain.geminiTrimScreens(contents, keep) { trimScreensKt(contents, keep) }
+
+    internal fun trimScreensKt(contents: List<JSONObject>, keep: Int = 2): List<JSONObject> {
         val withResults = contents.indices.filter { i -> contents[i].optJSONArray("parts")?.let { p -> (0 until p.length()).any { p.optJSONObject(it)?.has("functionResponse") == true } } == true }
         val old = withResults.dropLast(keep).toSet()
         if (old.isEmpty()) return contents
@@ -79,7 +85,10 @@ object Gemini {
     }
 
     /** Reads a generateContent response. Throws [Failure] when there's no usable answer. */
-    fun parse(body: JSONObject): Turn {
+    fun parse(body: JSONObject): Turn =
+        RustBrain.geminiParse(body) { parseKt(body) }
+
+    internal fun parseKt(body: JSONObject): Turn {
         body.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotEmpty() }?.let {
             throw Failure("Gemini refused that message ($it).")
         }
@@ -112,7 +121,10 @@ object Gemini {
     }
 
     /** Turns an error body into one plain sentence. */
-    fun explain(code: Int, body: String, now: Long = System.currentTimeMillis()): String {
+    fun explain(code: Int, body: String, now: Long = System.currentTimeMillis()): String =
+        RustBrain.geminiExplain(code, body, now, com.anjy.atlas.core.Engine.zone.id) { explainKt(code, body, now) }
+
+    internal fun explainKt(code: Int, body: String, now: Long = System.currentTimeMillis()): String {
         val msg = try { JSONObject(body).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
         val daily = if (code == 429) KeyRouter.dailyResetMs(body, now) else 0L
         if (daily > 0) return "Today's free Gemini limit is used up for this key. It resets at ${com.anjy.atlas.core.When.fmtLong(now + daily, com.anjy.atlas.core.Engine.zone).substringAfter(", ")} your time (midnight Pacific time)."
@@ -130,10 +142,32 @@ object Gemini {
      * Where requests go. Always Google, except that the emulator test may point it at a stand-in running on the
      * same phone (127.0.0.1 only, so a key can never be sent anywhere else).
      */
-    fun endpoint(override: String?): String = override?.takeIf { it.startsWith("http://127.0.0.1:") } ?: ENDPOINT
+    fun endpoint(override: String?): String =
+        RustBrain.geminiEndpoint(override) { endpointKt(override) }
+
+    internal fun endpointKt(override: String?): String = override?.takeIf { it.startsWith("http://127.0.0.1:") } ?: ENDPOINT
 
     /** One call to generateContent. Network work: never call on the main thread. */
     fun call(key: String, model: String, req: JSONObject, endpoint: String = ENDPOINT): Turn {
+        val system = req.optJSONObject("systemInstruction")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text") ?: ""
+        val contentsArr = req.optJSONArray("contents") ?: JSONArray()
+        val contents = List(contentsArr.length()) { contentsArr.getJSONObject(it) }
+        val tools = req.optJSONArray("tools")?.optJSONObject(0)?.optJSONArray("functionDeclarations") ?: JSONArray()
+        return RustBrain.callTurn(
+            style = "gemini",
+            providerId = "gemini",
+            serviceName = "Gemini",
+            apiKey = key,
+            model = model,
+            baseUrl = endpoint,
+            system = system,
+            messages = contents,
+            tools = tools,
+            zone = com.anjy.atlas.core.Engine.zone.id,
+        ) { callKt(key, model, req, endpoint) }
+    }
+
+    internal fun callKt(key: String, model: String, req: JSONObject, endpoint: String = ENDPOINT): Turn {
         val url = URL(endpoint + model.trim() + ":generateContent")
         val con = try { url.openConnection() as HttpURLConnection } catch (e: IOException) { throw Failure("Couldn't reach Gemini.", offline = true) }
         try {

@@ -4,9 +4,9 @@
 //! - Persistent first: transient errors (`408`, `429`, `500`, `502`, `503`, `504`, `529`, offline) retry on the same
 //!   key up to [`RETRIES`] times before switching.
 //! - Key problems (`401`, `402`, `403`, or `400` matching [`key_problem`]) switch immediately.
-//! - When all keys on a service are exhausted, the router signals [`RouterOutcome::SwitchService`] unless
-//!   `dont_switch` is on (in which case it waits out [`WAIT_OUT`] on 429s when no long daily wait was reported).
-//! - Keys are stored in [`Secret<String>`] so `Debug`/`Display` always print `[redacted]`.
+//! - When all keys on a service are exhausted, the router signals [`RouterError::SwitchService`] unless
+//!   `dont_switch` is on (in which case it waits out [`WAIT_OUT_MS`] on 429s when no long daily wait was reported).
+//! - Keys are stored in [`Secret`] so `Debug`/`Display` always print `[redacted]`.
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -211,14 +211,15 @@ pub fn retry_hint(body: Option<&str>, header: Option<&str>) -> u64 {
                 continue;
             };
             let u1 = caps.get(2).map_or("", |m| m.as_str()).to_ascii_lowercase();
+            let is_minutes = !u1.starts_with("ms") && !u1.starts_with("milli") && u1.starts_with('m');
             let first_ms = if u1.starts_with("ms") || u1.starts_with("milli") {
                 secs_to_ms(n1 / 1000.0)
-            } else if u1.starts_with('m') {
+            } else if is_minutes {
                 secs_to_ms(n1 * 60.0)
             } else {
                 secs_to_ms(n1)
             };
-            let second_ms = if let Some(n2) = caps.get(3).and_then(|m| m.as_str().parse::<f64>().ok()) {
+            let second_ms = if is_minutes && let Some(n2) = caps.get(3).and_then(|m| m.as_str().parse::<f64>().ok()) {
                 let u2 = caps.get(4).map_or("", |m| m.as_str()).to_ascii_lowercase();
                 if u2.starts_with("ms") || u2.starts_with("milli") { secs_to_ms(n2 / 1000.0) } else { secs_to_ms(n2) }
             } else {
@@ -443,6 +444,299 @@ mod tests {
         let ms = daily_reset_ms(Some(body), 1_700_000_000_000);
         assert!((60_000..=25 * 3_600_000).contains(&ms), "got {ms}");
         assert_eq!(daily_reset_ms(Some(r#"{"quotaId":"PerMinute"}"#), 1_700_000_000_000), 0);
+    }
+
+    #[test]
+    fn key_router_kt_parity_cases() {
+        // causes() from KeyRouterTest.kt
+        assert_eq!(cause(429, false, ""), Cause::Passing);
+        assert_eq!(cause(503, false, ""), Cause::Passing);
+        assert_eq!(cause(0, true, "timed out"), Cause::Passing);
+        assert_eq!(cause(401, false, ""), Cause::Key);
+        assert_eq!(cause(402, false, ""), Cause::Key);
+        assert_eq!(cause(400, false, "That Gemini key isn't valid."), Cause::Key);
+        assert_eq!(cause(400, false, "bad request: model"), Cause::Other);
+        assert_eq!(cause(404, false, ""), Cause::Other);
+        assert_eq!(
+            cause(400, false, "Gemini didn't accept the request: API key expired. Please renew the API key."),
+            Cause::Key
+        );
+        assert_eq!(
+            cause(
+                400,
+                false,
+                "Groq didn't accept the request: tool call validation failed: parameters for tool press_key did not match schema"
+            ),
+            Cause::Other
+        );
+        assert_eq!(
+            cause(
+                400,
+                false,
+                "OpenAI didn't accept the request: Invalid schema for function 'search': 'keywords' is not valid"
+            ),
+            Cause::Other
+        );
+        assert_eq!(
+            crate::types::explain_common(
+                "Groq",
+                400,
+                r#"{"error":{"message":"tool call validation failed: parameters for tool press_key did not match schema: invalid"}}"#
+            ),
+            "Groq didn't accept the request: tool call validation failed: parameters for tool press_key did not match schema: invalid"
+        );
+        assert_eq!(
+            crate::types::explain_common("Cohere", 400, r#"{"message":"invalid api token"}"#),
+            "That Cohere key isn't valid. Check it in Me."
+        );
+
+        // hintsFromTheService() - all 12 assertions from KeyRouterTest.kt
+        let gem = r#"{"error":{"code":429,"message":"Quota exceeded","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"37s"}]}}"#;
+        assert_eq!(retry_hint(Some(gem), None), 37_000);
+        assert_eq!(retry_hint(Some("Rate limit reached. Please try again in 20s."), None), 20_000);
+        assert_eq!(retry_hint(Some("Please retry in 1.5 seconds"), None), 1_500);
+        assert_eq!(retry_hint(Some("Please retry after 20 seconds."), None), 20_000);
+        assert_eq!(retry_hint(Some("try again in 1m30s"), None), 90_000);
+        assert_eq!(retry_hint(Some("try again in 1m30"), None), 90_000);
+        assert_eq!(retry_hint(Some("Please try again in 500ms."), None), 500);
+        assert_eq!(retry_hint(Some("retry in 500ms 12"), None), 500);
+        assert_eq!(retry_hint(Some("Try again in 2 minutes."), None), 120_000);
+        assert_eq!(retry_hint(Some("Please retry later. Or try again in 12s"), None), 12_000);
+        assert_eq!(retry_hint(Some("{}"), Some("8")), 8_000);
+        assert_eq!(retry_hint(Some("Please retry later."), None), 0);
+        assert_eq!(retry_hint(Some("retry after 20"), Some("Wed, 21 Oct 2026 07:28:00 GMT")), 0);
+        assert_eq!(retry_hint(None, None), 0);
+
+        // geminisDailyLimitWaitsUntilMidnightPacific()
+        let daily_body = r#"{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaDimensions":{"location":"global","model":"gemini-3.8-flash"},"quotaValue":"250"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"1s"}]}}"#;
+        let minute_body = r#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"37s"}]}}"#;
+        let now = "2026-11-25T10:00:00Z".parse::<Timestamp>().unwrap().as_millisecond();
+        assert_eq!(daily_reset_ms(Some(daily_body), now), 22 * 3_600_000);
+        assert_eq!(daily_reset_ms(Some(minute_body), now), 0);
+        assert_eq!(daily_reset_ms(None, now), 0);
+        let july = "2026-07-01T06:00:00Z".parse::<Timestamp>().unwrap().as_millisecond();
+        assert_eq!(daily_reset_ms(Some(daily_body), july), 3_600_000);
+        let said = crate::gemini::explain_in_zone(429, daily_body, now, Some("Africa/Lagos"));
+        assert!(said.starts_with("Today's free Gemini limit") && said.contains("resets at 09:00 your time"), "{said}");
+        assert!(crate::gemini::explain_in_zone(429, minute_body, now, Some("Africa/Lagos")).contains("Wait a minute"));
+    }
+
+    async fn run_seq(
+        pool: &mut FakePool,
+        fails: Vec<CallFailure>,
+    ) -> (Result<&'static str, RouterError>, Vec<u64>, Vec<String>) {
+        let provider = built_in().into_iter().next().unwrap();
+        let mut active = pool.keys[0].expose().to_owned();
+        let mut waits = Vec::new();
+        let mut used = Vec::new();
+        let mut idx = 0usize;
+        let out = route(
+            pool,
+            &provider,
+            active.clone(),
+            |k| active = k.to_owned(),
+            |_| {},
+            |d| {
+                waits.push(u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+                async {}
+            },
+            |k| {
+                used.push(k.to_owned());
+                let next_err = if idx < fails.len() {
+                    let e = fails[idx].clone();
+                    idx += 1;
+                    Some(e)
+                } else {
+                    None
+                };
+                async move { if let Some(e) = next_err { Err(e) } else { Ok("ok") } }
+            },
+        )
+        .await;
+        (out, waits, used)
+    }
+
+    #[tokio::test]
+    async fn router_behaviors_match_key_router_test_kt() {
+        let list = built_in();
+        let groq = list.iter().find(|p| p.id == "groq").unwrap().clone();
+        let busy = || CallFailure::new("Gemini is having trouble right now (503).", 503, false, 0);
+        let limit = || CallFailure::new("The Gemini limit is used up for now.", 429, false, 0);
+
+        // busyServerIsRetriedThreeTimesOnTheSameKey
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1"), KeyEntry::new("k2")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, waits, used) = run_seq(&mut pool, vec![busy(), busy(), busy()]).await;
+        assert_eq!(out.unwrap(), "ok");
+        assert_eq!(used, vec!["k1", "k1", "k1", "k1"]);
+        assert_eq!(waits, vec![2_000, 5_000, 10_000]);
+        assert!(pool.rested.is_empty());
+
+        // aFourthLimitMovesToTheNextKey
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1"), KeyEntry::new("k2")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, _waits, used) = run_seq(&mut pool, vec![limit(), limit(), limit(), limit()]).await;
+        assert_eq!(out.unwrap(), "ok");
+        assert_eq!(used, vec!["k1", "k1", "k1", "k1", "k2"]);
+        assert_eq!(pool.rested, vec![("k1".into(), 429)]);
+
+        // aTurnedDownKeySwitchesAtOnce
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1"), KeyEntry::new("k2")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, waits, used) = run_seq(&mut pool, vec![CallFailure::new("denied", 401, false, 0)]).await;
+        assert_eq!(out.unwrap(), "ok");
+        assert_eq!(used, vec!["k1", "k2"]);
+        assert!(waits.iter().all(|&w| w < 2_000));
+
+        // noKeysLeftSwitchesServiceAfterTheRetries
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, _, _) = run_seq(&mut pool, (0..10).map(|_| limit()).collect()).await;
+        assert!(matches!(out, Err(RouterError::SwitchService { to, .. }) if to.id == "groq"));
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, _, _) = run_seq(&mut pool, (0..10).map(|_| busy()).collect()).await;
+        assert!(matches!(out, Err(RouterError::SwitchService { to, .. }) if to.id == "groq"));
+
+        // dontSwitchStaysAndSaysSo
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1")],
+            fallback: Some(groq.clone()),
+            dont_switch: true,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, waits, _) = run_seq(&mut pool, (0..20).map(|_| limit()).collect()).await;
+        let Err(RouterError::Failed(f)) = out else {
+            panic!("expected failure");
+        };
+        assert!(f.message.contains("Don't Switch Services is on"));
+        assert_eq!(f.code, 429);
+        assert_eq!(waits, vec![5_000, 15_000, 40_000, 30_000, 60_000]);
+
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1"), KeyEntry::new("k2")],
+            fallback: Some(groq.clone()),
+            dont_switch: true,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, _, used) = run_seq(&mut pool, vec![limit(), limit(), limit(), limit()]).await;
+        assert_eq!(out.unwrap(), "ok");
+        assert_eq!(used.last().map(String::as_str), Some("k2"));
+
+        // offlineGoesBackToTheCallerAfterRetries
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1"), KeyEntry::new("k2")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, _, used) =
+            run_seq(&mut pool, (0..10).map(|_| CallFailure::new("No internet connection.", 0, true, 0)).collect())
+                .await;
+        assert!(matches!(out, Err(RouterError::Failed(f)) if f.offline));
+        assert_eq!(used.len(), 4);
+
+        // otherErrorsAreNotRetried
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, _, used) =
+            run_seq(&mut pool, vec![CallFailure::new("Gemini doesn't know that model", 404, false, 0)]).await;
+        assert!(matches!(out, Err(RouterError::Failed(f)) if f.code == 404));
+        assert_eq!(used.len(), 1);
+
+        // theServicesOwnWaitIsUsed
+        let asked = || CallFailure::new("limit", 429, false, 37_000);
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1"), KeyEntry::new("k2")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, waits, used) = run_seq(&mut pool, vec![asked(), asked(), asked()]).await;
+        assert_eq!(out.unwrap(), "ok");
+        assert_eq!(waits, vec![37_000, 37_000, 37_000]);
+        assert_eq!(used, vec!["k1", "k1", "k1", "k1"]);
+
+        // long wait (> 60 s) moves on at once
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1"), KeyEntry::new("k2")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, waits, used) = run_seq(&mut pool, vec![CallFailure::new("limit", 429, false, 3_600_000)]).await;
+        assert_eq!(out.unwrap(), "ok");
+        assert_eq!(used, vec!["k1", "k2"]);
+        assert!(waits.iter().all(|&w| w < 2_000));
+
+        // overloadedAndTimedOutAreRetried (529, 408)
+        assert_eq!(cause(529, false, "Claude is having trouble right now (529). Try again shortly."), Cause::Passing);
+        assert_eq!(cause(408, false, ""), Cause::Passing);
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1")],
+            fallback: Some(groq.clone()),
+            dont_switch: false,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let overload = || CallFailure::new("Claude is having trouble right now (529).", 529, false, 0);
+        let (out, waits, used) = run_seq(&mut pool, vec![overload(), overload()]).await;
+        assert_eq!(out.unwrap(), "ok");
+        assert_eq!(used, vec!["k1", "k1", "k1"]);
+        assert_eq!(waits, vec![2_000, 5_000]);
+
+        // aLongWaitMovesOnAtOnceAndRestsTheKeyThatLong (including dontSwitch)
+        let daily =
+            || CallFailure::new("Today's free Gemini limit is used up for this key.", 429, false, 22 * 3_600_000);
+        let mut pool = FakePool {
+            keys: vec![KeyEntry::new("k1")],
+            fallback: Some(groq),
+            dont_switch: true,
+            rested: Vec::new(),
+            worked: Vec::new(),
+        };
+        let (out, waits, _) = run_seq(&mut pool, (0..5).map(|_| daily()).collect()).await;
+        let Err(RouterError::Failed(f)) = out else {
+            panic!("expected failure");
+        };
+        assert_eq!(f.code, 429);
+        assert!(f.message.contains("Today's free Gemini limit") && !f.message.contains("few minutes"));
+        assert!(waits.iter().all(|&w| w < 1_000));
     }
 
     struct FakePool {

@@ -8,7 +8,7 @@
 //! - **Bounded, scrubbed 4xx body classification (`P2-R2`)**: reads at most [`MAX_ERROR_BODY_BYTES`] bytes of a
 //!   non-2xx body so Gemini `400 API_KEY_INVALID` can be detected as a dead key, then scrubs key-shaped strings before
 //!   building a [`CallFailure`]. Raw response bodies are never logged or returned directly.
-//! - **Abort-on-drop cancellation (`P2-R4`)**: [`spawn_cancellable`] aborts the underlying task if the caller drops
+//! - **Abort-on-drop cancellation (`P2-R4`)**: [`CancelGuard`] aborts the underlying task if the caller drops
 //!   the returned handle/future (e.g., when the user taps Stop on a stream).
 
 use std::time::Duration;

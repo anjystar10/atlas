@@ -22,7 +22,10 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]
+atlas-brain.workspace = true
+atlas-core.workspace = true
 atlas-rules.workspace = true
+serde_json.workspace = true
 uniffi.workspace = true
 
 [lints]

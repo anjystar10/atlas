@@ -39,7 +39,10 @@ object KeyRouter {
      * google.rpc.RetryInfo "retryDelay": "37s", or words like "try again in 20s", "Please retry in 1.5 seconds",
      * "retry after 20 seconds", "try again in 1m30s" or "in 500ms".
      */
-    fun retryHint(body: String?, header: String?): Long {
+    fun retryHint(body: String?, header: String?): Long =
+        RustBrain.retryHint(body, header) { retryHintKt(body, header) }
+
+    internal fun retryHintKt(body: String?, header: String?): Long {
         header?.trim()?.toDoubleOrNull()?.let { if (it > 0) return (it * 1000).toLong() }
         val b = body ?: return 0
         Regex("\"retryDelay\"\\s*:\\s*\"([0-9.]+)s\"").find(b)?.let { m -> m.groupValues[1].toDoubleOrNull()?.let { return (it * 1000).toLong() } }
@@ -61,7 +64,10 @@ object KeyRouter {
     private val HINT = Regex("(?:try again|retry)(?: after| in)?\\s+(?:(\\d+)\\s*m(?!s)(?:in(?:ute)?s?)?\\s*)?([0-9]+(?:\\.[0-9]+)?)?\\s*(ms|milliseconds?|s|secs?|seconds?)?\\b", RegexOption.IGNORE_CASE)
 
     /** How long to wait before retry number [n] (1-based), and whether that's the service's own ask. */
-    fun waitFor(f: Gemini.Failure, n: Int): Pair<Long, Boolean> {
+    fun waitFor(f: Gemini.Failure, n: Int): Pair<Long, Boolean> =
+        RustBrain.waitFor(f.code, f.retryAfterMs, n) { waitForKt(f, n) }
+
+    internal fun waitForKt(f: Gemini.Failure, n: Int): Pair<Long, Boolean> {
         val hint = f.retryAfterMs
         if (hint in 1..MAX_HINT_MS && (f.code == 429 || f.code == 503)) return maxOf(hint, 500L) to true
         return (if (f.code == 429) LIMIT_WAITS else RETRY_WAITS)[n - 1] to false
@@ -80,7 +86,10 @@ object KeyRouter {
      * service refused for another reason may still name a tool or field with "key" in it (press_key, keywords), and
      * that must not set the user's key aside for good. The same rule as keyProblem in brain.js.
      */
-    fun keyProblem(message: String?) = KEY_400.containsMatchIn(message ?: "")
+    fun keyProblem(message: String?): Boolean =
+        RustBrain.keyProblem(message) { keyProblemKt(message) }
+
+    internal fun keyProblemKt(message: String?) = KEY_400.containsMatchIn(message ?: "")
 
     /**
      * A service's own words with any piece of a key taken out: some quote the key they turned down, masked
@@ -88,13 +97,19 @@ object KeyRouter {
      * stored in the chat and the key's problem line, synced and logged, so no piece of a key may stay in it. The same
      * rule as scrubKeys in the PC's brain.js (review R12).
      */
-    fun scrubKeys(text: String): String = KEY_SHAPED.replace(text, "[key]")
+    fun scrubKeys(text: String): String =
+        RustBrain.scrubKeys(text) { scrubKeysKt(text) }
+
+    internal fun scrubKeysKt(text: String): String = KEY_SHAPED.replace(text, "[key]")
     private val KEY_SHAPED = Regex("""(?<![\w-])(?:sk-|sk_|gsk_|xai-|AIza)[-\w*]+|[-\w]*\*{3,}[-\w*]*""")
     private val KEY_400 = Regex("""key isn't valid|\bapi[ _-]?(?:key|token)\b""", RegexOption.IGNORE_CASE)
 
     /** Whether retrying might help (PASSING), the key itself can't go on (KEY), or neither (OTHER: give up). */
-    fun cause(code: Int, offline: Boolean, message: String): Cause = when {
-        code == 401 || code == 403 || code == 402 || (code == 400 && keyProblem(message)) -> Cause.KEY
+    fun cause(code: Int, offline: Boolean, message: String): Cause =
+        RustBrain.cause(code, offline, message) { causeKt(code, offline, message) }
+
+    internal fun causeKt(code: Int, offline: Boolean, message: String): Cause = when {
+        code == 401 || code == 403 || code == 402 || (code == 400 && keyProblemKt(message)) -> Cause.KEY
         // 408: OpenRouter's "the request timed out"; 529: Claude's "overloaded" (both their docs say retry)
         code == 408 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504 || code == 529 || offline -> Cause.PASSING
         else -> Cause.OTHER
@@ -106,7 +121,10 @@ object KeyRouter {
      * so waiting a few seconds, or resting the key for two minutes, only fails again. Returns the ms until that reset,
      * or 0 when it isn't the daily limit.
      */
-    fun dailyResetMs(body: String?, now: Long): Long {
+    fun dailyResetMs(body: String?, now: Long): Long =
+        RustBrain.dailyResetMs(body, now) { dailyResetMsKt(body, now) }
+
+    internal fun dailyResetMsKt(body: String?, now: Long): Long {
         if (body == null || !DAILY.containsMatchIn(body)) return 0
         val pt = java.time.ZoneId.of("America/Los_Angeles")
         val next = java.time.Instant.ofEpochMilli(now).atZone(pt).toLocalDate().plusDays(1).atStartOfDay(pt).toInstant().toEpochMilli()

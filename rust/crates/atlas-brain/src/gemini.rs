@@ -155,9 +155,30 @@ pub fn parse_response(body: &Value) -> Result<Turn, CallFailure> {
 
 /// Turns a non-2xx Gemini response into one plain scrubbed sentence (matching `Gemini.explain`).
 pub fn explain(code: u16, body: &str, now_ms: i64) -> String {
+    explain_in_zone(code, body, now_ms, None)
+}
+
+/// Turns a non-2xx Gemini response into one plain scrubbed sentence, formatting daily-quota reset time in `zone`
+/// (IANA name like `"Africa/Lagos"`) when provided.
+pub fn explain_in_zone(code: u16, body: &str, now_ms: i64, zone: Option<&str>) -> String {
     let msg = extract_error_message(body);
-    if code == 429 && daily_reset_ms(Some(body), now_ms) > 0 {
-        return "Today's free Gemini limit is used up for this key. It resets at midnight Pacific time.".to_owned();
+    if code == 429 {
+        let daily = daily_reset_ms(Some(body), now_ms);
+        if daily > 0 {
+            if let Some(z) = zone
+                && let Ok(tz) = jiff::tz::TimeZone::get(z)
+                && let Ok(daily_i64) = i64::try_from(daily)
+                && let Ok(ts) = jiff::Timestamp::from_millisecond(now_ms.saturating_add(daily_i64))
+            {
+                let dt = tz.to_datetime(ts);
+                return format!(
+                    "Today's free Gemini limit is used up for this key. It resets at {:02}:{:02} your time (midnight Pacific time).",
+                    dt.hour(),
+                    dt.minute()
+                );
+            }
+            return "Today's free Gemini limit is used up for this key. It resets at midnight Pacific time.".to_owned();
+        }
     }
     let raw = match code {
         400 => {

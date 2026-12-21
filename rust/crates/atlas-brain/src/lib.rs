@@ -9,6 +9,7 @@
 //! - [`gemini`], [`openai`], [`anthropic`]: wire-format request builders, response parsers, and error explainers.
 //! - [`http`]: pooled HTTP transport with per-read idle timeouts (`P2-R1`), bounded scrubbed error bodies (`P2-R2`),
 //!   and abort-on-drop cancellation (`P2-R4`).
+//! - [`session`]: unified multi-turn `Session`, stateless `call_turn`, and SSE stream accumulators.
 //! - [`types`]: shared `Turn`, `ToolCall`, `Media`, and per-provider Kotlin [`FallbackTracker`].
 //!
 //! The phone's local model (`llama.cpp`) stays in Kotlin/C++ for this wave; engines are a later phase.
@@ -19,12 +20,14 @@ pub mod gemini;
 pub mod http;
 pub mod openai;
 pub mod pool;
+pub mod session;
 pub mod sse;
 pub mod tools;
 pub mod types;
 
 pub use catalog::{Provider, Style};
 pub use pool::{CallFailure, Cause, KeyEntry, Pool, RouterError};
+pub use session::{Session, SessionConfig, StreamAccumulator, StreamChunk, TurnRequest};
 pub use sse::{SseError, SseEvent, SseParser};
 pub use tools::{ToolAccess, ToolDef, ToolRegistry};
 pub use types::{FallbackTracker, Media, ToolCall, Turn};
