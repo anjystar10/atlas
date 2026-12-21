@@ -19,7 +19,11 @@ capabilities (eval set, awareness, beating Grok Bot, iroh, live voice…) come *
 don't build them now. Phase 8 (deleting the old code) is gated on two weeks with zero fallbacks, so it isn't part of
 this swarm.
 
-### Branches and ownership
+### The board, branches and ownership
+
+The live list of who builds what is **`BOARD.md` on branch `swarm-board`**. Google Antigravity is a full member
+alongside the Claude agents (`ANTIGRAVITY.md`). Update your item's status there. The table below is the wave-1
+starting point.
 
 Every builder works in its own clone (`/home/claude/work/<branch-name-with-dashes>`) on its own branch. Branch names
 start with `rewrite-` (not `rewrite/`: a branch named `rewrite` already exists, so GitHub refuses `rewrite/…`), so
@@ -31,7 +35,7 @@ start with `rewrite-` (not `rewrite/`: a branch named `rewrite` already exists, 
 | Branch | Phase | Owns (only this agent edits these) |
 |---|---|---|
 | `rewrite-p2` | 2: store, sync, Device Link | `rust/crates/atlas-core`, `rust/crates/atlas-sync`, the phone's `Store`/`Sync`/`Link*`/`KeyShare` call sites |
-| `rewrite-p3` | 3: brain (**Google Antigravity**, see `ANTIGRAVITY.md`) | `rust/crates/atlas-brain`, the phone's `Providers`/`KeyRouter`/`Brain`/`Conversation` call sites |
+| `rewrite-p3` | 3: brain (Google Antigravity) | `rust/crates/atlas-brain`, the phone's `Providers`/`KeyRouter`/`Brain`/`Conversation` call sites |
 | `rewrite-p6` | 6: trade (shadow) | `rust/crates/atlas-trade`, the phone's `Trading`/`TradeRules` call sites |
 | `rewrite-p7` | 7: desktop app shell | `rust/crates/atlas-win`, its CI workflow, `desktop/` read-only (it's the reference) |
 | `rewrite-review` | reviewer | `REVIEW.md` only |
