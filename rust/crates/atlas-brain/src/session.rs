@@ -131,6 +131,18 @@ impl Session {
         &mut self,
         system: &str,
         idle: Duration,
+        on_text_delta: impl FnMut(&str) -> bool,
+    ) -> Result<Turn, CallFailure> {
+        self.call_stream_in_zone(system, idle, 0, None, on_text_delta).await
+    }
+
+    /// Executes one streaming round trip via SSE with explicit `now_ms` and IANA `zone` for Gemini daily-quota errors.
+    pub async fn call_stream_in_zone(
+        &mut self,
+        system: &str,
+        idle: Duration,
+        now_ms: i64,
+        zone: Option<&str>,
         mut on_text_delta: impl FnMut(&str) -> bool,
     ) -> Result<Turn, CallFailure> {
         let wire = prepare_wire(
@@ -152,10 +164,12 @@ impl Session {
         {
             obj.insert("stream".into(), Value::Bool(true));
         }
+        let is_gemini = self.style == Style::Gemini;
         let mut acc = StreamAccumulator::new(self.style);
         let mut stream_err: Option<CallFailure> = None;
+        let mut cancelled = false;
         let service_name = self.service_name.clone();
-        post_sse(&wire.url, &header_refs, &body, &service_name, idle, |ev| {
+        post_sse(&wire.url, &header_refs, &body, &service_name, is_gemini, idle, now_ms, zone, |ev| {
             let chunks = match parse_sse_event(self.style, &service_name, &ev) {
                 Ok(c) => c,
                 Err(e) => {
@@ -168,6 +182,7 @@ impl Session {
                     && !t.is_empty()
                     && !on_text_delta(t)
                 {
+                    cancelled = true;
                     acc.apply(chunk);
                     return false;
                 }
@@ -179,7 +194,7 @@ impl Session {
         if let Some(err) = stream_err {
             return Err(err);
         }
-        let turn = acc.finish(&self.service_name)?;
+        let turn = acc.finish_with_cancel(&self.service_name, cancelled)?;
         self.messages.push(turn.raw_content.clone());
         Ok(turn)
     }
@@ -238,57 +253,13 @@ pub async fn call_turn(req: &TurnRequest<'_>) -> Result<Turn, CallFailure> {
     )?;
     let header_refs: Vec<(&str, &str)> = wire.headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let is_gemini = req.style == Style::Gemini;
-    let json_body = post_json_in_zone(
-        &wire.url,
-        &header_refs,
-        &wire.body,
-        req.service_name,
-        is_gemini,
-        req.idle,
-        req.now_ms,
-        req.zone,
-    )
-    .await?;
+    let json_body =
+        post_json(&wire.url, &header_refs, &wire.body, req.service_name, is_gemini, req.idle, req.now_ms, req.zone)
+            .await?;
     match req.style {
         Style::Gemini => gemini::parse_response(&json_body),
         Style::OpenAi => openai::parse_response(req.service_name, &json_body),
         Style::Anthropic => anthropic::parse_response(&json_body),
-    }
-}
-
-/// Calls [`post_json`] and formats Gemini daily-quota errors with `zone` when provided.
-#[allow(clippy::too_many_arguments)]
-async fn post_json_in_zone(
-    url: &str,
-    headers: &[(&str, &str)],
-    body: &Value,
-    service: &str,
-    is_gemini: bool,
-    idle: Duration,
-    now_ms: i64,
-    zone: Option<&str>,
-) -> Result<Value, CallFailure> {
-    match post_json(url, headers, body, service, is_gemini, idle, now_ms).await {
-        Ok(v) => Ok(v),
-        Err(mut f) => {
-            if is_gemini && f.code == 429 && zone.is_some() && f.retry_after_ms >= 60_000 {
-                // Re-format daily limit message with the user's zone if the message is the generic Pacific line.
-                if f.message == "Today's free Gemini limit is used up for this key. It resets at midnight Pacific time."
-                    && let Some(z) = zone
-                    && let Ok(tz) = jiff::tz::TimeZone::get(z)
-                    && let Ok(daily_i64) = i64::try_from(f.retry_after_ms)
-                    && let Ok(ts) = jiff::Timestamp::from_millisecond(now_ms.saturating_add(daily_i64))
-                {
-                    let dt = tz.to_datetime(ts);
-                    f.message = format!(
-                        "Today's free Gemini limit is used up for this key. It resets at {:02}:{:02} your time (midnight Pacific time).",
-                        dt.hour(),
-                        dt.minute()
-                    );
-                }
-            }
-            Err(f)
-        }
     }
 }
 
@@ -474,6 +445,8 @@ pub enum StreamChunk {
     },
     /// Gemini returns complete functionCall objects in a stream chunk.
     CompleteToolCall(ToolCall),
+    /// Raw Gemini part preserved verbatim (including `thought` and `thoughtSignature`, `P3-R7` H6).
+    GeminiRawPart(Value),
     /// Stop/finish reason reported by the provider.
     Finish(String),
     /// Explicit end-of-stream marker (`[DONE]` or `message_stop`).
@@ -604,6 +577,8 @@ fn parse_gemini_sse(val: &Value) -> Result<Vec<StreamChunk>, CallFailure> {
     };
     if let Some(parts) = cand.get("content").and_then(|c| c.get("parts")).and_then(Value::as_array) {
         for p in parts {
+            // Preserve every Gemini part verbatim in order, including thought & thoughtSignature (P3-R7 H6).
+            out.push(StreamChunk::GeminiRawPart(p.clone()));
             if p.get("thought").and_then(Value::as_bool).unwrap_or(false) {
                 continue;
             }
@@ -612,7 +587,7 @@ fn parse_gemini_sse(val: &Value) -> Result<Vec<StreamChunk>, CallFailure> {
             {
                 out.push(StreamChunk::TextDelta(t.to_owned()));
             }
-            if let Some(fc) = p.get("functionCall") {
+            if let Some(fc) = p.get("functionCall").and_then(Value::as_object) {
                 let name = fc.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
                 let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
                 let id = fc.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
@@ -641,7 +616,9 @@ pub struct StreamAccumulator {
     text: String,
     partials: BTreeMap<usize, PartialCall>,
     complete_calls: Vec<ToolCall>,
+    gemini_parts: Vec<Value>,
     finish_reason: String,
+    saw_end: bool,
 }
 
 impl StreamAccumulator {
@@ -652,7 +629,9 @@ impl StreamAccumulator {
             text: String::new(),
             partials: BTreeMap::new(),
             complete_calls: Vec::new(),
+            gemini_parts: Vec::new(),
             finish_reason: String::new(),
+            saw_end: false,
         }
     }
 
@@ -671,13 +650,33 @@ impl StreamAccumulator {
                 entry.args.push_str(&args_fragment);
             }
             StreamChunk::CompleteToolCall(call) => self.complete_calls.push(call),
-            StreamChunk::Finish(reason) => self.finish_reason = reason,
-            StreamChunk::Done => {}
+            StreamChunk::GeminiRawPart(part) => self.gemini_parts.push(part),
+            StreamChunk::Finish(reason) => {
+                if !reason.is_empty() && (self.style == Style::OpenAi || self.style == Style::Gemini) {
+                    self.saw_end = true;
+                }
+                self.finish_reason = reason;
+            }
+            StreamChunk::Done => {
+                if self.style == Style::OpenAi || self.style == Style::Anthropic {
+                    self.saw_end = true;
+                }
+            }
         }
     }
 
-    /// Finalizes the accumulated stream into a [`Turn`].
+    /// Finalizes the accumulated stream into a [`Turn`], requiring the dialect's end marker (`P3-R8`).
     pub fn finish(self, service: &str) -> Result<Turn, CallFailure> {
+        self.finish_with_cancel(service, false)
+    }
+
+    /// Finalizes the accumulated stream into a [`Turn`]. When `cancelled` is false, requires the dialect's end
+    /// marker (OpenAI `[DONE]` or `finish_reason`, Anthropic `message_stop`, Gemini `finishReason`), else returns
+    /// an offline failure (`"{service} stopped before finishing."`) so KeyRouter retries (`P3-R8`).
+    pub fn finish_with_cancel(self, service: &str, cancelled: bool) -> Result<Turn, CallFailure> {
+        if !cancelled && !self.saw_end {
+            return Err(CallFailure::new(format!("{service} stopped before finishing."), 0, true, 0));
+        }
         let mut calls = self.complete_calls;
         for (idx, partial) in self.partials {
             let args = if partial.args.trim().is_empty() {
@@ -706,14 +705,17 @@ impl StreamAccumulator {
             };
             return Err(CallFailure::new(msg, 0, false, 0));
         }
-        let raw_content = build_raw_content(self.style, &self.text, &calls);
+        let raw_content = build_raw_content(self.style, &self.text, &calls, &self.gemini_parts);
         Ok(Turn { raw_content, text: trimmed, calls, finish_reason: self.finish_reason })
     }
 }
 
-fn build_raw_content(style: Style, text: &str, calls: &[ToolCall]) -> Value {
+fn build_raw_content(style: Style, text: &str, calls: &[ToolCall], gemini_parts: &[Value]) -> Value {
     match style {
         Style::Gemini => {
+            if !gemini_parts.is_empty() {
+                return json!({ "role": "model", "parts": gemini_parts });
+            }
             let mut parts = Vec::new();
             if !text.is_empty() {
                 parts.push(json!({ "text": text }));

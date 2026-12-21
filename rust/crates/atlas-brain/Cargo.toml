@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 atlas-core.workspace = true
+atlas-rules.workspace = true
 jiff.workspace = true
 regex.workspace = true
 serde.workspace = true

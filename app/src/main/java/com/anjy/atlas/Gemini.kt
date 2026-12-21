@@ -126,9 +126,9 @@ object Gemini {
 
     internal fun explainKt(code: Int, body: String, now: Long = System.currentTimeMillis()): String {
         val msg = try { JSONObject(body).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
-        val daily = if (code == 429) KeyRouter.dailyResetMs(body, now) else 0L
+        val daily = if (code == 429) KeyRouter.dailyResetMsKt(body, now) else 0L
         if (daily > 0) return "Today's free Gemini limit is used up for this key. It resets at ${com.anjy.atlas.core.When.fmtLong(now + daily, com.anjy.atlas.core.Engine.zone).substringAfter(", ")} your time (midnight Pacific time)."
-        return KeyRouter.scrubKeys(when (code) {   // no piece of a key the service quoted (review R12)
+        return KeyRouter.scrubKeysKt(when (code) {   // no piece of a key the service quoted (review R12)
             400 -> if (msg.contains("API key", true)) "That Gemini key isn't valid. Check it in Me." else "Gemini didn't accept the request: ${msg.ifBlank { "bad request" }.take(180)}"
             401, 403 -> "Gemini turned the key down: ${msg.ifBlank { "permission denied" }.take(160)}"
             404 -> "Gemini doesn't know the model name set in Me: ${msg.take(160)}"
@@ -182,12 +182,12 @@ object Gemini {
             val body = stream?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
             if (code !in 200..299) {
                 // the daily limit's own wait (until it resets), not the misleading "retryDelay" that comes with it
-                val wait = KeyRouter.dailyResetMs(body, System.currentTimeMillis()).takeIf { code == 429 && it > 0 } ?: KeyRouter.retryHint(body, con.getHeaderField("retry-after"))
-                throw Failure(explain(code, body), code = code, retryAfterMs = wait)
+                val wait = KeyRouter.dailyResetMsKt(body, System.currentTimeMillis()).takeIf { code == 429 && it > 0 } ?: KeyRouter.retryHintKt(body, con.getHeaderField("retry-after"))
+                throw Failure(explainKt(code, body), code = code, retryAfterMs = wait)
             }
             // a page that isn't JSON (a network's sign-in page, a proxy) is said plainly, not shown as a parser error
             val json = try { JSONObject(body) } catch (_: Exception) { throw Failure("Gemini sent back something unreadable.") }
-            return parse(json)
+            return parseKt(json)
         } catch (e: Failure) { throw e
         } catch (e: UnknownHostException) { throw Failure("No internet connection.", offline = true)
         } catch (e: SocketTimeoutException) { throw Failure("Gemini took too long to answer.", offline = true)

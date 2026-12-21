@@ -3,13 +3,16 @@
 //! Uses `atlas_core::http` (one pooled rustls HTTP client per process, plus `70d4301`'s `send_idle`, `next_chunk_idle`,
 //! `read_text_idle`, and `read_error_body_scrubbed` helpers addressing `P2-R1` and `P2-R2`):
 //!
+//! - **HTTPS-only & same-origin redirects (`P3-R1`)**: validates every URL with `reqwest::Url` before sending
+//!   (refusing non-`https` except exact host `127.0.0.1`) and builds requests through `atlas_core::http::post(url)`
+//!   (pulled from `b4746fd`), which binds the builder to the checked URL and refuses cross-origin/downgrade redirects.
 //! - **Per-read idle timeout (`P2-R1`)**: delegates waiting for response headers and every body chunk to
 //!   `atlas_core::http::{send_idle, next_chunk_idle, read_text_idle}`. Default is 120 s (matching `Providers.kt:290`
 //!   and `Gemini.kt:141`).
-//! - **Bounded, scrubbed 4xx body classification (`P2-R2`)**: reads at most [`MAX_ERROR_BODY_BYTES`] bytes of a
-//!   non-2xx body through `atlas_core::http::read_error_body_scrubbed` so Gemini `400 API_KEY_INVALID` can be detected
-//!   as a dead key without ever logging or returning a raw secret.
-//! - **Abort-on-drop cancellation (`P2-R4`)**: `atlas_core::rt::run` now aborts on drop; [`CancelGuard`] remains as
+//! - **Bounded, scrubbed 4xx body prefix (`P2-R2`, `P3-R13` H10)**: reads the first [`MAX_ERROR_BODY_BYTES`] bytes of a
+//!   non-2xx body (never discarding an oversized body as empty) so Gemini `400 API_KEY_INVALID` can be detected even on
+//!   padded responses without ever logging or returning a raw secret.
+//! - **Abort-on-drop cancellation (`P2-R4`)**: `atlas_core::rt::run` aborts on drop; [`CancelGuard`] remains as
 //!   an explicit cancellation handle for spawned streaming tasks.
 
 use std::time::Duration;
@@ -30,13 +33,107 @@ pub const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
 /// Maximum bytes read from a successful JSON response body (16 MiB).
 pub const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+/// Validates `url` with `reqwest::Url` under the phone's network policy before any send (`P3-R1`, `P3-R2`).
+///
+/// - Unparsable URLs, schemes other than `http`/`https`, or missing hosts return an invalid-address error
+///   with `offline: false`.
+/// - Plain `http://` to any host other than exact `127.0.0.1` is refused before sending with
+///   `"Couldn't reach {service}: Cleartext HTTP traffic to {host} not permitted"` and `offline: true`.
+pub fn validate_url(url: &str, service: &str) -> Result<reqwest::Url, CallFailure> {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return Err(CallFailure::new(format!("The address for {service} isn't valid: {url}"), 0, false, 0));
+    };
+    let scheme = parsed.scheme();
+    let Some(host) = parsed.host_str() else {
+        return Err(CallFailure::new(format!("The address for {service} isn't valid: {url}"), 0, false, 0));
+    };
+    if scheme != "http" && scheme != "https" {
+        return Err(CallFailure::new(format!("The address for {service} isn't valid: {url}"), 0, false, 0));
+    }
+    if scheme == "http" && host != atlas_core::http::LOOPBACK_HOST {
+        return Err(CallFailure::new(
+            format!("Couldn't reach {service}: Cleartext HTTP traffic to {host} not permitted"),
+            0,
+            true,
+            0,
+        ));
+    }
+    Ok(parsed)
+}
+
 fn map_transport_failure(f: &atlas_core::Failure, service: &str, body_phase: bool) -> CallFailure {
-    match f.kind {
+    match &f.kind {
         Kind::TimedOut => CallFailure::new(format!("{service} took too long to answer."), 0, true, 0),
         Kind::TooBig => CallFailure::new(format!("{service} sent back too large a reply."), 0, false, 0),
+        Kind::PermissionDenied(what) => {
+            // `atlas_core::http::cleartext_refused` uses "plain HTTP to <host> (Atlas only sends over HTTPS)".
+            let host = what
+                .strip_prefix("plain HTTP to ")
+                .and_then(|s| s.split(" (").next())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("?");
+            CallFailure::new(
+                format!("Couldn't reach {service}: Cleartext HTTP traffic to {host} not permitted"),
+                0,
+                true,
+                0,
+            )
+        }
+        Kind::Bug => CallFailure::new(format!("Couldn't reach {service}."), 0, false, 0),
+        Kind::Offline if !body_phase => CallFailure::new("No internet connection.", 0, true, 0),
         _ if body_phase => CallFailure::new(format!("Couldn't reach {service}: connection dropped."), 0, true, 0),
-        _ => CallFailure::new(format!("No connection: {service} couldn't be reached."), 0, true, 0),
+        _ => CallFailure::new("No internet connection.", 0, true, 0),
     }
+}
+
+/// Reads up to the first `max_bytes` of an error response body (preserving the prefix when larger than `max_bytes`,
+/// `P3-R13` H10) with `idle` timeout per chunk and scrubs key-shaped strings before returning it.
+pub async fn read_error_body_prefix_scrubbed(
+    mut resp: reqwest::Response,
+    idle: Duration,
+    max_bytes: usize,
+    service: &str,
+) -> String {
+    let mut buf = Vec::new();
+    while buf.len() < max_bytes {
+        let Ok(Some(chunk)) = atlas_core::http::next_chunk_idle(&mut resp, idle, service).await else {
+            break;
+        };
+        let remaining = max_bytes - buf.len();
+        if chunk.len() >= remaining {
+            buf.extend_from_slice(&chunk[..remaining]);
+            break;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8_lossy(&buf);
+    atlas_core::scrub::scrub(&text).into_owned()
+}
+
+/// Shared non-2xx handler for both [`post_json`] and [`post_sse`] (`P3-R7`).
+async fn handle_http_error(
+    resp: reqwest::Response,
+    service: &str,
+    is_gemini: bool,
+    idle: Duration,
+    now_ms: i64,
+    zone: Option<&str>,
+) -> CallFailure {
+    let status = resp.status().as_u16();
+    let retry_after_hdr = resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let err_body = read_error_body_prefix_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service).await;
+    let wait = if is_gemini && status == 429 {
+        let daily = daily_reset_ms(Some(&err_body), now_ms);
+        if daily > 0 { daily } else { retry_hint(Some(&err_body), retry_after_hdr.as_deref()) }
+    } else {
+        retry_hint(Some(&err_body), retry_after_hdr.as_deref())
+    };
+    let msg = if is_gemini {
+        gemini::explain_in_zone(status, &err_body, now_ms, zone)
+    } else {
+        explain_common(service, status, &err_body)
+    };
+    CallFailure::new(msg, status, false, wait)
 }
 
 /// Reads a response body up to `max_bytes`, enforcing `idle` timeout per chunk read via `atlas_core::http`.
@@ -52,7 +149,9 @@ pub async fn read_body_bounded(
 }
 
 /// Sends a JSON POST request through the shared pooled HTTP client and parses a JSON response.
-/// Handles non-2xx error bodies (scrubbed, bounded) and detects Gemini daily quota resets when `is_gemini` is true.
+/// Validates the URL, refuses cleartext except `127.0.0.1`, refuses cross-origin redirects (`P3-R1`),
+/// handles non-2xx error bodies (prefix-capped, scrubbed) and detects Gemini daily quota resets when `is_gemini`.
+#[allow(clippy::too_many_arguments)]
 pub async fn post_json(
     url: &str,
     headers: &[(&str, &str)],
@@ -61,10 +160,13 @@ pub async fn post_json(
     is_gemini: bool,
     idle: Duration,
     now_ms: i64,
+    zone: Option<&str>,
 ) -> Result<Value, CallFailure> {
-    let client =
-        atlas_core::http::client().map_err(|_| CallFailure::new(format!("Couldn't reach {service}."), 0, true, 0))?;
-    let mut req = client.post(url).header("Content-Type", "application/json; charset=utf-8").body(body.to_string());
+    let parsed = validate_url(url, service)?;
+    let mut req = atlas_core::http::post(parsed.as_str())
+        .map_err(|f| map_transport_failure(&f, service, false))?
+        .header("Content-Type", "application/json; charset=utf-8")
+        .body(body.to_string());
     for &(k, v) in headers {
         req = req.header(k, v);
     }
@@ -72,22 +174,8 @@ pub async fn post_json(
         atlas_core::http::send_idle(req, idle, service).await.map_err(|f| map_transport_failure(&f, service, false))?;
 
     let status = resp.status().as_u16();
-    let retry_after_hdr = resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
-
     if !(200..=299).contains(&status) {
-        let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service).await;
-        let wait = if is_gemini && status == 429 {
-            let daily = daily_reset_ms(Some(&err_body), now_ms);
-            if daily > 0 { daily } else { retry_hint(Some(&err_body), retry_after_hdr.as_deref()) }
-        } else {
-            retry_hint(Some(&err_body), retry_after_hdr.as_deref())
-        };
-        let msg = if is_gemini {
-            gemini::explain(status, &err_body, now_ms)
-        } else {
-            explain_common(service, status, &err_body)
-        };
-        return Err(CallFailure::new(msg, status, false, wait));
+        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone).await);
     }
 
     let text = read_body_bounded(resp, idle, MAX_RESPONSE_BODY_BYTES, service).await?;
@@ -96,18 +184,22 @@ pub async fn post_json(
 }
 
 /// Streams an SSE response chunk-by-chunk with per-read idle timeout, invoking `on_event` for each parsed event.
+/// Uses the same URL guard, redirect policy (`P3-R1`), and non-2xx error handler (`P3-R7`) as [`post_json`].
+#[allow(clippy::too_many_arguments)]
 pub async fn post_sse(
     url: &str,
     headers: &[(&str, &str)],
     body: &Value,
     service: &str,
+    is_gemini: bool,
     idle: Duration,
+    now_ms: i64,
+    zone: Option<&str>,
     mut on_event: impl FnMut(SseEvent) -> bool,
 ) -> Result<(), CallFailure> {
-    let client =
-        atlas_core::http::client().map_err(|_| CallFailure::new(format!("Couldn't reach {service}."), 0, true, 0))?;
-    let mut req = client
-        .post(url)
+    let parsed = validate_url(url, service)?;
+    let mut req = atlas_core::http::post(parsed.as_str())
+        .map_err(|f| map_transport_failure(&f, service, false))?
         .header("Content-Type", "application/json; charset=utf-8")
         .header("Accept", "text/event-stream")
         .body(body.to_string());
@@ -118,12 +210,8 @@ pub async fn post_sse(
         atlas_core::http::send_idle(req, idle, service).await.map_err(|f| map_transport_failure(&f, service, false))?;
 
     let status = resp.status().as_u16();
-    let retry_after_hdr = resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
     if !(200..=299).contains(&status) {
-        let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service).await;
-        let wait = retry_hint(Some(&err_body), retry_after_hdr.as_deref());
-        let msg = explain_common(service, status, &err_body);
-        return Err(CallFailure::new(msg, status, false, wait));
+        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone).await);
     }
 
     let mut parser = SseParser::new();
@@ -200,6 +288,7 @@ mod tests {
             false,
             Duration::from_millis(150),
             0,
+            None,
         )
         .await
         .unwrap_err();
@@ -242,6 +331,7 @@ mod tests {
                 is_gemini,
                 Duration::from_secs(2),
                 0,
+                None,
             )
             .await
             .unwrap_err();
@@ -281,7 +371,10 @@ mod tests {
             &[],
             &serde_json::json!({}),
             "OpenAI",
+            false,
             Duration::from_secs(2),
+            0,
+            None,
             |ev| {
                 got.push(ev.data);
                 true

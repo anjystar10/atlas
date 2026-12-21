@@ -1,8 +1,6 @@
-//! Recorded provider responses mirroring `tools/deep/stub.py` and `tools/mock_gemini.py`.
-//!
-//! Proves all three dialects (Gemini, OpenAI, Anthropic) handle ok, markdown, long replies, 429, 500, 503/529,
-//! 400key, 403, html502, malformed JSON, empty/blocked replies, max-tokens, tool calls, thought-signature round
-//! trips, and SSE streaming with mid-stream cancellation.
+//! Recorded provider responses loaded directly from `tools/brain-stub-fixtures.json` (generated from
+//! `tools/deep/stub.py`), plus streaming thought-signature (`P3-R7` H6), early-EOF (`P3-R8` H7), daily-limit
+//! streaming (`P3-R7`), and dialect parsing regression tests (`P3-R3`, `P3-R11`, `P3-R12`, `P3-R13`).
 
 #![allow(clippy::unwrap_used)]
 
@@ -13,15 +11,18 @@ use atlas_brain::Style;
 use atlas_brain::catalog::built_in;
 use atlas_brain::http::CancelGuard;
 use atlas_brain::session::{Session, SessionConfig};
-use atlas_brain::tools::default_phone_tools;
+use atlas_brain::tools::{ToolAccess, ToolRegistry, classify_access, default_phone_tools};
+use atlas_brain::{gemini, openai, pool, types};
 use atlas_core::Secret;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-const MD: &str = "**Bold**, _italic_, `code` and a [link](https://example.com).\n\n\
-| Day | Plan |\n|---|---|\n| Mon | Gym |\n| Tue | Read |\n\n\
-- Unicode: Ἀθηνᾶ, 漢字, العربية, עברית, हिन्दी";
+fn load_fixtures() -> Value {
+    let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/brain-stub-fixtures.json"))
+        .unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
 
 async fn read_http_request(stream: &mut tokio::net::TcpStream) -> (String, Value) {
     let mut buf = Vec::new();
@@ -58,171 +59,12 @@ async fn read_http_request(stream: &mut tokio::net::TcpStream) -> (String, Value
     (req_line, body)
 }
 
-fn stub_response(style: Style, mode: &str) -> (u16, &'static str, String) {
-    let long = "This is a very long answer to check scrolling, wrapping and memory. ".repeat(180);
-    let text_answer = |t: &str, finish: &str| match style {
-        Style::Gemini => json!({
-            "candidates": [{ "content": { "role": "model", "parts": [{ "text": t }] }, "finishReason": finish, "index": 0 }],
-            "usageMetadata": { "promptTokenCount": 10, "candidatesTokenCount": 10, "totalTokenCount": 20 }
-        }),
-        Style::OpenAi => json!({
-            "id": "chatcmpl-deep",
-            "object": "chat.completion",
-            "model": "stub",
-            "choices": [{ "index": 0, "message": { "role": "assistant", "content": t }, "finish_reason": "stop" }]
-        }),
-        Style::Anthropic => json!({
-            "id": "msg_deep",
-            "type": "message",
-            "role": "assistant",
-            "model": "stub",
-            "content": [{ "type": "text", "text": t }],
-            "stop_reason": "end_turn"
-        }),
-    };
-
-    match mode {
-        "ok" => (200, "application/json", text_answer("Stub reply: all good. Привет 👋", "STOP").to_string()),
-        "md" => (200, "application/json", text_answer(MD, "STOP").to_string()),
-        "long" => (200, "application/json", text_answer(long.trim(), "STOP").to_string()),
-        "429" => {
-            let body = match style {
-                Style::Gemini => json!({
-                    "error": {
-                        "code": 429,
-                        "message": "You exceeded your current quota, please check your plan and billing details.",
-                        "status": "RESOURCE_EXHAUSTED",
-                        "details": [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "37s" }]
-                    }
-                }),
-                Style::OpenAi => json!({ "error": { "message": "Rate limit reached for requests", "type": "requests", "code": "rate_limit_exceeded" } }),
-                Style::Anthropic => json!({ "type": "error", "error": { "type": "rate_limit_error", "message": "Number of request tokens has exceeded your per-minute rate limit" } }),
-            };
-            (429, "application/json", body.to_string())
-        }
-        "500" => {
-            let body = match style {
-                Style::Gemini => json!({ "error": { "code": 500, "message": "An internal error has occurred.", "status": "INTERNAL" } }),
-                Style::OpenAi => json!({ "error": { "message": "The server had an error while processing your request.", "type": "server_error" } }),
-                Style::Anthropic => json!({ "type": "error", "error": { "type": "api_error", "message": "Internal server error" } }),
-            };
-            (500, "application/json", body.to_string())
-        }
-        "503" => match style {
-            Style::Gemini => (
-                503,
-                "application/json",
-                json!({ "error": { "code": 503, "message": "The model is overloaded.", "status": "UNAVAILABLE" } })
-                    .to_string(),
-            ),
-            Style::OpenAi => (
-                503,
-                "application/json",
-                json!({ "error": { "message": "The engine is currently overloaded", "type": "server_error" } })
-                    .to_string(),
-            ),
-            Style::Anthropic => (
-                529,
-                "application/json",
-                json!({ "type": "error", "error": { "type": "overloaded_error", "message": "Overloaded" } })
-                    .to_string(),
-            ),
-        },
-        "400key" => match style {
-            Style::Gemini => (
-                400,
-                "application/json",
-                json!({
-                    "error": {
-                        "code": 400,
-                        "message": "API key not valid. Please pass a valid API key.",
-                        "status": "INVALID_ARGUMENT",
-                        "details": [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID" }]
-                    }
-                })
-                .to_string(),
-            ),
-            Style::OpenAi => (
-                401,
-                "application/json",
-                json!({ "error": { "message": "Incorrect API key provided: sk-deep****.", "type": "invalid_request_error", "code": "invalid_api_key" } }).to_string(),
-            ),
-            Style::Anthropic => (
-                401,
-                "application/json",
-                json!({ "type": "error", "error": { "type": "authentication_error", "message": "invalid x-api-key" } })
-                    .to_string(),
-            ),
-        },
-        "403" => (
-            403,
-            "application/json",
-            json!({ "error": { "code": 403, "message": "Permission denied." } }).to_string(),
-        ),
-        "html502" => (
-            502,
-            "text/html",
-            "<html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1></body></html>".to_owned(),
-        ),
-        "malformed" => (
-            200,
-            "application/json",
-            r#"{"candidates": [{"content": {"role": "model", "parts": [{"text": "cut of"#.to_owned(),
-        ),
-        "empty" => {
-            let body = match style {
-                Style::Gemini => json!({ "promptFeedback": { "blockReason": "SAFETY", "safetyRatings": [] } }),
-                Style::OpenAi => json!({ "id": "x", "object": "chat.completion", "choices": [] }),
-                Style::Anthropic => json!({ "type": "message", "role": "assistant", "content": [], "stop_reason": "refusal" }),
-            };
-            (200, "application/json", body.to_string())
-        }
-        "maxtokens" => {
-            let body = match style {
-                Style::Gemini => json!({ "candidates": [{ "content": { "role": "model" }, "finishReason": "MAX_TOKENS", "index": 0 }] }),
-                Style::OpenAi => json!({ "id": "x", "object": "chat.completion", "choices": [{ "index": 0, "message": { "role": "assistant", "content": "" }, "finish_reason": "length" }] }),
-                Style::Anthropic => json!({ "type": "message", "role": "assistant", "content": [], "stop_reason": "max_tokens" }),
-            };
-            (200, "application/json", body.to_string())
-        }
-        "tool" => {
-            let body = match style {
-                Style::Gemini => json!({
-                    "candidates": [{
-                        "content": { "role": "model", "parts": [{ "functionCall": { "name": "open_app", "args": { "name": "Settings" } }, "thoughtSignature": "deep-sig" }] },
-                        "finishReason": "STOP"
-                    }]
-                }),
-                Style::OpenAi => json!({
-                    "id": "chatcmpl-deep",
-                    "object": "chat.completion",
-                    "choices": [{
-                        "index": 0,
-                        "message": { "role": "assistant", "content": null, "tool_calls": [{ "id": "call_deep", "type": "function", "function": { "name": "open_app", "arguments": "{\"name\":\"Settings\"}" } }] },
-                        "finish_reason": "tool_calls"
-                    }]
-                }),
-                Style::Anthropic => json!({
-                    "id": "msg_deep",
-                    "type": "message",
-                    "role": "assistant",
-                    "content": [{ "type": "tool_use", "id": "toolu_deep", "name": "open_app", "input": { "name": "Settings" } }],
-                    "stop_reason": "tool_use"
-                }),
-            };
-            (200, "application/json", body.to_string())
-        }
-        _ => panic!("unknown mode {mode}"),
-    }
-}
-
-async fn spawn_single_stub(style: Style, mode: &'static str) -> String {
+async fn spawn_single_response(style: Style, code: u16, ctype: String, body: String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         if let Ok((mut s, _)) = listener.accept().await {
             let _ = read_http_request(&mut s).await;
-            let (code, ctype, body) = stub_response(style, mode);
             let resp = format!(
                 "HTTP/1.1 {code} Status\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
@@ -237,12 +79,13 @@ async fn spawn_single_stub(style: Style, mode: &'static str) -> String {
 }
 
 #[tokio::test]
-async fn stub_modes_across_all_three_dialects() {
+async fn stub_modes_across_all_three_dialects_from_generated_fixture() {
+    let fixtures = load_fixtures();
     let providers = built_in();
     let targets = [
-        providers.iter().find(|p| p.id == "gemini").unwrap(),
-        providers.iter().find(|p| p.id == "openai").unwrap(),
-        providers.iter().find(|p| p.id == "anthropic").unwrap(),
+        ("gemini", providers.iter().find(|p| p.id == "gemini").unwrap()),
+        ("openai", providers.iter().find(|p| p.id == "openai").unwrap()),
+        ("anthropic", providers.iter().find(|p| p.id == "anthropic").unwrap()),
     ];
     let tools = default_phone_tools().to_gemini_array();
     let modes = [
@@ -261,9 +104,13 @@ async fn stub_modes_across_all_three_dialects() {
         "tool",
     ];
 
-    for p in targets {
+    for (style_key, p) in targets {
         for mode in modes {
-            let base = spawn_single_stub(p.style, mode).await;
+            let entry = &fixtures["styles"][style_key][mode];
+            let code = u16::try_from(entry["status"].as_u64().unwrap()).unwrap();
+            let ctype = entry["content_type"].as_str().unwrap().to_owned();
+            let body = entry["body"].as_str().unwrap().to_owned();
+            let base = spawn_single_response(p.style, code, ctype, body.clone()).await;
             let mut session = Session::open(SessionConfig {
                 provider: p,
                 api_key: Secret::new("fake-test-key".into()),
@@ -277,45 +124,86 @@ async fn stub_modes_across_all_three_dialects() {
             .unwrap();
             let res = session.call("sys", Duration::from_secs(2), 0, None).await;
             match mode {
-                "ok" => assert!(res.unwrap().text.contains("all good"), "{}: ok", p.id),
-                "md" => assert!(res.unwrap().text.contains("**Bold**"), "{}: md", p.id),
-                "long" => assert!(res.unwrap().text.len() > 10_000, "{}: long", p.id),
+                "ok" => {
+                    let t = res.unwrap();
+                    assert_eq!(t.text, "Stub reply: all good. Привет 👋", "{style_key}: ok");
+                }
+                "md" => {
+                    let t = res.unwrap();
+                    assert!(t.text.contains("Supercalifragilistic"), "{style_key}: md");
+                    assert!(t.text.contains("Ünïcødé"), "{style_key}: md unicode");
+                }
+                "long" => {
+                    let t = res.unwrap();
+                    assert!(t.text.len() > 10_000, "{style_key}: long");
+                }
                 "tool" => {
                     let t = res.unwrap();
                     assert_eq!(t.calls.len(), 1);
                     assert_eq!(t.calls[0].name, "open_app");
-                    assert_eq!(t.calls[0].args["name"], "Settings");
+                    assert_eq!(t.calls[0].args, json!({ "name": "Settings" }));
+                    if p.style == Style::Gemini {
+                        assert_eq!(t.raw_content["parts"][0]["thoughtSignature"], "deep-sig");
+                    }
                 }
                 "429" => {
                     let e = res.unwrap_err();
-                    assert_eq!(e.code, 429, "{}: 429", p.id);
+                    assert_eq!(e.code, 429, "{style_key}: 429");
+                    assert!(!e.offline, "{style_key}: 429");
                     if p.style == Style::Gemini {
                         assert_eq!(e.retry_after_ms, 37_000);
                     }
                 }
-                "500" => assert_eq!(res.unwrap_err().code, 500, "{}: 500", p.id),
+                "500" => {
+                    let e = res.unwrap_err();
+                    assert_eq!(e.code, 500, "{style_key}: 500");
+                    assert!(!e.offline);
+                }
                 "503" => {
+                    let e = res.unwrap_err();
                     let want = if p.style == Style::Anthropic { 529 } else { 503 };
-                    assert_eq!(res.unwrap_err().code, want, "{}: 503", p.id);
+                    assert_eq!(e.code, want, "{style_key}: 503");
+                    assert!(!e.offline);
                 }
                 "400key" => {
                     let e = res.unwrap_err();
                     let want = if p.style == Style::Gemini { 400 } else { 401 };
-                    assert_eq!(e.code, want, "{}: 400key", p.id);
+                    assert_eq!(e.code, want, "{style_key}: 400key");
+                    assert!(!e.offline);
                     assert!(!e.message.contains("sk-deep"), "masked key leaked: {}", e.message);
                 }
-                "403" => assert_eq!(res.unwrap_err().code, 403, "{}: 403", p.id),
-                "html502" => assert_eq!(res.unwrap_err().code, 502, "{}: html502", p.id),
-                "malformed" => assert!(res.unwrap_err().message.contains("unreadable"), "{}: malformed", p.id),
-                "empty" => assert!(res.is_err(), "{}: empty", p.id),
+                "403" => {
+                    let e = res.unwrap_err();
+                    assert_eq!(e.code, 403, "{style_key}: 403");
+                    assert!(!e.offline);
+                }
+                "html502" => {
+                    let e = res.unwrap_err();
+                    assert_eq!(e.code, 502, "{style_key}: html502");
+                    assert!(!e.offline);
+                }
+                "malformed" => {
+                    let e = res.unwrap_err();
+                    assert_eq!(e.message, format!("{} sent back something unreadable.", p.name));
+                    assert!(!e.offline);
+                }
+                "empty" => {
+                    let e = res.unwrap_err();
+                    assert!(!e.offline, "{style_key}: empty");
+                    match p.style {
+                        Style::Gemini => assert_eq!(e.message, "Gemini refused that message (SAFETY)."),
+                        Style::OpenAi => assert_eq!(e.message, "OpenAI sent back an empty answer."),
+                        Style::Anthropic => assert_eq!(e.message, "Claude sent back an empty answer (refusal)."),
+                    }
+                }
                 "maxtokens" => {
                     let e = res.unwrap_err();
-                    assert!(
-                        e.message.contains("room") || e.message.contains("empty answer"),
-                        "{}: {}",
-                        p.id,
-                        e.message
-                    );
+                    assert!(!e.offline, "{style_key}: maxtokens");
+                    match p.style {
+                        Style::Gemini => assert_eq!(e.message, "Gemini ran out of room before answering."),
+                        Style::OpenAi => assert_eq!(e.message, "OpenAI sent back an empty answer (length)."),
+                        Style::Anthropic => assert_eq!(e.message, "Claude sent back an empty answer (max_tokens)."),
+                    }
                 }
                 _ => unreachable!(),
             }
@@ -410,7 +298,7 @@ async fn mock_gemini_multi_turn_preserves_thought_signatures() {
 }
 
 #[tokio::test]
-async fn streaming_sse_end_to_end_and_early_cancel() {
+async fn streaming_sse_end_to_end_early_cancel_h6_h7_and_daily_429() {
     let cases = [
         (
             "openai",
@@ -471,7 +359,102 @@ async fn streaming_sse_end_to_end_and_early_cancel() {
         assert_eq!(turn.text, "Hello world", "{provider_id}");
     }
 
-    // Mid-stream cancellation via callback returning false
+    // P3-R7 (H6): Gemini streaming preserves thought and thoughtSignature verbatim
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut s, _)) = listener.accept().await {
+            let _ = read_http_request(&mut s).await;
+            let payload = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"thinking\",\"thought\":true},{\"functionCall\":{\"name\":\"open_app\",\"args\":{\"name\":\"Settings\"}},\"thoughtSignature\":\"SIG-must-come-back\"}]},\"finishReason\":\"STOP\"}]}\n\n";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{payload}",
+                payload.len()
+            );
+            let _ = s.write_all(resp.as_bytes()).await;
+        }
+    });
+    let gemini = built_in().into_iter().find(|p| p.id == "gemini").unwrap();
+    let mut session = Session::open(SessionConfig {
+        provider: &gemini,
+        api_key: Secret::new("fake".into()),
+        model: gemini.default_model.clone(),
+        base_url: format!("http://{addr}/v1beta/models/"),
+        history: &[],
+        user: "open",
+        media: &[],
+        tools_gemini: json!([]),
+    })
+    .unwrap();
+    let turn = session.call_stream("sys", Duration::from_secs(2), |_| true).await.unwrap();
+    assert_eq!(turn.calls.len(), 1);
+    assert_eq!(turn.raw_content["parts"][0]["thought"], true);
+    assert_eq!(turn.raw_content["parts"][1]["thoughtSignature"], "SIG-must-come-back");
+
+    // P3-R7: Streamed Gemini daily-limit 429 uses midnight PT reset and zone-formatted message
+    let now_ms = "2026-11-25T10:00:00Z".parse::<jiff::Timestamp>().unwrap().as_millisecond();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut s, _)) = listener.accept().await {
+            let _ = read_http_request(&mut s).await;
+            let body = r#"{"error":{"code":429,"message":"quota","details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"},{"retryDelay":"1s"}]}}"#;
+            let resp = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = s.write_all(resp.as_bytes()).await;
+        }
+    });
+    let mut session = Session::open(SessionConfig {
+        provider: &gemini,
+        api_key: Secret::new("fake".into()),
+        model: gemini.default_model.clone(),
+        base_url: format!("http://{addr}/v1beta/models/"),
+        history: &[],
+        user: "hi",
+        media: &[],
+        tools_gemini: json!([]),
+    })
+    .unwrap();
+    let err = session
+        .call_stream_in_zone("sys", Duration::from_secs(2), now_ms, Some("Africa/Lagos"), |_| true)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, 429);
+    assert_eq!(err.retry_after_ms, 22 * 3_600_000);
+    assert!(err.message.contains("resets at 09:00 your time"), "{}", err.message);
+
+    // P3-R8 (H7): stream stopping early without end marker fails offline so KeyRouter retries
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut s, _)) = listener.accept().await {
+            let _ = read_http_request(&mut s).await;
+            let payload = "data: {\"choices\":[{\"delta\":{\"content\":\"The safe dose is \"}}]}\n\n";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{payload}",
+                payload.len()
+            );
+            let _ = s.write_all(resp.as_bytes()).await;
+        }
+    });
+    let openai_p = built_in().into_iter().find(|p| p.id == "openai").unwrap();
+    let mut session = Session::open(SessionConfig {
+        provider: &openai_p,
+        api_key: Secret::new("fake".into()),
+        model: openai_p.default_model.clone(),
+        base_url: format!("http://{addr}/v1"),
+        history: &[],
+        user: "dose?",
+        media: &[],
+        tools_gemini: json!([]),
+    })
+    .unwrap();
+    let err = session.call_stream("sys", Duration::from_secs(2), |_| true).await.unwrap_err();
+    assert!(err.offline);
+    assert_eq!(err.message, "OpenAI stopped before finishing.");
+
+    // Mid-stream cancellation via callback returning false succeeds with partial turn
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -485,11 +468,10 @@ async fn streaming_sse_end_to_end_and_early_cancel() {
             let _ = s.write_all(resp.as_bytes()).await;
         }
     });
-    let openai = built_in().into_iter().find(|p| p.id == "openai").unwrap();
     let mut session = Session::open(SessionConfig {
-        provider: &openai,
+        provider: &openai_p,
         api_key: Secret::new("fake".into()),
-        model: openai.default_model.clone(),
+        model: openai_p.default_model.clone(),
         base_url: format!("http://{addr}/v1"),
         history: &[],
         user: "hi",
@@ -512,8 +494,90 @@ async fn streaming_sse_end_to_end_and_early_cancel() {
     let handle = tokio::spawn(async {
         tokio::time::sleep(Duration::from_secs(30)).await;
     });
-    let abort_handle = handle.abort_handle();
-    let guard = CancelGuard::new(abort_handle);
+    let guard = CancelGuard::new(handle.abort_handle());
     drop(guard);
     assert!(handle.await.unwrap_err().is_cancelled());
+}
+
+#[test]
+fn dialect_and_rule_regressions_h4_h5_h11_h12_h13() {
+    // P3-R3 (H4): OpenAI tool arguments sent as JSON object are preserved
+    let obj_args = json!({
+        "choices": [{
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{ "id": "c1", "function": { "name": "open_app", "arguments": { "name": "Settings" } } }]
+            }
+        }]
+    });
+    let t = openai::parse_response("OpenAI", &obj_args).unwrap();
+    assert_eq!(t.calls[0].args, json!({ "name": "Settings" }));
+
+    // P3-R13 (H11): OpenAI message.content array of parts
+    let arr_content = json!({
+        "choices": [{
+            "finish_reason": "stop",
+            "message": {
+                "role": "assistant",
+                "content": [{ "type": "text", "text": "Hello " }, { "type": "text", "text": "parts" }]
+            }
+        }]
+    });
+    let t = openai::parse_response("OpenAI", &arr_content).unwrap();
+    assert_eq!(t.text, "Hello parts");
+
+    // P3-R13: body_error reads string and float codes
+    assert_eq!(openai::body_error("OR", &json!({ "error": { "code": "429", "message": "limit" } })).unwrap().code, 429);
+    assert_eq!(openai::body_error("OR", &json!({ "error": { "code": 429.0, "message": "limit" } })).unwrap().code, 429);
+
+    // P3-R13: gemini::parse_response skips non-object functionCall: null
+    let null_fc = json!({
+        "candidates": [{
+            "finishReason": "STOP",
+            "content": { "role": "model", "parts": [{ "functionCall": null }, { "text": "ok" }] }
+        }]
+    });
+    let t = gemini::parse_response(&null_fc).unwrap();
+    assert!(t.calls.is_empty());
+    assert_eq!(t.text, "ok");
+
+    // P3-R13: explain_common treats whitespace message as blank; gemini reads error.message only
+    assert_eq!(
+        types::explain_common("Groq", 401, r#"{"error":{"message":"   "}}"#),
+        "Groq turned the key down: not authorised"
+    );
+    assert_eq!(
+        gemini::explain_in_zone(400, r#"{"message":"top-level only"}"#, 0, None),
+        "Gemini didn't accept the request: bad request"
+    );
+
+    // P3-R13 (H13): retry_hint matches line breaks
+    assert_eq!(pool::retry_hint(Some("try again in\n20s"), None), 20_000);
+
+    // P3-R11 (H5): trim_screen_text counts UTF-16 code units, not bytes
+    let cyrillic = format!("Ok\n{}", "П".repeat(175)); // 178 UTF-16 units, 353 bytes
+    assert_eq!(types::trim_screen_text(&cyrillic), cyrillic);
+    let long_ascii = format!("Ok\n{}", "a".repeat(300)); // 303 UTF-16 units
+    assert_eq!(types::trim_screen_text(&long_ascii), "Ok (older screen reading left out)");
+
+    // P3-R12 (H12): duplicate declarations kept & null parameters become empty object schema
+    let decls = json!([
+        { "name": "dup", "description": "first", "parameters": null },
+        { "name": "dup", "description": "second" },
+        { "name": "other", "description": "third" }
+    ]);
+    let reg = ToolRegistry::from_gemini_declarations(&decls).unwrap();
+    assert_eq!(reg.all().len(), 3);
+    let oai = reg.to_openai_array();
+    assert_eq!(oai[0]["function"]["parameters"], json!({ "type": "object", "properties": {} }));
+    assert_eq!(classify_access("calendar_events"), ToolAccess::Read);
+    assert_eq!(classify_access("find_contact"), ToolAccess::Read);
+    assert_eq!(classify_access("get_location"), ToolAccess::Read);
+    assert_eq!(classify_access("email_list"), ToolAccess::Read);
+    assert_eq!(classify_access("trade_quote"), ToolAccess::Read);
+    assert_eq!(classify_access("about_atlas"), ToolAccess::Read);
+    assert_eq!(classify_access("calendar_add"), ToolAccess::Write);
+    assert_eq!(classify_access("totally_unknown_tool"), ToolAccess::Write);
 }

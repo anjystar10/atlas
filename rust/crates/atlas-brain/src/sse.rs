@@ -43,6 +43,7 @@ pub enum SseError {
 pub struct SseParser {
     line_buf: Vec<u8>,
     saw_cr: bool,
+    started: bool,
     event_type: String,
     data_buf: String,
     has_data: bool,
@@ -69,6 +70,7 @@ impl SseParser {
         Self {
             line_buf: Vec::new(),
             saw_cr: false,
+            started: false,
             event_type: String::new(),
             data_buf: String::new(),
             has_data: false,
@@ -105,21 +107,21 @@ impl SseParser {
         Ok(events)
     }
 
-    /// Flushes any trailing line or pending event at EOF.
+    /// Discards any unterminated trailing line or pending event at EOF, per the WHATWG EventSource spec (`P3-R8`).
     pub fn finish(&mut self) -> Result<Vec<SseEvent>, SseError> {
-        let mut events = Vec::new();
         self.saw_cr = false;
-        if !self.line_buf.is_empty() {
-            self.process_line(&mut events)?;
-        }
-        if let Some(ev) = self.dispatch_event() {
-            events.push(ev);
-        }
-        Ok(events)
+        self.line_buf.clear();
+        self.event_type.clear();
+        self.data_buf.clear();
+        self.has_data = false;
+        self.retry_ms = None;
+        Ok(Vec::new())
     }
 
     fn process_line(&mut self, out: &mut Vec<SseEvent>) -> Result<(), SseError> {
         let raw = std::mem::take(&mut self.line_buf);
+        let is_first = !self.started;
+        self.started = true;
         if raw.is_empty() {
             if let Some(ev) = self.dispatch_event() {
                 out.push(ev);
@@ -127,7 +129,7 @@ impl SseParser {
             return Ok(());
         }
         let line = String::from_utf8_lossy(&raw);
-        let line = line.strip_prefix('\u{feff}').unwrap_or(&line);
+        let line = if is_first { line.strip_prefix('\u{feff}').unwrap_or(&line) } else { &line };
         if line.starts_with(':') {
             // Comment / heartbeat line: ignore.
             return Ok(());
@@ -228,6 +230,18 @@ mod tests {
         assert!(out[0].data.ends_with("ok"));
     }
 
+    #[test]
+    fn discards_unterminated_event_and_strips_bom_only_at_start() {
+        let mut p = SseParser::new();
+        assert!(p.push(b"data: cut off").unwrap().is_empty());
+        assert!(p.finish().unwrap().is_empty());
+
+        let mut p = SseParser::new();
+        let evs = p.push(b"\xef\xbb\xbfdata: first\n\n\xef\xbb\xbfdata: second\n\n").unwrap();
+        assert_eq!(evs.len(), 1);
+        assert_eq!(evs[0].data, "first");
+    }
+
     proptest! {
         #[test]
         fn fuzz_arbitrary_bytes_never_panic(data in proptest::collection::vec(any::<u8>(), 0..512), split in 1usize..32) {
@@ -236,6 +250,37 @@ mod tests {
                 let _ = p.push(chunk);
             }
             let _ = p.finish();
+        }
+
+        #[test]
+        fn split_invariance_matches_single_push(data in proptest::collection::vec(any::<u8>(), 0..256), split in 1usize..16) {
+            let mut whole = SseParser::new();
+            let expected = whole.push(&data).and_then(|mut evs| {
+                evs.extend(whole.finish()?);
+                Ok(evs)
+            });
+
+            let mut chunked = SseParser::new();
+            let mut got = Vec::new();
+            let mut err = None;
+            for chunk in data.chunks(split) {
+                match chunked.push(chunk) {
+                    Ok(evs) => got.extend(evs),
+                    Err(e) => {
+                        err = Some(e);
+                        break;
+                    }
+                }
+            }
+            let actual = if let Some(e) = err {
+                Err(e)
+            } else {
+                chunked.finish().map(|tail| {
+                    got.extend(tail);
+                    got
+                })
+            };
+            prop_assert_eq!(actual, expected);
         }
     }
 }

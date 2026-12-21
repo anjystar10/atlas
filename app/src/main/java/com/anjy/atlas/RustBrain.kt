@@ -1,5 +1,6 @@
 package com.anjy.atlas
 
+import android.content.Context
 import com.anjy.atlas.rust.BrainCallRequest
 import com.anjy.atlas.rust.BrainException
 import com.anjy.atlas.rust.BrainTurn
@@ -31,15 +32,28 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Bridge from Kotlin (`KeyRouter`, `Gemini`, `Providers`) to the Rust `atlas-brain` crate through UniFFI.
  *
- * Keeps a per-provider switch back to Kotlin for one release (`setUseKotlin`), and counts every unexpected fallback
- * to Kotlin globally and per provider (never logging a key). Expected model/provider errors (`BrainException.CallFailed`)
- * are rethrown directly as `Gemini.Failure` without falling back to the Kotlin HTTP stack.
+ * Keeps a persisted per-provider (and global) switch back to Kotlin for one release (`setUseKotlin` /
+ * `setForceKotlin` + `syncFromStore`), and counts Rust entries, explicit switches, and unexpected fallbacks
+ * globally and per provider (never logging a key).
+ *
+ * Post-send errors (`BrainException.CallFailed`, `BrainException.Panicked`, decode errors) NEVER fall back to
+ * Kotlin HTTP, preventing double-sends (`P3-R15`). Only pre-send `BrainException.NotSent` falls back.
  */
 object RustBrain {
-    private val kotlinProviders = ConcurrentHashMap.newKeySet<String>()
+    const val PREF_ALL = "brain_kotlin_all"
+    fun prefProvider(providerId: String): String = "brain_kotlin_$providerId"
 
-    /** Global switch back to the Kotlin brain path (tests and emergency rollback). */
+    private val kotlinProviders = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var syncedFromStore = false
+
+    /** Global switch back to the Kotlin brain path (persisted via `brain_kotlin_all`). */
     @Volatile var forceKotlin = false
+
+    /** Total calls that entered Rust brain functions (used by P3-R4 tests to prove switched providers enter 0 times). */
+    val rustEntries = AtomicInteger()
+
+    /** Rust entries grouped by provider ID. */
+    val rustEntriesByProvider = ConcurrentHashMap<String, AtomicInteger>()
 
     /** Unexpected fallbacks from Rust to Kotlin across all brain calls. */
     val fallbacks = AtomicInteger()
@@ -50,27 +64,87 @@ object RustBrain {
     /** Explicit per-provider Kotlin switch uses (separate from error fallbacks so Health distinguishes them). */
     val switchedByProvider = ConcurrentHashMap<String, AtomicInteger>()
 
-    /** Switches [providerId] back to Kotlin (`true`) or Rust (`false`). */
-    fun setUseKotlin(providerId: String, useKotlin: Boolean) {
-        if (useKotlin) kotlinProviders.add(providerId) else kotlinProviders.remove(providerId)
+    /** Loads persisted `brain_kotlin_all` and `brain_kotlin_<id>` flags from [Store] once (or when [force] is true). */
+    @Synchronized fun syncFromStore(ctx: Context, force: Boolean = false) {
+        if (syncedFromStore && !force) return
+        try {
+            forceKotlin = Store.getFlag(ctx, PREF_ALL, false)
+            kotlinProviders.clear()
+            for (p in Providers.all) {
+                if (Store.getFlag(ctx, prefProvider(p.id), false)) {
+                    kotlinProviders.add(p.id)
+                }
+            }
+            syncedFromStore = true
+        } catch (_: Throwable) {
+            // Tests without Android SharedPreferences ignore Store loading.
+        }
     }
 
+    /** Switches [providerId] back to Kotlin (`true`) or Rust (`false`), persisting to [Store] when [ctx] is given. */
+    fun setUseKotlin(providerId: String, useKotlin: Boolean, ctx: Context? = null) {
+        if (useKotlin) kotlinProviders.add(providerId) else kotlinProviders.remove(providerId)
+        if (ctx != null) {
+            Store.setFlag(ctx, prefProvider(providerId), useKotlin)
+            syncedFromStore = true
+        }
+    }
+
+    /** Switches all providers back to Kotlin (`true`) or Rust (`false`), persisting to [Store] when [ctx] is given. */
+    fun setForceKotlin(useKotlin: Boolean, ctx: Context? = null) {
+        forceKotlin = useKotlin
+        if (ctx != null) {
+            Store.setFlag(ctx, PREF_ALL, useKotlin)
+            syncedFromStore = true
+        }
+    }
+
+    /** List of provider IDs currently forced to Kotlin. */
+    fun kotlinProviderIds(): List<String> = kotlinProviders.toList().sorted()
+
     /** Clears all per-provider Kotlin overrides (for tests). */
-    fun clearOverrides() {
+    fun clearOverrides(ctx: Context? = null) {
         forceKotlin = false
         kotlinProviders.clear()
+        syncedFromStore = false
+        if (ctx != null) {
+            Store.setFlag(ctx, PREF_ALL, false)
+            for (p in Providers.all) {
+                Store.setFlag(ctx, prefProvider(p.id), false)
+            }
+            syncedFromStore = true
+        }
     }
 
     /** Resets counters (for tests). */
     fun resetCounters() {
+        rustEntries.set(0)
+        rustEntriesByProvider.clear()
         fallbacks.set(0)
         fallbacksByProvider.clear()
         switchedByProvider.clear()
     }
 
+    /** One-line summary for `SelfAware.status()` and bug reports (`P3-R4`). */
+    fun status(): String {
+        val mode = if (forceKotlin) "Kotlin (all forced)" else if (RustCore.enabled) "Rust" else "Kotlin (core off)"
+        val pinned = kotlinProviderIds()
+        val pinnedStr = if (pinned.isEmpty()) "" else ", kotlin=${pinned.joinToString(",")}"
+        val fbBy = fallbacksByProvider.entries.filter { it.value.get() > 0 }.joinToString(",") { "${it.key}:${it.value.get()}" }
+        val fbStr = if (fbBy.isEmpty()) "" else " ($fbBy)"
+        val swBy = switchedByProvider.entries.filter { it.value.get() > 0 }.joinToString(",") { "${it.key}:${it.value.get()}" }
+        val swStr = if (swBy.isEmpty()) "" else ", switched=[$swBy]"
+        return "Brain: $mode$pinnedStr, ${rustEntries.get()} rust calls, ${fallbacks.get()} fallbacks$fbStr$swStr"
+    }
+
     /** Whether [providerId] (or brain helpers when null) should execute in Rust. */
     fun useRust(providerId: String? = null): Boolean =
         !forceKotlin && RustCore.enabled && (providerId == null || !kotlinProviders.contains(providerId))
+
+    private fun recordRustEntry(providerId: String) {
+        rustEntries.incrementAndGet()
+        rustEntriesByProvider.computeIfAbsent(providerId) { AtomicInteger() }.incrementAndGet()
+    }
 
     fun recordFallback(providerId: String, op: String, t: Throwable? = null) {
         fallbacks.incrementAndGet()
@@ -89,6 +163,7 @@ object RustBrain {
             }
             return kotlin()
         }
+        recordRustEntry(providerId)
         return try {
             rust()
         } catch (t: Throwable) {
@@ -123,23 +198,23 @@ object RustBrain {
 
     // ---------------------------------------------------------------- KeyRouter helpers
 
-    fun retryHint(body: String?, header: String?, kotlin: () -> Long): Long =
-        run("router", "retryHint", { brainRetryHint(body, header).toLong() }, kotlin)
+    fun retryHint(body: String?, header: String?, providerId: String? = null, kotlin: () -> Long): Long =
+        run(providerId ?: "router", "retryHint", { brainRetryHint(body, header).toLong() }, kotlin)
 
-    fun waitFor(code: Int, retryAfterMs: Long, attempt: Int, kotlin: () -> Pair<Long, Boolean>): Pair<Long, Boolean> =
-        run("router", "waitFor", {
+    fun waitFor(code: Int, retryAfterMs: Long, attempt: Int, providerId: String? = null, kotlin: () -> Pair<Long, Boolean>): Pair<Long, Boolean> =
+        run(providerId ?: "router", "waitFor", {
             val w = brainWaitFor(u16(code), u64(retryAfterMs), u32(attempt))
             w.ms.toLong() to w.asked
         }, kotlin)
 
-    fun keyProblem(message: String?, kotlin: () -> Boolean): Boolean =
-        run("router", "keyProblem", { brainKeyProblem(message ?: "") }, kotlin)
+    fun keyProblem(message: String?, providerId: String? = null, kotlin: () -> Boolean): Boolean =
+        run(providerId ?: "router", "keyProblem", { brainKeyProblem(message ?: "") }, kotlin)
 
-    fun scrubKeys(text: String, kotlin: () -> String): String =
-        run("router", "scrubKeys", { brainScrubKeys(text) }, kotlin)
+    fun scrubKeys(text: String, providerId: String? = null, kotlin: () -> String): String =
+        run(providerId ?: "router", "scrubKeys", { brainScrubKeys(text) }, kotlin)
 
-    fun cause(code: Int, offline: Boolean, message: String, kotlin: () -> KeyRouter.Cause): KeyRouter.Cause =
-        run("router", "cause", {
+    fun cause(code: Int, offline: Boolean, message: String, providerId: String? = null, kotlin: () -> KeyRouter.Cause): KeyRouter.Cause =
+        run(providerId ?: "router", "cause", {
             when (brainCause(u16(code), offline, message)) {
                 "key" -> KeyRouter.Cause.KEY
                 "passing" -> KeyRouter.Cause.PASSING
@@ -147,8 +222,8 @@ object RustBrain {
             }
         }, kotlin)
 
-    fun dailyResetMs(body: String?, now: Long, kotlin: () -> Long): Long =
-        run("router", "dailyResetMs", { brainDailyResetMs(body, now).toLong() }, kotlin)
+    fun dailyResetMs(body: String?, now: Long, providerId: String? = null, kotlin: () -> Long): Long =
+        run(providerId ?: "router", "dailyResetMs", { brainDailyResetMs(body, now).toLong() }, kotlin)
 
     // ---------------------------------------------------------------- Catalog & tools helpers
 
@@ -163,27 +238,27 @@ object RustBrain {
             brainKeyTarget(json, key, shownId)
         }, kotlin)
 
-    fun openAiTools(decl: JSONArray, kotlin: () -> JSONArray): JSONArray =
-        run("openai", "tools", { JSONArray(brainOpenaiTools(decl.toString())) }, kotlin)
+    fun openAiTools(decl: JSONArray, providerId: String? = null, kotlin: () -> JSONArray): JSONArray =
+        run(providerId ?: "openai", "tools", { JSONArray(brainOpenaiTools(decl.toString())) }, kotlin)
 
-    fun anthropicTools(decl: JSONArray, kotlin: () -> JSONArray): JSONArray =
-        run("anthropic", "tools", { JSONArray(brainAnthropicTools(decl.toString())) }, kotlin)
+    fun anthropicTools(decl: JSONArray, providerId: String? = null, kotlin: () -> JSONArray): JSONArray =
+        run(providerId ?: "anthropic", "tools", { JSONArray(brainAnthropicTools(decl.toString())) }, kotlin)
 
-    fun trimToolScreens(messages: List<JSONObject>, keep: Int, kotlin: () -> List<JSONObject>): List<JSONObject> =
-        run("providers", "trimToolScreens", { jsonToList(brainTrimToolScreens(listToJson(messages), u32(keep))) }, kotlin)
+    fun trimToolScreens(messages: List<JSONObject>, keep: Int, providerId: String? = null, kotlin: () -> List<JSONObject>): List<JSONObject> =
+        run(providerId ?: "providers", "trimToolScreens", { jsonToList(brainTrimToolScreens(listToJson(messages), u32(keep))) }, kotlin)
 
-    fun providerExplain(service: String, code: Int, body: String, kotlin: () -> String): String =
-        run("providers", "explain", { brainProviderExplain(service, u16(code), body) }, kotlin)
+    fun providerExplain(service: String, code: Int, body: String, providerId: String? = null, kotlin: () -> String): String =
+        run(providerId ?: "providers", "explain", { brainProviderExplain(service, u16(code), body) }, kotlin)
 
-    fun openAiBodyError(service: String, body: JSONObject, kotlin: () -> Gemini.Failure?): Gemini.Failure? =
-        run("openai", "bodyError", {
+    fun openAiBodyError(service: String, body: JSONObject, providerId: String? = null, kotlin: () -> Gemini.Failure?): Gemini.Failure? =
+        run(providerId ?: "openai", "bodyError", {
             brainOpenaiBodyError(service, body.toString())?.let { f ->
                 Gemini.Failure(f.message, offline = f.offline, code = f.code.toInt(), retryAfterMs = f.retryAfterMs.toLong())
             }
         }, kotlin)
 
-    fun classifyToolAccess(name: String): String =
-        run("tools", "classifyAccess", { brainClassifyToolAccess(name) }, { "write" })
+    fun classifyToolAccess(name: String, providerId: String? = null): String =
+        run(providerId ?: "tools", "classifyAccess", { brainClassifyToolAccess(name) }, { "write" })
 
     // ---------------------------------------------------------------- Gemini helpers
 
@@ -198,6 +273,7 @@ object RustBrain {
             if (!forceKotlin && RustCore.enabled) recordSwitch("gemini")
             return kotlin()
         }
+        recordRustEntry("gemini")
         return try {
             toTurn(brainGeminiParse(body.toString()))
         } catch (e: BrainException.CallFailed) {
@@ -235,8 +311,8 @@ object RustBrain {
             if (!forceKotlin && RustCore.enabled) recordSwitch(providerId)
             return kotlin()
         }
-        return try {
-            val req = BrainCallRequest(
+        val req = try {
+            BrainCallRequest(
                 style = style,
                 providerId = providerId,
                 serviceName = serviceName,
@@ -250,13 +326,35 @@ object RustBrain {
                 nowMs = nowMs,
                 zone = zone,
             )
-            toTurn(brainCallTurn(req))
+        } catch (t: Throwable) {
+            recordFallback(providerId, "callTurn.encode", t)
+            return kotlin()
+        }
+        recordRustEntry(providerId)
+        val rawTurn = try {
+            brainCallTurn(req)
         } catch (e: BrainException.CallFailed) {
             // Real provider/network failure: propagate directly, never double-send via Kotlin HTTP.
             throw toFailure(e)
+        } catch (e: BrainException.NotSent) {
+            // Rejected before anything left the phone: safe to fall back to Kotlin and count it.
+            recordFallback(providerId, "callTurn.notSent", e)
+            return kotlin()
+        } catch (e: BrainException.Panicked) {
+            // Panic may have happened after sending: count as fallback and throw without re-sending (P3-R15).
+            recordFallback(providerId, "callTurn.panic", e)
+            throw Gemini.Failure(e.msg, offline = false, code = 0, retryAfterMs = 0)
         } catch (t: Throwable) {
-            recordFallback(providerId, "callTurn", t)
-            kotlin()
+            // Unknown throwable crossing FFI: do NOT risk double-sending.
+            recordFallback(providerId, "callTurn.ffi", t)
+            throw Gemini.Failure("Couldn't reach $serviceName.", offline = false, code = 0, retryAfterMs = 0)
+        }
+        return try {
+            toTurn(rawTurn)
+        } catch (t: Throwable) {
+            // Decode failed AFTER the request succeeded: count fallback, do NOT re-send (P3-R15).
+            recordFallback(providerId, "callTurn.decode", t)
+            throw Gemini.Failure("$serviceName sent back something unreadable.", offline = false, code = 0, retryAfterMs = 0)
         }
     }
 }

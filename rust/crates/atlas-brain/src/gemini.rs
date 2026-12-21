@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::catalog::GEMINI_ENDPOINT;
 use crate::pool::{CallFailure, daily_reset_ms};
-use crate::types::{ToolCall, Turn, extract_error_message, take_chars, trim_screen_text};
+use crate::types::{ToolCall, Turn, extract_error_object_message, take_chars, trim_screen_text};
 
 /// Builds a Gemini `generateContent` request body matching `Gemini.request`.
 pub fn build_request(system: &str, contents: &[Value], tools: &Value, model: &str) -> Value {
@@ -129,7 +129,7 @@ pub fn parse_response(body: &Value) -> Result<Turn, CallFailure> {
             if p.get("thought").and_then(Value::as_bool).unwrap_or(false) {
                 continue;
             }
-            if let Some(fc) = p.get("functionCall") {
+            if let Some(fc) = p.get("functionCall").and_then(Value::as_object) {
                 let name = fc.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
                 let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
                 let id = fc.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
@@ -161,7 +161,7 @@ pub fn explain(code: u16, body: &str, now_ms: i64) -> String {
 /// Turns a non-2xx Gemini response into one plain scrubbed sentence, formatting daily-quota reset time in `zone`
 /// (IANA name like `"Africa/Lagos"`) when provided.
 pub fn explain_in_zone(code: u16, body: &str, now_ms: i64, zone: Option<&str>) -> String {
-    let msg = extract_error_message(body);
+    let msg = extract_error_object_message(body);
     if code == 429 {
         let daily = daily_reset_ms(Some(body), now_ms);
         if daily > 0 {
@@ -185,19 +185,19 @@ pub fn explain_in_zone(code: u16, body: &str, now_ms: i64, zone: Option<&str>) -
             if msg.to_ascii_lowercase().contains("api key") {
                 "That Gemini key isn't valid. Check it in Me.".to_owned()
             } else {
-                let detail = if msg.is_empty() { "bad request" } else { msg.as_str() };
+                let detail = if msg.trim().is_empty() { "bad request" } else { msg.as_str() };
                 format!("Gemini didn't accept the request: {}", take_chars(detail, 180))
             }
         }
         401 | 403 => {
-            let detail = if msg.is_empty() { "permission denied" } else { msg.as_str() };
+            let detail = if msg.trim().is_empty() { "permission denied" } else { msg.as_str() };
             format!("Gemini turned the key down: {}", take_chars(detail, 160))
         }
         404 => format!("Gemini doesn't know the model name set in Me: {}", take_chars(&msg, 160)),
         429 => "The free Gemini limit is used up for now. Wait a minute and try again.".to_owned(),
         500..=599 => format!("Gemini is having trouble right now ({code}). Try again shortly."),
         _ => {
-            let detail = if msg.is_empty() { body } else { msg.as_str() };
+            let detail = if msg.trim().is_empty() { body } else { msg.as_str() };
             format!("Gemini error {code}: {}", take_chars(detail, 160))
         }
     };

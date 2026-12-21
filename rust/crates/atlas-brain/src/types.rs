@@ -109,7 +109,7 @@ impl FallbackTracker {
 /// Truncates older screen-reading lines inside a tool result string (`> 300` chars with a newline).
 /// Matches `Gemini.trimScreens` and `Providers.trimToolScreens`.
 pub fn trim_screen_text(s: &str) -> String {
-    if s.len() > 300
+    if s.encode_utf16().count() > 300
         && let Some(nl) = s.find('\n')
         && nl > 0
     {
@@ -123,7 +123,7 @@ pub fn explain_common(service: &str, code: u16, body: &str) -> String {
     let msg = extract_error_message(body);
     let raw = match code {
         401 | 403 => {
-            let detail = if msg.is_empty() { "not authorised" } else { msg.as_str() };
+            let detail = if msg.trim().is_empty() { "not authorised" } else { msg.as_str() };
             format!("{service} turned the key down: {}", take_chars(detail, 160))
         }
         400 => {
@@ -132,7 +132,7 @@ pub fn explain_common(service: &str, code: u16, body: &str) -> String {
             {
                 format!("That {service} key isn't valid. Check it in Me.")
             } else {
-                let detail = if msg.is_empty() { "bad request" } else { msg.as_str() };
+                let detail = if msg.trim().is_empty() { "bad request" } else { msg.as_str() };
                 format!("{service} didn't accept the request: {}", take_chars(detail, 180))
             }
         }
@@ -141,24 +141,70 @@ pub fn explain_common(service: &str, code: u16, body: &str) -> String {
         429 => format!("The {service} limit is used up for now. Wait a minute and try again."),
         500..=599 => format!("{service} is having trouble right now ({code}). Try again shortly."),
         _ => {
-            let detail = if msg.is_empty() { body } else { msg.as_str() };
+            let detail = if msg.trim().is_empty() { body } else { msg.as_str() };
             format!("{service} error {code}: {}", take_chars(detail, 160))
         }
     };
     atlas_core::scrub::scrub(&raw).into_owned()
 }
 
-/// Extracts `error.message` or top-level `message` from a JSON error body, or empty string if absent/non-JSON.
-pub fn extract_error_message(body: &str) -> String {
-    let Ok(v) = serde_json::from_str::<Value>(body) else {
-        return String::new();
-    };
-    if let Some(m) = v.get("error").and_then(|e| e.get("message")).and_then(Value::as_str)
-        && !m.trim().is_empty()
-    {
-        return m.to_owned();
+/// Extracts only `error.message` from a JSON error body (matching `Gemini.explainKt`).
+/// If the body was truncated at 64 KiB (`P3-R13` H10), falls back to reading a complete `"error": { ... "message": "..." }`
+/// string literal from the prefix.
+pub fn extract_error_object_message(body: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(body) {
+        return v.get("error").and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("").to_owned();
     }
-    v.get("message").and_then(Value::as_str).unwrap_or("").to_owned()
+    extract_error_message_from_prefix(body, true).unwrap_or_default()
+}
+
+/// Extracts `error.message` or top-level `message` from a JSON error body, or empty string if absent/non-JSON.
+/// Falls back to reading a complete string literal from a truncated 64 KiB prefix (`P3-R13` H10).
+pub fn extract_error_message(body: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(body) {
+        if let Some(m) = v.get("error").and_then(|e| e.get("message")).and_then(Value::as_str)
+            && !m.trim().is_empty()
+        {
+            return m.to_owned();
+        }
+        return v.get("message").and_then(Value::as_str).unwrap_or("").to_owned();
+    }
+    extract_error_message_from_prefix(body, false).unwrap_or_default()
+}
+
+fn extract_error_message_from_prefix(body: &str, require_error_obj: bool) -> Option<String> {
+    let trimmed = body.trim_start();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let search = if let Some(err_idx) = trimmed.find("\"error\"") {
+        &trimmed[err_idx..]
+    } else if require_error_obj {
+        return None;
+    } else {
+        trimmed
+    };
+    let msg_idx = search.find("\"message\"")?;
+    let after_key = search[msg_idx + "\"message\"".len()..].trim_start();
+    let after_colon = after_key.strip_prefix(':')?.trim_start();
+    if !after_colon.starts_with('"') {
+        return None;
+    }
+    let bytes = after_colon.as_bytes();
+    let mut i = 1usize;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+        } else if b == b'\\' {
+            escaped = true;
+        } else if b == b'"' {
+            return serde_json::from_str::<String>(&after_colon[..=i]).ok();
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Takes at most `max_chars` Unicode scalar values from `s`.
