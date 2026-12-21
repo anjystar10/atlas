@@ -47,7 +47,7 @@ fn show(ui: &AppWindow, m: &LinkModel) {
     let v = m.view();
     let d = ui.global::<LinkData>();
     d.set_linked(v.linked);
-    d.set_code(v.code.into());
+    d.set_code(v.code.0.into());
     d.set_code_note(v.code_note.into());
     d.set_headline(v.headline.text.into());
     d.set_headline_warn(v.headline.warn);
@@ -102,6 +102,26 @@ fn act(
     apply(&ui, &model.borrow(), fx);
 }
 
+/// Screenshot hook: `ATLAS_SCENE=link:<state>` puts this screen in one of its states at start, so the pictures in
+/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
+/// screens for their scenes (Requests from R8). Without the variable it does nothing,
+/// and release builds don't contain it (it clicks buttons, which only you may do).
+#[cfg(debug_assertions)]
+fn scene(ui: &AppWindow) {
+    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
+    let Some(state) = s.strip_prefix("link:") else { return };
+    let d = ui.global::<LinkData>();
+    match state {
+        "name" => d.invoke_rename(),
+        "unlink" => d.invoke_unlink(),
+        "unlinked" => {
+            d.invoke_unlink();
+            d.invoke_yes();
+        }
+        _ => {}
+    }
+}
+
 impl Screen for LinkScreen {
     fn id(&self) -> &'static str {
         "link"
@@ -129,6 +149,8 @@ impl Screen for LinkScreen {
         d.on_allow(move |id, on| act(&w, &m, |m, _| m.allow(id.as_str(), on)));
         let (w, m) = (ui.as_weak(), self.model.clone());
         d.on_control(move |id| act(&w, &m, |m, _| m.control(id.as_str())));
+        #[cfg(debug_assertions)]
+        scene(ui);
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {

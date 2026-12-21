@@ -16,6 +16,7 @@ pub mod model;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -62,7 +63,9 @@ fn choices(v: Vec<crew::Choice>) -> ModelRc<CrewChoice> {
 }
 
 fn access(v: Vec<crew::Access>) -> ModelRc<CrewAccess> {
-    model_of(v.into_iter().map(|a| CrewAccess { cap: a.cap.into(), label: a.label.into(), level: a.level.into() }).collect())
+    model_of(
+        v.into_iter().map(|a| CrewAccess { cap: a.cap.into(), label: a.label.into(), level: a.level.into() }).collect(),
+    )
 }
 
 fn missions(v: Vec<crew::MissionRow>) -> ModelRc<CrewMission> {
@@ -146,6 +149,7 @@ fn show(ui: &AppWindow, m: &BotsModel) {
                 asks: x.asks,
                 awaiting: x.awaiting,
                 approval: x.approval,
+                approval_id: x.approval_id.into(),
                 open: x.open,
                 answered: x.answered.into(),
                 wider: choices(x.wider),
@@ -185,7 +189,9 @@ fn show(ui: &AppWindow, m: &BotsModel) {
             .collect(),
     ));
     d.set_i_awake(det.awake.into());
-    d.set_i_skills(model_of(det.skills.into_iter().map(|(t, n)| CrewItem { title: t.into(), note: n.into() }).collect()));
+    d.set_i_skills(model_of(
+        det.skills.into_iter().map(|(t, n)| CrewItem { title: t.into(), note: n.into() }).collect(),
+    ));
     d.set_i_usage(det.usage.line.into());
     d.set_i_usage_pct(det.usage.pct);
     d.set_i_usage_ok(det.usage.ok);
@@ -204,7 +210,13 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     d.set_n_templates(model_of(
         v.templates
             .into_iter()
-            .map(|(t, on)| CrewTemplate { id: t.id.into(), icon: t.icon.into(), name: t.name.into(), role: t.role.into(), on })
+            .map(|(t, on)| CrewTemplate {
+                id: t.id.into(),
+                icon: t.icon.into(),
+                name: t.name.into(),
+                role: t.role.into(),
+                on,
+            })
             .collect(),
     ));
     d.set_n_asks(strings(v.draft.asks.clone()));
@@ -224,6 +236,7 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     d.set_m_stats(mi.stats.into());
     let (what, ap) = mi.approval.unwrap_or_default();
     d.set_m_approval(what.into());
+    d.set_m_approval_id(ap.id.into());
     d.set_m_approval_open(ap.open);
     d.set_m_approval_answered(if ap.answered.is_empty() { "Answered.".into() } else { ap.answered.into() });
     d.set_m_wider(choices(ap.wider.into_iter().map(|(id, label)| crew::Choice { id, label, on: false }).collect()));
@@ -247,7 +260,11 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     d.set_m_report(plain(&mi.report).into());
     d.set_m_plan(model_of(mi.plan.into_iter().map(|(t, done)| CrewStep { text: t.into(), done }).collect()));
     d.set_m_steps(strings(mi.steps));
-    d.set_m_earlier(if mi.earlier > 0 { format!("and {} earlier steps", mi.earlier).into() } else { SharedString::new() });
+    d.set_m_earlier(if mi.earlier > 0 {
+        format!("and {} earlier steps", mi.earlier).into()
+    } else {
+        SharedString::new()
+    });
     d.set_m_cost(mi.cost.into());
 
     d.set_about(v.about.into());
@@ -324,6 +341,39 @@ impl Wire {
     }
 }
 
+/// Screenshot hook: `ATLAS_SCENE=bots:<state>` puts this screen in one of its states at start, so the pictures in
+/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
+/// screens for their scenes (Requests from R8). Without the variable it does nothing,
+/// and release builds don't contain it (it clicks buttons, which only you may do).
+#[cfg(debug_assertions)]
+fn scene(ui: &AppWindow) {
+    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
+    let Some(state) = s.strip_prefix("bots:") else { return };
+    let d = ui.global::<BotsData>();
+    match state {
+        "thread" => d.invoke_open_row("research".into(), false),
+        "approval" => d.invoke_open_row("inbox".into(), false),
+        "group" => d.invoke_open_row("t-launch".into(), true),
+        "info" => {
+            d.invoke_open_row("research".into(), false);
+            d.invoke_info_here();
+        }
+        "newbot" => d.invoke_new_bot(),
+        "newbot-trader" => {
+            d.invoke_new_bot();
+            d.invoke_template("trader".into());
+        }
+        "newgroup" => d.invoke_new_group(),
+        "mission" => d.invoke_open_mission("m-research".into()),
+        "trigger" => {
+            d.invoke_open_row("research".into(), false);
+            d.invoke_info_here();
+            d.invoke_info_key("add-trigger".into(), "".into());
+        }
+        _ => {}
+    }
+}
+
 impl Screen for BotsScreen {
     fn id(&self) -> &'static str {
         "bots"
@@ -339,32 +389,36 @@ impl Screen for BotsScreen {
             }};
         }
         on!(on_open_row, |id, group| move |m, i| m.open_row(id.as_str(), group, i));
-        on!(on_back, | | BotsModel::back);
-        on!(on_new_bot, | | |m, i| m.new_bot(None, i));
-        on!(on_new_group, | | BotsModel::new_group);
-        on!(on_info_here, | | BotsModel::info_here);
-        on!(on_work_here, | | BotsModel::work_here);
-        on!(on_stop_here, | | |m, _| m.stop_here());
-        on!(on_sum_up, | | |m, _| m.sum_up());
-        on!(on_group_settings, | | |m, _| m.group_settings());
-        on!(on_send, | | BotsModel::send);
+        on!(on_back, || BotsModel::back);
+        on!(on_new_bot, || |m, i| m.new_bot(None, i));
+        on!(on_new_group, || BotsModel::new_group);
+        on!(on_info_here, || BotsModel::info_here);
+        on!(on_work_here, || BotsModel::work_here);
+        on!(on_stop_here, || |m, _| m.stop_here());
+        on!(on_sum_up, || |m, _| m.sum_up());
+        on!(on_group_settings, || |m, _| m.group_settings());
+        on!(on_send, || BotsModel::send);
         on!(on_mention, |name| move |m, i| m.mention(name.as_str(), i));
         // approvals: only from your click on an open card (the model checks it's open)
-        on!(on_approve, |mission, allow, scope| move |m, _| m.approve(mission.as_str(), allow, scope.as_str()));
+        on!(on_approve, |mission, id, allow, scope| move |m, _| {
+            m.approve(mission.as_str(), id.as_str(), allow, scope.as_str(), Instant::now())
+        });
         on!(on_open_mission, |id| move |m, i| m.open_mission(id.as_str(), i));
         on!(on_pick, |id| move |m, _| m.pick(id.as_str()));
-        on!(on_start_group, | | BotsModel::start_group);
+        on!(on_start_group, || BotsModel::start_group);
         on!(on_template, |id| move |m, _| m.template(id.as_str()));
         on!(on_draft_choice, |what, id, level| move |m, _| m.draft_choice(what.as_str(), id.as_str(), level.as_str()));
-        on!(on_save_bot, | | BotsModel::save_bot);
+        on!(on_save_bot, || BotsModel::save_bot);
         on!(on_info_key, |key, arg| move |m, i| m.info_key(key.as_str(), arg.as_str(), i));
         on!(on_set_access, |cap, level| move |m, _| m.set_access(cap.as_str(), level.as_str()));
         on!(on_trigger_choice, |what, id| move |m, _| m.trigger_choice(what.as_str(), id.as_str()));
-        on!(on_answer, | | BotsModel::answer);
+        on!(on_answer, || BotsModel::answer);
         on!(on_mission_key, |key| move |m, i| m.mission_key(key.as_str(), i));
-        on!(on_ask_delete_group, | | |m, _| m.ask_delete_group());
-        on!(on_yes, | | BotsModel::yes);
-        on!(on_dismiss, | | |m, _| m.dismiss());
+        on!(on_ask_delete_group, || |m, _| m.ask_delete_group());
+        on!(on_yes, || BotsModel::yes);
+        on!(on_dismiss, || |m, _| m.dismiss());
+        #[cfg(debug_assertions)]
+        scene(ui);
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {

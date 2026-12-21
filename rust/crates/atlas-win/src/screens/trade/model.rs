@@ -10,11 +10,16 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::desk::{
     Account, AccountForm, Broker, CheckResult, Confirm, Keys, Limits, LimitsForm, Mode, Outcome, RemoteAccount,
     StandingForm, TradeDesk,
 };
+
+/// A question answers only after it has been on screen this long, so the second click of a double click can't say yes
+/// to a sheet that just appeared under the pointer.
+pub const READ_FIRST: Duration = Duration::from_millis(500);
 
 /// Which sheet is over the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -176,6 +181,8 @@ pub struct TradeModel {
     status: (String, &'static str),
     remotes: Vec<RemoteAccount>,
     confirm: Confirm,
+    // when that question appeared (see READ_FIRST)
+    asked: Option<Instant>,
 }
 
 /// $1,234.50, as Electron's `money()` writes it.
@@ -261,6 +268,7 @@ impl TradeModel {
             status: (String::new(), "muted"),
             remotes: vec![],
             confirm: Confirm::default(),
+            asked: None,
         }
     }
 
@@ -427,8 +435,20 @@ impl TradeModel {
         Effect { fill, ..Effect::default() }
     }
 
-    /// The sheet's primary button.
-    pub fn yes(&mut self, f: &Fields) -> Effect {
+    /// The page was opened. A question left up when you went elsewhere is answered "no" first: it's stale.
+    pub fn opened(&mut self) -> Effect {
+        if self.sheet == Sheet::Confirm { self.dismiss() } else { Effect::default() }
+    }
+
+    /// The sheet's primary button. `ticket`: the question the sheet was drawn with; `now`: when you clicked. A yes to
+    /// a question that isn't the current one, or that has only just appeared, is ignored.
+    pub fn yes(&mut self, f: &Fields, ticket: &str, now: Instant) -> Effect {
+        if self.sheet == Sheet::Confirm
+            && (ticket != self.confirm.ticket
+                || self.asked.is_none_or(|t| now.saturating_duration_since(t) < READ_FIRST))
+        {
+            return Effect::default();
+        }
         let id = self.account.clone().unwrap_or_default();
         let out = match self.sheet {
             Sheet::None => return Effect::default(),
@@ -521,6 +541,7 @@ impl TradeModel {
                 }
                 self.sheet = Sheet::Confirm;
                 self.confirm = c;
+                self.asked = Some(Instant::now());
                 Effect::default()
             }
         }
@@ -604,6 +625,12 @@ mod tests {
     use super::super::mock::MockDesk;
     use super::*;
 
+    /// Your click, a second after the sheet appeared, on the question it shows.
+    fn yes(m: &mut TradeModel, f: &Fields) -> Effect {
+        let ticket = m.view().confirm.ticket;
+        m.yes(f, &ticket, Instant::now() + Duration::from_secs(1))
+    }
+
     fn model() -> (Arc<MockDesk>, TradeModel) {
         let d = Arc::new(MockDesk::demo());
         let m = TradeModel::new(d.clone());
@@ -647,7 +674,7 @@ mod tests {
         let fx = m.connect();
         let f = fx.fill.unwrap_or_default();
         assert_eq!((f.broker.as_str(), f.mode.as_str()), ("bybit", "paper"));
-        let fx = m.yes(&Fields { name: "Mine".into(), ..f });
+        let fx = yes(&mut m, &Fields { name: "Mine".into(), ..f });
         assert_eq!(fx.toast, None);
         let v = m.view();
         assert_eq!(v.sheet, Sheet::Account);
@@ -658,8 +685,10 @@ mod tests {
     fn saving_a_paper_account_closes_the_sheet_and_empties_the_secret_fields() {
         let (d, mut m) = model();
         let f = m.connect().fill.unwrap_or_default();
-        let fx =
-            m.yes(&Fields { name: "Spot".into(), key: Hidden("k-123".into()), secret: Hidden("s-456".into()), ..f });
+        let fx = yes(
+            &mut m,
+            &Fields { name: "Spot".into(), key: Hidden("k-123".into()), secret: Hidden("s-456".into()), ..f },
+        );
         assert_eq!(fx.toast.as_deref(), Some("Saved"));
         assert!(fx.clear_secrets);
         assert_eq!(m.view().sheet, Sheet::None);
@@ -673,7 +702,7 @@ mod tests {
         let (_, mut m) = model();
         let f = m.edit("acct-demo").fill.unwrap_or_default();
         assert!(m.view().editing);
-        m.yes(&Fields { mode: "live".into(), ..f.clone() });
+        yes(&mut m, &Fields { mode: "live".into(), ..f.clone() });
         let v = m.view();
         assert_eq!(v.sheet, Sheet::Confirm);
         assert_eq!(v.confirm.yes, "Make It LIVE");
@@ -685,8 +714,8 @@ mod tests {
         assert_eq!(v.status, "Kept as paper.");
         assert!(!v.accounts[0].live);
         // yes this time
-        m.yes(&Fields { mode: "live".into(), ..f });
-        let fx = m.yes(&Fields::default());
+        yes(&mut m, &Fields { mode: "live".into(), ..f });
+        let fx = yes(&mut m, &Fields::default());
         assert_eq!(fx.toast.as_deref(), Some("Saved"));
         assert!(m.view().accounts[0].live);
     }
@@ -705,7 +734,7 @@ mod tests {
     fn the_broker_of_an_existing_account_cannot_be_changed_from_the_form() {
         let (d, mut m) = model();
         let f = m.edit("acct-demo").fill.unwrap_or_default();
-        m.yes(&Fields { broker: "projectx".into(), ..f });
+        yes(&mut m, &Fields { broker: "projectx".into(), ..f });
         assert!(d.calls().iter().any(|c| c == "save bybit paper"), "{:?}", d.calls());
     }
 
@@ -732,9 +761,9 @@ mod tests {
         let v = m.view();
         assert!(v.futures && v.show_derivatives);
         assert_eq!(v.per_order_label, "Most contracts per order");
-        m.yes(&Fields { daily_loss: "lots".into(), ..f.clone() });
+        yes(&mut m, &Fields { daily_loss: "lots".into(), ..f.clone() });
         assert_eq!(m.view().status, "Write a number for the daily loss.");
-        let fx = m.yes(&Fields { daily_loss: "40".into(), ..f });
+        let fx = yes(&mut m, &Fields { daily_loss: "40".into(), ..f });
         assert_eq!(fx.toast.as_deref(), Some("Limits saved"));
         assert!(m.view().accounts[1].limits_line.contains("$40.00 daily loss"));
     }
@@ -747,7 +776,7 @@ mod tests {
         m.dismiss();
         assert!(!m.view().killed, "closing the question stops nothing");
         m.ask_stop();
-        let fx = m.yes(&Fields::default());
+        let fx = yes(&mut m, &Fields::default());
         assert_eq!(fx.toast.as_deref(), Some("Trading stopped"));
         let v = m.view();
         assert!(v.killed && !v.can_stop);
@@ -755,7 +784,7 @@ mod tests {
         // turning it back on is the core's question, answered only by a tap
         m.resume();
         assert_eq!(m.view().sheet, Sheet::Confirm);
-        let fx = m.yes(&Fields::default());
+        let fx = yes(&mut m, &Fields::default());
         assert_eq!(fx.toast.as_deref(), Some("Trading is back on"));
         assert!(!m.view().killed);
         assert!(d.calls().iter().any(|c| c.starts_with("stop_all")));
@@ -767,11 +796,11 @@ mod tests {
         let f = m.preapprove("acct-topstep").fill.unwrap_or_default();
         assert_eq!((f.per_order.as_str(), f.days.as_str()), ("1", "7"));
         assert_eq!(m.view().secondary, "Cancel");
-        m.yes(&f);
+        yes(&mut m, &f);
         assert_eq!(m.view().status, "List the instruments these limits cover.");
-        m.yes(&Fields { symbols: "mnq".into(), ..f });
+        yes(&mut m, &Fields { symbols: "mnq".into(), ..f });
         assert_eq!(m.view().sheet, Sheet::Confirm);
-        let fx = m.yes(&Fields::default());
+        let fx = yes(&mut m, &Fields::default());
         assert!(fx.toast.is_some());
         // open again: it says what's on, and the secondary button turns it off
         m.preapprove("acct-topstep");
@@ -786,6 +815,31 @@ mod tests {
         assert_eq!(fx.toast.as_deref(), Some("LIVE trades ask every time again"));
         m.preapprove("acct-topstep");
         assert_eq!(m.view().secondary, "Cancel");
+    }
+
+    #[test]
+    fn a_double_click_or_an_old_ticket_never_answers_a_question() {
+        let (d, mut m) = model();
+        m.resume();
+        let first = m.view().confirm.ticket;
+        // the second click of a double click lands at once: ignored
+        m.yes(&Fields::default(), &first, Instant::now());
+        m.resume();
+        let second = m.view().confirm.ticket;
+        assert_ne!(first, second);
+        // a yes meant for the earlier question: ignored, however late
+        m.yes(&Fields::default(), &first, Instant::now() + Duration::from_secs(5));
+        assert_eq!(m.view().sheet, Sheet::Confirm);
+        assert!(!d.calls().iter().any(|c| c.starts_with("confirm") && c.ends_with("true")), "{:?}", d.calls());
+    }
+
+    #[test]
+    fn a_question_left_up_is_answered_no_when_the_page_opens_again() {
+        let (d, mut m) = model();
+        m.resume();
+        m.opened();
+        assert_eq!(m.view().sheet, Sheet::None);
+        assert!(d.calls().iter().any(|c| c.starts_with("confirm") && c.ends_with("false")));
     }
 
     #[test]

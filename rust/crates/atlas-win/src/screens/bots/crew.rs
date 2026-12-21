@@ -110,6 +110,8 @@ pub enum Kind {
 /// An approval card's state.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Approval {
+    /// This request's own id: your click answers this one, never whatever the mission asks next.
+    pub id: String,
     /// Still waiting for you (the buttons show).
     pub open: bool,
     /// What you answered, in words, once answered ("You allowed it.").
@@ -397,7 +399,8 @@ pub trait Crew: Send + Sync {
     /// Stop what a mission is doing now (what's done stays done).
     fn stop(&self, mission: &str);
     /// Your answer to an approval: allow or deny, and how wide ("today", "bot", "plan"; empty: once).
-    fn approve(&self, mission: &str, allow: bool, scope: &str);
+    /// `approval` is the request the card showed; if the mission has moved on to another, nothing happens.
+    fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str);
     /// Your answer to a bot's question.
     fn answer(&self, mission: &str, text: &str);
     /// Atlas sums up a group chat.

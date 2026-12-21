@@ -68,7 +68,7 @@ pub struct View {
     /// Linked to a phone.
     pub linked: bool,
     /// The code (only when linked; it's shown on purpose).
-    pub code: String,
+    pub code: LinkCode,
     /// A note about a code that couldn't be unlocked.
     pub code_note: String,
     /// How syncing stands, in a line.
@@ -267,7 +267,7 @@ impl LinkModel {
         let s = self.devices.state();
         View {
             linked: s.code.is_some(),
-            code: s.code.as_ref().map(|c| c.0.clone()).unwrap_or_default(),
+            code: s.code.clone().unwrap_or_default(),
             code_note: s.code_note.clone(),
             headline: headline(&s),
             lines: lines(&s),
@@ -374,7 +374,7 @@ mod tests {
         let fx = m.link(" atls-aaaa-bbbb-cccc-dddd-eeee ");
         assert_eq!(fx.toast.as_deref(), Some("Linked. Syncing…"));
         assert!(fx.clear_code);
-        assert_eq!(m.view().code, "ATLS-AAAA-BBBB-CCCC-DDDD-EEEE");
+        assert_eq!(m.view().code.0, "ATLS-AAAA-BBBB-CCCC-DDDD-EEEE");
         assert!(d.calls().iter().all(|c| !c.contains("AAAA") && !c.contains("aaaa")));
     }
 

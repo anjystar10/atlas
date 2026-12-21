@@ -7,7 +7,7 @@
 import { Theme, Motion } from "../shell/theme.slint";
 import { Btn, Field, Title } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
-import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
+import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, TapBtn, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
 
 // A row of the list: a bot or a group chat (src/screens/bots/model.rs Row).
 export struct CrewRow { id: string, group: bool, name: string, icon: string, orb: bool, dot: string, about: string, status: string, tone: string, last: string, ago: string, badge: string, badge-warn: bool, icons: [string] }
@@ -16,7 +16,7 @@ export struct CrewRow { id: string, group: bool, name: string, icon: string, orb
 export struct CrewChoice { id: string, label: string, on: bool }
 
 // A message of a conversation.
-export struct CrewMsg { you: bool, note: bool, name: string, icon: string, orb: bool, label: string, ago: string, text: string, asks: bool, awaiting: bool, approval: bool, open: bool, answered: string, wider: [CrewChoice], see-work: bool, mission: string }
+export struct CrewMsg { you: bool, note: bool, name: string, icon: string, orb: bool, label: string, ago: string, text: string, asks: bool, awaiting: bool, approval: bool, approval-id: string, open: bool, answered: string, wider: [CrewChoice], see-work: bool, mission: string }
 
 // A trigger of a bot.
 export struct CrewTrigger { id: string, summary: string, then: string, problem: string, enabled: bool }
@@ -118,6 +118,7 @@ export global BotsData {
     in property <string> m-tone;
     in property <string> m-stats;
     in property <string> m-approval;
+    in property <string> m-approval-id;
     in property <bool> m-approval-open;
     in property <string> m-approval-answered;
     in property <[CrewChoice]> m-wider;
@@ -161,7 +162,8 @@ export global BotsData {
     callback group-settings();
     callback send();
     callback mention(string);
-    callback approve(string, bool, string);
+    // mission, the request the card shows, allow, how wide ("": once)
+    callback approve(string, string, bool, string);
     callback open-mission(string);
     callback pick(string);
     callback start-group();
@@ -267,6 +269,7 @@ component ListRow inherits RowButton {
 // The buttons of an open approval card: Deny, the wider OKs, Allow Once; and the line that says only your tap counts.
 component ApprovalKeys inherits VerticalLayout {
     in property <string> mission;
+    in property <string> approval;
     in property <[CrewChoice]> wider;
     spacing: 8px;
     padding-top: 12px;
@@ -275,19 +278,19 @@ component ApprovalKeys inherits VerticalLayout {
         Btn {
             text: "Deny";
             small: true;
-            clicked => { BotsData.approve(root.mission, false, ""); }
+            clicked => { BotsData.approve(root.mission, root.approval, false, ""); }
         }
         Rectangle { horizontal-stretch: 1; }
-        for w in root.wider: Btn {
+        for w in root.wider: TapBtn {
             text: w.label;
             small: true;
-            clicked => { BotsData.approve(root.mission, true, w.id); }
+            clicked => { BotsData.approve(root.mission, root.approval, true, w.id); }
         }
-        Btn {
+        TapBtn {
             text: "Allow Once";
             small: true;
             primary: true;
-            clicked => { BotsData.approve(root.mission, true, ""); }
+            clicked => { BotsData.approve(root.mission, root.approval, true, ""); }
         }
     }
     Line {
@@ -388,6 +391,7 @@ component MessageView inherits VerticalLayout {
                 }
                 if m.open: ApprovalKeys {
                     mission: m.mission;
+                    approval: m.approval-id;
                     wider: m.wider;
                 }
                 if !m.open: VerticalLayout {
@@ -1342,6 +1346,7 @@ export component BotsScreen inherits Rectangle {
                 }
                 if BotsData.m-approval-open: ApprovalKeys {
                     mission: BotsData.m-id;
+                    approval: BotsData.m-approval-id;
                     wider: BotsData.m-wider;
                 }
                 if !BotsData.m-approval-open: VerticalLayout {

@@ -3,9 +3,8 @@
 
 import { Theme } from "../shell/theme.slint";
 import { Btn, Field } from "../shell/widgets.slint";
-import { SettingRow } from "../shell/kit.slint";
 import { Shell } from "../shell/globals.slint";
-import { Card, Line, Serif, Sheet, Hairline, BackBtn, ScrollPage, PageTitle } from "bots/kit.slint";
+import { Card, Line, Serif, Sheet, TapSettingRow, BackBtn, ScrollPage, PageTitle } from "bots/kit.slint";
 
 // A small line, muted or warm (needs you).
 export struct LinkNote {
@@ -146,7 +145,7 @@ export component LinkScreen inherits Rectangle {
                         accessible-label: "Your link code";
                     }
                 }
-                SettingRow {
+                TapSettingRow {
                     title: "Share My AI Keys";
                     note: "Your AI keys go to your phone too, inside the encrypted sync (scrambled with your link code; the cloud can't read them). Turn it on on both devices.";
                     on: LinkData.share-keys;
@@ -230,7 +229,7 @@ export component LinkScreen inherits Rectangle {
                             clicked => { if (p.online) { LinkData.control(p.id); } }
                         }
                     }
-                    SettingRow {
+                    TapSettingRow {
                         title: p.allow-title;
                         note: "See this screen, click and type. A bar with Stop shows while it does.";
                         on: p.may-control;

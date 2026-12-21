@@ -41,6 +41,7 @@ export global TradeData {
     in property <string> per-order-label;
     in property <string> standing-note;
     in property <string> secondary: "Cancel";
+    in property <string> confirm-ticket;
     in property <string> confirm-message;
     in property <string> confirm-detail;
     in property <string> confirm-yes;
@@ -72,7 +73,10 @@ export global TradeData {
     callback stop();
     callback resume();
     callback check();
-    callback yes();
+    // the ticket of the question the sheet shows ("" for the other sheets)
+    callback yes(string);
+    // the page was opened: re-read, and drop a question left up
+    callback opened();
     callback no();
     callback dismiss();
 }
@@ -131,6 +135,7 @@ component AccountItem inherits HorizontalLayout {
 }
 
 export component TradeScreen inherits Rectangle {
+    init => { TradeData.opened(); }
     ScrollPage {
         HorizontalLayout {
             padding-top: 4px;
@@ -193,7 +198,7 @@ export component TradeScreen inherits Rectangle {
         secondary: TradeData.secondary;
         status: TradeData.status;
         status-tone: TradeData.status-tone;
-        yes => { TradeData.yes(); }
+        yes => { TradeData.yes(TradeData.confirm-ticket); }
         no => { TradeData.no(); }
         dismiss => { TradeData.dismiss(); }
 

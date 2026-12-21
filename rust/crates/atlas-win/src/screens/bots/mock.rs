@@ -183,6 +183,7 @@ impl MockCrew {
         let mut ask = msg(false, &i, Kind::Approval, "Send the reply to Ada about Thursday’s meeting", "1m");
         ask.mission = "m-mail".into();
         ask.approval = Some(Approval {
+            id: "a-1".into(),
             open: true,
             answered: String::new(),
             wider: vec![
@@ -297,6 +298,7 @@ impl MockCrew {
                 approval: Some((
                     "Send the reply to Ada about Thursday’s meeting".into(),
                     Approval {
+                        id: "a-1".into(),
                         open: true,
                         answered: String::new(),
                         wider: vec![("today".into(), "For Today".into()), ("bot".into(), "For This Bot".into())],
@@ -321,6 +323,15 @@ impl MockCrew {
     #[must_use]
     pub fn calls(&self) -> Vec<String> {
         self.s.lock().map(|s| s.calls.clone()).unwrap_or_default()
+    }
+
+    /// The bot moves on to another request (for tests: the card on screen is now out of date).
+    pub fn ask_instead(&self, mission: &str, id: &str, what: &str) {
+        self.with(|s| {
+            for m in s.missions.iter_mut().filter(|m| m.id == mission) {
+                m.approval = Some((what.into(), Approval { id: id.into(), open: true, ..Approval::default() }));
+            }
+        });
     }
 
     fn with<R: Default>(&self, f: impl FnOnce(&mut State) -> R) -> R {
@@ -464,8 +475,12 @@ impl Crew for MockCrew {
         });
     }
 
-    fn approve(&self, mission: &str, allow: bool, scope: &str) {
+    fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str) {
         self.with(|s| {
+            let current = s.missions.iter().find(|m| m.id == mission).and_then(|m| m.approval.as_ref());
+            if !current.is_some_and(|(_, a)| a.open && a.id == approval) {
+                return;
+            }
             s.calls.push(format!("approve {mission} {allow} {scope}"));
             let words = if allow { "You allowed it." } else { "You denied it." };
             s.answer_card(mission, words);
@@ -562,7 +577,7 @@ impl Crew for MockCrew {
                 ],
                 usage: Usage {
                     line: format!("{calls} of {cap} AI calls · {} of 120 minutes today", calls / 6),
-                    pct: calls as f32 / cap as f32,
+                    pct: if b.bot.id == "research" { 0.14 } else { 0.01 },
                     ok: true,
                 },
                 presets: if b.bot.built_in { vec![] } else { presets },

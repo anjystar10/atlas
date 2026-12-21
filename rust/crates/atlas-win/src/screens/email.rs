@@ -103,6 +103,22 @@ fn wire(
     }
 }
 
+/// Screenshot hook: `ATLAS_SCENE=email:<state>` puts this screen in one of its states at start, so the pictures in
+/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
+/// screens for their scenes (Requests from R8). Without the variable it does nothing,
+/// and release builds don't contain it (it clicks buttons, which only you may do).
+#[cfg(debug_assertions)]
+fn scene(ui: &AppWindow) {
+    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
+    let Some(state) = s.strip_prefix("email:") else { return };
+    let d = ui.global::<EmailData>();
+    match state {
+        "connect" => d.invoke_connect(),
+        "remove" => d.invoke_remove(),
+        _ => {}
+    }
+}
+
 impl Screen for EmailScreen {
     fn id(&self) -> &'static str {
         "email"
@@ -116,6 +132,8 @@ impl Screen for EmailScreen {
         d.on_remove(wire(ui, m, |m, _| m.ask_remove()));
         d.on_yes(wire(ui, m, EmailModel::yes));
         d.on_dismiss(wire(ui, m, |m, _| m.dismiss()));
+        #[cfg(debug_assertions)]
+        scene(ui);
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {

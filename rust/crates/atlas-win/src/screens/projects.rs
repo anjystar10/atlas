@@ -95,6 +95,25 @@ fn act(
     apply(&ui, &model.borrow(), fx);
 }
 
+/// Screenshot hook: `ATLAS_SCENE=projects:<state>` puts this screen in one of its states at start, so the pictures in
+/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
+/// screens for their scenes (Requests from R8). Without the variable it does nothing,
+/// and release builds don't contain it (it clicks buttons, which only you may do).
+#[cfg(debug_assertions)]
+fn scene(ui: &AppWindow) {
+    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
+    let Some(state) = s.strip_prefix("projects:") else { return };
+    let d = ui.global::<ProjectsData>();
+    match state {
+        "open" => d.invoke_show("Expense Tracker".into()),
+        "delete" => {
+            d.invoke_show("Price Watcher".into());
+            d.invoke_ask_delete();
+        }
+        _ => {}
+    }
+}
+
 impl Screen for ProjectsScreen {
     fn id(&self) -> &'static str {
         "projects"
@@ -114,6 +133,8 @@ impl Screen for ProjectsScreen {
         d.on_delete(move || act(&w, &m, ProjectsModel::delete));
         let (w, m) = (ui.as_weak(), self.model.clone());
         d.on_dismiss(move || act(&w, &m, ProjectsModel::dismiss));
+        #[cfg(debug_assertions)]
+        scene(ui);
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {

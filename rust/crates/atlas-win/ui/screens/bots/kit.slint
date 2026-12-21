@@ -7,7 +7,7 @@
 // only these screens use.
 
 import { Theme, Motion } from "../../shell/theme.slint";
-import { Glass, Btn } from "../../shell/widgets.slint";
+import { Glass, Btn, Switch } from "../../shell/widgets.slint";
 
 // .card: glass with the 20 px padding every card has. Put the card's rows inside; they stack top to bottom.
 export component Card inherits Glass {
@@ -464,6 +464,78 @@ export component Check inherits HorizontalLayout {
     }
 }
 
+// A button only a person presses: an approval, a sheet's yes. Screen readers read its name and role, and Tab then
+// Enter or Space presses it, but it does nothing for the accessibility tree's "invoke", which any program (Atlas's
+// own PC control included) could call. A held key doesn't repeat the press.
+export component TapBtn inherits Btn {
+    accessible-action-default => { }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                if (!e.repeat) {
+                    root.clicked();
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if keys.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: self.height / 2;
+        border-width: 2px;
+        border-color: Theme.accent-ink;
+    }
+}
+
+// The kit's SettingRow for a switch that gives something away (your keys, control of this PC): like TapBtn, only a
+// person's click or key flips it.
+export component TapSettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> on;
+    callback toggled(bool);
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Line {
+            text: root.title;
+            tone: "fg";
+            small: false;
+        }
+        Line { text: root.note; }
+    }
+    VerticalLayout {
+        alignment: center;
+        Switch {
+            on: root.on;
+            label: root.title;
+            accessible-action-default => { }
+            toggled(v) => { root.toggled(v); }
+            FocusScope {
+                focus-on-click: false;
+                key-pressed(e) => {
+                    if (e.text == Key.Return || e.text == " ") {
+                        if (!e.repeat) {
+                            root.toggled(!root.on);
+                        }
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+    }
+}
+
 // ‹ Back: the ghost button at the top of a sub-page.
 export component BackBtn inherits Btn {
     ghost: true;
@@ -559,7 +631,7 @@ export component Sheet inherits Rectangle {
                         text: root.secondary;
                         clicked => { root.no(); }
                     }
-                    if root.primary != "": Btn {
+                    if root.primary != "": TapBtn {
                         text: root.primary;
                         primary: !root.danger;
                         danger: root.danger;

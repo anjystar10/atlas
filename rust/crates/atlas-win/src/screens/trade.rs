@@ -21,6 +21,7 @@ pub mod model;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -123,6 +124,7 @@ fn show(ui: &AppWindow, m: &TradeModel) {
     d.set_per_order_label(v.per_order_label.into());
     d.set_standing_note(v.standing_note.into());
     d.set_secondary(v.secondary.into());
+    d.set_confirm_ticket(v.confirm.ticket.into());
     d.set_confirm_message(v.confirm.message.into());
     d.set_confirm_detail(v.confirm.detail.into());
     d.set_confirm_yes(v.confirm.yes.into());
@@ -177,6 +179,40 @@ fn wire_id(
     }
 }
 
+/// Screenshot hook: `ATLAS_SCENE=trade:<state>` puts this screen in one of its states at start, so the pictures in
+/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
+/// screens for their scenes (Requests from R8). Without the variable it does nothing,
+/// and release builds don't contain it (it clicks buttons, which only you may do).
+#[cfg(debug_assertions)]
+fn scene(ui: &AppWindow) {
+    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
+    let Some(state) = s.strip_prefix("trade:") else { return };
+    let d = ui.global::<TradeData>();
+    match state {
+        "connect" => d.invoke_connect(),
+        "connect-projectx" => {
+            d.invoke_connect();
+            d.set_f_broker("projectx".into());
+            d.set_f_user("trader".into());
+            d.set_f_api_key("k".into());
+            d.invoke_check();
+        }
+        "limits" => d.invoke_limits("acct-topstep".into()),
+        "preapprove" => d.invoke_preapprove("acct-topstep".into()),
+        "live" => {
+            d.invoke_edit("acct-demo".into());
+            d.set_f_mode("live".into());
+            d.invoke_yes("".into());
+        }
+        "stop" => d.invoke_stop(),
+        "stopped" => {
+            d.invoke_stop();
+            d.invoke_yes("".into());
+        }
+        _ => {}
+    }
+}
+
 impl Screen for TradeScreen {
     fn id(&self) -> &'static str {
         "trade"
@@ -189,18 +225,27 @@ impl Screen for TradeScreen {
         d.on_stop(wire(ui, m, |m, _| m.ask_stop()));
         d.on_resume(wire(ui, m, |m, _| m.resume()));
         d.on_check(wire(ui, m, TradeModel::check));
-        d.on_yes(wire(ui, m, TradeModel::yes));
+        let (weak, model) = (ui.as_weak(), m.clone());
+        d.on_yes(move |ticket| {
+            let Some(ui) = weak.upgrade() else { return };
+            let f = fields(&ui.global::<TradeData>());
+            let fx = model.borrow_mut().yes(&f, ticket.as_str(), Instant::now());
+            apply(&ui, &model.borrow(), fx);
+        });
+        d.on_opened(wire(ui, m, |m, _| m.opened()));
         d.on_no(wire(ui, m, |m, _| m.no()));
         d.on_dismiss(wire(ui, m, |m, _| m.dismiss()));
         d.on_edit(wire_id(ui, m, TradeModel::edit));
         d.on_limits(wire_id(ui, m, TradeModel::limits));
         d.on_preapprove(wire_id(ui, m, TradeModel::preapprove));
+        #[cfg(debug_assertions)]
+        scene(ui);
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
-        // Trading has no event of its own yet (docs/rewrite/ui-b.md, Requests from R8): the page re-reads on the
-        // first refresh and after every click; a stop from the tray shows the next time either happens.
-        if matches!(event, Event::All) {
+        // Trading has no event of its own yet (docs/rewrite/ui-b.md, Requests from R8), so a stop from the tray or
+        // the phone is picked up on any other news, and whenever the page is opened. Not on the frequent ones.
+        if !matches!(event, Event::Voice { .. } | Event::Chat | Event::Speaking(_) | Event::Terminal(_)) {
             show(ui, &self.model.borrow());
         }
     }
