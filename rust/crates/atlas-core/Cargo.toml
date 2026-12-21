@@ -20,10 +20,12 @@ regex.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 # a secret's bytes are overwritten when it is dropped, so a freed key doesn't linger in the heap
 zeroize = "1"
-# Windows, macOS, Linux desktops: the OS's own certificate store and its revocation checks
-rustls-platform-verifier = "0.6"
 # Android: the OS's CA files are read directly (see http.rs, "Trust on Android"); these parse and check them
 rustls-pki-types = { version = "1", features = ["std"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Windows, macOS, Linux desktops: the OS's own certificate store and its revocation checks (0.7 matches reqwest 0.13)
+rustls-platform-verifier = "0.7"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "net", "io-util"] }

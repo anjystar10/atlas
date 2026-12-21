@@ -14,8 +14,9 @@
 //! decides *when* Atlas may run (JobScheduler, AlarmManager, foreground services) and calls in.
 //!
 //! How the FFI layer uses it: a UniFFI `async fn` is polled by Kotlin's coroutines, not by tokio, but reqwest and
-//! tokio's timers need tokio's reactor. [`run`] bridges the two: it spawns the work on this runtime and hands back a
-//! future that any executor can await. A panic inside becomes a [`Failure`] with a bug id, never a crash.
+//! tokio's timers need tokio's reactor. [`run`] bridges the two: it spawns the work on this runtime, aborts it if the
+//! caller drops the returned future (e.g. the user taps Stop on a stream), and turns a panic into a [`Failure`] with a
+//! bug id. For transactions or writes that must finish even if the caller stops awaiting, use [`run_to_completion`].
 
 use std::future::Future;
 use std::sync::{Mutex, OnceLock};
@@ -80,9 +81,35 @@ pub fn runtime() -> Result<&'static Runtime, Failure> {
     init(RuntimeConfig::for_this_platform())
 }
 
+/// Aborts the spawned tokio task when dropped, so cancelling a UniFFI future stops in-flight work immediately (P2-R4).
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// Runs `work` on the runtime and waits for it from any executor (Kotlin's coroutines through UniFFI, a test, `main`).
-/// A panic inside becomes [`Failure::bug`]; nothing unwinds into the caller.
+/// Dropping the returned future aborts the spawned task immediately (P2-R4). A panic inside becomes [`Failure::bug`];
+/// nothing unwinds into the caller.
 pub async fn run<F, T>(work: F) -> Result<T, Failure>
+where
+    F: Future<Output = Result<T, Failure>> + Send + 'static,
+    T: Send + 'static,
+{
+    let handle = runtime()?.spawn(work);
+    let _abort = AbortOnDrop(handle.abort_handle());
+    match handle.await {
+        Ok(out) => out,
+        Err(e) if e.is_panic() => Err(Failure::bug("a core task panicked")),
+        Err(_) => Err(Failure::bug("a core task was cancelled")),
+    }
+}
+
+/// Like [`run`], except dropping the returned future detaches the task so it runs to completion (use for sync pushes,
+/// SQLite writes, or transactions that must not be cut halfway). A panic inside becomes [`Failure::bug`].
+pub async fn run_to_completion<F, T>(work: F) -> Result<T, Failure>
 where
     F: Future<Output = Result<T, Failure>> + Send + 'static,
     T: Send + 'static,
@@ -150,5 +177,41 @@ mod tests {
     fn block_on_inside_the_runtime_is_refused() {
         let inner = block_on(async { Ok(block_on(async { Ok(1) })) }).unwrap();
         assert_eq!(inner.unwrap_err().kind, Kind::Bug);
+    }
+
+    #[test]
+    fn run_aborts_on_drop_and_run_to_completion_finishes() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let cancelled_flag = Arc::new(AtomicBool::new(false));
+        let flag1 = cancelled_flag.clone();
+        block_on(async move {
+            let fut = run(async move {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                flag1.store(true, Ordering::SeqCst);
+                Ok(())
+            });
+            let _ = tokio::time::timeout(Duration::from_millis(10), fut).await;
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!cancelled_flag.load(Ordering::SeqCst), "run() must abort its task when dropped");
+
+        let finished_flag = Arc::new(AtomicBool::new(false));
+        let flag2 = finished_flag.clone();
+        block_on(async move {
+            let fut = run_to_completion(async move {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                flag2.store(true, Ordering::SeqCst);
+                Ok(())
+            });
+            let _ = tokio::time::timeout(Duration::from_millis(10), fut).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(())
+        })
+        .unwrap();
+        assert!(finished_flag.load(Ordering::SeqCst), "run_to_completion() must finish after drop");
     }
 }

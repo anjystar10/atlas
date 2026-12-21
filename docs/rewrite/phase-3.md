@@ -12,7 +12,7 @@ Owner: Google Antigravity (`rewrite-p3`).
   - `gemini.rs`: Request building (`gemini-3*` thinking config, `BLOCK_NONE` safety settings), `trim_screens`, `parse_response` (thought-signature preservation, `SAFETY`, `MAX_TOKENS`, `MALFORMED_FUNCTION_CALL`, empty replies), `explain` / `explain_in_zone` (scrubbed, daily quota reset formatted in user's zone), and loopback-only `endpoint()` guard.
   - `openai.rs`: Request building (`gpt-6*` `reasoning_effort: "none"`), `body_error` for HTTP-200 errors (OpenRouter), `parse_response` (malformed tool args tolerated), `trim_tool_screens`, and `tool_results`.
   - `anthropic.rs`: `normalize_leading_user`, `build_request` (`max_tokens: 4096`), `parse_response` (`text`/`tool_use` blocks), and `tool_results`.
-  - `http.rs`: Pooled HTTP transport on `atlas_core::http::client()` with local mitigations for `P2-R1` (per-read idle timeout on headers and each chunk), `P2-R2` (bounded 64 KiB error body read + scrubbing for Gemini 400 key detection), and `P2-R4` (`CancelGuard` abort-on-drop).
+  - `http.rs`: Pooled HTTP transport delegating directly to `70d4301`'s `atlas_core::http::{send_idle, next_chunk_idle, read_text_idle, read_error_body_scrubbed}` (`P2-R1` per-read idle timeout on headers and each chunk, default 120 s; `P2-R2` bounded 64 KiB scrubbed error body read for Gemini 400 key detection), plus `CancelGuard` alongside `atlas_core::rt::run`'s abort-on-drop (`P2-R4`).
   - `session.rs`: Unified multi-turn `Session` (Gemini/OpenAI/Anthropic, video rejection on non-Gemini), stateless `call_turn` (`TurnRequest`), `WireRequest` helper, and incremental SSE stream accumulators (`StreamChunk`, `StreamAccumulator`, `Session::call_stream`) with early cancellation.
   - `types.rs`: Shared `Turn`, `ToolCall`, `Media`, and `FallbackTracker` (per-provider switch back to Kotlin with counted fallbacks).
 - **UniFFI boundary (`rust/crates/atlas-ffi/src/p3.rs`)**:
@@ -29,7 +29,7 @@ Owner: Google Antigravity (`rewrite-p3`).
 - `tests/recorded_responses.rs`: **3 passed; 0 failed** (0.09 s) — every `tools/deep/stub.py` mode (`ok`, `md`, `long`, `429`, `500`, `503`/`529`, `400key`, `403`, `html502`, `malformed`, `empty`, `maxtokens`, `tool`) across all 3 dialects, `tools/mock_gemini.py` multi-turn `thoughtSignature` round trip, and SSE streaming with mid-stream cancellation and `CancelGuard`.
 - `tests/fault_injection.rs`: **4 passed; 0 failed** (0.38 s) — dead keys (`400`/`401`/`402`/`403`) fail over over real HTTP without surfacing an error, transient faults & daily quota 429 fail over properly, stalled body timeout triggers retry, and `FallbackTracker` switches per provider and counts.
 - `tests/secret_canary.rs`: **2 passed; 0 failed** (0.02 s) — planted canary keys never leak in `Debug`, `CallFailure`, `KeyEntry.problem`, HTTP errors, or scrubbed tracing logs; includes all 6 review-R12 scrub vectors from `SecretsTest.kt`.
-- `atlas-core` unit tests: **16 passed; 0 failed** (2.04 s).
+- `atlas-core` unit tests: **18 passed; 0 failed** (synced from `70d4301`, removing 16 duplicate crates including `rustls-platform-verifier 0.6.2` and `jni 0.21.1`).
 - `atlas-rules` unit + fixture tests: all passed (16 unit + integration suites).
 - `RustBrainTest.kt`: written and ready to execute in CI (`Compile check` workflow; no Android SDK/Gradle on this laptop).
 
@@ -44,7 +44,7 @@ Owner: Google Antigravity (`rewrite-p3`).
 
 ## Decisions (dated)
 
-- **2026-12-21**: Keep `atlas-core` untouched (per `ANTIGRAVITY.md`); implement per-read idle timeout (`P2-R1`), bounded 4xx body reading (`P2-R2`), and abort-on-drop `CancelGuard` (`P2-R4`) locally in `atlas_brain::http`.
+- **2026-12-21**: Adopted `70d4301`'s `rust/crates/atlas-core` on `rewrite-p3` (reviewed and kept by R2 on `swarm-board`). Refactored `atlas_brain::http` onto `atlas_core::http::{send_idle, next_chunk_idle, read_text_idle, read_error_body_scrubbed}`, closing all three local workaround requests to p2 (`P2-R1`, `P2-R2`, `P2-R4`) and removing 16 duplicate crates from `Cargo.lock`.
 - **2026-12-21**: Store keys in `KeyEntry` as `atlas_core::Secret<String>` so `Debug`/`Display` always redact them and they cannot be accidentally serialized.
 - **2026-12-21**: Mark tools as `ToolAccess::{Read, Write}` only (fail-closed to `Write`); permission-tier enforcement stays out of scope for this port wave (per `REWRITE-SWARM.md` §p3).
 - **2026-12-21**: Rename `BrainError::CallFailed.message` -> `msg` so UniFFI's generated Kotlin exception does not clash with `Throwable.message`.
@@ -53,9 +53,7 @@ Owner: Google Antigravity (`rewrite-p3`).
 
 ## Requests to p2
 
-- `P2-R1`: Per-read idle timeout helper in `atlas-core::http` (local workaround in `atlas_brain::http` meanwhile).
-- `P2-R2`: Clarify or expose bounded error body reading in `atlas-core::http::check` for provider 400 key errors (local workaround in `atlas_brain::http` meanwhile).
-- `P2-R4`: Document or make `atlas-core::rt::run` abort on drop (local `CancelGuard` in `atlas_brain::http` meanwhile).
+- None open (`P2-R1`, `P2-R2`, `P2-R3`, `P2-R4`, `P2-R5` fixed in `70d4301`, adopted on `rewrite-p3`, and reviewed/kept by R2).
 
 ## New concepts (for CONCEPTS.md)
 

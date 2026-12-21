@@ -1,18 +1,20 @@
 //! # HTTP transport for model providers
 //!
-//! Uses `atlas_core::http::client()` (one pooled rustls HTTP client per process), with three local safeguards that
-//! match 0.12 behaviour and address the open foundation review items (`P2-R1`, `P2-R2`, `P2-R4`):
+//! Uses `atlas_core::http` (one pooled rustls HTTP client per process, plus `70d4301`'s `send_idle`, `next_chunk_idle`,
+//! `read_text_idle`, and `read_error_body_scrubbed` helpers addressing `P2-R1` and `P2-R2`):
 //!
-//! - **Per-read idle timeout (`P2-R1`)**: wraps the wait for response headers and every body `chunk()` read in
-//!   `tokio::time::timeout(idle, ...)`. Default is 120 s (matching `Providers.kt:290` and `Gemini.kt:141`).
+//! - **Per-read idle timeout (`P2-R1`)**: delegates waiting for response headers and every body chunk to
+//!   `atlas_core::http::{send_idle, next_chunk_idle, read_text_idle}`. Default is 120 s (matching `Providers.kt:290`
+//!   and `Gemini.kt:141`).
 //! - **Bounded, scrubbed 4xx body classification (`P2-R2`)**: reads at most [`MAX_ERROR_BODY_BYTES`] bytes of a
-//!   non-2xx body so Gemini `400 API_KEY_INVALID` can be detected as a dead key, then scrubs key-shaped strings before
-//!   building a [`CallFailure`]. Raw response bodies are never logged or returned directly.
-//! - **Abort-on-drop cancellation (`P2-R4`)**: [`CancelGuard`] aborts the underlying task if the caller drops
-//!   the returned handle/future (e.g., when the user taps Stop on a stream).
+//!   non-2xx body through `atlas_core::http::read_error_body_scrubbed` so Gemini `400 API_KEY_INVALID` can be detected
+//!   as a dead key without ever logging or returning a raw secret.
+//! - **Abort-on-drop cancellation (`P2-R4`)**: `atlas_core::rt::run` now aborts on drop; [`CancelGuard`] remains as
+//!   an explicit cancellation handle for spawned streaming tasks.
 
 use std::time::Duration;
 
+use atlas_core::Kind;
 use atlas_core::http::reqwest::{self, header::RETRY_AFTER};
 use serde_json::Value;
 
@@ -28,29 +30,25 @@ pub const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
 /// Maximum bytes read from a successful JSON response body (16 MiB).
 pub const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024 * 1024;
 
-/// Reads a response body up to `max_bytes`, enforcing `idle` timeout per chunk read.
+fn map_transport_failure(f: &atlas_core::Failure, service: &str, body_phase: bool) -> CallFailure {
+    match f.kind {
+        Kind::TimedOut => CallFailure::new(format!("{service} took too long to answer."), 0, true, 0),
+        Kind::TooBig => CallFailure::new(format!("{service} sent back too large a reply."), 0, false, 0),
+        _ if body_phase => CallFailure::new(format!("Couldn't reach {service}: connection dropped."), 0, true, 0),
+        _ => CallFailure::new(format!("No connection: {service} couldn't be reached."), 0, true, 0),
+    }
+}
+
+/// Reads a response body up to `max_bytes`, enforcing `idle` timeout per chunk read via `atlas_core::http`.
 pub async fn read_body_bounded(
-    mut resp: reqwest::Response,
+    resp: reqwest::Response,
     idle: Duration,
     max_bytes: usize,
     service: &str,
 ) -> Result<String, CallFailure> {
-    let mut buf = Vec::new();
-    loop {
-        let next = tokio::time::timeout(idle, resp.chunk())
-            .await
-            .map_err(|_| CallFailure::new(format!("{service} took too long to answer."), 0, true, 0))?;
-        let chunk =
-            next.map_err(|_| CallFailure::new(format!("Couldn't reach {service}: connection dropped."), 0, true, 0))?;
-        let Some(bytes) = chunk else {
-            break;
-        };
-        if buf.len().saturating_add(bytes.len()) > max_bytes {
-            return Err(CallFailure::new(format!("{service} sent back too large a reply."), 0, false, 0));
-        }
-        buf.extend_from_slice(&bytes);
-    }
-    Ok(String::from_utf8_lossy(&buf).into_owned())
+    atlas_core::http::read_text_idle(resp, idle, max_bytes, service)
+        .await
+        .map_err(|f| map_transport_failure(&f, service, true))
 }
 
 /// Sends a JSON POST request through the shared pooled HTTP client and parses a JSON response.
@@ -70,24 +68,14 @@ pub async fn post_json(
     for &(k, v) in headers {
         req = req.header(k, v);
     }
-    let resp = tokio::time::timeout(idle, req.send())
-        .await
-        .map_err(|_| CallFailure::new(format!("{service} took too long to answer."), 0, true, 0))?
-        .map_err(|e| {
-            let offline = e.is_connect() || e.is_timeout() || e.is_request();
-            let msg = if e.is_timeout() {
-                format!("{service} took too long to answer.")
-            } else {
-                format!("No connection: {service} couldn't be reached.")
-            };
-            CallFailure::new(msg, e.status().map_or(0, |s| s.as_u16()), offline, 0)
-        })?;
+    let resp =
+        atlas_core::http::send_idle(req, idle, service).await.map_err(|f| map_transport_failure(&f, service, false))?;
 
     let status = resp.status().as_u16();
     let retry_after_hdr = resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
 
     if !(200..=299).contains(&status) {
-        let err_body = read_body_bounded(resp, idle, MAX_ERROR_BODY_BYTES, service).await.unwrap_or_default();
+        let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service).await;
         let wait = if is_gemini && status == 429 {
             let daily = daily_reset_ms(Some(&err_body), now_ms);
             if daily > 0 { daily } else { retry_hint(Some(&err_body), retry_after_hdr.as_deref()) }
@@ -126,30 +114,23 @@ pub async fn post_sse(
     for &(k, v) in headers {
         req = req.header(k, v);
     }
-    let mut resp = tokio::time::timeout(idle, req.send())
-        .await
-        .map_err(|_| CallFailure::new(format!("{service} took too long to answer."), 0, true, 0))?
-        .map_err(|_| CallFailure::new(format!("No connection: {service} couldn't be reached."), 0, true, 0))?;
+    let mut resp =
+        atlas_core::http::send_idle(req, idle, service).await.map_err(|f| map_transport_failure(&f, service, false))?;
 
     let status = resp.status().as_u16();
     let retry_after_hdr = resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
     if !(200..=299).contains(&status) {
-        let err_body = read_body_bounded(resp, idle, MAX_ERROR_BODY_BYTES, service).await.unwrap_or_default();
+        let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service).await;
         let wait = retry_hint(Some(&err_body), retry_after_hdr.as_deref());
         let msg = explain_common(service, status, &err_body);
         return Err(CallFailure::new(msg, status, false, wait));
     }
 
     let mut parser = SseParser::new();
-    loop {
-        let next = tokio::time::timeout(idle, resp.chunk())
-            .await
-            .map_err(|_| CallFailure::new(format!("{service} took too long to answer."), 0, true, 0))?;
-        let chunk =
-            next.map_err(|_| CallFailure::new(format!("Couldn't reach {service}: connection dropped."), 0, true, 0))?;
-        let Some(bytes) = chunk else {
-            break;
-        };
+    while let Some(bytes) = atlas_core::http::next_chunk_idle(&mut resp, idle, service)
+        .await
+        .map_err(|f| map_transport_failure(&f, service, true))?
+    {
         let events = parser
             .push(&bytes)
             .map_err(|_| CallFailure::new(format!("{service} sent back an oversized stream event."), 0, false, 0))?;
