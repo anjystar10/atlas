@@ -321,7 +321,7 @@ impl Store {
         Ok(n > 0)
     }
 
-    /// Adds or changes a chat message (kind "chat" for the main chat, "chat:<id>" for another). Returns whether a
+    /// Adds or changes a chat message (kind "chat" for the main chat, `"chat:<id>"` for another). Returns whether a
     /// row was written.
     pub fn put_chat_message(&self, chat_id: &str, id: &str, body: &Value, at: i64) -> Result<bool, Failure> {
         self.put_record(&chat_kind(chat_id), id, body, at, "")
