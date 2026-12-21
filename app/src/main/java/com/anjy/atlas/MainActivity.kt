@@ -2571,6 +2571,8 @@ class MainActivity : Activity() {
         brain.addView(text(active?.let { "${it.name} · ${Providers.model(this, it)}" } ?: "Not set up", 20f, FG, HEAD))
         brain.add(text(if (active != null) "Atlas thinks with ${active.name}. Add as many keys as you like: when one runs out, Atlas switches to the next and carries on${if (KeyRouter.dontSwitch(this)) "." else ", then to another service."}"
             else "Paste a key from any AI service below. Atlas needs one to think properly and to use your phone.", 14f, if (active != null) DONE else MUTED), 4)
+        // a saved key that couldn't be unlocked, or keys kept in plain text because the Keystore refused (Secrets.kt)
+        Secrets.keysNotice(this)?.let { brain.add(text(it, 13f, WARM), 6) }
         var keyDraft = ""
         val kf = field("Paste an API key (${shown.keyHint})", "") { keyDraft = it }.apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true)
@@ -2880,6 +2882,8 @@ class MainActivity : Activity() {
         if (code == null) {
             dv.addView(text("Not linked", 18f, FG, HEAD))
             dv.add(text("Link Atlas on your PC and they share everything: reminders, memories, the Log and your conversation. It's encrypted with a private code before it leaves either device.", 14f, MUTED), 6)
+            // the saved link code is there but couldn't be unlocked (Secrets.kt): it's kept until a code is entered again
+            if (Secrets.codeUnreadable(this)) dv.add(text("Atlas couldn't unlock the saved link code. Enter it again with I Have a Code (Atlas on your other device shows it under Me → Your Devices).", 13f, WARM), 6)
             dv.add(primary("Link a New Device") {
                 val c = Sync.newCode(); Sync.link(this, c)
                 showBanner("Linked. Enter this code on your PC.", DONE); render(keepScroll = true)
@@ -2895,6 +2899,7 @@ class MainActivity : Activity() {
             }, 8)
         } else {
             dv.addView(text("Linked", 18f, FG, HEAD))
+            Secrets.codeNotice(this)?.let { dv.add(text(it, 13f, WARM), 4) }   // kept in plain text: the Keystore refused (Secrets.kt)
             // how syncing stands, in plain words: when it last worked, what's waiting, the other device, any problem and its fix
             val ss = Sync.status(this)
             val p = ss.problem

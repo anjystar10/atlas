@@ -4,7 +4,12 @@
 // One record per service: {added: {key: when}, removed: {fingerprint of key: when}}. The devices merge rather than
 // overwrite each other, so neither can lose a key: a key stays while its newest "added" is later than its newest
 // "removed". Adds and removes are noticed by comparing the pool with what was seen last time. Keys are never logged.
-import { pref, setPref } from './store.js';
+//
+// The bookkeeping (keyshareMeta, keyshareInbox) holds keys too, so since 0.12.1 the main process keeps it encrypted
+// with the pools (secrets.js). A pool that couldn't be unlocked this run is never observed: it only looks empty, and
+// reading it as "every key removed" would remove them from the phone too. Unlockable bookkeeping starts afresh, which
+// can only add keys, never remove them.
+import { pref, setPref, secretUnreadable, onSecretReplaced } from './store.js';
 import * as brain from './brain.js';
 import * as sync from './sync.js';
 
@@ -44,11 +49,13 @@ const pool = (id) => brain.keys(id).map((e) => e.key);
 let queue = Promise.resolve();
 const serial = (fn) => (queue = queue.then(fn, fn));
 
-async function list() {
+/** Our records, one per service that has (or had) keys. (Exported for the tests; sync calls it through register.) */
+export async function list() {
   if (!on()) return {};
   return serial(async () => {
     const meta = { ...pref('keyshareMeta', {}) }, at = Date.now() + (sync.status.skew || 0), out = {};
     for (const id of services()) {
+      if (secretUnreadable('keys.' + id)) continue;   // keys that couldn't be unlocked: left as they are, not read as removed
       const m = meta[id] || {}, seen = Array.isArray(m.seen) ? m.seen : [], now = pool(id);
       if (!now.length && !seen.length && !m.added) continue;
       const rec = await observe(m, seen, now, at);
@@ -59,16 +66,31 @@ async function list() {
   });
 }
 
-/** Takes in the other device's record for a service: merged with ours, and the pool made to match. */
-async function take(id, rec) {
+/** Takes in the other device's record for a service: merged with ours, and the pool made to match. (Exported for the tests.) */
+export async function take(id, rec) {
   if (id !== 'elevenlabs' && !brain.PROVIDERS.find((p) => p.id === id && !p.local)) return;
   const meta = { ...pref('keyshareMeta', {}) }, m = meta[id] || {}, seen = Array.isArray(m.seen) ? m.seen : [];
-  const mine = await observe(m, seen, pool(id), Date.now() + (sync.status.skew || 0));
+  // keys here that couldn't be unlocked aren't observed at all: the phone's keys fill the pool instead ("share it from
+  // your other device", as Me → Brain says), or it's left alone if that brings none
+  const lost = secretUnreadable('keys.' + id);
+  const mine = await mineOf(m, seen, pool(id), Date.now() + (sync.status.skew || 0), lost);
   const merged = merge(mine, rec), want = new Set(await present(merged)), have = pool(id);
+  if (lost && !want.size) return;
   for (const k of have) if (!want.has(k)) brain.removeKey(id, k);
   for (const k of want) if (!have.includes(k)) brain.addKey(id, k);
   meta[id] = { ...merged, seen: pool(id) }; setPref('keyshareMeta', meta);
 }
+
+/** This PC's side of a merge: what changed here since [seen]; nothing at all when its keys couldn't be unlocked ([lost]). */
+export function mineOf(m, seen, now, at, lost) { return lost ? observe(m, [], [], at) : observe(m, seen, now, at); }
+
+/** Forgets which keys this PC last saw for a service (keys put in place of ones that couldn't be unlocked). */
+function forgetSeen(id) {
+  const meta = { ...pref('keyshareMeta', {}) };
+  if (!meta[id] || !Array.isArray(meta[id].seen) || !meta[id].seen.length) return;
+  meta[id] = { ...meta[id], seen: [] }; setPref('keyshareMeta', meta);
+}
+onSecretReplaced((name) => { if (name.startsWith('keys.')) forgetSeen(name.slice(5)); });
 
 /** Sharing is off here: the other device's keys wait, unused, until it's turned on. */
 function stash(id, rec) { const inbox = { ...pref('keyshareInbox', {}) }; inbox[id] = inbox[id] ? merge(inbox[id], rec) : rec; setPref('keyshareInbox', inbox); }

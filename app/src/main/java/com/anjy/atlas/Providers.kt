@@ -96,7 +96,7 @@ object Providers {
         load(ctx)
         if (!id.startsWith("c_")) return
         writeCustoms(ctx, customs.filter { it.id != id })
-        Store.putString(ctx, "keys_$id", "[]")
+        Secrets.remove(ctx, poolName(id))   // its keys go with it
         if (Store.getString(ctx, "provider") == id) Store.putString(ctx, "provider", "")
     }
 
@@ -127,7 +127,20 @@ object Providers {
         return if (g == "openai" && shown != null && shown.id != "openai" && shown.style == "openai") shownId else g
     }
 
-    // ---- keys: as many per service as you like (they stay on the phone, outside the backup) ----
+    // ---- keys: as many per service as you like (they stay on the phone, outside the backup, encrypted with the
+    // Android Keystore since 0.12.1: see Secrets.kt) ----
+
+    /** Where a service's pool is kept (one envelope per service), and where its single key was kept before pools. */
+    private fun poolName(id: String) = "keys_$id"
+    private fun legacyNames(id: String) = listOf("key_$id") + if (id == "gemini") listOf("gemini_key") else emptyList()
+
+    /**
+     * This service's saved keys couldn't be unlocked this run (Secrets.kt: the Keystore key gone, or a passing error).
+     * Until the user adds a key (or Share My AI Keys brings the other device's), the pool reads as empty, nothing is
+     * written over it, and Share My AI Keys leaves it alone rather than reading the keys as removed.
+     */
+    fun keysUnreadable(ctx: Context, id: String): Boolean = Secrets.unreadable(ctx, poolName(id)) ||
+        (Secrets.get(ctx, poolName(id)) == null && legacyNames(id).any { Secrets.unreadable(ctx, it) })
 
     /**
      * One key in the pool. [restUntil]: when it ran out, Atlas rests it until then (free tiers refill); [bad]: the
@@ -140,21 +153,31 @@ object Providers {
     }
 
     @Synchronized fun keys(ctx: Context, id: String): MutableList<KeyEntry> {
-        val raw = Store.getString(ctx, "keys_$id")
+        val raw = Secrets.get(ctx, poolName(id))
         val list = mutableListOf<KeyEntry>()
         if (raw != null) try {
             val a = JSONArray(raw)
             for (i in 0 until a.length()) a.getJSONObject(i).let { o -> list.add(KeyEntry(o.getString("key"), o.optLong("restUntil"), o.optBoolean("bad"), o.optInt("fails"), o.optString("problem"))) }
         } catch (_: Exception) {}
-        if (raw == null) {
-            // the one key saved before the pool existed
-            (Store.getString(ctx, "key_$id") ?: if (id == "gemini") Store.getString(ctx, "gemini_key") else null)?.trim()?.takeIf { it.isNotEmpty() }?.let { list.add(KeyEntry(it)) }
-            saveKeys(ctx, id, list)
+        if (raw == null && !keysUnreadable(ctx, id)) {
+            // the one key saved before the pool existed: folded into the pool, then its own copy goes. (A service with
+            // no keys at all saves nothing: each saved pool is one more envelope for the Keystore to open at start.)
+            legacyNames(id).firstNotNullOfOrNull { Secrets.get(ctx, it)?.trim()?.takeIf { k -> k.isNotEmpty() } }?.let { list.add(KeyEntry(it)); saveKeys(ctx, id, list) }
         }
+        // the pool is what counts: a pre-pool copy is never read again, so it goes (even of a key since removed from the pool)
+        if (raw != null || list.isNotEmpty()) legacyNames(id).forEach { if (Secrets.get(ctx, it) != null) Secrets.remove(ctx, it) }
         return list
     }
-    @Synchronized private fun saveKeys(ctx: Context, id: String, list: List<KeyEntry>) =
-        Store.putString(ctx, "keys_$id", JSONArray().apply { list.forEach { put(it.json()) } }.toString())
+    /** Whether [list] may be saved as a pool: never an empty one in place of keys that couldn't be unlocked ([unreadable]). */
+    internal fun mayReplace(list: List<KeyEntry>, unreadable: Boolean) = list.isNotEmpty() || !unreadable
+    @Synchronized private fun saveKeys(ctx: Context, id: String, list: List<KeyEntry>) {
+        // nothing to put in place of keys that couldn't be unlocked: they stay as they are until the user replaces them
+        // (removeKey, wakeKey, rest and worked all save the pool; on an unreadable one they'd otherwise save "[]")
+        if (!mayReplace(list, keysUnreadable(ctx, id))) return
+        Secrets.put(ctx, poolName(id), JSONArray().apply { list.forEach { put(it.json()) } }.toString())
+        // the user's keys replaced ones that couldn't be unlocked: old single-key copies that couldn't be either go too
+        legacyNames(id).forEach { if (Secrets.unreadable(ctx, it)) Secrets.remove(ctx, it) }
+    }
 
     /** The key to use for [id] now: the first one not resting; if all are resting, the one that wakes soonest. */
     fun key(ctx: Context, id: String): String? {
@@ -168,7 +191,15 @@ object Providers {
 
     /** Adds a key to the service's pool (or wakes it, if it's already there). */
     fun setKey(ctx: Context, id: String, key: String) = addKey(ctx, id, key)
-    @Synchronized fun addKey(ctx: Context, id: String, key: String) {
+    fun addKey(ctx: Context, id: String, key: String) {
+        if (key.isBlank()) return
+        // a key put in place of keys that couldn't be unlocked: Share My AI Keys forgets which keys it saw here before,
+        // so they aren't read as removed (which would remove them from the other device too). Outside this object's
+        // lock: KeyShare takes its own lock first, then this one, and so must every caller.
+        if (keysUnreadable(ctx, id)) KeyShare.forgetSeen(ctx, id)
+        addKeyNow(ctx, id, key)
+    }
+    @Synchronized private fun addKeyNow(ctx: Context, id: String, key: String) {
         val k = key.trim(); if (k.isEmpty()) return
         val list = keys(ctx, id)
         val have = list.firstOrNull { it.key == k }
@@ -290,7 +321,7 @@ object Providers {
             val o = JSONObject(body)
             o.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } ?: o.optString("message")
         } catch (_: Exception) { "" }
-        return when (code) {
+        return KeyRouter.scrubKeys(when (code) {
             401, 403 -> "$service turned the key down: ${msg.ifBlank { "not authorised" }.take(160)}"
             400 -> if (KeyRouter.keyProblem(msg) && (msg.contains("invalid", true) || msg.contains("not valid", true))) "That $service key isn't valid. Check it in Me."
                    else "$service didn't accept the request: ${msg.ifBlank { "bad request" }.take(180)}"
@@ -299,7 +330,7 @@ object Providers {
             429 -> "The $service limit is used up for now. Wait a minute and try again."
             in 500..599 -> "$service is having trouble right now ($code). Try again shortly."
             else -> "$service error $code: ${msg.ifBlank { body }.take(160)}"
-        }
+        })   // no piece of a key the service quoted (review R12)
     }
 
     // ---- a conversation with tools, one task long ----

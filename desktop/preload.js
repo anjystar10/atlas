@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('atlasHost', {
   read: (name) => ipcRenderer.invoke('store:read', name),
   write: (name, text) => ipcRenderer.invoke('store:write', name, text),
+  // >>> secrets: how the saved AI keys and sync code stand (names and reasons only, never a value)
+  secrets: { status: () => ipcRenderer.invoke('secrets:status') },
   fetch: (url, opts) => ipcRenderer.invoke('net:fetch', url, opts),
   show: () => ipcRenderer.invoke('win:show'),
   attention: (on) => ipcRenderer.invoke('win:attention', on),

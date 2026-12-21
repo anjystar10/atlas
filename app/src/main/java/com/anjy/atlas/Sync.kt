@@ -44,7 +44,8 @@ object Sync {
 
     // ------------------------------------------------------------------ the link code
 
-    fun code(ctx: Context): String? = Store.getString(ctx, "sync_code")?.takeIf { it.isNotBlank() }
+    /** The link code, kept encrypted with the Android Keystore (Secrets.kt). Null: not linked, or the saved one can't be unlocked. */
+    fun code(ctx: Context): String? = Secrets.get(ctx, "sync_code")?.takeIf { it.isNotBlank() }
     fun linked(ctx: Context) = code(ctx) != null
 
     /** A new private code, "ATLS-XXXX-XXXX-XXXX-XXXX-XXXX" (about 100 bits: unguessable). */
@@ -64,7 +65,7 @@ object Sync {
     /** Starts syncing with a code: a new one (this device starts the link) or one typed from the other device. */
     fun link(ctx: Context, code: String): Boolean {
         val c = normalize(code) ?: return false
-        Store.putString(ctx, "sync_code", c)
+        Secrets.put(ctx, "sync_code", c)
         File(ctx.filesDir, "sync-state.json").delete()   // fresh start: everything here is new to the cloud
         goneFile(ctx).delete()
         problem = null; others = emptyList(); loadedFor = null
@@ -74,7 +75,7 @@ object Sync {
     }
 
     fun unlink(ctx: Context) {
-        Store.putString(ctx, "sync_code", ""); File(ctx.filesDir, "sync-state.json").delete(); lastResult = null; SyncJob.cancel(ctx)
+        Secrets.put(ctx, "sync_code", ""); File(ctx.filesDir, "sync-state.json").delete(); lastResult = null; SyncJob.cancel(ctx)
         problem = null; others = emptyList(); pendingCount = 0; tooBigCount = 0; parkedCount = 0; loadedFor = null
     }
 

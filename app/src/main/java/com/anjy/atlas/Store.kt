@@ -59,9 +59,23 @@ object Store {
     }
 
     // ---- small settings, the way Stoa's UI code reads and writes them ----
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("atlas_ui", Context.MODE_PRIVATE)
-    fun getString(ctx: Context, key: String): String? = prefs(ctx).getString(key, null)
-    fun putString(ctx: Context, key: String, value: String) { prefs(ctx).edit().putString(key, value).apply() }
+    // Secrets (AI keys, the sync code: Secrets.isSecret) never go into this file: those names are read and written
+    // through Secrets, encrypted with the Android Keystore, whoever asks.
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE)
+    fun getString(ctx: Context, key: String): String? = if (Secrets.isSecret(key)) Secrets.get(ctx, key) else prefs(ctx).getString(key, null)
+    fun putString(ctx: Context, key: String, value: String) {
+        if (Secrets.isSecret(key)) Secrets.put(ctx, key, value) else prefs(ctx).edit().putString(key, value).apply()
+    }
+    /** The remembered voices (Voice.retagCaches): "atlas_voice_…" and "eleven_voice" settings, as they are. */
+    fun voiceSettings(ctx: Context): Map<String, String> = prefs(ctx).all.mapNotNull { (k, v) ->
+        if ((k.startsWith("atlas_voice_") || k == "eleven_voice") && v is String) k to v else null
+    }.toMap()
+    /** Several settings at once (null deletes one). Never for secrets: those go through Secrets. */
+    fun editSettings(ctx: Context, edits: Map<String, String?>) {
+        val e = prefs(ctx).edit()
+        edits.forEach { (k, v) -> require(!Secrets.isSecret(k)) { "not for secrets" }; if (v == null) e.remove(k) else e.putString(k, v) }
+        e.apply()
+    }
     fun getFlag(ctx: Context, key: String, default: Boolean = false): Boolean = prefs(ctx).getBoolean(key, default)
     fun setFlag(ctx: Context, key: String, value: Boolean = true) { prefs(ctx).edit().putBoolean(key, value).apply() }
 

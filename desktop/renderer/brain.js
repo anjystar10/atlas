@@ -1,6 +1,6 @@
 // Atlas's mind on the PC: any AI service (or a local model), a pool of keys per service that switches by itself when
 // one runs out, and the tools: the Log, the web, its own settings, and the PC itself.
-import { db, pref, setPref, saveChat, changed, OPEN, findTask, createTask, updateTask, respond, cancelTask, deleteTask, remember, forget } from './store.js';
+import { db, pref, setPref, saveChat, changed, OPEN, findTask, createTask, updateTask, respond, cancelTask, deleteTask, remember, forget, secretUnreadable, secretReplaced } from './store.js';
 import { plainReply, plainMemory } from './plain.js';
 import { manner, heardNote } from './speech.js';
 import { lastHeard } from './voice.js';
@@ -76,6 +76,7 @@ export function updateCustom(id, name, base, model) {
 export function removeCustom(id) {
   if (!String(id).startsWith('c_')) return;
   saveCustoms(mineOnly().filter((p) => p.id !== id));
+  secretReplaced('keys.' + id);   // its keys go with it, even ones that couldn't be unlocked
   const all = { ...pref('keys', {}) }; delete all[id]; setPref('keys', all);
   if (pref('provider', '') === id) setPref('provider', '');
 }
@@ -97,8 +98,15 @@ export const baseOf = (p) => (p.id === 'custom' || p.id === 'local' ? (pref('bas
 
 // ------------------------------------------------------------------ the key pool
 
+// Each service's pool is kept encrypted by the main process (secrets.js, envelope "keys.<id>"). A pool that couldn't be
+// unlocked this run reads as empty here; an empty pool is never written in its place, and a key the user adds tells
+// Share My AI Keys first (secretReplaced), so the old keys aren't read as removed.
 export function keys(id) { const all = pref('keys', {}); return Array.isArray(all[id]) ? all[id] : []; }
-function saveKeys(id, list) { const all = { ...pref('keys', {}) }; all[id] = list; setPref('keys', all); }
+function saveKeys(id, list) {
+  if (!list.length && secretUnreadable('keys.' + id)) return;
+  secretReplaced('keys.' + id);
+  const all = { ...pref('keys', {}) }; all[id] = list; setPref('keys', all);
+}
 const usable = (e, now = Date.now()) => !e.bad && (e.restUntil || 0) <= now;
 export function addKey(id, key) {
   const k = key.trim(); if (!k) return;
@@ -157,7 +165,14 @@ export async function detectLocal() {
 
 export class Failure extends Error { constructor(msg, code = 0, offline = false) { super(msg); this.code = code; this.offline = offline; } }
 
-function explain(service, code, body) {
+/**
+ * A service's own words with any piece of a key taken out: some quote the key they turned down, masked ("Your api key:
+ * ****abcd is invalid", "Incorrect API key provided: sk-ab12****wxyz"). What's left is shown, stored in the chat and the
+ * key's problem line, synced and logged. The same rule as KeyRouter.scrubKeys on the phone (review R12).
+ */
+export const scrubKeys = (text) => String(text).replace(/(?<![\w-])(?:sk-|sk_|gsk_|xai-|AIza)[-\w*]+|[-\w]*\*{3,}[-\w*]*/g, '[key]');
+function explain(service, code, body) { return scrubKeys(explainRaw(service, code, body)); }
+function explainRaw(service, code, body) {
   let msg = ''; try { const o = JSON.parse(body); msg = (o.error && (o.error.message || o.error)) || o.message || ''; if (typeof msg !== 'string') msg = JSON.stringify(msg); } catch {}
   if (code === 401 || code === 403) return `${service} turned the key down: ${(msg || 'not authorised').slice(0, 160)}`;
   if (code === 400) return keyProblem(msg) && /invalid|not valid/i.test(msg) ? `That ${service} key isn't valid.` : `${service} didn't accept the request: ${(msg || 'bad request').slice(0, 180)}`;

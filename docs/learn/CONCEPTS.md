@@ -36,7 +36,7 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 | Concept | Where | What to look at |
 |---|---|---|
 | JSON | everywhere; stores, sync records, fixtures | `tools/*-fixtures.json` |
-| Atomic writes (no half-saved files) | `📱 Store.kt` (AtomicFile), `💻 renderer/store.js` | write to a temp file, then rename |
+| Atomic writes (no half-saved files) | `📱 Store.kt` (AtomicFile), `SecretStore.kt` (one `commit()` replaces a value), `💻 renderer/store.js`, `secrets.js` | write to a temp file, then rename; a write either fully happens or not at all, so a crash can't leave an older copy that wins later |
 | SQLite (coming in phase 2) | `docs/rewrite/ARCHITECTURE.md` storage section | why a database beats rewriting one JSON file per edit |
 | Time zones, DST, Unix time | `🦀 when.rs`, `schedule.rs`; `📱 core/When.kt`; `💻 renderer/when.js` | Africa/Lagos has no DST; tests also run New York, London, Lord Howe to catch DST bugs |
 
@@ -57,7 +57,13 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 |---|---|---|
 | Symmetric encryption (AES-256-GCM) | `📱 Sync.kt`, `💻 renderer/sync.js`, `🦀 atlas-sync` | sync records are encrypted with a key derived from your link code before they leave the device |
 | Key derivation | same files | turning a human code into a strong key |
-| Android Keystore / secure storage | `📱 Vault.kt` | where email, broker and connection secrets live (AI keys move here in phase 2) |
+| Android Keystore / secure storage | `📱 Secrets.kt`, `SecretStore.kt` (AI keys and the sync code, since 0.12.1); `Vault.kt`, `Email.kt`, `Connections.kt`, `Trading.kt` | a key made *inside* the Keystore that can't be exported: Atlas can only ask the Keystore to encrypt or decrypt with it |
+| Encryption at rest | `📱 Secrets.kt`; `💻 secrets.js`, `mail.js`, `vault.js`, `trading.js` | secrets on disk are scrambled, so a copied file (a backup, a stolen laptop's drive) shows nothing; the canary in `tools/secret_canary.sh` checks no planted key is left in any file |
+| OS-protected keys: DPAPI / safeStorage | `💻 secrets.js`, `main.js` (store:read / store:write) | Windows encrypts with a key tied to your Windows account; Electron's `safeStorage` is the door to it and works only once the app is "ready" |
+| Authenticated encryption (AES-GCM) and envelopes | `📱 SecretStore.kt` (`enc1:` + base64(IV ‖ ciphertext ‖ tag)), `💻 secrets.js` (`enc:` / `raw:`) | a fresh random 12-byte IV for every value (never reuse one with the same key); the 16-byte tag proves the value is exactly what was sealed, which is why "it decrypts" counts as "verified"; the `1` in `enc1` is a format version, so a later format can be read beside it |
+| Key rotation / key aliases | `📱 SecretStore.kt` (`KeyRing`) | a key is only ever made under a brand-new name, never over an old one, so a Keystore that wrongly says "no key" (keystore2 does, during errors) can't destroy the key every envelope needs |
+| Crash-safe migration | `📱 SecretStore.kt` (`moveOut`, `upgrade`), `💻 secrets.js` (`unlock`) | encrypt; write the new copy; read it back and decrypt; compare; only then delete the old copy. Tests crash the "process" before and after every file operation and check a working copy always survives |
+| Secret hygiene (logs, fingerprints) | `📱 SecretStore.why`, `Speech.VoiceCache.keyTag`; `💻 secrets.js why`, `speech.js voiceKeyTag` | errors are reported by their class name, never their message; a key is named by a hash ("fingerprint"), never by a piece of itself |
 | Hashing (SHA-256), signatures | `📱 Updater.kt`, `selfhost.js` | proving a download is genuine |
 | Fail-closed design | `🦀 trade.rs` (module docs + property tests) | when data is unreadable, refuse — never allow |
 | Least privilege / approvals | `🦀 autonomy.rs`; `docs/BOTS_V2.md` | risk tiers: free, undo-able, ask-once, always-ask |
@@ -90,6 +96,8 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 | Property testing | `rust/crates/atlas-rules/tests/*` (proptest) | "for ALL inputs, a money order with unreadable data is refused" |
 | Fuzzing | debugger's harnesses (see PROGRESS.md) | millions of hostile inputs looking for crashes |
 | End-to-end / smoke tests | `tools/smoke.sh`, `.github/workflows/smoke.yml` | a real emulator taps through the real app |
+| Canary tests | `tools/secret_canary.sh`, `.github/workflows/secrets-canary.yml` | plant a recognisable fake secret, run the real app, then search every file and log for it: finding it anywhere means a leak |
+| Fault injection (simulated crashes) | `📱 SecretsTest.kt`, `💻 test/secrets.test.mjs` | a stand-in file system that "dies" at step N, run for every N |
 | Linting | `cargo clippy` in `rust.yml` | a strict reviewer that never sleeps |
 
 ## 9. Interface & graphics
