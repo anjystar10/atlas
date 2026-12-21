@@ -82,10 +82,10 @@ object RustBrain {
         switchedByProvider.computeIfAbsent(providerId) { AtomicInteger() }.incrementAndGet()
     }
 
-    inline fun <T> run(providerId: String, op: String, rust: () -> T, kotlin: () -> T): T {
+    fun <T> run(providerId: String, op: String, rust: () -> T, kotlin: () -> T): T {
         if (!useRust(providerId)) {
             if (!forceKotlin && RustCore.enabled) {
-                switchedByProvider.computeIfAbsent(providerId) { AtomicInteger() }.incrementAndGet()
+                recordSwitch(providerId)
             }
             return kotlin()
         }
