@@ -65,9 +65,7 @@ fn main() -> ExitCode {
         Err(_) => return ExitCode::FAILURE,
     };
     atlas_win::shots::report_first_frame(&app.ui, started);
-    if app.start().is_err() {
-        return ExitCode::FAILURE;
-    }
+    app.start();
     if let Some(d) = hide_after {
         let weak = app.ui.as_weak();
         slint::Timer::single_shot(d, move || {
