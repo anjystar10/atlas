@@ -1,10 +1,7 @@
 package com.anjy.atlas
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.AtomicFile
-import android.util.Base64
 import android.util.Log
 import com.sun.mail.imap.IMAPFolder
 import com.sun.mail.imap.IMAPStore
@@ -20,13 +17,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.KeyStore
 import java.util.Date
 import java.util.Properties
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import javax.mail.FetchProfile
 import javax.mail.Flags
 import javax.mail.Folder
@@ -56,7 +48,9 @@ import javax.mail.search.SubjectTerm
  * reads mail in its bot browser instead.
  *
  * - The password is encrypted with a Keystore key (it never leaves the phone's secure hardware), kept on this phone,
- *   never synced, never in a backup or a phone-to-phone transfer, never shown to the model.
+ *   never synced, never in a backup or a phone-to-phone transfer, never shown to the model. It's sealed as it always
+ *   was (base64 of iv ‖ ciphertext ‖ tag, in email.json); since 0.12.2 the key is looked up truthfully and never made
+ *   over the old one ([SealedText], [StoreKeys]), so a passing Keystore error can't lose it.
  * - Lists fetch headers only; a body is fetched when an email is read (the mailbox opened read-only, so reading leaves
  *   it unread). One connection is kept for a minute or so between uses. Every network call has a time limit.
  * - Sending and deleting need the user's OK: in the chat, asked in the conversation (ChatAsk); for bots, their approval.
@@ -64,7 +58,6 @@ import javax.mail.search.SubjectTerm
 object Email {
     private const val TAG = "AtlasEmail"
     private const val FILE = "email.json"
-    private const val ALIAS = "atlas_email_v1"
     private const val IDLE_MS = 90_000L
     private const val LIST_MAX = 50
     private const val BODY_MAX = 12_000
@@ -138,22 +131,13 @@ object Email {
         account = a
     }
 
-    private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        g.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
-        return g.generateKey()
-    }
-    private fun encrypt(s: String): String {
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        return Base64.encodeToString(c.iv + c.doFinal(s.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
-    }
-    private fun decrypt(s: String): String {
-        val raw = Base64.decode(s, Base64.NO_WRAP)
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
-        return String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    private val sealer by lazy { SealedText(AndroidKeys.box(StoreKeys.EMAIL)) }
+    /** Throws [SealedText.Locked] (a safe message) when the Keystore refuses. */
+    private fun encrypt(s: String): String = sealer.seal(s)
+    /** The saved password; a [Plain] error (kept as it is, nothing replaced) when it can't be unlocked just now. */
+    private fun decrypt(s: String): String = try { sealer.open(s) } catch (e: SealedText.Locked) {
+        Log.i(TAG, "the saved password couldn't be unlocked (${e.message}); kept as it is")
+        throw Plain("Atlas couldn't unlock the saved app password just now (it's kept). Try again in a moment; if it keeps happening, connect your email again in Me → Email.")
     }
 
     // ---------------------------------------------------------------- the connection
@@ -493,7 +477,8 @@ object Email {
         val imap = MailText.Server(imapHost.trim().ifEmpty { p.imap!!.host }, ip, ip == 993)
         val smtp = MailText.Server(smtpHost.trim().ifEmpty { p.smtp!!.host }, sp, sp == 465)
         val pw = if (p.id == "gmail") password.replace(Regex("\\s+"), "") else password.trim()   // Google shows its app passwords in groups of four
-        val next = withContext(Dispatchers.IO) { Account(addr, name.trim().take(60), user.trim().ifEmpty { addr }, p.id, p.name, imap, smtp, null, encrypt(pw)) }
+        val next = try { withContext(Dispatchers.IO) { Account(addr, name.trim().take(60), user.trim().ifEmpty { addr }, p.id, p.name, imap, smtp, null, encrypt(pw)) } }
+            catch (e: SealedText.Locked) { return SetupResult(false, "The password couldn't be encrypted on this phone (${e.message}), so it wasn't saved. Try again in a moment.") }
         val old = account; account = next; loaded = true
         return try {
             val n = withStore(ctx) { s -> s.getFolder("INBOX").unreadMessageCount }

@@ -26,10 +26,43 @@ function createConnections(deps) {
   const doFetch = deps.fetch || fetch;
   const live = new Map();   // server name → { client, transport, status, error, tools, stderr }
   let data = { servers: [], apis: [] };
-  try { const t = deps.load(); if (t) { const d = JSON.parse(t); data = { servers: Array.isArray(d.servers) ? d.servers : [], apis: Array.isArray(d.apis) ? d.apis : [] }; } } catch {}
-  const persist = () => deps.save(JSON.stringify(data, null, 1));
+  // connections.json also holds every connection's sealed token. If it was there but couldn't be read (a file Windows
+  // or an antivirus held for a moment, or damage), this run must not write its empty list over it (0.12.2).
+  let unread = false;
+  try { const t = deps.load(); if (t) { const d = JSON.parse(t); data = { servers: Array.isArray(d.servers) ? d.servers : [], apis: Array.isArray(d.apis) ? d.apis : [] }; } } catch { unread = true; }
+  const decrypts = (t) => { try { deps.decrypt(t); return true; } catch { return false; } };
+  const persist = () => {
+    if (unread) throw new Error("Atlas couldn't read your saved connections when it started, so it won't write over them. Restart Atlas and try again.");
+    // a token kept from before the user replaced it ("held", see sealedFor) goes only once it decrypts again: by then
+    // the user's newer one stands, and nothing that couldn't be read is ever deleted
+    for (const rec of [...data.servers, ...data.apis]) if (Array.isArray(rec.held)) { rec.held = rec.held.filter((t) => !decrypts(t)); if (!rec.held.length) delete rec.held; }
+    deps.save(JSON.stringify(data, null, 1));
+  };
   const changed = () => { try { deps.changed && deps.changed(); } catch {} };
-  const secret = (rec) => { try { return rec.secret ? JSON.parse(deps.decrypt(rec.secret)) : {}; } catch { return {}; } };
+  // A record's secret that can't be decrypted now (Windows refusing, or this user's protection changed) is never replaced
+  // by an empty one: a save that doesn't give new values keeps the sealed text exactly as it is, and connecting or calling
+  // says so instead of going without the token (0.12.2; before, editing such a connection saved it with no token).
+  const opened = (rec) => {
+    if (!rec || !rec.secret) return { ok: true, v: {} };
+    for (let i = 0; i < 2; i++) { try { return { ok: true, v: JSON.parse(deps.decrypt(rec.secret)) || {} }; } catch {} }   // a second try, in case it only hiccupped
+    return { ok: false, v: {} };
+  };
+  const secret = (rec) => opened(rec).v;
+  const LOCKED = "Atlas couldn't unlock this connection's saved token just now (it's kept). Try again in a moment.";
+  /**
+   * What a save stores ({ secret, held? }): the old sealed text as it is when it can't be opened and nothing new was
+   * given for what this kind uses; else the new values, sealed. When those replace a token that can't be opened, the
+   * old sealed text is kept in "held" (never used) until it decrypts again.
+   */
+  const sealedFor = (old, kind, cfg, fields) => {
+    const o = opened(old);
+    const held = [...((old && old.held) || [])];
+    if (old && !o.ok && fields.every((f) => cfg[f] === undefined)) return { secret: old.secret, ...(held.length ? { held } : {}) };
+    const v = {};
+    for (const f of fields) v[f] = cfg[f] !== undefined ? clean(cfg[f]) : o.v[f] || {};
+    if (old && !o.ok) held.push(old.secret);
+    return { secret: seal(v), ...(held.length ? { held } : {}) };
+  };
   const seal = (obj) => deps.encrypt(JSON.stringify(obj));
   const server = (name) => data.servers.find((s) => s.name === name);
   const clean = (o) => { const out = {}; if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (typeof k === 'string' && k.trim() && v != null) out[k.trim()] = String(v); return out; };
@@ -39,10 +72,10 @@ function createConnections(deps) {
     return {
       servers: data.servers.map((s) => {
         const l = live.get(s.name) || {}; const sec = secret(s);
-        return { name: s.name, kind: s.kind, command: s.command || '', args: s.args || [], url: s.url || '', envKeys: Object.keys(sec.env || {}), headerKeys: Object.keys(sec.headers || {}),
+        return { name: s.name, kind: s.kind, command: s.command || '', args: s.args || [], url: s.url || '', envKeys: Object.keys(sec.env || {}), headerKeys: Object.keys(sec.headers || {}), locked: !opened(s).ok,
           trust: s.trust || 'reads', chat: s.chat !== false, bots: s.bots !== false, on: s.on !== false, status: l.status || 'off', error: l.error || '', tools: l.tools || [] };
       }),
-      apis: data.apis.map((a) => ({ name: a.name, base: a.base, description: a.description || '', headerKeys: Object.keys(secret(a).headers || {}), chat: a.chat !== false, bots: a.bots !== false })),
+      apis: data.apis.map((a) => ({ name: a.name, base: a.base, description: a.description || '', headerKeys: Object.keys(secret(a).headers || {}), locked: !opened(a).ok, chat: a.chat !== false, bots: a.bots !== false })),
     };
   }
 
@@ -53,11 +86,11 @@ function createConnections(deps) {
     const kind = kindOf(cfg);
     if (kind === 'http' && !/^https?:\/\//i.test(String(cfg.url || ''))) throw new Error('The address must start with https:// (or http://).');
     if (kind === 'stdio' && !String(cfg.command || '').trim()) throw new Error('Give the command that starts the server.');
-    const old = server(name); const oldSec = old ? secret(old) : {};
+    const old = server(name);
     const rec = { name, kind, command: kind === 'stdio' ? String(cfg.command).trim() : '', args: kind === 'stdio' && Array.isArray(cfg.args) ? cfg.args.map(String) : [], cwd: cfg.cwd ? String(cfg.cwd) : '',
       url: kind === 'http' ? String(cfg.url).trim() : '', trust: TRUST.includes(cfg.trust) ? cfg.trust : (old && old.trust) || 'reads',
       chat: cfg.chat ?? (old ? old.chat !== false : true), bots: cfg.bots ?? (old ? old.bots !== false : true), on: cfg.on ?? true,
-      secret: seal({ env: cfg.env !== undefined ? clean(cfg.env) : oldSec.env || {}, headers: cfg.headers !== undefined ? clean(cfg.headers) : oldSec.headers || {} }) };
+      ...sealedFor(old, kind, cfg, kind === 'stdio' ? ['env', 'headers'] : ['headers', 'env']) };
     await disconnect(name, true);
     if (old) data.servers[data.servers.indexOf(old)] = rec; else data.servers.push(rec);
     persist(); changed();
@@ -77,7 +110,9 @@ function createConnections(deps) {
     await disconnect(name, true);
     const st = { status: 'connecting', error: '', tools: [], client: null, transport: null, stderr: '' };
     live.set(name, st); s.on = true; persist(); changed();
-    const sec = secret(s);
+    const o = opened(s);
+    if (!o.ok) { st.status = 'error'; st.error = LOCKED; changed(); return; }
+    const sec = o.v;
     const open = async (make) => {
       const client = new sdk.Client({ name: 'atlas', version: '1' }, { capabilities: {} });
       const transport = make();
@@ -169,7 +204,7 @@ function createConnections(deps) {
     if (!/^https?:\/\//i.test(String(cfg.base || ''))) throw new Error('The address must start with https:// (or http://).');
     const old = data.apis.find((a) => a.name === name);
     const rec = { name, base: String(cfg.base).trim().replace(/\/+$/, ''), description: String(cfg.description || '').slice(0, 600), chat: cfg.chat ?? true, bots: cfg.bots ?? true,
-      secret: seal({ headers: cfg.headers !== undefined ? clean(cfg.headers) : (old ? secret(old).headers : {}) || {} }) };
+      ...sealedFor(old, 'http', cfg, ['headers']) };
     if (old) data.apis[data.apis.indexOf(old)] = rec; else data.apis.push(rec);
     persist(); changed(); return name;
   }
@@ -193,7 +228,9 @@ function createConnections(deps) {
     const m = String(method || 'GET').toUpperCase();
     if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(m)) return { error: 'Method must be GET, POST, PUT, PATCH or DELETE.' };
     let url; try { url = apiUrl(a.base, path, query); } catch (e) { return { error: e.message }; }
-    const headers = { Accept: 'application/json, text/plain;q=0.9, */*;q=0.5', ...(secret(a).headers || {}) };
+    const o = opened(a);
+    if (!o.ok) return { error: LOCKED };
+    const headers = { Accept: 'application/json, text/plain;q=0.9, */*;q=0.5', ...(o.v.headers || {}) };
     const init = { method: m, headers, redirect: 'error' };
     if (body != null && m !== 'GET') { init.body = typeof body === 'string' ? body : JSON.stringify(body); if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json'; }
     try {

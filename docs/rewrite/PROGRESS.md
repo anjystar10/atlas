@@ -138,3 +138,9 @@ The full list with evidence is in the findings file kept during the rewrite.
   `💻 secrets.js` in the main process). The Rust core never sees a Keystore key. When `atlas-core` (the SQLite store)
   arrives, it takes secrets through this glue rather than storing them itself. Also M0's NDK pin: the core is always
   built with NDK 29.0.13113456.
+- **Follow-up, 0.12.2 (R12): the other secure stores** (branch `fix-keystore-stores`; report
+  `docs/process/R12-REPORT.md`). Email, Connections, Vault and Trading on the phone could replace their Keystore key
+  during a passing error (0.12.1 review R1) and wrote over files they couldn't open; the PC's vault, trading keys and
+  connections could write over what Windows couldn't decrypt. Also platform glue, not Rust: one Keystore glue
+  (`📱 KeystoreKeys.kt`, now shared with Secrets.kt) and the keep-aside-and-merge rules (`📱 SealedFile.kt`,
+  `💻 sealedfile.js`). File formats unchanged, so the Rust store can import these files later as they are.

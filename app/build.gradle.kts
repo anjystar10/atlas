@@ -19,8 +19,8 @@ android {
         applicationId = "com.anjy.atlas"
         minSdk = 33
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.12.1"
+        versionCode = 31
+        versionName = "0.12.2"
         ndk {
             abiFilters += atlasAbis
         }
