@@ -23,6 +23,8 @@ bindgen = ["uniffi/cli"]
 
 [dependencies]
 atlas-rules.workspace = true
+atlas-voice.workspace = true
+atlas-engines.workspace = true
 uniffi.workspace = true
 
 [lints]

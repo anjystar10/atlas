@@ -90,7 +90,8 @@ object Speech {
      * many pauses it's learned from. [patient]: "Give Me Time to Finish" in Me → Voice (longer still).
      */
     /** The lowest voice threshold for someone whose voice measured [level] (mean rms): a quarter of it, between 0.006 and the usual 0.012. */
-    fun minVoiceFor(level: Float?): Float = if (level == null || level <= 0f) 0.012f else (level / 4f).coerceIn(0.006f, 0.012f)
+    fun minVoiceFor(level: Float?): Float = RustVoice.minVoiceFor(level) { minVoiceForKt(level) }
+    internal fun minVoiceForKt(level: Float?): Float = if (level == null || level <= 0f) 0.012f else (level / 4f).coerceIn(0.006f, 0.012f)
 
     class Pace(val p90: Int = 0, val n: Int = 0) {
         fun endSilenceMs(patient: Boolean = false): Int {
@@ -119,7 +120,8 @@ object Speech {
     class Transcript(val text: String, val language: String? = null, val unsure: Boolean = false)
 
     /** Reads Whisper's verbose_json (Groq) or gpt-transcribe's json (OpenAI: "languages": [{"code": …}]). */
-    fun heardFrom(json: String): Transcript {
+    fun heardFrom(json: String): Transcript = RustVoice.heardFrom(json) { heardFromKt(json) }
+    internal fun heardFromKt(json: String): Transcript {
         val o = org.json.JSONObject(json)
         val text = o.optString("text").trim()
         var lang: String? = o.optString("language").trim().takeIf { it.isNotEmpty() }
@@ -141,7 +143,8 @@ object Speech {
     }
 
     /** "english" / "en" / "en-GB" → "en"; unknown → null. Whisper names the language in words, gpt-transcribe by code. */
-    fun isoName(lang: String?): String? {
+    fun isoName(lang: String?): String? = RustVoice.isoName(lang) { isoNameKt(lang) }
+    internal fun isoNameKt(lang: String?): String? {
         val l = lang?.trim()?.lowercase() ?: return null
         if (Regex("^[a-z]{2}([-_][a-z]{2,4})?$").matches(l)) return l.take(2)
         return LANG_NAMES[l]
@@ -211,7 +214,8 @@ object Speech {
     private val ABBREV = setOf("mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "no", "approx", "a.m", "p.m")
 
     /** Sentences of [text], without splitting after "Dr." or inside "3.5". */
-    fun sentences(text: String): List<String> {
+    fun sentences(text: String): List<String> = RustVoice.sentences(text) { sentencesKt(text) }
+    internal fun sentencesKt(text: String): List<String> {
         val out = mutableListOf<String>()
         val sb = StringBuilder()
         val t = text.trim()
@@ -238,7 +242,9 @@ object Speech {
      * [text] cut into pieces to speak one after another: a short first piece so the voice starts quickly, then
      * pieces of a few sentences each (never mid-sentence unless a single sentence is very long).
      */
-    fun chunks(text: String, first: Int = 140, rest: Int = 320): List<String> {
+    fun chunks(text: String, first: Int = 140, rest: Int = 320): List<String> =
+        RustVoice.chunks(text, first, rest) { chunksKt(text, first, rest) }
+    internal fun chunksKt(text: String, first: Int = 140, rest: Int = 320): List<String> {
         val parts = sentences(text).flatMap { s -> if (s.length <= rest) listOf(s) else splitLong(s, rest) }
         val out = mutableListOf<String>()
         val sb = StringBuilder()
@@ -280,7 +286,9 @@ object Speech {
      * how much voice the microphone really picked up; pass a large number when unknown) or the hint echoed back;
      * and "Hey at last" put right to "Hey Atlas".
      */
-    fun fixHeard(text: String?, speechMs: Int = 10_000, hint: String = ""): String {
+    fun fixHeard(text: String?, speechMs: Int = 10_000, hint: String = ""): String =
+        RustVoice.fixHeard(text, speechMs, hint) { fixHeardKt(text, speechMs, hint) }
+    internal fun fixHeardKt(text: String?, speechMs: Int = 10_000, hint: String = ""): String {
         var t = (text ?: "").trim().trim('"').trim()
         if (t.isEmpty()) return ""
         val bare = t.lowercase().trim('.', '!', '?', ',', ' ', '…')
@@ -326,7 +334,9 @@ object Speech {
      * While Atlas is doing something and the conversation carries on: "stop" stops the work, "that's all" ends the
      * conversation (the work goes on), anything else is passed on to Atlas as it works (a question, a change of plan).
      */
-    fun whileWorking(text: String): WhileWorking {
+    fun whileWorking(text: String): WhileWorking =
+        RustVoice.whileWorking(text) { whileWorkingKt(text) }
+    internal fun whileWorkingKt(text: String): WhileWorking {
         val t = text.trim().trim('.', '!', '?', ',', ' ')
         return when {
             STOP_WORK.matches(t) -> WhileWorking.STOP
@@ -344,7 +354,9 @@ object Speech {
      * 17 of 28 clips), so the cut is a quarter second before the earlier of "atlas" ending and the next word
      * starting; a leftover of "atlas" before the request is removed from the words afterwards ([dropWakeLeftover]).
      */
-    fun requestStart(voskJson: String?): Double? = try {
+    fun requestStart(voskJson: String?): Double? =
+        RustVoice.requestStart(voskJson) { requestStartKt(voskJson) }
+    internal fun requestStartKt(voskJson: String?): Double? = try {
         val arr = org.json.JSONObject(voskJson ?: return null).optJSONArray("result") ?: return null
         var at = -1
         for (i in 0 until arr.length()) if (arr.optJSONObject(i)?.optString("word") == "atlas") at = i
@@ -359,7 +371,9 @@ object Speech {
     private val LEFTOVER = Regex("""^\s*(hey[ ,]+)?(atlas|at las|las|lass|les|less|lis)\b[,.!]?\s*""", RegexOption.IGNORE_CASE)
 
     /** What's left of "Hey Atlas" at the start of the words after it ("las, set a reminder…" → "set a reminder…"). */
-    fun dropWakeLeftover(text: String): String {
+    fun dropWakeLeftover(text: String): String =
+        RustVoice.dropWakeLeftover(text) { dropWakeLeftoverKt(text) }
+    internal fun dropWakeLeftoverKt(text: String): String {
         val t = LEFTOVER.replace(text, "").trim()
         return if (t.isEmpty()) text.trim() else t.replaceFirstChar { it.uppercase() }
     }
@@ -371,7 +385,8 @@ object Speech {
     fun britishMale(name: String?): Boolean = name != null && Regex("en-gb-x-(rjs|gbb|gbd)(-|$)", RegexOption.IGNORE_CASE).containsMatchIn(name)
 
     /** "That's all", "never mind", "goodbye": the conversation is over. */
-    fun endsTalk(text: String): Boolean = END.matches(text.trim().trim('.', '!', ' '))
+    fun endsTalk(text: String): Boolean = RustVoice.endsTalk(text) { endsTalkKt(text) }
+    internal fun endsTalkKt(text: String): Boolean = END.matches(text.trim().trim('.', '!', ' '))
 
     /** The `voice_…` id in a voice-design answer (it may come as "id" or as a resource name ending in it). */
     fun voiceId(o: Any?): String? {
@@ -411,7 +426,8 @@ object Speech {
      * The sample rate and sound data of a WAV file (its "data" chunk), so several pieces can be joined into one
      * memo. Anything that isn't a RIFF/WAVE file is taken as raw 16-bit sound at 24 kHz (what Gemini sends).
      */
-    fun wavData(b: ByteArray): Pair<Int, ByteArray> {
+    fun wavData(b: ByteArray): Pair<Int, ByteArray> = RustVoice.wavData(b) { wavDataKt(b) }
+    internal fun wavDataKt(b: ByteArray): Pair<Int, ByteArray> {
         fun tag(at: Int, t: String) = at + 4 <= b.size && String(b, at, 4, Charsets.US_ASCII) == t
         fun le32(at: Int) = (b[at].toInt() and 0xff) or ((b[at + 1].toInt() and 0xff) shl 8) or ((b[at + 2].toInt() and 0xff) shl 16) or ((b[at + 3].toInt() and 0xff) shl 24)
         if (!(tag(0, "RIFF") && tag(8, "WAVE"))) return 24000 to b
@@ -427,7 +443,8 @@ object Speech {
     }
 
     /** (sample rate, sound) of a WAV file only if it is plain 16-bit mono PCM (what the finish works on); else null. */
-    fun wavPcm16Mono(b: ByteArray): Pair<Int, ByteArray>? {
+    fun wavPcm16Mono(b: ByteArray): Pair<Int, ByteArray>? = RustVoice.wavPcm16Mono(b) { wavPcm16MonoKt(b) }
+    internal fun wavPcm16MonoKt(b: ByteArray): Pair<Int, ByteArray>? {
         fun tag(at: Int, t: String) = at + 4 <= b.size && String(b, at, 4, Charsets.US_ASCII) == t
         fun le16(at: Int) = (b[at].toInt() and 0xff) or ((b[at + 1].toInt() and 0xff) shl 8)
         fun le32(at: Int) = le16(at) or (le16(at + 2) shl 16)
@@ -519,7 +536,9 @@ object Speech {
      */
     fun ttsKeyProblem(code: Int) = code == 429 || code == 401 || code == 403
     /** How long a key rests from speech after [code]: a daily limit until tomorrow-ish, a per-minute one for a minute. */
-    fun ttsRestMs(code: Int, message: String, retryAfterMs: Long?): Long = when {
+    fun ttsRestMs(code: Int, message: String, retryAfterMs: Long?): Long =
+        RustVoice.ttsRestMs(code, message, retryAfterMs) { ttsRestMsKt(code, message, retryAfterMs) }
+    internal fun ttsRestMsKt(code: Int, message: String, retryAfterMs: Long?): Long = when {
         code == 429 && Regex("(?i)per ?day|PerDay|daily").containsMatchIn(message) -> 6 * 60 * 60_000L
         code == 429 -> (retryAfterMs ?: 0L).coerceIn(30_000L, 10 * 60_000L)
         code == 401 || code == 403 -> 60 * 60_000L

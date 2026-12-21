@@ -36,7 +36,10 @@ object AudioFinish {
     const val TAIL_S = 0.22
 
     /** [pcm]: 16-bit little-endian mono at [rate]; returns the finished audio (a little longer: the room's tail). */
-    fun apply(pcm: ByteArray, rate: Int, a: Amount = DEFAULT): ByteArray {
+    fun apply(pcm: ByteArray, rate: Int, a: Amount = DEFAULT): ByteArray =
+        if (a === DEFAULT) RustVoice.finishPcm16(pcm, rate) { applyKt(pcm, rate, a) } else applyKt(pcm, rate, a)
+
+    internal fun applyKt(pcm: ByteArray, rate: Int, a: Amount = DEFAULT): ByteArray {
         val n = pcm.size / 2
         val x = DoubleArray(n) { i -> ((pcm[2 * i].toInt() and 0xff) or (pcm[2 * i + 1].toInt() shl 8)).toShort() / 32768.0 }
         val y = process(x, rate, a)

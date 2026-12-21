@@ -8,6 +8,28 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+tokio.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+regex.workspace = true
+# only atlas-core turns tracing events into lines (one formatter, one scrubber), so these stay out of the workspace list
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+# a secret's bytes are overwritten when it is dropped, so a freed key doesn't linger in the heap
+zeroize = "1"
+# Android: the OS's CA files are read directly (see http.rs, "Trust on Android"); these parse and check them
+rustls-pki-types = { version = "1", features = ["std"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Windows, macOS, Linux desktops: the OS's own certificate store and its revocation checks (0.7 matches reqwest 0.13)
+rustls-platform-verifier = "0.7"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "net", "io-util"] }
+
 
 [lints]
 workspace = true

@@ -1,0 +1,140 @@
+//! Stand-in HTTP tests and secret-canary tests for cloud STT/TTS clients in `atlas-voice`.
+
+#![allow(clippy::unwrap_used)]
+
+use std::time::Duration;
+
+use atlas_core::Secret;
+use atlas_voice::{
+    ELEVENLABS_DESIGN, SttProvider, decode_base64, design_elevenlabs_voice, explain_elevenlabs,
+    synthesize_elevenlabs_pcm, synthesize_gemini_pcm, synthesize_openai_pcm, transcribe_wav,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+async fn serve_once(status: u16, content_type: &str, body: Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let ct = content_type.to_owned();
+    tokio::spawn(async move {
+        if let Ok((mut s, _)) = listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf).await;
+            let header = format!(
+                "HTTP/1.1 {status} Status\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = s.write_all(header.as_bytes()).await;
+            let _ = s.write_all(&body).await;
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn stt_and_tts_clients_work_against_loopback_stand_in() {
+    // 1. Groq Whisper multipart STT
+    let stt_base = serve_once(
+        200,
+        "application/json",
+        br#"{"text":"Set a timer","language":"english","segments":[{"start":0,"end":1.2,"avg_logprob":-0.1,"compression_ratio":1.0,"no_speech_prob":0.01}]}"#.to_vec(),
+    )
+    .await;
+    let key = Secret::new("gsk_CanaryVoiceKey123".to_owned());
+    let tx = transcribe_wav(
+        SttProvider::Groq,
+        &format!("{stt_base}/audio/transcriptions"),
+        &key,
+        "whisper-large-v3-turbo",
+        "Atlas, Tunde",
+        Some("en"),
+        b"RIFFfake",
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tx.text, "Set a timer");
+    assert_eq!(tx.language.as_deref(), Some("en"));
+    assert!(!tx.unsure);
+
+    // 2. ElevenLabs two-step design + save
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let el_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        for resp in [r#"{"previews":[{"generated_voice_id":"gen_123"}]}"#, r#"{"voice_id":"voice_atlas_1"}"#] {
+            if let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let msg = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp}",
+                    resp.len()
+                );
+                let _ = s.write_all(msg.as_bytes()).await;
+            }
+        }
+    });
+    let el_key = Secret::new("sk_ElevenCanary9876".to_owned());
+    let vid = design_elevenlabs_voice(&format!("http://{el_addr}"), &el_key, ELEVENLABS_DESIGN, Duration::from_secs(2))
+        .await
+        .unwrap();
+    assert_eq!(vid, "voice_atlas_1");
+
+    // 3. ElevenLabs PCM synthesis
+    let pcm_sample = vec![0x01u8, 0x02, 0x03, 0x04];
+    let el_tts = serve_once(200, "application/octet-stream", pcm_sample.clone()).await;
+    let got_el = synthesize_elevenlabs_pcm(
+        &el_tts,
+        &el_key,
+        "voice_atlas_1",
+        "Good evening.",
+        Some("Earlier"),
+        Some("Later"),
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap();
+    assert_eq!(got_el, pcm_sample);
+
+    // 4. OpenAI PCM synthesis
+    let oa_tts = serve_once(200, "application/octet-stream", pcm_sample.clone()).await;
+    let oa_key = Secret::new("sk-OpenAiCanary4567".to_owned());
+    let got_oa = synthesize_openai_pcm(
+        &format!("{oa_tts}/audio/speech"),
+        &oa_key,
+        "gpt-4o-mini-tts",
+        "onyx",
+        "Done.",
+        Some("calm"),
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap();
+    assert_eq!(got_oa, pcm_sample);
+
+    // 5. Gemini base64 PCM synthesis
+    let gem_json =
+        br#"{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/pcm","data":"AQIDBA=="}}]}}]}"#
+            .to_vec();
+    let gem_tts = serve_once(200, "application/json", gem_json).await;
+    let gem_key = Secret::new("AIzaSyCanaryVoice888".to_owned());
+    let got_gem = synthesize_gemini_pcm(&gem_tts, &gem_key, "Charon", "Ready.", Duration::from_secs(2)).await.unwrap();
+    assert_eq!(got_gem, pcm_sample);
+    assert_eq!(decode_base64("AQIDBA=="), Some(pcm_sample));
+}
+
+#[tokio::test]
+async fn secret_canary_never_leaks_keys_in_errors() {
+    let canary = "sk_ElevenLeakTestSecret99999";
+    let err_body = format!(r#"{{"detail":{{"message":"Invalid api key: {canary}"}}}}"#);
+    let url = serve_once(401, "application/json", err_body.into_bytes()).await;
+    let secret = Secret::new(canary.to_owned());
+    let err =
+        synthesize_elevenlabs_pcm(&url, &secret, "v1", "Hi", None, None, Duration::from_secs(2)).await.unwrap_err();
+    assert_eq!(err.code, 401);
+    assert!(!err.message.contains(canary), "key leaked in error: {}", err.message);
+    assert!(err.message.contains("[key]") || err.message.contains("turned the key down"));
+
+    let explained = explain_elevenlabs(401, r#"{"detail":{"message":"bad AIzaSyFakeKey55555"}}"#);
+    assert!(!explained.contains("AIzaSyFakeKey55555"));
+    assert!(!format!("{secret:?}").contains(canary));
+}
