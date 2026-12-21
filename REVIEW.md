@@ -348,3 +348,32 @@ Status values: `open` / `fixed in <sha>` / `rebuttal accepted` / `rebuttal rejec
     then warn that going back and forth on the PC resets the link code.
 - **Status:** fixed in `486d2d6` (my reproduction now keeps the new code and both keys).
 
+## Final pass (`origin/main..57d7a9e`)
+
+- **Commits since `486d2d6`:**
+  - `93bc661`..`66251d6` touch only `tools/secret_canary.sh`.
+  - `57d7a9e` (DONE) touches only `docs/process/M1-SECRETS-REPORT.md`.
+  - The code is the same as at `486d2d6`, where I last ran `npm test` (284/284) and my phone and PC hostile tests (all
+    pass).
+- **Canary changes:**
+  - The fallback firewall rule on Atlas's uid comes off only in `cleanup`, after the force-stop, the deletion of the
+    planted state, and the check that no `sync_code` is left. So R10 still holds.
+  - The planted values are masked in every log hit.
+  - The one tolerated logcat hit is uiautomator's own dumper, outside Atlas's process, during the on-screen code read.
+    That's acceptable: it's the test instrument, not Atlas.
+- **CI:** the Secret canary at `66251d6` is green (run 49265687498: no planted value in any file or in any Atlas log
+  line, 4 envelopes, the move in 110–320 ms on the emulator, no UI-thread wait). The Compile check at `66251d6` is
+  green.
+- **Report:** complete (audit table, changes, measurements, tests, NDK log lines, rollback note, per-finding answers),
+  and §9 states plainly what wasn't verified.
+- **Findings:** all 13 are fixed, none rebutted, and each fix was re-tested by me.
+- **Not verified by anyone yet** (honest gaps, not findings):
+  - Windows/DPAPI and the real Electron main process;
+  - a real phone's Keystore (TEE/StrongBox/OEM) and its unlock time;
+  - the canary's root-mode path in the release smoke run;
+  - a true 0.12.0 → 0.12.1 upgrade install.
+- **Follow-up outside this patch:** `Email.kt`, `Connections.kt`, `Vault.kt` and `Trading.kt` still generate a new
+  Keystore key whenever `getEntry` returns null (the R1 pattern). Move them onto `KeyRing`.
+
+REVIEWED 57d7a9e: 0 open
+
