@@ -16,6 +16,7 @@ internal fun MainActivity.vaultCard(): View {
     val entries = Vault.all(this)   // a small encrypted file: quick to read
     c.addView(text(if (entries.isEmpty()) "No saved sign-ins" else "${entries.size} saved sign-in${if (entries.size == 1) "" else "s"}", 18f, FG, HEAD))
     c.add(text("Sign-ins Atlas Bot can use in its browser. It never sees them: they go straight into the page, after your OK unless you allow a site. Kept on this phone only, encrypted, never synced.", 14f, MUTED), 6)
+    Vault.notice(this)?.let { c.add(text(it, 14f, MISS), 6) }
     entries.sortedBy { it.name.lowercase() }.forEach { e ->
         val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; setPadding(0, dp(12), 0, dp(4)); setOnClickListener { vaultEdit(e) } }
         row.addView(text(e.name, 16f, FG, MED))
@@ -42,7 +43,8 @@ private fun MainActivity.vaultEdit(old: Vault.Entry?) {
         row.addView(secondary("Show Password") { unlockThen("See the password for ${old.name}") { showBanner("${old.name}: ${old.password}") } },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(secondary("Delete") {
-            Vault.delete(this, old.id); keepSheet = false; showBanner("Deleted ${old.name}"); render(keepScroll = true)
+            try { Vault.delete(this, old.id); keepSheet = false; showBanner("Deleted ${old.name}"); render(keepScroll = true) }
+            catch (e: Exception) { keepSheet = true; showBanner("Couldn't delete it: ${e.message}", MISS) }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
         col.add(row, 14)
     }

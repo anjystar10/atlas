@@ -1,8 +1,6 @@
 package com.anjy.atlas
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -14,14 +12,9 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.security.KeyStore
 import java.time.Instant
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentHashMap
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Atlas trading on the phone: the same tools, limits and stop switch as the PC (desktop/tradecore.js), with the risk
@@ -31,12 +24,16 @@ import javax.crypto.spec.GCMParameterSpec
  * A LIVE order also needs the user's tap (a single-use ticket for that exact order, 3 minutes), unless a plan they
  * confirmed covers it. The model never approves anything and can't lift the stop switch. Keys: Android Keystore,
  * never synced, never shown. Every action goes into the Library (Trading/trading-log.csv).
+ *
+ * The keys file (trading-keys.enc, account id → keys) is a [NamedBook] (SealedFile.kt), in the format it always had.
+ * Since 0.12.2 its Keystore key is never made over the old one, and a keys file that can't be opened is never written
+ * over: it's kept aside and merged back when it opens (a removed account's keys stay removed). Keys that can't be
+ * unlocked mean no order: money fails closed.
  */
 object Trading {
     private const val TAG = "AtlasTrading"
     private const val FILE = "trading.json"
     private const val SECRETS = "trading-keys.enc"
-    private const val ALIAS = "atlas_trading"
     private const val TICKET_MS = 3 * 60_000L
     val names = setOf("trade_accounts", "trade_account", "trade_quote", "trade_history", "trade_order", "trade_close", "trade_cancel", "trade_plan", "trade_stop_all")
     private val asking = setOf("trade_order", "trade_close", "trade_plan")
@@ -52,13 +49,15 @@ object Trading {
     // ================================================================ storage
 
     private val lock = Any()
-    private var data: JSONObject? = null
-    private var secretsCache: JSONObject? = null
+    @Volatile private var data: JSONObject? = null
+    /** trading.json was read (or isn't there yet): only then can a removed account's parked keys be told apart. */
+    @Volatile private var stateRead = true
+    @Volatile private var book: NamedBook? = null
 
     fun state(ctx: Context): JSONObject = synchronized(lock) {
         data?.let { return it }
         val f = AtomicFile(File(ctx.filesDir, FILE))
-        val d = try { if (f.baseFile.exists()) JSONObject(String(f.readFully(), Charsets.UTF_8)) else JSONObject() } catch (e: Exception) { JSONObject() }
+        val d = try { if (f.baseFile.exists()) JSONObject(String(f.readFully(), Charsets.UTF_8)) else JSONObject() } catch (e: Exception) { stateRead = false; JSONObject() }
         if (!d.has("accounts")) d.put("accounts", JSONArray())
         data = d; d
     }
@@ -69,33 +68,27 @@ object Trading {
     }
     private fun edit(ctx: Context, f: (JSONObject) -> Unit) = synchronized(lock) { val d = JSONObject(state(ctx).toString()); f(d); save(ctx, d) }
 
-    private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        g.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
-        return g.generateKey()
+    // Lock order: the keys file's own lock, then [lock] (stillThere's snapshot needs none). Nothing here calls the keys
+    // file while holding [lock].
+    private fun book(ctx: Context): NamedBook = book ?: synchronized(lock) {
+        book ?: NamedBook(SealedFile(FilesDisk(ctx.applicationContext.filesDir), SECRETS, AndroidKeys.box(StoreKeys.TRADING),
+            { main, parked -> StoreMerge.byName(main, parked, ::stillThere) }, { Log.i(TAG, it) })).also { book = it }
     }
-    private fun secrets(ctx: Context): JSONObject = synchronized(lock) {
-        secretsCache?.let { return it }
-        val got = try {
-            val f = AtomicFile(File(ctx.filesDir, SECRETS))
-            if (!f.baseFile.exists()) JSONObject() else {
-                val raw = f.readFully()
-                val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
-                JSONObject(String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8))
-            }
-        } catch (e: Exception) { Log.w(TAG, "keys unreadable", e); JSONObject() }
-        secretsCache = got; got
+    /** A parked account's keys come back only if that account still exists (all of them, if trading.json couldn't be read). */
+    private fun stillThere(id: String): Boolean {
+        val d = data ?: return true
+        if (!stateRead) return true
+        val a = d.optJSONArray("accounts") ?: return true
+        return (0 until a.length()).any { a.optJSONObject(it)?.optString("id") == id }
     }
-    private fun saveSecrets(ctx: Context, all: JSONObject) = synchronized(lock) {
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val body = c.doFinal(all.toString().toByteArray(Charsets.UTF_8))
-        val f = AtomicFile(File(ctx.filesDir, SECRETS)); val out = f.startWrite()
-        try { out.write(c.iv); out.write(body); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
-        secretsCache = all
-    }
+    /** [id]'s keys; null when there are none, or none that could be unlocked just now ([keysLocked]). */
+    private fun keysOf(ctx: Context, id: String): JSONObject? = book(ctx).get(id)
+    private fun keysLocked(ctx: Context) = book(ctx).problem != null
+    private fun missingKeys(ctx: Context, name: String) = if (keysLocked(ctx)) "Atlas couldn't unlock the keys for $name just now (they're kept), so nothing was sent. Try again in a moment."
+        else "The keys for $name are missing; connect it again in Me → Trading."
+
+    /** Me → Trading: a line when saved keys couldn't be unlocked when last read, else null. Doesn't touch the Keystore. */
+    fun notice(): String? = book?.problem?.let { "Atlas couldn't unlock some accounts' keys just now. They're kept and tried again each time; no order goes out without them." }
 
     fun accounts(ctx: Context): List<JSONObject> = state(ctx).optJSONArray("accounts")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
     fun killed(ctx: Context) = state(ctx).optBoolean("killed")
@@ -118,16 +111,20 @@ object Trading {
         // practice-sized defaults included) don't carry over to real money
         val becomesLive = a.optString("mode") == "live" && was?.optString("mode") != "live"
         if (!becomesLive) (acc.optJSONObject("limits") ?: was?.optJSONObject("limits"))?.let { a.put("limits", it) }
-        if (secret != null) { val all = JSONObject(secrets(ctx).toString()); all.put(id, secret); saveSecrets(ctx, all) }
-        else if (was == null) throw TradeError("The keys are needed.")
+        if (secret != null) {
+            try { book(ctx).put(id, secret) } catch (e: SealedFile.Refused) { throw TradeError("The keys couldn't be saved: ${e.message}") }
+        } else if (was == null) throw TradeError("The keys are needed.")
         val i = list.indexOfFirst { it.optString("id") == id }; if (i >= 0) list[i] = a else list.add(a)
         edit(ctx) { it.put("accounts", JSONArray(list)) }
         brokers.clear()
         return id
     }
     fun removeAccount(ctx: Context, id: String) {
+        // the keys go first: if they can't be removed now (the Keystore refused), nothing changes and the user is told
+        val b = book(ctx)
+        if (b.all().containsKey(id) || b.problem != null) try { b.remove(id) } catch (e: SealedFile.Refused) { throw TradeError("The account wasn't removed: ${e.message}") }
         edit(ctx) { d -> d.put("accounts", JSONArray(accounts(ctx).filter { it.optString("id") != id })) }
-        val all = JSONObject(secrets(ctx).toString()); all.remove(id); saveSecrets(ctx, all); brokers.clear()
+        brokers.clear()
     }
     /** Limits are the user's alone (Me → Trading; never a tool). */
     fun setLimits(ctx: Context, id: String, limits: JSONObject) = edit(ctx) { d ->
@@ -422,7 +419,7 @@ object Trading {
 
     private val brokers = ConcurrentHashMap<String, Broker>()
     private fun broker(ctx: Context, a: JSONObject): Broker = brokers.getOrPut(a.optString("id") + ":" + a.optLong("updatedAt")) {
-        val s = secrets(ctx).optJSONObject(a.optString("id")) ?: throw TradeError("The keys for ${a.optString("name")} are missing; connect it again in Me → Trading.")
+        val s = keysOf(ctx, a.optString("id")) ?: throw TradeError(missingKeys(ctx, a.optString("name")))
         make(a, s)
     }
     private fun make(a: JSONObject, s: JSONObject): Broker = if (a.optString("broker") == "projectx")
@@ -432,7 +429,7 @@ object Trading {
     /** Checks a connection (Me → Trading); for ProjectX lists the firm's accounts to pick from. */
     suspend fun test(ctx: Context, acc: JSONObject, secret: JSONObject?): String = withContext(Dispatchers.IO) {
         try {
-            val s = secret ?: secrets(ctx).optJSONObject(acc.optString("id")) ?: return@withContext "Error: the keys are needed."
+            val s = secret ?: keysOf(ctx, acc.optString("id")) ?: return@withContext "Error: " + (if (keysLocked(ctx)) missingKeys(ctx, acc.optString("name")) else "the keys are needed.")
             // a prop firm's address must be https (as saveAccount): the keys never go to a mistyped or plain-http address
             if (acc.optString("broker") == "projectx" && !Regex("^https://[a-z0-9.-]+(:\\d+)?$", RegexOption.IGNORE_CASE).matches(acc.optString("base").trim().ifEmpty { "https://api.topstepx.com" }))
                 return@withContext "Error: the prop firm address must look like https://api.topstepx.com"
