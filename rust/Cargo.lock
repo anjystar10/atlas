@@ -118,6 +118,14 @@ version = "0.0.1"
 dependencies = [
  "atlas-core",
  "atlas-rules",
+ "jiff",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
