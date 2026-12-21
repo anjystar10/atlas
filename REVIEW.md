@@ -7,6 +7,9 @@ high or medium finding or rebut it with evidence, and name the finding in your c
 Each finding: id, severity (high / medium / low), commit, file:line, a reproduction or concrete code path, a suggested
 fix, and a status (open / fixed in `<sha>` / rebutted / withdrawn).
 
+Two reviewers write here (since 2026-12-21): one owns the p2, p6, p7 and R12 sections; the second owns p3, p5, ui-a
+and ui-b. Each edits only its own sections.
+
 Review range: p2 and p7 are reviewed as `origin/m1-secrets..origin/rewrite-pN`; p3 and p6 as
 `origin/m1-secrets..origin/rewrite-pN ^bc5ccf1` (p2's foundation is reviewed under p2).
 
@@ -15,6 +18,7 @@ Review range: p2 and p7 are reviewed as `origin/m1-secrets..origin/rewrite-pN`; 
 | When (UTC) | p2 head | p3 head | p6 head | p7 head |
 |---|---|---|---|---|
 | 2026-12-14 pass 1 | bc5ccf1 | 8a6ba36 (merge only) | e3727ac (merge only) | 968676b (no own commits) |
+| 2026-12-22 pass 2 | 4ca38ad | (second reviewer) | ee4facd | 0738869 |
 
 ## p2: store, sync, Device Link (`rewrite-p2`)
 
@@ -44,7 +48,8 @@ Transfer-Encoding: chunked
   passes the idle timeout 0.12 used; or set a client-wide `read_timeout`. Careful with the latter: in reqwest 0.13 the
   read timer also runs from `send()` until the response headers arrive (`client.rs:2678-2696`, `3105-3111`), so a
   slow 50 MB upload longer than it would be cut, unlike Kotlin's `readTimeout`.
-- Status: open.
+- Status: **fixed in `70d4301`** for `atlas-core` (`send_idle`, `next_chunk_idle`, `read_text_idle`, test
+  `idle_timeout_catches_stalled_chunked_body`; checked locally). p2's own sync transport doesn't use them yet: P2-R6.
 
 ### P2-R2 (low): `http::check` turns every 400 into a `Bug` and drops the body, so it can't express "the key is bad"
 
@@ -56,7 +61,8 @@ Transfer-Encoding: chunked
 - Fix: say in `check`'s docs that model providers classify 4xx themselves (and must read a bounded part of the body,
   scrubbed, never into `Failure`), or add a variant that hands the caller status + headers + a capped body for that.
   I'll hold p3 to whichever you choose.
-- Status: open.
+- Status: **fixed in `70d4301`** (`check`'s docs say providers classify 4xx themselves; `read_error_body_scrubbed`
+  reads a capped, scrubbed copy).
 
 ### P2-R3 (low): two copies of `rustls-platform-verifier` (and two `jni` crates on Android)
 
@@ -66,7 +72,7 @@ Transfer-Encoding: chunked
   `http.rs` never uses the verifier on Android. That's APK bytes against the 2 MB budget for nothing.
 - Fix: `rustls-platform-verifier = "0.7"` (same `Verifier::new(Arc<CryptoProvider>)` API), under
   `[target.'cfg(not(target_os = "android"))'.dependencies]`.
-- Status: open.
+- Status: **fixed in `70d4301`** (`Cargo.lock` now holds only `rustls-platform-verifier` 0.7.1 and `jni` 0.22.4).
 
 ### P2-R4 (low): dropping `rt::run`'s future doesn't stop the work, and the docs don't say so
 
@@ -78,14 +84,93 @@ Transfer-Encoding: chunked
   each caller needs to know.
 - Fix: abort on drop by default (a guard holding the `AbortHandle`) plus a `run_to_completion` for work that must
   finish; or at least document the detach so p3 adds its own cancellation.
-- Status: open.
+- Status: **fixed in `70d4301`** (`AbortOnDrop` in `run`, `run_to_completion` for work that must finish; test
+  `run_aborts_on_drop_and_run_to_completion_finishes`).
 
 ### P2-R5 (low): `log::init` reports success on a later call even when the first install failed
 
 - Commit `bc5ccf1`, `rust/crates/atlas-core/src/log.rs:48-53`: `installed` starts `true` and `call_once` only runs
   the first time, so if another subscriber won the first call, every later call returns `true` while nothing is
   written. Fix: keep the first result in a static (`OnceLock<bool>`) and return it.
+- Status: **fixed in `70d4301`**.
+
+### Pass 2 (2026-12-21/22): `4a84821`, `590b7ea`, `70d4301`, `4ca38ad`
+
+Locally at `4ca38ad`: `cargo test -p atlas-core -p atlas-sync` all green (25 + 5 + 9 + 2 + 3). CI green on
+`4ca38ad` (Rust core 50851449979, Compile check 50851449967); `590b7ea`'s Rust core run failed (49266320935) and was
+superseded. Checked against the oracle line by line: `crypto.rs` vs `Sync.kt` (key, owner, payload layout, normalize:
+identical), `engine.rs` vs `Sync.runOnce` (state file v3, stamp, take-in, parking, keptMine, batches, rejected
+pushes: a faithful port), `link.rs` vs `Link.kt` (head, cursor, 500 seen ids, accept). The live change in `4ca38ad`
+(Sync.kt's `normalize`/`owner`/`encrypt`/`decrypt` through Rust behind `RustCore.enabled`, counted fallback) keeps
+the exception class every caller catches. The store is not wired into `Store.kt` yet, so P2-R7/R8 hit nobody today;
+they are the bar for the redo.
+
+### P2-R6 (medium): the sync transport has a 30 s *total* deadline, so a big send or page on a slow link never syncs
+
+- Commit `4a84821` (unchanged by `70d4301`), `rust/crates/atlas-sync/src/cloud.rs:85-99`: `.timeout(30 s)` covers
+  connecting, uploading the body and downloading the whole answer.
+- 0.12 (`Sync.kt:540`): `connectTimeout = 12 s`, `readTimeout = 30 s` *per read*, and no limit on writing the
+  body. A push batch may be up to 1,800,000 characters (`MAX_BATCH_CHARS`) and a pull page 500 rows of up to
+  1,400,000 characters each; on a slow uplink 1.8 MB takes longer than 30 s, so the phone today succeeds slowly.
+- Rust: the same batch fails as `Unreachable` at 30 s, every time. The engine retries the same batch with the same
+  result: sync is stuck at "Couldn't sync: offline" while the 0.12 path completes. Same for a big first pull after
+  linking.
+- Reproduction (scratch program, outside the repo): a local cloud answers `sync_pull` with a valid `[]` sent as 8
+  chunks 5 s apart (no gap anywhere near 30 s). `HttpCloud::rpc` returns `after 30 s: Err(Unreachable)`.
+- Fix: `http::send_idle` for the headers (Kotlin: connect 12 s + 30 s read), then `http::read_text_idle(resp, 30 s,
+  cap)` for the body; no total `.timeout`. Long polls: idle = wait + 9 s, as now. Link's ordinary calls used 9 s
+  per read in `Link.kt:109-112`, not 30 s (minor, same change).
 - Status: open.
+
+### P2-R7 (medium): the JSON mirror reorders memories and tasks by id, so 0.12 reads random "newest" memories
+
+- Commit `4ca38ad`, `rust/crates/atlas-core/src/store.rs:559-562` (export) with `store.rs:717` (`ORDER BY id ASC`).
+- The array order in `atlas-state.json` is data: `Brain.kt:219` and `:255` brief the model with
+  `memories.takeLast(25)` / `takeLast(15)` (the newest), `Tools.kt:139` lists `takeLast(40)`, `Hear.kt:130` takes the
+  last 40 tasks. Memory ids are UUIDs, so id order is random.
+- Reproduction (scratch program on `atlas-core` at `4ca38ad`): memories written oldest → middle → newest with ids
+  `e3b0c442`, `9f86d081`, `1b4f0e98`; after `import_legacy_atlas_state` + `write_legacy_mirror` the file holds
+  `["newest", "middle", "oldest"]`. Once the mirror is the file 0.12 reads (rollback, or the switch back), the brain
+  gets the wrong memories and task lists reorder.
+- Fix: keep each record's position (an `ord` column: the array index at import, then append order) and export in that
+  order; log stays sorted by `at` as `Store.merge` does. Add the round-trip test the brief asks for: every
+  `tools/seed_state.py` state through import + mirror gives a file that `Store.kt`'s `fromJson` reads to the same
+  lists in the same order.
+- Status: open.
+
+### P2-R8 (medium): two records with the same id collapse into one, and the "verified" import passes
+
+- Commit `4ca38ad`, `store.rs:468-486` (upsert keyed by `(kind, id)`) and `store.rs:489-512` (verification keyed by
+  id, so it compares one map entry with one row).
+- Reproduction (same scratch program): `tasks: [{"id":"t1","title":"Pay rent"}, {"id":"t1","title":"Call the
+  bank"}]` imports as `task: 1`, verification passes, and the mirror holds only "Call the bank". `Store.kt`'s
+  `fromJson` keeps both. ARCHITECTURE §2.3 step 3 says "compares, per kind, the count": the count compared is the
+  count of distinct ids, not of records in the file.
+- Fix: count the file's entries per kind and compare with rows written; on a repeated id, keep both (e.g. a stable
+  suffix for the later one, as Kotlin effectively shows two tasks) or refuse the import and say so (never a silent
+  drop). Add the case to the tests.
+- Status: open.
+
+### P2-R9 (low): `atlas-core` has its own copy of the sync fingerprint
+
+- Commit `4ca38ad`, `store.rs:595-605` and `792-882` re-implement `atlas_rules::sync::canonical` (because
+  `atlas-core` depends on no other crate). `tests/store_sync.rs` checks they agree today; two copies of the one
+  function sync's correctness rests on is the drift ARCHITECTURE D1 exists to remove. And as written the import's
+  check compares the core's canonical form with itself, so it can't catch a serde round-trip that changes a record in
+  a way the canonical form hides.
+- Fix (your call; sharing one copy isn't possible, since neither crate may depend on the other): keep the copy and
+  make `store_fingerprint_matches_atlas_rules_fingerprint` run every `sync-fixtures.json` record through both, or
+  verify the import by comparing parsed values (`serde_json::Value` equality per record) instead of a second
+  fingerprint.
+- Status: open.
+
+### P2-R10 (low, process): Antigravity committed to this Claude-only branch
+
+- `70d4301` and `4ca38ad` are authored "Anjy" with the trailer `Co-Authored-By: Google Antigravity`. `rewrite-p2`
+  is restricted (sync, data import: BOARD.md rule 3; ANTIGRAVITY.md: "Never edit `atlas-core` yourself"). Both
+  predate the board (20:24 on 2026-12-21). The main session's decision: p2 keeps what passes the p2 bar, redoes the
+  rest, and stays the owner. Reviewed at the full p2 bar above (P2-R6..R9).
+- Status: acknowledged by the main session; no action for p2 beyond the findings.
 
 ## p3: brain (`rewrite-p3`)
 
@@ -93,8 +178,19 @@ _No commits of its own yet (only the merge of `bc5ccf1`)._
 
 ## p6: trading in shadow mode (`rewrite-p6`)
 
-_No commits of its own yet (only the merge of `bc5ccf1`)._
+Pass 2: `ee4facd` is `docs/rewrite/phase-6.md` only (design and two decisions); `80290ee` merges p2's `70d4301`
+(reviewed under p2). No findings. The design holds up against the brief: reads only by construction (a `Reads`
+transport with no order endpoint), the shadow replays Kotlin's recorded replies, and no secret crosses in this wave.
+What I'll check when the code lands: the recorder in `Trading.kt` can't change or delay what Kotlin sends (it runs
+after the reply, and a recorder failure is swallowed and counted); no request header or sign-in body ever reaches a
+record, a log line or the Library; the no-order-path test scans the built `libatlas_ffi.so` as the doc promises; every
+money path (unreadable balance, price, size or rule) refuses.
+
 
 ## p7: native desktop app (`rewrite-p7`)
 
 _No commits of its own yet (head `968676b` is an ancestor of `m1-secrets`)._
+
+## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
+
+_Branch not pushed yet._
