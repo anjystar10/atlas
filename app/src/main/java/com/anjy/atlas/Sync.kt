@@ -29,7 +29,7 @@ object Sync {
     private const val TAG = "AtlasSync"
     const val URL_BASE = "https://ggekbmptlgpjxaaejkns.supabase.co/rest/v1/rpc"
     /** The project's publishable key: safe to ship (the database only allows the two sync functions). */
-    private const val KEY = "sb_publishable_C03KposFeeF3oZ3z6c554g_91mwmbTj"
+    internal const val KEY = "sb_publishable_C03KposFeeF3oZ3z6c554g_91mwmbTj"
     private const val ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"   // no look-alikes (0/O, 1/I/L, U/V)
     private const val CHAT_KEEP = 120
     private const val LOG_KEEP = 400
@@ -174,10 +174,10 @@ object Sync {
         }
         syncSoon(ctx)
     }
-    private fun readGone(ctx: Context): Map<String, Long> = synchronized(goneLock) {
+    internal fun readGone(ctx: Context): Map<String, Long> = synchronized(goneLock) {
         try { JSONObject(goneFile(ctx).readText()).let { o -> o.keys().asSequence().associateWith { o.optLong(it) } } } catch (_: Exception) { emptyMap() }
     }
-    private fun dropGone(ctx: Context, keys: Collection<String>) = synchronized(goneLock) {
+    internal fun dropGone(ctx: Context, keys: Collection<String>) = synchronized(goneLock) {
         if (keys.isEmpty()) return@synchronized
         val o = try { JSONObject(goneFile(ctx).readText()) } catch (_: Exception) { return@synchronized }
         keys.forEach { o.remove(it) }
@@ -195,9 +195,9 @@ object Sync {
      */
     class Kind(val list: (Context) -> Map<String, JSONObject>?, val apply: (Context, String, JSONObject?) -> Unit, val absentMeansDeleted: Boolean = true)
     /** Called by a kind's apply when it kept its own, newer copy ("kind:id"): that copy goes back up, so both devices end with it. */
-    private val keptMine = java.util.Collections.synchronizedSet(HashSet<String>())
+    internal val keptMine = java.util.Collections.synchronizedSet(HashSet<String>())
     fun keptMine(key: String) { keptMine.add(key) }
-    private val kinds = java.util.concurrent.ConcurrentHashMap<String, Kind>()
+    internal val kinds = java.util.concurrent.ConcurrentHashMap<String, Kind>()
     fun register(kind: String, k: Kind) { require(kind !in BUILT_IN); kinds[kind] = k }
     /** Kinds every Atlas of this version knows. "device" is each device saying it's there (and which Atlas it runs). */
     private val BUILT_IN = setOf("task", "memory", "log", "profile", "chat", "device")
@@ -239,10 +239,10 @@ object Sync {
 
     // ------------------------------------------------------------------ the sync itself
 
-    private class Rec(val kind: String, val id: String, val json: JSONObject)
+    internal class Rec(val kind: String, val id: String, val json: JSONObject)
 
     /** Everything that syncs, as records; and the kinds that couldn't be read just now (those are left untouched). */
-    private fun records(ctx: Context, presence: JSONObject? = null): Pair<List<Rec>, Set<String>> {
+    internal fun records(ctx: Context, presence: JSONObject? = null): Pair<List<Rec>, Set<String>> {
         val all = JSONObject(Store.exportJson(ctx))
         val out = mutableListOf<Rec>(); val skip = mutableSetOf<String>()
         all.optJSONArray("tasks")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { out.add(Rec("task", it.getString("id"), it)) } }
@@ -277,7 +277,8 @@ object Sync {
         if (running) return "Already syncing."
         running = true
         lastTry = System.currentTimeMillis()
-        val result = try {
+        // rewrite phase 2: the same sync in Rust (RustSync), the Kotlin body below as its counted fallback
+        val result = RustSync.runOnce(ctx, code)?.let { o -> try { afterRust(ctx, o) } finally { running = false } } ?: try {
             val st = try { JSONObject(stateFile(ctx).readText()) } catch (_: Exception) { JSONObject() }
             var first = !st.has("cursor")
             var cursor = st.optLong("cursor", 0)
@@ -476,6 +477,29 @@ object Sync {
         return result
     }
 
+    /** What the Kotlin body does after a sync, for a sync the core ran: the status, retries, and telling the screens. */
+    private fun afterRust(ctx: Context, o: com.anjy.atlas.rust.SyncOutcome): String {
+        cloudSkew = o.skew
+        val p = o.problem
+        if (p != null) {
+            problem = SyncPlan.Problem(p.kind, p.text, p.fix)
+            failures++
+            val waits = if (p.kind == "paused") longArrayOf(900_000, 1_800_000, 3_600_000, 3_600_000) else longArrayOf(30_000, 120_000, 300_000, 900_000)
+            main.removeCallbacksAndMessages(TOKEN)
+            main.postAtTime({ Thread { runOnce(ctx.applicationContext) }.start() }, TOKEN, android.os.SystemClock.uptimeMillis() + waits[minOf(failures, 4) - 1])
+            return o.text
+        }
+        lastAt = o.lastAt
+        pendingOut = o.pending > 0u; pendingCount = o.pending.toInt()
+        others = devicesOf(try { JSONObject(o.devicesJson) } catch (_: Exception) { null }, Store.read(ctx) { it.deviceId })
+        tooBigCount = o.tooBig.toInt(); parkedCount = o.parked.toInt(); loadedFor = "x"
+        failures = 0; problem = null
+        if (o.again) syncSoon(ctx, 1500)
+        if (o.put > 0u) try { Link.pingSync() } catch (_: Exception) {}
+        if (o.got > 0u) main.post { Conversation.reloadFromSync(ctx); Thread { try { Reminders.tickAndSchedule(ctx) } catch (_: Exception) {} }.start() }
+        return o.text
+    }
+
     /**
      * One device at a time: asks the cloud to hold [id] (say an Atlas Bot job) for this device for [leaseMs]
      * (at most an hour; 0 lets it go). Atomic in the cloud, so two devices asking at once can't both get it.
@@ -530,7 +554,7 @@ object Sync {
     }
 
     /** Merges records from the other device into this one (and waits until they're in). Returns the ones that couldn't be taken in. */
-    private fun apply(ctx: Context, changes: List<Triple<String, String, JSONObject?>>): Set<String> {
+    internal fun apply(ctx: Context, changes: List<Triple<String, String, JSONObject?>>): Set<String> {
         val failed = HashSet<String>()
         val chat = changes.filter { it.first == "chat" }
         if (chat.isNotEmpty()) {

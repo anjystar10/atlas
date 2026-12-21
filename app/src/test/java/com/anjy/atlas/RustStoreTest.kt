@@ -114,10 +114,14 @@ class RustStoreTest {
 
                 // an edit, made as Store.save makes it: the whole state in, one row written, the mirror is that state
                 val state = Store.fromJson(JSONObject(store.loadState()))
+                // the first save writes the records Kotlin serializes its own way (as 0.12's first save rewrote the
+                // whole file in its format); after that an edit is one row
+                store.saveState(Store.toJson(state).toString())
+                assertEquals("$name: saving the same state again writes nothing", 0uL, store.saveState(Store.toJson(state).toString()).rowsWritten)
                 state.tasks.first().title += " (edited)"
                 val saved = Store.toJson(state)
                 val rep = store.saveState(saved.toString())
-                assertTrue("$name: ${rep.rowsWritten} rows for one edit", rep.rowsWritten in 1uL..2uL)
+                assertEquals("$name: rows for one edit", 1uL, rep.rowsWritten)
                 assertTrue(name, store.flushMirror().startsWith("written:"))
                 assertEquals("$name: the mirror", Store.toJson(Store.fromJson(JSONObject(file.readText()))).toString(), saved.toString())
             }
