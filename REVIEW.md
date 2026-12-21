@@ -854,6 +854,7 @@ The bar (written before the first push):
 | When (UTC) | head | own commits read | local result |
 |---|---|---|---|
 | 2026-12-21 pass 1 | `b6f2f7f` | `070c6b2` (WIP checkpoint; `b6f2f7f` merges p7) | `src/platform/` built on its own (scratch crate outside the repo, Linux): 29 unit tests pass; the ignored instance test passes with a private `XDG_RUNTIME_DIR`; 2 warnings (R10-R7) |
+| 2026-12-22 pass 2 | `fad68e7` | `fad68e7` (clippy fixes, installer scripts, e2e and release jobs) | Linux: no warnings; unit + ignored instance tests pass; `sign.sh` + `describe.py` output (RSA 2048, P-256, Ed25519 keys made here) verifies in `verify::checked_release`, and a changed byte or another key's signature is refused. CI on `fad68e7`: Compile check and Rust core green; `atlas-win` (p7's workflow) red on p7's `orb.rs` clippy, not R10's files; Desktop integrations still running at this pass |
 
 Pass 1 verdict: the updater is the strongest part. Signature over a domain-separated description, a required
 SHA-256, a size cap, a re-hash through a no-write share handle before `Update.exe`, no install without the tap,
@@ -964,7 +965,8 @@ pipe's foreground handling (R10-R5).
   failures.
 - Fix: `-- --include-ignored` under Xvfb + `dbus-run-session` (Linux) and on the Windows runner, as "Not done / Next"
   item 2 plans; `rustls::crypto::ring::default_provider` → the non-deprecated constructor; drop the import.
-- Status: open (WIP).
+- Status: **fixed in `fad68e7`** (the integration steps run `--ignored` in a real session on both OSes; the provider is
+  built in one `#[allow(deprecated)]` function with the reason; the import is gone; no warnings here).
 
 ### R10-R8 (low): an X11 error mid-action leaves a key held or the keyboard map changed
 
@@ -973,4 +975,35 @@ pipe's foreground handling (R10-R5).
   `combo_keys` (`:968-990`) returns through `?` before releasing the modifiers it pressed, which leaves Ctrl or Alt
   held for every app.
 - Fix: restore and release in a guard (or collect the error, always release, then return it).
+- Status: open.
+
+### R10-R9 (medium): the release packs with whatever `vpk` NuGet serves that day, then signs the result
+
+- `fad68e7`, `.github/workflows/atlas-win-int.yml`: `dotnet tool install -g vpk` with no `--version` in the e2e job,
+  `installer-linux`, `release-windows` and `release-linux`. `pack-windows.ps1` says "pinned by the workflow", and
+  `p7-int.md` (Decisions, Velopack) says the vpk version and `Update.exe apply`'s arguments "are tested together end to
+  end". Neither is true while the version floats.
+- Why it matters: vpk writes `Setup.exe`, `Update.exe` and the `.nupkg`, and `release-publish` then signs their
+  SHA-256 with the APK release key. A changed or compromised vpk release would get Atlas's signature without anyone
+  looking at it. Separately, a vpk that renames an `apply` flag (`--waitPid`, `--root`, `--packageDir`,
+  `update.rs:418-435`) breaks every installed copy's updates, while the e2e job keeps testing whatever is newest.
+- Fix: `dotnet tool install -g vpk --version <X.Y.Z>` in every job (one `env:` value); write the version and the
+  `apply` arguments in `p7-int.md`. When it moves, it moves in a commit that runs the e2e job.
+- Status: open.
+
+### R10-R10 (low): release publishing details: a mid-release "not signed" scare, the key decrypted twice, no protected environment
+
+- `fad68e7`, `release-publish`: `gh release upload … latest-native-win.json latest-native-win.json.sig … --clobber`
+  replaces the description and its signature as two assets, one after the other. A copy that checks in between
+  gets the new JSON with the old signature and tells you "The update information isn't signed with Atlas's own key, so
+  it was ignored" (`verify.rs:55-57`). That's true, but it reads like an attack, during every release. Fix: carry the
+  signature inside one asset (e.g. `{"description": "<the exact JSON as a string>", "sig": "…"}`), or check the
+  `.sig` first and say "an update is being published; try again in a minute" on a mismatch right after a change.
+- `release-key`: decrypts the whole keystore (`release-key.sh public`) only to print the public key. The public SPKI
+  can be a committed file, with its fingerprint in `p7-int.md`, so the release key is decrypted once, in the signing
+  step.
+- `release-key` and `release-publish` read `secrets.ATLAS_KEYSTORE_PASSWORD`, and the only gate is the job's
+  `if: … github.ref == 'refs/heads/main'`. A copy of this workflow on any branch can drop that line (as with
+  `build.yml` today). An `environment: release` with the main session as required reviewer makes "the main session
+  decides" a GitHub-enforced rule.
 - Status: open.
