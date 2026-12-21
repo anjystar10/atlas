@@ -19,7 +19,19 @@
 //! - [`platform`]: the global hotkey and start-with-the-system (Windows and Linux);
 //! - [`shots`]: the headless screenshot suite and the measurement mode used by CI.
 
-#[allow(missing_docs, unsafe_code, unused_qualifications, clippy::all, clippy::pedantic)]
+#[allow(
+    missing_docs,
+    unsafe_code,
+    unused_qualifications,
+    clippy::all,
+    clippy::pedantic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::todo,
+    clippy::dbg_macro,
+    clippy::print_stdout,
+    clippy::print_stderr
+)]
 mod ui {
     slint::include_modules!();
 }
