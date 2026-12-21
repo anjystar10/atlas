@@ -96,7 +96,7 @@ deleted.
 
 ## 3. Evidence
 
-### Phone: `SealedStoresTest.kt` (21 tests, JVM)
+### Phone: `SealedStoresTest.kt` (22 tests, JVM)
 
 The approach is the one 0.12.1's `SecretsTest` used. The Keystore is software AES-256 keys behind `KeyRing.Keys`, so
 `RingBox`'s real AES-GCM runs. That stand-in behaves as keystore2 does: during a passing error its list is empty and a
@@ -115,7 +115,9 @@ that). The files are a map that can "crash" before or after any operation.
   - The same tests pass on the fix: `8a41ce7` + `750730b`,
     [run 50912618822](https://github.com/anjystar10/atlas/actions/runs/50912618822). The format and old-data cases pass
     on both, as they should.
-  - Since then: one more scenario test (an empty keystore2 alias list while `getKey` works) and one more no-secret check.
+  - Since then: an empty keystore2 alias list while `getKey` works; a change error that quotes data; and a read that
+    overlaps a write (a stale read must never be kept in memory, or a token saved meanwhile would be ignored until
+    the next start; found while reviewing my own code, fixed with a write counter in `NamedBook`).
 - **Old formats.**
   - A byte-exact `vault.enc` fixture (fixed key and IV, through the pre-0.12.2 seal) opens. So does an email password
     in the old base64, with or without line breaks.
@@ -131,7 +133,8 @@ that). The files are a map that can "crash" before or after any operation.
   - ignoring "still exists" at the merge;
   - no check after sealing;
   - an I/O read error read as "nothing saved";
-  - a change's error message passed through unreduced.
+  - a change's error message passed through unreduced;
+  - keeping a read that overlapped a write.
 - The rules run on the JVM. The stores' glue (Context, AtomicFile, the UI lines) is compiled by the Compile check and
   was reviewed by reading it.
 

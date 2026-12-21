@@ -294,23 +294,31 @@ class VaultBook(private val file: SealedFile) {
  */
 class NamedBook(private val file: SealedFile) {
     @Volatile private var cache: Map<String, JSONObject>? = null
+    /** Bumped around every write: a read that overlapped a write is used but not kept, so a stale read never sticks. */
+    private val writes = java.util.concurrent.atomic.AtomicLong()
     /** Why some values couldn't be shown just now (null when all opened), as of the last read. */
     @Volatile var problem: String? = null; private set
 
     fun all(): Map<String, JSONObject> {
         cache?.let { return it }
+        val w = writes.get()
         val v = file.read()
         val m = try { parse(v.plain) } catch (e: Exception) { problem = "what was saved couldn't be read (${SecretStore.why(e)})"; return emptyMap() }
         problem = v.problem
-        if (v.problem == null) cache = m
+        if (v.problem == null && writes.get() == w) cache = m
         return m
     }
 
     fun get(name: String): JSONObject? = all()[name]
 
-    fun put(name: String, value: JSONObject) { cache = null; file.update { cur -> parseObject(cur).put(name, value).toString().toByteArray(Charsets.UTF_8) } }
+    fun put(name: String, value: JSONObject) = write { cur -> parseObject(cur).put(name, value) }
 
-    fun remove(name: String) { cache = null; file.update { cur -> parseObject(cur).apply { remove(name) }.toString().toByteArray(Charsets.UTF_8) } }
+    fun remove(name: String) = write { cur -> parseObject(cur).apply { remove(name) } }
+
+    private fun write(change: (ByteArray?) -> JSONObject) {
+        writes.incrementAndGet(); cache = null
+        try { file.update { cur -> change(cur).toString().toByteArray(Charsets.UTF_8) } } finally { writes.incrementAndGet(); cache = null }
+    }
 
     private fun parseObject(b: ByteArray?): JSONObject = b?.let { JSONObject(String(it, Charsets.UTF_8)) } ?: JSONObject()
     private fun parse(b: ByteArray?): Map<String, JSONObject> {

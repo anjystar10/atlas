@@ -425,6 +425,19 @@ class SealedStoresTest {
         assertEquals(calls, flaky.calls)
     }
 
+    @Test fun aReadThatOverlapsAWriteIsNeverKeptSoANewTokenIsUsedAtOnce() {
+        val ks = Keystore2(); val disk = MemDisk()
+        disk.files["connections.enc"] = oldSeal(ks.earlier(StoreKeys.CONNECTIONS.legacy), oldTokens)
+        val c = named(disk, "connections.enc", box(ks, StoreKeys.CONNECTIONS))
+        val newGh = JSONObject().put("Authorization", "Bearer TEST-CANARY-TOKEN-gh-NEW")
+        // one thread reads the file's old bytes; before it finishes, another saves a new token
+        var once = true
+        disk.hook = { if (it == "after read connections.enc" && once) { once = false; c.put("github", newGh) } }
+        c.all()
+        disk.hook = {}
+        assertTrue("the token saved meanwhile is the one used", c.get("github").toString() == newGh.toString())
+    }
+
     // ------------------------------------------------------------------ never a secret in a log line or an error
 
     @Test fun noSecretInAnyLogLineOrError() {
