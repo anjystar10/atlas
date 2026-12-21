@@ -138,15 +138,15 @@ that). The files are a map that can "crash" before or after any operation.
 - The rules run on the JVM. The stores' glue (Context, AtomicFile, the UI lines) is compiled by the Compile check and
   was reviewed by reading it.
 
-### PC: `desktop/test/sealedfile.test.mjs` (15 tests, node)
+### PC: `desktop/test/sealedfile.test.mjs` (16 tests, node)
 
 - `vault.js` and `trading.js` are loaded **for real**, with Electron stood in for: a `safeStorage` whose values carry a
   "generation", so older values can fail to decrypt for a while and then open again, plus a temporary folder.
   `mcp.js` runs with stand-in load/save/encrypt/decrypt.
-- **Red:** the same file run against the previous `vault.js`, `trading.js`, `mcp.js` and `main.js` fails 8 of 15:
+- **Red:** the same file run against the previous `vault.js`, `trading.js`, `mcp.js` and `main.js` fails 10 of 16:
   - the 5 flaw cases: the vault's save and remove, the trading save, the connection edit, and the unreadable
     `connections.json`;
-  - the no-check-after-encrypting case;
+  - the edit-keeps-its-id case (R12-R1), the no-check-after-encrypting case, and the kept (`held`) token;
   - 2 that differ only in wording ("nothing was changed", "couldn't unlock").
 - **Format:** a `vault.bin` and a `trading-keys.bin` written by the previous code open, and what's written now opens
   with the previous code's `JSON.parse(safeStorage.decryptString(…))`.
@@ -157,8 +157,9 @@ that). The files are a map that can "crash" before or after any operation.
   - no check after encrypting;
   - an I/O error read as "nothing saved";
   - a change's error passed through.
-- **`npm test`:** 299/299 (284 before, plus these 15), with the existing secrets, sync, keyshare and packaging tests
-  unchanged.
+- **`npm test`:** 300/300 (284 before, plus these 16), with the existing secrets, sync, keyshare and packaging tests
+  unchanged. (Only `desktop.yml` runs it in CI, and agents may not start that workflow, so it ran locally, with Electron
+  stood in for. The reviewer also ran `sealedfile.test.mjs` in pass 1.)
 
 ## 4. For the changelog (0.12.2): notes and abilities
 
@@ -221,7 +222,27 @@ I didn't change any version or `CHANGELOG.json`. These are ready to paste.
 - **A store whose key the old flaw already replaced.** If that happened on the user's phone before this patch, that
   data is already gone, and no update can bring it back. Atlas now says so (the notice) instead of writing over it.
 
-## 7. Findings
+## 7. CI and findings
 
-The reviewer's R12 section in `REVIEW.md` (`rewrite-review`) had no findings when this was written. Every later
-finding is answered in a commit that names it.
+**Compile check** (compiles the app and runs every JVM unit test, `SealedStoresTest` included):
+
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `98ba150` (branch `fix-keystore-stores-red`) | today's behaviour behind the seam | [50912634360](https://github.com/anjystar10/atlas/actions/runs/50912634360) | **red as intended:** 403 tests, 12 failed, all `SealedStoresTest` |
+| `750730b` | the fix | [50912618822](https://github.com/anjystar10/atlas/actions/runs/50912618822) | green |
+| `584bcf0` | docs, report, two more tests | [50917637891](https://github.com/anjystar10/atlas/actions/runs/50917637891) | green |
+| `e0acb67` | `NamedBook` overlapping read | [50918449958](https://github.com/anjystar10/atlas/actions/runs/50918449958) | green |
+| `a19f3d1` | PC `held` token | [50918802957](https://github.com/anjystar10/atlas/actions/runs/50918802957) | green |
+| `b606aa6` | fixes R12-R1 (last code commit) | [50919912362](https://github.com/anjystar10/atlas/actions/runs/50919912362) | green |
+
+`8a41ce7`'s run failed to compile (`AtomicFile.exists()` isn't in the compile SDK), and so did the first red push,
+`60c806c`; `750730b` and `98ba150` fix that. The `DONE` commit after `b606aa6` changes only this report.
+
+**The reviewer's findings** (`REVIEW.md` on `rewrite-review`, section R12; passes 1 and 2):
+
+| Id | Severity | Finding | Answer |
+|---|---|---|---|
+| R12-R1 | low | On the PC, editing a vault entry while `vault.bin` can't be decrypted saved it under a new id, so after the merge two entries matched and filling stopped working | fixed in `b606aa6`: the edit keeps the id the page had (validated), as on the phone; a new test fails without it |
+
+None rebutted. Two more issues I found myself and fixed: a stale read kept in `NamedBook` (`e0acb67`), and an
+undecryptable PC token dropped the moment the user replaced it (`a19f3d1`).
