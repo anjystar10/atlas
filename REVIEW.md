@@ -588,6 +588,7 @@ Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the s
 | When (UTC) | ui-b head | Result |
 |---|---|---|
 | 2026-12-22 pass 1 | `5554e30` (WIP, `[skip ci]`, on p7's `c1de189`, which doesn't compile) | read only, not built; 2 medium, 1 low |
+| 2026-12-22 pass 2 | `a582efe` (WIP: Link, Projects, Bots model) | read only; R8-R4 medium, R8-R5 low; R8-R2 widened |
 
 What's right: the screen decides nothing about money (every save, limit, pre-approval, stop and resume goes to
 `TradeDesk` and shows its answer); an unknown mode reads as PAPER; the broker of an existing account can't change;
@@ -613,9 +614,25 @@ over; a confirm closed by Esc or a click outside answers "no".
 - `5554e30`, `ui/screens/bots_kit.slint:263`, `:392`: `accessible-action-default => { clicked(); }` on the buttons the
   confirm sheet uses. Any local process, and Atlas's own PC control (UI Automation, board R10), can invoke "Make It
   LIVE" / "Turn Trading Back On" / pre-approve without a human. The builder raised the UIA side in ui-b.md request 5.
+- Pass 2: the same applies to the security switches on the Link page (`link/model.rs:229-239`: Share My AI Keys,
+  "Let … Control This PC"), which flip on one click as in the Electron app (`linkui.js:23`): parity, but a UIA-driven
+  bot could grant control or key sharing to itself.
 - Fix: no accessible default action on a confirm sheet's "yes" (keep its name and role so screen readers read it,
   and keep keyboard activation); and the rule in R10's UIA layer that it never acts on Atlas's own window (I've
   flagged that to the R10 bar via this note). Test that the confirm "yes" has no default action.
+- Status: open.
+
+### R8-R4 (medium): an approval is answered by mission, so a click on one card can approve the next request
+
+- `a582efe`, `src/screens/bots/crew.rs:399-400` (`fn approve(&self, mission: &str, allow: bool, scope: &str)`) and
+  `bots/model.rs:447-455` (checks that the mission's *current* approval is open, then approves it).
+- Path: card A ("send this email to X") is on screen; the mission's request changes (A expired, was answered on the
+  phone, or the bot moved on and asked B: "delete these files") before the event redraws the card; your click on A's
+  Allow answers B, which you never saw. This is the oracle weakness reviewer 3 lists under R9 (`LinkTasks.decideIn`
+  approves "whatever the job is waiting on"); the new screen shouldn't copy it. ROADMAP §2 rule 1.
+- Fix: the card's buttons pass the approval id the card was drawn with (`Message.approval`'s id), the trait becomes
+  `approve(mission, approval_id, allow, scope)`, and the model (and later `atlas-agents`) refuses when the id isn't
+  the open one. Test: the mock swaps the open approval between view and click; the click does nothing.
 - Status: open.
 
 ### R8-R3 (low): a question left open when you leave the page, and a stop made elsewhere isn't shown
@@ -626,6 +643,14 @@ over; a confirm closed by Esc or a click outside answers "no".
   question.
 - Fix: the `Event::Trade` you asked R5 for, and until then re-read on every refresh; answer an open confirm "no" when
   the page is left or the window hidden (needs a hide hook from R5), or have the core expire tickets.
+- Status: open.
+
+### R8-R5 (low): the Link page's `View` prints the sync code in `Debug`
+
+- `a582efe`, `src/screens/link/model.rs:65-71`: `View` derives `Debug` with `pub code: String` (the code is shown on
+  purpose on screen, but ARCHITECTURE §2.5 makes it a secret type everywhere else; `LinkCode` itself redacts).
+  A `{:?}` of the view in a log or a failed `assert_eq!` prints it.
+- Fix: keep it a `LinkCode` until the glue copies it into the Slint property, or hand-write `View`'s `Debug`.
 - Status: open.
 
 ## p6: trading in shadow mode (`rewrite-p6`)
