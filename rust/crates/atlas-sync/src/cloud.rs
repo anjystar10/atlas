@@ -107,8 +107,8 @@ impl Cloud for HttpCloud {
         let upload = Duration::from_secs(text.len() as u64 / HttpCloud::MIN_UPLOAD_BYTES_PER_SEC);
         let out = rt::block_on(async move {
             // the phone's network policy: HTTPS, or the phone itself on 127.0.0.1 (stand-ins); anything else is refused
-            let Ok(client) = http::client_for(&url) else { return Ok(Err(CloudError::Unreachable)) };
-            let req = client.post(url).header("apikey", key).header("Content-Type", "application/json").body(text);
+            let Ok(req) = http::post(&url) else { return Ok(Err(CloudError::Unreachable)) };
+            let req = req.header("apikey", key).header("Content-Type", "application/json").body(text);
             // until the answer's headers: the upload at the slowest rate still called progress, then one idle period
             let Ok(resp) = http::send_idle(req, upload + idle, "sync").await else {
                 return Ok(Err(CloudError::Unreachable));

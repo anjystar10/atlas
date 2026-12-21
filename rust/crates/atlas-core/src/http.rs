@@ -16,7 +16,7 @@
 //!   frozen CA list in the binary, no Kotlin glue. (What it doesn't get: CAs the user installed by hand, which
 //!   Android's apps don't trust by default either.)
 //! - **HTTPS only, as the phone's `network_security_config.xml`** (P3-R1): [`client`] refuses plain `http://` outright;
-//!   [`client_for`] allows the policy's one exception, `http://127.0.0.1` (the phone talking to itself: the emulator rig
+//!   [`request`] / [`post`] / [`get`] allow the policy's one exception, `http://127.0.0.1` (the phone talking to itself: the emulator rig
 //!   and local stand-ins), and refuses every other host by name. [`send_idle`] checks the same rule whichever client
 //!   built the request. Redirects stay within the same origin (scheme, host, port) or fail, so a key header is never
 //!   carried to another host or down to plain HTTP.
@@ -54,7 +54,8 @@ static LOOPBACK: OnceLock<reqwest::Client> = OnceLock::new();
 /// **HTTPS only** (P3-R1), as the phone's `network_security_config.xml` makes every 0.12 call: a plain `http://`
 /// request, or a redirect to one, fails before anything is sent. Redirects are followed only within the same origin
 /// (scheme, host and port), so a key header can never be carried to another host. For the policy's one exception, the
-/// phone talking to itself on `127.0.0.1` (the emulator rig, local stand-ins), use [`client_for`].
+/// phone talking to itself on `127.0.0.1` (the emulator rig, local stand-ins), use [`request`] (or [`post`] / [`get`]),
+/// which also works for HTTPS and is the preferred way to build any request.
 pub fn client() -> Result<&'static reqwest::Client, Failure> {
     if let Some(c) = CLIENT.get() {
         return Ok(c);
@@ -65,22 +66,35 @@ pub fn client() -> Result<&'static reqwest::Client, Failure> {
     CLIENT.get().ok_or_else(|| Failure::bug("HTTP client missing after build"))
 }
 
-/// The client for `url` under the phone's network policy: HTTPS anywhere; plain HTTP only to host `127.0.0.1` exactly
-/// (`network_security_config.xml`'s one exception; not `localhost`, not a LAN address). Anything else is refused
-/// before a byte is sent, with the host in the words, as 0.12's "Cleartext HTTP traffic to … not permitted".
-pub fn client_for(url: &str) -> Result<&'static reqwest::Client, Failure> {
+/// A request to `url` under the phone's network policy: HTTPS anywhere; plain HTTP only to host `127.0.0.1` exactly
+/// (`network_security_config.xml`'s one exception; not `localhost`, not a LAN address). Anything else is refused before
+/// a byte is sent, with the host in the words, as 0.12's "Cleartext HTTP traffic to … not permitted".
+///
+/// It hands back a request already bound to the checked URL, never the client behind it (P2-R11): the loopback
+/// client (the only one allowed plain HTTP) can't be reached to send somewhere else.
+pub fn request(method: reqwest::Method, url: &str) -> Result<reqwest::RequestBuilder, Failure> {
     let parsed = reqwest::Url::parse(url).map_err(|_| Failure::bug("a request URL that doesn't parse"))?;
     match (parsed.scheme(), parsed.host_str()) {
-        ("https", Some(_)) => client(),
+        ("https", Some(_)) => Ok(client()?.request(method, parsed)),
         ("http", Some(LOOPBACK_HOST)) => {
-            if let Some(c) = LOOPBACK.get() {
-                return Ok(c);
+            if LOOPBACK.get().is_none() {
+                let _ = LOOPBACK.set(build(false)?);
             }
-            let _ = LOOPBACK.set(build(false)?);
-            LOOPBACK.get().ok_or_else(|| Failure::bug("loopback HTTP client missing after build"))
+            let c = LOOPBACK.get().ok_or_else(|| Failure::bug("loopback HTTP client missing after build"))?;
+            Ok(c.request(method, parsed))
         }
         (_, host) => Err(cleartext_refused(host.unwrap_or("?"))),
     }
+}
+
+/// [`request`] with POST.
+pub fn post(url: &str) -> Result<reqwest::RequestBuilder, Failure> {
+    request(reqwest::Method::POST, url)
+}
+
+/// [`request`] with GET.
+pub fn get(url: &str) -> Result<reqwest::RequestBuilder, Failure> {
+    request(reqwest::Method::GET, url)
 }
 
 /// The one host plain HTTP may go to.
@@ -325,8 +339,7 @@ mod tests {
                     let _ = s.write_all(resp.as_bytes()).await;
                 }
             });
-            let resp = client_for("http://127.0.0.1/")?
-                .get(format!("http://{addr}/rpc?key=AIzaSySECRET"))
+            let resp = get(&format!("http://{addr}/rpc?key=AIzaSySECRET"))?
                 .send()
                 .await
                 .map_err(|e| Failure::from_reqwest(&e))?;
@@ -343,7 +356,7 @@ mod tests {
     fn unreachable_is_offline() {
         let f = rt::block_on(async {
             // port 9 on localhost: nothing listens, the connection is refused at once
-            let r = client_for("http://127.0.0.1:9/")?.get("http://127.0.0.1:9/").send().await;
+            let r = get("http://127.0.0.1:9/")?.send().await;
             Ok(r.map(|_| ()).map_err(|e| Failure::from_reqwest(&e)))
         })
         .unwrap()
@@ -371,12 +384,7 @@ mod tests {
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
             });
-            let resp = send_idle(
-                client_for("http://127.0.0.1/")?.get(format!("http://{addr}/stream")),
-                Duration::from_secs(2),
-                "stream",
-            )
-            .await?;
+            let resp = send_idle(get(&format!("http://{addr}/stream"))?, Duration::from_secs(2), "stream").await?;
             Ok(read_text_idle(resp, Duration::from_millis(120), 1024, "stream").await)
         })
         .unwrap()
@@ -413,7 +421,7 @@ mod tests {
             "http://192.168.1.5:1234/v1".into(),
             "http://api.groq.com/openai/v1".into(),
         ] {
-            let f = client_for(&url).unwrap_err();
+            let f = post(&url).unwrap_err();
             assert!(matches!(f.kind, Kind::PermissionDenied(_)), "{url}: {f:?}");
         }
         // the https-only client refuses http itself, whoever builds the request with it
@@ -431,7 +439,7 @@ mod tests {
         assert!(seen.recv_timeout(Duration::from_millis(300)).is_err(), "nothing reached the server");
         // the one exception still works: the phone talking to itself
         let ok = rt::block_on(async move {
-            let req = client_for("http://127.0.0.1/")?.get(format!("http://{addr}/"));
+            let req = get(&format!("http://{addr}/"))?;
             Ok(send_idle(req, Duration::from_secs(2), "rig").await?.status().as_u16())
         });
         assert_eq!(ok.unwrap(), 200);
@@ -447,8 +455,7 @@ mod tests {
                 "HTTP/1.1 {code}\r\nLocation: http://localhost:{port}/elsewhere\r\nContent-Length: 0\r\n\r\n"
             ));
             let r = rt::block_on(async move {
-                let req = client_for("http://127.0.0.1/")?
-                    .post(format!("http://{first}/v1beta/models/x:generateContent"))
+                let req = post(&format!("http://{first}/v1beta/models/x:generateContent"))?
                     .header("x-goog-api-key", "AIzaSyREDIRECT-CANARY")
                     .body("the prompt");
                 Ok(send_idle(req, Duration::from_secs(3), "Gemini").await.map(|r| r.status().as_u16()))
@@ -471,5 +478,25 @@ mod tests {
         assert!(!same_origin(&a, &reqwest::Url::parse("https://evil.example.com/v1").unwrap()));
         assert!(!same_origin(&a, &reqwest::Url::parse("https://api.example.com:8443/v1").unwrap()));
         assert!(same_origin(&a, &reqwest::Url::parse("https://api.example.com:443/v2").unwrap()));
+    }
+
+    #[test]
+    fn the_loopback_exception_cant_be_used_for_another_host() {
+        // P2-R11: client_for("http://127.0.0.1/") returned the client itself, which then sent .get("http://<any>")
+        // in cleartext. Now only a request bound to the checked URL comes back; its URL can't be swapped for another
+        // host's, and every send through send_idle checks the URL again.
+        let req = get("http://127.0.0.1:9/x").unwrap();
+        let (_, built) = req.build_split();
+        assert_eq!(built.unwrap().url().as_str(), "http://127.0.0.1:9/x");
+        for url in [
+            "http://localhost:9/",
+            "http://10.0.0.2/",
+            "ftp://127.0.0.1/",
+            "http://127.0.0.1.evil.com/",
+            "http://[::1]/",
+        ] {
+            assert!(request(reqwest::Method::GET, url).is_err(), "{url}");
+        }
+        assert!(post("https://api.example.com/v1").is_ok());
     }
 }
