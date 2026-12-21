@@ -102,7 +102,11 @@ fn main() {
          in property <string> page;\n",
     );
     for id in &pages {
-        let body = if has(id) { format!("{}Screen {{", camel(id)) } else { format!("PlaceholderScreen {{\n        id: \"{id}\";") };
+        let body = if has(id) {
+            format!("{}Screen {{", camel(id))
+        } else {
+            format!("PlaceholderScreen {{\n        id: \"{id}\";")
+        };
         let _ = write!(
             screens,
             "    if page == \"{id}\": {body}\n        width: root.width;\n        height: root.height;\n    }}\n"

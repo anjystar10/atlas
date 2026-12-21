@@ -26,6 +26,8 @@ defaults:
     working-directory: rust
     shell: bash
 
+# atlas-win (the native PC app, phase 7) is built, tested and measured by atlas-win.yml: Slint and Skia need system
+# libraries and a long first build, so the workspace jobs here leave it out (--exclude atlas-win).
 jobs:
   lint:
     name: fmt + clippy
@@ -42,7 +44,7 @@ jobs:
       - name: rustfmt
         run: cargo fmt --all --check
       - name: clippy (warnings are errors)
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --exclude atlas-win --all-targets --locked -- -D warnings
 
   test:
     name: tests (${{ matrix.os }})
@@ -61,12 +63,12 @@ jobs:
           workspaces: rust
           cache-on-failure: true
       - name: Tests, including the fixture oracle (tools/*.json)
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --exclude atlas-win --locked
       - name: Docs build without warnings
         if: runner.os == 'Linux'
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --no-deps --locked
+        run: cargo doc --workspace --exclude atlas-win --no-deps --locked
 
   parity:
     name: fixtures + differential (Rust vs the PC's JavaScript)

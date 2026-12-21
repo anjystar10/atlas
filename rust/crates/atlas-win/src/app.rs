@@ -258,7 +258,9 @@ impl App {
             app._hotkey = Some(guard);
             caps.push(match status {
                 hotkey::Status::Active(how) => Capability { name: "Global hotkey".into(), ok: true, note: how.into() },
-                hotkey::Status::Missing(why) => Capability { name: "Global hotkey".into(), ok: false, note: why.into() },
+                hotkey::Status::Missing(why) => {
+                    Capability { name: "Global hotkey".into(), ok: false, note: why.into() }
+                }
             });
         }
         let later = "Comes with the desktop integrations (board item R10)";

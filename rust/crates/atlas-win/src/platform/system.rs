@@ -14,7 +14,13 @@ use std::path::PathBuf;
 /// The OS's name, for "Start With Windows" / "Start With Linux".
 #[must_use]
 pub fn name() -> &'static str {
-    if cfg!(windows) { "Windows" } else if cfg!(target_os = "macos") { "macOS" } else { "Linux" }
+    if cfg!(windows) {
+        "Windows"
+    } else if cfg!(target_os = "macos") {
+        "macOS"
+    } else {
+        "Linux"
+    }
 }
 
 /// Where this app keeps its settings (created on first write).
@@ -65,7 +71,10 @@ mod imp {
         let out = if on {
             let exe = std::env::current_exe().map_err(|e| format!("Couldn't find Atlas's own file ({e})"))?;
             let data = format!("\"{}\" --hidden", exe.display());
-            Command::new("reg").args(["add", KEY, "/v", VALUE, "/t", "REG_SZ", "/d", &data, "/f"]).creation_flags(NO_WINDOW).output()
+            Command::new("reg")
+                .args(["add", KEY, "/v", VALUE, "/t", "REG_SZ", "/d", &data, "/f"])
+                .creation_flags(NO_WINDOW)
+                .output()
         } else {
             Command::new("reg").args(["delete", KEY, "/v", VALUE, "/f"]).creation_flags(NO_WINDOW).output()
         };
