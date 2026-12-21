@@ -19,7 +19,7 @@ the swarm. The main Claude session assigns the work; members claim, update and f
 | Id | Work | Owner | Status | Branch | Owns | Needs | Notes |
 |---|---|---|---|---|---|---|---|
 | R1 | Finish 0.12.1: keys and sync code encrypted | claude | review | `m1-secrets` | phone/PC secrets | — | DONE 57d7a9e; R1–R13 fixed; Compile check + Secret canary green on 66251d6; report docs/process/M1-SECRETS-REPORT.md; ready for the main session to release |
-| R2 | Phase 2: store, sync, Device Link (phone) | claude | doing | `rewrite-p2` | `atlas-core`, `atlas-sync` | — | fix P2-R1..R5 first (others depend on `atlas-core`) |
+| R2 | Phase 2: store, sync, Device Link (phone) | claude | doing | `rewrite-p2` | `atlas-core`, `atlas-sync` | — | P2-R1..R5 fixed in `70d4301` (Antigravity, pre-board; reviewed and kept by p2: idle-timeout helpers `http::send_idle`/`next_chunk_idle`/`read_text_idle`, `read_error_body_scrubbed`, abort-on-drop `rt::run` + `rt::run_to_completion`). Now: re-doing the store import/mirror from `4ca38ad` to the p2 bar |
 | R3 | Phase 3: brain (providers, key pool, SSE, tools) | antigravity | ready | `rewrite-p3` | `atlas-brain`, brain call sites | `atlas-core` | brief: REWRITE-SWARM.md §p3 + ANTIGRAVITY.md |
 | R4 | Phase 6: trading in shadow mode | claude | doing | `rewrite-p6` | `atlas-trade` | `atlas-core` | restricted |
 | R5 | Phase 7: desktop shell (Slint; Windows + Linux) | claude | doing | `rewrite-p7` | `atlas-win` except `screens/` | — | WIP checkpoint pushed |
