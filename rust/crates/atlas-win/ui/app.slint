@@ -125,7 +125,7 @@ export component AppWindow inherits Window {
 
     Timer {
         interval: 1s;
-        running: Motion.live && !root.minimized && root.hud;
+        running: Motion.live && !root.minimized && (root.hud || root.orb-visible);
         triggered => { root.second(); }
     }
 
@@ -239,6 +239,32 @@ export component AppWindow inherits Window {
         minimize => { root.minimized = true; }
         maximize => { root.toggle-maximized(); }
         close => { root.hide-to-tray(); }
+    }
+
+    // ---- .toast: a short message at the bottom of the classic window (the HUD shows it in its heard line)
+    if !root.hud && Shell.toast-text != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 120px;
+        width: min(toast.preferred-width + 36px, parent.width - 80px);
+        height: 42px;
+        border-radius: 21px;
+        background: Theme.dark ? Theme.surface : #0A0D16;
+        border-width: 1px;
+        border-color: #ffffff24;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 10px;
+        accessible-role: text;
+        accessible-label: Shell.toast-text;
+        toast := Text {
+            width: parent.width - 36px;
+            text: Shell.toast-text;
+            horizontal-alignment: center;
+            font-family: Theme.sans;
+            font-weight: 500;
+            color: #F3EFE6;
+            overflow: elide;
+        }
     }
 
     public function focus-keys() {

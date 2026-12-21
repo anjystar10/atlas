@@ -21,37 +21,33 @@ use slint::ComponentHandle;
 
 use crate::app::{App, Options};
 use crate::mock::Scenario;
-use crate::{AppWindow, Motion, Shell};
+use crate::{Motion, Shell};
 
-/// Appends the first frame's time to `ATLAS_MEASURE` (if set).
-pub fn report_first_frame(ui: &AppWindow, started: Instant) {
+thread_local! {
+    /// When `main` started, until the first frame is reported.
+    static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Asks for the first frame's time in `ATLAS_MEASURE` (if set). `started`: when `main` began.
+pub fn measure_from(started: Instant) {
+    STARTED.set(Some(started));
+}
+
+/// The window has been drawn (`app.rs` calls this for every frame; only the first is reported).
+pub fn first_frame_drawn() {
+    let Some(started) = STARTED.take() else { return };
     let Some(path) = std::env::var_os("ATLAS_MEASURE").map(PathBuf::from) else { return };
+    let since_main = started.elapsed().as_secs_f64() * 1000.0;
     let launch_ns: Option<u128> = std::env::var("ATLAS_LAUNCH_NS").ok().and_then(|v| v.trim().parse().ok());
-    let done = Cell::new(false);
-    let path2 = path.clone();
-    let result = ui.window().set_rendering_notifier(move |state, _| {
-        if done.get() || !matches!(state, slint::RenderingState::AfterRendering) {
-            return;
-        }
-        done.set(true);
-        let since_main = started.elapsed().as_secs_f64() * 1000.0;
-        let since_launch = launch_ns.and_then(|l| {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-            #[allow(clippy::cast_precision_loss)]
-            now.checked_sub(l).map(|d| d as f64 / 1e6)
-        });
-        let line =
-            serde_json::json!({ "first_frame_ms_since_main": since_main, "first_frame_ms_since_launch": since_launch });
-        append(&path2, &line.to_string());
+    let since_launch = launch_ns.and_then(|l| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+        #[allow(clippy::cast_precision_loss)]
+        let ms = now.checked_sub(l).map(|d| d as f64 / 1e6);
+        ms
     });
-    if result.is_err() {
-        // this renderer can't tell us when it drew: report the moment the event loop first runs instead
-        let path2 = path;
-        slint::Timer::single_shot(Duration::ZERO, move || {
-            let ms = started.elapsed().as_secs_f64() * 1000.0;
-            append(&path2, &serde_json::json!({ "first_frame_ms_since_main": ms, "approximate": true }).to_string());
-        });
-    }
+    let line =
+        serde_json::json!({ "first_frame_ms_since_main": since_main, "first_frame_ms_since_launch": since_launch });
+    append(&path, &line.to_string());
 }
 
 fn append(path: &Path, line: &str) {
@@ -93,6 +89,15 @@ fn listening(app: &App) {
     });
 }
 
+/// The window as Windows shows it: no system frame, its own minimise / maximise / close.
+fn frameless(app: &App) {
+    app.ui.set_frameless(true);
+}
+
+fn toast(app: &App) {
+    app.refresh(&crate::services::Event::Notice("Trading is stopped".into()));
+}
+
 const HUD: (f32, f32) = (1600.0, 960.0);
 const CLASSIC: (f32, f32) = (1180.0, 820.0);
 
@@ -117,6 +122,9 @@ fn scenes() -> Vec<Scene> {
         s("classic-bots", Scenario::Busy, false, "bots", false, none),
         s("classic-me", Scenario::Busy, false, "me", false, none),
         s("classic-trade", Scenario::Busy, false, "trade", false, none),
+        s("classic-me-frameless", Scenario::Busy, false, "me", false, frameless),
+        s("hud-1-cards-frameless", Scenario::Busy, true, "chat", false, frameless),
+        s("classic-chat-toast", Scenario::Fresh, false, "chat", false, toast),
         s("classic-chat-light", Scenario::Fresh, false, "chat", true, none),
         s("classic-me-light", Scenario::Busy, false, "me", true, none),
     ]

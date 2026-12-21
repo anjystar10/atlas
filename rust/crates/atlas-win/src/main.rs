@@ -15,11 +15,16 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::process::ExitCode;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use atlas_win::app::{App, Options};
+use atlas_win::AppWindow;
+use atlas_win::app::{App, Options, show_from_anywhere};
 use atlas_win::mock::Scenario;
 use slint::ComponentHandle;
+
+/// The pages a notification may open.
+const PAGES: [&str; 8] = ["chat", "log", "bots", "me", "trade", "link", "projects", "email"];
 
 fn seconds(arg: Option<String>) -> Option<Duration> {
     arg.and_then(|s| s.parse::<f64>().ok()).filter(|s| s.is_finite() && *s >= 0.0).map(Duration::from_secs_f64)
@@ -27,6 +32,9 @@ fn seconds(arg: Option<String>) -> Option<Duration> {
 
 fn main() -> ExitCode {
     let started = Instant::now();
+    if let Some(code) = atlas_win::hooks::startup() {
+        return code;
+    }
     let mut options = Options::default();
     let mut shots = None;
     let (mut hide_after, mut quit_after) = (None, None);
@@ -60,8 +68,31 @@ fn main() -> ExitCode {
         };
     }
 
+    // one Atlas at a time (the measuring and test runs, --ephemeral, may run beside yours)
+    let window: Arc<OnceLock<slint::Weak<AppWindow>>> = Arc::default();
+    let _claim = if options.ephemeral {
+        None
+    } else {
+        let window = window.clone();
+        let show = move || {
+            if let Some(ui) = window.get() {
+                show_from_anywhere(ui, None);
+            }
+        };
+        match atlas_win::hooks::claim(options.hidden, show) {
+            Ok(guard) => guard,
+            Err(()) => return ExitCode::SUCCESS,
+        }
+    };
+
+    atlas_win::shots::measure_from(started);
     let Ok(app) = App::new(options) else { return ExitCode::FAILURE };
-    atlas_win::shots::report_first_frame(&app.ui, started);
+    let _ = window.set(app.ui.as_weak());
+    let ui = app.ui.as_weak();
+    atlas_win::hooks::start_notifications(move |tag| {
+        // the tag names a page to open, nothing else (a notification can't approve or change anything)
+        show_from_anywhere(&ui, PAGES.contains(&tag.as_str()).then_some(tag));
+    });
     app.start();
     if let Some(d) = hide_after {
         let weak = app.ui.as_weak();

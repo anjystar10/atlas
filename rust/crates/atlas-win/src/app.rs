@@ -16,7 +16,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use slint::{
     CloseRequestResponse, Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
@@ -69,7 +69,36 @@ const TERM_MAX: usize = 500;
 #[derive(Default)]
 struct Visibility {
     shown: Cell<bool>,
+    /// winit's `Occluded` (X11, macOS).
     occluded: Cell<bool>,
+    /// Covered by another window, or on another virtual desktop (Windows: src/covered.rs).
+    covered: Cell<bool>,
+    /// The compositor stopped asking for frames, though the orb wants to move (Wayland: a hidden window).
+    stalled: Cell<bool>,
+    /// Frames drawn, and how many there were a second ago. `None`: this renderer doesn't say when it draws.
+    drawn: Cell<Option<u64>>,
+    drawn_before: Cell<Option<u64>>,
+}
+
+impl Visibility {
+    fn live(&self) -> bool {
+        self.shown.get() && !self.occluded.get() && !self.covered.get() && !self.stalled.get()
+    }
+
+    /// Once a second, while the clock runs: with the orb moving, a whole second without a frame means nobody is
+    /// looking. The next frame the compositor asks for wakes it again (`frame_drawn`).
+    fn notice_stall(&self, moving: bool) -> bool {
+        let now = self.drawn.get();
+        let stalled = moving && now.is_some() && self.drawn_before.replace(now) == now;
+        self.stalled.set(stalled);
+        stalled
+    }
+
+    /// A frame was drawn. True if that ends a stall.
+    fn frame_drawn(&self) -> bool {
+        self.drawn.set(Some(self.drawn.get().unwrap_or(0) + 1));
+        self.stalled.replace(false)
+    }
 }
 
 /// The running app. Dropping it closes the window and the tray.
@@ -201,7 +230,7 @@ impl App {
         ui.set_ticks_minor(minor.into());
         ui.set_ticks_lit(strings(&crate::hudpaths::lit_ticks()));
         let shell = ui.global::<Shell>();
-        shell.set_version(format!("{} (native preview)", env!("CARGO_PKG_VERSION")).into());
+        shell.set_version(format!("{} (native preview)", crate::hooks::version()).into());
         shell.set_system_name(system::name().into());
         shell.set_hud(prefs.hud);
         shell.set_start_with_system(system::starts_with_system());
@@ -254,7 +283,7 @@ impl App {
                 let voice = voice.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = weak.upgrade() {
-                        let _ = ui.show();
+                        bring_forward(&ui);
                         voice.listen();
                     }
                 });
@@ -267,7 +296,6 @@ impl App {
                 }
             });
         }
-        let later = "Comes with the desktop integrations (board item R10)";
         caps.push(Capability {
             name: format!("Start with {}", system::name()).into(),
             ok: true,
@@ -277,17 +305,11 @@ impl App {
                 "An autostart entry in ~/.config/autostart, started with --hidden (tray only).".into()
             },
         });
-        caps.push(Capability { name: "Notifications with buttons".into(), ok: false, note: later.into() });
-        caps.push(Capability {
-            name: "Screen control".into(),
-            ok: false,
-            note: if cfg!(windows) {
-                format!("UI Automation: {}", later.to_lowercase()).into()
-            } else {
-                "Not on Linux yet: the Windows version uses UI Automation; Linux's equivalent (AT-SPI) is a later step."
-                    .into()
-            },
-        });
+        caps.extend(crate::hooks::capabilities().into_iter().map(|(name, ok, note)| Capability {
+            name: name.into(),
+            ok,
+            note: note.into(),
+        }));
         app.ui.global::<Shell>().set_capabilities(ModelRc::new(VecModel::from(caps)));
 
         app.connect(hub);
@@ -312,6 +334,7 @@ impl App {
             term: self.term.clone(),
             term_shown: self.term_shown.clone(),
             busy_frames_started: self.busy_frames_started.clone(),
+            vis: self.vis.clone(),
         };
         HANDLE.with(|h| *h.borrow_mut() = Some(me));
         hub.connect(Arc::new(move |ev: Event| {
@@ -505,7 +528,14 @@ impl App {
             if let Some(ui) = weak.upgrade() {
                 HANDLE.with(|h| {
                     if let Some(app) = h.borrow().as_ref() {
-                        app.refresh_hud(&ui);
+                        if ui.get_hud() {
+                            app.refresh_hud(&ui);
+                        }
+                        #[cfg(windows)]
+                        crate::covered::check();
+                        if app.vis.notice_stall(!ui.global::<Motion>().get_reduce()) {
+                            update_live(&ui, &app.vis);
+                        }
                     }
                 });
             }
@@ -567,12 +597,10 @@ impl App {
             }
         });
         let vis = self.vis.clone();
-        self.ui.window().on_winit_window_event(move |w, ev| {
+        self.ui.window().on_winit_window_event(move |_, ev| {
             if let WindowEvent::Occluded(o) = ev {
                 vis.occluded.set(*o);
-                let live = vis.shown.get() && !vis.occluded.get();
-                // the window handle is the Slint window; its component's globals are reached through it
-                let _ = w;
+                let live = vis.live();
                 LIVE_SETTER.with(|f| {
                     if let Some(set) = f.borrow().as_ref() {
                         set(live);
@@ -581,6 +609,25 @@ impl App {
             }
             EventResult::Propagate
         });
+        // every frame drawn is counted: a second without one tells a hidden Wayland window (`notice_stall`)
+        let (weak, vis) = (self.ui.as_weak(), self.vis.clone());
+        let counted = self.ui.window().set_rendering_notifier(move |state, _| {
+            if matches!(state, slint::RenderingState::AfterRendering) {
+                crate::shots::first_frame_drawn();
+                if vis.frame_drawn() {
+                    let (weak, vis) = (weak.clone(), vis.clone());
+                    // not from inside the drawing itself
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        if let Some(ui) = weak.upgrade() {
+                            update_live(&ui, &vis);
+                        }
+                    });
+                }
+            }
+        });
+        if counted.is_err() {
+            slint::Timer::single_shot(Duration::ZERO, crate::shots::first_frame_drawn);
+        }
         let weak = self.ui.as_weak();
         LIVE_SETTER.with(|f| {
             *f.borrow_mut() = Some(Box::new(move |live| {
@@ -655,19 +702,41 @@ fn set_orb_frames(ui: &AppWindow, frames: Frames, busy: bool) {
     if busy { g.set_busy(model) } else { g.set_calm(model) }
 }
 
-fn show_window(ui: &AppWindow, vis: &Visibility) {
+/// Shows the window in front, ready for keys, with everything on it current.
+fn show_window(ui: &AppWindow, vis: &Rc<Visibility>) {
     let _ = ui.show();
     vis.shown.set(true);
-    update_live(ui, vis);
+    vis.stalled.set(false);
+    vis.drawn_before.set(None);
+    ui.window().set_minimized(false);
     ui.window().with_winit_window(|w| {
-        w.set_minimized(false);
         w.focus_window();
+        #[cfg(windows)]
+        {
+            let (weak, vis) = (ui.as_weak(), vis.clone());
+            crate::covered::watch(w, move |covered| {
+                vis.covered.set(covered);
+                if let Some(ui) = weak.upgrade() {
+                    update_live(&ui, &vis);
+                }
+            });
+        }
     });
+    update_live(ui, vis);
     ui.invoke_focus_keys();
 }
 
+/// [`show_window`] for callers on other threads' behalf (the hotkey, a second start, a notification's click), once
+/// they are on the UI thread.
+fn bring_forward(ui: &AppWindow) {
+    let vis = HANDLE.with(|h| h.borrow().as_ref().map(|a| a.vis.clone()));
+    if let Some(vis) = vis {
+        show_window(ui, &vis);
+    }
+}
+
 fn update_live(ui: &AppWindow, vis: &Visibility) {
-    ui.global::<Motion>().set_live(vis.shown.get() && !vis.occluded.get());
+    ui.global::<Motion>().set_live(vis.live());
 }
 
 /// A short message: in the HUD's heard line, and as the shell's toast text (cleared after a few seconds).
@@ -705,6 +774,7 @@ struct AppHandle {
     term: Rc<VecModel<TermLine>>,
     term_shown: Rc<Cell<usize>>,
     busy_frames_started: Rc<Cell<bool>>,
+    vis: Rc<Visibility>,
 }
 
 /// Sets `Motion.live`.
@@ -882,12 +952,17 @@ fn now_ms() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
 }
 
-/// Runs the app until Quit (tray menu) or, without a tray, until the window closes.
-pub fn run(options: Options, started: Instant) -> Result<(), slint::PlatformError> {
-    let app = App::new(options)?;
-    crate::shots::report_first_frame(&app.ui, started);
-    app.start();
-    slint::run_event_loop_until_quit()
+/// Shows the running app's window, from any thread (a second start of Atlas asks for this).
+pub fn show_from_anywhere(ui: &slint::Weak<AppWindow>, page: Option<String>) {
+    let ui = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = ui.upgrade() {
+            bring_forward(&ui);
+            if let Some(page) = page {
+                ui.global::<Shell>().set_page(page.into());
+            }
+        }
+    });
 }
 
 #[cfg(test)]
@@ -900,6 +975,22 @@ mod tests {
         let long = "word ".repeat(100);
         let s = spoken_line(&long, 20);
         assert!(s.ends_with('…') && s.chars().count() <= 21);
+    }
+
+    #[test]
+    fn a_second_without_frames_stops_the_clock_and_a_frame_starts_it() {
+        let v = Visibility::default();
+        v.shown.set(true);
+        // a renderer that doesn't report its frames never counts as stalled
+        assert!(!v.notice_stall(true) && !v.notice_stall(true));
+        v.frame_drawn();
+        assert!(!v.notice_stall(true));
+        assert!(v.notice_stall(true) && !v.live());
+        assert!(v.frame_drawn() && v.live());
+        // less motion: no frames is normal
+        assert!(!v.notice_stall(false) && !v.notice_stall(false));
+        v.covered.set(true);
+        assert!(!v.live());
     }
 
     #[test]

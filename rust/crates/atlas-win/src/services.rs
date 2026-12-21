@@ -46,6 +46,14 @@ pub enum Event {
     Speaking(bool),
     /// The phone link or the network changed.
     Link,
+    /// Trading changed (the stop switch, an account, a position).
+    Trade,
+    /// Projects changed.
+    Projects,
+    /// The inboxes or their mail changed.
+    Mail,
+    /// A setting changed somewhere other than the screen showing it.
+    Settings,
     /// The Log changed.
     Log,
     /// A line for the terminal that isn't part of the conversation (command output).
