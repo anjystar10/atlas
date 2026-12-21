@@ -1,6 +1,6 @@
 [package]
 name = "atlas-trade"
-description = "Atlas trading: Bybit V5 and ProjectX clients under the shared trade rules (demo and LIVE limits)."
+description = "Atlas trading: Bybit V5 and ProjectX clients under the shared trade rules, in shadow mode (decides, never sends)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,12 @@ publish.workspace = true
 [dependencies]
 atlas-core.workspace = true
 atlas-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "io-util"] }
 
 [lints]
 workspace = true
