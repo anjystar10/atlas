@@ -711,6 +711,25 @@ is the checked size, brackets only after the entry, no cancel of a guarding orde
 only `trade_shadow` and `trade_shadow_stats`: no `Keys`, no `Net`. `tests/no_order_path.rs` now exists. No findings.
 CI on `e80503d` was red on clippy; `e83017d`'s runs were still going at this pass.
 
+Pass 5 (`4b58c31`, `14ed239`): `net.rs` now builds every request with `http::get/post` (bound to the checked URL)
+and sends it through `send_idle`. The phone hook (`RustTrade.kt` plus the hooks in `Trading.kt`) checked for "can't
+change, delay or stop what Kotlin sends": every hook body runs inside `quietly` (catches `Throwable`, counted); the
+record is built after the run and compared on a daemon thread at minimum priority; `heard` is called after the reply
+(or the IOException) and records no headers; the sign-in keeps only `success`, `[token]`/`""` and `errorMessage`;
+`verdict` guards the two doubles that could be NaN. One low.
+
+### P6-R1 (low): `shadowCache()` runs on the money path outside the recorder's guard
+
+- Commit `14ed239`, `Trading.kt:436` (`RustTrade.leg(a, b.shadowCache(), keys = true)`) with `:257`, `:332`. The
+  argument is evaluated in `broker()` before `leg`'s `quietly`. It serialises and re-parses the whole instrument or
+  contract cache on every `broker()` call, including for `trade_quote`, `trade_account` and with the switch off. If it
+  throws, `broker()` throws, and the tool fails because of the shadow. `ConcurrentHashMap.toMap()` is safe, but the
+  `JSONObject` values inside aren't thread-safe if anything ever mutates a cached one while another run copies it.
+  That's unlikely today, but the doc promises "the shadow can't break trading", and this is the one place it could.
+- Fix: pass it lazily, `RustTrade.leg(a, { b.shadowCache() }, keys = true)`, and call the lambda inside `quietly`
+  only when a session is recording.
+- Status: open.
+
 
 ## p7: native desktop app (`rewrite-p7`)
 
@@ -766,6 +785,11 @@ existing user's files stay sealed with the old key and an earlier Atlas still op
 byte for byte before any write, and a write that can't park, can't seal or doesn't read back changes nothing; parked
 copies merge back with the main file winning, and removed accounts/connections stay removed; locked trading keys mean
 no broker, so no order (fails closed); the new files are excluded from backup and device transfer.
+
+Pass 2 (`584bcf0`, `e0acb67`, `a19f3d1`): `NamedBook` no longer caches a read that overlapped a write; on the PC, a
+connection token the user replaces while the old one can't be decrypted is kept in `held` (never used) until it
+decrypts, then dropped, because the user's newer value stands. No new findings. (The desktop tests I ran in pass 1
+were removed with the scratch `node_modules` to free disk; I'll re-run them at `DONE`.)
 
 ### R12-R1 (low): on the PC, editing a vault entry during a DPAPI refusal saves it under a new id
 
