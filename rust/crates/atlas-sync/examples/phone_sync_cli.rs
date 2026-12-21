@@ -54,7 +54,7 @@ impl Host for CliHost {
                         self.store.put_record(&c.kind, &c.id, &v, at, "remote").map_err(|e| e.words())?;
                     }
                     None => {
-                        self.store.delete_record(&c.kind, &c.id, 0).map_err(|e| e.words())?;
+                        self.store.delete_record(&c.kind, &c.id).map_err(|e| e.words())?;
                     }
                 },
                 "chat" => {
@@ -160,7 +160,7 @@ fn run() -> Result<(), String> {
 
     let db = db_path.ok_or("--db is required")?;
     let store = Store::open(&db).map_err(|e| e.words())?;
-    store.kv_set("deviceId", &device).map_err(|e| e.words())?;
+    store.set_legacy_field("deviceId", &json!(device)).map_err(|e| e.words())?;
 
     for (kind, id, raw) in puts {
         let val: Value = serde_json::from_str(&raw).map_err(|e| format!("invalid JSON for --put {kind}:{id}: {e}"))?;
@@ -174,8 +174,7 @@ fn run() -> Result<(), String> {
     }
 
     for (kind, id) in dels {
-        let at = now_override.unwrap_or(0);
-        store.delete_record(&kind, &id, at).map_err(|e| e.words())?;
+        store.delete_record(&kind, &id).map_err(|e| e.words())?;
     }
 
     let host = CliHost { store, now_override };
@@ -213,7 +212,10 @@ fn run() -> Result<(), String> {
     }
 
     if let Some(mp) = mirror_path {
-        let _ = host.store.write_legacy_mirror(&mp).map_err(|e| e.words())?;
+        // the real path: attach the legacy file (it doesn't exist yet, so the store writes it) and flush
+        host.store.set_mirror_delay(None);
+        host.store.attach_legacy(&mp, now_override.unwrap_or(0)).map_err(|e| e.words())?;
+        host.store.flush_mirror().map_err(|e| e.words())?;
     }
 
     if do_dump {

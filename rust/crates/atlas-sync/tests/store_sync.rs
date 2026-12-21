@@ -37,7 +37,7 @@ struct StoreHost {
 impl StoreHost {
     fn open(dir: &std::path::Path, device_id: &str) -> Self {
         let store = Store::open(dir.join("atlas.db")).unwrap();
-        store.kv_set("deviceId", device_id).unwrap();
+        store.set_legacy_field("deviceId", &serde_json::json!(device_id)).unwrap();
         Self { store, device_id: device_id.to_owned(), state_path: dir.join("sync-state.json") }
     }
 
@@ -99,7 +99,7 @@ impl Host for StoreHost {
                         self.store.put_record(&c.kind, &c.id, &v, at, "remote").map_err(|e| e.words())?;
                     }
                     None => {
-                        self.store.delete_record(&c.kind, &c.id, 0).map_err(|e| e.words())?;
+                        self.store.delete_record(&c.kind, &c.id).map_err(|e| e.words())?;
                     }
                 },
                 "profile" => {
@@ -150,7 +150,6 @@ fn store_fingerprint_matches_atlas_rules_fingerprint() {
         json!({"arr": [1, 2.5, -0.0, {"z": false, "y": "x"}]}),
     ];
     for v in &samples {
-        assert_eq!(store::canonical_json(v), rules::canonical(v), "canonical mismatch on {v}");
         assert_eq!(store::fingerprint(v), rules::fingerprint(&rules::canonical(v)), "fp mismatch on {v}");
     }
 }

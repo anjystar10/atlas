@@ -1,21 +1,28 @@
 package com.anjy.atlas
 
-import org.json.JSONArray
+import com.anjy.atlas.rust.AtlasStore
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.security.MessageDigest
 
 /**
- * Parity and integration tests for [RustStore] calling `atlas-core::store` (SQLite WAL + FTS5) and
- * `atlas-sync::crypto` through UniFFI. Verifies zero unexpected fallbacks, Kotlin crypto cross-compatibility,
- * read-only legacy JSON import, FTS5 search, soft deletes, and atomic mirror round-trip.
+ * The Rust core's store and sync crypto seen from the phone (rewrite phase 2), through UniFFI and the host library:
+ *
+ * - the phone opens every payload in tools/rust-crypto-vectors.json (sealed by Rust) and Rust opens the phone's;
+ * - every seed state of the test rig (tools/seed_state.py, every theme with and without the alarm case, and the deep
+ *   rig's odd data) goes through the store's import and comes back, read by [Store]'s own parser, as the same reminders,
+ *   memories, Log and settings in the same order; the file is untouched by the import;
+ * - an edit made the way [Store.save] makes it writes one row, and the mirror the store then writes is read by the
+ *   previous Atlas (the same parser) as exactly the edited state.
+ *
+ * Parts of the first version of this file came from Google Antigravity (commit 4ca38ad); p2 rewrote it for the new
+ * store API (docs/rewrite/phase-2.md).
  */
 class RustStoreTest {
     @Before
@@ -28,121 +35,108 @@ class RustStoreTest {
 
     @After
     fun noUnexpectedFallbacks() {
-        RustStore.forceKotlin = false
-        assertEquals("Unexpected RustStore fallbacks", 0, RustStore.fallbacks.get())
-        assertEquals("Unexpected RustCore fallbacks", 0, RustCore.fallbacks.get())
+        assertEquals("unexpected store fallbacks", 0, RustStore.fallbacks.get())
+        assertEquals("unexpected core fallbacks", 0, RustCore.fallbacks.get())
     }
 
+    private fun repo(): File {
+        var dir: File? = File("").absoluteFile
+        while (dir != null && !File(dir, "tools/seed_state.py").exists()) dir = dir.parentFile
+        return dir!!
+    }
+
+    private fun sha(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+
     @Test
-    fun syncCryptoMatchesKotlinAndCrossDecrypts() {
+    fun syncCryptoMatchesKotlinBothWays() {
         val code = "ATLS-ABCD-EFGH-JKMN-PQRS-TV23"
-        val wrongCode = "ATLS-ABCD-EFGH-JKMN-PQRS-TV24"
         assertEquals(Sync.normalizeKt("atls abcd efgh jkmn pqrs tv23"), Sync.normalize("atls abcd efgh jkmn pqrs tv23"))
         assertEquals(Sync.normalizeKt("invalid"), Sync.normalize("invalid"))
         assertEquals(Sync.ownerKt(code), Sync.owner(code))
-
-        val plain = """{"id":"t1","title":"Ship Phase 2","notes":"Hello 🚀"}"""
-        val fromRust = Sync.encrypt(code, plain)
-        val fromKt = Sync.encryptKt(code, plain)
-        assertEquals(plain, Sync.decryptKt(code, fromRust))
-        assertEquals(plain, Sync.decrypt(code, fromKt))
-        assertEquals(plain, Sync.decrypt(code, fromRust))
-
-        // Expected wrong-code failure throws without counting as a fallback.
-        val bad = runCatching { Sync.decrypt(wrongCode, fromRust) }
-        assertTrue(bad.isFailure)
-        assertEquals(0, RustStore.fallbacks.get())
-        assertEquals(0, RustCore.fallbacks.get())
+        val plain = """{"id":"t1","title":"Ship Phase 2","notes":"Hello 🚀 — “quoted”"}"""
+        assertEquals(plain, Sync.decryptKt(code, Sync.encrypt(code, plain)))
+        assertEquals(plain, Sync.decrypt(code, Sync.encryptKt(code, plain)))
+        // a payload made with another code is the crypto's own answer: it fails, and is not a fallback
+        assertTrue(runCatching { Sync.decrypt("ATLS-ABCD-EFGH-JKMN-PQRS-TV24", Sync.encrypt(code, plain)) }.isFailure)
     }
 
     @Test
-    fun sqliteImportSearchAndMirrorRoundTrip() {
-        val dir = Files.createTempDirectory("atlas-rust-store-test").toFile()
-        try {
-            val dbPath = File(dir, "atlas.db").absolutePath
-            val legacyFile = File(dir, "atlas-state.json")
-            val mirrorFile = File(dir, "atlas-mirror.json")
-            val legacyJson = JSONObject()
-                .put("schema", 1)
-                .put("deviceId", "phone-test")
-                .put("settings", JSONObject().put("name", "Anjy").put("tone", "firm").put("futureOpt", 42))
-                .put(
-                    "tasks",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("id", "t1")
-                            .put("title", "Read 20 pages")
-                            .put("notes", "Sourdough fermentation guide")
-                            .put("updatedAt", 1000L),
-                    ),
-                )
-                .put(
-                    "memories",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("id", "m1")
-                            .put("text", "Chess rating target 1500")
-                            .put("createdAt", 900L),
-                    ),
-                )
-                .put(
-                    "log",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("id", "l1")
-                            .put("at", 950L)
-                            .put("title", "Check-in")
-                            .put("detail", "Finished chapter 1"),
-                    ),
-                )
-                .toString()
-            legacyFile.writeText(legacyJson, Charsets.UTF_8)
-
-            // First import reads legacy file read-only and verifies counts/fingerprints.
-            val summary = RustStore.importLegacyJson(dbPath, legacyFile.absolutePath, 2000L)
-            assertFalse(summary.alreadyImported)
-            assertEquals(4UL, summary.total)
-            assertTrue(summary.fingerprint.length == 40)
-            assertEquals(legacyJson, legacyFile.readText(Charsets.UTF_8))
-
-            // Second import is a no-op.
-            val second = RustStore.importLegacyJson(dbPath, legacyFile.absolutePath, 3000L)
-            assertTrue(second.alreadyImported)
-            assertEquals(summary.fingerprint, second.fingerprint)
-
-            // FTS5 search hits imported task and memory.
-            val hits = RustStore.search(dbPath, "sourdough", null, 10)
-            assertEquals(1, hits.size)
-            assertEquals("task", hits[0].kind)
-            assertEquals("t1", hits[0].id)
-
-            // Upsert a new task, verify read/list/search.
-            val t2 = JSONObject()
-                .put("id", "t2")
-                .put("title", "Buy espresso beans")
-                .put("notes", "Ethiopian roast")
-                .put("updatedAt", 2500L)
-            RustStore.putRecord(dbPath, "task", "t2", t2, 2500L, "phone-test")
-            assertEquals("Buy espresso beans", RustStore.getRecord(dbPath, "task", "t2")?.getString("title"))
-            assertEquals(2, RustStore.listRecords(dbPath, "task").length())
-            assertEquals("t2", RustStore.search(dbPath, "espresso", "task", 5).first().id)
-
-            // Soft delete removes from active reads and FTS.
-            RustStore.deleteRecord(dbPath, "task", "t1", 2600L)
-            assertNull(RustStore.getRecord(dbPath, "task", "t1"))
-            assertTrue(RustStore.search(dbPath, "sourdough", null, 10).isEmpty())
-
-            // Atomic mirror exports the updated state and preserves unknown settings fields.
-            val bytes = RustStore.writeLegacyMirror(dbPath, mirrorFile.absolutePath)
-            assertTrue(bytes > 0L)
-            val mirrored = JSONObject(mirrorFile.readText(Charsets.UTF_8))
-            assertEquals(42, mirrored.getJSONObject("settings").getInt("futureOpt"))
-            assertEquals(1, mirrored.getJSONArray("tasks").length())
-            assertEquals("t2", mirrored.getJSONArray("tasks").getJSONObject(0).getString("id"))
-            assertEquals(1, mirrored.getJSONArray("memories").length())
-            assertEquals(1, mirrored.getJSONArray("log").length())
-        } finally {
-            dir.deleteRecursively()
+    fun thePhoneOpensWhatRustSealed() {
+        val fx = JSONObject(File(repo(), "tools/rust-crypto-vectors.json").readText())
+        val code = fx.getString("code")
+        assertEquals(fx.getString("owner"), Sync.ownerKt(code))
+        val cases = fx.getJSONArray("cases")
+        assertTrue(cases.length() >= 5)
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i)
+            assertEquals(c.getString("plain"), Sync.decryptKt(code, c.getString("payload")))
         }
+    }
+
+    /** Every seed state of the test rig, as files: (name, atlas-state.json). */
+    private fun seeds(out: File): List<Pair<String, File>> {
+        out.mkdirs()
+        val list = mutableListOf<Pair<String, File>>()
+        for (t in listOf("dark", "midnight", "graphite", "forest", "indigo")) for (theme in listOf(t, "$t-alarm")) {
+            val f = File(out, "$theme.json")
+            val p = ProcessBuilder("python3", File(repo(), "tools/seed_state.py").path, "1797000000000", theme, f.path).inheritIO().start()
+            assertEquals("seed_state.py $theme", 0, p.waitFor())
+            list.add("seed_state $theme" to f)
+        }
+        val deep = File(out, "deep")
+        val p = ProcessBuilder("python3", File(repo(), "tools/deep/seed.py").path, "1797000000000", deep.path).inheritIO().start()
+        assertEquals(0, p.waitFor())
+        list.add("deep rig" to File(deep, "atlas-state.json"))
+        return list
+    }
+
+    @Test
+    fun everySeedStateComesBackTheSameThroughStoresOwnParser() {
+        val tmp = Files.createTempDirectory("atlas-rust-store").toFile()
+        try {
+            val seeds = seeds(File(tmp, "seeds"))
+            assertEquals(11, seeds.size)
+            for ((name, src) in seeds) {
+                val dir = File(tmp, name.replace(' ', '-')).apply { mkdirs() }
+                val file = File(dir, "atlas-state.json"); src.copyTo(file)
+                val before = sha(file)
+                val original = JSONObject(file.readText())
+                val store = AtlasStore.open(File(dir, "atlas.db").path, file.path)
+                val a = store.attach(1L)
+                assertEquals(name, "imported", a.action)
+                assertEquals("$name: the file is untouched", before, sha(file))
+
+                // what the previous Atlas would read from the file, and what the phone now reads from the store
+                val fromFile = Store.toJson(Store.fromJson(original)).toString()
+                val fromStore = Store.toJson(Store.fromJson(JSONObject(store.loadState()))).toString()
+                assertEquals("$name: same reminders, memories, Log and settings, in the same order", fromFile, fromStore)
+                assertEquals(name, "current", store.attach(2L).action)
+
+                // an edit, made as Store.save makes it: the whole state in, one row written, the mirror is that state
+                val state = Store.fromJson(JSONObject(store.loadState()))
+                state.tasks.first().title += " (edited)"
+                val saved = Store.toJson(state)
+                val rep = store.saveState(saved.toString())
+                assertTrue("$name: ${rep.rowsWritten} rows for one edit", rep.rowsWritten in 1uL..2uL)
+                assertTrue(name, store.flushMirror().startsWith("written:"))
+                assertEquals("$name: the mirror", Store.toJson(Store.fromJson(JSONObject(file.readText()))).toString(), saved.toString())
+            }
+        } finally { tmp.deleteRecursively() }
+    }
+
+    @Test
+    fun searchFindsMemoriesAndFollowsEdits() {
+        val tmp = Files.createTempDirectory("atlas-rust-search").toFile()
+        try {
+            val file = File(tmp, "atlas-state.json")
+            file.writeText("""{"schema":1,"deviceId":"d","settings":{"name":"A"},"tasks":[{"id":"t1","title":"Bake sourdough"}],"log":[],"memories":[{"id":"m1","text":"I like café au lait","createdAt":1}]}""")
+            val store = AtlasStore.open(File(tmp, "atlas.db").path, file.path)
+            store.attach(1L)
+            assertEquals("m1", store.search("cafe", null, 5u).first().id)
+            assertEquals("t1", store.search("sourd", "task", 5u).first().id)
+            assertTrue(store.search("\" AND NEAR( *", null, 5u).isEmpty())
+            assertTrue(store.deleteRecord("task", "t1"))
+            assertTrue(store.search("sourdough", null, 5u).isEmpty())
+        } finally { tmp.deleteRecursively() }
     }
 }

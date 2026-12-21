@@ -19,55 +19,106 @@ What every service crate (sync, brain, trade, the desktop app) stands on, so the
 | `log` | `tracing` events → one line → scrubbed → a `Sink` (Kotlin's logcat callback on the phone, a file on the PC, `MemorySink` in tests); `init` caches first result in `OnceLock<bool>` | the only place events become text, so there's one place to get it right |
 | `events` | `Event { topic, subject, body }` on a broadcast `Bus` (256 deep; a slow subscriber is told it lagged and re-reads the store); shared topic names | screens update when the core changes something, without polling |
 
-### 2. The SQLite store (`atlas-core::store`, ARCHITECTURE §2.3)
+### 2. The store (`atlas-core::store`, ARCHITECTURE §2.3)
 
-- **WAL + FTS5 via bundled `rusqlite 0.34.0`** (`libsqlite3-sys 0.32.0`, cross-compiles with NDK clang):
-  - `PRAGMA journal_mode = WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `busy_timeout = 5000`.
-  - Numbered schema migration v1 in a transaction (`meta`, `records`, `idx_records_kind_updated`, `outbox`, `chat_messages`, `kv`, `fts_records` FTS5).
-- **Secrets refused from SQLite:** `is_secret_key` matches `Secrets.isSecret` (`sync_code`, `gemini_key`, `keyshare_meta`, `keyshare_inbox`, `keys_*`, `key_*`) plus `vault_*`, `broker_*`, and `oauth_*`. `Store::kv_set` rejects them with `Kind::PermissionDenied`.
-- **Canonical SHA-1 fingerprints:** `canonical_json` + `fingerprint` match `atlas_rules::sync::canonical` / `fingerprint` byte-for-byte (UTF-16 key ordering, JS number formatting, lowercase hex SHA-1).
-- **Verified read-only legacy JSON import:** `import_legacy_atlas_state` opens `atlas-state.json` strictly read-only, imports everything inside one transaction preserving all unknown fields, re-reads every row per kind and verifies exact counts + SHA-1 fingerprints before commit (rolls back on any mismatch). Unreadable/corrupt legacy files are copied aside as `atlas-state.unreadable-<now_ms>.json` without modifying the original.
-- **One-release atomic JSON mirror:** `write_legacy_mirror` writes `atlas-state.json` via `.tmp` + `sync_all()` + `rename`, plus `MirrorDebouncer` to coalesce bursts of edits.
-- **Sanitized FTS5 search:** `search(query, kind, limit)` quotes/escapes user tokens so arbitrary punctuation or FTS operators (`OR`, `NOT`, `NEAR`, quotes) never trigger SQL errors.
+SQLite (bundled `rusqlite`, WAL, `synchronous=NORMAL`, FTS5), one row per record. The design, in the module docs of
+`rust/crates/atlas-core/src/store.rs`:
 
-### 3. Sync, Device Link, and two-device interop (`atlas-sync`)
+- **Rows:** `records(n, kind, id, body, fp, pos, updated_at, device, search)`; `pos` keeps the file's order (the brain
+  reads `memories.takeLast(25)`, so order is data); a record without an id, with a duplicate id, or that isn't an
+  object keeps its own row under a made-up key (`~<index>`), so nothing collapses. `fts` is an FTS5 external-content
+  index over `search` (text stored once), kept current by triggers; `kv` refuses secret names; `meta` holds the
+  import's facts, the mirror's hash and the legacy document's other top-level fields in order.
+- **Import (`attach_legacy`)**: reads `atlas-state.json` read-only, writes it in one transaction, rebuilds the
+  document from the rows inside the same transaction and compares per kind (count and every record's fingerprint,
+  in order), the whole document's fingerprint and the parsed values; any difference rolls back. The fingerprint is
+  sync's own (`atlas_rules::sync`), not a copy.
+- **Whoever wrote the file last wins:** the store remembers the hash of the bytes it last mirrored. A file with
+  another hash was written by someone else (the previous Atlas after a rollback, the Kotlin fallback): it is imported
+  again, and the mirror never writes over it. An unreadable file is copied aside (`atlas-state.unreadable-<ms>.json`).
+- **Saves write only what changed** (`save_legacy_state`): an edit, an append, a delete or an insert at the front is
+  one row; the mirror follows 2 s later (one write per burst of edits) and at once when Atlas leaves the screen.
+- **Phone:** `Store.load` / `Store.save` go through `RustStore.kt` (switch `rust_store`, default on). One path per
+  process: if the core can't load the state, that process uses the Kotlin file path throughout (counted in
+  `RustStore.fallbacks`), so a state read from the file is never saved over a store that was ahead of it.
 
-- Already on branch from `590b7ea`: `crypto.rs` (AES-256-GCM, link-code normalization, owner hash), `cloud.rs` (`Cloud` trait, `HttpCloud`, `Pretend`), `engine.rs` (`run_once`, `sync-state.json` v3 compatible with Kotlin), `link.rs` (Device Link relay), `tools/rust-crypto-vectors.json`, and `desktop/test/rustvectors.test.mjs`.
-- Added `tests/store_sync.rs`: proves `atlas_core::store::fingerprint` matches `atlas_rules::sync::fingerprint` and proves two `Store`-backed devices sync and mirror cleanly through `Pretend`.
-- Added `examples/phone_sync_cli.rs` + `desktop/test/two-device-sync.test.mjs`: drives the **real 0.12 PC JavaScript** (`desktop/renderer/store.js` + `desktop/renderer/sync.js`) against the **real Rust SQLite phone core** (`atlas-core::store::Store` + `atlas-sync::engine::run_once` + `HttpCloud`) over a local HTTP RPC stand-in implementing `sync_time`, `sync_pull`, `sync_push2`, `sync_claim` (including **AT-08** disconnected edits on both sides, conflicting edits with newest-edit-wins, deletions, and legacy JSON mirror verification).
-- Wired `phone_sync_cli` + `desktop/test/rustvectors.test.mjs` + `desktop/test/two-device-sync.test.mjs` into the `parity` job in `.github/workflows/rust.yml`.
+### 3. Sync and Device Link (`atlas-sync`)
 
-### 4. UniFFI Phase 2 exports and Kotlin bridge
+- `crypto.rs`: AES-256-GCM (ring), link-code key and owner hash, normalization; vectors both ways
+  (`tools/sync-fixtures.json`, `tools/link-fixtures.json`, `tools/rust-crypto-vectors.json` opened by the PC's
+  `sync.js` and by the phone's `Sync.decryptKt`).
+- `engine.rs`: `Sync.runOnce` ported line by line; the same `sync-state.json` (v3), so Kotlin and Rust can take over
+  from each other at any sync.
+- `cloud.rs`: `HttpCloud` (progress timeouts: 30 s idle per read for sync, 9 s for link, upload allowance by size;
+  P2-R6) and `Pretend` (the database functions' rules, in memory).
+- `link.rs`: the Device Link relay client (beat, pull with dedupe, send, frames).
+- The phone's `Sync.encrypt/decrypt/owner/normalize` run in Rust with the Kotlin copies as counted fallbacks.
 
-- `rust/crates/atlas-ffi/src/p2.rs` (`mod p2; pub use p2::*;` in `lib.rs`): path-cached `Arc<Store>` pool, `StoreError { Failed { why } }` (avoids Kotlin `Throwable.message` clash), `StoreImportSummary`, `StoreSearchHit`, `store_*` CRUD/FTS5/import/export/mirror exports, and `sync_*` code/owner/AES-GCM crypto exports.
-- `app/src/main/java/com/anjy/atlas/RustStore.kt`: fallback switch (`forceKotlin`), counted `fallbacks`, non-`inline` `run` helper (propagates expected `StoreException.Failed` without incrementing fallbacks).
-- `app/src/main/java/com/anjy/atlas/Sync.kt`: routes `normalize`, `owner`, `encrypt`, and `decrypt` through `RustStore`, keeping `*Kt` fallbacks.
-- `app/src/test/java/com/anjy/atlas/RustStoreTest.kt`: verifies zero unexpected fallbacks, Kotlin/Rust cross-decryption, wrong-code refusal without fallback inflation, read-only legacy import, idempotency, FTS5 search, soft delete, and atomic mirror round-trip.
+### 4. The HTTP policy (P3-R1, P2-R11)
+
+`atlas_core::http::{request, post, get}` return a request bound to a URL checked against the phone's
+`network_security_config.xml`: HTTPS anywhere, plain HTTP only to `127.0.0.1`. `http::client()` is HTTPS-only.
+Redirects stay within the same origin or fail, so a key header never reaches another host or plain HTTP.
+
+### Where parts came from
+
+Commits `70d4301` and `4ca38ad` (2026-12-21, before the swarm board existed) were made by Google Antigravity on
+King Anjy's instructions. Reviewed by p2 at the p2 bar:
+
+| Part | Kept / changed |
+|---|---|
+| `70d4301`: idle-timeout helpers, abort-on-drop `rt::run` + `run_to_completion`, single verifier, `log::init` result (P2-R1..R5) | kept |
+| `4ca38ad`: FFI crypto exports and `Sync.kt` routing through `RustStore` | kept (moved into the new `RustStore.kt`) |
+| `4ca38ad`: `examples/phone_sync_cli.rs`, `desktop/test/two-device-sync.test.mjs`, `tests/store_sync.rs` | kept, ported to the new store API; the two-device test now also checks that both devices end with identical memories and tasks |
+| `4ca38ad`: `store.rs` (import, mirror) | **replaced**: it lost data. Shown by scratch tests on `4ca38ad`: two tasks with one id imported as one and still "verified" (P2-R8); after a rollback to 0.12 and back, its mirror wrote the old store over the newer file; the mirror listed memories by id, not in order (P2-R7) |
+| `4ca38ad`: `RustStore.kt`, `RustStoreTest.kt`, `p2.rs` | rewritten for the new store (`AtlasStore` object, `Store.kt` integration, seed-state parity through `Store`'s own parser) |
 
 ## Proof
 
-- `cargo test -p atlas-core`: **25/25 passed** (foundation + WAL mode & idempotent migrations, secret-key refusal in `kv`, corrupt legacy JSON copied aside untouched, verified import & atomic mirror round-trip on dark and hud-alarm seed shapes preserving unknown fields, FTS5 search + operator sanitization + delete cleanup, chat ordering, debouncer coalescing, 10k FTS5 & WAL byte measurement).
-- `cargo test -p atlas-sync`: **19/19 passed** (5 unit, 9 `engine` including AT-08, 2 `store_sync`, 3 `vectors`).
-- `node --no-warnings --test desktop/test/rustvectors.test.mjs desktop/test/two-device-sync.test.mjs`: **4/4 passed** (762 ms) — crypto vectors both ways + initial bidirectional sync + AT-08 disconnected edits convergence & mirror verification.
-- `app/src/test/java/com/anjy/atlas/RustStoreTest.kt` runs in CI `Compile check`.
+- `cargo test -p atlas-core`: 37 unit tests (foundation; store: WAL, migrations, a newer schema refused, secrets
+  refused, the file untouched byte for byte, duplicate/missing/odd ids kept, file order kept, value-level
+  verification, one row per edit, positions under 200 inserts at one spot, mirror never overwrites someone else's
+  file, rollback-then-forward, unreadable file copied aside, missing file rewritten, automatic mirror, search; http:
+  HTTPS-only, the loopback exception, refused redirects) and `tests/seeds.rs`: **11 seed states**
+  (`tools/seed_state.py` × 5 themes × alarm/no alarm, and the deep rig's odd data) import with the file untouched and
+  every record's fingerprint, in order, identical; an edit then writes one row and the mirror is exactly the edited
+  state; the deep rig's chat is searchable in every script.
+- `cargo test -p atlas-sync`: engine (9, incl. AT-08 offline edits on both sides), transport (4, incl. a 33 s answer
+  that keeps moving), store_sync (2), vectors (3), crypto properties (5).
+- `node --test desktop/test/rustvectors.test.mjs desktop/test/two-device-sync.test.mjs` (in `rust.yml`): the PC's real
+  `sync.js` opens Rust's payloads; the 0.12 PC JS and the Rust SQLite phone core sync through an HTTP stand-in of the
+  RPCs, AT-08 included, and end identical.
+- `RustStoreTest.kt` (JVM, through UniFFI): crypto parity both ways, Rust vectors opened by `Sync.decryptKt`, all 11
+  seed states read back by `Store.fromJson` as the same lists in the same order, one row per edit, mirror = state.
 
 ## Measurements
 
-- **FTS5 search over 10,000 records** (Windows dev build, `store::tests::measure_fts_10k_and_wal_vs_json_bytes`): **`544 µs` (0.54 ms)**.
-- **Bytes written per single-field edit** (same 10,000-record database):
-  - SQLite WAL delta: **`41,232` bytes (~40 KB)**
-  - Full legacy JSON rewrite (`atlas-state.json`): **`850,088` bytes (~830 KB)**
-  - **20.6× smaller write** per single-field edit.
-- On-device emulator FTS5 measurement and APK size delta to be recorded from Android CI / emulator run.
+- Bytes written per one-field edit, 10,001 records (Linux, debug): the legacy file rewrite is **943,137 bytes**; the
+  store writes **41,232 bytes** of WAL (pages of the row, its index entries and the FTS update). The JSON mirror still
+  rewrites the file during the transition (at most once per 2 s burst of edits); it goes at the cutover.
+- FTS5 over 10,001 records (Linux, debug): a rare two-word query **0.08 ms**, a common word (20 hits) **2.5 ms**.
+  Emulator numbers: to come from `rewrite-p2.yml`.
+- APK size growth: to come (`rewrite-apk.yml` against `m1-secrets`).
 
 ## Decisions (dated)
 
-- **2026-12-13: Android trusts the OS's CA files, not `rustls-platform-verifier`.** Reading `/apex/com.android.conscrypt/cacerts` (Android 14+) or `/system/etc/security/cacerts` (Android 13) gives the same roots the phone's own apps trust without JNI/Context glue. Desktops keep the platform verifier.
-- **2026-12-13: keep `ring` although rustls 0.23.48 deprecated its provider.** Builds with NDK clang alone; switching to `aws-lc-rs` is one function and one Cargo feature later.
-- **2026-12-13: event topics are strings with shared constants, not one closed enum.**
-- **2026-12-21: Review findings `P2-R1..R5` fixed in `atlas-core`.** Added per-read idle HTTP helpers, documented `check()` for provider 4xx handling, moved `rustls-platform-verifier = "0.7"` to non-Android targets only (removing the duplicate 0.6 copy), made `rt::run` abort-on-drop with `rt::run_to_completion`, and cached `log::init`'s first result in `OnceLock<bool>`.
-- **2026-12-21: Bundled `rusqlite 0.34.0` (`libsqlite3-sys 0.32.0`) chosen for `atlas-core::store`.** Verified compiling cleanly on Windows GNU and cross-compiling cleanly for Android; `canonical_json` + `fingerprint` live inside `atlas-core` so `atlas-core` keeps zero dependencies on other Atlas crates while matching `atlas_rules::sync` byte-for-byte.
-- **2026-12-21: Expected `StoreException.Failed` errors propagate directly from `RustStore.run`.** Wrong decryption keys and corrupt legacy imports are domain errors, not native-bridge failures, so they never trigger Kotlin fallback or pollute fallback counters.
+- **2026-12-13: Android trusts the OS's CA files, not `rustls-platform-verifier`** (it needs JNI + a Context before
+  first use and panics without them; the core is loaded through JNA).
+- **2026-12-13: keep `ring` although rustls 0.23.48 deprecated its provider** (NDK clang only; aws-lc-rs later is one
+  function and one feature).
+- **2026-12-13: event topics are strings with shared constants**, so each phase adds its own.
+- **2026-12-14: a refused push (the cloud had a newer edit) is re-stamped at the next sync and wins**, exactly as 0.12
+  does on both devices (kept for compatibility; reported as a 0.12 quirk: the comment says "theirs comes in next").
+- **2026-12-21: `atlas-core` depends on `atlas-rules`** for the fingerprint (one implementation, D1; `atlas-rules`
+  depends on nothing, so no cycle). Replaces `4ca38ad`'s copy (P2-R9).
+- **2026-12-21: the legacy file is authoritative whenever the store didn't write it** (hash of the last mirror), rather
+  than "imported once, store forever": rollback and the Kotlin fallback can never be overwritten.
+- **2026-12-21: one state path per process on the phone** (decided at the first load), and the first load waits for
+  the core library: the store may hold edits the file doesn't have yet (the last 2 s before the previous process
+  ended), so reading the file instead would lose them.
+- **2026-12-21: HTTP progress timeouts, not totals** (P2-R6): idle per read as 0.12's `readTimeout`; reqwest can't
+  time an upload per chunk without streaming, so the wait for headers grows by size at 8 KB/s.
+- **2026-12-21: requests are built only through `http::request/post/get`** with the URL checked (P3-R1, P2-R11).
 
 ## New concepts (for CONCEPTS.md)
 
@@ -79,11 +130,16 @@ What every service crate (sync, brain, trade, the desktop app) stands on, so the
 
 ## Changelog notes
 
-- (user) Sync link-code and payload encryption now run through the shared Rust core with Kotlin fallback; on-device SQLite WAL + FTS5 store, verified legacy import, and atomic JSON mirror are ready and proven against the 0.12 PC JS sync engine.
+- (user) Your reminders, memories and Log now live in a fast on-phone database: an edit writes only what changed, and searching thousands of memories and chats is instant. Your old file stays current underneath, so going back to the previous Atlas loses nothing.
 - (abilities) none yet (behaviour-preserving Phase 2 foundation).
 
 ## Not done / Next
 
-1. Record Android `libatlas_ffi.so` release sizes from CI `Rust core` after pushing this checkpoint.
-2. Wire `Store.kt` callers (beyond `Sync.kt` crypto) to `RustStore` behind a feature switch when ready for live cutover.
-3. Verify CI green (`Rust core` + `Compile check`) and push `DONE` for Phase 2 once reviewed.
+1. CI green on `245a257`+ (Rust core: seeds on Windows; Compile check: `RustStoreTest`).
+2. Sync engine on the phone: UniFFI export of `atlas_sync::engine::run_once` with a Kotlin `Host` callback
+   (`RustSync.kt`: records from `Store`/`Conversation`/registered kinds, apply through the same code `Sync.apply`
+   uses), switch + counted fallback to `Sync.runOnce`'s Kotlin body; `Link.kt` relay calls through `LinkClient`.
+3. `.github/workflows/rewrite-p2.yml`: the measurement test on the x86_64 emulator (FTS over 10k, bytes per change);
+   dispatch `rewrite-apk.yml` with base `968676b` for the APK size; dispatch `deep.yml` on this branch (seeded odd
+   data through the integrated store).
+4. phase-2.md: final numbers, changelog notes; then `DONE`.
