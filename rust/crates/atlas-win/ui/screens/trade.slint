@@ -1,0 +1,400 @@
+// The Trade screen (Me → Trading): your trading accounts, their limits, pre-approved LIVE trades and the stop switch,
+// as desktop/renderer/trade.js draws them in today's PC app. It shows and collects; the trading core decides
+// (src/screens/trade/desk.rs says how). Everything it shows comes from TradeData, which src/screens/trade.rs fills.
+
+import { Theme } from "../shell/theme.slint";
+import { Btn, Field } from "../shell/widgets.slint";
+import { Page, PageHead } from "../shell/kit.slint";
+import { Shell } from "../shell/globals.slint";
+import { Card, Line, Serif, Tag, Hairline, Sheet, SecretField, FieldLabel, ChoiceChip, Check, BackBtn, SectionLabel } from "bots_kit.slint";
+
+// One account, already in words (src/screens/trade/model.rs AccountRow).
+export struct TradeAccount {
+    id: string,
+    name: string,
+    live: bool,
+    broker-line: string,
+    limits-line: string,
+    can-preapprove: bool,
+}
+
+// A prop firm account to pick, after Check.
+export struct TradeRemote {
+    id: string,
+    label: string,
+}
+
+export global TradeData {
+    // ---- the page
+    in property <string> heading: "No accounts yet";
+    in property <bool> killed;
+    in property <[TradeAccount]> accounts;
+    in property <bool> can-stop;
+    // ---- the sheet over it: "", account, limits, standing, stop, confirm
+    in property <string> sheet;
+    in property <string> title;
+    in property <string> status;
+    in property <string> status-tone: "muted";
+    in property <bool> editing;
+    in property <bool> futures;
+    in property <bool> show-derivatives;
+    in property <[TradeRemote]> remotes;
+    in property <string> per-order-label;
+    in property <string> standing-note;
+    in property <string> secondary: "Cancel";
+    in property <string> confirm-message;
+    in property <string> confirm-detail;
+    in property <string> confirm-yes;
+    // ---- what you type (Rust fills them when a sheet opens and reads them on Check / Save; the secret ones are
+    // emptied as soon as they've been handed over)
+    in-out property <string> f-broker: "bybit";
+    in-out property <string> f-mode: "paper";
+    in-out property <string> f-name;
+    in-out property <string> f-base;
+    in-out property <string> f-remote;
+    in-out property <string> f-key;
+    in-out property <string> f-secret;
+    in-out property <string> f-user;
+    in-out property <string> f-api-key;
+    in-out property <string> f-per-order;
+    in-out property <string> f-daily-loss;
+    in-out property <string> f-per-day;
+    in-out property <string> f-open;
+    in-out property <string> f-symbols;
+    in-out property <string> f-start;
+    in-out property <string> f-end;
+    in-out property <bool> f-derivatives;
+    in-out property <string> f-days;
+    // ---- what you did
+    callback connect();
+    callback edit(string);
+    callback limits(string);
+    callback preapprove(string);
+    callback stop();
+    callback resume();
+    callback check();
+    callback yes();
+    callback no();
+    callback dismiss();
+}
+
+// A labelled field of a sheet.
+component Labelled inherits VerticalLayout {
+    in property <string> label;
+    spacing: 6px;
+    FieldLabel { text: root.label; }
+    @children
+}
+
+// One account in the list (.list > .item, display block in trade.js).
+component AccountItem inherits HorizontalLayout {
+    in property <TradeAccount> a;
+    padding-top: 13px;
+    padding-bottom: 13px;
+    spacing: 8px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 3px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Serif {
+                text: a.name;
+                wrap: no-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Tag {
+                y: (parent.height - self.height) / 2;
+                text: a.live ? "LIVE" : "PAPER";
+                tone: a.live ? "bad" : "ok";
+            }
+        }
+        Line { text: a.broker-line; }
+        Line { text: a.limits-line; }
+    }
+    if a.can-preapprove: Btn {
+        y: 13px;
+        text: "Pre-Approve";
+        clicked => { TradeData.preapprove(a.id); }
+    }
+    Btn {
+        y: 13px;
+        text: "Limits";
+        clicked => { TradeData.limits(a.id); }
+    }
+    Btn {
+        y: 13px;
+        text: "Edit";
+        clicked => { TradeData.edit(a.id); }
+    }
+}
+
+export component TradeScreen inherits Rectangle {
+    Page {
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+            BackBtn {
+                text: "‹ Me";
+                clicked => { Shell.navigate("me"); }
+            }
+        }
+        PageHead {
+            title: "Trading";
+            sub: "Your trading accounts, their limits and the stop switch.";
+        }
+        SectionLabel { text: "Trading"; }
+        Card {
+            gap: 0px;
+            Serif {
+                text: TradeData.heading;
+                size: Theme.t-heading;
+            }
+            Line {
+                text: "Atlas can trade for you through Bybit (spot crypto) or a prop firm on ProjectX (TopstepX and others: futures). Practice (PAPER) accounts go straight through; every LIVE order shows you exactly what it is and its worst case and waits for your tap, unless you confirmed a plan. Your limits are checked in code before anything is sent. Keys stay on this PC, encrypted; they don't sync. Trading can lose money.";
+                small: false;
+                // margin: 4px 0 12px
+                height: self.preferred-height + 16px;
+                vertical-alignment: center;
+            }
+            for a[i] in TradeData.accounts: VerticalLayout {
+                if i > 0: Hairline { }
+                AccountItem { a: a; }
+            }
+            HorizontalLayout {
+                padding-top: 12px;
+                spacing: 8px;
+                alignment: start;
+                Btn {
+                    text: "Connect an Account";
+                    primary: true;
+                    clicked => { TradeData.connect(); }
+                }
+                if TradeData.killed: Btn {
+                    text: "Turn Trading Back On";
+                    clicked => { TradeData.resume(); }
+                }
+                if TradeData.can-stop: Btn {
+                    text: "Stop All Trading";
+                    danger: true;
+                    clicked => { TradeData.stop(); }
+                }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    if TradeData.sheet != "": Sheet {
+        title: TradeData.title;
+        body: TradeData.sheet == "stop" ? "Open orders are cancelled and no new orders go out, on every account, until you turn trading back on here. Open positions stay as they are." : "";
+        primary: TradeData.sheet == "stop" ? "Stop Trading" : TradeData.sheet == "standing" ? "Pre-Approve…" : TradeData.sheet == "confirm" ? TradeData.confirm-yes : "Save";
+        danger: TradeData.sheet == "stop";
+        secondary: TradeData.secondary;
+        status: TradeData.status;
+        status-tone: TradeData.status-tone;
+        yes => { TradeData.yes(); }
+        no => { TradeData.no(); }
+        dismiss => { TradeData.dismiss(); }
+
+        // ---- connect or edit an account
+        if TradeData.sheet == "account": VerticalLayout {
+            spacing: 12px;
+            Labelled {
+                label: "Broker";
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    ChoiceChip {
+                        text: "Bybit (spot crypto)";
+                        on: TradeData.f-broker == "bybit";
+                        opacity: TradeData.editing && !self.on ? 0.4 : 1;
+                        clicked => { if (!TradeData.editing) { TradeData.f-broker = "bybit"; } }
+                    }
+                    ChoiceChip {
+                        text: "Prop firm on ProjectX";
+                        on: TradeData.f-broker == "projectx";
+                        opacity: TradeData.editing && !self.on ? 0.4 : 1;
+                        clicked => { if (!TradeData.editing) { TradeData.f-broker = "projectx"; } }
+                    }
+                }
+            }
+            Labelled {
+                label: "Name";
+                Field {
+                    text <=> TradeData.f-name;
+                    placeholder: "e.g. Bybit demo";
+                }
+            }
+            Labelled {
+                label: "Mode";
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    ChoiceChip {
+                        text: "PAPER: practice";
+                        on: TradeData.f-mode == "paper";
+                        clicked => { TradeData.f-mode = "paper"; }
+                    }
+                    ChoiceChip {
+                        text: "LIVE: real money";
+                        on: TradeData.f-mode == "live";
+                        clicked => { TradeData.f-mode = "live"; }
+                    }
+                }
+                Line {
+                    text: TradeData.f-mode == "live" ? "Real money (or an evaluation you'd lose by breaking its rules). Atlas asks you before it becomes LIVE." : "Practice, no real money (Bybit Demo Trading, or a ProjectX practice account).";
+                }
+            }
+            if TradeData.f-broker == "bybit": VerticalLayout {
+                spacing: 12px;
+                Labelled {
+                    label: "API key";
+                    SecretField {
+                        text <=> TradeData.f-key;
+                        placeholder: TradeData.editing ? "(unchanged)" : "";
+                    }
+                }
+                Labelled {
+                    label: "API secret";
+                    SecretField {
+                        text <=> TradeData.f-secret;
+                        placeholder: TradeData.editing ? "(unchanged)" : "";
+                    }
+                }
+                Line { text: "Make the key on Bybit (for PAPER: switch to Demo Trading first, then API). Give it Trade permission only for Spot, no withdrawals, and a read-only key is fine to start."; }
+            }
+            if TradeData.f-broker == "projectx": VerticalLayout {
+                spacing: 12px;
+                Labelled {
+                    label: "Firm's API address";
+                    Field { text <=> TradeData.f-base; }
+                }
+                Labelled {
+                    label: "Platform username (not the email)";
+                    SecretField {
+                        text <=> TradeData.f-user;
+                        mono: false;
+                        placeholder: TradeData.editing ? "(unchanged)" : "";
+                    }
+                }
+                Labelled {
+                    label: "API key";
+                    SecretField {
+                        text <=> TradeData.f-api-key;
+                        placeholder: TradeData.editing ? "(unchanged)" : "";
+                    }
+                }
+                Labelled {
+                    label: "Account";
+                    if TradeData.remotes.length == 0: Line { text: "Tap Check to load your accounts."; }
+                    for r in TradeData.remotes: HorizontalLayout {
+                        alignment: start;
+                        ChoiceChip {
+                            text: r.label;
+                            on: TradeData.f-remote == r.id;
+                            clicked => { TradeData.f-remote = r.id; }
+                        }
+                    }
+                }
+                Line { text: "TopstepX: API Access is a paid add-on, set up in TopstepX → Settings → API. Topstep doesn't allow trading through the API on funded live accounts, or from a VPS; Atlas runs on this PC."; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Btn {
+                    text: "Check";
+                    small: true;
+                    clicked => { TradeData.check(); }
+                }
+            }
+        }
+
+        // ---- an account's limits
+        if TradeData.sheet == "limits": VerticalLayout {
+            spacing: 12px;
+            Labelled {
+                label: TradeData.per-order-label;
+                Field { text <=> TradeData.f-per-order; }
+            }
+            Labelled {
+                label: "Stop for the day after losing (dollars)";
+                Field { text <=> TradeData.f-daily-loss; }
+            }
+            Labelled {
+                label: "Trades a day";
+                Field { text <=> TradeData.f-per-day; }
+            }
+            Labelled {
+                label: "Open positions at once";
+                Field { text <=> TradeData.f-open; }
+            }
+            Labelled {
+                label: "Only these symbols (comma separated; empty = any)";
+                Field { text <=> TradeData.f-symbols; }
+            }
+            Labelled {
+                label: "Trading hours (your time; empty = any)";
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> TradeData.f-start;
+                        placeholder: "09:00";
+                    }
+                    Field {
+                        text <=> TradeData.f-end;
+                        placeholder: "17:00";
+                    }
+                }
+            }
+            if TradeData.show-derivatives: Check {
+                on <=> TradeData.f-derivatives;
+                text: "Allow LIVE futures on this account (each still needs a stop loss and your OK)";
+            }
+            Line { text: "Atlas can't change these; only you can, here."; }
+        }
+
+        // ---- pre-approved LIVE trades
+        if TradeData.sheet == "standing": VerticalLayout {
+            spacing: 12px;
+            Line { text: "LIVE orders inside these limits go ahead without asking you each time. Anything bigger, on another instrument, past the day's loss limit or after the end date still asks. Your account limits always apply. This is real money."; }
+            Labelled {
+                label: "Instruments (required)";
+                Field {
+                    text <=> TradeData.f-symbols;
+                    placeholder: "BTCUSDT, MNQ";
+                }
+            }
+            Labelled {
+                label: TradeData.per-order-label;
+                Field { text <=> TradeData.f-per-order; }
+            }
+            Labelled {
+                label: "Most loss in a day, dollars";
+                Field { text <=> TradeData.f-daily-loss; }
+            }
+            Labelled {
+                label: "For how many days (1–90)";
+                Field { text <=> TradeData.f-days; }
+            }
+            if TradeData.standing-note != "": Line { text: TradeData.standing-note; }
+        }
+
+        // ---- a question from the trading core that only your tap answers
+        if TradeData.sheet == "confirm": VerticalLayout {
+            spacing: 8px;
+            Serif {
+                text: TradeData.confirm-message;
+                size: Theme.t-subhead;
+            }
+            Line {
+                text: TradeData.confirm-detail;
+                small: false;
+            }
+            Line {
+                text: "Only your tap here answers this. Nothing a page, an email or a bot says can.";
+                tone: "faint";
+            }
+        }
+    }
+}

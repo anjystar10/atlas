@@ -1,0 +1,573 @@
+// The small parts screens B (Bots, Trade, Link, Projects, Email) share, each the Slint form of a class in
+// desktop/renderer/style.css (named in its comment): a card with padding, tags, the budget meter, status dots,
+// avatars, badges, list rows, multi-line and secret fields, and the sheet (a dialog over a dimmed page).
+//
+// They live with the screens (R8 owns this file) because the shell's kit (../shell/kit.slint) doesn't have them yet;
+// docs/rewrite/ui-b.md "Requests from R8" asks R5 to adopt them into the kit, after which this file shrinks to what
+// only these screens use.
+
+import { Theme, Motion } from "../shell/theme.slint";
+import { Glass, Btn } from "../shell/widgets.slint";
+
+// .card: glass with the 20 px padding every card has. Put the card's rows inside; they stack top to bottom.
+export component Card inherits Glass {
+    in property <length> pad: 20px;
+    in property <length> gap: 0px;
+    // .card.approve: the warm rim of a card that waits for your OK
+    in property <bool> warm: false;
+    height: lay.preferred-height;
+    border-color: warm ? @linear-gradient(180deg, Theme.warm.with-alpha(0.55) 0%, Theme.warm.with-alpha(0.30) 100%)
+        : @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 28%, Theme.rim-low 100%);
+    lay := VerticalLayout {
+        padding: root.pad;
+        spacing: root.gap;
+        @children
+    }
+}
+
+// Text in the app's working face (Geist), muted unless told otherwise: .small, .muted, .faint, .ok, .bad, .warn.
+export component Line inherits Text {
+    // "", "muted", "faint", "ok", "bad", "warn", "accent", "fg"
+    in property <string> tone: "muted";
+    in property <bool> small: true;
+    in property <bool> strong: false;
+    font-family: Theme.sans;
+    font-size: small ? Theme.t-label : Theme.t-body;
+    font-weight: strong ? 600 : 400;
+    color: tone == "ok" ? Theme.done : tone == "bad" ? Theme.danger : tone == "warn" ? Theme.warm
+        : tone == "accent" ? Theme.accent-ink : tone == "faint" ? Theme.faint : tone == "muted" ? Theme.muted : Theme.fg;
+    wrap: word-wrap;
+}
+
+// Reading text (.reply, .item .t, a card's headline): Newsreader.
+export component Serif inherits Text {
+    in property <length> size: Theme.t-read;
+    font-family: Theme.serif;
+    font-size: size;
+    color: Theme.fg;
+    wrap: word-wrap;
+}
+
+// The small bold label inside a card ("WHERE IT WORKS", "DAILY BUDGET").
+export component CardLabel inherits Text {
+    font-family: Theme.sans;
+    font-size: Theme.t-label;
+    font-weight: 600;
+    color: Theme.muted;
+    letter-spacing: 0.3px;
+}
+
+// .eyebrow between cards, with style.css's margins (28 px above, 8 below).
+export component SectionLabel inherits VerticalLayout {
+    in property <string> text;
+    padding-top: 28px;
+    padding-bottom: 8px;
+    padding-left: 4px;
+    Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.t-label;
+        color: Theme.muted;
+        letter-spacing: 0.3px;
+    }
+}
+
+// .tag (and .tag.ok / .bad / .accent / .warn): a small pill that names a state.
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <string> tone;
+    min-width: t.preferred-width + 20px;
+    height: 24px;
+    border-radius: 12px;
+    background: Theme.glass;
+    border-width: 1px;
+    border-color: Theme.rim-low;
+    accessible-role: text;
+    accessible-label: text;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-size: Theme.t-caption;
+        font-weight: 600;
+        color: tone == "ok" ? Theme.done : tone == "bad" ? Theme.danger : tone == "accent" ? Theme.accent-ink
+            : tone == "warn" ? Theme.warm : Theme.muted;
+    }
+}
+
+// .meter: how much of today's budget is used, blue to accent (warm when it's all used).
+export component Meter inherits Rectangle {
+    in property <float> pct;
+    in property <bool> warn;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.glass2;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * max(0.02, min(1.0, root.pct));
+        height: parent.height;
+        border-radius: 3px;
+        background: root.warn ? @linear-gradient(90deg, Theme.warm 0%, Theme.warm 100%)
+            : @linear-gradient(90deg, Theme.blue 0%, Theme.accent 100%);
+    }
+}
+
+// .sdot: where something stands. live (green, glowing, breathing while working), warn (warm, glowing), idle
+// (faint), off (an empty ring), ok, bad. `inline` is the small dot in a row; otherwise it sits on an avatar.
+export component Dot inherits Rectangle {
+    in property <string> status;
+    in property <bool> inline: false;
+    // 0..1: the live dot's breath (the screen's clock drives it, so it stops when nothing can be seen)
+    in property <float> breath: 0;
+    width: inline ? 9px : 12px;
+    height: self.width;
+    border-radius: self.width / 2;
+    border-width: inline ? 0px : 2px;
+    border-color: status == "off" ? Theme.faint : Theme.surface;
+    background: status == "live" || status == "ok" ? Theme.done : status == "warn" ? Theme.warm
+        : status == "bad" ? Theme.danger : status == "off" ? transparent : Theme.faint;
+    drop-shadow-color: status == "live" ? Theme.done : status == "warn" ? Theme.warm : transparent;
+    drop-shadow-blur: 10px;
+    // @keyframes pulse { 50% { opacity: .55 } }
+    opacity: status == "live" ? 1.0 - 0.45 * root.breath : 1.0;
+    accessible-role: none;
+}
+
+// .bav: a bot's round avatar (its icon or initial on glass), or Atlas's, which wears the orb's light.
+export component Avatar inherits Rectangle {
+    in property <string> icon;
+    in property <bool> orb;
+    // sm 32, md 46, lg 64
+    in property <length> size: 46px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    // .bav.orb: radial-gradient(circle at 34% 28%, #DDE6FF, blue 26%, accent 58%, bg2): the highlight sits up and
+    // to the left, so the ball reads as lit from above; drawn as the gradient plus a soft highlight disc
+    background: orb ? @radial-gradient(circle, Theme.blue 0%, Theme.accent 62%, Theme.surface 100%)
+        : @radial-gradient(circle, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: orb ? #ffffff40 : Theme.rim-low;
+    drop-shadow-color: orb ? Theme.glow : transparent;
+    drop-shadow-blur: orb ? 22px : 0px;
+    accessible-role: none;
+    if orb: Rectangle {
+        x: parent.width * 0.16;
+        y: parent.height * 0.10;
+        width: parent.width * 0.42;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, #DDE6FFE6 0%, #DDE6FF66 45%, #DDE6FF00 100%);
+    }
+    // inset 0 1px 0 var(--rim): the lit top edge
+    if !orb: Rectangle {
+        y: 1px;
+        x: parent.width * 0.25;
+        width: parent.width * 0.5;
+        height: 1px;
+        background: @linear-gradient(90deg, #ffffff00 0%, Theme.rim 50%, #ffffff00 100%);
+    }
+    if !orb: Text {
+        text: root.icon;
+        font-family: Theme.sans;
+        font-size: root.size * 0.43;
+        color: Theme.fg;
+    }
+}
+
+// .bavwrap: an avatar with its status dot in the corner.
+export component AvatarDot inherits Rectangle {
+    in property <string> icon;
+    in property <bool> orb;
+    in property <string> status;
+    in property <length> size: 46px;
+    in property <float> breath;
+    width: size;
+    height: size;
+    Avatar {
+        icon: root.icon;
+        orb: root.orb;
+        size: root.size;
+    }
+    if status != "": Dot {
+        x: parent.width - self.width;
+        y: parent.height - self.height;
+        status: root.status;
+        breath: root.breath;
+    }
+}
+
+// .bstack: up to three small avatars overlapping (a group chat's members).
+export component AvatarStack inherits Rectangle {
+    in property <[string]> icons;
+    in property <bool> live;
+    in property <float> breath;
+    width: icons.length == 0 ? 32px : 32px + (min(3, icons.length) - 1) * 20px;
+    height: 32px;
+    for ic[i] in icons: Rectangle {
+        x: i * 20px;
+        width: 32px;
+        height: 32px;
+        visible: i < 3;
+        border-radius: 16px;
+        background: Theme.surface;
+        Avatar {
+            icon: ic;
+            size: 32px;
+            orb: ic == "";
+        }
+    }
+    if live: Dot {
+        x: parent.width - self.width;
+        y: parent.height - self.height;
+        status: "live";
+        breath: root.breath;
+    }
+}
+
+// .bbadge: unread messages (the theme's lit gradient), or approvals waiting for you (warm).
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <bool> warn;
+    min-width: max(22px, t.preferred-width + 14px);
+    height: 22px;
+    border-radius: 11px;
+    background: warn ? @linear-gradient(180deg, Theme.warm 0%, Theme.warm 100%)
+        : @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%);
+    accessible-role: text;
+    accessible-label: warn ? text + " waiting for your OK" : text + " unread";
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-size: 12px;
+        font-weight: 600;
+        color: warn ? #1A1405 : Theme.on-primary;
+    }
+}
+
+// The hairline between rows of a .list.
+export component Hairline inherits Rectangle {
+    height: 1px;
+    background: Theme.rim-low;
+}
+
+// .brow: a row you can click, glass under the pointer (the Bots list, the projects list, missions).
+export component RowButton inherits Rectangle {
+    in property <bool> on: false;
+    in property <string> label;
+    in property <length> pad: 12px;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    border-radius: 18px;
+    background: on || ta.has-hover ? @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%) : transparent;
+    animate background { duration: 150ms; }
+    height: lay.preferred-height;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    lay := HorizontalLayout {
+        padding: root.pad;
+        spacing: 14px;
+        @children
+    }
+}
+
+// textarea.field: several lines of what you write, in the reading serif. Grows with what's written, up to `max`.
+export component TextArea inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <length> min: 64px;
+    in property <length> max: 220px;
+    callback edited(string);
+    // Enter (without Shift) when `send-on-enter`: the conversation's composer sends instead of a new line
+    in property <bool> send-on-enter: false;
+    callback enter();
+    border-radius: Theme.r-field;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.rim-low;
+    drop-shadow-color: input.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
+    drop-shadow-spread: input.has-focus ? 3px : 0px;
+    height: max(root.min, min(root.max, input.preferred-height + 24px));
+    clip: true;
+    Text {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 32px;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Theme.faint;
+        font-family: Theme.serif;
+        font-size: Theme.t-read;
+        wrap: word-wrap;
+    }
+    input := TextInput {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 32px;
+        text <=> root.text;
+        single-line: false;
+        wrap: word-wrap;
+        color: Theme.fg;
+        font-family: Theme.serif;
+        font-size: Theme.t-read;
+        selection-background-color: Theme.select;
+        accessible-label: root.placeholder;
+        edited => { root.edited(self.text); }
+    }
+    FocusScope {
+        // only Enter is ours (to send); every other key goes on to the text input underneath
+        enabled: root.send-on-enter && input.has-focus;
+        key-pressed(e) => {
+            if (e.text == Key.Return && !e.modifiers.shift) {
+                root.enter();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    public function focus-input() {
+        input.focus();
+    }
+}
+
+// A field for a secret (an API key, a password): the letters are hidden, and the screen empties it once it has
+// handed the value to the service, so it never stays in the window longer than it must.
+export component SecretField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> mono: true;
+    border-radius: Theme.r-field;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.rim-low;
+    drop-shadow-color: input.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
+    drop-shadow-spread: input.has-focus ? 3px : 0px;
+    height: 48px;
+    Text {
+        x: 16px;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Theme.faint;
+        font-family: Theme.sans;
+        font-size: Theme.t-body;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    input := TextInput {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        text <=> root.text;
+        input-type: password;
+        single-line: true;
+        vertical-alignment: center;
+        color: Theme.fg;
+        font-family: root.mono ? Theme.mono : Theme.sans;
+        font-size: Theme.t-body;
+        accessible-label: root.placeholder;
+    }
+}
+
+// The label over a field inside a sheet ("Name", "API key").
+export component FieldLabel inherits Text {
+    font-family: Theme.sans;
+    font-size: Theme.t-label;
+    color: Theme.muted;
+}
+
+// .chips with one chosen: a small segmented choice (Off / Look / Act, a broker, a budget preset).
+export component ChoiceChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on: false;
+    in property <bool> small: false;
+    callback clicked();
+    accessible-role: radio-button;
+    accessible-label: text;
+    accessible-checked: on;
+    accessible-action-default => { clicked(); }
+    min-width: t.preferred-width + (small ? 24px : 28px);
+    height: small ? 28px : 34px;
+    border-radius: self.height / 2;
+    background: on ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%) : (ta.has-hover ? Theme.glass2 : Theme.glass);
+    border-width: 1px;
+    border-color: on ? #ffffff40 : Theme.rim-low;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 500;
+        font-size: small ? 13px : 14px;
+        color: on ? Theme.on-primary : Theme.fg;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A checkbox with its words (the composer's "start this as a separate task", "allow LIVE futures").
+export component Check inherits HorizontalLayout {
+    in-out property <bool> on;
+    in property <string> text;
+    callback toggled(bool);
+    spacing: 8px;
+    accessible-role: checkbox;
+    accessible-label: text;
+    accessible-checked: on;
+    accessible-action-default => { on = !on; toggled(on); }
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        y: 1px;
+        border-radius: 5px;
+        border-width: 1px;
+        border-color: root.on ? #ffffff40 : Theme.rim-low;
+        background: root.on ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%) : Theme.field;
+        if root.on: Path {
+            width: 12px;
+            height: 12px;
+            commands: "M5 12l5 5L19 7";
+            viewbox-width: 24;
+            viewbox-height: 24;
+            stroke: Theme.on-primary;
+            stroke-width: 2.4px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: transparent;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.on = !root.on;
+                root.toggled(root.on);
+            }
+        }
+    }
+    Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-size: Theme.t-label;
+        color: Theme.muted;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.on = !root.on;
+                root.toggled(root.on);
+            }
+        }
+    }
+}
+
+// ‹ Back: the ghost button at the top of a sub-page.
+export component BackBtn inherits Btn {
+    ghost: true;
+    small: true;
+}
+
+// .overlay + .card.sheet: a dialog over the page, which the dimmed page behind makes the one thing to answer. The
+// sheet's own fields go inside; the buttons are `primary` and `secondary` (empty: none). Clicking outside or Esc
+// is `dismiss` (close, nothing done), which is not always the same as the secondary button (Pre-Approve's
+// secondary is "Turn Off", which must never happen by a stray click outside).
+export component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <string> primary: "OK";
+    in property <string> secondary: "Cancel";
+    in property <bool> danger: false;
+    // a line under the fields that the service filled in ("Checking…", "That key was turned down")
+    in property <string> status;
+    in property <string> status-tone: "muted";
+    callback yes();
+    callback no();
+    callback dismiss();
+    background: #03030C8C;
+    accessible-role: none;
+    // the page behind can't be clicked through the dim
+    TouchArea {
+        clicked => { root.dismiss(); }
+    }
+    FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.dismiss();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    box := Glass {
+        width: min(520px, root.width * 0.92);
+        height: min(root.height * 0.86, lay.preferred-height);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        // clicks inside the sheet stay in the sheet
+        TouchArea { }
+        Flickable {
+            viewport-height: lay.preferred-height;
+            lay := VerticalLayout {
+                padding: 24px;
+                spacing: 10px;
+                Text {
+                    text: root.title;
+                    font-family: Theme.serif;
+                    font-size: Theme.t-title;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                if root.body != "": Text {
+                    text: root.body;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-body;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                @children
+                if root.status != "": Line {
+                    text: root.status;
+                    tone: root.status-tone;
+                }
+                HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 8px;
+                    alignment: end;
+                    if root.secondary != "": Btn {
+                        text: root.secondary;
+                        clicked => { root.no(); }
+                    }
+                    if root.primary != "": Btn {
+                        text: root.primary;
+                        primary: !root.danger;
+                        danger: root.danger;
+                        clicked => { root.yes(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The clock the screens' own small animations read (the live dots' breath). It runs only while the screen that
+// owns it is on screen, the window can be seen and you haven't asked for less motion (the screen's Timer checks
+// all three), so a hidden Atlas costs nothing.
+export global Breath {
+    in-out property <float> phase;
+    // 0 → 1 → 0 over 1.6 s, as the CSS pulse
+    out property <float> value: (1 - cos(phase * 360deg)) / 2;
+}
+
+// The timer that advances Breath. Put one in a screen; `running` says when anything breathing is in view.
+export component BreathTimer {
+    in property <bool> wanted;
+    Timer {
+        interval: 66ms;
+        running: root.wanted && Motion.live && !Motion.reduce;
+        triggered => { Breath.phase = Math.mod(Breath.phase + 66 / 1600, 1); }
+    }
+}
