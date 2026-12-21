@@ -125,7 +125,7 @@ impl AtlasStore {
         Ok(SaveSummary { rows_written: r.rows_written as u64, rows_deleted: r.rows_deleted as u64 })
     }
 
-    /// Writes the legacy file now if the store has changes it doesn't. "clean", "written:<bytes>", "reimported" or
+    /// Writes the legacy file now if the store has changes it doesn't. "clean", `"written:<bytes>"`, "reimported" or
     /// "not_attached".
     pub fn flush_mirror(&self) -> Result<String, StoreError> {
         Ok(match self.store.flush_mirror().map_err(|e| failed(&e))? {
