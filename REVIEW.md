@@ -808,7 +808,7 @@ were removed with the scratch `node_modules` to free disk; I'll re-run them at `
   returns null, so filling that sign-in stops working until the user deletes one. The phone keeps the entry's own id
   (`VaultBook.save`), so there the edit simply wins.
 - Fix: `id: old ? old.id : (e.id || crypto.randomUUID())`, so the edit keeps its id and wins the merge, as on the phone.
-- Status: open (optional; needs the user to edit during a refusal window).
+- Status: **fixed in `b606aa6`** (the edit keeps the page's validated id; a new test covers it).
 
 ## R9: bots runtime (`rewrite-p4`)
 
@@ -1016,3 +1016,10 @@ pipe's foreground handling (R10-R5).
   `build.yml` today). An `environment: release` with the main session as required reviewer makes "the main session
   decides" a GitHub-enforced rule.
 - Status: open.
+
+**Final pass at `DONE` (`ada95a3`)** over `origin/m1-secrets...origin/fix-keystore-stores` (all of R12's code commits
+were read in passes 1-2; `b606aa6` and `ada95a3` since). `test/sealedfile.test.mjs` and `test/secrets.test.mjs` re-run
+here at `ada95a3`: 37/37 pass. Compile check (with `SealedStoresTest`) green on `b606aa6`, the last code commit;
+`ada95a3` only changes `docs/process/R12-REPORT.md`. Findings: R12-R1 fixed.
+
+REVIEWED fix-keystore-stores ada95a3: 0 open
