@@ -95,7 +95,7 @@ object Connections {
             if (loaded) return
             try {
                 val f = AtomicFile(File(ctx.applicationContext.filesDir, FILE))
-                if (f.exists()) {
+                if (f.baseFile.exists()) {
                     val o = JSONObject(String(f.readFully(), Charsets.UTF_8))
                     o.optJSONArray("servers")?.let { a -> for (i in 0 until a.length()) servers.add(Server.from(a.getJSONObject(i))) }
                     o.optJSONArray("apis")?.let { a -> for (i in 0 until a.length()) apis.add(Api.from(a.getJSONObject(i))) }
