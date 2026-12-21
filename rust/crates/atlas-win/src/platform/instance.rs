@@ -49,10 +49,7 @@ const MAX: usize = 16;
 
 /// Parses what a later start sent. Only the exact word counts.
 fn parse(bytes: &[u8]) -> Option<Request> {
-    match bytes.strip_suffix(b"\n").unwrap_or(bytes) {
-        b"show" => Some(Request::Show),
-        _ => None,
-    }
+    (bytes.strip_suffix(b"\n").unwrap_or(bytes) == b"show").then_some(Request::Show)
 }
 
 /// Becomes the one running copy, or tells the running one. `show`: whether this start should bring the window
@@ -71,10 +68,7 @@ pub fn claim(show: bool, on_request: impl Fn(Request) + Send + 'static) -> Claim
                     on_request(r);
                 }
             });
-            match spawned {
-                Ok(l) => Claim::First(Guard { _inner: l }),
-                Err(e) => Claim::Unchecked(e),
-            }
+            spawned.map_or_else(Claim::Unchecked, |l| Claim::First(Guard { _inner: l }))
         }
         Ok(None) => {
             if show {

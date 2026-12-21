@@ -70,7 +70,8 @@ pub fn forget_start_with_system() {
     let _ = imp::remove();
 }
 
-/// The command line the entry runs: the program, quoted, then `--hidden`.
+/// The command line the entry runs: the program, quoted, then `--hidden` (Windows; Linux writes a desktop entry).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn command_line(exe: &std::path::Path) -> String {
     format!("\"{}\" --hidden", exe.display())
 }

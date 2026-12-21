@@ -61,10 +61,7 @@ impl Toaster {
 
 /// At most `max` characters (a runaway model reply doesn't make a screen-high bubble).
 fn clip(s: &str, max: usize) -> String {
-    match s.char_indices().nth(max) {
-        Some((i, _)) => format!("{}…", &s[..i]),
-        None => s.to_owned(),
-    }
+    s.char_indices().nth(max).map_or_else(|| s.to_owned(), |(i, _)| format!("{}…", &s[..i]))
 }
 
 /// Text for an XML attribute or element: the five characters XML treats specially, written as entities.
@@ -136,9 +133,9 @@ mod imp {
 
         pub fn show(&self, title: &str, body: &str, tag: &str) -> Result<(), String> {
             self.ensure_registered()?;
-            let doc = XmlDocument::new().map_err(words)?;
-            doc.LoadXml(&HSTRING::from(super::toast_xml(title, body, tag))).map_err(words)?;
-            let toast = ToastNotification::CreateToastNotification(&doc).map_err(words)?;
+            let doc = XmlDocument::new().map_err(|e| words(&e))?;
+            doc.LoadXml(&HSTRING::from(super::toast_xml(title, body, tag))).map_err(|e| words(&e))?;
+            let toast = ToastNotification::CreateToastNotification(&doc).map_err(|e| words(&e))?;
             let on_click = self.on_click.clone();
             toast
                 .Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, args| {
@@ -151,10 +148,10 @@ mod imp {
                     on_click(tag);
                     Ok(())
                 }))
-                .map_err(words)?;
-            let notifier =
-                ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(identity::AUMID)).map_err(words)?;
-            notifier.Show(&toast).map_err(words)?;
+                .map_err(|e| words(&e))?;
+            let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(identity::AUMID))
+                .map_err(|e| words(&e))?;
+            notifier.Show(&toast).map_err(|e| words(&e))?;
             let mut live = self.live.borrow_mut();
             live.push_back(toast);
             while live.len() > super::KEEP {
@@ -164,7 +161,7 @@ mod imp {
         }
     }
 
-    fn words(e: windows::core::Error) -> String {
+    fn words(e: &windows::core::Error) -> String {
         format!("Windows didn't show the notification ({})", e.message())
     }
 

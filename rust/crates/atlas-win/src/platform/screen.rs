@@ -229,16 +229,16 @@ pub fn parse_combo(text: &str) -> Result<Combo, String> {
                     "return" => Key::Named("enter"),
                     "escape" => Key::Named("esc"),
                     "del" => Key::Named("delete"),
-                    _ => match NAMED_KEYS.iter().find(|k| **k == p) {
-                        Some(k) => Key::Named(k),
-                        None => {
-                            let mut chars = p.chars();
-                            match (chars.next(), chars.next()) {
-                                (Some(ch), None) => Key::Char(ch),
-                                _ => return Err(format!("Unknown key: {p}")),
-                            }
-                        }
-                    },
+                    _ => {
+                        let mut chars = p.chars();
+                        let one = chars.next().filter(|_| chars.next().is_none());
+                        NAMED_KEYS
+                            .iter()
+                            .find(|k| **k == p)
+                            .map(|k| Key::Named(k))
+                            .or(one.map(Key::Char))
+                            .ok_or_else(|| format!("Unknown key: {p}"))?
+                    }
                 };
                 if c.key.replace(key).is_some() {
                     return Err("Only one key at a time (with ctrl, alt or shift).".into());
@@ -305,6 +305,7 @@ pub fn same_control(read: (&str, &str), now: (&str, &str)) -> bool {
 }
 
 /// At most `max` characters.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn cut(s: &str, max: usize) -> String {
     s.char_indices().nth(max).map_or_else(|| s.to_owned(), |(i, _)| s[..i].to_owned())
 }
@@ -436,7 +437,7 @@ mod imp {
                 }),
                 Action::Click { x, y, button, double } => click(x, y, button, double),
                 Action::Type(text) => type_text(&text),
-                Action::Keys(k) => keys(&super::parse_combo(&k)?).map(|()| format!("Pressed {k}.")),
+                Action::Keys(k) => keys(super::parse_combo(&k)?).map(|()| format!("Pressed {k}.")),
                 Action::Scroll { up, amount } => scroll(up, amount),
             }
         }
@@ -506,15 +507,15 @@ mod imp {
                 return;
             }
             // SAFETY: cached property reads on a live element
-            let offscreen = unsafe { el.CachedIsOffscreen() }.is_ok_and(|b| b.as_bool());
+            let offscreen = unsafe { el.CachedIsOffscreen() }.is_ok_and(windows::core::BOOL::as_bool);
             if !offscreen {
                 let (name, ctype, rect, enabled, focused) = unsafe {
                     (
                         el.CachedName().map(|b| b.to_string()).unwrap_or_default(),
-                        el.CachedControlType().map(|t| t.0).unwrap_or(0),
+                        el.CachedControlType().map_or(0, |t| t.0),
                         el.CachedBoundingRectangle().unwrap_or_default(),
-                        el.CachedIsEnabled().is_ok_and(|b| b.as_bool()),
-                        el.CachedHasKeyboardFocus().is_ok_and(|b| b.as_bool()),
+                        el.CachedIsEnabled().is_ok_and(windows::core::BOOL::as_bool),
+                        el.CachedHasKeyboardFocus().is_ok_and(windows::core::BOOL::as_bool),
                     )
                 };
                 let role = super::role_name(ctype).to_owned();
@@ -589,7 +590,8 @@ mod imp {
         if r.right <= r.left || r.bottom <= r.top {
             return Err("It isn't on the screen to click.".into());
         }
-        click((r.left + r.right) / 2, (r.top + r.bottom) / 2, Button::Left, false).map(|_| "Clicked it.".into())
+        click(i32::midpoint(r.left, r.right), i32::midpoint(r.top, r.bottom), Button::Left, false)
+            .map(|_| "Clicked it.".into())
     }
 
     fn set_text(s: &mut State, id: u32, text: &str) -> Result<String, String> {
@@ -603,7 +605,7 @@ mod imp {
 
     pub fn on_screen(x: i32, y: i32) -> bool {
         // SAFETY: plain metric queries
-        let (l, t, w, h) = unsafe {
+        let (left, top, width, height) = unsafe {
             (
                 GetSystemMetrics(SM_XVIRTUALSCREEN),
                 GetSystemMetrics(SM_YVIRTUALSCREEN),
@@ -611,7 +613,7 @@ mod imp {
                 GetSystemMetrics(SM_CYVIRTUALSCREEN),
             )
         };
-        x >= l && y >= t && x < l + w && y < t + h
+        x >= left && y >= top && x < left + width && y < top + height
     }
 
     fn send(inputs: &[INPUT]) -> Result<(), String> {
@@ -717,7 +719,7 @@ mod imp {
         })
     }
 
-    fn keys(c: &Combo) -> Result<(), String> {
+    fn keys(c: Combo) -> Result<(), String> {
         let mut mods = Vec::new();
         if c.ctrl {
             mods.push(VK_CONTROL);
@@ -802,6 +804,7 @@ mod imp {
     }
 
     impl Screen {
+        #[allow(clippy::unused_self)] // the same shape as the Windows reader, which keeps state
         pub fn read(&self) -> Result<Reading, String> {
             Err(READ_MISSING.into())
         }
@@ -809,9 +812,7 @@ mod imp {
         fn with_x<R>(&self, f: impl FnOnce(&RustConnection, u32) -> Result<R, String>) -> Result<R, String> {
             let mut guard = self.x.lock().map_err(|_| "Screen control stopped".to_owned())?;
             if guard.is_none() {
-                if let Err(why) = abilities().input {
-                    return Err(why.into());
-                }
+                abilities().input.map_err(str::to_owned)?;
                 let (conn, screen) = x11rb::connect(None).map_err(|e| format!("Couldn't reach the X server ({e})"))?;
                 let root = conn.setup().roots.get(screen).map(|s| s.root).ok_or("The X server has no screen")?;
                 x11rb::protocol::xtest::get_version(&conn, 2, 2)
@@ -855,7 +856,7 @@ mod imp {
                 }),
                 Action::Keys(k) => {
                     let combo = super::parse_combo(k)?;
-                    self.with_x(|c, root| combo_keys(c, root, &combo)).map(|()| format!("Pressed {k}."))
+                    self.with_x(|c, root| combo_keys(c, root, combo)).map(|()| format!("Pressed {k}."))
                 }
             }
         }
@@ -940,14 +941,13 @@ mod imp {
     fn tap(c: &RustConnection, root: u32, sym: u32, extra_shift: bool) -> Result<(), String> {
         let map = Map::load(c)?;
         let shift_code = map.find(0xffe1).map(|(k, _)| k);
-        let (code, borrowed) = match map.find(sym) {
-            Some((code, shifted)) => ((code, shifted || extra_shift), None),
-            None => {
-                let spare = map.spare().ok_or("No free key to type that character with")?;
-                c.change_keyboard_mapping(1, spare, 1, &[sym]).map_err(|e| e.to_string())?;
-                let _ = c.sync();
-                ((spare, extra_shift), Some(spare))
-            }
+        let (code, borrowed) = if let Some((code, shifted)) = map.find(sym) {
+            ((code, shifted || extra_shift), None)
+        } else {
+            let spare = map.spare().ok_or("No free key to type that character with")?;
+            c.change_keyboard_mapping(1, spare, 1, &[sym]).map_err(|e| e.to_string())?;
+            let _ = c.sync();
+            ((spare, extra_shift), Some(spare))
         };
         let (keycode, shift) = code;
         if shift && let Some(s) = shift_code {
@@ -965,7 +965,7 @@ mod imp {
         Ok(())
     }
 
-    fn combo_keys(c: &RustConnection, root: u32, combo: &Combo) -> Result<(), String> {
+    fn combo_keys(c: &RustConnection, root: u32, combo: Combo) -> Result<(), String> {
         let map = Map::load(c)?;
         let mods: Vec<u8> = [(combo.ctrl, 0xffe3), (combo.alt, 0xffe9), (combo.shift, 0xffe1)]
             .iter()
@@ -1020,11 +1020,11 @@ mod tests {
 
     #[test]
     fn roles_have_words() {
-        assert_eq!(role_name(50000), "button");
-        assert_eq!(role_name(50004), "edit");
-        assert_eq!(role_name(50030), "document");
-        assert_eq!(role_name(50040), "app bar");
-        assert_eq!(role_name(50041), "control");
+        assert_eq!(role_name(50_000), "button");
+        assert_eq!(role_name(50_004), "edit");
+        assert_eq!(role_name(50_030), "document");
+        assert_eq!(role_name(50_040), "app bar");
+        assert_eq!(role_name(50_041), "control");
         assert_eq!(role_name(0), "control");
         assert_eq!(role_name(-5), "control");
     }
@@ -1124,6 +1124,7 @@ mod tests {
         // a number from an older reading whose control changed is refused
         assert!(screen.act(&Action::Press(9999)).is_err());
         let _ = notepad.kill();
+        let _ = notepad.wait();
     }
 
     #[cfg(not(windows))]

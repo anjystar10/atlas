@@ -21,6 +21,8 @@
 //! RSA (PKCS#1 v1.5 with SHA-256, 2048–8192 bits), ECDSA P-256 with SHA-256, or Ed25519, so whatever key the
 //! keystore holds works. Verification is `ring`'s (ARCHITECTURE §2.2: the one crypto library).
 
+use std::fmt::Write as _;
+
 use ring::signature;
 use serde_json::Value;
 
@@ -179,7 +181,10 @@ impl Hasher {
     /// The hex digest.
     #[must_use]
     pub fn hex(self) -> String {
-        self.0.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect()
+        self.0.finish().as_ref().iter().fold(String::with_capacity(64), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
     }
 }
 
@@ -238,10 +243,7 @@ fn parse_spki(spki: &[u8]) -> Option<(&'static dyn signature::VerificationAlgori
     let (0x06, oid, params) = der(alg)? else { return None };
     let algorithm: &'static dyn signature::VerificationAlgorithm = match oid {
         OID_RSA => &signature::RSA_PKCS1_2048_8192_SHA256,
-        OID_EC => match der(params)? {
-            (0x06, OID_P256, b"") => &signature::ECDSA_P256_SHA256_ASN1,
-            _ => return None,
-        },
+        OID_EC if matches!(der(params)?, (0x06, OID_P256, b"")) => &signature::ECDSA_P256_SHA256_ASN1,
         OID_ED25519 if params.is_empty() => &signature::ED25519,
         _ => return None,
     };

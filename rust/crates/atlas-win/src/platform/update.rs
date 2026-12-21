@@ -34,7 +34,7 @@
 //!
 //! Every call here blocks on the network or the disk: run it on a worker thread, never the UI thread.
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -108,7 +108,7 @@ impl Default for Web {
         use std::time::Duration;
         let tls = ureq::tls::TlsConfig::builder()
             .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .unversioned_rustls_crypto_provider(Arc::new(ring_provider()))
             .build();
         let config = ureq::Agent::config_builder()
             .tls_config(tls)
@@ -124,13 +124,24 @@ impl Default for Web {
 
 impl Fetch for Web {
     fn get_to(&self, url: &str, max: u64, sink: &mut dyn Write) -> Result<u64, String> {
-        let mut resp = self.agent.get(url).call().map_err(|e| match e {
-            ureq::Error::StatusCode(code) => format!("the server said {code}"),
-            e => format!("no connection ({e})"),
+        let mut resp = self.agent.get(url).call().map_err(|e| {
+            if let ureq::Error::StatusCode(code) = e {
+                format!("the server said {code}")
+            } else {
+                format!("no connection ({e})")
+            }
         })?;
         let mut body = resp.body_mut().with_config().limit(max).reader();
         std::io::copy(&mut body, sink).map_err(|e| format!("the download broke off ({e})"))
     }
+}
+
+/// rustls's `ring` provider, as atlas-core's HTTP client builds it (rewrite-p2 `http.rs`): rustls 0.23.48 marks it
+/// deprecated for lacking post-quantum key exchange (aws-lc-rs has it), but ARCHITECTURE D4 chose ring (it builds
+/// with a plain C compiler everywhere, Android included). Switching is this function and one Cargo feature.
+#[allow(deprecated)]
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 // ------------------------------------------------------------------ where Atlas is installed
@@ -162,10 +173,11 @@ impl Installed {
             let exe = std::env::current_exe().map_err(|e| format!("Couldn't find Atlas's own file ({e})"))?;
             Self::velopack_at(exe.parent().ok_or("Atlas's file has no folder")?)
         } else {
-            match std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file()) {
-                Some(file) => Ok(Self::AppImage { file, version: app_version().to_owned() }),
-                None => Err(NOT_INSTALLED.into()),
-            }
+            std::env::var_os("APPIMAGE")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && p.is_file())
+                .map(|file| Self::AppImage { file, version: app_version().to_owned() })
+                .ok_or_else(|| NOT_INSTALLED.into())
         }
     }
 
@@ -269,8 +281,8 @@ impl Updater {
         let installed = self.installed()?;
         let name = identity::latest_name();
         let words = |e: String| format!("Couldn't check for updates: {e}.");
-        let description = get_small(&*self.fetch, &format!("{}{name}", base()), 64 * 1024).map_err(words)?;
-        let signature = get_small(&*self.fetch, &format!("{}{name}.sig", base()), 8 * 1024).map_err(words)?;
+        let description = get_small(self.fetch.as_ref(), &format!("{}{name}", base()), 64 * 1024).map_err(words)?;
+        let signature = get_small(self.fetch.as_ref(), &format!("{}{name}.sig", base()), 8 * 1024).map_err(words)?;
         let key = self.key.as_deref().ok_or_else(|| Refusal::NoKey.to_string())?;
         verify::check_signature(key, &description, &signature).map_err(|r| r.to_string())?;
         let release = verify::parse_release(&description, allowed_prefix()).map_err(|r| r.to_string())?;
@@ -305,34 +317,41 @@ impl Updater {
             let _ = std::fs::remove_file(&file);
         }
         let partial = file.with_extension("partial");
-        let result = (|| {
-            let out = std::fs::File::create(&partial).map_err(|e| format!("Couldn't save the download ({e})"))?;
-            let mut sink = HashingWriter {
-                out: std::io::BufWriter::new(out),
-                hash: verify::Hasher::default(),
-                done: 0,
-                total: release.size,
-                progress,
-            };
-            let n = self
-                .fetch
-                .get_to(&release.url, release.size, &mut sink)
-                .map_err(|e| format!("The download failed: {e}."))?;
-            let HashingWriter { out, hash, .. } = sink;
-            let out = out.into_inner().map_err(|e| format!("Couldn't save the download ({})", e.error()))?;
-            out.sync_all().map_err(|e| format!("Couldn't save the download ({e})"))?;
-            drop(out);
-            if n != release.size {
-                return Err(Refusal::HashMismatch.to_string());
-            }
-            verify::check_hash(&hash.hex(), release).map_err(|r| r.to_string())
-        })();
-        if let Err(e) = result {
+        if let Err(e) = self.fetch_checked(release, &partial, progress) {
             let _ = std::fs::remove_file(&partial);
             return Err(e);
         }
         std::fs::rename(&partial, &file).map_err(|e| format!("Couldn't save the download ({e})"))?;
         Ok(Ready { release: release.clone(), file })
+    }
+
+    /// Streams the package into `partial`, hashing as it goes; Ok only if the size and SHA-256 match exactly.
+    fn fetch_checked(
+        &self,
+        release: &Release,
+        partial: &Path,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), String> {
+        let out = std::fs::File::create(partial).map_err(|e| format!("Couldn't save the download ({e})"))?;
+        let mut sink = HashingWriter {
+            out: std::io::BufWriter::new(out),
+            hash: verify::Hasher::default(),
+            done: 0,
+            total: release.size,
+            progress,
+        };
+        let n = self
+            .fetch
+            .get_to(&release.url, release.size, &mut sink)
+            .map_err(|e| format!("The download failed: {e}."))?;
+        let HashingWriter { out, hash, .. } = sink;
+        let out = out.into_inner().map_err(|e| format!("Couldn't save the download ({})", e.error()))?;
+        out.sync_all().map_err(|e| format!("Couldn't save the download ({e})"))?;
+        drop(out);
+        if n != release.size {
+            return Err(Refusal::HashMismatch.to_string());
+        }
+        verify::check_hash(&hash.hex(), release).map_err(|r| r.to_string())
     }
 
     /// Installs a downloaded package. Call this only from your own tap on Install. On Windows the answer is
@@ -451,7 +470,9 @@ mod imp {
         File::open(path)
     }
 
-    pub fn hold_until_exit(_file: File) {}
+    pub fn hold_until_exit(file: File) {
+        drop(file);
+    }
 
     pub fn apply_velopack(_root: &Path, _package: &Path) -> Result<(), String> {
         Err("Not on Linux".into())
@@ -683,6 +704,33 @@ mod tests {
             Installed::Velopack { root: root.clone(), version: "0.13.0".into() }
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// End to end on a really installed copy (the installer CI job sets it up): `ATLAS_E2E_ROOT` is the install
+    /// (`%LOCALAPPDATA%\AtlasNative`), the feed is the test build's local server, the key the run's own.
+    /// `ATLAS_E2E_EXPECT`: `update` (check, download, verify, hand to the installer) or `refuse` (the feed was
+    /// tampered with: nothing may be downloaded or installed).
+    #[test]
+    #[ignore = "end to end on an installed copy; the installer CI job runs it"]
+    fn e2e_installed_copy() {
+        let root = PathBuf::from(std::env::var("ATLAS_E2E_ROOT").unwrap());
+        let installed = Installed::velopack_at(&root.join("current")).unwrap();
+        println!("installed: {installed:?}");
+        let u = Updater::new(Ok(installed), Box::new(Web::default()), verify::release_key());
+        if std::env::var("ATLAS_E2E_EXPECT").as_deref() == Ok("refuse") {
+            let refused = u.check().and_then(|c| match c {
+                Check::Available(r) => u.download(&r, &mut |_, _| {}).map(|_| ()),
+                Check::UpToDate(..) => Err("not offered".into()),
+            });
+            println!("refused: {refused:?}");
+            assert!(refused.is_err(), "a tampered release went through");
+        } else {
+            let Check::Available(r) = u.check().unwrap() else { panic!("no update offered") };
+            println!("offered: {r:?}");
+            let ready = u.download(&r, &mut |_, _| {}).unwrap();
+            assert_eq!(u.install(&ready).unwrap(), Applied::QuitNow);
+            // the installer now waits for this process to exit, then applies the package
+        }
     }
 
     #[test]

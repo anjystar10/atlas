@@ -12,6 +12,13 @@ on:
       - 'rust/rust-toolchain.toml'
       - '.github/workflows/atlas-win-int.yml'
   workflow_dispatch:
+    inputs:
+      version:
+        description: >-
+          Release: pack this version (e.g. 0.13.0), sign its description with the release key and upload it to the
+          GitHub release "desktop". From main only; the main session decides. Empty: just the checks.
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -52,7 +59,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-          key: atlas-win-int
+          key: atlas-win
           cache-on-failure: true
       - name: rustfmt (R10's files)
         run: rustfmt --check --edition 2024 crates/atlas-win/src/platform/*.rs
@@ -61,4 +68,263 @@ jobs:
           cargo clippy -p atlas-win --all-targets --locked --message-format=json -- -W clippy::pedantic \
             | "$(command -v python3 || command -v python)" crates/atlas-win/installer/lint_platform.py
       - name: Unit tests (src/platform/)
-        run: cargo test -p atlas-win --lib --locked platform::
+        run: |
+          cargo test -p atlas-win --lib --locked -- platform::
+      - name: Integration on Linux (a desktop session - Xvfb, D-Bus, dunst - hotkey via XTEST, instance, toasts, autostart)
+        if: runner.os == 'Linux'
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"; chmod 700 "$XDG_RUNTIME_DIR"
+          Xvfb :99 -screen 0 1280x800x24 & sleep 2
+          export DISPLAY=:99
+          dbus-run-session -- bash -c 'dunst & sleep 1; cargo test -p atlas-win --lib --locked -- platform:: --ignored --test-threads=1 --nocapture'
+      - name: Integration on Windows (registry, single-instance pipe, toast, Notepad through UI Automation and SendInput)
+        if: runner.os == 'Windows'
+        run: |
+          cargo test -p atlas-win --lib --locked -- platform:: --ignored --test-threads=1 --nocapture
+
+  installer-windows:
+    # Packs two versions with Velopack, installs the first next to a pretend Electron Atlas, updates it through a
+    # local feed signed with a key made for this run (the release key never leaves the release step), checks a
+    # tampered feed is refused, uninstalls, and checks the Electron app's names were never touched.
+    name: installer and updater, end to end (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      ATLAS_UPDATE_TEST_BASE: http://127.0.0.1:8765/
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: atlas-win-e2e
+          cache-on-failure: true
+      - name: A key made for this run (public half into the build, private half only for signing the test feed)
+        run: |
+          openssl genrsa -out "$RUNNER_TEMP/e2e-key.pem" 2048 2>/dev/null
+          echo "ATLAS_UPDATE_KEY=$(openssl pkey -in "$RUNNER_TEMP/e2e-key.pem" -pubout -outform DER | base64 -w0)" >> "$GITHUB_ENV"
+      - name: Build the app and the test driver (test build - the local feed is allowed)
+        run: |
+          cargo build -p atlas-win --locked
+          cargo test -p atlas-win --lib --locked --no-run
+      - name: vpk (Velopack's packer)
+        run: |
+          dotnet tool install -g vpk
+          vpk -h | head -5
+          vpk pack -h
+      - name: Pack 0.0.1 and 0.0.2
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\app" | Out-Null
+          Copy-Item target\debug\atlas.exe "$env:RUNNER_TEMP\app\"
+          crates\atlas-win\installer\pack-windows.ps1 -Version 0.0.1 -AppDir "$env:RUNNER_TEMP\app" -Out "$env:RUNNER_TEMP\r1"
+          crates\atlas-win\installer\pack-windows.ps1 -Version 0.0.2 -AppDir "$env:RUNNER_TEMP\app" -Out "$env:RUNNER_TEMP\r2"
+      - name: Install 0.0.1 next to a pretend Electron Atlas
+        shell: pwsh
+        run: |
+          # the Electron app's own names, as its installer leaves them: none may be touched by Atlas Native
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\Atlas", "$env:APPDATA\Atlas" | Out-Null
+          Set-Content "$env:LOCALAPPDATA\Programs\Atlas\marker.txt" 'electron'
+          Set-Content "$env:APPDATA\Atlas\prefs.json" '{"electron":true}'
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'com.anjy.atlas.desktop' -Value '"C:\fake\Atlas.exe" --hidden' -Force | Out-Null
+          $setup = Get-ChildItem "$env:RUNNER_TEMP\r1\*Setup.exe" | Select-Object -First 1
+          Write-Host "Installing with $($setup.Name)"
+          $p = Start-Process $setup.FullName -ArgumentList '--silent' -PassThru
+          if (-not $p.WaitForExit(180000)) { throw 'the installer did not finish in 3 minutes' }
+          Start-Sleep 5
+          Get-Process atlas -ErrorAction SilentlyContinue | Stop-Process -Force
+          $root = "$env:LOCALAPPDATA\AtlasNative"
+          Get-ChildItem $root | Format-Table Name, Length
+          Get-Content "$root\current\sq.version"
+          if (-not (Select-String -Path "$root\current\sq.version" -Pattern '<version>0.0.1</version>' -Quiet)) { throw 'not 0.0.1' }
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Filter '*Atlas*' | Format-Table Name
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AtlasNative' -ErrorAction SilentlyContinue | Format-List DisplayName, UninstallString, Publisher
+      - name: Update 0.0.1 to 0.0.2 through the local signed feed
+        run: |
+          feed="$RUNNER_TEMP/feed"; mkdir -p "$feed"
+          cp "$RUNNER_TEMP"/r2/*-full.nupkg "$feed/"
+          pkg="$(ls "$feed"/*-full.nupkg | head -1)"
+          python crates/atlas-win/installer/describe.py --version 0.0.2 --package "$pkg" --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
+          bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/e2e-key.pem" "$feed/latest-native-win.json"
+          (cd "$feed" && python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &)
+          sleep 3
+          ATLAS_E2E_ROOT="$LOCALAPPDATA/AtlasNative" ATLAS_E2E_EXPECT=update \
+            cargo test -p atlas-win --lib --locked -- platform::update::tests::e2e_installed_copy --ignored --exact --nocapture
+          # Update.exe applies once the test process has exited
+          for i in $(seq 1 120); do grep -q "<version>0.0.2</version>" "$LOCALAPPDATA/AtlasNative/current/sq.version" && break; sleep 2; done
+          cat "$LOCALAPPDATA/AtlasNative/current/sq.version"
+          grep -q "<version>0.0.2</version>" "$LOCALAPPDATA/AtlasNative/current/sq.version"
+          taskkill //F //IM atlas.exe 2>/dev/null || true
+      - name: A tampered feed is refused (the package changed after signing; then a signature from another key)
+        run: |
+          feed="$RUNNER_TEMP/feed"
+          # 0.0.3 described and signed properly, but the package on the server isn't the one described
+          cp "$RUNNER_TEMP"/r2/*-full.nupkg "$feed/AtlasNative-0.0.3-full.nupkg"
+          python crates/atlas-win/installer/describe.py --version 0.0.3 --package "$feed/AtlasNative-0.0.3-full.nupkg" --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
+          bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/e2e-key.pem" "$feed/latest-native-win.json"
+          printf 'x' >> "$feed/AtlasNative-0.0.3-full.nupkg"
+          ATLAS_E2E_ROOT="$LOCALAPPDATA/AtlasNative" ATLAS_E2E_EXPECT=refuse \
+            cargo test -p atlas-win --lib --locked -- platform::update::tests::e2e_installed_copy --ignored --exact --nocapture
+          # the description signed by someone else's key
+          openssl genrsa -out "$RUNNER_TEMP/other.pem" 2048 2>/dev/null
+          python crates/atlas-win/installer/describe.py --version 0.0.3 --package "$RUNNER_TEMP"/r2/*-full.nupkg --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
+          bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/other.pem" "$feed/latest-native-win.json"
+          ATLAS_E2E_ROOT="$LOCALAPPDATA/AtlasNative" ATLAS_E2E_EXPECT=refuse \
+            cargo test -p atlas-win --lib --locked -- platform::update::tests::e2e_installed_copy --ignored --exact --nocapture
+          grep -q "<version>0.0.2</version>" "$LOCALAPPDATA/AtlasNative/current/sq.version"
+      - name: Uninstall; the Electron app's things are untouched
+        shell: pwsh
+        run: |
+          $u = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AtlasNative'
+          Write-Host "UninstallString: $($u.UninstallString)"
+          $p = Start-Process "$env:LOCALAPPDATA\AtlasNative\Update.exe" -ArgumentList '--uninstall', '--silent' -PassThru
+          if (-not $p.WaitForExit(120000)) { throw 'uninstall did not finish' }
+          Start-Sleep 5
+          if (Test-Path "$env:LOCALAPPDATA\AtlasNative\current\atlas.exe") { throw 'still installed' }
+          if ((Get-Content "$env:LOCALAPPDATA\Programs\Atlas\marker.txt") -ne 'electron') { throw 'the Electron install folder changed' }
+          if ((Get-Content "$env:APPDATA\Atlas\prefs.json") -ne '{"electron":true}') { throw "the Electron app's settings changed" }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if ($run.'com.anjy.atlas.desktop' -ne '"C:\fake\Atlas.exe" --hidden') { throw "the Electron app's start-up entry changed" }
+          if ($run.'Atlas Native') { Write-Warning 'Atlas Native start-up entry left behind (main.rs must call platform::startup() for the uninstall hook)' }
+          Write-Host 'Side by side: the Electron app untouched.'
+
+  installer-linux:
+    # The Linux package: Velopack's AppImage, described and signed like the Windows one (a key made for the run).
+    name: installer (Linux AppImage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev libfreetype-dev libxkbcommon-dev
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: atlas-win
+          cache-on-failure: true
+      - name: Build
+        run: cargo build -p atlas-win --locked
+      - name: Pack, describe, sign, verify
+        run: |
+          dotnet tool install -g vpk
+          mkdir -p "$RUNNER_TEMP/app" && cp target/debug/atlas "$RUNNER_TEMP/app/"
+          bash crates/atlas-win/installer/pack-linux.sh 0.0.1 "$RUNNER_TEMP/app" "$RUNNER_TEMP/out"
+          img="$(ls "$RUNNER_TEMP"/out/*.AppImage | head -1)"
+          file "$img" | grep -q ELF
+          openssl genrsa -out "$RUNNER_TEMP/k.pem" 2048 2>/dev/null
+          python3 crates/atlas-win/installer/describe.py --version 0.0.1 --package "$img" \
+            --base https://github.com/anjystar10/atlas/releases/download/desktop/ --out "$RUNNER_TEMP/out/latest-native-linux.json"
+          bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/k.pem" "$RUNNER_TEMP/out/latest-native-linux.json"
+          openssl pkey -in "$RUNNER_TEMP/k.pem" -pubout -out "$RUNNER_TEMP/pub.pem"
+          { printf 'atlas-pc-update-v1\n'; cat "$RUNNER_TEMP/out/latest-native-linux.json"; } > "$RUNNER_TEMP/m"
+          base64 -d "$RUNNER_TEMP/out/latest-native-linux.json.sig" > "$RUNNER_TEMP/s"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/pub.pem" -signature "$RUNNER_TEMP/s" "$RUNNER_TEMP/m"
+
+  # ---- the release (manual, from main, with a version): the only jobs that touch the release key or publish
+  release-key:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != '' && github.ref == 'refs/heads/main'
+    name: release - the public half of the release key
+    runs-on: ubuntu-latest
+    outputs:
+      update_key: ${{ steps.key.outputs.update_key }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        working-directory: .
+        env:
+          ATLAS_KEYSTORE_PASSWORD: ${{ secrets.ATLAS_KEYSTORE_PASSWORD }}
+        run: bash rust/crates/atlas-win/installer/release-key.sh public >> "$GITHUB_OUTPUT"
+
+  release-windows:
+    needs: release-key
+    name: release - Windows package
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      ATLAS_UPDATE_KEY: ${{ needs.release-key.outputs.update_key }}
+      ATLAS_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - name: Build (release)
+        run: cargo build -p atlas-win --release --locked
+      - name: Pack
+        shell: pwsh
+        run: |
+          dotnet tool install -g vpk
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\app" | Out-Null
+          Copy-Item target\release\atlas.exe "$env:RUNNER_TEMP\app\"
+          crates\atlas-win\installer\pack-windows.ps1 -Version $env:ATLAS_VERSION -AppDir "$env:RUNNER_TEMP\app" -Out "$env:RUNNER_TEMP\out"
+      - uses: actions/upload-artifact@v4
+        with: { name: native-win, path: '${{ runner.temp }}/out/', retention-days: 3 }
+
+  release-linux:
+    needs: release-key
+    name: release - Linux package
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ATLAS_UPDATE_KEY: ${{ needs.release-key.outputs.update_key }}
+      ATLAS_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev libfreetype-dev libxkbcommon-dev
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - name: Build (release) and pack
+        run: |
+          cargo build -p atlas-win --release --locked
+          dotnet tool install -g vpk
+          mkdir -p "$RUNNER_TEMP/app" && cp target/release/atlas "$RUNNER_TEMP/app/"
+          bash crates/atlas-win/installer/pack-linux.sh "$ATLAS_VERSION" "$RUNNER_TEMP/app" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with: { name: native-linux, path: '${{ runner.temp }}/out/', retention-days: 3 }
+
+  release-publish:
+    needs: [release-windows, release-linux]
+    name: release - describe, sign, upload to "desktop"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      ATLAS_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: '${{ runner.temp }}/pkg' }
+      - name: Describe and sign with the release key (deleted right after)
+        working-directory: .
+        env:
+          ATLAS_KEYSTORE_PASSWORD: ${{ secrets.ATLAS_KEYSTORE_PASSWORD }}
+        run: |
+          base=https://github.com/anjystar10/atlas/releases/download/desktop/
+          win="$(ls "$RUNNER_TEMP"/pkg/native-win/*-full.nupkg | head -1)"
+          lin="$(ls "$RUNNER_TEMP"/pkg/native-linux/*.AppImage | head -1)"
+          python3 rust/crates/atlas-win/installer/describe.py --version "$ATLAS_VERSION" --package "$win" --base "$base" \
+            --changelog CHANGELOG.json --out "$RUNNER_TEMP/pkg/latest-native-win.json"
+          python3 rust/crates/atlas-win/installer/describe.py --version "$ATLAS_VERSION" --package "$lin" --base "$base" \
+            --changelog CHANGELOG.json --out "$RUNNER_TEMP/pkg/latest-native-linux.json"
+          key="$RUNNER_TEMP/release-key.pem"
+          trap 'rm -f "$key"' EXIT
+          bash rust/crates/atlas-win/installer/release-key.sh private "$key"
+          bash rust/crates/atlas-win/installer/sign.sh "$key" "$RUNNER_TEMP/pkg/latest-native-win.json"
+          bash rust/crates/atlas-win/installer/sign.sh "$key" "$RUNNER_TEMP/pkg/latest-native-linux.json"
+          rm -f "$key"
+      - name: Upload to the release "desktop" (next to the Electron app's files, which are left alone)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/pkg"
+          gh release view desktop > /dev/null
+          gh release upload desktop native-win/AtlasNative-win-Setup.exe native-win/*-full.nupkg native-linux/*.AppImage \
+            latest-native-win.json latest-native-win.json.sig latest-native-linux.json latest-native-linux.json.sig --clobber
