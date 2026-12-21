@@ -39,9 +39,11 @@ class SealedStoresTest {
     class Keystore2 : KeyRing.Keys<SecretKey> {
         val store = LinkedHashMap<String, SecretKey>()
         var lying = false; var failing = false
+        /** keystore2's alias list swallows an error and comes back empty, while getKey still answers truthfully (review N1 of 0.12.1). */
+        var listEmpty = false
         /** Keys made over an alias that already held one: each of those destroyed the old key. */
         var replaced = 0
-        override fun aliases(): List<String> { if (failing) throw IllegalStateException("keystore busy"); return if (lying) emptyList() else store.keys.toList() }
+        override fun aliases(): List<String> { if (failing) throw IllegalStateException("keystore busy"); return if (lying || listEmpty) emptyList() else store.keys.toList() }
         override fun find(alias: String): SecretKey? { if (failing) throw IllegalStateException("keystore busy"); return if (lying) null else store[alias] }
         override fun make(alias: String): SecretKey {
             if (failing) throw IllegalStateException("refused")
@@ -209,6 +211,19 @@ class SealedStoresTest {
             ks.lying = true
             assertTrue("the old alias is asked for by name even when the list comes back empty", f.legacy in scoped.aliases())
         }
+    }
+
+    @Test fun anAliasListThatComesBackEmptyStillOpensEverythingWithTheOldKey() {
+        val ks = Keystore2(); val disk = MemDisk()
+        val old = ks.earlier(StoreKeys.VAULT.legacy)
+        val before = oldSeal(old, oldVault); disk.files["vault.enc"] = before
+        ks.listEmpty = true
+        val v = vault(disk, box(ks, StoreKeys.VAULT))
+        assertEquals("the old key is asked for by name", setOf("v1", "v2"), ids(v.all()))
+        v.save(entry("v3", "bank", "TEST-CANARY-PW-bank-0c55aa"))
+        assertEquals("no second key was needed", 1, ks.store.size)
+        assertTrue("nothing was kept aside", disk.parked().isEmpty())
+        assertTrue("still sealed with the old key", oldOpen(old, disk.files["vault.enc"]!!).contains("\"v3\""))
     }
 
     @Test fun aFreshInstallMakesItsFirstKeyUnderANewAliasNeverTheOldOne() {
@@ -437,6 +452,9 @@ class SealedStoresTest {
         disk.files["vault.enc"] = box(ks, StoreKeys.VAULT).seal("{TEST-CANARY-not-a-list".toByteArray())
         val odd = vault(disk, box(ks, StoreKeys.VAULT)); odd.all(); errors.add(odd.problem)
         attempt { odd.save(gmail) }
+        // Android's JSONException quotes the text it was reading ("… at character 9 of <the text>"); the JVM's org.json
+        // doesn't, so the same kind of failure is made here by hand: only its class name may come out
+        attempt { SealedFile(disk, "vault.enc", box(ks, StoreKeys.VAULT), StoreMerge::byId, { logs.add(it) }).update { throw IllegalStateException("Unterminated string at character 9 of [TEST-CANARY-quoted") } }
         assertTrue("the paths above produced errors to check", errors.filterNotNull().size >= 8)
         for (e in errors) assertNoSecretIn("an error", e)
         for (l in logs) assertNoSecretIn("a log line", l)

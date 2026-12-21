@@ -221,6 +221,9 @@ milestone sits on the store: memory search, the bots' work logs and the shared f
   for email and trading. After this, nothing secret stays on disk in plain text. The old plain copies are erased only
   after each move is verified. This ships first, as its own patch, ahead of the rest of M1. (Built on `m1-secrets` as
   0.12.1: `docs/process/M1-SECRETS-REPORT.md`. Ticked when it ships.)
+  - Follow-up for the stores that were already encrypted (email, connections, vault, trading): their Keystore key can
+    no longer be replaced by a passing error, and nothing they can't open is ever written over, on either device. (Built
+    on `fix-keystore-stores` for 0.12.2: `docs/process/R12-REPORT.md`.)
 - [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.

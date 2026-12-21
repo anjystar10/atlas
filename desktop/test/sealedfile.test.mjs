@@ -24,7 +24,7 @@ function assertNoSecret(what, text) { const t = String(text); for (const p of PI
 function fakeSafeStorage() {
   const key = crypto.randomBytes(32);
   const s = {
-    available: true, gen: 0, unreadable: new Set(), failEncrypt: false, leaky: false,
+    available: true, gen: 0, unreadable: new Set(), failEncrypt: false, leaky: false, brokenNew: false,
     isEncryptionAvailable() { return s.available; },
     encryptString(text) {
       if (s.failEncrypt) throw new Error(s.leaky ? 'refused ' + text : 'refused');
@@ -33,7 +33,7 @@ function fakeSafeStorage() {
       return Buffer.concat([Buffer.from('v10'), Buffer.from([s.gen]), iv, ct, c.getAuthTag()]);
     },
     decryptString(buf) {
-      if (s.unreadable.has(buf[3])) throw new Error(s.leaky ? "can't " + buf.toString('latin1') : "can't decrypt");
+      if (s.unreadable.has(buf[3]) || (s.brokenNew && buf[3] === s.gen)) throw new Error(s.leaky ? "can't " + buf.toString('latin1') : "can't decrypt");
       const iv = buf.subarray(4, 16), tag = buf.subarray(buf.length - 16), ct = buf.subarray(16, buf.length - 16);
       const d = crypto.createDecipheriv('aes-256-gcm', key, iv); d.setAuthTag(tag);
       return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
@@ -114,6 +114,16 @@ test('vault: what earlier Atlas saved opens, and what this one saves an earlier 
   // the 0.12.1 code: JSON.parse(safeStorage.decryptString(fs.readFileSync(vault.bin)))
   assert.equal(names(opened('vault.bin')), 'gmail,shop');
   assert.equal(parked().length, 0);
+});
+
+test('vault: what Windows encrypts but can\'t decrypt again never replaces a working vault', () => {
+  const { vault } = fresh();
+  fs.writeFileSync(path.join(dir, 'vault.bin'), sealed([GMAIL]));
+  ss.failOlder();                       // the vault is from an older generation...
+  ss.pass(); ss.brokenNew = true;       // ...which opens; but what's encrypted now won't decrypt
+  try { assert.throws(() => vault.save({ name: 'bank', site: 'bank.example', password: 'TEST-CANARY-PW-bank-0c55aa' }), /didn't read back/); }
+  finally { ss.brokenNew = false; }
+  assert.equal(names(opened('vault.bin')), 'gmail');
 });
 
 test('vault: Windows refusing to encrypt changes nothing and says why', () => {
@@ -322,7 +332,8 @@ test('sealedfile: no secret in any log line or error, even when the cipher quote
   ss.failEncrypt = true;
   try { nb.put('c', BYBIT); } catch (e) { errors.push(e.message, String(e)); }
   ss.failEncrypt = false; ss.pass();
-  fs.writeFileSync(path.join(d, 'odd.bin'), ss.encryptString('[TEST-CANARY-not-json'));
+  // V8's JSON errors quote the first few characters of the text: a canary right at the start would show
+  fs.writeFileSync(path.join(d, 'odd.bin'), ss.encryptString('[c1b580-not-json'));
   const odd = listBook(createSealedFile({ fs, dir: d, name: 'odd.bin', safeStorage: ss, merge: mergeById, log: (l) => logs.push(l) }));
   odd.all(); errors.push(odd.problem());
   try { odd.update((l) => l); } catch (e) { errors.push(e.message); }
