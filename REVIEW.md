@@ -201,3 +201,51 @@ orb frames (the background thread must not block the window); RAM with the frame
 ## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
 
 _Branch not pushed yet._
+
+## R9: bots runtime (`rewrite-p4`)
+
+Reviewer 3 owns this section and R10's (since 2026-12-21). Review range: the branch's own commits against its base
+(merges of p2/p3 work are reviewed under p2/p3). Oracle: `atlas-rules` (`autonomy`, `approvals`, `bots`, `consent`,
+`triggers`), the phone's `Bots.kt` / `Crew.kt` / `BotExtras.kt` / `LinkTasks.kt` and the PC's `crew.js` / `botx.js`.
+
+_Branch not pushed yet._ The bar I'll hold it to, from the oracle (so the builder knows before the first push):
+
+- **Only the user approves.** An approval resolves only from the user's tap, their own words (`consent`), or the
+  paired device's `task_decide` (the user's tap there). Nothing a bot reads (page, email, notification, tool output,
+  another bot's report or message) can reach the approve path; a bot can't drive Atlas's own approve controls
+  (`BotRules.ownScreenRefusal`, `approvalControl`). An expired approval is never acted on. The approved action is the
+  exact one shown (args snapshot; page/screen label re-checked before acting).
+- **High kinds and money always ask:** no level, grant, older "allow" mode, plan approval, "Approve all" or
+  cross-device answer covers them (`autonomy::decide`, `make_grant`, `batch`).
+- **Budgets are never exceeded, also under concurrency.** The oracle checks, then spends after the call
+  (`Bots.kt` `overBudget` → call → `countCall`), so N agents of one bot running at once can each pass the check with
+  one call left. ROADMAP M3 asks for "never exceeded under any input": a reservation taken atomically before the call
+  (and money reserved before the order) is the bar, with a property/concurrency test.
+- **Crash recovery:** a job that was running with a pending action resumes as "needs a check", never re-runs the action
+  (`BotRules.recover`); the "doing it now" mark is durable before the action starts; a job resumes exactly once
+  (no second worker for the same job after restart, sync or a duplicate wake).
+- **A known oracle weakness not to copy:** `LinkTasks.decideIn` / `linkwire.js` approve "whatever the job is waiting
+  on" for a `tid`, so a late `task_decide` for approval A can approve a later approval B the user never saw. The
+  Rust decision should name the approval it answers.
+- **No polling:** retries, approval expiry and budget resets are deadlines on a timer, not loops.
+
+## R10: desktop integrations (`rewrite-p7-int`)
+
+Review range: `origin/rewrite-p7-int ^origin/rewrite-p7` (the shell itself is reviewed under p7), with
+`atlas-win/src/platform/` (seeded by p7 at `d891b48`: `hotkey.rs`, `system.rs`) owned by R10 from here on. Oracle:
+`desktop/main.js` (tray, hotkey, notifications, single instance, autostart), `desktop/selfhost.js` (updater).
+
+_No own commits yet (the branch is at p7's `d891b48`)._ The bar:
+
+- **The updater installs nothing unverified.** A known weakness of the oracle not to copy: `selfhost.js`
+  `download()` checks the SHA-256 only `if (sha256 && …)`, and `updates::parse_latest` turns a missing or malformed
+  `sha256` into `""`, so a `latest.json` without a valid hash installs an unchecked file; and `install()` runs the
+  file from `%APPDATA%` without re-hashing it. The Rust updater must refuse a missing/short hash, hash the exact bytes
+  it runs (no check-then-run window on a file another process can replace), and check the signature where there is
+  one (Velopack / Authenticode). Installing still needs the user's tap.
+- **No outside path to an approval:** toast buttons, a URI/protocol activation, the single-instance pipe and command
+  line arguments must not approve anything or trigger a write action; any of them that can name an approval is
+  reachable by other local processes and web pages.
+- **Background first:** nothing but the user's hotkey, tray click, toast click, second launch or an alarm brings the
+  window forward (no `SetForegroundWindow` for bot events); `--hidden` start shows nothing.
+- **0 % CPU hidden:** no timers or polling threads in tray, hotkey, toast or UIA code while idle.
