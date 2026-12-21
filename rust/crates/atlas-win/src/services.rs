@@ -211,8 +211,6 @@ pub trait Bots: Send + Sync {
     fn answer(&self, job: &str, text: &str);
     /// A line for the HUD's meta strip ("1 WORKING · 1 NEEDS YOU"), if any.
     fn summary(&self) -> Option<String>;
-    /// Stop every trade now (the tray's "Stop All Trading"). Wave 2: `atlas-trade`.
-    fn stop_trading(&self);
 }
 
 /// Listening and speaking (wave 2: `atlas-voice`).
@@ -231,12 +229,92 @@ pub trait Voice: Send + Sync {
     fn speaking(&self) -> bool;
 }
 
+/// Another device of yours, as the link sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// "OPPO phone".
+    pub name: String,
+    /// "Phone · seen 2 min ago".
+    pub note: String,
+    /// Online now.
+    pub online: bool,
+}
+
 /// The phone link and the network (wave 2: `atlas-sync`).
 pub trait Link: Send + Sync {
     /// Linked to the phone.
     fn linked(&self) -> bool;
     /// The network is up.
     fn online(&self) -> bool;
+    /// Your other devices.
+    fn devices(&self) -> Vec<Device>;
+    /// Start linking a device (shows a code or a QR in wave 2).
+    fn start_link(&self);
+}
+
+/// An open position, already in words (the Trade screen only displays: `atlas-trade` decides everything).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Position {
+    /// "BTCUSDT".
+    pub symbol: String,
+    /// "Long 0.5 BTC".
+    pub side: String,
+    /// "+$12.40".
+    pub pnl: String,
+    /// In profit.
+    pub up: bool,
+}
+
+/// What the trading core says about your accounts (wave 2: `atlas-trade`). Display only, plus the stop switch.
+pub trait Trade: Send + Sync {
+    /// "DEMO" or "LIVE".
+    fn mode(&self) -> String;
+    /// The account, in words ("Bybit demo · $10,000").
+    fn account(&self) -> String;
+    /// What's open.
+    fn positions(&self) -> Vec<Position>;
+    /// The rules in force, in words.
+    fn rules(&self) -> String;
+    /// Stop every trade now (the stop switch; also in the tray menu).
+    fn stop_all(&self);
+}
+
+/// A project your bots work in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Project {
+    /// Its name.
+    pub name: String,
+    /// Where it lives and what's going on.
+    pub note: String,
+    /// "Active", "Idle".
+    pub state: String,
+}
+
+/// Projects (wave 2: `atlas-agents`).
+pub trait Projects: Send + Sync {
+    /// Your projects.
+    fn projects(&self) -> Vec<Project>;
+    /// Add one (asks for a folder in wave 2).
+    fn add(&self);
+}
+
+/// An inbox Atlas reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inbox {
+    /// The address.
+    pub address: String,
+    /// "12 unread · checked 3 min ago".
+    pub note: String,
+    /// Connected and working.
+    pub ok: bool,
+}
+
+/// Email (wave 2: the mail service).
+pub trait Mail: Send + Sync {
+    /// The inboxes.
+    fn inboxes(&self) -> Vec<Inbox>;
+    /// Add one.
+    fn add(&self);
 }
 
 /// An entry in the Log.
@@ -280,4 +358,10 @@ pub struct Services {
     pub log: Arc<dyn Log>,
     /// Terminal commands.
     pub commands: Arc<dyn Commands>,
+    /// Trading (display and the stop switch).
+    pub trade: Arc<dyn Trade>,
+    /// Projects.
+    pub projects: Arc<dyn Projects>,
+    /// Email.
+    pub mail: Arc<dyn Mail>,
 }

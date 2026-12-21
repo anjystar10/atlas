@@ -516,15 +516,18 @@ export component HudScreen inherits Rectangle {
                 color: Hud.ice;
                 height: 16px;
             }
-            Text {
-                text: root.line;
-                horizontal-alignment: center;
-                font-family: Theme.serif;
-                font-size: 22px;
-                color: Hud.fg;
-                wrap: word-wrap;
-                max-width: min(760px, root.width * 0.7);
-                min-height: 31px;
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: root.line;
+                    horizontal-alignment: center;
+                    font-family: Theme.serif;
+                    font-size: 22px;
+                    color: Hud.fg;
+                    wrap: word-wrap;
+                    max-width: min(760px, root.width * 0.7);
+                    min-height: 31px;
+                }
             }
         }
     }
