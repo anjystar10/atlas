@@ -230,16 +230,22 @@ test('connections: a token Windows cannot decrypt is kept exactly as it is when 
   conns.close && await conns.close();
 });
 
-test('connections: a token given again replaces one that can\'t be decrypted (the user\'s own new value)', async () => {
+test('connections: a token given again replaces one that can\'t be decrypted, and the old one is kept until it decrypts again', async () => {
   const { createConnections } = require('../mcp.js');
   const tok = 'enc:' + ss.encryptString(JSON.stringify({ env: {}, headers: { Authorization: 'Bearer OLD' } })).toString('base64');
   const c = connections({ servers: [{ name: 'gh', kind: 'http', url: 'https://gh.example/mcp', secret: tok }], apis: [] });
   const conns = createConnections(c.deps);
   c.state.locked = true;
   await conns.saveServer({ name: 'gh', url: 'https://gh.example/mcp', headers: { Authorization: 'Bearer TEST-CANARY-NEW' } });
+  assert.deepEqual(JSON.parse(c.disk.text).servers[0].held, [tok], 'the old sealed token is kept, not deleted the moment it failed to decrypt');
+  conns.setServer('gh', { trust: 'ask' });
+  assert.deepEqual(JSON.parse(c.disk.text).servers[0].held, [tok], 'and kept while it still won\'t decrypt');
   c.state.locked = false;
-  assert.equal(createConnections(c.deps).list().servers[0].headerKeys[0], 'Authorization');
+  const again = createConnections(c.deps);
+  assert.equal(again.list().servers[0].headerKeys[0], 'Authorization');
   assert.notEqual(JSON.parse(c.disk.text).servers[0].secret, tok);
+  again.setServer('gh', { trust: 'reads' });
+  assert.equal(JSON.parse(c.disk.text).servers[0].held, undefined, 'once it decrypts again it goes: the newer token stands');
 });
 
 test('connections: a list that couldn\'t be read at start is never written over', async () => {

@@ -30,8 +30,12 @@ function createConnections(deps) {
   // or an antivirus held for a moment, or damage), this run must not write its empty list over it (0.12.2).
   let unread = false;
   try { const t = deps.load(); if (t) { const d = JSON.parse(t); data = { servers: Array.isArray(d.servers) ? d.servers : [], apis: Array.isArray(d.apis) ? d.apis : [] }; } } catch { unread = true; }
+  const decrypts = (t) => { try { deps.decrypt(t); return true; } catch { return false; } };
   const persist = () => {
     if (unread) throw new Error("Atlas couldn't read your saved connections when it started, so it won't write over them. Restart Atlas and try again.");
+    // a token kept from before the user replaced it ("held", see sealedFor) goes only once it decrypts again: by then
+    // the user's newer one stands, and nothing that couldn't be read is ever deleted
+    for (const rec of [...data.servers, ...data.apis]) if (Array.isArray(rec.held)) { rec.held = rec.held.filter((t) => !decrypts(t)); if (!rec.held.length) delete rec.held; }
     deps.save(JSON.stringify(data, null, 1));
   };
   const changed = () => { try { deps.changed && deps.changed(); } catch {} };
@@ -45,11 +49,19 @@ function createConnections(deps) {
   };
   const secret = (rec) => opened(rec).v;
   const LOCKED = "Atlas couldn't unlock this connection's saved token just now (it's kept). Try again in a moment.";
-  /** The sealed secret a save stores: the old sealed text as it is when it can't be opened and nothing new was given for what this kind uses. */
-  const sealedFor = (old, kind, cfg) => {
+  /**
+   * What a save stores ({ secret, held? }): the old sealed text as it is when it can't be opened and nothing new was
+   * given for what this kind uses; else the new values, sealed. When those replace a token that can't be opened, the
+   * old sealed text is kept in "held" (never used) until it decrypts again.
+   */
+  const sealedFor = (old, kind, cfg, fields) => {
     const o = opened(old);
-    if (old && !o.ok && cfg[kind === 'stdio' ? 'env' : 'headers'] === undefined) return old.secret;
-    return seal({ env: cfg.env !== undefined ? clean(cfg.env) : o.v.env || {}, headers: cfg.headers !== undefined ? clean(cfg.headers) : o.v.headers || {} });
+    const held = [...((old && old.held) || [])];
+    if (old && !o.ok && fields.every((f) => cfg[f] === undefined)) return { secret: old.secret, ...(held.length ? { held } : {}) };
+    const v = {};
+    for (const f of fields) v[f] = cfg[f] !== undefined ? clean(cfg[f]) : o.v[f] || {};
+    if (old && !o.ok) held.push(old.secret);
+    return { secret: seal(v), ...(held.length ? { held } : {}) };
   };
   const seal = (obj) => deps.encrypt(JSON.stringify(obj));
   const server = (name) => data.servers.find((s) => s.name === name);
@@ -78,7 +90,7 @@ function createConnections(deps) {
     const rec = { name, kind, command: kind === 'stdio' ? String(cfg.command).trim() : '', args: kind === 'stdio' && Array.isArray(cfg.args) ? cfg.args.map(String) : [], cwd: cfg.cwd ? String(cfg.cwd) : '',
       url: kind === 'http' ? String(cfg.url).trim() : '', trust: TRUST.includes(cfg.trust) ? cfg.trust : (old && old.trust) || 'reads',
       chat: cfg.chat ?? (old ? old.chat !== false : true), bots: cfg.bots ?? (old ? old.bots !== false : true), on: cfg.on ?? true,
-      secret: sealedFor(old, kind, cfg) };
+      ...sealedFor(old, kind, cfg, kind === 'stdio' ? ['env', 'headers'] : ['headers', 'env']) };
     await disconnect(name, true);
     if (old) data.servers[data.servers.indexOf(old)] = rec; else data.servers.push(rec);
     persist(); changed();
@@ -192,7 +204,7 @@ function createConnections(deps) {
     if (!/^https?:\/\//i.test(String(cfg.base || ''))) throw new Error('The address must start with https:// (or http://).');
     const old = data.apis.find((a) => a.name === name);
     const rec = { name, base: String(cfg.base).trim().replace(/\/+$/, ''), description: String(cfg.description || '').slice(0, 600), chat: cfg.chat ?? true, bots: cfg.bots ?? true,
-      secret: old && !opened(old).ok && cfg.headers === undefined ? old.secret : seal({ headers: cfg.headers !== undefined ? clean(cfg.headers) : secret(old).headers || {} }) };
+      ...sealedFor(old, 'http', cfg, ['headers']) };
     if (old) data.apis[data.apis.indexOf(old)] = rec; else data.apis.push(rec);
     persist(); changed(); return name;
   }

@@ -22,7 +22,8 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
     first copies the unreadable file aside byte for byte (`unopened/<name>.<time>`); every read tries those copies and
     merges back what opens, the main file winning; a copy is deleted only after its merge is on disk.
   - PC `mcp.js`, whose tokens are sealed one record at a time inside `connections.json`: an edit that gives no new
-    token keeps the sealed one exactly as it is; a list that couldn't be read at start is never written over.
+    token keeps the sealed one exactly as it is; a new token replaces it, but the old sealed text stays in the record
+    (`held`) until it decrypts again; a list that couldn't be read at start is never written over.
 - **Why keep the old alias instead of moving everything to a new key:** the files stay byte-for-byte what they were,
   with the same key, so nothing has to be migrated (nothing to crash halfway) and an earlier Atlas still opens them.
   Moving each store into `atlas_secrets.xml` was considered and rejected: the brief asked for the stores' formats to stay
