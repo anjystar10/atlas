@@ -1,0 +1,32 @@
+# Swarm board: who builds what in the Rust rewrite
+
+This is the single shared list of rewrite work. **Claude agents** and **Google Antigravity** are both full members of
+the swarm. The main Claude session assigns the work; members claim, update and finish items here.
+
+**Rules:**
+
+1. **Claiming.** Take the first item whose owner is you and whose status is `ready`. If none, you may claim an `open`
+   item that isn't on the restricted list: set its owner to you and its status to `doing`, then commit and push
+   *this branch* straight away. If the push is rejected, someone changed the board: pull, and pick again.
+2. **Status.** Move your item through `doing` → `review` (when you push `DONE`) → `done` (after the reviewer's
+   `REVIEWED` and the main session's release). Put `blocked: <why>` in the notes when stuck.
+3. **Restricted to Claude** (a bug there loses data or money, or leaks a key): sync and the data import (p2), trading
+   (p6), keys and secrets, and the reviewer. Antigravity never claims these.
+4. **Ownership.** Each item says which branch and files it owns. Never edit files another item owns.
+5. **The rules don't change:** `docs/process/REWRITE-SWARM.md` (general part) and `docs/ROADMAP.md` §2 hold for
+   everyone.
+
+| Id | Work | Owner | Status | Branch | Owns | Needs | Notes |
+|---|---|---|---|---|---|---|---|
+| R1 | Finish 0.12.1: keys and sync code encrypted | claude | doing | `m1-secrets` | phone/PC secrets | — | report + final review left |
+| R2 | Phase 2: store, sync, Device Link (phone) | claude | doing | `rewrite-p2` | `atlas-core`, `atlas-sync` | — | fix P2-R1..R5 first (others depend on `atlas-core`) |
+| R3 | Phase 3: brain (providers, key pool, SSE, tools) | antigravity | ready | `rewrite-p3` | `atlas-brain`, brain call sites | `atlas-core` | brief: REWRITE-SWARM.md §p3 + ANTIGRAVITY.md |
+| R4 | Phase 6: trading in shadow mode | claude | doing | `rewrite-p6` | `atlas-trade` | `atlas-core` | restricted |
+| R5 | Phase 7: desktop shell (Slint; Windows + Linux) | claude | doing | `rewrite-p7` | `atlas-win` except `screens/` | — | WIP checkpoint pushed |
+| R6 | Phase 5: voice engines (sherpa-onnx wake word, VAD, offline STT) for Android arm64, Windows x64, Linux | antigravity | ready | `rewrite-p5` | `atlas-engines`, `atlas-voice` | `atlas-core` | after R3; ARCHITECTURE §5; C++ build plumbing |
+| R7 | Desktop screens A: Chat, Log, Me/Settings, terminal content | antigravity | ready | `rewrite-ui-a` | `atlas-win/ui/screens/{chat,log,me}*`, `atlas-win/src/screens/{chat,log,me}*` | R5 shell | after R6; Electron app is the visual reference; never flatter |
+| R8 | Desktop screens B: Bots, Trade, Link, Projects, Email | open | open | `rewrite-ui-b` | `screens/{bots,trade,link,projects,email}*` | R5 shell | the Trade screen only displays; decisions stay in `atlas-trade` |
+| R9 | Phase 4: bots runtime (missions, agents, triggers, budgets, approvals) | claude | waiting | `rewrite-p4` | `atlas-agents` | R2, R3 | wave 2 |
+| R10 | Desktop integrations: tray, hotkeys, toasts, UI Automation, installer, updater, side-by-side install | open | waiting | `rewrite-p7-int` | `atlas-win/src/platform/` | R5 | wave 3 |
+| R11 | Desktop parity checklist, screenshot suite, RAM/CPU/first-frame numbers, switch-over | claude | waiting | `rewrite-p7` | — | R5, R7, R8, R10 | wave 3 |
+| RV | Reviewer for every branch above | claude | doing | `rewrite-review` | `REVIEW.md` | — | restricted |
