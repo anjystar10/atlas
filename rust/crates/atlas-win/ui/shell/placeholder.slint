@@ -1,0 +1,113 @@
+// What the shell shows for a page whose screen hasn't been built yet (no `ui/screens/<id>.slint`): the page's
+// heading, a glass card that says so, and what the shell itself owns on that page, so nothing the shell is
+// responsible for disappears while the screens are being written:
+//
+// - on Atlas (chat): the orb, as large and alive as on the real page;
+// - on Me: the look settings, what works on this system, and About with "Made with Slint" (the licence's credit).
+//
+// The build script (build.rs) puts a real screen in its place as soon as its file exists.
+
+import { Theme, Hud, Motion } from "theme.slint";
+import { Glass, Title, Sub, Eyebrow } from "widgets.slint";
+import { Page, PageHead, Section, LookSettings, SystemCard, AboutAtlas } from "kit.slint";
+import { Orb } from "orb.slint";
+import { Shell } from "globals.slint";
+import { TermLine } from "types.slint";
+import { Term } from "globals.slint";
+
+export component PlaceholderScreen inherits Page {
+    in property <string> id;
+    property <string> title: id == "chat" ? "Atlas" : id == "log" ? "Log" : id == "me" ? "Me" : id == "bots" ? "Bots"
+        : id == "trade" ? "Trading" : id == "link" ? "Your Devices" : id == "projects" ? "Projects" : id == "email" ? "Email" : id;
+    property <string> owner: id == "chat" || id == "log" || id == "me" ? "screens A (R7)" : "screens B (R8)";
+    accessible-role: groupbox;
+    accessible-label: title;
+
+    if id == "chat": VerticalLayout {
+        padding-top: 40px;
+        spacing: 0px;
+        HorizontalLayout {
+            alignment: center;
+            Orb {
+                width: 210px;
+                height: 210px;
+            }
+        }
+        Text {
+            text: "Hey there,\nWhat can I help with?";
+            horizontal-alignment: center;
+            font-family: Theme.serif;
+            font-size: Theme.t-display;
+            color: Theme.fg;
+            letter-spacing: -0.4px;
+        }
+    }
+    if id != "chat": PageHead { title: root.title; }
+    Rectangle { height: 28px; }
+    Glass {
+        height: lay.preferred-height;
+        lay := VerticalLayout {
+            padding: 20px;
+            spacing: 6px;
+            Text {
+                text: "This page is being built";
+                font-family: Theme.serif;
+                font-size: Theme.t-heading;
+                color: Theme.fg;
+            }
+            Text {
+                text: "The shell is ready for it; " + root.owner + " brings its contents. Until then the classic Electron app has it.";
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if id == "me": VerticalLayout {
+        Section { label: "On This PC"; }
+        Glass {
+            height: pc.preferred-height;
+            pc := VerticalLayout {
+                padding: 20px;
+                LookSettings { reduce-motion: Motion.reduce; }
+            }
+        }
+        Section { label: "This " + (Shell.system-name == "Windows" ? "PC" : "Computer"); }
+        SystemCard { }
+        Section { label: "About"; }
+        AboutAtlas { }
+        Rectangle { height: 40px; }
+    }
+}
+
+// The terminal's lines, as the shell draws them until a `ui/screens/terminal.slint` takes over (hud.css .tl-*):
+// your words after an amber `you ▸`, Atlas's after an ice `atlas ▸`, steps dim, commands violet, errors red.
+export component PlaceholderTerminal inherits Flickable {
+    content-height: log.preferred-height + 24px;
+    // follow the newest line: keep the view at the bottom as lines arrive
+    content-y: min(0px, self.height - self.content-height);
+    log := VerticalLayout {
+        x: 24px;
+        y: 12px;
+        width: root.width - 48px;
+        spacing: 6px;
+        for l in Term.lines: HorizontalLayout {
+            spacing: 8px;
+            if l.kind == "you" || l.kind == "atlas": Text {
+                text: l.kind == "you" ? "you ▸" : "atlas ▸";
+                font-family: Theme.mono;
+                font-size: 13px;
+                color: l.kind == "you" ? Hud.alert : Hud.ice;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: l.text;
+                font-family: Theme.mono;
+                font-size: 13px;
+                wrap: word-wrap;
+                color: l.kind == "step" ? Hud.dim : l.kind == "sys" ? #A9C4E0 : l.kind == "err" ? Hud.bad : l.kind == "cmd" ? Hud.violet : l.kind == "you" ? Hud.fg : #CFE0F5;
+            }
+        }
+    }
+}

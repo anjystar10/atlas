@@ -7,12 +7,16 @@
 //
 // The window only draws what it's given and reports what you do (callbacks); Rust decides (src/app.rs).
 
-import { Theme, Hud, Motion } from "theme.slint";
-import { Sidebar, AtlasPage, LogPage, BotsPage, MePage } from "classic.slint";
-import { HudScreen } from "hud.slint";
-import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability } from "types.slint";
+import { Theme, Hud, Motion } from "shell/theme.slint";
+import { Shell, OrbFrames, Term } from "shell/globals.slint";
+import { Sidebar } from "shell/sidebar.slint";
+import { HudScreen } from "shell/hud.slint";
+import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability } from "shell/types.slint";
+// The screens (ui/screens/, owned by their builders): build.rs generates ScreenHost, which shows the real screen for
+// the page when its file exists and the shell's placeholder otherwise (docs/rewrite/phase-7.md "Screens").
+import { ScreenHost } from "@generated/screens.slint";
 
-export { Theme, Hud, Motion, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability }
+export { Theme, Hud, Motion, Shell, OrbFrames, Term, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability }
 
 // The window's own buttons when it has no system frame (Windows): minimise, maximise, close, as the Electron
 // app's title bar overlay shows them.
@@ -62,25 +66,15 @@ export component AppWindow inherits Window {
     preferred-height: 820px;
     min-width: 760px;
     min-height: 560px;
+    no-frame: frameless;
     background: hud ? Hud.bg : Theme.bg;
     default-font-family: Theme.sans;
     default-font-size: Theme.t-body;
 
-    // ---- what Rust tells the window
+    // ---- what Rust tells the window (the screens get theirs through their own globals)
     in property <bool> frameless: false;
-    in-out property <bool> hud: true;
-    in-out property <string> page: "atlas";
     in property <string> side-foot: "Not linked to your phone";
-    in property <string> version;
-    // the conversation
-    in property <[ChatLine]> chat;
-    in property <string> user-name: "there";
-    in property <string> hello-note;
-    in property <bool> busy;
-    in-out property <string> draft;
-    // the orb's frames (src/orb.rs), the HUD core's tick paths (src/hudpaths.rs)
-    in property <[image]> orb-calm;
-    in property <[image]> orb-busy;
+    // the HUD core's tick paths (src/hudpaths.rs)
     in property <string> ticks-major;
     in property <string> ticks-minor;
     in property <[string]> ticks-lit;
@@ -96,54 +90,43 @@ export component AppWindow inherits Window {
     in property <bool> listening;
     in property <bool> muted;
     in property <[HudCard]> cards;
-    in property <[TermLine]> term-lines;
     in-out property <bool> term-open: false;
     in-out property <bool> term-full: false;
     in-out property <string> term-input;
-    // the other pages
-    in property <[LogRow]> log-rows;
-    in-out property <string> memo;
-    in property <[BotRow]> bots;
-    in property <[Swatch]> swatches;
-    in property <string> palette: "midnight";
-    in property <bool> start-with-system;
-    in property <string> system-name: "Windows";
-    in property <[Capability]> capabilities;
+    out property <bool> hud: Shell.hud;
 
     // ---- what you did (Rust acts on it)
-    callback navigate(string);
-    callback send(string);
     callback listen();
-    callback stop();
-    callback set-hud(bool);
     callback hud-tool(string);
     callback approve(string, bool);
     callback term-submit(string);
-    callback remember(string);
-    callback open-bot(string);
-    callback pick-palette(string);
-    callback set-light(bool);
-    callback set-reduce-motion(bool);
-    callback set-start-with-system(bool);
     callback hide-to-tray();
     callback toggle-maximized();
     callback escape();
+    // once a second while the HUD can be seen: the clock and the cards' timers move on
+    callback second();
 
     // ---- the one clock (Motion.t): 30 frames a second on the HUD, 15 for the classic orb, none when nothing
     // animated can be seen. The HUD core's own clock runs faster while Atlas is busy, and never jumps.
-    property <bool> orb-visible: hud || (page == "atlas" && chat.length == 0);
+    property <bool> orb-visible: hud || Shell.page == "chat";
     property <duration> tick: hud ? 33ms : 66ms;
     property <float> core-spin: state == "thinking" ? 0.9 : state == "working" ? 0.6 : state == "speaking" ? 0.4 : state == "listening" ? 0.35 : 0.18;
-    out property <float> core-t: 0;
+    in-out property <float> core-t: 0;
     frame-timer := Timer {
         interval: root.tick;
-        running: Motion.live && !Motion.reduce && root.orb-visible;
+        running: Motion.live && !Motion.reduce && !root.minimized && root.orb-visible;
         triggered => {
             Motion.t += root.tick / 1s;
             if (root.hud) {
                 root.core-t += root.tick / 1s * (0.6 + root.core-spin * 1.6 + (root.listening ? root.mic-level * 1.2 : 0));
             }
         }
+    }
+
+    Timer {
+        interval: 1s;
+        running: Motion.live && !root.minimized && root.hud;
+        triggered => { root.second(); }
     }
 
     // ---- the aurora behind the classic window (body::before in style.css)
@@ -175,7 +158,7 @@ export component AppWindow inherits Window {
     keys := FocusScope {
         key-pressed(event) => {
             if (event.modifiers.control && event.modifiers.alt && (event.text == "h" || event.text == "H")) {
-                root.set-hud(!root.hud);
+                Shell.set-hud(!root.hud);
                 return accept;
             }
             if (root.hud && event.modifiers.control && event.text == "`") {
@@ -193,62 +176,17 @@ export component AppWindow inherits Window {
             return reject;
         }
 
-        // ---- the classic window
+        // ---- the classic window: the sidebar and the page area, where the screen for Shell.page sits
         if !root.hud: HorizontalLayout {
             spacing: 0px;
-            Sidebar {
-                page: root.page;
-                foot: root.side-foot;
-                navigate(p) => { root.navigate(p); }
-            }
+            Sidebar { foot: root.side-foot; }
             Rectangle {
                 horizontal-stretch: 1;
-                // #titlebar: 36 px kept for dragging the window (and the system buttons on Windows)
-                if root.page == "atlas": AtlasPage {
+                // #titlebar: 36 px kept for dragging the window (and the window's buttons on Windows)
+                ScreenHost {
                     y: 36px;
                     height: parent.height - 36px;
-                    chat: root.chat;
-                    name: root.user-name;
-                    note: root.hello-note;
-                    orb-calm: root.orb-calm;
-                    orb-busy: root.orb-busy;
-                    energy: root.listening || root.busy ? 1 : 0;
-                    busy: root.busy;
-                    draft <=> root.draft;
-                    send(t) => { root.send(t); }
-                    listen => { root.listen(); }
-                    stop => { root.stop(); }
-                }
-                if root.page == "log": LogPage {
-                    y: 36px;
-                    height: parent.height - 36px;
-                    rows: root.log-rows;
-                    memo <=> root.memo;
-                    remember(t) => { root.remember(t); }
-                }
-                if root.page == "bots": BotsPage {
-                    y: 36px;
-                    height: parent.height - 36px;
-                    bots: root.bots;
-                    open-bot(id) => { root.open-bot(id); }
-                }
-                if root.page == "me": MePage {
-                    y: 36px;
-                    height: parent.height - 36px;
-                    swatches: root.swatches;
-                    palette: root.palette;
-                    light: !Theme.dark;
-                    hud-on: root.hud;
-                    reduce-motion: Motion.reduce;
-                    start-with-system: root.start-with-system;
-                    system-name: root.system-name;
-                    capabilities: root.capabilities;
-                    version: root.version;
-                    pick-palette(id) => { root.pick-palette(id); }
-                    set-light(v) => { root.set-light(v); }
-                    set-hud(v) => { root.set-hud(v); }
-                    set-reduce-motion(v) => { root.set-reduce-motion(v); }
-                    set-start-with-system(v) => { root.set-start-with-system(v); }
+                    page: Shell.page;
                 }
             }
         }
@@ -266,12 +204,11 @@ export component AppWindow inherits Window {
             listening: root.listening;
             muted: root.muted;
             cards: root.cards;
-            term-lines: root.term-lines;
             term-open: root.term-open;
             term-full <=> root.term-full;
             term-input <=> root.term-input;
-            orb-calm: root.orb-calm;
-            orb-busy: root.orb-busy;
+            orb-calm: OrbFrames.calm;
+            orb-busy: OrbFrames.busy;
             ticks-major: root.ticks-major;
             ticks-minor: root.ticks-minor;
             ticks-lit: root.ticks-lit;

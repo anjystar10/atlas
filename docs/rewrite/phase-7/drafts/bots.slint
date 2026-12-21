@@ -1,0 +1,167 @@
+// The Bots page: your team, each with its own conversation (desktop/renderer/crewui.js). First version by the
+// shell (R5); owned by screens B (R8) from here on.
+
+import { Theme, Motion } from "../shell/theme.slint";
+import { Glass, Btn, RoundBtn, Chip, Switch, Field, Title, Sub, Eyebrow, Icons } from "../shell/widgets.slint";
+import { Page, PageHead, Section, SettingRow, LookSettings, SystemCard, AboutAtlas } from "../shell/kit.slint";
+import { Orb } from "../shell/orb.slint";
+import { Shell, OrbFrames } from "../shell/globals.slint";
+import { BotRow } from "../shell/types.slint";
+
+export { BotRow }
+
+export global BotsData {
+    in property <[BotRow]> bots;
+    callback open-bot(string);
+    callback new-bot();
+    callback new-group();
+}
+
+component Avatar inherits Rectangle {
+    in property <string> initial;
+    in property <bool> orb;
+    in property <string> status;
+    width: 46px;
+    height: 46px;
+    Rectangle {
+        border-radius: 23px;
+        background: orb ? @radial-gradient(circle, #DDE6FF 0%, Theme.blue 26%, Theme.accent 58%, Theme.surface 100%)
+            : @radial-gradient(circle, Theme.glass2 0%, Theme.glass 100%);
+        border-width: 1px;
+        border-color: orb ? #ffffff40 : @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 40%);
+        drop-shadow-color: orb ? Theme.glow : transparent;
+        drop-shadow-blur: orb ? 22px : 0px;
+        if !orb: Text {
+            text: root.initial;
+            font-family: Theme.sans;
+            font-size: 20px;
+            color: Theme.fg;
+        }
+    }
+    // .sdot: live (green, glowing), warn (warm), idle (faint) or off (an empty ring)
+    Rectangle {
+        x: parent.width - 12px;
+        y: parent.height - 12px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: status == "off" ? Theme.faint : Theme.surface;
+        background: status == "live" ? Theme.done : status == "warn" ? Theme.warm : status == "off" ? transparent : Theme.faint;
+        drop-shadow-color: status == "live" ? Theme.done : status == "warn" ? Theme.warm : transparent;
+        drop-shadow-blur: 10px;
+    }
+}
+
+export component BotsScreen inherits Page {
+    VerticalLayout {
+        padding-top: 40px;
+        spacing: 6px;
+        Title { text: "Bots"; }
+        Sub {
+            text: "Your team. Each bot has its own conversation: tell it what you need, and it works in the background and reports back here.";
+        }
+    }
+    HorizontalLayout {
+        padding-top: 18px;
+        padding-bottom: 18px;
+        spacing: 8px;
+        alignment: start;
+        Btn {
+            text: "New Group";
+            clicked => { BotsData.new-group(); }
+        }
+        Btn {
+            text: "New Bot";
+            primary: true;
+            clicked => { BotsData.new-bot(); }
+        }
+        Btn {
+            text: "Projects";
+            ghost: true;
+            clicked => { Shell.navigate("projects"); }
+        }
+    }
+    Glass {
+        height: blist.preferred-height;
+        blist := VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            for b in BotsData.bots: Rectangle {
+                height: 88px;
+                border-radius: 18px;
+                background: hover.has-hover ? @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%) : transparent;
+                accessible-role: button;
+                accessible-label: b.name;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 14px;
+                    Avatar {
+                        y: (parent.height - self.height) / 2;
+                        initial: b.initial;
+                        orb: b.orb;
+                        status: b.status;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Text {
+                                text: b.name;
+                                font-family: Theme.sans;
+                                font-weight: 500;
+                                font-size: 16px;
+                                color: Theme.fg;
+                            }
+                            if b.star: Text {
+                                text: "★";
+                                font-size: 13px;
+                                color: Theme.warm;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: b.about;
+                            font-family: Theme.sans;
+                            font-size: Theme.t-label;
+                            color: Theme.muted;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: b.last;
+                            font-family: Theme.sans;
+                            font-size: Theme.t-label;
+                            color: Theme.muted;
+                            overflow: elide;
+                        }
+                    }
+                }
+                hover := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { BotsData.open-bot(b.id); }
+                }
+            }
+        }
+    }
+    Eyebrow {
+        text: "GROUP CHATS";
+        height: self.preferred-height + 36px;
+        vertical-alignment: bottom;
+    }
+    Rectangle { height: 8px; }
+    Glass {
+        height: g.preferred-height;
+        g := VerticalLayout {
+            padding: 18px;
+            Text {
+                text: "You and several bots in one conversation: @mention one to give it the job, and they hand work to each other. New Group starts one.";
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.fg;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

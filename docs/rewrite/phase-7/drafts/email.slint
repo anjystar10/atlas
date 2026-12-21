@@ -1,0 +1,101 @@
+// Email: the inboxes Atlas reads and drafts for (desktop/mail.js). First version by the shell (R5); owned by
+// screens B (R8) from here on.
+
+import { Theme } from "../shell/theme.slint";
+import { Glass, Btn, Title, Sub, Eyebrow, Icons } from "../shell/widgets.slint";
+import { Page, PageHead, Section } from "../shell/kit.slint";
+import { Shell } from "../shell/globals.slint";
+
+export struct MailRow {
+    address: string,
+    // "12 unread · checked 3 min ago"
+    note: string,
+    ok: bool,
+}
+
+export global EmailData {
+    in property <[MailRow]> accounts;
+    callback add-account();
+}
+
+export component EmailScreen inherits Page {
+    HorizontalLayout {
+        padding-top: 24px;
+        alignment: start;
+        Btn {
+            text: "‹ Me";
+            ghost: true;
+            small: true;
+            clicked => { Shell.navigate("me"); }
+        }
+    }
+    PageHead {
+        title: "Email";
+        sub: "Atlas reads these inboxes and drafts replies. Sending to someone new always asks you first.";
+    }
+    Section { label: "Inboxes"; }
+    Glass {
+        height: list.preferred-height;
+        list := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            if EmailData.accounts.length == 0: Text {
+                text: "No inbox connected.";
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.muted;
+                wrap: word-wrap;
+                height: self.preferred-height + 24px;
+                vertical-alignment: center;
+            }
+            for row[i] in EmailData.accounts: VerticalLayout {
+                if i > 0: Rectangle {
+                    height: 1px;
+                    background: Theme.rim-low;
+                }
+                HorizontalLayout {
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: row.address;
+                            font-family: Theme.serif;
+                            font-size: Theme.t-read;
+                            color: Theme.fg;
+                        }
+                        Text {
+                            text: row.note;
+                            font-family: Theme.sans;
+                            font-size: Theme.t-label;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Text {
+                        text: row.ok ? "Connected" : "Needs you";
+                        vertical-alignment: center;
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.t-label;
+                        color: row.ok ? Theme.done : Theme.warm;
+                    }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-top: 18px;
+        alignment: start;
+        Btn {
+            text: "Add an Inbox";
+            icon: Icons.plus;
+            clicked => { EmailData.add-account(); }
+        }
+    }
+    Rectangle { height: 40px; }
+}

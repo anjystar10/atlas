@@ -1,0 +1,247 @@
+// The Atlas page: the conversation, the hello with the orb when there is none yet, and the ask bar
+// (desktop/renderer/app.js renderAtlas). First version by the shell (R5); owned by screens A (R7) from here on.
+// Contract: docs/rewrite/phase-7.md "Screens".
+
+import { Theme, Motion } from "../shell/theme.slint";
+import { Glass, Btn, RoundBtn, Chip, Switch, Field, Title, Sub, Eyebrow, Icons } from "../shell/widgets.slint";
+import { Page, PageHead, Section, SettingRow, LookSettings, SystemCard, AboutAtlas } from "../shell/kit.slint";
+import { Orb } from "../shell/orb.slint";
+import { Shell, OrbFrames } from "../shell/globals.slint";
+import { ChatLine } from "../shell/types.slint";
+
+export { ChatLine }
+
+// What the chat screen shows and what it reports (src/screens/chat.rs fills and handles it).
+export global ChatData {
+    in property <[ChatLine]> messages;
+    // the name Atlas calls you, or "there"
+    in property <string> name: "there";
+    // a line under the ideas when something's missing ("To think, Atlas needs an AI key…")
+    in property <string> note;
+    // Atlas is thinking
+    in property <bool> busy;
+    // what you're typing (the ideas fill it in)
+    in-out property <string> draft;
+    callback send(string);
+    callback listen();
+    callback stop();
+}
+
+component Message inherits VerticalLayout {
+    in property <ChatLine> line;
+    spacing: 6px;
+    if line.user: HorizontalLayout {
+        alignment: end;
+        Rectangle {
+            max-width: 560px;
+            border-radius: 20px;
+            border-bottom-right-radius: 6px;
+            background: @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+            border-width: 1px;
+            border-color: @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 35%);
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 11px;
+                padding-bottom: 11px;
+                Text {
+                    text: line.text;
+                    font-family: Theme.serif;
+                    font-size: Theme.t-read;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    if !line.user: VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: line.text;
+            font-family: Theme.serif;
+            font-size: Theme.t-read;
+            color: Theme.fg;
+            wrap: word-wrap;
+        }
+        if line.steps.length > 0: Text {
+            text: line.steps.length + (line.steps.length == 1 ? " step" : " steps") + " · " + line.steps[line.steps.length - 1];
+            font-family: Theme.sans;
+            font-size: Theme.t-label;
+            color: Theme.muted;
+        }
+        if line.source != "": Text {
+            text: line.source;
+            font-family: Theme.sans;
+            font-size: Theme.t-caption;
+            color: Theme.faint;
+        }
+    }
+}
+
+export component ChatScreen inherits Rectangle {
+    property <[ChatLine]> chat: ChatData.messages;
+    property <string> name: ChatData.name;
+    property <string> note: ChatData.note;
+    property <bool> busy: ChatData.busy;
+    accessible-role: groupbox;
+    accessible-label: "Talk to Atlas";
+
+    // the conversation (or the hello, when there is none yet)
+    Page {
+        height: parent.height - composer.height;
+        y: 0;
+        top-pad: chat.length == 0 ? max(8px, parent.height * 0.06) : 8px;
+        if chat.length == 0: VerticalLayout {
+            alignment: start;
+            spacing: 0px;
+            HorizontalLayout {
+                alignment: center;
+                orb := Orb {
+                    width: 210px;
+                    height: 210px;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { ChatData.listen(); }
+                    }
+                }
+            }
+            Text {
+                text: "Hey " + root.name + ",\nWhat can I help with?";
+                horizontal-alignment: center;
+                font-family: Theme.serif;
+                font-size: Theme.t-display;
+                color: Theme.fg;
+                letter-spacing: -0.4px;
+            }
+            Rectangle { height: 28px; }
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: 520px;
+                    spacing: 10px;
+                    for idea in ["Remind me to call mum tomorrow at 6pm", "Open Spotify and play something chill", "What can you do on my PC?"]: Glass {
+                        height: 50px;
+                        radius: 18px;
+                        Text {
+                            text: idea;
+                            font-family: Theme.sans;
+                            font-weight: 500;
+                            font-size: Theme.t-body;
+                            color: Theme.fg;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { ChatData.draft = idea; }
+                        }
+                    }
+                }
+            }
+            if root.note != "": Text {
+                text: root.note;
+                horizontal-alignment: center;
+                font-family: Theme.sans;
+                font-size: Theme.t-label;
+                color: Theme.muted;
+                wrap: word-wrap;
+                height: self.preferred-height + 28px;
+                vertical-alignment: bottom;
+            }
+        }
+        if chat.length > 0: VerticalLayout {
+            spacing: 18px;
+            padding-top: 8px;
+            padding-bottom: 24px;
+            for line in root.chat: Message { line: line; }
+            if root.busy: Text {
+                text: "Thinking…";
+                font-family: Theme.serif;
+                font-italic: true;
+                font-size: Theme.t-read;
+                color: Theme.muted;
+            }
+        }
+    }
+
+    // #composer: the ask bar, a frosted pill with attach and camera on the left and the talk / send button.
+    composer := VerticalLayout {
+        y: parent.height - self.height;
+        height: self.preferred-height;
+        padding-left: 40px;
+        padding-right: 40px;
+        padding-top: 10px;
+        padding-bottom: 22px;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: center;
+            Glass {
+                width: min(780px, root.width - 80px);
+                height: 60px;
+                radius: 30px;
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 10px;
+                    RoundBtn {
+                        icon: Icons.plus;
+                        label: "Add files";
+                    }
+                    RoundBtn {
+                        icon: Icons.camera;
+                        label: "Take a picture";
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        Text {
+                            x: 6px;
+                            visible: ask.text == "";
+                            text: "Ask anything...";
+                            font-family: Theme.serif;
+                            font-size: Theme.t-read;
+                            color: Theme.faint;
+                            height: parent.height;
+                            vertical-alignment: center;
+                        }
+                        ask := TextInput {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            height: parent.height;
+                            text <=> ChatData.draft;
+                            single-line: true;
+                            vertical-alignment: center;
+                            font-family: Theme.serif;
+                            font-size: Theme.t-read;
+                            color: Theme.fg;
+                            selection-background-color: Theme.select;
+                            accessible-label: "Ask Atlas";
+                            accepted => {
+                                if (self.text != "") {
+                                    ChatData.send(self.text);
+                                }
+                            }
+                        }
+                    }
+                    RoundBtn {
+                        go: true;
+                        icon: root.busy ? Icons.stop : ChatData.draft == "" ? Icons.mic : Icons.send;
+                        label: root.busy ? "Stop" : ChatData.draft == "" ? "Talk to Atlas" : "Send";
+                        clicked => {
+                            if (root.busy) {
+                                ChatData.stop();
+                            } else if (ChatData.draft == "") {
+                                ChatData.listen();
+                            } else {
+                                ChatData.send(ChatData.draft);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text {
+            text: "Enter to send · Esc to stop · Ctrl+Shift+Space to talk from anywhere";
+            horizontal-alignment: center;
+            font-family: Theme.sans;
+            font-size: Theme.t-caption;
+            color: Theme.faint;
+        }
+    }
+}

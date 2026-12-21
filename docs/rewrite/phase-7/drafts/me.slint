@@ -1,0 +1,122 @@
+// The Me page: how Atlas thinks, sounds and connects on this PC (desktop/renderer/app.js renderMe). First version
+// by the shell (R5); owned by screens A (R7) from here on. It must keep showing the kit's AboutAtlas, which carries
+// the "Made with Slint" credit the licence requires.
+
+import { Theme, Motion } from "../shell/theme.slint";
+import { Glass, Btn, Title, Sub, Eyebrow, Icons } from "../shell/widgets.slint";
+import { Page, PageHead, Section, SettingRow, LookSettings, SystemCard, AboutAtlas } from "../shell/kit.slint";
+import { Shell } from "../shell/globals.slint";
+
+export global MeData {
+    // the brain in use, in words ("Gemini · gemini-3.8-flash"), or "Not set up"
+    in property <string> brain: "Not set up";
+    in property <string> brain-note: "Add a key from any AI service, or use a model running on this PC.";
+}
+
+// A row that opens another page: its name, a line about it, and an arrow.
+component OpenRow inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: title;
+    accessible-action-default => { clicked(); }
+    height: lay.preferred-height;
+    border-radius: 14px;
+    background: ta.has-hover ? Theme.glass : transparent;
+    lay := HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.fg;
+            }
+            Text {
+                text: root.note;
+                font-family: Theme.sans;
+                font-size: Theme.t-label;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+        Text {
+            text: "›";
+            vertical-alignment: center;
+            font-size: 22px;
+            color: Theme.muted;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MeScreen inherits Page {
+    in property <bool> reduce-motion: Motion.reduce;
+    PageHead {
+        title: "Me";
+        sub: "How Atlas thinks, sounds and connects on this PC.";
+    }
+    Section { label: "Brain"; }
+    Glass {
+        height: brain.preferred-height;
+        brain := VerticalLayout {
+            padding: 20px;
+            spacing: 6px;
+            Text {
+                text: MeData.brain;
+                font-family: Theme.serif;
+                font-size: Theme.t-heading;
+                color: Theme.fg;
+            }
+            Text {
+                text: MeData.brain-note;
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Section { label: "Connections"; }
+    Glass {
+        height: more.preferred-height;
+        more := VerticalLayout {
+            padding: 10px;
+            OpenRow {
+                title: "Your Devices";
+                note: "Link your phone: chats, memory and tasks follow you.";
+                clicked => { Shell.navigate("link"); }
+            }
+            OpenRow {
+                title: "Trading";
+                note: "Your accounts, positions and the stop switch.";
+                clicked => { Shell.navigate("trade"); }
+            }
+            OpenRow {
+                title: "Email";
+                note: "The inboxes Atlas reads and drafts for.";
+                clicked => { Shell.navigate("email"); }
+            }
+        }
+    }
+    Section { label: "On This PC"; }
+    Glass {
+        height: pc.preferred-height;
+        pc := VerticalLayout {
+            padding: 20px;
+            LookSettings { reduce-motion: root.reduce-motion; }
+        }
+    }
+    Section { label: "This " + (Shell.system-name == "Windows" ? "PC" : "Computer"); }
+    SystemCard { }
+    Section { label: "About"; }
+    AboutAtlas { }
+    Rectangle { height: 40px; }
+}

@@ -143,11 +143,7 @@ pub fn default_id() -> String {
 pub fn find(id: &str) -> Option<Palette> {
     let all = palettes();
     let default = default_id();
-    all.iter()
-        .find(|p| p.id == id)
-        .or_else(|| all.iter().find(|p| p.id == default))
-        .or_else(|| all.first())
-        .cloned()
+    all.iter().find(|p| p.id == id).or_else(|| all.iter().find(|p| p.id == default)).or_else(|| all.first()).cloned()
 }
 
 #[cfg(test)]

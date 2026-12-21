@@ -176,7 +176,10 @@ fn shade(fx: f32, fy: f32, res: f32, inp: &OrbInputs) -> [f32; 4] {
     // outside: a soft halo
     let g = (-(d - 1.0).max(0.0) * 6.0).exp() * (1.0 - inside);
     let glow_col = mix3([0.12, 0.32, 1.0], [0.40, 0.28, 1.0], 0.5 + 0.5 * (t * 0.21 + th).sin());
-    let glow_a = g * (0.10 + 0.32 * e + 0.25 * lvl);
+    // The frame is a square picture: fade the halo out before its edge, so no square shows on a lit background.
+    // (The GPU shader draws into a canvas the HUD clips to a circle; this does the same job without a clip.)
+    let edge = ((fx - 0.5 * res).hypot(fy - 0.5 * res) / (0.5 * res)).min(2.0);
+    let glow_a = g * (0.10 + 0.32 * e + 0.25 * lvl) * (1.0 - smoothstep(0.72, 0.98, edge));
 
     let mut col = [0.0f32; 3];
     if inside > 0.0 {
@@ -199,7 +202,11 @@ fn shade(fx: f32, fy: f32, res: f32, inp: &OrbInputs) -> [f32; 4] {
         let mut core = wave.powi(16);
         let strength = 0.35
             + 0.65
-                * smoothstep(-0.12, 0.18, fbm3(qx * 1.3 + wx * 0.8 - 4.0 + flow * 0.5, qy * 1.3 + wy * 0.8 + 6.0 + flow * 0.5));
+                * smoothstep(
+                    -0.12,
+                    0.18,
+                    fbm3(qx * 1.3 + wx * 0.8 - 4.0 + flow * 0.5, qy * 1.3 + wy * 0.8 + 6.0 + flow * 0.5),
+                );
         stream *= strength;
         core *= strength;
 
@@ -207,10 +214,7 @@ fn shade(fx: f32, fy: f32, res: f32, inp: &OrbInputs) -> [f32; 4] {
         let rim_band = smoothstep(0.40, 0.88, d);
         let hollow = smoothstep(0.62, 0.0, d);
         // a band of light that always hugs the inside of the shell
-        let hug_n = fbm3(
-            th.cos() * 1.8 + t * 0.05 + wx * 1.5,
-            th.sin() * 1.8 - t * 0.04 + wy * 1.5,
-        );
+        let hug_n = fbm3(th.cos() * 1.8 + t * 0.05 + wx * 1.5, th.sin() * 1.8 - t * 0.04 + wy * 1.5);
         let hug = (-((d - 0.88) / 0.065).powi(2)).exp() * smoothstep(-0.05, 0.25, hug_n);
 
         // particle texture: light made of fine glitter
@@ -284,7 +288,7 @@ pub fn render(size: u32, inputs: &OrbInputs, threads: usize) -> OrbFrame {
     std::thread::scope(|scope| {
         for (chunk_index, chunk) in rgba.chunks_mut(rows_per * row_bytes).enumerate() {
             let first_row = chunk_index * rows_per;
-            let work = move || {
+            let mut work = move || {
                 for (r, row) in chunk.chunks_mut(row_bytes).enumerate() {
                     let y = first_row + r;
                     // gl_FragCoord has y going up from the bottom row
@@ -383,7 +387,8 @@ mod tests {
     fn busy_frames_are_brighter_than_calm_ones() {
         let calm = render(64, &frame_inputs(1, 1.0, 0.0)[0], 1);
         let busy = render(64, &frame_inputs(1, 1.0, 1.0)[0], 1);
-        let sum = |f: &OrbFrame| f.rgba.chunks(4).map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2])).sum::<u64>();
+        let sum =
+            |f: &OrbFrame| f.rgba.chunks(4).map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2])).sum::<u64>();
         assert!(sum(&busy) > sum(&calm));
     }
 
