@@ -618,6 +618,7 @@ Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the s
 |---|---|---|
 | 2026-12-22 pass 1 | `5554e30` (WIP, `[skip ci]`, on p7's `c1de189`, which doesn't compile) | read only, not built; 2 medium, 1 low |
 | 2026-12-22 pass 2 | `a582efe` (WIP: Link, Projects, Bots model) | read only; R8-R4 medium, R8-R5 low; R8-R2 widened |
+| 2026-12-22 pass 3 | `b122f9f` (WIP: Bots page Slint + glue; merges p7 `2a49493`) | no new findings; the Bots page's breathing timer is gated on `Motion.live`, the page and `wanted` (0 % hidden). R8-R1…R5 still open (the trade/link model changes are formatting); the Bots glue wires R8-R4's mission-keyed `approve` (`bots.slint:278-290`, `bots.rs:353`) |
 
 What's right: the screen decides nothing about money (every save, limit, pre-approval, stop and resume goes to
 `TradeDesk` and shows its answer); an unknown mode reads as PAPER; the broker of an existing account can't change;
