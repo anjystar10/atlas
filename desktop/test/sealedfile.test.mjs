@@ -96,6 +96,21 @@ test('vault: a vault Windows cannot decrypt is never replaced by the next save, 
   assert.equal(names(vault.list()), 'bank,gmail', 'a removed sign-in stays removed');
 });
 
+test('vault: an entry edited while the vault can\'t be decrypted keeps its id, so the edit wins when it opens (R12-R1)', () => {
+  let { vault } = fresh();
+  fs.writeFileSync(path.join(dir, 'vault.bin'), sealed([GMAIL, SHOP]));
+  ss.failOlder();
+  ({ vault } = restart());
+  // the page still shows gmail from before the error; the user changes its password
+  vault.save({ id: 'v1', name: 'gmail', site: 'gmail.example', username: 'king', password: 'TEST-CANARY-PW-gmail-NEW' });
+  ss.pass();
+  ({ vault } = restart());
+  const list = vault.list();
+  assert.equal(names(list), 'gmail,shop', 'one gmail, not two');
+  assert.equal(list.find((x) => x.name === 'gmail').id, 'v1');
+  assert.ok(vault.find(list, 'gmail.example'), 'filling by site still finds exactly one');
+});
+
 test('vault: a remove while it can\'t be decrypted never empties it', () => {
   let { vault } = fresh();
   fs.writeFileSync(path.join(dir, 'vault.bin'), sealed([GMAIL, SHOP]));

@@ -57,7 +57,10 @@ function save(e) {
     const old = e.id ? entries.find((x) => x.id === e.id) : null;
     const password = e.password ? String(e.password) : old ? old.password : '';
     if (!password) throw plain('A name, a site and a password are needed.');
-    const entry = { id: old ? old.id : crypto.randomUUID(), name, site, username: String(e.username || '').trim(), password, notes: String(e.notes || '').trim().slice(0, 500), trusted: !!e.trusted, updated: Date.now() };
+    // an edit keeps its entry's id even while the saved vault can't be opened (the page had it from before), so when
+    // the kept copy opens again the edit wins the merge instead of standing beside the old entry (review R12-R1)
+    const keep = typeof e.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(e.id) ? e.id : null;
+    const entry = { id: old ? old.id : keep || crypto.randomUUID(), name, site, username: String(e.username || '').trim(), password, notes: String(e.notes || '').trim().slice(0, 500), trusted: !!e.trusted, updated: Date.now() };
     return old ? entries.map((x) => (x.id === old.id ? entry : x)) : [...entries, entry];
   });
   return true;
