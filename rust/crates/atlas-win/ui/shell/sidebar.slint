@@ -1,0 +1,97 @@
+// #side: the brand, the four pages (Atlas, Log, Bots, Me) and a quiet line about the phone link at the bottom.
+// Pages opened from a screen light their parent: trade, link and email sit under Me; projects under Bots.
+
+import { Theme } from "theme.slint";
+import { Icons, NavItem } from "widgets.slint";
+import { Shell } from "globals.slint";
+
+export component Sidebar inherits Rectangle {
+    in property <string> foot;
+    property <string> tab: Shell.page == "trade" || Shell.page == "link" || Shell.page == "email" ? "me"
+        : Shell.page == "projects" ? "bots" : Shell.page;
+    width: 232px;
+    background: @linear-gradient(180deg, Theme.glass 0%, Theme.glass.with-alpha(0) 100%);
+    accessible-role: tab-list;
+    accessible-label: "Pages";
+    // border-right: 1px solid rim-low
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.rim-low;
+    }
+    VerticalLayout {
+        padding-top: 22px;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 16px;
+        spacing: 6px;
+        // .brand: the logo with its glow, and the name in the serif
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-top: 4px;
+            padding-bottom: 22px;
+            spacing: 12px;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 10px;
+                drop-shadow-color: Theme.glow;
+                drop-shadow-blur: 20px;
+                drop-shadow-offset-y: 6px;
+                background: Theme.bg;
+                clip: true;
+                Image {
+                    source: @image-url("../images/icon.png");
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+            Text {
+                text: "Atlas";
+                vertical-alignment: center;
+                font-family: Theme.serif;
+                font-weight: 500;
+                font-size: 24px;
+                letter-spacing: -0.24px;
+                color: Theme.fg;
+            }
+        }
+        NavItem {
+            text: "Atlas";
+            icon: Icons.star;
+            on: root.tab == "chat";
+            clicked => { Shell.navigate("chat"); }
+        }
+        NavItem {
+            text: "Log";
+            icon: Icons.book;
+            on: root.tab == "log";
+            clicked => { Shell.navigate("log"); }
+        }
+        NavItem {
+            text: "Bots";
+            icon: Icons.bot;
+            on: root.tab == "bots";
+            clicked => { Shell.navigate("bots"); }
+        }
+        NavItem {
+            text: "Me";
+            icon: Icons.person;
+            on: root.tab == "me";
+            clicked => { Shell.navigate("me"); }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 10px;
+            Text {
+                text: root.foot;
+                font-family: Theme.sans;
+                font-size: Theme.t-caption;
+                color: Theme.faint;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

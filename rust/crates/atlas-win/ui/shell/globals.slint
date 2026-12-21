@@ -1,0 +1,50 @@
+// What the shell shares with every screen (the screen contract, docs/rewrite/phase-7.md "Screens").
+//
+// A screen never reaches into the window: it reads these globals, uses the kit (widgets.slint, kit.slint, orb.slint)
+// and its own `<Name>Data` global, and reports what you did through callbacks that Rust handles.
+
+import { Swatch, Capability, TermLine } from "types.slint";
+
+// The shell itself: which page is up, how to go elsewhere, and the settings the shell owns (look, motion, start-up).
+export global Shell {
+    // The page on screen: chat, log, bots, me (the sidebar's four), or trade, link, projects, email (opened from a
+    // screen). The sidebar lights the page's parent: trade / link / email under Me, projects under Bots.
+    in-out property <string> page: "chat";
+    // Go to a page. Screens call this; the shell switches (and remembers nothing else about the screen).
+    callback navigate(string);
+    // A short message at the bottom of the window ("Saved", "Trading is stopped").
+    callback toast(string);
+    in property <string> toast-text;
+
+    // HUD mode is on (the screens are hidden while it is)
+    in property <bool> hud;
+    // the OS's name ("Windows" / "Linux") and this build's version, for words like "Start With Windows"
+    in property <string> system-name: "Windows";
+    in property <string> version;
+
+    // ---- settings the shell owns; the Me screen shows them with the kit's ThemePicker, SettingRow and AboutAtlas
+    in property <[Swatch]> swatches;
+    in property <string> palette: "midnight";
+    in property <bool> start-with-system;
+    callback pick-palette(string);
+    callback set-light(bool);
+    callback set-hud(bool);
+    callback set-reduce-motion(bool);
+    callback set-start-with-system(bool);
+    // what works on this system and what doesn't (the global hotkey on Wayland, toasts on Linux…), said plainly
+    in property <[Capability]> capabilities;
+}
+
+// The orb's frames (src/orb.rs), shared by every orb on screen so they are rendered once.
+export global OrbFrames {
+    in property <[image]> calm;
+    in property <[image]> busy;
+    // 0 resting .. 1 listening or working, and the voice's level, as the shell knows them
+    in property <float> energy;
+    in property <float> level;
+}
+
+// The terminal's lines (the shell appends to them; the terminal's content component draws them).
+export global Term {
+    in property <[TermLine]> lines;
+}

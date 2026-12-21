@@ -1,0 +1,277 @@
+// The shell's kit for screens: the page frame that scrolls, a settings row, the theme picker, the "This PC" card
+// and About (with the "Made with Slint" credit the licence asks for). Screens embed these instead of rebuilding
+// them, so the look and the licence credit stay in one place.
+
+import { Theme } from "theme.slint";
+import { Glass, Switch, Title, Sub, Eyebrow } from "widgets.slint";
+import { Shell } from "globals.slint";
+import { Swatch, Capability } from "types.slint";
+import { AboutSlint } from "std-widgets.slint";
+
+// A page that scrolls: a centred column 780 px wide at most, as .column in style.css. Put the page's sections
+// inside; they stack top to bottom.
+export component Page inherits Flickable {
+    in property <length> top-pad: 8px;
+    content-height: max(self.height, col.preferred-height + top-pad + 40px);
+    col := VerticalLayout {
+        x: max(40px, (root.width - 780px) / 2);
+        y: root.top-pad;
+        width: min(780px, root.width - 80px);
+        spacing: 0px;
+        @children
+    }
+}
+
+// A page's heading block: the title in the display serif and its line of explanation.
+export component PageHead inherits VerticalLayout {
+    in property <string> title;
+    in property <string> sub;
+    padding-top: 40px;
+    spacing: 6px;
+    Title { text: root.title; }
+    if root.sub != "": Sub { text: root.sub; }
+}
+
+// The small label over a section, with the space style.css puts around it.
+export component Section inherits VerticalLayout {
+    in property <string> label;
+    padding-top: 28px;
+    padding-bottom: 8px;
+    Eyebrow { text: root.label; }
+}
+
+// .setting: a title, a line of explanation and a switch.
+export component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> on;
+    callback toggled(bool);
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-family: Theme.sans;
+            font-size: Theme.t-body;
+            color: Theme.fg;
+        }
+        if root.note != "": Text {
+            text: root.note;
+            font-family: Theme.sans;
+            font-size: Theme.t-label;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    Switch {
+        y: (parent.height - self.height) / 2;
+        on: root.on;
+        label: root.title;
+        toggled(v) => { root.toggled(v); }
+    }
+}
+
+// One theme in the picker: a small picture of itself, in its own colours.
+component SwatchTile inherits Rectangle {
+    in property <Swatch> s;
+    in property <bool> on;
+    callback picked();
+    accessible-role: radio-button;
+    accessible-label: s.name;
+    accessible-checked: on;
+    accessible-action-default => { picked(); }
+    height: 108px;
+    border-radius: 16px;
+    background: s.bg;
+    border-width: on ? 2px : 1px;
+    border-color: on ? s.accent : s.fg.with-alpha(0.18);
+    drop-shadow-color: on ? s.accent.with-alpha(0.22) : transparent;
+    drop-shadow-spread: on ? 3px : 0px;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        Rectangle {
+            height: 30px;
+            border-radius: 10px;
+            background: s.surface;
+            VerticalLayout {
+                padding: 7px;
+                spacing: 4px;
+                Rectangle {
+                    height: 4px;
+                    border-radius: 2px;
+                    background: s.fg;
+                }
+                HorizontalLayout {
+                    Rectangle {
+                        height: 4px;
+                        horizontal-stretch: 55;
+                        border-radius: 2px;
+                        background: s.muted;
+                    }
+                    Rectangle { horizontal-stretch: 45; }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 5px;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                background: s.accent;
+            }
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                background: s.blue;
+            }
+        }
+        Text {
+            text: s.name;
+            horizontal-alignment: center;
+            font-family: Theme.sans;
+            font-size: 12px;
+            font-weight: on ? 600 : 400;
+            color: s.fg;
+            wrap: word-wrap;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+// Me → Look: the four colour themes side by side, each a small picture of itself (style.css .swatches).
+export component ThemePicker inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 2px;
+    Text {
+        text: "Colours";
+        font-family: Theme.sans;
+        font-size: Theme.t-body;
+        color: Theme.fg;
+    }
+    Text {
+        text: "On this PC only";
+        font-family: Theme.sans;
+        font-size: Theme.t-label;
+        color: Theme.muted;
+    }
+    Rectangle { height: 10px; }
+    HorizontalLayout {
+        spacing: 10px;
+        accessible-role: list;
+        accessible-label: "Colour theme";
+        for s in Shell.swatches: SwatchTile {
+            s: s;
+            on: s.id == Shell.palette;
+            picked => { Shell.pick-palette(s.id); }
+        }
+    }
+}
+
+// The look and start-up settings the shell owns, as one card's rows: start with the system, day look, colours,
+// HUD screen, less motion.
+export component LookSettings inherits VerticalLayout {
+    in property <bool> light: !Theme.dark;
+    in property <bool> reduce-motion;
+    spacing: 0px;
+    SettingRow {
+        title: "Start With " + Shell.system-name;
+        note: "Quietly, in the tray: reminders and sync keep going.";
+        on: Shell.start-with-system;
+        toggled(v) => { Shell.set-start-with-system(v); }
+    }
+    SettingRow {
+        title: "Light Look";
+        on: root.light;
+        toggled(v) => { Shell.set-light(v); }
+    }
+    ThemePicker { }
+    SettingRow {
+        title: "HUD Screen";
+        note: "Atlas fills the screen: the holographic core, live cards for what it's doing and a terminal (TEXT). Ctrl+Alt+H switches any time.";
+        on: Shell.hud;
+        toggled(v) => { Shell.set-hud(v); }
+    }
+    SettingRow {
+        title: "Less Motion";
+        note: "The orb and the core hold still; nothing moves unless something changes.";
+        on: root.reduce-motion;
+        toggled(v) => { Shell.set-reduce-motion(v); }
+    }
+}
+
+// What works on this computer and what doesn't, said plainly (a green dot works; a warm one says what's missing).
+export component SystemCard inherits Glass {
+    height: caps.preferred-height;
+    caps := VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        for c in Shell.capabilities: HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 9px;
+                height: 9px;
+                y: 6px;
+                border-radius: 4.5px;
+                background: c.ok ? Theme.done : Theme.warm;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text {
+                    text: c.name;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-body;
+                    color: Theme.fg;
+                }
+                Text {
+                    text: c.note;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-label;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// About: the version, and "Made with Slint", the credit Slint's royalty-free licence requires (ARCHITECTURE.md
+// §4.4). Every build of the app must show this somewhere a person can find it; the Me screen does.
+export component AboutAtlas inherits Glass {
+    height: about.preferred-height;
+    about := VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Text {
+            text: "Atlas " + Shell.version;
+            font-family: Theme.serif;
+            font-size: Theme.t-heading;
+            color: Theme.fg;
+        }
+        Text {
+            text: "The native PC app: one small process drawn by Skia, no browser inside. Made with Slint, whose free licence asks for this credit.";
+            font-family: Theme.sans;
+            font-size: Theme.t-body;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            AboutSlint {
+                width: 260px;
+                height: 120px;
+            }
+        }
+    }
+}

@@ -43,7 +43,7 @@ export component Sidebar inherits Rectangle {
                 background: Theme.bg;
                 clip: true;
                 Image {
-                    source: @image-url("images/icon.png");
+                    source: @image-url("../images/icon.png");
                     width: parent.width;
                     height: parent.height;
                 }
@@ -83,13 +83,17 @@ export component Sidebar inherits Rectangle {
             clicked => { root.navigate("me"); }
         }
         Rectangle { vertical-stretch: 1; }
-        Text {
-            x: 12px;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 10px;
+            Text {
             text: root.foot;
             font-family: Theme.sans;
             font-size: Theme.t-caption;
             color: Theme.faint;
             wrap: word-wrap;
+            }
         }
     }
 }
@@ -132,7 +136,7 @@ component SettingRow inherits HorizontalLayout {
 // A page that scrolls: a centred column 780 px wide at most, as .column in style.css.
 component Page inherits Flickable {
     in property <length> top-pad: 8px;
-    viewport-height: max(self.height, col.preferred-height + top-pad + 40px);
+    content-height: max(self.height, col.preferred-height + top-pad + 40px);
     col := VerticalLayout {
         x: max(40px, (root.width - 780px) / 2);
         y: root.top-pad;
@@ -685,11 +689,11 @@ component SwatchTile inherits Rectangle {
                 HorizontalLayout {
                     Rectangle {
                         height: 4px;
-                        width: parent.width * 0.55;
+                        horizontal-stretch: 55;
                         border-radius: 2px;
                         background: s.muted;
                     }
-                    Rectangle { }
+                    Rectangle { horizontal-stretch: 45; }
                 }
             }
         }

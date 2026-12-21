@@ -18,7 +18,7 @@
 //! The rule from ARCHITECTURE.md §1 holds here: the UI decides nothing. A service answers questions such as "is this
 //! card waiting for you?" or "what does the meta line say?"; the screens only draw the answer.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Something changed; the UI re-reads what it names. Sent from any thread.
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +95,32 @@ impl TermKind {
 
 /// Where services send their events. Cloneable and callable from any thread.
 pub type EventSink = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// The services' end of the event pipe. Services are built first and hold a `Hub`; the window connects its sink
+/// once it exists. Events sent before that are dropped (there's no window to show them yet, and the window reads
+/// every snapshot when it connects).
+#[derive(Clone, Default)]
+pub struct Hub(Arc<OnceLock<EventSink>>);
+
+impl Hub {
+    /// A hub with nothing connected yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Connects the window. Only the first connection counts.
+    pub fn connect(&self, sink: EventSink) {
+        let _ = self.0.set(sink);
+    }
+
+    /// Sends an event to the window, if one is connected.
+    pub fn emit(&self, event: Event) {
+        if let Some(sink) = self.0.get() {
+            sink(event);
+        }
+    }
+}
 
 /// One message of the conversation (the shared chat: PC, phone and HUD terminal see the same one).
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -274,9 +274,9 @@ export component Terminal inherits Rectangle {
         }
         out := Flickable {
             vertical-stretch: 1;
-            viewport-height: log.preferred-height + 24px;
+            content-height: log.preferred-height + 24px;
             // follow the newest line: keep the view scrolled to the bottom as lines arrive
-            viewport-y: min(0px, self.height - self.viewport-height);
+            content-y: min(0px, self.height - self.content-height);
             log := VerticalLayout {
                 x: 24px;
                 y: 12px;
