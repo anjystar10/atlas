@@ -7,8 +7,8 @@ high or medium finding or rebut it with evidence, and name the finding in your c
 Each finding: id, severity (high / medium / low), commit, file:line, a reproduction or concrete code path, a suggested
 fix, and a status (open / fixed in `<sha>` / rebutted / withdrawn).
 
-Two reviewers write here (since 2026-12-21): one owns the p2, p6, p7 and R12 sections; the second owns p3, p5, ui-a
-and ui-b. Each edits only its own sections.
+Several reviewers write here (since 2026-12-21): one owns the p2, p6, p7 and R12 sections, the others their own
+(p3, p5, ui-a, ui-b; R9, R10). Each edits only its own sections.
 
 Review range: p2 and p7 are reviewed as `origin/m1-secrets..origin/rewrite-pN`; p3 and p6 as
 `origin/m1-secrets..origin/rewrite-pN ^bc5ccf1` (p2's foundation is reviewed under p2).
@@ -185,6 +185,18 @@ What I'll check when the code lands: the recorder in `Trading.kt` can't change o
 after the reply, and a recorder failure is swallowed and counted); no request header or sign-in body ever reaches a
 record, a log line or the Library; the no-order-path test scans the built `libatlas_ffi.so` as the doc promises; every
 money path (unreadable balance, price, size or rule) refuses.
+
+Pass 3 (`eb1b04b`, `0e414b1`, WIP): `cargo test -p atlas-trade` 10/10 locally. Read `wire.rs`, `net.rs`, `keys.rs`,
+`tape.rs`, `shadow.rs` in full and `engine.rs`/`bybit.rs`/`projectx.rs` around every order path. **No findings.**
+Checked: the only paths in the crate are the 13 `ReadOp` read endpoints plus ProjectX's sign-in; `order_reply`
+answers only from `Reads::recorded_reply`, which only `Tape` implements; `Net` keeps the default (`None` → `NotSent`),
+and `Origin::https` refuses anything but scheme, host and port, so a read can't be steered onto an order endpoint;
+the stand-in-exchange test sees no order request for any tool. Secrets: `Keys` keeps both halves in `Secret`s, the
+token is a `Secret`, the tape refuses header/credential fields and any sign-in that wasn't sanitised, and `pre`
+(`trading.json`) holds no keys (they live in `trading-keys.enc`, `Trading.kt:38`, `:80`). An unsure order counts
+against today's limits (`engine.rs:441-450`, as `Trading.kt`). For `DONE`: `tests/no_order_path.rs`, which
+`lib.rs:9-10` and `wire.rs:12` already cite, doesn't exist yet; the FFI (`p6.rs`) must export no `Keys` constructor
+and no `Net` in this wave (the 2026-12-21 decision: the secret doesn't cross); engine and shadow tests.
 
 
 ## p7: native desktop app (`rewrite-p7`)
