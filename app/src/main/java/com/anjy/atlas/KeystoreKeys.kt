@@ -44,7 +44,8 @@ object AndroidKeys : KeyRing.Keys<SecretKey> {
 /** The app's files folder for [SealedFile]: each write is an AtomicFile write (a crash leaves the old bytes or the new). */
 class FilesDisk(private val root: File) : SealedFile.Disk {
     private fun af(path: String) = AtomicFile(File(root, path))
-    override fun read(path: String): ByteArray? = af(path).let { if (it.exists()) it.readFully() else null }
+    // there's a file when its base exists, or only AtomicFile's legacy backup "<name>.bak" (readFully puts that back)
+    override fun read(path: String): ByteArray? = af(path).let { if (it.baseFile.exists() || File(it.baseFile.path + ".bak").exists()) it.readFully() else null }
     override fun write(path: String, bytes: ByteArray) {
         val f = af(path)
         f.baseFile.parentFile?.mkdirs()
