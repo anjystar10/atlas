@@ -21,7 +21,8 @@
 //!    is one write. The phone also flushes when Atlas leaves the screen.
 //! 4. **Whoever wrote the file last wins.** The store remembers the hash of the bytes it last mirrored. If the file
 //!    no longer has that hash, someone else wrote it (the previous Atlas after a rollback, the Kotlin fallback), so it
-//!    is newer than the store: it is imported again, and the mirror never writes over it.
+//!    is newer than the store: it is imported again, and the mirror never writes over it. Edits the store had not
+//!    mirrored yet are kept aside first (`atlas-state.store-<ms>.json`).
 //!
 //! ## What is in the database
 //!
@@ -420,6 +421,14 @@ impl Store {
                 if imported && ours {
                     Attach::Current
                 } else if let Some(doc) = parse_state(&bytes) {
+                    // their file is newer and wins, but edits the file never got (made in the mirror's last moments)
+                    // aren't dropped without a trace: the store's document is kept aside first (P2-R12). If it can't
+                    // be, nothing is imported: the caller's fallback uses the file, and the store keeps its edits.
+                    if imported && meta_get(&conn, "mirror_dirty")?.as_deref() == Some("1") {
+                        let aside = path.with_file_name(format!("atlas-state.store-{now}.json"));
+                        write_atomic(&aside, export_doc(&conn)?.to_string().as_bytes())?;
+                        tracing::warn!(target: "atlas::store", "someone else wrote the state file while the store had unmirrored edits: the store's copy was kept aside");
+                    }
                     import(&mut conn, &doc, &hash, path, now)?;
                     if imported { Attach::Reimported } else { Attach::Imported }
                 } else {
@@ -1216,6 +1225,14 @@ mod tests {
         assert_eq!(s.export_legacy_atlas_state().unwrap(), theirs);
         let on_disk: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(on_disk, theirs);
+        // the edit only the store had ("l9") is in the copy kept aside, not silently gone (P2-R12)
+        let aside: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("atlas-state.store-"))
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert!(std::fs::read_to_string(&aside[0]).unwrap().contains("\"l9\""));
     }
 
     #[test]
