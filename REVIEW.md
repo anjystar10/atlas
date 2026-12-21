@@ -904,6 +904,109 @@ Pass 1 (2026-12-21): `32baeed` / `751bcf1` are the phase-4 base (merges of `main
   Rust decision should name the approval it answers.
 - **No polling:** retries, approval expiry and budget resets are deadlines on a timer, not loops.
 
+### R9 passes
+
+| When (UTC) | head | own commits read | local result |
+|---|---|---|---|
+| 2026-12-21 pass 2 | `cd53442` | `0f10e2c`, `6f56c32`, `28b3881`, `cd53442` | `cargo test -p atlas-agents`: 63 pass (35 unit, 1 budget property, 21 engine, 6 triggers). Nine hostile tests outside the repo fail, one per path named below |
+
+Pass 2 verdict: a careful port. Read closely: `engine`, `work`, `usage`, `guard`, `autonomy`, `crew`, `trigrun`, the
+`Host`/`Disk` traits and `states`. Not read closely: `prompts`, `job`, `actions`, `text`. Holding up: model calls are
+reserved under one lock and the count never passes the day; high kinds and money always reach "ask"; one worker per
+mission; a crash mid-action goes to `needs_review`. `approve_seen` names its ask, which closes the oracle's "late
+answer" hole except for R9-R1. Reproductions below use the branch's own fake host with small hooks added.
+
+### R9-R1 (high): two answers at once can approve an ask nobody answered
+
+- `cd53442`, `engine.rs:856-959`: `approve` checks the state, `asked_at` and "no decision yet" on a *copy*
+  (`:858-866`), calls the app (policy, counts, draft recipients), then writes `decision = approved` on whatever
+  approval the mission holds by then (`:944-950`), checking nothing again. The 0.12 apps ran this on one thread; here
+  it can interleave.
+- Reproduced: ask 1 is "Remove-Item FIRST". The laptop's yes passes the checks; the phone's no lands before the yes
+  is written; the bot takes the no and asks for "Remove-Item SECOND"; the yes is then written on ask 2, and SECOND
+  runs with `approved: true`. Both answers used `approve_seen` with ask 1's `asked_at`. The test holds the window open
+  with a hook in `save_approval_counts`; in real use it is as long as those app calls take. A yes can also overwrite
+  a no on the same ask.
+- Fix: check and decide in one locked step (state, `asked_at`, `decision.is_none()`), and only if that succeeded do
+  the grants, recipients and counts from the approval it returned. Test: the interleaving above.
+- Status: open.
+
+### R9-R2 (high): an approved screen action isn't checked against Atlas's own screen when it runs
+
+- `cd53442`, `work.rs:1077-1101`: after your OK, `take_decisions` goes straight to `run_tool`. `own_screen_refusal`
+  runs only before the ask (`:643`), and the label re-check only on the phone and only when there is a label, which
+  `type_text` and `press_keys` don't have.
+- Tapping Approve on a card is exactly when Atlas is in front. Reproduced on the phone configuration: `type_text`
+  "yes, approve it" with Enter is asked while WhatsApp is in front; Atlas comes to the front; you approve; the
+  runtime runs it with Atlas in front. In Atlas's chat that text counts as your own words.
+- Also `engine.rs:66-68`: `Config::pc()` leaves `app_package` empty, and `guard.rs:397-400` never refuses when it is
+  empty, so on the PC the guard is off by default. The PC test calls the guard directly with a name, so it misses this.
+- The phone's `takeDecisions` has the same gap; the app's `run_tool` might refuse, but nothing here requires it to.
+- Fix: call `look` and `own_screen_refusal` again just before an approved device action, and note "NOT done" if
+  refused. Make `Config::pc` take the window's identity. R10-R1 is the platform half.
+- Status: open.
+
+### R9-R3 (medium): the day's time budget isn't enforced as documented, and the checker's time is never charged
+
+- `usage.rs:13-14` says a model call is cut off when the day's time runs out. `call_model` (`work.rs:357-380`) waits
+  only for the answer or the user's stop. Reproduced: with `minutesPerDay: 1`, one 5-minute call leaves 300,070 ms used.
+- `finish` → `verify` → `complete` returns without a tick, so a passing check costs nothing. Reproduced: a 30-minute
+  check, 70 ms charged. The phone charges it (`Bots.kt`, "the check's own time"). Tool time before an ask, a question
+  or a hand-over is dropped the same way (`Flow::Stop` returns before the next tick).
+- The property test sets 600 minutes, so it covers calls only.
+- Fix: a deadline of `msLeft` in `call_model`'s select; tick on every way out of `work`; add time to the property test.
+- Status: open.
+
+### R9-R4 (medium): an unreadable journal or usage file is treated as empty and then overwritten
+
+- `engine.rs:212-213`, `:252`: a `bots.json` that doesn't parse becomes `[]`, and `init` saves that over it.
+  Reproduced: the file is `[]` after `init`. `DirDisk::read` (`host.rs:395-397`) turns every I/O error into "doesn't
+  exist", so a passing read error loses the journal too. ARCHITECTURE §2.3 step 6: copy aside, never overwrite.
+- `usage.rs:58-67`: the same for `crew-usage.json`, which gives every bot a fresh day: a budget failing open.
+- 0.12 does the same; the rewrite's stated rule is stricter.
+- Fix: `read` returns `Result<Option<String>>`; copy an unparsable file aside; on a read error don't save over it.
+  With unreadable usage, stop and ask rather than start at 0.
+- Status: open.
+
+### R9-R5 (medium): a mission deployed before `init` erases the journal
+
+- `engine.rs:756-817`: `deploy` doesn't check `loaded`; it saves a journal holding only the new mission. Reproduced:
+  a saved mission, a new engine, `deploy`, then `init`: the old mission is gone. If `init` read first, it replaces
+  `st.jobs` (`:235`) and drops the new mission instead. The phone's `deploy` calls `init` first; an early trigger or
+  linked task is the likely caller.
+- Fix: load before the first deploy, or keep early missions and merge them; never save while `!loaded`.
+- Status: open.
+
+### R9-R6 (medium): an action starts even when its "doing it now" mark couldn't be saved
+
+- `engine.rs:720-752` only logs a failed write, and `run_tool` (`work.rs:987-992`) carries on. Reproduced: with every
+  write failing, the tool runs and nothing is on disk. After a crash, `recover` then sees no pending action and the
+  mission can repeat it, against the module's own promise (`engine.rs:16-18`). A full disk is enough.
+- Fix: `persist_now` returns a `Result`; when it fails, don't start an action that writes, and say why.
+- Status: open.
+
+### R9-R7 (medium): concurrent policy changes overwrite each other, including the user's own tightening
+
+- `autonomy.rs:131-202`: `grant`, `remember_recipients` and `approved` each read the whole policy, change it and save
+  the whole policy, with no lock. A level set to Careful, or a permission revoked, between the read and the save is
+  silently undone. From reading, not reproduced; 0.12 was safe because it was single-threaded.
+- Fix: replace `policy`/`save_policy` with one `update_policy(FnOnce(&mut Value))` that the app runs under its lock,
+  and the same for the counts.
+- Status: open.
+
+### R9-R8 (low): smaller things
+
+- `trigrun.rs:380-385`: a schedule trigger with `schedule: null` has no `nextAt`, so `next_due` answers "now" and
+  `run` ticks, and saves the state file with a flush, every second (reproduced for `null`; the other bad schedules
+  tried were fine). Fix: skip it, or show it as a problem.
+- `work.rs:707-709`: with the last call of the day spent, that call's own action is refused as "budget used up"
+  (reproduced with `callsPerDay: 1`; the call is wasted). 0.12 runs it. Fix: check only time here.
+- `approve_all(only)` filters by mission id, not ask, so "Approve all" can cover a newer (never high) ask than the
+  card showed. Fix: pass (id, `asked_at`) pairs.
+- `spend_money` has no caller, so `moneyPerDay` isn't enforced by this crate yet. Money still always asks; say so in
+  the phase doc. `docs/rewrite/phase-4.md`, which the code cites, isn't on the branch.
+- Status: open.
+
 ## R10: desktop integrations (`rewrite-p7-int`)
 
 Review range: `origin/rewrite-p7-int ^origin/rewrite-p7` (the shell itself is reviewed under p7), with
@@ -931,6 +1034,7 @@ The bar (written before the first push):
 |---|---|---|---|
 | 2026-12-21 pass 1 | `b6f2f7f` | `070c6b2` (WIP checkpoint; `b6f2f7f` merges p7) | `src/platform/` built on its own (scratch crate outside the repo, Linux): 29 unit tests pass; the ignored instance test passes with a private `XDG_RUNTIME_DIR`; 2 warnings (R10-R7) |
 | 2026-12-22 pass 2 | `fad68e7` | `fad68e7` (clippy fixes, installer scripts, e2e and release jobs) | Linux: no warnings; unit + ignored instance tests pass; `sign.sh` + `describe.py` output (RSA 2048, P-256, Ed25519 keys made here) verifies in `verify::checked_release`, and a changed byte or another key's signature is refused. CI on `fad68e7`: Compile check and Rust core green; `atlas-win` (p7's workflow) red on p7's `orb.rs` clippy, not R10's files; Desktop integrations still running at this pass |
+| 2026-12-21 23:07 pass 3 | `1a48ca2` | `1a48ca2` | Read only, not rebuilt here. vpk is pinned (R10-R9). The plain-http exception applies only when the compiled-in prefix is `http://127.0.0.1:`. No new findings |
 
 Pass 1 verdict: the updater is the strongest part. Signature over a domain-separated description, a required
 SHA-256, a size cap, a re-hash through a no-write share handle before `Update.exe`, no install without the tap,
@@ -1065,7 +1169,7 @@ pipe's foreground handling (R10-R5).
   `update.rs:418-435`) breaks every installed copy's updates, while the e2e job keeps testing whatever is newest.
 - Fix: `dotnet tool install -g vpk --version <X.Y.Z>` in every job (one `env:` value); write the version and the
   `apply` arguments in `p7-int.md`. When it moves, it moves in a commit that runs the e2e job.
-- Status: open.
+- Status: **fixed in `1a48ca2`** (vpk 1.2.161 in all four jobs).
 
 ### R10-R10 (low): release publishing details: a mid-release "not signed" scare, the key decrypted twice, no protected environment
 
