@@ -189,7 +189,14 @@ money path (unreadable balance, price, size or rule) refuses.
 
 ## p7: native desktop app (`rewrite-p7`)
 
-_No commits of its own yet (head `968676b` is an ancestor of `m1-secrets`)._
+Pass 2: `0738869` is a WIP checkpoint (`[skip ci]`, "doesn't compile yet"), so nothing could be built, run or
+screenshotted; read for direction only. No findings yet. What's right: the one animation clock (`app.slint:138-142`,
+`frame-timer` runs only while `Motion.live && !Motion.reduce && orb-visible`), so a hidden window should cost 0 %; the
+orb is the shader ported to the CPU and pre-rendered into frames the UI cross-fades (one blend per frame on screen, not
+a shader run). To check once it builds: who sets `Motion.live` (it must drop on minimise, on another virtual desktop
+and when the HUD is hidden, not only on close); that the cross-faded orb doesn't read flatter than the live shader
+next to `docs/rewrite/phase-7/electron/` (side-by-side screenshots in CI); first frame isn't held up by rendering the
+orb frames (the background thread must not block the window); RAM with the frame sets resident.
 
 ## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
 
