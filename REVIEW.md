@@ -256,6 +256,8 @@ findings" was written before any p3 review.
      refuses redirects of non-GET requests and any change of scheme or host (`Policy::none()` is simplest; no model
      API redirects a POST). Until it lands, say in phase-3.md that this part is open.
   3. Turn H1 and H2 into tests in `tests/` (both must fail on `d587248`).
+  4. Check the URL the client will actually use: parse with `reqwest::Url` and test `scheme()`/`host_str()`, not
+     a hand split (see P5-R4: `http://evil.com\@127.0.0.1/` fools a string check, reqwest connects to `evil.com`).
 - Status: open.
 
 ### P3-R2 (medium): a malformed custom address reads as "no internet": 17 s of retries, then the offline model, and a bot waits forever
@@ -488,7 +490,89 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
 
 ## p5: voice engines (`rewrite-p5`, board R6)
 
-Reviewer 2. _Branch not pushed yet._
+Reviewer 2. Review range: Antigravity's `9eabd9f..c6ea6b6` on top of `57d7a9e` (`m1-secrets`): `atlas-engines`,
+`atlas-voice`, `atlas-ffi/src/p5.rs`, `RustVoice.kt`, `RustVoiceTest.kt`, and the edits to `AudioFinish.kt`,
+`Speech.kt`, `ElevenLabs.kt`, `Hotword.kt`. Its `atlas-core` is byte-identical to p2's `70d4301` (reviewed under p2).
+
+| When (UTC) | p5 head | Result |
+|---|---|---|
+| 2026-12-22 pass 1 (full, after `DONE`) | `c6ea6b6` | `cargo test -p atlas-voice -p atlas-engines`: 11/11 pass here; CI green per phase-5.md. 5 findings: 1 high, 3 medium, 1 low |
+
+**REVIEWED rewrite-p5 c6ea6b6: 5 open** (P5-R1 high; P5-R2…R4 medium; P5-R5 low). Verdict: don't ship the engines
+until P5-R1 is fixed; the phone-side rule ports (Speech, Hotword checks, AudioFinish) could ship after P5-R4.
+
+What's right: Vosk stays the wake engine (`useSherpaWakeWord = false`, `WakeBackendChoice::VoskLegacy`) until
+hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fallbacks; the Rust hotword checks match
+`Hotword.kt` exactly; `validate_voice_url` already answers P3-R1/R2 for the voice clients (see P5-R4 for a hole in it).
+
+### P5-R1 (high): the sherpa-onnx FFI structs don't match the pinned v1.12.23 C API: memory corruption on first use
+
+- `9eabd9f`, `rust/crates/atlas-engines/src/sherpa/ffi.rs` (declared "exact `#[repr(C)]`" in phase-5.md).
+- Reproduction: `sizeof`/`offsetof` from `sherpa-onnx/c-api/c-api.h` at tag `v1.12.23` (gcc, x86-64) against
+  `std::mem::offset_of!` on `ffi.rs` (scratch program including the file by path):
+
+  | Struct | C (v1.12.23) | Rust (`ffi.rs`) |
+  |---|---|---|
+  | `SherpaOnnxKeywordResult` | keyword 0, tokens 8, tokens_arr 16, count 24, timestamps 32, start_time 40, json 48 | keyword 0, **json 8**, tokens 16, tokens_arr 24, count 32, timestamps 40, start_time 48 |
+  | `SherpaOnnxOfflineModelConfig` | 360 bytes; transducer, paraformer, nemo_ctc **before** whisper (whisper at 40), then tokens…, sense_voice, moonshine, fire_red_asr, dolphin, zipformer_ctc, canary, wenet_ctc, omnilingual, medasr, funasr_nano | 104 bytes; whisper at 0, moonshine, tokens at 72, nothing else |
+  | `SherpaOnnxOfflineRecognizerConfig` | 464 bytes (lm_config, hotwords_file, hotwords_score, rule_fsts, rule_fars, blank_penalty, hr) | 128 bytes |
+  | `SherpaOnnxOfflineTtsModelConfig` / `…TtsConfig` | matcha, kokoro, kitten, **zipvoice** after provider; 328 bytes | vits only; 104 bytes |
+  | `SherpaOnnxOfflineRecognizerResult` | ends with durations, ys_log_probs | missing (harmless: read-only view) |
+  | KWS config, online model, VAD configs | match | match |
+
+- Consequences: the wake word (`sherpa/mod.rs:166-170`) reads `tokens_arr` from C's `count` slot and dereferences it
+  as a `char**`, `count` from a pointer, `timestamps` from a float: a crash or garbage on the first detection. Offline
+  STT and TTS pass a 128- / 104-byte struct to code that reads 464 / 328 bytes: the C side reads stack memory past
+  the end as pointers (hotwords file, LM, ZipVoice paths), i.e. undefined behaviour. The ZipVoice bundle the manifest
+  recommends can't even be configured.
+- Nothing caught it because nothing links or runs the library (P5-R3).
+- Fix: generate `ffi.rs` with `bindgen` from the pinned `c-api.h` (commit the output, and a CI step that regenerates
+  and diffs it), or at least a C test compiled in CI against the pinned header that `static_assert`s every
+  `sizeof`/`offsetof` the Rust side uses (and a Rust test asserting the same numbers). Then fix the wrappers to fill
+  the new fields with zero/null as the C API's own examples do.
+- Status: open.
+
+### P5-R2 (medium): the prebuilt C++ libraries aren't pinned by SHA-256
+
+- `9eabd9f`, `scripts/fetch_sherpa_onnx.py:43-56`: `--sha256` is optional with default `""`, and when it's empty the
+  digest is printed and anything is accepted; `manifest.rs` has no hashes. ARCHITECTURE §5: "we link those (pinned by
+  version and SHA-256)". A replaced release asset would be linked into the APK and the desktop app unnoticed.
+- Fix: the SHA-256 of each archive in `TARGET_SPECS`; the script refuses a download without a matching hash (no
+  flag); `build.rs` checks a stamp written by the script, so a hand-extracted directory can't skip it.
+- Status: open.
+
+### P5-R3 (medium): nothing shows the engines work: no test links sherpa-onnx, on any target
+
+- `build.rs:18-20` (`ATLAS_SHERPA_ONNX_NO_LINK=1` is the only way CI builds the feature); tests use `mock.rs` only.
+  The DONE claims wake word, VAD, offline STT and TTS "for Android arm64, Windows x64, Linux"; what's proven is that
+  the declarations type-check.
+- Fix: a CI job (linux-x64 at least, Android arm64 cross-link too) that fetches the pinned bundle and a small model
+  set, links, and runs: KWS on a recorded "hey atlas" clip (detects, with the right keyword) and on a clip without it
+  (doesn't); VAD segments on a known clip; Whisper-tiny on a known sentence; TTS producing non-silent audio at the
+  reported rate. Record the APK size delta with the feature on. (hotword_eval against Vosk stays the gate for
+  switching, as phase-5.md says.)
+- Status: open.
+
+### P5-R4 (medium): lengths are counted in bytes where Kotlin counts UTF-16 units, so non-English replies are cut differently; and the cleartext guard can be bypassed
+
+- `9eabd9f`, `atlas-voice/src/speech.rs:245, 255, 272-273` (`chunks` / `split_long`: `s.len()`), `:183-184`,
+  `:310-313` (`memo_text`): Kotlin's `length` is UTF-16 units. A reply in French, Yoruba with diacritics, Russian
+  or with emoji is split into shorter, more numerous TTS pieces (Cyrillic: half the size), so the first piece, the
+  number of TTS requests and where the voice pauses all change. Same class as P3-R11, on every spoken reply.
+- `clients.rs:68-97` `validate_voice_url` parses the host by hand. `http://evil.com\@127.0.0.1/v1` passes it (it
+  sees host `127.0.0.1`), but reqwest's URL parser (WHATWG) reads host `evil.com` (checked with
+  `reqwest::Url::parse`): a cleartext request to another host. Parse with `reqwest::Url` and check `scheme()` and
+  `host_str()` of the parsed URL, the one actually sent.
+- Fix: `encode_utf16().count()` (and cut at UTF-16 positions) wherever Kotlin uses `length`/`substring`; parity
+  cases with non-ASCII text in `RustVoiceTest`; the URL check on the parsed URL, with the backslash case as a test.
+- Status: open.
+
+### P5-R5 (low): AudioFinish parity is "within 2 LSBs", not equal, and that isn't recorded
+
+- `RustVoiceTest.kt` accepts up to 2 LSB per sample between `applyKt` and Rust. Probably float order of operations;
+  fine for audio, but it's a decision: record it under Decisions (with the max difference seen over the test clips),
+  and keep the bound in the test so it can't drift wider.
+- Status: open.
 
 ## ui-a: desktop screens A (`rewrite-ui-a`, board R7)
 
