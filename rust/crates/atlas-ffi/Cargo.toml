@@ -23,6 +23,8 @@ bindgen = ["uniffi/cli"]
 
 [dependencies]
 atlas-rules.workspace = true
+# phase 6: trading in shadow mode (decides, never sends)
+atlas-trade.workspace = true
 uniffi.workspace = true
 
 [lints]

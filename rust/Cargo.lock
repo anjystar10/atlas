@@ -147,6 +147,7 @@ name = "atlas-ffi"
 version = "0.0.1"
 dependencies = [
  "atlas-rules",
+ "atlas-trade",
  "uniffi",
 ]
 

@@ -105,6 +105,12 @@ impl Net {
 }
 
 impl Inner {
+    /// The one place a URL is made: the account's origin, a path that is a `&'static str` (so it can only be one of
+    /// the fixed paths in this crate, never text put together at run time), and the read's query.
+    fn url(&self, path: &'static str, query: &str) -> String {
+        if query.is_empty() { format!("{}{path}", self.origin.0) } else { format!("{}{path}?{query}", self.origin.0) }
+    }
+
     fn io(&self, why: &atlas_core::Failure) -> Reply {
         Reply::Io { host: self.origin.host().to_owned(), class: format!("{:?}", why.kind) }
     }
@@ -133,7 +139,7 @@ impl Inner {
             self.keys.as_ref().and_then(Keys::sign_in_body).ok_or_else(|| Stop::trade("The keys are needed."))?;
         let client = http::client().map_err(|_| Stop::Crash("no HTTP client".into()))?;
         let req = client
-            .post(format!("{}{SIGN_IN}", self.origin.0))
+            .post(self.url(SIGN_IN, ""))
             .header("Content-Type", "application/json")
             .header("accept", "text/plain")
             .body(body.expose_secret().clone());
@@ -160,12 +166,7 @@ impl Inner {
         let client = http::client().map_err(|_| Stop::Crash("no HTTP client".into()))?;
         match r.op.method() {
             Method::Get => {
-                let mut url = format!("{}{}", self.origin.0, r.op.path());
-                if !r.query.is_empty() {
-                    url.push('?');
-                    url.push_str(&r.query);
-                }
-                let mut req = client.get(url).header("Content-Type", "application/json");
+                let mut req = client.get(self.url(r.op.path(), &r.query)).header("Content-Type", "application/json");
                 if r.op.signed() {
                     let keys = self.keys.as_ref().ok_or_else(|| Stop::trade("The keys are needed."))?;
                     let ts = (now_ms() + self.offset_ms).to_string();
@@ -182,7 +183,7 @@ impl Inner {
             Method::Post => {
                 let token = self.token().await?;
                 let req = client
-                    .post(format!("{}{}", self.origin.0, r.op.path()))
+                    .post(self.url(r.op.path(), ""))
                     .header("Content-Type", "application/json")
                     .header("accept", "text/plain")
                     .header("Authorization", format!("Bearer {}", token.expose_secret()))
@@ -468,7 +469,7 @@ mod tests {
         for bad in [
             "http://api.topstepx.com",
             "https://api.topstepx.com/",
-            "https://api.topstepx.com/api/Order/place#",
+            "https://api.topstepx.com/some/path#",
             "https://api.topstepx.com?x=1",
             "https://user@api.topstepx.com",
             "https://api.topstepx.com:",

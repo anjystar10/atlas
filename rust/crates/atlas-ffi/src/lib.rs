@@ -20,6 +20,8 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod p6;
+
 /// What the user's own message says about a pending approval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Said {
