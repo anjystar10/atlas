@@ -7,7 +7,7 @@ use std::time::Duration;
 use atlas_core::Secret;
 use atlas_voice::{
     ELEVENLABS_DESIGN, SttProvider, decode_base64, design_elevenlabs_voice, explain_elevenlabs,
-    synthesize_elevenlabs_pcm, synthesize_gemini_pcm, synthesize_openai_pcm, transcribe_wav,
+    synthesize_elevenlabs_pcm, synthesize_gemini_pcm, synthesize_openai_pcm, transcribe_wav, validate_voice_url,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -137,4 +137,35 @@ async fn secret_canary_never_leaks_keys_in_errors() {
     let explained = explain_elevenlabs(401, r#"{"detail":{"message":"bad AIzaSyFakeKey55555"}}"#);
     assert!(!explained.contains("AIzaSyFakeKey55555"));
     assert!(!format!("{secret:?}").contains(canary));
+}
+
+#[tokio::test]
+async fn url_guard_refuses_cleartext_non_loopback_and_malformed_urls() {
+    assert!(validate_voice_url("https://api.elevenlabs.io/v1", "ElevenLabs").is_ok());
+    assert!(validate_voice_url("http://127.0.0.1:8080/v1", "ElevenLabs").is_ok());
+
+    for bad in ["localhost:1234/v1", "htp//bad", "ftp://example.com/v1", "https://bad host/v1"] {
+        let err = validate_voice_url(bad, "ElevenLabs").unwrap_err();
+        assert!(!err.offline, "malformed URL {bad} must not be offline");
+        assert!(err.message.contains("isn't valid"), "got: {}", err.message);
+    }
+
+    // Prove http://localhost:<port> is refused before any bytes hit the socket.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let secret = Secret::new("sk_CleartextCanary77777".to_owned());
+    let err = synthesize_openai_pcm(
+        &format!("http://localhost:{}/v1/audio/speech", addr.port()),
+        &secret,
+        "gpt-4o-mini-tts",
+        "onyx",
+        "Hi",
+        None,
+        Duration::from_secs(1),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.offline);
+    assert!(err.message.contains("Cleartext HTTP traffic to localhost not permitted"), "got: {}", err.message);
+    assert!(tokio::time::timeout(Duration::from_millis(100), listener.accept()).await.is_err());
 }

@@ -60,10 +60,47 @@ impl std::fmt::Display for VoiceHttpError {
 
 impl std::error::Error for VoiceHttpError {}
 
+/// Validates a voice endpoint URL before sending credentials or audio.
+///
+/// Mirrors Android's `network_security_config.xml` (preempts `P3-R1` / `P3-R2`):
+/// - Malformed URLs (missing scheme/host or whitespace) fail with `offline: false`.
+/// - Non-HTTPS URLs are refused unless the host is exactly `127.0.0.1` (loopback test stand-in).
+pub fn validate_voice_url(url: &str, service: &str) -> Result<(), VoiceHttpError> {
+    let trimmed = url.trim();
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return Err(VoiceHttpError::new(format!("The address for {service} isn't valid: {trimmed}"), 0, false, 0));
+    };
+    let scheme_lower = scheme.to_ascii_lowercase();
+    if scheme_lower != "https" && scheme_lower != "http" {
+        return Err(VoiceHttpError::new(format!("The address for {service} isn't valid: {trimmed}"), 0, false, 0));
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // Strip optional userinfo and port (basic IPv6 bracket handling included).
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let host = if let Some(after_open) = host_port.strip_prefix('[') {
+        after_open.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    if host.is_empty() || host.chars().any(char::is_whitespace) || rest.chars().any(char::is_whitespace) {
+        return Err(VoiceHttpError::new(format!("The address for {service} isn't valid: {trimmed}"), 0, false, 0));
+    }
+    if scheme_lower == "http" && host != "127.0.0.1" {
+        return Err(VoiceHttpError::new(
+            format!("Couldn't reach {service}: Cleartext HTTP traffic to {host} not permitted"),
+            0,
+            true,
+            0,
+        ));
+    }
+    Ok(())
+}
+
 fn map_transport(f: &atlas_core::Failure, service: &str) -> VoiceHttpError {
     match f.kind {
         Kind::TimedOut => VoiceHttpError::new(format!("{service} took too long to answer."), 0, true, 0),
         Kind::TooBig => VoiceHttpError::new(format!("{service} sent back too large a reply."), 0, false, 0),
+        Kind::Bug => VoiceHttpError::new(format!("Couldn't reach {service}: internal request error."), 0, false, 0),
         _ => VoiceHttpError::new(format!("Couldn't reach {service}."), 0, true, 0),
     }
 }
@@ -179,6 +216,7 @@ pub async fn transcribe_wav(
         SttProvider::Groq => "Groq",
         SttProvider::OpenAi => "OpenAI",
     };
+    validate_voice_url(endpoint_url, service)?;
     let response_format = match provider {
         SttProvider::Groq => "verbose_json",
         SttProvider::OpenAi => "json",
@@ -237,6 +275,7 @@ pub async fn design_elevenlabs_voice(
     idle: Duration,
 ) -> Result<String, VoiceHttpError> {
     let base = api_base.trim_end_matches('/');
+    validate_voice_url(base, "ElevenLabs")?;
     let client =
         atlas_core::http::client().map_err(|_| VoiceHttpError::new("Couldn't reach ElevenLabs.", 0, true, 0))?;
     let design_body = json!({
@@ -317,6 +356,7 @@ pub async fn synthesize_elevenlabs_pcm(
     idle: Duration,
 ) -> Result<Vec<u8>, VoiceHttpError> {
     let base = api_base.trim_end_matches('/');
+    validate_voice_url(base, "ElevenLabs")?;
     let mut body = json!({
         "text": text,
         "model_id": ELEVENLABS_SPEECH_MODEL,
@@ -377,6 +417,7 @@ pub async fn synthesize_openai_pcm(
         obj.insert("instructions".to_owned(), Value::String(inst.to_owned()));
     }
     let client = atlas_core::http::client().map_err(|_| VoiceHttpError::new("Couldn't reach OpenAI.", 0, true, 0))?;
+    validate_voice_url(endpoint_url, "OpenAI")?;
     let req = client
         .post(endpoint_url)
         .header("Authorization", format!("Bearer {}", api_key.expose_secret()))
@@ -418,6 +459,7 @@ pub async fn synthesize_gemini_pcm(
         }
     });
     let client = atlas_core::http::client().map_err(|_| VoiceHttpError::new("Couldn't reach Gemini.", 0, true, 0))?;
+    validate_voice_url(endpoint_url, "Gemini")?;
     let req = client
         .post(endpoint_url)
         .header("x-goog-api-key", api_key.expose_secret())

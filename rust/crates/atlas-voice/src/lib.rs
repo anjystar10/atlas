@@ -18,7 +18,7 @@ pub use clients::{
     ELEVENLABS_DESIGN, ELEVENLABS_DESIGN_MODEL, ELEVENLABS_RATE, ELEVENLABS_SEED, ELEVENLABS_SPEECH_MODEL,
     MAX_AUDIO_BYTES, MAX_ERROR_BODY_BYTES, STT_IDLE_TIMEOUT, SttProvider, TTS_IDLE_TIMEOUT, VoiceHttpError,
     build_stt_multipart, decode_base64, design_elevenlabs_voice, explain_elevenlabs, synthesize_elevenlabs_pcm,
-    synthesize_gemini_pcm, synthesize_openai_pcm, transcribe_wav,
+    synthesize_gemini_pcm, synthesize_openai_pcm, transcribe_wav, validate_voice_url,
 };
 pub use dsp::{
     Biquad, FinishAmount, TAIL_SECS, apply_pcm16_le, encode_wav_pcm16_mono, f32_to_pcm16_le, pcm16_le_to_f32,
