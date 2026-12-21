@@ -115,7 +115,7 @@ class TradeRecordedTest {
             val ok = when {
                 want.has("value") -> got !is Exception && same(got, want.opt("value"))
                 want.has("error") -> got is Trading.TradeError && got.unsure == want.optBoolean("unsure") &&
-                    (got.message ?: "").replace(Regex("\\(\\w+\\)\\.$"), "(IO).") == want.optString("error")
+                    (got.message ?: "").let { m -> if (m.startsWith("Couldn't reach ")) m.replace(Regex("\\(\\w+\\)\\.$"), "(IO).") else m } == want.optString("error")
                 else -> got is Exception && got !is Trading.TradeError
             }
             if (!ok) { failures.add("$name: want $want, got $got"); continue }

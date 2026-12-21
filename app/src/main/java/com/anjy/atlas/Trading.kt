@@ -432,8 +432,8 @@ object Trading {
                 val s = secrets(ctx).optJSONObject(a.optString("id")) ?: throw TradeError("The keys for ${a.optString("name")} are missing; connect it again in Me → Trading.")
                 make(a, s)
             }
-        } catch (e: TradeError) { RustTrade.leg(a, null, keys = false); throw e }
-        RustTrade.leg(a, b.shadowCache(), keys = true)
+        } catch (e: TradeError) { RustTrade.leg(a, keys = false) { JSONObject() }; throw e }
+        RustTrade.leg(a, keys = true) { b.shadowCache() }
         return b
     }
     private fun make(a: JSONObject, s: JSONObject): Broker = if (a.optString("broker") == "projectx")
@@ -531,7 +531,7 @@ object Trading {
         tickets.entries.removeIf { it.value.expires < System.currentTimeMillis() }
         val id = "t" + java.util.UUID.randomUUID().toString().replace("-", "").take(16)
         tickets[id] = Ticket(kind, a.optString("id"), payload, System.currentTimeMillis() + TICKET_MS)
-        RustTrade.note("ticketIssued", JSONObject().put("kind", kind).put("accountId", a.optString("id")).put("payload", JSONObject(payload.toString())))
+        RustTrade.note("ticketIssued", JSONObject().put("kind", kind).put("accountId", a.optString("id")).put("payload", payload))
         return id
     }
     private fun takeTicket(ctx: Context, id: String, kind: String): Pair<Ticket, JSONObject> {
@@ -627,7 +627,7 @@ object Trading {
             .put("maxOrderUsd", minOf(args.optDouble("max_order_usd", l.maxOrderUsd).takeIf { it.isFinite() && it > 0 } ?: l.maxOrderUsd, l.maxOrderUsd))
             .put("maxContracts", minOf(args.optDouble("max_contracts", l.maxContracts).takeIf { it.isFinite() && it > 0 } ?: l.maxContracts, l.maxContracts))
             .put("expiresAt", System.currentTimeMillis().also { RustTrade.now(it) } + (hours * 3600_000).toLong()).put("used", 0).put("confirmed", false)
-        RustTrade.note("plan", JSONObject(p.toString()))
+        RustTrade.note("plan", p)
         val syms = list("symbols").map { it.uppercase() }; val sides = list("sides")
         val text = "Covers up to ${p.optInt("maxOrders")} LIVE order(s), each up to ${TradeRules.money(p.optDouble("maxOrderUsd"))} (spot) or ${p.optDouble("maxContracts").toInt()} contract(s) (futures).\n\n${label(a)}\n$summary\n\nUp to ${p.optInt("maxOrders")} order(s)${if (syms.isNotEmpty()) " in " + syms.joinToString(", ") else ""}${if (sides.isNotEmpty()) " (" + sides.joinToString("/") + " only)" else ""}, each at most ${TradeRules.money(p.optDouble("maxOrderUsd"))} (spot) or ${p.optDouble("maxContracts").toInt()} contract(s) (futures), for ${hours.toInt()} hours. Every account limit still applies. Losses are possible; nothing is guaranteed."
         if (a.optString("mode") != "live") {

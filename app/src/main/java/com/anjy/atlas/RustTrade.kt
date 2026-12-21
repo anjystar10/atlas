@@ -74,12 +74,13 @@ object RustTrade {
         quietly { current.set(Session(ctx.applicationContext ?: ctx, tool, JSONObject(args.toString()), prepare, JSONObject(pre.toString()))) }
     }
 
-    /** The run uses an account's broker connection: later requests belong to it. [cache]: what it had cached. */
-    fun leg(account: JSONObject, cache: JSONObject?, keys: Boolean) = quietly {
+    /** The run uses an account's broker connection: later requests belong to it. [cache] (what it had cached) is only asked for, inside
+     *  the guard, when a run is being recorded and this account is new to it: it copies the whole cache. */
+    fun leg(account: JSONObject, keys: Boolean, cache: () -> JSONObject) = quietly {
         val s = current.get() ?: return@quietly
         val id = account.optString("id")
         for (i in 0 until s.legs.length()) { val l = s.legs.getJSONObject(i); if (l.optString("account") == id) { s.leg = l; return@quietly } }
-        val l = JSONObject().put("account", id).put("keys", keys).put("cache", JSONObject((cache ?: JSONObject()).toString())).put("exchanges", JSONArray())
+        val l = JSONObject().put("account", id).put("keys", keys).put("cache", JSONObject(cache().toString())).put("exchanges", JSONArray())
         s.legs.put(l); s.leg = l
     }
 
@@ -106,7 +107,10 @@ object RustTrade {
     }
 
     /** One of Kotlin's decisions (st, verdict, ticketIssued, counted, cancels, stops, plan, error). */
-    fun note(key: String, value: Any?) = quietly { current.get()?.notes?.put(key, value ?: JSONObject.NULL) }
+    fun note(key: String, value: Any?) = quietly {
+        // a copy, made inside the guard: what Kotlin goes on to do with its own object can't change the record
+        current.get()?.notes?.put(key, if (value is JSONObject) JSONObject(value.toString()) else value ?: JSONObject.NULL)
+    }
     fun add(key: String, value: JSONObject) = quietly {
         val n = current.get()?.notes ?: return@quietly
         (n.optJSONArray(key) ?: JSONArray().also { n.put(key, it) }).put(value)
@@ -121,10 +125,10 @@ object RustTrade {
         current.get()?.ticket = JSONObject().put("found", found).put("kind", kind).put("accountId", accountId)
             .put("payload", JSONObject((payload ?: JSONObject()).toString())).put("expires", expires).put("now", now)
     }
-    fun verdict(v: TradeRules.Verdict) = note("verdict", if (!v.ok) JSONObject().put("codes", JSONArray(v.reasons.map { it.code })).put("texts", JSONArray(v.reasons.map { it.text })).put("ok", false)
+    fun verdict(v: TradeRules.Verdict) = quietly { note("verdict", if (!v.ok) JSONObject().put("codes", JSONArray(v.reasons.map { it.code })).put("texts", JSONArray(v.reasons.map { it.text })).put("ok", false)
         else JSONObject().put("ok", true).put("order", v.order).put("needsApproval", v.needsApproval).put("coveredByPlan", v.coveredByPlan)
             .put("coveredByLimits", v.coveredByLimits).put("estUsd", v.estUsd.takeIf { it.isFinite() } ?: JSONObject.NULL)
-            .put("worstCaseUsd", v.worstCaseUsd?.takeIf { it.isFinite() } ?: JSONObject.NULL).put("summary", v.summary))
+            .put("worstCaseUsd", v.worstCaseUsd?.takeIf { it.isFinite() } ?: JSONObject.NULL).put("summary", v.summary)) }
 
     /** The run ended with [res] ([hadTicket]: it came with an approval id). Hands the record to the core, off this thread. */
     fun end(res: Trading.Res, hadTicket: Boolean) {
