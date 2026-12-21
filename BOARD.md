@@ -18,7 +18,7 @@ the swarm. The main Claude session assigns the work; members claim, update and f
 
 | Id | Work | Owner | Status | Branch | Owns | Needs | Notes |
 |---|---|---|---|---|---|---|---|
-| R1 | Finish 0.12.1: keys and sync code encrypted | claude | doing | `m1-secrets` | phone/PC secrets | — | report + final review left |
+| R1 | Finish 0.12.1: keys and sync code encrypted | claude | review | `m1-secrets` | phone/PC secrets | — | DONE 57d7a9e; R1–R13 fixed; Compile check + Secret canary green on 66251d6; report docs/process/M1-SECRETS-REPORT.md; ready for the main session to release |
 | R2 | Phase 2: store, sync, Device Link (phone) | claude | doing | `rewrite-p2` | `atlas-core`, `atlas-sync` | — | fix P2-R1..R5 first (others depend on `atlas-core`) |
 | R3 | Phase 3: brain (providers, key pool, SSE, tools) | antigravity | ready | `rewrite-p3` | `atlas-brain`, brain call sites | `atlas-core` | brief: REWRITE-SWARM.md §p3 + ANTIGRAVITY.md |
 | R4 | Phase 6: trading in shadow mode | claude | doing | `rewrite-p6` | `atlas-trade` | `atlas-core` | restricted |
