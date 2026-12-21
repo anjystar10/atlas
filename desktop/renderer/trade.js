@@ -111,6 +111,7 @@ export function renderTrading(col, ui) {
   const d = last || { accounts: [], killed: false };
   card.appendChild(h(`<div style="font:400 22px var(--serif)">${d.killed ? 'Trading is stopped' : d.accounts.length ? `${d.accounts.length} account${d.accounts.length === 1 ? '' : 's'}` : 'No accounts yet'}</div>`));
   card.appendChild(h('<p class="muted" style="margin:4px 0 12px">Atlas can trade for you through Bybit (spot crypto) or a prop firm on ProjectX (TopstepX and others: futures). Practice (PAPER) accounts go straight through; every LIVE order shows you exactly what it is and its worst case and waits for your tap, unless you confirmed a plan. Your limits are checked in code before anything is sent. Keys stay on this PC, encrypted; they don\'t sync. Trading can lose money.</p>'));
+  if (d.notice) card.appendChild(h(`<p class="small warn" style="margin:0 0 12px">${esc(d.notice)}</p>`));
   const list = h('<div class="list"></div>');
   for (const a of d.accounts) {
     const L = a.limits;

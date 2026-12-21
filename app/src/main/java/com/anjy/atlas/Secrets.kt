@@ -2,15 +2,9 @@ package com.anjy.atlas
 
 import android.content.Context
 import android.os.Looper
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Log
-import java.security.KeyStore
-import java.security.SecureRandom
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 
 /**
  * Secrets at rest on the phone (roadmap M1, Atlas 0.12.1): the AI key pools ("keys_gemini", …, ElevenLabs' too), the
@@ -134,24 +128,9 @@ object Secrets {
         override fun removeAll(names: Collection<String>): Boolean = p.edit().apply { names.forEach { remove(it) } }.commit()
     }
 
-    /** The Keystore keys, each under its own alias; only [KeyRing] decides when to make one. */
-    private val ring = KeyRing(KeystoreKeys) {
-        ALIAS_PREFIX + "%013d".format(System.currentTimeMillis()) + "_" + ByteArray(4).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-    }
-
-    /** The Android Keystore, as [KeyRing] needs it. */
-    private object KeystoreKeys : KeyRing.Keys<SecretKey> {
-        private fun ks() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        override fun aliases(): List<String> = ks().aliases().toList().filter { it.startsWith(ALIAS_PREFIX) }
-        // getKey answers null only when the Keystore has no such key, and throws on any other error. (getEntry and
-        // containsAlias answer "absent" on any keystore2 error, which is why they aren't used: review R1.)
-        override fun find(alias: String): SecretKey? = ks().getKey(alias, null) as? SecretKey
-        override fun make(alias: String): SecretKey {
-            val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            g.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256).setRandomizedEncryptionRequired(true).build())
-            return g.generateKey()
-        }
-    }
+    /**
+     * The Keystore keys, each under its own alias "atlas_secrets_k<time>_<random>"; only [KeyRing] decides when to make
+     * one. The Keystore glue (getKey, never getEntry: review R1) is shared with the other stores: KeystoreKeys.kt.
+     */
+    private val ring = StoreKeys.ring(AndroidKeys, ALIAS_PREFIX, null) { AndroidKeys.newAlias(ALIAS_PREFIX) }
 }
