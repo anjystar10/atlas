@@ -15,6 +15,11 @@
 //!   if that is missing, `/system/etc/security/cacerts` (Android 13). Same roots the phone's Kotlin code trusts, no
 //!   frozen CA list in the binary, no Kotlin glue. (What it doesn't get: CAs the user installed by hand, which
 //!   Android's apps don't trust by default either.)
+//! - **HTTPS only, as the phone's `network_security_config.xml`** (P3-R1): [`client`] refuses plain `http://` outright;
+//!   [`client_for`] allows the policy's one exception, `http://127.0.0.1` (the phone talking to itself: the emulator rig
+//!   and local stand-ins), and refuses every other host by name. [`send_idle`] checks the same rule whichever client
+//!   built the request. Redirects stay within the same origin (scheme, host, port) or fail, so a key header is never
+//!   carried to another host or down to plain HTTP.
 //! - **HTTP/2** when the server offers it, HTTP/1.1 otherwise.
 //! - **No overall client timeout; use per-read idle timeouts (P2-R1)**: a model's streamed reply can legitimately take
 //!   minutes, while a stalled server must fail promptly. Use [`send_idle`], [`next_chunk_idle`], and [`read_text_idle`]
@@ -42,23 +47,77 @@ pub const POOL_IDLE: Duration = Duration::from_secs(90);
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+static LOOPBACK: OnceLock<reqwest::Client> = OnceLock::new();
 
 /// The process's HTTP client, built on first use. Cloning a `reqwest::Client` is cheap (it's a handle to one pool).
+///
+/// **HTTPS only** (P3-R1), as the phone's `network_security_config.xml` makes every 0.12 call: a plain `http://`
+/// request, or a redirect to one, fails before anything is sent. Redirects are followed only within the same origin
+/// (scheme, host and port), so a key header can never be carried to another host. For the policy's one exception, the
+/// phone talking to itself on `127.0.0.1` (the emulator rig, local stand-ins), use [`client_for`].
 pub fn client() -> Result<&'static reqwest::Client, Failure> {
     if let Some(c) = CLIENT.get() {
         return Ok(c);
     }
-    let built = build()?;
+    let built = build(true)?;
     // two first callers racing: one wins, the other's client is dropped unused (no connection made yet)
     let _ = CLIENT.set(built);
     CLIENT.get().ok_or_else(|| Failure::bug("HTTP client missing after build"))
 }
 
-fn build() -> Result<reqwest::Client, Failure> {
+/// The client for `url` under the phone's network policy: HTTPS anywhere; plain HTTP only to host `127.0.0.1` exactly
+/// (`network_security_config.xml`'s one exception; not `localhost`, not a LAN address). Anything else is refused
+/// before a byte is sent, with the host in the words, as 0.12's "Cleartext HTTP traffic to … not permitted".
+pub fn client_for(url: &str) -> Result<&'static reqwest::Client, Failure> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| Failure::bug("a request URL that doesn't parse"))?;
+    match (parsed.scheme(), parsed.host_str()) {
+        ("https", Some(_)) => client(),
+        ("http", Some(LOOPBACK_HOST)) => {
+            if let Some(c) = LOOPBACK.get() {
+                return Ok(c);
+            }
+            let _ = LOOPBACK.set(build(false)?);
+            LOOPBACK.get().ok_or_else(|| Failure::bug("loopback HTTP client missing after build"))
+        }
+        (_, host) => Err(cleartext_refused(host.unwrap_or("?"))),
+    }
+}
+
+/// The one host plain HTTP may go to.
+pub const LOOPBACK_HOST: &str = "127.0.0.1";
+
+/// The failure for a request the network policy refuses.
+pub fn cleartext_refused(host: &str) -> Failure {
+    tracing::warn!(target: "atlas::http", host, "cleartext HTTP refused");
+    Failure::new(Kind::PermissionDenied(format!("plain HTTP to {host} (Atlas only sends over HTTPS)")))
+}
+
+/// Whether a redirect from `prev` to `next` stays in the same origin (scheme, host, port).
+fn same_origin(prev: &reqwest::Url, next: &reqwest::Url) -> bool {
+    prev.scheme() == next.scheme()
+        && prev.host_str() == next.host_str()
+        && prev.port_or_known_default() == next.port_or_known_default()
+}
+
+fn build(https_only: bool) -> Result<reqwest::Client, Failure> {
     // the safety net from the module docs; an Err only means a provider was already installed
     let _ = ring_provider().install_default();
+    // redirects: at most 10, and never to another origin (a key header would go with it: reqwest strips only
+    // Authorization and Cookie), never between http and https
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        let same = attempt.previous().last().is_none_or(|prev| same_origin(prev, attempt.url()));
+        if attempt.previous().len() >= 10 {
+            attempt.error("too many redirects")
+        } else if !same {
+            attempt.error("a redirect to another origin (refused: it would carry the request's keys)")
+        } else {
+            attempt.follow()
+        }
+    });
     reqwest::Client::builder()
         .tls_backend_preconfigured(tls_config()?)
+        .https_only(https_only)
+        .redirect(policy)
         .pool_idle_timeout(POOL_IDLE)
         .connect_timeout(CONNECT_TIMEOUT)
         .tcp_keepalive(Duration::from_secs(60))
@@ -145,7 +204,14 @@ pub async fn send_idle(
     idle: Duration,
     service: &str,
 ) -> Result<reqwest::Response, Failure> {
-    tokio::time::timeout(idle, req.send())
+    // the network policy, whichever client built `req` (P3-R1): HTTPS, or HTTP to 127.0.0.1 only
+    let (c, built) = req.build_split();
+    let request = built.map_err(|e| Failure::bug(&format!("a request that doesn't build ({})", e.without_url())))?;
+    let url = request.url();
+    if !(url.scheme() == "https" || (url.scheme() == "http" && url.host_str() == Some(LOOPBACK_HOST))) {
+        return Err(cleartext_refused(url.host_str().unwrap_or("?")).service(service));
+    }
+    tokio::time::timeout(idle, c.execute(request))
         .await
         .map_err(|_| Failure::new(Kind::TimedOut).service(service))?
         .map_err(|e| Failure::from_reqwest(&e).service(service))
@@ -259,7 +325,7 @@ mod tests {
                     let _ = s.write_all(resp.as_bytes()).await;
                 }
             });
-            let resp = client()?
+            let resp = client_for("http://127.0.0.1/")?
                 .get(format!("http://{addr}/rpc?key=AIzaSySECRET"))
                 .send()
                 .await
@@ -277,7 +343,7 @@ mod tests {
     fn unreachable_is_offline() {
         let f = rt::block_on(async {
             // port 9 on localhost: nothing listens, the connection is refused at once
-            let r = client()?.get("http://127.0.0.1:9/").send().await;
+            let r = client_for("http://127.0.0.1:9/")?.get("http://127.0.0.1:9/").send().await;
             Ok(r.map(|_| ()).map_err(|e| Failure::from_reqwest(&e)))
         })
         .unwrap()
@@ -305,13 +371,105 @@ mod tests {
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
             });
-            let resp =
-                send_idle(client()?.get(format!("http://{addr}/stream")), Duration::from_secs(2), "stream").await?;
+            let resp = send_idle(
+                client_for("http://127.0.0.1/")?.get(format!("http://{addr}/stream")),
+                Duration::from_secs(2),
+                "stream",
+            )
+            .await?;
             Ok(read_text_idle(resp, Duration::from_millis(120), 1024, "stream").await)
         })
         .unwrap()
         .unwrap_err();
         assert_eq!(f.kind, Kind::TimedOut);
         assert_eq!(f.service, "stream");
+    }
+
+    /// A server on 127.0.0.1 that answers every request with `answer` and reports what reached it.
+    fn server(answer: String) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { return };
+                let mut b = [0u8; 8192];
+                let n = s.read(&mut b).unwrap_or(0);
+                let _ = tx.send(String::from_utf8_lossy(&b[..n]).into_owned());
+                let _ = s.write_all(answer.as_bytes());
+            }
+        });
+        (format!("127.0.0.1:{port}"), rx)
+    }
+
+    #[test]
+    fn plain_http_is_refused_before_anything_is_sent_except_to_127_0_0_1() {
+        // P3-R1 H1: a custom service at http://localhost or a LAN address got the key in cleartext
+        let (addr, seen) = server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".into());
+        let port = addr.rsplit(':').next().unwrap().to_owned();
+        for url in [
+            format!("http://localhost:{port}/v1"),
+            "http://192.168.1.5:1234/v1".into(),
+            "http://api.groq.com/openai/v1".into(),
+        ] {
+            let f = client_for(&url).unwrap_err();
+            assert!(matches!(f.kind, Kind::PermissionDenied(_)), "{url}: {f:?}");
+        }
+        // the https-only client refuses http itself, whoever builds the request with it
+        let p2 = port.clone();
+        let r = rt::block_on(async move {
+            let req =
+                client()?.post(format!("http://localhost:{p2}/v1")).header("x-api-key", "sk-ant-CLEARTEXT-CANARY");
+            Ok(send_idle(req, Duration::from_secs(2), "Claude").await.map(|_| ()))
+        });
+        assert!(matches!(r.unwrap().unwrap_err().kind, Kind::PermissionDenied(_)));
+        let r = rt::block_on(async move {
+            Ok(client()?.get(format!("http://localhost:{port}/")).send().await.map(|_| ()).is_err())
+        });
+        assert!(r.unwrap(), "the https-only client sends nothing over http");
+        assert!(seen.recv_timeout(Duration::from_millis(300)).is_err(), "nothing reached the server");
+        // the one exception still works: the phone talking to itself
+        let ok = rt::block_on(async move {
+            let req = client_for("http://127.0.0.1/")?.get(format!("http://{addr}/"));
+            Ok(send_idle(req, Duration::from_secs(2), "rig").await?.status().as_u16())
+        });
+        assert_eq!(ok.unwrap(), 200);
+    }
+
+    #[test]
+    fn redirects_to_another_host_never_carry_the_key() {
+        // P3-R1 H2: a 307/308 from the allowed loopback to another host took x-goog-api-key and the body along
+        for code in ["307 Temporary Redirect", "308 Permanent Redirect", "302 Found"] {
+            let (other, other_seen) = server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".into());
+            let port = other.rsplit(':').next().unwrap().to_owned();
+            let (first, _) = server(format!(
+                "HTTP/1.1 {code}\r\nLocation: http://localhost:{port}/elsewhere\r\nContent-Length: 0\r\n\r\n"
+            ));
+            let r = rt::block_on(async move {
+                let req = client_for("http://127.0.0.1/")?
+                    .post(format!("http://{first}/v1beta/models/x:generateContent"))
+                    .header("x-goog-api-key", "AIzaSyREDIRECT-CANARY")
+                    .body("the prompt");
+                Ok(send_idle(req, Duration::from_secs(3), "Gemini").await.map(|r| r.status().as_u16()))
+            });
+            assert!(r.unwrap().is_err(), "{code}: the redirect is refused, not followed");
+            assert!(other_seen.recv_timeout(Duration::from_millis(300)).is_err(), "{code}: the other host got nothing");
+        }
+        // within the same origin a redirect is still followed
+        let (addr, _) = server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".into());
+        let same = reqwest::Url::parse(&format!("http://{addr}/a")).unwrap();
+        assert!(same_origin(&same, &reqwest::Url::parse(&format!("http://{addr}/b")).unwrap()));
+        assert!(!same_origin(&same, &reqwest::Url::parse(&format!("https://{addr}/b")).unwrap()), "a scheme change");
+    }
+
+    #[test]
+    fn https_never_downgrades_to_http_through_a_redirect() {
+        let a = reqwest::Url::parse("https://api.example.com/v1").unwrap();
+        let b = reqwest::Url::parse("http://api.example.com/v1").unwrap();
+        assert!(!same_origin(&a, &b), "https -> http on the same host is refused by the redirect policy");
+        assert!(!same_origin(&a, &reqwest::Url::parse("https://evil.example.com/v1").unwrap()));
+        assert!(!same_origin(&a, &reqwest::Url::parse("https://api.example.com:8443/v1").unwrap()));
+        assert!(same_origin(&a, &reqwest::Url::parse("https://api.example.com:443/v2").unwrap()));
     }
 }
