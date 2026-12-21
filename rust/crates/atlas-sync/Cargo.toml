@@ -1,6 +1,6 @@
 [package]
 name = "atlas-sync"
-description = "Atlas sync: Supabase sync and Device Link relay, AES-256-GCM with the link code, wire-compatible with Atlas 0.11."
+description = "Atlas sync: Supabase sync and Device Link relay, AES-256-GCM with the link code, wire-compatible with Atlas 0.12."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,17 @@ publish.workspace = true
 [dependencies]
 atlas-core.workspace = true
 atlas-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+# AES-256-GCM, SHA-256 and the IV's randomness: the same ring rustls already carries, so the app has one crypto library
+ring = { version = "0.17", default-features = false, features = ["std"] }
+# the payload is standard base64 with padding, as Java's Base64 and the PC's btoa write it
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true

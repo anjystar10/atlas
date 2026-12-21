@@ -16,10 +16,13 @@
 //!   frozen CA list in the binary, no Kotlin glue. (What it doesn't get: CAs the user installed by hand, which
 //!   Android's apps don't trust by default either.)
 //! - **HTTP/2** when the server offers it, HTTP/1.1 otherwise.
-//! - **No overall timeout on the client**: a model's streamed reply can legitimately take minutes. Each caller sets
-//!   its own with `RequestBuilder::timeout`; the connect timeout here catches a dead network early.
+//! - **No overall client timeout; use per-read idle timeouts (P2-R1)**: a model's streamed reply can legitimately take
+//!   minutes, while a stalled server must fail promptly. Use [`send_idle`], [`next_chunk_idle`], and [`read_text_idle`]
+//!   with the same per-read idle timeouts 0.12 used (model providers 120 s, sync 30 s, trading 15 s, link 15 s). Avoid
+//!   a total `RequestBuilder::timeout` on streams or large uploads.
 //! - **The client never logs a header or a body.** [`check`] turns a failed response into a [`Failure`] without
-//!   reading the body into any message.
+//!   reading the body into any message. Model providers that must classify 4xx bodies (e.g. Gemini 400
+//!   `API_KEY_INVALID`) read a capped, scrubbed copy via [`read_error_body_scrubbed`].
 //!
 //! Other crates use `atlas_core::http::reqwest` (re-exported) so there is one version, and never `Client::new()`:
 //! without the ring provider installed that would panic. ([`client`] installs it as the process default anyway, as a
@@ -31,7 +34,7 @@ use std::time::Duration;
 pub use reqwest;
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 
-use crate::Failure;
+use crate::{Failure, Kind};
 
 /// How long an idle pooled connection is kept for reuse.
 pub const POOL_IDLE: Duration = Duration::from_secs(90);
@@ -136,8 +139,67 @@ pub fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     (secs.is_finite() && secs >= 0.0).then(|| Duration::from_secs_f64(secs.min(86_400.0)))
 }
 
+/// Sends `req`, timing out if response headers do not arrive within `idle` (P2-R1).
+pub async fn send_idle(
+    req: reqwest::RequestBuilder,
+    idle: Duration,
+    service: &str,
+) -> Result<reqwest::Response, Failure> {
+    tokio::time::timeout(idle, req.send())
+        .await
+        .map_err(|_| Failure::new(Kind::TimedOut).service(service))?
+        .map_err(|e| Failure::from_reqwest(&e).service(service))
+}
+
+/// Reads the next response chunk, timing out if the server stays silent for `idle` (P2-R1).
+pub async fn next_chunk_idle(
+    resp: &mut reqwest::Response,
+    idle: Duration,
+    service: &str,
+) -> Result<Option<Vec<u8>>, Failure> {
+    let chunk = tokio::time::timeout(idle, resp.chunk())
+        .await
+        .map_err(|_| Failure::new(Kind::TimedOut).service(service))?
+        .map_err(|e| Failure::from_reqwest(&e).service(service))?;
+    Ok(chunk.map(|b| b.to_vec()))
+}
+
+/// Reads the entire response body as lossy UTF-8, enforcing `idle` per chunk read and `max_bytes` total (P2-R1).
+pub async fn read_text_idle(
+    mut resp: reqwest::Response,
+    idle: Duration,
+    max_bytes: usize,
+    service: &str,
+) -> Result<String, Failure> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = next_chunk_idle(&mut resp, idle, service).await? {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(Failure::new(Kind::TooBig).service(service));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Reads up to `max_bytes` of an error response body with `idle` per chunk and scrubs key-shaped strings before
+/// returning it (P2-R2). Never place the returned string verbatim inside a [`Failure`]; use it only to classify
+/// 4xx errors (such as Gemini 400 `API_KEY_INVALID`) or extract retry hints. Returns an empty string on read error.
+pub async fn read_error_body_scrubbed(
+    resp: reqwest::Response,
+    idle: Duration,
+    max_bytes: usize,
+    service: &str,
+) -> String {
+    read_text_idle(resp, idle, max_bytes, service)
+        .await
+        .map_or_else(|_| String::new(), |text| crate::scrub::scrub(&text).into_owned())
+}
+
 /// `resp` if its status is a success; otherwise the [`Failure`] it means, naming `service`. The body of a failed
 /// response is dropped unread: it can echo keys or the user's data, and the status says what the app needs.
+///
+/// Model providers must classify 4xx responses themselves (for example Gemini signals a bad key with HTTP 400
+/// `API_KEY_INVALID`), reading a capped, scrubbed body via [`read_error_body_scrubbed`] (never into [`Failure`]).
 pub fn check(resp: reqwest::Response, service: &str) -> Result<reqwest::Response, Failure> {
     let status = resp.status();
     if status.is_success() {
@@ -227,5 +289,29 @@ mod tests {
     fn tls_config_builds_with_the_os_store() {
         let c = tls_config().unwrap();
         assert_eq!(c.alpn_protocols[0], b"h2");
+    }
+
+    #[test]
+    fn idle_timeout_catches_stalled_chunked_body() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let f = rt::block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|_| Failure::bug("bind"))?;
+            let addr = listener.local_addr().map_err(|_| Failure::bug("addr"))?;
+            tokio::spawn(async move {
+                if let Ok((mut s, _)) = listener.accept().await {
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf).await;
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n").await;
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+            });
+            let resp =
+                send_idle(client()?.get(format!("http://{addr}/stream")), Duration::from_secs(2), "stream").await?;
+            Ok(read_text_idle(resp, Duration::from_millis(120), 1024, "stream").await)
+        })
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(f.kind, Kind::TimedOut);
+        assert_eq!(f.service, "stream");
     }
 }

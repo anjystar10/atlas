@@ -45,6 +45,7 @@ What every service crate (sync, brain, trade, the desktop app) stands on, so the
   function (`http::ring_provider`) and one Cargo feature; worth doing when the Android build can take CMake.
 - **2026-12-13: event topics are strings with shared constants, not one closed enum,** so each phase's crate adds its
   own topics without editing `atlas-core` (the swarm's shared-file rule).
+- **2026-12-21: Review findings `P2-R1..R5` fixed in `atlas-core`.** Added per-read idle HTTP helpers (`send_idle`, `next_chunk_idle`, `read_text_idle`, `read_error_body_scrubbed`), documented `check()` for provider 4xx handling, moved `rustls-platform-verifier = "0.7"` to non-Android targets only (removing the duplicate 0.6 copy), made `rt::run` abort-on-drop with `rt::run_to_completion` for writes/transactions, and cached `log::init`'s first result in `OnceLock<bool>`.
 
 ## New concepts (for CONCEPTS.md)
 
