@@ -7,6 +7,10 @@ name: Rewrite p2 measure
 # Publishes nothing: no release, no branch push, no artifact.
 on:
   workflow_dispatch:
+  # a dispatch-only workflow can't be started until it is on main, so it also runs when the store changes on this branch
+  push:
+    branches: ['rewrite-p2']
+    paths: ['.github/workflows/rewrite-p2.yml', 'rust/crates/atlas-core/src/store.rs', 'rust/crates/atlas-core/tests/seeds.rs']
 
 permissions:
   contents: read
