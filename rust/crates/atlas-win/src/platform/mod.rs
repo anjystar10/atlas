@@ -14,6 +14,7 @@
 //! - [`notify`]: notifications (toasts) whose click opens Atlas;
 //! - [`update`] and [`verify`]: the updater (same release channel as today, SHA-256 and signature checked, installs
 //!   only when you say so);
+//! - [`process`]: which program a process runs (so Atlas's own windows can be told apart);
 //! - [`screen`]: seeing and using the PC's screen (UI Automation and input on Windows; input on Linux X11).
 //!
 //! Rules every file here keeps (ROADMAP §2): nothing polls (threads sleep in the kernel until the OS wakes them);
@@ -25,6 +26,7 @@ pub mod hotkey;
 pub mod identity;
 pub mod instance;
 pub mod notify;
+pub mod process;
 pub mod screen;
 pub mod system;
 pub mod update;

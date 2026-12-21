@@ -50,6 +50,12 @@ pub const RELEASE_BASE: &str = "https://github.com/anjystar10/atlas/releases/dow
 /// Every download the updater makes must start with this: Atlas's own releases, nothing else (selfhost.js's rule).
 pub const RELEASE_PREFIX: &str = "https://github.com/anjystar10/atlas/releases/download/";
 
+/// The release channel's name, as signed release descriptions state it.
+pub const CHANNEL: &str = "desktop";
+
+/// This OS's name in signed release descriptions.
+pub const OS: &str = if cfg!(windows) { "win" } else { "linux" };
+
 /// The release description for this OS (the native app's `latest.json`).
 #[must_use]
 pub fn latest_name() -> &'static str {

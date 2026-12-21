@@ -4,7 +4,9 @@ The same fields as the Electron app's latest.json (desktop/scripts/latest-json.j
 (atlas-rules::updates::parse_latest): version, versionCode, url, sha256, size, notes, builtFrom. The file is then
 signed (sign.sh); the app refuses it unsigned, and refuses the package unless its SHA-256 matches this file.
 
-Usage: describe.py --version 0.13.0 --package path/to/AtlasNative-0.13.0-full.nupkg --base <release url ending in />
+Two more are for the updater: os and channel, so a file signed for one system is refused on the other.
+
+Usage: describe.py --os win --version 0.13.0 --package path/to/AtlasNative-0.13.0-full.nupkg --base <release url ending in />
                    --out latest-native-win.json [--changelog ../../../../CHANGELOG.json] [--built-from <sha>]
 """
 import argparse
@@ -15,6 +17,7 @@ import re
 import sys
 
 p = argparse.ArgumentParser()
+p.add_argument("--os", required=True, choices=["win", "linux"])
 p.add_argument("--version", required=True)
 p.add_argument("--package", required=True)
 p.add_argument("--base", required=True)
@@ -46,6 +49,8 @@ if a.changelog and os.path.exists(a.changelog):
     notes, code = entry.get("notes", []), entry.get("versionCode", 0)
 
 out = {
+    "os": a.os,
+    "channel": "desktop",
     "version": a.version,
     "versionCode": code,
     "url": a.base + name,

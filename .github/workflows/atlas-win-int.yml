@@ -145,7 +145,7 @@ jobs:
           feed="$RUNNER_TEMP/feed"; mkdir -p "$feed"
           cp "$RUNNER_TEMP"/r2/*-full.nupkg "$feed/"
           pkg="$(ls "$feed"/*-full.nupkg | head -1)"
-          python crates/atlas-win/installer/describe.py --version 0.0.2 --package "$pkg" --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
+          python crates/atlas-win/installer/describe.py --os win --version 0.0.2 --package "$pkg" --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
           bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/e2e-key.pem" "$feed/latest-native-win.json"
           (cd "$feed" && python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &)
           sleep 3
@@ -161,14 +161,14 @@ jobs:
           feed="$RUNNER_TEMP/feed"
           # 0.0.3 described and signed properly, but the package on the server isn't the one described
           cp "$RUNNER_TEMP"/r2/*-full.nupkg "$feed/AtlasNative-0.0.3-full.nupkg"
-          python crates/atlas-win/installer/describe.py --version 0.0.3 --package "$feed/AtlasNative-0.0.3-full.nupkg" --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
+          python crates/atlas-win/installer/describe.py --os win --version 0.0.3 --package "$feed/AtlasNative-0.0.3-full.nupkg" --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
           bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/e2e-key.pem" "$feed/latest-native-win.json"
           printf 'x' >> "$feed/AtlasNative-0.0.3-full.nupkg"
           ATLAS_E2E_ROOT="$LOCALAPPDATA/AtlasNative" ATLAS_E2E_EXPECT=refuse \
             cargo test -p atlas-win --lib --locked -- platform::update::tests::e2e_installed_copy --ignored --exact --nocapture
           # the description signed by someone else's key
           openssl genrsa -out "$RUNNER_TEMP/other.pem" 2048 2>/dev/null
-          python crates/atlas-win/installer/describe.py --version 0.0.3 --package "$RUNNER_TEMP"/r2/*-full.nupkg --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
+          python crates/atlas-win/installer/describe.py --os win --version 0.0.3 --package "$RUNNER_TEMP"/r2/*-full.nupkg --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
           bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/other.pem" "$feed/latest-native-win.json"
           ATLAS_E2E_ROOT="$LOCALAPPDATA/AtlasNative" ATLAS_E2E_EXPECT=refuse \
             cargo test -p atlas-win --lib --locked -- platform::update::tests::e2e_installed_copy --ignored --exact --nocapture
@@ -218,18 +218,24 @@ jobs:
           img="$(ls "$RUNNER_TEMP"/out/*.AppImage | head -1)"
           file "$img" | grep -q ELF
           openssl genrsa -out "$RUNNER_TEMP/k.pem" 2048 2>/dev/null
-          python3 crates/atlas-win/installer/describe.py --version 0.0.1 --package "$img" \
+          python3 crates/atlas-win/installer/describe.py --os linux --version 0.0.1 --package "$img" \
             --base https://github.com/anjystar10/atlas/releases/download/desktop/ --out "$RUNNER_TEMP/out/latest-native-linux.json"
           bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/k.pem" "$RUNNER_TEMP/out/latest-native-linux.json"
           openssl pkey -in "$RUNNER_TEMP/k.pem" -pubout -out "$RUNNER_TEMP/pub.pem"
-          { printf 'atlas-pc-update-v1\n'; cat "$RUNNER_TEMP/out/latest-native-linux.json"; } > "$RUNNER_TEMP/m"
-          base64 -d "$RUNNER_TEMP/out/latest-native-linux.json.sig" > "$RUNNER_TEMP/s"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import base64, json, sys
+          t = sys.argv[1]
+          e = json.load(open(f"{t}/out/latest-native-linux.json", encoding="utf-8"))
+          open(f"{t}/m", "wb").write(b"atlas-pc-update-v1\n" + e["description"].encode())
+          open(f"{t}/s", "wb").write(base64.b64decode(e["sig"]))
+          PY
           openssl dgst -sha256 -verify "$RUNNER_TEMP/pub.pem" -signature "$RUNNER_TEMP/s" "$RUNNER_TEMP/m"
 
   # ---- the release (manual, from main, with a version): the only jobs that touch the release key or publish
   release-key:
     if: github.event_name == 'workflow_dispatch' && inputs.version != '' && github.ref == 'refs/heads/main'
     name: release - the public half of the release key
+    environment: release   # add required reviewers to it in the repository's settings
     runs-on: ubuntu-latest
     outputs:
       update_key: ${{ steps.key.outputs.update_key }}
@@ -239,7 +245,11 @@ jobs:
         working-directory: .
         env:
           ATLAS_KEYSTORE_PASSWORD: ${{ secrets.ATLAS_KEYSTORE_PASSWORD }}
-        run: bash rust/crates/atlas-win/installer/release-key.sh public >> "$GITHUB_OUTPUT"
+        # once the public key is committed (installer/release-key.spki.b64), the keystore isn't opened for it
+        run: |
+          pub=rust/crates/atlas-win/installer/release-key.spki.b64
+          if [ -f "$pub" ]; then echo "update_key=$(tr -d '\n' < "$pub")" >> "$GITHUB_OUTPUT"
+          else bash rust/crates/atlas-win/installer/release-key.sh public >> "$GITHUB_OUTPUT"; fi
 
   release-windows:
     needs: release-key
@@ -293,6 +303,7 @@ jobs:
   release-publish:
     needs: [release-windows, release-linux]
     name: release - describe, sign, upload to "desktop"
+    environment: release   # add required reviewers to it in the repository's settings
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -310,9 +321,9 @@ jobs:
           base=https://github.com/anjystar10/atlas/releases/download/desktop/
           win="$(ls "$RUNNER_TEMP"/pkg/native-win/*-full.nupkg | head -1)"
           lin="$(ls "$RUNNER_TEMP"/pkg/native-linux/*.AppImage | head -1)"
-          python3 rust/crates/atlas-win/installer/describe.py --version "$ATLAS_VERSION" --package "$win" --base "$base" \
+          python3 rust/crates/atlas-win/installer/describe.py --os win --version "$ATLAS_VERSION" --package "$win" --base "$base" \
             --changelog CHANGELOG.json --out "$RUNNER_TEMP/pkg/latest-native-win.json"
-          python3 rust/crates/atlas-win/installer/describe.py --version "$ATLAS_VERSION" --package "$lin" --base "$base" \
+          python3 rust/crates/atlas-win/installer/describe.py --os linux --version "$ATLAS_VERSION" --package "$lin" --base "$base" \
             --changelog CHANGELOG.json --out "$RUNNER_TEMP/pkg/latest-native-linux.json"
           key="$RUNNER_TEMP/release-key.pem"
           trap 'rm -f "$key"' EXIT
@@ -327,5 +338,6 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/pkg"
           gh release view desktop > /dev/null
-          gh release upload desktop native-win/AtlasNative-win-Setup.exe native-win/*-full.nupkg native-linux/*.AppImage \
-            latest-native-win.json latest-native-win.json.sig latest-native-linux.json latest-native-linux.json.sig --clobber
+          # packages first: a description must never point at a package that isn't there yet
+          gh release upload desktop native-win/AtlasNative-win-Setup.exe native-win/*-full.nupkg native-linux/*.AppImage --clobber
+          gh release upload desktop latest-native-win.json latest-native-linux.json --clobber

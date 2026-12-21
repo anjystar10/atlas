@@ -12,6 +12,10 @@
 //! - **Linux**: a Unix socket in `$XDG_RUNTIME_DIR` (private to you, removed at log-out). A socket left by a crash
 //!   is noticed (nobody answers) and replaced.
 //!
+//! Two things keep another program from getting in the way: before believing "Atlas is already running", a second
+//! start checks that the program at the other end of the Windows pipe really is Atlas (else it runs anyway and says
+//! so), and a client that connects and says nothing is dropped after two seconds, so it can't hold the channel.
+//!
 //! The listener is a thread asleep in the kernel (`ConnectNamedPipe` / `accept`) until someone connects: no
 //! polling, nothing while idle.
 //!
@@ -19,7 +23,7 @@
 //! can connect, so the channel must never carry anything that approves, sends or changes something (REVIEW.md R10:
 //! "no outside path to an approval"); it can only ask for the window, which you then see.
 
-use std::io::{Read, Write};
+use std::io::Write;
 
 /// What a later start asked the running copy to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,28 +62,26 @@ fn parse(bytes: &[u8]) -> Option<Request> {
 pub fn claim(show: bool, on_request: impl Fn(Request) + Send + 'static) -> Claim {
     match imp::listen() {
         Ok(Some(listener)) => {
-            let spawned = listener.serve(move |conn| {
-                let mut buf = Vec::with_capacity(MAX);
-                // a client that sends more than MAX is cut off: `take` stops reading
-                if conn.take(MAX as u64 + 1).read_to_end(&mut buf).is_ok()
-                    && buf.len() <= MAX
-                    && let Some(r) = parse(&buf)
+            let spawned = listener.serve(move |said| {
+                if said.len() <= MAX
+                    && let Some(r) = parse(said)
                 {
                     on_request(r);
                 }
             });
             spawned.map_or_else(Claim::Unchecked, |l| Claim::First(Guard { _inner: l }))
         }
-        Ok(None) => {
-            if show {
-                // best effort: if the other copy is just closing, there's nothing to bring forward anyway
-                if let Ok(mut c) = imp::connect() {
+        // connecting also checks who is there; for `--hidden` nothing is said
+        Ok(None) => match imp::connect() {
+            Ok(mut c) => {
+                if show {
+                    // best effort: if the other copy is just closing, there's nothing to bring forward anyway
                     let _ = c.write_all(b"show\n");
-                    let _ = c.flush();
                 }
+                Claim::AlreadyRunning
             }
-            Claim::AlreadyRunning
-        }
+            Err(e) => Claim::Unchecked(e),
+        },
         Err(e) => Claim::Unchecked(e),
     }
 }
@@ -88,17 +90,20 @@ pub fn claim(show: bool, on_request: impl Fn(Request) + Send + 'static) -> Claim
 #[allow(unsafe_code)] // Win32 calls (CreateNamedPipeW, ConnectNamedPipe): each `unsafe` block is one call with owned arguments
 mod imp {
     use std::fs::File;
-    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use std::io::Read;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::time::Duration;
 
     use windows::Win32::Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+        ERROR_ACCESS_DENIED, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
     use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-        PIPE_TYPE_BYTE, PIPE_WAIT,
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE,
+        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, PeekNamedPipe,
     };
     use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
     use windows::core::HSTRING;
 
     /// `\\.\pipe\com.anjy.atlas.native-<user>-<session>`: pipe names are machine-wide, so the user and the
@@ -149,20 +154,22 @@ mod imp {
 
     impl Listener {
         /// Serves one client at a time on a thread asleep in ConnectNamedPipe.
-        pub fn serve(self, handle: impl Fn(&mut File) + Send + 'static) -> Result<Self, String> {
+        pub fn serve(self, handle: impl Fn(&[u8]) + Send + 'static) -> Result<Self, String> {
             let raw = self.pipe.try_clone().map_err(|e| format!("Couldn't share the pipe ({e})"))?;
             std::thread::Builder::new()
                 .name("atlas-instance".into())
                 .spawn(move || {
                     let mut file = File::from(raw);
                     loop {
-                        let h = HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&file));
+                        let h = HANDLE(file.as_raw_handle());
                         // SAFETY: `h` is our pipe handle, alive as long as `file`; blocking call, no OVERLAPPED
-                        let connected = unsafe { ConnectNamedPipe(h, None) };
-                        let ok = connected.is_ok()
-                            || windows::core::Error::from_thread().code() == ERROR_PIPE_CONNECTED.to_hresult();
+                        let ok = match unsafe { ConnectNamedPipe(h, None) } {
+                            Ok(()) => true,
+                            // it connected just before we asked, or has even written and left already
+                            Err(e) => [ERROR_PIPE_CONNECTED, ERROR_NO_DATA].iter().any(|x| e.code() == x.to_hresult()),
+                        };
                         if ok {
-                            handle(&mut file);
+                            handle(&receive(&mut file, h));
                         }
                         // SAFETY: as above; ends this client's connection so the next start can connect
                         if unsafe { DisconnectNamedPipe(h) }.is_err() && !ok {
@@ -175,13 +182,58 @@ mod imp {
         }
     }
 
-    pub fn connect() -> std::io::Result<File> {
-        std::fs::OpenOptions::new().write(true).open(name())
+    /// What the connected client sends, waiting at most two seconds for it. (A plain read can't time out, so this
+    /// looks whether something has arrived; only while a client is connected, never while idle.)
+    fn receive(file: &mut File, h: HANDLE) -> Vec<u8> {
+        for _ in 0..100 {
+            let mut waiting = 0u32;
+            // SAFETY: our own pipe handle and an out-parameter that outlives the call
+            if unsafe { PeekNamedPipe(h, None, 0, None, Some(&raw mut waiting), None) }.is_err() {
+                break; // the client left without a word
+            }
+            if waiting > 0 {
+                let mut buf = [0u8; super::MAX + 1];
+                let n = file.read(&mut buf).unwrap_or(0);
+                return buf[..n].to_vec();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Vec::new()
+    }
+
+    /// Reaches the running copy, making sure it is Atlas: a pipe of this name made by some other program must not
+    /// stop Atlas from starting. Also lets it take the foreground, which Windows allows only the program you just
+    /// started (this one) to pass on; without that its window would only flash in the taskbar.
+    pub fn connect() -> Result<File, String> {
+        let mut tries = 0;
+        let file = loop {
+            match std::fs::OpenOptions::new().write(true).open(name()) {
+                Ok(f) => break f,
+                // it is serving another client; that takes two seconds at most
+                Err(e) if e.raw_os_error() == i32::try_from(ERROR_PIPE_BUSY.0).ok() && tries < 60 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => return Err(format!("Atlas seems to be running but doesn't answer ({e})")),
+            }
+        };
+        let mut pid = 0u32;
+        // SAFETY: a live pipe handle and an out-parameter that outlives the call
+        unsafe { GetNamedPipeServerProcessId(HANDLE(file.as_raw_handle()), &raw mut pid) }
+            .map_err(|e| format!("Couldn't tell who answers on Atlas's channel ({e})"))?;
+        let there = super::super::process::program_of(pid);
+        if there.is_empty() || !there.eq_ignore_ascii_case(&super::super::process::program_of(std::process::id())) {
+            return Err(format!("Another program ({there}) holds Atlas's single-instance channel"));
+        }
+        // SAFETY: plain call; failing only means the other window flashes instead of coming forward
+        let _ = unsafe { AllowSetForegroundWindow(pid) };
+        Ok(file)
     }
 }
 
 #[cfg(unix)]
 mod imp {
+    use std::io::Read;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::PathBuf;
 
@@ -227,17 +279,21 @@ mod imp {
 
     impl Listener {
         /// Serves one client at a time on a thread asleep in `accept`.
-        pub fn serve(self, handle: impl Fn(&mut UnixStream) + Send + 'static) -> Result<Self, String> {
+        pub fn serve(self, handle: impl Fn(&[u8]) + Send + 'static) -> Result<Self, String> {
             let listener = self.listener.try_clone().map_err(|e| format!("Couldn't share the socket ({e})"))?;
             std::thread::Builder::new()
                 .name("atlas-instance".into())
                 .spawn(move || {
                     for conn in listener.incoming() {
                         match conn {
-                            Ok(mut conn) => {
+                            Ok(conn) => {
                                 // a client that connects and says nothing can't hold the channel for long
                                 let _ = conn.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-                                handle(&mut conn);
+                                let mut said = Vec::new();
+                                // one byte more than any request: longer is junk, and reading stops there
+                                if conn.take(super::MAX as u64 + 1).read_to_end(&mut said).is_ok() {
+                                    handle(&said);
+                                }
                             }
                             // out of file descriptors or similar: wait a moment instead of spinning on the error
                             Err(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
@@ -249,8 +305,8 @@ mod imp {
         }
     }
 
-    pub fn connect() -> std::io::Result<UnixStream> {
-        UnixStream::connect(path().map_err(std::io::Error::other)?)
+    pub fn connect() -> Result<UnixStream, String> {
+        UnixStream::connect(path()?).map_err(|e| format!("Atlas seems to be running but doesn't answer ({e})"))
     }
 }
 
@@ -289,11 +345,15 @@ mod tests {
             drop(c);
             assert!(rx.recv_timeout(Duration::from_secs(1)).is_err(), "{junk:?} got through");
         }
+        // a client that connects and stays silent is dropped, and the channel is free again
+        let silent = imp::connect().unwrap();
+        std::thread::sleep(Duration::from_secs(3));
         // and the channel still works after junk
         let mut c = imp::connect().unwrap();
         c.write_all(b"show").unwrap();
         drop(c);
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Request::Show));
+        drop(silent);
         drop(first);
     }
 }

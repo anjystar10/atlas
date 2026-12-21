@@ -8,7 +8,7 @@
 //! **The updater** follows today's PC app (`desktop/selfhost.js`, `renderer/selfwire.js`), on the same release
 //! channel (the GitHub release `desktop`), with its checks made stricter:
 //!
-//! 1. **Check**: fetch `latest-native-<os>.json` and its `.sig`; refuse unless the signature is Atlas's release key
+//! 1. **Check**: fetch `latest-native-<os>.json` (description and signature in one file); refuse unless the signature is Atlas's release key
 //!    ([`super::verify`]); read it with the shared rules (`atlas-rules::updates`, the same code both apps use);
 //!    offer it only if it is newer than what's installed.
 //! 2. **Download** (when you ask, or when the shell decides to fetch it in the background): stream the package into
@@ -34,9 +34,12 @@
 //!
 //! Every call here blocks on the network or the disk: run it on a worker thread, never the UI thread.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -98,41 +101,97 @@ fn get_small(fetch: &dyn Fetch, url: &str, max: u64) -> Result<Vec<u8>, String> 
 
 /// HTTPS with rustls (the `ring` provider, as atlas-core uses) and the OS's own certificate store; your proxy
 /// settings (`HTTPS_PROXY`) are honoured. Plain HTTP only to this machine, only in a test build.
+///
+/// Two limits keep a dead connection from holding an update check forever (REVIEW.md R10-R3): small files must
+/// arrive within 20 seconds, as in today's app; a package may take as long as it needs on a slow line, but a
+/// minute without a single byte means the download has stalled.
 pub struct Web {
     agent: ureq::Agent,
+    small: Duration,
+    idle: Duration,
 }
+
+/// Files up to this size get the total limit; larger ones (packages) the no-bytes limit.
+const SMALL: u64 = 64 * 1024;
 
 impl Default for Web {
     fn default() -> Self {
-        use std::sync::Arc;
-        use std::time::Duration;
+        let https_only = option_env!("ATLAS_UPDATE_TEST_BASE").is_none();
+        Self::with(https_only, Duration::from_secs(20), Duration::from_secs(60))
+    }
+}
+
+impl Web {
+    fn with(https_only: bool, small: Duration, idle: Duration) -> Self {
         let tls = ureq::tls::TlsConfig::builder()
             .root_certs(ureq::tls::RootCerts::PlatformVerifier)
             .unversioned_rustls_crypto_provider(Arc::new(ring_provider()))
             .build();
         let config = ureq::Agent::config_builder()
             .tls_config(tls)
-            .https_only(option_env!("ATLAS_UPDATE_TEST_BASE").is_none())
+            .https_only(https_only)
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .max_redirects(6)
             .user_agent("atlas-native-updater")
             .build();
-        Self { agent: ureq::Agent::new_with_config(config) }
+        Self { agent: ureq::Agent::new_with_config(config), small, idle }
+    }
+}
+
+/// What the fetching thread reports.
+enum Part {
+    Bytes(Vec<u8>),
+    End(Result<(), String>),
+}
+
+/// Fetches `url` and hands its pieces to `tx`; stops when nobody listens any more.
+fn fetch_parts(agent: &ureq::Agent, url: &str, max: u64, total: Duration, tx: &SyncSender<Part>) -> Result<(), String> {
+    let mut resp = agent.get(url).config().timeout_global(Some(total)).build().call().map_err(|e| {
+        if let ureq::Error::StatusCode(code) = e {
+            format!("the server said {code}")
+        } else {
+            format!("no connection ({e})")
+        }
+    })?;
+    let mut body = resp.body_mut().with_config().limit(max).reader();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = body.read(&mut buf).map_err(|e| format!("the download broke off ({e})"))?;
+        if n == 0 || tx.send(Part::Bytes(buf[..n].to_vec())).is_err() {
+            return Ok(());
+        }
     }
 }
 
 impl Fetch for Web {
     fn get_to(&self, url: &str, max: u64, sink: &mut dyn Write) -> Result<u64, String> {
-        let mut resp = self.agent.get(url).call().map_err(|e| {
-            if let ureq::Error::StatusCode(code) = e {
-                format!("the server said {code}")
-            } else {
-                format!("no connection ({e})")
+        // The fetch runs on its own thread for as long as it lasts, because a blocked read can't be told to give up
+        // after a quiet minute; this side can. An abandoned fetch ends by itself (its own limit, or the next send).
+        let total = if max <= SMALL { self.small } else { Duration::from_secs(6 * 3600) };
+        let (tx, rx) = sync_channel(4);
+        let (agent, url) = (self.agent.clone(), url.to_owned());
+        std::thread::Builder::new()
+            .name("atlas-update-fetch".into())
+            .spawn(move || {
+                let end = fetch_parts(&agent, &url, max, total, &tx);
+                let _ = tx.send(Part::End(end));
+            })
+            .map_err(|e| format!("couldn't start the download ({e})"))?;
+        // connecting and waiting for the answer have their own limits, so the first piece gets those on top
+        let mut wait = self.idle + Duration::from_secs(80);
+        let mut done = 0;
+        loop {
+            match rx.recv_timeout(wait) {
+                Ok(Part::Bytes(b)) => {
+                    sink.write_all(&b).map_err(|e| format!("couldn't save it ({e})"))?;
+                    done += b.len() as u64;
+                    wait = self.idle;
+                }
+                Ok(Part::End(r)) => return r.map(|()| done),
+                Err(_) => return Err("the download stalled".into()),
             }
-        })?;
-        let mut body = resp.body_mut().with_config().limit(max).reader();
-        std::io::copy(&mut body, sink).map_err(|e| format!("the download broke off ({e})"))
+        }
     }
 }
 
@@ -281,9 +340,9 @@ impl Updater {
         let installed = self.installed()?;
         let name = identity::latest_name();
         let words = |e: String| format!("Couldn't check for updates: {e}.");
-        let description = get_small(self.fetch.as_ref(), &format!("{}{name}", base()), 64 * 1024).map_err(words)?;
-        let signature = get_small(self.fetch.as_ref(), &format!("{}{name}.sig", base()), 8 * 1024).map_err(words)?;
+        let file = get_small(self.fetch.as_ref(), &format!("{}{name}", base()), SMALL).map_err(words)?;
         let key = self.key.as_deref().ok_or_else(|| Refusal::NoKey.to_string())?;
+        let (description, signature) = verify::open_envelope(&file).map_err(|r| r.to_string())?;
         verify::check_signature(key, &description, &signature).map_err(|r| r.to_string())?;
         let release = verify::parse_release(&description, allowed_prefix()).map_err(|r| r.to_string())?;
         let newer = atlas_rules::updates::is_newer(
@@ -535,6 +594,49 @@ mod tests {
         }
     }
 
+    fn b64(bytes: &[u8]) -> String {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut s = String::new();
+        for c in bytes.chunks(3) {
+            let n = c.iter().enumerate().fold(0u32, |a, (i, &b)| a | (u32::from(b) << (16 - 8 * i)));
+            s.extend((0..=c.len()).map(|i| char::from(A[((n >> (18 - 6 * i)) & 63) as usize])));
+        }
+        s
+    }
+
+    /// A server on this machine that sends `parts` with a pause before each, then stays silent.
+    fn slow_server(length: usize, parts: usize, pause: Duration) -> String {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/x", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut c, _) = server.accept().unwrap();
+            let _ = c.read(&mut [0u8; 4096]);
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+            for _ in 0..parts {
+                std::thread::sleep(pause);
+                let _ = c.write_all(b"0123456789");
+            }
+            std::thread::sleep(Duration::from_secs(30));
+        });
+        url
+    }
+
+    #[test]
+    fn a_stalled_server_is_given_up_on_but_a_slow_one_is_not() {
+        let web = Web::with(false, Duration::from_secs(1), Duration::from_millis(1500));
+        let started = std::time::Instant::now();
+        // a small file: a total limit
+        assert!(web.get_to(&slow_server(1000, 1, Duration::ZERO), SMALL, &mut Vec::new()).is_err());
+        // a package that stops coming: the no-bytes limit
+        let e = web.get_to(&slow_server(1000, 1, Duration::ZERO), SMALL + 1, &mut Vec::new()).unwrap_err();
+        assert!(e.contains("stalled"), "{e}");
+        assert!(started.elapsed() < Duration::from_secs(15));
+        // a slow package: longer in all than the limit, never quiet for that long
+        let mut got = Vec::new();
+        let n = web.get_to(&slow_server(60, 6, Duration::from_millis(500)), SMALL + 1, &mut got);
+        assert_eq!((n, got.len()), (Ok(60), 60));
+    }
+
     fn sha(b: &[u8]) -> String {
         verify::sha256_of(b).unwrap()
     }
@@ -552,12 +654,14 @@ mod tests {
     fn published(signer: &Signer, version: &str, package: &[u8], declared_sha: &str) -> HashMap<String, Vec<u8>> {
         let url = format!("{}AtlasNative-{version}.AppImage", base());
         let d = format!(
-            r#"{{"version":"{version}","url":"{url}","sha256":"{declared_sha}","size":{},"notes":["New"]}}"#,
+            r#"{{"os":"{}","channel":"desktop","version":"{version}","url":"{url}","sha256":"{declared_sha}","size":{},"notes":["New"]}}"#,
+            identity::OS,
             package.len()
         );
         let mut m = HashMap::new();
-        m.insert(format!("{}{}", base(), identity::latest_name()), d.clone().into_bytes());
-        m.insert(format!("{}{}.sig", base(), identity::latest_name()), signer.sign(d.as_bytes()));
+        let sig = b64(&signer.sign(d.as_bytes()));
+        let file = json!({ "description": d, "sig": sig }).to_string();
+        m.insert(format!("{}{}", base(), identity::latest_name()), file.into_bytes());
         m.insert(url, package.to_vec());
         m
     }
@@ -650,11 +754,12 @@ mod tests {
         let net = published(&s, "0.14.0", b"x", "");
         let u = Updater::new(Ok(inst.clone()), Box::new(Fake(net, Mutex::new(0))), Some(s.spki()));
         assert!(u.check().unwrap_err().contains("no valid SHA-256"));
-        // no signature file
+        // no signature
         let mut net = published(&s, "0.14.0", b"x", &sha(b"x"));
-        net.remove(&format!("{}{}.sig", base(), identity::latest_name()));
+        let name = format!("{}{}", base(), identity::latest_name());
+        net.insert(name, br#"{"description":"{}"}"#.to_vec());
         let u = Updater::new(Ok(inst.clone()), Box::new(Fake(net, Mutex::new(0))), Some(s.spki()));
-        assert!(u.check().unwrap_err().contains("Couldn't check"));
+        assert!(u.check().unwrap_err().contains("isn't signed"));
         // a build without the release key
         let net = published(&s, "0.14.0", b"x", &sha(b"x"));
         let u = Updater::new(Ok(inst), Box::new(Fake(net, Mutex::new(0))), None);

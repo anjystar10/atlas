@@ -8,6 +8,9 @@
 //!    *public* half, put in at build time ([`release_key`]). The signature covers the description's exact bytes,
 //!    after a fixed prefix ([`DOMAIN`]) so a signature made for this can never be mistaken for one made for
 //!    anything else with the same key (an APK, another file).
+//!    Description and signature travel in one file (`{"description": "<its exact text>", "sig": "<base64>"}`,
+//!    [`open_envelope`]), so replacing a release can never leave a new description next to an old signature. The
+//!    description names its OS and channel, and one made for another is refused.
 //! 2. **The package's SHA-256 matches the signed description**, computed over the exact bytes that are then
 //!    installed. A missing or malformed hash is a refusal, not a skipped check (today's `selfhost.js` skips the
 //!    check when `sha256` is empty, and `parse_latest` turns a malformed hash into an empty one; that hole is
@@ -72,6 +75,14 @@ pub fn release_key() -> Option<Vec<u8>> {
     option_env!("ATLAS_UPDATE_KEY").and_then(|b| base64_decode(b.trim()))
 }
 
+/// Splits a published release file into the description's exact bytes and its signature. Nothing is trusted yet.
+pub fn open_envelope(file: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Refusal> {
+    let v: Value = serde_json::from_slice(file).map_err(|_| Refusal::BadDescription("not JSON".into()))?;
+    let part = |k: &str| v.get(k).and_then(Value::as_str).map(|s| s.as_bytes().to_vec());
+    // without both parts there is no signature to check
+    part("description").zip(part("sig")).ok_or(Refusal::BadSignature)
+}
+
 /// Checks `signature` (raw bytes, or base64 text as published in the `.sig` file) over [`DOMAIN`] + `description`
 /// with the SubjectPublicKeyInfo `spki`.
 pub fn check_signature(spki: &[u8], description: &[u8], signature: &[u8]) -> Result<(), Refusal> {
@@ -117,6 +128,13 @@ pub fn parse_release(description: &[u8], prefix: &str) -> Result<Release, Refusa
     let bad = |why: &str| Refusal::BadDescription(why.to_owned());
     let text = std::str::from_utf8(description).map_err(|_| bad("not text"))?;
     let raw: Value = serde_json::from_str(text).map_err(|_| bad("not JSON"))?;
+    // signed for this OS and channel, not merely signed: the Linux file must not pass as the Windows one
+    if raw.get("os").and_then(Value::as_str) != Some(identity::OS) {
+        return Err(bad("it is for another system"));
+    }
+    if raw.get("channel").and_then(Value::as_str) != Some(identity::CHANNEL) {
+        return Err(bad("it is for another release channel"));
+    }
     let url = raw.get("url").and_then(Value::as_str).unwrap_or_default().to_owned();
     // The shared rule only reads https addresses. A test build's local feed (http://127.0.0.1:…, compiled in and
     // never present in a release build) is shown to the rule as https; its real address is checked just below.
@@ -297,6 +315,7 @@ mod tests {
     use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair};
 
     use super::*;
+    use crate::platform::identity::OS;
 
     fn b64(bytes: &[u8]) -> String {
         const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -316,7 +335,7 @@ mod tests {
 
     fn description(sha: &str) -> Vec<u8> {
         format!(
-            r#"{{"version":"0.13.0","versionCode":0,"url":"https://github.com/anjystar10/atlas/releases/download/desktop/AtlasNative-0.13.0-full.nupkg","sha256":"{sha}","size":1234,"notes":["Faster"],"builtFrom":"abc"}}"#
+            r#"{{"os":"{OS}","channel":"desktop","version":"0.13.0","versionCode":0,"url":"https://github.com/anjystar10/atlas/releases/download/desktop/AtlasNative-0.13.0-full.nupkg","sha256":"{sha}","size":1234,"notes":["Faster"],"builtFrom":"abc"}}"#
         )
         .into_bytes()
     }
@@ -423,7 +442,9 @@ mod tests {
     fn only_plain_files_from_atlas_releases() {
         let p = identity::RELEASE_PREFIX;
         let ok = |url: &str, size: u64, version: &str| {
-            let d = format!(r#"{{"version":"{version}","url":"{url}","sha256":"{SHA}","size":{size}}}"#);
+            let d = format!(
+                r#"{{"os":"{OS}","channel":"desktop","version":"{version}","url":"{url}","sha256":"{SHA}","size":{size}}}"#
+            );
             parse_release(d.as_bytes(), p)
         };
         assert!(ok(&format!("{p}desktop/AtlasNative-1.0.0-full.nupkg"), 10, "1.0.0").is_ok());
@@ -458,7 +479,9 @@ mod tests {
 
     #[test]
     fn only_a_test_builds_local_feed_may_be_plain_http() {
-        let d = |url: &str| format!(r#"{{"version":"1.0.0","url":"{url}","sha256":"{SHA}","size":5}}"#);
+        let d = |url: &str| {
+            format!(r#"{{"os":"{OS}","channel":"desktop","version":"1.0.0","url":"{url}","sha256":"{SHA}","size":5}}"#)
+        };
         let local = "http://127.0.0.1:8765/";
         assert!(parse_release(d("http://127.0.0.1:8765/AtlasNative-1.0.0-full.nupkg").as_bytes(), local).is_ok());
         // with the release prefix (every real build), plain http is refused whatever the host
@@ -469,6 +492,32 @@ mod tests {
         }
         // and a local prefix doesn't open other http hosts
         assert!(parse_release(d("http://127.0.0.2:8765/x.nupkg").as_bytes(), local).is_err());
+    }
+
+    #[test]
+    fn a_description_for_another_system_or_channel_is_refused_even_when_signed() {
+        let good = String::from_utf8(description(SHA)).unwrap();
+        let other = if OS == "win" { "linux" } else { "win" };
+        for changed in [
+            good.replace(&format!(r#""os":"{OS}""#), &format!(r#""os":"{other}""#)),
+            good.replace(r#""channel":"desktop""#, r#""channel":"desktop-test""#),
+            good.replace(&format!(r#""os":"{OS}","#), ""),
+        ] {
+            assert_ne!(changed, good);
+            let (spki, sig) = signed_with_p256(changed.as_bytes());
+            let r = checked_release(Some(&spki), changed.as_bytes(), &sig);
+            assert!(matches!(r, Err(Refusal::BadDescription(_))), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn an_envelope_gives_back_the_exact_bytes_or_is_refused() {
+        let text = "{\n \"notes\": [\"Ẹ ṣé \\\"x\\\"\"]\n}";
+        let file = serde_json::json!({ "description": text, "sig": "AAAA" }).to_string();
+        assert_eq!(open_envelope(file.as_bytes()), Ok((text.as_bytes().to_vec(), b"AAAA".to_vec())));
+        for bad in ["{}", r#"{"description":"x"}"#, r#"{"description":"x","sig":5}"#, "[]", "x"] {
+            assert!(open_envelope(bad.as_bytes()).is_err(), "{bad}");
+        }
     }
 
     #[test]
