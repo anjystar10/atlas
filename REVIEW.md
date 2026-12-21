@@ -550,7 +550,33 @@ orb frames (the background thread must not block the window); RAM with the frame
 
 ## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
 
-_Branch not pushed yet._
+Range: `origin/m1-secrets..origin/fix-keystore-stores ^origin/main`.
+
+Pass 1 (`60c806c`, `8a41ce7`, `750730b`): read `SealedFile.kt`, `KeystoreKeys.kt`, the `KeyRing`/`RingBox` they reuse
+(`SecretStore.kt:231-298`), the Vault/Connections/Trading/Email glue, `desktop/sealedfile.js` and the PC's vault,
+trading and connections changes, against the 0.12.1 review's R1 (`m1-secrets-review` `REVIEW.md:95-130`). CI: Compile
+check green on `750730b` (it runs `:app:testDebugUnitTest`, so `SealedStoresTest`); `8a41ce7`'s red run was the
+`AtomicFile.exists()` compile error `750730b` fixes. The desktop tests run only in `desktop.yml`, which nobody in the
+swarm may start, so I ran `test/sealedfile.test.mjs` here: **14/14 pass**.
+
+What holds, checked path by path: no `getEntry`/`containsAlias`/`generateKey` left outside `KeystoreKeys.kt`; a key
+is made only under a new alias in the store's own family (`Scoped.make` refuses the legacy alias), and only when every
+lookup answered a real "none" (`KeyRing.all` throws when an error left it with nothing, so `sealing()` can't make a key
+during a keystore2 error); the legacy alias is always asked for by name and sorts below its `_v2_k` family, so an
+existing user's files stay sealed with the old key and an earlier Atlas still opens them; an unopenable file is parked
+byte for byte before any write, and a write that can't park, can't seal or doesn't read back changes nothing; parked
+copies merge back with the main file winning, and removed accounts/connections stay removed; locked trading keys mean
+no broker, so no order (fails closed); the new files are excluded from backup and device transfer.
+
+### R12-R1 (low): on the PC, editing a vault entry during a DPAPI refusal saves it under a new id
+
+- Commit `8a41ce7`, `desktop/vault.js:57-60`. While `vault.bin` won't open, `update` hands `change` an empty list, so
+  `old` is undefined and the edited entry gets `crypto.randomUUID()`. When the parked copy opens, `mergeById` keeps
+  both: the old entry (old id, old password) and the edited one. `find` then sees two matches by name or site and
+  returns null, so filling that sign-in stops working until the user deletes one. The phone keeps the entry's own id
+  (`VaultBook.save`), so there the edit simply wins.
+- Fix: `id: old ? old.id : (e.id || crypto.randomUUID())`, so the edit keeps its id and wins the merge, as on the phone.
+- Status: open (optional; needs the user to edit during a refusal window).
 
 ## R9: bots runtime (`rewrite-p4`)
 
