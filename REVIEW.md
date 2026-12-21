@@ -174,7 +174,299 @@ they are the bar for the redo.
 
 ## p3: brain (`rewrite-p3`)
 
-_No commits of its own yet (only the merge of `bc5ccf1`)._
+Reviewer 2 owns this section (and p5, ui-a, ui-b). Review range: Antigravity's commits `cf921d8..d587248` on top of
+`8a6ba36`: `rust/crates/atlas-brain`, `rust/crates/atlas-ffi/src/p3.rs` (+ its `lib.rs`/`Cargo.toml` lines),
+`RustBrain.kt`, `RustBrainTest.kt`, and its edits to `Gemini.kt`, `KeyRouter.kt`, `Providers.kt`. Oracle: the base's
+`Providers.kt`, `KeyRouter.kt`, `Gemini.kt`, `Brain.kt` and `desktop/renderer/brain.js`. Hostile tests were run from a
+scratch crate outside the repo (`H1`…`H13` below name them); none of them is in the repo.
+
+| When (UTC) | p3 head | Result |
+|---|---|---|
+| 2026-12-22 pass 1 (full, after `DONE`) | `d587248` | `cargo test -p atlas-brain`: 37/37 pass here (28 unit, 4 fault injection, 3 recorded, 2 canary); CI green (Rust core 50888406839, Compile check 50888408779, which ran `RustBrainTest` with the library loaded). 16 findings: 1 high, 9 medium, 6 low |
+
+**REVIEWED rewrite-p3 d587248: 16 open** (P3-R1 high; P3-R2…R10 medium; P3-R11…R16 low). Verdict: don't ship until
+P3-R1 is fixed and the mediums are fixed or rebutted.
+
+What holds up, checked line by line against the oracle: the catalog (15 providers, order, ids, URLs, models), `guess` /
+`keyTarget`, `cause`, `keyProblem`, `waitFor`, `dailyResetMs` (Pacific midnight, DST), `retryHint` on all of
+`KeyRouterTest`'s cases, `route()`'s retry/rest/switch/wait-out/give-up sequence and words, the Gemini request body
+(thinking config, `BLOCK_NONE`), the endpoint guard (as a string check), `parse` of all three dialects on well-formed
+bodies, `bodyError`, `explain`'s daily-limit line in the user's zone. Keys are only ever handed in by Kotlin from
+`Providers.key` (Secrets.kt); nothing in atlas-brain reads storage or logs. The SSE parser is chunk-split invariant
+(4,000 generated streams, every chunk size 1–8, identical events).
+
+Process notes (no finding): `8ad4099` copies p2's `70d4301` atlas-core files instead of merging them
+(`git diff 70d4301 d587248 -- rust/crates/atlas-core` is empty, so a later merge is clean). The board row's "0 open p3
+findings" was written before any p3 review.
+
+### P3-R1 (high): the Rust transport ignores the phone's HTTPS-only policy and follows redirects 0.12 refuses, so a key and the conversation can go out in cleartext or to another host
+
+- Commits `cf921d8`/`ed78f1c`: `rust/crates/atlas-brain/src/session.rs:411-435` (any `base_url` scheme is used as
+  given), `src/http.rs:65-72` (the shared client: reqwest's default redirect policy, `limited(10)`, set nowhere else,
+  `atlas-core/src/http.rs:57-68`).
+- 0.12: every provider call is `HttpURLConnection`, which obeys `app/src/main/res/xml/network_security_config.xml`
+  ("Everything goes over HTTPS", cleartext only to `127.0.0.1`) and doesn't follow a 307/308 for a POST or any
+  redirect between http and https. A custom service at `http://192.168.1.5:1234/v1`, or a mistyped
+  `http://api.groq.com/openai/v1`, fails with "Couldn't reach …: Cleartext HTTP traffic to … not permitted", and the
+  key never leaves the phone. reqwest knows nothing of Android's network security config, follows 307/308 with the
+  body, and on a redirect to another host strips only `Authorization`/`Cookie`: `x-goog-api-key` (Gemini) and
+  `x-api-key` (Claude) go along.
+- Reproduction (scratch tests against `d587248`):
+  - H1: `call_turn` OpenAI-style to `http://localhost:<port>/v1` (not the `127.0.0.1` the policy allows; a LAN address
+    is the same): the stand-in receives `authorization: Bearer sk-proj-CLEARTEXT-CANARY` over plain HTTP.
+  - H2: Gemini on the loopback override `http://127.0.0.1:<A>/v1beta/models/` (`Gemini.endpoint`'s guard, "so a key
+    can never be sent anywhere else"); stand-in A answers `307` with `Location: http://localhost:<B>/elsewhere`. Host B
+    receives `POST /elsewhere` with `x-goog-api-key: AIzaSyREDIRECT-CANARY` and the prompt in the body; `call_turn`
+    returns B's answer as the reply.
+- Fix:
+  1. In atlas-brain, before any send (`call_turn`, `call_stream`): refuse a URL whose scheme isn't `https`, except
+     host exactly `127.0.0.1` (the policy's one exception). Same words and class as 0.12:
+     `CallFailure::new(format!("Couldn't reach {service}: Cleartext HTTP traffic to {host} not permitted"), 0, true, 0)`.
+  2. Redirects: write a "Request to p2" in `docs/rewrite/phase-3.md` for a redirect policy on the shared client that
+     refuses redirects of non-GET requests and any change of scheme or host (`Policy::none()` is simplest; no model
+     API redirects a POST). Until it lands, say in phase-3.md that this part is open.
+  3. Turn H1 and H2 into tests in `tests/` (both must fail on `d587248`).
+- Status: open.
+
+### P3-R2 (medium): a malformed custom address reads as "no internet": 17 s of retries, then the offline model, and a bot waits forever
+
+- `ed78f1c`, `src/http.rs:33-40` with `atlas-core/src/failure.rs:113-128`: reqwest's builder error (no scheme, bad
+  host) becomes `Kind::Bug`, which `map_transport_failure` turns into `"No connection: X couldn't be reached."` with
+  `offline: true`.
+- 0.12 (`Providers.kt:299`): `URL(url)` throws, so `Failure("The address for $service isn't valid: $url")`,
+  `offline = false`, code 0: `Cause.OTHER`, shown at once.
+- With `offline: true`, `KeyRouter.run` retries three times (2 + 5 + 10 s, "Can't reach …"), then `if (f.offline)
+  throw f`; `Conversation.kt:311` answers with the offline model instead of saying the address is wrong, and
+  `Bots.kt:429` `waitAndRetry`s the job again and again.
+- Reproduction H3: `call_turn` OpenAI-style with base `localhost:1234/v1`, `192.168.1.5:1234/v1` and `htp//typo/v1`:
+  all three give `offline=true`, "No connection: My server couldn't be reached."
+- Fix: parse the URL before sending (scheme `http`/`https`, a host) and return
+  `CallFailure::new(format!("The address for {service} isn't valid: {url}"), 0, false, 0)`; and don't map a transport
+  `Kind::Bug` to `offline: true` (a bug isn't "offline"). Test the three inputs.
+- Status: open.
+
+### P3-R3 (medium): tool arguments sent as a JSON object are silently dropped (OpenAI-style services)
+
+- `cf921d8`, `src/openai.rs:65-70`: `f.get("arguments").and_then(Value::as_str)`, else `{}`.
+- 0.12 (`OpenAiSession.call`): `JSONObject(f.optString("arguments").ifBlank { "{}" })`. `optString` of an object is
+  its JSON text, so arguments sent as an object (some OpenAI-compatible servers, local and custom ones especially) are
+  kept; org.json's parser is also lenient (single quotes, unquoted keys).
+- Rust runs the tool with no arguments: H4, `{"function":{"name":"open_app","arguments":{"name":"Settings"}}}` gives
+  args `{}` (an `open_app` with no app, a `send_sms` with no text).
+- Fix: an object `arguments` is used as is; a string is parsed. Decide whether to accept what org.json accepts
+  (`"{'name': 'Settings'}"`) and record it under Decisions. Tests for both shapes, compared against Kotlin's result.
+- Status: open.
+
+### P3-R4 (medium): the per-provider switch back to Kotlin can't be used in a shipped app, doesn't cover the provider's whole path, and its counts are never shown
+
+- `ed78f1c`, `RustBrain.kt:39-56` (an in-memory set, empty at every start); `:124-151`, `:166-183` (the router
+  helpers are keyed `"router"`, `Providers.explain` `"providers"`, tool conversion `"openai"`/`"anthropic"`).
+- Nothing in `app/src/main` calls `setUseKotlin`, or reads `fallbacks`, `fallbacksByProvider`, `switchedByProvider`
+  or `RustCore.status()` (grep: only `RustBrain.kt` and `RustBrainTest.kt`). If Rust's Gemini path misbehaves in the
+  field, the only way back to Kotlin is another release, and no one can see how often Rust fell back.
+- Even when set, `setUseKotlin("groq", true)` runs `OpenAiSession.callKt`, whose `post()` still calls `explain()` →
+  `RustBrain.providerExplain` (Rust); `KeyRouter.cause` / `keyProblem` / `retryHint` stay in Rust for every provider.
+  A Rust bug in error classification can't be switched off for the provider it hurts.
+- Fix: persist the switch (`Store` flags such as `brain_kotlin_<providerId>` and `brain_kotlin_all`) and give the
+  user and Atlas a way to flip it (a `Self.kt` setting like `dont_switch`, or a row in Me → Brain's advanced part);
+  pass the provider id to every helper on that provider's path (explain, bodyError, tools, trim, router rules) so
+  "switched" means the whole path runs Kotlin; show `RustCore.status()` and the per-provider brain counts where Atlas
+  reports its own state (SelfAware / About / bug report). Test: with the flag set in `Store`, a call for that
+  provider never enters a Rust function (count entries in `RustBrain.run`).
+- Status: open.
+
+### P3-R5 (medium): the parity tests compare almost nothing, and the "recorded responses" are hand-typed approximations that never meet the Kotlin oracle
+
+- `RustBrainTest.kt`:
+  - `:65-66` compares only `.length()` of `openAiTools` / `anthropicTools`: Rust could change every schema and pass.
+    They do differ: Rust collapses duplicate names (H12) and sends `"parameters": null` where Kotlin sends the empty
+    schema.
+  - `:85-87` compares only `generationConfig` of `Gemini.request` (not `systemInstruction`, `contents`, `tools`,
+    `safetySettings`).
+  - `:99-100` compares only `.text` of one trivial `Gemini.parse` body (not the content kept, calls, ids, finish, or
+    the thrown messages).
+  - `:68-72` `bodyError`: code and wait only, not message or `offline`.
+  - `:55-56` `scrubKeys`: Rust's is `atlas_core::scrub`, which isn't Kotlin's (it also masks `Bearer …`,
+    `x-api-key: …`, `?key=…`, JWTs), and no test compares them.
+  - `:117-193` loopback: Gemini only. It asserts code and wait but never runs `callKt` on the same answers to compare
+    `message`, `offline`, `retryAfterMs`; no OpenAI-style or Anthropic call goes through UniFFI at all.
+- `tests/recorded_responses.rs:61-217` re-types `tools/deep/stub.py` instead of using it (its 500, 503, 403 and `md`
+  bodies differ; `slow`, `hang` and the `tool:<name>:<args>` round trip are missing), and `:279-321` asserts loosely:
+  `empty` only `is_err()`, `maxtokens` accepts either of two messages, `offline` is never checked, and no message is
+  compared with Kotlin's.
+- Fix: one differential suite. Generate the recorded bodies from stub.py's own tables into a fixture file (CI checks
+  it's current), serve each from the loopback `ServerSocket` in `RustBrainTest`, run Kotlin's `*Kt` path and the
+  Rust path on it, and assert equality of the whole `Gemini.Turn` (content JSON via `similar`, text, calls with args
+  and ids, finish) or the whole `Gemini.Failure` (message, code, offline, retryAfterMs) for every mode × dialect. Full
+  JSON equality for `Gemini.request`, `openAiTools`, `anthropicTools` on `Tools.declarations` and every bot tool set.
+  For `scrubKeys`, either match Kotlin or record that the broader scrub is intended and test that.
+- Status: open.
+
+### P3-R6 (medium): the fault injection proves Rust's `route()`, which the phone never runs
+
+- `tests/fault_injection.rs:113, 186, 253, 312` call `pool::route` (`pool.rs:284`). On the phone, `KeyRouter.run`
+  (Kotlin, unchanged) does the retries and key switching; Rust only does the HTTP turn (`RustBrain.callTurn`).
+  `route()` has no caller outside tests.
+- So "a dead key never surfaces an error while another works" isn't shown for the shipped path, where it depends on
+  `brain_call_turn` giving exactly the code / offline / message Kotlin's `cause()` reads (Gemini's 400 must come back
+  as "That Gemini key isn't valid…" for `keyProblem` to see it; P3-R13's 64 KiB case breaks exactly that).
+- Fix: a Kotlin test that runs `KeyRouter.run` with a fake `Pool` (two keys, the first dead: 400 API_KEY_INVALID, 401,
+  402, 403, and the daily-limit 429) over a loopback server through `Providers.session(...).call` with Rust on, and
+  asserts the reply comes from the second key, the first is rested with the right code and wait, and nothing surfaced;
+  run it once more with the provider switched to Kotlin and compare the two sequences. Say in phase-3.md that
+  `route()` is for the desktop app (wave 2), or wire it in.
+- Status: open.
+
+### P3-R7 (medium): Gemini streaming drops thought signatures and the daily-limit handling
+
+- `ed78f1c`, `session.rs:714-731` (`build_raw_content` rebuilds Gemini's parts from text and calls only) and
+  `http.rs:122-127` (`post_sse` explains every non-2xx with `explain_common` and plain `retry_hint`; never
+  `gemini::explain` or `daily_reset_ms`).
+- Gemini 3 (the default model, `gemini-3.8-flash`) needs each `functionCall` part's `thoughtSignature` sent back on
+  the next turn; the non-streaming path keeps it (it's why `Turn.raw_content` exists). H6: a streamed `functionCall`
+  with `"thoughtSignature":"SIG-must-come-back"` leaves `raw_content` =
+  `{"role":"model","parts":[{"functionCall":{…}}]}`, so the next tool turn is refused.
+- A streamed daily-limit 429 waits on its `retryDelay` ("1s": retried three times, key rested 2 minutes) instead of
+  until midnight Pacific, with "The Gemini limit…" instead of 0.12's words.
+- Fix: for Gemini, keep every received part as it came, in order (thought parts included, as the non-streaming path
+  keeps them), instead of rebuilding; send `post_sse`'s error path through the same function as `post_json`. Tests:
+  H6 inverted, and a streamed daily-limit 429 asserting `retry_after_ms` = ms to midnight PT.
+- Status: open.
+
+### P3-R8 (medium): a stream that stops early is returned as a complete answer
+
+- `ed78f1c`, `session.rs:680-711` (`finish` needs no end marker), `http.rs:143-151`.
+- H7: the stand-in sends one OpenAI delta, `"The safe dose is "`, then closes (no `finish_reason`, no `[DONE]`):
+  `call_stream` returns `Ok(Turn { text: "The safe dose is", finish_reason: "" })`. ARCHITECTURE §2.6: no path "says
+  done for something that failed".
+- And `SseParser::finish` (`sse.rs:108-119`) dispatches an unterminated last event, which the spec discards: a cut
+  mid-line surfaces as "sent back something unreadable", a cut between events as success. Where the cut fell decides.
+- Fix: require the dialect's end (OpenAI `[DONE]` or a `finish_reason`, Anthropic `message_stop`, Gemini a
+  `finishReason`) unless the caller stopped the stream through `on_text_delta`; otherwise
+  `CallFailure("{service} stopped before finishing.", 0, true, 0)` (offline, as 0.12's IOException mid-body was, so
+  KeyRouter retries). Test H7 inverted.
+- Status: open.
+
+### P3-R9 (medium): `BrainCallRequest`'s `Debug` prints the API key
+
+- `ed78f1c`, `rust/crates/atlas-ffi/src/p3.rs:63-72`: `#[derive(Debug)]` on a record with `pub api_key: String`.
+- H9: `format!("{:?}", BrainCallRequest { api_key: "sk-proj-DEBUG-CANARY-123456".into(), … })` contains the key.
+  Nothing logs it today, but ARCHITECTURE §2.5 makes secrets a type so that a later `tracing::debug!(?req)`, an
+  `assert!` message or a panic payload can't leak one, and the canary is meant to cover Debug output ("planted secrets
+  must not appear in any log, error or Debug output").
+- Fix: a hand-written `Debug` printing `api_key: "[redacted]"` (or no `Debug`); add the FFI records to the canary
+  (a test in atlas-ffi).
+- Status: open.
+
+### P3-R10 (medium): every Gemini turn sends the whole conversation through JSON and JNA three times, and two of the results are thrown away
+
+- `Providers.kt:403-404` → `Gemini.kt:65-66` (`trimScreens` → Rust), `:27-28` (`request` → Rust), `:151-168`
+  (`call` takes `req` apart and sends contents, system and tools to `brainCallTurn`, which parses, trims and builds the
+  request again: `session.rs:397-409`).
+- Each hop serializes the full contents with org.json, copies them across JNA (UTF-8 bytes, then native memory),
+  parses them with serde, serializes back, and org.json parses the result. With an inline attachment
+  (`AttachRules.INLINE_MAX`, 14 MB, about 19 MB as base64) that's several extra full-size copies alive at once, on
+  every step of a task (each tool step resends the contents). 0.12 serialized once.
+- Measured here, Rust side only (release build, x86-64 desktop; JNA copies and org.json not included): a 19.6 MB
+  contents array costs 197 ms for the `trimScreens` hop, 175 ms for the `request` hop, and 180 ms for `callTurn`'s own
+  re-parse and rebuild. The first two are discarded. A phone's cores are several times slower, and org.json parses
+  each result again on the JVM.
+- Fix: when `RustBrain.useRust("gemini")`, have `GeminiSession.call` hand the untrimmed contents straight to
+  `RustBrain.callTurn` (it trims and builds already); keep `trimScreens` / `request` for the Kotlin path. Measure a
+  14 MB-attachment turn on the emulator (time, and peak from `dumpsys meminfo`) before and after, and put the numbers
+  under Measurements in phase-3.md.
+- Status: open.
+
+### P3-R11 (low): screen readings are cut by bytes in Rust, by UTF-16 units in Kotlin
+
+- `cf921d8`, `types.rs:111-119`: `s.len() > 300` counts bytes; Kotlin's `r.length > 300` (`trimScreensKt`,
+  `trimToolScreensKt`) counts UTF-16 units. A non-ASCII reading of about 150–300 characters is cut in Rust and kept
+  in Kotlin (H5: 178 units, 347 bytes: cut).
+- Fix: `s.encode_utf16().count() > 300`; a parity case with Cyrillic and emoji at the boundary.
+- Status: open.
+
+### P3-R12 (low): the read/write marks don't match the phone's tools
+
+- `cf921d8`, `tools.rs:160-167` is a hand-written list. Four of its "read" names don't exist on the phone
+  (`calendar_list`, `contacts_search`, `location_now`, `vault_list`; the phone has `calendar_events`, `find_contact`,
+  `get_location`, and no vault tool), and real read-only tools are marked Write (`calendar_events`, `find_contact`,
+  `get_location`, `email_list`, `email_read`, `email_search`, `file_read`, `file_search`, `workspace_list`,
+  `workspace_read`, `browser_read`, `trade_accounts`, `trade_history`, `trade_quote`, …). Failing closed is safe, but
+  M2 will enforce these marks.
+- The source of truth already exists in Rust: `atlas_rules::bots::capability_of(tool) -> (cap, write)`
+  (`atlas-rules/src/bots.rs:120`, what `Crew.capabilityOf` and `Bots.kt:829`'s `readOnly` use, fixture-proven).
+- `default_phone_tools()` (`tools.rs:171+`) is a shortened copy of the phone's declarations with different
+  descriptions; the phone never uses it, but the tests do (`recorded_responses.rs:247`), so they never run with the
+  real declarations. `ToolRegistry::register` collapses duplicate names (H12: three declarations in, two out); Kotlin
+  sends all of them.
+- Fix: `classify_access` = `capability_of` (plus the core tools); keep order and duplicates in
+  `from_gemini_declarations` (push, don't replace); test against the phone's real declarations (exported to a fixture).
+  Note for M2: `read_page` and `web_search` are "read" but can carry data out in a URL.
+- Status: open.
+
+### P3-R13 (low): smaller wording and parsing differences from 0.12
+
+Each is in the default (Rust) path; each is a small fix plus a parity case in P3-R5's suite.
+
+- Transport words (`http.rs:33-40`): DNS failure was "No internet connection." and other I/O errors "Couldn't reach
+  X: <reason>"; now "No connection: X couldn't be reached." / "Couldn't reach X: connection dropped."
+- `message.content` as an array of parts (`openai.rs:56`): 0.12 showed its text; Rust says "sent back an empty answer
+  (stop)" (H11).
+- `explain_common` (`types.rs:126, 135, 144`) treats a blank (whitespace) message as present; Kotlin's `ifBlank` falls
+  back ("not authorised", "bad request", the body).
+- `gemini::explain_in_zone` (`gemini.rs:164`) also reads a top-level `message`; `Gemini.explain` reads only
+  `error.message`.
+- `retry_hint` (`pool.rs:183-186`) uses `[ \t]` where Kotlin's `\s` also matches a line break: "try again in\n20s"
+  gives 20000 in Kotlin, 0 in Rust (H13).
+- `body_error` (`openai.rs:33-38`): Kotlin's `optInt` reads `"code": "429"` and `429.0`; Rust falls back to 502.
+- `gemini::parse_response` (`gemini.rs:132`) makes `"functionCall": null` a call named ""; Kotlin skips non-objects.
+  An OpenAI `finish_reason: null` is "null" in Kotlin, "" in Rust.
+- An error body over 64 KiB is read as "" (`read_error_body_scrubbed` maps `TooBig` to empty,
+  `atlas-core/src/http.rs:187-196`), so a padded 400 API_KEY_INVALID stops being a key problem (H10: "Gemini didn't
+  accept the request: bad request", `Cause::Other`). Classify on the first 64 KiB instead of discarding it.
+- Status: open.
+
+### P3-R14 (low): the fuzzing and the log canary can't fail
+
+- `sse.rs:231-240`: the only property is "never panics" on ≤ 512 random bytes. ARCHITECTURE §7 asks for a cargo-fuzz
+  target with a committed corpus. Add the split-invariance property I ran (it holds), a reference-model property
+  (the WHATWG algorithm), and a `fuzz/` target for `SseParser::push` + `parse_sse_event`.
+- Spec deviations to decide and record: `finish()` dispatches an unterminated last event (see P3-R8); a BOM is
+  stripped from every line (the spec: stream start only).
+- `secret_canary.rs:63`: the test's own subscriber scrubs each line before storing it, and the only line logged is the
+  test's own `tracing::info!` (atlas-brain logs nothing), so the log check tests the scrubber, not the code. Use
+  `atlas_core::log`'s real layer, or record raw events, and drive real error paths through it.
+- Status: open.
+
+### P3-R15 (low): after Rust has sent a request, any non-provider error makes Kotlin send it again; panics aren't counted
+
+- `RustBrain.kt:254-260`: `callTurn` catches every `Throwable` other than `CallFailed` and runs `kotlin()`, a second
+  HTTP request. Today every `InvalidInput` is raised before sending, so it's latent, but an exception in `toTurn`
+  (`:104-111`) or a future post-send `InvalidInput` would send the turn twice. Meanwhile a Rust panic during the call
+  (`p3.rs:367-369`) becomes `CallFailed` code 0, shown to the user and not counted as a fallback.
+- Fix: fall back only on an error raised before the request left (a `BrainError::NotSent` variant); everything after
+  the send is a `CallFailed`; count panics with `recordFallback` without re-sending.
+- Status: open.
+
+### P3-R16 (low): an undocumented behaviour change in the sessions
+
+- `ed78f1c`, `Providers.kt:441-468`, `507-524`: `OpenAiSession` / `AnthropicSession` used to append the assistant
+  turn to `messages` before throwing "sent back an empty answer"; now nothing is appended on that failure (Rust and
+  Kotlin paths). Probably better, but it changes the oracle's behaviour: record it under Decisions in phase-3.md, or
+  restore it.
+- Status: open.
+
+## p5: voice engines (`rewrite-p5`, board R6)
+
+Reviewer 2. _Branch not pushed yet._
+
+## ui-a: desktop screens A (`rewrite-ui-a`, board R7)
+
+Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the shell is reviewed under p7).
+
+## ui-b: desktop screens B (`rewrite-ui-b`, board R8)
+
+Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the shell is reviewed under p7).
 
 ## p6: trading in shadow mode (`rewrite-p6`)
 
