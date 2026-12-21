@@ -44,8 +44,8 @@ x11rb = { version = "0.13", default-features = false }
 # same message loop as the app's window (no thread, no polling).
 [target.'cfg(windows)'.dependencies]
 global-hotkey = "0.11"
-# telling when another window covers ours (src/covered.rs); the version Slint's own dependencies already bring
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
+# telling when another window covers ours (src/covered.rs), and whether there is a real graphics chip (src/renderer.rs); the version Slint's own dependencies already bring
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

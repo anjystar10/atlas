@@ -33,6 +33,12 @@ pub fn measure_from(started: Instant) {
     STARTED.set(Some(started));
 }
 
+/// The first frame hasn't been reported yet.
+#[must_use]
+pub fn wants_first_frame() -> bool {
+    STARTED.get().is_some()
+}
+
 /// The window has been drawn (`app.rs` calls this for every frame; only the first is reported).
 pub fn first_frame_drawn() {
     let Some(started) = STARTED.take() else { return };

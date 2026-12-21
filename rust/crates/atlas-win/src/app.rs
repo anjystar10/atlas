@@ -75,7 +75,7 @@ struct Visibility {
     covered: Cell<bool>,
     /// The compositor stopped asking for frames, though the orb wants to move (Wayland: a hidden window).
     stalled: Cell<bool>,
-    /// Frames drawn, and how many there were a second ago. `None`: this renderer doesn't say when it draws.
+    /// Frames drawn, and how many there were a second ago. `None`: none yet.
     drawn: Cell<Option<u64>>,
     drawn_before: Cell<Option<u64>>,
 }
@@ -598,36 +598,25 @@ impl App {
         });
         let vis = self.vis.clone();
         self.ui.window().on_winit_window_event(move |_, ev| {
-            if let WindowEvent::Occluded(o) = ev {
-                vis.occluded.set(*o);
-                let live = vis.live();
-                LIVE_SETTER.with(|f| {
-                    if let Some(set) = f.borrow().as_ref() {
-                        set(live);
+            match ev {
+                WindowEvent::Occluded(o) => {
+                    vis.occluded.set(*o);
+                    set_live(vis.live());
+                }
+                // Slint draws in answer to this event, right after this filter. (Its own "rendering notifier" would
+                // say so too, but setting one turns off redrawing only what changed.)
+                WindowEvent::RedrawRequested => {
+                    if vis.frame_drawn() {
+                        set_live(vis.live());
                     }
-                });
+                    if crate::shots::wants_first_frame() {
+                        slint::Timer::single_shot(Duration::ZERO, crate::shots::first_frame_drawn);
+                    }
+                }
+                _ => {}
             }
             EventResult::Propagate
         });
-        // every frame drawn is counted: a second without one tells a hidden Wayland window (`notice_stall`)
-        let (weak, vis) = (self.ui.as_weak(), self.vis.clone());
-        let counted = self.ui.window().set_rendering_notifier(move |state, _| {
-            if matches!(state, slint::RenderingState::AfterRendering) {
-                crate::shots::first_frame_drawn();
-                if vis.frame_drawn() {
-                    let (weak, vis) = (weak.clone(), vis.clone());
-                    // not from inside the drawing itself
-                    slint::Timer::single_shot(Duration::ZERO, move || {
-                        if let Some(ui) = weak.upgrade() {
-                            update_live(&ui, &vis);
-                        }
-                    });
-                }
-            }
-        });
-        if counted.is_err() {
-            slint::Timer::single_shot(Duration::ZERO, crate::shots::first_frame_drawn);
-        }
         let weak = self.ui.as_weak();
         LIVE_SETTER.with(|f| {
             *f.borrow_mut() = Some(Box::new(move |live| {
@@ -733,6 +722,15 @@ fn bring_forward(ui: &AppWindow) {
     if let Some(vis) = vis {
         show_window(ui, &vis);
     }
+}
+
+/// Sets `Motion.live` from winit's event filter, which isn't handed our component.
+fn set_live(live: bool) {
+    LIVE_SETTER.with(|f| {
+        if let Some(set) = f.borrow().as_ref() {
+            set(live);
+        }
+    });
 }
 
 fn update_live(ui: &AppWindow, vis: &Visibility) {
@@ -981,7 +979,7 @@ mod tests {
     fn a_second_without_frames_stops_the_clock_and_a_frame_starts_it() {
         let v = Visibility::default();
         v.shown.set(true);
-        // a renderer that doesn't report its frames never counts as stalled
+        // before the first frame nothing counts as stalled
         assert!(!v.notice_stall(true) && !v.notice_stall(true));
         v.frame_drawn();
         assert!(!v.notice_stall(true));

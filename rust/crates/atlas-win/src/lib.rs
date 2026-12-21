@@ -45,6 +45,7 @@ pub mod mock;
 pub mod no_hooks;
 pub mod orb;
 pub mod prefs;
+pub mod renderer;
 pub mod services;
 pub mod shell;
 pub mod shots;
