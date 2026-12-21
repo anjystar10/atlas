@@ -1,0 +1,56 @@
+name: Rewrite p2 measure
+
+# Rewrite phase 2's on-device numbers (docs/rewrite/phase-2.md, "Measurements"): the store's measurement test
+# (rust/crates/atlas-core/tests/seeds.rs) built for x86_64 Android in release and run on an x86_64 emulator, so the
+# numbers are Android's own (bionic, the emulator's storage), not a desktop's: bytes written per one-field edit
+# (whole-file JSON vs one row in WAL) and FTS5 search over 10,001 records (the ROADMAP's bar: under 50 ms).
+# Publishes nothing: no release, no branch push, no artifact.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain, Android target, cargo-ndk
+        working-directory: rust
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: p2-android
+      - name: The store's measurement test for x86_64 Android (release, as the app ships)
+        working-directory: rust
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          cargo ndk -t x86_64 -P 33 test --release --locked -p atlas-core --test seeds --no-run 2>&1 | tee build.txt
+          BIN=$(ls -t target/x86_64-linux-android/release/deps/seeds-* | grep -v '\.d$' | head -1)
+          echo "BIN=$PWD/$BIN" >> "$GITHUB_ENV"
+          file "$BIN"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run it on the emulator (3 runs)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb push "$BIN" /data/local/tmp/seeds
+            adb shell chmod 755 /data/local/tmp/seeds
+            for i in 1 2 3; do adb shell "cd /data/local/tmp && TMPDIR=/data/local/tmp ./seeds measure --nocapture --test-threads=1" | tee -a "$RUNNER_TEMP/m.txt"; done
+            { echo "### Store on the x86_64 emulator (API 34, release build, 3 runs)"; echo '```'; grep MEASURE "$RUNNER_TEMP/m.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/m.txt"
