@@ -120,7 +120,7 @@ they are the bar for the redo.
 - Fix: `http::send_idle` for the headers (Kotlin: connect 12 s + 30 s read), then `http::read_text_idle(resp, 30 s,
   cap)` for the body; no total `.timeout`. Long polls: idle = wait + 9 s, as now. Link's ordinary calls used 9 s
   per read in `Link.kt:109-112`, not 30 s (minor, same change).
-- Status: open.
+- Status: **fixed in `ab1ee36`**: per-read idle (30 s sync, 9 s link), an upload allowance by size, no total deadline (`cloud.rs:100-125`; `tests/transport.rs`; my scratch case from above now succeeds the same way).
 
 ### P2-R7 (medium): the JSON mirror reorders memories and tasks by id, so 0.12 reads random "newest" memories
 
@@ -136,7 +136,7 @@ they are the bar for the redo.
   order; log stays sorted by `at` as `Store.merge` does. Add the round-trip test the brief asks for: every
   `tools/seed_state.py` state through import + mirror gives a file that `Store.kt`'s `fromJson` reads to the same
   lists in the same order.
-- Status: open.
+- Status: **fixed in `ab1ee36`**: rows keep the file's order (`pos`). Retested with the same scratch program: memories mirror back as oldest → middle → newest → (appended) "newer still".
 
 ### P2-R8 (medium): two records with the same id collapse into one, and the "verified" import passes
 
@@ -149,7 +149,7 @@ they are the bar for the redo.
 - Fix: count the file's entries per kind and compare with rows written; on a repeated id, keep both (e.g. a stable
   suffix for the later one, as Kotlin effectively shows two tasks) or refuse the import and say so (never a silent
   drop). Add the case to the tests.
-- Status: open.
+- Status: **fixed in `ab1ee36`**: a repeated id, a missing id and a non-object each keep their own row (`row_ids`), and the verification compares the fingerprints of every element in order. Retested: `task: 4` for a file with 4 entries (two `t1`, a `7`, one without an id), and all survive a save and the mirror.
 
 ### P2-R9 (low): `atlas-core` has its own copy of the sync fingerprint
 
@@ -162,7 +162,7 @@ they are the bar for the redo.
   make `store_fingerprint_matches_atlas_rules_fingerprint` run every `sync-fixtures.json` record through both, or
   verify the import by comparing parsed values (`serde_json::Value` equality per record) instead of a second
   fingerprint.
-- Status: open.
+- Status: **fixed in `ab1ee36`**: the fingerprint is `atlas_rules::sync`'s own (atlas-core now depends on atlas-rules: no cycle, since rules depends on nothing; ARCHITECTURE §1's table still says "—" for atlas-core), and the import also compares parsed values.
 
 ### Pass 3 (2026-12-22): `efd27f8` (HTTPS-only client), first, as the main session asked; `ab1ee36` below
 
@@ -192,6 +192,31 @@ uses `http::client()` (HTTPS only) through `send_idle`.
   Failure>`: it checks the URL and returns a builder already bound to it (a builder's URL can't be changed). Keep
   `client_for` private, or return only `client()` from it. Then `send_idle` is a second check, not the only one. Add
   the reproduction above as a test.
+- Status: open.
+
+### `ab1ee36` (store redone): P2-R6..R9 fixed (statuses above), one low
+
+Locally at `efd27f8`: `cargo test -p atlas-core -p atlas-sync` all green (36 + 3 + 5 + 9 + 2 + 4 + 3). Read `store.rs`
+(attach, save, mirror, import, verify, positions), `RustStore.kt`, the `Store.kt`/`Sync.kt` hooks. The design
+holds: the file is only read by the import; one path per process; a save that fails hands the whole in-memory state to
+Kotlin, which writes the file and the store re-imports it; the mirror never writes over a file someone else wrote;
+an unreadable file is copied aside; a database from a newer Atlas is refused, so the Kotlin path and the file take
+over.
+
+### P2-R12 (low): a re-import silently drops the store's own unmirrored edits
+
+- Commit `ab1ee36`, `store.rs:411-424` (attach) and `489-495` (flush). "Whoever wrote the file last wins" re-imports a
+  foreign file even when `mirror_dirty` is 1, i.e. when the store holds edits the file never got. Those edits are
+  replaced with nothing kept anywhere.
+- Reproduction (scratch program at `ab1ee36`): save a memory through `save_legacy_state`, write the file from outside
+  before the mirror, then `flush_mirror`. It returns `Reimported`, "edit only in the store" is gone, and no file was
+  set aside.
+- When: a foreign write inside the 2 s mirror window. For example, the process dies within 2 s of an edit, the next
+  start can't load the core (or the switch was turned off), and the Kotlin path saves. That's rare, but it's the one
+  silent loss left.
+- Fix: before a re-import while `mirror_dirty` is 1, write the store's current document aside
+  (`atlas-state.store-<ms>.json`, as `copy_aside` does for unreadable files) and log/count it, so nothing is lost
+  without a trace.
 - Status: open.
 
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
