@@ -176,7 +176,10 @@ fn shade(fx: f32, fy: f32, res: f32, inp: &OrbInputs) -> [f32; 4] {
     // outside: a soft halo
     let g = (-(d - 1.0).max(0.0) * 6.0).exp() * (1.0 - inside);
     let glow_col = mix3([0.12, 0.32, 1.0], [0.40, 0.28, 1.0], 0.5 + 0.5 * (t * 0.21 + th).sin());
-    let glow_a = g * (0.10 + 0.32 * e + 0.25 * lvl);
+    // The frame is a square picture: fade the halo out before its edge, so no square shows on a lit background.
+    // (The GPU shader draws into a canvas the HUD clips to a circle; this does the same job without a clip.)
+    let edge = ((fx - 0.5 * res).hypot(fy - 0.5 * res) / (0.5 * res)).min(2.0);
+    let glow_a = g * (0.10 + 0.32 * e + 0.25 * lvl) * (1.0 - smoothstep(0.72, 0.98, edge));
 
     let mut col = [0.0f32; 3];
     if inside > 0.0 {

@@ -546,6 +546,8 @@ name = "atlas-win"
 version = "0.0.1"
 dependencies = [
  "global-hotkey",
+ "jiff",
+ "png",
  "serde_json",
  "slint",
  "slint-build",
