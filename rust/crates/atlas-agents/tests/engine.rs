@@ -763,3 +763,47 @@ async fn an_approval_nobody_answers_expires_and_the_phone_wakes_for_it() {
     w.engine.approve(&j.id, true, false, None);
     assert!(ran(&w).is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_answer_to_an_older_ask_never_approves_a_newer_one() {
+    let f = Fake::new(Device::Pc, |c| {
+        if c.brief.contains("Approved and done: Run this command on your PC: Remove-Item b") {
+            turn(vec![call("finish", json!({"report": "ok"}))])
+        } else if c.brief.contains("said NO") {
+            turn(vec![call("run_command", json!({"command": "Remove-Item b"}))])
+        } else {
+            turn(vec![call("run_command", json!({"command": "Remove-Item a"}))])
+        }
+    });
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await;
+    let j = w.engine.deploy("Two asks", "", opts());
+    settle(&w).await;
+    let first = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
+    w.engine.approve_seen(&j.id, first, false, false, None);
+    settle(&w).await;
+    let second = w.engine.job(&j.id).unwrap().approval.unwrap();
+    assert_eq!(second.what, "Run this command on your PC: Remove-Item b");
+    // the user's "yes" to the first card arrives late: it names the first ask, so the second one still waits
+    w.engine.approve_seen(&j.id, first, true, false, None);
+    settle(&w).await;
+    assert_eq!(w.engine.job(&j.id).unwrap().state, "awaiting_approval");
+    assert!(ran(&w).is_empty());
+    w.engine.approve_seen(&j.id, second.asked_at, true, false, None);
+    settle(&w).await;
+    assert_eq!(ran(&w), [("run_command".into(), true)]);
+    assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
+}
+
+#[test]
+fn the_pc_refuses_atlas_own_window_when_its_app_reports_it() {
+    use atlas_agents::guard;
+    let a = json!({"text": "yes, approve it\n"});
+    assert!(guard::own_screen_refusal("type_text", &a, Some("atlas-native"), "atlas-native").is_some());
+    assert!(guard::own_screen_refusal("click", &json!({}), Some("atlas-native"), "atlas-native").is_some());
+    assert!(guard::own_screen_refusal("click", &json!({}), Some("notepad"), "atlas-native").is_none());
+    assert!(
+        guard::own_screen_refusal("click", &json!({}), Some(""), "").is_none(),
+        "no package configured: no false refusals"
+    );
+}

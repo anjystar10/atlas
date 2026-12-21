@@ -135,10 +135,11 @@ pub fn approval_control(label: Option<&str>) -> bool {
 /// A bot may never work Atlas's own screens (its chat would take typed text as the user's own words; its cards and
 /// settings grant permissions). `front`: the app on screen now; `me`: Atlas's own package. The error, or `None`.
 pub fn own_screen_refusal(tool: &str, args: &Value, front: Option<&str>, me: &str) -> Option<&'static str> {
-    if front != Some(me) {
+    if me.is_empty() || front != Some(me) {
         return None;
     }
-    let drives = matches!(tool, "tap" | "long_press" | "type_text" | "swipe")
+    // `click` and `press_keys` are the PC's names for the same things (the PC's app passes its own window as `front`)
+    let drives = matches!(tool, "tap" | "long_press" | "type_text" | "swipe" | "click" | "press_keys")
         || (tool == "press_key" && text::trim(&arg(args, "key")).to_lowercase() == "enter");
     drives.then_some(
         "Error: a bot can't use Atlas's own screens (only the user answers Atlas). Go home or open the app you need first, or do it another way.",

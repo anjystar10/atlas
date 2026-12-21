@@ -638,25 +638,30 @@ async fn one_call(
     if let Some(r) = look.refuse {
         return Flow::Result(r, None);
     }
-    let need: Option<Need> = if phone {
-        // only the user answers Atlas: never Atlas's own screens, and its approve buttons wait for the user's own tap
-        if let Some(r) = guard::own_screen_refusal(&c.name, a, look.front_app.as_deref(), &me.cfg.app_package) {
-            return Flow::Result(r.into(), None);
+    // only the user answers Atlas: never Atlas's own screens, and its approve buttons wait for the user's own tap (on
+    // the PC too, whenever its app says what's in front or what a click would press)
+    if let Some(r) = guard::own_screen_refusal(&c.name, a, look.front_app.as_deref(), &me.cfg.app_package) {
+        return Flow::Result(r.into(), None);
+    }
+    let control = guard::approval_control(look.label.as_deref()).then(|| {
+        let l = look.label.clone().unwrap_or_default();
+        let verb = match c.name.as_str() {
+            "tap" => "Tap",
+            "click" => "Click",
+            _ => "Press and hold",
+        };
+        Need {
+            what: format!("{verb} “{}” (it would approve something; only you can)", take(&l, 60)),
+            category: Some("account".into()),
+            kind: Some("account".into()),
+            element_label: look.label.clone(),
+            ..Need::default()
         }
-        if guard::approval_control(look.label.as_deref()) {
-            let l = look.label.clone().unwrap_or_default();
-            Some(Need {
-                what: format!(
-                    "{} “{}” (it would approve something; only you can)",
-                    if c.name == "tap" { "Tap" } else { "Press and hold" },
-                    take(&l, 60)
-                ),
-                category: Some("account".into()),
-                kind: Some("account".into()),
-                element_label: look.label.clone(),
-                ..Need::default()
-            })
-        } else if let Some(what) = guard::phone_approval(&c.name, a, look.label.as_deref(), look.extra.as_deref()) {
+    });
+    let need: Option<Need> = if control.is_some() {
+        control
+    } else if phone {
+        if let Some(what) = guard::phone_approval(&c.name, a, look.label.as_deref(), look.extra.as_deref()) {
             Some(Need { what, element_label: look.label.clone(), ..Need::default() })
         } else {
             look.need.clone().map(|mut n| {

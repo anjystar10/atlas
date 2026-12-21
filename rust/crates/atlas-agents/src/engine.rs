@@ -346,7 +346,14 @@ impl Engine {
     /// Only the app's own UI handlers call this (a tap on the card or the notification), and the chat only when the
     /// user's own latest message says yes ([`atlas_rules::consent`]): ROADMAP §2 rule 1.
     pub fn approve(&self, id: &str, yes: bool, always: bool, scope: Option<&str>) {
-        Inner::approve(&self.inner, id, yes, always, scope);
+        Inner::approve(&self.inner, id, None, yes, always, scope);
+    }
+
+    /// The same, naming the ask the user answered (its `askedAt`, as the card or notification showed it). A tap on an
+    /// older card, or a late answer from the other device, can then never approve a *later* ask the user never saw
+    /// (the 0.12 apps resolve "whatever the mission waits on"; the cards should call this one).
+    pub fn approve_seen(&self, id: &str, asked_at: i64, yes: bool, always: bool, scope: Option<&str>) {
+        Inner::approve(&self.inner, id, Some(asked_at), yes, always, scope);
     }
 
     /// "Approve all" (the user's tap on the batch card): every waiting approval that may be bulk-approved; money and
@@ -367,7 +374,7 @@ impl Engine {
             .collect();
         let (bulk, _, _) = atlas_rules::autonomy::batch(&list);
         for r in &bulk {
-            Inner::approve(i, r, true, false, None);
+            Inner::approve(i, r, None, true, false, None);
         }
         bulk
     }
@@ -846,15 +853,20 @@ impl Inner {
         me.idle.notify_waiters();
     }
 
-    pub(crate) fn approve(me: &Arc<Self>, id: &str, yes: bool, always: bool, scope: Option<&str>) {
+    pub(crate) fn approve(me: &Arc<Self>, id: &str, seen: Option<i64>, yes: bool, always: bool, scope: Option<&str>) {
         let now = me.now();
         let Some(j) = me.snapshot_of(id) else { return };
         let Some(a) = j.approval.clone() else { return };
-        if j.state != AWAITING_APPROVAL {
+        if j.state != AWAITING_APPROVAL || a.decision.is_some() {
             return;
         }
-        // phone: too old to act on (nobody answered for hours; a stale card or notification): it expires now
-        if me.phone() && yes && atlas_rules::autonomy::expired(a.asked_at, now, "bot") {
+        // an answer to another ask than the one waiting now (an old card, a late answer from the other device)
+        if seen.is_some_and(|s| s != a.asked_at) {
+            return;
+        }
+        // too old to act on (nobody answered for hours; a stale card or notification): it expires now instead. The
+        // phone did this in 0.12; the PC only expired it on its next look, so a late tap could still go through there
+        if yes && atlas_rules::autonomy::expired(a.asked_at, now, "bot") {
             Self::pump(me);
             return;
         }
