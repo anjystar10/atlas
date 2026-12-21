@@ -151,7 +151,7 @@ fn radius_at(th: f32, t: f32, e: f32, lvl: f32) -> f32 {
 
 /// The shader's `main()` for one pixel. `fx, fy` are `gl_FragCoord` (pixel centres, y up); returns premultiplied
 /// RGBA in 0..1.
-#[allow(clippy::many_single_char_names)]
+#[allow(clippy::many_single_char_names, clippy::needless_range_loop)]
 fn shade(fx: f32, fy: f32, res: f32, inp: &OrbInputs) -> [f32; 4] {
     let (t, e, lvl) = (inp.time, inp.energy, inp.level);
     let side = res;
@@ -276,7 +276,12 @@ fn shade(fx: f32, fy: f32, res: f32, inp: &OrbInputs) -> [f32; 4] {
 
 /// Renders one frame of `size` × `size` pixels. Rows are split over `threads` scoped threads (1 = this thread).
 #[must_use]
-#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::many_single_char_names
+)]
 pub fn render(size: u32, inputs: &OrbInputs, threads: usize) -> OrbFrame {
     let n = size as usize;
     let mut rgba = vec![0u8; n * n * 4];
@@ -353,6 +358,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::cast_precision_loss)]
     fn noise_is_bounded_and_smooth() {
         let mut last = vnoise(0.0, 0.3);
         for i in 1..1000 {

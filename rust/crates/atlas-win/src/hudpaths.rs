@@ -15,9 +15,9 @@ pub const TICKS: usize = 120;
 
 fn tick_len(i: usize) -> f64 {
     let r = 270.0;
-    if i % 10 == 0 {
+    if i.is_multiple_of(10) {
         0.09 * r
-    } else if i % 5 == 0 {
+    } else if i.is_multiple_of(5) {
         0.055 * r
     } else {
         0.03 * r
@@ -44,7 +44,7 @@ fn push_tick(out: &mut String, i: usize) {
 pub fn ticks() -> (String, String) {
     let (mut major, mut minor) = (String::new(), String::new());
     for i in 0..TICKS {
-        if i % 10 == 0 {
+        if i.is_multiple_of(10) {
             push_tick(&mut major, i);
         } else {
             push_tick(&mut minor, i);

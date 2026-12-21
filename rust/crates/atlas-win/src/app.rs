@@ -23,6 +23,8 @@ use slint::{
     VecModel,
 };
 
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+
 use crate::mock::{MockAtlas, Scenario};
 use crate::orb::{self, OrbFrame};
 use crate::platform::{hotkey, system};
@@ -83,7 +85,9 @@ pub struct App {
     term_shown: Rc<Cell<usize>>,
     prefs: Rc<RefCell<Prefs>>,
     options: Options,
-    _hotkey: Option<hotkey::Guard>,
+    /// Held only to keep the hotkey registered while the app runs.
+    #[allow(dead_code)]
+    hotkey: Option<hotkey::Guard>,
     busy_frames_started: Rc<Cell<bool>>,
 }
 
@@ -219,7 +223,7 @@ impl App {
             term_shown: Rc::new(Cell::new(0)),
             prefs: Rc::new(RefCell::new(prefs)),
             options,
-            _hotkey: None,
+            hotkey: None,
             busy_frames_started: Rc::new(Cell::new(false)),
         };
 
@@ -255,7 +259,7 @@ impl App {
                     }
                 });
             });
-            app._hotkey = Some(guard);
+            app.hotkey = Some(guard);
             caps.push(match status {
                 hotkey::Status::Active(how) => Capability { name: "Global hotkey".into(), ok: true, note: how.into() },
                 hotkey::Status::Missing(why) => {
@@ -432,8 +436,7 @@ impl App {
         // Only your own click reaches here (ROADMAP §2 rule 1): the window never approves on its own.
         ui.on_approve(move |id, allow| bots.approve(id.as_str(), allow));
         {
-            let (chat, commands, term, term_shown) =
-                (s.chat.clone(), s.commands.clone(), self.term.clone(), self.term_shown.clone());
+            let (chat, commands, term) = (s.chat.clone(), s.commands.clone(), self.term.clone());
             ui.on_term_submit(move |text| {
                 let line = text.trim();
                 if line.is_empty() {
@@ -441,7 +444,6 @@ impl App {
                 }
                 if line == "/clear" {
                     term.set_vec(Vec::new());
-                    let _ = &term_shown;
                 } else if line.starts_with('/') {
                     commands.run(line);
                 } else {
@@ -450,7 +452,7 @@ impl App {
             });
         }
         {
-            let (weak, voice, s2) = (ui.as_weak(), s.voice.clone(), s.clone());
+            let (weak, voice) = (ui.as_weak(), s.voice.clone());
             ui.on_hud_tool(move |k| {
                 let Some(ui) = weak.upgrade() else { return };
                 match k.as_str() {
@@ -480,7 +482,6 @@ impl App {
                         show_notice(&ui, &format!("{what}: coming with the next wave"));
                     }
                 }
-                let _ = &s2;
             });
         }
         {
@@ -565,12 +566,10 @@ impl App {
                 CloseRequestResponse::HideWindow
             }
         });
-        use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
         let vis = self.vis.clone();
         self.ui.window().on_winit_window_event(move |w, ev| {
             if let WindowEvent::Occluded(o) = ev {
                 vis.occluded.set(*o);
-                HANDLE.with(|_| ());
                 let live = vis.shown.get() && !vis.occluded.get();
                 // the window handle is the Slint window; its component's globals are reached through it
                 let _ = w;
@@ -593,12 +592,11 @@ impl App {
     }
 
     /// Shows the window (unless started `--hidden`) and starts rendering the orb.
-    pub fn start(&self) -> Result<(), slint::PlatformError> {
+    pub fn start(&self) {
         if !self.options.hidden {
             show_window(&self.ui, &self.vis);
         }
         self.start_orb(false);
-        Ok(())
     }
 
     /// Renders the orb's frames on a background thread and hands them to the window. `busy`: the energetic set.
@@ -607,7 +605,8 @@ impl App {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let size = ((ORB_LOGICAL * scale).ceil() as u32).clamp(160, 420);
         let weak = self.ui.as_weak();
-        let spawned = std::thread::Builder::new().name("atlas-orb".into()).spawn(move || {
+        // if no thread can be started, the still picture stays: the Electron app's own fallback
+        let _ = std::thread::Builder::new().name("atlas-orb".into()).spawn(move || {
             let frames = render_orb_set(size, busy);
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
@@ -615,9 +614,6 @@ impl App {
                 }
             });
         });
-        if spawned.is_err() {
-            // no thread: the still picture stays, which is the Electron app's own fallback
-        }
     }
 
     /// Renders the orb now, on this thread (the screenshot suite wants it in the first picture).
@@ -663,7 +659,6 @@ fn show_window(ui: &AppWindow, vis: &Visibility) {
     let _ = ui.show();
     vis.shown.set(true);
     update_live(ui, vis);
-    use slint::winit_030::WinitWindowAccessor;
     ui.window().with_winit_window(|w| {
         w.set_minimized(false);
         w.focus_window();
@@ -712,12 +707,15 @@ struct AppHandle {
     busy_frames_started: Rc<Cell<bool>>,
 }
 
+/// Sets `Motion.live`.
+type LiveSetter = Box<dyn Fn(bool)>;
+
 thread_local! {
     /// The app's UI-thread state, for events arriving through `invoke_from_event_loop` (which needs `Send`
     /// closures, so the closures carry only the event and find this again on the UI thread).
     static HANDLE: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
     /// Sets `Motion.live` from winit's event filter.
-    static LIVE_SETTER: RefCell<Option<Box<dyn Fn(bool)>>> = RefCell::new(None);
+    static LIVE_SETTER: RefCell<Option<LiveSetter>> = RefCell::new(None);
 }
 
 impl AppHandle {
@@ -822,13 +820,16 @@ impl AppHandle {
 
         let messages = s.chat.messages();
         let brain = s.chat.brain();
-        let line = messages.iter().rev().find(|m| !m.user).map(|m| spoken_line(&m.text, 220)).unwrap_or_else(|| {
-            if brain.is_none() {
-                "No brain yet: add an AI key in Classic → Me (Ctrl+Alt+H). Gemini's is free.".to_owned()
-            } else {
-                String::new()
-            }
-        });
+        let line = messages.iter().rev().find(|m| !m.user).map_or_else(
+            || {
+                if brain.is_none() {
+                    "No brain yet: add an AI key in Classic → Me (Ctrl+Alt+H). Gemini's is free.".to_owned()
+                } else {
+                    String::new()
+                }
+            },
+            |m| spoken_line(&m.text, 220),
+        );
         ui.set_hud_line(line.into());
 
         let mut meta = vec![clock_line()];
@@ -885,7 +886,7 @@ fn now_ms() -> u128 {
 pub fn run(options: Options, started: Instant) -> Result<(), slint::PlatformError> {
     let app = App::new(options)?;
     crate::shots::report_first_frame(&app.ui, started);
-    app.start()?;
+    app.start();
     slint::run_event_loop_until_quit()
 }
 

@@ -43,7 +43,7 @@ impl Prefs {
             p.hud = b;
         }
         if let Some(s) = v.get("palette").and_then(Value::as_str) {
-            p.palette = s.to_owned();
+            s.clone_into(&mut p.palette);
         }
         if let Some(b) = v.get("light").and_then(Value::as_bool) {
             p.light = b;

@@ -62,6 +62,7 @@ impl Palette {
 }
 
 /// "#RRGGBB" (the theme file's colours) or "r,g,b" (its aurora lights).
+#[allow(clippy::many_single_char_names)]
 fn parse_color(s: &str) -> Option<Rgb> {
     let s = s.trim();
     if let Some(hex) = s.strip_prefix('#') {
