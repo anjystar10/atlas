@@ -111,6 +111,17 @@ impl Inner {
         if query.is_empty() { format!("{}{path}", self.origin.0) } else { format!("{}{path}?{query}", self.origin.0) }
     }
 
+    /// A request bound to [`Inner::url`] under atlas-core's network policy (HTTPS anywhere, plain HTTP only to
+    /// 127.0.0.1). Every request this module makes is built here and sent with `send_idle`.
+    fn request(&self, method: Method, path: &'static str, query: &str) -> Result<reqwest::RequestBuilder, Stop> {
+        let url = self.url(path, query);
+        let built = match method {
+            Method::Get => http::get(&url),
+            Method::Post => http::post(&url),
+        };
+        built.map_err(|f| Stop::trade(f.words()))
+    }
+
     fn io(&self, why: &atlas_core::Failure) -> Reply {
         Reply::Io { host: self.origin.host().to_owned(), class: format!("{:?}", why.kind) }
     }
@@ -137,9 +148,8 @@ impl Inner {
         }
         let body =
             self.keys.as_ref().and_then(Keys::sign_in_body).ok_or_else(|| Stop::trade("The keys are needed."))?;
-        let client = http::client().map_err(|_| Stop::Crash("no HTTP client".into()))?;
-        let req = client
-            .post(self.url(SIGN_IN, ""))
+        let req = self
+            .request(Method::Post, SIGN_IN, "")?
             .header("Content-Type", "application/json")
             .header("accept", "text/plain")
             .body(body.expose_secret().clone());
@@ -163,10 +173,10 @@ impl Inner {
     }
 
     async fn fetch(&mut self, r: &Read) -> Result<Reply, Stop> {
-        let client = http::client().map_err(|_| Stop::Crash("no HTTP client".into()))?;
         match r.op.method() {
             Method::Get => {
-                let mut req = client.get(self.url(r.op.path(), &r.query)).header("Content-Type", "application/json");
+                let mut req =
+                    self.request(Method::Get, r.op.path(), &r.query)?.header("Content-Type", "application/json");
                 if r.op.signed() {
                     let keys = self.keys.as_ref().ok_or_else(|| Stop::trade("The keys are needed."))?;
                     let ts = (now_ms() + self.offset_ms).to_string();
@@ -182,8 +192,8 @@ impl Inner {
             }
             Method::Post => {
                 let token = self.token().await?;
-                let req = client
-                    .post(self.url(r.op.path(), ""))
+                let req = self
+                    .request(Method::Post, r.op.path(), "")?
                     .header("Content-Type", "application/json")
                     .header("accept", "text/plain")
                     .header("Authorization", format!("Bearer {}", token.expose_secret()))

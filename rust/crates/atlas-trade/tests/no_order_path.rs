@@ -83,9 +83,16 @@ fn requests_are_made_in_one_place_from_fixed_paths() {
             continue;
         }
         assert!(code.contains("fn url(&self, path: &'static str, query: &str) -> String"), "the one URL maker");
+        assert!(
+            code.contains("let url = self.url(path, query);") && !code.contains("client()"),
+            "requests come from url()"
+        );
         for l in code.lines().filter(|l| [".get(", ".post("].iter().any(|m| l.contains(m)) && !l.contains("stand_in")) {
-            if l.contains("client") || l.trim_start().starts_with('.') {
-                assert!(l.contains("self.url("), "a request not made through url(): {l}");
+            if l.contains("client") || l.contains("http::") || l.trim_start().starts_with('.') {
+                assert!(
+                    l.contains("self.url(") || l.contains("http::get(&url)") || l.contains("http::post(&url)"),
+                    "a request not made through url(): {l}"
+                );
             }
         }
         assert!(!code.contains("Mutation") && !code.contains("MutOp"), "net.rs never mentions an order");

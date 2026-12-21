@@ -572,9 +572,9 @@ fn the_fuzzer_reaches_orders_often_enough_to_mean_something() {
         let closing = d.notes.get("verdict").is_some_and(|v| v["order"]["closing"] == json!(true));
         if sent.iter().any(|m| !is_cancel(m)) {
             if closing {
-                closed += 1
+                closed += 1;
             } else {
-                opened += 1
+                opened += 1;
             }
             if c.live {
                 live_sent += 1;
