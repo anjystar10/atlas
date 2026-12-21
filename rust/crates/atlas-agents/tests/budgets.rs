@@ -25,7 +25,7 @@ fn mix(a: u64, b: u64) -> u64 {
 }
 
 fn h(s: &str) -> u64 {
-    s.bytes().fold(1469598103934665603u64, |a, b| (a ^ u64::from(b)).wrapping_mul(1099511628211))
+    s.bytes().fold(1_469_598_103_934_665_603_u64, |a, b| (a ^ u64::from(b)).wrapping_mul(1_099_511_628_211))
 }
 
 #[derive(Clone, Debug)]
@@ -55,7 +55,7 @@ async fn run(c: Case) -> Result<(), TestCaseError> {
     let mut f = Fake::new(if c.device { Device::Phone } else { Device::Pc }, move |x| {
         let r = mix(seed, h(&x.first) ^ (x.n as u64) << 8 ^ h(&x.brief) >> 3);
         if x.first.starts_with("You are checking") {
-            return turn(vec![call("verdict", json!({"ok": r % 3 != 0, "problems": "check again"}))]);
+            return turn(vec![call("verdict", json!({"ok": !r.is_multiple_of(3), "problems": "check again"}))]);
         }
         let n = 1 + (r >> 8) % 4;
         let mut calls = Vec::new();
@@ -73,7 +73,7 @@ async fn run(c: Case) -> Result<(), TestCaseError> {
                 _ => call("read_page", json!({"url": "https://x.test"})),
             });
         }
-        if r % 17 == 0 {
+        if r.is_multiple_of(17) {
             return Ok(atlas_agents::Turn { text: "I think that's it.".into(), calls: vec![], usage: None });
         }
         turn(calls)
