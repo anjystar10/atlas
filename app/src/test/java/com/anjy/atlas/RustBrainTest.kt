@@ -118,8 +118,10 @@ class RustBrainTest {
         var status = 200
         var body = """{"candidates":[{"content":{"role":"model","parts":[{"text":"Loopback OK"}]},"finishReason":"STOP"}]}"""
         server.createContext("/") { ex ->
+            ex.requestBody.use { it.readBytes() }
             val bytes = body.toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")
+            ex.responseHeaders.add("Connection", "close")
             ex.sendResponseHeaders(status, bytes.size.toLong())
             ex.responseBody.use { it.write(bytes) }
         }
