@@ -26,7 +26,7 @@ use serde_json::{Map, Value, json};
 
 use crate::engine::{self, Brokers, Client, Clock, DECIDING, Ended, Facts, TicketFacts};
 use crate::jvm::{Obj, opt_string};
-use crate::tape::{Exchange, Tape, check_clean, same_json};
+use crate::tape::{Exchange, Tape, check_clean, check_complete, same_json};
 use crate::wire::{Reads, Stop};
 
 /// The record format this version reads.
@@ -229,7 +229,7 @@ fn compare_inner(record_json: &str) -> Report {
     }
     for leg in &rec.legs {
         for x in &leg.exchanges {
-            if let Err(why) = check_clean(x) {
+            if let Err(why) = check_clean(x).and_then(|()| check_complete(x)) {
                 return Report::rejected(&rec.tool, why);
             }
         }

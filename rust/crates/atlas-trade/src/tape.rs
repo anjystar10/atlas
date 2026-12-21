@@ -28,9 +28,9 @@ pub struct Exchange {
     pub op: String,
     /// The URL path Kotlin called (reads are checked against Rust's own path for the op).
     pub path: String,
-    /// Bybit GET: the query string as sent.
-    pub query: String,
-    /// POST: the JSON body as sent.
+    /// Bybit GET: the query string as sent (`None`: not recorded; only test vectors leave it out).
+    pub query: Option<String>,
+    /// POST: the JSON body as sent (`None`: not recorded; only test vectors leave it out).
     pub body: Option<String>,
     /// The HTTP status.
     pub code: Option<u16>,
@@ -71,7 +71,7 @@ pub fn check_clean(x: &Exchange) -> Result<(), String> {
         return Err(format!("{} carries a field named {k}", x.op));
     }
     if x.op == "px.login" {
-        if x.body.is_some() || !x.query.is_empty() {
+        if x.body.is_some() || x.query.is_some() {
             return Err("a ProjectX sign-in was recorded with its request".into());
         }
         if let Some(r) = &x.reply {
@@ -87,6 +87,20 @@ pub fn check_clean(x: &Exchange) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Whether a recorded exchange says what was sent: a Bybit read its query, every other request its body (the
+/// sign-in excepted). A record without them could hide a different order body, so the shadow refuses it.
+pub fn check_complete(x: &Exchange) -> Result<(), String> {
+    if x.op == "px.login" {
+        return Ok(());
+    }
+    let complete = match ReadOp::from_name(&x.op) {
+        Some(op) if op.method() == Method::Get => x.query.is_some(),
+        Some(_) => x.body.is_some(),
+        None => crate::wire::MutOp::from_name(&x.op).is_some() && x.body.is_some(),
+    };
+    if complete { Ok(()) } else { Err(format!("{} was recorded without what was sent", x.op)) }
 }
 
 /// One account's recorded requests, consumed in order. See the module docs.
@@ -196,15 +210,14 @@ impl Reads for Tape {
             return Err(Stop::Diverged(format!("{}: Rust's path {}, Kotlin's {}", r.op.name(), r.op.path(), x.path)));
         }
         match r.op.method() {
-            Method::Get if x.query != r.query => {
-                return Err(Stop::Diverged(format!(
-                    "{}: Rust's query {:?}, Kotlin's {:?}",
-                    r.op.name(),
-                    r.query,
-                    x.query
-                )));
+            Method::Get => {
+                if let Some(q) = &x.query
+                    && *q != r.query
+                {
+                    return Err(Stop::Diverged(format!("{}: Rust's query {:?}, Kotlin's {q:?}", r.op.name(), r.query)));
+                }
             }
-            Method::Post => {
+            Method::Post if x.body.is_some() => {
                 let skip = time_fields(r.op);
                 let (mine, theirs) = (without(&r.body, skip), without(&x.body_json(), skip));
                 if !same_json(&mine, &theirs) {
@@ -216,7 +229,7 @@ impl Reads for Tape {
                     )));
                 }
             }
-            Method::Get => {}
+            Method::Post => {}
         }
         Ok(x.reply())
     }
@@ -234,7 +247,7 @@ impl Reads for Tape {
                 short(&m.body)
             ))));
         };
-        if x.op != name || !same_json(&m.body, &x.body_json()) {
+        if x.op != name || (x.body.is_some() && !same_json(&m.body, &x.body_json())) {
             return Some(Err(Stop::Diverged(format!(
                 "Rust would send {name} {}; Kotlin's next request was {} {}",
                 short(&m.body),
