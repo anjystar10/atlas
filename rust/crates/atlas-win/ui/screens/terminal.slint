@@ -1,0 +1,73 @@
+// What the HUD's terminal shows: the conversation and the commands' output, line by line, in the HUD's mono type
+// (desktop/renderer/hud.js termPrint / termMsg, hud.css .tl-*). The pane around it (its head, FULL/HALF, CLOSE, the
+// `atlas ▸` input, Ctrl+`) is the shell's; so is the list of lines (Term.lines). Screens A (R7) own this drawing.
+//
+// - your words after an amber `you ▸`, Atlas's after an ice `atlas ▸`, with its Markdown drawn (bold, italics, code
+//   in lilac, links in ice, lists and headings as lines); a long line wraps back to the left edge, as in Electron;
+// - Atlas's steps dim and indented, system notes pale blue, commands violet, errors red;
+// - the text can be selected and copied; links open in the browser;
+// - the view follows the newest line, unless you've scrolled up to read.
+//
+// src/screens/terminal.rs turns each of the shell's lines into a TermRow (the Markdown needs Rust), lazily, as the
+// lines are drawn.
+
+import { Theme, Hud, Motion } from "@shell/theme.slint";
+
+// The terminal's own font: Geist Mono with hud.css's line spacing (1.55) built in (chat/fonts/make_reading_fonts.py).
+import "chat/fonts/atlas_reading_mono.ttf";
+
+// A line as drawn: its kind (sys, you, atlas, step, cmd, err) and its text with the prompt and styles.
+export struct TermRow { kind: string, text: styled-text, plain: string }
+
+// What the terminal draws (src/screens/terminal.rs keeps it in step with the shell's Term.lines).
+export global TerminalData {
+    in property <[TermRow]> rows;
+    callback open-link(string);
+}
+
+export component TerminalContent inherits Flickable {
+    // following the newest line unless you've scrolled up (more than a few lines) to read
+    property <bool> follow: true;
+    property <length> to-bottom: max(0px, self.content-height + self.content-y - self.height);
+    content-height: max(self.height, log.preferred-height + 24px);
+    accessible-role: list;
+    accessible-label: "Terminal output";
+    flicked => { root.follow = root.to-bottom < 60px; }
+    changed content-height => {
+        if (root.follow) {
+            root.content-y = min(0px, root.height - root.content-height);
+        }
+    }
+    changed height => {
+        if (root.follow) {
+            root.content-y = min(0px, root.height - root.content-height);
+        }
+    }
+    init => {
+        root.content-y = min(0px, root.height - root.content-height);
+    }
+
+    log := VerticalLayout {
+        x: 24px;
+        y: 12px;
+        width: root.width - 48px;
+        spacing: 0px;
+        // .tl { margin-bottom: 6px }, steps 2px
+        for l in TerminalData.rows: VerticalLayout {
+          padding-bottom: l.kind == "step" ? 2px : 6px;
+          StyledText {
+            text: l.text;
+            default-font-family: "Atlas Reading Mono";
+            default-font-size: 13px;
+            default-color: l.kind == "step" ? Hud.dim : l.kind == "sys" ? #A9C4E0 : l.kind == "err" ? Hud.bad
+                : l.kind == "cmd" ? Hud.violet : l.kind == "you" ? Hud.fg : #CFE0F5;
+            link-color: Hud.ice;
+            selectable: true;
+            selection-background-color: #7FD9FF40;
+            accessible-role: text;
+            accessible-label: l.plain;
+            link-clicked(u) => { TerminalData.open-link(u); }
+          }
+        }
+    }
+}
