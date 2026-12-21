@@ -40,7 +40,8 @@ pub fn report_first_frame(ui: &AppWindow, started: Instant) {
             #[allow(clippy::cast_precision_loss)]
             now.checked_sub(l).map(|d| d as f64 / 1e6)
         });
-        let line = serde_json::json!({ "first_frame_ms_since_main": since_main, "first_frame_ms_since_launch": since_launch });
+        let line =
+            serde_json::json!({ "first_frame_ms_since_main": since_main, "first_frame_ms_since_launch": since_launch });
         append(&path2, &line.to_string());
     });
     if result.is_err() {

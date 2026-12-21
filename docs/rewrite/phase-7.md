@@ -5,16 +5,38 @@ branch and a folder). Brief: `docs/process/REWRITE-SWARM.md` section p7; ARCHITE
 
 ## What was built
 
-Work in progress (see "Not done / Next").
+`rust/crates/atlas-win`: the `atlas` binary for Windows x64 and Linux, one process drawn by Skia through Slint 1.19.1.
 
-- `rust/crates/atlas-win`: the app (`atlas` binary) and a library with everything testable without a window.
-  - `ui/*.slint`: theme (the palettes of `tools/themes.json`, glass, type), widgets (glass panes, pill buttons, chips,
-    fields, switches, sidebar entries with the Electron app's SVG icons), the orb and the HUD core (gyroscope rings as
-    ellipses worked out from their tilt angles), the classic window (sidebar, Atlas / Log / Bots / Me pages), the HUD
-    (toolbar, cards, core, meters, terminal), the tray icon with the Electron app's menu.
-  - `src/orb.rs`: a line-by-line CPU port of `desktop/renderer/orb.frag`, rendering frames the UI cross-fades.
-  - `src/services.rs`: the traits every screen talks to (chat, bots, voice, link, log, terminal commands).
-- Reference screenshots of today's Electron app, taken here with its own `test/hud.shots.js` (to compare against).
+- **The window** (`ui/app.slint`): the classic window (232 px glass sidebar with the Electron app's icons, a 36 px
+  title strip, the page area) and the HUD, over the aurora in the theme's colours. On Windows it has no system frame
+  (content up to the top, its own minimise / maximise / close, drag strip), as the Electron app; on Linux the window
+  manager's frame stays. Ctrl+Alt+H switches HUD and classic, Esc stops what's running, Space talks in the HUD.
+- **Theme** (`ui/shell/theme.slint`, `src/theme.rs`): the four themes × night/day straight from `tools/themes.json`
+  (the file the phone and Electron are generated from), glass, rims, glow, Newsreader / Geist / Geist Mono embedded.
+- **The orb** (`src/orb.rs`, `ui/shell/orb.slint`): a line-by-line Rust port of `orb.frag`, rendering six calm frames
+  (and six busy ones the first time Atlas listens or works) on a background thread after the first frame; the UI
+  cross-fades them back and forth, swells with the voice and fades to the busy set with energy. Until the frames
+  exist it shows `orb_still.png` breathing (the Electron app's own fallback).
+- **The HUD** (`ui/shell/hud.slint`): toolbar, meta line (time in your zone, brain, bots, phone), work cards with
+  16 segments and DENY / ALLOW, the holographic core (three gyroscope rings drawn as ellipses from their tilt angles,
+  front half bright and back half faint, in three passes of light; the turning tick ring lit by the sound level;
+  arcs, beads, specks, the diagonal and the glow), state words, the line under the core, MIC / OUT meters.
+- **The terminal pane** (Ctrl+` or TEXT): FULL/HALF, CLOSE, Esc, the `atlas ▸` input; `/…` goes to the commands
+  service, anything else to the chat; `/clear` clears.
+- **Tray and hotkey**: Slint's `SystemTrayIcon` with the Electron menu (Open, Talk, Stop All Trading, Quit); closing
+  hides to the tray; Ctrl+Shift+Space shows the window and listens (Windows: RegisterHotKey; Linux X11: our own key
+  grab, no polling; Wayland: said plainly in Me → This Computer). Start with the system (`--hidden`).
+- **Screens plug in** (below): the shell builds with any subset; placeholders keep the orb on Atlas and the look
+  settings, "This PC" and **About with "Made with Slint"** on Me.
+- **Services** (`src/services.rs`): `Chat`, `Bots`, `Voice`, `Link`, `Log`, `Commands`, `Trade`, `Projects`, `Mail`,
+  with mocks (`src/mock.rs`) that say plainly they're stand-ins. Events come back through a `Hub` and are applied on
+  the UI thread; nothing in the window waits on a service.
+- **When things move** (`src/app.rs`): `Motion.live` is true only while the window is shown and not covered (winit's
+  `Occluded`); the frame timer also stops while minimised or when no orb is on screen; the HUD's one-second timer
+  (clock, card timers) the same. Hidden, nothing is scheduled.
+- **CI** (`.github/workflows/atlas-win.yml`): Linux and Windows build, clippy, tests, the screenshot suite and the
+  numbers (`ci/measure-linux.sh`, `ci/measure-windows.ps1`, checked by `ci/check.py`). `rust.yml` now leaves
+  atlas-win to it.
 
 ## Screens: the contract between the shell and the screens (read this if you build a screen)
 
@@ -107,33 +129,51 @@ Not yet. Targets: < 80 MB RAM, 0 % CPU hidden, first frame < 300 ms (BASELINE.md
 
 ## Decisions (dated)
 
-- 2026-12-13: branch `rewrite-p7` instead of `rewrite/p7` (see above); `rust.yml`'s `rewrite*` filter still matches.
-- 2026-12-13: the orb is the real shader ported to Rust and rendered into a few frames at start-up, cross-faded by the
-  UI, instead of a gradient ball (the phase-0 spike's) or a GPU underlay (which a headless Skia-software screenshot
-  can't show). One port, the exact look, a picture blend per frame.
-- 2026-12-13: the global hotkey on Linux is our own X11 key grab with x11rb, woken only by the X server; the
-  `global-hotkey` crate polls every 50 ms on X11, which breaks "0 % CPU when hidden". Windows uses `global-hotkey`
-  (RegisterHotKey, served by the window's own message loop).
-- 2026-12-13: atlas-win doesn't depend on the other atlas-* crates in this wave (p2 is writing atlas-core's
-  foundation); screens use traits with mocks.
+- 2026-12-13: branch `rewrite-p7` (GitHub refuses `rewrite/p7` next to the existing `rewrite` branch).
+- 2026-12-13: the orb is the real shader ported to Rust, rendered into frames at start-up and cross-faded, instead of
+  a gradient ball (the phase-0 spike's: flatter) or a GPU underlay (which a headless Skia-software screenshot can't
+  show and the CPU fallback can't draw). Cost: ~3 MB per frame set at 210 px; one picture blend per frame on screen.
+- 2026-12-13: the Linux hotkey is our own X11 key grab (x11rb, `wait_for_event`); the `global-hotkey` crate's X11
+  backend wakes every 50 ms, which breaks "0 % CPU hidden". Windows keeps `global-hotkey` (RegisterHotKey, served by
+  the window's message loop).
+- 2026-12-13: atlas-win doesn't depend on the other atlas-* crates in this wave; screens use traits with mocks.
+- 2026-12-21: screens plug in by existing: `build.rs` discovers `ui/screens/*.slint` and `src/screens/*.rs` and
+  generates the glue, with the shell's placeholder for missing pages. Alternatives: a shared registry file (every
+  builder edits it: conflicts) or cargo features per screen (a build flag to forget). Cost: a generated root file,
+  and a screen's globals must be declared `export global` at a line's start.
+- 2026-12-21: the aurora is still (the Electron one drifts 3 % over 40 s): a full-window repaint per frame for an
+  invisible movement isn't worth CPU on a machine without a GPU. Glass panes get no backdrop blur either: over the
+  smooth aurora it changes nothing visible, and Skia would redo it on every repaint.
+- 2026-12-21: `rust.yml` excludes atlas-win (`--exclude atlas-win`); `atlas-win.yml` builds it with its system
+  libraries and measures it.
 
 ## New concepts (for CONCEPTS.md)
 
-To write: retained-mode UI (Slint) vs a browser engine; pre-rendered frames and cross-fading; partial redraws and why
-a hidden window must request no frames; global hotkeys (RegisterHotKey vs an X11 key grab).
+- **Retained-mode UI**: Slint keeps a tree of elements and redraws only what changed, instead of a browser engine
+  laying out HTML. Where: the whole PC app.
+- **Pre-rendered frames, cross-faded**: run an expensive effect a few times up front, then blend pictures. Where: the
+  orb.
+- **A hidden window must ask for nothing**: every timer and animation is tied to "can it be seen"; the measurement
+  that proves it is CPU time over a window while hidden. Where: `Motion.live`.
+- **Global hotkeys**: the OS delivers a key press to an app that isn't focused (RegisterHotKey on Windows, a key grab
+  on X11; Wayland forbids it and offers a portal instead).
+- **Build-time discovery**: a build script looks at which files exist and generates the code that wires them, so
+  independent teams add files without editing a shared one. Where: screens.
 
 ## Changelog notes
 
-Not yet.
+- For you: "Atlas for the PC is being rebuilt as a native app: one small program instead of a browser engine, the
+  same glass, orb and HUD. This first version is the shell: the window, the HUD, the terminal, the tray and Ctrl+Shift+
+  Space, with stand-in data; it runs beside the current app."
+- Abilities for Atlas: none new (the shell uses mock services; wave 2 connects the real brain, bots and link).
 
 ## Not done / Next
 
-1. Make the UI compile (first error: `orb.slint` `Ring` re-declares `col`), then `src/app.rs` (controller: services →
-   window, events via `slint::invoke_from_event_loop`), `src/mock.rs`, `src/theme.rs` (palettes from
-   `tools/themes.json`), `src/hudpaths.rs` (tick ring paths), `src/hotkey.rs` (Windows: global-hotkey; Linux: x11rb
-   grab), tray wiring, hide-to-tray, `--hidden`.
-2. Screenshot mode (`atlas --screenshots <dir>`, `Window::take_snapshot`) mirroring `desktop/test/hud.shots.js`
-   (idle core, cards, reply, terminal) plus the classic pages; measurement mode (first frame, RAM, hidden CPU).
-3. CI workflow `.github/workflows/atlas-win.yml` (Linux + Windows build/test, Xvfb screenshots, measurements);
-   exclude atlas-win from `rust.yml`'s workspace runs (it needs Slint's system libraries and is built by its own job).
-4. Read REVIEW.md (branch `rewrite/review` or its replacement) before each checkpoint.
+1. CI green on Linux and Windows; numbers filled into "Measurements"; screenshots committed to
+   `docs/rewrite/phase-7/native/` next to `electron/`.
+2. Read REVIEW.md (`rewrite-review`, section p7) before each checkpoint; answer findings.
+3. Known gaps (wave 2 / R10 / R11): the results wall (show_panels), HISTORY / CAMERA / SCREENS, the floating orb
+   window (`--hidden` mode's orb in the Electron app), single instance, toasts, UI Automation, installer and updater
+   (R10); emoji fallback on Linux (wrap emoji runs in the emoji font, ARCHITECTURE §4.3); whether Windows reports
+   "occluded" for a window on another virtual desktop (verify on the laptop; if not, the orb keeps animating there).
+4. The laptop numbers (ROADMAP M7's gate) need the user's machine: run `ci/measure-windows.ps1` there.

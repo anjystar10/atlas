@@ -126,7 +126,11 @@ impl MockAtlas {
             Vec::new()
         } else {
             vec![
-                LogEntry { title: "Call mum".into(), meta: "Tomorrow 18:00 · from your phone".into(), tag: "alarm".into() },
+                LogEntry {
+                    title: "Call mum".into(),
+                    meta: "Tomorrow 18:00 · from your phone".into(),
+                    tag: "alarm".into(),
+                },
                 LogEntry {
                     title: "Locker code is on the fridge".into(),
                     meta: "Memory · Saturday".into(),
@@ -279,10 +283,7 @@ impl Bots for MockAtlas {
                     title: j.goal.to_uppercase(),
                     step: j.step.clone(),
                     lit,
-                    counts: vec![
-                        format!("{}/{} STEPS", j.plan_done, j.plan_len),
-                        format!("{} SOURCES", j.sources),
-                    ],
+                    counts: vec![format!("{}/{} STEPS", j.plan_done, j.plan_len), format!("{} SOURCES", j.sources)],
                     waiting,
                     approval: waiting,
                     question: String::new(),
@@ -355,7 +356,6 @@ impl Bots for MockAtlas {
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
-
 }
 
 impl Voice for MockAtlas {
@@ -490,7 +490,9 @@ impl Log for MockAtlas {
         if text.is_empty() {
             return;
         }
-        self.lock().log.insert(0, LogEntry { title: text.into(), meta: "Memory · just now".into(), tag: "memory".into() });
+        self.lock()
+            .log
+            .insert(0, LogEntry { title: text.into(), meta: "Memory · just now".into(), tag: "memory".into() });
         self.hub.emit(Event::Log);
     }
 }

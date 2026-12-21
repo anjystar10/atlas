@@ -1,0 +1,30 @@
+# Measures the native app on Windows: RAM (private working set and working set), CPU (TotalProcessorTime over a
+# window) with the window shown, then after it hides to the tray (--hide-after), plus the first frame (written by
+# the app itself through ATLAS_MEASURE). Same steps as measure-linux.sh.
+#
+# usage: measure-windows.ps1 <atlas.exe> <out dir> [extra app args...]
+param([string]$Bin, [string]$Out, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Extra)
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$settle = 8; $window = 10; $hideAt = $settle + $window + 2
+$first = Join-Path $Out 'first-frame.jsonl'
+Remove-Item $first -ErrorAction SilentlyContinue
+$env:ATLAS_MEASURE = $first
+$env:ATLAS_LAUNCH_NS = [string]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() * 1000000)
+$args = @('--ephemeral', '--hide-after', "$hideAt") + $Extra
+$p = Start-Process -FilePath $Bin -ArgumentList $args -PassThru
+function Mem($p) { $p.Refresh(); $c = Get-Counter "\Process($($p.ProcessName))\Working Set - Private" -ErrorAction SilentlyContinue
+  $priv = if ($c) { $c.CounterSamples[0].CookedValue / 1MB } else { $p.PrivateMemorySize64 / 1MB }
+  return @([math]::Round($priv, 1), [math]::Round($p.WorkingSet64 / 1MB, 1)) }
+function Cpu($p, $s) { $p.Refresh(); $a = $p.TotalProcessorTime.TotalMilliseconds; Start-Sleep -Seconds $s; $p.Refresh()
+  $b = $p.TotalProcessorTime.TotalMilliseconds; return [math]::Round(($b - $a) / ($s * 10), 2) }
+Start-Sleep -Seconds $settle
+$m1 = Mem $p; $c1 = Cpu $p $window
+Start-Sleep -Seconds ($hideAt - $settle - $window + 3)
+$m2 = Mem $p; $c2 = Cpu $p $window
+$threads = (Get-Process -Id $p.Id).Threads.Count
+Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+$ff = if (Test-Path $first) { Get-Content $first -TotalCount 1 } else { '{}' }
+$json = "{`"os`":`"windows`",`"private_ws_shown_mb`":$($m1[0]),`"ws_shown_mb`":$($m1[1]),`"cpu_shown_pct`":$c1,`"private_ws_hidden_mb`":$($m2[0]),`"ws_hidden_mb`":$($m2[1]),`"cpu_hidden_pct`":$c2,`"threads`":$threads,`"first_frame`":$ff}"
+Set-Content -Path (Join-Path $Out 'measure.json') -Value $json
+Write-Output $json
