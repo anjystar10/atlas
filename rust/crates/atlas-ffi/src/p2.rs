@@ -195,3 +195,304 @@ pub fn sync_decrypt_payload(code: &str, payload: &str) -> Result<String, StoreEr
         .decrypt(payload)
         .map_err(|e| StoreError::Failed { why: e.to_string() })
 }
+
+// ---------------------------------------------------------------------------------------------------- sync
+
+/// One record that syncs, as the phone reads it (its JSON as text).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncRecord {
+    /// "task", "memory", "log", "profile", "chat" or a registered kind.
+    pub kind: String,
+    /// Its id.
+    pub id: String,
+    /// The record as JSON text.
+    pub json: String,
+}
+
+/// Everything that syncs right now, and the kinds that couldn't be read just now.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncSnapshot {
+    /// Every record in the synced window (the device's presence is added by the core).
+    pub records: Vec<SyncRecord>,
+    /// Kinds that couldn't be read just now (left exactly as they are).
+    pub skip: Vec<String>,
+}
+
+/// A record from the other device to apply here; `json` is `None` for a deletion.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncChange {
+    /// Its kind.
+    pub kind: String,
+    /// Its id.
+    pub id: String,
+    /// The record as JSON text, or `None` to delete it.
+    pub json: Option<String>,
+}
+
+/// What applying the changes did (`kind:id` keys).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncApplied {
+    /// Records a screen couldn't take in just now (parked, tried again next time).
+    pub failed: Vec<String>,
+    /// Records where a screen kept its own, newer copy (it goes back up).
+    pub kept_mine: Vec<String>,
+}
+
+/// A deletion Atlas recorded itself.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncGone {
+    /// `kind:id`.
+    pub key: String,
+    /// When, by this device's clock.
+    pub at: i64,
+}
+
+/// The phone's side of a sync (Kotlin implements it): reading the records from the screens' own stores and applying
+/// the ones that came in. Called on the thread that called [`sync_run_once`].
+#[uniffi::export(with_foreign)]
+pub trait SyncHost: Send + Sync {
+    /// Every record that syncs, read now.
+    fn records(&self) -> Result<SyncSnapshot, StoreError>;
+    /// Applies records from the other device. An error stops the sync (nothing is lost: they're pulled again).
+    fn apply(&self, changes: Vec<SyncChange>) -> Result<SyncApplied, StoreError>;
+    /// Deletions Atlas recorded itself.
+    fn gone(&self) -> Vec<SyncGone>;
+    /// Forgets recorded deletions the cloud now has.
+    fn drop_gone(&self, keys: Vec<String>);
+}
+
+/// What one sync needs besides the records.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncConfig {
+    /// The cloud's RPC address (`https://<project>.supabase.co/rest/v1/rpc`).
+    pub base_url: String,
+    /// The project's publishable key.
+    pub api_key: String,
+    /// The link code (normalized).
+    pub code: String,
+    /// This device's id.
+    pub me: String,
+    /// Where `sync-state.json` is.
+    pub state_path: String,
+    /// "android".
+    pub platform: String,
+    /// The device's name ("OPPO CPH2…").
+    pub name: String,
+    /// The app's version.
+    pub app: String,
+    /// Kinds screens registered beyond the built-in ones.
+    pub registered: Vec<String>,
+    /// Registered kinds whose absence means deleted.
+    pub implicit: Vec<String>,
+    /// `currentTimeMillis - elapsedRealtime`.
+    pub boot_base_ms: i64,
+}
+
+/// A sync problem in the phone's words.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncProblem {
+    /// "offline", "paused", "refused", "outdated", "cloud", "other".
+    pub kind: String,
+    /// What the user reads.
+    pub text: String,
+    /// What the user can do, if anything.
+    pub fix: Option<String>,
+}
+
+/// How a sync went.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncOutcome {
+    /// The line the phone shows.
+    pub text: String,
+    /// Records taken in.
+    pub got: u32,
+    /// Records sent.
+    pub put: u32,
+    /// Sync again soon (the cloud had a newer edit).
+    pub again: bool,
+    /// Edits the cloud doesn't have yet.
+    pub pending: u32,
+    /// Records too big for the cloud.
+    pub too_big: u32,
+    /// Records parked.
+    pub parked: u32,
+    /// Every device as it last said, as a JSON object (`id` → presence).
+    pub devices_json: String,
+    /// The cloud's clock minus this device's.
+    pub skew: i64,
+    /// When it finished (0 when it failed).
+    pub last_at: i64,
+    /// What went wrong, if it did.
+    pub problem: Option<SyncProblem>,
+}
+
+struct HostBridge(Arc<dyn SyncHost>);
+
+fn parse_obj(text: &str) -> Result<Value, String> {
+    serde_json::from_str::<Value>(text).map_err(|_| "a record from the phone isn't JSON".to_owned())
+}
+
+impl atlas_sync::engine::Host for HostBridge {
+    fn records(&self) -> Result<atlas_sync::engine::Snapshot, String> {
+        let s = self.0.records().map_err(|e| e.to_string())?;
+        let mut records = Vec::with_capacity(s.records.len());
+        for r in s.records {
+            records.push(atlas_sync::engine::Record { kind: r.kind, id: r.id, json: parse_obj(&r.json)? });
+        }
+        Ok(atlas_sync::engine::Snapshot { records, skip: s.skip })
+    }
+
+    fn apply(&self, changes: Vec<atlas_sync::engine::Change>) -> Result<atlas_sync::engine::Applied, String> {
+        let out = changes
+            .into_iter()
+            .map(|c| SyncChange { kind: c.kind, id: c.id, json: c.json.map(|v| v.to_string()) })
+            .collect();
+        let a = self.0.apply(out).map_err(|e| e.to_string())?;
+        Ok(atlas_sync::engine::Applied { failed: a.failed, kept_mine: a.kept_mine })
+    }
+
+    fn gone(&self) -> std::collections::HashMap<String, i64> {
+        self.0.gone().into_iter().map(|g| (g.key, g.at)).collect()
+    }
+
+    fn drop_gone(&self, keys: Vec<String>) {
+        self.0.drop_gone(keys);
+    }
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// One sync (`Sync.runOnce`'s work), in Rust: the phone's records through `host`, the cloud over the core's HTTPS
+/// client, `sync-state.json` in the format the Kotlin path reads. Blocks the calling thread (a background one) until
+/// done; never panics on the cloud's or the phone's data.
+#[uniffi::export]
+pub fn sync_run_once(host: Arc<dyn SyncHost>, config: SyncConfig) -> SyncOutcome {
+    let cloud = atlas_sync::cloud::HttpCloud::new(&config.base_url, &config.api_key);
+    let mut presence = serde_json::Map::new();
+    presence.insert("platform".into(), json!(config.platform));
+    presence.insert("name".into(), json!(config.name));
+    presence.insert("app".into(), json!(config.app));
+    let cfg = atlas_sync::engine::RunConfig {
+        code: Secret::from(config.code),
+        me: config.me,
+        state_path: PathBuf::from(config.state_path),
+        presence,
+        registered: config.registered,
+        implicit: config.implicit,
+        boot_base_ms: config.boot_base_ms,
+    };
+    let o = atlas_sync::engine::run_once(&cloud, &HostBridge(host), &cfg);
+    SyncOutcome {
+        text: o.text,
+        got: count(o.got),
+        put: count(o.put),
+        again: o.again,
+        pending: count(o.pending),
+        too_big: count(o.too_big),
+        parked: count(o.parked),
+        devices_json: Value::Object(o.devices).to_string(),
+        skew: o.skew,
+        last_at: o.last_at,
+        problem: o.problem.map(|p| SyncProblem { kind: p.kind, text: p.text, fix: p.fix }),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- Device Link
+
+/// A peer on the link, as it last said.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LinkPeer {
+    /// Its device id.
+    pub device: String,
+    /// Its name.
+    pub name: String,
+    /// "windows", "android", …
+    pub platform: String,
+    /// How long ago it checked in (relay clock).
+    pub ago_ms: i64,
+    /// Everything it said about itself, as JSON text.
+    pub info_json: String,
+}
+
+/// A newest screen frame of a device.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LinkFrame {
+    /// Its sequence number.
+    pub seq: i64,
+    /// The frame as JSON text.
+    pub json: String,
+}
+
+/// One link code's Device Link client (`Link.kt`'s relay calls). Make a new one when the code changes.
+#[derive(uniffi::Object)]
+pub struct LinkRelay {
+    client: atlas_sync::link::LinkClient,
+}
+
+fn link_failed(f: &atlas_core::Failure) -> StoreError {
+    StoreError::Failed { why: f.words() }
+}
+
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)] // UniFFI hands over owned values
+impl LinkRelay {
+    /// A client for `code` on device `me`, talking to the relay at `base_url`.
+    #[uniffi::constructor]
+    pub fn new(base_url: String, api_key: String, code: String, me: String) -> Arc<Self> {
+        let cloud = Arc::new(atlas_sync::cloud::HttpCloud::with_idle(
+            &base_url,
+            &api_key,
+            atlas_sync::cloud::HttpCloud::LINK_IDLE,
+        ));
+        Arc::new(LinkRelay { client: atlas_sync::link::LinkClient::new(cloud, &Secret::from(code), &me) })
+    }
+
+    /// Says this device is here (`info_json`: name, platform, caps…) and learns who else is.
+    pub fn beat(&self, info_json: String) -> Result<Vec<LinkPeer>, StoreError> {
+        let Ok(Value::Object(info)) = serde_json::from_str::<Value>(&info_json) else {
+            return Err(StoreError::Failed { why: "the device note isn't a JSON object".to_owned() });
+        };
+        let peers = self.client.beat(info).map_err(|e| link_failed(&e))?;
+        Ok(peers
+            .into_iter()
+            .map(|p| LinkPeer {
+                device: p.device,
+                name: p.name,
+                platform: p.platform,
+                ago_ms: p.ago_ms,
+                info_json: p.info.to_string(),
+            })
+            .collect())
+    }
+
+    /// Messages for this device since the last pull (decrypted, accepted, never twice), as JSON texts.
+    pub fn pull(&self, wait_ms: i64) -> Result<Vec<String>, StoreError> {
+        Ok(self.client.pull(wait_ms).map_err(|e| link_failed(&e))?.into_iter().map(|m| m.to_string()).collect())
+    }
+
+    /// Sends one message of kind `k` to `to` with `fields_json`; returns the message as sent (JSON text).
+    pub fn send(&self, to: String, k: String, fields_json: String) -> Result<String, StoreError> {
+        let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(&fields_json) else {
+            return Err(StoreError::Failed { why: "the message fields aren't a JSON object".to_owned() });
+        };
+        Ok(self.client.send(&to, &k, fields).map_err(|e| link_failed(&e))?.to_string())
+    }
+
+    /// Puts this device's newest screen frame.
+    pub fn frame_put(&self, seq: i64, frame_json: String) -> Result<(), StoreError> {
+        let frame = serde_json::from_str::<Value>(&frame_json)
+            .map_err(|_| StoreError::Failed { why: "the frame isn't JSON".to_owned() })?;
+        self.client.frame_put(seq, &frame).map_err(|e| link_failed(&e))
+    }
+
+    /// The newest frame of `device` after `after`, waiting up to `wait_ms`.
+    pub fn frame_get(&self, device: String, after: i64, wait_ms: i64) -> Result<Option<LinkFrame>, StoreError> {
+        Ok(self
+            .client
+            .frame_get(&device, after, wait_ms)
+            .map_err(|e| link_failed(&e))?
+            .map(|(seq, v)| LinkFrame { seq, json: v.to_string() }))
+    }
+}
