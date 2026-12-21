@@ -7,6 +7,7 @@
 import { Theme, Hud, Motion } from "theme.slint";
 import { HudCore } from "orb.slint";
 import { HudCard, TermLine } from "types.slint";
+import { TerminalBody } from "@generated/screens.slint";
 
 // .hud-btn: a squared, hairline button in the HUD's mono type. `lit` while its panel is open; `alert` for what
 // needs you (ALLOW); `muted` while Atlas is silenced.
@@ -207,9 +208,9 @@ component Meter inherits HorizontalLayout {
     }
 }
 
-// .hud-term: the terminal. Same conversation as your voice, this window and your phone; /help for commands.
+// .hud-term: the terminal pane. Same conversation as your voice, this window and your phone; /help for commands.
+// The pane (head, FULL/HALF, CLOSE, the input line) is the shell's; its lines are drawn by TerminalBody.
 export component Terminal inherits Rectangle {
-    in property <[TermLine]> lines;
     in-out property <bool> full: false;
     in-out property <string> input;
     callback submit(string);
@@ -272,34 +273,9 @@ export component Terminal inherits Rectangle {
                 background: Hud.line-soft;
             }
         }
-        out := Flickable {
+        // what the terminal shows is the terminal screen's (ui/screens/terminal.slint, or the shell's placeholder)
+        TerminalBody {
             vertical-stretch: 1;
-            content-height: log.preferred-height + 24px;
-            // follow the newest line: keep the view scrolled to the bottom as lines arrive
-            content-y: min(0px, self.height - self.content-height);
-            log := VerticalLayout {
-                x: 24px;
-                y: 12px;
-                width: out.width - 48px;
-                spacing: 6px;
-                for l in root.lines: HorizontalLayout {
-                    spacing: 8px;
-                    if l.kind == "you" || l.kind == "atlas": Text {
-                        text: l.kind == "you" ? "you ▸" : "atlas ▸";
-                        font-family: Theme.mono;
-                        font-size: 13px;
-                        color: l.kind == "you" ? Hud.alert : Hud.ice;
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: l.text;
-                        font-family: Theme.mono;
-                        font-size: 13px;
-                        wrap: word-wrap;
-                        color: l.kind == "step" ? Hud.dim : l.kind == "sys" ? #A9C4E0 : l.kind == "err" ? Hud.bad : l.kind == "cmd" ? Hud.violet : l.kind == "you" ? Hud.fg : #CFE0F5;
-                    }
-                }
-            }
         }
         Rectangle {
             height: 1px;
@@ -351,7 +327,6 @@ export component HudScreen inherits Rectangle {
     in property <bool> listening;
     in property <bool> muted;
     in property <[HudCard]> cards;
-    in property <[TermLine]> term-lines;
     in property <bool> term-open;
     in-out property <bool> term-full;
     in-out property <string> term-input;
@@ -612,7 +587,6 @@ export component HudScreen inherits Rectangle {
     if root.term-open: term := Terminal {
         y: root.term-full ? 64px : root.height - 46px - root.height * 0.46;
         height: root.term-full ? root.height - 64px - 46px : root.height * 0.46;
-        lines: root.term-lines;
         full <=> root.term-full;
         input <=> root.term-input;
         submit(t) => { root.term-submit(t); }

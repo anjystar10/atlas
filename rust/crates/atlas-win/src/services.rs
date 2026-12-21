@@ -23,6 +23,8 @@ use std::sync::{Arc, OnceLock};
 /// Something changed; the UI re-reads what it names. Sent from any thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    /// Everything may have changed: re-read it all (sent once at start, and when the window is shown again).
+    All,
     /// The conversation changed (a message, a streamed piece of a reply, a step).
     Chat,
     /// Atlas started or stopped thinking.

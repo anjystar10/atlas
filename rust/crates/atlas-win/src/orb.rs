@@ -284,7 +284,7 @@ pub fn render(size: u32, inputs: &OrbInputs, threads: usize) -> OrbFrame {
     std::thread::scope(|scope| {
         for (chunk_index, chunk) in rgba.chunks_mut(rows_per * row_bytes).enumerate() {
             let first_row = chunk_index * rows_per;
-            let work = move || {
+            let mut work = move || {
                 for (r, row) in chunk.chunks_mut(row_bytes).enumerate() {
                     let y = first_row + r;
                     // gl_FragCoord has y going up from the bottom row
