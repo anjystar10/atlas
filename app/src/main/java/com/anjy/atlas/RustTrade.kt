@@ -37,6 +37,8 @@ object RustTrade {
         var clock = JSONObject()
         var tag = ""
         var ticket: JSONObject? = null
+        /** Asks each connection the run used for its secrets, only to mask them (see [mask]). */
+        val secrets = mutableListOf<() -> List<String>>()
     }
     private val current = ThreadLocal<Session?>()
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "atlas-trade-shadow").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
@@ -76,12 +78,12 @@ object RustTrade {
 
     /** The run uses an account's broker connection: later requests belong to it. [cache] (what it had cached) is only asked for, inside
      *  the guard, when a run is being recorded and this account is new to it: it copies the whole cache. */
-    fun leg(account: JSONObject, keys: Boolean, cache: () -> JSONObject) = quietly {
+    fun leg(account: JSONObject, keys: Boolean, secrets: () -> List<String> = { emptyList() }, cache: () -> JSONObject) = quietly {
         val s = current.get() ?: return@quietly
         val id = account.optString("id")
         for (i in 0 until s.legs.length()) { val l = s.legs.getJSONObject(i); if (l.optString("account") == id) { s.leg = l; return@quietly } }
         val l = JSONObject().put("account", id).put("keys", keys).put("cache", JSONObject(cache().toString())).put("exchanges", JSONArray())
-        s.legs.put(l); s.leg = l
+        s.legs.put(l); s.leg = l; s.secrets.add(secrets)
     }
 
     /** One request and what came back ([io]: the exception's class when nothing did). Called after the reply. */
@@ -130,21 +132,35 @@ object RustTrade {
             .put("coveredByLimits", v.coveredByLimits).put("estUsd", v.estUsd.takeIf { it.isFinite() } ?: JSONObject.NULL)
             .put("worstCaseUsd", v.worstCaseUsd?.takeIf { it.isFinite() } ?: JSONObject.NULL).put("summary", v.summary)) }
 
-    /** The run ended with [res] ([hadTicket]: it came with an approval id). Hands the record to the core, off this thread. */
+    /** The run ended with [res] ([hadTicket]: it came with an approval id). Everything after this is off the run's thread. */
     fun end(res: Trading.Res, hadTicket: Boolean) {
         val s = current.get() ?: return
         current.set(null)
-        val record = try {
-            JSONObject().put("v", 1).put("tool", s.tool).put("args", s.args).put("prepare", s.prepare).put("pre", s.pre).put("clock", s.clock)
-                .put("tag", s.tag).put("legs", s.legs).put("ticket", if (hadTicket) s.ticket ?: JSONObject().put("found", false) else JSONObject.NULL)
-                .put("kotlin", JSONObject().put("notes", s.notes).put("res", JSONObject().put("out", res.out ?: JSONObject.NULL)
-                    .put("need", res.need ?: JSONObject.NULL).put("ticket", res.ticket != null).put("title", res.title).put("button", res.button)))
-                .toString()
-        } catch (_: Throwable) { recorderFailures.incrementAndGet(); return }
-        try { worker.execute { compare(s.ctx, record) } } catch (_: Throwable) { recorderFailures.incrementAndGet() }
+        try { worker.execute { quietly { compare(s.ctx, record(s, res, hadTicket)) } } } catch (_: Throwable) { recorderFailures.incrementAndGet() }
     }
 
-    private fun compare(ctx: Context, record: String) = quietly {
+    private fun record(s: Session, res: Trading.Res, hadTicket: Boolean): String {
+        val r = JSONObject().put("v", 1).put("tool", s.tool).put("args", s.args).put("prepare", s.prepare).put("pre", s.pre).put("clock", s.clock)
+            .put("tag", s.tag).put("legs", s.legs).put("ticket", if (hadTicket) s.ticket ?: JSONObject().put("found", false) else JSONObject.NULL)
+            .put("kotlin", JSONObject().put("notes", s.notes).put("res", JSONObject().put("out", res.out ?: JSONObject.NULL)
+                .put("need", res.need ?: JSONObject.NULL).put("ticket", res.ticket != null).put("title", res.title).put("button", res.button)))
+        // no request header is ever recorded, but an exchange could echo a key in an error: masked everywhere alike, so
+        // both sides still read the same words. (If this fails there is no record: never an unmasked one.)
+        val hide = s.secrets.flatMap { it() }.filter { it.length >= 8 }.distinct().sortedByDescending { it.length }
+        return (mask(r, hide) as JSONObject).toString()
+    }
+    private fun mask(v: Any?, hide: List<String>): Any? = when (v) {
+        is String -> hide.fold(v) { t, k -> t.replace(k, "[secret]").replace(k.replace("/", "\\/"), "[secret]") }
+        is JSONObject -> JSONObject().also { o -> v.keys().forEach { k -> o.put(k, mask(v.opt(k), hide)) } }
+        is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(mask(v.opt(i), hide)) }
+        else -> v
+    }
+
+    /** Tests only: sees each record exactly as the core gets it. */
+    @Volatile internal var tap: ((String) -> Unit)? = null
+
+    private fun compare(ctx: Context, record: String) {
+        tap?.invoke(record)
         val report = if (RustCore.enabled) try { JSONObject(com.anjy.atlas.rust.tradeShadow(record)) } catch (t: Throwable) { RustCore.fellBack("trade.shadow", t); null } else null
         val dir = File(File(ctx.filesDir, "bot"), "Trading").apply { mkdirs() }
         val f = File(dir, "trading-shadow.json")

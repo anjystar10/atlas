@@ -248,12 +248,15 @@ object Trading {
         fun remoteAccounts(): JSONArray = JSONArray()
         /** What this connection has cached (for the shadow's record: the core starts from the same). */
         fun shadowCache(): JSONObject = JSONObject()
+        /** This connection's own secrets, for the shadow's recorder to mask should the exchange ever echo one back. */
+        fun shadowSecrets(): List<String> = emptyList()
     }
 
     /** Bybit V5, spot only (no margin): bybit-exchange.github.io/docs/v5 . PAPER = Demo Trading. */
     internal class Bybit(val key: String, val secret: String, val base: String) : Broker {
         private var offset = 0L
         private val insts = ConcurrentHashMap<String, JSONObject>()
+        override fun shadowSecrets() = listOf(key, secret)
         override fun shadowCache(): JSONObject = JSONObject().put("insts", JSONObject(JSONObject(insts.toMap()).toString()))
         private fun call(method: String, path: String, params: Map<String, Any?>, signed: Boolean, retried: Boolean = false): JSONObject {
             val ts = (System.currentTimeMillis() + offset).toString(); val recv = "5000"
@@ -329,6 +332,7 @@ object Trading {
     internal class ProjectX(val userName: String, val apiKey: String, val base: String, val accountId: Long?) : Broker {
         private var token: String? = null; private var tokenAt = 0L
         private val contracts = ConcurrentHashMap<String, JSONObject>()
+        override fun shadowSecrets() = listOfNotNull(apiKey, token)
         override fun shadowCache(): JSONObject = JSONObject().put("contracts", JSONObject(JSONObject(contracts.toMap()).toString()))
         private val TYPE = mapOf("limit" to 1, "market" to 2, "stop" to 4)
         private fun login() {
@@ -433,7 +437,7 @@ object Trading {
                 make(a, s)
             }
         } catch (e: TradeError) { RustTrade.leg(a, keys = false) { JSONObject() }; throw e }
-        RustTrade.leg(a, keys = true) { b.shadowCache() }
+        RustTrade.leg(a, keys = true, secrets = { b.shadowSecrets() }) { b.shadowCache() }
         return b
     }
     private fun make(a: JSONObject, s: JSONObject): Broker = if (a.optString("broker") == "projectx")
