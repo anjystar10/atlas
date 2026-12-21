@@ -807,7 +807,7 @@ Reviewer 3 owns this section and R10's (since 2026-12-21). Review range: the bra
 (merges of p2/p3 work are reviewed under p2/p3). Oracle: `atlas-rules` (`autonomy`, `approvals`, `bots`, `consent`,
 `triggers`), the phone's `Bots.kt` / `Crew.kt` / `BotExtras.kt` / `LinkTasks.kt` and the PC's `crew.js` / `botx.js`.
 
-_Branch not pushed yet._ The bar I'll hold it to, from the oracle (so the builder knows before the first push):
+Pass 1 (2026-12-21): `32baeed` / `751bcf1` are the phase-4 base (merges of `main`, p2 `4ca38ad`, p3 `d587248`); the conflict resolutions are unions in `Cargo.lock`, `atlas-ffi/Cargo.toml` and `atlas-ffi/src/lib.rs`, nothing else. No own code yet. The bar I'll hold it to, from the oracle:
 
 - **Only the user approves.** An approval resolves only from the user's tap, their own words (`consent`), or the
   paired device's `task_decide` (the user's tap there). Nothing a bot reads (page, email, notification, tool output,
@@ -834,7 +834,7 @@ Review range: `origin/rewrite-p7-int ^origin/rewrite-p7` (the shell itself is re
 `atlas-win/src/platform/` (seeded by p7 at `d891b48`: `hotkey.rs`, `system.rs`) owned by R10 from here on. Oracle:
 `desktop/main.js` (tray, hotkey, notifications, single instance, autostart), `desktop/selfhost.js` (updater).
 
-_No own commits yet (the branch is at p7's `d891b48`)._ The bar:
+The bar (written before the first push):
 
 - **The updater installs nothing unverified.** A known weakness of the oracle not to copy: `selfhost.js`
   `download()` checks the SHA-256 only `if (sha256 && …)`, and `updates::parse_latest` turns a missing or malformed
@@ -848,3 +848,129 @@ _No own commits yet (the branch is at p7's `d891b48`)._ The bar:
 - **Background first:** nothing but the user's hotkey, tray click, toast click, second launch or an alarm brings the
   window forward (no `SetForegroundWindow` for bot events); `--hidden` start shows nothing.
 - **0 % CPU hidden:** no timers or polling threads in tray, hotkey, toast or UIA code while idle.
+
+### R10 passes
+
+| When (UTC) | head | own commits read | local result |
+|---|---|---|---|
+| 2026-12-21 pass 1 | `b6f2f7f` | `070c6b2` (WIP checkpoint; `b6f2f7f` merges p7) | `src/platform/` built on its own (scratch crate outside the repo, Linux): 29 unit tests pass; the ignored instance test passes with a private `XDG_RUNTIME_DIR`; 2 warnings (R10-R7) |
+
+Pass 1 verdict: the updater is the strongest part. Signature over a domain-separated description, a required
+SHA-256, a size cap, a re-hash through a no-write share handle before `Update.exe`, no install without the tap,
+and none of Velopack's start-up auto-apply. The oracle's `if (sha256 && …)` hole is closed and tested. The instance
+pipe and the toasts carry nothing that approves. Screen control is where the safety rules break (R10-R1, R10-R2).
+Not checked yet, because they need Windows: the `Update.exe apply` arguments, toast clicks, UIA, `SendInput` and the
+pipe's foreground handling (R10-R5).
+
+### R10-R1 (high): Atlas's bots can drive Atlas's own window, so they can type "yes" into its chat or press its Approve buttons
+
+- `070c6b2`, `src/platform/screen.rs`: `read` takes `GetForegroundWindow()` as it is (`:476-493`), and every action
+  works on whatever is in front or under the point: `press` (`:579-593`, UIA Invoke), `set_text` (`:595-602`),
+  `Focus` (`:432-436`), `click` (`:651-664`), `type_text` (`:673-694`), `keys` (`:720-755`), X11 `act`
+  (`:829-858`). Nothing checks whether the target is Atlas Native itself, its HUD/orb window, or the Electron Atlas
+  running side by side.
+- Path (ROADMAP §2 rule 1): a bot reads a page or email carrying instructions → it brings Atlas forward with
+  `Keys("ctrl+shift+space")`. Synthetic input fires Atlas's own global hotkey: `hotkey.rs`'s new test does exactly this
+  through XTEST, and `RegisterHotKey` also fires on `SendInput`. Then `Type("yes, approve it\n")` lands in Atlas's chat
+  box as "the user's own latest message". On the PC that message is what `consent()` reads before `approve` or
+  `set_level` (oracle `desktop/renderer/aware.js:304`, `:323`, `:337`), so a pending purchase, delete or new-person
+  message gets approved, or the level goes to Autopilot. The same works without the chat through UIA `Press` on
+  Approve, "Approve all", the autonomy level or Link's "Let … Control This PC" (reviewer 2's R8-R2 is the screen
+  side of this), or a `Click` on their coordinates.
+- The phone forbids this: `Bots.kt:600-604` (`BotRules.ownScreenRefusal`: "only the user answers Atlas: never Atlas's
+  own screens"; `approvalControl` makes an approve-looking tap ask). The Electron app has the same hole through
+  `pc.js` (`type_text`/`click` at any window), so copying the oracle isn't enough here. The module's doc says the core
+  decides, but only this layer can tell that the window in front, or the point clicked, belongs to Atlas. The core
+  sees "type some text", which isn't a high-tier kind.
+- Fix: refuse in `Screen::act` and `Screen::read` when the target is an Atlas window. Windows: the pid of
+  `GetForegroundWindow()` (type, keys, scroll), of `GetAncestor(WindowFromPoint(x, y), GA_ROOT)` (click), or the
+  element's `CurrentProcessId` (press, set text, focus) equals this process. Also refuse an exe named like the
+  Electron Atlas (or match its AUMID `com.anjy.atlas.desktop`). X11: `_NET_WM_PID` of the focused window and of the
+  window under the point. Also refuse a `Keys` combo equal to Atlas's own hotkey. Return a refusal the bot reads
+  ("that's Atlas's own window; only the user answers Atlas"), as the phone does. Tests: with a window of this
+  process in front, every `Action` is refused; `Keys("ctrl+shift+space")` is refused; the Notepad test still passes.
+- Status: open.
+
+### R10-R2 (medium): a control number is checked against the last reading, not against what you approved
+
+- `070c6b2`, `screen.rs:565-577` (`current`) with `:490` (`read` replaces the one shared `s.last`) and `:109-113`
+  (`Action::Press(u32)`, `SetText(u32, _)`, `Focus(u32)` carry no expected name).
+- Path: bot A reads Notepad and asks your OK for `Press(5)` = "Save". Before the approved action runs, another
+  screen user reads another window, and `s.last` now has its control 5 = "Delete". That user can be a helper agent,
+  another bot, or the report checker (`Bots.kt` lets the checker re-read). `current()` compares control 5 with the
+  *new* reading, so the check passes and "Delete" is pressed. The phone compares the label *now* with the label you
+  approved (`Bots.kt` `takeDecisions`: `labelOf(element) != a.elementLabel` → "the screen changed … NOT done").
+- Fix: the actions on a numbered control carry what was shown, e.g. `Press { id, name, role }` or a reading id plus
+  the control; the platform compares the live control with *that*. Keep readings per caller (keyed by job) rather
+  than one `last` for the whole process. Test: read A, read B, `Press` with A's (id, name) is refused.
+- Status: open.
+
+### R10-R3 (medium): the updater's downloads have no body timeout, so a stalled server hangs update checks forever
+
+- `070c6b2`, `update.rs:105-122` (`Web::default`: only `timeout_connect` 20 s and `timeout_recv_response` 60 s,
+  which covers the wait for the *headers*); ureq 3's `timeout_recv_body` and `timeout_global` stay `None`.
+- Reproduction (scratch test, outside the repo, built with `ATLAS_UPDATE_TEST_BASE` so `Web` accepts a local http
+  server): the server answers `200`, `Content-Length: 1000` and 11 bytes, then keeps the socket open and silent.
+  `Web::get_to` is still blocked after 90 s. The same stall during `check()` (the 64 KB description) or `download()`
+  ties up the worker for good. The shell's 12-hour re-check then waits behind it, so this copy never updates until
+  restarted.
+- 0.12: the check has a 20 s limit (`selfwire.js:103`, `host.fetch(LATEST_URL, { timeout: 20000 })`).
+- Fix: `timeout_global(20 s)` for the description and signature, and for the package an idle limit per read (wrap
+  the body reader: no bytes for 60 s → "the download stalled"). Don't use a total limit: a slow link must still
+  finish 30 MB.
+- Status: open.
+
+### R10-R4 (low): the signed description doesn't say which OS or channel it is for
+
+- `070c6b2`, `verify.rs:75-82`, `:114-155`: what's signed is `DOMAIN` + the JSON, and the JSON names neither the OS
+  nor the channel, so a correctly signed `latest-native-linux.json` verifies when served as
+  `latest-native-win.json`. The same goes for any description ever signed with that key, for example by a test
+  job's run, as long as its version is newer. The Windows copy would then hand an AppImage to `Update.exe apply`.
+  Velopack should refuse it, but that's luck, not a check. Exploiting this needs control of the release assets
+  (or TLS), so it's low.
+- Fix: put `"os": "win" | "linux"` and `"channel": "desktop"` in the signed JSON and refuse a mismatch after
+  verifying; make the e2e job sign with an ephemeral key only (as `p7-int.md` plans).
+- Status: open.
+
+### R10-R5 (low): a second start may only flash the taskbar on Windows
+
+- `070c6b2`, `instance.rs:79-87`: the second copy writes `show` but never lets the first one take the foreground.
+  Windows' foreground lock lets only the process with the user's last input (the second copy, just started from the
+  Start menu) bring a window forward. The first copy's `show_window` will then flash its taskbar button instead.
+  Electron's single-instance (Chromium's process finder) calls `AllowSetForegroundWindow(pid)` before it notifies the
+  running copy, which is why "a second launch focuses the first" works today (ARCHITECTURE §4.5).
+- Fix: on Windows, after `connect()`, `GetNamedPipeServerProcessId` → `AllowSetForegroundWindow(pid)`, then write
+  `show`. Check it in the Windows CI job: launch twice and assert the first window is foreground.
+- Status: open (needs Windows to confirm).
+
+### R10-R6 (low): the Windows pipe can be held or squatted, so a second start does nothing or Atlas won't start
+
+- `070c6b2`, `instance.rs:158-181`: one pipe instance (`nMaxInstances` 1), and `read_to_end` without a timeout
+  (Linux sets 2 s at `:245`). A local process that connects and stays silent holds the only instance forever.
+  Every later start then gets `ERROR_PIPE_BUSY` and its `show` is dropped silently. Separately, `:144-149` treats
+  `ACCESS_DENIED` as "another Atlas is running", so a pipe of that (predictable) name created first by any other
+  process makes Atlas exit at start, saying nothing.
+- Fix: a read timeout on the server side (overlapped read with a 2 s wait, or `CancelSynchronousIo` from a timer).
+  Before believing "already running", check that the pipe's server is ours: `GetNamedPipeServerProcessId` → the
+  process's user SID equals this one's. If it doesn't match, run as `Unchecked` and say so.
+- Status: open.
+
+### R10-R7 (low, WIP): CI doesn't run what the code says CI runs, and the platform code has warnings its own lint fails on
+
+- `070c6b2`, `.github/workflows/atlas-win-int.yml`: `cargo test -p atlas-win --lib --locked platform::` runs no
+  `#[ignore = "… CI runs it"]` test (instance, notification, autostart round trip, X11 hotkey through XTEST, the
+  Notepad UIA test). On Linux, `update.rs:111` (`rustls::crypto::ring::default_provider` is deprecated in rustls
+  0.23.49) and `update.rs:37` (unused `Read`) are warnings in `src/platform/`, which `lint_platform.py` counts as
+  failures.
+- Fix: `-- --include-ignored` under Xvfb + `dbus-run-session` (Linux) and on the Windows runner, as "Not done / Next"
+  item 2 plans; `rustls::crypto::ring::default_provider` → the non-deprecated constructor; drop the import.
+- Status: open (WIP).
+
+### R10-R8 (low): an X11 error mid-action leaves a key held or the keyboard map changed
+
+- `070c6b2`, `screen.rs` X11 `tap` (`:940-966`): after `change_keyboard_mapping` lends a spare keycode, an error from
+  `fake(...)?` returns before the map is put back, so that keycode stays bound to the character until log-out.
+  `combo_keys` (`:968-990`) returns through `?` before releasing the modifiers it pressed, which leaves Ctrl or Alt
+  held for every app.
+- Fix: restore and release in a guard (or collect the error, always release, then return it).
+- Status: open.
