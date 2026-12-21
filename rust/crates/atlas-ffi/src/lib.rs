@@ -24,6 +24,8 @@ mod p2;
 pub use p2::*;
 mod p3;
 pub use p3::*;
+mod p4;
+pub use p4::*;
 
 /// What the user's own message says about a pending approval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]

@@ -22,12 +22,17 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]
+atlas-agents.workspace = true
 atlas-brain.workspace = true
 atlas-core.workspace = true
 atlas-rules.workspace = true
 atlas-sync.workspace = true
 serde_json.workspace = true
 uniffi.workspace = true
+# phase 4: UniFFI implements Kotlin's async callback methods (the bots runtime's BotHost) with it
+async-trait = "0.1"
+# phase 4: the bots runtime's event forwarding runs on the one runtime
+tokio.workspace = true
 
 [lints]
 workspace = true

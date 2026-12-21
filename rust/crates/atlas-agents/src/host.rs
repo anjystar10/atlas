@@ -393,7 +393,8 @@ impl DirDisk {
 
 impl Disk for DirDisk {
     fn read(&self, name: &str) -> Option<String> {
-        std::fs::read_to_string(self.dir.join(name)).ok()
+        // damaged text is still read (and then kept aside by the caller), not taken for a missing file
+        std::fs::read(self.dir.join(name)).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
     }
 
     fn write(&self, name: &str, text: &str) -> Result<(), String> {

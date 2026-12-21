@@ -499,8 +499,9 @@ async fn one_call(
             };
             if busy == 0 {
                 {
+                    let bots = me.host.bots();
                     let mut st = me.lock();
-                    me.take_helper_reports_locked(&mut st, id);
+                    Inner::take_helper_reports(&mut st, id, &bots);
                 }
                 // the reports are in the notes, which the model sees in a fresh round's brief
                 if !j.children.is_empty() || !phone {

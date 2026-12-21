@@ -10,6 +10,8 @@
 //! held across a wait: a worker locks, reads or changes its mission, unlocks, then waits for the model or a tool. That
 //! keeps the originals' guarantee (no change is ever half-made) while missions run on several threads.
 //!
+//! **No call into the app happens under the lock** (it may answer from its main thread, which may be waiting for us).
+//!
 //! **Nothing polls.** A worker waits on its model call or its tool; a mission waiting to retry has one timer set for
 //! the earliest real deadline ([`Engine::pump`]); an idle engine has no task at all.
 //!
@@ -105,6 +107,8 @@ pub(crate) struct State {
     workers: HashMap<String, Worker>,
     next_token: u64,
     loaded: bool,
+    /// Missions [`Engine::load`] found half-way through an action: the user is told once.
+    recovered: Vec<Job>,
     save_seq: u64,
     /// When the pump's timer is set for (ms), for the screens and tests.
     timer_at: Option<i64>,
@@ -165,6 +169,7 @@ impl Engine {
                     workers: HashMap::new(),
                     next_token: 0,
                     loaded: false,
+                    recovered: Vec::new(),
                     save_seq: 0,
                     timer_at: None,
                 }),
@@ -182,8 +187,9 @@ impl Engine {
         self.inner.bus.subscribe()
     }
 
-    /// Loads the journal once and picks up where things were left (see the module docs, "Crashes").
-    pub async fn init(&self) {
+    /// Reads the journal (once) and puts interrupted missions where they belong; starts nothing. Nothing is ever
+    /// written before this, so a mission sent too early can't replace a journal nobody has read yet.
+    pub fn load(&self) {
         let i = &self.inner;
         if i.lock().loaded {
             return;
@@ -209,7 +215,14 @@ impl Engine {
                     jobs.push(j);
                 }
             }
-            Some(_) => tracing::warn!("bots: the journal is unreadable; starting with an empty one"),
+            Some(_) => {
+                // kept aside, never overwritten: the next save would otherwise replace the only copy
+                let aside = format!("bots.unreadable-{}.json", i.now());
+                tracing::warn!("bots: the journal is unreadable; kept as {aside}, starting with an empty one");
+                if let Err(e) = i.disk.write(&aside, text.as_deref().unwrap_or_default()) {
+                    tracing::warn!("bots: couldn't keep it: {e}");
+                }
+            }
             None => {}
         }
         let now = i.now();
@@ -232,9 +245,19 @@ impl Engine {
             if st.loaded {
                 return;
             }
+            // missions sent before the journal was read stay, after the saved ones
+            jobs.append(&mut st.jobs);
             st.jobs = jobs;
+            st.recovered = alerts;
             st.loaded = true;
         }
+    }
+
+    /// Loads the journal and picks up where things were left (see the module docs, "Crashes").
+    pub async fn init(&self) {
+        let i = &self.inner;
+        self.load();
+        let alerts = std::mem::take(&mut i.lock().recovered);
         for j in alerts {
             let doing = j.pending.clone().unwrap_or_default();
             let (title, body) = match i.cfg.device {
@@ -729,22 +752,26 @@ impl Inner {
         }
     }
 
-    fn prepare_save(&self) -> (u64, String) {
+    /// `None` before the journal was read: there's nothing to save yet, and saving would lose what's on disk.
+    fn prepare_save(&self) -> Option<(u64, String)> {
         let mut st = self.lock();
+        if !st.loaded {
+            return None;
+        }
         st.save_seq += 1;
-        (st.save_seq, Self::snapshot(&mut st))
+        Some((st.save_seq, Self::snapshot(&mut st)))
     }
 
     /// Saves in the background.
     pub(crate) fn persist(self: &Arc<Self>) {
-        let (seq, text) = self.prepare_save();
+        let Some((seq, text)) = self.prepare_save() else { return };
         let me = self.clone();
         self.rt.spawn_blocking(move || me.write(seq, &text));
     }
 
     /// Saves and waits until it's on disk (before an action runs, so a crash can't lose the "doing it now" mark).
     pub(crate) async fn persist_now(self: &Arc<Self>) {
-        let (seq, text) = self.prepare_save();
+        let Some((seq, text)) = self.prepare_save() else { return };
         let me = self.clone();
         if self.rt.spawn_blocking(move || me.write(seq, &text)).await.is_err() {
             tracing::warn!("bots: a save was interrupted");
@@ -1104,6 +1131,11 @@ impl Inner {
 
     /// A mission waiting on helpers carries on once they've all finished (their reports go into its notes).
     fn wake_parents(&self, now: i64) -> bool {
+        if !self.lock().jobs.iter().any(|j| j.state == WAITING_HELPERS) {
+            return false;
+        }
+        // asked before locking: the app may answer from its main thread, which may itself be waiting for this lock
+        let bots = self.host.bots();
         let mut st = self.lock();
         let ready: Vec<String> = st
             .jobs
@@ -1113,7 +1145,7 @@ impl Inner {
             .map(|p| p.id.clone())
             .collect();
         for id in &ready {
-            self.take_helper_reports_locked(&mut st, id);
+            Self::take_helper_reports(&mut st, id, &bots);
             if let Some(p) = st.jobs.iter_mut().find(|p| &p.id == id) {
                 p.move_to(QUEUED, now);
             }
@@ -1122,22 +1154,22 @@ impl Inner {
     }
 
     /// The finished helpers' reports go into the parent's notes (once each), and their steps count against it.
-    pub(crate) fn take_helper_reports_locked(&self, st: &mut State, parent_id: &str) {
+    pub(crate) fn take_helper_reports(st: &mut State, parent_id: &str, bots: &[Value]) {
         let Some(p) = st.jobs.iter().find(|p| p.id == parent_id) else { return };
         let kids: Vec<String> = p.children.clone();
-        let bots = self.host.bots();
-        let name_of = |id: &str| bots.iter().find(|b| text::field(b, "id") == id).map(|b| text::field(b, "name"));
         let mut lines = Vec::new();
         for k in st.jobs.iter_mut().filter(|k| kids.contains(&k.id) && k.is_final() && !k.reported) {
             k.reported = true;
             let who = match (&k.role, &k.specialist) {
                 (Some(r), _) => format!("The {r} agent"),
-                (None, Some(s)) => {
-                    name_of(s).filter(|n| !n.is_empty() || !self.phone()).unwrap_or_else(|| "A helper".into())
-                }
+                (None, Some(s)) => bots
+                    .iter()
+                    .find(|b| text::field(b, "id") == *s)
+                    .map(|b| text::field(b, "name"))
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| "A helper".into()),
                 _ => "A helper".into(),
             };
-            let who = if who.is_empty() { "A helper".to_owned() } else { who };
             let body = if k.state == states::COMPLETED {
                 take(k.report.as_deref().unwrap_or(""), 4000).to_owned()
             } else {

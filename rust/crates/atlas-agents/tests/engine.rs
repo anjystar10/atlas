@@ -807,3 +807,25 @@ fn the_pc_refuses_atlas_own_window_when_its_app_reports_it() {
         "no package configured: no false refusals"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_is_written_before_the_journal_is_read_and_a_damaged_one_is_kept() {
+    let old = Job::new("old", "Saved earlier", "", 1, "", true);
+    let journal = serde_json::Value::Array(vec![old.to_value()]).to_string();
+    let f = Fake::new(Device::Pc, |_| turn(vec![call("finish", json!({"report": "ok"}))]));
+    let w = world(f, Arc::new(MemDisk::with("bots.json", &journal)), false);
+    let early = w.engine.deploy("Sent too early", "", opts());
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    assert_eq!(w.disk.read("bots.json").as_deref(), Some(journal.as_str()), "not replaced by the early mission");
+    w.engine.init().await;
+    settle(&w).await;
+    assert_eq!(w.engine.job("old").unwrap().state, "completed");
+    assert_eq!(w.engine.job(&early.id).unwrap().state, "completed");
+
+    let f = Fake::new(Device::Pc, |_| turn(vec![]));
+    let w = world(f, Arc::new(MemDisk::with("bots.json", "[{broken")), false);
+    let at = w.clock.0.load(Ordering::SeqCst);
+    w.engine.init().await;
+    let kept = (at..at + 100).find_map(|t| w.disk.read(&format!("bots.unreadable-{t}.json")));
+    assert_eq!(kept.as_deref(), Some("[{broken"));
+}

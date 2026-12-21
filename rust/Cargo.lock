@@ -160,11 +160,14 @@ version = "0.0.1"
 name = "atlas-ffi"
 version = "0.0.1"
 dependencies = [
+ "async-trait",
+ "atlas-agents",
  "atlas-brain",
  "atlas-core",
  "atlas-rules",
  "atlas-sync",
  "serde_json",
+ "tokio",
  "uniffi",
 ]
 
