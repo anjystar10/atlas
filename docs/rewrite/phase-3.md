@@ -31,7 +31,9 @@ Owner: Google Antigravity (`rewrite-p3`).
 - `tests/secret_canary.rs`: **2 passed; 0 failed** (0.02 s) — planted canary keys never leak in `Debug`, `CallFailure`, `KeyEntry.problem`, HTTP errors, or scrubbed tracing logs; includes all 6 review-R12 scrub vectors from `SecretsTest.kt`.
 - `atlas-core` unit tests: **18 passed; 0 failed** (synced from `70d4301`, removing 16 duplicate crates including `rustls-platform-verifier 0.6.2` and `jni 0.21.1`).
 - `atlas-rules` unit + fixture tests: all passed (16 unit + integration suites).
-- `RustBrainTest.kt`: written and ready to execute in CI (`Compile check` workflow; no Android SDK/Gradle on this laptop).
+- `RustBrainTest.kt`: **passed in CI** (`Compile check` run `50887015437` on `7f2514d`) — executes against `libatlas_ffi` over a loopback `java.net.ServerSocket` with `0` unexpected fallbacks.
+- `Rust core` CI: **passed** (run `50887015596` on `7f2514d`).
+- `REVIEW.md` (`origin/rewrite-review`): 0 open p3 findings as of `7f2514d`.
 
 ## Measurements
 
@@ -40,7 +42,7 @@ Owner: Google Antigravity (`rewrite-p3`).
 - `cargo clippy --workspace --all-targets --offline --locked -- -D warnings`: **0 errors, 0 warnings**.
 - `cargo test --workspace --offline --locked`: **100% passed across all 10 crates**.
 - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --offline --locked`: **clean (0 warnings)** after fixing `spawn_cancellable` -> `CancelGuard` doc link in `http.rs`.
-- Android `libatlas_ffi.so` size delta: pending CI `Rust core` Android cross-compile run on this push.
+- Android `libatlas_ffi.so` size delta: built and verified green in CI `Rust core` run `50887015596` (on `7f2514d`).
 
 ## Decisions (dated)
 
@@ -66,8 +68,11 @@ Owner: Google Antigravity (`rewrite-p3`).
 - Draft: Ported Atlas's provider catalog, KeyRouter key pool, SSE stream parser & accumulators, tool registry (with read/write markings), Gemini/OpenAI/Anthropic session adapters, and UniFFI/Kotlin bridge (`RustBrain.kt`) with per-provider fallback switches and counted fallbacks.
 - Abilities (draft): Atlas's cloud AI brain logic now has a single Rust implementation shared across providers, with automatic key failover, daily-quota midnight Pacific detection, scrubbed errors, and per-provider Kotlin rollback switches.
 
-## Not done / Next
+## Status
 
-1. Inspect CI results on `rewrite-p3` (`Rust core` including Android `.so` size and `Compile check` running `RustBrainTest.kt`).
-2. Read `REVIEW.md` on `origin/rewrite-review` after the reviewer evaluates these commits; fix or rebut every high/medium finding.
-3. Add a `DONE` commit once CI is green and every review finding is answered.
+**DONE (ready for review)** — both `Rust core` (`50887015596`) and `Compile check` (`50887015437`) are green on `7f2514d`, and `origin/rewrite-review:REVIEW.md` has 0 open p3 findings.
+
+### Remaining / follow-ups (outside R3)
+
+1. Reviewer pass on `origin/rewrite-p3` (`atlas-brain`, `atlas-ffi/src/p3.rs`, `RustBrain.kt`, `RustBrainTest.kt`).
+2. `docs/rewrite/PROGRESS.md`, `CHANGELOG.json`, `CONCEPTS.md` updates by the release/main session using the drafts above.
