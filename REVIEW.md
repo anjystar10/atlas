@@ -610,6 +610,15 @@ Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the s
 Pass 1 (2026-12-22): `424e048` is `docs/rewrite/ui-a.md` only (notes). No findings yet. (The board now has R7 with a
 Claude builder; findings keep the `UIA-R` ids.)
 
+Pass 2 (2026-12-22): `1ad684b` (chat, terminal content) and `f28262a` (Log, Me, kit, guarded sheets, harness), WIP
+`[skip ci]`, read not built; `723cba3` merges p7 (reviewed under p7). No findings. Checked: a link in a reply opens
+only `http(s)://` with no whitespace, control characters or quotes, through `rundll32 url.dll` / `xdg-open` as one
+argument (`chat.rs:225-245`), so a model's text can't start a program or open a file; the Me page never gets a key
+back, only the same `AIza••••x9Q2` mask the phone and the PC show (`me/settings.rs:316`); the terminal draws text
+only. To check when it builds: the reveal animation and the reading fonts against the Electron screenshots, idle CPU
+with a long chat open, and that the Me page's switches (Don't Switch Services, Share My AI Keys) can't be pressed
+through UI Automation (same concern as R8-R2).
+
 ## ui-b: desktop screens B (`rewrite-ui-b`, board R8)
 
 Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the shell is reviewed under p7).
