@@ -3,7 +3,7 @@
 The brief is `docs/process/REWRITE-SWARM.md` (section p6); the design is ARCHITECTURE.md §1 (`atlas-trade`), §2.5
 (secrets) and §6's phase-6 row; the milestone is ROADMAP M6. Board item: R4 (`swarm-board`, restricted to Claude).
 
-**Status: in progress.** See "Not done / Next" at the bottom: it is kept current so a fresh agent can continue.
+**Status: done for this wave (shadow).** "Not done / Next" at the bottom is what's left before Rust may execute.
 
 ## What was built
 
@@ -32,13 +32,37 @@ The shape, in one picture:
   sent and their replies, the state before, its own decision); Rust replays the run on that tape and reports every
   difference. Nothing Rust computes can change what Kotlin does.
 
+- **The phone's recorder** (`RustTrade.kt`, hooks in `Trading.kt`): on the run's own thread, after each reply, it
+  notes the request (op, path, query or body, status, reply; for a ProjectX sign-in only `success`, `"[token]"`/`""`
+  and the refusal's words), the state before, the clock, the order tag and Kotlin's decisions (`st`, `verdict`,
+  `ticketIssued`, `counted`, `cancels`, `stops`, `plan`, `error`, the answer). When the run is over, one background
+  thread hands the record to `trade_shadow`; differences go to `bot/Trading/trading-shadow.jsonl`, counts to
+  `trading-shadow.json` (`RustTrade.status()` gives the line for Health). Every hook swallows and counts its own
+  failures; `RustTrade.on = false` turns the recorder off.
+- **FFI** (`atlas-ffi/src/p6.rs`): `trade_shadow(record) -> report` and `trade_shadow_stats()`. Nothing else: no keys,
+  no network.
+
 ## Proof
 
-_(filled in as the tests land)_
+All in `cargo test -p atlas-trade -p atlas-ffi` (Linux and Windows in `rust.yml`) and `testDebugUnitTest` (`check.yml`).
+
+| What | Where | Result |
+|---|---|---|
+| `trade-fixtures` (the risk rule both apps share) | `atlas-rules/tests/trade.rs` (unchanged, phase 1) | every case, as before |
+| 53 recorded Bybit / ProjectX replies: retCodes, 401/403/429, HTML 5xx, empty and truncated bodies, no connection, the 10002 clock retry, partial fills (`PartiallyFilled`, `fillVolume`), dust and unreadable values, `""`/`NaN` prices, the bracket fallback (all ok; stop refused → close; target refused → note; limit entry refused) | `tools/trade-recorded.json` through `tests/recorded.rs` (Rust) **and** `TradeRecordedTest.kt` (Kotlin's own `Bybit`/`ProjectX`) | 53/53 in Rust; Kotlin in CI |
+| The shadow end to end: matching runs report nothing; a different order body, an order Rust would refuse, an uncounted unsure order, a wrong ticket are each reported under their field; records that could carry a credential (a header, a token, the sign-in request, a missing body, a newer format) are refused | `tests/shadow.rs` (12) | pass |
+| Every money path fails closed: 3,000 fuzzed runs (garbage in any reply field, limits, arguments, state, tickets; the exchange's refusals) + 3,000 with one unreadable read; and a check that the fuzzer really reaches opens (234), closes (132), cancels (521), LIVE sends (115) and bracket fallbacks (33) | `tests/properties.rs` | pass |
+| Rust can't place an order: every exchange path in the source is a read; one URL maker taking `&'static str`; `net.rs` never mentions an order; `MutOp` has no path; only the tape answers an order | `atlas-trade/tests/no_order_path.rs` (a planted order path makes it fail) | pass |
+| …and in the shipped library's bytes: the read paths are there, no order path is | `atlas-ffi/tests/p6_no_order_path.rs` (scans the built `libatlas_ffi.so` / `atlas_ffi.dll`) | pass |
+| A stand-in exchange sees no order request, for order, cancel and stop on both brokers, through the real network transport | `net.rs` unit test | pass |
+| Origins carry no path (`https://host/api/…#` refused) | `net.rs` unit test | pass |
 
 ## Measurements
 
-_(filled in as the tests land)_
+- Test time: `cargo test -p atlas-trade` ≈ 16 s, nearly all of it the 6,000 property runs.
+- The shadow's cost on the phone: one JSON record per deciding tool run (a few KB), compared on one background
+  thread at minimum priority after Kotlin has answered; nothing on the trading path waits for it.
+- `libatlas_ffi.so` size: see `rust.yml`'s Android job summary on the DONE commit (reported in the final message).
 
 ## Decisions (dated)
 
@@ -85,16 +109,40 @@ so any difference out is a real difference in behaviour.
 - **By construction**: a guarantee that comes from what the code can express (there is no way to write the wrong
   thing) rather than from a switch that is turned off.
 
+### 2026-12-21: an existing behaviour worth the user's attention (not changed: behaviour-preserving)
+
+On a prop firm in "Position Brackets" mode, when the entry fills but its protective stop is refused, Atlas closes the
+position at once and reports an error. That error isn't "unsure", so the order is **not counted** against today's
+order limit (`Trading.send` counts only sent and unsure orders), although an entry did fill and was closed. The shadow
+reproduces this exactly; changing it (counting it) is a product decision for the main session.
+
+### 2026-12-21: closing orders with an unknown value
+
+The shared risk rule lets an order that only closes a position through even when its value can't be worked out (an
+exit is never blocked by an unreadable price). The fail-closed properties say so explicitly rather than treat it as
+a hole.
+
 ## Changelog notes
 
-_(filled in at the end)_
+- For the user: "Trading has a second brain watching. Every trading action Atlas takes is now also worked out by the
+  new Rust core, which compares its answer with what Atlas did and keeps a count of any difference. It can't place
+  orders itself; after a shadow period you choose (two weeks of demo by default), you decide whether it takes over."
+- Abilities for Atlas: "I can tell you how the trading shadow is going (matched, differed, refused), and show the
+  differences in Trading/trading-shadow.jsonl."
 
 ## Not done / Next
 
-- [ ] `atlas-trade`: jvm, wire, bybit, projectx, engine, tape, shadow, keys, net (in that order).
-- [ ] `tools/trade-recorded.json` (recorded exchange replies: errors, partial fills, garbage) through Rust and
-      through Kotlin's brokers (`TradeRecordedTest.kt`).
-- [ ] Property tests: every money path fails closed.
-- [ ] No-order-path test: source scan, `libatlas_ffi` scan, stand-in exchange sees zero order requests.
-- [ ] `atlas-ffi/src/p6.rs` (`trade_shadow`, `trade_shadow_stats`), `RustTrade.kt`, hooks in `Trading.kt`.
-- [ ] CI green, REVIEW.md p6 answered, board R4 → review, `DONE` commit.
+- [x] `atlas-trade`: jvm, wire, bybit, projectx, engine, tape, shadow, keys, net.
+- [x] `tools/trade-recorded.json` through Rust and Kotlin (`TradeRecordedTest.kt`).
+- [x] Property tests; no-order-path tests (source, library, stand-in exchange).
+- [x] `atlas-ffi/src/p6.rs`, `RustTrade.kt`, hooks in `Trading.kt`.
+- [ ] **Health**: show `RustTrade.status(ctx)` on the Health/about screen (one line; the UI isn't this phase's file).
+- [ ] **On a device**: a demo-account run of each tool with the shadow on, then read `trading-shadow.json` (not done
+      here: no emulator flow drives trading; the JVM can't run `Trading.run`, which needs Android's Keystore).
+- [ ] Not ported (no money decision): `trade_quote`, `trade_history`, `trade_accounts`, `trade_account` text, and
+      `Trading.test`. `net.rs` reads cover them; their text isn't compared.
+- [ ] Known shadow blind spots, all rare, all reported as differences rather than hidden: two tool runs at once on
+      the same account (each records its own "before" state); Android `org.json` leniency on non-JSON bodies
+      (unquoted keys, octal literals) that serde refuses; a cut through an emoji in a 1,200-character plan summary.
+- [ ] After the shadow period with 0 differences: the execution wave (typed `Keys` constructor in FFI, `Net` as the
+      transport, orders sent by Rust behind a switch with Kotlin as the fallback; LIVE stays behind the user's tap).
