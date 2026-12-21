@@ -52,13 +52,65 @@ export component Round inherits Rectangle {
     }
 }
 
+// The answer button of a sheet. A sheet that asks before something is deleted or forgotten answers only to a real
+// click: its "yes" has no default action for UI Automation (Atlas's own PC control, or any other program, can't
+// press it; a screen reader still reads it), and it only listens once the sheet has been up for 400 ms, so the
+// second click of a double click that opened the sheet can't answer a question nobody has seen yet.
+component SheetBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> armed: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    min-width: lay.preferred-width;
+    height: 46px;
+    border-radius: 23px;
+    background: primary ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%)
+        : @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: primary ? #ffffff40 : @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 40%, Theme.rim-low 100%);
+    drop-shadow-color: primary ? Theme.glow : transparent;
+    drop-shadow-blur: primary ? 24px : 0px;
+    drop-shadow-offset-y: primary ? 8px : 0px;
+    transform-scale-x: ta.pressed ? 97% : 100%;
+    transform-scale-y: ta.pressed ? 97% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 80ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: ta.has-hover && root.armed ? #ffffff10 : transparent;
+        animate background { duration: 150ms; }
+    }
+    lay := HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-family: Theme.sans;
+            font-weight: 500;
+            font-size: 15px;
+            color: root.primary ? Theme.on-primary : root.danger ? Theme.danger : Theme.fg;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.armed;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // A sheet (style.css .overlay + .sheet): the page dims and a glass card asks or shows something. Put extra content
-// (a form, a list of buttons) inside; the primary and secondary buttons sit at the bottom right when named.
+// (a form, a list of buttons) inside; the primary and secondary buttons sit at the bottom right when named. With
+// `danger` the primary button is red-lettered and guarded; `guarded` guards it without the red (see SheetBtn).
 export component Sheet inherits Rectangle {
     in property <string> title;
     in property <string> body;
     in property <string> primary;
     in property <bool> danger;
+    // asks before something is deleted, but isn't red (a new chat clears the conversation)
+    in property <bool> guarded;
     in property <string> secondary;
     callback primary-clicked();
     callback closed();
@@ -69,6 +121,13 @@ export component Sheet inherits Rectangle {
     // .overlay { animation: fade .18s }
     init => { self.opacity = 1; }
     animate opacity { duration: Motion.reduce ? 0ms : 180ms; }
+    // the answer listens after 400 ms (SheetBtn): one tick of a timer that then stops
+    property <bool> armed: false;
+    Timer {
+        interval: 400ms;
+        running: !root.armed;
+        triggered => { root.armed = true; }
+    }
     // a click outside the card closes it
     TouchArea {
         clicked => { root.closed(); }
@@ -103,14 +162,23 @@ export component Sheet inherits Rectangle {
                 padding-top: 10px;
                 spacing: 8px;
                 alignment: end;
-                if root.secondary != "": Btn {
+                if root.secondary != "": SheetBtn {
                     text: root.secondary;
                     clicked => { root.closed(); }
+                    accessible-action-default => { root.closed(); }
                 }
-                if root.primary != "": Btn {
+                if root.primary != "" && !root.danger && !root.guarded: SheetBtn {
+                    text: root.primary;
+                    primary: true;
+                    clicked => { root.primary-clicked(); }
+                    accessible-action-default => { root.primary-clicked(); }
+                }
+                // the guarded answer: no default action, and deaf for the sheet's first 400 ms
+                if root.primary != "" && (root.danger || root.guarded): SheetBtn {
                     text: root.primary;
                     primary: !root.danger;
                     danger: root.danger;
+                    armed: root.armed;
                     clicked => { root.primary-clicked(); }
                 }
             }

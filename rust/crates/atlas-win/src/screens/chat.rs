@@ -20,6 +20,9 @@
 
 #[path = "chat/blocks.rs"]
 pub mod blocks;
+#[cfg(test)]
+#[path = "chat/harness.rs"]
+mod harness;
 #[path = "chat/reveal.rs"]
 pub mod reveal;
 #[path = "chat/shape.rs"]

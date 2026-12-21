@@ -1,0 +1,392 @@
+// The Log page: what Atlas keeps for you (desktop/renderer/app.js renderLog, entryRow, taskActions, editTask,
+// forgetSheet). Screens A (R7) own it; the contract with the shell is docs/rewrite/phase-7.md "Screens".
+//
+// - the heading with New Reminder; "Remember Something" (a text area and Save to Memory); the latest four entries
+//   in a glass list, each with its tag (Memory, Alarm, Upcoming, Done…); Full History with every entry;
+// - a click on an entry opens what you can do with it: a memory asks "Forget This?"; a reminder offers Edit, Doing It
+//   Now, Cancel It and Delete (which asks again);
+// - New Reminder and Edit open the reminder sheet: what, when, no alarm, how often, alarm or notification, notes.
+//
+// What the entries say (their tag, its colour, the line under the title) and whether a reminder is valid are the
+// Log service's answers (src/screens/log.rs); this file draws them.
+
+import { Theme, Motion } from "@shell/theme.slint";
+import { Glass, Btn, Switch, Field, Title, Sub, Eyebrow, Icons } from "@shell/widgets.slint";
+import { Page } from "@shell/kit.slint";
+import { Sheet, Area, Tag, BlockBtn, Choice } from "chat/kit.slint";
+
+// An entry, already in words: its tag (`label`, coloured by `tone`: ok, accent, warn, bad or muted), whether it's
+// a memory or a reminder that's still planned, and whether it's settled (done, skipped, cancelled: drawn muted).
+export struct LogItem { id: string, title: string, meta: string, label: string, tone: string, dim: bool, memory: bool, planned: bool }
+
+// What the Log screen shows and reports (src/screens/log.rs fills and handles it).
+export global LogData {
+    // the first four entries, and all of them (newest first)
+    in property <[LogItem]> latest;
+    in property <[LogItem]> items;
+    // the page shows the full history
+    in-out property <bool> full;
+    // "Remember Something"
+    in-out property <string> memo;
+    // ---- the reminder sheet: open, new or editing, what's typed, and what's wrong with it (from the service)
+    in-out property <bool> editing;
+    in property <bool> edit-new: true;
+    in-out property <string> ed-title;
+    in-out property <string> ed-when;
+    in-out property <bool> ed-no-alarm;
+    in-out property <string> ed-repeat: "none";
+    in-out property <bool> ed-alarm;
+    in-out property <string> ed-notes;
+    in property <string> ed-error;
+    callback remember(string);
+    callback new-reminder();
+    callback edit(string);
+    callback save();
+    // forget, cancel, delete or now, for an entry
+    callback act(string, string);
+}
+
+// .item: an entry of the list, the whole row clickable.
+component Entry inherits Rectangle {
+    in property <LogItem> it;
+    in property <bool> first;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: it.title + ", " + it.label;
+    accessible-description: it.meta;
+    accessible-action-default => { clicked(); }
+    background: ta.has-hover ? Theme.glass : transparent;
+    VerticalLayout {
+        if !root.first: Rectangle {
+            height: 1px;
+            background: Theme.rim-low;
+        }
+        HorizontalLayout {
+            padding-top: 13px;
+            padding-bottom: 13px;
+            padding-left: 2px;
+            padding-right: 2px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+                Text {
+                    text: it.title;
+                    font-family: Theme.serif;
+                    font-size: Theme.t-read;
+                    line-height-factor: 1.3;
+                    color: it.dim ? Theme.muted : Theme.fg;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: it.meta;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-label;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Tag {
+                    text: it.label;
+                    tone: it.tone;
+                }
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .card.list: entries in a glass card.
+component EntryList inherits Glass {
+    in property <[LogItem]> items;
+    callback open(LogItem);
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        for it[i] in root.items: Entry {
+            it: it;
+            first: i == 0;
+            clicked => { root.open(it); }
+        }
+    }
+}
+
+export component LogScreen inherits Rectangle {
+    // what's open on top of the page: "" (nothing), "task", "forget", "delete"
+    property <string> sheet;
+    property <LogItem> chosen;
+    accessible-role: groupbox;
+    accessible-label: "Log";
+
+    Page {
+        width: root.width;
+        height: root.height;
+        // ---- the heading (and New Reminder, or Back to the Log in the full history)
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                padding-top: 8px;
+                Title {
+                    text: LogData.full ? "Full History" : "Log";
+                    line-height-factor: 1.08;
+                }
+                Sub {
+                    text: LogData.full ? "Everything Atlas has logged, newest first (" + LogData.items.length + ")."
+                        : "What Atlas keeps for you, on this PC and your phone. Important reminders ring an alarm; lighter ones send a notification.";
+                    line-height-factor: 1.5;
+                    max-width: 560px;
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                padding-top: 8px;
+                if !LogData.full: Btn {
+                    text: "New Reminder";
+                    icon: Icons.plus;
+                    clicked => { LogData.new-reminder(); }
+                }
+                if LogData.full: Btn {
+                    text: "Back to the Log";
+                    clicked => { LogData.full = false; }
+                }
+            }
+        }
+        // ---- Remember Something
+        if !LogData.full: VerticalLayout {
+            Eyebrow {
+                text: "Remember Something";
+                height: self.preferred-height + 8px + 8px;
+                vertical-alignment: bottom;
+            }
+            Rectangle { height: 8px; }
+            Glass {
+                height: rem.preferred-height;
+                rem := VerticalLayout {
+                    padding: 20px;
+                    spacing: 10px;
+                    Area {
+                        placeholder: "Something to remember";
+                        text <=> LogData.memo;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        Btn {
+                            text: "Save to Memory";
+                            primary: true;
+                            clicked => { LogData.remember(LogData.memo); }
+                        }
+                    }
+                }
+            }
+            Eyebrow {
+                text: "Latest";
+                height: self.preferred-height + 28px;
+                vertical-alignment: bottom;
+            }
+            Rectangle { height: 8px; }
+        }
+        if LogData.full: Rectangle { height: 12px; }
+        // ---- the entries (or why there are none)
+        if LogData.items.length == 0: Glass {
+            height: empty.preferred-height;
+            empty := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: "Nothing logged yet";
+                    font-family: Theme.serif;
+                    font-size: Theme.t-heading;
+                    color: Theme.fg;
+                }
+                Text {
+                    text: "Tell Atlas “remind me to pick up my sister Thursday at 4” or “remember my locker code is on the fridge”, and it lands here.";
+                    font-family: Theme.sans;
+                    font-size: Theme.t-body;
+                    line-height-factor: 1.5 / 1.3;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if LogData.items.length > 0: EntryList {
+            items: LogData.full ? LogData.items : LogData.latest;
+            open(it) => {
+                root.chosen = it;
+                root.sheet = it.memory ? "forget" : "task";
+            }
+        }
+        if !LogData.full && LogData.items.length > 0: VerticalLayout {
+            padding-top: 12px;
+            BlockBtn {
+                text: "Full History" + (LogData.items.length > 4 ? " (" + LogData.items.length + ")" : "");
+                clicked => { LogData.full = true; }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    // ---- what you can do with an entry
+    if root.sheet == "forget": Sheet {
+        width: root.width;
+        height: root.height;
+        title: "Forget This?";
+        body: root.chosen.title;
+        primary: "Forget";
+        danger: true;
+        secondary: "Keep";
+        primary-clicked => {
+            root.sheet = "";
+            LogData.act(root.chosen.id, "forget");
+        }
+        closed => { root.sheet = ""; }
+    }
+    if root.sheet == "task": Sheet {
+        width: root.width;
+        height: root.height;
+        title: root.chosen.title;
+        closed => { root.sheet = ""; }
+        VerticalLayout {
+            padding-top: 4px;
+            spacing: 8px;
+            BlockBtn {
+                text: "Edit";
+                clicked => {
+                    root.sheet = "";
+                    LogData.edit(root.chosen.id);
+                }
+            }
+            if root.chosen.planned: BlockBtn {
+                text: "Doing It Now";
+                clicked => {
+                    root.sheet = "";
+                    LogData.act(root.chosen.id, "now");
+                }
+            }
+            if root.chosen.planned: BlockBtn {
+                text: "Cancel It";
+                clicked => {
+                    root.sheet = "";
+                    LogData.act(root.chosen.id, "cancel");
+                }
+            }
+            BlockBtn {
+                text: "Delete";
+                danger: true;
+                clicked => { root.sheet = "delete"; }
+            }
+            BlockBtn {
+                text: "Close";
+                clicked => { root.sheet = ""; }
+            }
+        }
+    }
+    if root.sheet == "delete": Sheet {
+        width: root.width;
+        height: root.height;
+        title: "Delete This?";
+        body: root.chosen.title;
+        primary: "Delete";
+        danger: true;
+        secondary: "Keep";
+        primary-clicked => {
+            root.sheet = "";
+            LogData.act(root.chosen.id, "delete");
+        }
+        closed => { root.sheet = ""; }
+    }
+
+    // ---- the reminder sheet
+    if LogData.editing: Sheet {
+        width: root.width;
+        height: root.height;
+        title: LogData.edit-new ? "New Reminder" : "Edit Reminder";
+        primary: LogData.edit-new ? "Add" : "Save";
+        secondary: "Cancel";
+        primary-clicked => { LogData.save(); }
+        closed => { LogData.editing = false; }
+        VerticalLayout {
+            padding-top: 4px;
+            spacing: 12px;
+            Field {
+                placeholder: "What";
+                text <=> LogData.ed-title;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    horizontal-stretch: 1;
+                    placeholder: "When: Tomorrow 18:00, Friday 9am…";
+                    text <=> LogData.ed-when;
+                    opacity: LogData.ed-no-alarm ? 0.5 : 1;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            on: LogData.ed-no-alarm;
+                            label: "No alarm";
+                            toggled(v) => { LogData.ed-no-alarm = v; }
+                        }
+                    }
+                    Text {
+                        text: "No alarm";
+                        vertical-alignment: center;
+                        font-family: Theme.sans;
+                        font-size: Theme.t-label;
+                        color: Theme.muted;
+                    }
+                }
+            }
+            FlexboxLayout {
+                spacing: 8px;
+                accessible-role: list;
+                accessible-label: "How often";
+                for r in [{ k: "none", l: "Never" }, { k: "daily", l: "Daily" }, { k: "weekdays", l: "Weekdays" }, { k: "weekly", l: "Weekly" }]: Choice {
+                    text: r.l;
+                    on: LogData.ed-repeat == r.k;
+                    clicked => { LogData.ed-repeat = r.k; }
+                }
+            }
+            FlexboxLayout {
+                spacing: 8px;
+                accessible-role: list;
+                accessible-label: "How it reminds you";
+                Choice {
+                    text: "Alarm";
+                    on: LogData.ed-alarm;
+                    clicked => { LogData.ed-alarm = true; }
+                }
+                Choice {
+                    text: "Notification";
+                    on: !LogData.ed-alarm;
+                    clicked => { LogData.ed-alarm = false; }
+                }
+            }
+            Area {
+                placeholder: "Notes (optional)";
+                text <=> LogData.ed-notes;
+            }
+            if LogData.ed-error != "": Text {
+                text: LogData.ed-error;
+                font-family: Theme.sans;
+                font-size: Theme.t-label;
+                color: Theme.warm;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

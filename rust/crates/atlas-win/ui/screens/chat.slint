@@ -1143,6 +1143,7 @@ export component ChatScreen inherits Rectangle {
         width: root.width;
         height: root.height;
         title: "Start a New Chat?";
+        guarded: true;
         body: "This clears the conversation here" + (ChatData.linked ? " and on your phone" : "") + ". Your Log stays as it is.";
         primary: "New Chat";
         secondary: "Cancel";
