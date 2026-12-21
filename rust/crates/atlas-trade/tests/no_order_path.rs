@@ -24,7 +24,7 @@ fn sources() -> Vec<(PathBuf, String)> {
     for e in std::fs::read_dir(&dir).unwrap() {
         let p = e.unwrap().path();
         if p.extension().is_some_and(|x| x == "rs") {
-            out.push((p.clone(), std::fs::read_to_string(&p).unwrap()));
+            out.push((p.clone(), std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n")));
         }
     }
     assert!(out.len() >= 9, "found the crate's source files: {}", out.len());
