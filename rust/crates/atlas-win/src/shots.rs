@@ -133,6 +133,7 @@ fn save_png(path: &Path, buf: &slint::SharedPixelBuffer<slint::Rgba8Pixel>) -> R
 }
 
 /// Runs the suite into `dir` and returns the files written (or why it stopped).
+#[allow(clippy::items_after_statements)]
 pub fn run_suite(dir: &Path) -> Result<Vec<PathBuf>, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let scenes = Rc::new(scenes());
@@ -205,8 +206,8 @@ pub fn run_suite(dir: &Path) -> Result<Vec<PathBuf>, String> {
         });
     }
 
-    let (s, d, c, w, f) = (scenes.clone(), dir.clone(), current.clone(), written.clone(), failure.clone());
-    slint::Timer::single_shot(Duration::ZERO, move || step(0, s, d, c, w, f));
+    let (sc, di, cu, wr, fa) = (scenes.clone(), dir.clone(), current.clone(), written.clone(), failure.clone());
+    slint::Timer::single_shot(Duration::ZERO, move || step(0, sc, di, cu, wr, fa));
     slint::run_event_loop_until_quit().map_err(|e| e.to_string())?;
     drop(current.borrow_mut().take());
     if let Some(e) = failure.borrow_mut().take() {

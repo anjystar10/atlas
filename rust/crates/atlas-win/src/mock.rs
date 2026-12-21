@@ -35,6 +35,7 @@ struct MockJob {
 }
 
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)]
 struct State {
     messages: Vec<Message>,
     busy: bool,
@@ -177,7 +178,7 @@ impl MockAtlas {
         lock(&self.state)
     }
 
-    fn reply_to(&self, text: &str) -> String {
+    fn reply_to(text: &str) -> String {
         let t = text.trim();
         format!(
             "I'm the native app's stand-in brain for now (the real one plugs in with the next wave), so I can't act \
@@ -217,7 +218,7 @@ impl Chat for MockAtlas {
         }
         self.hub.emit(Event::Chat);
         self.hub.emit(Event::Busy(true));
-        let reply = self.reply_to(&text);
+        let reply = Self::reply_to(&text);
         let (hub, state) = (self.hub.clone(), self.state.clone());
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(700));
@@ -267,6 +268,7 @@ impl Chat for MockAtlas {
 const SEGMENTS: usize = 16;
 
 impl Bots for MockAtlas {
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn jobs(&self) -> Vec<Job> {
         self.lock()
             .jobs
@@ -274,7 +276,6 @@ impl Bots for MockAtlas {
             .map(|j| {
                 let waiting = j.approval.is_some();
                 let frac = if j.plan_len == 0 { 0.0 } else { j.plan_done as f32 / j.plan_len as f32 };
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
                 let lit = (frac * SEGMENTS as f32).round() as u8;
                 Job {
                     id: j.id.clone(),
@@ -359,6 +360,7 @@ impl Bots for MockAtlas {
 }
 
 impl Voice for MockAtlas {
+    #[allow(clippy::cast_precision_loss)]
     fn listen(&self) {
         if self.listening.swap(true, Ordering::SeqCst) {
             // already listening: stop and send what was heard

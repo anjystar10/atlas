@@ -60,14 +60,9 @@ fn main() -> ExitCode {
         };
     }
 
-    let app = match App::new(options) {
-        Ok(a) => a,
-        Err(_) => return ExitCode::FAILURE,
-    };
+    let Ok(app) = App::new(options) else { return ExitCode::FAILURE };
     atlas_win::shots::report_first_frame(&app.ui, started);
-    if app.start().is_err() {
-        return ExitCode::FAILURE;
-    }
+    app.start();
     if let Some(d) = hide_after {
         let weak = app.ui.as_weak();
         slint::Timer::single_shot(d, move || {
