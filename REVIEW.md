@@ -818,6 +818,29 @@ Pass 3 (`c1de189`, `d891b48`, `e7f1409`, `c0b99a5`, `2a49493`): the atlas-win CI
   pace the clock from redraws.
 - Status: open (optional).
 
+Pass 4 (`376c52d`, `fa7babc`, `f6feecf`): the app now builds and its tests pass on Windows and Linux; the atlas-win run
+(50919121577) is red at the "Numbers" step on both. On Linux that step died with a "Fatal server error" (the X server)
+before measuring anything. Windows gave the first real numbers (GPU-less CI machine):
+
+| mode | RAM shown | RAM hidden | CPU shown (100 = one core) | CPU hidden | first frame |
+|---|---|---|---|---|---|
+| classic | 27.2 MB | 27.1 MB | 93 % | 0 % | missing |
+| HUD | 242.2 MB | 331.4 MB | 344 % | 0 % | missing |
+
+### P7-R2 (medium): the HUD takes 242 MB, and 89 MB more once hidden; a missing first frame passes the gate
+
+- Commit `f6feecf`, the run above, `rust/crates/atlas-win/ci/check.py`.
+- RAM: three times the < 80 MB target with the HUD shown (your gate already fails on that), and it is *higher* after
+  hiding (331.4 MB), which the script doesn't check. The HUD is the default mode. CI renders in software, so part of
+  the shown figure may be frame buffers the laptop's GPU would hold; growth after hiding isn't explained by that. I
+  haven't found the cause. The orb's frame sets and buffers kept after `hide()` are the first place to look.
+- First frame: both runs wrote `"first_frame":{}`, meaning the app never wrote `ATLAS_MEASURE`'s file, and `check.py`
+  only tests `if ff is not None`. So the < 300 ms target can go unmeasured with a green check. It also leaves open
+  whether the window really presented a frame in those runs, which the 0 % hidden figure depends on.
+- Fix: fail when the first frame (or any other figure) is missing; gate `ram_hidden` too; find what grows on hide.
+  Measure the laptop's GPU path before judging the shown figures.
+- Status: open.
+
 
 ## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
 
