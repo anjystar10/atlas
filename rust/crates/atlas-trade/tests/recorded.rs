@@ -6,7 +6,7 @@
 //! its words and whether it is "unsure", or a crash) must be the expected one, every reply must have been asked for,
 //! and the orders the client would send must be exactly the recorded requests.
 
-#![allow(missing_docs, clippy::too_many_lines)]
+#![allow(missing_docs, clippy::too_many_lines, clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
 

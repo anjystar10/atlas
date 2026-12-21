@@ -217,23 +217,35 @@ pub fn compare(record_json: &str) -> Report {
     report
 }
 
-fn compare_inner(record_json: &str) -> Report {
+/// Rust's own run for a record, without comparing (tests and diagnostics). `Err`: the record is refused, and why.
+pub fn replay(record_json: &str) -> Result<engine::Decision, String> {
+    let rec = read_record(record_json).map_err(|r| r.rejected.unwrap_or_else(|| "not a deciding tool".into()))?;
+    let (facts, mut brokers, _) = setup(rec);
+    Ok(engine::run(&facts, &mut brokers))
+}
+
+/// The record, checked: readable, this format, a deciding tool, and free of anything that could be a credential.
+fn read_record(record_json: &str) -> Result<RecordIn, Report> {
     let Ok(rec) = serde_json::from_str::<RecordIn>(record_json) else {
-        return Report::rejected("", "the record isn't readable JSON of the expected shape");
+        return Err(Report::rejected("", "the record isn't readable JSON of the expected shape"));
     };
     if rec.v != VERSION {
-        return Report::rejected(&rec.tool, format!("record format {} (this core reads {VERSION})", rec.v));
+        return Err(Report::rejected(&rec.tool, format!("record format {} (this core reads {VERSION})", rec.v)));
     }
     if !DECIDING.contains(&rec.tool.as_str()) {
-        return Report { tool: rec.tool, ..Report::default() };
+        return Err(Report { tool: rec.tool, ..Report::default() });
     }
     for leg in &rec.legs {
         for x in &leg.exchanges {
             if let Err(why) = check_clean(x).and_then(|()| check_complete(x)) {
-                return Report::rejected(&rec.tool, why);
+                return Err(Report::rejected(&rec.tool, why));
             }
         }
     }
+    Ok(rec)
+}
+
+fn setup(rec: RecordIn) -> (Facts, TapeBrokers, KotlinIn) {
     let facts = Facts {
         tool: rec.tool.clone(),
         args: rec.args,
@@ -255,7 +267,15 @@ fn compare_inner(record_json: &str) -> Report {
         },
         tag: rec.tag,
     };
-    let mut brokers = TapeBrokers { pending: rec.legs, open: Vec::new() };
+    (facts, TapeBrokers { pending: rec.legs, open: Vec::new() }, rec.kotlin)
+}
+
+fn compare_inner(record_json: &str) -> Report {
+    let rec = match read_record(record_json) {
+        Ok(r) => r,
+        Err(report) => return report,
+    };
+    let (facts, mut brokers, kotlin) = setup(rec);
     let d = engine::run(&facts, &mut brokers);
     let mut out = Report { tool: facts.tool.clone(), compared: true, ..Report::default() };
     out.orders = brokers.open.iter().map(|(.., t)| t.orders.len()).sum();
@@ -279,7 +299,7 @@ fn compare_inner(record_json: &str) -> Report {
     if !leftover.is_empty() {
         miss("reads", json!(leftover), json!("(no more requests)"));
     }
-    let k = &rec.kotlin;
+    let k = &kotlin;
     for key in ["st", "verdict", "ticketIssued", "counted", "cancels", "stops", "plan", "error"] {
         let (kv, rv) = (k.notes.get(key).unwrap_or(&Value::Null), d.notes.get(key).unwrap_or(&Value::Null));
         if !same_json(kv, rv) {
