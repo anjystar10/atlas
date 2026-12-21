@@ -1,17 +1,36 @@
 //! # atlas-core
 //!
-//! What every other crate stands on. Phase 0: empty; it fills in phase 2 (storage and sync).
+//! What every other crate stands on. Two layers:
 //!
-//! - **Types**: the records the user owns (tasks, memories, Log entries, chats, settings) as they travel between
-//!   devices: JSON objects whose fields this version doesn't know are kept, never dropped (Atlas 0.11 and the
-//!   rewrite read each other's records during the whole migration).
-//! - **Store**: SQLite in WAL mode (rusqlite, bundled), one row per record instead of today's whole-file JSON rewrite
-//!   (`atlas-state.json`, `chat.json`, `bots.json`, …). The first start imports those files in one transaction, checks
-//!   every record's fingerprint, and keeps the JSON files untouched (see ARCHITECTURE.md, "Storage").
-//! - **Events**: a small typed bus (`bot.updated`, `mission.updated`, …) the UI layers subscribe to.
-//! - **Errors**: one user-truthful classification (offline, timed out, rate limited, key refused, needs approval, …)
-//!   that the apps turn into words; never a raw error, JSON or stack trace in front of the user.
-//! - **Logging**: `tracing`, with secrets in a wrapper type whose `Debug`/`Display` print `[redacted]`, and a final
-//!   scrubber for key-shaped strings. Never a request or response body.
+//! **The foundation** (ARCHITECTURE.md §2.1–2.6), shared by every service crate so there is exactly one of each per
+//! process:
+//!
+//! - [`rt`]: the one tokio runtime (2 workers on the phone, 4 on the PC), woken only by I/O, channels and real
+//!   deadlines: no polling loops anywhere.
+//! - [`http`]: the one pooled HTTP client (rustls with the ring provider, HTTP/2, the OS's own certificate store).
+//! - [`failure`]: the one error type the apps show, [`Failure`], with its words in one table, so the phone and the PC
+//!   say the same thing about the same failure and never show a raw error, JSON or a stack trace.
+//! - [`secret`] and [`scrub`]: secrets are a type ([`Secret`]) whose `Debug`/`Display` print `[redacted]`, and every
+//!   log line passes a last-line scrubber that masks key-shaped strings, in case a service echoes a key back.
+//! - [`log`]: `tracing` events turned into scrubbed lines and handed to a sink (logcat through Kotlin on the phone, a
+//!   file on the PC). Never a request body, a response body, a prompt or a reply.
+//! - [`events`]: a small typed bus (`records.changed`, `sync.state`, `bot.updated`…) the UI layers subscribe to.
+//!
+//! **The store** (phase 2, `store`): SQLite in WAL mode, one row per record instead of today's whole-file JSON rewrite,
+//! with a read-only import of the phone's JSON files and a JSON mirror for one release.
 //!
 //! Depends on no other Atlas crate.
+
+pub mod events;
+pub mod failure;
+pub mod http;
+pub mod log;
+pub mod rt;
+pub mod scrub;
+pub mod secret;
+pub mod store;
+
+pub use events::{Bus, Event};
+pub use failure::{Failure, Kind};
+pub use secret::Secret;
+pub use store::Store;
