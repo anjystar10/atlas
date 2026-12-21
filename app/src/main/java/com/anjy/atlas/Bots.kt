@@ -96,6 +96,13 @@ object Bots {
         app = ctx.applicationContext
         loaded = true
         BotExtras.init(app)
+        // >>> rust: with the switch on, the Rust runtime owns the journal for this whole run (RustBots.kt)
+        if (RustBots.start(app)) {
+            refreshFromRust()
+            scope.launch { try { RustBots.runtime?.init() } catch (e: Exception) { RustBots.fellBack("init", e) } }
+            return
+        }
+        // <<< rust
         try {
             val f = file()
             if (f.baseFile.exists()) jobs.addAll(BotJob.parseList(String(f.readFully(), Charsets.UTF_8)))
@@ -112,6 +119,21 @@ object Bots {
         persist()
         pump()
     }
+
+    // >>> rust: a copy of the Rust runtime's missions, for the screens (each a snapshot, replaced on every change). Main thread.
+    fun refreshFromRust() {
+        val list = RustBots.call<List<BotJob>?>("jobs", null) { RustBots.jobs(it.jobs()) } ?: return
+        jobs.clear(); jobs.addAll(list)
+        changed()
+    }
+    /** Passes something the user did to the Rust runtime and shows the result at once. False: the Kotlin runtime works. */
+    private inline fun rust(what: String, f: (com.anjy.atlas.rust.BotRuntime) -> Unit): Boolean {
+        if (!RustBots.on) return false
+        RustBots.call(what, Unit, f)
+        if (Looper.myLooper() == Looper.getMainLooper()) refreshFromRust() else main.post { refreshFromRust() }
+        return true
+    }
+    // <<< rust
 
     private fun snapshot(): ByteArray {
         // a finished helper stays while its bot still needs its report
@@ -142,6 +164,14 @@ object Bots {
     fun deploy(ctx: Context, goal: String, details: String, specialist: String? = null, routine: String? = null, parent: String? = null, maxCalls: Int = 0, maxMs: Long = 0, memo: Boolean = false,
                role: String? = null, access: JSONObject? = null, dryRun: Boolean = false, source: JSONObject? = null): BotJob {
         init(ctx)
+        if (RustBots.on) {
+            val o = JSONObject().put("specialist", specialist).put("routine", routine).put("parent", parent).put("maxCalls", maxCalls).put("maxMs", maxMs)
+                .put("memo", memo).put("role", role).put("access", access).put("dryRun", dryRun).put("source", source)
+            var made: BotJob? = null
+            rust("deploy") { made = BotJob.from(JSONObject(it.deploy(goal, details, o.toString()))) }
+            // a mission that couldn't be sent is shown as failed, never silently dropped
+            return made ?: BotJob(UUID.randomUUID().toString(), goal.take(300), details, System.currentTimeMillis()).also { it.state = BotRules.FAILED; it.error = "The bot couldn't be sent." }
+        }
         val now = System.currentTimeMillis()
         val device = try { Store.read(ctx) { it.deviceId } } catch (_: Exception) { "" }
         val j = BotJob(UUID.randomUUID().toString(), Plain.memory(goal).ifBlank { goal.trim() }.take(300), details.trim().take(4000), now, device)
@@ -159,16 +189,19 @@ object Bots {
     }
 
     fun pause(id: String) {
+        if (rust("pause") { it.pause(id) }) return
         val j = job(id) ?: return
         if (j.move(BotRules.PAUSED, System.currentTimeMillis())) { j.current = null; persist(); changed() }
     }
 
     fun resume(id: String) {
+        if (rust("resume") { it.resume(id) }) return
         val j = job(id) ?: return
         if (j.state == BotRules.PAUSED && j.move(BotRules.QUEUED, System.currentTimeMillis())) { persist(); changed(); pump() }
     }
 
     fun stop(id: String) {
+        if (rust("stop") { it.stop(id) }) return
         val j = job(id) ?: return
         if (j.final) return
         workers.remove(id)?.cancel()
@@ -181,6 +214,7 @@ object Bots {
 
     /** A message from the user to a bot while it works (or waits): it reads it at its next step. */
     fun steer(id: String, text: String): Boolean {
+        if (RustBots.on) { var ok = false; rust("steer") { ok = it.steer(id, text) }; return ok }
         val j = job(id) ?: return false
         val t = text.trim().take(1000)
         if (t.isEmpty() || j.final) return false
@@ -190,6 +224,7 @@ object Bots {
 
     /** "Wrap up now": the bot stops after its current step and writes the report with what it has. */
     fun wrapUp(id: String) {
+        if (rust("wrapUp") { it.wrapUp(id) }) return
         val j = job(id) ?: return
         if (j.final) return
         j.wrapUp = true; j.step("You asked it to wrap up"); j.updatedAt = System.currentTimeMillis()
@@ -201,10 +236,13 @@ object Bots {
      * The user's tap or own words on an approval. [always]: also allow this kind from now on. [scope] (autonomy):
      * "today", "bot" (this standing bot), "mission" (this mission) or "plan" (every kind its plan names, for this mission).
      * Money and the high kinds are only ever allowed once (AutonomyRules.makeGrant refuses them).
+     * [askedAt]: the ask the user saw (Approval.askedAt). With the Rust runtime an answer to an older ask never approves
+     * a newer one; without it, the ask shown right now is meant.
      */
-    fun approve(id: String, yes: Boolean, always: Boolean = false, scope: String? = null) {
+    fun approve(id: String, yes: Boolean, always: Boolean = false, scope: String? = null, askedAt: Long? = null) {
         val j = job(id) ?: return
         val a = j.approval ?: return
+        if (rust("approve") { it.approve(id, askedAt ?: a.askedAt, yes, always, scope) }) return
         if (j.state != BotRules.AWAITING_APPROVAL) return
         // too old to act on (nobody answered for hours; a stale card or notification): it expires now instead of going ahead
         if (yes && AutonomyRules.expired(a.askedAt, System.currentTimeMillis(), "bot")) { pump(); return }
@@ -229,6 +267,7 @@ object Bots {
     }
 
     fun answer(id: String, text: String) {
+        if (rust("answer") { it.answer(id, text) }) return
         val j = job(id) ?: return
         if (j.state != BotRules.AWAITING_ANSWER || text.isBlank()) return
         if (j.budgetStop) {
@@ -243,6 +282,7 @@ object Bots {
 
     /** After "needs a check": carry on (the bot is told the last action may or may not have happened). */
     fun carryOn(id: String) {
+        if (rust("carryOn") { it.carryOn(id) }) return
         val j = job(id) ?: return
         if (j.state != BotRules.NEEDS_REVIEW) return
         j.pending?.let { j.notes.add("Atlas was interrupted while you were doing: $it. It may or may not have happened: check before doing it again.") }
@@ -252,6 +292,7 @@ object Bots {
     }
 
     fun remove(id: String) {
+        if (rust("remove") { it.remove(id) }) return
         val j = job(id) ?: return
         if (!j.final) return
         jobs.remove(j); cancelAlert(j); persist(); changed()
@@ -301,6 +342,7 @@ object Bots {
     }
     /** More budget for a standing bot today ("give it 30 more minutes"); missions stopped by its budget carry on. */
     fun giveMore(botId: String, calls: Int = 100, minutes: Int = 30) {
+        if (rust("giveMore") { it.giveMore(botId, calls.toLong(), minutes.toLong()) }) return
         spend(botId, extraCalls = calls.coerceAtLeast(0).toLong(), extraMs = minutes.coerceAtLeast(0) * 60_000L)
         jobs.filter { it.budgetStop && it.state == BotRules.AWAITING_ANSWER && botIdOf(it) == botId }.forEach { j ->
             j.budgetStop = false; j.question = null; j.answer = null; j.step("You gave it more budget for today"); j.move(BotRules.QUEUED, System.currentTimeMillis()); cancelAlert(j)
@@ -341,7 +383,7 @@ object Bots {
     }
 
     fun pump() {
-        if (!loaded) return
+        if (!loaded || rust("pump") { it.pump() }) return
         wakeParents()
         val now = System.currentTimeMillis()
         if (expireOldApprovals(now)) batchNotify()   // >>> autonomy
@@ -636,19 +678,25 @@ object Bots {
         }
     }
 
-    /** Runs one of Atlas's own tools for the bot, with the "doing it now" mark saved around it. */
-    private suspend fun runTool(j: BotJob, c: Gemini.Call): String {
-        val what = label(c)
-        j.current = what; j.pending = what; persistNow(); changed()
-        // a connection tool reaching here was already cleared by the bot's approval rules
-        val r = withContext(ScreenGate.Who(j.id)) {   // >>> background first: screen tools know a bot is calling
+    /** One of Atlas's own tools, already cleared by the approval rules; pictures it made go into the job's folder. */
+    internal suspend fun runPlain(jobId: String, c: Gemini.Call): Tools.Result {
+        val r = withContext(ScreenGate.Who(jobId)) {   // >>> background first: screen tools know a bot is calling
+            // a connection tool reaching here was already cleared by the bot's approval rules
             if (Connections.owns(c.name)) Connections.run(app, c, approved = true, who = "bots")
             else if (c.name in Email.names) Email.run(app, c, approved = true)   // >>> email: the bot's approval (if one was needed) is already given
             else if (c.name in Messages.names) Messages.run(app, c, approved = true, forBot = true)   // >>> background first: replies/texts were approved above
             else Tools.run(app, c)
         }
         // pictures the bot made go into its job folder (listed on the job page)
-        r.media.forEach { m -> try { val d = BotBrowser.jobDir(app, j.id).apply { mkdirs() }; m.file.copyTo(java.io.File(d, m.file.name), overwrite = true) } catch (e: Exception) { Log.w(TAG, "picture", e) } }
+        r.media.forEach { m -> try { val d = BotBrowser.jobDir(app, jobId).apply { mkdirs() }; m.file.copyTo(java.io.File(d, m.file.name), overwrite = true) } catch (e: Exception) { Log.w(TAG, "picture", e) } }
+        return r
+    }
+
+    /** Runs one of Atlas's own tools for the bot, with the "doing it now" mark saved around it. */
+    private suspend fun runTool(j: BotJob, c: Gemini.Call): String {
+        val what = label(c)
+        j.current = what; j.pending = what; persistNow(); changed()
+        val r = runPlain(j.id, c)
         j.pending = null; j.toolCalls++
         j.step(r.step ?: what)
         if (c.name == "read_page") c.args.optString("url").trim().takeIf { it.startsWith("http") && it !in j.sources }?.let { j.sources.add(it); if (j.sources.size > 40) j.sources.removeAt(0) }
@@ -798,6 +846,7 @@ object Bots {
     /** "Approve All" (the user's tap on the batch card): every waiting approval that may be bulk-approved; money and high kinds still need their own tap. */
     /** [only]: the ones the batch card showed when it was tapped (null: every one waiting now, e.g. the user's own "approve all" in the chat). */
     fun approveAll(only: Set<String>? = null) {
+        if (rust("approveAll") { it.approveAll(only?.let { s -> JSONArray(s.toList()).toString() } ?: "null") }) return
         val list = waitingApprovals().filter { only == null || it.id in only }
         val b = AutonomyRules.batch(list.map { AutonomyRules.Pending(it.id, it.approval!!.what, it.approval!!.kind ?: "other", it.approval!!.mustAsk) })
         b.bulk.forEach { approve(it.ref, true) }
@@ -883,7 +932,7 @@ object Bots {
     }
 
     /** The report as a spoken voice memo in the chat, in the user's chosen voice (needs a Gemini or OpenAI key). */
-    private fun sendMemo(j: BotJob) {
+    internal fun sendMemo(j: BotJob) {
         val report = j.report ?: return
         Thread {
             val f = try { Voice.memoFile(app, Speech.memoText(report), Attach.dir(app)) } catch (e: Exception) { Log.w(TAG, "voice memo", e); null }
@@ -922,9 +971,9 @@ object Bots {
 
     /** Atlas's own tools that bots don't get: settings, focus sessions, and sending more bots. */
     private val notForBots = setOf("change_setting", "start_focus", "deploy_bot", "save_skill", "set_routine", "on_laptop")   // on_laptop: a bot (maybe itself sent from the laptop) doesn't bounce work back
-    private val browserTools = setOf("browser_open", "browser_read", "browser_click", "browser_type", "browser_select", "browser_press", "browser_scroll", "browser_back", "browser_wait", "browser_download", "browser_fill_login" /* vault: Vault.kt */)
+    internal val browserTools = setOf("browser_open", "browser_read", "browser_click", "browser_type", "browser_select", "browser_press", "browser_scroll", "browser_back", "browser_wait", "browser_download", "browser_fill_login" /* vault: Vault.kt */)
 
-    private val declarations: JSONArray by lazy {
+    internal val declarations: JSONArray by lazy {
         JSONArray().apply {
             for (i in 0 until Tools.declarations.length()) {
                 val d = Tools.declarations.getJSONObject(i)
@@ -1006,7 +1055,7 @@ object Bots {
 
     private val stampFmt = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)
 
-    private fun systemPrompt(ctx: Context, j: BotJob? = null): String {
+    internal fun systemPrompt(ctx: Context, j: BotJob? = null): String {
         val name = Store.read(ctx) { it.settings.name }.ifBlank { "the user" }
         val now = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(Engine.zone)
         val phone = if (PhoneControl.on()) "on" else "OFF (you can't use apps; do what you can without them, or ask the user to turn it on in Atlas → Me → Phone control)"
@@ -1111,7 +1160,7 @@ ${Tools.logContext(ctx)}
         append(if (j.toolCalls == 0 && j.plan.isEmpty()) "\n\nBegin." else "\n\nCarry on from here.")
     }
 
-    private fun label(c: Gemini.Call): String = when (c.name) {
+    internal fun label(c: Gemini.Call): String = when (c.name) {
         "web_search" -> "Searching for “${c.args.optString("query").take(60)}”"
         "read_page" -> "Reading ${c.args.optString("url").removePrefix("https://").removePrefix("http://").take(50)}"
         "open_app" -> "Opening ${c.args.optString("name")}"
@@ -1151,10 +1200,10 @@ ${Tools.logContext(ctx)}
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     fun actionIntent(ctx: Context, j: BotJob, action: String): PendingIntent =
-        PendingIntent.getBroadcast(ctx, notifId(j) * 8 + action.hashCode() % 7, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id),
+        PendingIntent.getBroadcast(ctx, notifId(j) * 8 + action.hashCode() % 7, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id).putExtra(BotReceiver.EXTRA_ASKED, j.approval?.askedAt ?: 0L),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun notifyAlert(j: BotJob, title: String, text: String, approval: Boolean = false, browser: Boolean = false) {
+    internal fun notifyAlert(j: BotJob, title: String, text: String, approval: Boolean = false, browser: Boolean = false) {
         if (!::app.isInitialized) return
         channels(app)
         val b = Notification.Builder(app, CH_BOT_ALERT).setSmallIcon(R.drawable.ic_stat).setContentTitle(title)
@@ -1173,5 +1222,5 @@ ${Tools.logContext(ctx)}
         try { app.getSystemService(NotificationManager::class.java).notify(notifId(j), b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
     }
 
-    private fun cancelAlert(j: BotJob) { if (::app.isInitialized) app.getSystemService(NotificationManager::class.java).cancel(notifId(j)) }
+    internal fun cancelAlert(j: BotJob) { if (::app.isInitialized) app.getSystemService(NotificationManager::class.java).cancel(notifId(j)) }
 }

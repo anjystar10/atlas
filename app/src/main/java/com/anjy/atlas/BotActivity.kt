@@ -224,7 +224,7 @@ class BotActivity : Activity() {
                     // Allow once, or always allow this kind of action (the standing choice in Me → Bot Permissions)
                     val kind = a.category?.let { BotExtras.Rules.label(it) }
                     if (kind != null) addView(text("Kind: $kind", 12f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-                    addView(row(button("Deny") { Bots.approve(j.id, false) }, button("Allow Once", primary = true) { Bots.approve(j.id, true) }),
+                    addView(row(button("Deny") { Bots.approve(j.id, false, askedAt = a.askedAt) }, button("Allow Once", primary = true) { Bots.approve(j.id, true, askedAt = a.askedAt) }),
                         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                     // only where "always" can really be given (never money or the always-ask kinds: Bots.approve and AutonomyRules.makeGrant refuse them),
                     // named by the kind the grant is made for, so the promise is true
@@ -232,7 +232,7 @@ class BotActivity : Activity() {
                     if (ak != null && AutonomyRules.tierOf(ak).let { it == "low" || it == "medium" }) addView(button("Always Allow This Kind") {
                         android.app.AlertDialog.Builder(this@BotActivity).setTitle("Always Allow This Kind?")
                             .setMessage("Bots won't ask again before: ${AutonomyRules.kindLabel(ak).lowercase()}. You can change this in Me → Permissions.")
-                            .setPositiveButton("Always Allow") { _, _ -> Bots.approve(j.id, true, always = true) }.setNegativeButton("Cancel", null).show()
+                            .setPositiveButton("Always Allow") { _, _ -> Bots.approve(j.id, true, always = true, askedAt = a.askedAt) }.setNegativeButton("Cancel", null).show()
                     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }, 14)
             }

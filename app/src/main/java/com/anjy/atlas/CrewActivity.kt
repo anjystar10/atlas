@@ -334,16 +334,17 @@ class CrewActivity : Activity() {
             val ac = card()
             ac.addView(text(m.text, Type.READ, FG, serif))
             if (open) {
+                val asked = j?.approval?.askedAt
                 val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                keys.addView(button("Deny") { Bots.approve(j!!.id, false) }, LinearLayout.LayoutParams(0, -2, 1f))
-                keys.addView(button("Allow Once", "primary") { Bots.approve(j!!.id, true) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+                keys.addView(button("Deny") { Bots.approve(j!!.id, false, askedAt = asked) }, LinearLayout.LayoutParams(0, -2, 1f))
+                keys.addView(button("Allow Once", "primary") { Bots.approve(j!!.id, true, askedAt = asked) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
                 ac.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                 // >>> autonomy: wider OKs (never money or the always-ask kinds; AutonomyRules decides)
                 val wide = wider(j!!)
                 if (wide.isNotEmpty()) {
                     val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     wide.forEachIndexed { i, (scope, label) ->
-                        more.addView(button(label) { Bots.approve(j.id, true, scope = scope) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
+                        more.addView(button(label) { Bots.approve(j.id, true, scope = scope, askedAt = asked) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
                     }
                     ac.addView(more, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }

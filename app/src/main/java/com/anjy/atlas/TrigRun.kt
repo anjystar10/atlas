@@ -53,6 +53,16 @@ object TrigRun {
         return t.optString("type") + "|" + c.toString()
     }
 
+    /** Whether the Rust runtime watches the triggers (it must have started first, on the main thread). Background thread. */
+    private fun rust(ctx: Context): Boolean {
+        if (!RustBots.on && RustBots.wanted(ctx) && !Bots.ready) {
+            val latch = CountDownLatch(1)
+            main.post { try { Bots.init(ctx) } finally { latch.countDown() } }
+            latch.await(10, TimeUnit.SECONDS)
+        }
+        return RustBots.on
+    }
+
     /** The triggers this phone watches now: bot active, trigger on, its type watchable here, the bot's home here. */
     private fun watched(types: Set<String>? = null): List<Pair<JSONObject, JSONObject>> {
         val out = mutableListOf<Pair<JSONObject, JSONObject>>()
@@ -106,6 +116,7 @@ object TrigRun {
 
     /** One pass over the polled triggers (schedules, email, prices). Background thread. Returns the missions started. */
     fun tick(ctx: Context): List<BotJob> {
+        if (rust(ctx)) return RustBots.wait("triggerTick", emptyList()) { RustBots.jobs(it.triggerTick()) }
         load(ctx)
         val started = mutableListOf<BotJob>()
         val now = System.currentTimeMillis()
@@ -169,6 +180,7 @@ object TrigRun {
     /** A phone notification came (from the notification listener). Background thread. */
     fun notification(ctx: Context, pkg: String, app: String, title: String, text: String) {
         if (pkg == ctx.packageName) return
+        if (rust(ctx)) { RustBots.wait("triggerNotification", Unit) { it.triggerNotification(JSONObject().put("pkg", pkg).put("app", app).put("title", title).put("text", text).toString()); Unit }; return }
         load(ctx)
         val n = TriggerRules.Note(pkg, app, title, text)
         val now = System.currentTimeMillis()
@@ -180,6 +192,7 @@ object TrigRun {
     /** An app came to the front (from the accessibility service). Background thread. */
     fun appOpened(ctx: Context, pkg: String, label: String) {
         if (pkg == ctx.packageName) return
+        if (rust(ctx)) { RustBots.wait("triggerAppOpened", Unit) { it.triggerAppOpened(JSONObject().put("pkg", pkg).put("app", label).toString()); Unit }; return }
         load(ctx)
         val o = TriggerRules.Opened(pkg, label)
         val now = System.currentTimeMillis()
@@ -194,8 +207,8 @@ object TrigRun {
     // ---------------------------------------------------------------- for the screens and the alarm
 
     /** When a schedule trigger fires next (for the bot's page), or 0. */
-    fun nextAt(botId: String, trigId: String): Long = synchronized(lock) { state.optJSONObject("trig")?.optJSONObject(keyOf(botId, trigId))?.optJSONObject("st")?.optLong("nextAt") ?: 0L }
-    fun problem(botId: String, trigId: String): String? = synchronized(lock) { errors[keyOf(botId, trigId)] }
+    fun nextAt(botId: String, trigId: String): Long = if (RustBots.on) RustBots.call("nextTriggerAt", 0L) { it.nextTriggerAt(botId, trigId) ?: 0L } else synchronized(lock) { state.optJSONObject("trig")?.optJSONObject(keyOf(botId, trigId))?.optJSONObject("st")?.optLong("nextAt") ?: 0L }
+    fun problem(botId: String, trigId: String): String? = if (RustBots.on) RustBots.call<String?>("triggerProblem", null) { it.triggerProblem(botId, trigId) } else synchronized(lock) { errors[keyOf(botId, trigId)] }
 
     /** When the phone should next wake for triggers: the next schedule, or a few minutes when email or prices are watched. 0: never. */
     fun nextWake(ctx: Context): Long {

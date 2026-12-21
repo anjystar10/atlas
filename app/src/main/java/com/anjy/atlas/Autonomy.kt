@@ -127,7 +127,7 @@ object Autonomy {
         }
     }
 
-    private fun offerAlways(ctx: Context, kind: String, n: Int) {
+    internal fun offerAlways(ctx: Context, kind: String, n: Int) {
         if (!notificationsOn(ctx)) return
         val id = 5000 + (kind.hashCode() and 0x3F)
         val b = Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("Stop asking about this?")
