@@ -75,6 +75,7 @@ class RustStoreTest {
 
     /** Every seed state of the test rig, as files: (name, atlas-state.json). */
     private fun seeds(out: File): List<Pair<String, File>> {
+        out.mkdirs()
         val list = mutableListOf<Pair<String, File>>()
         for (t in listOf("dark", "midnight", "graphite", "forest", "indigo")) for (theme in listOf(t, "$t-alarm")) {
             val f = File(out, "$theme.json")

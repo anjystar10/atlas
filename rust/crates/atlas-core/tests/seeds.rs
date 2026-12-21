@@ -43,6 +43,7 @@ fn seeds() -> Vec<(String, PathBuf)> {
         for theme in [t.to_owned(), format!("{t}-alarm")] {
             let p = out.join(format!("{theme}.json"));
             let st = Command::new("python3")
+                .env("PYTHONUTF8", "1") // the seeds hold every script; Windows' default code page can't write them
                 .arg(repo().join("tools/seed_state.py"))
                 .args([NOW, &theme])
                 .arg(&p)
@@ -53,7 +54,13 @@ fn seeds() -> Vec<(String, PathBuf)> {
         }
     }
     let deep = out.join("deep");
-    let st = Command::new("python3").arg(repo().join("tools/deep/seed.py")).arg(NOW).arg(&deep).status().unwrap();
+    let st = Command::new("python3")
+        .env("PYTHONUTF8", "1")
+        .arg(repo().join("tools/deep/seed.py"))
+        .arg(NOW)
+        .arg(&deep)
+        .status()
+        .unwrap();
     assert!(st.success(), "deep/seed.py");
     all.push(("deep rig".to_owned(), deep.join("atlas-state.json")));
     all
@@ -111,7 +118,13 @@ fn every_seed_state_round_trips_with_nothing_lost_or_changed() {
 #[test]
 fn the_deep_rig_chat_is_searchable_in_every_script() {
     let dir = tmp("chat");
-    let st = Command::new("python3").arg(repo().join("tools/deep/seed.py")).arg(NOW).arg(&dir).status().unwrap();
+    let st = Command::new("python3")
+        .env("PYTHONUTF8", "1")
+        .arg(repo().join("tools/deep/seed.py"))
+        .arg(NOW)
+        .arg(&dir)
+        .status()
+        .unwrap();
     assert!(st.success());
     let chat: Vec<Value> = serde_json::from_slice(&std::fs::read(dir.join("chat.json")).unwrap()).unwrap();
     let store = Store::open_in_memory().unwrap();
