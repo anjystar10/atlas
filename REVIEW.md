@@ -192,7 +192,11 @@ uses `http::client()` (HTTPS only) through `send_idle`.
   Failure>`: it checks the URL and returns a builder already bound to it (a builder's URL can't be changed). Keep
   `client_for` private, or return only `client()` from it. Then `send_idle` is a second check, not the only one. Add
   the reproduction above as a test.
-- Status: open.
+- Status: **fixed in `b4746fd`**. `client_for` is gone; `http::request/get/post(url)` check the URL and return a
+  builder bound to it, the loopback client is private, and `the_loopback_exception_cant_be_used_for_another_host`
+  covers `localhost`, a LAN address, `127.0.0.1.evil.com`, `[::1]` and `ftp://`. Residual, not a finding: a caller
+  can still pull the client out of a loopback builder on purpose (`build_split()`); that's deliberate misuse, which
+  review catches, not the easy accident this was.
 
 ### `ab1ee36` (store redone): P2-R6..R9 fixed (statuses above), one low
 
@@ -699,6 +703,12 @@ token is a `Secret`, the tape refuses header/credential fields and any sign-in t
 against today's limits (`engine.rs:441-450`, as `Trading.kt`). For `DONE`: `tests/no_order_path.rs`, which
 `lib.rs:9-10` and `wire.rs:12` already cite, doesn't exist yet; the FFI (`p6.rs`) must export no `Keys` constructor
 and no `Net` in this wave (the 2026-12-21 decision: the secret doesn't cross); engine and shadow tests.
+
+Pass 4 (`3ca3975`, `d6e33e5`, `e80503d`, `e83017d`): recorded replies (53), shadow end to end (12 scenarios), the
+fail-closed properties (the stop switch, a passing check on finite numbers, LIVE needs a ticket or cover, the size
+is the checked size, brackets only after the entry, no cancel of a guarding order on LIVE), and `p6.rs`, which exports
+only `trade_shadow` and `trade_shadow_stats`: no `Keys`, no `Net`. `tests/no_order_path.rs` now exists. No findings.
+CI on `e80503d` was red on clippy; `e83017d`'s runs were still going at this pass.
 
 
 ## p7: native desktop app (`rewrite-p7`)
