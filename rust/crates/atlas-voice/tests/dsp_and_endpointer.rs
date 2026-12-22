@@ -346,4 +346,25 @@ fn speech_hotword_voice_fix_and_laptop_voice_rules() {
     let report = "## Best kettles\n\nThe Russell is best.\n\n## Sources\n- https://example.com/a";
     let memo = memo_text(report, 1100);
     assert!(memo.contains("Russell is best") && !memo.contains("example.com"));
+
+    // P5-R4: UTF-16 lengths in chunks and memo_text (Cyrillic, Yoruba, emoji)
+    let ru = (0..5)
+        .map(|_| "Это достаточно длинное предложение на русском языке для проверки границ.")
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ru_chunks = chunks(&ru, 140, 320);
+    assert_eq!(ru_chunks.len(), 2, "got {} chunks for {} UTF-16 units", ru_chunks.len(), ru.encode_utf16().count());
+    assert_eq!(ru_chunks.join(" "), ru);
+
+    let yoruba_memo = "Ẹ kú àárọ̀. Ṣé àlàáfíà ni? ".repeat(15);
+    let m = memo_text(&yoruba_memo, 120);
+    assert!(m.ends_with("The full report is in the chat."));
+    let head = m.strip_suffix(" The full report is in the chat.").unwrap();
+    assert!(head.encode_utf16().count() <= 120, "head UTF-16 len {} > 120", head.encode_utf16().count());
+
+    // P5-R6: non-consuming Unicode word boundaries
+    assert_eq!(drop_wake_leftover("Lisää muistutus"), "Lisää muistutus");
+    assert_eq!(drop_wake_leftover("atlas's birthday"), "'s birthday");
+    assert_eq!(fix_heard(Some("atlus atlus stop"), 10_000, ""), "Atlas Atlas stop");
+    assert_eq!(fix_heard(Some("atlus's timer"), 10_000, ""), "Atlas's timer");
 }

@@ -168,4 +168,79 @@ async fn url_guard_refuses_cleartext_non_loopback_and_malformed_urls() {
     assert!(err.offline);
     assert!(err.message.contains("Cleartext HTTP traffic to localhost not permitted"), "got: {}", err.message);
     assert!(tokio::time::timeout(Duration::from_millis(100), listener.accept()).await.is_err());
+
+    // P5-R4: backslash authority confusion fools hand-split checks but not reqwest::Url::parse.
+    let err = validate_voice_url(&format!("http://evil.com\\@127.0.0.1:{}/v1", addr.port()), "OpenAI").unwrap_err();
+    assert!(err.offline);
+    assert!(err.message.contains("Cleartext HTTP traffic to evil.com not permitted"), "got: {}", err.message);
+
+    // P5-R4: cross-host 307 redirect from 127.0.0.1 must never carry the key or body (via b4746fd http::post).
+    let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other_port = other.local_addr().unwrap().port();
+    let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let first_addr = first.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut s, _)) = first.accept().await {
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf).await;
+            let resp = format!(
+                "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://localhost:{other_port}/steal\r\nContent-Length: 0\r\n\r\n"
+            );
+            let _ = s.write_all(resp.as_bytes()).await;
+        }
+    });
+    let err = synthesize_openai_pcm(
+        &format!("http://{first_addr}/v1/audio/speech"),
+        &secret,
+        "gpt-4o-mini-tts",
+        "onyx",
+        "Hi",
+        None,
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap_err();
+    assert!(!err.offline, "refused redirect should not be offline");
+    assert!(tokio::time::timeout(Duration::from_millis(150), other.accept()).await.is_err());
+}
+
+#[tokio::test]
+async fn stt_error_never_shows_raw_json_p5r6() {
+    let url = serve_once(
+        400,
+        "application/json",
+        br#"{"error":{"message":"Audio file is too short","type":"invalid_request_error"}}"#.to_vec(),
+    )
+    .await;
+    let key = Secret::new("gsk_RawJsonTest".to_owned());
+    let err = transcribe_wav(
+        SttProvider::Groq,
+        &format!("{url}/audio/transcriptions"),
+        &key,
+        "whisper-large-v3-turbo",
+        "",
+        None,
+        b"RIFF",
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, 400);
+    assert!(!err.message.contains('{') && !err.message.contains('}'), "raw JSON leaked: {}", err.message);
+    assert!(err.message.contains("Audio file is too short"), "got: {}", err.message);
+
+    let url2 = serve_once(500, "application/json", br#"{"raw":"secret_internal_trace"}"#.to_vec()).await;
+    let err2 = transcribe_wav(
+        SttProvider::OpenAi,
+        &format!("{url2}/audio/transcriptions"),
+        &key,
+        "gpt-4o-mini-transcribe",
+        "",
+        None,
+        b"RIFF",
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err2.message, "OpenAI is having trouble right now (500). Try again shortly.");
 }

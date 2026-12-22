@@ -166,28 +166,68 @@ pub fn teach_phrases(name: &str, words: &[String]) -> Vec<String> {
     out
 }
 
+/// Counts UTF-16 code units (matching Kotlin `String.length`, `P5-R4`).
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// Returns the largest UTF-8 byte boundary `<= s.len()` whose prefix fits within `max_units` UTF-16 code units.
+fn utf16_slice_end(s: &str, max_units: usize) -> usize {
+    let mut units = 0usize;
+    let mut end = 0usize;
+    for (idx, ch) in s.char_indices() {
+        let next = units + ch.len_utf16();
+        if next > max_units {
+            return idx;
+        }
+        units = next;
+        end = idx + ch.len_utf8();
+    }
+    end
+}
+
+/// Returns the UTF-16 offset corresponding to UTF-8 byte index `byte_idx` inside `s`.
+fn utf16_index_of(s: &str, byte_idx: usize) -> usize {
+    s[..byte_idx].encode_utf16().count()
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn strip_ascii_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<(&'a str, &'a str)> {
+    let plen = prefix.len();
+    if s.len() < plen || !s.is_char_boundary(plen) {
+        return None;
+    }
+    if s[..plen].eq_ignore_ascii_case(prefix) { Some((&s[..plen], &s[plen..])) } else { None }
+}
+
 /// Joins word groups into a deduplicated speech-model hint string (`Speech.hintOf`).
 pub fn hint_of(groups: &[Vec<String>], max_words: usize, max_chars: usize) -> String {
     let mut seen = HashSet::new();
     let mut out = String::new();
+    let mut out_u16 = 0usize;
     let mut count = 0usize;
     for g in groups {
         for raw in g {
             let t = raw.trim();
-            if t.is_empty() || t.chars().count() > 40 {
+            let t_u16 = utf16_len(t);
+            if t.is_empty() || t_u16 > 40 {
                 continue;
             }
             if !seen.insert(t.to_lowercase()) {
                 continue;
             }
-            let extra = if out.is_empty() { t.len() } else { t.len() + 2 };
-            if count >= max_words || out.len() + extra > max_chars {
+            if count >= max_words || out_u16 + t_u16 + 2 > max_chars {
                 return out;
             }
             if !out.is_empty() {
                 out.push_str(", ");
+                out_u16 += 2;
             }
             out.push_str(t);
+            out_u16 += t_u16;
             count += 1;
         }
     }
@@ -239,10 +279,11 @@ pub fn sentences(text: &str) -> Vec<String> {
 }
 
 /// Cuts text into speakable chunks: short `first` piece, longer `rest` pieces (`Speech.chunks`).
+/// Uses UTF-16 code unit lengths to match Kotlin `String.length` (`P5-R4`).
 pub fn chunks(text: &str, first: usize, rest: usize) -> Vec<String> {
     let mut parts = Vec::new();
     for s in sentences(text) {
-        if s.len() <= rest {
+        if utf16_len(&s) <= rest {
             parts.push(s);
         } else {
             parts.extend(split_long(&s, rest));
@@ -250,15 +291,20 @@ pub fn chunks(text: &str, first: usize, rest: usize) -> Vec<String> {
     }
     let mut out = Vec::new();
     let mut sb = String::new();
+    let mut sb_u16 = 0usize;
     for p in parts {
+        let p_u16 = utf16_len(&p);
         let limit = if out.is_empty() { first } else { rest };
-        if !sb.is_empty() && sb.len() + 1 + p.len() > limit {
+        if !sb.is_empty() && sb_u16 + 1 + p_u16 > limit {
             out.push(std::mem::take(&mut sb));
+            sb_u16 = 0;
         }
         if !sb.is_empty() {
             sb.push(' ');
+            sb_u16 += 1;
         }
         sb.push_str(&p);
+        sb_u16 += p_u16;
     }
     if !sb.is_empty() {
         out.push(sb);
@@ -269,18 +315,18 @@ pub fn chunks(text: &str, first: usize, rest: usize) -> Vec<String> {
 fn split_long(s: &str, limit: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut left = s;
-    while left.len() > limit {
-        let mut end = limit.min(left.len());
-        while end > 0 && !left.is_char_boundary(end) {
-            end -= 1;
+    while utf16_len(left) > limit {
+        let end = utf16_slice_end(left, limit);
+        if end == 0 {
+            break;
         }
         let window = &left[..end];
         let mut cut = window.rfind(", ").into_iter().chain(window.rfind("; ")).chain(window.rfind(": ")).max();
-        if cut.is_none_or(|c| c < limit / 3) {
+        if cut.is_none_or(|c| utf16_index_of(window, c) < limit / 3) {
             cut = window.rfind(' ');
         }
         let split_at = match cut {
-            Some(c) if c >= limit / 3 => c + 1,
+            Some(c) if utf16_index_of(window, c) >= limit / 3 => c + 1,
             _ => end,
         };
         let head = left[..split_at].trim();
@@ -296,6 +342,7 @@ fn split_long(s: &str, limit: usize) -> Vec<String> {
 }
 
 /// Strips trailing Sources sections from a bot report and truncates cleanly at a sentence boundary (`Speech.memoText`).
+/// Counts UTF-16 code units to match Kotlin `String.length` (`P5-R4`).
 pub fn memo_text(report: &str, max: usize) -> String {
     static SOURCES_RE: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?i)^[ \t]*(?:#+[ \t]*|\*\*)?sources(?:$|[^A-Za-z0-9_])").ok());
@@ -307,17 +354,14 @@ pub fn memo_text(report: &str, max: usize) -> String {
         kept.push(line);
     }
     let body = kept.join("\n").trim().to_owned();
-    if body.len() <= max {
+    if utf16_len(&body) <= max {
         return body;
     }
-    let mut cut_at = max.min(body.len());
-    while cut_at > 0 && !body.is_char_boundary(cut_at) {
-        cut_at -= 1;
-    }
+    let cut_at = utf16_slice_end(&body, max);
     let cut = &body[..cut_at];
     let end = cut.rfind(". ").into_iter().chain(cut.rfind("! ")).chain(cut.rfind("? ")).max();
     let head = match end {
-        Some(e) if e > max / 3 => cut[..=e].to_owned(),
+        Some(e) if utf16_index_of(cut, e) > max / 3 => cut[..=e].to_owned(),
         _ => match cut.rfind(' ') {
             Some(sp) => format!("{}…", &cut[..sp]),
             None => format!("{cut}…"),
@@ -343,17 +387,76 @@ const GHOSTS: &[&str] = &[
     "please subscribe",
 ];
 
+/// Replaces a leading `^(hey|hi|ok|okay|yo)[ ,]+(at last|atlus|...)\b[,.!]?` without consuming trailing characters
+/// and treating Unicode letters/digits as word characters (`P5-R6`).
+fn replace_leading_hey_atlas(s: &str) -> String {
+    const GREETINGS: &[&str] = &["okay", "hey", "ok", "hi", "yo"];
+    const MISHEARD: &[&str] =
+        &["atlas's", "outlast", "at last", "atless", "atlass", "at las", "atlus", "atlis", "alas"];
+    for g in GREETINGS {
+        let Some((matched_g, after_g)) = strip_ascii_ci_prefix(s, g) else {
+            continue;
+        };
+        let sep_len = after_g.bytes().take_while(|&b| b == b' ' || b == b',').count();
+        if sep_len == 0 {
+            continue;
+        }
+        let after_sep = &after_g[sep_len..];
+        for name in MISHEARD {
+            let Some((_m, mut rest)) = strip_ascii_ci_prefix(after_sep, name) else {
+                continue;
+            };
+            if rest.chars().next().is_some_and(is_word_char) {
+                continue;
+            }
+            if let Some(ch) = rest.chars().next()
+                && matches!(ch, ',' | '.' | '!')
+            {
+                rest = &rest[ch.len_utf8()..];
+            }
+            let mut chs = matched_g.chars();
+            let cap = match chs.next() {
+                Some(c) => format!("{}{}", c.to_uppercase(), chs.as_str()),
+                None => String::new(),
+            };
+            return format!("{cap} Atlas,{rest}");
+        }
+    }
+    s.to_owned()
+}
+
+/// Replaces every whole-word occurrence of `atlus`/`atlass`/`atlis` (case-insensitive) without consuming adjacent
+/// characters (`P5-R6`).
+fn replace_misheard_names(s: &str) -> String {
+    const NAMES: &[&str] = &["atlass", "atlus", "atlis"];
+    let mut out = String::with_capacity(s.len());
+    let mut idx = 0usize;
+    let mut prev: Option<char> = None;
+    while idx < s.len() {
+        let tail = &s[idx..];
+        if !prev.is_some_and(is_word_char)
+            && let Some(matched) = NAMES.iter().find_map(|n| {
+                let (_, rest) = strip_ascii_ci_prefix(tail, n)?;
+                if rest.chars().next().is_some_and(is_word_char) { None } else { Some(n.len()) }
+            })
+        {
+            out.push_str("Atlas");
+            prev = Some('s');
+            idx += matched;
+            continue;
+        }
+        let Some(ch) = tail.chars().next() else {
+            break;
+        };
+        out.push(ch);
+        prev = Some(ch);
+        idx += ch.len_utf8();
+    }
+    out
+}
+
 /// Tidies what a speech model heard (`Speech.fixHeard`).
 pub fn fix_heard(text: Option<&str>, speech_ms: i32, hint: &str) -> String {
-    static HEY_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(
-            r"(?i)^(hey|hi|ok|okay|yo)[ ,]+(?:at last|atlus|atlass|alas|atlis|atless|at las|outlast|atlas's)[,.!]?($|[^A-Za-z0-9_])",
-        )
-        .ok()
-    });
-    static NAME_RE: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"(?i)(^|[^A-Za-z0-9_])(?:atlus|atlass|atlis)($|[^A-Za-z0-9_])").ok());
-
     let mut t = text.unwrap_or("").trim().trim_matches('"').trim().to_owned();
     if t.is_empty() {
         return String::new();
@@ -369,23 +472,8 @@ pub fn fix_heard(text: Option<&str>, speech_ms: i32, hint: &str) -> String {
     {
         return String::new();
     }
-    if let Some(re) = HEY_RE.as_ref() {
-        t = re
-            .replace(&t, |caps: &regex::Captures<'_>| {
-                let first = caps.get(1).map_or("", |m| m.as_str());
-                let mut ch = first.chars();
-                let cap = match ch.next() {
-                    Some(c) => format!("{}{}", c.to_uppercase(), ch.as_str()),
-                    None => String::new(),
-                };
-                let tail = caps.get(2).map_or("", |m| m.as_str());
-                format!("{cap} Atlas,{tail}")
-            })
-            .into_owned();
-    }
-    if let Some(re) = NAME_RE.as_ref() {
-        t = re.replace_all(&t, "${1}Atlas${2}").into_owned();
-    }
+    t = replace_leading_hey_atlas(&t);
+    t = replace_misheard_names(&t);
     let collapsed = t.split_whitespace().collect::<Vec<_>>().join(" ").replace(",,", ",");
     collapsed.trim().trim_end_matches(',').to_owned()
 }
@@ -487,20 +575,38 @@ pub fn request_start(vosk_json: Option<&str>) -> Option<f64> {
 }
 
 /// Removes leftover wake-word fragments at the start of a request (`Speech.dropWakeLeftover`).
+/// Checks a Unicode word boundary without consuming the following character (`P5-R6`).
 pub fn drop_wake_leftover(text: &str) -> String {
-    static LEFTOVER_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r"(?i)^[ \t]*(?:hey[ ,]+)?(?:atlas|at las|las|lass|les|less|lis)(?:$|[^A-Za-z0-9_])[,.!]?[ \t]*")
-            .ok()
-    });
-    let cleaned =
-        LEFTOVER_RE.as_ref().map_or_else(|| text.trim().to_owned(), |re| re.replace(text, "").trim().to_owned());
+    const LEFTOVERS: &[&str] = &["atlas", "at las", "lass", "less", "las", "les", "lis"];
+    let mut s = text.trim_start_matches([' ', '\t']);
+    if let Some((_, after_hey)) = strip_ascii_ci_prefix(s, "hey") {
+        let sep_len = after_hey.bytes().take_while(|&b| b == b' ' || b == b',').count();
+        if sep_len > 0 {
+            s = &after_hey[sep_len..];
+        }
+    }
+    let mut stripped = text;
+    for tok in LEFTOVERS {
+        if let Some((_, mut rest)) = strip_ascii_ci_prefix(s, tok)
+            && !rest.chars().next().is_some_and(is_word_char)
+        {
+            if let Some(ch) = rest.chars().next()
+                && matches!(ch, ',' | '.' | '!')
+            {
+                rest = &rest[ch.len_utf8()..];
+            }
+            stripped = rest.trim_start_matches([' ', '\t']);
+            break;
+        }
+    }
+    let cleaned = stripped.trim();
     if cleaned.is_empty() {
         return text.trim().to_owned();
     }
     let mut ch = cleaned.chars();
     match ch.next() {
         Some(c) => format!("{}{}", c.to_uppercase(), ch.as_str()),
-        None => cleaned,
+        None => cleaned.to_owned(),
     }
 }
 

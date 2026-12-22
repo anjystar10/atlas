@@ -67,6 +67,15 @@ class RustVoiceTest {
         assertEquals(Speech.fixHeardKt("Thank you.", 300, ""), Speech.fixHeard("Thank you.", 300, ""))
         assertEquals(Speech.fixHeardKt("hey at last what's the time", 10_000, ""), Speech.fixHeard("hey at last what's the time", 10_000, ""))
         assertEquals(Speech.fixHeardKt("Ask Atlus to wait", 10_000, ""), Speech.fixHeard("Ask Atlus to wait", 10_000, ""))
+        // P5-R6: non-consuming Unicode word boundaries
+        assertEquals(Speech.fixHeardKt("atlus atlus stop", 10_000, ""), Speech.fixHeard("atlus atlus stop", 10_000, ""))
+        assertEquals(Speech.fixHeardKt("atlus's timer", 10_000, ""), Speech.fixHeard("atlus's timer", 10_000, ""))
+
+        // P5-R4: UTF-16 chunk parity for Cyrillic, French, Yoruba, and emoji
+        val ruLong = (0 until 5).joinToString(" ") { "Это достаточно длинное предложение на русском языке для проверки границ." }
+        assertEquals(Speech.chunksKt(ruLong, 140, 320), Speech.chunks(ruLong, 140, 320))
+        val emojiLong = (0 until 8).joinToString(" ") { "Café déjà vu ẹ kú àárọ̀ 👍🏽" }
+        assertEquals(Speech.chunksKt(emojiLong, 60, 120), Speech.chunks(emojiLong, 60, 120))
 
         assertEquals(Speech.endsTalkKt("That's all, thanks."), Speech.endsTalk("That's all, thanks."))
         assertEquals(Speech.endsTalkKt("That's all I know"), Speech.endsTalk("That's all I know"))
@@ -77,6 +86,8 @@ class RustVoiceTest {
         val voskJson = """{"result":[{"end":0.42,"start":0.1,"word":"hey"},{"end":1.05,"start":0.45,"word":"atlas"},{"end":1.4,"start":0.98,"word":"set"}]}"""
         assertEquals(Speech.requestStartKt(voskJson)!!, Speech.requestStart(voskJson)!!, 1e-9)
         assertEquals(Speech.dropWakeLeftoverKt("las, set a reminder for six"), Speech.dropWakeLeftover("las, set a reminder for six"))
+        assertEquals(Speech.dropWakeLeftoverKt("Lisää muistutus"), Speech.dropWakeLeftover("Lisää muistutus"))
+        assertEquals(Speech.dropWakeLeftoverKt("atlas's birthday"), Speech.dropWakeLeftover("atlas's birthday"))
 
         assertEquals(Speech.ttsRestMsKt(429, "Quota exceeded: PerDay", null), Speech.ttsRestMs(429, "Quota exceeded: PerDay", null))
         assertEquals(Speech.ttsRestMsKt(429, "rate limit", 20_000L), Speech.ttsRestMs(429, "rate limit", 20_000L))

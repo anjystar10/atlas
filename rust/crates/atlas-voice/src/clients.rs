@@ -60,32 +60,25 @@ impl std::fmt::Display for VoiceHttpError {
 
 impl std::error::Error for VoiceHttpError {}
 
-/// Validates a voice endpoint URL before sending credentials or audio.
+/// Validates a voice endpoint URL with `reqwest::Url` before sending credentials or audio (`P5-R4`).
 ///
-/// Mirrors Android's `network_security_config.xml` (preempts `P3-R1` / `P3-R2`):
-/// - Malformed URLs (missing scheme/host or whitespace) fail with `offline: false`.
-/// - Non-HTTPS URLs are refused unless the host is exactly `127.0.0.1` (loopback test stand-in).
-pub fn validate_voice_url(url: &str, service: &str) -> Result<(), VoiceHttpError> {
+/// Uses the exact same WHATWG URL parser that `reqwest` sends to, so tricks like `http://evil.com\@127.0.0.1/v1`
+/// are rejected instead of fooling a hand-split host check.
+/// - Malformed URLs or non-`http`/`https` schemes fail with `offline: false`.
+/// - Plain `http://` to any host other than exact `127.0.0.1` fails with `offline: true`.
+pub fn validate_voice_url(url: &str, service: &str) -> Result<atlas_core::http::reqwest::Url, VoiceHttpError> {
     let trimmed = url.trim();
-    let Some((scheme, rest)) = trimmed.split_once("://") else {
+    let Ok(parsed) = atlas_core::http::reqwest::Url::parse(trimmed) else {
         return Err(VoiceHttpError::new(format!("The address for {service} isn't valid: {trimmed}"), 0, false, 0));
     };
-    let scheme_lower = scheme.to_ascii_lowercase();
-    if scheme_lower != "https" && scheme_lower != "http" {
+    let scheme = parsed.scheme();
+    let Some(host) = parsed.host_str() else {
         return Err(VoiceHttpError::new(format!("The address for {service} isn't valid: {trimmed}"), 0, false, 0));
-    }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    // Strip optional userinfo and port (basic IPv6 bracket handling included).
-    let host_port = authority.rsplit('@').next().unwrap_or("");
-    let host = if let Some(after_open) = host_port.strip_prefix('[') {
-        after_open.split(']').next().unwrap_or("")
-    } else {
-        host_port.split(':').next().unwrap_or("")
     };
-    if host.is_empty() || host.chars().any(char::is_whitespace) || rest.chars().any(char::is_whitespace) {
+    if scheme != "https" && scheme != "http" {
         return Err(VoiceHttpError::new(format!("The address for {service} isn't valid: {trimmed}"), 0, false, 0));
     }
-    if scheme_lower == "http" && host != "127.0.0.1" {
+    if scheme == "http" && host != atlas_core::http::LOOPBACK_HOST {
         return Err(VoiceHttpError::new(
             format!("Couldn't reach {service}: Cleartext HTTP traffic to {host} not permitted"),
             0,
@@ -93,16 +86,71 @@ pub fn validate_voice_url(url: &str, service: &str) -> Result<(), VoiceHttpError
             0,
         ));
     }
-    Ok(())
+    Ok(parsed)
 }
 
 fn map_transport(f: &atlas_core::Failure, service: &str) -> VoiceHttpError {
-    match f.kind {
+    match &f.kind {
         Kind::TimedOut => VoiceHttpError::new(format!("{service} took too long to answer."), 0, true, 0),
         Kind::TooBig => VoiceHttpError::new(format!("{service} sent back too large a reply."), 0, false, 0),
+        Kind::PermissionDenied(what) => {
+            let host = what
+                .strip_prefix("plain HTTP to ")
+                .and_then(|s| s.split(" (").next())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("?");
+            VoiceHttpError::new(
+                format!("Couldn't reach {service}: Cleartext HTTP traffic to {host} not permitted"),
+                0,
+                true,
+                0,
+            )
+        }
         Kind::Bug => VoiceHttpError::new(format!("Couldn't reach {service}: internal request error."), 0, false, 0),
         _ => VoiceHttpError::new(format!("Couldn't reach {service}."), 0, true, 0),
     }
+}
+
+/// Formats a non-2xx STT/TTS HTTP response into one plain scrubbed sentence without leaking raw JSON (`P5-R6`).
+pub fn explain_voice_http(service: &str, code: u16, body: &str) -> String {
+    let msg = serde_json::from_str::<Value>(body).ok().map_or_else(String::new, |o| {
+        if let Some(m) = o.get("error").and_then(|e| e.get("message")).and_then(Value::as_str)
+            && !m.trim().is_empty()
+        {
+            return m.to_owned();
+        }
+        if let Some(m) = o.get("message").and_then(Value::as_str)
+            && !m.trim().is_empty()
+        {
+            return m.to_owned();
+        }
+        if let Some(m) = o.get("detail").and_then(|d| d.get("message")).and_then(Value::as_str)
+            && !m.trim().is_empty()
+        {
+            return m.to_owned();
+        }
+        String::new()
+    });
+    let raw = match code {
+        401 | 403 => {
+            let detail = if msg.trim().is_empty() { "not authorised" } else { msg.as_str() };
+            format!("{service} turned the key down: {}", take_chars(detail, 160))
+        }
+        400 => {
+            let detail = if msg.trim().is_empty() { "bad request" } else { msg.as_str() };
+            format!("{service} didn't accept the request: {}", take_chars(detail, 180))
+        }
+        402 => {
+            let detail = if msg.trim().is_empty() { "no credit left" } else { msg.as_str() };
+            format!("{service} says the account has no credit left: {}", take_chars(detail, 120))
+        }
+        404 => format!("{service} couldn't find that endpoint."),
+        429 => format!("The {service} limit is used up for now. Wait a minute and try again."),
+        500..=599 => format!("{service} is having trouble right now ({code}). Try again shortly."),
+        _ if !msg.trim().is_empty() => format!("{service} error {code}: {}", take_chars(&msg, 160)),
+        _ => format!("{service} error {code}."),
+    };
+    atlas_core::scrub::scrub(&raw).into_owned()
 }
 
 fn parse_retry_after_ms(header: Option<&str>) -> u64 {
@@ -216,17 +264,15 @@ pub async fn transcribe_wav(
         SttProvider::Groq => "Groq",
         SttProvider::OpenAi => "OpenAI",
     };
-    validate_voice_url(endpoint_url, service)?;
+    let parsed = validate_voice_url(endpoint_url, service)?;
     let response_format = match provider {
         SttProvider::Groq => "verbose_json",
         SttProvider::OpenAi => "json",
     };
     let boundary = "atlas-voice-boundary-9f3a";
     let body = build_stt_multipart(boundary, model, prompt, language, wav, response_format);
-    let client = atlas_core::http::client()
-        .map_err(|_| VoiceHttpError::new(format!("Couldn't reach {service}."), 0, true, 0))?;
-    let req = client
-        .post(endpoint_url)
+    let req = atlas_core::http::post(parsed.as_str())
+        .map_err(|f| map_transport(&f, service))?
         .header("Authorization", format!("Bearer {}", api_key.expose_secret()))
         .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
         .body(body);
@@ -235,12 +281,7 @@ pub async fn transcribe_wav(
     let retry_ms = parse_retry_after_ms(resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&status) {
         let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service).await;
-        return Err(VoiceHttpError::new(
-            format!("{service} error {status}: {}", take_chars(&err_body, 160)),
-            status,
-            false,
-            retry_ms,
-        ));
+        return Err(VoiceHttpError::new(explain_voice_http(service, status, &err_body), status, false, retry_ms));
     }
     let text = atlas_core::http::read_text_idle(resp, idle, MAX_ERROR_BODY_BYTES * 8, service)
         .await
@@ -275,17 +316,17 @@ pub async fn design_elevenlabs_voice(
     idle: Duration,
 ) -> Result<String, VoiceHttpError> {
     let base = api_base.trim_end_matches('/');
-    validate_voice_url(base, "ElevenLabs")?;
-    let client =
-        atlas_core::http::client().map_err(|_| VoiceHttpError::new("Couldn't reach ElevenLabs.", 0, true, 0))?;
+    let design_url =
+        validate_voice_url(&format!("{base}/text-to-voice/design?output_format=mp3_22050_32"), "ElevenLabs")?;
+    let save_url = validate_voice_url(&format!("{base}/text-to-voice"), "ElevenLabs")?;
     let design_body = json!({
         "voice_description": design,
         "model_id": ELEVENLABS_DESIGN_MODEL,
         "auto_generate_text": true,
         "seed": ELEVENLABS_SEED,
     });
-    let req1 = client
-        .post(format!("{base}/text-to-voice/design?output_format=mp3_22050_32"))
+    let req1 = atlas_core::http::post(design_url.as_str())
+        .map_err(|f| map_transport(&f, "ElevenLabs"))?
         .header("xi-api-key", api_key.expose_secret())
         .header("Content-Type", "application/json")
         .body(design_body.to_string());
@@ -318,8 +359,8 @@ pub async fn design_elevenlabs_voice(
         "generated_voice_id": gen_id,
         "labels": { "made_by": "Atlas" },
     });
-    let req2 = client
-        .post(format!("{base}/text-to-voice"))
+    let req2 = atlas_core::http::post(save_url.as_str())
+        .map_err(|f| map_transport(&f, "ElevenLabs"))?
         .header("xi-api-key", api_key.expose_secret())
         .header("Content-Type", "application/json")
         .body(save_body.to_string());
@@ -356,7 +397,10 @@ pub async fn synthesize_elevenlabs_pcm(
     idle: Duration,
 ) -> Result<Vec<u8>, VoiceHttpError> {
     let base = api_base.trim_end_matches('/');
-    validate_voice_url(base, "ElevenLabs")?;
+    let speech_url = validate_voice_url(
+        &format!("{base}/text-to-speech/{voice_id}/stream?output_format=pcm_{ELEVENLABS_RATE}"),
+        "ElevenLabs",
+    )?;
     let mut body = json!({
         "text": text,
         "model_id": ELEVENLABS_SPEECH_MODEL,
@@ -376,10 +420,8 @@ pub async fn synthesize_elevenlabs_pcm(
             obj.insert("next_text".to_owned(), Value::String(take_chars(a, 600).to_owned()));
         }
     }
-    let client =
-        atlas_core::http::client().map_err(|_| VoiceHttpError::new("Couldn't reach ElevenLabs.", 0, true, 0))?;
-    let req = client
-        .post(format!("{base}/text-to-speech/{voice_id}/stream?output_format=pcm_{ELEVENLABS_RATE}"))
+    let req = atlas_core::http::post(speech_url.as_str())
+        .map_err(|f| map_transport(&f, "ElevenLabs"))?
         .header("xi-api-key", api_key.expose_secret())
         .header("Content-Type", "application/json")
         .body(body.to_string());
@@ -416,10 +458,9 @@ pub async fn synthesize_openai_pcm(
     {
         obj.insert("instructions".to_owned(), Value::String(inst.to_owned()));
     }
-    let client = atlas_core::http::client().map_err(|_| VoiceHttpError::new("Couldn't reach OpenAI.", 0, true, 0))?;
-    validate_voice_url(endpoint_url, "OpenAI")?;
-    let req = client
-        .post(endpoint_url)
+    let parsed = validate_voice_url(endpoint_url, "OpenAI")?;
+    let req = atlas_core::http::post(parsed.as_str())
+        .map_err(|f| map_transport(&f, "OpenAI"))?
         .header("Authorization", format!("Bearer {}", api_key.expose_secret()))
         .header("Content-Type", "application/json")
         .body(body.to_string());
@@ -428,12 +469,7 @@ pub async fn synthesize_openai_pcm(
     let retry_ms = parse_retry_after_ms(resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&status) {
         let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, "OpenAI").await;
-        return Err(VoiceHttpError::new(
-            format!("OpenAI error {status}: {}", take_chars(&err_body, 160)),
-            status,
-            false,
-            retry_ms,
-        ));
+        return Err(VoiceHttpError::new(explain_voice_http("OpenAI", status, &err_body), status, false, retry_ms));
     }
     read_bytes_idle(resp, idle, MAX_AUDIO_BYTES, "OpenAI").await
 }
@@ -458,10 +494,9 @@ pub async fn synthesize_gemini_pcm(
             }
         }
     });
-    let client = atlas_core::http::client().map_err(|_| VoiceHttpError::new("Couldn't reach Gemini.", 0, true, 0))?;
-    validate_voice_url(endpoint_url, "Gemini")?;
-    let req = client
-        .post(endpoint_url)
+    let parsed = validate_voice_url(endpoint_url, "Gemini")?;
+    let req = atlas_core::http::post(parsed.as_str())
+        .map_err(|f| map_transport(&f, "Gemini"))?
         .header("x-goog-api-key", api_key.expose_secret())
         .header("Content-Type", "application/json")
         .body(body.to_string());
@@ -470,12 +505,7 @@ pub async fn synthesize_gemini_pcm(
     let retry_ms = parse_retry_after_ms(resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&status) {
         let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, "Gemini").await;
-        return Err(VoiceHttpError::new(
-            format!("Gemini error {status}: {}", take_chars(&err_body, 160)),
-            status,
-            false,
-            retry_ms,
-        ));
+        return Err(VoiceHttpError::new(explain_voice_http("Gemini", status, &err_body), status, false, retry_ms));
     }
     let text_body = atlas_core::http::read_text_idle(resp, idle, MAX_AUDIO_BYTES, "Gemini")
         .await

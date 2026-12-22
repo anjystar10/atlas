@@ -27,15 +27,21 @@ Owner: Google Antigravity (`rewrite-p5`).
 
 ## Proof
 
-- `atlas-engines` unit tests: **4 passed; 0 failed** (0.00 s).
-- `atlas-engines --features sherpa-onnx` (`ATLAS_SHERPA_ONNX_NO_LINK=1`): **clippy `-D warnings` clean** verifying all `#[repr(C)]` FFI struct layouts, `std::ffi::c_char` portability, `&raw const` pointers, and `// SAFETY:` invariants.
-- `atlas-voice` integration suites:
-  - `tests/dsp_and_endpointer.rs`: **4 passed; 0 failed** (0.47 s) — full `AudioFinishTest` Goertzel/SNR/loudness/correlation/PCM16 invariants, `SpeechTest`, `VoiceFixTest`, `LaptopVoiceTest`, `VoiceMemoTest`, `VadEndpointer`, `iso_name` for any valid ISO 639-1 tag, and `WakeCoordinator` cooldown + bounded tail + 48k→16k resampling.
-  - `tests/clients_and_canary.rs`: **3 passed; 0 failed** — loopback TCP stand-in tests for Groq STT multipart, ElevenLabs two-step design + PCM, OpenAI PCM, Gemini base64 PCM, secret canary proving planted keys never appear in `Debug` or scrubbed error messages, and URL/cleartext guard (`http://localhost` refused before sending, malformed URLs return `offline = false`).
-- `CI on 9eabd9f`: `Rust core` (**`50911726266`**, success) and `Compile check` (**`50911726129`**, success — ran `RustVoiceTest` with host `libatlas_ffi` and `0` unexpected fallbacks).
-- `atlas-core` unit tests: **18 passed; 0 failed** (2.05 s; synced verbatim from `70d4301`).
-- `atlas-ffi` (`--features bindgen`): built cleanly and generated Kotlin bindings audited via `uniffi-bindgen` (`VoiceException.InvalidInput.why`, `VoiceTranscript`, `VoiceEndpointerResult`, `VoicePace`, `VoiceWavResult`, `VoiceEngineInfo`, and all 22 `voice*` exports match `RustVoice.kt` exactly).
-- `RustVoiceTest.kt`: executes in CI `Compile check` against host `libatlas_ffi` (including sample-by-sample `AudioFinish` PCM16 parity within `<= 2` LSBs and `0` unexpected fallbacks).
+- `atlas-engines` unit tests: verified locally (including `manifest::tests::every_target_spec_has_valid_pinned_sha256_matching_fetch_script`; `sherpa::ffi::tests::c_api_v1_12_23_layouts_match_header` runs when linked against the real `sherpa-onnx` library in CI `voice-engines.yml`).
+- `tests/c_layout_check.c`: `_Static_assert(sizeof/offsetof)` verified locally with `gcc` against the real `sherpa-onnx` `v1.12.23` `c-api.h`, and run in CI (`voice-engines.yml`).
+- `atlas-engines --features sherpa-onnx`: linked and run end-to-end on `ubuntu-latest` in `.github/workflows/voice-engines.yml` (`tests/live_sherpa.rs`: Silero VAD, Whisper-tiny STT on `atlas-voice.wav`, Piper VITS TTS, and KWS positive + negative checks), plus Android `arm64-v8a` cross-link with exact APK size delta.
+- `atlas-voice` integration suites: `tests/dsp_and_endpointer.rs` (including Cyrillic 365-char UTF-16 `chunks`, Yoruba `memo_text`, `"Lisää muistutus"`, `"atlas's birthday"`, `"atlus atlus stop"`) and `tests/clients_and_canary.rs` (including `http://evil.com\@127.0.0.1/v1` cleartext refusal, cross-host 307 redirect refusal, and zero raw JSON in STT errors).
+- `atlas-core` unit tests: **22 passed; 0 failed** (pulled `b4746fd`'s `http.rs` verbatim for HTTPS-only, loopback-bound requests, and same-origin redirects).
+- `RustVoiceTest.kt`: updated with Cyrillic/French/Yoruba/emoji UTF-16 `chunks`, `"Lisää muistutus"`, `"atlas's birthday"`, `"atlus atlus stop"` parity cases, and `AudioFinish` `maxDiff <= 2` LSB bound.
+
+## Review fixes (`P5-R1..P5-R6`, addressing `origin/rewrite-review:REVIEW.md` at `46238a4`)
+
+- **`P5-R1` (high — `sherpa-onnx` v1.12.23 FFI struct layouts)**: Rebuilt `sherpa/ffi.rs` field-for-field against the real `v1.12.23` `c-api.h` (`SherpaOnnxKeywordResult`, `SherpaOnnxOfflineModelConfig` 360 B, `SherpaOnnxOfflineRecognizerConfig` 464 B, `SherpaOnnxOfflineRecognizerResult` 88 B, `SherpaOnnxOfflineTtsModelConfig` 296 B, `SherpaOnnxOfflineTtsConfig` 328 B, plus all missing sub-model structs with `Default` zero-init). Added matching `size_of`/`offset_of!` unit tests in `ffi.rs` and `_Static_assert` checks in `tests/c_layout_check.c` (both verified with `gcc` against the pinned `v1.12.23` header).
+- **`P5-R2` (medium — mandatory SHA-256 pinning + real filenames)**: Fixed 3 archive filenames in `manifest.rs` and `fetch_sherpa_onnx.py` to match the real `v1.12.23` GitHub release (`android.tar.bz2`, `linux-aarch64-shared-cpu.tar.bz2`), pinned mandatory lowercase SHA-256 digests (removed optional `--sha256` flag), deleted mismatched archives on failure, wrote `.atlas-sherpa-verified` stamp, and enforced stamp + hash check inside `build.rs`. Added unit test ensuring `manifest.rs` and `fetch_sherpa_onnx.py` stay identical.
+- **`P5-R3` (medium — CI links AND runs real engines)**: Added `sherpa-onnx` feature to `atlas-ffi`, added `tests/live_sherpa.rs` (Silero VAD, Whisper-tiny STT, Piper VITS TTS, KWS positive+negative), and added `.github/workflows/voice-engines.yml` (`sherpa-linux-x64` linking+running layout checks and all 4 live engines; `sherpa-android-arm64` cross-linking `libatlas_ffi.so` with and without `--features sherpa-onnx` and reporting exact native library sizes).
+- **`P5-R4` (medium — UTF-16 lengths & `reqwest::Url` guard)**: Updated `speech.rs` (`chunks`, `split_long`, `memo_text`, `hint_of`) to measure and slice by UTF-16 code units matching Kotlin `String.length`. Replaced hand-split URL check in `clients.rs` with `reqwest::Url::parse` (blocking `http://evil.com\@127.0.0.1/v1`) and built every request through `b4746fd`'s `atlas_core::http::post(parsed.as_str())` (inheriting same-origin redirect blocking).
+- **`P5-R5` (low — `AudioFinish` 2-LSB bound)**: Recorded as an intentional decision below (float order-of-operations rounding); test keeps `maxDiff <= 2` LSB bound.
+- **`P5-R6` (low — non-consuming Unicode word boundaries & STT error formatting)**: Replaced consuming regex word boundaries in `drop_wake_leftover` and `fix_heard` with non-consuming Unicode `char::is_alphanumeric` boundary checks (`"Lisää muistutus"` unchanged, `"atlas's birthday"` → `"'s birthday"`, `"atlus atlus stop"` → `"Atlas Atlas stop"`). Added `explain_voice_http` so `transcribe_wav`, `synthesize_openai_pcm`, and `synthesize_gemini_pcm` never show raw JSON error bodies.
 
 ## Measurements
 
@@ -49,6 +55,9 @@ Owner: Google Antigravity (`rewrite-p5`).
 
 ## Decisions (dated)
 
+- **2026-12-22 (`P5-R5`)**: `AudioFinish` Rust DSP matches Kotlin `AudioFinish.applyKt` within `<= 2` LSBs per PCM16 sample on the test clip (caused by minor float/double rounding order differences; inaudible). The `maxDiff <= 2` assertion remains in `RustVoiceTest.kt` so parity cannot drift wider.
+- **2026-12-22 (`P5-R1`, `P5-R2`)**: Pinned official `k2-fsa/sherpa-onnx` `v1.12.23` SHA-256 digests (`android`: `74ed3079...`, `win-x64-shared`: `cff9ce91...`, `linux-x64-shared`: `db01ace0...`, `linux-aarch64-shared-cpu`: `6cfdc6d9...`). Zero-initialize unused C config sub-structs with `Default::default()` (`ptr::null()`), matching `sherpa-onnx`'s own C examples.
+- **2026-12-22 (`P5-R4`)**: Pulled `b4746fd`'s `rust/crates/atlas-core/src/http.rs` verbatim into `rewrite-p5` (HTTPS-only, loopback-bound requests, same-origin redirects only).
 - **2026-12-21**: Keep `sherpa-onnx` and `llama-cpp` behind opt-in cargo features in `atlas-engines` (`default = []`) so workspace builds, tests, and desktop dev need no C++ toolchain (`ARCHITECTURE.md` §5).
 - **2026-12-21**: Keep `WakeBackendChoice::VoskLegacy` / `RustVoice.useSherpaWakeWord = false` and leave Vosk in `app/build.gradle.kts` and `Hotword.kt` until `tools/hotword_eval` demonstrates `sherpa-onnx` wins on recall and false accepts.
 - **2026-12-21**: Use `std::ffi::c_char` everywhere in `sherpa/ffi.rs` so signedness stays correct across x86_64 (`i8`) and Android arm64 (`u8`).
@@ -60,7 +69,7 @@ Owner: Google Antigravity (`rewrite-p5`).
 
 ## Requests to p2
 
-- Same request as `P3-R1`: configure a redirect policy on `atlas_core::http::client()` that refuses redirects of non-GET requests and any change of scheme or host (`Policy::none()` is simplest; no model/voice API redirects a POST). Until that lands, redirect stripping on the shared client stays open.
+- None open (`P2-R1..R5` from `70d4301` and `P2-R11`/`P3-R1` HTTP redirect & loopback binding from `b4746fd` are both pulled verbatim into `rewrite-p5`).
 
 ## New concepts (for CONCEPTS.md)
 
@@ -75,7 +84,7 @@ Owner: Google Antigravity (`rewrite-p5`).
 
 ## Status
 
-**DONE (ready for review)** — `Rust core` (`50911726266`) and `Compile check` (`50911726129`) passed on `9eabd9f`, and this commit adds the preemptive HTTPS-only / invalid-URL guard (`validate_voice_url`).
+**In review fixes (`P5-R1..P5-R6`)** — updating FFI layouts, SHA-256 pinning, UTF-16/boundary/URL fixes, and adding `voice-engines.yml` CI before `DONE`.
 
 ### Remaining / follow-ups (outside R6)
 

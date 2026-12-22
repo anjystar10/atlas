@@ -394,9 +394,11 @@ impl SherpaOfflineStt {
                 debug: 0,
                 provider: provider.as_ptr(),
                 model_type: empty.as_ptr(),
+                ..Default::default()
             },
             decoding_method: decoding.as_ptr(),
             max_active_paths: 4,
+            ..Default::default()
         };
 
         // SAFETY: All pointers in `raw_cfg` live for the duration of this call.
@@ -498,6 +500,7 @@ impl SherpaOfflineTts {
                 num_threads: cfg.num_threads,
                 debug: 0,
                 provider: provider.as_ptr(),
+                ..Default::default()
             },
             rule_fsts: empty.as_ptr(),
             max_num_sentences: 1,
