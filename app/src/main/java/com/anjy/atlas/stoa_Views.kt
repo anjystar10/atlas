@@ -234,9 +234,6 @@ class SwipeScrollView(context: Context, private val listener: Listener) : QuickS
                     if (pulling) return true
                 }
             }
-            // a second finger during a swipe: the ScrollView was told the touch is over (the cancel above), so it no longer
-            // follows any finger, and Android's own code crashes looking for one ("invalid pointerIndex -1")
-            android.view.MotionEvent.ACTION_POINTER_DOWN, android.view.MotionEvent.ACTION_POINTER_UP -> if (dragging) return true
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                 if (pulling) {
                     pulling = false
