@@ -1361,9 +1361,15 @@ calls nine such tools and all nine are refused. Known gap, in the notes: picture
   command runs.
 - Fix: R16-R8's, merged here, passing the message's `askedAt` through. And let `Bots.approve` with no `askedAt` be refused for a yes,
   except from the user's own chat words, so a new caller can't forget it.
-- Status: open; clears with R16-R8's fix.
+- Status: **fixed in `fa3ac55` and `1e5454c`** (merged R16 `ac54e48`). Rust follows the same rule against the same fixtures: a number and a
+  fingerprint per request, compared under the lock at the yes and again just before the action. Nothing fills in a missing one. Tested
+  here on the real engine: late, unnamed, replayed, wrong fingerprint, the same command asked twice; only the right yes ran anything.
 
-**REVIEWED rewrite-p4 0aec5b2: 1 open** (R9-R11 high, shared with R16-R8). Verdict: ship after R9-R11. R9-R1 to R9-R10 stay fixed. At
+**REVIEWED rewrite-p4 7c1ec12: 0 open.** Verdict: ship the code; keep the phone's switch off (its default) until it has been tried on a
+device. Here: 89 crate tests and my hostile tests pass (one old one assumes a clock the design no longer uses). CI green at `7c1ec12`
+(Rust core 51015997205, Compile check 51015997182).
+
+Superseded: **REVIEWED rewrite-p4 0aec5b2: 1 open** (R9-R11 high, shared with R16-R8). Verdict: ship after R9-R11. R9-R1 to R9-R10 stay fixed. At
 `735eef8` (same code): 84 crate tests, clippy and my hostile tests pass; one old hostile test fails because it assumes a clock
 the fixed design no longer uses. CI green at `0aec5b2`. The phone's switch is off by default and **hasn't been tried on a device**.
 
