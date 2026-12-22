@@ -951,6 +951,7 @@ Pass 1 (2026-12-21): `32baeed` / `751bcf1` are the phase-4 base (merges of `main
 |---|---|---|---|
 | 2026-12-21 pass 2 | `cd53442` | `0f10e2c`, `6f56c32`, `28b3881`, `cd53442` | `cargo test -p atlas-agents`: 63 pass (35 unit, 1 budget property, 21 engine, 6 triggers). Nine hostile tests outside the repo fail, one per path named below |
 | 2026-12-22 02:50 pass 3 | `8fa250a` | `4237566`, `8fa250a` (UniFFI layer, `RustBots.kt`, safe loading) | `atlas-agents` 64 pass here; `atlas-ffi` and the Kotlin side read, not built here. CI red: all three `RustBotsTest` cases (R9-R10), and `atlas-brain` http tests, which are p3's. The hostile tests for R1, R2, R3, R6 and R8 still fail, as expected before their fixes |
+| 2026-12-22 03:15 pass 4 | `bfe7704` | `386f0ec`, `bfe7704` | `atlas-agents` 76 pass; the hostile tests for R1, R2, R3, R4, R6 and R8 pass (R1's and R3's rewritten to fit the new design). CI red: the Kotlin tests don't compile (R9-R10); Rust core's cause not looked into |
 
 Pass 2 verdict: a careful port. Read closely: `engine`, `work`, `usage`, `guard`, `autonomy`, `crew`, `trigrun`, the
 `Host`/`Disk` traits and `states`. Not read closely: `prompts`, `job`, `actions`, `text`. Holding up: model calls are
@@ -971,7 +972,8 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   a no on the same ask.
 - Fix: check and decide in one locked step (state, `asked_at`, `decision.is_none()`), and only if that succeeded do
   the grants, recipients and counts from the approval it returned. Test: the interleaving above.
-- Status: open.
+- Status: **fixed in `bfe7704`**: checked and decided in one locked step. With both answers in flight, only the first counts and
+  the next ask stays undecided (scratch test).
 
 ### R9-R2 (high): an approved screen action isn't checked against Atlas's own screen when it runs
 
@@ -986,7 +988,9 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
 - The phone's `takeDecisions` has the same gap; the app's `run_tool` might refuse, but nothing here requires it to.
 - Fix: call `look` and `own_screen_refusal` again just before an approved device action, and note "NOT done" if
   refused. Make `Config::pc` take the window's identity. R10-R1 is the platform half.
-- Status: open.
+- Status: **fixed in `bfe7704`**: `look` and the own-screen check run again before an approved device action, the phone app
+  looks once more in `runTool`, and `Config::pc` now needs the window's name. The scratch test passes. A consequence to
+  know: approving a typing action inside Atlas always ends in "NOT done", because Atlas is then in front.
 
 ### R9-R3 (medium): the day's time budget isn't enforced as documented, and the checker's time is never charged
 
@@ -997,7 +1001,8 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   or a hand-over is dropped the same way (`Flow::Stop` returns before the next tick).
 - The property test sets 600 minutes, so it covers calls only.
 - Fix: a deadline of `msLeft` in `call_model`'s select; tick on every way out of `work`; add time to the property test.
-- Status: open.
+- Status: **fixed in `bfe7704`**: with 1 s of the day left and two workers on 5 s calls, both were cut after 0.5 s and the day
+  ended at 60,008 ms (real clock). The checker's time is charged. A running tool isn't cut, only checked before it starts.
 
 ### R9-R4 (medium): an unreadable journal or usage file is treated as empty and then overwritten
 
@@ -1008,9 +1013,9 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
 - 0.12 does the same; the rewrite's stated rule is stricter.
 - Fix: `read` returns `Result<Option<String>>`; copy an unparsable file aside; on a read error don't save over it.
   With unreadable usage, stop and ask rather than start at 0.
-- Status: **partly fixed in `4237566`**: a damaged journal is now kept aside, which its own test shows. Still open: a read
-  error is still "no file" (`host.rs`, `.ok()`), a failed copy aside is only logged before the original is overwritten,
-  and `crew-usage.json` still starts at 0.
+- Status: **fixed in `bfe7704`**: a read error is no longer "no file", a damaged file must be kept aside first, and unknown
+  usage counts as a day used up. One loose end: if `init` fails, `Bots.kt` counts it but never tries again and tells the
+  user nothing, so bots stay idle until Atlas restarts.
 
 ### R9-R5 (medium): a mission deployed before `init` erases the journal
 
@@ -1027,7 +1032,7 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   write failing, the tool runs and nothing is on disk. After a crash, `recover` then sees no pending action and the
   mission can repeat it, against the module's own promise (`engine.rs:16-18`). A full disk is enough.
 - Fix: `persist_now` returns a `Result`; when it fails, don't start an action that writes, and say why.
-- Status: open.
+- Status: **fixed in `bfe7704`** (scratch test: with every write failing, a writing tool isn't run).
 
 ### R9-R7 (medium): concurrent policy changes overwrite each other, including the user's own tightening
 
@@ -1036,9 +1041,8 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   silently undone. From reading, not reproduced; 0.12 was safe because it was single-threaded.
 - Fix: replace `policy`/`save_policy` with one `update_policy(FnOnce(&mut Value))` that the app runs under its lock,
   and the same for the counts.
-- Status: **partly fixed in `8fa250a`** on the phone: `savePolicy` now writes only `grants`, `recipients` and
-  `suggested`, under the app's lock, so a tightened level or "never" survives. A grant you revoke between the read and
-  the save still comes back, and two savers still lose one's changes.
+- Status: **fixed in `bfe7704`** by reading: compare-and-swap under the app's lock, retried up to 50 times; if it can't be
+  stored the grant is dropped, which is the safe side.
 
 ### R9-R8 (low): smaller things
 
@@ -1051,9 +1055,9 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   card showed. Fix: pass (id, `asked_at`) pairs.
 - `spend_money` has no caller, so `moneyPerDay` isn't enforced by this crate yet. Money still always asks; say so in
   the phase doc. `docs/rewrite/phase-4.md`, which the code cites, isn't on the branch.
-- Status: open.
+- Status: **fixed in `bfe7704`** (the schedule and last-call tests pass; "Approve all" names its asks; `phase-4.md` exists).
 
-### R9-R9 (medium): when the app can't answer, a restricted bot gets full access and the default budget
+### R9-R9 (high): when the app can't answer, a restricted bot gets full access and the default budget
 
 - `8fa250a`, `RustBots.kt:79-86`, `:226`: `bots()` returns `"[]"` when the main thread doesn't answer within 20 s or the
   callback throws. `p4.rs:332-334` also turns unparsable JSON into an empty list. The runtime then finds no record:
@@ -1065,7 +1069,7 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   times with 296 calls left. High kinds and money still ask. The file's header promises a "safe answer".
 - Fix: let `bots()` and `policy()` say "couldn't answer" (`None`), and then refuse the tool or wait and retry. A
   mission whose named bot has no record should stop and say so, not run as an unrestricted one.
-- Status: open.
+- Status: open at `bfe7704` (the scratch test still fails). Raised to high by the main session: it must fail closed.
 
 ### R9-R10 (medium): the phone bridge's own tests fail in CI
 
@@ -1073,7 +1077,8 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   the third at `:113`. They cover the approve-then-run path, picking up a Kotlin journal with a half-done action, and
   refusing an action the app couldn't check, so none of these is shown to work through UniFFI yet. I haven't found
   the cause. The switch is off by default, so no user is affected.
-- Status: open.
+- Status: open: at `bfe7704` the Kotlin tests don't compile (`RustSyncTest.kt`, p2's file, uses `com.sun.net.httpserver`), so
+  `RustBotsTest` hasn't run since.
 
 ## R10: desktop integrations (`rewrite-p7-int`)
 
@@ -1104,6 +1109,7 @@ The bar (written before the first push):
 | 2026-12-22 pass 2 | `fad68e7` | `fad68e7` (clippy fixes, installer scripts, e2e and release jobs) | Linux: no warnings; unit + ignored instance tests pass; `sign.sh` + `describe.py` output (RSA 2048, P-256, Ed25519 keys made here) verifies in `verify::checked_release`, and a changed byte or another key's signature is refused. CI on `fad68e7`: Compile check and Rust core green; `atlas-win` (p7's workflow) red on p7's `orb.rs` clippy, not R10's files; Desktop integrations still running at this pass |
 | 2026-12-21 23:07 pass 3 | `1a48ca2` | `1a48ca2` | Read only, not rebuilt here. vpk is pinned (R10-R9). The plain-http exception applies only when the compiled-in prefix is `http://127.0.0.1:`. No new findings |
 | 2026-12-22 02:50 | `1a48ca2` (no new commits) | - | CI run 50921065102: the Windows installer job passes. 0.0.1 installs, updates to 0.0.2 through the signed local feed, refuses a changed package and a wrong key's signature, uninstalls, and leaves the pretend Electron app alone. So the `Update.exe apply` arguments work with vpk 1.2.161. Both `platform` jobs stop at clippy, so the pipe, toast, hotkey, autostart and Notepad tests have still never run in CI |
+| 2026-12-22 03:15 pass 4 | `00a506b` | `f47155c`, `29be057`, `00a506b` | Under Xvfb here: 41 platform tests pass, including the ignored X11 hotkey, own-window and instance ones. Skipped: the notification, autostart and installer ones. The integration workflow was still running |
 
 Pass 1 verdict: the updater is the strongest part. Signature over a domain-separated description, a required
 SHA-256, a size cap, a re-hash through a no-write share handle before `Update.exe`, no install without the tap,
@@ -1139,7 +1145,9 @@ pipe's foreground handling (R10-R5).
   window under the point. Also refuse a `Keys` combo equal to Atlas's own hotkey. Return a refusal the bot reads
   ("that's Atlas's own window; only the user answers Atlas"), as the phone does. Tests: with a window of this
   process in front, every `Action` is refused; `Keys("ctrl+shift+space")` is refused; the Notepad test still passes.
-- Status: open.
+- Status: **fixed in `29be057`** for a window that is already there: every action checks whose window it lands on, by process and
+  by program name, and Atlas's hotkey is refused. That covers this process, a second Atlas Native and the Electron
+  `Atlas.exe` (`productName` "Atlas"). The X11 test passes here; the Windows one is unconfirmed. What gets past: R10-R11.
 
 ### R10-R2 (medium): a control number is checked against the last reading, not against what you approved
 
@@ -1153,7 +1161,7 @@ pipe's foreground handling (R10-R5).
 - Fix: the actions on a numbered control carry what was shown, e.g. `Press { id, name, role }` or a reading id plus
   the control; the platform compares the live control with *that*. Keep readings per caller (keyed by job) rather
   than one `last` for the whole process. Test: read A, read B, `Press` with A's (id, name) is refused.
-- Status: open.
+- Status: **fixed in `29be057`** by reading (the action carries reading, name and role, checked live); the UIA part needs Windows.
 
 ### R10-R3 (medium): the updater's downloads have no body timeout, so a stalled server hangs update checks forever
 
@@ -1168,7 +1176,7 @@ pipe's foreground handling (R10-R5).
 - Fix: `timeout_global(20 s)` for the description and signature, and for the package an idle limit per read (wrap
   the body reader: no bytes for 60 s → "the download stalled"). Don't use a total limit: a slow link must still
   finish 30 MB.
-- Status: open.
+- Status: **fixed in `29be057`** (its stall test passes here).
 
 ### R10-R4 (low): the signed description doesn't say which OS or channel it is for
 
@@ -1180,7 +1188,7 @@ pipe's foreground handling (R10-R5).
   (or TLS), so it's low.
 - Fix: put `"os": "win" | "linux"` and `"channel": "desktop"` in the signed JSON and refuse a mismatch after
   verifying; make the e2e job sign with an ephemeral key only (as `p7-int.md` plans).
-- Status: open.
+- Status: **fixed in `29be057`** (tests pass here).
 
 ### R10-R5 (low): a second start may only flash the taskbar on Windows
 
@@ -1191,7 +1199,7 @@ pipe's foreground handling (R10-R5).
   running copy, which is why "a second launch focuses the first" works today (ARCHITECTURE §4.5).
 - Fix: on Windows, after `connect()`, `GetNamedPipeServerProcessId` → `AllowSetForegroundWindow(pid)`, then write
   `show`. Check it in the Windows CI job: launch twice and assert the first window is foreground.
-- Status: open (needs Windows to confirm).
+- Status: **fixed in `29be057`** by reading; a CI step for it was added in `00a506b`, not finished at this pass.
 
 ### R10-R6 (low): the Windows pipe can be held or squatted, so a second start does nothing or Atlas won't start
 
@@ -1203,7 +1211,7 @@ pipe's foreground handling (R10-R5).
 - Fix: a read timeout on the server side (overlapped read with a 2 s wait, or `CancelSynchronousIo` from a timer).
   Before believing "already running", check that the pipe's server is ours: `GetNamedPipeServerProcessId` → the
   process's user SID equals this one's. If it doesn't match, run as `Unchecked` and say so.
-- Status: open.
+- Status: **fixed in `29be057`** by reading; needs Windows. It opens R10-R12.
 
 ### R10-R7 (low, WIP): CI doesn't run what the code says CI runs, and the platform code has warnings its own lint fails on
 
@@ -1224,7 +1232,7 @@ pipe's foreground handling (R10-R5).
   `combo_keys` (`:968-990`) returns through `?` before releasing the modifiers it pressed, which leaves Ctrl or Alt
   held for every app.
 - Fix: restore and release in a guard (or collect the error, always release, then return it).
-- Status: open.
+- Status: **fixed in `29be057`** by reading (keys released and the map restored on every path).
 
 ### R10-R9 (medium): the release packs with whatever `vpk` NuGet serves that day, then signs the result
 
@@ -1255,11 +1263,51 @@ pipe's foreground handling (R10-R5).
   `if: … github.ref == 'refs/heads/main'`. A copy of this workflow on any branch can drop that line (as with
   `build.yml` today). An `environment: release` with the main session as required reviewer makes "the main session
   decides" a GitHub-enforced rule.
+- Status: **fixed in `29be057`** (one file holds description and signature; packages upload first). For the main session:
+  `environment: release` protects nothing until it has required reviewers in the repository's settings.
+
+### R10-R11 (medium): Atlas's window can still get the input if it appears between the check and the input
+
+- `00a506b`, `screen.rs`: the check and the input are separate steps. On Windows `type_text` checks once per 200 events,
+  which is 100 characters, so "yes, approve it" and Enter go out in one piece after one check. `click` checks the point,
+  then moves the mouse, then clicks. On X11 it is once per character.
+- Reproduced on X11, in a deliberately hostile setup: with Atlas's window and another swapping every 0.7 ms, 43 of 242
+  accepted keys and 30 of 266 accepted clicks landed in Atlas's window. In real use Atlas must come up in that instant
+  (you open it, or its hotkey fires), so it is rare, but what lands is an approval. The Windows path is from reading.
+- Two cases pass the check outright: an X11 window of Atlas without `_NET_WM_PID` (reproduced with a bare popup; whether
+  Slint makes any is unchecked), and on Windows a window whose process can't be named (`pid == 0` or an empty name).
+- Fix: check at the receiving end, where there is no gap. Mark Atlas's own input (`dwExtraInfo` on Windows) and have
+  Atlas ignore marked input; within the process, also ignore input while a bot's action is in flight and shortly after.
+  Refuse when the owner can't be told. For the Electron app and X11, keep the check and send one character at a time.
 - Status: open.
 
-**Final pass at `DONE` (`ada95a3`)** over `origin/m1-secrets...origin/fix-keystore-stores` (all of R12's code commits
-were read in passes 1-2; `b606aa6` and `ada95a3` since). `test/sealedfile.test.mjs` and `test/secrets.test.mjs` re-run
-here at `ada95a3`: 37/37 pass. Compile check (with `SealedStoresTest`) green on `b606aa6`, the last code commit;
-`ada95a3` only changes `docs/process/R12-REPORT.md`. Findings: R12-R1 fixed.
+### R10-R12 (low): when the running Atlas doesn't answer, a second one starts beside it
 
-REVIEWED fix-keystore-stores ada95a3: 0 open
+- `00a506b`, `instance.rs` `connect` → `Claim::Unchecked`: if the pipe is Atlas's but can't be opened (busy for 3 s, or
+  the first copy runs as administrator), the second start runs anyway. Once the bots runtime is in this app, that is
+  two runtimes on one journal, which can do the same action twice.
+- Fix: if the pipe's owner is Atlas, exit and say so. Separately, take a lock file beside `bots.json` before starting
+  the runtime.
+- Status: open.
+
+## R16: a bot can answer Atlas for you, in both shipped apps (`fix-self-approve`, for 0.12.3)
+
+Reviewer 3 owns this section. The branch is at `fd0a7e8`, with no work of its own yet.
+
+**The problem in today's PC app, by reading `origin/main`:** `desktop/pc.js` `click` (`mouse_event` at any point), `type_text`,
+`press_keys` (`SendKeys` to whatever is in front) and `scroll` never look at whose window it is. A typed "yes" in Atlas's
+chat becomes your own latest message, which `aware.js:323` and `:337` accept as consent. The phone refuses its own screens
+before asking (`Bots.kt:607`), but not when an approved action runs (`takeDecisions`; this is R9-R2 in the shipped app).
+
+**What I'll try, the same cases as R10-R1:**
+
+- typing, keys, click and scroll with Atlas in front, or under the point while another app is in front;
+- the floating orb, Atlas's dialogs and menus, and the bots' browser window (that one must keep working);
+- a second Atlas process, Atlas Native beside it, and a window whose owner can't be told (must refuse);
+- Atlas appearing between the check and the input. The check must be inside the same PowerShell script as the input,
+  not a separate call before it: starting PowerShell alone leaves a wide gap;
+- Ctrl+Shift+Space, which brings Atlas forward and starts listening;
+- an action approved while Atlas is in front, on both apps;
+- each caller of `pc.run`: bots, the chat, and tasks sent from the phone;
+- `run_command`, which can send keys or edit Atlas's files by itself. A standing "always allow" for commands gives all of
+  this away, so the branch should say what it does about that.
