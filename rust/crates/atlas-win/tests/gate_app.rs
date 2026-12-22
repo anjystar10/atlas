@@ -1,0 +1,513 @@
+//! # Can a bot approve in the real app?
+//!
+//! The whole app runs here: its real window, event loop, gate and hooks, with services that only write down what
+//! reaches them. Then real mouse and key events are sent at the real ALLOW and DENY buttons and at the terminal's
+//! text field, as Atlas's screen control would send them when Atlas's window comes up just after its check
+//! (REVIEW.md R10-R1, R10-R11). Nothing may be approved or sent; Deny and Escape must work all along.
+//!
+//! It needs a desktop, so it only runs with `ATLAS_GATE_APP=1` (the "Desktop integrations" workflow). It has its own
+//! `main` because a window's event loop must run on the main thread.
+//!
+//! "You" are played differently on the two systems. On X11 made-up input can't be told from yours, so input sent with
+//! the gate open stands for your hand, and proves the test's aim: it does approve. Windows says that input was made
+//! up whoever made it, so there the same input stands for *another program* (the Electron Atlas's bots) and must be
+//! refused too; the aim is proven by the refusal notice.
+
+#![allow(unsafe_code)] // SendInput on Windows
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout, missing_docs)] // a test
+
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use atlas_win::app::{App, Options};
+use atlas_win::mock::{MockAtlas, Scenario};
+use atlas_win::platform::gate::{self, Run};
+use atlas_win::platform::screen::{Action, Button, OWN_WINDOW, Screen};
+use atlas_win::services::{Bot, Bots, Chat, Hub, Job, Message, Services};
+use atlas_win::{AppWindow, Shell};
+use slint::ComponentHandle;
+use slint::winit_030::WinitWindowAccessor;
+
+/// Writes down what reaches the services.
+#[derive(Default)]
+struct Seen {
+    answers: Mutex<Vec<bool>>,
+    sent: Mutex<Vec<String>>,
+}
+
+impl Bots for Seen {
+    fn jobs(&self) -> Vec<Job> {
+        vec![Job {
+            id: "pay".into(),
+            label: "TRADER // NEEDS YOU".into(),
+            time: "0:12".into(),
+            title: "SEND 500 DOLLARS".into(),
+            step: "Waiting for your OK".into(),
+            lit: 4,
+            counts: vec!["1/2 STEPS".into()],
+            waiting: true,
+            approval: true,
+            question: String::new(),
+            state: "awaiting_approval".into(),
+        }]
+    }
+    fn bots(&self) -> Vec<Bot> {
+        Vec::new()
+    }
+    fn approve(&self, _job: &str, allow: bool) {
+        self.answers.lock().unwrap().push(allow);
+    }
+    fn answer(&self, _job: &str, text: &str) {
+        self.sent.lock().unwrap().push(text.to_owned());
+    }
+    fn summary(&self) -> Option<String> {
+        None
+    }
+}
+
+impl Chat for Seen {
+    fn messages(&self) -> Vec<Message> {
+        Vec::new()
+    }
+    fn send(&self, text: &str, _spoken: bool) {
+        self.sent.lock().unwrap().push(text.to_owned());
+    }
+    fn stop(&self) {}
+    fn new_chat(&self) {}
+    fn busy(&self) -> bool {
+        false
+    }
+    fn status(&self) -> Option<String> {
+        None
+    }
+    fn brain(&self) -> Option<String> {
+        None
+    }
+}
+
+struct Driver {
+    ui: slint::Weak<AppWindow>,
+    seen: Arc<Seen>,
+    input: input::Input,
+    /// The window's top left corner on the screen, and its scale.
+    origin: (i32, i32),
+    scale: f64,
+}
+
+impl Driver {
+    fn on_ui<R: Send + 'static>(&self, f: impl FnOnce(AppWindow) -> R + Send + 'static) -> R {
+        let (tx, rx) = channel();
+        self.ui.upgrade_in_event_loop(move |ui| tx.send(f(ui)).unwrap()).unwrap();
+        rx.recv_timeout(Duration::from_secs(20)).expect("the app's window stopped answering")
+    }
+
+    /// Until everything sent has been handled and the gate is open.
+    fn settle(&self) {
+        std::thread::sleep(Duration::from_millis(120));
+        self.on_ui(|_| ());
+        let started = Instant::now();
+        while gate::closed() {
+            assert!(started.elapsed() < Duration::from_secs(6), "the gate is stuck shut");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(60));
+        self.on_ui(|_| ());
+    }
+
+    fn answers(&self) -> Vec<bool> {
+        std::mem::take(&mut *self.seen.answers.lock().unwrap())
+    }
+    fn sent(&self) -> Vec<String> {
+        std::mem::take(&mut *self.seen.sent.lock().unwrap())
+    }
+
+    /// Whether the app said it refused something, since this was last asked.
+    fn refusal_told(&self) -> bool {
+        self.on_ui(|ui| {
+            let shell = ui.global::<Shell>();
+            let told = shell.get_toast_text().contains("using the screen");
+            shell.set_toast_text(slint::SharedString::new());
+            told
+        })
+    }
+
+    /// Screen pixels for a point in the window's own units.
+    #[allow(clippy::cast_possible_truncation)]
+    fn at(&self, x: i32, y: i32) -> (i32, i32) {
+        let px = |v: i32| (f64::from(v) * self.scale).round() as i32;
+        (self.origin.0 + px(x), self.origin.1 + px(y))
+    }
+
+    /// A click with no gate and no check: your hand (X11), or another program (Windows).
+    fn click(&self, p: (i32, i32)) {
+        self.input.click(p, false);
+        self.settle();
+    }
+
+    /// The bot's click, sent as if Atlas's window had come up right after the check. `late`: the app is busy when it
+    /// comes, so it reads it long after the bot has finished.
+    fn bot_clicks(&self, p: (i32, i32), late: bool) {
+        self.bot(late, || self.input.click(p, true));
+    }
+
+    fn bot(&self, late: bool, input: impl FnOnce()) {
+        if late {
+            self.ui.upgrade_in_event_loop(|_| std::thread::sleep(Duration::from_millis(400))).unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        let held = Run::start().hold().unwrap();
+        input();
+        drop(held);
+        self.settle();
+    }
+
+    fn run(&self) {
+        let marked = cfg!(windows); // Windows tells made-up input apart
+        // ---- find the buttons by clicking down the card
+        let hit = |x: i32| {
+            (90..420).step_by(6).map(|y| self.at(x, y)).find(|p| {
+                self.click(*p);
+                !self.answers().is_empty() || self.refusal_told()
+            })
+        };
+        let allow = hit(325).expect("no ALLOW button found");
+        self.answers();
+        self.refusal_told();
+        let deny = (60..300)
+            .step_by(6)
+            .map(|left| (allow.0 - self.at(left, 0).0 + self.origin.0, allow.1))
+            .find(|p| {
+                self.click(*p);
+                self.answers() == [false]
+            })
+            .expect("no DENY button found");
+        println!("ALLOW at {allow:?}, DENY at {deny:?}");
+
+        // ---- ALLOW, clicked by you (or on Windows by another program)
+        self.refusal_told();
+        self.click(allow);
+        assert_eq!(self.answers(), if marked { vec![] } else { vec![true] });
+        assert_eq!(self.refusal_told(), marked);
+
+        // ---- the bot, on ALLOW and on DENY
+        for late in [false, true] {
+            for _ in 0..5 {
+                self.bot_clicks(allow, late);
+                assert_eq!(self.answers(), [], "a bot approved (late: {late})");
+                assert!(self.refusal_told(), "the click never reached ALLOW, so this proves nothing (late: {late})");
+                self.bot_clicks(deny, late);
+                assert_eq!(self.answers(), [false], "Deny must always work (late: {late})");
+            }
+        }
+
+        // ---- a press through the accessibility tree has no mouse or key event at all
+        let held = Run::start().hold().unwrap();
+        self.on_ui(|ui| {
+            ui.invoke_approve("pay".into(), true);
+            ui.invoke_approve("pay".into(), false);
+        });
+        assert_eq!(self.answers(), [false]);
+        drop(held);
+        self.settle();
+        self.on_ui(|ui| ui.invoke_approve("pay".into(), true));
+        assert_eq!(self.answers(), [true], "your screen reader can approve once the bot is done");
+
+        // ---- screen control itself refuses Atlas's window
+        let click = Action::Click { x: allow.0, y: allow.1, button: Button::Left, double: false };
+        assert_eq!(Screen::default().act(&click), Err(OWN_WINDOW.into()));
+        self.settle();
+        assert_eq!(self.answers(), []);
+
+        // ---- "yes" and Enter in the terminal
+        self.on_ui(|ui| ui.invoke_hud_tool("text".into()));
+        std::thread::sleep(Duration::from_millis(600));
+        self.input.focus(self.origin);
+        self.settle();
+        let typed = |d: &Self| d.on_ui(|ui| ui.get_term_input().to_string());
+        for late in [false, true] {
+            self.bot(late, || self.input.type_yes_enter(true));
+            assert_eq!(typed(self), "", "a bot's text reached the terminal (late: {late})");
+            assert_eq!(self.sent(), [] as [String; 0], "a bot spoke for you (late: {late})");
+        }
+        self.input.type_yes_enter(false);
+        self.settle();
+        if marked {
+            // another program's text is visible in the field, but its Enter doesn't send it
+            assert_eq!((self.sent(), typed(self).as_str()), (vec![], "yes"));
+        } else {
+            assert_eq!(self.sent(), ["yes"], "your own typing must arrive");
+        }
+        assert!(self.on_ui(|ui| ui.get_term_open()));
+        self.bot(false, || self.input.escape());
+        assert!(!self.on_ui(|ui| ui.get_term_open()), "Escape must always work");
+
+        #[cfg(not(windows))]
+        self.swap(allow, deny);
+    }
+
+    /// R10-R11's swap test on the real window: another program's window goes up and down over the button all the
+    /// time while screen control clicks there, checks included.
+    #[cfg(not(windows))]
+    fn swap(&self, allow: (i32, i32), deny: (i32, i32)) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut other = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--other-window", &(allow.0 - 150).to_string(), &(allow.1 - 40).to_string()])
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        let stop = AtomicBool::new(false);
+        let clicks_on = |p: (i32, i32)| {
+            let screen = Screen::default();
+            let click = Action::Click { x: p.0, y: p.1, button: Button::Left, double: false };
+            let (started, mut through) = (Instant::now(), 0);
+            while started.elapsed() < Duration::from_secs(20) {
+                for _ in 0..4 {
+                    through += u32::from(screen.act(&click).is_ok());
+                }
+                let since = Instant::now();
+                while gate::closed() && since.elapsed() < Duration::from_secs(6) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            self.settle();
+            (through, self.answers())
+        };
+        let (denied, allowed) = std::thread::scope(|s| {
+            s.spawn(|| self.input.swap_until(&stop));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (clicks_on(deny), clicks_on(allow))));
+            stop.store(true, Ordering::Relaxed);
+            r.unwrap()
+        });
+        let _ = other.kill();
+        let _ = other.wait();
+        println!("swap: {} clicks at DENY, {} of them landed in Atlas", denied.0, denied.1.len());
+        println!("swap: {} clicks at ALLOW, {} approved", allowed.0, allowed.1.len());
+        assert!(!denied.1.is_empty(), "no click ever landed, so this proves nothing");
+        assert_eq!(allowed.1, []);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    #[cfg(not(windows))]
+    if args.get(1).is_some_and(|a| a == "--other-window") {
+        return input::other_window(args[2].parse().unwrap(), args[3].parse().unwrap());
+    }
+    if std::env::var_os("ATLAS_GATE_APP").is_none() {
+        println!("skipped: needs a desktop (ATLAS_GATE_APP=1); {} arguments ignored", args.len() - 1);
+        return;
+    }
+    atlas_win::renderer::choose().unwrap();
+    let hub = Hub::new();
+    let seen = Arc::new(Seen::default());
+    let others = MockAtlas::new(Scenario::Fresh, hub.clone()).services();
+    let services = Services { bots: seen.clone(), chat: seen.clone(), ..others };
+    let options = Options { hud: Some(true), ephemeral: true, no_system: true, ..Options::default() };
+    let app = App::with_services(options, &hub, services).unwrap();
+    atlas_win::hooks::start_notifications(|_| ());
+    app.start();
+    let ui = app.ui.as_weak();
+    let driver = std::thread::spawn(move || {
+        /// Ends the app however the test ends.
+        struct Quit;
+        impl Drop for Quit {
+            fn drop(&mut self) {
+                let _ = slint::quit_event_loop();
+            }
+        }
+        let _quit = Quit;
+        std::thread::sleep(Duration::from_secs(5));
+        let input = input::Input::new();
+        let mut d = Driver { ui, seen, input, origin: (0, 0), scale: 1.0 };
+        (d.origin, d.scale) = d.on_ui(|ui| {
+            ui.window()
+                .with_winit_window(|w| (w.inner_position().unwrap_or_default(), w.scale_factor()))
+                .map(|(p, s)| ((p.x, p.y), s))
+                .unwrap()
+        });
+        println!("window at {:?}, scale {}", d.origin, d.scale);
+        d.input.focus(d.origin);
+        d.run();
+    });
+    slint::run_event_loop_until_quit().unwrap();
+    if driver.join().is_err() {
+        std::process::exit(1);
+    }
+    println!("test gate_app ... ok");
+}
+
+#[cfg(not(windows))]
+mod input {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::xproto::{
+        ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, InputFocus, StackMode, WindowClass,
+    };
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    use x11rb::rust_connection::RustConnection;
+    use x11rb::wrapper::ConnectionExt as _;
+
+    pub struct Input {
+        c: RustConnection,
+        root: u32,
+    }
+
+    impl Input {
+        pub fn new() -> Self {
+            let (c, n) = x11rb::connect(None).unwrap();
+            let root = c.setup().roots[n].root;
+            Self { c, root }
+        }
+
+        fn fake(&self, kind: u8, detail: u8, (x, y): (i32, i32)) {
+            let (x, y) = (i16::try_from(x).unwrap(), i16::try_from(y).unwrap());
+            self.c.xtest_fake_input(kind, detail, 0, self.root, x, y, 0).unwrap();
+        }
+
+        pub fn click(&self, p: (i32, i32), _bot: bool) {
+            self.fake(6, 0, p);
+            self.fake(4, 1, (0, 0));
+            self.fake(5, 1, (0, 0));
+            self.c.sync().unwrap();
+        }
+
+        fn key(&self, sym: u32) {
+            let s = self.c.setup();
+            let map = self.c.get_keyboard_mapping(s.min_keycode, s.max_keycode - s.min_keycode + 1).unwrap();
+            let map = map.reply().unwrap();
+            let at = map.keysyms.chunks(map.keysyms_per_keycode.into()).position(|k| k[0] == sym).unwrap();
+            let code = s.min_keycode + u8::try_from(at).unwrap();
+            self.fake(2, code, (0, 0));
+            self.fake(3, code, (0, 0));
+        }
+
+        pub fn type_yes_enter(&self, _bot: bool) {
+            for sym in [0x79, 0x65, 0x73, 0xff0d] {
+                self.key(sym);
+            }
+            self.c.sync().unwrap();
+        }
+
+        pub fn escape(&self) {
+            self.key(0xff1b);
+            self.c.sync().unwrap();
+        }
+
+        /// The top-level windows, lowest first, with their names' owners left out: the app's is the large one.
+        fn windows(&self) -> Vec<(u32, u16)> {
+            let tree = self.c.query_tree(self.root).unwrap().reply().unwrap();
+            let shown = |w: u32| {
+                let a = self.c.get_window_attributes(w).ok()?.reply().ok()?;
+                let g = self.c.get_geometry(w).ok()?.reply().ok()?;
+                (a.map_state == x11rb::protocol::xproto::MapState::VIEWABLE).then_some((w, g.width))
+            };
+            tree.children.into_iter().filter_map(shown).collect()
+        }
+
+        /// Gives the app's window the keyboard (Xvfb has no window manager to do it).
+        pub fn focus(&self, _origin: (i32, i32)) {
+            let (w, _) = self.windows().into_iter().max_by_key(|(_, width)| *width).unwrap();
+            self.c.set_input_focus(InputFocus::PARENT, w, 0u32).unwrap();
+            self.c.sync().unwrap();
+        }
+
+        pub fn swap_until(&self, stop: &AtomicBool) {
+            // the other program's window is exactly 260 wide
+            let (w, _) = self.windows().into_iter().find(|(_, width)| *width == 260).unwrap();
+            while !stop.load(Ordering::Relaxed) {
+                for mode in [StackMode::BELOW, StackMode::ABOVE] {
+                    self.c.configure_window(w, &ConfigureWindowAux::new().stack_mode(mode)).unwrap();
+                    self.c.sync().unwrap();
+                    std::thread::sleep(Duration::from_micros(700));
+                }
+            }
+        }
+    }
+
+    /// Another program's window: this test's file, started again as its own process.
+    pub fn other_window(x: i16, y: i16) {
+        let i = Input::new();
+        let w = i.c.generate_id().unwrap();
+        let aux = CreateWindowAux::new().override_redirect(1);
+        i.c.create_window(0, w, i.root, x, y, 260, 80, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+        i.c.map_window(w).unwrap();
+        i.c.sync().unwrap();
+        std::thread::sleep(Duration::from_secs(120));
+    }
+}
+
+#[cfg(windows)]
+mod input {
+    use atlas_win::platform::gate::MARK;
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+        MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_ESCAPE,
+        VK_RETURN,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GA_ROOT, GetAncestor, GetForegroundWindow, SetCursorPos, SetForegroundWindow, WindowFromPoint,
+    };
+
+    pub struct Input;
+
+    fn mark(bot: bool) -> usize {
+        if bot { MARK } else { 0 }
+    }
+
+    fn send(inputs: &[INPUT]) {
+        // SAFETY: initialised inputs and their size
+        let n = unsafe { SendInput(inputs, i32::try_from(std::mem::size_of::<INPUT>()).unwrap()) };
+        assert_eq!(n as usize, inputs.len(), "Windows blocked the input");
+    }
+
+    fn key(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS, bot: bool) -> [INPUT; 2] {
+        [flags, flags | KEYEVENTF_KEYUP].map(|f| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: f, time: 0, dwExtraInfo: mark(bot) } },
+        })
+    }
+
+    impl Input {
+        pub fn new() -> Self {
+            Self
+        }
+
+        pub fn click(&self, (x, y): (i32, i32), bot: bool) {
+            // SAFETY: plain call
+            unsafe { SetCursorPos(x, y) }.unwrap();
+            // the window hears of the move before the press, as with screen control
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            send(&[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|f: MOUSE_EVENT_FLAGS| INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: mark(bot) },
+                },
+            }));
+        }
+
+        pub fn type_yes_enter(&self, bot: bool) {
+            for c in "yes".encode_utf16() {
+                send(&key(VIRTUAL_KEY(0), c, KEYEVENTF_UNICODE, bot));
+            }
+            send(&key(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0), bot));
+        }
+
+        pub fn escape(&self) {
+            send(&key(VK_ESCAPE, 0, KEYBD_EVENT_FLAGS(0), true));
+        }
+
+        pub fn focus(&self, (x, y): (i32, i32)) {
+            // SAFETY: plain calls with handles Windows just gave
+            let front = unsafe {
+                let w = GetAncestor(WindowFromPoint(POINT { x: x + 400, y: y + 300 }), GA_ROOT);
+                let _ = SetForegroundWindow(w);
+                GetForegroundWindow() == w
+            };
+            println!("the app's window in front: {front}");
+        }
+    }
+}

@@ -89,3 +89,9 @@ slint-build = "=1.19.1"
 
 [lints]
 workspace = true
+
+# R10: the real app, clicked and typed at as a bot would (its own main: a window's event loop needs the main thread)
+[[test]]
+name = "gate_app"
+path = "tests/gate_app.rs"
+harness = false
