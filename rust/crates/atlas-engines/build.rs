@@ -2,7 +2,7 @@
 //!
 //! Default builds do nothing (zero C++ toolchain required).
 //! When `--features sherpa-onnx` is enabled:
-//! - Set `ATLAS_SHERPA_ONNX_NO_LINK=1` to type-check, lint, and run layout unit tests without downloading libraries.
+//! - Set `ATLAS_SHERPA_ONNX_NO_LINK=1` to type-check and lint without downloading libraries (linking and running tests requires `ATLAS_SHERPA_ONNX_DIR`).
 //! - Otherwise set `ATLAS_SHERPA_ONNX_DIR` to the SHA-256 verified bundle produced by
 //!   `rust/crates/atlas-engines/scripts/fetch_sherpa_onnx.py --target <TARGET>`. `build.rs` verifies the
 //!   `.atlas-sherpa-verified` stamp file so a hand-extracted directory cannot bypass SHA-256 pinning (`P5-R2`).

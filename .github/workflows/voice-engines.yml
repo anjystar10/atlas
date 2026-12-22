@@ -60,9 +60,11 @@ jobs:
           echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  $RUNNER_TEMP/models/silero_vad.onnx" | sha256sum -c -
           curl -fsSL -o "$RUNNER_TEMP/whisper.tar.bz2" \
             https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.en.tar.bz2
+          echo "2bd6cf965c8bb3e068ef9fa2191387ee63a9dfa2a4e37582a8109641c20005dd  $RUNNER_TEMP/whisper.tar.bz2" | sha256sum -c -
           tar -xjf "$RUNNER_TEMP/whisper.tar.bz2" --strip-components=1 -C "$RUNNER_TEMP/models/whisper"
           curl -fsSL -o "$RUNNER_TEMP/kws.tar.bz2" \
             https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+          echo "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a  $RUNNER_TEMP/kws.tar.bz2" | sha256sum -c -
           tar -xjf "$RUNNER_TEMP/kws.tar.bz2" --strip-components=1 -C "$RUNNER_TEMP/models/kws"
           curl -fsSL -o "$RUNNER_TEMP/tts.tar.bz2" \
             https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-low.tar.bz2
@@ -79,7 +81,7 @@ jobs:
           cargo test -p atlas-engines --features sherpa-onnx --locked --test live_sherpa -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/live_sherpa.log"
           RC=${PIPESTATUS[0]}
           set -e
-          SUMMARY=$(grep -E '^(VAD:|STT:|TTS:|TTS->STT:|KWS )' "$RUNNER_TEMP/live_sherpa.log" | paste -sd '|' - | head -c 500 || true)
+          SUMMARY=$(grep -E '^(VAD:|STT:|TTS:|TTS->STT:|KWS )' "$RUNNER_TEMP/live_sherpa.log" | paste -sd '|' - | head -c 900 || true)
           echo "::notice title=live_sherpa metrics::${SUMMARY:-no metrics captured}"
           if [ "$RC" -ne 0 ]; then
             ERR=$(grep -E 'panicked at|assertion|unexpected|failed' "$RUNNER_TEMP/live_sherpa.log" | tail -n 10 | paste -sd '|' - | head -c 500 || true)

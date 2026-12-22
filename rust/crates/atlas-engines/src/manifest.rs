@@ -167,6 +167,11 @@ mod tests {
     #[test]
     fn every_target_spec_has_valid_pinned_sha256_matching_fetch_script() {
         let script = include_str!("../scripts/fetch_sherpa_onnx.py");
+        let build_rs = include_str!("../build.rs");
+        assert!(
+            build_rs.contains(&format!("EXPECTED_VERSION: &str = \"{SHERPA_ONNX_VERSION}\"")),
+            "build.rs EXPECTED_VERSION out of sync with manifest.rs ({SHERPA_ONNX_VERSION})"
+        );
         for spec in TARGET_SPECS {
             assert_eq!(spec.sha256.len(), 64, "bad sha256 length for {}", spec.target_triple);
             assert!(
@@ -183,6 +188,12 @@ mod tests {
             assert!(
                 script.contains(spec.sha256),
                 "fetch_sherpa_onnx.py missing sha256 {} for {}",
+                spec.sha256,
+                spec.target_triple
+            );
+            assert!(
+                build_rs.contains(spec.sha256),
+                "build.rs missing sha256 {} for {}",
                 spec.sha256,
                 spec.target_triple
             );

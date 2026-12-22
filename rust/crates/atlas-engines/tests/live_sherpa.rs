@@ -7,6 +7,7 @@
 #![cfg(feature = "sherpa-onnx")]
 #![allow(clippy::unwrap_used, clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -174,7 +175,9 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
     println!("TTS->STT: {:?}", tts_tx.text);
     assert!(tts_tx.text.to_lowercase().contains("atlas"), "unexpected TTS round-trip transcript: {:?}", tts_tx.text);
 
-    // 4. KWS detects official human speech clip (test_wavs/0.wav) and ignores unrelated speech (atlas-voice.wav)
+    // 4. KWS binding smoke check on official human speech clip (test_wavs/0.wav) + negative (atlas-voice.wav).
+    // Note (P5-R7): "LIGHT UP" only verifies the Rust/C FFI wrapper deterministically; it does NOT prove Atlas's
+    // "Hey Atlas" wake phrase works. See Step 5 below and docs/rewrite/phase-5.md.
     let kws_dir = models.join("kws");
     let kw_file = kws_dir.join("test_wavs/test_keywords.txt");
     println!("KWS line: {}", fs::read_to_string(&kw_file).unwrap().lines().next().unwrap_or("").trim());
@@ -218,4 +221,77 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
     }
     println!("KWS negative hit: {neg_hit:?}");
     assert!(neg_hit.is_none(), "KWS falsely triggered on atlas-voice.wav: {neg_hit:?}");
+
+    // 5. Non-blocking "Hey Atlas" wake-phrase measurement (P5-R7): reports hits out of 5 varied Piper clips
+    // without failing the job. `tools/hotword_eval` on real human recordings stays the gate for replacing Vosk.
+    let tokens_raw = fs::read_to_string(kws_dir.join("tokens.txt")).unwrap();
+    let vocab: HashSet<&str> = tokens_raw.lines().filter_map(|l| l.split_whitespace().next()).collect();
+    let tokenize_word = |word: &str| -> Vec<String> {
+        let w = format!("\u{2581}{}", word.to_uppercase());
+        let chars: Vec<char> = w.chars().collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            let mut best: Option<(usize, String)> = None;
+            for j in (i + 1..=chars.len()).rev() {
+                let cand: String = chars[i..j].iter().collect();
+                if vocab.contains(cand.as_str()) {
+                    best = Some((j, cand));
+                    break;
+                }
+            }
+            let (next_i, tok) = best.unwrap_or_else(|| panic!("cannot tokenize {:?} in tokens.txt", &chars[i..]));
+            out.push(tok);
+            i = next_i;
+        }
+        out
+    };
+    let mut hey_tokens = tokenize_word("HEY");
+    hey_tokens.extend(tokenize_word("ATLAS"));
+    let hey_kw_line = format!("{} @hey_atlas\n", hey_tokens.join(" "));
+    let hey_kw_file = kws_dir.join("hey_atlas_keywords.txt");
+    fs::write(&hey_kw_file, &hey_kw_line).unwrap();
+
+    let mut hey_kws = open_keyword_spotter(&KwsConfig {
+        encoder_path: find_file(&kws_dir, "encoder", ".onnx").to_string_lossy().into_owned(),
+        decoder_path: find_file(&kws_dir, "decoder", ".onnx").to_string_lossy().into_owned(),
+        joiner_path: find_file(&kws_dir, "joiner", ".onnx").to_string_lossy().into_owned(),
+        tokens_path: kws_dir.join("tokens.txt").to_string_lossy().into_owned(),
+        keywords_file: hey_kw_file.to_string_lossy().into_owned(),
+        provider: "cpu".to_owned(),
+        num_threads: 2,
+        sample_rate: 16_000,
+        feature_dim: 80,
+        keywords_score: 1.5,
+        keywords_threshold: 0.25,
+        num_trailing_blanks: 1,
+    })
+    .unwrap();
+
+    let speeds = [0.85f32, 0.92, 1.0, 1.08, 1.15];
+    let mut hits = 0usize;
+    let mut per_speed = Vec::with_capacity(speeds.len());
+    for speed in speeds {
+        let clip_tts = tts.synthesize("Hey Atlas", 0, speed).unwrap();
+        let mut clip = vec![0.0f32; 8_000];
+        clip.extend(resample_linear(&clip_tts.samples, clip_tts.sample_rate, 16_000));
+        clip.extend(vec![0.0f32; 16_000]);
+        let mut found = false;
+        for chunk in clip.chunks(1_600) {
+            if hey_kws.feed_pcm_f32(chunk, 16_000).unwrap().is_some() {
+                found = true;
+                break;
+            }
+        }
+        hey_kws.reset().unwrap();
+        if found {
+            hits += 1;
+        }
+        per_speed.push(format!("{speed:.2}:{}", if found { "hit" } else { "miss" }));
+    }
+    println!(
+        "KWS hey_atlas (non-blocking, Piper speeds 0.85..1.15): {hits}/{} hits [{}]",
+        speeds.len(),
+        per_speed.join(", ")
+    );
 }
