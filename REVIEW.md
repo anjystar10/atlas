@@ -1699,12 +1699,23 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
 - By reading: a yes to more budget (`moreBudget`) skips the check altogether.
 - Fix: count only the requests that were in the brief the *last* AI call of that reply was given, and still wait when it ends. Safer for
   money and the always-ask kinds: the app itself shows the request's exact words with the reply. Apply the same on the phone.
-- Status: open.
+- Status: **PC fixed in `6605d44`; open until the phone does the same.** A plain yes now answers only the one request that Atlas's last
+  reply put to the user in its own words, taken from the brief that reply was written from; the app adds the words if the AI left them
+  out. More budget and a bolder level need words about that. My reproduction no longer pays.
 
 ### R16-R11 (low): a request already waiting when he updates can't be allowed
 
 - One saved by 0.12.2 has no number, so `tokenOf` is null and Allow always says "That request changed". Deny works, and it expires
   after 12 hours. Reproduced with a saved job. Fix: on loading, give a waiting request without a number a new one.
+- Status: **PC fixed in `6605d44`** (my reproduction passes); the phone's half to come.
+
+### R16-R12 (low): "asked" is judged by the words appearing, so one request can hide in another
+
+- `approvalid.js` `closing`/`says`: with "Pay 50" and "Pay 500 dollars to Shop" waiting, a reply about the 500 counts both as asked. If
+  the 500 is then answered on its card, a plain yes in the chat pays the 50 (tested on the function at `6605d44`). Likewise after "Email Bob?
+  Delete the folder?", with Bob taken on his card, a plain yes deletes the folder.
+- Fix: in `answered`, require that the reply put exactly *one* request, not that one is left; and count a match only when it isn't
+  inside a longer match. Both devices share the fixtures, so change them there.
 - Status: open.
 
 Superseded by the pass at the next DONE: **REVIEWED fix-self-approve 3d6e21b: 2 open** (R16-R8 high, already in 0.12.2; R16-R9 low), plus R16-R4, King Anjy's decision.
