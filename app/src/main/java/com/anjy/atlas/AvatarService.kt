@@ -220,6 +220,7 @@ class AvatarService : Service() {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var dragging = false
         frame.setOnTouchListener { _, ev ->
+            if (OwnScreen.shut() || OwnScreen.wasShut(ev.downTime)) return@setOnTouchListener true   // Atlas's own AI, not the user's finger
             when (ev.action) {
                 MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; startX = params.x; startY = params.y; dragging = false; true }
                 MotionEvent.ACTION_MOVE -> {
@@ -388,10 +389,18 @@ class AvatarService : Service() {
         armPanelIdle()
     }
 
+    private var panelShows: String? = null   // the request the panel shows now (ApprovalId.token)
     /** Allow / Deny in the panel: a bot's request is answered directly; the chat's own is answered in words, as you'd say it. */
     private fun panelAnswer(yes: Boolean) {
         val bot = try { Bots.visible().firstOrNull { it.state == BotRules.AWAITING_APPROVAL } } catch (_: Exception) { null }
-        if (bot != null) Bots.approve(bot.id, yes)
+        // Allow is for what the panel showed, and only when it showed all of it (the job's page does otherwise)
+        val now = bot?.approval?.let { ApprovalId.token(it) } ?: ChatAsk.list().lastOrNull()?.token
+        if (yes && now != panelShows) { panelRefresh(); return }
+        if (yes && bot?.approval?.let { !ApprovalId.fits(it.what, it.detail) || it.detail.isNotEmpty() } == true) {
+            try { Bots.openIntent(this, bot, Bots.notifId(bot)).send() } catch (_: Exception) {}
+            return
+        }
+        if (bot != null) Bots.approve(bot.id, yes, shown = panelShows)
         // the ask was answered elsewhere (the app, the PC) or expired since the buttons were drawn: a "Yes, allow it."
         // sent now would answer nothing, and could read as a yes to whatever is proposed next
         else if (ChatAsk.list().isEmpty()) { panelRefresh(); return }
@@ -404,6 +413,7 @@ class AvatarService : Service() {
         val p = panel ?: return
         p.stepAside(Conversation.busy && Conversation.usingPhone)
         val bot = try { Bots.visible().firstOrNull { it.state == BotRules.AWAITING_APPROVAL } } catch (_: Exception) { null }
+        panelShows = bot?.approval?.let { ApprovalId.token(it) } ?: ChatAsk.list().lastOrNull()?.token
         p.waitingOn(bot?.approval?.what ?: ChatAsk.list().lastOrNull()?.what)
         p.status(panelNote ?: when {
             voice != null && !alongside -> "Listening…"

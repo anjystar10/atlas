@@ -87,11 +87,7 @@ pub fn pc_approval(tool: &str, args: &Value) -> Option<String> {
     match tool {
         "run_command" => {
             let c = arg(args, "command");
-            if is_read_only_command(&c) {
-                None
-            } else {
-                Some(format!("Run this command on your PC: {}", c))
-            }
+            if is_read_only_command(&c) { None } else { Some(format!("Run this command on your PC: {}", c)) }
         }
         // a new line in typed text is pressed as Enter on the PC, which may send or submit something
         "type_text" => {

@@ -51,7 +51,7 @@ voice.notices.show = (msg) => toast(msg, 7000);   // the natural voice failed an
 function sheet({ title, body = '', html = '', primary = 'OK', danger = false, secondary = 'Cancel', onPrimary = () => true, onOpen, safe = false }) {
   return new Promise((resolve) => {
     const o = h(`<div class="overlay"><div class="card sheet"><h2>${esc(title)}</h2>${body ? `<p class="muted">${esc(body)}</p>` : ''}${html}
-      <div class="actions">${secondary ? `<button class="btn" data-k="no">${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes">${esc(primary)}</button>` : ''}</div></div></div>`);
+      <div class="actions">${secondary ? `<button class="btn" data-k="no" data-safe>${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes">${esc(primary)}</button>` : ''}</div></div></div>`);
     document.body.appendChild(o);
     const close = (v) => { o.remove(); resolve(v); };
     o.addEventListener('click', async (e) => {
@@ -291,12 +291,12 @@ function renderBots(page) {
   }
   if (j.state === BOT.NEEDS_REVIEW) {
     const c = h(`<div class="card" style="margin-top:14px"><div>Atlas was closed while the bot was doing: ${esc(j.pending || 'a step')}. It may or may not have happened. Check, then carry on or stop.</div>
-      <div class="row" style="margin-top:12px"><button class="btn grow" id="bstop2">Stop</button><button class="btn primary grow" id="bgo">Carry On</button></div></div>`);
+      <div class="row" style="margin-top:12px"><button class="btn grow" id="bstop2" data-safe>Stop</button><button class="btn primary grow" id="bgo">Carry On</button></div></div>`);
     c.querySelector('#bstop2').onclick = () => bots.stop(j.id); c.querySelector('#bgo').onclick = () => bots.carryOn(j.id);
     col.appendChild(c);
   }
   const keys = h('<div class="row" style="margin-top:14px"></div>');
-  const key = (label, f, primary) => keys.appendChild(Object.assign(h(`<button class="btn ${primary ? 'primary ' : ''}grow">${label}</button>`), { onclick: f }));
+  const key = (label, f, primary) => keys.appendChild(Object.assign(h(`<button ${label === 'Stop' || label === 'Pause' ? 'data-safe ' : ''}class="btn ${primary ? 'primary ' : ''}grow">${label}</button>`), { onclick: f }));
   if (j.state === BOT.PAUSED) { key('Stop', () => bots.stop(j.id)); key('Resume', () => bots.resume(j.id), true); }
   else if (!BOT_FINAL.has(j.state) && j.state !== BOT.NEEDS_REVIEW) { key('Pause', () => bots.pause(j.id)); key('Stop', () => bots.stop(j.id)); }
   if (keys.children.length) col.appendChild(keys);
@@ -371,7 +371,7 @@ function updateSend() {
   const go = $('#go'); if (!go) return;
   const k = brain.convo.busy ? 'stop' : ($('#ask').value.trim() || attachments.length) ? 'send' : 'mic';
   if (go.dataset.k === k) return;
-  go.dataset.k = k; go.innerHTML = k === 'stop' ? ICON.stop : k === 'send' ? ICON.up : ICON.mic; go.title = k === 'stop' ? 'Stop' : k === 'send' ? 'Send' : 'Speak';
+  go.toggleAttribute('data-safe', k === 'stop'); go.dataset.k = k; go.innerHTML = k === 'stop' ? ICON.stop : k === 'send' ? ICON.up : ICON.mic; go.title = k === 'stop' ? 'Stop' : k === 'send' ? 'Send' : 'Speak';
 }
 async function addFileObject(file) {
   const p = host.pathOf(file); if (p) return addPath(p);

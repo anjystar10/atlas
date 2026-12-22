@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import com.anjy.atlas.rust.BotHost
 import com.anjy.atlas.rust.BotRuntime
+import com.anjy.atlas.rust.botApprovalToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -69,8 +70,22 @@ object RustBots {
     /** The same for the watcher's waiting calls. Background thread. */
     fun <T> wait(what: String, default: T, f: suspend (BotRuntime) -> T): T = call(what, default) { r -> runBlocking { f(r) } }
 
-    /** The asks the "N things need your OK" card shows (mission to askedAt), so "Approve All" on it covers those and no newer one. */
-    @Volatile var shown: Map<String, Long> = emptyMap(); private set
+    /**
+     * The user's answer to [a], the request in this app's copy of the mission. A yes counts only if [shown] (what the
+     * button or the chat carried) is that very request; Rust then compares it with the one really waiting, and again
+     * just before it runs. Rust works its token out from [a] itself, because Kotlin writes some numbers differently
+     * (5.0E-4 for 0.0005), which would make the same request look like another. Nothing is ever filled in: no [shown], no yes.
+     */
+    fun approve(id: String, a: Approval, yes: Boolean, always: Boolean, scope: String?, shown: String?): Boolean {
+        if (!yes) return call("approve", false) { it.approve(id, null, false, false, null) }
+        val token = named(a, listOfNotNull(shown)) ?: return false
+        return call("approve", false) { it.approve(id, token, true, always, scope) }
+    }
+    /** "Approve All": the requests among [waiting] that are in [shown], and no others. */
+    fun approveAll(waiting: List<Approval>, shown: Set<String>) { val tokens = waiting.mapNotNull { named(it, shown) }; call("approveAll", Unit) { it.approveAll(tokens) } }
+    /** The request [a] as Rust names it, if it's one of [shown]. */
+    private fun named(a: Approval, shown: Collection<String>): String? =
+        if (ApprovalId.token(a) in shown) call<String?>("token", null) { botApprovalToken(BotJob.approvalJson(a).toString()) } else null
 
     fun jobs(json: String): List<BotJob> = BotJob.parseList(json)
 
@@ -179,7 +194,7 @@ object RustBots {
                             o.put("need", need(what, kind, money, null, label))
                         }
                     }
-                    in Trading.names -> Trading.needForBot(app, id, c)?.let { o.put("need", need(it.take(600), "purchase", true, "live_trade", null)) }
+                    in Trading.names -> Trading.needForBot(app, id, c)?.let { o.put("need", need(it, "purchase", true, "live_trade", null)) }
                     else -> {
                         val label = if (c.name == "tap" || c.name == "long_press") withContext(Dispatchers.Default) { PhoneControl.labelOf(c.args.optInt("element", -1)) } else null
                         val front = if (c.name in ScreenGate.driving) front() else null
@@ -200,6 +215,8 @@ object RustBots {
         private fun need(what: String, category: String?, mustAsk: Boolean, kind: String?, label: String?) =
             JSONObject().put("what", what).put("category", category).put("mustAsk", mustAsk).put("kind", kind).put("elementLabel", label)
 
+        override suspend fun approvalExtra(call: String): String = try { val c = callOf(call); withContext(Dispatchers.Main) { Bots.approvalExtra(c.name, c.args) } }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "extra", e); "(couldn't be read)" }
         override suspend fun labelNow(job: String, call: String): String? = try {
             val c = callOf(call)
             if (c.name in Bots.browserTools) withContext(Dispatchers.Main) { BotBrowser.inspect(app, job(job).id, c.name, c.args).first }
@@ -213,8 +230,9 @@ object RustBots {
         override suspend fun countdown(what: String): Boolean? = try { Autonomy.countdown(app, what) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         override fun batch(pending: String) = later {
             val a = JSONArray(pending)
-            shown = List(a.length()) { a.getJSONObject(it) }.associate { it.optString("ref") to it.optLong("askedAt") }
-            Autonomy.batchNotify(app, List(a.length()) { a.getJSONObject(it) }.map { AutonomyRules.Pending(it.optString("ref"), it.optString("what"), it.optString("kind"), it.optBoolean("mustAsk")) })
+            val l = List(a.length()) { a.getJSONObject(it) }
+            Autonomy.batchNotify(app, l.map { AutonomyRules.Pending(it.optString("ref"), it.optString("what"), it.optString("kind"), it.optBoolean("mustAsk")) },
+                l.mapNotNull { p -> p.optJSONObject("approval")?.let { p.optString("ref") to ApprovalId.token(BotJob.approvalOf(it)) } }.toMap())
         }
         override fun offerAlways(kind: String, count: Long) = later { Autonomy.offerAlways(app, kind, count.toInt()) }
         override fun onFinal(job: String) = later { BotBrowser.release(job(job).id) }

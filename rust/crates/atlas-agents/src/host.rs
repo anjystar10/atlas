@@ -218,7 +218,7 @@ pub enum Alert {
 }
 
 /// A waiting approval, for the "N things need your OK" card.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Pending {
     /// The mission's id.
     pub r#ref: String,
@@ -233,6 +233,8 @@ pub struct Pending {
     /// Which request this is ([`crate::askid::token_of`]): the button that shows it hands this back with a yes
     /// ([`crate::Engine::approve_seen`]). `None`: it can only be denied (asked by an older version).
     pub token: Option<String>,
+    /// The whole request.
+    pub approval: crate::job::Approval,
 }
 
 /// Everything the runtime asks of the app. Methods with a body are optional.

@@ -87,24 +87,25 @@ class BotService : Service() {
 /** The keys on Atlas Bot's notifications: Approve, Deny, Pause, Stop. */
 class BotReceiver : BroadcastReceiver() {
     companion object {
+        const val EXTRA_SHOWN = "shown"   // the request the button was shown with (ApprovalId.token)
         const val ACTION_APPROVE = "com.anjy.atlas.bot.APPROVE"
         const val ACTION_DENY = "com.anjy.atlas.bot.DENY"
         const val ACTION_PAUSE = "com.anjy.atlas.bot.PAUSE"
         const val ACTION_STOP = "com.anjy.atlas.bot.STOP"
-        const val EXTRA_ASKED = "asked"   // the ask this notification showed (Approval.askedAt)
         const val ACTION_APPROVE_PLAN = "com.anjy.atlas.bot.APPROVE_PLAN"   // >>> autonomy
         const val ACTION_APPROVE_TODAY = "com.anjy.atlas.bot.APPROVE_TODAY"
     }
 
     override fun onReceive(ctx: Context, intent: Intent) {
         val id = intent.getStringExtra(BotActivity.EXTRA_ID) ?: return
-        val asked = intent.getLongExtra(EXTRA_ASKED, 0L).takeIf { it > 0 }
         Bots.init(ctx)
+        if (intent.action in setOf(ACTION_APPROVE, ACTION_APPROVE_PLAN, ACTION_APPROVE_TODAY) && OwnScreen.buttonsShut()) return   // only the user's own tap approves
+        val shown = intent.getStringExtra(EXTRA_SHOWN)
         when (intent.action) {
-            ACTION_APPROVE -> Bots.approve(id, true, askedAt = asked)
-            ACTION_DENY -> Bots.approve(id, false, askedAt = asked)
-            ACTION_APPROVE_PLAN -> Bots.approve(id, true, scope = "plan", askedAt = asked)
-            ACTION_APPROVE_TODAY -> Bots.approve(id, true, scope = "today", askedAt = asked)
+            ACTION_APPROVE -> Bots.approve(id, true, shown = shown)
+            ACTION_DENY -> Bots.approve(id, false)
+            ACTION_APPROVE_PLAN -> Bots.approve(id, true, scope = "plan", shown = shown)
+            ACTION_APPROVE_TODAY -> Bots.approve(id, true, scope = "today", shown = shown)
             ACTION_PAUSE -> Bots.pause(id)
             ACTION_STOP -> Bots.stop(id)
         }

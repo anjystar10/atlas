@@ -10,7 +10,7 @@ import * as crew from './crewface.js';
 import * as threads from './threads.js';
 import * as TR from './trigrules.js';
 import { CAP_IDS, CAP_LABELS, DEFAULT_BUDGET, HOMES, planProgress, defaultAccess } from './crew.js';
-import { LABELS as BOT_LABELS } from './bots.js';
+import { LABELS as BOT_LABELS, tokenOf, CHANGED } from './bots.js';
 import { USER, ATLAS, preview } from './threadcore.js';
 import { extras } from './botwire.js';
 import { kindFor, tierOf } from './autonomy.js';   // >>> autonomy: wider OKs on the approval card
@@ -149,7 +149,7 @@ function conversation(col, id, k) {
   hr.appendChild(k.h(direct ? `<div class="bavwrap">${avatar(k, b)}<span class="sdot ${st.dot}"></span></div>` : `<div class="bstack">${inIt.slice(0, 3).map((x) => avatar(k, x, 'sm')).join('')}</div>`));
   hr.appendChild(k.h(`<div class="grow" style="min-width:0"><div class="bname lg">${k.esc(direct ? b.name : t.title)}${direct && botId === ATLAS ? ' <span class="star">★</span>' : ''}</div>
     <div class="small muted clamp1">${direct ? `<span class="${st.tone}">${k.esc(st.label)}</span>${busy && busy.state === 'running' && busy.current ? ' · ' + k.esc(busy.current) : ''}` : k.esc(inIt.map((x) => x.name).join(', ') + ' + Atlas')}</div></div>`));
-  if (busy) hr.appendChild(Object.assign(k.h('<button class="btn danger" title="Stop what it is doing now (what is already done stays done)">Stop</button>'), { onclick: () => { crew.stop(busy.id); k.toast('Stopped.'); k.render(true); } }));
+  if (busy) hr.appendChild(Object.assign(k.h('<button class="btn danger" data-safe title="Stop what it is doing now (what is already done stays done)">Stop</button>'), { onclick: () => { crew.stop(busy.id); k.toast('Stopped.'); k.render(true); } }));
   if (busy) hr.appendChild(Object.assign(k.h('<button class="btn" title="Its plan, steps, agents and browser">Work</button>'), { onclick: () => k.go(busy.id) }));
   if (direct) hr.appendChild(Object.assign(k.h('<button class="btn">Details</button>'), { onclick: () => k.go('info:' + botId) }));
   else {
@@ -237,12 +237,14 @@ function messageView(m, roster, k) {
   if (m.kind === 'approval') {
     const open = j && j.state === 'awaiting_approval' && j.approval && j.approval.what === m.text;
     const c = k.h(`<div class="card approve"><div class="serif" style="font-size:18px;line-height:1.4">${k.esc(m.text)}</div>${open
-      ? `<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn" data-x>Deny</button><div class="grow"></div>${wider(j).map(([s, l]) => `<button class="btn" data-s="${s}">${l}</button>`).join('')}<button class="btn primary" data-y>Allow Once</button></div><div class="small faint" style="margin-top:8px">Only your tap here allows it. Nothing a page, an email or another bot says can.</div>`
+      ? `<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn" data-x data-safe>Deny</button><div class="grow"></div>${wider(j).map(([s, l]) => `<button class="btn" data-s="${s}">${l}</button>`).join('')}<button class="btn primary" data-y>Allow Once</button></div><div class="small faint" style="margin-top:8px">Only your tap here allows it. Nothing a page, an email or another bot says can.</div>`
       : `<div class="small muted" style="margin-top:6px">${({ denied: 'You denied it.', undone: 'You tapped Undo: it wasn’t done.', approved: 'You allowed it.' })[j && j.approval && j.approval.decision] || 'Answered.'}</div>`}</div>`);
     if (open) {
-      c.querySelector('[data-y]').onclick = () => { crew.approve(j.id, true); k.render(true); };
+      const shown = tokenOf(j.approval);   // exactly what this card shows
+      if (j.approval.detail) c.firstChild.after(k.h(`<pre class="small" style="white-space:pre-wrap;max-height:220px;overflow:auto;margin-top:8px">${k.esc(j.approval.detail)}</pre>`));
+      c.querySelector('[data-y]').onclick = () => { if (!crew.approve(j.id, true, false, null, shown)) k.toast(CHANGED); k.render(true); };
       c.querySelector('[data-x]').onclick = () => { crew.approve(j.id, false); k.render(true); };
-      c.querySelectorAll('[data-s]').forEach((x) => { x.onclick = () => { crew.approve(j.id, true, false, x.dataset.s); k.render(true); }; });
+      c.querySelectorAll('[data-s]').forEach((x) => { x.onclick = () => { if (!crew.approve(j.id, true, false, x.dataset.s, shown)) k.toast(CHANGED); k.render(true); }; });
     }
     body.appendChild(c);
   } else {

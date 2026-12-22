@@ -7,19 +7,20 @@
 //! `tools/link-fixtures.json` ("approvals").
 
 use crate::job::Approval;
-use crate::text::{len16, take};
+use crate::text::{len16, squash_spaces, take, trim};
 use atlas_rules::sync::canonical;
+use regex::Regex;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 
 /// Longest detail that is stored, shown and sent; what's cut still counts through the arguments' own hash.
 pub const DETAIL_MAX: usize = 6000;
 /// A notification or small card may offer Allow only when it shows all of it: up to this many characters.
 pub const NOTE_MAX: usize = 600;
 /// Said when a yes doesn't say what it's for (the other device's Atlas is older).
-pub const UPDATE_BOTH: &str =
-    "Update Atlas on both devices: this yes didn't say what it was for, so it didn't count.";
+pub const UPDATE_BOTH: &str = "Update Atlas on both devices: this yes didn't say what it was for, so it didn't count.";
 
 /// These only point at something on a page or screen, or at a draft; the sentence and the extra detail say what it is.
 const POINTERS: [&str; 3] = ["target", "element", "draft_id"];
@@ -109,4 +110,83 @@ pub fn judge(waiting: Option<&(String, String)>, m: &Value) -> Answer {
         (Some(_), Some(_)) => Answer::Changed,
         _ => Answer::Unnamed,
     }
+}
+
+// ---- a yes in the chat (typed or spoken): only for a request Atlas's last reply really put to the user (R16-R10)
+
+/// How much of the detail goes in a reply.
+const SHOWN: usize = 600;
+
+fn plain(s: &str) -> String {
+    let bare = s.replace(['*', '_', '`', '“', '”', '"', '\'', '‘', '’', '\\'], "");
+    trim(&squash_spaces(&bare)).to_lowercase()
+}
+
+/// Does `reply` say `text`, word for word (whatever the quotes, case and spacing)?
+pub fn says(reply: &str, text: &str) -> bool {
+    let t = plain(text);
+    !t.is_empty() && plain(reply).contains(&t)
+}
+
+/// A waiting request, as the brief a reply was written from had it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    /// Which request ([`token_of`]).
+    pub token: String,
+    /// Its sentence.
+    pub what: String,
+    /// What the sentence leaves out.
+    pub detail: String,
+}
+
+/// The end of a reply: what it put to the user. `items`: the requests in the brief it was written from that still wait.
+/// `must`: the one it had to ask about (a yes was turned down for it, or it was made just now). If the reply doesn't say
+/// it in full, that's added, word for word. Returns the text, and the requests told: only those can be answered by the
+/// next plain yes ([`answered`]).
+pub fn closing(reply: &str, items: &[Item], must: Option<&str>) -> (String, Vec<String>) {
+    let mut out = reply.to_owned();
+    let put: Vec<&Item> =
+        items.iter().filter(|x| must.map_or_else(|| says(reply, &x.what), |m| m == x.token)).collect();
+    for x in &put {
+        let head = take(&x.detail, SHOWN);
+        if !says(&out, &x.what) || (!x.detail.is_empty() && !says(&out, head)) {
+            let _ = write!(out, "\n\n**Waiting for your OK:** {}", x.what);
+            if !x.detail.is_empty() {
+                let _ = write!(out, "\n{head}");
+            }
+            if head.len() < x.detail.len() {
+                out.push_str("… (the rest is on its card)");
+            }
+        }
+    }
+    (out, put.iter().map(|x| x.token.clone()).collect())
+}
+
+/// Which request a plain yes answers: exactly one of those `told` about must still wait. `None`: none, or unclear, so
+/// ask again.
+pub fn answered<'a>(told: &'a [String], waiting: &[String]) -> Option<&'a str> {
+    let mut left = told.iter().filter(|t| waiting.contains(t));
+    match (left.next(), left.next()) {
+        (Some(one), None) => Some(one),
+        _ => None,
+    }
+}
+
+#[allow(clippy::unwrap_used)] // fixed patterns, compiled by the tests
+static LEVEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?-u:\b)(careful|balanced|auto ?pilot|autonomy|permissions?|ask(ing)? (me )?less|without asking|stop asking|don'?t ask)(?-u:\b)").unwrap()
+});
+#[allow(clippy::unwrap_used)]
+static BUDGET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?-u:\b)budget(?-u:\b)|(?-u:\b)more (time|calls|minutes)(?-u:\b)|(?-u:\b)(give|let|allow)(?-u:\b).{0,40}(?-u:\b)more(?-u:\b)").unwrap()
+});
+
+/// The user's own words are about how freely Atlas acts: a plain "yes" to something else must not turn the level up.
+pub fn about_level(text: &str) -> bool {
+    LEVEL.is_match(text)
+}
+
+/// The user's own words are about a bot's budget.
+pub fn about_budget(text: &str) -> bool {
+    BUDGET.is_match(text)
 }

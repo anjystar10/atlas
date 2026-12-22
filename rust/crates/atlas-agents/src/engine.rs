@@ -277,6 +277,7 @@ impl Engine {
             };
             i.host.notify(title, &body, &j, Alert::Plain);
         }
+        crate::work::number_requests(i).await;
         let _ = i.persist_now().await;
         Inner::pump(i);
         Ok(())
@@ -1141,6 +1142,7 @@ impl Inner {
                     must_ask: a.must_ask,
                     detail: a.detail.clone(),
                     token: askid::token_of(a),
+                    approval: a.clone(),
                 })
             })
             .collect()

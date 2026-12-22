@@ -2,12 +2,14 @@ package com.anjy.atlas
 
 import com.anjy.atlas.rust.BotHost
 import com.anjy.atlas.rust.BotRuntime
+import com.anjy.atlas.rust.botApprovalToken
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -48,6 +50,7 @@ class RustBotsTest {
         }
         override fun labelFor(call: String): String? = null
         override suspend fun look(job: String, call: String) = look
+        override suspend fun approvalExtra(call: String) = ""
         override suspend fun labelNow(job: String, call: String): String? = null
         override fun notify(title: String, body: String, job: String, alert: String) { alerts.add("$alert:$title") }
         override fun cancelAlert(job: String) {}
@@ -93,10 +96,16 @@ class RustBotsTest {
         val id = BotJob.from(JSONObject(rt.deploy("Forget that", "", "{}"))).id
         val a = until(rt, id, BotRules.AWAITING_APPROVAL).approval!!
         assertEquals("Delete a saved memory", a.what); assertEquals(emptyList<String>(), app.ran.toList())
-        rt.approve(id, a.askedAt - 1, true, false, null)   // an answer to some other ask
+        val shown = botApprovalToken(BotJob.approvalJson(a).toString())!!
+        assertEquals("both runtimes name the same request the same way", ApprovalId.token(a), shown)
+        assertEquals("read again, it's still the same request", ApprovalId.token(a), ApprovalId.token(until(rt, id, BotRules.AWAITING_APPROVAL).approval!!))
+        assertFalse(rt.approve(id, "other." + ApprovalId.print(a), true, false, null))   // an answer to some other ask
+        assertFalse(rt.approve(id, null, true, false, null))                             // a yes that doesn't say to what
+        assertTrue(rt.approveAll(emptyList()).isEmpty())
         runBlocking { delay(50) }
         assertEquals(emptyList<String>(), app.ran.toList())
-        rt.approve(id, a.askedAt, true, false, null)
+        assertTrue(rt.approve(id, shown, true, false, null))
+        assertFalse("once", rt.approve(id, shown, true, false, null))
         val done = until(rt, id, BotRules.COMPLETED)
         assertEquals(listOf("forget:true"), app.ran.toList())
         assertEquals("passed", done.verifyStatus); assertEquals("phone-1", done.device); assertNull(done.bot)
@@ -107,6 +116,15 @@ class RustBotsTest {
         assertEquals(done.report, saved.report); assertEquals(BotRules.COMPLETED, saved.state)
     }
 
+    @Test fun aSmallNumberIsTheSameRequestToRustHoweverKotlinWritesIt() {
+        val fromRust = """{"what":"BUY 0.0005 BTC","tool":"trade_order","args":{"qty":0.0005,"price":12345678.5},"req":"r1","detail":""}"""
+        val copy = BotJob.approvalOf(JSONObject(fromRust))
+        assertEquals(botApprovalToken(fromRust), botApprovalToken(BotJob.approvalJson(copy).toString()))
+        copy.args!!.put("qty", 0.0006)
+        assertFalse(botApprovalToken(fromRust) == botApprovalToken(BotJob.approvalJson(copy).toString()))
+        assertNull(botApprovalToken("garbage"))
+    }
+
     @Test fun theUsersOwnPolicyChangeIsNeverLost() {
         val app = App { b -> if (b.contains("Approved and done")) turn("finish", JSONObject().put("report", "ok")) else turn("forget") }
         val rt = BotRuntime(app, dir.path, "com.anjy.atlas")
@@ -114,7 +132,7 @@ class RustBotsTest {
         val id = BotJob.from(JSONObject(rt.deploy("Forget", "", "{}"))).id
         val a = until(rt, id, BotRules.AWAITING_APPROVAL).approval!!
         app.meddle = true
-        rt.approve(id, a.askedAt, true, true, null)
+        rt.approve(id, botApprovalToken(BotJob.approvalJson(a).toString()), true, true, null)
         until(rt, id, BotRules.COMPLETED)
         val p = JSONObject(app.policy)
         assertEquals("careful", p.getString("level")); assertEquals("forget_memory", p.getJSONArray("grants").getJSONObject(0).getString("kind"))

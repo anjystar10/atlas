@@ -167,9 +167,11 @@ export const bots = createBots({
   tools: () => [...brain.TOOLS, ...conn.declarations('bots'), ...aware.botTools(), ...(host.trading ? trade.TOOLS : [])],   // connections come and go while Atlas runs; capabilities marked for bots
   extraApproval: (name, args) => conn.approvalFor(name, args) || mail.approvalFor(name, args),   // >>> email: sending and deleting ask
   extraTools: [...(host.botBrowser ? BROWSER_TOOLS : []), ...(host.vault ? VAULT_TOOLS : []), ...(host.botFiles ? FILE_TOOLS : [])],   // project tools come through aware.botTools()
+  approvalExtra: (name, args) => mail.approvalExtra(name, args),   // an email is shown whole, not as a draft's number
   labelFor: (c) => browserLabel(c) || filesLabel(c) || projectLabel(c) || trade.label(c) || conn.label(c.name, c.args || {}) || mail.label(c.name, c.args || {}),
   runTool: (call, opts) => (call.name === 'vault_list' ? (host.vault ? host.vault.model().then((out) => ({ out, step: 'Checked your saved sign-ins' })) : Promise.resolve({ out: "Error: the vault isn't available here." }))
     : BROWSER.has(call.name) ? runBrowser(call, opts) : FILES.has(call.name) ? runFiles(call, opts && opts.job) : PROJECTS.has(call.name) ? runProject(call, { approved: !!(opts && opts.approved) }) : trade.NAMES.has(call.name) ? trade.runForBot(call, opts) : brain.runTool(call, opts)),
+  stopInput: () => { if (host.pcStop) host.pcStop(); },
   reportFooter: filesFooter,
   checkApproval: (call, job) => (BROWSER.has(call.name) && host.botBrowser ? host.botBrowser.check(job.id, job.goal, call.name, call.args || {}) : PROJECTS.has(call.name) ? projectApproval(call) : trade.NAMES.has(call.name) ? trade.checkForBot(call, job) : Promise.resolve(null)),
   onFinal: (job) => { if (job.browser && host.botBrowser) host.botBrowser.close(job.id); },
@@ -180,7 +182,7 @@ export const bots = createBots({
   countdown: (what) => AUI.countdown(what),
   batch: (pending) => {
     const b = autonomyBatch(pending);
-    AUI.batchBar(b, () => bots.approveAll(), () => { if (brain.ui.openBots) brain.ui.openBots(); });
+    AUI.batchBar(b, () => bots.approveAll(b.bulk.map((p) => p.token)), () => { if (brain.ui.openBots) brain.ui.openBots(); });
     if (pending.length >= 2 && (typeof document === 'undefined' || document.visibilityState !== 'visible')) host.notify(b.title, pending.slice(0, 4).map((p) => '• ' + p.what).join('\n').slice(0, 240), 'bots:batch');
   },
   offerAlways: (kind) => AUI.offerAlways(kind, extras.data.local.counts[kind] || 3, (k) => extras.autonomy.grant(k, 'always')),

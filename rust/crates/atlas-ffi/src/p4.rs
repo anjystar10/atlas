@@ -68,6 +68,8 @@ pub trait BotHost: Send + Sync {
     /// The phone's facts and own rules for a call: `{label?, frontApp?, refuse?, extra?, need?: {what, mustAsk,
     /// riskText, category?, kind?, elementLabel?}}`.
     async fn look(&self, job: String, call: String) -> String;
+    /// What an approval shows where the arguments only name the thing (an email draft, whole); empty otherwise.
+    async fn approval_extra(&self, call: String) -> String;
     /// What the element a tap (or a browser action) points at says now.
     async fn label_now(&self, job: String, call: String) -> Option<String>;
     /// A notification (`alert`: `plain`, `approval` or `browser`).
@@ -78,7 +80,7 @@ pub trait BotHost: Send + Sync {
     fn post(&self, markdown: String);
     /// The 10-second Undo: `Some(true)` go, `Some(false)` undone, `None` can't show it.
     async fn countdown(&self, what: String) -> Option<bool>;
-    /// Everything waiting for an OK: `[{ref, what, kind, mustAsk, askedAt}]`.
+    /// Everything waiting for an OK: `[{ref, what, kind, mustAsk, detail, token, approval}]`.
     fn batch(&self, pending: String);
     /// "Always allow this?"
     fn offer_always(&self, kind: String, count: i64);
@@ -295,6 +297,9 @@ impl Host for FfiHost {
             }
         })
     }
+    fn approval_extra(&self, call: ToolCall) -> BoxFuture<'_, String> {
+        Box::pin(async move { self.0.approval_extra(call_json(&call)).await })
+    }
     fn label_now(&self, job: Job, call: ToolCall) -> BoxFuture<'_, Option<String>> {
         Box::pin(async move { self.0.label_now(job_json(&job), call_json(&call)).await })
     }
@@ -318,7 +323,10 @@ impl Host for FfiHost {
     fn batch(&self, pending: Vec<Pending>) {
         let list: Vec<Value> = pending
             .iter()
-            .map(|p| json!({ "ref": p.r#ref, "what": p.what, "kind": p.kind, "mustAsk": p.must_ask, "askedAt": p.asked_at }))
+            .map(|p| {
+                json!({ "ref": p.r#ref, "what": p.what, "kind": p.kind, "mustAsk": p.must_ask,
+                "detail": p.detail, "token": p.token, "approval": p.approval.to_value() })
+            })
             .collect();
         self.0.batch(Value::Array(list).to_string());
     }
@@ -515,21 +523,15 @@ impl BotRuntime {
     pub fn wrap_up(&self, id: String) {
         self.crew.engine().wrap_up(&id);
     }
-    /// The user's tap (or own words) on the approval they saw (`asked_at`: its `askedAt`). 0, or another ask than the
-    /// one waiting: a yes does nothing; a no with 0 is a no to whatever waits. `scope`: `today`, `bot`, `mission`,
-    /// `plan` or none.
-    pub fn approve(&self, id: String, asked_at: i64, yes: bool, always: bool, scope: Option<String>) {
-        if asked_at > 0 || yes {
-            self.crew.engine().approve_seen(&id, asked_at, yes, always, scope.as_deref());
-        } else {
-            self.crew.engine().deny(&id);
-        }
+    /// The user's tap (or own words) on the request they saw. `shown`: its token ([`bot_approval_token`]), as whatever
+    /// showed it was given it. A yes without it, or with another request's, does nothing; a no always counts. Returns
+    /// whether it counted. `scope`: `today`, `bot`, `mission`, `plan` or none.
+    pub fn approve(&self, id: String, shown: Option<String>, yes: bool, always: bool, scope: Option<String>) -> bool {
+        self.crew.engine().approve_seen(&id, shown.as_deref(), yes, always, scope.as_deref())
     }
-    /// "Approve all" from the batch card: `only` is a JSON object of the asks it showed, `{missionId: askedAt}`.
-    pub fn approve_all(&self, only: String) -> Vec<String> {
-        // unreadable: approves nothing
-        let asks: HashMap<String, i64> = serde_json::from_str(&only).unwrap_or_default();
-        self.crew.engine().approve_all(Some(&asks.into_iter().collect::<Vec<_>>()))
+    /// "Approve all": the requests whose tokens the card showed, and no others. Returns the missions approved.
+    pub fn approve_all(&self, shown: Vec<String>) -> Vec<String> {
+        self.crew.engine().approve_all(&shown)
     }
     /// The user's answer to a mission's question.
     pub fn answer(&self, id: String, text: String) {
@@ -621,4 +623,11 @@ impl BotRuntime {
     pub fn trigger_problem(&self, bot_id: String, trig_id: String) -> Option<String> {
         self.crew.trigger_problem(&bot_id, &trig_id)
     }
+}
+
+/// Which request an approval (as the journal keeps it, JSON) is: `number.fingerprint`. `None`: unreadable, or without a
+/// number.
+#[uniffi::export]
+pub fn bot_approval_token(approval: String) -> Option<String> {
+    atlas_agents::askid::token_of(&atlas_agents::job::Approval::from_value(&parse(&approval))?)
 }

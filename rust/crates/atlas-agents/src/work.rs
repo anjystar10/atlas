@@ -681,7 +681,9 @@ async fn one_call(
                     None,
                 );
             }
-            let what = take(if r0.is_empty() { "Go ahead with the next step" } else { &r0 }, 300).to_owned();
+            let what =
+                take(if r0.is_empty() { "Go ahead with the next step" } else { &r0 }, if phone { 2000 } else { 300 })
+                    .to_owned();
             ask_approval(me, id, Approval::new(what, None, None)).await;
             return Flow::Stop;
         }
@@ -793,6 +795,29 @@ fn need_for(phone: bool, c: &ToolCall, look: &Look) -> Option<Need> {
             .map(|what| Need { what, ..Need::default() })
             .or_else(|| look.extra.clone().map(|what| Need { what, ..Need::default() }))
             .or_else(|| look.need.clone())
+    }
+}
+
+/// A request saved by an older Atlas has no number yet: it gets one, so it can still be answered (R16-R11). No yes is
+/// held for it: whoever answers names the number it has from now on.
+pub(crate) async fn number_requests(me: &Arc<Inner>) {
+    let old: Vec<(String, Approval)> = me
+        .lock()
+        .jobs
+        .iter()
+        .filter_map(|j| Some((j.id.clone(), j.approval.clone()?)))
+        .filter(|(_, a)| a.decision.is_none() && a.req.as_deref().unwrap_or_default().is_empty())
+        .collect();
+    for (id, a) in old {
+        let (req, detail) = (me.host.new_id(), detail_for(me, &a).await);
+        me.with_job(&id, |j| {
+            // only the very request read above, still unanswered
+            if let Some(now) = j.approval.as_mut().filter(|now| **now == a) {
+                now.req = Some(req);
+                now.detail = detail;
+            }
+        });
+        me.changed();
     }
 }
 

@@ -123,9 +123,9 @@ class LibraryActivity : Activity() {
         keys.addView(button("Open", primary = true) { open(f) }, LinearLayout.LayoutParams(0, -2, 1f))
         keys.addView(button("Share") { if (!BotFileProvider.share(this, f)) toast("Couldn’t share it") }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         keys.addView(button("Delete", danger = true) {
-            AlertDialog.Builder(this).setTitle("Delete This File?").setMessage("“${f.name}” will be deleted from this phone.")
+            OwnScreen.show(AlertDialog.Builder(this).setTitle("Delete This File?").setMessage("“${f.name}” will be deleted from this phone.")
                 .setPositiveButton("Delete") { _, _ -> if (BotFiles.remove(this, f)) { toast("Deleted"); render() } else toast("Couldn’t delete it") }
-                .setNegativeButton("Cancel", null).show()
+                .setNegativeButton("Cancel", null).create())
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         c.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         return c

@@ -32,7 +32,7 @@ function bar(cls, html) {
 export function countdown(what) {
   if (typeof document === 'undefined' || document.visibilityState !== 'visible') return Promise.resolve(null);
   return new Promise((resolve) => {
-    const el = bar('undo', `<span class="t">About to: ${esc(String(what).slice(0, 140))}</span><span class="n">10</span><button class="p" aria-label="Undo">Undo</button>`);
+    const el = bar('undo', `<span class="t">About to: ${esc(String(what).slice(0, 140))}</span><span class="n">10</span><button class="p" data-safe aria-label="Undo">Undo</button>`);
     const n = el.querySelector('.n'); const start = Date.now();
     const tick = setInterval(() => { const left = Math.max(0, Math.ceil((UNDO_MS - (Date.now() - start)) / 1000)); n.textContent = String(left); }, 250);
     const done = (v) => { clearInterval(tick); clearTimeout(timer); el.remove(); resolve(v); };

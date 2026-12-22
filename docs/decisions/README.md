@@ -5,6 +5,14 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2026-12-22 · The AI's hands can't touch Atlas itself (for 0.12.3)
+- **Decision:** the AI's clicks, keys and touches are refused when they'd land on Atlas's own windows, orb, dialogs or
+  notification buttons, checked in the lowest layer right before each one; and Atlas's windows take no input while the
+  AI is sending any. If the owner can't be told, it's refused. **Why:** only you approve things, and a misled bot could
+  have pressed Approve. **Alternative:** a rule in the bot's instructions, which is what a hostile page attacks.
+  **Cost:** a click of yours in Atlas in that same moment is dropped. **Not covered:** commands
+  (`docs/process/R16-REPORT.md` §4). Code: `desktop/pcguard.js`, `desktop/inputshield.js`, `OwnScreen.kt`.
+
 ### 2026-12-21 · The other secure stores never replace their key nor write over what they can't open (0.12.2, R12)
 
 - **The flaw** (0.12.1 review R1, fixed then only for the AI keys and the link code): on the phone, Email, Connections,

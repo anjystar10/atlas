@@ -550,7 +550,8 @@ object Email {
             val kind = Autonomy.kindFor(ctx, c.name, a)
             val sendTo = if (c.name == "email_send") draftTo(a.optString("draft_id")) else null
             Autonomy.chatGate(ctx, kind, need) {
-                val ref = ChatAsk.add(need) { cx -> Autonomy.approved(cx, kind); Autonomy.rememberRecipients(cx, sendTo); Email.run(cx, c, approved = true).out }
+                val was = draftInfo(a.optString("draft_id"))
+                val ref = ChatAsk.add(need) { cx -> if (c.name == "email_send" && draftInfo(a.optString("draft_id")) !== was) "The draft changed after the user saw it, so it was NOT sent. Show it again and ask again." else { Autonomy.approved(cx, kind); Autonomy.rememberRecipients(cx, sendTo); Email.run(cx, c, approved = true).out } }
                 val shown = if (c.name == "email_send") draftInfo(a.optString("draft_id"))?.let { d -> "\n\nTo: ${d.to}${if (d.cc.isNotEmpty()) "\nCc: ${d.cc}" else ""}\nSubject: ${d.subject}\n\n${d.body.take(1500)}\n\n" } ?: " " else " "
                 Tools.Result("Needs the user's OK first [$ref]: $need.${shown}Show them${if (c.name == "email_send") " the email" else ""} and ask in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${need.take(60)}")
             }?.let { return it }

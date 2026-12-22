@@ -447,7 +447,7 @@ class MainActivity : Activity() {
         }
         bar.addView(text(noEmoji(L.t(msg)), 14f, if (dark) FG else BG, MED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP, 1f))
         val gone = Runnable { bar.animate().alpha(0f).setDuration(200).withEndAction { root.removeView(bar) }.start() }
-        bar.addView(text("Undo", 14f, if (dark) ACCENT_INK else Palette.DARK.accentInk, SEMI).apply {
+        bar.addView(OwnScreen.always(text("Undo", 14f, if (dark) ACCENT_INK else Palette.DARK.accentInk, SEMI)).apply {
             setPadding(dp(14), dp(6), dp(14), dp(6))
             setOnClickListener { bar.removeCallbacks(gone); root.removeView(bar); undo() }
         })
@@ -656,7 +656,7 @@ class MainActivity : Activity() {
      */
     internal fun sheet(icon: String?, title: String, message: String?, content: View? = null,
                       primaryLabel: String? = "OK", primaryColor: Int = BLUE, onPrimary: () -> Unit = {},
-                      secondaryLabel: String? = null, onSecondary: () -> Unit = {}, locked: Boolean = false,
+                      secondaryLabel: String? = null, onSecondary: () -> Unit = {}, secondaryLess: Boolean = true, locked: Boolean = false,
                       /** Runs once when the sheet closes, however it closes (a button, ✕, a tap outside, Back). */
                       onClose: (() -> Unit)? = null): () -> Unit {
         val root = confetti.parent as ViewGroup
@@ -700,7 +700,7 @@ class MainActivity : Activity() {
         if (content != null) panel.addView(content, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
         // a second tap while the card is going away does nothing (a quick double tap on Add made two reminders)
         if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor) { if (!closed) { keepSheet = false; onPrimary(); if (!keepSheet) close() } }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
-        if (secondaryLabel != null) panel.addView(text(secondaryLabel, 15f, MUTED, MED).apply {
+        if (secondaryLabel != null) panel.addView(OwnScreen.always(text(secondaryLabel, 15f, MUTED, MED)) { secondaryLess }.apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { if (!closed) { close(); onSecondary() } }
         })
         // a tall card (or one pushed up by the keyboard) scrolls instead of running off the top of the screen
@@ -1960,6 +1960,7 @@ class MainActivity : Activity() {
         val old = sendIcon ?: return
         val parent = old.parent as? FrameLayout ?: return
         val typed = ::composerField.isInitialized && composerField.text.isNotBlank()
+        OwnScreen.always(parent) { sendIcon?.tag == "stop" }   // Stop works at all times; Send and Speak don't
         val want = when { Conversation.busy -> "stop"; typed || pending.isNotEmpty() -> "arrow"; else -> "mic" }
         // nothing to send and nothing to stop: the key steps aside (talking is the round key in the tab bar)
         val show = want != "mic"
@@ -2754,7 +2755,7 @@ class MainActivity : Activity() {
             showBanner("Testing each voice in turn…")
             Voice.testAll(this) { report ->
                 if (isFinishing || isDestroyed) return@testAll   // the screen was rebuilt meanwhile (font size, language): its dialog would crash
-                android.app.AlertDialog.Builder(this).setTitle("Atlas's voices").setMessage(report).setPositiveButton("OK", null).show()
+                OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Atlas's voices").setMessage(report).setPositiveButton("OK", null).create())
                 if (tab == 2) render(keepScroll = true)
             }
         }, 10)

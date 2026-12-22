@@ -46,10 +46,17 @@ rt.spawn(triggers.run(crew.clone(), watch, nudge_rx));   // send on nudge when a
 - **Read:** `crew.missions`, `tree`, `usage`, `actions`; `engine.visible`, `helpers`, `summary`.
 - **Act:** `crew.start_mission`, `fire_trigger`, `give_more`; `engine.pause`, `resume`, `stop`, `steer`, `wrap_up`, `answer`,
   `hand_back`, `carry_on`, `remove`.
-- **Approvals: call `engine.approve_seen(id, asked_at, …)`** with the `approval.asked_at` your card showed. Only a user's tap
-  handler may call it, or the chat after `atlas_rules::consent`. There is no way to say yes without naming the ask;
-  `engine.deny(id)` is a no to whatever waits.
-- **"Approve all":** pass the (mission, `asked_at`) pairs the card showed.
+- **Approvals: call `engine.approve_seen(id, shown, …)`** with the token of the request your card *drew*
+  (`askid::token_of(&approval)`, or `Pending::token`). Keep it with the button; never look it up at the moment of the tap.
+  Only a user's tap handler may call it, or the chat after `atlas_rules::consent`. A yes without the right token does
+  nothing and returns `false`: say that the request changed and show what is asked now. `engine.deny(id)` always counts.
+- **Show all of it:** `approval.what` and `approval.detail`. Offer Allow in a small card only if `askid::fits` says so.
+- **"Approve all":** pass the tokens the card showed.
+- **An answer from the other device:** `engine.decide_from_link(id, &message)`. After `Unnamed` or `Changed` nothing was
+  approved; send the request again.
+- **Chat and voice:** end each reply with `askid::closing`, keep the `told` list it returns, and take the next plain yes only
+  for `askid::answered(told, waiting)`. This holds for more budget too (token `budget.<mission>.<updatedAt>`).
+- **`Host::approval_extra`:** for a call that only names a thing (an email draft), return the whole thing, so it is shown.
 - **`Host::update_policy`:** run the given change on the current policy and store it, all under the policy's own lock. That
   way an edit the user makes at the same moment is never lost.
 - **Screen control:** `Config::pc` takes a name for Atlas's own window. Return that name in `Look::front_app` whenever any
@@ -110,8 +117,11 @@ These change 0.12's behaviour, all towards safety:
 3. **A model call is cut off when the day's time runs out,** however many agents share it. Time counts as it passes, the
    checker's included. An action already running is never cut off, so time can pass the limit by what is left of it.
 4. **A decision names the ask it answers, and is checked and stored in one step.** 0.12 approves whatever is waiting, so a
-   late tap could approve an ask you never saw. Not covered: an answer from the other device, because the link message
-   doesn't name its ask.
+   late tap could approve an ask you never saw. Each request has a number and a fingerprint of what was shown (R17's rule,
+   `askid.rs`, held to the same `tools/link-fixtures.json` as both apps). A yes must carry both. Just before the action
+   runs, the app's rules are asked again, and if the sentence, the detail or the arguments differ, nothing is done.
+   Exceptions, as on the phone: a LIVE order is held to its ticket, and the "use your screen" heads-up isn't compared,
+   because it names the app in front, which answering it can change. What a tap would press is still compared.
 5. **An expired approval is refused on the PC too.**
 6. **An action the app couldn't check is refused,** and so is one that changes things when its "doing it now" mark can't be
    saved (a full disk): after a crash it could otherwise be done twice.
@@ -147,7 +157,8 @@ Abilities for Atlas: none new.
    and the fallback count on the Health screen.
 2. On the phone the model still goes through Kotlin's `KeyRouter`, which calls `atlas-brain`. Moving it to `BrainModel` means
    moving the keys' store behind `Keys` first. Pictures a tool returns don't reach the model through `BrainModel` yet.
-3. Name the ask in `task_decide` on both devices (item 4 above).
+3. The phone's chat rule (what the last reply asked) runs in Kotlin (`Situation`), whichever runtime is on. The Rust copy
+   (`askid::closing`, `answered`) is for the new Windows app, which doesn't call it yet.
 4. Move the approval sentences still in Kotlin into `atlas-rules`: calendar, connections, email, messages, screen heads-up.
 5. Standing bots, skills and routines stay in the app's store; group chats only start missions, as in 0.12's `postToThread`.
 6. A money budget (`moneyPerDay`) isn't enforced, as in 0.12: every money action asks. `UsageBook::spend_money` is ready.

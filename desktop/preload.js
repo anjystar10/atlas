@@ -2,6 +2,21 @@
 'use strict';
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+// first of all: drop clicks and keys made while Atlas's AI is sending some to this PC (inputshield.js), and say so
+let note = null, noteTimer = 0;
+function typingNote() {
+  if (!document.body || innerWidth < 300) return;   // (not on the little orb)
+  if (!note) {
+    note = document.createElement('div'); note.textContent = 'Atlas is typing or clicking on this PC. Stop still works.'; note.setAttribute('role', 'status');
+    Object.assign(note.style, { position: 'fixed', left: '50%', top: '46px', transform: 'translateX(-50%)', zIndex: 99999, padding: '9px 18px', borderRadius: '999px', pointerEvents: 'none',
+      background: 'rgba(23,26,58,.92)', border: '1px solid rgba(160,170,255,.45)', color: '#fff', font: '600 13px Segoe UI, system-ui, sans-serif', boxShadow: '0 6px 28px rgba(90,100,255,.35)' });
+  }
+  document.body.appendChild(note); clearTimeout(noteTimer); noteTimer = setTimeout(() => note.remove(), 2000);
+}
+const shield = require('./inputshield').filter(window, () => performance.now(), { onDrop: typingNote });
+ipcRenderer.on('input-shield', (_e, on, id) => { shield(on === true); ipcRenderer.send('input-shield:ack', id); });
+if (ipcRenderer.sendSync('input-shield:state') === true) shield(true);
+
 contextBridge.exposeInMainWorld('atlasHost', {
   read: (name) => ipcRenderer.invoke('store:read', name),
   write: (name, text) => ipcRenderer.invoke('store:write', name, text),
@@ -42,6 +57,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   // <<< attachments
   pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },
   pc: (name, args) => ipcRenderer.invoke('pc:run', name, args),
+  pcStop: () => ipcRenderer.send('pc:stop'),
   // >>> bot browser
   botBrowser: {
     run: (jobId, title, name, args) => ipcRenderer.invoke('bot:browser', jobId, title, name, args),

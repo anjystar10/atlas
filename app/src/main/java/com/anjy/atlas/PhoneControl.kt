@@ -14,8 +14,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
 
 /**
  * Atlas's hands on the phone: an accessibility service. It only acts when Atlas asks it to (on the user's request);
@@ -23,7 +21,7 @@ import kotlin.coroutines.resume
  * "when you open <app>" is told which app came to the front (the app's name only, nothing on screen).
  */
 class AtlasAccess : AccessibilityService() {
-    override fun onServiceConnected() { super.onServiceConnected(); instance = this; Log.i("AtlasAccess", "connected") }
+    override fun onServiceConnected() { super.onServiceConnected(); OwnScreen.releaseAll(); instance = this; Log.i("AtlasAccess", "connected") }
     private var frontPkg = ""
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -40,8 +38,8 @@ class AtlasAccess : AccessibilityService() {
         }.start()
     }
     override fun onInterrupt() {}
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; OwnScreen.releaseAll(); return super.onUnbind(intent) }
+    override fun onDestroy() { instance = null; OwnScreen.releaseAll(); super.onDestroy() }
 
     companion object {
         @Volatile var instance: AtlasAccess? = null; private set
@@ -164,58 +162,96 @@ object PhoneControl {
     /** What element [i] of the latest reading says, to check an action before it's taken (Atlas Bot); null if it's gone. */
     fun labelOf(i: Int): String? = try { node(i)?.let { n -> label(n).ifEmpty { innerText(n) } } } catch (_: Exception) { null }
 
+    // ---- the last check before a touch (OwnScreen.kt): never Atlas's own screens, panel, orb or notification buttons
+
+    /** What [n] is and whose, for the check. */
+    private fun target(n: AccessibilityNodeInfo): OwnScreen.Target {
+        val w = try { n.window } catch (_: Exception) { null }
+        val inWindow = try { w?.root?.packageName?.toString() } catch (_: Exception) { null }
+        return OwnScreen.Target(n.packageName?.toString(), inWindow, w?.type == AccessibilityWindowInfo.TYPE_SYSTEM,
+            listOfNotNull(n.text?.toString(), n.contentDescription?.toString(), innerText(n)))
+    }
+
+    /** Does [action] on [n]; throws OwnScreen.Refused when it's Atlas's own, or nobody can say whose it is. */
+    private fun act(n: AccessibilityNodeInfo, action: Int, args: Bundle? = null): Boolean {
+        val s = svc() ?: return false
+        val t = target(n)
+        return OwnScreen.guarded(OwnScreen.refusal(t, s.packageName, ownButtons(s))) {
+            // in the shade the press comes back to Atlas as a button of its notification, if that's what it was: it won't count
+            if (t.window == null || t.window == OwnScreen.SYSTEM_UI || t.system) OwnScreen.hold { n.performAction(action, args) } else n.performAction(action, args)
+        }
+    }
+
+    /** The buttons on Atlas's own notifications showing now; null when they can't be read. */
+    private fun ownButtons(s: AtlasAccess): List<String>? = try {
+        s.getSystemService(android.app.NotificationManager::class.java).activeNotifications.flatMap { it.notification.actions.orEmpty().map { a -> a.title?.toString().orEmpty() } }
+    } catch (e: Exception) { Log.w(TAG, "own notifications", e); null }
+
+    /** The windows that take a touch at this point, the top one first. */
+    private fun windowsAt(s: AtlasAccess, x: Int, y: Int): List<OwnScreen.Win> = try {
+        s.windows.sortedByDescending { it.layer }.filter { w -> android.graphics.Region().also { w.getRegionInScreen(it) }.contains(x, y) }
+            .map { OwnScreen.Win(it.id, it.root?.packageName?.toString()) }
+    } catch (e: Exception) { Log.w(TAG, "windows", e); emptyList() }
+
+    /** Runs one tool, turning a refused touch into the sentence the AI reads. */
+    private suspend fun tool(run: suspend () -> Tools.Result): Tools.Result = try { run() } catch (e: OwnScreen.Refused) { Tools.Result("Error: ${e.message}") }
+
     private suspend fun settle(ms: Long = 900): String { delay(ms); return readScreen() }
 
-    suspend fun tap(i: Int, long: Boolean): Tools.Result {
+    suspend fun tap(i: Int, long: Boolean): Tools.Result = tool { tapNow(i, long) }
+    private suspend fun tapNow(i: Int, long: Boolean): Tools.Result {
         val s = svc() ?: return Tools.Result(OFF)
         val n = node(i) ?: return Tools.Result("Error: element $i isn't on the screen any more. Read the screen again and use the new numbers.")
         val what = label(n).ifEmpty { innerText(n) }.ifEmpty { "element $i" }
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+        OwnScreen.guarded(OwnScreen.refusal(target(n), s.packageName, ownButtons(s))) { }   // the element itself, whatever ends up taking the tap
         // the element itself, or the nearest container that takes the tap; a real touch at its centre as a last resort
         var t: AccessibilityNodeInfo? = n; var done = false; var hops = 0
         while (t != null && hops < 6 && !done) {
-            if ((if (long) t.isLongClickable else t.isClickable) && t.performAction(action)) done = true
+            if ((if (long) t.isLongClickable else t.isClickable) && act(t, action)) done = true
             else { t = t.parent; hops++ }
         }
         if (!done) {
             val r = Rect(); n.getBoundsInScreen(r)
-            done = gesture(s, r.centerX().toFloat(), r.centerY().toFloat(), r.centerX().toFloat(), r.centerY().toFloat(), if (long) 650 else 60)
+            done = gesture(s, r.centerX().toFloat(), r.centerY().toFloat(), r.centerX().toFloat(), r.centerY().toFloat(), if (long) 650 else 60, n.windowId)
         }
         if (!done) return Tools.Result("Error: the tap on \"$what\" didn't go through.")
         return Tools.Result("${if (long) "Held" else "Tapped"} \"$what\".\n" + settle(), "${if (long) "Held" else "Tapped"} “${what.take(40)}”", phone = true)
     }
 
-    suspend fun type(i: Int, text: String, enter: Boolean): Tools.Result {
+    suspend fun type(i: Int, text: String, enter: Boolean): Tools.Result = tool { typeNow(i, text, enter) }
+    private suspend fun typeNow(i: Int, text: String, enter: Boolean): Tools.Result {
         val s = svc() ?: return Tools.Result(OFF)
         var f = if (i >= 0) node(i) ?: return Tools.Result("Error: element $i isn't on the screen any more. Read the screen again.") else null
         if (f != null && !f.isEditable) {
             // a tap on a search icon or a box that opens the real field: tap it, then use whatever field has focus
-            f.performAction(AccessibilityNodeInfo.ACTION_CLICK); delay(500)
+            act(f, AccessibilityNodeInfo.ACTION_CLICK); delay(500)
             f = null
         }
         if (f == null) f = s.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
             ?: nodes.firstOrNull { it.refresh() && it.isEditable }
         val field = f ?: return Tools.Result("Error: there's no text field to type in. Tap the box first, then type.")
-        if (!field.isFocused) { field.performAction(AccessibilityNodeInfo.ACTION_CLICK); field.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+        if (!field.isFocused) { act(field, AccessibilityNodeInfo.ACTION_CLICK); act(field, AccessibilityNodeInfo.ACTION_FOCUS) }
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return Tools.Result("Error: the field didn't accept typing.")
+        if (!act(field, AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return Tools.Result("Error: the field didn't accept typing.")
         var note = ""
         if (enter) {
             delay(250)
             field.refresh()
-            note = if (field.performAction(AccessibilityAction.ACTION_IME_ENTER.id)) " and pressed enter" else " (enter didn't work; tap the send button instead)"
+            note = if (act(field, AccessibilityAction.ACTION_IME_ENTER.id)) " and pressed enter" else " (enter didn't work; tap the send button instead)"
         }
         return Tools.Result("Typed \"${text.take(200)}\"$note.\n" + settle(), "Typed “${text.take(48)}${if (text.length > 48) "…" else ""}”", phone = true)
     }
 
-    suspend fun scroll(dir: String, i: Int): Tools.Result {
+    suspend fun scroll(dir: String, i: Int): Tools.Result = tool { scrollNow(dir, i) }
+    private suspend fun scrollNow(dir: String, i: Int): Tools.Result {
         val s = svc() ?: return Tools.Result(OFF)
         val target = if (i >= 0) node(i) else nodes.filter { it.refresh() && it.isScrollable }.maxByOrNull { val r = Rect(); it.getBoundsInScreen(r); r.width() * r.height() }
         var ok = false
         if (target != null) {
             val specific = when (dir) { "down" -> AccessibilityAction.ACTION_SCROLL_DOWN; "up" -> AccessibilityAction.ACTION_SCROLL_UP; "left" -> AccessibilityAction.ACTION_SCROLL_LEFT; else -> AccessibilityAction.ACTION_SCROLL_RIGHT }
-            ok = target.performAction(specific.id) ||
-                target.performAction(if (dir == "down" || dir == "right") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+            ok = act(target, specific.id) ||
+                act(target, if (dir == "down" || dir == "right") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
         }
         if (!ok) {
             // a swipe across the middle of the screen (or of the list): content moves the way it was asked to come into view
@@ -224,42 +260,43 @@ object PhoneControl {
             val cx = r.centerX().toFloat(); val cy = r.centerY().toFloat()
             val dy = r.height() * 0.3f; val dx = r.width() * 0.3f
             ok = when (dir) {
-                "down" -> gesture(s, cx, cy + dy, cx, cy - dy, 350)
-                "up" -> gesture(s, cx, cy - dy, cx, cy + dy, 350)
-                "right" -> gesture(s, cx + dx, cy, cx - dx, cy, 300)
-                else -> gesture(s, cx - dx, cy, cx + dx, cy, 300)
+                "down" -> gesture(s, cx, cy + dy, cx, cy - dy, 350, target?.windowId)
+                "up" -> gesture(s, cx, cy - dy, cx, cy + dy, 350, target?.windowId)
+                "right" -> gesture(s, cx + dx, cy, cx - dx, cy, 300, target?.windowId)
+                else -> gesture(s, cx - dx, cy, cx + dx, cy, 300, target?.windowId)
             }
         }
         if (!ok) return Tools.Result("Error: couldn't scroll $dir.")
         return Tools.Result("Scrolled $dir.\n" + settle(700), null, phone = true)
     }
 
-    suspend fun key(k: String): Tools.Result {
+    suspend fun key(k: String): Tools.Result = tool { keyNow(k) }
+    private suspend fun keyNow(k: String): Tools.Result {
         val s = svc() ?: return Tools.Result(OFF)
         val ok = when (k) {
             "back" -> s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             "home" -> s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             "recents" -> s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
             "notifications" -> s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-            "enter" -> s.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.performAction(AccessibilityAction.ACTION_IME_ENTER.id) == true
+            "enter" -> s.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { act(it, AccessibilityAction.ACTION_IME_ENTER.id) } == true
             else -> return Tools.Result("Error: unknown key $k.")
         }
         if (!ok) return Tools.Result("Error: the $k key didn't work${if (k == "enter") " (no text field has focus)" else ""}.")
         return Tools.Result("Pressed $k.\n" + settle(), "Pressed ${k.replaceFirstChar { it.uppercase() }}", phone = true)
     }
 
-    private suspend fun gesture(s: AtlasAccess, x1: Float, y1: Float, x2: Float, y2: Float, ms: Long): Boolean {
+    /** A real touch. The window its first point lands on gets all of it, so that's the one checked ([expect]: the window it's meant for). */
+    private suspend fun gesture(s: AtlasAccess, x1: Float, y1: Float, x2: Float, y2: Float, ms: Long, expect: Int?): Boolean {
         val dm = s.resources.displayMetrics
         fun cx(v: Float) = v.coerceIn(1f, dm.widthPixels - 1f)
         fun cy(v: Float) = v.coerceIn(1f, dm.heightPixels - 1f)
         val p = Path().apply { moveTo(cx(x1), cy(y1)); lineTo(cx(x2), cy(y2)) }
         val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, ms)).build()
-        return suspendCancellableCoroutine { cont ->
-            val sent = s.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
-                override fun onCompleted(d: GestureDescription?) { if (cont.isActive) cont.resume(true) }
-                override fun onCancelled(d: GestureDescription?) { if (cont.isActive) cont.resume(false) }
+        return OwnScreen.touch(ms, { OwnScreen.refusalAt(windowsAt(s, cx(x1).toInt(), cy(y1).toInt()), s.packageName, expect) }) { done ->
+            s.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(d: GestureDescription?) = done(true)
+                override fun onCancelled(d: GestureDescription?) = done(false)
             }, null)
-            if (!sent && cont.isActive) cont.resume(false)
         }
     }
 }

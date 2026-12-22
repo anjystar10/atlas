@@ -42,6 +42,12 @@ export async function projectApproval(call) {
   return host.projects.check(call.name, call.args || {});
 }
 
+/** Runs it after a yes, if it would still do exactly what the user was shown (a project's own start command can change). */
+async function runShown(call, shown) {
+  const host = window.atlasHost, again = await host.projects.run(call.name, call.args || {}, false);
+  if (again && again.needs === shown) return host.projects.run(call.name, call.args || {}, true);
+  return again && again.needs ? { out: "It isn't what the user said yes to any more, so it was NOT done. Ask again if it's still needed." } : again;
+}
 /**
  * Runs a project tool. In the chat ([confirm] given), something risky is asked about right there; for a bot the
  * approval step has already asked ([approved]), and anything it missed comes back as "needs the OK".
@@ -54,7 +60,7 @@ export async function runProject(call, { approved = false, confirm = null } = {}
     if (!confirm) return { out: `This needs the user's OK first: ${r.needs}. Ask with request_approval, or do it another way that stays inside the project.` };
     const yes = await confirm('Allow this?', r.needs, 'Allow');
     if (!yes) return { out: 'The user said no to that.' };
-    r = await host.projects.run(call.name, call.args || {}, true);
+    r = await runShown(call, r.needs);
   }
   return r || { out: 'Error: no answer.' };
 }
@@ -106,7 +112,7 @@ export function registerProjects(aware) {
         if (mode === 'deny') return { out: `Error: the user's standing choice is never to allow this kind of action (${r.needs.slice(0, 100)}). Tell them; they can change it in Me → Bot Permissions.` };
         if (mode === 'allow') return host.projects.run(call.name, call.args || {}, true);
       }
-      const ref = aware.addAsk(r.needs, () => { aware.approvedKind(kind); return host.projects.run(call.name, call.args || {}, true); });
+      const ref = aware.addAsk(r.needs, () => { aware.approvedKind(kind); return runShown(call, r.needs); });
       return { out: `Needs the user's OK first [${ref}]: ${r.needs}. Ask them in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + r.needs.slice(0, 60) };
     },
   });

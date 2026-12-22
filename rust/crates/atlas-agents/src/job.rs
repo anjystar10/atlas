@@ -79,12 +79,24 @@ impl Approval {
         }
     }
 
-    fn from_value(v: &Value) -> Option<Self> {
+    /// An approval as the journal keeps it.
+    pub fn from_value(v: &Value) -> Option<Self> {
         let o = v.as_object()?;
         let mut rest = o.clone();
         for k in [
-            "what", "tool", "args", "elementLabel", "decision", "category", "auto", "mustAsk", "kind", "askedAt", "req",
-            "detail", "ok",
+            "what",
+            "tool",
+            "args",
+            "elementLabel",
+            "decision",
+            "category",
+            "auto",
+            "mustAsk",
+            "kind",
+            "askedAt",
+            "req",
+            "detail",
+            "ok",
         ] {
             rest.remove(k);
         }
@@ -99,14 +111,15 @@ impl Approval {
             must_ask: bool_of(o.get("mustAsk")),
             kind: opt_str(o.get("kind")),
             asked_at: int_of(o.get("askedAt")),
-            req: opt_str(o.get("req")),
+            req: opt_str(o.get("req")).filter(|r| !r.is_empty()),
             detail: text::as_text(o.get("detail")),
             ok: opt_str(o.get("ok")),
             rest,
         })
     }
 
-    fn to_value(&self) -> Value {
+    /// The same, as JSON.
+    pub fn to_value(&self) -> Value {
         let mut o = Map::new();
         o.insert("what".into(), json!(self.what));
         o.insert("tool".into(), json!(self.tool));
@@ -118,7 +131,7 @@ impl Approval {
         o.insert("mustAsk".into(), json!(self.must_ask));
         o.insert("kind".into(), json!(self.kind));
         o.insert("askedAt".into(), json!(self.asked_at));
-        o.insert("req".into(), json!(self.req));
+        o.insert("req".into(), json!(self.req.as_deref().unwrap_or_default()));
         o.insert("detail".into(), json!(self.detail));
         o.insert("ok".into(), json!(self.ok));
         for (k, v) in &self.rest {

@@ -49,15 +49,15 @@ internal fun MainActivity.tradingCard(): View {
     }
     c.add(secondary("Connect an Account") {
         sheet(null, "Which Broker?", "Bybit: spot crypto (BTCUSDT…), PAPER on Bybit Demo Trading. Prop firm: futures (NQ, ES, GC…) on ProjectX, such as TopstepX.",
-            primaryLabel = "Bybit", onPrimary = { tradeConnect(null, "bybit") }, secondaryLabel = "Prop Firm", onSecondary = { tradeConnect(null, "projectx") })
+            primaryLabel = "Bybit", onPrimary = { tradeConnect(null, "bybit") }, secondaryLabel = "Prop Firm", secondaryLess = false, onSecondary = { tradeConnect(null, "projectx") })
     }, 14)
     if (killed) c.add(primary("Turn Trading Back On") {
         sheet(null, "Turn Trading Back On?", "Atlas will be able to place orders again, inside each account's limits (LIVE orders still ask you).", primaryLabel = "Turn It On",
             onPrimary = { Trading.resume(applicationContext); showBanner("Trading is back on", DONE); render(keepScroll = true) }, secondaryLabel = "Keep It Stopped")
     }, 8)
-    else if (list.isNotEmpty()) c.add(secondary("Stop All Trading") {
+    else if (list.isNotEmpty()) c.add(OwnScreen.always(secondary("Stop All Trading") {
         tbg({ Trading.stopAll(applicationContext, "from Me → Trading").out }) { showBanner("Trading stopped", DONE) }
-    }, 8)
+    }), 8)
     return c
 }
 

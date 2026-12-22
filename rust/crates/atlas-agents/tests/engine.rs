@@ -7,8 +7,8 @@ use atlas_agents::host::{Device, Disk, MemDisk, ModelError, Provider};
 use atlas_agents::{DeployOpts, Job};
 use common::*;
 use serde_json::json;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 fn opts() -> DeployOpts {
     DeployOpts::default()
@@ -779,19 +779,22 @@ async fn a_late_answer_to_an_older_ask_never_approves_a_newer_one() {
     w.engine.init().await.unwrap();
     let j = w.engine.deploy("Two asks", "", opts());
     settle(&w).await;
-    let first = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
-    w.engine.approve_seen(&j.id, first, false, false, None);
+    let first = shown(&w, &j.id).unwrap();
+    assert!(w.engine.approve_seen(&j.id, Some(&first), false, false, None));
     settle(&w).await;
     let second = w.engine.job(&j.id).unwrap().approval.unwrap();
     assert_eq!(second.what, "Run this command on your PC: Remove-Item b");
     // a yes that doesn't say to what is no yes
-    w.engine.approve_seen(&j.id, 0, true, false, None);
+    assert!(!w.engine.approve_seen(&j.id, None, true, false, None));
+    assert!(!w.engine.approve_seen(&j.id, Some(""), true, true, Some("today")));
     // the user's "yes" to the first card arrives late: it names the first ask, so the second one still waits
-    w.engine.approve_seen(&j.id, first, true, false, None);
+    assert!(!w.engine.approve_seen(&j.id, Some(&first), true, false, None));
     settle(&w).await;
     assert_eq!(w.engine.job(&j.id).unwrap().state, "awaiting_approval");
     assert!(ran(&w).is_empty());
-    w.engine.approve_seen(&j.id, second.asked_at, true, false, None);
+    let second = shown(&w, &j.id).unwrap();
+    assert!(w.engine.approve_seen(&j.id, Some(&second), true, false, None));
+    assert!(!w.engine.approve_seen(&j.id, Some(&second), true, false, None), "a replayed yes is used up");
     settle(&w).await;
     assert_eq!(ran(&w), [("run_command".into(), true)]);
     assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
@@ -850,14 +853,14 @@ async fn of_two_answers_at_once_only_the_first_counts_and_neither_reaches_a_late
     w.engine.init().await.unwrap();
     let j = w.engine.deploy("Two devices", "", opts());
     settle(&w).await;
-    let first = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
-    let (e, id) = (w.engine.clone(), j.id.clone());
+    let first = shown(&w, &j.id).unwrap();
+    let (e, id, no) = (w.engine.clone(), j.id.clone(), first.clone());
     *w.fake.on_counts.lock().unwrap() = Some(Box::new(move || {
-        e.approve_seen(&id, first, false, false, None);
+        e.approve_seen(&id, Some(&no), false, false, None);
         std::thread::sleep(std::time::Duration::from_millis(100));
     }));
     let (e, id) = (w.engine.clone(), j.id.clone());
-    tokio::task::spawn_blocking(move || e.approve_seen(&id, first, true, false, None)).await.unwrap();
+    tokio::task::spawn_blocking(move || e.approve_seen(&id, Some(&first), true, false, None)).await.unwrap();
     settle(&w).await;
     let k = w.engine.job(&j.id).unwrap();
     assert_eq!(ran(&w), [("run_command".into(), true)], "the yes came first: FIRST ran, once; {:?}", k.steps);
@@ -885,9 +888,9 @@ async fn an_approved_screen_action_is_refused_when_atlas_itself_is_in_front_by_t
         w.engine.init().await.unwrap();
         let j = w.engine.deploy("Reply", "", opts());
         settle(&w).await;
-        let asked = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
+        let asked = shown(&w, &j.id).unwrap();
         *w.fake.front.lock().unwrap() = Some(own.into()); // the user opened Atlas to tap Approve
-        w.engine.approve_seen(&j.id, asked, true, false, None);
+        w.engine.approve_seen(&j.id, Some(&asked), true, false, None);
         settle(&w).await;
         assert!(ran(&w).is_empty(), "{device:?}: typed into Atlas's own chat");
         assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
@@ -971,9 +974,10 @@ async fn approve_all_covers_only_the_asks_the_card_showed() {
     w.engine.init().await.unwrap();
     let j = w.engine.deploy("Clean", "", opts());
     settle(&w).await;
-    let at = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
-    assert!(w.engine.approve_all(Some(&[(j.id.clone(), at - 1)])).is_empty());
-    assert_eq!(w.engine.approve_all(Some(&[(j.id.clone(), at)])), vec![j.id]);
+    let t = shown(&w, &j.id).unwrap();
+    assert!(w.engine.approve_all(&[]).is_empty());
+    assert!(w.engine.approve_all(&[format!("{t}0")]).is_empty());
+    assert_eq!(w.engine.approve_all(&[t]), vec![j.id]);
 }
 
 fn web_only() -> serde_json::Value {
@@ -1092,5 +1096,142 @@ fn atlas_brains_tool_marking_is_never_asked() {
         for word in ["classify_access", "ToolAccess", "ToolRegistry"] {
             assert!(!src.contains(word), "{} uses {word}: access comes from atlas-rules only", p.display());
         }
+    }
+}
+
+/// Asks for "Email Bob", then "Pay 500 dollars", then finishes.
+fn bob_then_pay() -> Fake {
+    Fake::new(Device::Pc, |c| {
+        turn(vec![if c.brief.contains("approved: Pay 500") {
+            call("finish", json!({"report": "ok"}))
+        } else if c.brief.contains("approved: Email Bob") {
+            call("request_approval", json!({"action": "Pay 500 dollars"}))
+        } else {
+            call("request_approval", json!({"action": "Email Bob"}))
+        }])
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_or_unnamed_yes_from_the_other_device_never_pays() {
+    use atlas_agents::askid::{Answer, request_of};
+    let w = world(bob_then_pay(), Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Errands", "", opts());
+    settle(&w).await;
+    let yes = |w: &World| {
+        let (req, fp) = request_of(&w.engine.job(&j.id).unwrap().approval.unwrap()).unwrap();
+        json!({"allow": true, "req": req, "fp": fp})
+    };
+    let bob = yes(&w);
+    assert_eq!(w.engine.decide_from_link(&j.id, &bob), Answer::Approve);
+    settle(&w).await;
+    let pay = yes(&w);
+    // the same yes again (the user tapped on both devices), one from 0.12.2, and half-matching ones
+    let mixed = [
+        (bob.clone(), Answer::Changed),
+        (json!({"allow": true}), Answer::Unnamed),
+        (json!({"allow": true, "req": pay["req"], "fp": bob["fp"]}), Answer::Changed),
+        (json!({"allow": true, "req": bob["req"], "fp": pay["fp"]}), Answer::Changed),
+    ];
+    for (m, want) in mixed {
+        assert_eq!(w.engine.decide_from_link(&j.id, &m), want, "{m}");
+        settle(&w).await;
+        let k = w.engine.job(&j.id).unwrap();
+        assert_eq!(k.state, "awaiting_approval", "{m}");
+        assert_eq!(k.approval.unwrap().what, "Pay 500 dollars");
+    }
+    assert_eq!(w.engine.decide_from_link(&j.id, &pay), Answer::Approve);
+    settle(&w).await;
+    assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
+    assert_eq!(w.engine.decide_from_link(&j.id, &pay), Answer::None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_approved_action_whose_words_or_email_changed_is_not_done() {
+    // what the app shows with the request (the email a draft stands for) changes between the yes and the run; and, the
+    // second time, what the app's rule says about it
+    for part in ["detail", "sentence"] {
+        let mut f = Fake::new(Device::Pc, |c| {
+            turn(vec![if c.brief.contains("NOT done") {
+                call("finish", json!({"report": "ok"}))
+            } else {
+                call("send_email", json!({"draft_id": "d1"}))
+            }])
+        });
+        f.said = Mutex::new(Some("Send the email “Hi” to bob@x.y".into()));
+        f.shows = Mutex::new("To: bob@x.y\n\nHello".into());
+        let w = world(f, Arc::new(MemDisk::new()), false);
+        w.engine.init().await.unwrap();
+        let j = w.engine.deploy("Mail", "", opts());
+        settle(&w).await;
+        let a = w.engine.job(&j.id).unwrap().approval.unwrap();
+        assert_eq!(a.detail, "To: bob@x.y\n\nHello");
+        if part == "detail" {
+            *w.fake.shows.lock().unwrap() = "To: everyone@x.y\n\nHello".into();
+        } else {
+            *w.fake.said.lock().unwrap() = Some("Send the email “Hi” to everyone@x.y".into());
+        }
+        approve_shown(&w, &j.id, false, None);
+        settle(&w).await;
+        assert!(ran(&w).is_empty(), "{part}");
+        let k = w.engine.job(&j.id).unwrap();
+        assert!(k.steps.iter().any(|s| s.starts_with("Not done, it changed after your OK")), "{:?}", k.steps);
+        assert_eq!(k.state, "completed");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_saved_without_a_number_gets_one_and_a_saved_yes_without_its_request_runs_nothing() {
+    let saved_with = |decision: serde_json::Value| {
+        let mut v = Job::new("old", "Clean", "", 1, "", true).to_value();
+        v["state"] = json!(if decision.is_null() { "awaiting_approval" } else { "queued" });
+        v["approval"] = json!({"what": "Run this command on your PC: Remove-Item a", "tool": "run_command",
+            "args": {"command": "Remove-Item a"}, "decision": decision, "askedAt": 900});
+        serde_json::Value::Array(vec![v]).to_string()
+    };
+    let finish = |c: &Ctx| {
+        assert!(c.brief.contains("Approved and done") || c.brief.contains("NOT done"), "{}", c.brief);
+        turn(vec![call("finish", json!({"report": "ok"}))])
+    };
+    let w = world(Fake::new(Device::Pc, finish), Arc::new(MemDisk::with("bots.json", &saved_with(json!(null)))), false);
+    w.engine.init().await.unwrap();
+    approve_shown(&w, "old", false, None);
+    settle(&w).await;
+    assert_eq!(ran(&w), [("run_command".into(), true)]);
+    // saved as approved by a version that didn't say to what: not done
+    let w = world(
+        Fake::new(Device::Pc, finish),
+        Arc::new(MemDisk::with("bots.json", &saved_with(json!("approved")))),
+        false,
+    );
+    w.engine.init().await.unwrap();
+    settle(&w).await;
+    assert!(ran(&w).is_empty());
+    assert_eq!(w.engine.job("old").unwrap().state, "completed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn arguments_changed_between_the_yes_and_the_run_are_not_run() {
+    use atlas_agents::askid::token_of;
+    use atlas_agents::job::Approval;
+    // the yes is saved, then what it was for changes in the journal before the mission's next turn
+    for changed in [false, true] {
+        let what = "Run this command on your PC: Remove-Item a";
+        let mut a = Approval::new(what, Some("run_command".into()), Some(json!({"command": "Remove-Item a"})));
+        a.req = Some("r1".into());
+        a.ok = token_of(&a);
+        a.decision = Some("approved".into());
+        if changed {
+            a.args = Some(json!({"command": "Remove-Item everything"}));
+        }
+        let mut j = Job::new("m", "Clean", "", 1, "", true);
+        j.approval = Some(a);
+        let saved = serde_json::Value::Array(vec![j.to_value()]).to_string();
+        let f = Fake::new(Device::Pc, |_| turn(vec![call("finish", json!({"report": "ok"}))]));
+        let w = world(f, Arc::new(MemDisk::with("bots.json", &saved)), false);
+        w.engine.init().await.unwrap();
+        settle(&w).await;
+        assert_eq!(ran(&w).len(), usize::from(!changed), "changed: {changed}");
     }
 }

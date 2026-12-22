@@ -67,6 +67,10 @@ pub struct Fake {
     pub front: Mutex<Option<String>>,
     /// Thinks with the real `atlas-brain` instead of the script.
     pub brain: Option<atlas_agents::brain::BrainModel>,
+    /// What the app's own rule says about `send_email`, instead of `extra`.
+    pub said: Mutex<Option<String>>,
+    /// What the app shows with an approval (an email, whole).
+    pub shows: Mutex<String>,
     /// The app can't answer for its bots and policy.
     pub silent: AtomicBool,
     /// Runs once, in the middle of the next approval (where another answer could come in).
@@ -105,6 +109,8 @@ impl Fake {
             hang: Mutex::new(None),
             front: Mutex::new(None),
             on_counts: Mutex::new(None),
+            said: Mutex::new(None),
+            shows: Mutex::new(String::new()),
             silent: AtomicBool::new(false),
             brain: None,
         }
@@ -200,9 +206,13 @@ impl Host for Host2 {
         })
     }
     fn look(&self, _job: Job, call: ToolCall) -> BoxFuture<'_, Look> {
-        let extra = (self.0.extra)(&call.name);
+        let extra = (self.0.extra)(&call.name).map(|e| self.0.said.lock().unwrap().clone().unwrap_or(e));
         let front_app = self.0.front.lock().unwrap().clone();
         Box::pin(async move { Look { extra, front_app, ..Look::default() } })
+    }
+    fn approval_extra(&self, _call: ToolCall) -> BoxFuture<'_, String> {
+        let s = self.0.shows.lock().unwrap().clone();
+        Box::pin(async move { s })
     }
     fn notify(&self, title: &str, body: &str, _job: &Job, _alert: Alert) {
         self.0.rec.lock().unwrap().notes.push((title.into(), body.into()));
@@ -291,9 +301,14 @@ pub fn saved(w: &World) -> Value {
     serde_json::from_str(&w.disk.read("bots.json").unwrap().unwrap()).unwrap()
 }
 
+/// The request a card drawn now would carry.
+pub fn shown(w: &World, id: &str) -> Option<String> {
+    w.engine.job(id).and_then(|j| j.approval).and_then(|a| atlas_agents::askid::token_of(&a))
+}
+
 /// A tap on the card showing the ask that waits now.
 pub fn approve_shown(w: &World, id: &str, always: bool, scope: Option<&str>) {
-    if let Some(a) = w.engine.job(id).and_then(|j| j.approval) {
-        w.engine.approve_seen(id, a.asked_at, true, always, scope);
+    if let Some(t) = shown(w, id) {
+        w.engine.approve_seen(id, Some(&t), true, always, scope);
     }
 }
