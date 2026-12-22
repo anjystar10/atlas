@@ -58,11 +58,12 @@ Owner: Google Antigravity (`rewrite-p5`).
   - `libatlas_ffi.so` (default): `4,392,824` B
   - `libatlas_ffi.so` (`--features sherpa-onnx`): `4,394,952` B (**delta: `+2,128` B**)
   - Prebuilt `libonnxruntime.so` (`15,988,232` B) + `libsherpa-onnx-c-api.so` (`4,300,528` B) = `20,288,760` B (`libc++` statically linked; `cpp_runtime: None`)
-- Live `sherpa-onnx` `v1.12.23` CI metrics (`linux-x64`, `Voice engines` `50944940794`):
+- Live `sherpa-onnx` `v1.12.23` CI metrics (`linux-x64`, `Voice engines` `51049687280` on `811aabd`):
   - Silero VAD: `2 segments, 135680 samples`
   - Whisper-tiny STT: `"Good evening. I've cleared your inbox and moved the meeting to Thursday. Shall I start the trading bot, or would you prefer to look at the plan first?"` (exact match to `desktop/voice-server/atlas-voice.txt`)
-  - Piper VITS TTS: `19968 samples @ 16000 Hz, rms=0.1350` → Whisper-tiny STT round-trip: `"Good morning, Atlas."`
+  - Piper VITS TTS: `18688 samples @ 16000 Hz, rms=0.1399` → Whisper-tiny STT round-trip: `"Good morning, Atlas."`
   - Zipformer 3.3M KWS binding smoke check (`▁ L IGHT ▁UP`, `test_wavs/0.wav`, `score=1.0, threshold=0.25, blanks=1`): positive hit `KeywordHit { keyword: "LIGHT UP", tokens: [" ", "L", "IGHT", " UP"], timestamps: [3.04, 3.08, 3.12, 3.1999998] }`; negative hit on `atlas-voice.wav`: `None` (proves FFI binding only, not `"Hey Atlas"`).
+  - Non-blocking 5-clip `"Hey Atlas"` CI measurement (`▁HE Y ▁AT LA S @hey_atlas`, Piper speeds `0.85..1.15`, `score=1.5, threshold=0.25, blanks=1`): **`1/5 hits`** `[0.85:miss, 0.92:miss, 1.00:miss, 1.08:miss, 1.15:hit]`.
 - Earlier `"Hey Atlas"` CI runs (`▁HE Y ▁AT LA S @hey_atlas`, Piper `en_US-lessac-low`, `P5-R7` — **3 misses / 4 runs**):
   | CI run | Commit | Piper settings / output | KWS settings | Result |
   |---|---|---|---|---|
@@ -70,11 +71,10 @@ Owner: Google Antigravity (`rewrite-p5`).
   | `50939745123` | `7b64642` | `13,312` samples @ 16 kHz (`rms=0.1099`), `noise_scale=0.667, noise_scale_w=0.8, speed=1.0` | `score=1.5, threshold=0.25, blanks=1` | **hit** (`timestamps=[0.64, 0.76, 0.88, 1.12, 1.16]`) |
   | `50942626682` | `9831530` (same code as `7b64642`) | `14,336` samples @ 16 kHz (`rms=0.1101`) | `score=1.5, threshold=0.25, blanks=1` | **missed** (`None`) |
   | `50943492467` | `0131abe` | `13,824` samples @ 16 kHz (`rms=0.1096`), `noise_scale=0.1, noise_scale_w=0.1, speed=0.95` | `score=2.0, threshold=0.20, blanks=1` | **missed** (`None`) |
-- Non-blocking 5-clip `"Hey Atlas"` CI measurement (speeds `0.85..1.15`): *pending CI run on this fix commit*.
-- Green CI runs on `5e24375`:
-  - `Rust core` `50944940785` (success)
-  - `Compile check` `50944940689` (success)
-  - `Voice engines` `50944940794` (2/2 jobs green: `sherpa-linux-x64`, `sherpa-android-arm64`)
+- Green CI runs on `811aabd`:
+  - `Rust core` `51049687563` (success)
+  - `Compile check` `51049687281` (success)
+  - `Voice engines` `51049687280` (2/2 jobs green: `sherpa-linux-x64`, `sherpa-android-arm64`; all 4 model archives SHA-256 verified)
 
 ## Decisions (dated)
 
@@ -107,7 +107,7 @@ Owner: Google Antigravity (`rewrite-p5`).
 
 ## Status
 
-**In review fixes (`P5-R7`, `P5-R8`)** — restoring non-blocking `"Hey Atlas"` measurement, documenting the 4 earlier runs and the `5e24375` test switch, and closing the `P5-R8` pinning loose ends.
+**DONE (ready for re-review)** — fixed `P5-R7` and `P5-R8` on top of `P5-R1..P5-R6`. All 3 CI workflows green on `811aabd` (`Rust core` `51049687563`, `Compile check` `51049687281`, `Voice engines` `51049687280`). Non-blocking `"Hey Atlas"` measurement: **`1/5 hits`** `[0.85:miss, 0.92:miss, 1.00:miss, 1.08:miss, 1.15:hit]`. Vosk remains the active default.
 
 ### Not done / remaining
 
