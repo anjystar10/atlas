@@ -1,25 +1,25 @@
 {
   "renderer": "winit-skia-software",
   "build": "debug",
-  "stream_seconds": 6.438458521,
-  "frames_while_streaming": 112,
+  "stream_seconds": 6.081945943,
+  "frames_while_streaming": 323,
   "draw_ms": {
-    "p50": 49.58128,
-    "p95": 91.170782,
-    "p99": 102.60506099999999,
-    "max": 111.884205,
-    "over_16_7": 85
+    "p50": 8.390194,
+    "p95": 11.898377,
+    "p99": 14.162123000000001,
+    "max": 17.271593,
+    "over_16_7": 2
   },
   "gap_between_frames_ms": {
-    "p50": 59.530879,
-    "p95": 93.91595099999999,
-    "max": 112.547092,
-    "over_50": 67
+    "p50": 16.160525,
+    "p95": 49.999348,
+    "max": 66.26321,
+    "over_50": 16
   },
-  "cpu_seconds_while_streaming": 1.5500000000000007,
+  "cpu_seconds_while_streaming": 2.530000000000001,
   "quiet_3s_less_motion": {
     "frames": 0,
-    "cpu_seconds": 0.0
+    "cpu_seconds": 0.010000000000001563
   },
   "hidden_3s": {
     "frames": 0,

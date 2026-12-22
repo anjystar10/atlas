@@ -25,13 +25,14 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
+use slint::platform::WindowEvent as SlintEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 
 use super::stream_mock::{LONG_REPLY, StreamingChat};
 use crate::app::{App, Options};
 use crate::mock::{MockAtlas, Scenario};
 use crate::services::{Chat, Event, Hub, Message, Services};
-use crate::{ChatData, LogData, Motion, Shell};
+use crate::{ChatData, LogData, MeData, Motion, Shell};
 
 /// What a scene starts with.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -207,7 +208,7 @@ fn step(run: &Rc<Run>, i: usize) {
         if let Err(e) = refusal() {
             *run.failure.borrow_mut() = Some(e);
         }
-        frames(run);
+        keyboard(run, 0);
         return;
     };
     let hub = Hub::new();
@@ -306,6 +307,74 @@ fn refusal() -> Result<(), String> {
         app.services().chat.stop();
     }
     Ok(())
+}
+
+fn press(app: &App, key: impl Into<slint::SharedString>) {
+    let text = key.into();
+    app.ui.window().dispatch_event(SlintEvent::KeyPressed { text: text.clone() });
+    app.ui.window().dispatch_event(SlintEvent::KeyReleased { text });
+}
+
+/// Without a mouse: some number of Tabs then Space flips a switch on Me, and some number of Tabs then Enter confirms
+/// "Start a New Chat?", but not in the sheet's first 400 ms. Goes on to the frames when it's done.
+fn keyboard(run: &Rc<Run>, tabs: usize) {
+    let fail = |why: String| *run.failure.borrow_mut() = Some(why);
+    if tabs == 0 {
+        let hub = Hub::new();
+        let services = world(World::Busy, &hub);
+        let me = Scene { name: "keys-me", world: World::Busy, hud: false, page: "me", light: false, size: CLASSIC, setup: none, wait: 0 };
+        match App::with_services(options(&me), &hub, services) {
+            Ok(app) => {
+                let _ = app.ui.show();
+                let flipped = (0..12).any(|_| {
+                    press(&app, slint::platform::Key::Tab);
+                    press(&app, " ");
+                    app.ui.global::<MeData>().get_dont_switch()
+                });
+                if !flipped {
+                    fail("no number of Tabs reaches Don't Switch Services".into());
+                }
+                let _ = app.ui.hide();
+            }
+            Err(e) => fail(format!("keys: {e}")),
+        }
+    }
+    if tabs > 8 {
+        fail("no number of Tabs reaches the new chat sheet's answer".into());
+        frames(run);
+        return;
+    }
+    let hub = Hub::new();
+    let services = world(World::Talk, &hub);
+    let chat = services.chat.clone();
+    let talk = Scene { name: "keys-chat", world: World::Talk, hud: false, page: "chat", light: false, size: CLASSIC, setup: none, wait: 0 };
+    let Ok(app) = App::with_services(options(&talk), &hub, services) else {
+        frames(run);
+        return;
+    };
+    app.ui.window().set_size(slint::LogicalSize::new(CLASSIC.0, CLASSIC.1));
+    let _ = app.ui.show();
+    let run = run.clone();
+    slint::Timer::single_shot(Duration::from_millis(300), move || {
+        // the round New Chat button at the head's right
+        let position = slint::LogicalPosition::new(1074.0, 74.0);
+        let button = slint::platform::PointerEventButton::Left;
+        app.ui.window().dispatch_event(SlintEvent::PointerPressed { position, button });
+        app.ui.window().dispatch_event(SlintEvent::PointerReleased { position, button });
+        for _ in 0..tabs {
+            press(&app, slint::platform::Key::Tab);
+        }
+        press(&app, slint::platform::Key::Return); // too early: the sheet doesn't listen yet
+        if chat.messages().is_empty() {
+            *run.failure.borrow_mut() = Some("the sheet answered before anyone could read it".into());
+        }
+        slint::Timer::single_shot(Duration::from_millis(700), move || {
+            press(&app, slint::platform::Key::Return);
+            let cleared = chat.messages().is_empty();
+            let _ = app.ui.hide();
+            if cleared { frames(&run) } else { keyboard(&run, tabs + 1) }
+        });
+    });
 }
 
 /// Streams a long reply into the chat and records every frame.

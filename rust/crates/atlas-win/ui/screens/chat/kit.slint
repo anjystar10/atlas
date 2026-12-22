@@ -52,6 +52,32 @@ export component Round inherits Rectangle {
     }
 }
 
+// Tab reaches it, Enter or Space presses it (a held key counts once), and a ring shows where you are. The gate sees
+// these presses like any other, so a key that may be a bot's is refused there.
+component Keys inherits FocusScope {
+    callback pressed();
+    in property <length> radius;
+    focus-on-click: false;
+    key-pressed(e) => {
+        if (e.text == Key.Return || e.text == " ") {
+            if (!e.repeat) {
+                root.pressed();
+            }
+            return accept;
+        }
+        return reject;
+    }
+    if root.has-focus: Rectangle {
+        x: -4px;
+        y: -4px;
+        width: root.width + 8px;
+        height: root.height + 8px;
+        border-radius: root.radius + 4px;
+        border-width: 2px;
+        border-color: Theme.accent-ink;
+    }
+}
+
 // The answer button of a sheet. A sheet that asks before something is deleted or forgotten answers only to a real
 // click: its "yes" has no default action for UI Automation (Atlas's own PC control, or any other program, can't
 // press it; a screen reader still reads it), and it only listens once the sheet has been up for 400 ms, so the
@@ -98,6 +124,14 @@ component SheetBtn inherits Rectangle {
         enabled: root.armed;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    Keys {
+        radius: 23px;
+        pressed => {
+            if (root.armed) {
+                root.clicked();
+            }
+        }
     }
 }
 
@@ -418,6 +452,10 @@ export component AskRow inherits HorizontalLayout {
             TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.toggled(!root.on); }
+            }
+            Keys {
+                radius: 14px;
+                pressed => { root.toggled(!root.on); }
             }
         }
     }

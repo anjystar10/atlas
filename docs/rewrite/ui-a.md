@@ -40,6 +40,8 @@ How a reply streams without a stutter (`src/screens/chat.rs`):
   images, setext lines, lone list marks…), the pace of the flow and its cluster-safe cuts, streaming that rewrites
   only its own last block, the 240-message window moving without a rebuild, Ask Again's question, the Log's tags and
   reminder rules, keys kept only as masks, the terminal's prompts and verbatim output, links limited to http(s).
+- Without a mouse (same harness): Tabs and Space flip a switch on Me; Tabs and Enter answer the new-chat sheet, but not in its
+  first 400 ms. Checked to fail with the keyboard support switched off (review UIA-R1).
 - On a real window (`src/screens/chat/harness.rs`, an ignored test run under Xvfb): pictures of every screen and a
   frame-time run while a long, bursty reply streams; it also asserts no frame is drawn with nothing moving (less
   motion on) or while hidden.
@@ -47,20 +49,25 @@ How a reply streams without a stutter (`src/screens/chat.rs`):
 ## Measurements
 
 `docs/rewrite/ui-a/frames.json`: a 1,900-character bursty reply streaming into the chat, 1180×820, 22 December 2026.
-**Debug build, Skia's CPU renderer, Xvfb, on a 2-core machine shared with other builds (load 8–10)**, so an upper bound,
+**Debug build, Skia's CPU renderer, Xvfb, on a shared 2-core machine**, so an upper bound,
 not what a laptop with a GPU will show:
 
-| While streaming (about 6.3 s), three runs | Best | Middle | Worst (`frames.json`) |
-|---|---|---|---|
-| Frames drawn | 262 | 205 | 112 |
-| CPU per frame (all the process did, by frames) | 11 ms | 10 ms | 14 ms |
-| Time to draw, waiting for a busy CPU included: median / 95 % / longest | 18 / 28 / 39 ms | 25 / 38 / 46 ms | 50 / 91 / 112 ms |
-| Gap between frames: median / 95 % / longest | 20 / 61 / 69 ms | 28 / 66 / 69 ms | 60 / 94 / 113 ms |
-| **Nothing moving (less motion on), 3 s** | **0 frames, 0.00 s CPU** | the same | the same |
-| **Hidden, 3 s** | **0 frames, 0.00 s CPU** | the same | the same |
+| While streaming (about 6 s) | Quieter machine (`frames.json`) | Busy (load 8–10), three runs |
+|---|---|---|
+| Frames drawn | 323 (53 a second) | 262 / 205 / 112 |
+| Time to draw: median / 95 % / longest | **8.4 / 11.9 / 17.3 ms** | 18 / 28 / 39 to 50 / 91 / 112 ms |
+| Frames over 16.7 ms | **2 of 323** | most |
+| Gap between frames: median / 95 % / longest | 16.2 / 50 / 66 ms | 20 / 61 / 69 to 60 / 94 / 113 ms |
+| Process CPU per frame | 8 ms | 10–14 ms |
+| **Nothing moving (less motion on), 3 s** | **0 frames** | 0 frames |
+| **Hidden, 3 s** | **0 frames** | 0 frames |
 
-**Not proven: 60 frames a second.** In every run most frames took longer than 16.7 ms, and the
-times follow how busy the machine was. The CPU per frame fits in that budget, so contention is the likely cause, but only a release build on an idle machine or the laptop settles it.
+On a machine that isn't overloaded, drawing keeps inside a 60 Hz frame even in a debug build on the CPU. The longer gaps
+are mostly the reply itself pausing (150–400 ms stalls are part of the test), when only the orb moves, 15 times a second.
+Not measured: a release build, a GPU, and the user's laptop.
+
+CI's numbers for the whole classic window with these screens, release build on Windows without a graphics chip (run
+51011260620): 10 MB private RAM, 1.2 % CPU shown, 0 % hidden, first frame 152 ms.
 
 Frames are counted from the window's redraw events. Slint's rendering notifier never fires on Skia's CPU surface: a
 first version used it, recorded no frames at all and so "passed" the zero-frame checks. The harness now fails if it
