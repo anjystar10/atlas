@@ -29,6 +29,9 @@ use atlas_win::{AppWindow, Shell};
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
 
+/// No answer reached the bots.
+const NONE: Vec<bool> = Vec::new();
+
 /// Writes down what reaches the services.
 #[derive(Default)]
 struct Seen {
@@ -179,7 +182,7 @@ impl Driver {
             .map(|left| (allow.0 - self.at(left, 0).0 + self.origin.0, allow.1))
             .find(|p| {
                 self.click(*p);
-                self.answers() == [false]
+                self.answers() == vec![false]
             })
             .expect("no DENY button found");
         println!("ALLOW at {allow:?}, DENY at {deny:?}");
@@ -194,7 +197,7 @@ impl Driver {
         for late in [false, true] {
             for _ in 0..5 {
                 self.bot_clicks(allow, late);
-                assert_eq!(self.answers(), [], "a bot approved (late: {late})");
+                assert_eq!(self.answers(), NONE, "a bot approved (late: {late})");
                 assert!(self.refusal_told(), "the click never reached ALLOW, so this proves nothing (late: {late})");
                 self.bot_clicks(deny, late);
                 assert_eq!(self.answers(), [false], "Deny must always work (late: {late})");
@@ -217,7 +220,7 @@ impl Driver {
         let click = Action::Click { x: allow.0, y: allow.1, button: Button::Left, double: false };
         assert_eq!(Screen::default().act(&click), Err(OWN_WINDOW.into()));
         self.settle();
-        assert_eq!(self.answers(), []);
+        assert_eq!(self.answers(), NONE);
 
         // ---- "yes" and Enter in the terminal
         self.on_ui(|ui| ui.invoke_hud_tool("text".into()));
@@ -234,7 +237,7 @@ impl Driver {
         self.settle();
         if marked {
             // another program's text is visible in the field, but its Enter doesn't send it
-            assert_eq!((self.sent(), typed(self).as_str()), (vec![], "yes"));
+            assert_eq!((self.sent(), typed(self).as_str()), (Vec::<String>::new(), "yes"));
         } else {
             assert_eq!(self.sent(), ["yes"], "your own typing must arrive");
         }
@@ -284,7 +287,7 @@ impl Driver {
         println!("swap: {} clicks at DENY, {} of them landed in Atlas", denied.0, denied.1.len());
         println!("swap: {} clicks at ALLOW, {} approved", allowed.0, allowed.1.len());
         assert!(!denied.1.is_empty(), "no click ever landed, so this proves nothing");
-        assert_eq!(allowed.1, []);
+        assert_eq!(allowed.1, NONE);
     }
 }
 
