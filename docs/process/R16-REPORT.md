@@ -75,10 +75,11 @@ doesn't say whose it is.
 | | Before (0.12.2 `pc.js`, branch `fix-self-approve-red`) | After |
 |---|---|---|
 | Real Windows desktop, real windows and input (`selfapprove.win.test.mjs`): own process, own program file, `atlas.exe`, the shortcut | **Red**: input landed; the shortcut fired. [run 50960400970](https://github.com/anjystar10/atlas/actions/runs/50960400970) | Green |
-| The same, someone else's window: 449 characters with symbols, double click, wheel, Ctrl+A | Works (10.5 s to type) | Works (12.3 s, because the windows open between pieces) |
+| The same, someone else's window: 449 characters with symbols, double click, wheel, Ctrl+A | Works (10.5 s to type) | Works (12.9 s, because the windows open between pieces) |
 | `selfapprove.test.mjs` (stand-in Windows) | 5 of the first 6 red | 13 of 13 |
 | `shield.e2e.js`: real Electron, the real `preload.js`, real Windows input sent with no check at all, as if Atlas had appeared just after it | (new part) | Green: nothing gets in; the same input works after |
-| Real Windows: Stop ends a 2,000-character text; another app coming to the front ends one | (new) | Green: 0.5 s after Stop, 17 keys later |
+| Real Windows: Stop ends a 2,000-character text | (new) | Green: 0.4 s after Stop, 15 keys later |
+| Real Windows: another app comes to the front while Atlas types | (new) | Green: it stopped after 40 keys, all 40 in the first window, 0 in the second |
 | `OwnScreenTest.kt` (phone): the rules; every touch in the source is behind the check; a touch that never reports back; a hold that never ends; Stop and Deny | **Red** on 0.12.2's code: the two source checks. [run 50961828818](https://github.com/anjystar10/atlas/actions/runs/50961828818) | Green |
 
 `npm test`: 313 pass, 1 skipped (needs Windows). `check.yml` now has a `pc-input` job on `windows-latest` that runs the
@@ -174,3 +175,8 @@ button on one of its own (refuses); then use Atlas normally straight away (every
 | R16-R4 (decision) | Open, §4 |
 | R16-R5 (medium): a keyboard hook looks like a keylogger | Removed, with no keyboard polling in its place; a test keeps it out |
 | R16-R6 (low): a touch handled late slips past | Fixed: `wasShut(e.downTime)`. A notification button's press carries no time, so it keeps the 1.5 s |
+| R16-R7 (medium): two tests red at `3a174ab` | **Windows:** the second window had never come forward: Windows kept it behind, so typing rightly carried on in the first (600 keys there, 0 in the other). The test now starts it so that it does come forward, proves that it did, and accounts for every key; the old case stays, with both windows' keys recorded. The front window is also looked up once per key now, for both checks. **Phone:** the failing line was a time left by another test's clock, ahead of this one's, read as "still shut". The rule now ignores a time still to come, and the test uses the hold's own limit (6 s on both devices) |
+
+**CI:** the Compile check on the last code commit, `29141ab`:
+[run 51004840973](https://github.com/anjystar10/atlas/actions/runs/51004840973). (At `fda1b39` its phone half failed on
+the download of build tools: Maven answered "too many requests".)
