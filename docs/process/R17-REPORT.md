@@ -75,6 +75,10 @@ Otherwise nothing is approved, and Atlas asks again about that one alone. The sa
 messages without the new fields); how the phone's notifications look. On the phone, the receiving rule is tested with
 real request objects, but `Bots.approve` itself is checked by reading the source.
 
+**CI:** the Compile check on the last code commit, `4a9cf8f`, with `journalRoundTrips` and the real-Windows tests:
+[run 51012962892](https://github.com/anjystar10/atlas/actions/runs/51012962892). The PC app also starts and opens its
+Bots and Me pages on Linux with no script errors.
+
 ## 5. Reviewer findings
 
 | Finding | Answer |
