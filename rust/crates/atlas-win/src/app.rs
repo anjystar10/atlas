@@ -69,7 +69,7 @@ const TERM_MAX: usize = 500;
 #[derive(Default)]
 struct Visibility {
     shown: Cell<bool>,
-    /// winit's `Occluded` (X11, macOS).
+    /// winit's `Occluded` (not sent on Windows or Wayland; on X11 only without compositing).
     occluded: Cell<bool>,
     /// Covered by another window, or on another virtual desktop (Windows: src/covered.rs).
     covered: Cell<bool>,
@@ -373,6 +373,7 @@ impl App {
         let weak = ui.as_weak();
         shell.on_navigate(move |page| {
             if let Some(ui) = weak.upgrade() {
+                ui.global::<Shell>().set_dim(false);
                 ui.global::<Shell>().set_page(page);
             }
         });
@@ -396,6 +397,7 @@ impl App {
             shell.on_set_hud(move |on| {
                 if let Some(ui) = weak.upgrade() {
                     ui.global::<Shell>().set_hud(on);
+                    ui.global::<Shell>().set_dim(false);
                     ui.set_term_open(false);
                     ui.invoke_focus_keys();
                 }

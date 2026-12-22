@@ -22,6 +22,9 @@ pub struct Ctx {
     pub services: Services,
 }
 
+/// A state of a page for the screenshot suite: the picture's file name, and what to do to a fresh window to get there.
+pub type ExtraScene = (&'static str, fn(&AppWindow));
+
 /// A page of the app. Implemented in `src/screens/<id>.rs` (by the screen's owner), exported as
 /// `pub fn screen() -> Box<dyn Screen>`.
 pub trait Screen {
@@ -31,4 +34,9 @@ pub trait Screen {
     fn attach(&self, ui: &AppWindow, ctx: &Ctx);
     /// On the UI thread, for every event (and [`Event::All`] once after `attach`): re-read what changed.
     fn refresh(&self, ui: &AppWindow, ctx: &Ctx, event: &Event);
+    /// More states of this page for the screenshot suite: a file name ("chat-streaming") and what to do to the
+    /// freshly built window to get there.
+    fn scenes(&self) -> Vec<ExtraScene> {
+        Vec::new()
+    }
 }

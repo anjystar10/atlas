@@ -32,7 +32,8 @@ branch and a folder). Brief: `docs/process/REWRITE-SWARM.md` section p7; ARCHITE
   with mocks (`src/mock.rs`) that say plainly they're stand-ins. Events come back through a `Hub` and are applied on
   the UI thread; nothing in the window waits on a service.
 - **When things move** (`src/app.rs`): `Motion.live` is true only while the window is shown and not covered (winit's
-  `Occluded` on X11, `src/covered.rs` on Windows, frames that stop coming on Wayland); the frame timer also stops while
+  `src/covered.rs` on Windows; frames that stop coming on Wayland, not tested on a real compositor yet; X11 can't
+  report a covered window, so there it keeps animating until minimised or hidden); the frame timer also stops while
   minimised or when no orb is on screen, and the one-second timer with it. Hidden or covered, nothing is scheduled.
 - **Renderer** (`src/renderer.rs`): Direct3D on a real graphics chip; Skia's CPU renderer when Windows only has its
   simulated one (WARP).
@@ -117,7 +118,9 @@ runs a `Timer` with `running: Motion.live && …`, so a hidden window costs no C
 a hotkey or a thread.
 
 **What R7 and R8 asked for** (`ui-a.md`, `ui-b.md`), answered 2026-12-22. In the shell now: `Shell.toast` is drawn,
-and `Event::Trade`, `Projects`, `Mail` and `Settings` exist. `Services` has `trade`, `projects` and `mail` with small
+`Event::Trade`, `Projects`, `Mail` and `Settings` exist, `Page` keeps
+its rows at their own height, `Shell.dim` dims the sidebar and title strip while your sheet is open, and
+`Screen::scenes()` adds your states to the screenshot suite. `Services` has `trade`, `projects` and `mail` with small
 display traits and stand-ins; where your screen needs more, keep your screen-local trait and stand-in: the owner of
 the real crate adopts it in wave 2, so it is written once. The same goes for `LogBook`, `MeSettings`, message ids
 and attachments. Your kit parts stay in your folders until both branches are merged; then the shared sheet moves to
@@ -142,7 +145,7 @@ shell uses `src/no_hooks.rs`, whose functions do nothing. That file is the contr
 | `version() -> String` | About | 7 |
 
 Not done: the updater's UI (request 5) needs `Me → About` controls and is best built once `platform/update.rs` has
-landed; the tray tooltip (request 6) stays "Atlas" until the two apps are actually installed side by side.
+landed; the tray says "Atlas Native" (request 6).
 
 ## Proof
 

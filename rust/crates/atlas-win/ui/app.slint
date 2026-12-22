@@ -225,6 +225,22 @@ export component AppWindow inherits Window {
         }
     }
 
+    // ---- a screen's sheet is open: the parts around the page dim with it (.overlay in style.css)
+    if !root.hud && Shell.dim: Rectangle {
+        x: 0;
+        width: 232px;
+        background: #03030c8c;
+        TouchArea { }
+    }
+    if !root.hud && Shell.dim: Rectangle {
+        x: 232px;
+        y: 0;
+        width: root.width - 232px;
+        height: 36px;
+        background: #03030c8c;
+        TouchArea { }
+    }
+
     // ---- no system frame (Windows): a strip along the top to drag the window by, and its own buttons
     if root.frameless: WindowMoveArea {
         x: root.hud ? 0px : 232px;
@@ -275,8 +291,9 @@ export component AppWindow inherits Window {
 // The tray icon (Shell_NotifyIconW on Windows, StatusNotifierItem on Linux): the same menu as the Electron app's.
 export component AtlasTray inherits SystemTrayIcon {
     icon: @image-url("images/icon.png");
-    tooltip: "Atlas";
-    title: "Atlas";
+    // not just "Atlas" while the Electron app may be running beside it
+    tooltip: "Atlas Native";
+    title: "Atlas Native";
     callback open();
     callback talk();
     callback stop-trading();

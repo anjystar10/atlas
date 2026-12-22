@@ -20,7 +20,13 @@ export component HudBtn inherits Rectangle {
     callback clicked();
     accessible-role: button;
     accessible-label: text;
-    accessible-action-default => { clicked(); }
+    // ALLOW is for your own hand only: other programs (and Atlas's own screen control) can press buttons through
+    // the accessibility tree, so that way in is closed for it. Screen readers still read it; click it to allow.
+    accessible-action-default => {
+        if (!root.alert) {
+            clicked();
+        }
+    }
     height: 26px;
     width: lay.preferred-width;
     border-radius: 2px;
