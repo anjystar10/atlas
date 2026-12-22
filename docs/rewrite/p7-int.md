@@ -9,46 +9,20 @@ R10 owns `rust/crates/atlas-win/src/platform/` (seeded by p7 with `hotkey.rs` an
 
 ## Requests from R10 (to p7, the shell's owner)
 
-Hook points the platform code needs in files R10 doesn't own. Each is small; the platform side is ready for it.
+Answered by p7 in `0cf5115`: the shell calls six hooks, and `src/platform/shell_hooks.rs` implements them (installer
+hooks and identity, one copy at a time, notifications, the "This PC" lines, the version).
 
-1. **`main.rs`, first line of `main()`** (needed by the installer):
+Still open:
 
-   ```rust
-   if let Some(code) = atlas_win::platform::startup() { return code; }
-   ```
-
-   Velopack runs `atlas.exe --veloapp-install <v>` (and `-updated`, `-obsolete`, `-uninstall`) and waits for it to
-   exit; without this line those runs open the full window during an install, and uninstalling leaves the
-   start-with-Windows entry behind. It also sets the process's AppUserModelID (`com.anjy.atlas.native`), so the
-   taskbar, the Start-menu entry and the toasts belong together.
-2. **Single instance, in `App::new` or `main` before the window exists**:
-
-   ```rust
-   use atlas_win::platform::instance::{self, Claim, Request};
-   let claim = instance::claim(!options.hidden, move |Request::Show| { /* invoke_from_event_loop: show_window */ });
-   match claim { Claim::AlreadyRunning => return ExitCode::SUCCESS, Claim::First(g) => keep g alive, Claim::Unchecked(why) => capability note }
-   ```
-
-   The Electron app has this (`requestSingleInstanceLock`); without it, a second start opens a second Atlas Native.
-   The pipe accepts only the word `show` (nothing that approves or changes anything).
-3. **Notifications**: `platform::notify::Toaster::new(on_click)` once in the controller; `Shell.toast` and whatever
-   the services want to notify (reminders, bots asking for approval, "update ready") call `toaster.show(title, body,
-   tag)`. `on_click(tag)` (on a WinRT/D-Bus thread) → `invoke_from_event_loop` → show the window and, if the tag
-   names a page, navigate. Add `toaster.status()` to the "This PC" capabilities.
-4. **Capabilities** ("This PC" card): add lines from `platform::screen::Screen::abilities()` (read / input) and
-   `platform::notify::Toaster::status()`; on Linux these say plainly what's missing (AT-SPI reading, Wayland input).
-5. **Updater UI** (Me → About, and the brain's "update Atlas"): `platform::update::Updater::default()` on a worker
+1. **Updater UI** (Me → About, and the brain's "update Atlas"): `platform::update::Updater::default()` on a worker
    thread: `check()` → `download(&release, progress)` → on your tap of Install, `install(&ready)`; on
    `Applied::QuitNow` quit the event loop (the installer waits for that). Check at start and every 12 hours with a
    real deadline timer (`atlas_rules::updates::check_due`), as `selfwire.js` does; never install without the tap.
-6. **Tray tooltip while both apps are installed**: "Atlas Native" instead of "Atlas" (`AtlasTray.tooltip` in
-   `ui/app.slint`), so the two tray icons can be told apart. Optional but kind.
-7. **Version**: `Shell.version` can come from `platform::update::app_version()` (the release workflow passes the
-   packed version as `ATLAS_VERSION`; a developer build shows the crate's version).
+2. **Tray tooltip** "Atlas Native" while both apps are installed (`AtlasTray.tooltip` in `ui/app.slint`), so the two
+   tray icons can be told apart.
 
-R10 changed two shell files minimally, as the only way to add its own code: `lib.rs`'s inline `pub mod platform {
-pub mod hotkey; pub mod system; }` became `pub mod platform;` (the module list now lives in `src/platform/mod.rs`),
-and `Cargo.toml` got an "R10" block of its own tables (no shell line changed). Please keep both on merges.
+R10 changed two shell files, as the only way to add its own code: `lib.rs`'s inline `platform` module became
+`pub mod platform;`, and `Cargo.toml` got R10's own dependency tables.
 
 ## What was built
 
@@ -67,9 +41,9 @@ Work in progress; see "Not done / Next" for what's left.
   signal thread. A click returns the tag and opens Atlas; there are no buttons.
 - `platform/update.rs` + `platform/verify.rs`: the updater (below).
 - `platform/screen.rs`: screen control. Windows: UI Automation reading of the window in front (roles, names, places,
-  text), press / set text / focus by number (re-checked against what was read), and SendInput click / type (any
+  text), press / set text / focus on a control as it was shown (reading, number, name, role; re-checked live), and SendInput click / type (any
   Unicode) / keys / scroll. Linux X11: XTEST click / type (spare-keycode trick for characters not on the keyboard) /
-  keys / scroll. Linux reading: not yet (AT-SPI is the equivalent); Wayland input: no.
+  keys / scroll. Never Atlas's own windows or hotkey, on either OS: only you answer Atlas. Linux reading: not yet (AT-SPI is the equivalent); Wayland input: no.
 - `platform/hotkey.rs` (taken over from p7, unchanged design): the message now names the Electron Atlas when it holds
   Ctrl+Shift+Space.
 
@@ -80,7 +54,7 @@ Work in progress; see "Not done / Next" for what's left.
 | Channel | GitHub release `desktop`, `latest.json` | the same release, `latest-native-win.json` / `-linux.json` |
 | Address rule | `https://github.com/anjystar10/atlas/releases/download/` | the same |
 | SHA-256 | checked only if present (`if (sha256 && …)`) | required; missing or malformed = refused |
-| Signature | none (the installer is unsigned) | the description is signed by Atlas's release key (in CI only); refused without it |
+| Signature | **none** (the PC app never had one; only the phone's updater does) | the description is signed by Atlas's release key (in CI only), names its OS and channel; refused without it |
 | Bytes installed | the file is run from `%APPDATA%` after the check | re-hashed through a handle that denies writers, held until Atlas exits |
 | Consent | Install / Not now dialog | the shell's Install tap; nothing at start-up, never automatic |
 | Installer | NSIS, one-click per user | Velopack per user (`%LOCALAPPDATA%\AtlasNative`), `Update.exe apply` |
@@ -109,7 +83,8 @@ sleep in the kernel until the OS wakes them.
   rustls on aws-lc-rs (a CMake/NASM C build, a second crypto library next to ring) and webpki roots instead of the
   OS store; it also applies any newer package found in `packages/` at start-up without asking, and skips verifying a
   package already on disk. The app instead handles the installer's hooks itself (`--veloapp-*`, a few lines) and calls
-  `Update.exe apply` with the arguments the library uses (pinned: the vpk version in CI and these arguments are tested
+  `Update.exe apply --package … --waitPid … --root … --packageDir …`, the library's own arguments (pinned to vpk
+  1.2.161: the vpk version in CI and these arguments are tested
   together end to end).
 - 2026-12-21: **HTTP for the updater is ureq 3 with rustls on ring and the OS certificate store**, behind a small
   `Fetch` trait, until p7 merges atlas-core's one HTTP client (then the trait gets that implementation).
@@ -119,6 +94,14 @@ sleep in the kernel until the OS wakes them.
 - 2026-12-21: **UI Automation directly on `windows` 0.62**, not the `uiautomation` crate (which needs `windows` 0.101:
   a second copy of the Windows bindings).
 - 2026-12-21: **Linux notifications on zbus**, which the tray (ksni) already brings; no `notify-rust`.
+
+- 2026-12-22: **The AppUserModelID is `velopack.AtlasNative`**: vpk stamps it on the shortcuts and has no option for
+  another; the taskbar and toasts must match it.
+- 2026-12-22: **Description and signature are one published file**, so a check during a release never meets a new
+  description beside an old signature. Packages are uploaded before the description.
+- 2026-12-22: **After the first release**, commit the public key the release job prints as
+  `installer/release-key.spki.b64`; the keystore is then opened only in the signing step. The release jobs use the
+  GitHub environment `release`: it only gates anything once required reviewers are added in the repository settings.
 
 ## New concepts (for CONCEPTS.md)
 

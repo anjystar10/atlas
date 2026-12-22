@@ -243,13 +243,17 @@ mod imp {
                 .map_err(|e| format!("The notification service isn't reachable ({e})"))
         }
 
+        /// Asks the bus itself (quick, always there), not the service: asking the service could start it and wait.
         pub fn status(&self) -> Status {
-            let server = self.proxy().and_then(|p| {
-                p.call::<_, _, (String, String, String, String)>("GetServerInformation", &())
-                    .map_err(|_| "No notification service is running on this desktop".to_owned())
+            let there = self.bus().and_then(|bus| {
+                let no = |e: zbus::Error| format!("The session bus didn't answer ({e})");
+                let bus = zbus::blocking::fdo::DBusProxy::new(bus).map_err(no)?;
+                let names = [bus.list_names(), bus.list_activatable_names()];
+                Ok(names.into_iter().flatten().flatten().any(|n| n.as_str() == DEST))
             });
-            match server {
-                Ok((name, ..)) => Status::Active(format!("Desktop notifications ({name})")),
+            match there {
+                Ok(true) => Status::Active("The desktop's own notifications; clicking one opens Atlas".into()),
+                Ok(false) => Status::Missing("No notification service is running on this desktop".into()),
                 Err(e) => Status::Missing(e),
             }
         }
