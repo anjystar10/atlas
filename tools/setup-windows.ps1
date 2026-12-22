@@ -3,11 +3,10 @@
 param([switch]$Install)
 
 $tools = @(
-    @{ Name = 'Git';         Cmd = 'git';    Id = 'Git.Git' },
-    @{ Name = 'GitHub CLI';  Cmd = 'gh';     Id = 'GitHub.cli' },
-    @{ Name = 'Node.js 22';  Cmd = 'node';   Id = 'OpenJS.NodeJS.22' },
-    @{ Name = 'Rust';        Cmd = 'rustup'; Id = 'Rustlang.Rustup' },
-    @{ Name = 'Claude Code'; Cmd = 'claude'; Id = 'Anthropic.ClaudeCode' }
+    @{ Name = 'Git';        Cmd = 'git';    Id = 'Git.Git' },
+    @{ Name = 'GitHub CLI'; Cmd = 'gh';     Id = 'GitHub.cli' },
+    @{ Name = 'Node.js 22'; Cmd = 'node';   Id = 'OpenJS.NodeJS.22' },
+    @{ Name = 'Rust';       Cmd = 'rustup'; Id = 'Rustlang.Rustup' }
 )
 $missing = @()
 foreach ($t in $tools) {
@@ -23,9 +22,22 @@ if (Test-Path $vswhere) {
 }
 if ($cpp) { Write-Host 'ok       Visual Studio C++ build tools' } else { Write-Host 'MISSING  Visual Studio C++ build tools' }
 
+# This copy of Atlas: Windows line endings break some of its tests
+$repo = Split-Path $PSScriptRoot -Parent
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $endings = & git -C $repo config --get core.autocrlf
+    if ($endings -eq 'false') { Write-Host 'ok       line endings' }
+    else { Write-Host 'WRONG    line endings: clone again with  git clone -c core.autocrlf=false https://github.com/anjystar10/atlas' }
+}
+if (Get-Command gh -ErrorAction SilentlyContinue) {
+    & cmd /c 'gh auth status >nul 2>&1'
+    if ($LASTEXITCODE -eq 0) { Write-Host 'ok       signed in to GitHub' } else { Write-Host 'MISSING  GitHub sign-in: run  gh auth login' }
+}
+
 $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
-$free = [math]::Round((Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free / 1GB)
-Write-Host "`nRAM: $ram GB   Free on $($env:SystemDrive) $free GB (60 GB or more is comfortable for several builders)"
+$drive = (Get-Item $repo).PSDrive
+$free = [math]::Round($drive.Free / 1GB)
+Write-Host "`nRAM: $ram GB   Free on $($drive.Name): $free GB (60 GB or more is comfortable for several builders)"
 
 if (-not $Install) {
     if ($missing.Count -or -not $cpp) { Write-Host "`nNothing was changed. Run again with -Install to install what is missing." }
@@ -40,3 +52,4 @@ if (-not $cpp) {
     if ($LASTEXITCODE -ne 0) { Write-Host 'FAILED   Visual Studio C++ build tools: install them by hand' }
 }
 Write-Host "`nClose this window, open a new one, and run the check again."
+exit 0
