@@ -819,6 +819,14 @@ unlock the keys…") differs from the "missing" words Rust always gives (`shadow
 
 REVIEWED rewrite-p6 258f33b: 0 open
 
+**Second `DONE` (`0d4fd00`), only what changed since `258f33b`.** Merged with `main` (0.12.2) and p2's `6954ef1`; both runs green
+(50962749155, 50962749176). `broker()` keeps R12's `keysOf`/`missingKeys`, and refuses before any request. No assertion was
+removed from a trade test; `RustTradeShadowTest` now reads the keys through R12's real sealed file, and gains a locked-keys
+test. `keysLocked` hides nothing: any difference is counted as a mismatch first, and it applies only when no account in
+the run had usable keys; an order sent while locked, or "missing" said for "locked", is still reported (both tested).
+
+REVIEWED rewrite-p6 0d4fd00: 0 open
+
 ### P6-R1 (low): `shadowCache()` runs on the money path outside the recorder's guard
 
 - Commit `14ed239`, `Trading.kt:436` (`RustTrade.leg(a, b.shadowCache(), keys = true)`) with `:257`, `:332`. The
