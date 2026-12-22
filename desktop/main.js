@@ -7,6 +7,7 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, gl
 const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');
+const { HOTKEY } = require('./pcguard');
 
 const DATA = () => app.getPath('userData');
 const file = (name) => path.join(DATA(), name);
@@ -515,8 +516,8 @@ app.whenReady().then(() => {
     { label: 'Quit Atlas', click: () => { quitting = true; app.quit(); } }
   ]));
   tray.on('click', showMain);
-  // Ctrl+Shift+Space from anywhere: Atlas listens
-  try { globalShortcut.register('CommandOrControl+Shift+Space', () => { showMain(); win.webContents.send('orb-clicked'); }); } catch {}
+  // Ctrl+Shift+Space from anywhere: Atlas listens (only the user's own press: pc.js refuses to send it)
+  try { globalShortcut.register(HOTKEY, () => { showMain(); win.webContents.send('orb-clicked'); }); } catch {}
   conns().connectAll();   // connections that were on come back on
   // a screen unplugged or rearranged: bring the orb back where it can be seen
   screen.on('display-removed', keepOrbOnScreen); screen.on('display-metrics-changed', keepOrbOnScreen);
