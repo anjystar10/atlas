@@ -920,7 +920,7 @@ Stills can't show the orb's motion (cross-faded frames against a live shader); t
   `(239, 199, 124)` in Electron and `(234, 220, 189)` native. It's the one colour that says "waiting for you", and it now
   sits close to the ordinary off-white text.
 - Fix: use the Electron value for the HUD's attention colour.
-- Status: open.
+- Status: **withdrawn**. The gold is right: `hud-2-reply` has `(237, 201, 132)` and `hud-1-cards-frameless` `(236, 199, 130)`, against Electron's `(236-239, 198-199, 124-125)`. Only the plain `hud-1-cards` shot is pale, cyan included, so it was most likely taken while the colours were still fading in. Retake that one.
 
 ### P7-R4 (low): started with `--hidden` on a desktop without a tray, Atlas runs with no way to see it
 
@@ -928,6 +928,45 @@ Stills can't show the orb's motion (cross-faded frames against a live shader); t
   does ask (`:591`). "Start With Linux" writes `--hidden`, and GNOME shows no tray icons without an extension, so
   after log-in Atlas would run unseen until something else brings it forward. From the code, not run on GNOME.
 - Fix: when `hidden` and no tray is available, show the window (or start it minimised).
+- Status: open.
+
+Pass 7 (`c1cb9f4`, `bc80c13`, `c108065`): `gate.rs` puts the lock in the services, so no button can skip it; Deny and every Stop
+always work, and a test fails when a new service method is in neither list. Read, no finding. First real numbers (run
+50964713195):
+
+| system, mode | RAM shown / hidden | CPU shown / hidden | first frame |
+|---|---|---|---|
+| Linux classic | 27.5 / 27.5 MB | 2.3 % / 0 % | 102 ms |
+| Linux HUD | 29.5 / 29.5 MB | 39 % / 0 % | 117 ms |
+| Windows classic | 28.9 / 28.1 MB | 94 % / 0 % | 310 ms |
+| Windows HUD | 238.6 / 332.3 MB | 351 % / 0 % | 644 ms |
+| Windows HUD, covered | 228.2 / 337.4 MB | 353 % / **358 %** | 289 ms |
+
+Linux meets every target. Windows on this GPU-less machine doesn't: the HUD still takes 239 MB and grows when hidden, and
+covering it doesn't stop the drawing, so neither `renderer.rs` nor `covered.rs` has shown its effect there yet.
+
+**The look, native against Electron** (`native/` and `electron/`, all pairs). Overall it holds: glass, type, orb, cards and the
+terminal match, the light theme too, and nothing is flat. Where it's worse than today's:
+
+### P7-R5 (medium): the HUD core has lost its sparkle
+
+- *No white-hot highlights.* In Electron the rings' near edges burn to white: 861 and 872 near-white pixels in the core
+  area of `hud-1-cards` and `hud-2-reply`. Native has 0 and 31. The rings read as thin pale-blue lines.
+- *The brightness is cut, not faded.* An Electron ring dims gradually as it goes round the back, which is what makes it
+  look three-dimensional. Native rings switch from bright to dim at two points, with visible ends.
+- *The outer dashed circle is missing*, so the arcs float with nothing to run on.
+- (Every native shot shows the rings in one pose, so I can't say anything about their motion.)
+- Fix: more, shorter segments per ring with brightness by depth, white cores on the nearest ones, and the dashed circle.
+- Status: open.
+
+### P7-R6 (low): the dark classic window is browner and tighter than today's
+
+- *Sidebar and page wash.* The gold glow reaches too far down: at mid-height the sidebar is `(35, 34, 35)` against Electron's
+  navy `(17, 20, 29)`, and the page's left edge `(32, 30, 29)` against `(9, 12, 21)`. The deep blue that sets off the gold is
+  gone from the upper half. The selected item loses its blue lower half too.
+- *Spacing.* Headline and spoken-reply lines sit closer together than in Electron ("Hey there," and the HUD reply), and
+  small HUD text looks heavier, while ALLOW, the one that should be bold, isn't.
+- Not a fault, but missing: the HUD's camera picker and the results wall.
 - Status: open.
 
 ### P7-R2 (medium): the HUD takes 242 MB, and 89 MB more once hidden; a missing first frame passes the gate
