@@ -16,7 +16,7 @@
 #![allow(unsafe_code)] // SendInput on Windows
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout, missing_docs)] // a test
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -98,6 +98,8 @@ struct Driver {
     origin: (i32, i32),
     scale: f64,
     refused_before: AtomicU64,
+    /// Where DENY ends, once found.
+    deny_right: AtomicI32,
 }
 
 impl Driver {
@@ -153,6 +155,26 @@ impl Driver {
         self.bot(late, || self.input.click(p, true));
     }
 
+    /// The bot clicks a button until it is hit; returns (denials, refusals). An approval fails the test at once, on
+    /// any try. On X11 the first click has to hit. On Windows winit passes a press on without its place, and Slint
+    /// takes the pointer's last known one: on a slow machine that can still be the previous spot, so a click may
+    /// count for the other button.
+    fn bot_reaches(&self, p: (i32, i32), late: bool) -> (usize, u64) {
+        let aimed_at_allow = p.0 > self.deny_right.load(Ordering::Relaxed);
+        let (mut denied, mut refused) = (0, 0);
+        for _ in 0..if cfg!(windows) { 5 } else { 1 } {
+            self.bot_clicks(p, late);
+            let answers = self.answers();
+            assert!(!answers.contains(&true), "a bot approved (late: {late})");
+            denied += answers.len();
+            refused += self.refused();
+            if (aimed_at_allow && refused > 0) || (!aimed_at_allow && denied > 0) {
+                break;
+            }
+        }
+        (denied, refused)
+    }
+
     fn bot(&self, late: bool, input: impl FnOnce()) {
         if late {
             self.ui.upgrade_in_event_loop(|_| std::thread::sleep(Duration::from_millis(400))).unwrap();
@@ -185,15 +207,20 @@ impl Driver {
             })
             .expect("no DENY button found");
         println!("ALLOW at {allow:?}, DENY at {deny:?}");
+        self.deny_right.store(deny.0 + 10, Ordering::Relaxed);
         self.refused();
 
         // ---- ALLOW with the gate open: you (or on Windows another program)
-        self.input.click(allow, false);
         if marked {
-            self.wait_for(|d| gate::refusals() > d.refused_before.load(Ordering::Relaxed));
-            assert!(self.refused() > 0, "another program's click never reached ALLOW");
-            assert_eq!(self.answers(), NONE, "another program approved");
+            let reached = (0..5).any(|_| {
+                self.input.click(allow, false);
+                self.wait_for(|d| gate::refusals() > d.refused_before.load(Ordering::Relaxed));
+                assert!(!self.answers().contains(&true), "another program approved");
+                self.refused() > 0
+            });
+            assert!(reached, "another program's click never reached ALLOW");
         } else {
+            self.input.click(allow, false);
             self.wait_for(|d| !d.seen.answers.lock().unwrap().is_empty());
             assert_eq!(self.answers(), vec![true], "your own click must approve");
         }
@@ -201,11 +228,8 @@ impl Driver {
         // ---- the bot, on ALLOW and on DENY
         for late in [false, true] {
             for _ in 0..5 {
-                self.bot_clicks(allow, late);
-                assert_eq!(self.answers(), NONE, "a bot approved (late: {late})");
-                assert_eq!(self.refused(), 1, "the click never reached ALLOW, so this proves nothing (late: {late})");
-                self.bot_clicks(deny, late);
-                assert_eq!(self.answers(), [false], "Deny must always work (late: {late})");
+                assert!(self.bot_reaches(allow, late).1 > 0, "no click reached ALLOW, so this proves nothing");
+                assert!(self.bot_reaches(deny, late).0 > 0, "Deny must always work (late: {late})");
             }
         }
 
@@ -333,7 +357,8 @@ fn main() {
         let _quit = Quit;
         std::thread::sleep(Duration::from_secs(5));
         let input = input::Input::new();
-        let mut d = Driver { ui, seen, input, origin: (0, 0), scale: 1.0, refused_before: 0.into() };
+        let mut d =
+            Driver { ui, seen, input, origin: (0, 0), scale: 1.0, refused_before: 0.into(), deny_right: 0.into() };
         (d.origin, d.scale) = d.on_ui(|ui| {
             ui.window()
                 .with_winit_window(|w| (w.inner_position().unwrap_or_default(), w.scale_factor()))
@@ -492,10 +517,12 @@ mod input {
         }
 
         pub fn click(&self, (x, y): (i32, i32), bot: bool) {
-            // SAFETY: plain call
-            unsafe { SetCursorPos(x, y) }.unwrap();
-            // the window hears of the move before the press, as with screen control
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            // the pointer comes to rest before the press, with a last small move the window can't miss
+            for step in [2, 0] {
+                // SAFETY: plain call
+                unsafe { SetCursorPos(x + step, y) }.unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            }
             send(&[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|f: MOUSE_EVENT_FLAGS| INPUT {
                 r#type: INPUT_MOUSE,
                 Anonymous: INPUT_0 {
