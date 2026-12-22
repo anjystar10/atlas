@@ -388,7 +388,7 @@ pub struct TriggerDraft {
 /// The bots runtime, as the Bots page sees it (wave 2: `atlas-agents`). Every method returns at once; what a bot
 /// does about it arrives later as `Event::Jobs`.
 ///
-/// The screen never holds this itself, only [`super::guard::Guarded`] around it: a call that returns [`Refusal`] and
+/// The screen never holds this itself, only [`crate::gate::Guarded`] around it: a call that returns [`Refusal`] and
 /// gives something away answers `Locked` while Atlas's own hand may be on the mouse.
 pub trait Crew: Send + Sync {
     /// Your team, Atlas first, then by last activity.

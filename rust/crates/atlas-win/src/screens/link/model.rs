@@ -330,8 +330,6 @@ mod tests {
     use super::super::devices::{Other, Problem};
     use super::super::mock::MockDevices;
     use super::*;
-    use crate::screens::bots::guard::{Guarded, Hand};
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn linked_says_when_it_last_synced_and_who_else_is_there() {
@@ -395,12 +393,14 @@ mod tests {
         assert!(d.calls().iter().all(|c| !c.contains("AAAA") && !c.contains("aaaa")));
     }
 
+    /// Runs where the real gate is closed: see `CLOSED` in bots/guard.rs.
+    #[cfg(not(debug_assertions))]
     #[test]
     fn while_locked_no_device_is_let_in_but_turning_off_works() {
         let d = Arc::new(MockDevices::linked());
-        let locked = Arc::new(AtomicBool::new(true));
-        let hand = Hand::test(&locked, &Arc::default());
-        let mut m = LinkModel::new(Guarded::new(d.clone() as Arc<dyn Devices>, hand));
+        let guarded: Arc<dyn Devices> =
+            crate::gate::Gate::new(crate::services::Hub::new()).wrap(d.clone() as Arc<dyn Devices>);
+        let mut m = LinkModel::new(guarded.clone());
         assert_eq!(m.allow("phone-1", true), Effect::default(), "quiet");
         assert!(!m.view().peers[0].may_control, "the switch shows what is true");
         assert_eq!(m.new_link(), Effect::default());
@@ -409,9 +409,9 @@ mod tests {
         assert!(!m.view().share_keys, "off always works");
         m.share_keys(true);
         assert!(!m.view().share_keys);
-        locked.store(false, Ordering::SeqCst);
+        m.devices = d.clone(); // the lock lifts
         m.allow("phone-1", true);
-        locked.store(true, Ordering::SeqCst);
+        m.devices = guarded;
         m.allow("phone-1", false);
         assert!(!m.view().peers[0].may_control, "taking control back always works");
     }

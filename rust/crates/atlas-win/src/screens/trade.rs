@@ -30,7 +30,6 @@ use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, Shell, TradeAccount, TradeData, TradeRemote};
 
 use self::model::{Effect, Fields, Hidden, TradeModel};
-use crate::screens::bots::guard::Guarded;
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -190,9 +189,7 @@ impl Screen for TradeScreen {
     fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<TradeData>();
         // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
-        let m = self
-            .model
-            .get_or_init(|| Rc::new(RefCell::new(TradeModel::new(Guarded::new(self.desk.clone(), &ctx.gate)))));
+        let m = self.model.get_or_init(|| Rc::new(RefCell::new(TradeModel::new(ctx.gate.wrap(self.desk.clone())))));
         d.on_connect(wire(ui, m, |m, _| m.connect()));
         d.on_stop(wire(ui, m, |m, _| m.ask_stop()));
         d.on_resume(wire(ui, m, |m, _| m.resume()));

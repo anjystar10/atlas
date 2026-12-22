@@ -24,7 +24,6 @@ use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, ProjectFact, ProjectRow, ProjectStep, ProjectsData, Shell};
 
 use self::model::{Effect, ProjectsModel};
-use crate::screens::bots::guard::Guarded;
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -106,9 +105,8 @@ impl Screen for ProjectsScreen {
     fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<ProjectsData>();
         // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
-        let model = self
-            .model
-            .get_or_init(|| Rc::new(RefCell::new(ProjectsModel::new(Guarded::new(self.shop.clone(), &ctx.gate)))));
+        let model =
+            self.model.get_or_init(|| Rc::new(RefCell::new(ProjectsModel::new(ctx.gate.wrap(self.shop.clone())))));
         let (w, m) = (ui.as_weak(), model.clone());
         d.on_show(move |name| act(&w, &m, |m| m.show(name.as_str())));
         let (w, m) = (ui.as_weak(), model.clone());

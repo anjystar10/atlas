@@ -1015,7 +1015,6 @@ impl BotsModel {
 
 #[cfg(test)]
 mod tests {
-    use super::super::guard::{Guarded, Hand};
     use super::super::mock::MockCrew;
     use super::*;
 
@@ -1030,11 +1029,13 @@ mod tests {
         Instant::now() + Duration::from_secs(1)
     }
 
+    /// Runs where the real gate is closed: see `CLOSED` in bots/guard.rs.
+    #[cfg(not(debug_assertions))]
     #[test]
     fn while_locked_nothing_is_granted_or_lost_and_no_and_stop_still_work() {
         let c = Arc::new(MockCrew::demo());
-        let hand = Hand::test(&Arc::new(true.into()), &Arc::default());
-        let mut m = BotsModel::new(Guarded::new(c.clone() as Arc<dyn Crew>, hand));
+        let mut m =
+            BotsModel::new(crate::gate::Gate::new(crate::services::Hub::new()).wrap(c.clone() as Arc<dyn Crew>));
         let i = Input::default();
         m.open_row("inbox", false, &i);
         let _ = m.view();

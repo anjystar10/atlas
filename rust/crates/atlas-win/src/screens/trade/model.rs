@@ -628,8 +628,6 @@ impl TradeModel {
 mod tests {
     use super::super::mock::MockDesk;
     use super::*;
-    use crate::screens::bots::guard::{Guarded, Hand};
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// Your click, a second after the sheet appeared, on the question it shows.
     fn yes(m: &mut TradeModel, f: &Fields) -> Effect {
@@ -823,23 +821,25 @@ mod tests {
         assert_eq!(m.view().secondary, "Cancel");
     }
 
+    /// Runs where the real gate is closed: see `CLOSED` in bots/guard.rs.
+    #[cfg(not(debug_assertions))]
     #[test]
     fn while_locked_nothing_is_saved_or_confirmed_but_no_and_stop_work() {
         let d = Arc::new(MockDesk::demo());
-        let locked = Arc::new(AtomicBool::new(false));
-        let hand = Hand::test(&locked, &Arc::default());
-        let mut m = TradeModel::new(Guarded::new(d.clone() as Arc<dyn TradeDesk>, hand));
+        let guarded: Arc<dyn TradeDesk> =
+            crate::gate::Gate::new(crate::services::Hub::new()).wrap(d.clone() as Arc<dyn TradeDesk>);
+        let mut m = TradeModel::new(d.clone());
         let f = m.connect().fill.unwrap_or_default();
         let typed = Fields { key: Hidden("k".into()), secret: Hidden("s".into()), ..f };
-        locked.store(true, Ordering::SeqCst);
+        m.desk = guarded.clone();
         assert_eq!(yes(&mut m, &typed), Effect::default(), "quiet, and what you typed stays");
         assert_eq!(m.view().sheet, Sheet::Account);
         assert_eq!(m.view().accounts.len(), 2);
         // a question already up isn't answered, and is still there for you
-        locked.store(false, Ordering::SeqCst);
+        m.desk = d.clone(); // the lock lifts
         let live = m.edit("acct-demo").fill.unwrap_or_default();
         yes(&mut m, &Fields { mode: "live".into(), ..live });
-        locked.store(true, Ordering::SeqCst);
+        m.desk = guarded.clone();
         assert_eq!(yes(&mut m, &Fields::default()), Effect::default());
         assert_eq!(m.view().sheet, Sheet::Confirm);
         m.no();

@@ -24,7 +24,6 @@ use crate::{AppWindow, EmailData, Shell};
 
 use self::mail::Password;
 use self::model::{Effect, EmailModel, Fields};
-use crate::screens::bots::guard::Guarded;
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -114,9 +113,9 @@ impl Screen for EmailScreen {
     fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<EmailData>();
         // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
-        let m = self.model.get_or_init(|| {
-            Rc::new(RefCell::new(EmailModel::new(Guarded::new(self.mail.clone(), &ctx.gate), cfg!(windows))))
-        });
+        let m = self
+            .model
+            .get_or_init(|| Rc::new(RefCell::new(EmailModel::new(ctx.gate.wrap(self.mail.clone()), cfg!(windows)))));
         d.on_connect(wire(ui, m, |m, _| m.connect()));
         d.on_check(wire(ui, m, |m, _| m.check_again()));
         d.on_remove(wire(ui, m, |m, _| m.ask_remove()));

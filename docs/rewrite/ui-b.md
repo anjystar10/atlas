@@ -65,14 +65,23 @@ sheet dialog, the breathing clock).
   nothing. Approve buttons, every sheet's yes and the switches that give something away ignore the accessibility
   tree's "invoke"; a click, or Tab then Enter / Space, still works. A program that fakes real mouse or key input is
   not stopped here: that is R10's rule (Requests 5).
-- **The screenshot hook isn't in release builds.** `ATLAS_SCENE` clicks buttons, so it is behind
-  `cfg(debug_assertions)`. One test checks the source of all five screens on every debug run (CI). Another searches
-  its own binary, and compiles only without debug assertions:
-  `cargo test -p atlas-win --lib --config 'profile.dev.package.atlas-win.debug-assertions=false'`. The app binary
-  built that way holds the name 0 times; the debug one, 4.
+- **The gate.** All five services are wrapped with the shell's gate; `src/screens/bots/guard.rs` decides on every
+  method. Asks: approving, answering, posting, budget, access, triggers on, resuming, saving or duplicating a bot,
+  deleting, everything on Trade except reading, "no" and stopping, linking and unlinking, letting a device in, sharing
+  keys, running or deleting a project, connecting mail. Never asks: Deny, Cancel, Pause, turning something off, Stop,
+  Stop All Trading. A refused call changes nothing and says nothing (the shell's notice does): the sheet, the typed
+  text and the keys stay. Switches move only when the service has said yes, so a refusal never looks like a change.
+- **How the closed gate is tested.** `Gate` has no test constructor, so the closed half runs against the real gate in
+  a build without debug assertions, where `no_hooks::locked` always says yes:
+  `cargo test -p atlas-win --lib --config 'profile.dev.package.atlas-win.debug-assertions=false'` (79 tests, passed
+  2026-12-22). **CI doesn't run that yet**: the normal run (76 tests) covers the open half, and the shell's own test
+  that every method is decided on. Request 9.
+- **No screenshot hook.** The `ATLAS_SCENE` variable (it could click buttons) is gone from every build; the suite gets
+  its states from `Screen::scenes`. A test fails if one of these screens reads the environment.
 - Pictures: `docs/rewrite/ui-b/electron/` (today's app, taken with `electron/r8.shots.js`) and
-  `docs/rewrite/ui-b/slint/` (the new screens, 26 states, taken with `shots.sh`). The shell's own suite
-  (`atlas --screenshots`) pictures `classic-bots` and `classic-trade` with these screens in place.
+  `docs/rewrite/ui-b/slint/` (the new screens, from `atlas --screenshots` in a developer's build). In a release build
+  the gate is closed until R10's branch is merged, so CI's pictures of states behind an approval (`trade-live`,
+  `trade-connect-projectx`) stop one step earlier.
 - Idle: nothing in screens B animates except the live dots' breath, a 66 ms Timer that runs only while a live dot is
   on the Bots page and `Motion.live && !Motion.reduce` (the window can be seen, motion allowed). Hidden: no timer
   runs, so no frames and no CPU from these screens.
@@ -103,6 +112,7 @@ The Bots page with live dots, this machine, debug build, Skia on the CPU: 22 tic
 - 2026-12-21: chips wrap by rows of a fixed count (Slint layouts don't wrap).
 - 2026-12-22: opening the Trade page answers a question left up from before with "no". The core should also expire
   tickets, since a page that is left never comes back to answer.
+- 2026-12-22: `Workshop::check` and opening a project ask the gate: they run or show a project's own code.
 - 2026-12-21: Bybit's API key is a hidden field too (today's PC app shows it in clear); only the secret was hidden
   before. The ProjectX username stays an ordinary field in look, but is emptied like the keys.
 
@@ -128,22 +138,11 @@ a new page: what Atlas has built for you, whether its checks pass, and buttons t
 3. **Kit.** Please consider taking `bots/kit.slint`'s parts into `../shell/kit.slint` (the sheet especially: every
    screen with a dialog needs one); I'll switch my imports and delete mine.
 4. **Toasts.** The screens call `Shell.toast(text)` (Slint) / `invoke_toast` (Rust); the shell owns showing it.
-5. **UI Automation (R10).** The confirm sheets are now inside Atlas's own window (today they are native dialogs the
-   page can't answer). Atlas's PC control must never click in Atlas's own window, or a bot could answer its own
-   approval. Please make that a rule in the UI Automation layer.
-6. **`Page` squeezes and stretches.** `kit.slint`'s `Page` gives its column the viewport's height, so a long page's
-   rows are squeezed together (they overlap) and a short page's rows are spread out. My `ScrollPage` (in
-   `bots/kit.slint`) is the fix: `height: self.preferred-height; alignment: start;` on the column and
-   `content-height` from it.
-7. **Scenes from screens.** The screenshot suite (`shots.rs`) pictures one state per page. Please let a screen add
-   scenes (e.g. `fn scenes(&self) -> Vec<(&'static str, fn(&AppWindow))>` on `Screen`, default empty) so the suite
-   covers every sheet and sub-page; until then my screens read `ATLAS_SCENE` and `docs/rewrite/ui-b/shots.sh`
-   pictures them.
-8. **Overlay over the whole window.** A screen's sheet dims only the page area (the sidebar and title strip stay
-   lit; today's app dims everything). A shell-level overlay slot would fix it.
-
-9. **CI step.** Please run the release proof above in `atlas-win.yml`, or check that `target/release/atlas` doesn't
-   contain `ATLAS_SCENE`.
+5. **UI Automation (R10).** Covered by the gate, once R10's `platform/gate.rs` is merged.
+6. to 8. Done by R5: `Page` keeps its rows' height, `Screen::scenes`, `Shell.dim`. Used, except that these pages still
+   have their own `ScrollPage` until the kits are merged.
+9. **A closed gate for screens' tests.** Please add a `#[cfg(test)] pub(crate)` constructor to `Gate` that takes the
+   lock, or a CI step with the command above, so CI runs the closed half too.
 10. **HUD approvals.** `services::Bots::approve(job, allow)` answers whatever the job waits on now, the fault R8-R4
     found here. It should take the request's id too.
 

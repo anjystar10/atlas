@@ -29,7 +29,6 @@ use crate::{
     CrewTemplate, CrewTrigger, Shell,
 };
 
-use self::guard::Guarded;
 use self::model::{BotsModel, Effect, Input, Row, plain, trigger_kinds};
 
 /// The screen, for the shell's registry.
@@ -345,9 +344,7 @@ impl Screen for BotsScreen {
     fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<BotsData>();
         // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
-        let m = self
-            .model
-            .get_or_init(|| Rc::new(RefCell::new(BotsModel::new(Guarded::new(self.crew.clone(), &ctx.gate)))));
+        let m = self.model.get_or_init(|| Rc::new(RefCell::new(BotsModel::new(ctx.gate.wrap(self.crew.clone())))));
         let w = Wire { ui: ui.as_weak(), model: m.clone(), latest: self.latest.clone() };
         macro_rules! on {
             ($set:ident, [$($a:ident),*], $step:expr) => {{

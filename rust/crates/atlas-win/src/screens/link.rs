@@ -23,7 +23,6 @@ use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, LinkData, LinkNote, LinkPeer, Shell};
 
 use self::model::{Effect, LinkModel};
-use crate::screens::bots::guard::Guarded;
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -113,9 +112,8 @@ impl Screen for LinkScreen {
     fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<LinkData>();
         // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
-        let model = self
-            .model
-            .get_or_init(|| Rc::new(RefCell::new(LinkModel::new(Guarded::new(self.devices.clone(), &ctx.gate)))));
+        let model =
+            self.model.get_or_init(|| Rc::new(RefCell::new(LinkModel::new(ctx.gate.wrap(self.devices.clone())))));
         let (w, m) = (ui.as_weak(), model.clone());
         d.on_link(move || act(&w, &m, |m, d| m.link(d.get_f_code().as_str())));
         let (w, m) = (ui.as_weak(), model.clone());
