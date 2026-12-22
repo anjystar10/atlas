@@ -5,6 +5,13 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2026-12-22 · A yes names the request it answers (for 0.12.3, R17)
+- **Decision:** every request for your OK has a number and a fingerprint of what was shown; a yes must carry both, from
+  every button, the other device and the chat. **Why:** a late yes could approve the bot's next request, even a payment.
+  **Alternative:** only the time it was asked, which two requests can share, and which doesn't notice changed arguments.
+  **Cost:** both devices must be updated to allow things for each other, and Atlas sometimes asks once more in the chat.
+  Code: `approvalid.js`, `ApprovalId.kt`. Report: `docs/process/R17-REPORT.md`.
+
 ### 2026-12-22 · The AI's hands can't touch Atlas itself (for 0.12.3)
 - **Decision:** the AI's clicks, keys and touches are refused when they'd land on Atlas's own windows, orb, dialogs or
   notification buttons, checked in the lowest layer right before each one; and Atlas's windows take no input while the
