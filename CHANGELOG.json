@@ -7,15 +7,21 @@
    "date": "2026-12-22",
    "released": true,
    "notes": [
+    "**Update Atlas on both your phone and your PC.** Until both have 0.12.3, you can't allow a job on one from the other. You can still say no, and you can always allow it on the device doing the job.",
+    "Your yes now counts only for the exact thing you were shown. Before, a yes that arrived late could approve the bot's next request instead, even a payment.",
     "Atlas can't press its own approvals: its AI can no longer click, type or scroll in Atlas's windows on your PC, or touch its screens, floating orb or notification buttons on your phone. Before, a web page or email that tricked a bot could have used that to approve something for you.",
     "Atlas can't press its own Ctrl+Shift+Space shortcut. You still can.",
     "Press Stop and Atlas stops typing on your PC within about a second.",
     "If Atlas can't tell whose window it's about to click or type in, it stops and says so.",
     "Atlas now tells its AI the truth when a click or some typing on the PC didn't go through.",
-    "Controlling one device from the other works as before."
+    "Controlling one device from the other works as before.",
+    "Approvals now show all of it: the whole command, message or email.",
+    "When you say \"yes\" in the chat, it's for what Atlas just asked you about. If that isn't clear, it asks again by name.",
+    "If something changes between your yes and Atlas doing it, it isn't done."
    ],
    "abilities": [
-    "I can click, type and scroll in your apps, but never in my own windows: only you answer my questions."
+    "I can click, type and scroll in your apps, but never in my own windows: only you answer my questions.",
+    "When I ask for your OK, I show you exactly what I'll do, and your yes counts only for that."
    ]
   },
   {
