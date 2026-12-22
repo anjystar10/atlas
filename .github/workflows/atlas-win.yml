@@ -110,13 +110,20 @@ jobs:
         run: |
           target/release/atlas.exe --screenshots "$RUNNER_TEMP/shots" || { cat "$RUNNER_TEMP/shots/error.txt"; exit 1; }
           cat "$RUNNER_TEMP/shots/index.txt"
-      - name: Numbers (RAM, CPU shown / hidden, first frame), GPU renderer as the laptop would use it
+      - name: Numbers (RAM, CPU shown / hidden, first frame; no graphics chip here, so Atlas draws on the CPU)
         shell: pwsh
         run: |
           crates/atlas-win/ci/measure-windows.ps1 target/release/atlas.exe "$env:RUNNER_TEMP/numbers/hud" --hud
           crates/atlas-win/ci/measure-windows.ps1 target/release/atlas.exe "$env:RUNNER_TEMP/numbers/classic" --classic
           $env:COVER = '1'
           crates/atlas-win/ci/measure-windows.ps1 target/release/atlas.exe "$env:RUNNER_TEMP/numbers/hud-covered" --hud
+          $env:COVER = ''
+          # for information, not a gate: how RAM moves over time on the graphics path, here on Windows' simulated chip
+          $env:SLINT_BACKEND = 'winit-skia-wgpu'
+          $p = Start-Process target/release/atlas.exe -ArgumentList '--ephemeral','--hud','--hide-after','75' -PassThru
+          foreach ($i in 1..10) { Start-Sleep 9; $p.Refresh(); "graphics path, $($i*9) s: $([int]($p.PrivateMemorySize64/1MB)) MB private, $([int]$p.TotalProcessorTime.TotalSeconds) s CPU" }
+          Stop-Process -Id $p.Id -Force
+          $env:SLINT_BACKEND = ''
           python crates/atlas-win/ci/check.py (Get-ChildItem "$env:RUNNER_TEMP/numbers/*/measure.json").FullName | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()

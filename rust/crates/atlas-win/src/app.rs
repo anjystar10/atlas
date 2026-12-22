@@ -475,7 +475,10 @@ impl App {
                     return true;
                 }
                 // a refused line stays in the input, so you can send it again
-                let taken = !crate::hooks::locked() || line.starts_with("/stop");
+                let taken = !crate::hooks::locked() || line.starts_with('/');
+                if line.eq_ignore_ascii_case("/stop") {
+                    crate::hooks::stop_screen_control();
+                }
                 if line == "/clear" {
                     term.set_vec(Vec::new());
                 } else if line.starts_with('/') {
@@ -651,7 +654,8 @@ impl App {
 
     /// Shows the window (unless started `--hidden`) and starts rendering the orb.
     pub fn start(&self) {
-        if !self.options.hidden {
+        // started quietly, but with no tray to find it in, Atlas would run where you can't see or quit it
+        if !self.options.hidden || !crate::tray::available() {
             show_window(&self.ui, &self.vis);
         }
         self.start_orb(false);

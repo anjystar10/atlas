@@ -140,18 +140,27 @@ which wraps every service before the window or a screen gets it:
 |---|---|
 | `Bots::approve(_, true)`, `Bots::answer`, `Chat::send`, `Commands::run`, `Log::remember`, `Link::start_link`, `Projects::add`, `Mail::add` | `Bots::approve(_, false)`, `Chat::stop` / `new_chat`, `/stop`, `Trade::stop_all`, all of `Voice`, everything that only reads |
 
-- **Screens:** `ctx.services` asks by itself. For a service trait of your own, write
-  `if !ctx.gate.open() { return; }` first in every callback that approves, turns something risky on, widens what
-  Atlas may do, or sends words as yours. Never for Stop, Deny or Cancel. Ship a test like the one in `gate.rs`: a
-  closed gate, every such call, nothing gets through.
+- **Screens:** `ctx.services` asks by itself. For **each service trait of your own**, write one `guarded!` block (see
+  its doc comment in `gate.rs`) that marks every method `reads`, `asks`, `narrows` or `stops`, and wrap the service
+  once where you get it: `let desk = ctx.gate.wrap(desk);` (`wrap_rc` for an `Rc`). A method you leave out doesn't
+  compile. `asks if (on) fn set(&self, on: bool)` asks only for the widening half; `=> value` is what a refused
+  call returns. Checks inside callbacks (`ctx.gate.open()`) can stay as a second layer.
+- **What counts as `asks`:** approving, sending words as him, money and its limits, permissions, keys and accounts,
+  linking, turning a bot or a trigger on, resuming, deleting. `narrows`: stopping, denying, pausing, removing a
+  permission, how things look. In doubt: `asks`.
+- **A test reads your source** (`every_method_of_every_service_has_been_decided_on`): every `pub trait` in
+  `src/screens/` needs its block and a `gate.wrap`, or fails. A trait that isn't a service says so on the line above:
+  `// gate: not a service, because …`.
 - **Stop** (`Chat::stop`, `/stop`, Stop All Trading, Esc) also calls `hooks::stop_screen_control()`.
 - **Keys** that may be a bot's are dropped before they reach a text field (`hooks::drop_key`); modifiers and the
   mouse always arrive. The event loop reports its passes (`round_began`, `round_ended`), so the platform knows when
   everything it sent has been read. If that can't be set up, Atlas doesn't start.
 - Tests (`gate.rs`): with the gate closed none of the left column reaches a service and each refusal is told; the
-  right column always works; and a new service method fails the tests until someone puts it in a column.
+  right column always works; and a new service method fails until someone decides on it.
 - What it depends on: `locked()` is only as good as R10's `platform/gate.rs`. Until that branch is merged the shell
-  uses `no_hooks.rs`, which always says "not locked" (and there is no screen control to guard against).
+  uses `no_hooks.rs`. In a developer's build that says "not locked" (there is no screen control to guard against). In
+  a **release** build it always says "locked": such an app shows everything and approves nothing. And `build.rs`
+  refuses to build at all if `platform/screen.rs` is there without `platform/shell_hooks.rs`.
 
 ### Platform hooks: how R10 plugs in
 
@@ -174,9 +183,11 @@ landed; the tray says "Atlas Native" (request 6).
 ## Proof
 
 Pictures, native next to Electron (same states, same sizes; the results wall and the screens' contents are other
-items): `phase-7/native/hud-0-idle.png`, `hud-1-cards.png`, `hud-2-reply.png`, `hud-4-terminal.png` against the files of
-the same names in `phase-7/electron/`; `classic-chat.png` against `classic-atlas.png`; `classic-me.png` against
-`classic-me.png`. The `-frameless` ones show the window as Windows draws it (rendered on Linux).
+items): `phase-7/native/hud-0-idle.jpg`, `hud-1-cards.jpg`, `hud-2-reply.jpg`, `hud-4-terminal.jpg` against the files of
+the same names in `phase-7/electron/`; `classic-chat.jpg` against `classic-atlas.jpg`; `classic-me.jpg` against
+`classic-me.jpg`. (JPEG since 2026-12-22: the first set was cut to 256
+colours, which washed the HUD's gold out to cream; the app's own pixel is `(239, 199, 124)`, Electron's exactly.)
+The `-frameless` ones show the window as Windows draws it (rendered on Linux).
 
 Not yet.
 

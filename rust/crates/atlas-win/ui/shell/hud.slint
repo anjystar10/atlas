@@ -45,7 +45,9 @@ export component HudBtn inherits Rectangle {
             vertical-alignment: center;
             font-family: Theme.mono;
             font-size: 11px;
-            font-weight: alert ? 600 : 400;
+            // the mono face has one weight; a hairline outline makes ALLOW bold, as the browser does
+            stroke: Hud.bg;
+            stroke-width: root.alert ? 0.5px : 0px;
             letter-spacing: 1.3px;
             color: root.alert ? Hud.bg : root.muted ? #FFB3BA : Hud.fg;
         }
@@ -532,6 +534,7 @@ export component HudScreen inherits Rectangle {
                     horizontal-alignment: center;
                     font-family: Theme.serif;
                     font-size: 22px;
+                    line-height-factor: 1.35;
                     color: Hud.fg;
                     wrap: word-wrap;
                     max-width: min(760px, root.width * 0.7);

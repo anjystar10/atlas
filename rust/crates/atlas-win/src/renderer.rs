@@ -53,7 +53,10 @@ mod imp {
         // SAFETY: as above; the enumeration ends at the first index past the last adapter
         (0..).map_while(|i| unsafe { factory.EnumAdapters1(i) }.ok()).any(|a| {
             // SAFETY: as above
-            unsafe { a.GetDesc1() }.is_ok_and(|d| d.Flags & software == 0)
+            unsafe { a.GetDesc1() }.is_ok_and(|d| {
+                // Windows doesn't flag its "Basic Render Driver" when it's the only adapter; 1414:8C is its id
+                d.Flags & software == 0 && (d.VendorId, d.DeviceId) != (0x1414, 0x8C)
+            })
         })
     }
 }

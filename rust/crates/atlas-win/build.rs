@@ -151,6 +151,11 @@ fn main() {
     // ---- hooks.rs: the platform's side of the shell's hooks, or the ones that do nothing
     println!("cargo:rerun-if-changed=src/platform");
     let has_hooks = manifest.join("src/platform/shell_hooks.rs").is_file();
+    // never screen control without the gate that keeps it off Atlas's own approvals (src/gate.rs)
+    assert!(
+        has_hooks || !manifest.join("src/platform/screen.rs").is_file(),
+        "src/platform/screen.rs needs src/platform/shell_hooks.rs: without it nothing locks Atlas's own approvals"
+    );
     let hooks = if has_hooks { "crate::platform::shell_hooks" } else { "crate::no_hooks" };
     let _ = std::fs::write(out.join("hooks.rs"), format!("pub use {hooks}::*;\n"));
 

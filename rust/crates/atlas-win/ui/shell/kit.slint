@@ -28,7 +28,7 @@ export component Page inherits Flickable {
 export component PageHead inherits VerticalLayout {
     in property <string> title;
     in property <string> sub;
-    padding-top: 40px;
+    padding-top: 8px;
     spacing: 6px;
     Title { text: root.title; }
     if root.sub != "": Sub { text: root.sub; }
@@ -67,6 +67,7 @@ export component SettingRow inherits HorizontalLayout {
             font-size: Theme.t-label;
             color: Theme.muted;
             wrap: word-wrap;
+            line-height-factor: 1.15;
         }
     }
     Switch {
@@ -143,6 +144,7 @@ component SwatchTile inherits Rectangle {
             font-weight: on ? 600 : 400;
             color: s.fg;
             wrap: word-wrap;
+            line-height-factor: 1.15;
         }
     }
     TouchArea {
@@ -242,6 +244,7 @@ export component SystemCard inherits Glass {
                     font-size: Theme.t-label;
                     color: Theme.muted;
                     wrap: word-wrap;
+            line-height-factor: 1.15;
                 }
             }
         }
@@ -267,6 +270,7 @@ export component AboutAtlas inherits Glass {
             font-size: Theme.t-body;
             color: Theme.muted;
             wrap: word-wrap;
+            line-height-factor: 1.15;
         }
         HorizontalLayout {
             alignment: start;
