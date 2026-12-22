@@ -258,7 +258,8 @@ findings. P2-R12 is still open.
 `311cc8c`: a save now decides "changed" by a record's exact text, so 1 and 1.0 differ and a re-import can't be refused
 for good over them; the row count replaces rebuilding the document. Read, no problem found. Rust core is green on
 `66882fe` (50925449145). **Compile check is red there** (50925449229): `RustSyncTest.kt:12` can't resolve
-`com.sun.net.httpserver` (not on Android's unit-test compile path). It must be green before `DONE`.
+`com.sun.net.httpserver` (not on Android's unit-test compile path). It must be green before `DONE`. **Fixed in `ff8d1b9`** (both runs green).
+`ff8d1b9` also builds the phone's library for size; the profile inherits release, so `panic = "unwind"` stays.
 
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
 
@@ -845,6 +846,27 @@ before measuring anything. Windows gave the first real numbers (GPU-less CI mach
 Pass 5 (`0cf5115`, `9c44fd4`): run 50925687214 is red. Windows fails clippy (`covered.rs:126`, `Option<Option<HWND>>`),
 so the new measurements never ran; Linux renders all its screenshots and then the numbers step exits 1 right after the
 tray warning, with no figures printed.
+
+Pass 6 (`34ce240`): the clippy error and the Linux numbers script are fixed; its CI hadn't finished at this pass. First
+look at the native screenshots beside the Electron ones (`hud-1-cards`, classic home, Me): layout, glass, glow, type and
+orb match, and the HUD core keeps its depth. It isn't flatter. The pages themselves are placeholders until R7 and R8.
+Stills can't show the orb's motion (cross-faded frames against a live shader); that needs a look on the laptop. Two lows.
+
+### P7-R3 (low): the HUD's "needs you" gold is washed out to cream
+
+- Measured on the committed `hud-1-cards.png` pair: the needs-you card's title, bar and Allow button are
+  `(239, 199, 124)` in Electron and `(234, 220, 189)` native. It's the one colour that says "waiting for you", and it now
+  sits close to the ordinary off-white text.
+- Fix: use the Electron value for the HUD's attention colour.
+- Status: open.
+
+### P7-R4 (low): started with `--hidden` on a desktop without a tray, Atlas runs with no way to see it
+
+- Commit `34ce240`, `app.rs:632`: `--hidden` skips `show_window` without asking `tray::available()`; the close button
+  does ask (`:591`). "Start With Linux" writes `--hidden`, and GNOME shows no tray icons without an extension, so
+  after log-in Atlas would run unseen until something else brings it forward. From the code, not run on GNOME.
+- Fix: when `hidden` and no tray is available, show the window (or start it minimised).
+- Status: open.
 
 ### P7-R2 (medium): the HUD takes 242 MB, and 89 MB more once hidden; a missing first frame passes the gate
 
