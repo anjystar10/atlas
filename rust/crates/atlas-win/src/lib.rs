@@ -15,6 +15,7 @@
 //!   tracks whether the window can be seen (so nothing animates while it can't);
 //! - [`orb`]: the orb's shader, ported to Rust, rendering the frames the UI cross-fades;
 //! - [`covered`]: whether another window hides ours (Windows), so a covered Atlas stops drawing;
+//! - [`gate`]: the lock that keeps Atlas's own screen control from approving things;
 //! - [`hudpaths`]: the HUD core's tick ring as path strings;
 //! - [`theme`], [`prefs`]: the colour themes (from `tools/themes.json`) and this window's own choices;
 //! - [`platform`]: the global hotkey and start-with-the-system (Windows and Linux);
@@ -40,6 +41,7 @@ pub use ui::*;
 
 pub mod app;
 pub mod covered;
+pub mod gate;
 pub mod hudpaths;
 pub mod mock;
 pub mod no_hooks;

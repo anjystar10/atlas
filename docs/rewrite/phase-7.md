@@ -32,7 +32,8 @@ branch and a folder). Brief: `docs/process/REWRITE-SWARM.md` section p7; ARCHITE
   with mocks (`src/mock.rs`) that say plainly they're stand-ins. Events come back through a `Hub` and are applied on
   the UI thread; nothing in the window waits on a service.
 - **When things move** (`src/app.rs`): `Motion.live` is true only while the window is shown and not covered (winit's
-  `Occluded` on X11, `src/covered.rs` on Windows, frames that stop coming on Wayland); the frame timer also stops while
+  `src/covered.rs` on Windows; frames that stop coming on Wayland, not tested on a real compositor yet; X11 can't
+  report a covered window, so there it keeps animating until minimised or hidden); the frame timer also stops while
   minimised or when no orb is on screen, and the one-second timer with it. Hidden or covered, nothing is scheduled.
 - **Renderer** (`src/renderer.rs`): Direct3D on a real graphics chip; Skia's CPU renderer when Windows only has its
   simulated one (WARP).
@@ -117,7 +118,9 @@ runs a `Timer` with `running: Motion.live && …`, so a hidden window costs no C
 a hotkey or a thread.
 
 **What R7 and R8 asked for** (`ui-a.md`, `ui-b.md`), answered 2026-12-22. In the shell now: `Shell.toast` is drawn,
-and `Event::Trade`, `Projects`, `Mail` and `Settings` exist. `Services` has `trade`, `projects` and `mail` with small
+`Event::Trade`, `Projects`, `Mail` and `Settings` exist, `Page` keeps
+its rows at their own height, `Shell.dim` dims the sidebar and title strip while your sheet is open, and
+`Screen::scenes()` adds your states to the screenshot suite. `Services` has `trade`, `projects` and `mail` with small
 display traits and stand-ins; where your screen needs more, keep your screen-local trait and stand-in: the owner of
 the real crate adopts it in wave 2, so it is written once. The same goes for `LogBook`, `MeSettings`, message ids
 and attachments. Your kit parts stay in your folders until both branches are merged; then the shared sheet moves to
@@ -127,10 +130,33 @@ and attachments. Your kit parts stay in your folders until both branches are mer
 type (a line starting with `/` goes to `Commands::run`, anything else to `Chat::send`) and keeps `Term.lines`. The
 terminal screen (`TerminalContent`) only draws the lines.
 
+### The gate: only your own hand approves
+
+Atlas can move the mouse and type. So that a bot can never press Atlas's own ALLOW or type "yes" into its chat, the
+shell asks the platform (`hooks::locked()`) whether a press may be a bot's. It asks in **one place**, `src/gate.rs`,
+which wraps every service before the window or a screen gets it:
+
+| Asks first (refused while locked, with a notice) | Never asks |
+|---|---|
+| `Bots::approve(_, true)`, `Bots::answer`, `Chat::send`, `Commands::run`, `Log::remember`, `Link::start_link`, `Projects::add`, `Mail::add` | `Bots::approve(_, false)`, `Chat::stop` / `new_chat`, `/stop`, `Trade::stop_all`, all of `Voice`, everything that only reads |
+
+- **Screens:** `ctx.services` asks by itself. For a service trait of your own, write
+  `if !ctx.gate.open() { return; }` first in every callback that approves, turns something risky on, widens what
+  Atlas may do, or sends words as yours. Never for Stop, Deny or Cancel. Ship a test like the one in `gate.rs`: a
+  closed gate, every such call, nothing gets through.
+- **Stop** (`Chat::stop`, `/stop`, Stop All Trading, Esc) also calls `hooks::stop_screen_control()`.
+- **Keys** that may be a bot's are dropped before they reach a text field (`hooks::drop_key`); modifiers and the
+  mouse always arrive. The event loop reports its passes (`round_began`, `round_ended`), so the platform knows when
+  everything it sent has been read. If that can't be set up, Atlas doesn't start.
+- Tests (`gate.rs`): with the gate closed none of the left column reaches a service and each refusal is told; the
+  right column always works; and a new service method fails the tests until someone puts it in a column.
+- What it depends on: `locked()` is only as good as R10's `platform/gate.rs`. Until that branch is merged the shell
+  uses `no_hooks.rs`, which always says "not locked" (and there is no screen control to guard against).
+
 ### Platform hooks: how R10 plugs in
 
 Same idea as the screens. If `src/platform/shell_hooks.rs` exists, `build.rs` makes it `crate::hooks`; otherwise the
-shell uses `src/no_hooks.rs`, whose functions do nothing. That file is the contract: export the same six functions.
+shell uses `src/no_hooks.rs`, whose functions do nothing. That file is the contract: export the same functions.
 
 | Function | When the shell calls it | R10's request |
 |---|---|---|
@@ -140,9 +166,10 @@ shell uses `src/no_hooks.rs`, whose functions do nothing. That file is the contr
 | `notify(title, body, tag) -> bool` | for services that want a system notification (none in this wave) | 3 |
 | `capabilities() -> Vec<(name, works, note)>` | the "This PC" card | 4 |
 | `version() -> String` | About | 7 |
+| `locked`, `drop_key(escape)`, `stop_screen_control`, `round_began`, `round_ended` | the gate, above | 0 |
 
 Not done: the updater's UI (request 5) needs `Me → About` controls and is best built once `platform/update.rs` has
-landed; the tray tooltip (request 6) stays "Atlas" until the two apps are actually installed side by side.
+landed; the tray says "Atlas Native" (request 6).
 
 ## Proof
 

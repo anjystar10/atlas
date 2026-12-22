@@ -46,3 +46,25 @@ pub fn capabilities() -> Vec<(String, bool, String)> {
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
+
+/// May the press or key that just arrived be a bot's, not yours? `crate::gate` asks before everything that approves
+/// or widens. Without the platform's screen control nothing in Atlas makes input, so: no.
+#[must_use]
+pub fn locked() -> bool {
+    false
+}
+
+/// Must the key now arriving at the window be dropped? (`escape`: it is Esc, which stops things.)
+#[must_use]
+pub fn drop_key(_escape: bool) -> bool {
+    false
+}
+
+/// Stop: ends whatever screen control is doing.
+pub fn stop_screen_control() {}
+
+/// The event loop starts reading events (winit's `new_events`).
+pub fn round_began() {}
+
+/// The event loop has read and handled them (winit's `about_to_wait`).
+pub fn round_ended() {}

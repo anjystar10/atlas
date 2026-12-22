@@ -1,6 +1,6 @@
 //! # Is the window fully covered? (so a covered Atlas stops drawing)
 //!
-//! winit reports "occluded" on X11 (where the X server does) and not on Windows or Wayland, so:
+//! winit has no word for it on Windows or Wayland, so:
 //!
 //! - **Windows** (this file): the window counts as covered when it is *cloaked* (it's on another virtual desktop) or
 //!   when the window in front, from another app, contains it entirely (a maximised browser, a full-screen video).
@@ -9,6 +9,10 @@
 //!   loop: no thread, no polling. While covered, one more hook watches the covering window's thread, because that
 //!   window can shrink without any of those events.
 //! - **Wayland**: compositors stop asking a hidden window for frames; `app.rs` notices that frames stopped.
+//!
+//! - **X11 can't say.** Atlas's window has an alpha channel, and the X server draws such windows off-screen first
+//!   (compositing), so it reports them as visible even under another window (tested: no event). There, a covered
+//!   Atlas keeps animating; a minimised or hidden one stops.
 //!
 //! Known limit: two or more windows that only together cover Atlas aren't recognised; it keeps animating then.
 

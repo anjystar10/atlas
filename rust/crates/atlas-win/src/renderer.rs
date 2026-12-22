@@ -6,14 +6,38 @@
 //! that, so without a real chip Atlas picks it. The Electron app makes the same check for its orb
 //! (`desktop/renderer/orb.js`, `Orb.software`). `SLINT_BACKEND` still overrides the choice.
 
-/// Chooses the renderer. Call once, before the first window.
-pub fn choose() {
-    #[cfg(windows)]
-    if std::env::var_os("SLINT_BACKEND").is_none() && !imp::has_graphics_chip() {
-        // if this fails, Slint makes its own default choice, which still draws
-        let _ =
-            slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia-software".into()).select();
+use slint::winit_030::winit::event::StartCause;
+use slint::winit_030::winit::event_loop::ActiveEventLoop;
+use slint::winit_030::{CustomApplicationHandler, EventResult};
+
+/// Tells the platform where each pass of the event loop begins and ends. The gate needs it to know that input sent
+/// before a pass has been read by its end (`crate::hooks::locked`).
+struct Passes;
+
+impl CustomApplicationHandler for Passes {
+    fn new_events(&mut self, _: &ActiveEventLoop, _: StartCause) -> EventResult {
+        crate::hooks::round_began();
+        EventResult::Propagate
     }
+
+    fn about_to_wait(&mut self, _: &ActiveEventLoop) -> EventResult {
+        crate::hooks::round_ended();
+        EventResult::Propagate
+    }
+}
+
+/// Sets up the window system and chooses the renderer. Call once, before the first window; without it the gate
+/// can't tell when input has been read, so don't start the app if it fails.
+pub fn choose() -> Result<(), slint::PlatformError> {
+    // names not set here come from `SLINT_BACKEND`, if it's set
+    let selector = slint::BackendSelector::new().with_winit_custom_application_handler(Passes);
+    #[cfg(windows)]
+    let selector = if std::env::var_os("SLINT_BACKEND").is_none() && !imp::has_graphics_chip() {
+        selector.backend_name("winit".into()).renderer_name("skia-software".into())
+    } else {
+        selector
+    };
+    selector.select()
 }
 
 #[cfg(windows)]
