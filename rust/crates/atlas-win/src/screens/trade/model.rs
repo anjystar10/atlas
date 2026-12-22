@@ -524,6 +524,7 @@ impl TradeModel {
                 self.open(Sheet::None, None);
                 Effect { toast: Some(t), clear_secrets: true, ..Effect::default() }
             }
+            Outcome::Locked => Effect::default(),
             Outcome::Refused(t) => {
                 if self.sheet == Sheet::Confirm {
                     // "no" to a question: back to the sheet it came from (if any), saying what happened
@@ -816,6 +817,32 @@ mod tests {
         assert_eq!(fx.toast.as_deref(), Some("LIVE trades ask every time again"));
         m.preapprove("acct-topstep");
         assert_eq!(m.view().secondary, "Cancel");
+    }
+
+    #[test]
+    fn while_locked_nothing_is_saved_or_confirmed_but_no_and_stop_work() {
+        let (d, mut m) = model();
+        let f = m.connect().fill.unwrap_or_default();
+        let typed = Fields { key: Hidden("k".into()), secret: Hidden("s".into()), ..f };
+        d.set_locked(true);
+        assert_eq!(yes(&mut m, &typed), Effect::default(), "quiet, and what you typed stays");
+        assert_eq!(m.view().sheet, Sheet::Account);
+        assert_eq!(m.view().accounts.len(), 2);
+        // a question already up isn't answered, and is still there for you
+        d.set_locked(false);
+        let live = m.edit("acct-demo").fill.unwrap_or_default();
+        yes(&mut m, &Fields { mode: "live".into(), ..live });
+        d.set_locked(true);
+        assert_eq!(yes(&mut m, &Fields::default()), Effect::default());
+        assert_eq!(m.view().sheet, Sheet::Confirm);
+        m.no();
+        assert_eq!(m.view().status, "Kept as paper.");
+        m.dismiss();
+        m.ask_stop();
+        yes(&mut m, &Fields::default());
+        assert!(m.view().killed, "Stop All Trading always works");
+        assert_eq!(m.resume(), Effect::default());
+        assert!(m.view().killed);
     }
 
     #[test]

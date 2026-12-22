@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use super::devices::{Devices, LinkCode, LinkState};
+use super::devices::{Devices, LinkCode, LinkState, Refusal};
 
 /// Which sheet is over the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -172,6 +172,14 @@ pub fn lines(s: &LinkState) -> Vec<Note> {
     out
 }
 
+/// What the page does with a refusal: says why, or, when Atlas's own screen control has the window locked, nothing.
+fn refused(r: Refusal) -> Effect {
+    match r {
+        Refusal::Locked => Effect::default(),
+        Refusal::Why(t) => Effect { toast: Some(t), ..Effect::default() },
+    }
+}
+
 /// The Link screen's state and logic.
 pub struct LinkModel {
     devices: Arc<dyn Devices>,
@@ -189,14 +197,16 @@ impl LinkModel {
     pub fn link(&mut self, code: &str) -> Effect {
         match self.devices.link(&LinkCode(code.trim().to_string())) {
             Ok(()) => Effect { toast: Some("Linked. Syncing…".into()), clear_code: true, ..Effect::default() },
-            Err(e) => Effect { toast: Some(e), ..Effect::default() },
+            Err(r) => refused(r),
         }
     }
 
     /// "Start a New Link Here Instead".
     pub fn new_link(&mut self) -> Effect {
-        self.devices.new_link();
-        Effect { clear_code: true, ..Effect::default() }
+        match self.devices.new_link() {
+            Ok(()) => Effect { clear_code: true, ..Effect::default() },
+            Err(r) => refused(r),
+        }
     }
 
     /// "Sync Now".
@@ -240,14 +250,17 @@ impl LinkModel {
 
     /// Share My AI Keys.
     pub fn share_keys(&mut self, on: bool) -> Effect {
-        self.devices.set_share_keys(on);
-        Effect::default()
+        self.devices.set_share_keys(on).map_or_else(refused, |()| Effect::default())
     }
 
     /// "Let … Control This PC".
     pub fn allow(&mut self, device: &str, on: bool) -> Effect {
-        self.devices.allow_control(device, on);
-        Effect { toast: Some(if on { "Allowed" } else { "Not allowed any more" }.into()), ..Effect::default() }
+        match self.devices.allow_control(device, on) {
+            Ok(()) => {
+                Effect { toast: Some(if on { "Allowed" } else { "Not allowed any more" }.into()), ..Effect::default() }
+            }
+            Err(r) => refused(r),
+        }
     }
 
     /// "Control Phone" (only an online phone's button does anything).
@@ -258,7 +271,7 @@ impl LinkModel {
         }
         match self.devices.control_phone(device) {
             Ok(()) => Effect::default(),
-            Err(e) => Effect { toast: Some(e), ..Effect::default() },
+            Err(r) => refused(r),
         }
     }
 
@@ -377,6 +390,26 @@ mod tests {
         assert!(fx.clear_code);
         assert_eq!(m.view().code.0, "ATLS-AAAA-BBBB-CCCC-DDDD-EEEE");
         assert!(d.calls().iter().all(|c| !c.contains("AAAA") && !c.contains("aaaa")));
+    }
+
+    #[test]
+    fn while_locked_no_device_is_let_in_but_turning_off_works() {
+        let d = Arc::new(MockDevices::linked());
+        let mut m = LinkModel::new(d.clone());
+        d.set_locked(true);
+        assert_eq!(m.allow("phone-1", true), Effect::default(), "quiet");
+        assert!(!m.view().peers[0].may_control, "the switch shows what is true");
+        assert_eq!(m.new_link(), Effect::default());
+        assert!(d.calls().is_empty(), "{:?}", d.calls());
+        m.share_keys(false);
+        assert!(!m.view().share_keys, "off always works");
+        m.share_keys(true);
+        assert!(!m.view().share_keys);
+        d.set_locked(false);
+        m.allow("phone-1", true);
+        d.set_locked(true);
+        m.allow("phone-1", false);
+        assert!(!m.view().peers[0].may_control, "taking control back always works");
     }
 
     #[test]

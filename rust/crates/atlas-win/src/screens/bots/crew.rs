@@ -383,8 +383,27 @@ pub struct TriggerDraft {
     pub goal: String,
 }
 
+/// Why a call that gives something away didn't happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Atlas's own screen control is at work, so nothing in this window counts as your click right now (the shell's
+    /// lock). The screen says nothing and changes nothing: what you had typed and the open sheet stay as they were.
+    Locked,
+    /// Refused, and why, in words.
+    Why(String),
+}
+
+impl From<&str> for Refusal {
+    fn from(s: &str) -> Self {
+        Self::Why(s.into())
+    }
+}
+
 /// The bots runtime, as the Bots page sees it (wave 2: `atlas-agents`). Every method returns at once; what a bot
 /// does about it arrives later as `Event::Jobs`.
+///
+/// Every call that returns [`Refusal`] gives a bot something (an OK, an answer, budget, access, a way to start), so
+/// it can be refused as `Locked`. Stopping, pausing, denying and deleting never are: they return nothing to refuse.
 pub trait Crew: Send + Sync {
     /// Your team, Atlas first, then by last activity.
     fn roster(&self) -> Vec<Entry>;
@@ -401,10 +420,10 @@ pub trait Crew: Send + Sync {
     /// Stop what a mission is doing now (what's done stays done).
     fn stop(&self, mission: &str);
     /// Your answer to an approval: allow or deny, and how wide ("today", "bot", "plan"; empty: once).
-    /// `approval` is the request the card showed; if the mission has moved on to another, nothing happens.
-    fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str);
+    /// `approval` is the request the card showed; if the mission has moved on to another, nothing happens. Only an OK can be `Locked`; a denial always goes through.
+    fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str) -> Result<(), Refusal>;
     /// Your answer to a bot's question.
-    fn answer(&self, mission: &str, text: &str);
+    fn answer(&self, mission: &str, text: &str) -> Result<(), Refusal>;
     /// Atlas sums up a group chat.
     fn sum_up(&self, thread: &str);
     /// Start a group chat. `Err` says what's missing.
@@ -416,23 +435,23 @@ pub trait Crew: Send + Sync {
     /// A bot's Details.
     fn details(&self, bot: &str) -> Option<Details>;
     /// Turn a trigger on or off.
-    fn toggle_trigger(&self, bot: &str, trigger: &str);
+    fn toggle_trigger(&self, bot: &str, trigger: &str) -> Result<(), Refusal>;
     /// Remove a trigger.
     fn remove_trigger(&self, bot: &str, trigger: &str);
     /// Add a trigger. `Ok` is its summary; `Err` says what's wrong ("I couldn't read that schedule").
-    fn add_trigger(&self, bot: &str, t: &TriggerDraft) -> Result<String, String>;
+    fn add_trigger(&self, bot: &str, t: &TriggerDraft) -> Result<String, Refusal>;
     /// Another half day's budget, for today only. Returns what was given, in words.
-    fn give_more(&self, bot: &str) -> String;
+    fn give_more(&self, bot: &str) -> Result<String, Refusal>;
     /// A budget preset.
-    fn set_budget(&self, bot: &str, preset: &str);
+    fn set_budget(&self, bot: &str, preset: &str) -> Result<(), Refusal>;
     /// What a bot may do with one kind of tool.
-    fn set_access(&self, bot: &str, cap: &str, level: &str);
+    fn set_access(&self, bot: &str, cap: &str, level: &str) -> Result<(), Refusal>;
     /// Where it works.
     fn set_home(&self, bot: &str, home: &str);
     /// Pause (its triggers won't start it) or resume.
     fn set_paused(&self, bot: &str, paused: bool);
     /// A copy with the same job and routines, fresh memory. Its id.
-    fn duplicate(&self, bot: &str) -> Option<String>;
+    fn duplicate(&self, bot: &str) -> Result<String, Refusal>;
     /// Delete a bot (its memory, triggers and work log go too).
     fn delete_bot(&self, bot: &str);
     /// The ready-made bots.
@@ -442,15 +461,15 @@ pub trait Crew: Send + Sync {
     /// The budget presets and where-it-works choices, with `budget` and `home` chosen.
     fn choices(&self, budget: &str, home: &str) -> (Vec<Choice>, Vec<Choice>);
     /// Create a bot, or save Edit Job. `Ok`: its id; `Err` in words ("Give it a name.").
-    fn save_bot(&self, editing: &str, d: &Draft) -> Result<String, String>;
+    fn save_bot(&self, editing: &str, d: &Draft) -> Result<String, Refusal>;
     /// A mission's work page.
     fn mission(&self, id: &str) -> Option<Mission>;
     /// Pause a mission.
     fn pause(&self, mission: &str);
     /// Resume a paused mission.
-    fn resume(&self, mission: &str);
+    fn resume(&self, mission: &str) -> Result<(), Refusal>;
     /// Carry on after Atlas was closed mid-step.
-    fn carry_on(&self, mission: &str);
+    fn carry_on(&self, mission: &str) -> Result<(), Refusal>;
     /// Remove a finished mission from the list.
     fn remove(&self, mission: &str);
 }

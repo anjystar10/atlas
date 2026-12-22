@@ -4,12 +4,14 @@
 //! no server: linking accepts any code shaped like ATLS-XXXX-XXXX-XXXX-XXXX-XXXX.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::devices::{Devices, LinkCode, LinkState, Other, Peer};
+use super::devices::{Devices, LinkCode, LinkState, Other, Peer, Refusal};
 
 /// The stand-in.
 #[derive(Default)]
 pub struct MockDevices {
+    locked: AtomicBool,
     s: Mutex<(LinkState, Vec<String>)>,
 }
 
@@ -53,13 +55,25 @@ impl MockDevices {
     /// Linked to an online phone.
     #[must_use]
     pub fn linked() -> Self {
-        Self { s: Mutex::new((linked_state(), vec![])) }
+        Self { s: Mutex::new((linked_state(), vec![])), ..Self::default() }
     }
 
     /// Not linked.
     #[must_use]
     pub fn unlinked() -> Self {
-        Self { s: Mutex::new((LinkState { pc_name: "Laptop".into(), ..LinkState::default() }, vec![])) }
+        Self {
+            s: Mutex::new((LinkState { pc_name: "Laptop".into(), ..LinkState::default() }, vec![])),
+            ..Self::default()
+        }
+    }
+
+    /// The shell's lock, for tests: while it's on, nothing here counts as your click.
+    pub fn set_locked(&self, on: bool) {
+        self.locked.store(on, Ordering::SeqCst);
+    }
+
+    fn yours(&self) -> Result<(), Refusal> {
+        if self.locked.load(Ordering::SeqCst) { Err(Refusal::Locked) } else { Ok(()) }
     }
 
     /// What the screen asked for, in words (never the code).
@@ -68,8 +82,8 @@ impl MockDevices {
         self.s.lock().map(|s| s.1.clone()).unwrap_or_default()
     }
 
-    fn attempt(&self, f: impl FnOnce(&mut LinkState, &mut Vec<String>) -> Result<(), String>) -> Result<(), String> {
-        let mut g = self.s.lock().map_err(|_| "Something went wrong.".to_string())?;
+    fn attempt(&self, f: impl FnOnce(&mut LinkState, &mut Vec<String>) -> Result<(), Refusal>) -> Result<(), Refusal> {
+        let mut g = self.s.lock().map_err(|_| Refusal::from("Something went wrong."))?;
         let (st, calls) = &mut *g;
         f(st, calls)
     }
@@ -90,7 +104,8 @@ impl Devices for MockDevices {
         self.with(|s, _| s.clone())
     }
 
-    fn link(&self, code: &LinkCode) -> Result<(), String> {
+    fn link(&self, code: &LinkCode) -> Result<(), Refusal> {
+        self.yours()?;
         self.attempt(|s, calls| {
             calls.push("link".into());
             if !code_shaped(&code.0) {
@@ -112,7 +127,8 @@ impl Devices for MockDevices {
         })
     }
 
-    fn new_link(&self) {
+    fn new_link(&self) -> Result<(), Refusal> {
+        self.yours()?;
         self.with(|s, calls| {
             calls.push("new_link".into());
             let name = s.pc_name.clone();
@@ -127,6 +143,7 @@ impl Devices for MockDevices {
                 ..linked_state()
             };
         });
+        Ok(())
     }
 
     fn sync_now(&self) -> String {
@@ -145,23 +162,32 @@ impl Devices for MockDevices {
         });
     }
 
-    fn set_share_keys(&self, on: bool) {
+    fn set_share_keys(&self, on: bool) -> Result<(), Refusal> {
+        if on {
+            self.yours()?;
+        }
         self.with(|s, calls| {
             calls.push(format!("share_keys {on}"));
             s.share_keys = on;
         });
+        Ok(())
     }
 
-    fn allow_control(&self, device: &str, on: bool) {
+    fn allow_control(&self, device: &str, on: bool) -> Result<(), Refusal> {
+        if on {
+            self.yours()?;
+        }
         self.with(|s, calls| {
             calls.push(format!("allow_control {device} {on}"));
             for p in s.peers.iter_mut().filter(|p| p.id == device) {
                 p.may_control = on;
             }
         });
+        Ok(())
     }
 
-    fn control_phone(&self, device: &str) -> Result<(), String> {
+    fn control_phone(&self, device: &str) -> Result<(), Refusal> {
+        self.yours()?;
         self.attempt(|s, calls| {
             calls.push(format!("control_phone {device}"));
             match s.peers.iter().find(|p| p.id == device) {

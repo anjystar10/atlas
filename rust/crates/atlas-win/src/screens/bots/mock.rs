@@ -6,10 +6,11 @@
 //! gets a wider OK) are stand-ins for `atlas-agents`'.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::crew::{
     Access, Approval, Bot, Busy, Choice, Crew, Details, Draft, Entry, Group, Kind, Message, Mission, MissionRow,
-    Preview, Status, Template, Thread, Trigger, TriggerDraft, Usage,
+    Preview, Refusal, Status, Template, Thread, Trigger, TriggerDraft, Usage,
 };
 
 const CAPS: [(&str, &str); 12] = [
@@ -80,6 +81,7 @@ struct State {
 /// The stand-in.
 #[derive(Default)]
 pub struct MockCrew {
+    locked: AtomicBool,
     s: Mutex<State>,
 }
 
@@ -319,6 +321,15 @@ impl MockCrew {
         m
     }
 
+    /// The shell's lock, for tests: while it's on, nothing here counts as your click.
+    pub fn set_locked(&self, on: bool) {
+        self.locked.store(on, Ordering::SeqCst);
+    }
+
+    fn yours(&self) -> Result<(), Refusal> {
+        if self.locked.load(Ordering::SeqCst) { Err(Refusal::Locked) } else { Ok(()) }
+    }
+
     /// What the page asked for, in words.
     #[must_use]
     pub fn calls(&self) -> Vec<String> {
@@ -475,7 +486,10 @@ impl Crew for MockCrew {
         });
     }
 
-    fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str) {
+    fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str) -> Result<(), Refusal> {
+        if allow {
+            self.yours()?;
+        }
         self.with(|s| {
             let current = s.missions.iter().find(|m| m.id == mission).and_then(|m| m.approval.as_ref());
             if !current.is_some_and(|(_, a)| a.open && a.id == approval) {
@@ -494,9 +508,11 @@ impl Crew for MockCrew {
                 m.tone = "accent".into();
             }
         });
+        Ok(())
     }
 
-    fn answer(&self, mission: &str, text: &str) {
+    fn answer(&self, mission: &str, text: &str) -> Result<(), Refusal> {
+        self.yours()?;
         self.with(|s| {
             s.calls.push(format!("answer {mission}"));
             let bot = s.missions.iter().find(|m| m.id == mission).map(|m| m.bot.clone()).unwrap_or_default();
@@ -511,6 +527,7 @@ impl Crew for MockCrew {
                 t.messages.push(Message { you: true, text: text.into(), ago: "now".into(), ..Message::default() });
             }
         });
+        Ok(())
     }
 
     fn sum_up(&self, thread: &str) {
@@ -614,7 +631,11 @@ impl Crew for MockCrew {
         })
     }
 
-    fn toggle_trigger(&self, bot: &str, trigger: &str) {
+    fn toggle_trigger(&self, bot: &str, trigger: &str) -> Result<(), Refusal> {
+        // turning one off always works
+        if self.with(|s| s.bot(bot).is_some_and(|b| b.triggers.iter().any(|t| t.id == trigger && !t.enabled))) {
+            self.yours()?;
+        }
         self.with(|s| {
             if let Some(b) = s.bot_mut(bot).filter(|b| !b.bot.built_in) {
                 for t in b.triggers.iter_mut().filter(|t| t.id == trigger) {
@@ -622,6 +643,7 @@ impl Crew for MockCrew {
                 }
             }
         });
+        Ok(())
     }
 
     fn remove_trigger(&self, bot: &str, trigger: &str) {
@@ -632,7 +654,8 @@ impl Crew for MockCrew {
         });
     }
 
-    fn add_trigger(&self, bot: &str, t: &TriggerDraft) -> Result<String, String> {
+    fn add_trigger(&self, bot: &str, t: &TriggerDraft) -> Result<String, Refusal> {
+        self.yours()?;
         let first = t.fields.first().map(|f| f.trim().to_string()).unwrap_or_default();
         let summary = match t.kind.as_str() {
             "schedule" if !first.to_lowercase().starts_with("every") => {
@@ -670,24 +693,28 @@ impl Crew for MockCrew {
         Ok(summary)
     }
 
-    fn give_more(&self, bot: &str) -> String {
+    fn give_more(&self, bot: &str) -> Result<String, Refusal> {
+        self.yours()?;
         self.with(|s| {
             if let Some(b) = s.bot_mut(bot) {
                 b.extra_today = true;
             }
         });
-        "Another 150 AI calls and 60 minutes, for today only.".into()
+        Ok("Another 150 AI calls and 60 minutes, for today only.".into())
     }
 
-    fn set_budget(&self, bot: &str, preset: &str) {
+    fn set_budget(&self, bot: &str, preset: &str) -> Result<(), Refusal> {
+        self.yours()?;
         self.with(|s| {
             if let Some(b) = s.bot_mut(bot).filter(|b| !b.bot.built_in) {
                 b.budget = preset.into();
             }
         });
+        Ok(())
     }
 
-    fn set_access(&self, bot: &str, cap: &str, level: &str) {
+    fn set_access(&self, bot: &str, cap: &str, level: &str) -> Result<(), Refusal> {
+        self.yours()?;
         self.with(|s| {
             if let Some(b) = s.bot_mut(bot).filter(|b| !b.bot.built_in) {
                 for a in b.access.iter_mut().filter(|a| a.cap == cap) {
@@ -695,6 +722,7 @@ impl Crew for MockCrew {
                 }
             }
         });
+        Ok(())
     }
 
     fn set_home(&self, bot: &str, home: &str) {
@@ -714,7 +742,8 @@ impl Crew for MockCrew {
         });
     }
 
-    fn duplicate(&self, bot: &str) -> Option<String> {
+    fn duplicate(&self, bot: &str) -> Result<String, Refusal> {
+        self.yours()?;
         self.with(|s| {
             let mut copy = s.bot(bot).filter(|b| !b.bot.built_in)?.clone();
             s.next += 1;
@@ -733,6 +762,7 @@ impl Crew for MockCrew {
             s.bots.push(copy);
             Some(id)
         })
+        .ok_or(Refusal::from("That bot can't be copied."))
     }
 
     fn delete_bot(&self, bot: &str) {
@@ -806,7 +836,8 @@ impl Crew for MockCrew {
         choices(budget, home)
     }
 
-    fn save_bot(&self, editing: &str, d: &Draft) -> Result<String, String> {
+    fn save_bot(&self, editing: &str, d: &Draft) -> Result<String, Refusal> {
+        self.yours()?;
         if d.name.trim().is_empty() {
             return Err("Give it a name.".into());
         }
@@ -860,7 +891,8 @@ impl Crew for MockCrew {
         });
     }
 
-    fn resume(&self, mission: &str) {
+    fn resume(&self, mission: &str) -> Result<(), Refusal> {
+        self.yours()?;
         self.with(|s| {
             for m in s.missions.iter_mut().filter(|m| m.id == mission) {
                 m.paused = false;
@@ -868,14 +900,17 @@ impl Crew for MockCrew {
                 m.tone = "accent".into();
             }
         });
+        Ok(())
     }
 
-    fn carry_on(&self, mission: &str) {
+    fn carry_on(&self, mission: &str) -> Result<(), Refusal> {
+        self.yours()?;
         self.with(|s| {
             for m in s.missions.iter_mut().filter(|m| m.id == mission) {
                 m.review.clear();
             }
         });
+        Ok(())
     }
 
     fn remove(&self, mission: &str) {

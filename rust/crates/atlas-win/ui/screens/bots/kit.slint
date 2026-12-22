@@ -520,7 +520,12 @@ export component TapSettingRow inherits HorizontalLayout {
             on: root.on;
             label: root.title;
             accessible-action-default => { }
-            toggled(v) => { root.toggled(v); }
+            // over the switch's own touch area, which would flip it before the service has answered: the knob moves only
+            // when `on` does, so a refused change never looks as if it had happened
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggled(!root.on); }
+            }
             FocusScope {
                 focus-on-click: false;
                 key-pressed(e) => {

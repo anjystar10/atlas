@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::crew::{Access, Bot, Choice, Crew, Details, Draft, Kind, Mission, Template, TriggerDraft};
+use super::crew::{Access, Bot, Choice, Crew, Details, Draft, Kind, Mission, Refusal, Template, TriggerDraft};
 
 /// An approval card answers only after it has been on screen this long.
 pub const READ_FIRST: Duration = Duration::from_millis(500);
@@ -327,6 +327,19 @@ pub fn badge(approvals: u32, unread: u32) -> (String, bool) {
     }
 }
 
+/// What the page does with a refusal: says why, or, when Atlas's own screen control has the window locked, nothing.
+fn refused(r: Refusal) -> Effect {
+    match r {
+        Refusal::Locked => Effect::default(),
+        Refusal::Why(t) => Effect { toast: Some(t), ..Effect::default() },
+    }
+}
+
+/// The page after a call that has nothing to say when it works.
+fn settle(r: Result<(), Refusal>) -> Effect {
+    r.map_or_else(refused, |()| Effect::default())
+}
+
 /// The Bots page's state and logic.
 pub struct BotsModel {
     crew: Arc<dyn Crew>,
@@ -478,8 +491,9 @@ impl BotsModel {
         let open = self.crew.mission(mission).and_then(|m| m.approval).is_some_and(|(_, a)| {
             a.open && a.id == approval && (scope.is_empty() || !allow || a.wider.iter().any(|(s, _)| s == scope))
         });
-        if read && open {
-            self.crew.approve(mission, approval, allow, if allow { scope } else { "" });
+        // a denial needs no reading time: it always goes through
+        if (read || !allow) && open {
+            return settle(self.crew.approve(mission, approval, allow, if allow { scope } else { "" }));
         }
         Effect::default()
     }
@@ -491,8 +505,10 @@ impl BotsModel {
         if text.is_empty() {
             return Effect::default();
         }
-        self.crew.answer(m, text);
-        Effect { clear: true, ..Effect::default() }
+        match self.crew.answer(m, text) {
+            Ok(()) => Effect { clear: true, ..Effect::default() },
+            Err(r) => refused(r),
+        }
     }
 
     /// Pause, Resume, Stop, Carry On or Remove From List on a mission's work page.
@@ -500,9 +516,9 @@ impl BotsModel {
         let Place::Mission(m) = self.place.clone() else { return Effect::default() };
         match key {
             "pause" => self.crew.pause(&m),
-            "resume" => self.crew.resume(&m),
+            "resume" => return settle(self.crew.resume(&m)),
             "stop" => self.crew.stop(&m),
-            "carry-on" => self.crew.carry_on(&m),
+            "carry-on" => return settle(self.crew.carry_on(&m)),
             "remove" => {
                 self.crew.remove(&m);
                 return self.go(Place::Home, input);
@@ -615,7 +631,7 @@ impl BotsModel {
             ..self.draft.clone()
         };
         match self.crew.save_bot(editing.as_deref().unwrap_or(""), &d) {
-            Err(e) => Effect { toast: Some(e), ..Effect::default() },
+            Err(r) => refused(r),
             Ok(id) => {
                 let mut fx = match &editing {
                     Some(_) => self.go(Place::Info(id), input),
@@ -643,7 +659,7 @@ impl BotsModel {
         let Some(bot) = self.info_bot() else { return Effect::default() };
         match key {
             "watch" | "mission" => return self.open_mission(arg, input),
-            "toggle-trigger" => self.crew.toggle_trigger(&bot, arg),
+            "toggle-trigger" => return settle(self.crew.toggle_trigger(&bot, arg)),
             "remove-trigger" => self.crew.remove_trigger(&bot, arg),
             "add-trigger" => {
                 self.sheet = Sheet::Trigger;
@@ -653,7 +669,7 @@ impl BotsModel {
                 return Effect { clear: true, ..Effect::default() };
             }
             "give-more" => self.sheet = Sheet::GiveMore,
-            "budget" => self.crew.set_budget(&bot, arg),
+            "budget" => return settle(self.crew.set_budget(&bot, arg)),
             "home" => self.crew.set_home(&bot, arg),
             "edit" => return self.new_bot(Some(&bot), input),
             "pause" => {
@@ -666,11 +682,14 @@ impl BotsModel {
             }
             "resume" => self.crew.set_paused(&bot, false),
             "duplicate" => {
-                if let Some(id) = self.crew.duplicate(&bot) {
-                    let mut fx = self.go(Place::Info(id), input);
-                    fx.toast = Some("Made a copy: same job and routines, fresh memory.".into());
-                    return fx;
-                }
+                return match self.crew.duplicate(&bot) {
+                    Ok(id) => {
+                        let mut fx = self.go(Place::Info(id), input);
+                        fx.toast = Some("Made a copy: same job and routines, fresh memory.".into());
+                        fx
+                    }
+                    Err(r) => refused(r),
+                };
             }
             "delete" => self.sheet = Sheet::DeleteBot,
             _ => {}
@@ -680,10 +699,7 @@ impl BotsModel {
 
     /// Off / Look / Act for one kind of tool, on Details.
     pub fn set_access(&mut self, cap: &str, level: &str) -> Effect {
-        if let Some(bot) = self.info_bot() {
-            self.crew.set_access(&bot, cap, level);
-        }
-        Effect::default()
+        self.info_bot().map_or_else(Effect::default, |bot| settle(self.crew.set_access(&bot, cap, level)))
     }
 
     /// The trigger sheet's kind and file-source chips.
@@ -730,16 +746,22 @@ impl BotsModel {
                         self.sheet = Sheet::None;
                         Effect { toast: Some(format!("Added: {summary}")), clear: true, ..Effect::default() }
                     }
-                    Err(e) => {
+                    Err(Refusal::Why(e)) => {
                         self.status = e;
                         Effect::default()
                     }
+                    Err(Refusal::Locked) => Effect::default(),
                 }
             }
             Sheet::GiveMore => {
-                self.sheet = Sheet::None;
                 let Some(bot) = self.info_bot() else { return Effect::default() };
-                Effect { toast: Some(self.crew.give_more(&bot)), ..Effect::default() }
+                match self.crew.give_more(&bot) {
+                    Ok(said) => {
+                        self.sheet = Sheet::None;
+                        Effect { toast: Some(said), ..Effect::default() }
+                    }
+                    Err(r) => refused(r),
+                }
             }
             Sheet::DeleteBot => {
                 let Some(bot) = self.info_bot() else { return Effect::default() };
@@ -987,6 +1009,41 @@ mod tests {
     /// A click a second from now: the card has been read.
     fn later() -> Instant {
         Instant::now() + Duration::from_secs(1)
+    }
+
+    #[test]
+    fn while_locked_nothing_is_granted_or_lost_and_no_and_stop_still_work() {
+        let (c, mut m) = model();
+        let i = Input::default();
+        c.set_locked(true);
+        m.open_row("inbox", false, &i);
+        let _ = m.view();
+        assert_eq!(m.approve("m-mail", "a-1", true, "", later()), Effect::default(), "quiet");
+        assert!(m.view().conversation.messages.iter().any(|x| x.open), "the card still waits for you");
+        m.open_info("research", &i);
+        let before = m.view().details;
+        for (key, arg) in [("budget", "Generous"), ("toggle-trigger", "tr-2"), ("duplicate", "")] {
+            assert_eq!(m.info_key(key, arg, &i), Effect::default(), "{key}");
+        }
+        assert_eq!(m.set_access("trading", "write"), Effect::default());
+        assert_eq!(m.view().details, before, "the page shows what is true, not what was clicked");
+        m.info_key("give-more", "", &i);
+        assert_eq!(m.yes(&i), Effect::default());
+        assert_eq!(m.view().sheet, Sheet::GiveMore, "the sheet stays for you");
+        m.dismiss();
+        m.new_bot(None, &i);
+        assert_eq!(m.save_bot(&Input { name: "Sneaky".into(), ..Input::default() }), Effect::default());
+        assert_eq!(m.view().place, "newbot", "your form is kept");
+        assert!(c.calls().is_empty(), "{:?}", c.calls());
+        // no and stop always work; so does turning a trigger off
+        m.open_info("research", &i);
+        m.info_key("toggle-trigger", "tr-1", &i);
+        assert!(!m.view().details.unwrap_or_default().triggers[0].enabled);
+        m.open_row("research", false, &i);
+        m.stop_here();
+        m.open_row("inbox", false, &i);
+        m.approve("m-mail", "a-1", false, "", Instant::now());
+        assert_eq!(c.calls(), vec!["stop m-research", "approve m-mail false "]);
     }
 
     #[test]

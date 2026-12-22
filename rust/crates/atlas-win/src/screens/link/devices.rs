@@ -102,24 +102,40 @@ pub struct LinkState {
     pub relay_error: String,
 }
 
+/// Why a call that links a device or lets it in didn't happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Atlas's own screen control is at work, so nothing in this window counts as your click right now (the shell's
+    /// lock). The screen says nothing and changes nothing: what you had typed and the open sheet stay as they were.
+    Locked,
+    /// Refused, and why, in words.
+    Why(String),
+}
+
+impl From<&str> for Refusal {
+    fn from(s: &str) -> Self {
+        Self::Why(s.into())
+    }
+}
+
 /// Sync and Device Link, as the Link screen sees them (wave 2: `atlas-sync`). Every method returns at once.
 pub trait Devices: Send + Sync {
     /// How things stand.
     fn state(&self) -> LinkState;
     /// Link with the code from the phone. `Err` says what's wrong with it, in words.
-    fn link(&self, code: &LinkCode) -> Result<(), String>;
+    fn link(&self, code: &LinkCode) -> Result<(), Refusal>;
     /// Start a new link here (a new code, for the phone to type).
-    fn new_link(&self);
+    fn new_link(&self) -> Result<(), Refusal>;
     /// Sync now; the result in words ("Synced.").
     fn sync_now(&self) -> String;
     /// Stop syncing. Everything stays on this PC; the phone keeps its copy.
     fn unlink(&self);
-    /// Share My AI Keys on or off.
-    fn set_share_keys(&self, on: bool);
-    /// Let a device control this PC, or not.
-    fn allow_control(&self, device: &str, on: bool);
+    /// Share My AI Keys on or off (off is never `Locked`).
+    fn set_share_keys(&self, on: bool) -> Result<(), Refusal>;
+    /// Let a device control this PC, or not ("not" is never `Locked`).
+    fn allow_control(&self, device: &str, on: bool) -> Result<(), Refusal>;
     /// Open the phone's screen here to control it. `Err` in words when it can't.
-    fn control_phone(&self, device: &str) -> Result<(), String>;
+    fn control_phone(&self, device: &str) -> Result<(), Refusal>;
     /// This PC's name.
     fn set_pc_name(&self, name: &str);
 }

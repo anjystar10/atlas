@@ -258,11 +258,17 @@ pub enum Outcome {
     Done(String),
     /// Not done, and why, in words (shown in the sheet, which stays open).
     Refused(String),
+    /// Atlas's own screen control is at work, so nothing in this window counts as your click right now (the shell's
+    /// lock). The screen says nothing and keeps the sheet and what you typed.
+    Locked,
     /// The core needs your tap first.
     Confirm(Confirm),
 }
 
 /// The trading core, as the Trade screen sees it (wave 2: `atlas-trade`). Every method returns at once.
+///
+/// While the shell's lock is on, `save`, `set_limits`, `set_standing(Some)`, `resume` and `confirm(yes)` answer
+/// [`Outcome::Locked`]. `stop_all`, `confirm(no)` and `set_standing(None)` never do: stopping and saying no always work.
 pub trait TradeDesk: Send + Sync {
     /// The accounts, their limits and the stop switch.
     fn desk(&self) -> Desk;
