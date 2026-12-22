@@ -25,24 +25,17 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * [runOnce] returns null when the Rust path is off or the core couldn't run the sync at all (counted in [fallbacks]);
  * then [Sync] runs its Kotlin body, which reads and writes the same state file, so nothing is lost or sent twice.
- * A cloud that is offline or refuses is not a fallback: it is the sync's answer, with the same words.
+ * A cloud that refuses, or doesn't answer what was sent, is not a fallback: it is the sync's answer, with the same words.
+ * When the core couldn't connect at all, nothing was sent, and the Kotlin body tries at once from the same state file.
  */
 object RustSync {
     private const val TAG = "AtlasCore"
-    /** The default for the sync switch; Settings ("rust_sync" = "on" / "off") overrides it. */
-    private const val DEFAULT_ON = true
-
     @Volatile var forceKotlin = false
     /** Times the Kotlin body synced because the core couldn't. */
     val fallbacks = AtomicInteger()
 
-    private fun switchOn(ctx: Context): Boolean = try {
-        when (ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE).getString("rust_sync", null)) {
-            "on" -> true
-            "off" -> false
-            else -> DEFAULT_ON
-        }
-    } catch (_: Exception) { DEFAULT_ON }
+    /** What follows a sync the core couldn't connect for (P2-R15): see [SyncHandover]. */
+    private val handover = SyncHandover(fallbacks) { android.os.SystemClock.elapsedRealtime() }
 
     /** The phone's side of a sync, for the core. */
     private class Host(val ctx: Context) : SyncHost {
@@ -68,9 +61,15 @@ object RustSync {
         override fun dropGone(keys: List<String>) = Sync.dropGone(ctx, keys)
     }
 
+    /** The Kotlin body ran after [runOnce] returned null; [reached]: it got through to the cloud. */
+    fun kotlinRan(reached: Boolean) {
+        if (handover.kotlinEnded(reached)) try { android.util.Log.i(TAG, "Rust couldn't connect but the Kotlin sync could: Kotlin syncs for a while") } catch (_: Throwable) {}
+    }
+
     /** One sync in Rust; null: run the Kotlin body instead (off, or the core couldn't run it: counted). */
     fun runOnce(ctx: Context, code: String): SyncOutcome? {
-        if (forceKotlin || !switchOn(ctx) || !RustCore.enabled) return null
+        if (forceKotlin || !RustParts.on(ctx, "rust_sync") || !RustCore.enabled) return null
+        if (handover.kotlinsTurn()) return null
         return try {
             val me = Store.read(ctx) { it.deviceId }
             val app = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
@@ -82,11 +81,35 @@ object RustSync {
                 implicit = Sync.kinds.filterValues { it.absentMeansDeleted }.keys.toList(),
                 bootBaseMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime(),
             )
-            syncRunOnce(Host(ctx), code, cfg)
+            syncRunOnce(Host(ctx), code, cfg).takeUnless { handover.rustEnded(it.couldNotConnect) }
         } catch (t: Throwable) {
             fallbacks.incrementAndGet()
             try { android.util.Log.i(TAG, "Rust sync couldn't run, the Kotlin sync runs: ${t.javaClass.simpleName}") } catch (_: Throwable) {}
             null
         }
     }
+}
+
+/**
+ * "Rust can't connect" told apart from "the phone is offline" (P2-R15): the Kotlin sync tries right after, one after the
+ * other and never side by side. If it gets through, Rust was the problem: counted, and Kotlin does the syncs for the
+ * next half hour (each counted) before Rust is tried again, so a phone where Rust can't connect isn't slowed down by it
+ * every time. If Kotlin can't get through either, the phone is offline, and nothing is counted.
+ */
+internal class SyncHandover(private val fallbacks: AtomicInteger, private val now: () -> Long) {
+    private var trying = false
+    private var kotlinUntil = Long.MIN_VALUE
+
+    /** Whether Kotlin has the next sync (it lately got through where Rust didn't). */
+    @Synchronized fun kotlinsTurn(): Boolean = (now() < kotlinUntil).also { if (it) fallbacks.incrementAndGet() }
+    /** Rust ended; true: it never connected, and the Kotlin body runs now. */
+    @Synchronized fun rustEnded(couldNotConnect: Boolean): Boolean { trying = couldNotConnect; return couldNotConnect }
+    /** The Kotlin body ended; true: this was a fallback (it got through where Rust hadn't). */
+    @Synchronized fun kotlinEnded(reached: Boolean): Boolean {
+        val was = trying && reached
+        if (was) { fallbacks.incrementAndGet(); kotlinUntil = now() + RETRY_RUST_MS }
+        trying = false
+        return was
+    }
+    companion object { const val RETRY_RUST_MS = 30 * 60_000L }
 }

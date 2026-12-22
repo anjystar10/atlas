@@ -7,12 +7,12 @@
 use std::io::{BufRead as _, Write as _};
 use std::sync::Arc;
 
-use atlas_core::{Failure, Secret};
+use atlas_core::Secret;
 use atlas_sync::cloud::HttpCloud;
-use atlas_sync::link::LinkClient;
+use atlas_sync::link::{LinkClient, LinkError};
 use serde_json::{Map, Value, json};
 
-fn run(link: &LinkClient, cmd: &Value) -> Result<Value, Failure> {
+fn run(link: &LinkClient, cmd: &Value) -> Result<Value, LinkError> {
     let text = |k: &str| cmd[k].as_str().unwrap_or_default().to_owned();
     let int = |k: &str| cmd[k].as_i64().unwrap_or_default();
     let fields = |k: &str| -> Map<String, Value> { cmd[k].as_object().cloned().unwrap_or_default() };
@@ -46,7 +46,7 @@ fn main() {
         let cmd: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
         let answer = match run(&link, &cmd) {
             Ok(v) => json!({"ok": v}),
-            Err(f) => json!({"error": f.words()}),
+            Err(f) => json!({"error": f.failure.words()}),
         };
         println!("{answer}");
         let _ = std::io::stdout().flush();

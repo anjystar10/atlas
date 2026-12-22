@@ -21,6 +21,8 @@ android {
         targetSdk = 35
         versionCode = 31
         versionName = "0.12.2"
+        // the emulator's HTTPS check (src/androidTest, its own APK: nothing of it is in Atlas)
+        testInstrumentationRunner = "com.anjy.atlas.HttpsOnDevice"
         ndk {
             abiFilters += atlasAbis
         }

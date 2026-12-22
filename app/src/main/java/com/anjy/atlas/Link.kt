@@ -126,17 +126,15 @@ object Link {
         val c = code()
         val info = JSONObject().put("at", System.currentTimeMillis()).put("name", phoneName(app)).put("platform", "android")
             .put("caps", JSONArray(listOf("tasks", "screen", "control"))).put("reachable", reachable(app)).put("capture", Remote.canCapture())
-        val viaRust = relay(c)?.let { r ->
-            rustOr("beat") { r.beat(info.toString()).map { p -> Peer(p.device, p.name, p.platform, p.agoMs, JSONObject(p.infoJson)) } }
-        }
-        val list = mutableListOf<Peer>()
-        if (viaRust != null) list.addAll(viaRust) else {
-        val rows = JSONArray(rpc("link_beat", JSONObject().put("p_owner", Sync.owner(c)).put("p_device", me()).put("p_info", Sync.encrypt(c, info.toString()))))
-        for (i in 0 until rows.length()) {
-            val r = rows.getJSONObject(i); if (r.optString("device") == me()) continue
-            val inf = try { JSONObject(Sync.decrypt(c, r.optString("info"))) } catch (_: Exception) { continue }   // another code: not ours
-            list.add(Peer(r.optString("device"), inf.optString("name", "Device"), inf.optString("platform"), r.optLong("ago_ms"), inf))
-        }
+        val list = path.call(c, "beat", { r -> r.beat(info.toString()).map { p -> Peer(p.device, p.name, p.platform, p.agoMs, JSONObject(p.infoJson)) } }) {
+            val rows = JSONArray(rpc("link_beat", JSONObject().put("p_owner", Sync.owner(c)).put("p_device", me()).put("p_info", Sync.encrypt(c, info.toString()))))
+            val out = mutableListOf<Peer>()
+            for (i in 0 until rows.length()) {
+                val r = rows.getJSONObject(i); if (r.optString("device") == me()) continue
+                val inf = try { JSONObject(Sync.decrypt(c, r.optString("info"))) } catch (_: Exception) { continue }   // another code: not ours
+                out.add(Peer(r.optString("device"), inf.optString("name", "Device"), inf.optString("platform"), r.optLong("ago_ms"), inf))
+            }
+            out
         }
         peers = list; lastBeat = System.currentTimeMillis(); changed()
         LinkTasks.sendQueued()
@@ -144,18 +142,15 @@ object Link {
     }
 
     private fun pull(waitMs: Int) {
-        val c = code(); val own = Sync.owner(c)
-        // rewrite phase 2: the relay client in Rust (cursor, decryption, accept, never the same message twice)
-        relay(c)?.let { r ->
-            val msgs = rustOr("pull") { r.pull(waitMs.toLong()) }
-            if (msgs != null) {
-                msgs.forEach { try { handle(JSONObject(it)) } catch (e: Exception) { Log.w(TAG, "a message couldn't be handled: ${e.javaClass.simpleName}") } }
-                return
-            }
-            // the Rust client can't go on: the calls below carry on from where it had read to, for good (P2-R13)
-            cursor = try { r.cursor() } catch (_: Throwable) { -1 }
-            path.leave(r)
-        }
+        val c = code()
+        // rewrite phase 2: the relay client in Rust (position, decryption, accept, never the same message twice)
+        path.pull(c, { r ->
+            r.pull(waitMs.toLong()).forEach { try { handle(JSONObject(it)) } catch (e: Exception) { Log.w(TAG, "a message couldn't be handled: ${e.javaClass.simpleName}") } }
+        }, { it.cursor() }, { cursor }, { cursor = it }) { pullKt(c, waitMs) }
+    }
+
+    private fun pullKt(c: String, waitMs: Int) {
+        val own = Sync.owner(c)
         if (cursor < 0) cursor = rpc("link_head", JSONObject().put("p_owner", own)).trim().toLongOrNull() ?: 0
         val rows = JSONArray(rpc("link_pull", JSONObject().put("p_owner", own).put("p_device", me()).put("p_since", cursor).put("p_wait_ms", waitMs), readMs = waitMs + 9000))
         for (i in 0 until rows.length()) {
@@ -189,11 +184,13 @@ object Link {
     /** Sends one message (network: not on the main thread). Returns it. */
     fun send(to: String, k: String, fields: JSONObject = JSONObject()): JSONObject {
         val c = code()
-        relay(c)?.let { r -> rustOr("send") { JSONObject(r.send(to, k, fields.toString())) } }?.let { return it }
-        val msg = JSONObject(fields.toString()).put("v", LinkCore.VERSION).put("id", UUID.randomUUID().toString()).put("k", k)
-            .put("from", me()).put("to", to).put("at", System.currentTimeMillis())
-        rpc("link_send", JSONObject().put("p_owner", Sync.owner(c)).put("p_from", me()).put("p_to", to).put("p_payload", Sync.encrypt(c, msg.toString())))
-        return msg
+        // one id whichever client sends it: the other device handles an id once, however it arrives
+        val own = JSONObject(fields.toString()).put("id", UUID.randomUUID().toString())
+        return path.call(c, "send", { r -> JSONObject(r.send(to, k, own.toString())) }) {
+            val msg = JSONObject(own.toString()).put("v", LinkCore.VERSION).put("k", k).put("from", me()).put("to", to).put("at", System.currentTimeMillis())
+            rpc("link_send", JSONObject().put("p_owner", Sync.owner(c)).put("p_from", me()).put("p_to", to).put("p_payload", Sync.encrypt(c, msg.toString())))
+            msg
+        }
     }
     // >>> sync
     @Volatile private var lastPing = 0L
@@ -231,17 +228,18 @@ object Link {
 
     fun putFrame(seq: Long, frame: JSONObject) {
         val c = code()
-        relay(c)?.let { r -> if (rustOr("framePut") { r.framePut(seq, frame.toString()) } != null) return }
-        rpc("link_frame_put", JSONObject().put("p_owner", Sync.owner(c)).put("p_device", me()).put("p_seq", seq).put("p_payload", Sync.encrypt(c, frame.toString())))
+        path.call(c, "framePut", { r -> r.framePut(seq, frame.toString()) }) {
+            rpc("link_frame_put", JSONObject().put("p_owner", Sync.owner(c)).put("p_device", me()).put("p_seq", seq).put("p_payload", Sync.encrypt(c, frame.toString())))
+            Unit
+        }
     }
     /** The newest frame of [device] after [after] (waits up to [waitMs]); null when there's none yet. */
     fun getFrame(device: String, after: Long, waitMs: Int = 2000): Pair<Long, JSONObject>? {
         val c = code()
-        relay(c)?.let { r -> rustOr("frameGet") { r.frameGet(device, after, waitMs.toLong()) ?: NO_FRAME } }?.let { f -> return if (f === NO_FRAME) null else Pair(f.seq, JSONObject(f.json)) }
-        val rows = JSONArray(rpc("link_frame_get", JSONObject().put("p_owner", Sync.owner(c)).put("p_device", device).put("p_after", after).put("p_wait_ms", waitMs), readMs = waitMs + 9000))
-        if (rows.length() == 0) return null
-        val r = rows.getJSONObject(0)
-        return Pair(r.optLong("seq"), JSONObject(Sync.decrypt(c, r.optString("payload"))))
+        return path.call(c, "frameGet", { r -> r.frameGet(device, after, waitMs.toLong())?.let { f -> Pair(f.seq, JSONObject(f.json)) } }) {
+            val rows = JSONArray(rpc("link_frame_get", JSONObject().put("p_owner", Sync.owner(c)).put("p_device", device).put("p_after", after).put("p_wait_ms", waitMs), readMs = waitMs + 9000))
+            if (rows.length() == 0) null else rows.getJSONObject(0).let { r -> Pair(r.optLong("seq"), JSONObject(Sync.decrypt(c, r.optString("payload")))) }
+        }
     }
 
     // ---------------------------------------------------------------- the relay client in Rust (rewrite phase 2)
@@ -249,23 +247,11 @@ object Link {
     /** Times the Kotlin relay calls ran because the Rust client couldn't (Health shows them). */
     val rustFallbacks = java.util.concurrent.atomic.AtomicInteger()
     @Volatile var forceKotlin = false
-    private val NO_FRAME = com.anjy.atlas.rust.LinkFrame(-1, "{}")
 
     /** The Rust relay client for a code, or none (then the Kotlin calls), decided once per code: see [LinkPath]. */
-    private val path = LinkPath<com.anjy.atlas.rust.LinkRelay> { code ->
-        if (forceKotlin || !::app.isInitialized || !RustCore.enabled || Store.getString(app, "rust_link") == "off") null
+    private val path = LinkPath<com.anjy.atlas.rust.LinkRelay>({ op -> rustFallbacks.incrementAndGet(); Log.i("AtlasCore", "Rust link $op couldn't run, the Kotlin call did") }) { code ->
+        if (forceKotlin || !::app.isInitialized || !RustParts.on(app, "rust_link") || !RustCore.enabled) null
         else try { com.anjy.atlas.rust.LinkRelay(URL_BASE, KEY, code, me()) } catch (t: Throwable) { rustFallbacks.incrementAndGet(); null }
-    }
-    private fun relay(code: String) = path.get(code)
-
-    /**
-     * [call] in Rust; null when the Rust client couldn't run it at all (counted: the Kotlin call then runs). The
-     * relay saying no (offline, refused) is an answer, not a fallback: it is thrown on as the Kotlin call would.
-     */
-    private inline fun <T> rustOr(op: String, call: () -> T): T? = try { call() } catch (e: com.anjy.atlas.rust.StoreException) {
-        throw IllegalStateException(e.message)
-    } catch (t: Throwable) {
-        rustFallbacks.incrementAndGet(); Log.w(TAG, "Rust link $op couldn't run: ${t.javaClass.simpleName}"); null
     }
 
     fun ago(ms: Long): String { val s = ms / 1000; return when { s < 90 -> "just now"; s < 5400 -> "${s / 60} min ago"; s < 129_600 -> "${s / 3600} h ago"; else -> "${s / 86_400} days ago" } }

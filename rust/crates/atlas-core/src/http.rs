@@ -212,23 +212,79 @@ pub fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     (secs.is_finite() && secs >= 0.0).then(|| Duration::from_secs_f64(secs.min(86_400.0)))
 }
 
+/// Why a request brought no response, told apart by the one thing a caller with another way to connect needs to know:
+/// whether anything was sent (P2-R15).
+#[derive(Debug)]
+pub enum SendError {
+    /// No connection was made, so nothing was sent: the client couldn't be built, the name didn't resolve, nobody
+    /// answered, or the server's certificate was refused. Trying another way can't do the same thing twice.
+    NotSent(Failure),
+    /// The request, or part of it, may have reached the server.
+    Sent(Failure),
+}
+
+impl From<SendError> for Failure {
+    fn from(e: SendError) -> Failure {
+        match e {
+            SendError::NotSent(f) | SendError::Sent(f) => f,
+        }
+    }
+}
+
 /// Sends `req`, timing out if response headers do not arrive within `idle` (P2-R1).
 pub async fn send_idle(
     req: reqwest::RequestBuilder,
     idle: Duration,
     service: &str,
 ) -> Result<reqwest::Response, Failure> {
+    try_send_idle(req, idle, service).await.map_err(Failure::from)
+}
+
+/// [`send_idle`], saying whether anything was sent when it fails.
+pub async fn try_send_idle(
+    req: reqwest::RequestBuilder,
+    idle: Duration,
+    service: &str,
+) -> Result<reqwest::Response, SendError> {
     // the network policy, whichever client built `req` (P3-R1): HTTPS, or HTTP to 127.0.0.1 only
     let (c, built) = req.build_split();
-    let request = built.map_err(|e| Failure::bug(&format!("a request that doesn't build ({})", e.without_url())))?;
+    let request = built.map_err(|e| {
+        SendError::NotSent(Failure::bug(&format!("a request that doesn't build ({})", e.without_url())))
+    })?;
     let url = request.url();
     if !(url.scheme() == "https" || (url.scheme() == "http" && url.host_str() == Some(LOOPBACK_HOST))) {
-        return Err(cleartext_refused(url.host_str().unwrap_or("?")).service(service));
+        return Err(SendError::NotSent(cleartext_refused(url.host_str().unwrap_or("?")).service(service)));
     }
-    tokio::time::timeout(idle, c.execute(request))
-        .await
-        .map_err(|_| Failure::new(Kind::TimedOut).service(service))?
-        .map_err(|e| Failure::from_reqwest(&e).service(service))
+    match tokio::time::timeout(idle, c.execute(request)).await {
+        Ok(Ok(resp)) => Ok(resp),
+        Ok(Err(e)) => {
+            let f = Failure::from_reqwest(&e).service(service);
+            // reqwest says "connect" for everything up to and including the TLS handshake
+            if e.is_connect() {
+                tracing::warn!(target: "atlas::http", why = connect_fault(&e), service, "no connection was made");
+                Err(SendError::NotSent(f))
+            } else {
+                Err(SendError::Sent(f))
+            }
+        }
+        Err(_) => Err(SendError::Sent(Failure::new(Kind::TimedOut).service(service))),
+    }
+}
+
+/// What kind of thing stopped a connection, for the log (never the error's text: it can name the address).
+fn connect_fault(e: &reqwest::Error) -> &'static str {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(c) = cause {
+        // rustls's own error travels inside an io::Error
+        let inner = c.downcast_ref::<std::io::Error>().and_then(std::io::Error::get_ref);
+        let tls = inner.and_then(|i| i.downcast_ref::<rustls::Error>()).or_else(|| c.downcast_ref::<rustls::Error>());
+        match tls {
+            Some(rustls::Error::InvalidCertificate(_)) => return "the certificate was refused",
+            Some(_) => return "TLS",
+            None => cause = c.source(),
+        }
+    }
+    if e.is_timeout() { "timed out" } else { "network" }
 }
 
 /// Reads the next response chunk, timing out if the server stays silent for `idle` (P2-R1).

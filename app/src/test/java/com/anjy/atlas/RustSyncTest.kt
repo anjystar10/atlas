@@ -123,5 +123,6 @@ class RustSyncTest {
         val o = sync("a", Phone(mutableMapOf()), port)
         assertEquals("offline", o.problem?.kind)
         assertEquals("Couldn't sync: offline", o.text)
+        assertTrue("nothing was sent, so Kotlin may try", o.couldNotConnect)
     }
 }

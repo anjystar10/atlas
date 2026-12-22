@@ -52,6 +52,21 @@ impl Peer {
     }
 }
 
+/// Why a relay call failed, and whether anything was sent (P2-R15).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkError {
+    /// What went wrong.
+    pub failure: Failure,
+    /// No connection was made, so the relay got nothing: the phone's Kotlin client may do the call instead.
+    pub not_sent: bool,
+}
+
+impl From<Failure> for LinkError {
+    fn from(failure: Failure) -> Self {
+        LinkError { failure, not_sent: false }
+    }
+}
+
 /// One link code's relay client. See the module docs.
 pub struct LinkClient {
     cloud: Arc<dyn Cloud>,
@@ -110,9 +125,12 @@ impl LinkClient {
         }
     }
 
-    fn rpc(&self, function: &str, body: &Value, wait_ms: i64) -> Result<String, Failure> {
+    fn rpc(&self, function: &str, body: &Value, wait_ms: i64) -> Result<String, LinkError> {
         let wait = Duration::from_millis(u64::try_from(wait_ms.max(0)).unwrap_or(0));
-        self.cloud.rpc(function, body, wait).map_err(|e| cloud::failure(&e).service("Device Link"))
+        self.cloud.rpc(function, body, wait).map_err(|e| LinkError {
+            failure: cloud::failure(&e).service("Device Link"),
+            not_sent: e == cloud::CloudError::CantConnect,
+        })
     }
 
     fn seal(&self, v: &Value) -> Result<String, Failure> {
@@ -120,7 +138,7 @@ impl LinkClient {
     }
 
     /// Says this device is here (`info`: name, platform, caps, reachable…; `at` is added) and learns who else is.
-    pub fn beat(&self, info: Map<String, Value>) -> Result<Vec<Peer>, Failure> {
+    pub fn beat(&self, info: Map<String, Value>) -> Result<Vec<Peer>, LinkError> {
         let mut info = info;
         info.shift_insert(0, "at".into(), json!(now_ms()));
         let body = json!({"p_owner": self.owner, "p_device": self.me, "p_info": self.seal(&Value::Object(info))?});
@@ -151,11 +169,15 @@ impl LinkClient {
 
     /// Messages for this device since the last pull, decrypted, accepted (`link::accept`) and never the same id twice.
     /// `wait_ms` > 0 holds the call open until something arrives (the relay caps it at 2.2 s).
-    pub fn pull(&self, wait_ms: i64) -> Result<Vec<Value>, Failure> {
+    pub fn pull(&self, wait_ms: i64) -> Result<Vec<Value>, LinkError> {
         let mut cursor = self.cursor.lock().map_or(-1, |c| *c);
         if cursor < 0 {
             let head = self.rpc("link_head", &json!({"p_owner": self.owner}), 0)?;
             cursor = long(Some(&Value::String(head)));
+            // kept at once: if the pull below fails, whoever carries on starts here, not at a later head
+            if let Ok(mut c) = self.cursor.lock() {
+                *c = cursor;
+            }
         }
         let wait = wait_ms.clamp(0, WAIT_MAX_MS);
         let body = json!({"p_owner": self.owner, "p_device": self.me, "p_since": cursor, "p_wait_ms": wait});
@@ -205,10 +227,13 @@ impl LinkClient {
     }
 
     /// Sends one message of kind `k` to device `to` ("*": every device), with `fields`. Returns the message as sent.
-    pub fn send(&self, to: &str, k: &str, fields: Map<String, Value>) -> Result<Value, Failure> {
+    pub fn send(&self, to: &str, k: &str, fields: Map<String, Value>) -> Result<Value, LinkError> {
         let mut msg = fields;
         msg.insert("v".into(), json!(rules::VERSION));
-        msg.insert("id".into(), json!(uuid4()?));
+        // a caller that may send this again another way gives the id: the receiver takes each id once
+        if msg.get("id").and_then(Value::as_str).unwrap_or_default().is_empty() {
+            msg.insert("id".into(), json!(uuid4()?));
+        }
         msg.insert("k".into(), json!(k));
         msg.insert("from".into(), json!(self.me));
         msg.insert("to".into(), json!(to));
@@ -220,13 +245,13 @@ impl LinkClient {
     }
 
     /// Puts this device's newest screen frame (the relay keeps only the newest).
-    pub fn frame_put(&self, seq: i64, frame: &Value) -> Result<(), Failure> {
+    pub fn frame_put(&self, seq: i64, frame: &Value) -> Result<(), LinkError> {
         let body = json!({"p_owner": self.owner, "p_device": self.me, "p_seq": seq, "p_payload": self.seal(frame)?});
         self.rpc("link_frame_put", &body, 0).map(|_| ())
     }
 
     /// The newest frame of `device` after `after` (waits up to `wait_ms`); `None` when there's none yet.
-    pub fn frame_get(&self, device: &str, after: i64, wait_ms: i64) -> Result<Option<(i64, Value)>, Failure> {
+    pub fn frame_get(&self, device: &str, after: i64, wait_ms: i64) -> Result<Option<(i64, Value)>, LinkError> {
         let wait = wait_ms.clamp(0, WAIT_MAX_MS);
         let body = json!({"p_owner": self.owner, "p_device": device, "p_after": after, "p_wait_ms": wait});
         let rows: Value = serde_json::from_str(&self.rpc("link_frame_get", &body, wait)?)

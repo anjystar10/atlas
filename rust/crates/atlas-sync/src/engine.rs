@@ -142,6 +142,9 @@ pub struct Outcome {
     pub skew: i64,
     /// When this sync finished (0 when it failed).
     pub last_at: i64,
+    /// The sync stopped because no connection could be made. The request it stopped at was never sent, and everything
+    /// before it is in the state file, so another client can carry on from there without doing anything twice.
+    pub could_not_connect: bool,
     /// What went wrong, in the phone's words (`SyncPlan.problem`), when it did.
     pub problem: Option<Problem>,
 }
@@ -316,6 +319,7 @@ pub fn run_once(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig) -> Outcome 
     match sync(cloud, host, cfg, &mut st, &mut out) {
         Ok(()) => out,
         Err(stop) => {
+            out.could_not_connect = matches!(stop, Stop::Cloud(CloudError::CantConnect));
             let p: Problem = match &stop {
                 Stop::Cloud(e) => rules::problem(e.status(), e.body()).into(),
                 Stop::Other(why) => Problem { kind: "other".into(), text: format!("Couldn't sync: {why}"), fix: None },

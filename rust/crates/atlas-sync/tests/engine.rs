@@ -396,3 +396,34 @@ fn claims_are_one_device_at_a_time() {
     engine::claim(cloud.as_ref(), &code, "phone-device", "job1", 0).unwrap();
     assert!(engine::claim(cloud.as_ref(), &code, "pc-device", "job1", 60_000).unwrap().mine);
 }
+
+/// A cloud this device's client can pull from but no longer connect to when it wants to send.
+struct LosesConnectionAtPush<'a>(&'a Pretend, atlas_sync::cloud::CloudError);
+
+impl Cloud for LosesConnectionAtPush<'_> {
+    fn rpc(&self, f: &str, body: &Value, wait: std::time::Duration) -> Result<String, atlas_sync::cloud::CloudError> {
+        if f == "sync_push2" { Err(self.1.clone()) } else { self.0.rpc(f, body, wait) }
+    }
+}
+
+#[test]
+fn another_client_carries_on_after_no_connection_and_nothing_goes_twice() {
+    use atlas_sync::cloud::CloudError;
+    let cloud = Pretend::new();
+    let (phone, pc) = (Device::new("phone", &[]), Device::new("pc", &[]));
+    pc.put("task", "t1", json!({"id": "t1", "title": "from the PC", "updatedAt": now()}));
+    pc.sync(&cloud);
+    phone.put("memory", "m1", json!({"id": "m1", "text": "from the phone", "createdAt": now()}));
+    let o = phone.sync(&LosesConnectionAtPush(&cloud, CloudError::CantConnect));
+    assert!(o.could_not_connect, "{o:?}");
+    assert!(phone.get("task", "t1").is_some(), "what was pulled is in");
+    // the other client, from the same state file: sends what's left once, takes in nothing again
+    let o = phone.sync(&cloud);
+    assert_eq!((o.got, o.put, o.could_not_connect), (0, 2, false), "{o:?}");
+    let rev = cloud.with(|c| c.rev);
+    assert_eq!(phone.sync(&cloud).put, 0);
+    assert_eq!(cloud.with(|c| c.rev), rev, "nothing was sent twice");
+    // no answer after sending isn't "couldn't connect": nobody else may try
+    phone.put("memory", "m2", json!({"id": "m2", "text": "x", "createdAt": now()}));
+    assert!(!phone.sync(&LosesConnectionAtPush(&cloud, CloudError::Unreachable)).could_not_connect);
+}

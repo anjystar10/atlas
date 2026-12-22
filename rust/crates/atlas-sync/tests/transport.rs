@@ -90,5 +90,40 @@ fn nothing_listening_is_unreachable() {
     let addr = l.local_addr().unwrap();
     drop(l);
     let err = HttpCloud::new(&format!("http://{addr}"), "k").rpc("sync_time", &json!({}), Duration::ZERO).unwrap_err();
+    assert_eq!(err, CloudError::CantConnect, "nothing was sent: the phone may try its own client");
+}
+
+#[test]
+fn a_connection_that_breaks_after_the_request_isnt_mistaken_for_never_sent() {
+    // the server took the request, then hung up without an answer: another client must not send it again
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let _ = s.read(&mut [0u8; 4096]);
+    });
+    let err = HttpCloud::new(&format!("http://{addr}"), "k").rpc("sync_push2", &json!({}), Duration::ZERO).unwrap_err();
     assert_eq!(err, CloudError::Unreachable);
+}
+
+#[test]
+fn a_server_that_isnt_https_gets_no_request() {
+    // the TLS handshake can't finish: nothing of the request may reach it, and it counts as never sent
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let got = std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut b = [0u8; 8192];
+        let n = s.read(&mut b).unwrap();
+        s.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").unwrap();
+        b[..n].to_vec()
+    });
+    let err = HttpCloud::new(&format!("https://{addr}"), "KEY-CANARY").rpc(
+        "sync_push2",
+        &json!({"p": "BODY-CANARY"}),
+        Duration::ZERO,
+    );
+    assert_eq!(err, Err(CloudError::CantConnect));
+    let seen = String::from_utf8_lossy(&got.join().unwrap()).into_owned();
+    assert!(!seen.contains("CANARY"), "only the TLS hello");
 }

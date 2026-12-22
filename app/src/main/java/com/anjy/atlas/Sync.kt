@@ -471,7 +471,7 @@ object Sync {
             main.removeCallbacksAndMessages(TOKEN)
             main.postAtTime({ Thread { runOnce(ctx.applicationContext) }.start() }, TOKEN, android.os.SystemClock.uptimeMillis() + waits[minOf(failures, 4) - 1])
             if (p.kind == "offline") "Couldn't sync: offline" else p.text
-        } finally { running = false }
+        } finally { running = false; RustSync.kotlinRan(problem?.kind != "offline") }
         lastResult = result
         main.post { synchronized(listeners) { listeners.toList() }.forEach { try { it() } catch (_: Exception) {} } }
         return result

@@ -27,12 +27,17 @@ pub enum StoreError {
         /// What went wrong, in words (never data or a key).
         why: String,
     },
+    /// No connection could be made, so nothing was sent: the phone's own client may do the call instead (P2-R15).
+    CantConnect {
+        /// What went wrong, in words.
+        why: String,
+    },
 }
 
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            StoreError::Failed { why } => f.write_str(why),
+            StoreError::Failed { why } | StoreError::CantConnect { why } => f.write_str(why),
         }
     }
 }
@@ -321,6 +326,9 @@ pub struct SyncOutcome {
     pub skew: i64,
     /// When it finished (0 when it failed).
     pub last_at: i64,
+    /// It stopped because no connection could be made; the request it stopped at was never sent, so the phone's own
+    /// sync may carry on from the state file.
+    pub could_not_connect: bool,
     /// What went wrong, if it did.
     pub problem: Option<SyncProblem>,
 }
@@ -394,6 +402,7 @@ pub fn sync_run_once(host: Arc<dyn SyncHost>, code: String, config: SyncConfig) 
         devices_json: Value::Object(o.devices).to_string(),
         skew: o.skew,
         last_at: o.last_at,
+        could_not_connect: o.could_not_connect,
         problem: o.problem.map(|p| SyncProblem { kind: p.kind, text: p.text, fix: p.fix }),
     }
 }
@@ -430,8 +439,9 @@ pub struct LinkRelay {
     client: atlas_sync::link::LinkClient,
 }
 
-fn link_failed(f: &atlas_core::Failure) -> StoreError {
-    StoreError::Failed { why: f.words() }
+fn link_failed(e: &atlas_sync::link::LinkError) -> StoreError {
+    let why = e.failure.words();
+    if e.not_sent { StoreError::CantConnect { why } } else { StoreError::Failed { why } }
 }
 
 #[uniffi::export]

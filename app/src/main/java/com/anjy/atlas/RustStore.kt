@@ -35,8 +35,6 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object RustStore {
     private const val TAG = "AtlasCore"
-    /** The default for the store switch; Settings ("rust_store" = "on" / "off") overrides it. */
-    private const val DEFAULT_ON = true
 
     /** A switch back to the Kotlin path (tests, and a rollback if the store ever misbehaves). */
     @Volatile var forceKotlin = false
@@ -70,16 +68,8 @@ object RustStore {
             .also { coreLoaded = it }
     }
 
-    /** Whether the store switch is on (Settings "rust_store", else the default) and not forced off. */
-    fun storeOn(ctx: Context): Boolean = !forceKotlin && switchOn(ctx)
-
-    private fun switchOn(ctx: Context): Boolean = try {
-        when (ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE).getString("rust_store", null)) {
-            "on" -> true
-            "off" -> false
-            else -> DEFAULT_ON
-        }
-    } catch (_: Exception) { DEFAULT_ON }
+    /** Whether the store switch is on (Me → About, read once per process: [RustParts]) and not forced off. */
+    fun storeOn(ctx: Context): Boolean = !forceKotlin && RustParts.on(ctx, "rust_store")
 
     /** The store for this app's files, opened and attached once per process. */
     private fun store(ctx: Context): AtlasStore? = synchronized(lock) {
@@ -121,7 +111,7 @@ object RustStore {
      * start because someone else wrote it).
      */
     fun saveState(ctx: Context, state: JSONObject): Boolean {
-        if (rustThisProcess != true || !storeOn(ctx)) return false
+        if (rustThisProcess != true || forceKotlin) return false
         return try {
             val s = store(ctx) ?: throw IllegalStateException("the store didn't open")
             s.saveState(state.toString())
@@ -147,13 +137,10 @@ object RustStore {
         return try { store(ctx)?.search(query, kind, limit.coerceAtLeast(0).toUInt()) ?: emptyList() } catch (t: Throwable) { fellBack("search", t); emptyList() }
     }
 
-    /** One line for Health and bug reports. */
-    fun status(ctx: Context): String = when {
-        forceKotlin || !switchOn(ctx) -> "Store: Kotlin (switched off)"
-        rustThisProcess == false -> "Store: Kotlin this run (${failure ?: "the store didn't load"}), ${fallbacks.get()} fallbacks"
-        handle == null -> "Store: not opened yet"
-        attached != null -> "Store: SQLite ($attached), ${fallbacks.get()} fallbacks"
-        else -> "Store: SQLite, not attached ($failure), ${fallbacks.get()} fallbacks"
+    /** One plain line for Me → About. */
+    fun status(ctx: Context): String {
+        if (storeOn(ctx) && rustThisProcess == false) return "Storage: old code since Atlas started (${failure ?: "the new engine couldn't load your data"})."
+        return RustParts.line("Storage", storeOn(ctx), fallbacks.get())
     }
 
     /** For tests: forget the open store (the next call opens it again). */

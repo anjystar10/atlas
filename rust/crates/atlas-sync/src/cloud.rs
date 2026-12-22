@@ -28,7 +28,12 @@ use serde_json::{Value, json};
 /// Why a cloud call failed, in the two classes sync's problem words need (`SyncPlan.problem`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CloudError {
-    /// No answer at all: offline, refused, timed out (the phone's `IOException`; status 0 in `SyncPlan.problem`).
+    /// No connection could be made, so **nothing was sent**: offline, or this client can't connect where another could
+    /// (its certificates, TLS setup, name lookup, a network that needs a proxy). The phone then tries its Kotlin
+    /// client, which can't send anything twice (P2-R15). Status 0 in `SyncPlan.problem`, like `Unreachable`.
+    CantConnect,
+    /// The request went out but no answer came back: silence, or a broken connection (the phone's `IOException`;
+    /// status 0 in `SyncPlan.problem`). The cloud may have acted on it.
     Unreachable,
     /// The cloud answered with an error status. `body` is kept (scrubbed, at most 300 characters) because the
     /// problem words read it ("Project paused", "Could not find the function"); it is never logged.
@@ -44,7 +49,7 @@ impl CloudError {
     /// The status `SyncPlan.problem` takes (0 for no answer).
     pub fn status(&self) -> i64 {
         match self {
-            CloudError::Unreachable => 0,
+            CloudError::CantConnect | CloudError::Unreachable => 0,
             CloudError::Status { status, .. } => i64::from(*status),
         }
     }
@@ -52,7 +57,7 @@ impl CloudError {
     /// The body `SyncPlan.problem` reads.
     pub fn body(&self) -> &str {
         match self {
-            CloudError::Unreachable => "",
+            CloudError::CantConnect | CloudError::Unreachable => "",
             CloudError::Status { body, .. } => body,
         }
     }
@@ -105,13 +110,18 @@ impl Cloud for HttpCloud {
         // a long poll may hold the answer for its wait, plus the phone's 9 s
         let idle = if wait.is_zero() { self.idle } else { wait + Duration::from_secs(9) };
         let upload = Duration::from_secs(text.len() as u64 / HttpCloud::MIN_UPLOAD_BYTES_PER_SEC);
+        if rt::runtime().is_err() {
+            return Err(CloudError::CantConnect); // logged as a bug there; nothing can be sent without it
+        }
         let out = rt::block_on(async move {
             // the phone's network policy: HTTPS, or the phone itself on 127.0.0.1 (stand-ins); anything else is refused
-            let Ok(req) = http::post(&url) else { return Ok(Err(CloudError::Unreachable)) };
+            let Ok(req) = http::post(&url) else { return Ok(Err(CloudError::CantConnect)) };
             let req = req.header("apikey", key).header("Content-Type", "application/json").body(text);
             // until the answer's headers: the upload at the slowest rate still called progress, then one idle period
-            let Ok(resp) = http::send_idle(req, upload + idle, "sync").await else {
-                return Ok(Err(CloudError::Unreachable));
+            let resp = match http::try_send_idle(req, upload + idle, "sync").await {
+                Ok(r) => r,
+                Err(http::SendError::NotSent(_)) => return Ok(Err(CloudError::CantConnect)),
+                Err(http::SendError::Sent(_)) => return Ok(Err(CloudError::Unreachable)),
             };
             let status = resp.status().as_u16();
             // the body: the idle time per read, however long the whole answer takes
@@ -128,7 +138,7 @@ impl Cloud for HttpCloud {
         match out {
             Ok(r) => r,
             Err(f) => {
-                // the runtime or the client couldn't start: as unreachable for sync's words, and reported as a bug
+                // the call died underneath us: it may have been sent, so nobody else may repeat it
                 tracing::error!(target: "atlas::sync", kind = ?f.kind, id = %f.id, "cloud call couldn't run");
                 Err(CloudError::Unreachable)
             }
@@ -207,7 +217,7 @@ impl Cloud for Pretend {
         self.with(|st| {
             st.calls.push(function.to_owned());
             if st.offline {
-                return Err(CloudError::Unreachable);
+                return Err(CloudError::CantConnect);
             }
             let now = now_ms() + st.clock_ahead;
             let owner = s(body.get("p_owner"));
@@ -292,7 +302,7 @@ impl Cloud for Pretend {
 /// A cloud error as a [`Failure`] (for callers outside sync's own problem words: claims, Device Link).
 pub fn failure(e: &CloudError) -> Failure {
     match e {
-        CloudError::Unreachable => Failure::new(atlas_core::Kind::Offline).service("sync"),
+        CloudError::CantConnect | CloudError::Unreachable => Failure::new(atlas_core::Kind::Offline).service("sync"),
         CloudError::Status { status, .. } => Failure::from_status(*status, None).service("sync"),
     }
 }
