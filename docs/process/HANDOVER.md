@@ -69,11 +69,10 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 
 `BOARD.md` and `REVIEW.md` hold the details. Check them against GitHub before relying on this.
 
-**His devices run 0.12.2.**
+**Published: 0.12.3** (`e4ce0de`, 2026-12-22, with King Anjy's yes). His devices run 0.12.2 until he installs it.
 
 | Next release | State | What it needs |
 |---|---|---|
-| **0.12.3** approvals: Atlas's AI can't press its own buttons, and a yes counts only for the exact request shown | Branch `v123`. Reviewed, 0 open. Build, smoke test and secret check passed on `3faa513` | **King Anjy's yes.** Then §4 step 7. He must update both devices: until then he can't allow a job on one from the other. Device checks: `R16-REPORT.md` §5 and `R17-REPORT.md` |
 | **0.12.4** the AI can't write in Atlas's own folders (R18) | Branch `fix-own-folder`, PC half only | Merge `fix-self-approve`, a real-Windows test, the phone's tests, review |
 | **0.13.0** storage, sync and trading shadow in Rust on the phone (R19) | Branch `rewrite-013` `0424021`. All four changes are in and its checks pass; not `DONE`, not reviewed | Fill `@@TOUCH@@` in `013-REPORT.md` (the two-finger test crashes without the fix on Android 13 and 14: `rewrite-013-touchproof`, run 51032748802; its run with the fix is green), then `DONE`, review, version and changelog |
 | **0.14.0** brain and bots | Bots (`rewrite-p4` `7c1ec12`): reviewed, ship with the phone switch off. Brain (`rewrite-p3` `b25c7e5`): the version before it passed review | The brain's last commit **doesn't compile its phone tests** (`RustBrainTest.kt:529`, a nullable String), although it says DONE. It conflicts with `rewrite-p2` in `Cargo.lock` and `atlas-ffi`. Add `RustBrain.status` to `RustParts.lines` |
@@ -115,7 +114,6 @@ and a demo-account trading run before the two-week shadow period counts.
 
 | Decision | Default |
 |---|---|
-| Release 0.12.3? | Not until he says yes |
 | Bots' commands (R16-R4): ask only when the job has read outside content (the main session's advice), ask every time and show the whole command (the builder's and reviewer's advice), or leave it? | As today |
 | Prop firm: if an entry fills but its stop is refused, does the trade count toward the daily limit? The main session advises yes | No, as today |
 | Everything in `docs/ROADMAP.md` §7 | As listed there |

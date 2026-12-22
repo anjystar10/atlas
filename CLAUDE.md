@@ -30,6 +30,8 @@ to Rust + Slint), kept in sync through his own Supabase project. A swarm of agen
 - **Pushing code to `main` publishes an update to his devices.** `build.yml` and `desktop.yml` build what he
   installs. Only the main session releases, following `HANDOVER.md` §4. Subagents never push to `main` or `v08` and
   never start those workflows.
+- **The new desktop app (`atlas-win`) handles no real approvals until R10-R15 in `REVIEW.md` is closed.** Never connect its
+  Allow buttons to real bots, chat, trading or Device Link before that (King Anjy, 2026-12-22).
 - Docs-only commits to `main` carry `[skip ci]`.
 - Keep the look: glass, orb, glow. A flatter UI is a failure.
 - "Done" means a test that failed before and passes after, the real code path run, CI green, and a reviewer's
