@@ -1403,7 +1403,9 @@ pipe's foreground handling (R10-R5).
   refuses by design, so the test is wrong there. It stops the job before the pipe, toast, own-window and Notepad tests.
 - Linux: `--ignored` also picks up `e2e_installed_copy`, which needs the Windows installer job. The other five passed.
 - Fix: find out what that window is; keep the AppImage test and the e2e test to where they apply.
-- Status: open.
+- Status: mostly fixed at `66a109d` (run 50963336062): both platform jobs are green. The installer job still fails on "--hidden showed
+  a window", and the log now names it: winit's own "Thread Event Target", a helper window every winit app has. So the app is
+  fine and the check should skip that class. The second-start steps after it still haven't run.
 
 ### R10-R14 (low): what to settle while wiring the gate
 
@@ -1505,11 +1507,23 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   I haven't seen it blocked. A green CI run wouldn't settle it, because the runner isn't his laptop.
 - Fix: do without the hook. `GetLastInputInfo` can't tell his keys from Atlas's, but the front-window check, Stop and the
   short pieces already cover most of it. Or keep the hook, and test on his laptop with Defender on before 0.12.3 ships.
-- Status: open.
+- Status: **fixed in `3abb6e1`**: the hook is removed, and a search of both apps finds no keyboard hook, raw input or key polling; a test
+  keeps it that way. Stop still ends typing: with the real `pc.js` and `inputshield.js` and a stand-in for PowerShell, the last key
+  came at most 0.4 s after Stop, in six tries. The branch's Windows test for this hasn't been seen green without the hook yet: its CI run is red (R16-R7).
 
 ### R16-R6 (low): on the phone, a touch handled late can slip past the gate
 
 - `7d417a0`, `OwnScreen.kt` `Gate.drops` asks whether the gate is shut when the touch is *handled*. If Atlas's main thread is
   busy for more than 0.8 s, one of the AI's touches is handled after it has opened. The PC compares the time the event was made.
 - Fix: compare `e.downTime` with the recent holds, as `inputshield.js` does.
+- Status: **fixed in `3abb6e1`** by reading: the time the finger went down is compared with the recent holds.
+
+### R16-R7 (medium): two tests fail in CI at `3a174ab`, not one
+
+- `OwnScreenTest.whileATouchIsOnItsWay…` (phone, line 69): the test itself is out of date. It expects a hold of exactly 5,000 ms to
+  count, and since R16-R1's fix a hold stops counting at `MAX_HOLD_MS` = 5,000. Use a shorter time in the test.
+- `selfapprove.win.test.mjs` "another app coming to the front ends it" (real Windows): typing finished with no error, so either
+  the second window never came forward on the runner, or typing carried on into it. The log doesn't say which. It has to be
+  settled, because with the hook gone this check is what stops typing from running on when he switches apps.
+  Have the test record which window was in front and where the keys landed.
 - Status: open.
