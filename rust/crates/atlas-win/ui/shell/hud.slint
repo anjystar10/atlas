@@ -172,6 +172,8 @@ component Card inherits Rectangle {
 
 // The meters: 24 thin bars lit by the level, red at the top (hud-bars).
 component Meter inherits HorizontalLayout {
+    horizontal-stretch: 0;
+    width: self.preferred-width;
     in property <string> label;
     in property <float> level;
     in property <string> word;

@@ -148,6 +148,12 @@ fn main() {
     rs.push_str("]\n}\n");
     let _ = std::fs::write(out.join("screens.rs"), rs);
 
+    // ---- hooks.rs: the platform's side of the shell's hooks, or the ones that do nothing
+    println!("cargo:rerun-if-changed=src/platform");
+    let has_hooks = manifest.join("src/platform/shell_hooks.rs").is_file();
+    let hooks = if has_hooks { "crate::platform::shell_hooks" } else { "crate::no_hooks" };
+    let _ = std::fs::write(out.join("hooks.rs"), format!("pub use {hooks}::*;\n"));
+
     // ---- compile the UI
     let libraries = HashMap::from([
         ("ui".to_owned(), ui.clone()),
