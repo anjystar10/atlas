@@ -12,6 +12,7 @@ const zlib = require('zlib');
 const https = require('https');
 const crypto = require('crypto');
 const { app } = require('electron');
+const own = require('./ownfolder');
 
 const MB = 1024 * 1024;
 const INLINE_MAX = 14 * MB;
@@ -27,7 +28,7 @@ const sideDir = () => path.join(app.getPath('userData'), 'attach-text');
 const sidecar = (p) => path.join(sideDir(), crypto.createHash('sha1').update(path.resolve(p)).digest('hex') + '.txt');
 const inside = (p, dir) => { const d = path.resolve(dir) + path.sep; const f = path.resolve(String(p || '')); return f.startsWith(d) && f.length > d.length; };
 /** Files the tools may read: the Atlas Bot folder (uploads, bot files) and the sidecars. */
-const readable = (p) => (inside(p, base()) || inside(p, sideDir())) && fs.existsSync(p) && fs.statSync(p).isFile();
+const readable = (p) => ((inside(p, base()) && !own.readRefusal(p)) || inside(p, sideDir())) && fs.existsSync(p) && fs.statSync(p).isFile();
 
 const copies = new Map();   // id → { cancel }
 
@@ -35,12 +36,13 @@ const copies = new Map();   // id → { cancel }
 function copyIn(id, src, name, onProgress) {
   return new Promise((resolve, reject) => {
     const total = fs.statSync(src).size;
+    const no = own.refusal(uploads()); if (no) return reject(new Error(no));
     fs.mkdirSync(uploads(), { recursive: true });
     let free = Infinity; try { const s = fs.statfsSync(uploads()); free = s.bavail * s.bsize; } catch {}
     if (total + RESERVE > free) return reject(new Error(`Not enough room on this PC for “${name}” (${(total / MB).toFixed(1)} MB).`));
     const { freshPath, fileName } = require('./botfiles');
     const dest = freshPath(uploads(), fileName(name, ''));
-    const rs = fs.createReadStream(src, { highWaterMark: 1 * MB }); const ws = fs.createWriteStream(dest);
+    const rs = fs.createReadStream(src, { highWaterMark: 1 * MB }); const ws = fs.createWriteStream(own.place(dest), { flags: 'wx' });
     let done = 0, last = 0, stopped = false;
     const fail = (e) => { rs.destroy(); ws.destroy(); fs.rm(dest, { force: true }, () => {}); copies.delete(id); reject(e); };
     copies.set(id, { cancel: () => { stopped = true; fail(new Error('Stopped.')); } });

@@ -8,6 +8,7 @@ const path = require('path');
 const os = require('os');
 const zlib = require('zlib');
 const guard = require('./pcguard');
+const own = require('./ownfolder');
 
 const WIN = process.platform === 'win32';
 /** Atlas itself, whose windows its own clicks and typing never reach (pcguard.js). All its windows belong to this process. */
@@ -187,7 +188,23 @@ function expand(p, folder = knownFolder) {
 
 // ------------------------------------------------------------------ the tools
 
+/** Why [name] may not touch the path it was given: Atlas's own folders are off limits to the AI (ownfolder.js). null: go ahead. */
+function ownRefusal(name, a) {
+  switch (name) {
+    case 'open_path': case 'write_file': return own.refusal(expand(a.path));
+    case 'read_file': return own.readRefusal(expand(a.path));
+    case 'open_app': {
+      const n = String(a.name || '').trim();
+      if (/^(shell|file):/i.test(n)) return 'That opens a folder or a file, not an app: use open_path with its path.';
+      // Windows drops dots and spaces at the end of a name when it starts something
+      return /[\\/]|^[a-z]:/i.test(n) ? own.refusal(expand(n).split(path.sep).map((s, i) => (i ? s.replace(/[. ]+$/, '') : s)).join(path.sep)) : null;
+    }
+    default: return null;
+  }
+}
+
 async function run(name, a, e) {
+  const no = ownRefusal(name, a); if (no) return { error: no };
   switch (name) {
     case 'open_app': {
       const n = String(a.name || '').trim();
@@ -221,8 +238,7 @@ else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catc
     }
     case 'write_file': {
       const p = expand(a.path);
-      fs.mkdirSync(path.dirname(p), { recursive: true });
-      fs.writeFileSync(p, String(a.text ?? ''), 'utf8');
+      own.write(p, String(a.text ?? ''));   // checked again as it's written
       return { out: 'Saved ' + p, step: 'Saved ' + path.basename(p) };
     }
     case 'run_command': {
@@ -285,4 +301,4 @@ function runsSomething(p) {
   return RUNS.has(path.extname(s).slice(1).toLowerCase());
 }
 
-module.exports = { run, stopInput, loadAttachment, docxText, sendKeysText, sendKeysCombo, expand, q, runsSomething };
+module.exports = { run, ownRefusal, stopInput, loadAttachment, docxText, sendKeysText, sendKeysCombo, expand, q, runsSomething };

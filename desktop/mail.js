@@ -206,12 +206,13 @@ function createMail(deps) {
     const a = att[(Number(index) || 1) - 1];
     if (!a) throw Object.assign(new Error(`That email has ${att.length} attachment${att.length === 1 ? '' : 's'}; there's no number ${index}.`), { plain: true });
     if (a.size > ATTACH_MAX) throw Object.assign(new Error(`That attachment is ${Math.round(a.size / 1048576)} MB, too big to save from here (limit 25 MB).`), { plain: true });
-    const dir = deps.attachmentsDir(); fs.mkdirSync(dir, { recursive: true });
+    const own = require('./ownfolder');
+    const dir = deps.attachmentsDir(); fs.mkdirSync(own.place(dir), { recursive: true });
     const name = String(a.filename || `attachment-${index}`).replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'attachment';
     let file = path.join(dir, name); const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
     for (let i = 2; fs.existsSync(file) && i < 1000; i++) file = path.join(dir, `${base} (${i})${ext}`);
     if (path.dirname(path.resolve(file)) !== path.resolve(dir)) throw new Error('bad name');
-    fs.writeFileSync(file, a.content);
+    own.write(file, a.content);
     return { file, name: path.basename(file), size: a.size };
   }
 
