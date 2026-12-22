@@ -47,7 +47,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
             libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libwayland-client0 libdbus-1-dev \
-            xvfb dbus-x11 bc fonts-noto-color-emoji
+            xvfb dbus-x11 x11-apps bc fonts-noto-color-emoji
       - name: Toolchain (pinned by rust/rust-toolchain.toml)
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -c rustfmt -c clippy
       - uses: Swatinem/rust-cache@v2
@@ -73,10 +73,10 @@ jobs:
         env:
           SLINT_BACKEND: winit-skia-software
         run: |
-          Xvfb :99 -screen 0 1920x1080x24 & sleep 2
-          export DISPLAY=:99
-          dbus-run-session -- crates/atlas-win/ci/measure-linux.sh target/release/atlas "$RUNNER_TEMP/numbers/hud" --hud
-          dbus-run-session -- crates/atlas-win/ci/measure-linux.sh target/release/atlas "$RUNNER_TEMP/numbers/classic" --classic
+          measure() { xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- crates/atlas-win/ci/measure-linux.sh target/release/atlas "$@"; }
+          measure "$RUNNER_TEMP/numbers/hud" --hud
+          measure "$RUNNER_TEMP/numbers/classic" --classic
+          COVER=1 measure "$RUNNER_TEMP/numbers/hud-covered" --hud
           python3 crates/atlas-win/ci/check.py "$RUNNER_TEMP/numbers"/*/measure.json | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -116,6 +116,8 @@ jobs:
         run: |
           crates/atlas-win/ci/measure-windows.ps1 target/release/atlas.exe "$env:RUNNER_TEMP/numbers/hud" --hud
           crates/atlas-win/ci/measure-windows.ps1 target/release/atlas.exe "$env:RUNNER_TEMP/numbers/classic" --classic
+          $env:COVER = '1'
+          crates/atlas-win/ci/measure-windows.ps1 target/release/atlas.exe "$env:RUNNER_TEMP/numbers/hud-covered" --hud
           python crates/atlas-win/ci/check.py (Get-ChildItem "$env:RUNNER_TEMP/numbers/*/measure.json").FullName | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()

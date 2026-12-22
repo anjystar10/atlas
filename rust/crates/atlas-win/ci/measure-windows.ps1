@@ -11,8 +11,9 @@ $first = Join-Path $Out 'first-frame.jsonl'
 Remove-Item $first -ErrorAction SilentlyContinue
 $env:ATLAS_MEASURE = $first
 $env:ATLAS_LAUNCH_NS = [string]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() * 1000000)
-$args = @('--ephemeral', '--hide-after', "$hideAt") + $Extra
-$p = Start-Process -FilePath $Bin -ArgumentList $args -PassThru
+# with COVER=1 a maximised Notepad covers the window instead of it hiding; the "hidden" numbers are the covered ones
+$hide = if ($env:COVER) { @() } else { @('--hide-after', "$hideAt") }
+$p = Start-Process -FilePath (Resolve-Path $Bin) -ArgumentList (@('--ephemeral') + $hide + $Extra) -PassThru
 function Mem($p) { $p.Refresh(); $c = Get-Counter "\Process($($p.ProcessName))\Working Set - Private" -ErrorAction SilentlyContinue
   $priv = if ($c) { $c.CounterSamples[0].CookedValue / 1MB } else { $p.PrivateMemorySize64 / 1MB }
   return @([math]::Round($priv, 1), [math]::Round($p.WorkingSet64 / 1MB, 1)) }
@@ -20,10 +21,12 @@ function Cpu($p, $s) { $p.Refresh(); $a = $p.TotalProcessorTime.TotalMillisecond
   $b = $p.TotalProcessorTime.TotalMilliseconds; return [math]::Round(($b - $a) / ($s * 10), 2) }
 Start-Sleep -Seconds $settle
 $m1 = Mem $p; $c1 = Cpu $p $window
+$cover = if ($env:COVER) { Start-Process notepad -WindowStyle Maximized -PassThru }
 Start-Sleep -Seconds ($hideAt - $settle - $window + 3)
 $m2 = Mem $p; $c2 = Cpu $p $window
 $threads = (Get-Process -Id $p.Id).Threads.Count
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+if ($cover) { Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue }
 $ff = if (Test-Path $first) { Get-Content $first -TotalCount 1 } else { '{}' }
 $json = "{`"os`":`"windows`",`"private_ws_shown_mb`":$($m1[0]),`"ws_shown_mb`":$($m1[1]),`"cpu_shown_pct`":$c1,`"private_ws_hidden_mb`":$($m2[0]),`"ws_hidden_mb`":$($m2[1]),`"cpu_hidden_pct`":$c2,`"threads`":$threads,`"first_frame`":$ff}"
 Set-Content -Path (Join-Path $Out 'measure.json') -Value $json
