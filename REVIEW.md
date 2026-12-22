@@ -1635,7 +1635,10 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   request (the other device not updated yet) isn't counted, and the request is sent again; a no may still count.
   Local cards and notifications should pass it to `approve` too. Also close the PC's sheet once it's answered on the phone.
   Test: the case above, plus the right yes still working.
-- Status: open.
+- Status: **PC half fixed in `a4dc0d2`; open until the phone's half lands.** Each request has a number and a fingerprint of what was
+  shown; a yes must name both, and the action is compared again just before it runs. `approvals.test.mjs` passes here (8 of 8), on the
+  real link, bots and chat code. Checked: a replayed yes, the same request twice, arguments changed before the yes and between the yes
+  and the run, a yes from 0.12.2 (refused, both sides told), a request from 0.12.2 (no Allow offered). Chat and voice: see R16-R10.
 
 ### R16-R9 (low): some pop-ups on the phone have no gate of their own
 
@@ -1645,7 +1648,24 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   of them approves a waiting action. Fix: show them through one helper that calls `OwnScreen.watch(d.window)`.
 - Status: open.
 
-**REVIEWED fix-self-approve 3d6e21b: 2 open** (R16-R8 high, already in 0.12.2; R16-R9 low), plus R16-R4, King Anjy's decision.
+### R16-R10 (medium): a yes in the chat, typed or spoken, can still pay for something Atlas never mentioned
+
+- `aware.js` `repliedNow()` counts everything waiting when Atlas's reply *ends* as "told to the user", whether or not the reply says it.
+- Reproduced at `a4dc0d2` with the branch's own test set-up: while Atlas writes "A bot wants to email Bob. OK?", Bob is allowed on the
+  card and the bot asks for 500 dollars. The next "yes" approved the payment. (The scripted AI called `answer_approval`; a real one may ask
+  first, but this check exists so that it doesn't depend on the AI.)
+- By reading: a yes to more budget (`moreBudget`) skips the check altogether.
+- Fix: count only the requests that were in the brief the *last* AI call of that reply was given, and still wait when it ends. Safer for
+  money and the always-ask kinds: the app itself shows the request's exact words with the reply. Apply the same on the phone.
+- Status: open.
+
+### R16-R11 (low): a request already waiting when he updates can't be allowed
+
+- One saved by 0.12.2 has no number, so `tokenOf` is null and Allow always says "That request changed". Deny works, and it expires
+  after 12 hours. Reproduced with a saved job. Fix: on loading, give a waiting request without a number a new one.
+- Status: open.
+
+Superseded by the pass at the next DONE: **REVIEWED fix-self-approve 3d6e21b: 2 open** (R16-R8 high, already in 0.12.2; R16-R9 low), plus R16-R4, King Anjy's decision.
 Verdict: ship after R16-R8. Nothing in the branch is worse than 0.12.2. Full pass over the diff against `main`: every place that sends
 clicks, keys or touches, and every place that approves. Here: `npm test` files all pass (`logic.test.mjs` run apart, with a
 borrowed Electron), and my hostile shield and Stop tests pass. CI green at `3d6e21b` (run 51005944644), real Windows input included.
