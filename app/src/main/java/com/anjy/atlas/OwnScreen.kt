@@ -103,7 +103,7 @@ object OwnScreen {
     private fun ended(from: Long) { val now = clock(); lastEnd = now; past.addLast(from..minOf(now, from + MAX_HOLD_MS) + DRAIN_MS); while (past.size > 50) past.removeFirst() }
     private fun within(ms: Long) = synchronized(lock) {
         val now = clock()
-        holds.values.any { now - it < MAX_HOLD_MS } || lastEnd?.let { now - it < ms } == true
+        holds.values.any { now - it in 0 until MAX_HOLD_MS } || lastEnd?.let { now - it in 0 until ms } == true   // (a time still to come never locks it)
     }
 
     /**
