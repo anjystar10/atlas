@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
   # a dispatch-only workflow can't be started until it is on main, so it also runs when the store changes on this branch
   push:
-    branches: ['rewrite-p2']
+    branches: ['rewrite-p2', 'rewrite-013']
     paths: ['rust/Cargo.toml', '.github/workflows/rewrite-p2.yml', 'rust/crates/atlas-core/src/store.rs', 'rust/crates/atlas-core/tests/seeds.rs',
-            'tools/store_on_device.sh', 'tools/https_on_device.sh', 'app/src/androidTest/**', 'rust/crates/atlas-core/src/http.rs', 'app/src/main/java/com/anjy/atlas/RustStore.kt', 'app/src/main/java/com/anjy/atlas/Store.kt']
+            'tools/store_on_device.sh', 'tools/https_on_device.sh', 'app/src/androidTest/**', 'app/src/main/java/com/anjy/atlas/stoa_Views.kt', 'rust/crates/atlas-core/src/http.rs', 'app/src/main/java/com/anjy/atlas/RustStore.kt', 'app/src/main/java/com/anjy/atlas/Store.kt']
 
 permissions:
   contents: read

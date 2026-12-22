@@ -24,6 +24,9 @@ echo "the bad server saw: $(tr '\n' ',' < "$OUT/requests.txt")"
 [ "$(wc -l < "$OUT/requests.txt")" = 1 ] || { echo "::error::a request reached a server with a bad certificate"; exit 1; }
 grep -q "HTTPS ON DEVICE OK" "$OUT/https.txt" || { echo "::error::Rust's HTTPS on Android"; adb logcat -d -s AtlasCore:I | tail; exit 1; }
 
+adb shell am instrument -w $PKG.test/$PKG.TouchOnDevice | tee "$OUT/touch.txt"
+grep -q "TOUCH ON DEVICE OK" "$OUT/touch.txt" || { echo "::error::two fingers on a swipe page"; exit 1; }
+
 # Me → About, as the user sees it
 adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6
 tap() { adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; adb pull /sdcard/u.xml "$OUT/u.xml" > /dev/null 2>&1
