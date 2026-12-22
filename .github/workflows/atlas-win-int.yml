@@ -70,6 +70,16 @@ jobs:
       - name: Unit tests (src/platform/)
         run: |
           cargo test -p atlas-win --lib --locked -- platform::
+      - name: The real app, clicked and typed at as a bot would (tests/gate_app.rs)
+        env:
+          ATLAS_GATE_APP: '1'
+          SLINT_BACKEND: winit-skia-software
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            timeout 600 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- cargo test -p atlas-win --locked --test gate_app
+          else
+            timeout 600 cargo test -p atlas-win --locked --test gate_app
+          fi
       - name: Integration on Linux (a desktop session - Xvfb, D-Bus, dunst - hotkey via XTEST, instance, toasts, autostart)
         if: runner.os == 'Linux'
         run: |
@@ -185,6 +195,10 @@ jobs:
             delegate bool Each(IntPtr h, IntPtr l);
             [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
             [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [StructLayout(LayoutKind.Sequential)] struct Rect { public int L, T, R, B; }
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
+            // shown and with an area: winit keeps a "visible" message window of no size that nobody can see
+            static bool Seen(IntPtr h) { Rect r; return IsWindowVisible(h) && GetWindowRect(h, out r) && r.R > r.L && r.B > r.T; }
             [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -193,8 +207,8 @@ jobs:
             public static string[] Of(int pid, bool visibleOnly) {
               var l = new List<string>();
               EnumWindows((h, _) => { uint p; GetWindowThreadProcessId(h, out p);
-                if (p == pid && (!visibleOnly || IsWindowVisible(h))) { var t = new StringBuilder(200); var c = new StringBuilder(200);
-                  GetWindowText(h, t, 200); GetClassName(h, c, 200); l.Add(h + " '" + t + "' class " + c + " visible " + IsWindowVisible(h)); }
+                if (p == pid && (!visibleOnly || Seen(h))) { var t = new StringBuilder(200); var c = new StringBuilder(200);
+                  GetWindowText(h, t, 200); GetClassName(h, c, 200); l.Add(h + " '" + t + "' class " + c + " visible " + Seen(h)); }
                 return true; }, IntPtr.Zero);
               return l.ToArray(); } }
           "@
