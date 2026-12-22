@@ -67,6 +67,7 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 | Secret hygiene (logs, fingerprints) | `📱 SecretStore.why`, `Speech.VoiceCache.keyTag`; `💻 secrets.js why`, `speech.js voiceKeyTag` | errors are reported by their class name, never their message; a key is named by a hash ("fingerprint"), never by a piece of itself |
 | Hashing (SHA-256), signatures | `📱 Updater.kt`, `selfhost.js` | proving a download is genuine |
 | Fail-closed design | `🦀 trade.rs` (module docs + property tests) | when data is unreadable, refuse — never allow |
+| Confused deputy, and check-then-act races | `💻 pcguard.js`, `inputshield.js`; `📱 OwnScreen.kt` (0.12.3) | a trusted helper (Atlas's hands) tricked by outside text into using *your* authority. Check who owns the target right before acting, and also shut the receiving side, because things can change between the check and the act |
 | Least privilege / approvals | `🦀 autonomy.rs`; `docs/BOTS_V2.md` | risk tiers: free, undo-able, ask-once, always-ask |
 
 ## 6. Concurrency & mobile systems
