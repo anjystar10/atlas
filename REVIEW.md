@@ -928,6 +928,7 @@ Pass 1 (2026-12-21): `32baeed` / `751bcf1` are the phase-4 base (merges of `main
 | When (UTC) | head | own commits read | local result |
 |---|---|---|---|
 | 2026-12-21 pass 2 | `cd53442` | `0f10e2c`, `6f56c32`, `28b3881`, `cd53442` | `cargo test -p atlas-agents`: 63 pass (35 unit, 1 budget property, 21 engine, 6 triggers). Nine hostile tests outside the repo fail, one per path named below |
+| 2026-12-22 02:50 pass 3 | `8fa250a` | `4237566`, `8fa250a` (UniFFI layer, `RustBots.kt`, safe loading) | `atlas-agents` 64 pass here; `atlas-ffi` and the Kotlin side read, not built here. CI red: all three `RustBotsTest` cases (R9-R10), and `atlas-brain` http tests, which are p3's. The hostile tests for R1, R2, R3, R6 and R8 still fail, as expected before their fixes |
 
 Pass 2 verdict: a careful port. Read closely: `engine`, `work`, `usage`, `guard`, `autonomy`, `crew`, `trigrun`, the
 `Host`/`Disk` traits and `states`. Not read closely: `prompts`, `job`, `actions`, `text`. Holding up: model calls are
@@ -985,7 +986,9 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
 - 0.12 does the same; the rewrite's stated rule is stricter.
 - Fix: `read` returns `Result<Option<String>>`; copy an unparsable file aside; on a read error don't save over it.
   With unreadable usage, stop and ask rather than start at 0.
-- Status: open.
+- Status: **partly fixed in `4237566`**: a damaged journal is now kept aside, which its own test shows. Still open: a read
+  error is still "no file" (`host.rs`, `.ok()`), a failed copy aside is only logged before the original is overwritten,
+  and `crew-usage.json` still starts at 0.
 
 ### R9-R5 (medium): a mission deployed before `init` erases the journal
 
@@ -994,7 +997,7 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   `st.jobs` (`:235`) and drops the new mission instead. The phone's `deploy` calls `init` first; an early trigger or
   linked task is the likely caller.
 - Fix: load before the first deploy, or keep early missions and merge them; never save while `!loaded`.
-- Status: open.
+- Status: **fixed in `4237566`** (the same scratch test fails on `cd53442` and passes on `8fa250a`).
 
 ### R9-R6 (medium): an action starts even when its "doing it now" mark couldn't be saved
 
@@ -1011,7 +1014,9 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   silently undone. From reading, not reproduced; 0.12 was safe because it was single-threaded.
 - Fix: replace `policy`/`save_policy` with one `update_policy(FnOnce(&mut Value))` that the app runs under its lock,
   and the same for the counts.
-- Status: open.
+- Status: **partly fixed in `8fa250a`** on the phone: `savePolicy` now writes only `grants`, `recipients` and
+  `suggested`, under the app's lock, so a tightened level or "never" survives. A grant you revoke between the read and
+  the save still comes back, and two savers still lose one's changes.
 
 ### R9-R8 (low): smaller things
 
@@ -1024,6 +1029,28 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   card showed. Fix: pass (id, `asked_at`) pairs.
 - `spend_money` has no caller, so `moneyPerDay` isn't enforced by this crate yet. Money still always asks; say so in
   the phase doc. `docs/rewrite/phase-4.md`, which the code cites, isn't on the branch.
+- Status: open.
+
+### R9-R9 (medium): when the app can't answer, a restricted bot gets full access and the default budget
+
+- `8fa250a`, `RustBots.kt:79-86`, `:226`: `bots()` returns `"[]"` when the main thread doesn't answer within 20 s or the
+  callback throws. `p4.rs:332-334` also turns unparsable JSON into an empty list. The runtime then finds no record:
+  `may_use` (`work.rs:76-89`) falls back to the v1 rule with a null bot, which allows every tool
+  (`BotExtras.kt:273-275`), and `budget_of` gives the default 300 calls and 120 minutes instead of the bot's own.
+- `policy()` is the same (`:231`, default `"{}"`): Careful becomes Balanced, and a kind you set to "never" is asked, or
+  goes with Undo if it is low tier.
+- Reproduced in the runtime, not on a phone: a mission of bot `web-only` with `bots()` empty ran `email_list` three
+  times with 296 calls left. High kinds and money still ask. The file's header promises a "safe answer".
+- Fix: let `bots()` and `policy()` say "couldn't answer" (`None`), and then refuse the tool or wait and retry. A
+  mission whose named bot has no record should stop and say so, not run as an unrestricted one.
+- Status: open.
+
+### R9-R10 (medium): the phone bridge's own tests fail in CI
+
+- `8fa250a`, Compile check run 50925316925: all three `RustBotsTest` cases fail. Two time out in `until` (`:80-82`),
+  the third at `:113`. They cover the approve-then-run path, picking up a Kotlin journal with a half-done action, and
+  refusing an action the app couldn't check, so none of these is shown to work through UniFFI yet. I haven't found
+  the cause. The switch is off by default, so no user is affected.
 - Status: open.
 
 ## R10: desktop integrations (`rewrite-p7-int`)
@@ -1054,6 +1081,7 @@ The bar (written before the first push):
 | 2026-12-21 pass 1 | `b6f2f7f` | `070c6b2` (WIP checkpoint; `b6f2f7f` merges p7) | `src/platform/` built on its own (scratch crate outside the repo, Linux): 29 unit tests pass; the ignored instance test passes with a private `XDG_RUNTIME_DIR`; 2 warnings (R10-R7) |
 | 2026-12-22 pass 2 | `fad68e7` | `fad68e7` (clippy fixes, installer scripts, e2e and release jobs) | Linux: no warnings; unit + ignored instance tests pass; `sign.sh` + `describe.py` output (RSA 2048, P-256, Ed25519 keys made here) verifies in `verify::checked_release`, and a changed byte or another key's signature is refused. CI on `fad68e7`: Compile check and Rust core green; `atlas-win` (p7's workflow) red on p7's `orb.rs` clippy, not R10's files; Desktop integrations still running at this pass |
 | 2026-12-21 23:07 pass 3 | `1a48ca2` | `1a48ca2` | Read only, not rebuilt here. vpk is pinned (R10-R9). The plain-http exception applies only when the compiled-in prefix is `http://127.0.0.1:`. No new findings |
+| 2026-12-22 02:50 | `1a48ca2` (no new commits) | - | CI run 50921065102: the Windows installer job passes. 0.0.1 installs, updates to 0.0.2 through the signed local feed, refuses a changed package and a wrong key's signature, uninstalls, and leaves the pretend Electron app alone. So the `Update.exe apply` arguments work with vpk 1.2.161. Both `platform` jobs stop at clippy, so the pipe, toast, hotkey, autostart and Notepad tests have still never run in CI |
 
 Pass 1 verdict: the updater is the strongest part. Signature over a domain-separated description, a required
 SHA-256, a size cap, a re-hash through a no-write share handle before `Update.exe`, no install without the tap,
