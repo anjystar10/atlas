@@ -1760,17 +1760,13 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
 - By reading: a yes to more budget (`moreBudget`) skips the check altogether.
 - Fix: count only the requests that were in the brief the *last* AI call of that reply was given, and still wait when it ends. Safer for
   money and the always-ask kinds: the app itself shows the request's exact words with the reply. Apply the same on the phone.
-- Status: **fixed on the PC in `6605d44`** (my reproduction no longer pays) **and mirrored on the phone in `a47ee2d`.** A plain yes answers
-  only the one request that Atlas's last reply put to the user in its own words; the app adds the words if the AI left them out, and
-  the spoken reply includes them. Two ways around it on the phone: R16-R13.
+- Status: **fixed on both** (`6605d44`, `a47ee2d`, `83b5736`, `4a9cf8f`). My reproduction no longer pays.
 
 ### R16-R11 (low): a request already waiting when he updates can't be allowed
 
 - One saved by 0.12.2 has no number, so `tokenOf` is null and Allow always says "That request changed". Deny works, and it expires
   after 12 hours. Reproduced with a saved job. Fix: on loading, give a waiting request without a number a new one.
-- Status: **PC fixed in `6605d44`.** Phone (`a47ee2d`), open: `BotJob.from` gives it a number but no detail, so the card shows only the
-  sentence, and after Allow `stillShown` compares "" with the real detail and says it changed. It fails safe. Fix: work out the
-  detail in `Bots.init`, as the PC does.
+- Status: **fixed on both** (`6605d44`, `4a9cf8f`). The phone works out the detail once, when the journal is loaded.
 
 ### R16-R12 (medium, raised by main): "asked" is judged by the words appearing, so one request can hide in another
 
@@ -1779,7 +1775,8 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   Delete the folder?", with Bob taken on his card, a plain yes deletes the folder.
 - Fix: in `answered`, require that the reply put exactly *one* request, not that one is left; and count a match only when it isn't
   inside a longer match. Both devices share the fixtures, so change them there.
-- Status: open.
+- Status: **fixed on both** (`83b5736`, `4a9cf8f`): a request counts as asked by its id, or as a whole line or quotation, and a plain yes
+  answers only when exactly one was asked. Both of my cases now answer nothing.
 
 ### R16-R13 (medium): on the phone, a yes said or tapped for one thing can still answer another
 
@@ -1791,16 +1788,20 @@ By reading, at `a47ee2d`. Both send words that count for whatever Atlas's *last*
    newest chat request, but the last reply may have asked about another (a laptop job's, say), and the yes goes to that one.
 - Fix: for 1, a message sent late keeps what could be answered when it was *said* (nothing new). For 2, the tap passes on its own token,
   `panelShows`, as the only request that message can answer.
-- Status: open.
+- Status: **fixed in `4a9cf8f`**, by reading plus unit tests: a late yes keeps what it could answer when it was said; a tap in the panel
+  answers only the request the panel showed; a spoken yes answers what had been asked when the microphone opened.
 
 ### R16-R14 (medium): the phone's unit tests are red at `a47ee2d`
 
 - Run 51010382469: `BotJournalTest.journalRoundTrips` (line 87), 1 of 423. `BotJob.from` makes up a new number each time it reads a request
   without one, so reading twice gives two different requests. That matters beyond the test: with R9's Rust runtime on, the app re-reads
   the missions on every change, so Allow would never match. Fix: give the number once, when the journal is loaded (with R16-R11's).
-- Status: `1e3be9c` numbers every request when it is made, which should turn the test green (CI run 51011613857 was still queued when this
-  was written). That is enough for 0.12.3, which reads the journal once. **Still to do on `rewrite-p4` (part of R9-R11):** a request read
-  without a number still gets a new one on every read, so Rust must keep `req`, `detail` and `ok` in its own journal.
+- Status: **fixed** (`1e3be9c`, `4a9cf8f`): the test is green, and a request read without a number now gets the same one every time.
+
+**REVIEWED fix-self-approve ac54e48: 0 open.** R16-R4 is not a defect: it waits for King Anjy's decision, and commands behave as in 0.12.2 until then.
+Verdict: ship. Here: `npm test` 323 pass, 1 skipped (needs Windows); my hostile tests for the shield, Stop and crossed yes pass. CI green
+at `4a9cf8f` (run 51012962892) and `ac54e48` (51014369072), real Windows input included.
+**Not tested by anyone:** a real phone, or his own laptop. Both devices must be updated: one still on 0.12.2 approves the old way.
 
 Superseded by the pass at the next DONE: **REVIEWED fix-self-approve 3d6e21b: 2 open** (R16-R8 high, already in 0.12.2; R16-R9 low), plus R16-R4, King Anjy's decision.
 Verdict: ship after R16-R8. Nothing in the branch is worse than 0.12.2. Full pass over the diff against `main`: every place that sends
