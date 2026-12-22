@@ -553,6 +553,7 @@ dependencies = [
  "slint-build",
  "windows",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]
