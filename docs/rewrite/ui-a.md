@@ -127,6 +127,15 @@ edge where Electron blurs what scrolls behind it; sheets have a solid ground whe
    control) can flip Me's switches. R10's rule that PC control never acts on Atlas's own window covers it; my sheets that
    delete or forget already have no default action.
 
+9. **The lock against Atlas's own screen control** (main, 22 December). Chat sends, Ask Again, New Chat and Remember
+   go through `Services`. A refusal needs no new type for the chat: the words leave the ask bar only when they appear in
+   the conversation, and "Remembered." / "Saved" wait for the entry. **What still isn't behind `Services`**, because
+   there's nothing there to call: Me's settings (`MeSettings`: the AI keys, which brain, Don't Switch, voice, this PC's
+   switches) and the reminder changes (`LogBook`), both in-memory stand-ins (requests 2 and 3). None of them is an
+   approval, a permission or an autonomy level, and none does anything real yet; the lock must cover them when they move.
+   In the shell: `Switch` flips itself before anyone agrees (Me uses its own `AskRow`; `LookSettings` still has it), and
+   the terminal's input clears its text on Enter whether or not the send was taken.
+
 ## Not done / Next
 
 1. Frame times in release on an idle machine and on the laptop (the harness's module doc has the command).

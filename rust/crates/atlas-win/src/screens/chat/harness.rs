@@ -29,7 +29,7 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEve
 use super::stream_mock::{LONG_REPLY, StreamingChat};
 use crate::app::{App, Options};
 use crate::mock::{MockAtlas, Scenario};
-use crate::services::{Hub, Message, Services};
+use crate::services::{Chat, Event, Hub, Message, Services};
 use crate::{ChatData, LogData, Motion, Shell};
 
 /// What a scene starts with.
@@ -203,6 +203,9 @@ fn step(run: &Rc<Run>, i: usize) {
         let _ = old.ui.hide();
     }
     let Some(scene) = run.scenes.get(i) else {
+        if let Err(e) = refusal() {
+            *run.failure.borrow_mut() = Some(e);
+        }
         frames(run);
         return;
     };
@@ -247,6 +250,61 @@ fn step(run: &Rc<Run>, i: usize) {
         // the next scene from a fresh turn of the loop
         slint::Timer::single_shot(Duration::from_millis(50), move || step(&next, i + 1));
     });
+}
+
+/// A chat behind the shell's lock: it takes no sends.
+struct Locked(std::sync::Arc<StreamingChat>);
+
+impl Chat for Locked {
+    fn messages(&self) -> Vec<Message> {
+        self.0.messages()
+    }
+    fn send(&self, _text: &str, _spoken: bool) {}
+    fn stop(&self) {
+        self.0.stop();
+    }
+    fn new_chat(&self) {}
+    fn busy(&self) -> bool {
+        self.0.busy()
+    }
+    fn status(&self) -> Option<String> {
+        self.0.status()
+    }
+    fn brain(&self) -> Option<String> {
+        self.0.brain()
+    }
+}
+
+/// A refused send keeps the words in the ask bar and says nothing; the same send, taken, clears them.
+fn refusal() -> Result<(), String> {
+    for (locked, left) in [(true, "hello"), (false, "")] {
+        let hub = Hub::new();
+        let mut services = world(World::Stream, &hub);
+        if locked {
+            services.chat = std::sync::Arc::new(Locked(StreamingChat::new(hub.clone(), "never")));
+        }
+        let scene = Scene {
+            name: "refusal",
+            world: World::Stream,
+            hud: false,
+            page: "chat",
+            light: false,
+            size: CLASSIC,
+            setup: none,
+            wait: 0,
+        };
+        let app = App::with_services(options(&scene), &hub, services).map_err(|e| e.to_string())?;
+        app.ui.global::<ChatData>().set_draft("hello".into());
+        app.ui.global::<ChatData>().invoke_send("hello".into());
+        app.refresh(&Event::Chat);
+        let draft = app.ui.global::<ChatData>().get_draft();
+        let toast = app.ui.global::<Shell>().get_toast_text();
+        if draft != left || !toast.is_empty() {
+            return Err(format!("locked: {locked}: the ask bar says {draft:?}, the toast {toast:?}"));
+        }
+        app.services().chat.stop();
+    }
+    Ok(())
 }
 
 /// Streams a long reply into the chat and records every frame.

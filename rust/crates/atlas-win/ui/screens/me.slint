@@ -20,9 +20,9 @@
 
 import { Theme, Motion } from "@shell/theme.slint";
 import { Glass, Btn, Switch, Field, Title, Sub, Eyebrow } from "@shell/widgets.slint";
-import { Page, PageHead, Section, SettingRow, LookSettings, SystemCard, AboutAtlas } from "@shell/kit.slint";
+import { Page, PageHead, Section, LookSettings, SystemCard, AboutAtlas } from "@shell/kit.slint";
 import { Shell } from "@shell/globals.slint";
-import { Sheet, Area, Tag, BlockBtn, Choice, SecretField } from "chat/kit.slint";
+import { Sheet, Area, Tag, BlockBtn, Choice, SecretField, AskRow } from "chat/kit.slint";
 
 // A chip: an AI service, a voice service or a language.
 export struct MeChip { id: string, name: string, note: string }
@@ -417,7 +417,7 @@ export component MeScreen inherits Rectangle {
                     root.sheet = "model";
                 }
             }
-            SettingRow {
+            AskRow {
                 title: "Don't Switch Services";
                 note: MeData.dont-switch-note;
                 on: MeData.dont-switch;
@@ -458,13 +458,13 @@ export component MeScreen inherits Rectangle {
         // ---------------------------------------------------------------- Voice
         Section { label: "Voice"; }
         Card {
-            SettingRow {
+            AskRow {
                 title: "Speak Replies";
                 note: "Spoken questions always get a spoken answer.";
                 on: MeData.speak-replies;
                 toggled(v) => { MeData.set("speak_replies", v); }
             }
-            SettingRow {
+            AskRow {
                 title: "Natural Voice";
                 on: MeData.natural;
                 toggled(v) => { MeData.set("natural", v); }
@@ -493,13 +493,13 @@ export component MeScreen inherits Rectangle {
                     clicked => { MeData.preview(v.id); }
                 }
             }
-            SettingRow {
+            AskRow {
                 title: "AI System Finish";
                 note: "A light finish on every natural-voice reply: a little presence, a faint digital sheen and a small room. Words stay clear first. (Windows' own voice plays as Windows makes it.)";
                 on: MeData.finish;
                 toggled(v) => { MeData.set("finish", v); }
             }
-            SettingRow {
+            AskRow {
                 title: "Call Me “Sir”";
                 note: "Spoken replies now and then address you as “sir”, the way a butler would.";
                 on: MeData.sir;
@@ -534,7 +534,7 @@ export component MeScreen inherits Rectangle {
                 current: MeData.speed;
                 picked(id) => { MeData.pick("speed", id); }
             }
-            SettingRow {
+            AskRow {
                 title: "Keep Listening";
                 note: "After Atlas answers a spoken question it listens again, so you can just keep talking. Say “that's all” or stay quiet to stop.";
                 on: MeData.keep-listening;
@@ -547,7 +547,7 @@ export component MeScreen inherits Rectangle {
                 note: "Telling Atlas the language makes it hear names and accents better. “Any” lets it work it out (Atlas then answers in the language you speak).";
                 picked(id) => { MeData.pick("language", id); }
             }
-            SettingRow {
+            AskRow {
                 title: "Give Me Time to Finish";
                 note: MeData.patient-note;
                 on: MeData.patient;
@@ -609,19 +609,19 @@ export component MeScreen inherits Rectangle {
         // ---------------------------------------------------------------- On This PC
         Section { label: "On This " + (Shell.system-name == "Windows" ? "PC" : "Computer"); }
         Card {
-            SettingRow {
+            AskRow {
                 title: "Atlas On Screen";
                 note: "A small orb in the corner, over everything. Click it to talk.";
                 on: MeData.on-screen;
                 toggled(v) => { MeData.set("on_screen", v); }
             }
-            SettingRow {
+            AskRow {
                 title: "Reminders Ring Here Too";
                 note: "Alarms and notifications on this " + (Shell.system-name == "Windows" ? "PC" : "computer") + " as well as the phone.";
                 on: MeData.ring-here;
                 toggled(v) => { MeData.set("ring_here", v); }
             }
-            SettingRow {
+            AskRow {
                 title: "Alarm Sound";
                 on: MeData.alarm-sound;
                 toggled(v) => { MeData.set("alarm_sound", v); }

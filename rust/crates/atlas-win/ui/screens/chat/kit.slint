@@ -371,3 +371,61 @@ export component Choice inherits Rectangle {
         clicked => { root.clicked(); }
     }
 }
+
+// .setting with a switch that shows only what the settings say. The shell's Switch flips itself when clicked, so a
+// change that was refused would look made; this one reports the click and waits for `on` to change.
+export component AskRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> on;
+    callback toggled(bool);
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-family: Theme.sans;
+            font-size: Theme.t-body;
+            color: Theme.fg;
+        }
+        if root.note != "": Text {
+            text: root.note;
+            font-family: Theme.sans;
+            font-size: Theme.t-label;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 46px;
+            height: 28px;
+            border-radius: 14px;
+            background: root.on ? @linear-gradient(90deg, Theme.primary-a 0%, Theme.primary-b 100%) : Theme.rim-low;
+            accessible-role: switch;
+            accessible-label: root.title;
+            accessible-checked: root.on;
+            Rectangle {
+                x: root.on ? 21px : 3px;
+                y: 3px;
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: white;
+                drop-shadow-color: #0000004d;
+                drop-shadow-blur: 6px;
+                drop-shadow-offset-y: 2px;
+                animate x { duration: Motion.reduce ? 0ms : 200ms; easing: ease-out; }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggled(!root.on); }
+            }
+        }
+    }
+}

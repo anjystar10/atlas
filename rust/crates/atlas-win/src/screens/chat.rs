@@ -69,8 +69,26 @@ struct Flow {
     text: String,
 }
 
+/// Something you sent that the service hasn't taken yet. A send can be refused (the shell locks sends, approvals and
+/// settings while Atlas's own screen control is at work), and a refusal says nothing here: the words simply stay in the
+/// ask bar. They're cleared only when they show up in the conversation.
+#[derive(Clone, Debug)]
+struct Sent {
+    text: String,
+    /// How many messages there were before.
+    before: usize,
+}
+
+/// Whether the service took what you sent: it's in the conversation now, after what was there before.
+fn taken(messages: &[Message], sent: &Sent) -> bool {
+    messages.iter().skip(sent.before).any(|m| m.user && m.text.trim() == sent.text)
+}
+
 #[derive(Default)]
 struct State {
+    sent: Option<Sent>,
+    /// Remember was asked for when the Log had this many entries; "Remembered." waits until it has more.
+    remembering: Option<usize>,
     model: Rc<VecModel<ChatMsg>>,
     rows: Vec<Row>,
     /// How many messages come before the first one on screen.
@@ -100,14 +118,15 @@ impl Screen for ChatScreen {
         data.set_messages(ModelRc::from(self.state.borrow().model.clone()));
         let s = &ctx.services;
 
-        let (chat, weak) = (s.chat.clone(), ui.as_weak());
+        let (chat, state) = (s.chat.clone(), Rc::downgrade(&self.state));
         data.on_send(move |text| {
             let text = text.trim().to_owned();
             if text.is_empty() {
                 return;
             }
-            if let Some(ui) = weak.upgrade() {
-                ui.global::<ChatData>().set_draft(SharedString::new());
+            // the ask bar lets go of the words when the conversation has them (`sync`), not before
+            if let Some(st) = state.upgrade() {
+                st.borrow_mut().sent = Some(Sent { text: text.clone(), before: chat.messages().len() });
             }
             chat.send(&text, false);
         });
@@ -130,8 +149,10 @@ impl Screen for ChatScreen {
                 toast(&weak, "Nothing to remember there.");
                 return;
             }
+            if let Some(st) = state.upgrade() {
+                st.borrow_mut().remembering = Some(log.entries().len());
+            }
             log.remember(&text);
-            toast(&weak, "Remembered.");
         });
 
         let (chat, weak) = (s.chat.clone(), ui.as_weak());
@@ -182,6 +203,13 @@ impl Screen for ChatScreen {
         let all = matches!(event, Event::All);
         if all || matches!(event, Event::Chat | Event::Busy(_)) {
             sync(&self.state, ui, ctx);
+        }
+        if matches!(event, Event::Log) {
+            let waiting = self.state.borrow().remembering;
+            if waiting.is_some_and(|n| s.log.entries().len() > n) {
+                self.state.borrow_mut().remembering = None;
+                ui.global::<Shell>().invoke_toast("Remembered.".into());
+            }
         }
         if all || matches!(event, Event::Jobs) {
             data.set_bots_line(s.bots.summary().unwrap_or_default().into());
@@ -260,6 +288,15 @@ fn sync(state: &Rc<RefCell<State>>, ui: &AppWindow, ctx: &Ctx) {
         _ => chat.brain().unwrap_or_else(|| "No brain set up yet · add an AI key in Me".into()),
     };
     data.set_brain_line(line.into());
+
+    let arrived = state.borrow().sent.clone().filter(|sent| taken(&messages, sent));
+    if let Some(sent) = arrived {
+        state.borrow_mut().sent = None;
+        // only the words that were sent: you may have typed on since
+        if data.get_draft().trim() == sent.text {
+            data.set_draft(SharedString::new());
+        }
+    }
 
     let flowing = {
         let mut st = state.borrow_mut();
@@ -646,6 +683,16 @@ mod tests {
         assert_eq!(st.model.row_count(), 2);
         let reply = st.model.row_data(1);
         assert!(reply.is_some_and(|m| m.steps.row_count() == 3 && m.tag == "Gemini"));
+    }
+
+    #[test]
+    fn words_leave_the_ask_bar_only_when_the_service_took_them() {
+        let old = vec![msg(true, "hello"), msg(false, "Hi")];
+        let sent = Sent { text: "hello".into(), before: old.len() };
+        assert!(!taken(&old, &sent), "the same words from before don't count");
+        let mut now = old.clone();
+        now.push(msg(true, "hello"));
+        assert!(taken(&now, &sent));
     }
 
     #[test]

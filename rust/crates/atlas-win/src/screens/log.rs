@@ -84,12 +84,10 @@ impl Screen for LogScreen {
         let (b, weak) = (book.clone(), ui.as_weak());
         data.on_remember(move |text| {
             let Some(ui) = weak.upgrade() else { return };
+            let before = b.items().len();
             match b.remember(&text) {
-                Ok(()) => {
-                    ui.global::<LogData>().set_memo(SharedString::new());
-                    toast(&ui, "Saved");
-                    fill(&ui, b.as_ref());
-                }
+                // asked, not yet done: a locked Log refuses quietly, so the words stay until the entry is there
+                Ok(()) => SAVING.with(|s| s.set(Some(before))),
                 Err(why) => toast(&ui, &why),
             }
         });
@@ -163,11 +161,18 @@ impl Screen for LogScreen {
         if matches!(event, Event::All | Event::Log)
             && let Some(book) = self.book.get() {
                 fill(ui, book.as_ref());
+                if SAVING.get().is_some_and(|before| book.items().len() > before) {
+                    SAVING.set(None);
+                    ui.global::<LogData>().set_memo(SharedString::new());
+                    toast(ui, "Saved");
+                }
             }
     }
 }
 
 thread_local! {
+    /// Save to Memory was asked for when the Log had this many entries (UI thread only).
+    static SAVING: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     /// The id of the reminder the sheet is editing (UI thread only).
     static EDITING: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }

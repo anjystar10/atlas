@@ -6,7 +6,7 @@
 //! brain is there. The look settings, "what works on this system" and About (with "Made with Slint") are the
 //! shell's, shown with its kit.
 //!
-//! Keys: a typed key goes from its masked field to the settings once and the field is cleared at once; the page
+//! Keys: a typed key goes from its masked field to the settings, and the field is cleared once they took it; the page
 //! only ever shows the masked form the settings give back. Nothing here logs.
 
 #[path = "me/settings.rs"]
@@ -126,10 +126,14 @@ impl Screen for MeScreen {
         let (s, weak) = (self.settings.clone(), ui.as_weak());
         d.on_add_key(move |key| {
             let Some(ui) = weak.upgrade() else { return };
-            // the field lets go of the key at once, whatever the answer
-            ui.global::<MeData>().set_new_key(SharedString::new());
             match s.add_key(&key) {
-                Ok(said) | Err(said) => toast(&ui, &said),
+                // taken: the field lets go of the key at once
+                Ok(said) => {
+                    ui.global::<MeData>().set_new_key(SharedString::new());
+                    toast(&ui, &said);
+                }
+                // not taken: it stays in its masked field to be put right
+                Err(said) => toast(&ui, &said),
             }
             fill(&ui, &s.snapshot());
         });
@@ -199,9 +203,12 @@ impl Screen for MeScreen {
         let (s, weak) = (self.settings.clone(), ui.as_weak());
         d.on_add_eleven_key(move |key| {
             let Some(ui) = weak.upgrade() else { return };
-            ui.global::<MeData>().set_eleven_key(SharedString::new());
             match s.add_eleven_key(&key) {
-                Ok(said) | Err(said) => toast(&ui, &said),
+                Ok(said) => {
+                    ui.global::<MeData>().set_eleven_key(SharedString::new());
+                    toast(&ui, &said);
+                }
+                Err(said) => toast(&ui, &said),
             }
             fill(&ui, &s.snapshot());
         });
