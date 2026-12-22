@@ -150,7 +150,8 @@ which wraps every service before the window or a screen gets it:
   permission, how things look. In doubt: `asks`.
 - **A test reads your source** (`every_method_of_every_service_has_been_decided_on`): every `pub trait` in
   `src/screens/` needs its block and a `gate.wrap`, or fails. A trait that isn't a service says so on the line above:
-  `// gate: not a service, because …`.
+  `// gate: not a service, because …`. A method whose name sounds risky (`save…`, `set…`, `confirm…`) but isn't `asks`
+  needs a reason too: `// gate: TradeDesk::confirm …`.
 - **Stop** (`Chat::stop`, `/stop`, Stop All Trading, Esc) also calls `hooks::stop_screen_control()`.
 - **Keys** that may be a bot's are dropped before they reach a text field (`hooks::drop_key`); modifiers and the
   mouse always arrive. The event loop reports its passes (`round_began`, `round_ended`), so the platform knows when
@@ -189,12 +190,42 @@ the same names in `phase-7/electron/`; `classic-chat.jpg` against `classic-atlas
 colours, which washed the HUD's gold out to cream; the app's own pixel is `(239, 199, 124)`, Electron's exactly.)
 The `-frameless` ones show the window as Windows draws it (rendered on Linux).
 
-Not yet.
+What ran, on both systems in CI: clippy without warnings, 25 tests, the screenshot suite, and the measurements below.
+Not proven by any run: the gate against real screen control (R10's branch isn't merged), the tray, the hotkey and
+closing to the tray on a real desktop, Wayland, and the look on a graphics chip. The Windows pictures are CI artifacts
+this session couldn't download, so nobody has looked at them here.
 
 ## Measurements
 
-Not yet. Targets: < 80 MB RAM, 0 % CPU hidden, first frame < 300 ms (BASELINE.md: Electron ~395 MB, 10–11 % hidden,
-~0.7 s to show its window).
+CI, release build, 22 December 2026 (run 51013173354, all green; every push repeats it and fails when a figure
+is missing or over its limit). Neither machine has a graphics chip, so both draw on the CPU.
+
+| | Electron today (BASELINE.md, Linux) | Native, Linux | Native, Windows | Target |
+|---|---|---|---|---|
+| RAM, HUD shown | 395 MB | 30 MB | 36 MB | < 80 MB |
+| RAM, hidden | 371 MB | 30 MB | 33 MB | not above shown |
+| CPU, HUD shown (one core; varies by runner) | 67–73 % | 23–44 % | 35–48 % | – |
+| CPU, classic window shown | – | 1 % | 1 % | – |
+| CPU, hidden | 10–11 % | 0 % | 0 % | 0 % |
+| CPU, HUD covered by another window | – | keeps drawing (X11) | 0 % | 0 % |
+| First frame after launch | ~729 ms | 75–130 ms | 268 ms | < 300 ms |
+
+RAM is PSS on Linux and the whole working set on Windows. The baseline is the Electron app on a different, slower
+machine, so compare sizes, not decimals. The orb page's 1 % is the classic window's 15 frames a second;
+the HUD redraws its core 30 times a second.
+
+**On a real graphics chip: not measured, and at risk.** That is what the laptop will use. On Windows' simulated chip
+(WARP) the HUD took 361 MB after 9 s, 638 MB from 27 s on, and stayed there, hidden included. So it isn't a leak that
+grows for ever: it's a cache that fills once (Skia keeps shapes it has drawn, up to a fixed budget, and the rings are
+new shapes every frame), and Slint 1.19 offers no way to shrink it. How much of that a real chip keeps in the
+laptop's own RAM is unknown. **Before the switch-over**, run on the laptop, plugged in and on battery:
+
+```
+ci\measure-windows.ps1 atlas.exe out\gpu --hud
+$env:SLINT_BACKEND = 'winit-skia-software'; ci\measure-windows.ps1 atlas.exe out\cpu --hud
+```
+
+If the first is over 80 MB, make the CPU renderer the default (`src/renderer.rs`, one line): it meets every target.
 
 ## Decisions (dated)
 
@@ -238,11 +269,11 @@ Not yet. Targets: < 80 MB RAM, 0 % CPU hidden, first frame < 300 ms (BASELINE.md
 
 ## Not done / Next
 
-1. CI green on Linux and Windows; numbers filled into "Measurements"; screenshots committed to
-   `docs/rewrite/phase-7/native/` next to `electron/`.
-2. Read REVIEW.md (`rewrite-review`, section p7) before each checkpoint; answer findings.
-3. Known gaps (wave 2 / R10 / R11): the results wall (show_panels), HISTORY / CAMERA / SCREENS, the floating orb
-   window (`--hidden` mode's orb in the Electron app), single instance, toasts, UI Automation, installer and updater
-   (R10); emoji fallback on Linux (wrap emoji runs in the emoji font, ARCHITECTURE §4.3); whether Windows reports
-   "occluded" for a window on another virtual desktop (verify on the laptop; if not, the orb keeps animating there).
-4. The laptop numbers (ROADMAP M7's gate) need the user's machine: run `ci/measure-windows.ps1` there.
+1. **The laptop**: the two measurements above; a look at the real window; whether Windows' emoji are in colour; Atlas
+   on a second virtual desktop (should stop drawing: `covered.rs`).
+2. **After R7, R8 and R10 are merged**: the gate end to end (screen control really pressing at Atlas's window), and
+   the updater's controls in Me → About (p7-int request 1).
+3. **Linux**: a covered window on X11 keeps drawing (X11 can't say); on Wayland the stop is untested; the hotkey is
+   X11 only.
+4. Not in any item yet: the results wall, HISTORY / CAMERA / SCREENS (their buttons say so), the camera picker, and
+   the floating orb window. Emoji inside ordinary text on Linux may be monochrome (ARCHITECTURE §4.3).
