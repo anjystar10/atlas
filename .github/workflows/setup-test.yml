@@ -23,8 +23,8 @@ jobs:
           winget --version
           $bad = 0
           foreach ($i in 'Git.Git','GitHub.cli','OpenJS.NodeJS.22','Rustlang.Rustup','Microsoft.VisualStudio.2022.BuildTools') {
-            winget show --exact --id $i --source winget --accept-source-agreements | Select-Object -First 3
-            if ($LASTEXITCODE -ne 0) { Write-Host "NOT FOUND $i"; $bad = 1 } }
+            $o = winget show --exact --id $i --source winget --accept-source-agreements
+            if ($LASTEXITCODE -ne 0) { Write-Host "NOT FOUND $i"; $bad = 1 } else { Write-Host "found $i" } }
           exit $bad
       - name: -Install really installs a missing tool (GitHub CLI and Rust hidden from the PATH)
         shell: powershell
