@@ -66,8 +66,9 @@ On a machine that isn't overloaded, drawing keeps inside a 60 Hz frame even in a
 are mostly the reply itself pausing (150–400 ms stalls are part of the test), when only the orb moves, 15 times a second.
 Not measured: a release build, a GPU, and the user's laptop.
 
-CI's numbers for the whole classic window with these screens, release build on Windows without a graphics chip (run
-51011260620): 10 MB private RAM, 1.2 % CPU shown, 0 % hidden, first frame 152 ms.
+CI's numbers for the whole classic window with these screens (release build, no graphics chip, run 51018140956, which
+passes on both systems): Windows 36 MB RAM, 1.4 % CPU shown, 0 % hidden, first frame 131 ms; Linux 32 MB, 0.4 %, 0 %,
+57 ms. (Targets: under 80 MB, 0 % hidden, under 300 ms.)
 
 Frames are counted from the window's redraw events. Slint's rendering notifier never fires on Skia's CPU surface: a
 first version used it, recorded no frames at all and so "passed" the zero-frame checks. The harness now fails if it
