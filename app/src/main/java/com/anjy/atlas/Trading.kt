@@ -225,8 +225,9 @@ object Trading {
             if (body != null) { con.doOutput = true; con.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) } }
             val code = con.responseCode
             val text = (if (code < 400) con.inputStream else con.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            RustTrade.heard(url, method, body, code, text, null)   // shadow: after the reply, never in its way
             return Http(code, text)
-        } catch (e: java.io.IOException) { throw TradeError("Couldn't reach ${URL(url).host} (${e.javaClass.simpleName}).", unsure = true) }
+        } catch (e: java.io.IOException) { RustTrade.heard(url, method, body, null, null, e.javaClass.simpleName); throw TradeError("Couldn't reach ${URL(url).host} (${e.javaClass.simpleName}).", unsure = true) }
         finally { con.disconnect() }
     }
     private fun json(h: Http, who: String): JSONObject = try { JSONObject(h.body) } catch (_: Exception) { throw TradeError("$who sent back something unreadable (HTTP ${h.code}).", unsure = true) }
@@ -242,12 +243,18 @@ object Trading {
         fun closeContract(contractId: String) { throw TradeError("Not supported.") }
         fun history(days: Int): List<String>
         fun remoteAccounts(): JSONArray = JSONArray()
+        /** What this connection has cached (for the shadow's record: the core starts from the same). */
+        fun shadowCache(): JSONObject = JSONObject()
+        /** This connection's own secrets, for the shadow's recorder to mask should the exchange ever echo one back. */
+        fun shadowSecrets(): List<String> = emptyList()
     }
 
     /** Bybit V5, spot only (no margin): bybit-exchange.github.io/docs/v5 . PAPER = Demo Trading. */
     internal class Bybit(val key: String, val secret: String, val base: String) : Broker {
         private var offset = 0L
         private val insts = ConcurrentHashMap<String, JSONObject>()
+        override fun shadowSecrets() = listOf(key, secret)
+        override fun shadowCache(): JSONObject = JSONObject().put("insts", JSONObject(JSONObject(insts.toMap()).toString()))
         private fun call(method: String, path: String, params: Map<String, Any?>, signed: Boolean, retried: Boolean = false): JSONObject {
             val ts = (System.currentTimeMillis() + offset).toString(); val recv = "5000"
             val clean = params.filterValues { it != null && it.toString().isNotEmpty() }
@@ -322,6 +329,8 @@ object Trading {
     internal class ProjectX(val userName: String, val apiKey: String, val base: String, val accountId: Long?) : Broker {
         private var token: String? = null; private var tokenAt = 0L
         private val contracts = ConcurrentHashMap<String, JSONObject>()
+        override fun shadowSecrets() = listOfNotNull(apiKey, token)
+        override fun shadowCache(): JSONObject = JSONObject().put("contracts", JSONObject(JSONObject(contracts.toMap()).toString()))
         private val TYPE = mapOf("limit" to 1, "market" to 2, "stop" to 4)
         private fun login() {
             val j = json(http("$base/api/Auth/loginKey", "POST", mapOf("Content-Type" to "application/json", "accept" to "text/plain"), JSONObject().put("userName", userName).put("apiKey", apiKey).toString()), "The prop firm")
@@ -418,9 +427,16 @@ object Trading {
     }
 
     private val brokers = ConcurrentHashMap<String, Broker>()
-    private fun broker(ctx: Context, a: JSONObject): Broker = brokers.getOrPut(a.optString("id") + ":" + a.optLong("updatedAt")) {
-        val s = keysOf(ctx, a.optString("id")) ?: throw TradeError(missingKeys(ctx, a.optString("name")))
-        make(a, s)
+    private fun broker(ctx: Context, a: JSONObject): Broker {
+        val b = brokers.getOrPut(a.optString("id") + ":" + a.optLong("updatedAt")) {
+            val s = keysOf(ctx, a.optString("id")) ?: run {
+                RustTrade.leg(a, keys = false, locked = { keysLocked(ctx) }) { JSONObject() }
+                throw TradeError(missingKeys(ctx, a.optString("name")))
+            }
+            make(a, s)
+        }
+        RustTrade.leg(a, keys = true, secrets = { b.shadowSecrets() }) { b.shadowCache() }
+        return b
     }
     private fun make(a: JSONObject, s: JSONObject): Broker = if (a.optString("broker") == "projectx")
         ProjectX(s.optString("userName"), s.optString("apiKey"), a.optString("base").ifEmpty { "https://api.topstepx.com" }, if (a.has("remoteId") && !a.isNull("remoteId")) a.optLong("remoteId") else null)
@@ -476,7 +492,8 @@ object Trading {
             .put("ordersToday", d.optInt("ordersToday")).put("openSymbols", open).put("minuteOfDay", minute).put("isoDay", iso).put("now", System.currentTimeMillis())
             .put("standing", state(ctx).optJSONObject("standing")?.optJSONObject(a.optString("id")) ?: JSONObject.NULL)
         val o = JSONObject(order.toString()).put("symbol", inst.optString("symbol"))
-        return Assessed(TradeRules.check(o, inst, market, a, st, planFor(ctx, a)), market, b)
+        RustTrade.note("st", st); RustTrade.clock(st.optString("day"), minute, iso, st.optLong("now"))
+        return Assessed(TradeRules.check(o, inst, market, a, st, planFor(ctx, a)).also { RustTrade.verdict(it) }, market, b)
     }
 
     private fun send(ctx: Context, a: JSONObject, v: TradeRules.Verdict, s: Assessed, closeContract: String?): String {
@@ -486,9 +503,12 @@ object Trading {
         val quoted = (if (n.optString("side") == "buy") s.market.optDouble("ask") else s.market.optDouble("bid")).takeIf { it > 0 } ?: s.market.optDouble("last")
         val o = JSONObject(n.toString()).put("refPrice", when (n.optString("type")) { "limit" -> n.optString("price").toDouble(); "stop" -> n.optString("stop").toDouble(); else -> quoted })
         val tag = "atlas-" + java.lang.Long.toString(System.currentTimeMillis(), 36) + "-" + (1000..9999).random()
+        RustTrade.tag(tag)
         fun counted() = edit(ctx) { d ->
-            if (!o.optBoolean("closing")) d.optJSONObject("days")?.optJSONObject(a.optString("id"))?.let { it.put("ordersToday", it.optInt("ordersToday") + 1) }
-            if (v.coveredByPlan) d.optJSONObject("plans")?.optJSONObject(a.optString("id"))?.let { it.put("used", it.optInt("used") + 1) }
+            var orders = false; var plan = false
+            if (!o.optBoolean("closing")) d.optJSONObject("days")?.optJSONObject(a.optString("id"))?.let { it.put("ordersToday", it.optInt("ordersToday") + 1); orders = true }
+            if (v.coveredByPlan) d.optJSONObject("plans")?.optJSONObject(a.optString("id"))?.let { it.put("used", it.optInt("used") + 1); plan = true }
+            RustTrade.note("counted", JSONObject().put("orders", orders).put("plan", plan))
         }
         val (id, notes) = try {
             if (o.optBoolean("closing") && closeContract != null) { s.b.closeContract(closeContract); "close" to emptyList<String>() } else s.b.place(o, tag)
@@ -512,10 +532,13 @@ object Trading {
     private fun ticketFor(kind: String, a: JSONObject, payload: JSONObject): String {
         tickets.entries.removeIf { it.value.expires < System.currentTimeMillis() }
         val id = "t" + java.util.UUID.randomUUID().toString().replace("-", "").take(16)
-        tickets[id] = Ticket(kind, a.optString("id"), payload, System.currentTimeMillis() + TICKET_MS); return id
+        tickets[id] = Ticket(kind, a.optString("id"), payload, System.currentTimeMillis() + TICKET_MS)
+        RustTrade.note("ticketIssued", JSONObject().put("kind", kind).put("accountId", a.optString("id")).put("payload", payload))
+        return id
     }
     private fun takeTicket(ctx: Context, id: String, kind: String): Pair<Ticket, JSONObject> {
         val t = tickets.remove(id)
+        RustTrade.ticket(t != null, t?.kind ?: "", t?.accountId ?: "", t?.payload, t?.expires ?: 0L, System.currentTimeMillis())
         if (t == null || t.kind != kind) throw TradeError("That approval has expired or was already used. Ask again.")
         if (t.expires < System.currentTimeMillis()) throw TradeError("That approval has expired (3 minutes). Check the price again and ask again.")
         val a = accounts(ctx).firstOrNull { it.optString("id") == t.accountId } ?: throw TradeError("That account was removed.")
@@ -528,7 +551,9 @@ object Trading {
 
     /** Runs a trading tool. [prepare]: only say whether it needs the user's OK (nothing is sent). [ticket]: the user approved. */
     suspend fun run(ctx: Context, name: String, args: JSONObject, prepare: Boolean = false, ticket: String? = null): Res = withContext(Dispatchers.IO) {
-        try {
+        // shadow mode (RustTrade): the run is recorded as it happens and the Rust core decides it afterwards, off this thread
+        if (!(prepare && name !in asking)) RustTrade.begin(ctx, name, args, prepare, try { state(ctx) } catch (_: Exception) { JSONObject() })
+        val res = try {
             if (prepare && name !in asking) return@withContext Res(out = "ok")
             when (name) {
                 "trade_accounts" -> accountsList(ctx)
@@ -544,7 +569,10 @@ object Trading {
                 "trade_stop_all" -> stopAll(ctx, args.optString("reason"))
                 else -> Res("Error: no trading tool called $name.")
             }
-        } catch (e: TradeError) { Res("Error: ${e.message}") } catch (e: Exception) { Log.w(TAG, name, e); Res("Error: something went wrong (${e.message})") }
+        } catch (e: TradeError) { RustTrade.note("error", JSONObject().put("crash", false)); Res("Error: ${e.message}") }
+        catch (e: Exception) { RustTrade.note("error", JSONObject().put("crash", true)); Log.w(TAG, name, e); Res("Error: something went wrong (${e.message})") }
+        RustTrade.end(res, ticket != null)
+        res
     }
 
     private fun order(ctx: Context, args: JSONObject, prepare: Boolean, ticket: String?): Res {
@@ -600,7 +628,8 @@ object Trading {
             .put("sides", JSONArray(list("sides").filter { it == "buy" || it == "sell" })).put("maxOrders", args.optInt("max_orders", 1).coerceIn(1, l.maxOrdersPerDay))
             .put("maxOrderUsd", minOf(args.optDouble("max_order_usd", l.maxOrderUsd).takeIf { it.isFinite() && it > 0 } ?: l.maxOrderUsd, l.maxOrderUsd))
             .put("maxContracts", minOf(args.optDouble("max_contracts", l.maxContracts).takeIf { it.isFinite() && it > 0 } ?: l.maxContracts, l.maxContracts))
-            .put("expiresAt", System.currentTimeMillis() + (hours * 3600_000).toLong()).put("used", 0).put("confirmed", false)
+            .put("expiresAt", System.currentTimeMillis().also { RustTrade.now(it) } + (hours * 3600_000).toLong()).put("used", 0).put("confirmed", false)
+        RustTrade.note("plan", p)
         val syms = list("symbols").map { it.uppercase() }; val sides = list("sides")
         val text = "Covers up to ${p.optInt("maxOrders")} LIVE order(s), each up to ${TradeRules.money(p.optDouble("maxOrderUsd"))} (spot) or ${p.optDouble("maxContracts").toInt()} contract(s) (futures).\n\n${label(a)}\n$summary\n\nUp to ${p.optInt("maxOrders")} order(s)${if (syms.isNotEmpty()) " in " + syms.joinToString(", ") else ""}${if (sides.isNotEmpty()) " (" + sides.joinToString("/") + " only)" else ""}, each at most ${TradeRules.money(p.optDouble("maxOrderUsd"))} (spot) or ${p.optDouble("maxContracts").toInt()} contract(s) (futures), for ${hours.toInt()} hours. Every account limit still applies. Losses are possible; nothing is guaranteed."
         if (a.optString("mode") != "live") {
@@ -620,8 +649,12 @@ object Trading {
         val positions = acct.optJSONArray("positions")
         val done = which.map { o ->
             // LIVE: the stop loss or target of an open futures position isn't cancelled here (that would leave it unprotected)
-            if (a.optString("mode") == "live" && TradeRules.protectsPosition(o, positions)) "#${o.optString("id")} (not cancelled: it guards your open ${o.optString("symbol")} position; close the position with trade_close instead)"
-            else try { b.cancel(o.optString("id"), o.optString("symbol")); "#${o.optString("id")}" } catch (e: Exception) { "#${o.optString("id")} (not cancelled: ${e.message})" }
+            val oid = o.optString("id")
+            if (a.optString("mode") == "live" && TradeRules.protectsPosition(o, positions)) { RustTrade.add("cancels", JSONObject().put("id", oid).put("result", "kept"))
+                "#$oid (not cancelled: it guards your open ${o.optString("symbol")} position; close the position with trade_close instead)" }
+            else try { b.cancel(oid, o.optString("symbol")); RustTrade.add("cancels", JSONObject().put("id", oid).put("result", "cancelled")); "#$oid" }
+            catch (e: Exception) { RustTrade.add("cancels", if (e is TradeError) JSONObject().put("id", oid).put("result", "failed").put("text", e.message) else JSONObject().put("id", oid).put("result", "failed").put("crash", true))
+                "#$oid (not cancelled: ${e.message})" }
         }
         audit(ctx, a.optString("name"), a.optString("mode"), "cancel", null, "sent", note = done.joinToString(" "))
         return Res("${label(a)}: cancelled ${done.joinToString(", ")}.")
@@ -635,13 +668,18 @@ object Trading {
             .put("stopId", stopId).put("stops", TradeRules.addStop(it.optJSONArray("stops"), stopId)) }
         try { Sync.syncSoon(ctx, 500) } catch (_: Exception) {}   // the other device hears it straight away
         val notes = mutableListOf<String>()
-        for (a in accounts(ctx)) try {
+        for (a in accounts(ctx)) { val shadow = JSONObject().put("account", a.optString("id")).put("orders", JSONArray())
+            fun sh(id: String, result: String, crash: Boolean? = null) { shadow.getJSONArray("orders").put(JSONObject().put("id", id).put("result", result).also { if (crash != null) it.put("crash", crash) }) }
+            try {
             val b = broker(ctx, a); val acct = b.account(); val o = acct.optJSONArray("orders"); val positions = acct.optJSONArray("positions")
             for (i in 0 until (o?.length() ?: 0)) { val x = o!!.getJSONObject(i)
                 // an open position's stop loss and target stay: stopping must never strip a position of its protection
-                if (TradeRules.protectsPosition(x, positions)) { notes.add("${a.optString("name")} #${x.optString("id")} kept (it guards the open ${x.optString("symbol")} position)"); continue }
-                try { b.cancel(x.optString("id"), x.optString("symbol")); notes.add("${a.optString("name")} #${x.optString("id")} cancelled") } catch (e: Exception) { notes.add("${a.optString("name")} #${x.optString("id")} NOT cancelled (${e.message})") } }
-        } catch (e: Exception) { notes.add("${a.optString("name")}: couldn't reach it (${e.message})") }
+                if (TradeRules.protectsPosition(x, positions)) { notes.add("${a.optString("name")} #${x.optString("id")} kept (it guards the open ${x.optString("symbol")} position)"); sh(x.optString("id"), "kept"); continue }
+                try { b.cancel(x.optString("id"), x.optString("symbol")); notes.add("${a.optString("name")} #${x.optString("id")} cancelled"); sh(x.optString("id"), "cancelled") }
+                catch (e: Exception) { notes.add("${a.optString("name")} #${x.optString("id")} NOT cancelled (${e.message})"); sh(x.optString("id"), "failed", e !is TradeError) } }
+            } catch (e: Exception) { notes.add("${a.optString("name")}: couldn't reach it (${e.message})"); shadow.put("unreachable", true).put("crash", e !is TradeError) }
+            RustTrade.add("stops", shadow)
+        }
         audit(ctx, "*", "", "stop_all", null, "stopped", note = (listOf(reason) + notes).filter { it.isNotBlank() }.joinToString("; "))
         TradingNotify.stopped(ctx)
         return Res("Trading is STOPPED on every account. ${if (notes.isNotEmpty()) notes.joinToString("; ") + ". " else ""}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.")

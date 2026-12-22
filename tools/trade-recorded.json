@@ -1,0 +1,1957 @@
+{
+ "note": "Recorded Bybit V5 and ProjectX replies (errors, partial fills, garbage) and what Trading.kt's broker classes make of them. The same file drives rust/crates/atlas-trade/tests/recorded.rs and app/src/test/.../TradeRecordedTest.kt, so both agree with it. 'IO' stands for the connection failing (Java's exception class is masked). 'crash': an exception that isn't a TradeError.",
+ "cases": [
+  {
+   "name": "bybit: instrument rules read, symbol upper-cased",
+   "broker": "bybit",
+   "call": "inst",
+   "args": {
+    "symbol": "btcusdt"
+   },
+   "replies": [
+    {
+     "op": "bybit.instruments",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"category\":\"spot\",\"list\":[{\"symbol\":\"BTCUSDT\",\"baseCoin\":\"BTC\",\"quoteCoin\":\"USDT\",\"status\":\"Trading\",\"lotSizeFilter\":{\"basePrecision\":\"0.000001\",\"quotePrecision\":\"0.00000001\",\"minOrderQty\":\"0.000048\",\"maxOrderQty\":\"71.73956243\",\"minOrderAmt\":\"1\",\"maxOrderAmt\":\"2000000\"},\"priceFilter\":{\"tickSize\":\"0.01\"}}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "BTCUSDT",
+     "tickSize": "0.01",
+     "qtyStep": "0.000001",
+     "minQty": "0.000048",
+     "minNotional": "1",
+     "pointValue": 1,
+     "futures": false,
+     "tpslLimitOnly": true
+    }
+   }
+  },
+  {
+   "name": "bybit: no such market",
+   "broker": "bybit",
+   "call": "inst",
+   "args": {
+    "symbol": "NOPEUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.instruments",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"category\":\"spot\",\"list\":[]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "error": "Bybit has no spot market called NOPEUSDT. Use the pair name, like BTCUSDT.",
+    "unsure": false
+   }
+  },
+  {
+   "name": "bybit: its own refusal, in its words",
+   "broker": "bybit",
+   "call": "inst",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.instruments",
+     "code": 200,
+     "body": "{\"retCode\":10001,\"retMsg\":\"params error: symbol invalid\",\"result\":{},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "error": "Bybit said: params error: symbol invalid (code 10001).",
+    "unsure": false
+   }
+  },
+  {
+   "name": "bybit: an HTML error page is unreadable (unsure)",
+   "broker": "bybit",
+   "call": "inst",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.instruments",
+     "code": 502,
+     "body": "<html><body>502 Bad Gateway</body></html>"
+    }
+   ],
+   "expect": {
+    "error": "Bybit sent back something unreadable (HTTP 502).",
+    "unsure": true
+   }
+  },
+  {
+   "name": "bybit: an empty body is unreadable (unsure)",
+   "broker": "bybit",
+   "call": "inst",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.instruments",
+     "code": 200,
+     "body": ""
+    }
+   ],
+   "expect": {
+    "error": "Bybit sent back something unreadable (HTTP 200).",
+    "unsure": true
+   }
+  },
+  {
+   "name": "bybit: truncated JSON is unreadable (unsure)",
+   "broker": "bybit",
+   "call": "inst",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.instruments",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"category\":\"spot\",\"l"
+    }
+   ],
+   "expect": {
+    "error": "Bybit sent back something unreadable (HTTP 200).",
+    "unsure": true
+   }
+  },
+  {
+   "name": "bybit: 403 is the key refused",
+   "broker": "bybit",
+   "call": "inst",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.instruments",
+     "code": 403,
+     "body": "{}"
+    }
+   ],
+   "expect": {
+    "error": "Bybit turned down the API key (check it, its permissions and its IP restriction).",
+    "unsure": false
+   }
+  },
+  {
+   "name": "bybit: no connection is unsure",
+   "broker": "bybit",
+   "call": "inst",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.instruments",
+     "io": "IO"
+    }
+   ],
+   "expect": {
+    "error": "Couldn't reach 127.0.0.1 (IO).",
+    "unsure": true
+   }
+  },
+  {
+   "name": "bybit: a quote",
+   "broker": "bybit",
+   "call": "quote",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.tickers",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"category\":\"spot\",\"list\":[{\"symbol\":\"BTCUSDT\",\"bid1Price\":\"66999.9\",\"bid1Size\":\"0.5\",\"ask1Price\":\"67000.1\",\"ask1Size\":\"0.4\",\"lastPrice\":\"67000\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "BTCUSDT",
+     "bid": 66999.9,
+     "ask": 67000.1,
+     "last": 67000
+    }
+   }
+  },
+  {
+   "name": "bybit: a quote with no bids (empty price) crashes before anything is sized",
+   "broker": "bybit",
+   "call": "quote",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.tickers",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"category\":\"spot\",\"list\":[{\"symbol\":\"BTCUSDT\",\"bid1Price\":\"\",\"bid1Size\":\"0.5\",\"ask1Price\":\"67000.1\",\"ask1Size\":\"0.4\",\"lastPrice\":\"67000\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "crash": true
+   }
+  },
+  {
+   "name": "bybit: a quote of NaN crashes (NaN can't go in a JSONObject)",
+   "broker": "bybit",
+   "call": "quote",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.tickers",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"category\":\"spot\",\"list\":[{\"symbol\":\"BTCUSDT\",\"bid1Price\":\"66999.9\",\"bid1Size\":\"0.5\",\"ask1Price\":\"NaN\",\"ask1Size\":\"0.4\",\"lastPrice\":\"67000\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "crash": true
+   }
+  },
+  {
+   "name": "bybit: a quote with garbage in its list",
+   "broker": "bybit",
+   "call": "quote",
+   "args": {
+    "symbol": "btcusdt"
+   },
+   "replies": [
+    {
+     "op": "bybit.tickers",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[123]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "error": "No price for btcusdt on Bybit.",
+    "unsure": false
+   }
+  },
+  {
+   "name": "bybit: the account (partly filled open order, dust and an unreadable value left out)",
+   "broker": "bybit",
+   "call": "account",
+   "args": {},
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"0.0005\",\"usdValue\":\"134.2\"},{\"coin\":\"USDT\",\"walletBalance\":\"500\",\"locked\":\"0\",\"usdValue\":\"500.01\"},{\"coin\":\"DOGE\",\"walletBalance\":\"3\",\"locked\":\"0\",\"usdValue\":\"0.6\"},{\"coin\":\"ETH\",\"walletBalance\":\"0.1\",\"locked\":\"\",\"usdValue\":\"abc\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    },
+    {
+     "op": "bybit.orders",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"orderId\":\"1611\",\"orderLinkId\":\"atlas-x\",\"symbol\":\"BTCUSDT\",\"side\":\"Buy\",\"orderType\":\"Limit\",\"price\":\"60000\",\"qty\":\"0.002\",\"leavesQty\":\"0.001\",\"cumExecQty\":\"0.001\",\"orderStatus\":\"PartiallyFilled\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "cash": 500.01,
+     "positions": [
+      {
+       "symbol": "BTCUSDT",
+       "size": "0.002",
+       "free": 0.0015,
+       "usd": 134.2
+      }
+     ],
+     "orders": [
+      {
+       "id": "1611",
+       "symbol": "BTCUSDT",
+       "side": "buy",
+       "type": "limit",
+       "qty": "0.002",
+       "price": "60000"
+      }
+     ],
+     "equity": 634.21
+    }
+   }
+  },
+  {
+   "name": "bybit: an unreadable equity is left out, never 0",
+   "broker": "bybit",
+   "call": "account",
+   "args": {},
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"0.0005\",\"usdValue\":\"134.2\"},{\"coin\":\"USDT\",\"walletBalance\":\"500\",\"locked\":\"0\",\"usdValue\":\"500.01\"},{\"coin\":\"DOGE\",\"walletBalance\":\"3\",\"locked\":\"0\",\"usdValue\":\"0.6\"},{\"coin\":\"ETH\",\"walletBalance\":\"0.1\",\"locked\":\"\",\"usdValue\":\"abc\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    },
+    {
+     "op": "bybit.orders",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "cash": 500.01,
+     "positions": [
+      {
+       "symbol": "BTCUSDT",
+       "size": "0.002",
+       "free": 0.0015,
+       "usd": 134.2
+      }
+     ],
+     "orders": []
+    }
+   }
+  },
+  {
+   "name": "bybit: a stablecoin value of NaN crashes after both reads",
+   "broker": "bybit",
+   "call": "account",
+   "args": {},
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"0.0005\",\"usdValue\":\"134.2\"},{\"coin\":\"USDT\",\"walletBalance\":\"500\",\"locked\":\"0\",\"usdValue\":\"NaN\"},{\"coin\":\"DOGE\",\"walletBalance\":\"3\",\"locked\":\"0\",\"usdValue\":\"0.6\"},{\"coin\":\"ETH\",\"walletBalance\":\"0.1\",\"locked\":\"\",\"usdValue\":\"abc\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    },
+    {
+     "op": "bybit.orders",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"orderId\":\"1611\",\"orderLinkId\":\"atlas-x\",\"symbol\":\"BTCUSDT\",\"side\":\"Buy\",\"orderType\":\"Limit\",\"price\":\"60000\",\"qty\":\"0.002\",\"leavesQty\":\"0.001\",\"cumExecQty\":\"0.001\",\"orderStatus\":\"PartiallyFilled\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "crash": true
+   }
+  },
+  {
+   "name": "bybit: a coin that isn't an object crashes",
+   "broker": "bybit",
+   "call": "account",
+   "args": {},
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"totalEquity\":\"1\",\"coin\":[1]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "crash": true
+   }
+  },
+  {
+   "name": "bybit: a market buy",
+   "broker": "bybit",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "buy",
+     "type": "market",
+     "qty": "0.000746",
+     "stopLoss": null,
+     "takeProfit": null
+    },
+    "tag": "atlas-t1"
+   },
+   "replies": [
+    {
+     "op": "bybit.create",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"orderId\":\"by1\",\"orderLinkId\":\"atlas-t1\"},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "by1",
+     "notes": []
+    }
+   },
+   "requests": [
+    {
+     "op": "bybit.create",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "side": "Buy",
+      "orderType": "Market",
+      "qty": "0.000746",
+      "isLeverage": 0,
+      "orderLinkId": "atlas-t1",
+      "marketUnit": "baseCoin"
+     }
+    }
+   ]
+  },
+  {
+   "name": "bybit: a limit sell with stop loss and take profit",
+   "broker": "bybit",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "sell",
+     "type": "limit",
+     "qty": "0.001",
+     "price": "70000.5",
+     "stopLoss": "72000",
+     "takeProfit": "65000"
+    },
+    "tag": "atlas-t1"
+   },
+   "replies": [
+    {
+     "op": "bybit.create",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"orderId\":\"by1\",\"orderLinkId\":\"atlas-t1\"},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "by1",
+     "notes": []
+    }
+   },
+   "requests": [
+    {
+     "op": "bybit.create",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "side": "Sell",
+      "orderType": "Limit",
+      "qty": "0.001",
+      "isLeverage": 0,
+      "orderLinkId": "atlas-t1",
+      "price": "70000.5",
+      "timeInForce": "GTC",
+      "stopLoss": "72000",
+      "takeProfit": "65000"
+     }
+    }
+   ]
+  },
+  {
+   "name": "bybit: a stop entry is refused before anything is sent",
+   "broker": "bybit",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "buy",
+     "type": "stop",
+     "qty": "0.000746",
+     "stopLoss": null,
+     "takeProfit": null,
+     "stop": "66000"
+    },
+    "tag": "atlas-t1"
+   },
+   "replies": [],
+   "expect": {
+    "error": "Stop entry orders aren't supported on Bybit spot here. Use a market or limit order with a stop loss.",
+    "unsure": false
+   },
+   "requests": []
+  },
+  {
+   "name": "bybit: timestamp refused, clock read, sent again",
+   "broker": "bybit",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "buy",
+     "type": "market",
+     "qty": "0.000746",
+     "stopLoss": null,
+     "takeProfit": null
+    },
+    "tag": "atlas-t1"
+   },
+   "replies": [
+    {
+     "op": "bybit.create",
+     "code": 200,
+     "body": "{\"retCode\":10002,\"retMsg\":\"invalid request, please check your server timestamp or recv_window param\",\"result\":{},\"retExtInfo\":{},\"time\":1766311200000}"
+    },
+    {
+     "op": "bybit.time",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"timeSecond\":\"1766311200\"},\"time\":1766311200123}"
+    },
+    {
+     "op": "bybit.create",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"orderId\":\"by1\",\"orderLinkId\":\"atlas-t1\"},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "by1",
+     "notes": []
+    }
+   },
+   "requests": [
+    {
+     "op": "bybit.create",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "side": "Buy",
+      "orderType": "Market",
+      "qty": "0.000746",
+      "isLeverage": 0,
+      "orderLinkId": "atlas-t1",
+      "marketUnit": "baseCoin"
+     }
+    },
+    {
+     "op": "bybit.create",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "side": "Buy",
+      "orderType": "Market",
+      "qty": "0.000746",
+      "isLeverage": 0,
+      "orderLinkId": "atlas-t1",
+      "marketUnit": "baseCoin"
+     }
+    }
+   ]
+  },
+  {
+   "name": "bybit: timestamp refused twice is a refusal",
+   "broker": "bybit",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "buy",
+     "type": "market",
+     "qty": "0.000746",
+     "stopLoss": null,
+     "takeProfit": null
+    },
+    "tag": "atlas-t1"
+   },
+   "replies": [
+    {
+     "op": "bybit.create",
+     "code": 200,
+     "body": "{\"retCode\":10002,\"retMsg\":\"timestamp\",\"result\":{},\"retExtInfo\":{},\"time\":1766311200000}"
+    },
+    {
+     "op": "bybit.time",
+     "code": 200,
+     "body": "garbage"
+    },
+    {
+     "op": "bybit.create",
+     "code": 200,
+     "body": "{\"retCode\":10002,\"retMsg\":\"timestamp\",\"result\":{},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "error": "Bybit said: timestamp (code 10002).",
+    "unsure": false
+   },
+   "requests": [
+    {
+     "op": "bybit.create",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "side": "Buy",
+      "orderType": "Market",
+      "qty": "0.000746",
+      "isLeverage": 0,
+      "orderLinkId": "atlas-t1",
+      "marketUnit": "baseCoin"
+     }
+    },
+    {
+     "op": "bybit.create",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "side": "Buy",
+      "orderType": "Market",
+      "qty": "0.000746",
+      "isLeverage": 0,
+      "orderLinkId": "atlas-t1",
+      "marketUnit": "baseCoin"
+     }
+    }
+   ]
+  },
+  {
+   "name": "bybit: insufficient balance",
+   "broker": "bybit",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "BTCUSDT",
+     "side": "buy",
+     "type": "market",
+     "qty": "0.000746",
+     "stopLoss": null,
+     "takeProfit": null
+    },
+    "tag": "atlas-t1"
+   },
+   "replies": [
+    {
+     "op": "bybit.create",
+     "code": 200,
+     "body": "{\"retCode\":170131,\"retMsg\":\"Insufficient balance.\",\"result\":{},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "error": "Bybit said: Insufficient balance. (code 170131).",
+    "unsure": false
+   },
+   "requests": [
+    {
+     "op": "bybit.create",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "side": "Buy",
+      "orderType": "Market",
+      "qty": "0.000746",
+      "isLeverage": 0,
+      "orderLinkId": "atlas-t1",
+      "marketUnit": "baseCoin"
+     }
+    }
+   ]
+  },
+  {
+   "name": "bybit: a cancel",
+   "broker": "bybit",
+   "call": "cancel",
+   "args": {
+    "id": "1611",
+    "symbol": "btcusdt"
+   },
+   "replies": [
+    {
+     "op": "bybit.cancel",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"orderId\":\"1611\"},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": null
+   },
+   "requests": [
+    {
+     "op": "bybit.cancel",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "orderId": "1611"
+     }
+    }
+   ]
+  },
+  {
+   "name": "bybit: cancelling an order that's gone",
+   "broker": "bybit",
+   "call": "cancel",
+   "args": {
+    "id": "1611",
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.cancel",
+     "code": 200,
+     "body": "{\"retCode\":170213,\"retMsg\":\"Order does not exist.\",\"result\":{},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "error": "Bybit said: Order does not exist. (code 170213).",
+    "unsure": false
+   },
+   "requests": [
+    {
+     "op": "bybit.cancel",
+     "body": {
+      "category": "spot",
+      "symbol": "BTCUSDT",
+      "orderId": "1611"
+     }
+    }
+   ]
+  },
+  {
+   "name": "bybit: closing a holding sells what is free of it",
+   "broker": "bybit",
+   "call": "closeOrder",
+   "args": {
+    "symbol": "btcusdt"
+   },
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"0.0005\",\"usdValue\":\"134.2\"},{\"coin\":\"USDT\",\"walletBalance\":\"500\",\"locked\":\"0\",\"usdValue\":\"500.01\"},{\"coin\":\"DOGE\",\"walletBalance\":\"3\",\"locked\":\"0\",\"usdValue\":\"0.6\"},{\"coin\":\"ETH\",\"walletBalance\":\"0.1\",\"locked\":\"\",\"usdValue\":\"abc\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    },
+    {
+     "op": "bybit.orders",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"orderId\":\"1611\",\"orderLinkId\":\"atlas-x\",\"symbol\":\"BTCUSDT\",\"side\":\"Buy\",\"orderType\":\"Limit\",\"price\":\"60000\",\"qty\":\"0.002\",\"leavesQty\":\"0.001\",\"cumExecQty\":\"0.001\",\"orderStatus\":\"PartiallyFilled\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "BTCUSDT",
+     "side": "sell",
+     "qty": 0.0015,
+     "type": "market",
+     "closing": true
+    }
+   }
+  },
+  {
+   "name": "bybit: nothing to close",
+   "broker": "bybit",
+   "call": "closeOrder",
+   "args": {
+    "symbol": "ETHUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"0.0005\",\"usdValue\":\"134.2\"},{\"coin\":\"USDT\",\"walletBalance\":\"500\",\"locked\":\"0\",\"usdValue\":\"500.01\"},{\"coin\":\"DOGE\",\"walletBalance\":\"3\",\"locked\":\"0\",\"usdValue\":\"0.6\"},{\"coin\":\"ETH\",\"walletBalance\":\"0.1\",\"locked\":\"\",\"usdValue\":\"abc\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    },
+    {
+     "op": "bybit.orders",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"orderId\":\"1611\",\"orderLinkId\":\"atlas-x\",\"symbol\":\"BTCUSDT\",\"side\":\"Buy\",\"orderType\":\"Limit\",\"price\":\"60000\",\"qty\":\"0.002\",\"leavesQty\":\"0.001\",\"cumExecQty\":\"0.001\",\"orderStatus\":\"PartiallyFilled\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": null
+   }
+  },
+  {
+   "name": "projectx: a contract by root (the active month)",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "nq"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "CON.F.US.ENQ.Z26",
+     "symbol": "NQZ6",
+     "tickSize": "0.25",
+     "tickValue": 5.0,
+     "pointValue": 20.0,
+     "futures": true,
+     "qtyStep": "1",
+     "minQty": "1"
+    }
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: a contract by id",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "CON.F.US.MES.Z26"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contractById",
+     "code": 200,
+     "body": "{\"contract\":{\"id\":\"CON.F.US.MES.Z26\",\"name\":\"MESZ6\",\"tickSize\":0.25,\"tickValue\":1.25,\"activeContract\":true},\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "CON.F.US.MES.Z26",
+     "symbol": "MESZ6",
+     "tickSize": "0.25",
+     "tickValue": 1.25,
+     "pointValue": 5.0,
+     "futures": true,
+     "qtyStep": "1",
+     "minQty": "1"
+    }
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: no such contract",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "ZZ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "error": "No contract called ZZ found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).",
+    "unsure": false
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: a contract with no tick value crashes",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "NQZ6"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"tickSize\":0.25,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "crash": true
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: sign-in refused",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":false,\"token\":\"\",\"errorMessage\":\"Invalid credentials\"}"
+    }
+   ],
+   "expect": {
+    "error": "The prop firm turned down the sign-in: Invalid credentials.",
+    "unsure": false
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: sign-in refused without a reason",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":false,\"token\":\"\"}"
+    }
+   ],
+   "expect": {
+    "error": "The prop firm turned down the sign-in: check the username (not the email) and the API key.",
+    "unsure": false
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: a 401 signs in again and retries once",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 401,
+     "body": ""
+    },
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "CON.F.US.ENQ.Z26",
+     "symbol": "NQZ6",
+     "tickSize": "0.25",
+     "tickValue": 5.0,
+     "pointValue": 20.0,
+     "futures": true,
+     "qtyStep": "1",
+     "minQty": "1"
+    }
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: too many requests",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 429,
+     "body": ""
+    }
+   ],
+   "expect": {
+    "error": "The prop firm says too many requests; wait a little and try again.",
+    "unsure": false
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: the firm's own refusal",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"success\":false,\"errorCode\":3,\"errorMessage\":\"Bad search\"}"
+    }
+   ],
+   "expect": {
+    "error": "The prop firm said: Bad search (code 3).",
+    "unsure": false
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: an HTML 500 is unreadable (unsure)",
+   "broker": "projectx",
+   "call": "inst",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 500,
+     "body": "<html>oops</html>"
+    }
+   ],
+   "expect": {
+    "error": "The prop firm sent back something unreadable (HTTP 500).",
+    "unsure": true
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: the latest bar's close is the price",
+   "broker": "projectx",
+   "call": "quote",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.bars",
+     "code": 200,
+     "body": "{\"bars\":[{\"t\":\"2026-12-21T09:58:00+00:00\",\"o\":20990,\"h\":20999,\"l\":20988,\"c\":20995.25,\"v\":120},{\"t\":\"2026-12-21T09:59:00+00:00\",\"c\":21000.5,\"v\":30},{\"t\":\"2026-12-21T09:57:00+00:00\",\"c\":20990,\"v\":80}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "NQZ6",
+     "bid": 21000.5,
+     "ask": 21000.5,
+     "last": 21000.5,
+     "note": "last 1-minute close"
+    }
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: no bars (market closed)",
+   "broker": "projectx",
+   "call": "quote",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.bars",
+     "code": 200,
+     "body": "{\"bars\":[],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "error": "No recent price for NQZ6 (the market may be closed).",
+    "unsure": false
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: the account (a resting stop and a partly filled limit)",
+   "broker": "projectx",
+   "call": "account",
+   "args": {},
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.accounts",
+     "code": 200,
+     "body": "{\"accounts\":[{\"id\":465,\"name\":\"PRAC-V2-1\",\"balance\":50000.5,\"canTrade\":true,\"isVisible\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.positions",
+     "code": 200,
+     "body": "{\"positions\":[{\"id\":9,\"accountId\":465,\"contractId\":\"CON.F.US.ENQ.Z26\",\"type\":1,\"size\":2,\"averagePrice\":21000.25}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.orders",
+     "code": 200,
+     "body": "{\"orders\":[{\"id\":31,\"accountId\":465,\"contractId\":\"CON.F.US.ENQ.Z26\",\"status\":1,\"type\":4,\"side\":1,\"size\":2,\"limitPrice\":null,\"stopPrice\":20950,\"fillVolume\":0},{\"id\":32,\"accountId\":465,\"contractId\":\"CON.F.US.ENQ.Z26\",\"status\":1,\"type\":1,\"side\":0,\"size\":3,\"limitPrice\":20900.5,\"stopPrice\":null,\"fillVolume\":1}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "positions": [
+      {
+       "symbol": "CON.F.US.ENQ.Z26",
+       "contractId": "CON.F.US.ENQ.Z26",
+       "size": 2,
+       "type": 1,
+       "avgPrice": 21000.25
+      }
+     ],
+     "orders": [
+      {
+       "id": "31",
+       "symbol": "CON.F.US.ENQ.Z26",
+       "side": "sell",
+       "type": "stop",
+       "qty": "2",
+       "price": 20950
+      },
+      {
+       "id": "32",
+       "symbol": "CON.F.US.ENQ.Z26",
+       "side": "buy",
+       "type": "limit",
+       "qty": "3",
+       "price": 20900.5
+      }
+     ],
+     "equity": 50000.5,
+     "cash": 50000.5
+    }
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: the account isn't active any more",
+   "broker": "projectx",
+   "call": "account",
+   "args": {},
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.accounts",
+     "code": 200,
+     "body": "{\"accounts\":[{\"id\":999,\"name\":\"X\",\"balance\":1}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "error": "Account 465 isn't active at the prop firm any more.",
+    "unsure": false
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: a position with no average price crashes before the orders are read",
+   "broker": "projectx",
+   "call": "account",
+   "args": {},
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.accounts",
+     "code": 200,
+     "body": "{\"accounts\":[{\"id\":465,\"name\":\"PRAC-V2-1\",\"balance\":50000.5,\"canTrade\":true,\"isVisible\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.positions",
+     "code": 200,
+     "body": "{\"positions\":[{\"contractId\":\"CON.F.US.ENQ.Z26\",\"type\":1,\"size\":1}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "crash": true
+   },
+   "account": 465
+  },
+  {
+   "name": "projectx: no account chosen yet",
+   "broker": "projectx",
+   "call": "account",
+   "args": {},
+   "replies": [],
+   "expect": {
+    "error": "No trading account is chosen for this connection yet (Me → Trading).",
+    "unsure": false
+   },
+   "account": null
+  },
+  {
+   "name": "projectx: an entry with its stop and target as brackets, in ticks",
+   "broker": "projectx",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "NQZ6",
+     "side": "buy",
+     "type": "market",
+     "qty": "1",
+     "refPrice": 21000.0,
+     "stopLoss": "20990",
+     "takeProfit": "21020"
+    },
+    "tag": "atlas-t2"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":9001,\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "9001",
+     "notes": []
+    }
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2",
+      "stopLossBracket": {
+       "ticks": 40,
+       "type": 4
+      },
+      "takeProfitBracket": {
+       "ticks": 80,
+       "type": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: brackets refused, market entry, then the stop and target as their own orders",
+   "broker": "projectx",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "NQZ6",
+     "side": "buy",
+     "type": "market",
+     "qty": "1",
+     "refPrice": 21000.0,
+     "stopLoss": "20990",
+     "takeProfit": "21020"
+    },
+    "tag": "atlas-t2"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":null,\"success\":false,\"errorCode\":2,\"errorMessage\":\"Brackets need Auto OCO\"}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":9002,\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":9003,\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":9004,\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "9002",
+     "notes": [
+      "stop placed as its own order",
+      "take profit placed as its own order"
+     ]
+    }
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2",
+      "stopLossBracket": {
+       "ticks": 40,
+       "type": 4
+      },
+      "takeProfitBracket": {
+       "ticks": 80,
+       "type": 1
+      }
+     }
+    },
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2"
+     }
+    },
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 4,
+      "side": 1,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": 20990.0,
+      "trailPrice": null,
+      "customTag": "atlas-t2-sl"
+     }
+    },
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 1,
+      "side": 1,
+      "size": 1,
+      "limitPrice": 21020.0,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2-tp"
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: the protective stop refused, so the position is closed at once",
+   "broker": "projectx",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "NQZ6",
+     "side": "buy",
+     "type": "market",
+     "qty": "1",
+     "refPrice": 21000.0,
+     "stopLoss": "20990",
+     "takeProfit": "21020"
+    },
+    "tag": "atlas-t2"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":null,\"success\":false,\"errorCode\":2,\"errorMessage\":\"Brackets need Auto OCO\"}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":9002,\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":null,\"success\":false,\"errorCode\":5,\"errorMessage\":\"Stop price invalid\"}"
+    },
+    {
+     "op": "px.closeContract",
+     "code": 200,
+     "body": "{\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "error": "The entry filled but the protective stop was refused (The prop firm said: Stop price invalid (code 5).), so Atlas closed the position straight away.",
+    "unsure": false
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2",
+      "stopLossBracket": {
+       "ticks": 40,
+       "type": 4
+      },
+      "takeProfitBracket": {
+       "ticks": 80,
+       "type": 1
+      }
+     }
+    },
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2"
+     }
+    },
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 4,
+      "side": 1,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": 20990.0,
+      "trailPrice": null,
+      "customTag": "atlas-t2-sl"
+     }
+    },
+    {
+     "op": "px.closeContract",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26"
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: the target refused is a note, not a failure",
+   "broker": "projectx",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "NQZ6",
+     "side": "buy",
+     "type": "market",
+     "qty": "1",
+     "refPrice": 21000.0,
+     "stopLoss": "20990",
+     "takeProfit": "21020"
+    },
+    "tag": "atlas-t2"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":null,\"success\":false,\"errorCode\":2,\"errorMessage\":\"Brackets need Auto OCO\"}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":9002,\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":9003,\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":null,\"success\":false,\"errorCode\":6,\"errorMessage\":\"Limit price invalid\"}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "id": "9002",
+     "notes": [
+      "stop placed as its own order",
+      "take profit could not be placed: The prop firm said: Limit price invalid (code 6)."
+     ]
+    }
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2",
+      "stopLossBracket": {
+       "ticks": 40,
+       "type": 4
+      },
+      "takeProfitBracket": {
+       "ticks": 80,
+       "type": 1
+      }
+     }
+    },
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2"
+     }
+    },
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 4,
+      "side": 1,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": 20990.0,
+      "trailPrice": null,
+      "customTag": "atlas-t2-sl"
+     }
+    },
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 1,
+      "side": 1,
+      "size": 1,
+      "limitPrice": 21020.0,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2-tp"
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: brackets refused for a limit entry: nothing placed",
+   "broker": "projectx",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "NQZ6",
+     "side": "buy",
+     "type": "limit",
+     "qty": "1",
+     "price": "20990",
+     "refPrice": 20990.0,
+     "stopLoss": "20980",
+     "takeProfit": null
+    },
+    "tag": "atlas-t4"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":null,\"success\":false,\"errorCode\":2,\"errorMessage\":\"Brackets need Auto OCO\"}"
+    }
+   ],
+   "expect": {
+    "error": "This prop firm account doesn't take a stop loss or target attached to an order (it's in Position Brackets mode), so a limit or stop entry can't carry its protection. Nothing was placed. Use a market order, or turn on Auto OCO Brackets in the platform's Risk Settings.",
+    "unsure": false
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 1,
+      "side": 0,
+      "size": 1,
+      "limitPrice": 20990.0,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t4",
+      "stopLossBracket": {
+       "ticks": 40,
+       "type": 4
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: an order refused for another reason",
+   "broker": "projectx",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "NQZ6",
+     "side": "buy",
+     "type": "market",
+     "qty": "1",
+     "refPrice": 21000.0,
+     "stopLoss": "20990",
+     "takeProfit": "21020"
+    },
+    "tag": "atlas-t2"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 200,
+     "body": "{\"orderId\":null,\"success\":false,\"errorCode\":7,\"errorMessage\":\"Account is not allowed to trade\"}"
+    }
+   ],
+   "expect": {
+    "error": "The prop firm said: Account is not allowed to trade (code 7).",
+    "unsure": false
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2",
+      "stopLossBracket": {
+       "ticks": 40,
+       "type": 4
+      },
+      "takeProfitBracket": {
+       "ticks": 80,
+       "type": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: an order with an unreadable answer is unsure",
+   "broker": "projectx",
+   "call": "place",
+   "args": {
+    "order": {
+     "symbol": "NQZ6",
+     "side": "buy",
+     "type": "market",
+     "qty": "1",
+     "refPrice": 21000.0,
+     "stopLoss": "20990",
+     "takeProfit": "21020"
+    },
+    "tag": "atlas-t2"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.place",
+     "code": 504,
+     "body": "<html>gateway timeout</html>"
+    }
+   ],
+   "expect": {
+    "error": "The prop firm sent back something unreadable (HTTP 504).",
+    "unsure": true
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.place",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26",
+      "type": 2,
+      "side": 0,
+      "size": 1,
+      "limitPrice": null,
+      "stopPrice": null,
+      "trailPrice": null,
+      "customTag": "atlas-t2",
+      "stopLossBracket": {
+       "ticks": 40,
+       "type": 4
+      },
+      "takeProfitBracket": {
+       "ticks": 80,
+       "type": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: a cancel",
+   "broker": "projectx",
+   "call": "cancel",
+   "args": {
+    "id": "31",
+    "symbol": "NQZ6"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.cancel",
+     "code": 200,
+     "body": "{\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": null
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.cancel",
+     "body": {
+      "accountId": 465,
+      "orderId": 31
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: an order id that isn't a number crashes before anything is sent",
+   "broker": "projectx",
+   "call": "cancel",
+   "args": {
+    "id": "abc",
+    "symbol": "NQZ6"
+   },
+   "replies": [],
+   "expect": {
+    "crash": true
+   },
+   "account": 465,
+   "requests": []
+  },
+  {
+   "name": "projectx: closing a position",
+   "broker": "projectx",
+   "call": "closeContract",
+   "args": {
+    "id": "CON.F.US.ENQ.Z26"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.closeContract",
+     "code": 200,
+     "body": "{\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": null
+   },
+   "account": 465,
+   "requests": [
+    {
+     "op": "px.closeContract",
+     "body": {
+      "accountId": 465,
+      "contractId": "CON.F.US.ENQ.Z26"
+     }
+    }
+   ]
+  },
+  {
+   "name": "projectx: closing a short buys it back",
+   "broker": "projectx",
+   "call": "closeOrder",
+   "args": {
+    "symbol": "NQ"
+   },
+   "replies": [
+    {
+     "op": "px.login",
+     "code": 200,
+     "body": "{\"success\":true,\"token\":\"[token]\"}"
+    },
+    {
+     "op": "px.contract",
+     "code": 200,
+     "body": "{\"contracts\":[{\"id\":\"CON.F.US.ENQ.H27\",\"name\":\"NQH7\",\"description\":\"E-mini NASDAQ-100: March 2027\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":false},{\"id\":\"CON.F.US.ENQ.Z26\",\"name\":\"NQZ6\",\"description\":\"E-mini NASDAQ-100: December 2026\",\"tickSize\":0.25,\"tickValue\":5,\"activeContract\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.accounts",
+     "code": 200,
+     "body": "{\"accounts\":[{\"id\":465,\"name\":\"PRAC-V2-1\",\"balance\":50000.5,\"canTrade\":true,\"isVisible\":true}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.positions",
+     "code": 200,
+     "body": "{\"positions\":[{\"contractId\":\"CON.F.US.ENQ.Z26\",\"type\":2,\"size\":1,\"averagePrice\":21000}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.orders",
+     "code": 200,
+     "body": "{\"orders\":[],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "NQZ6",
+     "side": "buy",
+     "qty": 1,
+     "type": "market",
+     "closing": true,
+     "closeContract": "CON.F.US.ENQ.Z26"
+    }
+   },
+   "account": 465
+  }
+ ]
+}

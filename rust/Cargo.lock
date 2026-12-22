@@ -152,6 +152,7 @@ dependencies = [
  "atlas-core",
  "atlas-rules",
  "atlas-sync",
+ "atlas-trade",
  "serde_json",
  "uniffi",
 ]
@@ -191,6 +192,10 @@ version = "0.0.1"
 dependencies = [
  "atlas-core",
  "atlas-rules",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
