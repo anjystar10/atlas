@@ -314,6 +314,48 @@ mod tests {
         assert_eq!(seen, asks.len() + NEVER.split_whitespace().count(), "a list names a method that is gone");
     }
 
+    /// The mark in front of each method, pinned, so ordinary CI (where the gate is open) notices when one is
+    /// weakened: everything in `asks` must ask, only these may ask conditionally and with exactly this condition, and
+    /// nothing in `NEVER` may ask.
+    #[test]
+    fn the_marks_are_pinned() {
+        const ONLY_IF: [(&str, &str); 8] = [
+            ("Crew::approve", "allow"),
+            ("Crew::set_trigger", "on"),
+            ("Crew::set_paused", "!paused"),
+            ("TradeDesk::set_standing", "form.is_some()"),
+            ("TradeDesk::confirm", "yes"),
+            ("Devices::set_share_keys", "on"),
+            ("Devices::allow_control", "on"),
+            ("Workshop::open", "how != Open::Stop"),
+        ];
+        const STOPS: [&str; 2] = ["Crew::stop", "TradeDesk::stop_all"];
+        let asks: Vec<&str> = asks().into_iter().map(|(n, _)| n).collect();
+        // one space between words, so neither rustfmt nor Windows' line ends matter
+        let src = include_str!("guard.rs").split("#[cfg(test)]").next().unwrap_or_default();
+        let src = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join(" ");
+        let src = src.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut seen = 0;
+        for block in src.split("guarded! { impl ").skip(1) {
+            let (service, body) = block.split_once(" for Arc { ").unwrap_or_default();
+            for decision in body.split(';').filter(|d| d.contains(" fn ")) {
+                let (mark, rest) = decision.trim().split_once(" fn ").unwrap_or_default();
+                let method = format!("{service}::{}", rest.split('(').next().unwrap_or_default());
+                let method = method.as_str();
+                let want = match ONLY_IF.iter().find(|(m, _)| *m == method) {
+                    Some((_, only_if)) => vec![format!("asks if ({only_if})")],
+                    None if asks.contains(&method) => vec!["asks".into()],
+                    None if STOPS.contains(&method) => vec!["stops".into()],
+                    None => vec!["reads".into(), "narrows".into()],
+                };
+                assert!(want.iter().any(|w| w == mark), "{method} is marked `{mark}`, not {want:?}");
+                assert!(!mark.starts_with("asks") || rest.contains("Locked"), "{method} must answer that it's locked");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, asks.len() + NEVER.split_whitespace().count(), "every method was looked at");
+    }
+
     /// A screen builds its model only from a guarded service.
     #[test]
     fn every_screen_puts_its_service_behind_the_gate() {
