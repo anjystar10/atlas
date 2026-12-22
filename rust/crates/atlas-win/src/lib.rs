@@ -14,6 +14,7 @@
 //! - [`app`]: the controller: builds the window, connects services and screens, keeps the HUD and terminal current,
 //!   tracks whether the window can be seen (so nothing animates while it can't);
 //! - [`orb`]: the orb's shader, ported to Rust, rendering the frames the UI cross-fades;
+//! - [`covered`]: whether another window hides ours (Windows), so a covered Atlas stops drawing;
 //! - [`hudpaths`]: the HUD core's tick ring as path strings;
 //! - [`theme`], [`prefs`]: the colour themes (from `tools/themes.json`) and this window's own choices;
 //! - [`platform`]: the global hotkey and start-with-the-system (Windows and Linux);
@@ -38,10 +39,13 @@ mod ui {
 pub use ui::*;
 
 pub mod app;
+pub mod covered;
 pub mod hudpaths;
 pub mod mock;
+pub mod no_hooks;
 pub mod orb;
 pub mod prefs;
+pub mod renderer;
 pub mod services;
 pub mod shell;
 pub mod shots;
@@ -50,6 +54,11 @@ pub mod theme;
 /// The operating system's side: hotkey, start with the system, one copy at a time, notifications, the installer
 /// and updater, screen control. Owned by the desktop-integrations item R10 (src/platform/mod.rs).
 pub mod platform;
+
+/// The platform hooks in use: `platform::shell_hooks` if it exists, [`no_hooks`] otherwise (build.rs decides).
+pub mod hooks {
+    include!(concat!(env!("OUT_DIR"), "/hooks.rs"));
+}
 
 /// The screens that have a Rust file (`src/screens/*.rs`), found by the build script.
 #[allow(missing_docs)]
