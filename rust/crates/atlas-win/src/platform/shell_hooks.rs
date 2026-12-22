@@ -25,6 +25,17 @@ pub fn claim(hidden: bool, on_show: impl Fn() + Send + 'static) -> Result<Option
     match instance::claim(!hidden, move |Request::Show| on_show()) {
         Claim::First(guard) => Ok(Some(Box::new(guard))),
         Claim::AlreadyRunning => Err(()),
+        Claim::NoAnswer => {
+            // you started Atlas and nothing would happen: say why (a start with the system stays quiet)
+            if !hidden {
+                let _ = Toaster::new(|_| {}).show(
+                    "Atlas is already running",
+                    "It isn't answering. Look for its icon in the tray, or end Atlas and start it again.",
+                    "",
+                );
+            }
+            Err(())
+        }
         // running without the check beats not starting at all; the "This PC" card says so
         Claim::Unchecked(why) => {
             let _ = UNCHECKED.set(why);

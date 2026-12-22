@@ -38,6 +38,9 @@ pub enum Claim {
     First(Guard),
     /// Another copy is running; it was told (or, for `--hidden`, deliberately not told). Exit now.
     AlreadyRunning,
+    /// Another copy is running but doesn't answer (it hangs, or runs as administrator). Exit, and tell the person who
+    /// started this one: two Atlases at once could do the same thing twice (REVIEW.md R10-R12).
+    NoAnswer,
     /// The channel couldn't be set up (unusual: no runtime folder, a permission problem). Run anyway; a second
     /// start then just opens a second window instead of reaching this one.
     Unchecked(String),
@@ -80,6 +83,7 @@ pub fn claim(show: bool, on_request: impl Fn(Request) + Send + 'static) -> Claim
                 }
                 Claim::AlreadyRunning
             }
+            Err(_) if imp::another_copy_runs() => Claim::NoAnswer,
             Err(e) => Claim::Unchecked(e),
         },
         Err(e) => Claim::Unchecked(e),
@@ -119,6 +123,8 @@ mod imp {
         let _ = unsafe { ProcessIdToSessionId(std::process::id(), &raw mut session) };
         format!(r"\\.\pipe\{}-{user}-{session}", super::super::identity::INSTANCE_NAME)
     }
+
+    pub use super::super::process::another_copy_runs;
 
     pub struct Listener {
         pipe: OwnedHandle,
@@ -246,6 +252,17 @@ mod imp {
         Ok(dir.join(format!("{}.sock", super::super::identity::INSTANCE_NAME)))
     }
 
+    /// A socket that something listens on is Atlas's: the folder is yours alone, and a dead one refuses.
+    pub fn another_copy_runs() -> bool {
+        path().is_ok_and(|p| !abandoned(&p))
+    }
+
+    /// Left by a crash: nobody listens. A copy that is only too busy to answer gives other errors.
+    fn abandoned(path: &std::path::Path) -> bool {
+        use std::io::ErrorKind::{ConnectionRefused, NotFound};
+        UnixStream::connect(path).is_err_and(|e| matches!(e.kind(), ConnectionRefused | NotFound))
+    }
+
     pub struct Listener {
         listener: UnixListener,
         path: PathBuf,
@@ -262,8 +279,8 @@ mod imp {
         match UnixListener::bind(&path) {
             Ok(listener) => Ok(Some(Listener { listener, path })),
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-                if UnixStream::connect(&path).is_ok() {
-                    return Ok(None); // someone answers: Atlas is running
+                if !abandoned(&path) {
+                    return Ok(None); // Atlas is running
                 }
                 // nobody answers: a socket left by a crash. Replace it once.
                 let _ = std::fs::remove_file(&path);
