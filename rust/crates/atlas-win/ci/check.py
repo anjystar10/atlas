@@ -13,8 +13,8 @@ for path in sys.argv[1:]:
     with open(path) as f:
         m = json.load(f)
     label = path.replace("\\", "/").split("/")[-2]
-    ram = m.get("pss_shown_mb", m.get("private_ws_shown_mb"))
-    ram_hidden = m.get("pss_hidden_mb", m.get("private_ws_hidden_mb"))
+    ram = m.get("pss_shown_mb", m.get("ws_shown_mb"))
+    ram_hidden = m.get("pss_hidden_mb", m.get("ws_hidden_mb"))
     ff = (m.get("first_frame") or {}).get("first_frame_ms_since_launch") or (m.get("first_frame") or {}).get(
         "first_frame_ms_since_main"
     )
@@ -35,7 +35,7 @@ print("| OS | mode | RAM shown (MB) | RAM hidden (MB) | CPU shown (%) | CPU hidd
 print("|---|---|---|---|---|---|---|---|")
 for r in rows:
     print("| " + " | ".join("—" if v is None else (f"{v:.1f}" if isinstance(v, float) else str(v)) for v in r) + " |")
-print("\nRAM is PSS on Linux and the private working set on Windows. Targets: < 80 MB, 0 % hidden, < 300 ms.")
+print("\nRAM is PSS on Linux and the whole working set on Windows (shared system files included, so it reads high). Targets: < 80 MB, 0 % hidden, < 300 ms.")
 if failed:
     print("\n**Over the limits:**\n" + "\n".join(f"- {f}" for f in failed))
     sys.exit(1)
