@@ -112,11 +112,11 @@ val uniffiKotlin by tasks.registering(Exec::class) {
 }
 val cargoNdk by tasks.registering(Exec::class) {
     group = "rust"
-    description = "Builds libatlas_ffi.so for the APK's ABIs with cargo-ndk (release, with its symbol table)."
+    description = "Builds libatlas_ffi.so for the APK's ABIs with cargo-ndk (the size-optimized 'phone' profile, with its symbol table)."
     val out = rustJniDir.get().asFile
     workingDir = rustDir
     commandLine(listOf("cargo", "ndk") + atlasAbis.flatMap { listOf("-t", it) } +
-        listOf("-P", "33", "-o", out.path, "build", "--release", "--locked", "-p", "atlas-ffi"))
+        listOf("-P", "33", "-o", out.path, "build", "--profile", "phone", "--locked", "-p", "atlas-ffi"))
     // the pinned NDK (atlasNdkHome), named to cargo-ndk explicitly so the runner's own ANDROID_NDK_HOME can't win;
     // the log line is the proof of which NDK built the library the APK carries
     doFirst {

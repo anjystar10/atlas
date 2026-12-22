@@ -52,7 +52,16 @@ SQLite (bundled `rusqlite`, WAL, `synchronous=NORMAL`, FTS5), one row per record
 - `cloud.rs`: `HttpCloud` (progress timeouts: 30 s idle per read for sync, 9 s for link, upload allowance by size;
   P2-R6) and `Pretend` (the database functions' rules, in memory).
 - `link.rs`: the Device Link relay client (beat, pull with dedupe, send, frames).
-- The phone's `Sync.encrypt/decrypt/owner/normalize` run in Rust with the Kotlin copies as counted fallbacks.
+- The phone's `Sync.encrypt/decrypt/owner/normalize` run in Rust with the Kotlin copies as counted fallbacks (Share My
+  AI Keys travels as sync records, so it goes the same way; its merge rules were already Rust's from phase 1).
+- **`RustSync.kt`** (switch `rust_sync`, default on): `Sync.runOnce` runs the Rust engine through UniFFI. Kotlin
+  implements `SyncHost` with the same code the Kotlin sync uses to read records and apply changes; the Kotlin body is
+  the counted fallback and shares `sync-state.json`, so either can take over at any sync.
+- **`Link.kt`** (switch `rust_link`, default on): relay calls go through `LinkRelay`. One client per link code
+  (`LinkPath.kt`); if it can't go on, the Kotlin calls continue from its cursor, so nothing is skipped or repeated.
+
+Every switch is a string in Atlas's small settings file (`"on"` / `"off"`), and every fallback is counted:
+`RustStore.fallbacks`, `RustSync.fallbacks`, `Link.rustFallbacks`. **No screen shows the counts yet** (see Next).
 
 ### 4. The HTTP policy (P3-R1, P2-R11)
 
@@ -75,7 +84,7 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 
 ## Proof
 
-- `cargo test -p atlas-core`: 37 unit tests (foundation; store: WAL, migrations, a newer schema refused, secrets
+- `cargo test -p atlas-core`: 38 unit tests (foundation; store: WAL, migrations, a newer schema refused, secrets
   refused, the file untouched byte for byte, duplicate/missing/odd ids kept, file order kept, value-level
   verification, one row per edit, positions under 200 inserts at one spot, mirror never overwrites someone else's
   file, rollback-then-forward, unreadable file copied aside, missing file rewritten, automatic mirror, search; http:
@@ -88,6 +97,17 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 - `node --test desktop/test/rustvectors.test.mjs desktop/test/two-device-sync.test.mjs` (in `rust.yml`): the PC's real
   `sync.js` opens Rust's payloads; the 0.12 PC JS and the Rust SQLite phone core sync through an HTTP stand-in of the
   RPCs, AT-08 included, and end identical.
+- `desktop/test/two-device-link.test.mjs` (in `rust.yml`): the 0.12 PC's real `linkcore.js` and the Rust relay client
+  see each other, exchange messages once with every field, and swap screen frames; the relay sees only ciphertext.
+- `RustSyncTest.kt` (JVM, through UniFFI, over HTTP to a local stand-in): records, edits and deletions both ways with
+  a Kotlin host; a busy host stops the sync and loses nothing; offline is an answer, not a fallback.
+- `LinkPathTest.kt`: eight threads asking at once get one relay client. Without the lock the same test made eight (CI
+  run 50922056847, on a scratch branch), which is P2-R13.
+- **On an emulator, through the app itself** (`tools/store_on_device.sh`, `rewrite-p2.yml`): the deep rig's odd state
+  is imported (73 seeded records kept, in order), a second start finds the store current, an edit made to the file
+  behind its back is imported again, no fallback and no crash.
+- The deep rig on `ea2f68c` (run 50925352563): crawl and monkey on API 34 and 35, all jobs green. Its findings were
+  not triaged by hand.
 - `RustStoreTest.kt` (JVM, through UniFFI): crypto parity both ways, Rust vectors opened by `Sync.decryptKt`, all 11
   seed states read back by `Store.fromJson` as the same lists in the same order, one row per edit, mirror = state.
 
@@ -96,9 +116,15 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 - Bytes written per one-field edit, 10,001 records (Linux, debug): the legacy file rewrite is **943,137 bytes**; the
   store writes **41,232 bytes** of WAL (pages of the row, its index entries and the FTS update). The JSON mirror still
   rewrites the file during the transition (at most once per 2 s burst of edits); it goes at the cutover.
-- FTS5 over 10,001 records (Linux, debug): a rare two-word query **0.08 ms**, a common word (20 hits) **2.5 ms**.
-  Emulator numbers: to come from `rewrite-p2.yml`.
-- APK size growth: to come (`rewrite-apk.yml` against `m1-secrets`).
+- FTS5 over 10,001 records on the x86_64 emulator (API 34): a rare two-word query **0.1 ms**, a common word (20 hits)
+  **3 to 11 ms**. The bar was 50 ms.
+- Saving a 10,001-record state after one edit: **67 to 150 ms** on the emulator (127 to 238 ms before `311cc8c`). This
+  is time, not bytes: Kotlin still hands over the whole state and the core compares every record. A usual state (a few
+  hundred records) takes a few ms. It goes away when the screens edit single records instead of the whole state.
+- **APK growth over 0.12.1 (`968676b`): @@APK@@** (budget 2 MB). At normal optimization it was 2.99 MB; building the
+  phone's library for size, without unused SQLite engines and debug logging, brought it down.
+- The core's first call at app start: 132 to 417 ms on the CI emulator (phase 1 measured 142 to 328 ms). The first read
+  of the state now waits for it, once per start.
 
 ## Decisions (dated)
 
@@ -120,6 +146,11 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
   time an upload per chunk without streaming, so the wait for headers grows by size at 8 KB/s.
 - **2026-12-21: requests are built only through `http::request/post/get`** with the URL checked (P3-R1, P2-R11).
 
+- **2026-12-22: the phone's library has its own build profile (`phone`, optimized for size)**, with the regex engines,
+  JSON, crypto and hashes at full speed. The desktop keeps `release`.
+- **2026-12-22: a save decides "changed" by a record's exact text**, not its fingerprint: 2 to 3 times cheaper, and it
+  sees 1 → 1.0, which a re-import must write or its own value check would refuse the file at every start.
+
 ## New concepts (for CONCEPTS.md)
 
 - **A secret type**: a wrapper whose printing shows `[redacted]`, so "don't log keys" is enforced by the compiler and by review (`expose_secret` is searchable), not by memory.
@@ -135,11 +166,17 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 
 ## Not done / Next
 
-1. CI green on `245a257`+ (Rust core: seeds on Windows; Compile check: `RustStoreTest`).
-2. Sync engine on the phone: UniFFI export of `atlas_sync::engine::run_once` with a Kotlin `Host` callback
-   (`RustSync.kt`: records from `Store`/`Conversation`/registered kinds, apply through the same code `Sync.apply`
-   uses), switch + counted fallback to `Sync.runOnce`'s Kotlin body; `Link.kt` relay calls through `LinkClient`.
-3. `.github/workflows/rewrite-p2.yml`: the measurement test on the x86_64 emulator (FTS over 10k, bytes per change);
-   dispatch `rewrite-apk.yml` with base `968676b` for the APK size; dispatch `deep.yml` on this branch (seeded odd
-   data through the integrated store).
-4. phase-2.md: final numbers, changelog notes; then `DONE`.
+Not part of this phase's port, or left for the main session:
+
+1. **Health doesn't show the fallback counts yet.** They're counted and logged; `RustStore.status(ctx)` gives the
+   line. The Health screen isn't p2's file.
+2. **Not tested against the live cloud or a real phone and PC**, by rule. The first real sync after installing is the
+   user's check: chats, memories and reminders still there, and the PC still syncing.
+3. **A 0.12 quirk, kept because both devices must agree:** when the cloud refuses an edit because the other device's is
+   newer, the next sync stamps the refused edit again and it wins. Fixing it means changing `sync.js` and the engine
+   together.
+4. `chat.json` isn't in the store (the store and search are ready for it; `Conversation.kt` is phase 3's).
+5. ROADMAP M1 items outside the brief: revoking a lost device (AT-13), memory search/correct/export/delete screens
+   (AT-16), AT-01 to AT-06 in the rig.
+6. ARCHITECTURE §1's table still says `atlas-core` depends on nothing; it now uses `atlas-rules` (the main session's
+   file to change).
