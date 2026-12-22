@@ -206,6 +206,7 @@ object PhoneControl {
         val n = node(i) ?: return Tools.Result("Error: element $i isn't on the screen any more. Read the screen again and use the new numbers.")
         val what = label(n).ifEmpty { innerText(n) }.ifEmpty { "element $i" }
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+        OwnScreen.guarded(OwnScreen.refusal(target(n), s.packageName, ownButtons(s))) { }   // the element itself, whatever ends up taking the tap
         // the element itself, or the nearest container that takes the tap; a real touch at its centre as a last resort
         var t: AccessibilityNodeInfo? = n; var done = false; var hops = 0
         while (t != null && hops < 6 && !done) {
@@ -214,7 +215,7 @@ object PhoneControl {
         }
         if (!done) {
             val r = Rect(); n.getBoundsInScreen(r)
-            done = OwnScreen.guarded(OwnScreen.refusal(target(n), s.packageName, ownButtons(s))) { gesture(s, r.centerX().toFloat(), r.centerY().toFloat(), r.centerX().toFloat(), r.centerY().toFloat(), if (long) 650 else 60, n.windowId) }
+            done = gesture(s, r.centerX().toFloat(), r.centerY().toFloat(), r.centerX().toFloat(), r.centerY().toFloat(), if (long) 650 else 60, n.windowId)
         }
         if (!done) return Tools.Result("Error: the tap on \"$what\" didn't go through.")
         return Tools.Result("${if (long) "Held" else "Tapped"} \"$what\".\n" + settle(), "${if (long) "Held" else "Tapped"} “${what.take(40)}”", phone = true)
