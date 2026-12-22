@@ -140,6 +140,283 @@
   }
  ],
  "approvals": {
+  "closing": [
+   {
+    "reply": "It wants to send the email \"Dinner\" to  **Bob**. OK?",
+    "items": [
+     {
+      "token": "b",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     },
+     {
+      "token": "p",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "It wants to send the email \"Dinner\" to  **Bob**. OK?",
+     "told": [
+      "b"
+     ]
+    }
+   },
+   {
+    "reply": "Paris.",
+    "items": [
+     {
+      "token": "b",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     },
+     {
+      "token": "p",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "Paris.",
+     "told": []
+    }
+   },
+   {
+    "reply": "pay 500 dollars?",
+    "items": [
+     {
+      "token": "b",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     },
+     {
+      "token": "p",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "pay 500 dollars?\n\n**Waiting for your OK:** Pay 500 dollars\nto: Shop\namount: 500",
+     "told": [
+      "p"
+     ]
+    }
+   },
+   {
+    "reply": "Pay 500 dollars (to: Shop amount: 500)?",
+    "items": [
+     {
+      "token": "p",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "Pay 500 dollars (to: Shop amount: 500)?",
+     "told": [
+      "p"
+     ]
+    }
+   },
+   {
+    "reply": "Shall I?",
+    "items": [
+     {
+      "token": "b",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     },
+     {
+      "token": "p",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     }
+    ],
+    "must": "p",
+    "out": {
+     "text": "Shall I?\n\n**Waiting for your OK:** Pay 500 dollars\nto: Shop\namount: 500",
+     "told": [
+      "p"
+     ]
+    }
+   },
+   {
+    "reply": "Shall I pay 500 dollars or send the email “Dinner” to Bob?",
+    "items": [
+     {
+      "token": "b",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     },
+     {
+      "token": "p",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     }
+    ],
+    "must": "b",
+    "out": {
+     "text": "Shall I pay 500 dollars or send the email “Dinner” to Bob?",
+     "told": [
+      "b"
+     ]
+    }
+   },
+   {
+    "reply": "OK?",
+    "items": [
+     {
+      "token": "l",
+      "what": "Write the file a.txt",
+      "detail": "text: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+     }
+    ],
+    "must": "l",
+    "out": {
+     "text": "OK?\n\n**Waiting for your OK:** Write the file a.txt\ntext: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz… (the rest is on its card)",
+     "told": [
+      "l"
+     ]
+    }
+   },
+   {
+    "reply": "OK?",
+    "items": [
+     {
+      "token": "b",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     }
+    ],
+    "must": "gone",
+    "out": {
+     "text": "OK?",
+     "told": []
+    }
+   },
+   {
+    "reply": "",
+    "items": [],
+    "must": null,
+    "out": {
+     "text": "",
+     "told": []
+    }
+   },
+   {
+    "reply": "x",
+    "items": [
+     {
+      "token": "e",
+      "what": "",
+      "detail": ""
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "x",
+     "told": []
+    }
+   }
+  ],
+  "answered": [
+   {
+    "told": [
+     "a"
+    ],
+    "waiting": [
+     "a",
+     "b"
+    ],
+    "out": "a"
+   },
+   {
+    "told": [
+     "a",
+     "b"
+    ],
+    "waiting": [
+     "b"
+    ],
+    "out": "b"
+   },
+   {
+    "told": [
+     "a",
+     "b"
+    ],
+    "waiting": [
+     "a",
+     "b"
+    ],
+    "out": null
+   },
+   {
+    "told": [
+     "a"
+    ],
+    "waiting": [],
+    "out": null
+   },
+   {
+    "told": [],
+    "waiting": [
+     "a"
+    ],
+    "out": null
+   }
+  ],
+  "words": [
+   {
+    "text": "yes",
+    "level": false,
+    "budget": false
+   },
+   {
+    "text": "yes, go Autopilot",
+    "level": true,
+    "budget": false
+   },
+   {
+    "text": "ok ask me less",
+    "level": true,
+    "budget": false
+   },
+   {
+    "text": "don't ask again",
+    "level": true,
+    "budget": false
+   },
+   {
+    "text": "yes give it more",
+    "level": false,
+    "budget": true
+   },
+   {
+    "text": "increase its budget",
+    "level": false,
+    "budget": true
+   },
+   {
+    "text": "yes, more details please",
+    "level": false,
+    "budget": false
+   },
+   {
+    "text": "let the trading bot have more",
+    "level": false,
+    "budget": true
+   },
+   {
+    "text": "autopilots",
+    "level": false,
+    "budget": false
+   }
+  ],
   "sha256": [
    {
     "text": "",

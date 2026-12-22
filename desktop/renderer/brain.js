@@ -659,7 +659,7 @@ export async function send(text, { spoken = false, attachments = [] } = {}) {
       sess.results(results);
     }
     reply.text = plainReply(final ?? `I stopped after ${MAX_STEPS} steps without finishing. Tell me how you'd like me to continue.`) || 'Done.';
-    if (mine === convo.stopFlag) aware.repliedNow();   // the user has heard from Atlas: what the next "yes" can be about
+    if (mine === convo.stopFlag) reply.text = aware.finishReply(reply.text);   // what the next "yes" can be about, said in full
   } catch (e) {
     reply.text = e.message === 'Stopped.' ? (reply.text || 'Stopped.') : (e.message || String(e));
     reply.source = e.message === 'Stopped.' ? 'Stopped' : 'error';

@@ -37,6 +37,8 @@ const fakeBots = {
   wrapUp: (id) => calls.push(['wrapUp', id]), pause: (id) => calls.push(['pause', id]), resume: (id) => calls.push(['resume', id]),
   stop: (id) => calls.push(['stop', id]), answer: (id, t) => calls.push(['answer', id, t]),
 };
+/** Atlas's last reply said [text], written from a brief of what waits. */
+const tell = async (text) => { await aware.brief({ markSeen: false }); return aware.finishReply(text); };
 let seen = [];
 const pageRuns = [];
 aware.use({
@@ -72,7 +74,7 @@ test('a plain yes answers the only thing waiting; with several it asks which', a
   assert.equal(aware.pick([{ ref: 'bot:x1234' }], '').ref, 'bot:x1234');
   assert.equal(aware.pick([{ ref: 'bot:x1234' }, { ref: 'chat1' }], ''), null);
   calls.length = 0;
-  aware.repliedNow(); aware.heard('yes');
+  await tell('It wants to click “Place order” on shop.test. OK?'); aware.heard('yes');
   const r = await aware.run({ name: 'answer_approval', args: { yes: true } });
   assert.match(r.out, /Allowed/); assert.deepEqual(calls, [['approve', 'bbbb2222-ok', true, false]]);
   aware.addAsk('Submit the form', async () => ({ out: 'submitted' }));
@@ -98,7 +100,7 @@ test("the chat's browser: ordinary steps just happen, a risky one waits for the 
   const r = await aware.run({ name: 'web', args: { action: 'click', target: 'Place order' } });
   const ref = /\[(chat\d+)\]/.exec(r.out)[1];
   assert.equal(pageRuns.length, 1, 'nothing was clicked before the OK');
-  aware.repliedNow(); aware.heard('ok go ahead');
+  assert.match(await tell('Shall I?'), /Waiting for your OK:\*\* Click “Place order” on shop\.test$/, 'the reply names it even when the AI forgot'); aware.heard('ok go ahead');
   const done = await aware.run({ name: 'answer_approval', args: { ref, yes: true } });
   assert.equal(done.out, 'ran browser_click'); assert.equal(pageRuns.length, 2);
 });
@@ -121,7 +123,7 @@ test("only the user's own words approve: a yes the model makes up is refused, a 
   aware.heard('no');
   assert.match((await aware.run({ name: 'answer_approval', args: { yes: false } })).out, /Denied/);
   calls.length = 0;
-  aware.repliedNow(); aware.heard('yes');   // the model asks for always, the user only said yes
+  await tell('Click “Place order” on shop.test?'); aware.heard('yes');   // the model asks for always, the user only said yes
   await aware.run({ name: 'answer_approval', args: { yes: true, always: true } });
   assert.deepEqual(calls, [['approve', 'bbbb2222-ok', true, false]]);
 });
@@ -165,6 +167,7 @@ test('the chat loop: the model sees the brief and the right tool runs for each r
     if (last.role === 'tool') return { text: 'Done: ' + last.content.slice(0, 40) };
     const u = String(lastUser(b));
     if (/bots doing/.test(u)) return { call: 'bots', args: { action: 'list' } };
+    if (/waiting/.test(u)) return { text: 'It wants to click "Place order" on shop.test. OK?' };
     if (/approve it/.test(u)) return { call: 'answer_approval', args: { yes: true } };
     if (/on my phone/.test(u)) return { call: 'on_phone', args: { task: 'open the camera' } };
     return { text: 'hm' };
@@ -180,7 +183,7 @@ test('the chat loop: the model sees the brief and the right tool runs for each r
   assert.ok(requests[0].tools.some((t) => t.function.name === 'bots') && requests[0].tools.some((t) => t.function.name === 'web'));
   assert.match(requests[1].messages.at(-1).content, /Compare three budget laptops/);
 
-  await brain.send('approve it');
+  await brain.send('is anything waiting?'); await brain.send('approve it');
   assert.deepEqual(calls, [['approve', 'bbbb2222-ok', true, false]]);
 
   await brain.send('on my phone open the camera');

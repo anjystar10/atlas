@@ -1083,7 +1083,7 @@ test('projects in the chat: through the capability registry, a risky step waits 
   const r = await aware.run({ name: 'project_run', args: { project: 'X', command: 'git push' } });
   const ref = (r.out.match(/\[(chat\d+)\]/) || [])[1];
   assert.ok(ref, r.out); assert.deepEqual(calls.at(-1), ['project_run', 'git push', false]);
-  aware.repliedNow();   // Atlas told them; then
+  await aware.brief(); aware.finishReply('Shall I push it?');   // Atlas put it to them; then
   aware.heard('yes, push it');   // the user's own words (aware.consent)
   const yes = await aware.run({ name: 'answer_approval', args: { ref, yes: true } });
   assert.equal(yes.out, 'ran git push'); assert.deepEqual(calls.at(-1), ['project_run', 'git push', true]);

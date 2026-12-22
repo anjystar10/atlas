@@ -73,3 +73,31 @@ export function judge(waiting, m) {
   return m.req === waiting.req && m.fp === waiting.fp ? 'approve' : 'changed';
 }
 export const UPDATE_BOTH = "Update Atlas on both devices: this yes didn't say what it was for, so it didn't count.";
+
+// ---- a yes in the chat (typed or spoken): only for a request Atlas's last reply really put to the user (R16-R10)
+
+const plain = (s) => String(s || '').replace(/[*_`“”"'‘’\\]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+/** Does [reply] say [text], word for word (whatever the quotes, case and spacing)? */
+export const says = (reply, text) => { const t = plain(text); return !!t && plain(reply).includes(t); };
+const SHOWN = 600;   // how much of the detail goes in a reply
+/**
+ * The end of a reply: what it put to the user. [items]: the requests in the brief it was written from that still wait,
+ * [{ token, what, detail }]. [must]: the one it had to ask about (a yes was turned down for it, or it was made just now).
+ * If the reply doesn't say it in full, that's added, word for word. Returns { text, told }: only [told] can be answered
+ * by the next plain yes.
+ */
+export function closing(reply, items, must = null) {
+  let text = String(reply || '');
+  const put = must ? items.filter((x) => x.token === must) : items.filter((x) => says(text, x.what));
+  for (const x of put) {
+    const d = String(x.detail || ''), cut = d.length > SHOWN ? d.slice(0, SHOWN) + '… (the rest is on its card)' : d;
+    if (!says(text, x.what) || (d && !says(text, d.slice(0, SHOWN)))) text += `\n\n**Waiting for your OK:** ${x.what}${cut ? '\n' + cut : ''}`;
+  }
+  return { text, told: put.map((x) => x.token) };
+}
+/** Which request a plain yes answers: exactly one of those told about must still wait ([waiting]: tokens). null: none, or unclear. */
+export function answered(told, waiting) { const left = told.filter((t) => waiting.includes(t)); return left.length === 1 ? left[0] : null; }
+/** The user's own words are about how freely Atlas acts: a plain "yes" to something else must not turn the level up. */
+export const aboutLevel = (text) => /\b(careful|balanced|auto ?pilot|autonomy|permissions?|ask(ing)? (me )?less|without asking|stop asking|don'?t ask)\b/i.test(String(text || ''));
+/** The user's own words are about a bot's budget. */
+export const aboutBudget = (text) => /\bbudget\b|\bmore (time|calls|minutes)\b|\b(give|let|allow)\b.{0,40}\bmore\b/i.test(String(text || ''));

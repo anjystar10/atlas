@@ -286,6 +286,8 @@ export function createBots(deps) {
     try { const t = await deps.load(); if (t) for (const j of JSON.parse(t)) if (j && j.id && ALL.includes(j.state)) jobs.push(j); } catch (e) { console.error('bots: journal unreadable', e); }
     // jobs saved by an older Atlas don't have the newer fields yet
     for (const j of jobs) { j.inbox = j.inbox || []; j.children = j.children || []; j.depth = j.depth || 0; j.wrapUp = !!j.wrapUp; missionDefaults(j); j.intended = j.intended || []; }
+    // a request saved by an older Atlas has no number yet: it gets one, so it can still be answered (R16-R11)
+    for (const j of jobs) if (j.approval && !j.approval.req && !j.approval.decision) { j.approval.req = deps.uid(); j.approval.detail = await detailFor(j.approval).catch(() => ''); }
     const t = now();
     for (const j of jobs) {
       const to = recover(j.state, !!j.pending);

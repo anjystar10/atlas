@@ -13,7 +13,7 @@ globalThis.window = { atlasHost: {
   fetch: async (url, o) => {
     const b = JSON.parse(o.body || '{}'), fn = (/\/rpc\/(\w+)$/.exec(url) || [])[1];
     if (fn) { const out = fn.startsWith('link_') ? await relay.rpc(fn, b) : fn === 'sync_claim' ? { holder: b.p_device, mine: true, until_ms: Date.now() + 1e6 } : null; return { ok: true, status: 200, text: JSON.stringify(out) }; }
-    const r = script.shift() || { text: 'hm' }, m = r.call ? { role: 'assistant', content: null, tool_calls: [{ id: 'c' + Math.random(), type: 'function', function: { name: r.call, arguments: JSON.stringify(r.args || {}) } }] } : { role: 'assistant', content: r.text };
+    const n0 = script.shift() || { text: 'hm' }, r = typeof n0 === 'function' ? n0() : n0, m = r.call ? { role: 'assistant', content: null, tool_calls: [{ id: 'c' + Math.random(), type: 'function', function: { name: r.call, arguments: JSON.stringify(r.args || {}) } }] } : { role: 'assistant', content: r.text };
     return { ok: true, status: 200, text: JSON.stringify({ choices: [{ message: m }] }) };
   } } };
 const store = await import('../renderer/store.js'); await store.load();
@@ -53,6 +53,9 @@ test('shared with the phone: hashes, what is shown, and what each answer means',
   assert.equal(new Set(F.fingerprints.map((c) => c.fp)).size, F.fingerprints.length, 'no two alike');
   for (const c of F.details) assert.equal(A.detailOf(c.tool, c.args, c.what, c.extra), c.detail);
   for (const c of F.fits) assert.equal(A.fits('x'.repeat(c.what), 'y'.repeat(c.detail)), c.fits);
+  for (const c of F.closing) assert.deepEqual(A.closing(c.reply, c.items, c.must), c.out, c.reply);
+  for (const c of F.answered) assert.equal(A.answered(c.told, c.waiting), c.out);
+  for (const c of F.words) assert.deepEqual([A.aboutLevel(c.text), A.aboutBudget(c.text)], [c.level, c.budget], c.text);
   for (const c of F.answers) assert.equal(A.judge(c.waiting, c.m), c.out, JSON.stringify(c.m));
 });
 
@@ -100,15 +103,38 @@ test('answering a phone job from this PC: the yes names what the sheet showed; a
   assert.equal(await wire.answerTask(tid, true, null), false); old.answer(false); const no = await until(() => got.find((m) => m.k === 'task_decide'), 'the no'); assert.equal(no.allow, false);
 });
 
-test("a yes in the chat answers only what the user had been told about; one that came up since is asked about", async () => {
-  const w = await jobAsking('Email Bob', 'Pay 500 dollars'); await w.waiting('Email Bob');
-  script.unshift({ text: 'A bot wants to email Bob. OK?' }); await brain.send('anything waiting?');
-  bots.approve(w.id, true, false, null, B.tokenOf(w.job().approval));   // tapped on the card meanwhile
-  await w.waiting('Pay 500 dollars');
-  const rest = script; script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'It now wants to pay 500 dollars. Is that OK?' }]; await brain.send('yes');
+test("a yes in the chat answers only what Atlas's last reply put to the user (R16-R10)", async () => {
+  // while Atlas writes about Bob, Bob is allowed on the card and the bot asks for 500 dollars
+  let w = await jobAsking('Email Bob', 'Pay 500 dollars'); await w.waiting('Email Bob'); const rest = script;
+  script = [() => { script = rest; bots.approve(w.id, true, false, null, B.tokenOf(w.job().approval)); return { text: 'A bot wants to: Email Bob. OK?' }; }];
+  let r = await brain.send('anything waiting?'); await w.waiting('Pay 500 dollars');
+  const after = script; script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Something else came up. OK?' }]; r = await brain.send('yes');
   assert.equal(w.job().state, B.S.AWAITING_APPROVAL, 'the yes was about Bob');
-  script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Paid.' }, ...rest]; await brain.send('yes');
-  await until(() => w.job().steps.some((s) => /You approved: Pay 500/.test(s)), 'now it was');
+  assert.match(r.text, /Waiting for your OK:\*\* Pay 500 dollars$/, 'and Atlas asks about the payment by name');
+  script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Paid.' }, ...after]; await brain.send('yes');
+  await until(() => w.job().steps.some((s) => /You approved: Pay 500/.test(s)), 'now it was put to them');
+  // waiting all along, but the reply never mentioned it
+  w = await jobAsking('Pay 700 dollars'); await w.waiting('Pay 700 dollars'); const end = script;
+  script = [{ text: 'Paris is the capital. Anything else?' }]; await brain.send('capital of France?');
+  script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Do you mean the payment?' }]; await brain.send('yes'); assert.equal(w.job().state, B.S.AWAITING_APPROVAL);
+  script = end; bots.approve(w.id, false); await until(() => B.FINAL.has(w.job().state), 'over');
+});
+
+test('two put to the user at once: a plain yes answers neither; a yes to something else raises no level and no budget', async () => {
+  const a = aware.addAsk('Send the report', async () => ({ out: 'sent' })), b = aware.addAsk('Delete the folder', async () => ({ out: 'deleted' }));
+  aware.heard('hello'); await aware.brief(); aware.finishReply('Send the report? Delete the folder?'); aware.heard('yes');
+  for (const ref of [a, b]) assert.match((await aware.run({ name: 'answer_approval', args: { ref, yes: true } })).out, /not allowed/);
+  await aware.brief(); assert.match(aware.finishReply('Hm.'), /Waiting for your OK:\*\* Delete the folder$/); aware.heard('yes');
+  assert.match((await aware.run({ name: 'answer_approval', args: { ref: a, yes: true } })).out, /not allowed/); assert.equal((await aware.run({ name: 'answer_approval', args: { ref: b, yes: true } })).out, 'deleted');
+  aware.heard('no'); await aware.run({ name: 'answer_approval', args: { ref: a, yes: false } });
+  aware.heard('yes'); assert.match((await aware.run({ name: 'autonomy', args: { action: 'set_level', level: 'autopilot' } })).out, /not changed|isn't available/);
+  assert.equal(A.aboutLevel('yes, go autopilot'), true); assert.equal(A.aboutBudget('yes'), false); assert.equal(A.aboutBudget('yes give it more'), true);
+});
+
+test('a request that was already waiting when Atlas was updated gets its number, and can be allowed (R16-R11)', async () => {
+  const old = { id: 'o1', goal: 'g', state: 'awaiting_approval', createdAt: 1, updatedAt: 1, history: [], plan: [], notes: [], steps: [], sources: [], recent: [], approval: { what: 'Run this command on your PC: del a', tool: 'run_command', args: { command: 'del a' }, decision: null, askedAt: Date.now() } };
+  const o = B.createBots({ load: async () => JSON.stringify([old]), save: async () => {}, provider: () => null, notify() {}, plainReply: String, plainMemory: String, now: () => Date.now(), uid: () => 'new1', setTimer: () => 0, clearTimer() {} });
+  await o.init(); const j = o.job('o1'), t = B.tokenOf(j.approval); assert.match(t, /^new1\./); assert.equal(o.approve('o1', true, false, null, t), true);
 });
 
 test('buttons and Approve All carry what they were drawn with; the action is checked again before it runs', async () => {
