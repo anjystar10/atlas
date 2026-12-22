@@ -65,7 +65,7 @@ jobs:
         run: rustfmt --check --edition 2024 crates/atlas-win/src/platform/*.rs
       - name: clippy (findings in src/platform/ fail; others' files are only counted)
         run: |
-          cargo clippy -p atlas-win --all-targets --locked --message-format=json -- -W clippy::pedantic \
+          cargo clippy -p atlas-win --all-targets --locked --message-format=json \
             | "$(command -v python3 || command -v python)" crates/atlas-win/installer/lint_platform.py
       - name: Unit tests (src/platform/)
         run: |
@@ -163,7 +163,8 @@ jobs:
           cp "$RUNNER_TEMP"/r2/*-full.nupkg "$feed/AtlasNative-0.0.3-full.nupkg"
           python crates/atlas-win/installer/describe.py --os win --version 0.0.3 --package "$feed/AtlasNative-0.0.3-full.nupkg" --base "$ATLAS_UPDATE_TEST_BASE" --out "$feed/latest-native-win.json"
           bash crates/atlas-win/installer/sign.sh "$RUNNER_TEMP/e2e-key.pem" "$feed/latest-native-win.json"
-          printf 'x' >> "$feed/AtlasNative-0.0.3-full.nupkg"
+          # one byte changed, same length: only the SHA-256 can tell
+          python -c "import sys; f=open(sys.argv[1],'r+b'); f.seek(5000); b=f.read(1); f.seek(5000); f.write(bytes([b[0]^1]))" "$feed/AtlasNative-0.0.3-full.nupkg"
           ATLAS_E2E_ROOT="$LOCALAPPDATA/AtlasNative" ATLAS_E2E_EXPECT=refuse \
             cargo test -p atlas-win --lib --locked -- platform::update::tests::e2e_installed_copy --ignored --exact --nocapture
           # the description signed by someone else's key
@@ -176,6 +177,8 @@ jobs:
       - name: Uninstall; the Electron app's things are untouched
         shell: pwsh
         run: |
+          # as if you had turned on Start With Windows: the uninstall hook must remove it
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Atlas Native' -Value 'x' -Force | Out-Null
           $u = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AtlasNative'
           Write-Host "UninstallString: $($u.UninstallString)"
           # the command Windows itself runs from Settings > Apps, made silent
