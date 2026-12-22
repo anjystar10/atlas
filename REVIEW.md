@@ -286,8 +286,13 @@ scratch crate outside the repo (`H1`…`H13` below name them); none of them is i
 |---|---|---|
 | 2026-12-22 pass 1 (full, after `DONE`) | `d587248` | `cargo test -p atlas-brain`: 37/37 pass here (28 unit, 4 fault injection, 3 recorded, 2 canary); CI green (Rust core 50888406839, Compile check 50888408779, which ran `RustBrainTest` with the library loaded). 16 findings: 1 high, 9 medium, 6 low |
 
-**REVIEWED rewrite-p3 d587248: 16 open** (P3-R1 high; P3-R2…R10 medium; P3-R11…R16 low). Verdict: don't ship until
-P3-R1 is fixed and the mediums are fixed or rebutted.
+| 2026-12-22 pass 2 (full, after `DONE`) | `5367efa` | `cargo test -p atlas-brain -p atlas-ffi`: 47 pass here. I undid 15 Rust fixes one at a time: 14 were caught; the 15th (the brain's cleartext check) survived because p2's client refuses too, and is caught with both removed. I can't run the Kotlin tests here: read, and green in CI |
+
+**REVIEWED rewrite-p3 5367efa: 3 open** (P3-R12, R17, R18, all low; 0 high, 0 medium). Verdict: ship; the lows can follow.
+
+The red Rust core run on `5367efa` is `atlas-rules`' `any_glob_is_just_a_match_or_not` over its 5 s limit (6.3 s), not
+p3's code; the commit changes only phase-3.md, and `42b7024` (same code) was green. `atlas-core/src/http.rs` is
+byte-identical to `rewrite-p2`'s. Edits outside the owned files: `Self.kt` and `SelfAware.kt`, both asked for by P3-R4.
 
 What holds up, by reading against the oracle (the catalog by script: all 105 strings and 15 styles equal
 `Providers.builtIn`; that check was run after this pass was first posted): the catalog, `guess` /
@@ -333,7 +338,7 @@ findings" was written before any p3 review.
   3. Turn H1 and H2 into tests in `tests/` (both must fail on `d587248`).
   4. Check the URL the client will actually use: parse with `reqwest::Url` and test `scheme()`/`host_str()`, not
      a hand split (see P5-R4: `http://evil.com\@127.0.0.1/` fools a string check, reqwest connects to `evil.com`).
-- Status: open.
+- Status: fixed in `4cfe713`/`42b7024` (with p2's `b4746fd` client). Caught by `…_h1` (with both the brain's and the core's check removed; either alone still refuses) and `…_h2`.
 
 ### P3-R2 (medium): a malformed custom address reads as "no internet": 17 s of retries, then the offline model, and a bot waits forever
 
@@ -350,7 +355,7 @@ findings" was written before any p3 review.
 - Fix: parse the URL before sending (scheme `http`/`https`, a host) and return
   `CallFailure::new(format!("The address for {service} isn't valid: {url}"), 0, false, 0)`; and don't map a transport
   `Kind::Bug` to `offline: true` (a bug isn't "offline"). Test the three inputs.
-- Status: open.
+- Status: fixed in `4cfe713`/`42b7024`. Caught by `…_h3`.
 
 ### P3-R3 (medium): tool arguments sent as a JSON object are silently dropped (OpenAI-style services)
 
@@ -362,7 +367,7 @@ findings" was written before any p3 review.
   args `{}` (an `open_app` with no app, a `send_sms` with no text).
 - Fix: an object `arguments` is used as is; a string is parsed. Decide whether to accept what org.json accepts
   (`"{'name': 'Settings'}"`) and record it under Decisions. Tests for both shapes, compared against Kotlin's result.
-- Status: open.
+- Status: fixed in `4cfe713`/`42b7024`. Caught by `dialect_and_rule_regressions…`; strict JSON for string arguments recorded as a decision.
 
 ### P3-R4 (medium): the per-provider switch back to Kotlin can't be used in a shipped app, doesn't cover the provider's whole path, and its counts are never shown
 
@@ -380,7 +385,7 @@ findings" was written before any p3 review.
   "switched" means the whole path runs Kotlin; show `RustCore.status()` and the per-provider brain counts where Atlas
   reports its own state (SelfAware / About / bug report). Test: with the flag set in `Store`, a call for that
   provider never enters a Rust function (count entries in `RustBrain.run`).
-- Status: open.
+- Status: fixed (saved switch, whole path, shown in SelfAware); test and input gaps moved to P3-R18.
 
 ### P3-R5 (medium): the parity tests compare almost nothing, and the "recorded responses" are hand-typed approximations that never meet the Kotlin oracle
 
@@ -407,7 +412,7 @@ findings" was written before any p3 review.
   and ids, finish) or the whole `Gemini.Failure` (message, code, offline, retryAfterMs) for every mode × dialect. Full
   JSON equality for `Gemini.request`, `openAiTools`, `anthropicTools` on `Tools.declarations` and every bot tool set.
   For `scrubKeys`, either match Kotlin or record that the broader scrub is intended and test that.
-- Status: open.
+- Status: fixed: 3 dialects × 13 modes, whole `Turn`/`Failure` equality, by reading `RustBrainTest`; it ran in CI (Compile check 50933952412). Gap moved to P3-R18.
 
 ### P3-R6 (medium): the fault injection proves Rust's `route()`, which the phone never runs
 
@@ -422,7 +427,7 @@ findings" was written before any p3 review.
   asserts the reply comes from the second key, the first is rested with the right code and wait, and nothing surfaced;
   run it once more with the provider switched to Kotlin and compare the two sequences. Say in phase-3.md that
   `route()` is for the desktop app (wave 2), or wire it in.
-- Status: open.
+- Status: fixed: `KeyRouter.run` over loopback with a dead first key, Rust and Kotlin compared (read; ran in CI).
 
 ### P3-R7 (medium): Gemini streaming drops thought signatures and the daily-limit handling
 
@@ -438,7 +443,7 @@ findings" was written before any p3 review.
 - Fix: for Gemini, keep every received part as it came, in order (thought parts included, as the non-streaming path
   keeps them), instead of rebuilding; send `post_sse`'s error path through the same function as `post_json`. Tests:
   H6 inverted, and a streamed daily-limit 429 asserting `retry_after_ms` = ms to midnight PT.
-- Status: open.
+- Status: fixed in `4cfe713`/`42b7024`. Both halves caught.
 
 ### P3-R8 (medium): a stream that stops early is returned as a complete answer
 
@@ -452,7 +457,7 @@ findings" was written before any p3 review.
   `finishReason`) unless the caller stopped the stream through `on_text_delta`; otherwise
   `CallFailure("{service} stopped before finishing.", 0, true, 0)` (offline, as 0.12's IOException mid-body was, so
   KeyRouter retries). Test H7 inverted.
-- Status: open.
+- Status: fixed in `4cfe713`/`42b7024`. Caught.
 
 ### P3-R9 (medium): `BrainCallRequest`'s `Debug` prints the API key
 
@@ -463,7 +468,7 @@ findings" was written before any p3 review.
   must not appear in any log, error or Debug output").
 - Fix: a hand-written `Debug` printing `api_key: "[redacted]"` (or no `Debug`); add the FFI records to the canary
   (a test in atlas-ffi).
-- Status: open.
+- Status: fixed in `4cfe713`/`42b7024`. Caught by `brain_call_request_debug_redacts_api_key`.
 
 ### P3-R10 (medium): every Gemini turn sends the whole conversation through JSON and JNA three times, and two of the results are thrown away
 
@@ -482,7 +487,7 @@ findings" was written before any p3 review.
   `RustBrain.callTurn` (it trims and builds already); keep `trimScreens` / `request` for the Kotlin path. Measure a
   14 MB-attachment turn on the emulator (time, and peak from `dumpsys meminfo`) before and after, and put the numbers
   under Measurements in phase-3.md.
-- Status: open.
+- Status: fixed (one hop). The emulator memory measurement is still pending, as phase-3.md says.
 
 ### P3-R11 (low): screen readings are cut by bytes in Rust, by UTF-16 units in Kotlin
 
@@ -490,7 +495,7 @@ findings" was written before any p3 review.
   `trimToolScreensKt`) counts UTF-16 units. A non-ASCII reading of about 150–300 characters is cut in Rust and kept
   in Kotlin (H5: 178 units, 347 bytes: cut).
 - Fix: `s.encode_utf16().count() > 300`; a parity case with Cyrillic and emoji at the boundary.
-- Status: open.
+- Status: fixed in `4cfe713`/`42b7024`. Caught.
 
 ### P3-R12 (low): the read/write marks don't match the phone's tools
 
@@ -509,7 +514,7 @@ findings" was written before any p3 review.
 - Fix: `classify_access` = `capability_of` (plus the core tools); keep order and duplicates in
   `from_gemini_declarations` (push, don't replace); test against the phone's real declarations (exported to a fixture).
   Note for M2: `read_page` and `web_search` are "read" but can carry data out in a URL.
-- Status: open.
+- Status: partly fixed, low, open: duplicates and unknown tools are right (caught), but every `CORE` bot tool now reads as Read (run here: `spawn_agent`, `delegate`, `bot_remember`, `bot_forget`, `trade_stop_all`, `finish`; before the fix they were Write). `capability_of` returns `("core", false)` meaning "always allowed", not "changes nothing"; Kotlin's `readOnly` (`Bots.kt:829`) excludes core for this reason. Fix: `("core", _) => Write`. My earlier fix text was unclear on this.
 
 ### P3-R13 (low): smaller wording and parsing differences from 0.12
 
@@ -531,7 +536,7 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
 - An error body over 64 KiB is read as "" (`read_error_body_scrubbed` maps `TooBig` to empty,
   `atlas-core/src/http.rs:187-196`), so a padded 400 API_KEY_INVALID stops being a key problem (H10: "Gemini didn't
   accept the request: bad request", `Cause::Other`). Classify on the first 64 KiB instead of discarding it.
-- Status: open.
+- Status: fixed in `4cfe713`/`42b7024`. The oversized body and the line break are caught; the new transport words are P3-R17.
 
 ### P3-R14 (low): the fuzzing and the log canary can't fail
 
@@ -543,7 +548,7 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
 - `secret_canary.rs:63`: the test's own subscriber scrubs each line before storing it, and the only line logged is the
   test's own `tracing::info!` (atlas-brain logs nothing), so the log check tests the scrubber, not the code. Use
   `atlas_core::log`'s real layer, or record raw events, and drive real error paths through it.
-- Status: open.
+- Status: fixed: reference model, corpus and raw-event canary all caught their mutation. The cargo-fuzz target isn't built or run by any workflow (P3-R18).
 
 ### P3-R15 (low): after Rust has sent a request, any non-provider error makes Kotlin send it again; panics aren't counted
 
@@ -553,7 +558,7 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
   (`p3.rs:367-369`) becomes `CallFailed` code 0, shown to the user and not counted as a fallback.
 - Fix: fall back only on an error raised before the request left (a `BrainError::NotSent` variant); everything after
   the send is a `CallFailed`; count panics with `recordFallback` without re-sending.
-- Status: open.
+- Status: fixed in code (`NotSent` / `Panicked`; nothing after the send falls back), but untested: P3-R18.
 
 ### P3-R16 (low): an undocumented behaviour change in the sessions
 
@@ -561,6 +566,28 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
   turn to `messages` before throwing "sent back an empty answer"; now nothing is appended on that failure (Rust and
   Kotlin paths). Probably better, but it changes the oracle's behaviour: record it under Decisions in phase-3.md, or
   restore it.
+- Status: fixed: recorded as a decision.
+
+### P3-R17 (low): a service that's down is reported as "No internet connection."
+
+- `4cfe713`, `src/http.rs` `map_transport_failure`: every `Kind::Offline` before the response becomes "No internet
+  connection.". That kind also covers a refused connection and a failed TLS handshake. Run here: a call to a closed
+  port on 127.0.0.1 gives exactly those words. 0.12 says that only for a DNS failure (`UnknownHostException`), and
+  "Couldn't reach X: …" for the rest, so a user whose own server is off is told their internet is off.
+- Fix: "No internet connection." only for a DNS failure, "Couldn't reach {service}." otherwise (`offline: true` in
+  both). Add a refused-connection case to the parity suite.
+- Status: open.
+
+### P3-R18 (low): what the fixes claim but no test shows
+
+- P3-R15: `RustBrainTest`'s header says it covers it, but no test produces `NotSent` or `Panicked`, or counts
+  requests after a post-send failure. A stand-in counting requests (and a decode failure) would prove one send.
+- P3-R4: only the in-memory switch is tested; nothing sets the `Store` flag and reads it back after a restart. And
+  `brain_kotlin` accepts any id: a typo such as `gemni` answers "Brain engine for gemni switched to Kotlin." though
+  nothing changed. Refuse ids that aren't in `Providers.all`. `syncFromStore` also reads `Providers.all` once,
+  possibly before the user's own services are loaded, which would lose their flag for that run.
+- P3-R5: no workflow runs `make-brain-stub-fixtures.py --check`, so the fixture can drift from stub.py.
+- P3-R14: no workflow builds `fuzz/`.
 - Status: open.
 
 ## p5: voice engines (`rewrite-p5`, board R6)
