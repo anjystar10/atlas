@@ -42,7 +42,8 @@ function build() {
 }
 const CENTER = { x: 250, y: 245 };
 const image = { getSize: () => ({ width: 1000, height: 700 }), toJPEG: () => Buffer.from('x') };
-const e = { screen: { getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1, size: { width: 1000, height: 700 } }) }, desktopCapturer: { getSources: async () => [{ display_id: '1', thumbnail: image }] } };
+const e = { screen: { getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1, size: { width: 1000, height: 700 } }) }, desktopCapturer: { getSources: async () => [{ display_id: '1', thumbnail: image }] },
+  shield: { up: async () => () => {} } };   // Atlas's side of the door is tested in shield.e2e.js
 const real = { pid: process.pid, exe: process.execPath };
 
 async function withWindow(name, own, body) {

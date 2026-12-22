@@ -15,7 +15,7 @@ const OWN = { pid: process.pid, exe: process.execPath };
 let lastShot = null;   // size of the last screenshot, to turn its coordinates into real screen pixels
 
 /** Runs a PowerShell script (passed encoded, so quotes in it can't break anything). */
-function ps(script, timeoutMs = 60000) {
+function ps(script, timeoutMs = 60000, onReady = null) {
   return new Promise((resolve) => {
     if (!WIN) return resolve({ code: -1, out: '', err: 'This only works on Windows.' });
     // no progress bars (PowerShell sends them as noise on the error stream when run like this)
@@ -34,12 +34,35 @@ function ps(script, timeoutMs = 60000) {
       late = setTimeout(() => finish({ code, out: out.trim(), err: cleanErr(err) }), 3000);
     }, timeoutMs);
     p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
-    p.stdout.on('data', (d) => { if (out.length < 200000) out += d; });
+    // a script that waits to be told to go ahead says so first ([onReady] then tells it: go(), or stop())
+    let told = !onReady; const say = (line) => { if (!done) { try { p.stdin.end(line); } catch {} } };
+    if (onReady) p.stdin.on('error', () => {});
+    p.stdout.on('data', (d) => {
+      if (out.length < 200000) out += d;
+      if (!told && out.includes(guard.READY)) { told = true; onReady(() => say('go\n'), () => say('stop\n')); }
+    });
     p.stderr.on('data', (d) => { if (err.length < 50000) err += d; });
     p.on('exit', (c) => { code = c; clearTimeout(late); late = setTimeout(() => finish({ code, out: out.trim(), err: cleanErr(err) }), 1500); });
     p.on('close', (c) => finish({ code: c ?? code, out: out.trim(), err: cleanErr(err) }));
     p.on('error', (e) => finish({ code: -1, out: '', err: e.message }));
   });
+}
+/**
+ * Sends one of pcguard.js's scripts' clicks or keys, with Atlas's own windows shielded from just before the first until
+ * the last has drained (inputshield.js). null when all of it was sent, else the error. No shield, no input.
+ */
+async function send(e, script, limitMs) {
+  if (!e || !e.shield) return 'Atlas can\'t shield its own windows right now, so nothing was sent.';
+  let over = false, release = null, why = null;
+  try {
+    const r = await ps(script, limitMs + 25000, async (go, stop) => {   // 25 s for PowerShell to start; the script keeps to limitMs itself
+      try {
+        const down = await e.shield.up();
+        if (over) down(); else { release = down; go(); }
+      } catch (err) { why = `Atlas couldn't shield its own windows (${err.message}), so nothing was sent.`; stop(); }
+    });
+    return why || guard.refusal(r);
+  } finally { over = true; if (release) release(); }
 }
 // a PowerShell single-quoted string (nothing inside it runs); PowerShell also ends these at the curly quotes ‘ ’ ‚ ‛
 const q = (s) => "'" + String(s).replace(/['\u2018\u2019\u201A\u201B]/g, "''") + "'";
@@ -213,26 +236,27 @@ else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catc
       const ax = num(a.x, NaN), ay = num(a.y, NaN);
       if (!Number.isFinite(ax) || !Number.isFinite(ay) || ax < 0 || ay < 0 || ax > lastShot.w || ay > lastShot.h) return { error: `Give x and y inside the screenshot (0-${lastShot.w}, 0-${lastShot.h}).` };
       const x = Math.round(ax * lastShot.realW / lastShot.w), y = Math.round(ay * lastShot.realH / lastShot.h);
-      const no = guard.refusal(await ps(guard.click(OWN, x, y, { right: a.button === 'right', double: !!a.double }), 15000));
+      const no = await send(e, guard.click(OWN, x, y, { right: a.button === 'right', double: !!a.double }), 5000);
       return no ? { error: no } : { out: `Clicked at ${a.x},${a.y}. Look at the screen again to see what happened.`, step: 'Clicked' };
     }
     case 'type_text': {
       const text = String(a.text || '');
       if (!text) return { error: 'Say what to type.' };
       // each key is checked and sent on its own, so a long text gets longer to finish
-      const no = guard.refusal(await ps(guard.keys(OWN, sendKeysText(text)), Math.min(180000, 30000 + text.length * 30)));
+      const limit = Math.min(150000, 10000 + text.length * 30);
+      const no = await send(e, guard.keys(OWN, sendKeysText(text), limit), limit);
       return no ? { error: no } : { out: 'Typed it.', step: 'Typed' };
     }
     case 'press_keys': {
       let k; try { k = sendKeysCombo(a.keys || ''); } catch (err) { return { error: err.message }; }
       if (guard.isOwnHotkey(a.keys)) return { error: guard.HOTKEY_REFUSAL };
       if (!guard.keyPresses(k).length) return { error: 'Say which keys.' };
-      const no = guard.refusal(await ps(guard.keys(OWN, k), 15000));
+      const no = await send(e, guard.keys(OWN, k, 5000), 5000);
       return no ? { error: no } : { out: 'Pressed ' + a.keys + '.', step: 'Pressed ' + a.keys };
     }
     case 'scroll': {
       const amount = (a.direction === 'up' ? 1 : -1) * 120 * Math.min(20, Math.max(1, num(a.amount, 5)));
-      const no = guard.refusal(await ps(guard.wheel(OWN, amount), 15000));
+      const no = await send(e, guard.wheel(OWN, amount), 5000);
       return no ? { error: no } : { out: 'Scrolled ' + (a.direction || 'down') + '.', step: 'Scrolled' };
     }
     default: return { error: 'Unknown PC action ' + name };

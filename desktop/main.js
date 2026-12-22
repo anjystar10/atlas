@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');
 const { HOTKEY } = require('./pcguard');
+const { createShield, guardDialogs } = require('./inputshield');
 
 const DATA = () => app.getPath('userData');
 const file = (name) => path.join(DATA(), name);
@@ -20,6 +21,14 @@ const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) app.exit(0);
 app.on('second-instance', () => showMain());
 app.setAppUserModelId('com.anjy.atlas.desktop');
+
+// while Atlas's AI is sending clicks or keys to this PC, Atlas's own windows, shortcut and dialogs take none (inputshield.js)
+const shield = createShield({
+  pages: () => [win, orbWin].filter((w) => w && !w.isDestroyed() && !w.webContents.isCrashed()).map((w) => w.webContents),
+  send: (page, on, id) => page.send('input-shield', on, id),
+});
+ipcMain.on('input-shield:ack', (e, id) => shield.ack(e.sender.id, id));
+guardDialogs(dialog, shield);
 
 function icon() { return nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')); }
 
@@ -51,7 +60,7 @@ function createMain() {
       if (process.env.ATLAS_PCTEST) {
         // on a real Windows machine: do the PC tools work?
         for (const [name, args] of [['list_apps', {}], ['run_command', { command: 'Get-Date -Format yyyy-MM-dd; $PSVersionTable.PSVersion.ToString()' }], ['list_files', { path: '~' }], ['look_at_screen', {}], ['press_keys', { keys: 'ctrl+shift+t' }]]) {
-          const r = await pc.run(name, args, { desktopCapturer, screen, shell }).catch((err) => ({ error: err.message }));
+          const r = await pc.run(name, args, { desktopCapturer, screen, shell, shield }).catch((err) => ({ error: err.message }));
           const line = `[pc] ${name}: ${r.error ? 'ERROR ' + r.error : String(r.out).slice(0, 160).replace(/\n/g, ' | ')}${r.image ? ` (+ screenshot ${r.image.base64.length} chars)` : ''}`;
           console.log(line); fs.appendFileSync(path.join(path.dirname(process.env.ATLAS_SHOT), 'pctest.txt'), line + '\n');
         }
@@ -187,7 +196,7 @@ ipcMain.handle('notify', (e, title, body, tag) => {
   n.show(); return true;
 });
 ipcMain.handle('orb:show', (e, on) => { if (!fromMain(e)) return false; if (on) createOrb(); else destroyOrb(); return true; });
-ipcMain.on('orb:clicked', () => { showMain(); if (win) win.webContents.send('orb-clicked'); });
+ipcMain.on('orb:clicked', () => { if (shield.active()) return; showMain(); if (win) win.webContents.send('orb-clicked'); });
 let orbSaveTimer = 0;
 ipcMain.on('orb:moveBy', (_e, dx, dy) => {
   if (!orbWin || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
@@ -277,7 +286,7 @@ ipcMain.handle('pc:run', async (e, name, args) => {
       message: 'Open this program?', detail: `Atlas wants to open:\n${String(target).slice(0, 300)}\n\nThis runs it. Only say yes if you asked for it.` });
     if (r.response !== 0) return { error: 'The user said no to opening that program.' };
   }
-  try { return await pc.run(name, args, { desktopCapturer, screen, shell }); }
+  try { return await pc.run(name, args, { desktopCapturer, screen, shell, shield }); }
   catch (err) { return { error: err.message || String(err) }; }
 });
 
@@ -509,7 +518,7 @@ app.whenReady().then(() => {
   tray.setToolTip('Atlas');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Atlas', click: showMain },
-    { label: 'Talk to Atlas', click: () => { showMain(); win.webContents.send('orb-clicked'); } },
+    { label: 'Talk to Atlas', click: () => { if (shield.active()) return; showMain(); win.webContents.send('orb-clicked'); } },
     { type: 'separator' },
     { label: 'Stop All Trading', click: () => { trade().stopAll('from the tray').then((r) => { if (win) win.webContents.send('trading-changed'); }).catch(() => {}); } },   // trading: the stop switch
     { type: 'separator' },
@@ -517,7 +526,7 @@ app.whenReady().then(() => {
   ]));
   tray.on('click', showMain);
   // Ctrl+Shift+Space from anywhere: Atlas listens (only the user's own press: pc.js refuses to send it)
-  try { globalShortcut.register(HOTKEY, () => { showMain(); win.webContents.send('orb-clicked'); }); } catch {}
+  try { globalShortcut.register(HOTKEY, () => { if (shield.active()) return; showMain(); win.webContents.send('orb-clicked'); }); } catch {}
   conns().connectAll();   // connections that were on come back on
   // a screen unplugged or rearranged: bring the orb back where it can be seen
   screen.on('display-removed', keepOrbOnScreen); screen.on('display-metrics-changed', keepOrbOnScreen);

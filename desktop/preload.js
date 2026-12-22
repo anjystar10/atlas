@@ -2,6 +2,10 @@
 'use strict';
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+// first of all: drop clicks and keys made while Atlas's AI is sending some to this PC (inputshield.js)
+const shield = require('./inputshield').filter(window, () => performance.now());
+ipcRenderer.on('input-shield', (_e, on, id) => { shield(on === true); ipcRenderer.send('input-shield:ack', id); });
+
 contextBridge.exposeInMainWorld('atlasHost', {
   read: (name) => ipcRenderer.invoke('store:read', name),
   write: (name, text) => ipcRenderer.invoke('store:write', name, text),
