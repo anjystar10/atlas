@@ -76,6 +76,7 @@ class MiniPanel(
             return super.dispatchKeyEvent(event)
         }
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (OwnScreen.shut()) return true   // not the user's finger
             if (ev.actionMasked != MotionEvent.ACTION_OUTSIDE) onTouched()
             return super.dispatchTouchEvent(ev)
         }

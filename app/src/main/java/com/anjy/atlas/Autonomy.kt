@@ -240,6 +240,7 @@ class AutonomyReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val id = intent.getIntExtra(Autonomy.EXTRA_NOTIF, 0)
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (intent.action in setOf(Autonomy.ACTION_ALWAYS, Autonomy.ACTION_APPROVE_ALL) && OwnScreen.buttonsShut()) return   // only the user's own tap approves
         when (intent.action) {
             Autonomy.ACTION_UNDO -> { Autonomy.undo(id); nm.cancel(id) }
             Autonomy.ACTION_ALWAYS -> { intent.getStringExtra(Autonomy.EXTRA_KIND)?.let { Autonomy.grant(ctx, it, "always") }; nm.cancel(id) }

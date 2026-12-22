@@ -163,7 +163,7 @@ object ScreenGate {
 
     internal fun onReceive(ctx: Context, action: String?) {
         when (action) {
-            ACTION_OK -> { answer?.complete(true); answer = null }
+            ACTION_OK -> if (!OwnScreen.buttonsShut()) { answer?.complete(true); answer = null }
             ACTION_NO -> { answer?.complete(false); answer = null }
             ACTION_STOP -> { stops.stop(owner); end(ctx.applicationContext, putBack = false) }
         }
