@@ -191,11 +191,11 @@ class RustBrainTest {
         assertEquals(Providers.explainKt("Groq", 401, """{"error":{"message":"   "}}"""), Providers.explain("Groq", 401, """{"error":{"message":"   "}}"""))
 
         // P3-R5 & P3-R13: full Failure equality on bodyError including string & float codes
-        for bodyErrStr in listOf(
+        for (bodyErrStr in listOf(
             """{"error":{"code":429,"message":"Rate limited. Please try again in 20s."}}""",
             """{"error":{"code":"429","message":"limit"}}""",
             """{"error":{"code":429.0,"message":"limit"}}""",
-        ) {
+        )) {
             val bodyErrJson = JSONObject(bodyErrStr)
             assertFailureEquals(
                 Providers.bodyErrorKt("OpenRouter", bodyErrJson)!!,
@@ -207,7 +207,7 @@ class RustBrainTest {
         // P3-R11 (H5): Cyrillic UTF-16 boundary & long ASCII trim parity
         val cyrillic = "Ok\n" + "П".repeat(175)
         val asciiLong = "Tapped.\nScreen: Settings\n" + "[1] Row\n".repeat(40)
-        for sample in listOf(cyrillic, asciiLong) {
+        for (sample in listOf(cyrillic, asciiLong)) {
             val oaMsgs = listOf(
                 JSONObject().put("role", "tool").put("tool_call_id", "1").put("content", sample),
                 JSONObject().put("role", "tool").put("tool_call_id", "2").put("content", sample),
@@ -242,10 +242,10 @@ class RustBrainTest {
         }
 
         // P3-R5 & P3-R13: full Turn equality on Gemini.parse including thoughtSignature & null functionCall skip
-        for bodyStr in listOf(
+        for (bodyStr in listOf(
             """{"candidates":[{"content":{"role":"model","parts":[{"text":"thinking","thought":true},{"functionCall":{"name":"open_app","args":{"name":"Settings"},"id":"c1"},"thoughtSignature":"SIG-1"},{"text":"hi"}]},"finishReason":"STOP"}]}""",
             """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":null},{"text":"ok"}]},"finishReason":"STOP"}]}""",
-        ) {
+        )) {
             val resp = JSONObject(bodyStr)
             assertTurnEquals(Gemini.parseKt(resp), Gemini.parse(resp), "Gemini.parse")
         }

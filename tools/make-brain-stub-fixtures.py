@@ -82,6 +82,8 @@ def build_fixtures():
         style_cases["empty"] = {"status": 200, "content_type": "application/json", "body": json.dumps(empty, ensure_ascii=False)}
         style_cases["maxtokens"] = {"status": 200, "content_type": "application/json", "body": json.dumps(maxtokens, ensure_ascii=False)}
         tool_body = stub.tool_answer(style, "open_app", {"name": "Settings"})
+        if style == "openai":
+            tool_body["created"] = 1700000000
         style_cases["tool"] = {"status": 200, "content_type": "application/json", "body": json.dumps(tool_body, ensure_ascii=False)}
         cases[style] = style_cases
     return {"source": "tools/deep/stub.py", "styles": cases}
@@ -95,14 +97,14 @@ def main():
         if not os.path.exists(OUT_PATH):
             print(f"MISSING {OUT_PATH}", file=sys.stderr)
             return 1
-        with open(OUT_PATH, "r", encoding="utf-8") as f:
-            existing = f.read()
+        with open(OUT_PATH, "r", encoding="utf-8", newline="") as f:
+            existing = f.read().replace("\r\n", "\n")
         if existing != rendered:
             print(f"STALE {OUT_PATH}; run python3 tools/make-brain-stub-fixtures.py", file=sys.stderr)
             return 1
         print("brain-stub-fixtures.json is current")
         return 0
-    with open(OUT_PATH, "w", encoding="utf-8") as f:
+    with open(OUT_PATH, "w", encoding="utf-8", newline="\n") as f:
         f.write(rendered)
     print(f"Wrote {OUT_PATH} ({len(rendered)} bytes)")
     return 0

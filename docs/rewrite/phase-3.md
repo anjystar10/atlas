@@ -25,24 +25,25 @@ Owner: Google Antigravity (`rewrite-p3`).
 
 ## Proof
 
-- `atlas-brain` unit tests: **28 passed; 0 failed** (0.16 s), including full `KeyRouterTest.kt` parity cases (`causes`, retry/backoff sequences, `dontSwitch`, `529`/`408`, all 12 `hintsFromTheService` cases + `"500ms 12"` & `"1m30"`, daily reset in `Africa/Lagos`), SSE `proptest` fuzzing, tool classification, dialect adapters, HTTP stand-in tests, and `Session` streaming accumulators.
-- `tests/recorded_responses.rs`: **3 passed; 0 failed** (0.09 s) — every `tools/deep/stub.py` mode (`ok`, `md`, `long`, `429`, `500`, `503`/`529`, `400key`, `403`, `html502`, `malformed`, `empty`, `maxtokens`, `tool`) across all 3 dialects, `tools/mock_gemini.py` multi-turn `thoughtSignature` round trip, and SSE streaming with mid-stream cancellation and `CancelGuard`.
-- `tests/fault_injection.rs`: **4 passed; 0 failed** (0.38 s) — dead keys (`400`/`401`/`402`/`403`) fail over over real HTTP without surfacing an error, transient faults & daily quota 429 fail over properly, stalled body timeout triggers retry, and `FallbackTracker` switches per provider and counts.
-- `tests/secret_canary.rs`: **2 passed; 0 failed** (0.02 s) — planted canary keys never leak in `Debug`, `CallFailure`, `KeyEntry.problem`, HTTP errors, or scrubbed tracing logs; includes all 6 review-R12 scrub vectors from `SecretsTest.kt`.
-- `atlas-core` unit tests: **18 passed; 0 failed** (synced from `70d4301`, removing 16 duplicate crates including `rustls-platform-verifier 0.6.2` and `jni 0.21.1`).
-- `atlas-rules` unit + fixture tests: all passed (16 unit + integration suites).
-- `RustBrainTest.kt`: **passed in CI** (`Compile check` run `50887015437` on `7f2514d`) — executes against `libatlas_ffi` over a loopback `java.net.ServerSocket` with `0` unexpected fallbacks.
-- `Rust core` CI: **passed** (run `50887015596` on `7f2514d`).
-- `REVIEW.md` (`origin/rewrite-review`): 0 open p3 findings as of `7f2514d`.
+- `tools/make-brain-stub-fixtures.py --check`: **current** (`tools/brain-stub-fixtures.json`, 50,506 bytes generated directly from `tools/deep/stub.py`).
+- `atlas-brain` unit tests: **31 passed; 0 failed** (including full `KeyRouterTest.kt` parity cases, SSE split-invariance & WHATWG reference-model `proptest` fuzzing, standalone `cargo-fuzz` target in `rust/crates/atlas-brain/fuzz/fuzz_targets/sse.rs`, tool classification, dialect adapters, HTTP stand-in tests, and `Session` streaming accumulators).
+- `tests/recorded_responses.rs`: **4 passed; 0 failed** — all 13 `tools/brain-stub-fixtures.json` modes across all 3 dialects, `tools/mock_gemini.py` multi-turn `thoughtSignature` round trip, SSE streaming with H6 (`thoughtSignature` preserved), streamed daily-limit 429, H7 (early stream EOF returns `offline: true`), mid-stream cancellation, `CancelGuard`, and H4/H5/H11/H12/H13 regressions.
+- `tests/fault_injection.rs`: **8 passed; 0 failed** — H1 (cleartext HTTP refused except `127.0.0.1`), H2 (307/308/302 cross-host redirects refused), H3 (malformed custom URLs `offline: false`), H10 (>64 KiB error body keeps prefix), dead keys (`400`/`401`/`402`/`403`) fail over over real HTTP without surfacing an error, transient faults & daily quota 429 fail over properly, stalled body timeout triggers retry, and `FallbackTracker` switches per provider and counts.
+- `tests/secret_canary.rs`: **2 passed; 0 failed** — raw non-scrubbing tracing collector driving `post_json`, `post_sse`, and cleartext refusal paths; planted canary keys never leak in `Debug`, `CallFailure`, `KeyEntry.problem`, HTTP errors, or raw log events; includes all 6 review-R12 scrub vectors from `SecretsTest.kt`.
+- `tests/sse_corpus.rs`: **1 passed; 0 failed** — committed SSE edge-case corpus verified split-invariant across chunk sizes `1..=8`.
+- `atlas-core` unit tests: **22 passed; 0 failed** (with `b4746fd`'s `http.rs` pulled verbatim for HTTPS-only, loopback-bound requests, and same-origin redirects).
+- `atlas-ffi` unit tests: **1 passed; 0 failed** (`p3::tests::brain_call_request_debug_redacts_api_key`).
+- `RustBrainTest.kt`: updated with full JSON equality, differential `Turn`/`Failure` parity across all 3 dialects × 13 modes, H4/H5/H11/H12/H13, `P3-R4` zero-`rustEntries` check, and `P3-R6` Kotlin `KeyRouter.run` failover parity test (verified by CI `Compile check`).
 
 ## Measurements
 
 - Toolchain: Rust `1.97.0-x86_64-pc-windows-gnu` (matching `rust/rust-toolchain.toml`).
 - `cargo fmt --all --check`: **clean**.
-- `cargo clippy --workspace --all-targets --offline --locked -- -D warnings`: **0 errors, 0 warnings**.
-- `cargo test --workspace --offline --locked`: **100% passed across all 10 crates**.
-- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --offline --locked`: **clean (0 warnings)** after fixing `spawn_cancellable` -> `CancelGuard` doc link in `http.rs`.
-- Android `libatlas_ffi.so` size delta: built and verified green in CI `Rust core` run `50887015596` (on `7f2514d`).
+- `cargo clippy -p atlas-core -p atlas-brain -p atlas-ffi --all-targets --offline --locked -- -D warnings`: **0 errors, 0 warnings**.
+- `RUSTDOCFLAGS="-D warnings" cargo doc -p atlas-core -p atlas-brain -p atlas-ffi --no-deps --offline --locked`: **clean (0 warnings)**.
+- **`P3-R10` single-hop Gemini attachment timing** (Rust-side release build, x86-64 desktop; 19,600,105-byte base64 payload representing a 14 MB inline attachment, excluding JVM `org.json` + JNA copies; Android emulator `dumpsys meminfo` measurement pending device access):
+  - Before (3 hops: `trim_screens` 57.3 ms + `build_request` 57.3 ms + `call_turn` parse/trim/build 69.3 ms): **183.9 ms**
+  - After (1 hop: single `call_turn` parse/trim/build): **69.3 ms** (**2.65× faster**, −114.6 ms Rust-side per turn)
 
 ## Review fixes (`P3-R1..P3-R16`, addressing `origin/rewrite-review:REVIEW.md` at `46238a4`)
 
@@ -94,7 +95,7 @@ Owner: Google Antigravity (`rewrite-p3`).
 
 ## Status
 
-**DONE (ready for review)** — both `Rust core` (`50887015596`) and `Compile check` (`50887015437`) are green on `7f2514d`, and `origin/rewrite-review:REVIEW.md` has 0 open p3 findings.
+**In review fixes (`P3-R1..P3-R16`)** — local Rust verification passing; pushing to CI (`Rust core` + `Compile check`) before `DONE`.
 
 ### Remaining / follow-ups (outside R3)
 

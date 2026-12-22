@@ -132,7 +132,7 @@
       "tool": {
         "status": 200,
         "content_type": "application/json",
-        "body": "{\"id\": \"chatcmpl-deep\", \"object\": \"chat.completion\", \"created\": 1797896881, \"model\": \"stub\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": null, \"tool_calls\": [{\"id\": \"call_deep\", \"type\": \"function\", \"function\": {\"name\": \"open_app\", \"arguments\": \"{\\\"name\\\": \\\"Settings\\\"}\"}}]}, \"finish_reason\": \"tool_calls\"}]}"
+        "body": "{\"id\": \"chatcmpl-deep\", \"object\": \"chat.completion\", \"created\": 1700000000, \"model\": \"stub\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": null, \"tool_calls\": [{\"id\": \"call_deep\", \"type\": \"function\", \"function\": {\"name\": \"open_app\", \"arguments\": \"{\\\"name\\\": \\\"Settings\\\"}\"}}]}, \"finish_reason\": \"tool_calls\"}]}"
       }
     },
     "anthropic": {

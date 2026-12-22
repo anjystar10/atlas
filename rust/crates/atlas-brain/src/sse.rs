@@ -242,6 +242,75 @@ mod tests {
         assert_eq!(evs[0].data, "first");
     }
 
+    /// Full-buffer reference implementation of the WHATWG EventSource line/event rules for differential proptests.
+    fn whatwg_reference(input: &[u8]) -> Vec<SseEvent> {
+        let text = String::from_utf8_lossy(input);
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let bytes = text.as_bytes();
+        let mut lines = Vec::new();
+        let mut start = 0usize;
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if bytes[i] == b'\r' {
+                lines.push(&text[start..i]);
+                i += if i + 1 < bytes.len() && bytes[i + 1] == b'\n' { 2 } else { 1 };
+                start = i;
+            } else if bytes[i] == b'\n' {
+                lines.push(&text[start..i]);
+                i += 1;
+                start = i;
+            } else {
+                i += 1;
+            }
+        }
+        let mut events = Vec::new();
+        let mut event_type = String::new();
+        let mut data_buf = String::new();
+        let mut has_data = false;
+        let mut last_id: Option<String> = None;
+        let mut retry_ms: Option<u64> = None;
+        for line in lines {
+            if line.is_empty() {
+                let ev = std::mem::take(&mut event_type);
+                let data = std::mem::take(&mut data_buf);
+                let had = std::mem::replace(&mut has_data, false);
+                let retry = retry_ms.take();
+                if had {
+                    events.push(SseEvent { event: ev, data, id: last_id.clone(), retry_ms: retry });
+                }
+                continue;
+            }
+            if line.starts_with(':') {
+                continue;
+            }
+            let (field, value) = match line.split_once(':') {
+                Some((f, v)) => (f, v.strip_prefix(' ').unwrap_or(v)),
+                None => (line, ""),
+            };
+            match field {
+                "data" => {
+                    if has_data {
+                        data_buf.push('\n');
+                    }
+                    data_buf.push_str(value);
+                    has_data = true;
+                }
+                "event" => {
+                    event_type.clear();
+                    event_type.push_str(value);
+                }
+                "id" if !value.contains('\0') => last_id = Some(value.to_owned()),
+                "retry" if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
+                    if let Ok(ms) = value.parse::<u64>() {
+                        retry_ms = Some(ms);
+                    }
+                }
+                _ => {}
+            }
+        }
+        events
+    }
+
     proptest! {
         #[test]
         fn fuzz_arbitrary_bytes_never_panic(data in proptest::collection::vec(any::<u8>(), 0..512), split in 1usize..32) {
@@ -281,6 +350,42 @@ mod tests {
                 })
             };
             prop_assert_eq!(actual, expected);
+        }
+
+        #[test]
+        fn matches_whatwg_reference_model(
+            lines in proptest::collection::vec(
+                prop_oneof![
+                    Just(String::new()),
+                    Just(":comment".to_owned()),
+                    Just("\u{feff}data: bom".to_owned()),
+                    "[a-zA-Z0-9_ ]{0,16}".prop_map(|v| format!("data: {v}")),
+                    "[a-zA-Z0-9_]{0,8}".prop_map(|v| format!("event: {v}")),
+                    "[a-zA-Z0-9\0]{0,8}".prop_map(|v| format!("id: {v}")),
+                    "[0-9a-z]{0,6}".prop_map(|v| format!("retry: {v}")),
+                ],
+                0..24,
+            ),
+            endings in proptest::collection::vec(prop_oneof![Just("\n"), Just("\r\n"), Just("\r")], 0..24),
+            split in 1usize..16,
+        ) {
+            let mut buf = String::new();
+            for (idx, line) in lines.iter().enumerate() {
+                buf.push_str(line);
+                if let Some(eol) = endings.get(idx) {
+                    buf.push_str(eol);
+                } else {
+                    buf.push('\n');
+                }
+            }
+            let expected = whatwg_reference(buf.as_bytes());
+            let mut p = SseParser::new();
+            let mut got = Vec::new();
+            for chunk in buf.as_bytes().chunks(split) {
+                got.extend(p.push(chunk).unwrap());
+            }
+            got.extend(p.finish().unwrap());
+            prop_assert_eq!(got, expected);
         }
     }
 }
