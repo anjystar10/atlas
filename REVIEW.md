@@ -19,6 +19,7 @@ Review range: p2 and p7 are reviewed as `origin/m1-secrets..origin/rewrite-pN`; 
 |---|---|---|---|---|
 | 2026-12-14 pass 1 | bc5ccf1 | 8a6ba36 (merge only) | e3727ac (merge only) | 968676b (no own commits) |
 | 2026-12-22 pass 2 | 4ca38ad | (second reviewer) | ee4facd | 0738869 |
+| 2026-12-22 pass 8 | adf238d | (second reviewer) | 0d4fd00 | 87845ac |
 
 ## p2: store, sync, Device Link (`rewrite-p2`)
 
@@ -289,7 +290,7 @@ the file wins, and dirty edits are kept aside. CI on `32c4895` was still running
   a counted fallback for both sync and link; (2) when Rust says offline but Android's `ConnectivityManager` reports a validated
   network, try the Kotlin path once and count it; (3) on the emulator, one HTTPS request from Rust to a public page (not
   the live database) on Android 13 and 14.
-- Status: open.
+- Status: fixed in `adf238d`, except the slow-connection case (P2-R17). "Nothing was sent" is now its own error, only that one lets Kotlin try, and it counts only when Kotlin gets through. Read in full: no way found to send or read a message twice. Run 51006565516 made real HTTPS requests from the APK on Android 13 and 14: a public server answers, and a self-signed one is refused with nothing sent.
 
 ### P2-R16 (low): the switches back to Kotlin can't be reached, and flipping one mid-run isn't safe
 
@@ -299,9 +300,25 @@ the file wins, and dirty edits are kept aside. CI on `32c4895` was still running
   rule. Off, an edit, on, an edit: the next mirror finds Kotlin's file, re-imports it over the newer edit, and that
   edit is only in the copy kept aside until the next save.
 - Fix: read the switch once per process (in `loadState`); have the main session add the switches and counts to Health.
-- Status: open.
+- Status: fixed in `adf238d`: each switch is read once per process, and Me → About shows the counts and one switch (seen in the emulator's picture).
 
 REVIEWED rewrite-p2 32c4895: 2 open (P2-R15 medium, P2-R16 low)
+
+### P2-R17 (low): when a connection hangs instead of failing, Device Link still says "offline" and never tries Kotlin
+
+- `adf238d`. `http.rs` allows 15 s to connect (`CONNECT_TIMEOUT`), but Device Link's own timer is 9 s (`LINK_IDLE`), and a timer that
+  runs out counts as "sent" (`try_send_idle`). So a connection that hangs is reported as sent although nothing was.
+- Reproduced with a server that accepts and never answers the TLS hello, so no request can have left:
+  `Device Link: Err(Unreachable) after 9.0s`, `sync: Err(CantConnect) after 15.0s`. Sync falls back; Device Link doesn't.
+- When it matters: a network that silently drops direct connections, such as Wi-Fi that needs a proxy, which Kotlin's
+  client honours and Rust's doesn't. Low because sync still falls back there and nothing is lost or sent twice.
+- Fix: a connect timeout below 9 s for this client, and that server as a test with `LINK_IDLE`.
+- Status: open.
+
+CI on `adf238d`: Rust core, Compile check and the emulator run are green. (`32c4895`'s Compile check failed once because Maven
+answered 429, too many requests; the rerun passed.)
+
+REVIEWED rewrite-p2 adf238d: 1 open (P2-R17 low)
 
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
 
@@ -1041,7 +1058,7 @@ Stills can't show the orb's motion (cross-faded frames against a live shader); t
   does ask (`:591`). "Start With Linux" writes `--hidden`, and GNOME shows no tray icons without an extension, so
   after log-in Atlas would run unseen until something else brings it forward. From the code, not run on GNOME.
 - Fix: when `hidden` and no tray is available, show the window (or start it minimised).
-- Status: open.
+- Status: fixed in `87845ac` (`App::start` shows the window when there is no tray). Read, not run on GNOME.
 
 Pass 7 (`c1cb9f4`, `bc80c13`, `c108065`): `gate.rs` puts the lock in the services, so no button can skip it; Deny and every Stop
 always work, and a test fails when a new service method is in neither list. Read, no finding. First real numbers (run
@@ -1070,7 +1087,7 @@ terminal match, the light theme too, and nothing is flat. Where it's worse than 
 - *The outer dashed circle is missing*, so the arcs float with nothing to run on.
 - (Every native shot shows the rings in one pose, so I can't say anything about their motion.)
 - Fix: more, shorter segments per ring with brightness by depth, white cores on the nearest ones, and the dashed circle.
-- Status: open.
+- Status: fixed in `87845ac`. `hud-0-idle` has 1257 near-white pixels against Electron's 872, `hud-2-reply` 4411 against 4291; the rings fade round the back and the dashed circle is there. Side by side it is as rich as today's.
 
 ### P7-R6 (low): the dark classic window is browner and tighter than today's
 
@@ -1080,7 +1097,7 @@ terminal match, the light theme too, and nothing is flat. Where it's worse than 
 - *Spacing.* Headline and spoken-reply lines sit closer together than in Electron ("Hey there," and the HUD reply), and
   small HUD text looks heavier, while ALLOW, the one that should be bold, isn't.
 - Not a fault, but missing: the HUD's camera picker and the results wall.
-- Status: open.
+- Status: colours, spacing and ALLOW fixed in `87845ac`; the sidebar is navy again. Small HUD text is still a little heavier than Electron's, which I wouldn't hold anything for. The camera picker and results wall are still to come.
 
 ### P7-R2 (medium): the HUD takes 242 MB, and 89 MB more once hidden; a missing first frame passes the gate
 
@@ -1094,8 +1111,31 @@ terminal match, the light theme too, and nothing is flat. Where it's worse than 
   whether the window really presented a frame in those runs, which the 0 % hidden figure depends on.
 - Fix: fail when the first frame (or any other figure) is missing; gate `ram_hidden` too; find what grows on hide.
   Measure the laptop's GPU path before judging the shown figures.
-- Status: open. `9c44fd4` explains the shown RAM and CPU: CI drew through WARP, Windows' simulated graphics chip, and now uses Skia's CPU renderer when there is no real one; the first frame is reported from the redraw event. Neither has produced a number yet, and `check.py` still passes when a figure is missing.
+- Status: open. Run 51006306209 on `87845ac` (failed on the covered figure):
+  - *Hidden: solved on both renderers.* CPU renderer: 0 %. Graphics path: CPU time stood still at 259 s from 81 s to 90 s, after hiding
+    at 75 s.
+  - *Covered: still draws, 35.5 %* against 47.7 % uncovered. I can't tell whether Atlas or the test is wrong: the script
+    never checks that its black window is on screen, and it starts it with `-WindowStyle Hidden`. `covered::check()` runs every
+    second, so a missed event isn't the reason. Fix: have the script confirm the cover is visible and contains Atlas, and
+    have Atlas log what `cover()` saw.
+  - *Memory: the switch does hide this one.* The gate now measures only the CPU renderer (9.7 MB). A PC with a graphics chip,
+    like his laptop, takes the graphics path, which used 361 MB, then 640 MB from 27 s on, and kept all 640 MB after hiding. It is
+    printed "for information, not a gate". Much of it may be the simulated chip's memory, which a real one holds itself, but
+    nobody has measured that. Fix: find what doubles between 18 s and 27 s, and measure on a PC with a real chip before
+    calling < 80 MB met.
+  - A missing figure now fails the check, and so does growth after hiding.
 
+
+### P7-R7 (low): a money or approval method marked `reads` or `narrows` passes the gate's check
+
+- `87845ac`, `gate.rs`, `undecided()`: the only thing it checks about a mark is that a `reads` method returns something. Its own code,
+  run on three made-up traits, reports nothing for any of them: `reads fn place_live(&self, usd: u32) -> Result<u32, String>`,
+  `narrows fn approve(&self)`, and a `pub(crate) trait` with no block at all (it only looks for `pub trait`).
+- No method is wrongly marked today: I read every mark in the shell, ui-a `43538c2` and ui-b `07e05cc`, and everything that
+  approves, spends, resumes or changes limits, keys or permissions asks. The risk is the next method someone adds.
+- Fix: one list in the test of every method that is *not* `asks`, compared exactly, so a new `reads`, `narrows` or `stops` fails until
+  someone adds it there on purpose; refuse `reads` on anything returning `Result` or an `Outcome`; match every `trait`.
+- Status: open.
 
 ## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
 
