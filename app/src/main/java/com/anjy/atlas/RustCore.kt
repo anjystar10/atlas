@@ -81,7 +81,7 @@ object RustCore {
     }
 
     fun fellBack(rule: String, t: Throwable) {
-        fallbacks.incrementAndGet()
+        fallbacks.incrementAndGet(); RustParts.fellBack("rules")
         log("Rust rule $rule failed, the Kotlin rule answered: $t")
     }
 

@@ -247,11 +247,12 @@ object Link {
     /** Times the Kotlin relay calls ran because the Rust client couldn't (Health shows them). */
     val rustFallbacks = java.util.concurrent.atomic.AtomicInteger()
     @Volatile var forceKotlin = false
+    private fun countFallback() { rustFallbacks.incrementAndGet(); RustParts.fellBack("link") }
 
     /** The Rust relay client for a code, or none (then the Kotlin calls), decided once per code: see [LinkPath]. */
-    private val path = LinkPath<com.anjy.atlas.rust.LinkRelay>({ op -> rustFallbacks.incrementAndGet(); Log.i("AtlasCore", "Rust link $op couldn't run, the Kotlin call did") }) { code ->
+    private val path = LinkPath<com.anjy.atlas.rust.LinkRelay>({ op -> countFallback(); Log.i("AtlasCore", "Rust link $op couldn't run, the Kotlin call did") }) { code ->
         if (forceKotlin || !::app.isInitialized || !RustParts.on(app, "rust_link") || !RustCore.enabled) null
-        else try { com.anjy.atlas.rust.LinkRelay(URL_BASE, KEY, code, me()) } catch (t: Throwable) { rustFallbacks.incrementAndGet(); null }
+        else try { com.anjy.atlas.rust.LinkRelay(URL_BASE, KEY, code, me()) } catch (t: Throwable) { countFallback(); null }
     }
 
     fun ago(ms: Long): String { val s = ms / 1000; return when { s < 90 -> "just now"; s < 5400 -> "${s / 60} min ago"; s < 129_600 -> "${s / 3600} h ago"; else -> "${s / 86_400} days ago" } }

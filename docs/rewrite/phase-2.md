@@ -73,10 +73,10 @@ answer came".
   moves to Kotlin, it starts exactly where Rust stopped.
 - Neither path relaxes a certificate check.
 
-**Me → About (P2-R16)** has a line for each part (what it runs on, how often the old code stepped in since Atlas
-started) and one switch, "Use the New Engine", for going back. Switches are read once per process, so the change takes
-effect the next time Atlas starts. `RustParts.lines` is where `RustTrade.status` and `RustBrain.status` go when their
-branches merge.
+**Me → About (P2-R16)** has a line for each part (what it runs on, how often the old code stepped in and when it last
+did, since the day counting began; kept across restarts in `FallbackCounts.kt`) and one switch, "Use the New Engine", for going back. Switches are read once per process, so the change takes
+effect the next time Atlas starts. `RustTrade.status` is there; `RustBrain.status` goes into `RustParts.lines` when its
+branch merges.
 
 ### 4. The HTTP policy (P3-R1, P2-R11)
 
@@ -210,15 +210,13 @@ None of this can be proven on the emulator or in CI:
 
 Not part of this phase's port, or left for the main session:
 
-1. The fallback counts start again with every start of Atlas. Phase 8's rule (two weeks without a fallback) needs them
-   kept across starts.
-2. `atlas-core`'s HTTP client doesn't read the Wi-Fi network's proxy setting. Sync and Device Link fall back to Kotlin
+1. `atlas-core`'s HTTP client doesn't read the Wi-Fi network's proxy setting. Sync and Device Link fall back to Kotlin
    there; other parts that use the client need their own answer.
-3. **A 0.12 quirk, kept because both devices must agree:** when the cloud refuses an edit because the other device's is
+2. **A 0.12 quirk, kept because both devices must agree:** when the cloud refuses an edit because the other device's is
    newer, the next sync stamps the refused edit again and it wins. Fixing it means changing `sync.js` and the engine
    together.
-4. `chat.json` isn't in the store (the store and search are ready for it; `Conversation.kt` is phase 3's).
-5. ROADMAP M1 items outside the brief: revoking a lost device (AT-13), memory search/correct/export/delete screens
+3. `chat.json` isn't in the store (the store and search are ready for it; `Conversation.kt` is phase 3's).
+4. ROADMAP M1 items outside the brief: revoking a lost device (AT-13), memory search/correct/export/delete screens
    (AT-16), AT-01 to AT-06 in the rig.
-6. ARCHITECTURE §1's table still says `atlas-core` depends on nothing; it now uses `atlas-rules` (the main session's
+5. ARCHITECTURE §1's table still says `atlas-core` depends on nothing; it now uses `atlas-rules` (the main session's
    file to change).

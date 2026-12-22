@@ -127,3 +127,23 @@ fn a_server_that_isnt_https_gets_no_request() {
     let seen = String::from_utf8_lossy(&got.join().unwrap()).into_owned();
     assert!(!seen.contains("CANARY"), "only the TLS hello");
 }
+
+#[test]
+fn a_connection_that_hangs_counts_as_never_sent_for_device_link_too() {
+    // P2-R17's reproduction: the server accepts and never answers the TLS hello, so no request can have left. At
+    // adf238d Device Link's 9 s ran out before the 15 s for connecting, and it said "sent, no answer".
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let held: Vec<_> = l.incoming().collect();
+        drop(held);
+    });
+    let t0 = Instant::now();
+    let err = HttpCloud::with_idle(&format!("https://{addr}"), "k", HttpCloud::LINK_IDLE).rpc(
+        "link_send",
+        &json!({}),
+        Duration::ZERO,
+    );
+    assert_eq!(err, Err(CloudError::CantConnect), "after {:?}", t0.elapsed());
+    assert!(t0.elapsed() < HttpCloud::LINK_IDLE, "{:?}", t0.elapsed());
+}

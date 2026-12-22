@@ -13,6 +13,9 @@ import android.app.Application
 class AtlasApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // first: a fallback while the core loads is counted too. Only here: a second process writing the same small file
+        // would put its own old copy of the counts back
+        if (Application.getProcessName() == packageName) RustParts.init(this)
         try { Themes.load(this) } catch (_: Throwable) { }
         OwnScreen.watch(this)   // Atlas's screens ignore touches Atlas's own AI makes
         Thread({ RustCore.warmUp() }, "atlas-core-load").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }.start()

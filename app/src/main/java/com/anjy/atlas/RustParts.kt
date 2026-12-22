@@ -34,17 +34,40 @@ object RustParts {
     /** The switch was changed since Atlas started. */
     fun restartNeeded(ctx: Context): Boolean = SWITCHES.any { on(ctx, it) != saved(ctx, it) }
 
-    /** One plain line per part. Later parts add theirs here (RustTrade.status, RustBrain.status). */
-    fun lines(ctx: Context): List<String> = listOf(
-        RustStore.status(ctx),
-        line("Sync", !RustSync.forceKotlin && on(ctx, "rust_sync"), RustSync.fallbacks.get()),
-        line("Device Link", !Link.forceKotlin && on(ctx, "rust_link"), Link.rustFallbacks.get()),
-    )
+    @Volatile private var kept: FallbackCounts? = null
+    /** The kept counts, or null where there is no app yet (JVM tests). */
+    private fun counts(): FallbackCounts? = kept
+    /** Opens the kept counts (AtlasApp, at start), so the day counting began is the first start with this version. */
+    fun init(ctx: Context) {
+        if (kept != null) return
+        val file = ctx.applicationContext.getSharedPreferences("rust_counts", Context.MODE_PRIVATE)
+        kept = FallbackCounts({ file.getString(it, null) }, { m -> file.edit().apply { m.forEach { (k, v) -> putString(k, v) } }.apply() }, System::currentTimeMillis).also { it.since() }
+    }
+    /** The old code stepped in for [part] ("store", "sync", "link", "rules"). */
+    fun fellBack(part: String) { try { counts()?.add(part) } catch (_: Throwable) {} }
 
-    /** "Sync: new engine. The old code never had to step in." */
-    internal fun line(part: String, rust: Boolean, fallbacks: Int): String = when {
-        !rust -> "$part: old code."
-        fallbacks == 0 -> "$part: new engine. The old code hasn't had to step in."
-        else -> "$part: new engine. The old code stepped in ${if (fallbacks == 1) "once" else "$fallbacks times"}."
+    /** One plain line per part, and since when they count. A later part (the brain) adds its own here. */
+    fun lines(ctx: Context): List<String> {
+        init(ctx)
+        val c = counts()
+        fun of(part: String, name: String, rust: Boolean) = line(name, rust, c?.count(part) ?: 0, c?.last(part)?.let { FallbackCounts.day(it) })
+        return listOfNotNull(
+            if (RustCore.failure != null) "Shared rules: old code since Atlas started (the new engine didn't load)." else of("rules", "Shared rules", !RustCore.forceKotlin),
+            RustStore.problem(ctx) ?: of("store", "Storage", RustStore.storeOn(ctx)),
+            of("sync", "Sync", !RustSync.forceKotlin && on(ctx, "rust_sync")),
+            of("link", "Device Link", !Link.forceKotlin && on(ctx, "rust_link")),
+            RustTrade.status(ctx) + ".",
+            c?.let { "Counting since ${FallbackCounts.day(it.since())}." },
+        )
+    }
+
+    /** "Sync: new engine. The old code hasn't had to step in." */
+    internal fun line(part: String, rust: Boolean, fallbacks: Int, last: String? = null): String {
+        val stepped = "The old code stepped in ${if (fallbacks == 1) "once" else "$fallbacks times"}${last?.let { if (fallbacks == 1) ", on $it" else ", last on $it" } ?: ""}."
+        return when {
+            !rust -> "$part: old code."
+            fallbacks == 0 -> "$part: new engine. The old code hasn't had to step in."
+            else -> "$part: new engine. $stepped"
+        }
     }
 }

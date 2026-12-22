@@ -3049,7 +3049,7 @@ class MainActivity : Activity() {
         // About: the parts that run in the Rust core, and the way back to the old code (RustParts)
         body.add(eyebrow("About"), 16)
         val ab = card()
-        ab.addView(text(RustParts.lines(this).joinToString("\n") + "\nCounted since Atlas last started.", 13f, MUTED))
+        ab.addView(text(RustParts.lines(this).joinToString("\n"), 13f, MUTED))
         ab.add(switchRow(null, "Use the New Engine", RustParts.wanted(this)) { on -> RustParts.setWanted(this, on); render(keepScroll = true) }, 14)
         ab.add(text(if (RustParts.restartNeeded(this)) "This changes the next time Atlas starts: force stop it in App Info, then open it."
             else "If something about your data or syncing seems wrong, switch this off to go back to the old code. Your data stays the same.", 13f, MUTED), 6)

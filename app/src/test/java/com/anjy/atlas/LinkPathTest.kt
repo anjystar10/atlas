@@ -94,7 +94,7 @@ class LinkPathTest {
     @Test
     fun syncCountsAFallbackOnlyWhenKotlinGotThrough() {
         val n = AtomicInteger(); var t = 0L
-        val h = SyncHandover(n) { t }
+        val h = SyncHandover({ n.incrementAndGet() }) { t }
         assertEquals(false, h.kotlinsTurn())
         h.rustEnded(true); h.kotlinEnded(reached = false)
         assertEquals("offline", 0, n.get()); assertEquals(false, h.kotlinsTurn())
@@ -111,6 +111,21 @@ class LinkPathTest {
     fun theLinesInAbout() {
         assertEquals("Sync: new engine. The old code hasn't had to step in.", RustParts.line("Sync", true, 0))
         assertEquals("Sync: new engine. The old code stepped in once.", RustParts.line("Sync", true, 1))
+        assertEquals("Sync: new engine. The old code stepped in 3 times, last on 14 Dec 2026.", RustParts.line("Sync", true, 3, "14 Dec 2026"))
         assertEquals("Sync: old code.", RustParts.line("Sync", false, 3))
+    }
+
+    @Test
+    fun fallbackCountsAndTheirFirstDayOutliveARestart() {
+        val file = mutableMapOf<String, String>(); var t = 1_000L
+        fun start() = FallbackCounts({ file[it] }, { file.putAll(it) }) { t }     // a new process, the same file
+        assertEquals(1_000L, start().since())
+        t = 5_000L; start().add("sync"); t = 6_000L; start().add("sync")
+        t = 9_000L
+        val later = start()
+        assertEquals(2, later.count("sync")); assertEquals(6_000L, later.last("sync"))
+        assertEquals("the day counting began stays", 1_000L, later.since())
+        assertEquals(0, later.count("link")); assertNull(later.last("link"))
+        assertEquals("22 Dec 2026", FallbackCounts.day(1_797_897_600_000L, java.time.ZoneId.of("UTC")))
     }
 }

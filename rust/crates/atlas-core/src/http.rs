@@ -46,7 +46,12 @@ pub const POOL_IDLE: Duration = Duration::from_secs(90);
 /// How long to wait for a TCP + TLS connection before calling it offline.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// The same for [`post_quick`]: below Device Link's 9 s limit for a call, so a connection that hangs is seen as "never
+/// connected" and not as "sent, no answer" (P2-R17).
+pub const QUICK_CONNECT_TIMEOUT: Duration = Duration::from_secs(7);
+
 static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+static QUICK: OnceLock<reqwest::Client> = OnceLock::new();
 static LOOPBACK: OnceLock<reqwest::Client> = OnceLock::new();
 
 /// The process's HTTP client, built on first use. Cloning a `reqwest::Client` is cheap (it's a handle to one pool).
@@ -60,7 +65,7 @@ pub fn client() -> Result<&'static reqwest::Client, Failure> {
     if let Some(c) = CLIENT.get() {
         return Ok(c);
     }
-    let built = build(true)?;
+    let built = build(true, CONNECT_TIMEOUT)?;
     // two first callers racing: one wins, the other's client is dropped unused (no connection made yet)
     let _ = CLIENT.set(built);
     CLIENT.get().ok_or_else(|| Failure::bug("HTTP client missing after build"))
@@ -78,7 +83,7 @@ pub fn request(method: reqwest::Method, url: &str) -> Result<reqwest::RequestBui
         ("https", Some(_)) => Ok(client()?.request(method, parsed)),
         ("http", Some(LOOPBACK_HOST)) => {
             if LOOPBACK.get().is_none() {
-                let _ = LOOPBACK.set(build(false)?);
+                let _ = LOOPBACK.set(build(false, CONNECT_TIMEOUT)?);
             }
             let c = LOOPBACK.get().ok_or_else(|| Failure::bug("loopback HTTP client missing after build"))?;
             Ok(c.request(method, parsed))
@@ -90,6 +95,20 @@ pub fn request(method: reqwest::Method, url: &str) -> Result<reqwest::RequestBui
 /// [`request`] with POST.
 pub fn post(url: &str) -> Result<reqwest::RequestBuilder, Failure> {
     request(reqwest::Method::POST, url)
+}
+
+/// [`post`] for callers whose whole call is short (Device Link): it gives up on connecting after
+/// [`QUICK_CONNECT_TIMEOUT`]. The same rules, and connections of its own (reqwest sets this per client).
+pub fn post_quick(url: &str) -> Result<reqwest::RequestBuilder, Failure> {
+    if !url.starts_with("https://") {
+        return post(url);
+    }
+    if QUICK.get().is_none() {
+        let _ = QUICK.set(build(true, QUICK_CONNECT_TIMEOUT)?);
+    }
+    let c = QUICK.get().ok_or_else(|| Failure::bug("quick HTTP client missing after build"))?;
+    let parsed = reqwest::Url::parse(url).map_err(|_| Failure::bug("a request URL that doesn't parse"))?;
+    Ok(c.post(parsed))
 }
 
 /// [`request`] with GET.
@@ -113,7 +132,7 @@ fn same_origin(prev: &reqwest::Url, next: &reqwest::Url) -> bool {
         && prev.port_or_known_default() == next.port_or_known_default()
 }
 
-fn build(https_only: bool) -> Result<reqwest::Client, Failure> {
+fn build(https_only: bool, connect: Duration) -> Result<reqwest::Client, Failure> {
     // the safety net from the module docs; an Err only means a provider was already installed
     let _ = ring_provider().install_default();
     // redirects: at most 10, and never to another origin (a key header would go with it: reqwest strips only
@@ -133,7 +152,7 @@ fn build(https_only: bool) -> Result<reqwest::Client, Failure> {
         .https_only(https_only)
         .redirect(policy)
         .pool_idle_timeout(POOL_IDLE)
-        .connect_timeout(CONNECT_TIMEOUT)
+        .connect_timeout(connect)
         .tcp_keepalive(Duration::from_secs(60))
         .user_agent(concat!("Atlas/", env!("CARGO_PKG_VERSION")))
         .build()

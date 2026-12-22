@@ -33,9 +33,10 @@ object RustSync {
     @Volatile var forceKotlin = false
     /** Times the Kotlin body synced because the core couldn't. */
     val fallbacks = AtomicInteger()
+    private fun countFallback() { fallbacks.incrementAndGet(); RustParts.fellBack("sync") }
 
     /** What follows a sync the core couldn't connect for (P2-R15): see [SyncHandover]. */
-    private val handover = SyncHandover(fallbacks) { android.os.SystemClock.elapsedRealtime() }
+    private val handover = SyncHandover({ countFallback() }) { android.os.SystemClock.elapsedRealtime() }
 
     /** The phone's side of a sync, for the core. */
     private class Host(val ctx: Context) : SyncHost {
@@ -83,7 +84,7 @@ object RustSync {
             )
             syncRunOnce(Host(ctx), code, cfg).takeUnless { handover.rustEnded(it.couldNotConnect) }
         } catch (t: Throwable) {
-            fallbacks.incrementAndGet()
+            countFallback()
             try { android.util.Log.i(TAG, "Rust sync couldn't run, the Kotlin sync runs: ${t.javaClass.simpleName}") } catch (_: Throwable) {}
             null
         }
@@ -96,18 +97,18 @@ object RustSync {
  * next half hour (each counted) before Rust is tried again, so a phone where Rust can't connect isn't slowed down by it
  * every time. If Kotlin can't get through either, the phone is offline, and nothing is counted.
  */
-internal class SyncHandover(private val fallbacks: AtomicInteger, private val now: () -> Long) {
+internal class SyncHandover(private val count: () -> Unit, private val now: () -> Long) {
     private var trying = false
     private var kotlinUntil = Long.MIN_VALUE
 
     /** Whether Kotlin has the next sync (it lately got through where Rust didn't). */
-    @Synchronized fun kotlinsTurn(): Boolean = (now() < kotlinUntil).also { if (it) fallbacks.incrementAndGet() }
+    @Synchronized fun kotlinsTurn(): Boolean = (now() < kotlinUntil).also { if (it) count() }
     /** Rust ended; true: it never connected, and the Kotlin body runs now. */
     @Synchronized fun rustEnded(couldNotConnect: Boolean): Boolean { trying = couldNotConnect; return couldNotConnect }
     /** The Kotlin body ended; true: this was a fallback (it got through where Rust hadn't). */
     @Synchronized fun kotlinEnded(reached: Boolean): Boolean {
         val was = trying && reached
-        if (was) { fallbacks.incrementAndGet(); kotlinUntil = now() + RETRY_RUST_MS }
+        if (was) { count(); kotlinUntil = now() + RETRY_RUST_MS }
         trying = false
         return was
     }

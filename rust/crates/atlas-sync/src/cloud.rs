@@ -73,7 +73,8 @@ pub trait Cloud: Send + Sync {
 ///
 /// Timeouts are about *progress*, as the phone's `HttpURLConnection` timeouts are (P2-R6): a call fails when the
 /// cloud stays silent for the idle time (30 s for sync, 9 s for Device Link, a long poll's wait plus 9 s), never because
-/// a big send or a big page takes long while bytes keep moving. The connect timeout is the client's (15 s).
+/// a big send or a big page takes long while bytes keep moving. The connect timeout is the client's (15 s; 7 s
+/// for Device Link, below its 9 s).
 pub struct HttpCloud {
     base: String,
     key: String,
@@ -109,13 +110,16 @@ impl Cloud for HttpCloud {
         let text = body.to_string();
         // a long poll may hold the answer for its wait, plus the phone's 9 s
         let idle = if wait.is_zero() { self.idle } else { wait + Duration::from_secs(9) };
+        // Device Link's calls are shorter than the ordinary connect timeout: connecting must give up first (P2-R17)
+        let quick = self.idle <= http::CONNECT_TIMEOUT;
         let upload = Duration::from_secs(text.len() as u64 / HttpCloud::MIN_UPLOAD_BYTES_PER_SEC);
         if rt::runtime().is_err() {
             return Err(CloudError::CantConnect); // logged as a bug there; nothing can be sent without it
         }
         let out = rt::block_on(async move {
             // the phone's network policy: HTTPS, or the phone itself on 127.0.0.1 (stand-ins); anything else is refused
-            let Ok(req) = http::post(&url) else { return Ok(Err(CloudError::CantConnect)) };
+            let req = if quick { http::post_quick(&url) } else { http::post(&url) };
+            let Ok(req) = req else { return Ok(Err(CloudError::CantConnect)) };
             let req = req.header("apikey", key).header("Content-Type", "application/json").body(text);
             // until the answer's headers: the upload at the slowest rate still called progress, then one idle period
             let resp = match http::try_send_idle(req, upload + idle, "sync").await {

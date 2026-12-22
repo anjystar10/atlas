@@ -137,11 +137,9 @@ object RustStore {
         return try { store(ctx)?.search(query, kind, limit.coerceAtLeast(0).toUInt()) ?: emptyList() } catch (t: Throwable) { fellBack("search", t); emptyList() }
     }
 
-    /** One plain line for Me → About. */
-    fun status(ctx: Context): String {
-        if (storeOn(ctx) && rustThisProcess == false) return "Storage: old code since Atlas started (${failure ?: "the new engine couldn't load your data"})."
-        return RustParts.line("Storage", storeOn(ctx), fallbacks.get())
-    }
+    /** For Me → About: this process uses the old code although the store is on, and why; null when all is well. */
+    fun problem(ctx: Context): String? =
+        if (storeOn(ctx) && rustThisProcess == false) "Storage: old code since Atlas started (${failure ?: "the new engine couldn't load your data"})." else null
 
     /** For tests: forget the open store (the next call opens it again). */
     internal fun closeForTests() = synchronized(lock) { handle = null; openedFor = null; attached = null; failure = null; rustThisProcess = null }
@@ -163,7 +161,7 @@ object RustStore {
     fun decryptPayload(code: String, payload: String, kotlin: () -> String): String = crypto("decrypt", { syncDecryptPayload(code, payload) }, kotlin)
 
     private fun fellBack(op: String, t: Throwable) {
-        fallbacks.incrementAndGet()
+        fallbacks.incrementAndGet(); RustParts.fellBack("store")
         // a StoreException's words are the core's own (never data); other messages could quote a record, so not those
         val why = if (t is StoreException) t.message else ""
         log("Rust store.$op failed, the Kotlin path answered: ${t.javaClass.simpleName} $why")
