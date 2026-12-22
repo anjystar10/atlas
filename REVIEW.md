@@ -253,6 +253,13 @@ findings. P2-R12 is still open.
 - Fix: drop the derive or write `Debug` by hand with `code: [redacted]`; or pass `code` as its own argument.
 - Status: **fixed in `3e3dea6`**: the code is its own argument, no longer in the printable record.
 
+### Pass 5 (`7e06d14`, `3e3dea6`, `311cc8c`, `ea2f68c`, `66882fe`): no new findings
+
+`311cc8c`: a save now decides "changed" by a record's exact text, so 1 and 1.0 differ and a re-import can't be refused
+for good over them; the row count replaces rebuilding the document. Read, no problem found. Rust core is green on
+`66882fe` (50925449145). **Compile check is red there** (50925449229): `RustSyncTest.kt:12` can't resolve
+`com.sun.net.httpserver` (not on Android's unit-test compile path). It must be green before `DONE`.
+
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
 
 - `70d4301` and `4ca38ad` are authored "Anjy" with the trailer `Co-Authored-By: Google Antigravity`. `rewrite-p2`
@@ -776,6 +783,14 @@ record is built after the run and compared on a daemon thread at minimum priorit
 (or the IOException) and records no headers; the sign-in keeps only `success`, `[token]`/`""` and `errorMessage`;
 `verdict` guards the two doubles that could be NaN. One low.
 
+Pass 6 (first `DONE` `2e2d04d`, then `e1ded5a`, `09c28a3`; a new `DONE` is coming): read `engine.rs`, `bybit.rs` and
+`projectx.rs` to the end beside `Trading.kt` (order, close, cancel, plan, stop, tickets, `place` with its bracket fallback,
+accounts, quotes, error words). The port matches and I found no money path that differs. `e1ded5a` builds the record
+off the trading thread and masks the connection's own keys should an exchange echo one; if masking fails, no record is
+kept. `RustTradeShadowTest` was red on `e1ded5a` (a 401 attempt counted as a decision) and `09c28a3` corrects the test.
+Not run here: my local `cargo test -p atlas-trade` hit the time limit before finishing, so the test evidence is CI's
+(Rust core green on `2e2d04d` and `e1ded5a`). No new findings.
+
 ### P6-R1 (low): `shadowCache()` runs on the money path outside the recorder's guard
 
 - Commit `14ed239`, `Trading.kt:436` (`RustTrade.leg(a, b.shadowCache(), keys = true)`) with `:257`, `:332`. The
@@ -816,7 +831,7 @@ Pass 3 (`c1de189`, `d891b48`, `e7f1409`, `c0b99a5`, `2a49493`): the atlas-win CI
   Wayland winit also can't report a minimise (`is_minimized()` is `None`).
 - Read from source, not measured. Fix, if wanted: correct the comment and say it in "what works here"; on Wayland,
   pace the clock from redraws.
-- Status: open (optional).
+- Status: **addressed in `0cf5115`** (read): `covered.rs` uses Windows' foreground, move and cloak events; on Wayland a second without frames stops the clock. Not proven by a run yet: atlas-win CI is red (below).
 
 Pass 4 (`376c52d`, `fa7babc`, `f6feecf`): the app now builds and its tests pass on Windows and Linux; the atlas-win run
 (50919121577) is red at the "Numbers" step on both. On Linux that step died with a "Fatal server error" (the X server)
@@ -826,6 +841,10 @@ before measuring anything. Windows gave the first real numbers (GPU-less CI mach
 |---|---|---|---|---|---|
 | classic | 27.2 MB | 27.1 MB | 93 % | 0 % | missing |
 | HUD | 242.2 MB | 331.4 MB | 344 % | 0 % | missing |
+
+Pass 5 (`0cf5115`, `9c44fd4`): run 50925687214 is red. Windows fails clippy (`covered.rs:126`, `Option<Option<HWND>>`),
+so the new measurements never ran; Linux renders all its screenshots and then the numbers step exits 1 right after the
+tray warning, with no figures printed.
 
 ### P7-R2 (medium): the HUD takes 242 MB, and 89 MB more once hidden; a missing first frame passes the gate
 
@@ -839,7 +858,7 @@ before measuring anything. Windows gave the first real numbers (GPU-less CI mach
   whether the window really presented a frame in those runs, which the 0 % hidden figure depends on.
 - Fix: fail when the first frame (or any other figure) is missing; gate `ram_hidden` too; find what grows on hide.
   Measure the laptop's GPU path before judging the shown figures.
-- Status: open.
+- Status: open. `9c44fd4` explains the shown RAM and CPU: CI drew through WARP, Windows' simulated graphics chip, and now uses Skia's CPU renderer when there is no real one; the first frame is reported from the redraw event. Neither has produced a number yet, and `check.py` still passes when a figure is missing.
 
 
 ## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
