@@ -290,3 +290,10 @@ pub fn ran(w: &World) -> Vec<(String, bool)> {
 pub fn saved(w: &World) -> Value {
     serde_json::from_str(&w.disk.read("bots.json").unwrap().unwrap()).unwrap()
 }
+
+/// A tap on the card showing the ask that waits now.
+pub fn approve_shown(w: &World, id: &str, always: bool, scope: Option<&str>) {
+    if let Some(a) = w.engine.job(id).and_then(|j| j.approval) {
+        w.engine.approve_seen(id, a.asked_at, true, always, scope);
+    }
+}

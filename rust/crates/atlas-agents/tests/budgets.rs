@@ -112,7 +112,7 @@ async fn run(c: Case) -> Result<(), TestCaseError> {
             }
             3 => w.engine.answer(id, "no, stop there"),
             4 => w.engine.stop(id),
-            _ => w.engine.approve(id, true, false, None),
+            _ => approve_shown(&w, id, false, None),
         }
     }
     // the missions run until each finishes or waits on the user (budget stops included)

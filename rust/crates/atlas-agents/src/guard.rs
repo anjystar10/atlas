@@ -90,7 +90,7 @@ pub fn pc_approval(tool: &str, args: &Value) -> Option<String> {
             if is_read_only_command(&c) {
                 None
             } else {
-                Some(format!("Run this command on your PC: {}", take(&c, 160)))
+                Some(format!("Run this command on your PC: {}", c))
             }
         }
         // a new line in typed text is pressed as Enter on the PC, which may send or submit something
@@ -105,7 +105,7 @@ pub fn pc_approval(tool: &str, args: &Value) -> Option<String> {
                 None
             }
         }
-        "write_file" => Some(format!("Write the file {}", take(&arg(args, "path"), 120))),
+        "write_file" => Some(format!("Write the file {}", arg(args, "path"))),
         "forget" => Some("Delete a saved memory".into()),
         "update_reminder" => match arg(args, "action").as_str() {
             "delete" => Some("Delete a reminder from your Log".into()),

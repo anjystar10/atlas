@@ -9,11 +9,12 @@
 //! may this bot use this tool (its access map), is this a dry run, does the action need the user's OK (the runtime's
 //! own rules, then the app's facts, then the autonomy rules). Nothing the model says can change any of them.
 
+use crate::askid;
 use crate::autonomy;
 use crate::engine::{DeployOpts, Inner, NoAnswer, root_of, tree_size};
 use crate::guard;
 use crate::host::{
-    Alert, Device, ModelError, Need, Provider, RunOpts, StatusFn, StepText, ToolCall, ToolOut, ToolResult, Turn,
+    Alert, Device, Look, ModelError, Need, Provider, RunOpts, StatusFn, StepText, ToolCall, ToolOut, ToolResult, Turn,
 };
 use crate::job::{Approval, Job, PlanItem};
 use crate::prompts;
@@ -710,40 +711,7 @@ async fn one_call(
     if let Some(r) = guard::own_screen_refusal(&c.name, a, look.front_app.as_deref(), &me.cfg.app_package) {
         return Flow::Result(r.into(), None);
     }
-    let control = guard::approval_control(look.label.as_deref()).then(|| {
-        let l = look.label.clone().unwrap_or_default();
-        let verb = match c.name.as_str() {
-            "tap" => "Tap",
-            "click" => "Click",
-            _ => "Press and hold",
-        };
-        Need {
-            what: format!("{verb} “{}” (it would approve something; only you can)", take(&l, 60)),
-            category: Some("account".into()),
-            kind: Some("account".into()),
-            element_label: look.label.clone(),
-            ..Need::default()
-        }
-    });
-    let need: Option<Need> = if control.is_some() {
-        control
-    } else if phone {
-        if let Some(what) = guard::phone_approval(&c.name, a, look.label.as_deref(), look.extra.as_deref()) {
-            Some(Need { what, element_label: look.label.clone(), ..Need::default() })
-        } else {
-            look.need.clone().map(|mut n| {
-                if n.element_label.is_none() {
-                    n.element_label.clone_from(&look.label);
-                }
-                n
-            })
-        }
-    } else {
-        guard::pc_approval(&c.name, a)
-            .map(|what| Need { what, ..Need::default() })
-            .or_else(|| look.extra.clone().map(|what| Need { what, ..Need::default() }))
-            .or_else(|| look.need.clone())
-    };
+    let need = need_for(phone, c, &look);
     if !phone && j.dry_run && bots::dry_run_skips(&c.name, need.is_some()) {
         let w2 = need.as_ref().map_or_else(|| me.label(c), |n| n.what.clone());
         me.with_job(id, |j| {
@@ -788,6 +756,56 @@ async fn one_call(
         return Flow::Stop;
     }
     Flow::Result(r.out, r.image)
+}
+
+/// Does this call need the user's OK first, going by its own rules and what the app said about it (`look`)?
+fn need_for(phone: bool, c: &ToolCall, look: &Look) -> Option<Need> {
+    let control = guard::approval_control(look.label.as_deref()).then(|| {
+        let l = look.label.clone().unwrap_or_default();
+        let verb = match c.name.as_str() {
+            "tap" => "Tap",
+            "click" => "Click",
+            _ => "Press and hold",
+        };
+        Need {
+            what: format!("{verb} “{}” (it would approve something; only you can)", take(&l, 60)),
+            category: Some("account".into()),
+            kind: Some("account".into()),
+            element_label: look.label.clone(),
+            ..Need::default()
+        }
+    });
+    if control.is_some() {
+        control
+    } else if phone {
+        if let Some(what) = guard::phone_approval(&c.name, &c.args, look.label.as_deref(), look.extra.as_deref()) {
+            Some(Need { what, element_label: look.label.clone(), ..Need::default() })
+        } else {
+            look.need.clone().map(|mut n| {
+                if n.element_label.is_none() {
+                    n.element_label.clone_from(&look.label);
+                }
+                n
+            })
+        }
+    } else {
+        guard::pc_approval(&c.name, &c.args)
+            .map(|what| Need { what, ..Need::default() })
+            .or_else(|| look.extra.clone().map(|what| Need { what, ..Need::default() }))
+            .or_else(|| look.need.clone())
+    }
+}
+
+/// What the sentence leaves out: the whole command, text or email ([`askid::detail_of`]).
+async fn detail_for(me: &Arc<Inner>, a: &Approval) -> String {
+    let extra = match &a.tool {
+        Some(t) => {
+            let call = ToolCall::new(t.clone(), a.args.clone().unwrap_or_else(|| json!({})));
+            me.host.approval_extra(call).await
+        }
+        None => String::new(),
+    };
+    askid::detail_of(a.tool.as_deref(), a.args.as_ref(), &a.what, &extra)
 }
 
 fn access_error(tool: &str) -> String {
@@ -1156,6 +1174,11 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
     if !a.auto {
         me.with_job(id, |j| j.step(format!("You approved: {}", a.what)));
     }
+    // still exactly the request the user saw (what it says, everything shown with it, the tool and its arguments)
+    if a.ok.is_none() || a.ok != askid::token_of(&a) {
+        changed_since(me, id, &a);
+        return;
+    }
     let (Some(tool), Some(args)) = (a.tool.clone(), a.args.clone().or_else(|| (!phone).then(|| json!({})))) else {
         me.with_job(id, |j| j.note(format!("The user approved: {}. Go ahead with exactly that.", a.what)));
         me.persist();
@@ -1185,14 +1208,24 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
     if !me.mine(id, token) {
         return;
     }
-    if bots::capability_of(&tool).0 == "device" {
-        // tapping Approve on a card is exactly when Atlas itself is in front: look again before touching the screen
+    // ask the app's rules again: what they'd say now must be what was approved (a LIVE order is held to its ticket
+    // instead, by the app). This is also the last look before the screen is touched: tapping Approve on a card is
+    // exactly when Atlas itself is in front
+    if !tool.starts_with("trade_") {
         let Some(j) = me.snapshot_of(id) else { return };
         let look = me.host.look(j, call.clone()).await;
         let own = guard::own_screen_refusal(&tool, &call.args, look.front_app.as_deref(), &me.cfg.app_package);
-        if let Some(why) = look.refuse.or(own.map(str::to_owned)) {
+        if let Some(why) = look.refuse.clone().or(own.map(str::to_owned)) {
             me.with_job(id, |j| j.note(format!("The user approved: {}, but it was NOT done. {why}", a.what)));
             me.persist();
+            return;
+        }
+        // the phone's "use your screen" heads-up names the app in front, which answering it can change (the notification
+        // shade, Atlas); what a tap would press was compared above, and the arguments are in the token
+        let heads_up = phone && a.category.as_deref() == Some("screen");
+        let same = heads_up || need_for(phone, &call, &look).is_some_and(|n| n.what == a.what);
+        if !same || detail_for(me, &a).await != a.detail {
+            changed_since(me, id, &a);
             return;
         }
         if !me.mine(id, token) {
@@ -1223,11 +1256,25 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
     }
 }
 
+/// An approved action that isn't what the user saw any more: not done, and the bot is told.
+fn changed_since(me: &Arc<Inner>, id: &str, a: &Approval) {
+    me.with_job(id, |j| {
+        j.note(format!(
+            "The user approved: {}, but it isn't what it was when they saw it, so it was NOT done. Look again; ask again if it's still needed.",
+            a.what
+        ));
+        j.step(format!("Not done, it changed after your OK: {}", a.what));
+    });
+    me.persist();
+}
+
 /// The autonomy decision for an action that needs an OK: go, go with 10 seconds to Undo, ask, or never.
 async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
     let Some(j) = me.snapshot_of(id) else { return };
     let host = me.host.clone();
     let phone = me.phone();
+    a.req = Some(host.new_id());
+    a.detail = detail_for(me, &a).await;
     let args = a.args.clone().unwrap_or(Value::Null);
     let call_args = CallArgs {
         label: Some(text::field(&args, "label")).filter(|s| !s.is_empty()),
@@ -1291,6 +1338,7 @@ async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
             .into(),
         );
         a.auto = act != "undone";
+        a.ok = askid::token_of(&a);
         let step = match act.as_str() {
             "go" => format!("Did it on its own ({}): {}", d.why, a.what),
             "deny" => {

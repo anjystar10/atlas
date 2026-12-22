@@ -19,6 +19,7 @@
 //! now" and that mark is on disk before the action starts. After a restart, [`Engine::init`] puts running missions back
 //! in the queue, except one whose action was half-way: that one waits for the user (`needs_review`), never replayed.
 
+use crate::askid;
 use crate::autonomy;
 use crate::host::{Alert, Clock, Device, Disk, Host, Pending, keep_aside};
 use crate::job::Job;
@@ -367,30 +368,53 @@ impl Engine {
         }
     }
 
-    /// The user's tap or own words on an approval. `always`: also allow this kind from now on. `scope`: `today`,
-    /// `bot` (this standing bot), `mission`, or `plan` (every kind its plan names, for this mission). Money and the
-    /// always-ask kinds are only ever allowed once (the rules refuse to make a grant for them).
+    /// The user's tap or own words on the request they saw. `shown` is its token as the card or notification that drew it
+    /// was given it ([`crate::askid::token_of`]): a yes counts only for exactly that request, so a late answer can never
+    /// approve a *later* one the user never saw (R9-R11), and a yes that names nothing approves nothing. A no always
+    /// counts. Returns whether it counted. `always`: also allow this kind from now on. `scope`: `today`, `bot` (this
+    /// standing bot), `mission`, or `plan` (every kind its plan names, for this mission). Money and the always-ask kinds
+    /// are only ever allowed once (the rules refuse to make a grant for them).
     ///
-    /// Only the app's own UI handlers call this (a tap on the card or the notification), and the chat only when the
-    /// user's own latest message says yes ([`atlas_rules::consent()`]): ROADMAP §2 rule 1.
-    pub fn approve(&self, id: &str, yes: bool, always: bool, scope: Option<&str>) {
-        Inner::approve(&self.inner, id, None, yes, always, scope);
+    /// Never call this with the token of "whatever waits now": it has to come from what was on screen. Only the app's own
+    /// UI handlers call this (a tap on the card or the notification), and the chat only when the user's own latest
+    /// message says yes ([`atlas_rules::consent()`]): ROADMAP §2 rule 1.
+    pub fn approve_seen(&self, id: &str, shown: Option<&str>, yes: bool, always: bool, scope: Option<&str>) -> bool {
+        Inner::approve(&self.inner, id, shown, yes, always, scope)
     }
 
-    /// The same, naming the ask the user answered (its `askedAt`, as the card or notification showed it). A tap on an
-    /// older card, or a late answer from the other device, can then never approve a *later* ask the user never saw
-    /// (the 0.12 apps resolve "whatever the mission waits on"; the cards should call this one).
-    pub fn approve_seen(&self, id: &str, asked_at: i64, yes: bool, always: bool, scope: Option<&str>) {
-        Inner::approve(&self.inner, id, Some(asked_at), yes, always, scope);
+    /// No to whatever the mission waits on now. Safe without naming the request: it only ever does less.
+    pub fn deny(&self, id: &str) -> bool {
+        Inner::approve(&self.inner, id, None, false, false, None)
     }
 
-    /// "Approve all" (the user's tap on the batch card): every waiting approval that may be bulk-approved; money and
-    /// the high kinds still need their own tap. `only`: the asks (mission, `asked_at`) the card showed when it was tapped (`None`: every one
-    /// waiting now). Returns the ones approved.
-    pub fn approve_all(&self, only: Option<&[(String, i64)]>) -> Vec<String> {
+    /// The user's answer given on the other device (`task_decide`: `{allow, req, fp}`), judged against what waits now
+    /// ([`askid::judge`]) and acted on. `Unnamed` and `Changed` did nothing: show the other device what is asked now.
+    pub fn decide_from_link(&self, id: &str, m: &Value) -> askid::Answer {
+        let waiting = self
+            .inner
+            .snapshot_of(id)
+            .filter(|j| j.state == AWAITING_APPROVAL)
+            .and_then(|j| j.approval)
+            .filter(|a| a.decision.is_none());
+        let Some(a) = waiting else { return askid::Answer::None };
+        // one that has no number of its own still waits: nothing can match it, but a no counts
+        let r = askid::request_of(&a).unwrap_or_default();
+        let answer = askid::judge(Some(&r), m);
+        let counted = match answer {
+            askid::Answer::Approve => self.approve_seen(id, Some(&format!("{}.{}", r.0, r.1)), true, false, None),
+            askid::Answer::Deny => self.deny(id),
+            _ => true,
+        };
+        // something else answered it in between
+        if counted { answer } else { askid::Answer::Changed }
+    }
+
+    /// "Approve all" (the user's tap on the batch card): the waiting approvals whose tokens the card showed (`shown`), no
+    /// others, and only those that may be bulk-approved; money and the high kinds still need their own tap. Returns the
+    /// missions approved.
+    pub fn approve_all(&self, shown: &[String]) -> Vec<String> {
         let i = &self.inner;
-        let mut waiting = i.waiting_approvals();
-        waiting.retain(|p| only.is_none_or(|o| o.iter().any(|(id, at)| *id == p.r#ref && *at == p.asked_at)));
+        let waiting = i.waiting_approvals();
         let list: Vec<atlas_rules::autonomy::Pending> = waiting
             .iter()
             .map(|p| atlas_rules::autonomy::Pending {
@@ -401,10 +425,12 @@ impl Engine {
             })
             .collect();
         let (bulk, _, _) = atlas_rules::autonomy::batch(&list);
-        for p in waiting.iter().filter(|p| bulk.contains(&p.r#ref)) {
-            Inner::approve(i, &p.r#ref, Some(p.asked_at), true, false, None);
-        }
-        bulk
+        waiting
+            .iter()
+            .filter(|p| bulk.contains(&p.r#ref) && p.token.as_ref().is_some_and(|t| shown.contains(t)))
+            .filter(|p| Inner::approve(i, &p.r#ref, p.token.as_deref(), true, false, None))
+            .map(|p| p.r#ref.clone())
+            .collect()
     }
 
     /// The user answered a mission's question (or its budget stop: "stop" makes it report; anything else gives it
@@ -890,7 +916,14 @@ impl Inner {
         me.idle.notify_waiters();
     }
 
-    pub(crate) fn approve(me: &Arc<Self>, id: &str, seen: Option<i64>, yes: bool, always: bool, scope: Option<&str>) {
+    pub(crate) fn approve(
+        me: &Arc<Self>,
+        id: &str,
+        shown: Option<&str>,
+        yes: bool,
+        always: bool,
+        scope: Option<&str>,
+    ) -> bool {
         let now = me.now();
         // checked and decided in one step, under the lock: of two answers arriving together only the first counts, and
         // neither can land on an ask it wasn't for. Everything an OK also changes comes after, from what was decided
@@ -899,8 +932,8 @@ impl Inner {
                 return None;
             }
             let a = j.approval.as_mut()?;
-            // already answered, or an answer to another ask than the one waiting now
-            if a.decision.is_some() || seen.is_some_and(|s| s != a.asked_at) {
+            // already answered; or a yes that doesn't say to what, or says something else than the request waiting now
+            if a.decision.is_some() || (yes && (shown.is_none() || shown != askid::token_of(a).as_deref())) {
                 return None;
             }
             // too old to act on (nobody answered for hours; a stale card or notification): the pump expires it. The
@@ -909,13 +942,15 @@ impl Inner {
                 return None;
             }
             a.decision = Some(if yes { "approved" } else { "denied" }.into());
+            // compared again just before it's done (work::take_decisions)
+            a.ok = shown.filter(|_| yes).map(str::to_owned);
             let a = a.clone();
             j.move_to(QUEUED, now);
             Some((a, j.clone()))
         });
         let Some(Some((a, j))) = decided else {
             Self::pump(me);
-            return;
+            return false;
         };
         let bot_id = me.bot_id_of(&j);
         let root = me.root_snapshot(&j);
@@ -994,6 +1029,7 @@ impl Inner {
         me.changed();
         Self::pump(me);
         me.batch_notify();
+        true
     }
 
     pub(crate) fn answer(me: &Arc<Self>, id: &str, text_in: &str) {
@@ -1103,7 +1139,8 @@ impl Inner {
                     what: a.what.clone(),
                     kind: a.kind.clone().unwrap_or_else(|| "other".into()),
                     must_ask: a.must_ask,
-                    asked_at: a.asked_at,
+                    detail: a.detail.clone(),
+                    token: askid::token_of(a),
                 })
             })
             .collect()

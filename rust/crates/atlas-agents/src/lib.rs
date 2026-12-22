@@ -9,8 +9,8 @@
 //!   run what it may run, ask the user what needs an OK" (`work.rs` is that loop).
 //! - **Budgets** are the only brakes on a mission: AI calls and minutes per standing bot per day ([`usage`]). A model
 //!   call is reserved before it starts, so the calls can never pass the day's allowance however many agents race.
-//! - **Approvals** follow ROADMAP §2 exactly: only the user's own taps or words approve (the [`engine::Engine::approve`]
-//!   entry point is called by the apps' UI handlers, and by the chat only when [`atlas_rules::consent()`] reads a yes in
+//! - **Approvals** follow ROADMAP §2 exactly: only the user's own taps or words approve ([`engine::Engine::approve_seen`]
+//!   is called by the apps' UI handlers, and by the chat only when [`atlas_rules::consent()`] reads a yes in
 //!   the user's own latest message); money, deleting, messaging someone new, security changes and installs always ask
 //!   ([`atlas_rules::autonomy`] makes those the high tier, which no level or grant covers).
 //! - **Triggers** start missions without the user: schedules, new email, prices, files, notifications, app openings,
@@ -31,6 +31,7 @@
 #![allow(clippy::many_single_char_names, clippy::struct_excessive_bools, clippy::cast_possible_truncation)]
 
 pub mod actions;
+pub mod askid;
 pub mod autonomy;
 pub mod brain;
 pub mod crew;

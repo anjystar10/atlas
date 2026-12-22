@@ -228,8 +228,11 @@ pub struct Pending {
     pub kind: String,
     /// Money: never in "Approve all".
     pub must_ask: bool,
-    /// When it was asked: which ask of the mission this is ([`crate::Engine::approve_seen`]).
-    pub asked_at: i64,
+    /// What the sentence leaves out: the whole command, text or email.
+    pub detail: String,
+    /// Which request this is ([`crate::askid::token_of`]): the button that shows it hands this back with a yes
+    /// ([`crate::Engine::approve_seen`]). `None`: it can only be denied (asked by an older version).
+    pub token: Option<String>,
 }
 
 /// Everything the runtime asks of the app. Methods with a body are optional.
@@ -255,6 +258,12 @@ pub trait Host: Send + Sync + 'static {
     /// The app's facts and own rules for a call, before it runs.
     fn look(&self, _job: Job, _call: ToolCall) -> BoxFuture<'_, Look> {
         Box::pin(async { Look::default() })
+    }
+    /// What an approval should show where the call's arguments only name the thing (an email draft: who to, the subject,
+    /// the text). Empty: the arguments themselves are shown. Asked again just before the action runs: if it isn't the
+    /// same any more, nothing is done.
+    fn approval_extra(&self, _call: ToolCall) -> BoxFuture<'_, String> {
+        Box::pin(async { String::new() })
     }
     /// Phone: what the element a tap points at says now (an approved tap only happens if it still says the same).
     fn label_now(&self, _job: Job, _call: ToolCall) -> BoxFuture<'_, Option<String>> {

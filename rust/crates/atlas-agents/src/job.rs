@@ -48,6 +48,12 @@ pub struct Approval {
     pub kind: Option<String>,
     /// When the user was asked (an old ask expires).
     pub asked_at: i64,
+    /// This request's own number ([`crate::askid`]); a yes must name it. `None`: asked by an older version.
+    pub req: Option<String>,
+    /// What the sentence leaves out, shown with it: the whole command, text or email.
+    pub detail: String,
+    /// The request the user (or their standing rule) said yes to, compared again just before the action runs.
+    pub ok: Option<String>,
     /// Fields this version doesn't know (the PC's `riskText`, …).
     pub rest: Map<String, Value>,
 }
@@ -66,6 +72,9 @@ impl Approval {
             must_ask: false,
             kind: None,
             asked_at: 0,
+            req: None,
+            detail: String::new(),
+            ok: None,
             rest: Map::new(),
         }
     }
@@ -73,8 +82,10 @@ impl Approval {
     fn from_value(v: &Value) -> Option<Self> {
         let o = v.as_object()?;
         let mut rest = o.clone();
-        for k in ["what", "tool", "args", "elementLabel", "decision", "category", "auto", "mustAsk", "kind", "askedAt"]
-        {
+        for k in [
+            "what", "tool", "args", "elementLabel", "decision", "category", "auto", "mustAsk", "kind", "askedAt", "req",
+            "detail", "ok",
+        ] {
             rest.remove(k);
         }
         Some(Approval {
@@ -88,6 +99,9 @@ impl Approval {
             must_ask: bool_of(o.get("mustAsk")),
             kind: opt_str(o.get("kind")),
             asked_at: int_of(o.get("askedAt")),
+            req: opt_str(o.get("req")),
+            detail: text::as_text(o.get("detail")),
+            ok: opt_str(o.get("ok")),
             rest,
         })
     }
@@ -104,6 +118,9 @@ impl Approval {
         o.insert("mustAsk".into(), json!(self.must_ask));
         o.insert("kind".into(), json!(self.kind));
         o.insert("askedAt".into(), json!(self.asked_at));
+        o.insert("req".into(), json!(self.req));
+        o.insert("detail".into(), json!(self.detail));
+        o.insert("ok".into(), json!(self.ok));
         for (k, v) in &self.rest {
             o.entry(k.clone()).or_insert_with(|| v.clone());
         }

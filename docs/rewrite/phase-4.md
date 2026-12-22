@@ -47,8 +47,8 @@ rt.spawn(triggers.run(crew.clone(), watch, nudge_rx));   // send on nudge when a
 - **Act:** `crew.start_mission`, `fire_trigger`, `give_more`; `engine.pause`, `resume`, `stop`, `steer`, `wrap_up`, `answer`,
   `hand_back`, `carry_on`, `remove`.
 - **Approvals: call `engine.approve_seen(id, asked_at, …)`** with the `approval.asked_at` your card showed. Only a user's tap
-  handler may call it. The plain `approve` answers whatever waits now; keep it for the user's own "yes" in the chat, after
-  `atlas_rules::consent`.
+  handler may call it, or the chat after `atlas_rules::consent`. There is no way to say yes without naming the ask;
+  `engine.deny(id)` is a no to whatever waits.
 - **"Approve all":** pass the (mission, `asked_at`) pairs the card showed.
 - **`Host::update_policy`:** run the given change on the current policy and store it, all under the policy's own lock. That
   way an edit the user makes at the same moment is never lost.

@@ -94,7 +94,7 @@ async fn a_risky_command_waits_for_the_ok_then_runs_once_approved() {
     assert_eq!(w.engine.job(&j.id).unwrap().state, "awaiting_approval");
     assert!(ran(&w).is_empty(), "nothing ran before the OK");
     assert!(w.fake.rec.lock().unwrap().notes.iter().any(|n| n.0 == "Atlas Bot needs your OK"));
-    w.engine.approve(&j.id, true, false, None);
+    approve_shown(&w, &j.id, false, None);
     settle(&w).await;
     assert_eq!(ran(&w), [("run_command".into(), true)]);
     assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
@@ -113,7 +113,7 @@ async fn a_denied_action_is_not_run_and_the_bot_is_told() {
     w.engine.init().await.unwrap();
     let j = w.engine.deploy("Clean up", "", opts());
     settle(&w).await;
-    w.engine.approve(&j.id, false, false, None);
+    w.engine.deny(&j.id);
     settle(&w).await;
     assert!(ran(&w).is_empty());
     assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
@@ -620,7 +620,7 @@ async fn a_standing_permission_and_autopilot_let_medium_kinds_go_but_high_kinds_
     let k = w.engine.job(&j.id).unwrap();
     assert_eq!(k.state, "awaiting_approval", "{:?}", k.steps);
     assert_eq!(k.approval.unwrap().kind.as_deref(), Some("install"));
-    w.engine.approve(&j.id, true, true, None);
+    approve_shown(&w, &j.id, true, None);
     let p = w.fake.policy.lock().unwrap().clone();
     assert!(
         p.get("grants").is_none_or(|g| g.as_array().unwrap().is_empty()),
@@ -685,7 +685,7 @@ async fn approving_the_whole_plan_grants_its_medium_kinds_for_this_mission_only(
     let j = w.engine.deploy("Ship", "", opts());
     settle(&w).await;
     assert_eq!(w.engine.job(&j.id).unwrap().state, "awaiting_approval");
-    w.engine.approve(&j.id, true, false, Some("plan"));
+    approve_shown(&w, &j.id, false, Some("plan"));
     let p = w.fake.policy.lock().unwrap().clone();
     let grants = p["grants"].as_array().unwrap();
     assert!(!grants.is_empty());
@@ -760,7 +760,7 @@ async fn an_approval_nobody_answers_expires_and_the_phone_wakes_for_it() {
     assert_eq!(k.state, "completed", "{:?}", k.steps);
     assert!(ran(&w).is_empty());
     // an old tap on an expired card does nothing
-    w.engine.approve(&j.id, true, false, None);
+    approve_shown(&w, &j.id, false, None);
     assert!(ran(&w).is_empty());
 }
 
@@ -784,6 +784,8 @@ async fn a_late_answer_to_an_older_ask_never_approves_a_newer_one() {
     settle(&w).await;
     let second = w.engine.job(&j.id).unwrap().approval.unwrap();
     assert_eq!(second.what, "Run this command on your PC: Remove-Item b");
+    // a yes that doesn't say to what is no yes
+    w.engine.approve_seen(&j.id, 0, true, false, None);
     // the user's "yes" to the first card arrives late: it names the first ask, so the second one still waits
     w.engine.approve_seen(&j.id, first, true, false, None);
     settle(&w).await;
@@ -906,7 +908,7 @@ async fn without_its_mark_on_disk_an_action_that_changes_things_does_not_start()
     let j = w.engine.deploy("Clean", "", opts());
     settle(&w).await;
     w.disk.set_broken(true);
-    w.engine.approve(&j.id, true, false, None);
+    approve_shown(&w, &j.id, false, None);
     settle(&w).await;
     assert!(ran(&w).is_empty());
     let k = w.engine.job(&j.id).unwrap();

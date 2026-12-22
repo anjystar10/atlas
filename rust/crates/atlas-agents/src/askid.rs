@@ -1,0 +1,112 @@
+//! Which request a "yes" answers (R17, R9-R11). Every request for the user's OK has a number of its own (`req`) and a
+//! fingerprint (`fp`) of exactly what was shown; an answer carries both, and counts only if they match the request
+//! waiting at that moment, once. Without it a yes that arrives late (from the other device, an old notification, a card
+//! drawn a moment ago) approves whatever the mission happens to be asking by then, a payment included.
+//!
+//! Pure: no clock, no app. The PC's copy is `approvalid.js`, the phone's `ApprovalId.kt`; all are held to
+//! `tools/link-fixtures.json` ("approvals").
+
+use crate::job::Approval;
+use crate::text::{len16, take};
+use atlas_rules::sync::canonical;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
+
+/// Longest detail that is stored, shown and sent; what's cut still counts through the arguments' own hash.
+pub const DETAIL_MAX: usize = 6000;
+/// A notification or small card may offer Allow only when it shows all of it: up to this many characters.
+pub const NOTE_MAX: usize = 600;
+/// Said when a yes doesn't say what it's for (the other device's Atlas is older).
+pub const UPDATE_BOTH: &str =
+    "Update Atlas on both devices: this yes didn't say what it was for, so it didn't count.";
+
+/// These only point at something on a page or screen, or at a draft; the sentence and the extra detail say what it is.
+const POINTERS: [&str; 3] = ["target", "element", "draft_id"];
+
+/// SHA-256 of a text (as UTF-8), in hex.
+pub fn sha256(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+/// The action itself (the tool and every argument), as a hash.
+pub fn action_hash(tool: Option<&str>, args: Option<&Value>) -> String {
+    let args = args.filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
+    sha256(&canonical(&json!([tool.filter(|t| !t.is_empty()), args])))
+}
+
+/// What the sentence `what` leaves out: every argument in full (the whole command, the whole text), one per line.
+/// `extra` is said instead, where the arguments only name the thing (an email draft: who to, the subject, the text).
+pub fn detail_of(tool: Option<&str>, args: Option<&Value>, what: &str, extra: &str) -> String {
+    let mut d = extra.to_owned();
+    if d.is_empty()
+        && tool.is_some_and(|t| !t.is_empty() && !t.starts_with("trade_"))
+        && let Some(o) = args.and_then(Value::as_object)
+    {
+        let mut vals: Vec<(&String, String)> = o
+            .iter()
+            .filter(|(k, v)| !POINTERS.contains(&k.as_str()) && !v.is_null() && v.as_str() != Some(""))
+            .map(|(k, v)| (k, v.as_str().map_or_else(|| canonical(v), str::to_owned)))
+            .collect();
+        vals.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+        if vals.iter().any(|(_, v)| !what.contains(v.as_str())) {
+            d = vals.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n");
+        }
+    }
+    let n = len16(&d);
+    if n > DETAIL_MAX { format!("{}\n…({} more characters)", take(&d, DETAIL_MAX), n - DETAIL_MAX) } else { d }
+}
+
+/// The fingerprint of what was shown: the sentence, the detail and the action's hash.
+pub fn fingerprint(what: &str, detail: &str, action: &str) -> String {
+    sha256(&[what, detail, action].map(|t| format!("{}:{t}", len16(t))).join("|"))
+}
+
+/// All that was shown fits in a notification or a small card.
+pub fn fits(what: &str, detail: &str) -> bool {
+    len16(what) + len16(detail) <= NOTE_MAX
+}
+
+/// The request `a` as an answer must name it: its number and its fingerprint, worked out afresh each time, so a changed
+/// action never matches. `None`: it has no number (asked by an older version), so no yes can name it.
+pub fn request_of(a: &Approval) -> Option<(String, String)> {
+    let req = a.req.clone().filter(|r| !r.is_empty())?;
+    Some((req, fingerprint(&a.what, &a.detail, &action_hash(a.tool.as_deref(), a.args.as_ref()))))
+}
+
+/// The same as one word, for a button to carry: `number.fingerprint`.
+pub fn token_of(a: &Approval) -> Option<String> {
+    request_of(a).map(|(req, fp)| format!("{req}.{fp}"))
+}
+
+/// What an answer from the other device means here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Nothing waits.
+    None,
+    /// A no: safe, so it counts whatever it names.
+    Deny,
+    /// A yes from a version that can't say what it answers: never approves.
+    Unnamed,
+    /// A yes that names exactly the waiting request.
+    Approve,
+    /// A yes to something else.
+    Changed,
+}
+
+/// Judges the answer `m` (`{allow, req, fp}`) against the request waiting now, as `(req, fp)`.
+pub fn judge(waiting: Option<&(String, String)>, m: &Value) -> Answer {
+    let Some((req, fp)) = waiting else { return Answer::None };
+    if m.get("allow") != Some(&Value::Bool(true)) {
+        return Answer::Deny;
+    }
+    let named = |k: &str| m.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+    match (named("req"), named("fp")) {
+        (Some(r), Some(f)) if r == req && f == fp => Answer::Approve,
+        (Some(_), Some(_)) => Answer::Changed,
+        _ => Answer::Unnamed,
+    }
+}

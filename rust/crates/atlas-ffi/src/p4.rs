@@ -515,13 +515,14 @@ impl BotRuntime {
     pub fn wrap_up(&self, id: String) {
         self.crew.engine().wrap_up(&id);
     }
-    /// The user's tap (or own words) on the approval they saw (`asked_at`: its `askedAt`; 0 = whatever waits now,
-    /// only for the user's own chat message). `scope`: `today`, `bot`, `mission`, `plan` or none.
+    /// The user's tap (or own words) on the approval they saw (`asked_at`: its `askedAt`). 0, or another ask than the
+    /// one waiting: a yes does nothing; a no with 0 is a no to whatever waits. `scope`: `today`, `bot`, `mission`,
+    /// `plan` or none.
     pub fn approve(&self, id: String, asked_at: i64, yes: bool, always: bool, scope: Option<String>) {
-        if asked_at > 0 {
+        if asked_at > 0 || yes {
             self.crew.engine().approve_seen(&id, asked_at, yes, always, scope.as_deref());
         } else {
-            self.crew.engine().approve(&id, yes, always, scope.as_deref());
+            self.crew.engine().deny(&id);
         }
     }
     /// "Approve all" from the batch card: `only` is a JSON object of the asks it showed, `{missionId: askedAt}`.
