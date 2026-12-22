@@ -137,8 +137,7 @@ impl Screen for EmailScreen {
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
-        // no mail event yet (Requests from R8): the card re-reads on the first refresh and after every click
-        if matches!(event, Event::All) {
+        if matches!(event, Event::All | Event::Mail) {
             show(ui, &self.model.borrow());
         }
     }

@@ -162,25 +162,25 @@ impl MockCrew {
         dev.paused = true;
         dev.bot.status = status("Paused", "", "off");
 
-        let (a, r, i) = (atlas.bot.clone(), research.bot.clone(), inbox.bot.clone());
-        let mut q = msg(
+        let (chief, res, inb) = (atlas.bot.clone(), research.bot.clone(), inbox.bot.clone());
+        let mut question = msg(
             false,
-            &r,
+            &res,
             Kind::Question,
             "Do you want Apple's Vision Pro in the comparison, or only headsets under $600?",
             "4m",
         );
-        q.mission = "m-research".into();
+        question.mission = "m-research".into();
         let mut rep = msg(
             false,
-            &r,
+            &res,
             Kind::Report,
             "**Meta still dominates.** The Quest 3S at $299 is the cheapest way in, and the Quest line has sold about 20 million. I'm now comparing headsets.",
             "2m",
         );
         rep.mission = "m-research".into();
         rep.see_work = true;
-        let mut ask = msg(false, &i, Kind::Approval, "Send the reply to Ada about Thursday’s meeting", "1m");
+        let mut ask = msg(false, &inb, Kind::Approval, "Send the reply to Ada about Thursday’s meeting", "1m");
         ask.mission = "m-mail".into();
         ask.approval = Some(Approval {
             id: "a-1".into(),
@@ -205,14 +205,14 @@ impl MockCrew {
                 title: String::new(),
                 members: vec!["research".into()],
                 messages: vec![
-                    msg(true, &r, Kind::Text, "What's the state of VR right now? Compare the main headsets.", "6m"),
+                    msg(true, &res, Kind::Text, "What's the state of VR right now? Compare the main headsets.", "6m"),
                     Message {
                         kind: Kind::Note,
                         text: "Research Bot started: Research the state of VR in 2026".into(),
                         ..Message::default()
                     },
-                    q,
-                    msg(true, &r, Kind::Text, "Include it, but say it's the premium outlier.", "3m"),
+                    question,
+                    msg(true, &res, Kind::Text, "Include it, but say it's the premium outlier.", "3m"),
                     rep,
                 ],
                 unread: 1,
@@ -222,10 +222,10 @@ impl MockCrew {
                 title: String::new(),
                 members: vec!["inbox".into()],
                 messages: vec![
-                    msg(true, &i, Kind::Text, "Check my inbox and draft replies.", "9m"),
+                    msg(true, &inb, Kind::Text, "Check my inbox and draft replies.", "9m"),
                     msg(
                         false,
-                        &i,
+                        &inb,
                         Kind::Text,
                         "Three new emails need an answer. I drafted replies; one is ready to send.",
                         "2m",
@@ -239,7 +239,7 @@ impl MockCrew {
                 title: "Launch week".into(),
                 members: vec!["research".into(), "planner".into()],
                 messages: vec![
-                    msg(true, &a, Kind::Text, "@Planner Bot draft the launch week schedule", "1h"),
+                    msg(true, &chief, Kind::Text, "@Planner Bot draft the launch week schedule", "1h"),
                     msg(
                         false,
                         &planner.bot,
@@ -817,9 +817,9 @@ impl Crew for MockCrew {
                 b.bot.icon = d.icon.trim().into();
                 b.bot.role = d.role.trim().into();
                 b.instructions = d.instructions.trim().into();
-                b.home = d.home.clone();
-                b.budget = d.budget.clone();
-                b.access = d.access.clone();
+                b.home.clone_from(&d.home);
+                b.budget.clone_from(&d.budget);
+                b.access.clone_from(&d.access);
                 return editing.to_string();
             }
             s.next += 1;
@@ -831,9 +831,9 @@ impl Crew for MockCrew {
             };
             let mut b = bot(&id, d.name.trim(), &icon, d.role.trim());
             b.instructions = d.instructions.trim().into();
-            b.home = d.home.clone();
-            b.budget = d.budget.clone();
-            b.access = d.access.clone();
+            b.home.clone_from(&d.home);
+            b.budget.clone_from(&d.budget);
+            b.access.clone_from(&d.access);
             s.threads.push(T {
                 id: b.thread.clone(),
                 title: String::new(),

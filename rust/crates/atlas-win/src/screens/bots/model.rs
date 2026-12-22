@@ -117,6 +117,7 @@ pub struct Row {
 
 /// A message as the conversation draws it.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)] // plain facts for the window to draw, not a state machine
 pub struct Msg {
     /// You wrote it (a bubble on the right).
     pub you: bool,
@@ -156,6 +157,7 @@ pub struct Msg {
 
 /// The conversation page.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)] // plain facts for the window to draw, not a state machine
 pub struct Conversation {
     /// A bot's own (otherwise a group).
     pub direct: bool,
@@ -293,6 +295,16 @@ const TRIGGERS: [(&str, &str, &[&str]); 7] = [
 #[must_use]
 pub fn trigger_kinds(on: &str) -> Vec<Choice> {
     TRIGGERS.iter().map(|(id, l, _)| Choice { id: (*id).into(), label: (*l).into(), on: *id == on }).collect()
+}
+
+/// Markdown marks a bot's words may carry (`**bold**`, `# heading`, `` `code` ``), taken out: the page draws plain
+/// reading text until rich text lands (docs/rewrite/ui-b.md, Not done).
+#[must_use]
+pub fn plain(s: &str) -> String {
+    s.lines()
+        .map(|l| l.trim_start_matches('#').trim_start().replace("**", "").replace("__", "").replace('`', ""))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One line, at most `n` characters, newlines and runs of spaces folded (crewui.js `replace(/\s+/g, ' ').slice`).
@@ -758,7 +770,7 @@ impl BotsModel {
             tone: e.bot.status.tone.clone(),
             last: e.last.as_ref().map_or_else(
                 || "No messages yet. Say what you need.".into(),
-                |p| format!("{}{}", if p.from_you { "You: " } else { "" }, one_line(&p.text, 140)),
+                |p| format!("{}{}", if p.from_you { "You: " } else { "" }, one_line(&plain(&p.text), 140)),
             ),
             ago: e.last.as_ref().map(|p| p.ago.clone()).unwrap_or_default(),
             badge: b,
@@ -882,7 +894,7 @@ impl BotsModel {
                                     format!(
                                         "{}: {}",
                                         if p.from_you { "You" } else { p.from.as_str() },
-                                        one_line(&p.text, 140)
+                                        one_line(&plain(&p.text), 140)
                                     )
                                 },
                             ),
@@ -907,13 +919,13 @@ impl BotsModel {
                     .as_ref()
                     .is_some_and(|d| d.bot.status.dot == "live" || d.missions.iter().any(|m| m.dot == "live"));
                 v.about = v.details.as_ref().map(|d| d.bot.name.clone()).unwrap_or_default();
-                v.trigger_kind = self.trigger_kind.clone();
+                v.trigger_kind.clone_from(&self.trigger_kind);
                 v.trigger_fields = TRIGGERS
                     .iter()
                     .find(|(k, _, _)| *k == self.trigger_kind)
                     .map(|(_, _, f)| f.iter().map(|s| (*s).to_string()).collect())
                     .unwrap_or_default();
-                v.trigger_source = self.trigger_source.clone();
+                v.trigger_source.clone_from(&self.trigger_source);
             }
             Place::NewBot(editing) => {
                 v.editing = editing.clone().unwrap_or_default();
@@ -931,7 +943,7 @@ impl BotsModel {
                 let (p, h) = self.crew.choices(&self.draft.budget, &self.draft.home);
                 v.presets = p;
                 v.homes = h;
-                v.draft = self.draft.clone();
+                v.draft.clone_from(&self.draft);
             }
             Place::NewGroup => v.members = others(self.crew.as_ref()),
             Place::Mission(m) => {
@@ -1008,7 +1020,7 @@ mod tests {
             (r.name.as_str(), r.status.as_str(), r.tone.as_str(), r.dot.as_str()),
             ("Research Bot", "Working", "accent", "live")
         );
-        assert!(r.last.starts_with("**Meta still dominates.**"), "{}", r.last);
+        assert!(r.last.starts_with("Meta still dominates."), "{}", r.last);
         assert_eq!((r.badge.as_str(), r.badge_warn), ("1", false));
         let i = &v.bots[2];
         assert_eq!((i.badge.as_str(), i.badge_warn), ("1", true), "an approval wins over unread, in warm");

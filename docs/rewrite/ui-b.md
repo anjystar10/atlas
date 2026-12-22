@@ -12,7 +12,7 @@ Owned files (nothing else is edited here):
 
 ## What was built
 
-Work in progress (see "Not done / Next").
+All five screens, on stand-ins (see "Not done / Next" for what wave 2 plugs in).
 
 Every screen has the same shape, so each one can be tested without a window and switched to the real crates in
 wave 2 without touching its UI:
@@ -57,14 +57,21 @@ sheet dialog, the breathing clock).
 
 ## Proof
 
-- Unit tests (`cargo test -p atlas-win screens::`), each against the screen's stand-in: Trade (12: words on the
-  page, keys never printed or recorded, LIVE waits for a tap and "no" keeps it paper, a stray click answers a confirm
-  "no", the broker of an existing account can't change, limits round trip, stop then resume, pre-approve on and
-  off), Email (7), Link (6), Projects (5), Bots (12: list order, badges, drafts kept per conversation, separate task
-  only while busy, approvals only on an open card and never widened on a denial, Back like the PC app, group chats,
-  mentions, New Bot from a template with money look-only, Details and triggers, a mission's page).
+- Unit tests (`cargo test -p atlas-win screens::`), each against the screen's stand-in: every page's words, sheets and
+  Back; keys never printed or recorded; LIVE, resume and pre-approve wait for a tap; approvals answer only the
+  request on the card; plus the three below.
+- **Consent (REVIEW.md R8-R1, R2, R4).** A yes carries the ticket or request id its sheet or card was drawn with, and
+  counts only once that has been on screen for 500 ms. So a double click, or a card that is out of date, answers
+  nothing. Approve buttons, every sheet's yes and the switches that give something away ignore the accessibility
+  tree's "invoke"; a click, or Tab then Enter / Space, still works. A program that fakes real mouse or key input is
+  not stopped here: that is R10's rule (Requests 5).
+- **The screenshot hook isn't in release builds.** `ATLAS_SCENE` clicks buttons, so it is behind
+  `cfg(debug_assertions)`. One test checks the source of all five screens on every debug run (CI). Another searches
+  its own binary, and compiles only without debug assertions:
+  `cargo test -p atlas-win --lib --config 'profile.dev.package.atlas-win.debug-assertions=false'`. The app binary
+  built that way holds the name 0 times; the debug one, 4.
 - Pictures: `docs/rewrite/ui-b/electron/` (today's app, taken with `electron/r8.shots.js`) and
-  `docs/rewrite/ui-b/slint/` (the new screens, every sub-state, taken with `shots.sh`). The shell's own suite
+  `docs/rewrite/ui-b/slint/` (the new screens, 26 states, taken with `shots.sh`). The shell's own suite
   (`atlas --screenshots`) pictures `classic-bots` and `classic-trade` with these screens in place.
 - Idle: nothing in screens B animates except the live dots' breath, a 66 ms Timer that runs only while a live dot is
   on the Bots page and `Motion.live && !Motion.reduce` (the window can be seen, motion allowed). Hidden: no timer
@@ -72,7 +79,7 @@ sheet dialog, the breathing clock).
 
 ## Measurements
 
-Not yet.
+The Bots page with live dots, this machine, debug build, Skia on the CPU: 22 ticks in 6 s while shown (about 4 % of one core); **0 ticks in 18 s once hidden**. RAM and first frame are the shell's (`phase-7.md`); CI measures them on this branch too.
 
 ## Decisions (dated)
 
@@ -94,6 +101,8 @@ Not yet.
   own traits (Requests 1).
 - 2026-12-21: a bot's words are shown as plain reading text with markdown marks taken out; rich text is Not done.
 - 2026-12-21: chips wrap by rows of a fixed count (Slint layouts don't wrap).
+- 2026-12-22: opening the Trade page answers a question left up from before with "no". The core should also expire
+  tickets, since a page that is left never comes back to answer.
 - 2026-12-21: Bybit's API key is a hidden field too (today's PC app shows it in clear); only the secret was hidden
   before. The ProjectX username stays an ordinary field in look, but is emptied like the keys.
 
@@ -104,7 +113,8 @@ question only the user may answer.
 
 ## Changelog notes
 
-Not yet.
+The new PC app has its Bots, Trading, Your Devices, Projects and Email pages, with stand-in data for now. Projects is
+a new page: what Atlas has built for you, whether its checks pass, and buttons to open, run, check, zip or delete it.
 
 ## Requests from R8 (to R5 / p7)
 
@@ -113,9 +123,8 @@ Not yet.
    `src/screens/trade/desk.rs` (`TradeDesk`), `src/screens/email/mail.rs` (`Mail`), `src/screens/link/devices.rs` (`Devices`, a
    superset of `Link`), `src/screens/projects/workshop.rs` (`Workshop`) and `src/screens/bots/crew.rs` (`Crew`, the
    Bots page; `Bots` stays for the HUD). Until then each screen builds its own stand-in in `screen()`.
-2. **Events.** `Event::All` (the contract's) plus one per service so a screen re-reads only what changed:
-   `Event::Trade` (the stop switch from the tray or another device, an account checked), `Event::Mail`,
-   `Event::Projects`, and the Bots page's conversations (`Event::Jobs` covers missions; threads need one too).
+2. **Events.** Done by R5 (`Event::Trade`, `Mail`, `Projects`) and used. The Bots page still rides on `Event::Jobs`;
+   a conversation without a mission needs its own event in wave 2.
 3. **Kit.** Please consider taking `bots/kit.slint`'s parts into `../shell/kit.slint` (the sheet especially: every
    screen with a dialog needs one); I'll switch my imports and delete mine.
 4. **Toasts.** The screens call `Shell.toast(text)` (Slint) / `invoke_toast` (Rust); the shell owns showing it.
@@ -132,6 +141,11 @@ Not yet.
    pictures them.
 8. **Overlay over the whole window.** A screen's sheet dims only the page area (the sidebar and title strip stay
    lit; today's app dims everything). A shell-level overlay slot would fix it.
+
+9. **CI step.** Please run the release proof above in `atlas-win.yml`, or check that `target/release/atlas` doesn't
+   contain `ATLAS_SCENE`.
+10. **HUD approvals.** `services::Bots::approve(job, allow)` answers whatever the job waits on now, the fault R8-R4
+    found here. It should take the request's id too.
 
 ## Not done / Next
 

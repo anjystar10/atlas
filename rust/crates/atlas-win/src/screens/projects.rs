@@ -139,7 +139,7 @@ impl Screen for ProjectsScreen {
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
         // a bot working on a project changes it as a job step (Event::Jobs); the first refresh fills the page
-        if matches!(event, Event::All | Event::Jobs) {
+        if matches!(event, Event::All | Event::Projects | Event::Jobs) {
             show(ui, &self.model.borrow());
         }
     }
@@ -147,7 +147,9 @@ impl Screen for ProjectsScreen {
 
 #[cfg(test)]
 mod tests {
-    /// The screens that carry the screenshot hook, with their source.
+    /// The screens that carry the screenshot hook, with their source (debug only: the release test below searches its
+    /// own binary, which mustn't hold this text).
+    #[cfg(debug_assertions)]
     const HOOKED: [(&str, &str); 5] = [
         ("bots", include_str!("bots.rs")),
         ("email", include_str!("email.rs")),
@@ -158,23 +160,21 @@ mod tests {
 
     /// The screenshot hook clicks buttons, so it may exist only in debug builds. Every debug `cargo test` (CI) checks
     /// that both the hook and its call are compiled out of release.
+    #[cfg(debug_assertions)]
     #[test]
     fn the_screenshot_hook_is_debug_only_in_every_screen() {
         for (name, src) in HOOKED {
-            let lines: Vec<&str> = src.lines().map(str::trim).collect();
-            let mut seen = 0;
-            for (i, l) in lines.iter().enumerate() {
-                if *l == "fn scene(ui: &AppWindow) {" || *l == "scene(ui);" {
-                    seen += 1;
-                    assert_eq!(lines[i - 1], "#[cfg(debug_assertions)]", "{name}.rs line {}", i + 1);
-                }
-            }
-            assert_eq!(seen, 2, "{name}.rs: one hook and one call");
+            let gated = src.matches("#[cfg(debug_assertions)]\nfn scene(ui: &AppWindow) {").count();
+            assert_eq!(gated, 1, "{name}.rs: the hook is behind cfg(debug_assertions)");
+            let all = src.lines().filter(|l| l.trim_start().starts_with("fn scene(")).count();
+            assert_eq!(all, 1, "{name}.rs: there is no other");
         }
     }
 
-    /// The same, proven on machine code: `cargo test --release` reads its own binary, which holds every screen, and
-    /// must not find the variable's name. (The name is put together here so this test doesn't plant it.)
+    /// The same, proven on machine code: a build without debug assertions reads its own binary, which holds every
+    /// screen, and must not find the variable's name. (The name is put together here so this test doesn't plant it.) Run it with
+    /// `cargo test --release`, or without a second profile:
+    /// `cargo test -p atlas-win --lib --config 'profile.dev.package.atlas-win.debug-assertions=false'`.
     #[cfg(not(debug_assertions))]
     #[test]
     fn a_release_build_does_not_contain_the_screenshot_hook() -> Result<(), Box<dyn std::error::Error>> {

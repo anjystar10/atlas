@@ -27,7 +27,7 @@ use crate::{
     CrewTemplate, CrewTrigger, Shell,
 };
 
-use self::model::{BotsModel, Effect, Input, Row, trigger_kinds};
+use self::model::{BotsModel, Effect, Input, Row, plain, trigger_kinds};
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -104,15 +104,6 @@ fn row(r: Row) -> CrewRow {
     }
 }
 
-/// Markdown marks a bot's words may carry (`**bold**`, `# heading`, `` `code` ``), taken out: the page draws plain
-/// reading text until rich text lands (docs/rewrite/ui-b.md, Not done).
-fn plain(s: &str) -> String {
-    s.lines()
-        .map(|l| l.trim_start_matches('#').trim_start().replace("**", "").replace("__", "").replace('`', ""))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// Copies the model's view into the window.
 fn show(ui: &AppWindow, m: &BotsModel) {
     let v = m.view();
@@ -124,18 +115,18 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     d.set_bots(model_of(v.bots.into_iter().map(row).collect()));
     d.set_groups(model_of(v.groups.into_iter().map(row).collect()));
 
-    let c = v.conversation;
-    d.set_c_direct(c.direct);
-    d.set_c_title(c.title.into());
-    d.set_c_icon(c.icon.into());
-    d.set_c_orb(c.orb);
-    d.set_c_dot(c.dot.into());
-    d.set_c_line(c.line.into());
-    d.set_c_tone(c.tone.into());
-    d.set_c_icons(strings(c.icons));
-    d.set_c_busy(c.busy);
+    let conv = v.conversation;
+    d.set_c_direct(conv.direct);
+    d.set_c_title(conv.title.into());
+    d.set_c_icon(conv.icon.into());
+    d.set_c_orb(conv.orb);
+    d.set_c_dot(conv.dot.into());
+    d.set_c_line(conv.line.into());
+    d.set_c_tone(conv.tone.into());
+    d.set_c_icons(strings(conv.icons));
+    d.set_c_busy(conv.busy);
     d.set_c_messages(model_of(
-        c.messages
+        conv.messages
             .into_iter()
             .map(|x| CrewMsg {
                 you: x.you,
@@ -158,11 +149,11 @@ fn show(ui: &AppWindow, m: &BotsModel) {
             })
             .collect(),
     ));
-    d.set_c_empty(c.empty.into());
-    d.set_c_mentions(strings(c.mentions));
-    d.set_c_placeholder(c.placeholder.into());
-    d.set_c_show_fresh(c.show_fresh);
-    d.set_c_gone(c.gone.into());
+    d.set_c_empty(conv.empty.into());
+    d.set_c_mentions(strings(conv.mentions));
+    d.set_c_placeholder(conv.placeholder.into());
+    d.set_c_show_fresh(conv.show_fresh);
+    d.set_c_gone(conv.gone.into());
 
     let det = v.details.unwrap_or_default();
     d.set_i_name(det.bot.name.as_str().into());
@@ -253,7 +244,7 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     d.set_m_agents(missions(mi.agents));
     let made = match mi.made.len() {
         0 => String::new(),
-        n if n > 8 => format!("{} and {} more", mi.made[..8].join(", "), n - 8),
+        many if many > 8 => format!("{} and {} more", mi.made[..8].join(", "), many - 8),
         _ => mi.made.join(", "),
     };
     d.set_m_made(made.into());

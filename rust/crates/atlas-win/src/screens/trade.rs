@@ -238,14 +238,21 @@ impl Screen for TradeScreen {
         d.on_edit(wire_id(ui, m, TradeModel::edit));
         d.on_limits(wire_id(ui, m, TradeModel::limits));
         d.on_preapprove(wire_id(ui, m, TradeModel::preapprove));
+        // once the page is up: opening it drops a question left from before
         #[cfg(debug_assertions)]
-        scene(ui);
+        {
+            let weak = ui.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(500), move || {
+                if let Some(ui) = weak.upgrade() {
+                    scene(&ui);
+                }
+            });
+        }
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
-        // Trading has no event of its own yet (docs/rewrite/ui-b.md, Requests from R8), so a stop from the tray or
-        // the phone is picked up on any other news, and whenever the page is opened. Not on the frequent ones.
-        if !matches!(event, Event::Voice { .. } | Event::Chat | Event::Speaking(_) | Event::Terminal(_)) {
+        // a stop from the tray or the phone, an account changed; the page also re-reads whenever it's opened
+        if matches!(event, Event::All | Event::Trade) {
             show(ui, &self.model.borrow());
         }
     }

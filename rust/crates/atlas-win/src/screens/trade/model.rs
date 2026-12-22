@@ -125,6 +125,7 @@ pub struct AccountRow {
 
 /// Everything the window shows, worked out from the core's answers.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)] // plain facts for the window to draw, not a state machine
 pub struct View {
     /// "2 accounts", "Trading is stopped", "No accounts yet".
     pub heading: String,
@@ -196,7 +197,7 @@ pub fn money(x: f64) -> String {
     let whole = (cents / 100).to_string();
     let mut grouped = String::new();
     for (i, c) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i) % 3 == 0 {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
             grouped.push(',');
         }
         grouped.push(c);
@@ -424,10 +425,10 @@ impl TradeModel {
             CheckResult::Accounts(list) => {
                 self.say(format!("Signed in. {} account(s).", list.len()), "ok");
                 // the first one is picked unless you'd already picked one of them
-                if !list.iter().any(|r| r.id == f.remote) {
-                    if let Some(first) = list.first() {
-                        fill = Some(Fields { remote: first.id.clone(), ..f.clone() });
-                    }
+                if !list.iter().any(|r| r.id == f.remote)
+                    && let Some(first) = list.first()
+                {
+                    fill = Some(Fields { remote: first.id.clone(), ..f.clone() });
                 }
                 self.remotes = list;
             }

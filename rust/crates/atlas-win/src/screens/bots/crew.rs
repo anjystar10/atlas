@@ -122,6 +122,7 @@ pub struct Approval {
 
 /// One message of a conversation.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)] // plain facts for the window to draw, not a state machine
 pub struct Message {
     /// You wrote it.
     pub you: bool,
@@ -319,6 +320,7 @@ pub struct Draft {
 
 /// A mission's work page.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)] // plain facts for the window to draw, not a state machine
 pub struct Mission {
     /// Its id.
     pub id: String,

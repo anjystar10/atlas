@@ -692,11 +692,12 @@ export component BotsScreen inherits Rectangle {
             // the messages, newest at the bottom (.thread: justify-content flex-end)
             feed := Flickable {
                 vertical-stretch: 1;
-                content-height: msgs.preferred-height;
+                content-height: max(msgs.preferred-height, self.height);
                 property <int> latest: BotsData.c-latest;
                 changed latest => { self.content-y = min(0px, self.height - self.content-height); }
                 changed content-height => { if (BotsData.c-latest > 0) { self.content-y = min(0px, self.height - self.content-height); } }
                 msgs := VerticalLayout {
+                    y: 0px;
                     width: feed.width;
                     height: max(self.preferred-height, feed.height);
                     alignment: end;

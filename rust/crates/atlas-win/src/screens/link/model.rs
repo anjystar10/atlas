@@ -4,6 +4,7 @@
 //! "Your phone · active now · Atlas 0.12.1"), keeps track of the two sheets (Unlink, This PC's Name) and passes your
 //! clicks to the service. No Slint types; tested by `cargo test`.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use super::devices::{Devices, LinkCode, LinkState};
@@ -117,7 +118,7 @@ pub fn headline(s: &LinkState) -> Note {
     } else if !s.synced.is_empty() {
         let mut t = format!("Synced {}", s.synced);
         if s.pending > 0 {
-            t.push_str(&format!(" · {} waiting to go up", plural(s.pending, "change", "changes")));
+            let _ = write!(t, " · {} waiting to go up", plural(s.pending, "change", "changes"));
         }
         t
     } else if s.last.is_empty() {
@@ -144,7 +145,7 @@ pub fn lines(s: &LinkState) -> Vec<Note> {
     for o in &s.others {
         let mut t = format!("{} · {}", o.who, o.seen);
         if !o.app.is_empty() {
-            t.push_str(&format!(" · Atlas {}", o.app));
+            let _ = write!(t, " · Atlas {}", o.app);
         }
         out.push(Note { text: t, warn: false });
         if o.outdated {

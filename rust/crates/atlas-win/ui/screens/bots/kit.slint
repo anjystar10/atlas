@@ -144,8 +144,9 @@ export component Avatar inherits Rectangle {
     height: size;
     border-radius: size / 2;
     // .bav.orb: radial-gradient(circle at 34% 28%, #DDE6FF, blue 26%, accent 58%, bg2): the highlight sits up and
-    // to the left, so the ball reads as lit from above; drawn as the gradient plus a soft highlight disc
-    background: orb ? @radial-gradient(circle, Theme.blue 0%, Theme.accent 62%, Theme.surface 100%)
+    // to the left, so the ball reads as lit from above; drawn as a slanted gradient plus a soft highlight disc (Slint's radial
+    // gradients are centred)
+    background: orb ? @linear-gradient(145deg, Theme.blue 0%, Theme.blue 38%, Theme.accent 74%, Theme.surface 118%)
         : @radial-gradient(circle, Theme.glass2 0%, Theme.glass 100%);
     border-width: 1px;
     border-color: orb ? #ffffff40 : Theme.rim-low;
