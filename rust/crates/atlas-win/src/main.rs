@@ -54,7 +54,9 @@ fn main() -> ExitCode {
         }
     }
 
-    atlas_win::renderer::choose();
+    if atlas_win::renderer::choose().is_err() {
+        return ExitCode::FAILURE;
+    }
     if let Some(dir) = shots {
         return match atlas_win::shots::run_suite(std::path::Path::new(&dir)) {
             Ok(files) => {

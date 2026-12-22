@@ -23,8 +23,13 @@ use slint::{
     VecModel,
 };
 
-use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use slint::winit_030::{
+    EventResult, WinitWindowAccessor,
+    winit::event::WindowEvent,
+    winit::keyboard::{Key, NamedKey},
+};
 
+use crate::gate::{self, Gate};
 use crate::mock::{MockAtlas, Scenario};
 use crate::orb::{self, OrbFrame};
 use crate::platform::{hotkey, system};
@@ -69,7 +74,7 @@ const TERM_MAX: usize = 500;
 #[derive(Default)]
 struct Visibility {
     shown: Cell<bool>,
-    /// winit's `Occluded` (X11, macOS).
+    /// winit's `Occluded` (not sent on Windows or Wayland; on X11 only without compositing).
     occluded: Cell<bool>,
     /// Covered by another window, or on another virtual desktop (Windows: src/covered.rs).
     covered: Cell<bool>,
@@ -219,7 +224,9 @@ impl App {
         if let Some(h) = options.hud {
             prefs.hud = h;
         }
-        let ctx = Ctx { services };
+        // from here on nothing reaches a service except through the gate (src/gate.rs)
+        let gate = Gate::new(hub.clone());
+        let ctx = Ctx { services: gate::guard(services, &gate), gate };
         let screens: Rc<Vec<Box<dyn Screen>>> = Rc::new(crate::screens::all());
         let term = Rc::new(VecModel::<TermLine>::default());
 
@@ -373,6 +380,7 @@ impl App {
         let weak = ui.as_weak();
         shell.on_navigate(move |page| {
             if let Some(ui) = weak.upgrade() {
+                ui.global::<Shell>().set_dim(false);
                 ui.global::<Shell>().set_page(page);
             }
         });
@@ -396,6 +404,7 @@ impl App {
             shell.on_set_hud(move |on| {
                 if let Some(ui) = weak.upgrade() {
                     ui.global::<Shell>().set_hud(on);
+                    ui.global::<Shell>().set_dim(false);
                     ui.set_term_open(false);
                     ui.invoke_focus_keys();
                 }
@@ -463,8 +472,10 @@ impl App {
             ui.on_term_submit(move |text| {
                 let line = text.trim();
                 if line.is_empty() {
-                    return;
+                    return true;
                 }
+                // a refused line stays in the input, so you can send it again
+                let taken = !crate::hooks::locked() || line.starts_with("/stop");
                 if line == "/clear" {
                     term.set_vec(Vec::new());
                 } else if line.starts_with('/') {
@@ -472,6 +483,7 @@ impl App {
                 } else {
                     chat.send(line, false);
                 }
+                taken
             });
         }
         {
@@ -508,9 +520,10 @@ impl App {
             });
         }
         {
-            let (weak, s2) = (ui.as_weak(), s.clone());
+            let (weak, s2, gate) = (ui.as_weak(), s.clone(), self.ctx.gate.clone());
             ui.on_escape(move || {
                 let Some(ui) = weak.upgrade() else { return };
+                gate.stop_screen_control(); // Esc always stops the mouse and keyboard, whatever else it does
                 if ui.get_term_open() {
                     ui.set_term_open(false);
                     ui.invoke_focus_keys();
@@ -613,6 +626,15 @@ impl App {
                         slint::Timer::single_shot(Duration::ZERO, crate::shots::first_frame_drawn);
                     }
                 }
+                // keys that may be a bot's don't reach Atlas's text fields; modifiers and the mouse always do, so
+                // the Stop button works at any moment
+                WindowEvent::KeyboardInput { event, .. } => {
+                    let escape = event.logical_key == Key::Named(NamedKey::Escape);
+                    if crate::hooks::drop_key(escape) {
+                        return EventResult::PreventDefault;
+                    }
+                }
+                WindowEvent::Ime(_) if crate::hooks::drop_key(false) => return EventResult::PreventDefault,
                 _ => {}
             }
             EventResult::Propagate

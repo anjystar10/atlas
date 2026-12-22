@@ -72,7 +72,7 @@ struct Scene {
     light: bool,
     size: (f32, f32),
     /// Changes made after the window is built (open the terminal, start listening…).
-    setup: fn(&App),
+    setup: Box<dyn Fn(&App)>,
 }
 
 fn none(_: &App) {}
@@ -108,17 +108,17 @@ const HUD: (f32, f32) = (1600.0, 960.0);
 const CLASSIC: (f32, f32) = (1180.0, 820.0);
 
 fn scenes() -> Vec<Scene> {
-    let s = |name, scenario, hud, page, light, setup| Scene {
+    let s = |name, scenario, hud, page, light, setup: fn(&App)| Scene {
         name,
         scenario,
         hud,
         page,
         light,
         size: if hud { HUD } else { CLASSIC },
-        setup,
+        setup: Box::new(setup),
     };
-    vec![
-        s("hud-0-idle", Scenario::Fresh, true, "chat", false, none as fn(&App)),
+    let mut all = vec![
+        s("hud-0-idle", Scenario::Fresh, true, "chat", false, none),
         s("hud-1-cards", Scenario::Busy, true, "chat", false, none),
         s("hud-2-reply", Scenario::Conversation, true, "chat", false, none),
         s("hud-4-terminal", Scenario::Conversation, true, "chat", false, terminal),
@@ -133,7 +133,21 @@ fn scenes() -> Vec<Scene> {
         s("classic-chat-toast", Scenario::Fresh, false, "chat", false, toast),
         s("classic-chat-light", Scenario::Fresh, false, "chat", true, none),
         s("classic-me-light", Scenario::Busy, false, "me", true, none),
-    ]
+    ];
+    // and what the screens themselves want pictured
+    for screen in crate::screens::all() {
+        let page = screen.id();
+        all.extend(screen.scenes().into_iter().map(|(name, set)| Scene {
+            name,
+            scenario: Scenario::Busy,
+            hud: page == "terminal",
+            page,
+            light: false,
+            size: if page == "terminal" { HUD } else { CLASSIC },
+            setup: Box::new(move |app| set(&app.ui)),
+        }));
+    }
+    all
 }
 
 /// Writes RGBA pixels as a PNG.
