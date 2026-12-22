@@ -266,6 +266,43 @@ for good over them; the row count replaces rebuilding the document. Read, no pro
 Drops SQLite's unused engines (FTS3, R-Tree, statistics) and compiles debug/trace logging out of release builds. FTS5 stays.
 Rust core (50959367594) and Compile check (50959367412) green; merges with `main` (R12) without conflicts. 0 open on p2.
 
+### Final pass at `DONE` (`32c4895`)
+
+Since `16b6082` only `phase-2.md` changed; the branch holds `main` (0.12.2, R12 intact) and merges cleanly. The code was read in
+passes 1 to 6; the final `store.rs` attach/save/mirror path, the FFI and the phone hooks were read again here. P2-R1 to
+R14 are fixed or closed. The store side holds: a power cut that loses the last commits also loses their mirror hash, so
+the file wins, and dirty edits are kept aside. CI on `32c4895` was still running at this pass; `16b6082`, the same code, is green.
+
+### P2-R15 (medium): if Rust's HTTPS doesn't work on the phone, sync and Device Link stop, say "offline", and never fall back
+
+- `atlas-sync/src/cloud.rs`, `HttpCloud::rpc`: every failure becomes `CloudError::Unreachable`, including the ones that mean *the
+  core can't make a request at all*: no CA certificates found, the HTTP client or runtime not building, a certificate
+  Rust refuses. `RustSync.kt` treats `Unreachable` as an answer ("Couldn't sync: offline"), so the Kotlin sync, which would
+  work, isn't tried and nothing is counted. Device Link is the same (`rustOr` passes the error on). Both default to on.
+- That path has never run: nothing in CI or the emulator scripts makes an HTTPS request from Rust on Android. The
+  stand-ins use plain HTTP on 127.0.0.1, `store_on_device.sh` deliberately never links, and `phase-2.md` lists the real
+  sync as unproven. `android_roots()` (`http.rs`) is Android-only code with no test on Android. I have no evidence that
+  it fails; the finding is that a failure would be silent.
+- One known difference from 0.12: `HttpURLConnection` uses the Wi-Fi network's proxy setting. Rust's client doesn't read it,
+  so on a network that needs a proxy, Rust reports "offline" where 0.12 syncs. (From the code, not run.)
+- Fix: (1) give "the core couldn't make the request" its own error, distinct from "no answer", and let it reach Kotlin as
+  a counted fallback for both sync and link; (2) when Rust says offline but Android's `ConnectivityManager` reports a validated
+  network, try the Kotlin path once and count it; (3) on the emulator, one HTTPS request from Rust to a public page (not
+  the live database) on Android 13 and 14.
+- Status: open.
+
+### P2-R16 (low): the switches back to Kotlin can't be reached, and flipping one mid-run isn't safe
+
+- `rust_store`, `rust_sync` and `rust_link` are read from preferences, but no screen writes them, and Health doesn't show the
+  fallback counts (`phase-2.md` says so). So for this release the user has no way back except reinstalling 0.12.
+- If a screen is added: `RustStore.saveState` re-reads the switch on every save, against its own "one path per process"
+  rule. Off, an edit, on, an edit: the next mirror finds Kotlin's file, re-imports it over the newer edit, and that
+  edit is only in the copy kept aside until the next save.
+- Fix: read the switch once per process (in `loadState`); have the main session add the switches and counts to Health.
+- Status: open.
+
+REVIEWED rewrite-p2 32c4895: 2 open (P2-R15 medium, P2-R16 low)
+
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
 
 - `70d4301` and `4ca38ad` are authored "Anjy" with the trailer `Co-Authored-By: Google Antigravity`. `rewrite-p2`
