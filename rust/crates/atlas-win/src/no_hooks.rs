@@ -48,10 +48,12 @@ pub fn version() -> String {
 }
 
 /// May the press or key that just arrived be a bot's, not yours? `crate::gate` asks before everything that approves
-/// or widens. Without the platform's screen control nothing in Atlas makes input, so: no.
+/// or widens. This stand-in can't know. A developer's build has no screen control, so there: no. **In a release build
+/// the answer is always yes**: an app shipped without the platform's real gate can show everything and approve
+/// nothing. (`build.rs` also refuses to build screen control without the real hooks.)
 #[must_use]
 pub fn locked() -> bool {
-    false
+    !cfg!(debug_assertions)
 }
 
 /// Must the key now arriving at the window be dropped? (`escape`: it is Esc, which stops things.)
