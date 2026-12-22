@@ -197,18 +197,18 @@ this session couldn't download, so nobody has looked at them here.
 
 ## Measurements
 
-CI, release build, 22 December 2026 (run 51013173354, all green; every push repeats it and fails when a figure
+CI, release build, 22 December 2026 (run 51015896991 on `905261c`, all green; every push repeats it and fails when a figure
 is missing or over its limit). Neither machine has a graphics chip, so both draw on the CPU.
 
 | | Electron today (BASELINE.md, Linux) | Native, Linux | Native, Windows | Target |
 |---|---|---|---|---|
 | RAM, HUD shown | 395 MB | 30 MB | 36 MB | < 80 MB |
 | RAM, hidden | 371 MB | 30 MB | 33 MB | not above shown |
-| CPU, HUD shown (one core; varies by runner) | 67–73 % | 23–44 % | 35–48 % | – |
+| CPU, HUD shown (one core; varies by runner) | 67–73 % | 23–44 % | 23–48 % | – |
 | CPU, classic window shown | – | 1 % | 1 % | – |
 | CPU, hidden | 10–11 % | 0 % | 0 % | 0 % |
 | CPU, HUD covered by another window | – | keeps drawing (X11) | 0 % | 0 % |
-| First frame after launch | ~729 ms | 75–130 ms | 268 ms | < 300 ms |
+| First frame after launch | ~729 ms | 75–130 ms | 207–268 ms | < 300 ms |
 
 RAM is PSS on Linux and the whole working set on Windows. The baseline is the Electron app on a different, slower
 machine, so compare sizes, not decimals. The orb page's 1 % is the classic window's 15 frames a second;
