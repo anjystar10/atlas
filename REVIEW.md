@@ -779,6 +779,11 @@ tree (run in a scratch program on the real `chat/kit.slint`). CI: atlas-win's Li
 are green; its Windows job was still running. One low, below. Still to do at `DONE`: a full read, idle CPU with a
 long chat open, and the reveal animation.
 
+Pass 4 (2026-12-22): `43538c2` (not `DONE`; p7's `guarded!` merged). Both gate blocks and the diff since `ad8c741` read:
+every change asks, except Cancel and turning Speak Replies off, and a test pins those marks in ordinary CI. No new
+findings; UIA-R1 still open. Rust core green; atlas-win and Compile check were still running. The builder's request to
+p7 is right: `Chat::new_chat` is marked `narrows` in `gate.rs`, but it deletes the conversation, so it should be `asks`.
+
 ### UIA-R1 (low): the "yes" of a guarded sheet, and the Me switches, work only with a mouse
 
 - `ad8c741`, `ui/screens/chat/kit.slint`: `SheetBtn` (`:60`) and `AskRow` (`:370`) rightly have no accessible default
@@ -885,6 +890,8 @@ over; a confirm closed by Esc or a click outside answers "no".
   `cfg(not(debug_assertions))`. Or, sooner, add this step to both jobs in `atlas-win.yml`:
   `cargo test -p atlas-win --lib --locked --config 'profile.dev.package.atlas-win.debug-assertions=false'`.
   Then show that the `approve` change above turns it red.
+  Cheapest, in your own files: pin the marks as ui-a does (`43538c2`, `log/guarded.rs` and `me/guarded.rs`, with the
+  `asks()` helper in `chat.rs`'s tests). It runs in ordinary CI and closes this finding.
 - Status: open.
 
 ## p6: trading in shadow mode (`rewrite-p6`)
