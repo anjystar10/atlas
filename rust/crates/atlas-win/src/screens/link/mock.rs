@@ -61,10 +61,7 @@ impl MockDevices {
     /// Not linked.
     #[must_use]
     pub fn unlinked() -> Self {
-        Self {
-            s: Mutex::new((LinkState { pc_name: "Laptop".into(), ..LinkState::default() }, vec![])),
-            ..Self::default()
-        }
+        Self { s: Mutex::new((LinkState { pc_name: "Laptop".into(), ..LinkState::default() }, vec![])) }
     }
 
     /// What the screen asked for, in words (never the code).

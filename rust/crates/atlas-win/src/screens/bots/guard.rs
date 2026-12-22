@@ -191,8 +191,11 @@ mod tests {
         }
     }
 
+    type Ask = (&'static str, fn(&World) -> bool);
+
     /// Every call that needs your own hand, as `Trait::method`; `true`: it answered "locked".
-    fn asks() -> Vec<(&'static str, fn(&World) -> bool)> {
+    #[allow(clippy::needless_pass_by_value)] // it only looks, and a reference at 35 calls reads worse
+    fn asks() -> Vec<Ask> {
         fn no<T>(r: Result<T, Refusal>) -> bool {
             matches!(r, Err(Refusal::Locked))
         }
