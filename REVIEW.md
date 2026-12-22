@@ -261,6 +261,11 @@ for good over them; the row count replaces rebuilding the document. Read, no pro
 `com.sun.net.httpserver` (not on Android's unit-test compile path). It must be green before `DONE`. **Fixed in `ff8d1b9`** (both runs green).
 `ff8d1b9` also builds the phone's library for size; the profile inherits release, so `panic = "unwind"` stays.
 
+### Pass 6 (`6954ef1`): no findings
+
+Drops SQLite's unused engines (FTS3, R-Tree, statistics) and compiles debug/trace logging out of release builds. FTS5 stays.
+Rust core (50959367594) and Compile check (50959367412) green; merges with `main` (R12) without conflicts. 0 open on p2.
+
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
 
 - `70d4301` and `4ca38ad` are authored "Anjy" with the trailer `Co-Authored-By: Google Antigravity`. `rewrite-p2`
