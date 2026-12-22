@@ -312,7 +312,7 @@ class BotJob(
             sources.addAll(o.optJSONArray("sources").strings()); recent.addAll(o.optJSONArray("recent").strings())
             toolCalls = o.optInt("toolCalls"); workMs = o.optLong("workMs"); provider = o.str("provider"); pending = o.str("pending")
             approval = o.optJSONObject("approval")?.let { a -> Approval(a.optString("what"), a.str("tool"), a.optJSONObject("args"), a.str("elementLabel"), a.str("decision"), a.str("category"), a.optBoolean("auto"), a.optBoolean("mustAsk"), a.str("kind"), a.optLong("askedAt"),
-                a.optString("req").ifEmpty { java.util.UUID.randomUUID().toString() }, a.optString("detail"), a.str("ok")) }
+                a.optString("req").ifEmpty { ApprovalId.sha256("old|" + a.optLong("askedAt") + "|" + a.optString("what")).take(32) }, a.optString("detail"), a.str("ok")) }
             question = o.str("question"); answer = o.str("answer"); report = o.str("report"); error = o.str("error")
             retryAt = o.optLong("retryAt"); retries = o.optInt("retries"); current = o.str("current"); posted = o.optBoolean("posted")
             suggestPc = o.str("suggestPc")

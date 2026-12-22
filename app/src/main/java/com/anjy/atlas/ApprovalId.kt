@@ -90,29 +90,37 @@ object ApprovalId {
 
     // ---- a yes in the chat (typed or spoken): only for a request Atlas's last reply really put to the user (R16-R10)
 
-    private fun plain(s: String) = s.replace(Regex("[*_`“”\"'‘’\\\\]"), "").replace(Regex("\\s+"), " ").trim().lowercase()
-    /** Does [reply] say [text], word for word (whatever the quotes, case and spacing)? */
-    fun says(reply: String, text: String): Boolean = plain(text).let { it.isNotEmpty() && plain(reply).contains(it) }
+    private fun plain(s: String) = s.replace(Regex("[*_`“”\"'‘’\\\\]"), "").replace(Regex("\\s+"), " ").trim().replace(Regex("[\\s?.!:]+$"), "").lowercase()
+    /** Is [what] one whole line, or one whole quotation, of [reply]? Never just some of its words: "Pay 50" is not in "Pay 500 dollars". */
+    fun saysWhole(reply: String, what: String): Boolean {
+        val t = plain(what); if (t.isEmpty()) return false
+        val parts = reply.split("\n").map { it.replace(Regex("^[\\s>*#-]+"), "").replace(Regex("^waiting for your ok:[\\s*]*", RegexOption.IGNORE_CASE), "") } +
+            listOf(Regex("“([^”]*)”"), Regex("\"([^\"]*)\"")).flatMap { r -> r.findAll(reply).map { it.groupValues[1] }.toList() }
+        return parts.any { plain(it) == t }
+    }
+    private val REF = Regex("\\[((?:bot|phone|laptop):[A-Za-z0-9_-]*|chat\\d+)\\]")
     private const val SHOWN = 600   // how much of the detail goes in a reply
 
-    class Item(val token: String, val what: String, val detail: String)
+    class Item(val token: String, val ref: String, val what: String, val detail: String)
     /**
      * The end of a reply: what it put to the user. [items]: the requests in the brief it was written from that still
-     * wait. [must]: the one it had to ask about (a yes was turned down for it, or it was made just now). If the reply
-     * doesn't say it in full, that's added, word for word. Returns the text, and the requests told: only those can be
-     * answered by the next plain yes.
+     * wait. A request counts as put when the AI ends with its [ref] (in [raw], the reply as the AI wrote it) or gives its
+     * whole sentence as a line or quotation of its own. [must]: the one it had to ask about (a yes was turned down for
+     * it, or it was made just now). The app then shows each in full, word for word, and takes the refs out. Returns the
+     * text, and the requests told: only those can be answered by the next plain yes, and only when it is one.
      */
-    fun closing(reply: String, items: List<Item>, must: String?): Pair<String, List<String>> {
-        var text = reply
-        val put = if (must != null) items.filter { it.token == must } else items.filter { says(text, it.what) }
+    fun closing(reply: String, items: List<Item>, must: String?, raw: String = reply): Pair<String, List<String>> {
+        val refs = REF.findAll(raw).map { it.groupValues[1] }.toSet()
+        var text = reply.replace(REF, "").replace(Regex("[ \\t]+$", RegexOption.MULTILINE), "").trim()
+        val put = items.filter { plain(it.what).isNotEmpty() && (it.token == must || (must == null && it.ref in refs) || saysWhole(text, it.what)) }
         for (x in put) {
             val cut = if (x.detail.length > SHOWN) x.detail.take(SHOWN) + "… (the rest is on its card)" else x.detail
-            if (!says(text, x.what) || (x.detail.isNotEmpty() && !says(text, x.detail.take(SHOWN)))) text += "\n\n**Waiting for your OK:** ${x.what}" + if (cut.isEmpty()) "" else "\n$cut"
+            if (x.detail.isNotEmpty() || !saysWhole(text, x.what)) text += (if (text.isEmpty()) "" else "\n\n") + "**Waiting for your OK:** ${x.what}" + if (cut.isEmpty()) "" else "\n$cut"
         }
         return text to put.map { it.token }
     }
-    /** Which request a plain yes answers: exactly one of those told about must still wait. null: none, or unclear. */
-    fun answered(told: List<String>, waiting: List<String>): String? = told.filter { it in waiting }.singleOrNull()
+    /** Which request a plain yes answers: the only one that was put to the user, if it still waits. null: none, or unclear. */
+    fun answered(told: List<String>, waiting: List<String>): String? = told.singleOrNull()?.takeIf { it in waiting }
 
     private val level = Regex("\\b(careful|balanced|auto ?pilot|autonomy|permissions?|ask(ing)? (me )?less|without asking|stop asking|don'?t ask)\\b", RegexOption.IGNORE_CASE)
     private val budget = Regex("\\bbudget\\b|\\bmore (time|calls|minutes)\\b|\\b(give|let|allow)\\b.{0,40}\\bmore\\b", RegexOption.IGNORE_CASE)

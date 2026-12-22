@@ -20,7 +20,7 @@ class ApprovalIdTest {
     private fun each(key: String, f: (JSONObject) -> Unit) { val a = fx.getJSONArray(key); assertTrue(key, a.length() > 0); for (i in 0 until a.length()) f(a.getJSONObject(i)) }
     private fun strs(a: JSONArray) = List(a.length()) { a.getString(it) }
     private fun JSONObject.orNull(k: String) = if (isNull(k)) null else getString(k)
-    private fun items(a: JSONArray) = List(a.length()) { a.getJSONObject(it).let { o -> ApprovalId.Item(o.getString("token"), o.getString("what"), o.getString("detail")) } }
+    private fun items(a: JSONArray) = List(a.length()) { a.getJSONObject(it).let { o -> ApprovalId.Item(o.getString("token"), o.getString("ref"), o.getString("what"), o.getString("detail")) } }
 
     @Test fun everyAnswerIsWhatThePcSays() {
         each("sha256") { assertEquals(it.getString("hex"), ApprovalId.sha256(it.getString("text"))) }
@@ -32,6 +32,19 @@ class ApprovalIdTest {
             assertEquals(c.getJSONObject("out").getString("text"), text); assertEquals(strs(c.getJSONObject("out").getJSONArray("told")), told) }
         each("answered") { assertEquals(it.orNull("out"), ApprovalId.answered(strs(it.getJSONArray("told")), strs(it.getJSONArray("waiting")))) }
         each("words") { assertEquals(it.toString(), it.getBoolean("level") to it.getBoolean("budget"), it.getString("text").let { t -> ApprovalId.aboutLevel(t) to ApprovalId.aboutBudget(t) }) }
+    }
+
+    @Test fun oneRequestIsNeverFoundInsideAnother() {
+        assertFalse(ApprovalId.saysWhole("Shall I pay 500 dollars?", "Pay 50")); assertTrue(ApprovalId.saysWhole("Next:\n- Pay 50?", "Pay 50"))
+        assertTrue(ApprovalId.closing("Pay 500 dollars", listOf(ApprovalId.Item("x", "chat1", "Pay 50", "")), null).second.isEmpty())
+    }
+
+    /** R16-R13: what a message can answer is settled when it's said, or by the one request a button showed. */
+    @Test fun aLateOrTappedYesAnswersOnlyWhatItWasGivenFor() {
+        assertEquals(listOf("shown"), Situation.heard("Yes, allow it.", can = listOf("shown")))
+        assertEquals("said while Atlas worked, sent once it had finished", emptyList<String>(), Situation.heard("yes", spoken = true, can = emptyList()))
+        val c = src("Conversation.kt"); assertTrue(c.contains("live.add(Said(t, can))")); assertTrue(c.contains("Situation.heard(text.trim(), spoken, can)")); assertTrue(c.contains("can = late.map { it.can }.reduce"))
+        assertTrue(src("AvatarService.kt").contains("spoken = talking, can = listOfNotNull(panelShows))")); assertTrue(src("Hear.kt").contains("Situation.listening()"))
     }
 
     private fun ask(req: String, what: String, args: JSONObject? = null, tool: String? = null) = Approval(what, tool, args, null, req = req, detail = ApprovalId.detailOf(tool, args, what))
@@ -69,6 +82,8 @@ class ApprovalIdTest {
         // saved by 0.12.2, without a number: it gets one, so it can still be answered (R16-R11)
         val old = j.json().apply { getJSONObject("approval").apply { remove("req"); remove("detail"); remove("ok") } }
         val o = BotJob.from(JSONObject(old.toString())).approval!!; assertTrue(o.req.isNotEmpty()); assertNull(o.ok)
+        assertEquals("the same each time it's read", o.req, BotJob.from(JSONObject(old.toString())).approval!!.req)
+        assertTrue("and its detail is worked out when the jobs are loaded", src("Bots.kt").contains("it.detail.isEmpty() }?.let { it.detail = detailFor(it) }"))
     }
 
     private fun src(f: String) = File("src/main/java/com/anjy/atlas/$f").readText()

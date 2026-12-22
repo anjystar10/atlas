@@ -235,7 +235,9 @@ object Conversation {
     fun latestUserImages(): List<java.io.File> = messages.lastOrNull { it.fromUser && it.media.any { m -> m.image } }?.media?.filter { it.image && it.file.exists() }?.map { it.file } ?: emptyList()
 
     /** What the user said (by voice) while Atlas was working: read at its next step, newest last. */
-    private val live = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    private val live = java.util.concurrent.ConcurrentLinkedQueue<Said>()
+    /** [can]: the requests it could answer when it was said (Situation.heard). */
+    private class Said(val text: String, val can: List<String>)
 
     /**
      * Something said while Atlas is working. It doesn't stop the work: it shows in the chat and Atlas reads it at its
@@ -247,19 +249,21 @@ object Conversation {
         if (t.isEmpty()) return
         if (!busy) { send(ctx, t, spoken = true, onSpoken = onSpoken); return }
         // what the user says while Atlas is still working is theirs too: a spoken "yes, go ahead" can approve (Situation.consent)
-        Situation.heard(t)
+        val can = Situation.heard(t, spoken = true)
         messages.add(Msg(true, t, "You", System.currentTimeMillis()))
-        live.add(t)
+        live.add(Said(t, can))
         changed()
     }
 
     /** Send [text] as the user. [spoken]: it came by voice, so the answer is read out too. */
-    fun send(ctx: Context, text: String, spoken: Boolean = false, onSpoken: (() -> Unit)? = null, media: List<Attach.Item> = emptyList()) {
+    fun send(ctx: Context, text: String, spoken: Boolean = false, onSpoken: (() -> Unit)? = null, media: List<Attach.Item> = emptyList(),
+             /** The only requests this message can answer (a button that showed one; something said earlier). null: what Atlas last asked. */
+             can: List<String>? = null) {
         val app = ctx.applicationContext
         load(app)
         val q = text.trim().ifEmpty { when { media.isEmpty() -> ""; media.any { it.video } -> "What's in this video?"; media.any { it.isFile } -> "Have a look at this."; else -> "What's in this picture?" } }
         if (q.isEmpty()) return
-        Situation.heard(text.trim())   // only what the user actually typed or said can approve things (Situation.consent)
+        Situation.heard(text.trim(), spoken, can)   // only what the user actually typed or said can approve things (Situation.consent)
         ScreenGate.stops.cleared("chat")   // a new request: a Stop on the screen was for the last one
         if (busy) stop()
         live.clear()
@@ -292,8 +296,9 @@ object Conversation {
             // said while it worked but too late to be read (it had already finished): that's the next request
             val late = generateSequence { live.poll() }.toList()
             if (late.isNotEmpty() && mine == gen) {
-                messages.removeAll { m -> m.fromUser && late.any { it == m.text } && m.at > reply.at }
-                val next = { send(app, late.joinToString(". "), spoken = true, onSpoken = onSpoken) }
+                messages.removeAll { m -> m.fromUser && late.any { it.text == m.text } && m.at > reply.at }
+                val next = { send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = onSpoken,
+                    can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }) }
                 if (spoken || Store.read(app) { it.settings.speakReplies }) speak(app, reply.text) { next() } else next()
                 return@launch
             }
@@ -430,7 +435,7 @@ ${Tools.logContext(ctx)}
             steps++
             // what's going on right now (bots, approvals, the laptop…), fresh each step so a finished action shows
             val brief = withContext(Dispatchers.IO) { try { Situation.brief(ctx, markSeen = steps == 1) } catch (e: Exception) { "" } }
-            generateSequence { live.poll() }.forEach { heard.add(it) }
+            generateSequence { live.poll() }.forEach { heard.add(it.text) }
             val system = withContext(Dispatchers.IO) { systemPrompt(ctx, spoken, brief) } + saidMeanwhile(heard, newFrom)
             newFrom = heard.size
             val turn = try { callWithKeys(ctx, p, session) { session.call(system) } } catch (sw: KeyRouter.SwitchService) {
@@ -466,7 +471,7 @@ ${Tools.logContext(ctx)}
             session.results(results)
         }
         val text = final ?: "I stopped after $MAX_STEPS steps without finishing. Tell me how you'd like me to continue."
-        reply.text = Situation.finishReply(ctx, Plain.reply(text).ifBlank { "Done." })   // what the next "yes" can be about, said in full
+        reply.text = Situation.finishReply(ctx, Plain.reply(text).ifBlank { "Done." }, text)   // what the next "yes" can be about, said in full
         // keep the exchange for next time as plain words, with a note of what was done
         history.add(true to (if (media.isEmpty()) q else "$q\n(sent: ${media.joinToString(", ") { if (it.isFile) it.name else if (it.video) "a video" else "a picture" }})") +
             (if (heard.isEmpty()) "" else "\n(while you worked I also said: ${heard.joinToString(" / ")})"))

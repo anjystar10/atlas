@@ -48,11 +48,15 @@ There are no home-screen widgets, and none of the PC's notifications has an Appr
 
 ## 3. A plain yes in the chat, typed or spoken (R16-R10)
 
-It counts only for a request that was in the brief Atlas's last reply was written from, that the reply put to the user
-word for word, and that still waits unchanged, and only if exactly one such request is left. Otherwise nothing is
-approved. Atlas then asks about that one alone, and the app itself adds "**Waiting for your OK:** …" with the exact words
-if the AI leaves them out, so the next yes works. The same check covers a yes to more budget.
+It counts only if Atlas's last reply put **exactly one** request to the user, and that one still waits unchanged.
+Otherwise nothing is approved, and Atlas asks again about that one alone. The same check covers a yes to more budget.
 
+- **What counts as put:** the AI ends its reply with the request's own id, or gives its whole sentence on a line or in
+  quotes. Words inside a longer sentence never count: "Pay 50" isn't found in "Pay 500 dollars". The app takes the id
+  out and shows "**Waiting for your OK:** …" with the exact words and the detail.
+- **When it was said counts, not when it arrives.** A spoken yes answers what had been asked when the microphone opened. On the
+  phone, something said while Atlas is still working can only answer what had been asked by then, even if it's read later.
+- **Allow in the phone's mini panel**, for something asked in the chat, answers only the request the panel showed.
 - "Approve all" in the chat needs the user to say so ("all", "both"), and covers only what the last reply put to them.
 - A yes to something else can't raise the autonomy level or a budget: the user's own message has to be about that.
 
@@ -78,7 +82,10 @@ real request objects, but `Bots.approve` itself is checked by reading the source
 | R16-R8 (high) | Fixed on both devices, §1 and §2 |
 | R16-R9 (low): pop-up dialogs without the touch filter | Fixed: all go through `OwnScreen.show`; a test holds it |
 | R16-R10 (medium) | Fixed on both, §3 |
-| R16-R11 (low): a request already waiting at the update | Fixed: it gets a number when it's loaded, and can be allowed on the device doing the job |
+| R16-R12 (medium): one request found inside another | Fixed on both: matched by id or whole text, and only one may have been put |
+| R16-R13 (medium): a late or tapped yes on the phone | Fixed, §3 |
+| R16-R14: `journalRoundTrips` red | Fixed: a request has its number from the start; one saved without a number gets the same one at every read. Passes in CI (below) |
+| R16-R11 (low): a request already waiting at the update | Fixed on both: when it's loaded it gets a number and its detail, and can be allowed on the device doing the job |
 
 ## 6. Checks on his devices, with 0.12.3 on both
 
