@@ -37,6 +37,10 @@ class RustTradeShadowTest {
     /** Replies that replace the stand-in's usual one, by op, used once each: status to body. */
     private val next = mutableMapOf<String, ArrayDeque<Pair<Int, String>>>()
     private val nq = "CON.F.US.ENQ.Z26"
+    private val disk = SealedStoresTest.MemDisk()
+    private lateinit var lock: SealedStoresTest.Flaky
+    /** The keys file as a fresh process opens it: nothing read yet. */
+    private fun freshBook() = NamedBook(SealedFile(disk, "trading-keys.enc", lock, { main, parked -> StoreMerge.byName(main, parked) { true } }, {}))
 
     private fun field(name: String) = Trading::class.java.getDeclaredField(name).apply { isAccessible = true }
 
@@ -56,7 +60,14 @@ class RustTradeShadowTest {
             .also { if (mode == "live") it.put("limits", JSONObject().put("allowDerivatives", true).put("maxDailyLossUsd", 500).put("maxOrdersPerDay", 10).put("maxOpenPositions", 5)) }
         field("data").set(null, JSONObject().put("accounts", JSONArray(listOf(acc("b", "Demo Coins", "bybit", "paper"), acc("bl", "Real Coins", "bybit", "live"),
             acc("p", "Practice Firm", "projectx", "paper"), acc("pl", "Funded Firm", "projectx", "live"), acc("gone", "No Keys", "bybit", "paper")))))
-        field("secretsCache").set(null, JSONObject())
+        // the real keys file and its real cipher, over a stand-in Keystore and disk: "gone" has none in it
+        val ks = SealedStoresTest.Keystore2(); var n = 0
+        lock = SealedStoresTest.Flaky(StoreKeys.box(ks, StoreKeys.TRADING) { StoreKeys.newAlias(StoreKeys.TRADING.prefix, 1_765_000_000_000L + ++n, byteArrayOf(0, 0, 0, n.toByte())) })
+        freshBook().also { k ->
+            for (id in listOf("b", "bl")) k.put(id, JSONObject().put("key", byKey).put("secret", bySecret))
+            for (id in listOf("p", "pl")) k.put(id, JSONObject().put("userName", "jane").put("apiKey", pxKey))
+        }
+        field("book").set(null, freshBook())
         @Suppress("UNCHECKED_CAST") val brokers = field("brokers").get(null) as MutableMap<String, Trading.Broker>
         brokers.clear()
         for (id in listOf("b", "bl")) brokers["$id:1"] = Trading.Bybit(byKey, bySecret, base)
@@ -66,7 +77,7 @@ class RustTradeShadowTest {
     }
     @After fun stop() {
         RustTrade.tap = null; srv.close()
-        field("data").set(null, null); field("secretsCache").set(null, null); (field("brokers").get(null) as MutableMap<*, *>).clear()
+        field("data").set(null, null); field("book").set(null, null); (field("brokers").get(null) as MutableMap<*, *>).clear()
         dir.deleteRecursively()
     }
 
@@ -240,5 +251,32 @@ class RustTradeShadowTest {
                 val o = fresh(); o.getJSONObject("kotlin").getJSONObject("res").put(key, res.getString(key) + "!"); reported("altered words", "res.", o); words++ }
         }
         assertTrue("$bodies $dropped $expired $verdicts $words", bodies >= 15 && expired == 1 && dropped == bodies - expired && verdicts >= 15 && words >= 30)
+    }
+
+    @Test fun keysThatCantBeUnlockedAreARefusalOfTheirOwn() {
+        // a new process whose Keystore won't open the file: no broker made yet, nothing read
+        (field("brokers").get(null) as MutableMap<*, *>).clear()
+        lock.openFails = true; field("book").set(null, freshBook())
+        val words = "couldn't unlock the keys for"
+        for ((tool, args) in listOf("trade_order" to """{"account":"b","symbol":"BTCUSDT","side":"buy","qty":"0.001"}""", "trade_order" to """{"account":"pl","symbol":"NQ","side":"buy","qty":1,"stop_loss":20990}""",
+            "trade_close" to """{"account":"p","symbol":"NQ"}""", "trade_cancel" to """{"account":"bl","all":true}""", "trade_stop_all" to "{}")) said(run(tool, args), words)
+        assertTrue("nothing may reach an exchange: $seen", synchronized(next) { seen.isEmpty() })
+        val made = synchronized(records) { records.toList() }
+        for (r in made) {
+            val j = judge(r)
+            assertTrue("$j", j.optBoolean("compared") && j.optBoolean("matched") && !j.has("rejected") && j.optString("refusal") == "keys_locked")
+            for (f in fakes) assertFalse(r.contains(f))
+            // told as missing instead, it is a difference
+            val o = JSONObject(r); o.getJSONArray("legs").getJSONObject(0).put("locked", false)
+            assertFalse("missing told apart from locked", judge(o.toString()).optBoolean("matched"))
+        }
+        // counted on its own: neither agreement nor a difference
+        val f = File(dir, "bot/Trading/trading-shadow.json"); val until = System.currentTimeMillis() + 15_000
+        fun counts() = try { JSONObject(f.readText()) } catch (_: Exception) { JSONObject() }
+        while (counts().optInt("keysLocked") < made.size && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertEquals(made.size, counts().optInt("keysLocked")); assertEquals(0, counts().optInt("mismatched")); assertEquals(0, counts().optInt("matched"))
+        // and once the file opens, the same keys are there again
+        lock.openFails = false
+        assertEquals(byKey, freshBook().get("b")?.optString("key"))
     }
 }

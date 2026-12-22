@@ -78,11 +78,11 @@ object RustTrade {
 
     /** The run uses an account's broker connection: later requests belong to it. [cache] (what it had cached) is only asked for, inside
      *  the guard, when a run is being recorded and this account is new to it: it copies the whole cache. */
-    fun leg(account: JSONObject, keys: Boolean, secrets: () -> List<String> = { emptyList() }, cache: () -> JSONObject) = quietly {
+    fun leg(account: JSONObject, keys: Boolean, locked: () -> Boolean = { false }, secrets: () -> List<String> = { emptyList() }, cache: () -> JSONObject) = quietly {
         val s = current.get() ?: return@quietly
         val id = account.optString("id")
         for (i in 0 until s.legs.length()) { val l = s.legs.getJSONObject(i); if (l.optString("account") == id) { s.leg = l; return@quietly } }
-        val l = JSONObject().put("account", id).put("keys", keys).put("cache", JSONObject(cache().toString())).put("exchanges", JSONArray())
+        val l = JSONObject().put("account", id).put("keys", keys).put("locked", locked()).put("cache", JSONObject(cache().toString())).put("exchanges", JSONArray())
         s.legs.put(l); s.leg = l; s.secrets.add(secrets)
     }
 
@@ -170,8 +170,10 @@ object RustTrade {
             report == null -> inc("unavailable")
             report.has("rejected") -> inc("rejected")
             !report.optBoolean("compared") -> {}
-            report.optBoolean("matched") -> inc("matched")
-            else -> inc("mismatched")
+            !report.optBoolean("matched") -> inc("mismatched")
+            // saved keys couldn't be unlocked, so nothing was decided: neither agreement nor a difference
+            report.optString("refusal") == "keys_locked" -> inc("keysLocked")
+            else -> inc("matched")
         }
         c.put("recorderFailures", recorderFailures.get())
         f.writeText(c.toString())
@@ -185,6 +187,6 @@ object RustTrade {
     /** One line for Health: how the shadow has gone since it started. */
     fun status(ctx: Context): String = try {
         val c = JSONObject(File(File(File(ctx.filesDir, "bot"), "Trading"), "trading-shadow.json").readText())
-        "Trading shadow: ${c.optInt("matched")} matched, ${c.optInt("mismatched")} differed, ${c.optInt("rejected")} refused, ${c.optInt("unavailable")} without the core"
+        "Trading shadow: ${c.optInt("matched")} matched, ${c.optInt("mismatched")} differed, ${c.optInt("rejected")} refused, ${c.optInt("unavailable")} without the core, ${c.optInt("keysLocked")} with the keys locked"
     } catch (_: Exception) { "Trading shadow: nothing compared yet" }
 }

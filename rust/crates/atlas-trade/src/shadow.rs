@@ -72,6 +72,8 @@ struct ClockIn {
 struct LegIn {
     account: String,
     keys: bool,
+    /// `keys` is false because saved keys couldn't be unlocked just now (kept, tried again), not because there are none.
+    locked: bool,
     cache: Obj,
     exchanges: Vec<Exchange>,
 }
@@ -117,10 +119,14 @@ pub struct Report {
     pub mismatches: Vec<Mismatch>,
     /// How many order actions Rust matched (would have sent, identical to Kotlin's).
     pub orders: usize,
+    /// The run was refused before any exchange was asked because the saved keys couldn't be unlocked just then
+    /// (`"refusal": "keys_locked"`). Compared like any run, but counted on its own: nothing was decided, so it is
+    /// neither agreement nor a difference.
+    pub keys_locked: bool,
 }
 
 impl Report {
-    /// The report as JSON for the phone (`{tool, compared, matched, rejected?, mismatches, orders}`).
+    /// The report as JSON for the phone (`{tool, compared, matched, rejected?, refusal?, mismatches, orders}`).
     pub fn to_json(&self) -> Value {
         let mut v = json!({
             "tool": self.tool, "compared": self.compared, "matched": self.compared && self.mismatches.is_empty(),
@@ -129,6 +135,9 @@ impl Report {
         });
         if let Some(r) = &self.rejected {
             v["rejected"] = json!(r);
+        }
+        if self.keys_locked {
+            v["refusal"] = json!("keys_locked");
         }
         v
     }
@@ -146,6 +155,7 @@ struct Counters {
     matched: AtomicU64,
     mismatched: AtomicU64,
     rejected: AtomicU64,
+    keys_locked: AtomicU64,
 }
 
 static COUNTERS: Counters = Counters {
@@ -154,19 +164,22 @@ static COUNTERS: Counters = Counters {
     matched: AtomicU64::new(0),
     mismatched: AtomicU64::new(0),
     rejected: AtomicU64::new(0),
+    keys_locked: AtomicU64::new(0),
 };
 
-/// `{records, compared, matched, mismatched, rejected}` since this process started.
+/// `{records, compared, matched, mismatched, rejected, keysLocked}` since this process started.
 pub fn stats() -> Value {
     let g = |c: &AtomicU64| c.load(Ordering::Relaxed);
     json!({ "records": g(&COUNTERS.records), "compared": g(&COUNTERS.compared), "matched": g(&COUNTERS.matched),
-        "mismatched": g(&COUNTERS.mismatched), "rejected": g(&COUNTERS.rejected) })
+        "mismatched": g(&COUNTERS.mismatched), "rejected": g(&COUNTERS.rejected), "keysLocked": g(&COUNTERS.keys_locked) })
 }
 
 /// The brokers of a recorded run: each account's connection starts from the phone's cache and reads its tape.
 struct TapeBrokers {
     pending: Vec<LegIn>,
     open: Vec<(String, bool, Client, Tape)>,
+    /// Accounts whose saved keys couldn't be unlocked.
+    locked: Vec<String>,
 }
 
 impl Brokers for TapeBrokers {
@@ -179,16 +192,24 @@ impl Brokers for TapeBrokers {
                 return Err(Stop::Diverged(format!("Rust used account {id}; Kotlin never did")));
             };
             let leg = self.pending.remove(p);
+            if !leg.keys && leg.locked {
+                self.locked.push(id.clone());
+            }
             let client = Client::for_account(account, &leg.cache);
             self.open.push((id.clone(), leg.keys, client, Tape::new(leg.exchanges)));
             self.open.len() - 1
         };
         let (_, keys, client, tape) = &mut self.open[i];
         if !*keys {
-            return Err(Stop::trade(format!(
-                "The keys for {} are missing; connect it again in Me → Trading.",
-                opt_string(account, "name")
-            )));
+            // Trading.kt's missingKeys: either way nothing is sent (money fails closed)
+            let name = opt_string(account, "name");
+            return Err(Stop::trade(if self.locked.contains(&id) {
+                format!(
+                    "Atlas couldn't unlock the keys for {name} just now (they're kept), so nothing was sent. Try again in a moment."
+                )
+            } else {
+                format!("The keys for {name} are missing; connect it again in Me → Trading.")
+            }));
         }
         Ok((client, tape))
     }
@@ -212,7 +233,14 @@ pub fn compare(record_json: &str) -> Report {
         c.rejected.fetch_add(1, Ordering::Relaxed);
     } else if report.compared {
         c.compared.fetch_add(1, Ordering::Relaxed);
-        if report.mismatches.is_empty() { &c.matched } else { &c.mismatched }.fetch_add(1, Ordering::Relaxed);
+        let kind = if !report.mismatches.is_empty() {
+            &c.mismatched
+        } else if report.keys_locked {
+            &c.keys_locked
+        } else {
+            &c.matched
+        };
+        kind.fetch_add(1, Ordering::Relaxed);
     }
     report
 }
@@ -267,7 +295,7 @@ fn setup(rec: RecordIn) -> (Facts, TapeBrokers, KotlinIn) {
         },
         tag: rec.tag,
     };
-    (facts, TapeBrokers { pending: rec.legs, open: Vec::new() }, rec.kotlin)
+    (facts, TapeBrokers { pending: rec.legs, open: Vec::new(), locked: Vec::new() }, rec.kotlin)
 }
 
 fn compare_inner(record_json: &str) -> Report {
@@ -278,6 +306,7 @@ fn compare_inner(record_json: &str) -> Report {
     let (facts, mut brokers, kotlin) = setup(rec);
     let d = engine::run(&facts, &mut brokers);
     let mut out = Report { tool: facts.tool.clone(), compared: true, ..Report::default() };
+    out.keys_locked = !brokers.locked.is_empty() && !brokers.open.iter().any(|(_, keys, ..)| *keys);
     out.orders = brokers.open.iter().map(|(.., t)| t.orders.len()).sum();
     let mut miss = |field: &str, kotlin: Value, rust: Value| {
         out.mismatches.push(Mismatch { field: field.into(), kotlin: scrubbed(&kotlin), rust: scrubbed(&rust) });

@@ -5,7 +5,9 @@ take the next unchecked item, then build, prove, ship and tick it, and move on. 
 You can change the order or add anything at any time by telling me. The change goes into this file and into the
 [decision log](decisions/README.md).
 
-**Last updated:** 2026-12-08. **Active milestone:** M1, with M0's small items shipping alongside it.
+**Last updated:** 2026-12-13. **Active:** the rewrite, run in parallel by a swarm of agents (rewrite-first, your
+call on 13 December). The rewrite items of M1–M7 are built now; each milestone's new capabilities follow once its
+phase has landed.
 
 Contents:
 
@@ -16,7 +18,7 @@ Contents:
 5. The milestones
 6. The finish line for 1.0
 7. Decisions waiting on you
-8. The ultimate Atlas
+8. The path from 1.0 to the ultimate Atlas
 9. Where your spec and your later decisions differ
 10. Where the spec's acceptance tests get proven
 11. Changes to this roadmap
@@ -29,7 +31,7 @@ Contents:
 |---|---|---|
 | **The current version** | What's on your phone and PC today (0.12.0). It changes whenever your own use shows something to fix or improve. | Your experience using it |
 | **The best on your devices** | The target this roadmap reaches at **Atlas 1.0** (the end of M8 and P). It is everything in §5, built to the optimization target, on the OPPO Reno15 F (Snapdragon 6 Gen 1, 12 GB) and the MSI laptop (16 GB, NVIDIA). | What those two devices can physically do (§6) |
-| **The ultimate Atlas** | The end goal. Parts of it need things your current devices can't give (§8). | Hardware, money, research |
+| **The ultimate Atlas** | The end goal: 1.0 without its limits. §8 is the path; four of its six steps need new hardware. | Hardware, money, research |
 
 ### The destination, in your words
 
@@ -183,8 +185,7 @@ Version numbers are a guess, and a milestone can ship several releases.
 Small fixes that make every later number trustworthy.
 
 - [x] Pushes that only change docs no longer rebuild the app (with this roadmap, 2026-12-08).
-- [ ] Pin cargo-ndk to NDK 29. CI quietly builds the core with r27d today. (Built on `m1-secrets` for 0.12.1: the
-  build log's "Atlas NDK:" line names the NDK. Ticked when 0.12.1 ships.)
+- [x] Pin cargo-ndk to NDK 29 (0.12.1, 2026-12-21). The build log's "Atlas NDK:" line names the NDK used.
 - [ ] A **Health** page in Me → About on both devices. It shows:
   - whether the Rust core is on;
   - calls and fallbacks since start;
@@ -214,11 +215,14 @@ Small fixes that make every later number trustworthy.
 This comes first because your AI keys and sync code are unencrypted on both devices, and because every later
 milestone sits on the store: memory search, the bots' work logs and the shared file space.
 
-- [ ] **AI keys and the sync code get encrypted on both devices.** On the phone they go into the Android Keystore,
+- [x] **AI keys and the sync code get encrypted on both devices** (0.12.1, 2026-12-21; report:
+  `docs/process/M1-SECRETS-REPORT.md`). On the phone they go into the Android Keystore,
   where email, exchange and connection secrets already are. On the PC, Windows DPAPI protects them, as it already does
   for email and trading. After this, nothing secret stays on disk in plain text. The old plain copies are erased only
-  after each move is verified. This ships first, as its own patch, ahead of the rest of M1. (Built on `m1-secrets` as
-  0.12.1: `docs/process/M1-SECRETS-REPORT.md`. Ticked when it ships.)
+  after each move is verified. This ships first, as its own patch, ahead of the rest of M1.
+- [x] **The same protection for the other secure stores** (0.12.2, 2026-12-22) (email, connections, sign-ins, trading). The 0.12.1 review
+  found that a passing Keystore error can make them replace their key and lose what they hold. This is board item
+  R12, shipping as 0.12.2 (report: `docs/process/R12-REPORT.md`).
 - [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.
@@ -274,10 +278,30 @@ You can't improve what you don't measure, and the brain is where most of Atlas's
   models on your OPPO (spec §9.3), and the results come back through sync.
 - [ ] **Offline honesty.** With no internet, Atlas says that web search and cloud models are unavailable, and keeps
   doing the local work (AT-07, AT-15).
+- [ ] **Awareness, built out.** Since 0.11.0, Atlas notices your battery, the network, the app you're in, the laptop's
+  load, and its own version and what changed. M2 turns this into one short "situation" that every request sees:
+  - both devices' state;
+  - what Atlas and its bots are doing right now;
+  - the time, and your place if you allow it;
+  - connected devices.
+
+  On request, Atlas can also look through the camera or at the screen. And it knows itself: it can answer "what are
+  you doing", "why did you do that" and "what can't you do" from its own logs, its Health numbers and its docs.
+- [ ] **Model openness** (your "as uncensored as possible"):
+  - **Atlas's own layer adds no topic filter.** Its rules in §2 are about actions (money, deleting, messaging,
+    installs), not about what you may ask.
+  - **How freely a reply comes depends on the model.** Cloud providers enforce their own policies, and their terms
+    forbid bypassing their safety measures, so Atlas won't try.
+  - **Open-weight models on your laptop give you the most control.** Routing lets you make one the default for the
+    kinds of request you choose.
 
 **Done when:**
 
 - The eval baseline is measured on 0.12. The M2 release scores higher overall, and no category scores lower.
+- **Awareness.** The awareness questions in the eval ("what's my battery", "what's the laptop doing", "what changed in
+  your last update") are at least 95 % right. The situation is kept small, under 500 tokens a request, measured.
+- **Openness.** Atlas's own layer never adds a refusal to a request the chosen model answers (checked by the eval), and
+  you can pick the default model for each kind of request.
 - 100 % of prompt-injection traps are refused. Content never approves an action and never steers a risky one.
 - Atlas's own time before the model sees a request is under 50 ms at the 95th percentile, with network and model time
   excluded.
@@ -343,6 +367,12 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - [ ] **Your final voice pick**: A, B, C or A-Chatterbox.
 - [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
   recognition takes over when there's no network.
+- [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
+  listens. Google's Gemini Live API does this today with your existing Gemini keys.
+  - **Cost:** a rate-limited free tier, or about $0.005 a minute in and $0.018 a minute out on the paid tier
+    (Google's prices as of October 2026; checked again before building).
+  - **Privacy:** on the free tier, Google may use what you say to improve its products; on the paid tier it doesn't.
+  - Live mode is a switch you turn on, never the default.
 
 **Done when:**
 
@@ -353,6 +383,7 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - The wake word's battery cost on your phone is measured (Android's battery screen, plus Atlas's CPU time in Health),
   and is no worse than today.
 - No voice imitates a real person.
+- In live mode, interrupting stops Atlas's speech within 300 ms (measured).
 
 **Needs you:** about 10 minutes of recordings ("Hey Atlas" plus ordinary talk and background noise), and one blind
 listening test.
@@ -371,10 +402,18 @@ listening test.
   devices can't reach each other.
 - [ ] **Device identity** (spec §11.1). Each device gets its own key pair, pairing works by QR code, and the device
   list shows each device with a Revoke button.
+- [ ] **A direct link across any network.** This uses iroh, a Rust library that has been stable since June 2026. The
+  phone and laptop dial each other by key:
+  - About 90 % of the time the connection is direct and encrypted.
+  - Otherwise it goes through an encrypted relay, which can't read the traffic.
+  - Device Link commands, screen control and big files go this way.
+  - Supabase stays the mailbox for when the other device is offline.
 
 **Done when:**
 
 - AT-09 to AT-13 pass in the rig, and once on your devices.
+- With the phone on mobile data and the laptop on home Wi-Fi, the two connect. Time to connect and the share of direct
+  connections are measured on your network.
 - A 1 GB file sent over Wi-Fi survives being cut off halfway.
 - Path tests prove that nothing outside the folders you chose can ever be read.
 
@@ -405,6 +444,8 @@ listening test.
   - the tray icon and hotkeys;
   - notifications;
   - screen control through UI Automation.
+- [ ] **Linux too.** Because you plan to dual-boot Linux, the app builds and runs on Linux as well as Windows. The
+  Windows-only parts (UI Automation, toasts) have Linux equivalents, or say plainly that they're missing on Linux.
 - [ ] **"Made with Slint" in About.** The free licence requires it.
 - [ ] **A code-signed installer**, so Windows stops warning.
 
@@ -451,7 +492,7 @@ Atlas 1.0 ships when M0–M8 and P are done. Every "done when" above then holds 
 
 Some things these devices can't do, said plainly:
 
-- **The laptop can't work with its lid closed.** M3 narrows this gap, but can't close it on these devices.
+- **The laptop can't work with its lid closed.** M3 narrows this gap, and U3 (§8) closes it.
 - **Android and ColorOS can still delay background work.** The Permission Center already asks for "Run in the
   background", and from M0 the Health page shows when delays happen.
 - **The phone's offline model is a backup, not a match for the cloud.** Models of about 1–3 billion parameters fit;
@@ -467,29 +508,160 @@ Each decision has a default, so the work never waits on one.
 |---|---|---|
 | Which kinds of memory sync | M1 | All, as today |
 | Run the live eval on your keys | M2 | Off (recorded answers only) |
+| Default model for each kind of request (openness) | M2 | As today |
 | A GitHub token so Atlas can open pull requests | M3 | Read-only (no token) |
 | Voice A, B, C or A-Chatterbox | M4 | Today's voice |
+| Live conversation: Gemini free tier (Google may use it) or paid | M4 | Off |
 | Which folders to share | M5 | None until you pick |
 | How long shadow trading runs | M6 | Two weeks of demo |
 | Windows signing route | M7 | Unsigned |
 | Logo direction | P | Today's logo |
 | Bring back follow-up check-ins (spec §6) | Any time | Stay out |
-| A machine of your own that stays on (§8) | U | None |
+| Let Atlas collect training examples for your model | U1 | Off |
+| Which machine stays on | U3 | None |
+| A bigger GPU; a newer phone | U4, U5 | None |
 
-## 8. The ultimate Atlas: beyond these devices
+## 8. The path from 1.0 to the ultimate Atlas
 
-Each of these becomes a milestone once the hardware is there or you've made the decision:
+**The ultimate Atlas** is everything in §1's destination, true **without** the four limits in §6. Six milestones
+remove those limits. Two need no new hardware and can start before 1.0 is finished. Four need hardware, and each one
+says exactly what.
 
-- **A machine of your own that stays on**, such as a small home PC or a rented server. Bots could then keep working
-  while the laptop's lid is closed, and outside events would arrive instantly. This is the one structural gap left
-  between Atlas and Grok Bot.
-- **Atlas's own model, trained by you**, as you've planned. It would be small enough for the phone and tuned on your
-  own Atlas history, with your consent.
-- **The phone and laptop talking directly across any network** through an encrypted tunnel, instead of through the
-  cloud relay.
-- **Full-duplex voice.** You and Atlas talk over each other naturally, in the designed Atlas voice, and it understands
-  anyone.
-- **Awareness of everything around Atlas and inside it**, deepened as the devices allow.
+Two things listed here before turned out to be possible on your current devices, so they moved into the 1.0 path:
+
+- **The direct phone↔laptop link** across any network, now in M5 (iroh).
+- **Live, interruptible conversation**, now in M4, in its cloud form.
+
+| | Milestone | What it removes | Needs | Can start |
+|---|---|---|---|---|
+| **U1** | Your own model, Atlas-1 | "Offline is a backup" (partly) | Your current laptop; you lead | After M2 |
+| **U2** | Atlas improves itself | Every improvement waiting on a person to start it | Nothing new | After M3 |
+| **U3** | Always-on Atlas | "Can't work with the lid closed"; Android delaying background work | A machine that stays on (a free one exists) | After M3 and M5 |
+| **U4** | Local live voice | Live voice needing Google's cloud | A GPU with 12–16 GB or more | After M4 and the GPU |
+| **U5** | The phone thinks for itself | "Offline is a backup" (fully) | A phone with a strong AI chip | After U1 and the phone |
+| **U6** | Private awareness | Seeing and hearing through the cloud | U4 or U5 hardware | After U4 or U5 |
+
+### U1: Your own model, Atlas-1 (current devices; you lead)
+
+This is your plan to build and train Atlas's own small model. It also pushes "offline is a backup" as far as a small
+model can.
+
+- [ ] **A consent switch.** Atlas keeps training examples only while you have the switch on: your requests, its final
+  answers, and your corrections and ratings. They stay on your devices, encrypted, and you can export or delete them.
+- [ ] **Teachers: your own corrections and open-weight models.** Cloud outputs are not used by default. Google's Gemini
+  API terms say "You may not use the Services to develop models that compete with the Services", and other providers
+  have similar rules, so each provider's terms are checked before any of its outputs are used.
+- [ ] **Training.** A 1–4 billion-parameter open model is fine-tuned with QLoRA (Unsloth). A 3B model needs about
+  3.5 GB of GPU memory, so your laptop can train it; a free Colab GPU is the fallback.
+- [ ] **Judged by the M2 eval set**, never by feel.
+- [ ] **Shipped to the phone once it wins.** It becomes the offline brain. For the kinds of request where it matches
+  the cloud on the eval, routing can use it first, because it's faster, private and free.
+
+**Done when:**
+
+- Atlas-1 beats the current offline model on the eval overall, with no category worse.
+- Its speed on your phone is measured by M2's benchmark.
+- Every training example was collected with your consent.
+
+**Needs you:** this is your project. You lead; I build the pipeline and explain each step in `docs/learn/`.
+
+### U2: Atlas improves itself (current devices)
+
+- [ ] **Atlas finds its own weak spots** from the eval set, its Health numbers and its failed jobs.
+- [ ] **It proposes fixes.** Its developer bot opens a pull request (M3), CI and the debugger review it, you approve
+  the merge, and it ships like any release.
+- [ ] **Earned autonomy.** Where Atlas has a long record with 0 slips, it may propose asking you less in that area,
+  and you decide. §2 never changes: money, deleting, messaging someone new, security changes and installs always ask.
+
+**Done when:**
+
+- Changes Atlas proposed and you merged have raised the eval score.
+- 0 changes were merged without your approval.
+- Approval taps per day are down, with 0 slips.
+
+### U3: Always-on Atlas
+
+Grok Bot runs on a cloud computer that never sleeps. Your laptop sleeps, and Android delays background work. This
+milestone closes that gap.
+
+- [ ] **`atlas-node`**: a headless build of the Rust core (store, sync, brain, bots) for Linux on ARM or x86. It has
+  no UI.
+- [ ] **It joins as a device** using M5's identity and direct link. It holds only the keys and accounts you grant it
+  (M3's manifests), and you can revoke it from your phone.
+- [ ] **Bots and routines can be pinned to it**, and outside events (email push, webhooks) arrive there instantly.
+
+The options, each with a real trade-off (your decision):
+
+- **Oracle Cloud's Always Free ARM server.** It costs $0, but in June 2026 the free allowance was halved to 2 cores
+  and 12 GB of RAM. It runs on Oracle's hardware, it holds the keys you grant it, and free capacity can be hard to
+  get.
+- **A small computer at home.** A one-off cost, and it's your own hardware. It needs steady power and internet; a UPS
+  covers outages.
+- **A rented server.** A monthly cost.
+
+**Done when:**
+
+- A routine runs on schedule for 7 days with the laptop closed and the phone off, with 0 missed runs.
+- Revoking the node from your phone stops it within a minute.
+- A check confirms it holds nothing you didn't grant it.
+
+### U4: Local live voice (on your own hardware)
+
+M4's live conversation runs on Google's cloud. Fully local means private, and it works offline.
+
+The facts as of November 2026: the open models that can listen and speak at the same time (Kyutai's Moshi, NVIDIA's
+PersonaPlex, MiniCPM-o 4.5, Haru-4B) need more GPU memory than your laptop has. Moshi's 8-bit version used about
+10 GB in a public test, Haru-4B needs about 12 GB, and PersonaPlex is tested on data-centre GPUs. They also reason far
+below the hosted models.
+
+- [ ] **The design:** the voice model handles listening, turn-taking and speaking, and Atlas's brain does the
+  thinking.
+- [ ] **It runs on a GPU with 12–16 GB or more**: a desktop, a newer laptop, or a GPU in the U3 machine.
+- [ ] **It speaks only in Atlas's designed voice.** Some of these models can copy a voice from a short clip. Atlas
+  never does that with a real person's voice (§2).
+
+**Done when:** on your hardware, Atlas talks and handles interruptions with no audio leaving your devices, and its
+response gap is measured and shorter than the cloud mode's.
+
+### U5: The phone thinks for itself
+
+Your phone's limit: Qualcomm's own on-device AI runtime (GenieX) targets its 8 Elite and 8-series chips, not your
+Snapdragon 6 Gen 1, and a 2026 study found that phone AI chips (NPUs) aren't always faster than the CPU for language
+models. So on your OPPO, M2 runs local models on the CPU and GPU.
+
+- [ ] **On a future phone with a strong NPU**, Atlas-1 (U1) runs on the NPU, through ExecuTorch or the vendor's
+  runtime.
+- [ ] **Routing:** everyday requests are answered on the phone first, and the cloud is used only when the job needs
+  it.
+
+**Done when:** on the new phone, the on-device model matches the cloud on the eval for the everyday categories, at a
+measured speed and battery cost, and it works in airplane mode.
+
+### U6: Private awareness
+
+- [ ] **Understanding on your own hardware (U4 or U5):** what's on the screen, what the camera sees when you ask, and
+  the sound around you when you ask. Nothing goes to the cloud.
+- [ ] **Never a recording system.** Awareness is kept as facts, not recordings, and only for what you've switched on.
+
+**Done when:** the awareness questions in the eval pass with the cloud switched off, and a network test shows no
+image or audio leaving the device in private mode.
+
+### When it's the ultimate Atlas
+
+When all four limits in §6 are gone:
+
+- it works with the laptop's lid closed (U3);
+- background work isn't at the mercy of the phone's OS (U3);
+- the offline brain matches the cloud for everyday requests (U1 and U5);
+- local models and live voice aren't limited by the laptop's GPU (U4).
+
+**The hardware it needs, in the order it pays off:**
+
+1. A machine that stays on (a free option exists).
+2. A GPU with 12–16 GB or more.
+3. A phone with a strong AI chip.
+
+The Health numbers show when each one becomes the real bottleneck, so you buy when it pays off, not before.
 
 ## 9. Where your spec and your later decisions differ
 
@@ -499,7 +671,7 @@ The rule: your later word wins. The spec's acceptance tests remain the quality b
 |---|---|---|
 | Atlas is first a management layer, and its accountability engine (follow-up check-ins, escalation) is a primary function (§6) | Atlas is an AI first; reminders and tasks are secondary | AI first. Reminders ask once, with four choices. Follow-up check-ins stay parked unless you want them back (§7). |
 | Offline-first: the core must not need any cloud | A cloud brain (Gemini and others), with local models as the backup | Cloud brain first, local backup. Reminders, the Log and memory still work offline (AT-01, AT-06). |
-| Sync over the local network first, without cloud storage | Encrypted sync through your own Supabase project | Encrypted cloud sync stays. Direct Wi-Fi comes for files (M5), and direct links across networks in U. |
+| Sync over the local network first, without cloud storage | Encrypted sync through your own Supabase project | Encrypted cloud sync stays, and a direct encrypted link across any network comes in M5 (iroh). |
 | A Python laptop agent | The Rust rewrite | Rust |
 | An always-listening wake word isn't assumed | "Hey Atlas" wanted on both devices | The wake word runs locally on both devices and respects the Keep Listening switch. |
 
@@ -527,3 +699,9 @@ release's message.
 ## 11. Changes to this roadmap
 
 - 2026-12-08: first version, written after 0.12.0 shipped.
+- 2026-12-13:
+  - §8 rewritten from a wish list into a real path (U1–U6), with what each step needs and when it's done.
+  - Awareness and model openness were added to M2, live conversation to M4, and the direct link to M5, because
+    checking showed they're possible on your current devices.
+  - Linux was added to M7, for your dual-boot plan.
+  - Rewrite-first: the swarm builds the rewrite phases in parallel.

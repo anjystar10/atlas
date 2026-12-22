@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   // >>> vault
   vault: {
     list: () => ipcRenderer.invoke('vault:list'),
+    notice: () => ipcRenderer.invoke('vault:notice'),
     model: () => ipcRenderer.invoke('vault:model'),
     save: (entry) => ipcRenderer.invoke('vault:save', entry),
     remove: (id) => ipcRenderer.invoke('vault:remove', id),

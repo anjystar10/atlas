@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const brokers = require('./brokers');
+const { createSealedFile, mergeByName, namedBook } = require('./sealedfile');
 const R = require('./traderules');
 const { createTrading } = require('./tradecore');
 
@@ -15,22 +16,28 @@ const FILE = () => path.join(app.getPath('userData'), 'trading.json');
 const SECRETS = () => path.join(app.getPath('userData'), 'trading-keys.bin');
 const LOG_DIR = () => path.join(app.getPath('documents'), 'Atlas Bot', 'Trading');
 
-function readJson(f, fb) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return fb; } }
 function writeAtomic(f, text) { const tmp = f + '.tmp'; fs.writeFileSync(tmp, text); fs.renameSync(tmp, f); }
 
 let data = null;
+/** trading.json was there but couldn't be read: then a removed account's parked keys can't be told apart, so all are kept. */
+let storeUnread = false;
 const store = {
-  get() { if (!data) data = readJson(FILE(), { accounts: [] }); return data; },
+  get() {
+    if (!data) { try { data = JSON.parse(fs.readFileSync(FILE(), 'utf8')); } catch (e) { data = { accounts: [] }; if (!e || e.code !== 'ENOENT') storeUnread = true; } }
+    return data;
+  },
   set(d) { data = d; writeAtomic(FILE(), JSON.stringify(d)); },
 };
-function secrets() {
-  try { if (!fs.existsSync(SECRETS())) return {}; return JSON.parse(safeStorage.decryptString(fs.readFileSync(SECRETS()))); } catch { return {}; }
+// The keys (trading-keys.bin, account id → keys) keep their name and format. Since 0.12.2 a keys file Windows can't
+// decrypt is never written over: it's kept aside and merged back when it opens (sealedfile.js); before, the next account
+// saved replaced it, and every other account's keys were gone. Keys that can't be unlocked mean no order (fails closed).
+let keysBook = null;
+function keys() {
+  if (!keysBook) keysBook = namedBook(createSealedFile({ fs, dir: path.dirname(SECRETS()), name: path.basename(SECRETS()), safeStorage,
+    merge: (main, parked) => mergeByName(main, parked, (id) => storeUnread || (store.get().accounts || []).some((a) => a.id === id)), log: (l) => console.log('[trading] ' + l) }));
+  return keysBook;
 }
-function saveSecrets(all) {
-  if (!safeStorage.isEncryptionAvailable()) throw new Error("This PC can't encrypt the keys safely, so Atlas won't store them.");
-  const f = SECRETS(), tmp = f + '.tmp';
-  fs.writeFileSync(tmp, safeStorage.encryptString(JSON.stringify(all))); fs.renameSync(tmp, f);
-}
+const LOCKED = "Atlas couldn't unlock this account's keys just now (they're kept), so nothing was sent. Try again in a moment.";
 
 const csv = (v) => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const COLS = ['at', 'account', 'mode', 'action', 'symbol', 'side', 'qty', 'type', 'price', 'stopLoss', 'takeProfit', 'result', 'orderId', 'note'];
@@ -49,14 +56,16 @@ function local() {
 }
 function notify(title, body) { try { if (Notification.isSupported()) new Notification({ title, body: String(body || '').slice(0, 240) }).show(); } catch {} }
 
-const core = createTrading({ store, secretFor: (id) => secrets()[id] || null, makeBroker: (a, s) => brokers.make(a, s), audit, local, notify });
+const core = createTrading({ store, secretFor: (id) => { const s = keys().get(id); if (!s && keys().problem()) throw new brokers.BrokerError(LOCKED, 'setup'); return s || null; }, makeBroker: (a, s) => brokers.make(a, s), audit, local, notify });
 
 // ---------------------------------------------------------------- what the app's page may see and do
 
 /** Accounts without secrets, for Me → Trading and the brief. */
 function list() {
   const d = store.get();
-  return { killed: !!d.killed, accounts: (d.accounts || []).map((a) => ({ ...a, limits: R.limitsFor(a), today: (d.days || {})[a.id] || null, plan: (d.plans || {})[a.id] || null })) };
+  if ((d.accounts || []).length) keys().all();   // what the notice below is about (kept in memory once it opens)
+  return { killed: !!d.killed, accounts: (d.accounts || []).map((a) => ({ ...a, limits: R.limitsFor(a), today: (d.days || {})[a.id] || null, plan: (d.plans || {})[a.id] || null })),
+    notice: keys().problem() ? "Atlas couldn't unlock some accounts' keys just now. They're kept and tried again each time; no order goes out without them." : null };
 }
 /** Add or change an account. A secret is only replaced when a new one is given. Changing mode to LIVE asks on screen. */
 async function save(win, acc, secret) {
@@ -77,7 +86,7 @@ async function save(win, acc, secret) {
       message: `Make “${a.name}” a LIVE account?`, detail: `Orders will use real money. Each LIVE order shows you what it is and its worst case, and waits for your OK (or a plan you confirmed). Its limits start at the LIVE defaults (${R.money(R.DEFAULT_LIMITS.maxOrderUsd)} or ${R.DEFAULT_LIMITS.maxContracts} contract an order, ${R.money(R.DEFAULT_LIMITS.maxDailyLossUsd)} loss a day, ${R.DEFAULT_LIMITS.maxOrdersPerDay} trades a day); change them in Limits. Losses are possible.` });
     if (r.response !== 0) return { error: 'Kept as paper.' };
   }
-  if (secret && Object.values(secret).some((v) => v)) { const all = secrets(); all[a.id] = secret; saveSecrets(all); }
+  if (secret && Object.values(secret).some((v) => v)) { try { keys().put(a.id, secret); } catch (e) { return { error: "The keys couldn't be saved: " + e.message }; } }
   else if (!was) return { error: 'The keys are needed.' };
   const i = accounts.findIndex((x) => x.id === a.id); if (i >= 0) accounts[i] = a; else accounts.push(a);
   store.set({ ...d, accounts });
@@ -86,9 +95,11 @@ async function save(win, acc, secret) {
 /** An account that becomes LIVE now (new, or PAPER until now). */
 function becomesLive(acc, was) { return acc.mode === 'live' && (!was || was.mode !== 'live'); }
 function remove(id) {
+  // the keys go first: if they can't be removed now (Windows refused), nothing changes and the user is told
+  const k = keys();
+  if (k.get(id) || k.problem()) { try { k.remove(id); } catch (e) { return { error: "The account wasn't removed: " + e.message }; } }
   const d = store.get();
   store.set({ ...d, accounts: (d.accounts || []).filter((a) => a.id !== id) });
-  const all = secrets(); delete all[id]; saveSecrets(all);
   return true;
 }
 /** Limits are the user's alone (the page, never the model). */
@@ -109,8 +120,8 @@ function cleanLimits(l = {}) {
 /** Checks a connection works; for ProjectX also lists the firm's accounts so the user can pick one. */
 async function test(acc, secret) {
   try {
-    const s = secret && Object.values(secret).some((v) => v) ? secret : secrets()[acc.id];
-    if (!s) return { error: 'The keys are needed.' };
+    const s = secret && Object.values(secret).some((v) => v) ? secret : keys().get(acc.id);
+    if (!s) return { error: keys().problem() && acc.id ? LOCKED : 'The keys are needed.' };
     // the same account save() would store: Bybit's address comes from the mode alone (the form also carries the prop firm
     // field, which must never send a Bybit key elsewhere), and a prop firm's address must be https
     const broker = acc.broker === 'projectx' ? 'projectx' : 'bybit';

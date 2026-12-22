@@ -37,6 +37,7 @@ internal fun MainActivity.tradingCard(): View {
     c.addView(text(if (killed) "Stopped" else if (list.isEmpty()) "No accounts yet" else "${list.size} account${if (list.size == 1) "" else "s"}", 18f, if (killed) MISS else FG, HEAD))
     c.add(text(if (killed) "The stop switch is on: Atlas won't place any order on any account until you turn trading back on."
         else "Atlas can trade for you on Bybit (spot crypto) or a prop firm on ProjectX (TopstepX futures). PAPER accounts are practice and go ahead; every LIVE order shows you what it is and its worst case and waits for your tap. Your limits are enforced in code. Losses are possible; nothing is guaranteed. Keys stay on this phone, encrypted.", 14f, MUTED), 6)
+    Trading.notice()?.let { c.add(text(it, 14f, MISS), 6) }
     for (a in list) {
         val live = a.optString("mode") == "live"; val l = TradeRules.limitsFor(a)
         val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; setPadding(0, dp(12), 0, dp(4)); setOnClickListener { tradeAccountOptions(a) } }

@@ -432,3 +432,25 @@ fn records_that_could_carry_a_credential_are_refused() {
     }
     assert!(stats()["rejected"].as_u64().unwrap() >= before + 5);
 }
+
+#[test]
+fn keys_that_could_not_be_unlocked_are_a_refusal_of_their_own() {
+    let words = "Error: Atlas couldn't unlock the keys for Demo just now (they're kept), so nothing was sent. Try again in a moment.";
+    let rec = record(
+        "trade_order",
+        json!({ "symbol": "BTCUSDT", "side": "buy", "qty": "0.001" }),
+        paper_pre(),
+        json!([{ "account": "b", "keys": false, "locked": true, "cache": {}, "exchanges": [] }]),
+        json!({ "res": res_out(words), "notes": { "error": { "crash": false } } }),
+    );
+    let r = compare(&rec.to_string());
+    assert!(r.compared && r.mismatches.is_empty() && r.keys_locked, "{r:?}");
+    assert_eq!(r.to_json()["refusal"], json!("keys_locked"));
+    // still a difference when Kotlin says something else, or sends anyway
+    let mut missing = rec.clone();
+    missing["legs"][0]["locked"] = json!(false);
+    assert_eq!(fields(&missing), ["res.out"], "missing and locked are different answers");
+    let mut sent = rec;
+    sent["legs"][0]["exchanges"] = json!([create("0.001000")]);
+    assert_eq!(fields(&sent), ["reads"], "an order sent with the keys locked is reported");
+}

@@ -109,6 +109,13 @@ keys have no recognisable shape for the scrubber. So the recorder asks each conn
 them with `[secret]` everywhere in the record alike (both sides still read the same words). If masking fails, there is
 no record: never an unmasked one. Records are also built off the trading thread now.
 
+### 2026-12-22: "couldn't unlock the keys" is a refusal of its own
+
+Since 0.12.2 (R12) Atlas tells keys that are missing from keys the Keystore couldn't open just then (kept, tried
+again). The record says which, and Rust answers with the same words. Such a run is still compared (saying something
+else, or sending anyway, is a difference), but it is counted as `keysLocked`: nothing was decided, so it neither adds
+to the agreement count nor looks like a disagreement.
+
 ## New concepts (for CONCEPTS.md)
 
 - **Shadow mode**: running a new implementation beside the old one on real inputs, comparing every answer, while only

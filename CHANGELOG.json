@@ -2,10 +2,29 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+   "version": "0.12.2",
+   "versionCode": 31,
+   "date": "2026-12-22",
+   "released": true,
+   "notes": [
+    "Your saved email password, connection tokens, vault sign-ins and exchange keys can no longer be lost to a passing hiccup in the phone's secure storage. Before, one bad moment could make Atlas replace the key they were locked with, and they were gone for good. It's the same fix 0.12.1 made for your AI keys and link code.",
+    "If Atlas can't unlock one of them just now, nothing is thrown away. What it couldn't open is kept aside, untouched, and comes back by itself once it opens. Me → Vault, Connections or Trading tells you while that's the case, and you can keep saving meanwhile. The same goes on the PC for the vault, the trading keys and your connections: if Windows can't decrypt them for a moment, a save no longer replaces them, and editing a connection no longer drops its token.",
+    "No order goes out on an account whose keys Atlas can't unlock; it now tells you that, instead of saying the keys are missing.",
+    "Nothing to do: everything you saved opens exactly as before, from the same files.",
+    "Android's phone-to-phone transfer no longer copies your connection tokens and trading keys (they're locked to this phone, so the copies could never be opened). On a new phone, add them again."
+   ],
+   "abilities": [
+    "The user's email password, connection tokens, vault sign-ins and exchange keys are locked with Keystore keys that are never replaced, and on both devices nothing you can't unlock is ever written over: it's kept aside and comes back when it opens. If the user asks whether a glitch could wipe them, say no, plainly.",
+    "If Me → Vault, Connections or Trading says something couldn't be unlocked, it's kept, and you try again each time; the user can keep saving meanwhile. If it never comes back (say the phone's secure storage was reset), they add those sign-ins, tokens or keys again. The locked copies stay on the device, encrypted, and are never sent anywhere.",
+    "While an account's keys can't be unlocked, no trade goes out on it. Tell the user that's why, and that trying again in a moment usually works.",
+    "On a new phone set up by phone-to-phone transfer, connection tokens and trading keys don't come along (they're locked to the old phone): the user adds them again."
+   ]
+  },
+  {
    "version": "0.12.1",
    "versionCode": 30,
-   "date": "2026-12-08",
-   "released": false,
+   "date": "2026-12-21",
+   "released": true,
    "notes": [
     "Your AI keys and your sync code are now encrypted on both devices. On the phone they're locked with a key kept in Android's secure Keystore; on the PC, Windows encrypts them for your account (the way it already did for email and trading). Nothing secret is left in plain text in Atlas's files any more, unless the phone's secure storage or Windows refuses to encrypt: then Me → Brain tells you, and Atlas tries again the next time it starts",
     "The move happens by itself the first time Atlas starts, and the plain copies are deleted only after each encrypted copy has been checked. Your keys, your link to the other device and Share My AI Keys keep working exactly as before",

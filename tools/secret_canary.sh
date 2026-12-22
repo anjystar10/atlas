@@ -176,20 +176,38 @@ grab 1-running
 # ------------------------------------------------------------------ 2. the app still has them (seen on screen, never printed)
 read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /' | tr -d '\r')
 seen_on_screen() { # python regex (from the environment, never printed) → 0 if some screen of Me shows it
-  # short, slow swipes (a fifth of the screen, no fling), so every row passes through the visible part: uiautomator
-  # skips a view that is half off the screen
-  for _ in $(seq 1 40); do
+  # swipes of 40% of the screen, slow enough not to fling (uiautomator skips a view that is half off the screen)
+  for _ in $(seq 1 25); do
     adb shell uiautomator dump /sdcard/canary-ui.xml >/dev/null 2>&1; adb pull /sdcard/canary-ui.xml "$TMP/ui.xml" >/dev/null 2>&1
     adb shell rm -f /sdcard/canary-ui.xml
     WANT="$1" python3 -c 'import os,re,sys,html; x=html.unescape(open(sys.argv[1],encoding="utf-8").read()); sys.exit(0 if re.search(os.environ["WANT"], x) else 1)' "$TMP/ui.xml" && { rm -f "$TMP/ui.xml"; return 0; }
-    adb shell input swipe $((W/2)) $((H*3/5)) $((W/2)) $((H*2/5)) 800; sleep 1
+    adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*3/10)) 500; sleep 1
   done
+  # missed: what the last screen showed, for the log (planted values masked)
+  printf '%s\n' "${PATTERNS[@]}" > "$TMP/patterns.txt"
+  python3 - "$TMP/ui.xml" "$TMP/patterns.txt" <<'PY' | tee -a "$OUT/canary.txt"
+import html, re, sys
+try: x = html.unescape(open(sys.argv[1], encoding="utf-8").read())
+except Exception: print("  (no screen dump)"); sys.exit()
+pats = [p for p in open(sys.argv[2], encoding="utf-8").read().split("\n") if p]
+texts = [t for t in re.findall(r'text="([^"]*)"', x) if t.strip()]
+for p in sorted(pats, key=len, reverse=True): texts = [t.replace(p, "[planted]") for t in texts]
+print("  the last screen showed: " + " | ".join(t[:60] for t in texts[:40]))
+PY
   rm -f "$TMP/ui.xml"; return 1
 }
 adb shell am start -W -n $PKG/.MainActivity --es tab me >/dev/null 2>&1; sleep 4
 MASK="TEST••••${KEY: -4}"
 if seen_on_screen "$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$MASK")"; then log "Me → Brain shows the planted key (masked)"; else fail "Me → Brain doesn't show the planted key"; fi
 grab 2-key-on-screen
+
+# ------------------------------------------------------------------ the code on screen: in its own phase, as it's the one
+# step that shows the planted code to something outside Atlas (uiautomator reads every text on the screen)
+if [ "$PLANT_CODE" = 1 ]; then
+  adb shell am start -W -n $PKG/.MainActivity --es tab me >/dev/null 2>&1; sleep 3
+  if seen_on_screen "$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$CODE")"; then log "Me → Your Devices shows the planted link code"; else fail "Your Devices doesn't show the planted link code"; fi
+  grab 3-code-on-screen
+fi
 
 # ------------------------------------------------------------------ later cold starts: the steady unlock
 for i in 1 2 3; do
@@ -198,23 +216,15 @@ for i in 1 2 3; do
   L=$(unlock_line) || L="no unlock line"
   log "cold start $i: $L $(grep -m1 TotalTime "$TMP/start.txt" | tr -d '\r' | sed 's/^ *//') $(waited_line)"
   sleep 3
-  grab 3-cold-starts
+  grab 4-cold-starts
 done
-
-# ------------------------------------------------------------------ the code on screen: last, as it's the one step that
-# shows the planted code to something outside Atlas (uiautomator reads every text on the screen)
-if [ "$PLANT_CODE" = 1 ]; then
-  adb shell am start -W -n $PKG/.MainActivity --es tab me >/dev/null 2>&1; sleep 3
-  if seen_on_screen "$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$CODE")"; then log "Me → Your Devices shows the planted link code"; else fail "Your Devices doesn't show the planted link code"; fi
-  grab 4-code-on-screen
-fi
 
 # the cut-off held: whatever Atlas tried, it reached no server (its sync attempts failed; counted, never printed)
 [ "$PLANT_CODE" = 1 ] && log "sync attempts that failed while cut off: $(cat "$TMP"/lc-*.txt | grep -a 'AtlasSync' | grep -c 'sync failed')"
 
 # ------------------------------------------------------------------ 3. logcat holds none of them
 # Every hit is shown with its phase, process and tag, the planted values replaced by [planted]. Any hit fails, except
-# one logged by a process other than Atlas's while uiautomator was reading the code off the screen (phase 4): that is
+# one logged by a process other than Atlas's while uiautomator was reading the code off the screen (phase 3): that is
 # the test instrument showing the code to the OS, not Atlas logging it, and it is reported as such.
 printf '%s\n' "${PATTERNS[@]}" > "$TMP/patterns.txt"
 python3 - "$TMP" "$PKG" > "$TMP/hits.txt" <<'PY'
@@ -239,7 +249,7 @@ for f in sorted(glob.glob(os.path.join(tmp, "lc-*.txt"))):
         m = line_re.match(l); pid, tag = (m.group(1), m.group(2)) if m else ("?", "?")
         proc = names.get(pid, "pid " + pid)
         atlas = proc.startswith(pkg)
-        ok = phase.startswith("4-") and not atlas
+        ok = phase.startswith("3-code") and not atlas
         if ok: tolerated += 1
         else: fails += 1
         print(f"  logcat hit ({'outside Atlas, while uiautomator read the screen' if ok else 'FAIL'}): phase {phase}, {proc}, tag {tag}: {mask(l)[:220]}")
