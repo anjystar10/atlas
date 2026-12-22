@@ -17,7 +17,7 @@ HIDE_AT=$((SHOWN_SETTLE + WINDOW + 2))
 hz=$(getconf CLK_TCK)
 
 ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
-mem() { awk '/^Pss:/{p=$2} /^Rss:/{r=$2} END{printf "%.1f %.1f", p/1024, r/1024}' "/proc/$1/smaps_rollup"; }
+mem() { awk '/^Pss:/{p=$2} /^Rss:/{r=$2} END{printf "%.1f %.1f\n", p/1024, r/1024}' "/proc/$1/smaps_rollup"; }
 cpu_over() { # pid seconds -> percent of one core
   local a b; a=$(ticks "$1"); sleep "$2"; b=$(ticks "$1")
   echo "scale=2; ($b - $a) * 100 / ($hz * $2)" | bc

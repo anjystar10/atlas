@@ -39,6 +39,8 @@ png = "0.18"
 # 50 ms on X11, which would break "0 % CPU when hidden"). x11rb speaks the X protocol in Rust, no libX11 needed.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 x11rb = { version = "0.13", default-features = false }
+# asking the desktop whether it shows tray icons (src/tray.rs): the zbus Slint's own tray already brings
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 # The global hotkey on Windows: RegisterHotKey through the global-hotkey crate, whose hidden window is served by the
 # same message loop as the app's window (no thread, no polling).
