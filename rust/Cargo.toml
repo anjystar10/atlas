@@ -30,6 +30,21 @@ sha2 = { version = "0.11", default-features = false }
 # phase 1: the sync fingerprint of a record (SHA-1 of its canonical JSON, as both 0.11 apps compute it)
 sha1 = { version = "0.11", default-features = false }
 uniffi = "=0.33.0"
+# phase 2, the atlas-core foundation (ARCHITECTURE §2.1-2.6); every service crate uses these
+# one runtime per process: 2 workers on the phone, 4 on the PC, woken only by I/O, channels and real deadlines
+tokio = { version = "1.48", default-features = false, features = ["rt-multi-thread", "sync", "time"] }
+# one pooled HTTP client per process: rustls with the ring provider (cross-compiles with only the NDK's clang), HTTP/2
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# record bodies and wire types; unknown fields are kept (#[serde(flatten)] rest)
+serde = { version = "1", features = ["derive"] }
+# each crate's own error enum; at the boundary everything becomes atlas_core::Failure
+thiserror = "2"
+# logs: secret-safe by construction (atlas_core::log scrubs every line before it reaches a sink)
+# release builds log at info (ARCHITECTURE §2.5): debug and trace lines, ours and the HTTP stack's, aren't compiled in at all
+tracing = { version = "0.1", default-features = false, features = ["std", "release_max_level_info"] }
+# phase 2: on-device SQLite store in WAL mode with FTS5 (bundled SQLite 3, cross-compiles via NDK clang)
+rusqlite = { version = "0.34", features = ["bundled"] }
 proptest = { version = "1.7", default-features = false, features = ["std"] }
 criterion = { version = "0.8", default-features = false }
 
@@ -73,6 +88,21 @@ codegen-units = 1
 panic = "unwind"
 strip = "debuginfo"
 debug = "line-tables-only"
+
+# The library in the APK (cargoNdk in app/build.gradle.kts): built for size, because the phone's work is waiting for the
+# network and one-row writes, and every byte is downloaded and mapped by the user (ROADMAP M1: the APK grows by at most
+# 2 MB). What does run hot keeps full speed: the regex engines, JSON, and the crypto and hashes.
+[profile.phone]
+inherits = "release"
+opt-level = "s"
+[profile.phone.package]
+aho-corasick = { opt-level = 3 }
+memchr = { opt-level = 3 }
+regex-automata = { opt-level = 3 }
+ring = { opt-level = 3 }
+serde_json = { opt-level = 3 }
+sha1 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
 
 [profile.dev.package."*"]
 opt-level = 1                   # dependencies (regex) fast enough in tests, our own code still quick to rebuild

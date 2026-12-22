@@ -12,7 +12,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** On-device storage. One JSON document written atomically, so a crash mid-write never corrupts data. */
+/**
+ * On-device storage. One JSON document written atomically, so a crash mid-write never corrupts data.
+ *
+ * Since rewrite phase 2 the document lives in the Rust core's store when it's on ([RustStore]: SQLite, one row per
+ * record, full-text search), which keeps `atlas-state.json` current behind it; this object's own file path stays as the
+ * fallback, used for a whole process when the core can't load the state (counted, and shown in Health).
+ */
 object Store {
     private const val TAG = "AtlasStore"
     private const val SCHEMA = 1
@@ -34,6 +40,9 @@ object Store {
 
     private fun load(ctx: Context): AtlasState {
         cached?.let { return it }
+        RustStore.loadState(ctx)?.let { o ->
+            try { return fromJson(o).also { cached = it } } catch (e: Exception) { RustStore.useKotlinThisProcess("the store's state didn't read") }
+        }
         val f = file(ctx)
         val s = try {
             if (f.baseFile.exists()) fromJson(JSONObject(String(f.readFully(), Charsets.UTF_8))) else AtlasState()
@@ -47,10 +56,12 @@ object Store {
     }
 
     private fun save(ctx: Context, s: AtlasState) {
+        val json = toJson(s)
+        if (RustStore.saveState(ctx, json)) return   // only the changed records are written; the file follows
         val f = file(ctx)
         val out = f.startWrite()
         try {
-            out.write(toJson(s).toString().toByteArray(Charsets.UTF_8))
+            out.write(json.toString().toByteArray(Charsets.UTF_8))
             f.finishWrite(out)
         } catch (e: Exception) {
             f.failWrite(out)
@@ -128,7 +139,7 @@ object Store {
     private fun JSONObject.optLongOrNull(k: String): Long? = if (has(k) && !isNull(k)) getLong(k) else null
     private fun JSONObject.optStringOrNull(k: String): String? = if (has(k) && !isNull(k)) getString(k) else null
 
-    private fun toJson(s: AtlasState): JSONObject {
+    internal fun toJson(s: AtlasState): JSONObject {
         val o = JSONObject()
         o.put("schema", SCHEMA)
         o.put("deviceId", s.deviceId)
@@ -167,7 +178,7 @@ object Store {
         return o
     }
 
-    private fun fromJson(o: JSONObject): AtlasState {
+    internal fun fromJson(o: JSONObject): AtlasState {
         if (!o.has("tasks")) throw IllegalArgumentException("This is not an Atlas backup.")
         val s = AtlasState(o.optString("deviceId").ifEmpty { java.util.UUID.randomUUID().toString() })
         o.optJSONObject("settings")?.let { j ->
