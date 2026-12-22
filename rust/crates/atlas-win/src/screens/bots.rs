@@ -8,12 +8,14 @@
 
 #[path = "bots/crew.rs"]
 pub mod crew;
+#[path = "bots/guard.rs"]
+pub mod guard;
 #[path = "bots/mock.rs"]
 pub mod mock;
 #[path = "bots/model.rs"]
 pub mod model;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -21,12 +23,13 @@ use std::time::Instant;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::services::Event;
-use crate::shell::{Ctx, Screen};
+use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{
     AppWindow, BotsData, CrewAccess, CrewAction, CrewChoice, CrewItem, CrewMission, CrewMsg, CrewRow, CrewStep,
     CrewTemplate, CrewTrigger, Shell,
 };
 
+use self::guard::Guarded;
 use self::model::{BotsModel, Effect, Input, Row, plain, trigger_kinds};
 
 /// The screen, for the shell's registry.
@@ -37,7 +40,9 @@ pub fn screen() -> Box<dyn Screen> {
 
 /// The Bots page over the bots runtime.
 pub struct BotsScreen {
-    model: Rc<RefCell<BotsModel>>,
+    // the service itself; the model is only ever given it behind the gate (see `attach`)
+    crew: Arc<dyn crew::Crew>,
+    model: OnceCell<Rc<RefCell<BotsModel>>>,
     // bumped to ask the conversation to show its newest message
     latest: Rc<Cell<i32>>,
 }
@@ -46,7 +51,7 @@ impl BotsScreen {
     /// A page over `crew` (wave 2: `atlas-agents`; until then [`mock::MockCrew`]).
     #[must_use]
     pub fn new(crew: Arc<dyn crew::Crew>) -> Self {
-        Self { model: Rc::new(RefCell::new(BotsModel::new(crew))), latest: Rc::new(Cell::new(0)) }
+        Self { crew, model: OnceCell::new(), latest: Rc::new(Cell::new(0)) }
     }
 }
 
@@ -332,47 +337,18 @@ impl Wire {
     }
 }
 
-/// Screenshot hook: `ATLAS_SCENE=bots:<state>` puts this screen in one of its states at start, so the pictures in
-/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
-/// screens for their scenes (Requests from R8). Without the variable it does nothing,
-/// and release builds don't contain it (it clicks buttons, which only you may do).
-#[cfg(debug_assertions)]
-fn scene(ui: &AppWindow) {
-    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
-    let Some(state) = s.strip_prefix("bots:") else { return };
-    let d = ui.global::<BotsData>();
-    match state {
-        "thread" => d.invoke_open_row("research".into(), false),
-        "approval" => d.invoke_open_row("inbox".into(), false),
-        "group" => d.invoke_open_row("t-launch".into(), true),
-        "info" => {
-            d.invoke_open_row("research".into(), false);
-            d.invoke_info_here();
-        }
-        "newbot" => d.invoke_new_bot(),
-        "newbot-trader" => {
-            d.invoke_new_bot();
-            d.invoke_template("trader".into());
-        }
-        "newgroup" => d.invoke_new_group(),
-        "mission" => d.invoke_open_mission("m-research".into()),
-        "trigger" => {
-            d.invoke_open_row("research".into(), false);
-            d.invoke_info_here();
-            d.invoke_info_key("add-trigger".into(), "".into());
-        }
-        _ => {}
-    }
-}
-
 impl Screen for BotsScreen {
     fn id(&self) -> &'static str {
         "bots"
     }
 
-    fn attach(&self, ui: &AppWindow, _ctx: &Ctx) {
+    fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<BotsData>();
-        let w = Wire { ui: ui.as_weak(), model: self.model.clone(), latest: self.latest.clone() };
+        // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
+        let m = self
+            .model
+            .get_or_init(|| Rc::new(RefCell::new(BotsModel::new(Guarded::new(self.crew.clone(), &ctx.gate)))));
+        let w = Wire { ui: ui.as_weak(), model: m.clone(), latest: self.latest.clone() };
         macro_rules! on {
             ($set:ident, [$($a:ident),*], $step:expr) => {{
                 let w = w.clone();
@@ -408,22 +384,66 @@ impl Screen for BotsScreen {
         on!(on_ask_delete_group, [], |m, _| m.ask_delete_group());
         on!(on_yes, [], BotsModel::yes);
         on!(on_dismiss, [], |m, _| m.dismiss());
-        #[cfg(debug_assertions)]
-        scene(ui);
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
+        let Some(m) = self.model.get() else { return };
         // a bot's step, an approval needed, a mission done: re-read (conversations ride on the same event until
         // the runtime has its own, docs/rewrite/ui-b.md Requests)
         if matches!(event, Event::All | Event::Jobs) {
             let d = ui.global::<BotsData>();
             let before = d.get_c_messages().row_count();
-            show(ui, &self.model.borrow());
+            show(ui, &m.borrow());
             // a new message in the open conversation brings it into view
             if d.get_c_messages().row_count() > before {
                 self.latest.set(self.latest.get().wrapping_add(1));
                 d.set_c_latest(self.latest.get());
             }
         }
+    }
+
+    fn scenes(&self) -> Vec<ExtraScene> {
+        vec![
+            ("bots-thread", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_open_row("research".into(), false);
+            }),
+            ("bots-approval", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_open_row("inbox".into(), false);
+            }),
+            ("bots-group", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_open_row("t-launch".into(), true);
+            }),
+            ("bots-info", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_open_row("research".into(), false);
+                d.invoke_info_here();
+            }),
+            ("bots-newbot", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_new_bot();
+            }),
+            ("bots-newbot-trader", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_new_bot();
+                d.invoke_template("trader".into());
+            }),
+            ("bots-newgroup", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_new_group();
+            }),
+            ("bots-mission", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_open_mission("m-research".into());
+            }),
+            ("bots-trigger", |ui| {
+                let d = ui.global::<BotsData>();
+                d.invoke_open_row("research".into(), false);
+                d.invoke_info_here();
+                d.invoke_info_key("add-trigger".into(), "".into());
+            }),
+        ]
     }
 }

@@ -5,7 +5,8 @@
 
 use std::sync::Arc;
 
-use super::mail::{Connected, Mail, Password, Setup};
+use super::mail::{Mail, Password, Setup};
+use crate::screens::bots::guard::Refusal;
 
 /// Which sheet is over the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -107,7 +108,9 @@ impl EmailModel {
         match self.sheet {
             Sheet::None => Effect::default(),
             Sheet::Remove => {
-                self.mail.forget();
+                if self.mail.forget().is_err() {
+                    return Effect::default();
+                }
                 self.sheet = Sheet::None;
                 Effect { toast: Some("Removed. The password is deleted from this PC.".into()), ..Effect::default() }
             }
@@ -123,12 +126,13 @@ impl EmailModel {
                     user: f.user.trim().to_string(),
                 };
                 match self.mail.setup(&s) {
-                    Connected::Yes(t) => {
+                    Ok(t) => {
                         self.sheet = Sheet::None;
                         self.status.clear();
                         Effect { toast: Some(t), clear_password: true, ..Effect::default() }
                     }
-                    Connected::No(t) => {
+                    Err(Refusal::Locked) => Effect::default(),
+                    Err(Refusal::Why(t)) => {
                         self.status = t;
                         Effect::default()
                     }

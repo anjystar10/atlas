@@ -8,6 +8,7 @@
 
 import { Theme, Motion } from "../../shell/theme.slint";
 import { Glass, Btn, Switch } from "../../shell/widgets.slint";
+import { Shell } from "../../shell/globals.slint";
 
 // .card: glass with the 20 px padding every card has. Put the card's rows inside; they stack top to bottom.
 export component Card inherits Glass {
@@ -564,6 +565,8 @@ export component Sheet inherits Rectangle {
     callback yes();
     callback no();
     callback dismiss();
+    // the sidebar and the title strip dim with it; the page undims them when no sheet is left (Undim)
+    init => { Shell.dim = true; }
     background: #03030C8C;
     accessible-role: none;
     // the page behind can't be clicked through the dim
@@ -647,6 +650,12 @@ export component Sheet inherits Rectangle {
             }
         }
     }
+}
+
+// Put one in a screen: when its last sheet closes, the rest of the window lights up again.
+export component Undim {
+    in property <string> sheet;
+    changed sheet => { Shell.dim = root.sheet != ""; }
 }
 
 // A page that scrolls: the centred column, 780 px at most (.column in style.css), whose rows keep their own heights

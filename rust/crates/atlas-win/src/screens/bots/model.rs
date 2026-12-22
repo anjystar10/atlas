@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::crew::{Access, Bot, Choice, Crew, Details, Draft, Kind, Mission, Refusal, Template, TriggerDraft};
+use super::crew::{Access, Bot, Choice, Crew, Details, Draft, Kind, Mission, Template, TriggerDraft};
+use super::guard::Refusal;
 
 /// An approval card answers only after it has been on screen this long.
 pub const READ_FIRST: Duration = Duration::from_millis(500);
@@ -470,7 +471,9 @@ impl BotsModel {
             return Effect::default();
         }
         let busy = self.busy_here().is_some();
-        self.crew.post(t, text, busy && input.fresh);
+        if let Err(r) = self.crew.post(t, text, busy && input.fresh) {
+            return refused(r);
+        }
         self.drafts.remove(t);
         Effect { composer: Some(String::new()), to_latest: true, ..Effect::default() }
     }
@@ -520,8 +523,10 @@ impl BotsModel {
             "stop" => self.crew.stop(&m),
             "carry-on" => return settle(self.crew.carry_on(&m)),
             "remove" => {
-                self.crew.remove(&m);
-                return self.go(Place::Home, input);
+                return match self.crew.remove(&m) {
+                    Ok(()) => self.go(Place::Home, input),
+                    Err(r) => refused(r),
+                };
             }
             _ => {}
         }
@@ -531,8 +536,10 @@ impl BotsModel {
     /// "Sum Up" in a group chat.
     pub fn sum_up(&mut self) -> Effect {
         let Place::Thread(t) = &self.place else { return Effect::default() };
-        self.crew.sum_up(t);
-        Effect { toast: Some("Atlas is summing it up.".into()), ..Effect::default() }
+        match self.crew.sum_up(t) {
+            Ok(()) => Effect { toast: Some("Atlas is summing it up.".into()), ..Effect::default() },
+            Err(r) => refused(r),
+        }
     }
 
     /// New Group.
@@ -557,7 +564,7 @@ impl BotsModel {
     pub fn start_group(&mut self, input: &Input) -> Effect {
         match self.crew.new_group(input.title.trim(), &self.picked) {
             Ok(id) => self.go(Place::Thread(id), input),
-            Err(e) => Effect { toast: Some(e), ..Effect::default() },
+            Err(r) => refused(r),
         }
     }
 
@@ -659,7 +666,10 @@ impl BotsModel {
         let Some(bot) = self.info_bot() else { return Effect::default() };
         match key {
             "watch" | "mission" => return self.open_mission(arg, input),
-            "toggle-trigger" => return settle(self.crew.toggle_trigger(&bot, arg)),
+            "toggle-trigger" => {
+                let on = self.crew.details(&bot).is_some_and(|d| d.triggers.iter().any(|t| t.id == arg && t.enabled));
+                return settle(self.crew.set_trigger(&bot, arg, !on));
+            }
             "remove-trigger" => self.crew.remove_trigger(&bot, arg),
             "add-trigger" => {
                 self.sheet = Sheet::Trigger;
@@ -670,17 +680,19 @@ impl BotsModel {
             }
             "give-more" => self.sheet = Sheet::GiveMore,
             "budget" => return settle(self.crew.set_budget(&bot, arg)),
-            "home" => self.crew.set_home(&bot, arg),
+            "home" => return settle(self.crew.set_home(&bot, arg)),
             "edit" => return self.new_bot(Some(&bot), input),
             "pause" => {
-                self.crew.set_paused(&bot, true);
+                if let Err(r) = self.crew.set_paused(&bot, true) {
+                    return refused(r);
+                }
                 let name = self.crew.details(&bot).map(|d| d.bot.name).unwrap_or_default();
                 return Effect {
                     toast: Some(format!("{name} is paused: its triggers won't start it.")),
                     ..Effect::default()
                 };
             }
-            "resume" => self.crew.set_paused(&bot, false),
+            "resume" => return settle(self.crew.set_paused(&bot, false)),
             "duplicate" => {
                 return match self.crew.duplicate(&bot) {
                     Ok(id) => {
@@ -721,15 +733,19 @@ impl BotsModel {
         match self.sheet {
             Sheet::None => Effect::default(),
             Sheet::Group => {
-                if let Place::Thread(t) = &self.place {
-                    self.crew.edit_group(t, input.title.trim(), &self.picked);
+                if let Place::Thread(t) = &self.place
+                    && let Err(r) = self.crew.edit_group(t, input.title.trim(), &self.picked)
+                {
+                    return refused(r);
                 }
                 self.sheet = Sheet::None;
                 Effect::default()
             }
             Sheet::DeleteGroup => {
-                if let Place::Thread(t) = self.place.clone() {
-                    self.crew.delete_group(&t);
+                if let Place::Thread(t) = &self.place
+                    && let Err(r) = self.crew.delete_group(t)
+                {
+                    return refused(r);
                 }
                 self.go(Place::Home, &Input::default())
             }
@@ -765,8 +781,10 @@ impl BotsModel {
             }
             Sheet::DeleteBot => {
                 let Some(bot) = self.info_bot() else { return Effect::default() };
-                self.crew.delete_bot(&bot);
-                self.go(Place::Home, input)
+                match self.crew.delete_bot(&bot) {
+                    Ok(()) => self.go(Place::Home, input),
+                    Err(r) => refused(r),
+                }
             }
         }
     }
@@ -997,6 +1015,7 @@ impl BotsModel {
 
 #[cfg(test)]
 mod tests {
+    use super::super::guard::{Guarded, Hand};
     use super::super::mock::MockCrew;
     use super::*;
 
@@ -1013,9 +1032,10 @@ mod tests {
 
     #[test]
     fn while_locked_nothing_is_granted_or_lost_and_no_and_stop_still_work() {
-        let (c, mut m) = model();
+        let c = Arc::new(MockCrew::demo());
+        let hand = Hand::test(&Arc::new(true.into()), &Arc::default());
+        let mut m = BotsModel::new(Guarded::new(c.clone() as Arc<dyn Crew>, hand));
         let i = Input::default();
-        c.set_locked(true);
         m.open_row("inbox", false, &i);
         let _ = m.view();
         assert_eq!(m.approve("m-mail", "a-1", true, "", later()), Effect::default(), "quiet");
@@ -1034,6 +1054,8 @@ mod tests {
         m.new_bot(None, &i);
         assert_eq!(m.save_bot(&Input { name: "Sneaky".into(), ..Input::default() }), Effect::default());
         assert_eq!(m.view().place, "newbot", "your form is kept");
+        m.open_row("planner", false, &i);
+        assert_eq!(m.send(&typed("yes, do it")), Effect::default(), "what you typed stays in the box");
         assert!(c.calls().is_empty(), "{:?}", c.calls());
         // no and stop always work; so does turning a trigger off
         m.open_info("research", &i);

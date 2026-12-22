@@ -7,7 +7,8 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use super::devices::{Devices, LinkCode, LinkState, Refusal};
+use super::devices::{Devices, LinkCode, LinkState};
+use crate::screens::bots::guard::Refusal;
 
 /// Which sheet is over the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -228,17 +229,17 @@ impl LinkModel {
 
     /// The sheet's primary button. `name`: what's in the name field.
     pub fn yes(&mut self, name: &str) -> Effect {
-        let sheet = std::mem::take(&mut self.sheet);
-        match sheet {
-            Sheet::None => Effect::default(),
-            Sheet::Unlink => {
-                self.devices.unlink();
-                Effect { toast: Some("Unlinked. Everything stays on this PC.".into()), ..Effect::default() }
+        let done = match self.sheet {
+            Sheet::None => return Effect::default(),
+            Sheet::Unlink => self.devices.unlink().map(|()| Some("Unlinked. Everything stays on this PC.".to_string())),
+            Sheet::Name => self.devices.set_pc_name(name).map(|()| None),
+        };
+        match done {
+            Ok(toast) => {
+                self.sheet = Sheet::None;
+                Effect { toast, ..Effect::default() }
             }
-            Sheet::Name => {
-                self.devices.set_pc_name(name);
-                Effect::default()
-            }
+            Err(r) => refused(r),
         }
     }
 
@@ -329,6 +330,8 @@ mod tests {
     use super::super::devices::{Other, Problem};
     use super::super::mock::MockDevices;
     use super::*;
+    use crate::screens::bots::guard::{Guarded, Hand};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn linked_says_when_it_last_synced_and_who_else_is_there() {
@@ -395,8 +398,9 @@ mod tests {
     #[test]
     fn while_locked_no_device_is_let_in_but_turning_off_works() {
         let d = Arc::new(MockDevices::linked());
-        let mut m = LinkModel::new(d.clone());
-        d.set_locked(true);
+        let locked = Arc::new(AtomicBool::new(true));
+        let hand = Hand::test(&locked, &Arc::default());
+        let mut m = LinkModel::new(Guarded::new(d.clone() as Arc<dyn Devices>, hand));
         assert_eq!(m.allow("phone-1", true), Effect::default(), "quiet");
         assert!(!m.view().peers[0].may_control, "the switch shows what is true");
         assert_eq!(m.new_link(), Effect::default());
@@ -405,9 +409,9 @@ mod tests {
         assert!(!m.view().share_keys, "off always works");
         m.share_keys(true);
         assert!(!m.view().share_keys);
-        d.set_locked(false);
+        locked.store(false, Ordering::SeqCst);
         m.allow("phone-1", true);
-        d.set_locked(true);
+        locked.store(true, Ordering::SeqCst);
         m.allow("phone-1", false);
         assert!(!m.view().peers[0].may_control, "taking control back always works");
     }

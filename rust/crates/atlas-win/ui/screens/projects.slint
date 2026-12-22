@@ -5,7 +5,7 @@
 import { Theme } from "../shell/theme.slint";
 import { Btn } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
-import { Card, Line, Serif, Tag, Hairline, Sheet, RowButton, BackBtn, ScrollPage, PageTitle, SectionLabel } from "bots/kit.slint";
+import { Card, Line, Serif, Tag, Hairline, Sheet, RowButton, BackBtn, ScrollPage, Undim, PageTitle, SectionLabel } from "bots/kit.slint";
 
 export struct ProjectRow {
     name: string,
@@ -66,6 +66,7 @@ component Tile inherits Rectangle {
 }
 
 export component ProjectsScreen inherits Rectangle {
+    Undim { sheet: ProjectsData.asking-delete ? "delete" : ""; }
     // ---- the list
     if ProjectsData.open == "": ScrollPage {
         HorizontalLayout {

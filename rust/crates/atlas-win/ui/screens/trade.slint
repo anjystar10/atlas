@@ -5,7 +5,7 @@
 import { Theme } from "../shell/theme.slint";
 import { Btn, Field } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
-import { Card, Line, Serif, Tag, Hairline, Sheet, SecretField, FieldLabel, ChoiceChip, Check, BackBtn, ScrollPage, PageTitle } from "bots/kit.slint";
+import { Card, Line, Serif, Tag, Hairline, Sheet, SecretField, FieldLabel, ChoiceChip, Check, BackBtn, ScrollPage, Undim, PageTitle } from "bots/kit.slint";
 
 // One account, already in words (src/screens/trade/model.rs AccountRow).
 export struct TradeAccount {
@@ -135,6 +135,7 @@ component AccountItem inherits HorizontalLayout {
 }
 
 export component TradeScreen inherits Rectangle {
+    Undim { sheet: TradeData.sheet; }
     init => { TradeData.opened(); }
     ScrollPage {
         HorizontalLayout {

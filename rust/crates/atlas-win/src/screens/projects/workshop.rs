@@ -12,6 +12,8 @@
 //!
 //! Screen-local until `services.rs` carries a `Projects` service (docs/rewrite/ui-b.md, Requests).
 
+use crate::screens::bots::guard::Refusal;
+
 /// The last check of a project.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct LastCheck {
@@ -76,11 +78,11 @@ pub trait Workshop: Send + Sync {
     /// The developer tools installed on this PC.
     fn tools(&self) -> Vec<Tool>;
     /// Open a project. `Ok` and `Err` are both words to show.
-    fn open(&self, project: &str, how: Open) -> Result<String, String>;
+    fn open(&self, project: &str, how: Open) -> Result<String, Refusal>;
     /// Run its check (tests or build). The words to show now ("Checking…").
-    fn check(&self, project: &str) -> String;
+    fn check(&self, project: &str) -> Result<String, Refusal>;
     /// Zip it into the Library. The words to show.
-    fn zip(&self, project: &str) -> Result<String, String>;
+    fn zip(&self, project: &str) -> Result<String, Refusal>;
     /// Delete the whole project (the screen has already asked you).
-    fn delete(&self, project: &str) -> Result<(), String>;
+    fn delete(&self, project: &str) -> Result<(), Refusal>;
 }

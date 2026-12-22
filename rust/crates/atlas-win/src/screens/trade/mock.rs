@@ -7,7 +7,6 @@
 //! screenshots; the real ones are p6's.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::desk::{
     Account, AccountForm, Broker, CheckResult, Confirm, Desk, Keys, Limits, LimitsForm, Mode, Outcome, RemoteAccount,
@@ -36,7 +35,6 @@ struct State {
 /// The stand-in. `MockDesk::demo()` has two accounts, as the screenshots show.
 #[derive(Default)]
 pub struct MockDesk {
-    locked: AtomicBool,
     s: Mutex<State>,
 }
 
@@ -101,15 +99,6 @@ impl MockDesk {
             s.keyed = vec!["acct-demo".into(), "acct-topstep".into()];
         }
         m
-    }
-
-    /// The shell's lock, for tests: while it's on, nothing here counts as your click.
-    pub fn set_locked(&self, on: bool) {
-        self.locked.store(on, Ordering::SeqCst);
-    }
-
-    fn locked(&self) -> bool {
-        self.locked.load(Ordering::SeqCst)
     }
 
     /// What the screen asked for, oldest first, in words (never a key).
@@ -206,9 +195,6 @@ impl TradeDesk for MockDesk {
     }
 
     fn save(&self, form: &AccountForm, keys: Option<Keys>) -> Outcome {
-        if self.locked() {
-            return Outcome::Locked;
-        }
         self.with(|s| {
             s.calls.push(format!("save {} {}", form.broker.id(), form.mode.id()));
             if form.broker == Broker::ProjectX && !form.base.trim().starts_with("https://") {
@@ -238,9 +224,6 @@ impl TradeDesk for MockDesk {
     }
 
     fn set_limits(&self, account: &str, f: &LimitsForm) -> Outcome {
-        if self.locked() {
-            return Outcome::Locked;
-        }
         self.with(|s| {
             s.calls.push(format!("limits {account}"));
             let Some(a) = s.desk.accounts.iter_mut().find(|a| a.id == account) else {
@@ -283,9 +266,6 @@ impl TradeDesk for MockDesk {
     }
 
     fn set_standing(&self, account: &str, form: Option<&StandingForm>) -> Outcome {
-        if form.is_some() && self.locked() {
-            return Outcome::Locked;
-        }
         self.with(|s| {
             s.calls.push(format!("standing {account} {}", if form.is_some() { "on" } else { "off" }));
             let Some(f) = form else {
@@ -330,9 +310,6 @@ impl TradeDesk for MockDesk {
     }
 
     fn resume(&self) -> Outcome {
-        if self.locked() {
-            return Outcome::Locked;
-        }
         self.with(|s| {
             s.calls.push("resume".into());
             let t = ticket(s, Pending::Resume);
@@ -349,9 +326,6 @@ impl TradeDesk for MockDesk {
     }
 
     fn confirm(&self, ticket: &str, yes: bool) -> Outcome {
-        if yes && self.locked() {
-            return Outcome::Locked;
-        }
         self.with(|s| {
             s.calls.push(format!("confirm {ticket} {yes}"));
             let Some(i) = s.pending.iter().position(|(t, _)| t == ticket) else {

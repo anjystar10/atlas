@@ -11,6 +11,8 @@
 
 use std::fmt;
 
+use crate::screens::bots::guard::Refusal;
+
 /// The private link code (ATLS-XXXX-…). It is shown on this page on purpose (you read it to type it on the phone),
 /// but never printed anywhere else: `Debug` shows `[redacted]` (ARCHITECTURE.md §2.5).
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -102,22 +104,6 @@ pub struct LinkState {
     pub relay_error: String,
 }
 
-/// Why a call that links a device or lets it in didn't happen.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// Atlas's own screen control is at work, so nothing in this window counts as your click right now (the shell's
-    /// lock). The screen says nothing and changes nothing: what you had typed and the open sheet stay as they were.
-    Locked,
-    /// Refused, and why, in words.
-    Why(String),
-}
-
-impl From<&str> for Refusal {
-    fn from(s: &str) -> Self {
-        Self::Why(s.into())
-    }
-}
-
 /// Sync and Device Link, as the Link screen sees them (wave 2: `atlas-sync`). Every method returns at once.
 pub trait Devices: Send + Sync {
     /// How things stand.
@@ -129,7 +115,7 @@ pub trait Devices: Send + Sync {
     /// Sync now; the result in words ("Synced.").
     fn sync_now(&self) -> String;
     /// Stop syncing. Everything stays on this PC; the phone keeps its copy.
-    fn unlink(&self);
+    fn unlink(&self) -> Result<(), Refusal>;
     /// Share My AI Keys on or off (off is never `Locked`).
     fn set_share_keys(&self, on: bool) -> Result<(), Refusal>;
     /// Let a device control this PC, or not ("not" is never `Locked`).
@@ -137,5 +123,5 @@ pub trait Devices: Send + Sync {
     /// Open the phone's screen here to control it. `Err` in words when it can't.
     fn control_phone(&self, device: &str) -> Result<(), Refusal>;
     /// This PC's name.
-    fn set_pc_name(&self, name: &str);
+    fn set_pc_name(&self, name: &str) -> Result<(), Refusal>;
 }

@@ -7,7 +7,7 @@
 import { Theme, Motion } from "../shell/theme.slint";
 import { Btn, Field, Title } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
-import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, TapBtn, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
+import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, TapBtn, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, Undim, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
 
 // A row of the list: a bot or a group chat (src/screens/bots/model.rs Row).
 export struct CrewRow { id: string, group: bool, name: string, icon: string, orb: bool, dot: string, about: string, status: string, tone: string, last: string, ago: string, badge: string, badge-warn: bool, icons: [string] }
@@ -524,6 +524,7 @@ component Chips inherits VerticalLayout {
 }
 
 export component BotsScreen inherits Rectangle {
+    Undim { sheet: BotsData.sheet; }
     BreathTimer {
         wanted: BotsData.breathing && Shell.page == "bots";
     }

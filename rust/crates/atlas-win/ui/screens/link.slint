@@ -4,7 +4,7 @@
 import { Theme } from "../shell/theme.slint";
 import { Btn, Field } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
-import { Card, Line, Serif, Sheet, TapSettingRow, BackBtn, ScrollPage, PageTitle } from "bots/kit.slint";
+import { Card, Line, Serif, Sheet, TapSettingRow, BackBtn, ScrollPage, Undim, PageTitle } from "bots/kit.slint";
 
 // A small line, muted or warm (needs you).
 export struct LinkNote {
@@ -55,6 +55,7 @@ export global LinkData {
 }
 
 export component LinkScreen inherits Rectangle {
+    Undim { sheet: LinkData.sheet; }
     ScrollPage {
         HorizontalLayout {
             padding-top: 4px;

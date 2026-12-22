@@ -12,18 +12,19 @@ pub mod mock;
 #[path = "email/model.rs"]
 pub mod model;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::{ComponentHandle, SharedString};
 
 use crate::services::Event;
-use crate::shell::{Ctx, Screen};
+use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, EmailData, Shell};
 
 use self::mail::Password;
 use self::model::{Effect, EmailModel, Fields};
+use crate::screens::bots::guard::Guarded;
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -33,14 +34,16 @@ pub fn screen() -> Box<dyn Screen> {
 
 /// The Email screen over a mail service.
 pub struct EmailScreen {
-    model: Rc<RefCell<EmailModel>>,
+    // the service itself; the model is only ever given it behind the gate (see `attach`)
+    mail: Arc<dyn mail::Mail>,
+    model: OnceCell<Rc<RefCell<EmailModel>>>,
 }
 
 impl EmailScreen {
     /// A screen over `mail` (wave 2: the PC's mail module; until then [`mock::MockMail`]).
     #[must_use]
     pub fn new(mail: Arc<dyn mail::Mail>) -> Self {
-        Self { model: Rc::new(RefCell::new(EmailModel::new(mail, cfg!(windows)))) }
+        Self { mail, model: OnceCell::new() }
     }
 }
 
@@ -103,42 +106,42 @@ fn wire(
     }
 }
 
-/// Screenshot hook: `ATLAS_SCENE=email:<state>` puts this screen in one of its states at start, so the pictures in
-/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
-/// screens for their scenes (Requests from R8). Without the variable it does nothing,
-/// and release builds don't contain it (it clicks buttons, which only you may do).
-#[cfg(debug_assertions)]
-fn scene(ui: &AppWindow) {
-    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
-    let Some(state) = s.strip_prefix("email:") else { return };
-    let d = ui.global::<EmailData>();
-    match state {
-        "connect" => d.invoke_connect(),
-        "remove" => d.invoke_remove(),
-        _ => {}
-    }
-}
-
 impl Screen for EmailScreen {
     fn id(&self) -> &'static str {
         "email"
     }
 
-    fn attach(&self, ui: &AppWindow, _ctx: &Ctx) {
+    fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<EmailData>();
-        let m = &self.model;
+        // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
+        let m = self.model.get_or_init(|| {
+            Rc::new(RefCell::new(EmailModel::new(Guarded::new(self.mail.clone(), &ctx.gate), cfg!(windows))))
+        });
         d.on_connect(wire(ui, m, |m, _| m.connect()));
         d.on_check(wire(ui, m, |m, _| m.check_again()));
         d.on_remove(wire(ui, m, |m, _| m.ask_remove()));
         d.on_yes(wire(ui, m, EmailModel::yes));
         d.on_dismiss(wire(ui, m, |m, _| m.dismiss()));
-        #[cfg(debug_assertions)]
-        scene(ui);
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
+        let Some(m) = self.model.get() else { return };
         if matches!(event, Event::All | Event::Mail) {
-            show(ui, &self.model.borrow());
+            show(ui, &m.borrow());
         }
+    }
+
+    fn scenes(&self) -> Vec<ExtraScene> {
+        vec![
+            ("classic-email", |_| {}),
+            ("email-connect", |ui| {
+                let d = ui.global::<EmailData>();
+                d.invoke_connect();
+            }),
+            ("email-remove", |ui| {
+                let d = ui.global::<EmailData>();
+                d.invoke_remove();
+            }),
+        ]
     }
 }

@@ -186,6 +186,8 @@ pub enum CheckResult {
     Accounts(Vec<RemoteAccount>),
     /// It didn't work, in words.
     Failed(String),
+    /// Not checked: the press may not have been yours (see [`Outcome::Locked`]).
+    Locked,
 }
 
 /// The keys for an account. Never printed: `Debug` shows `[redacted]`, so a stray `{:?}` can't leak them

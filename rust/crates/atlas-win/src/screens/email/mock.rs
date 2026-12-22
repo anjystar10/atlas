@@ -6,7 +6,9 @@
 
 use std::sync::Mutex;
 
-use super::mail::{Connected, Inbox, Mail, Setup};
+use crate::screens::bots::guard::Refusal;
+
+use super::mail::{Inbox, Mail, Setup};
 
 /// The stand-in.
 #[derive(Default)]
@@ -56,28 +58,30 @@ impl Mail for MockMail {
         self.s.lock().ok().and_then(|s| s.0.clone())
     }
 
-    fn setup(&self, x: &Setup) -> Connected {
-        let Ok(mut s) = self.s.lock() else { return Connected::No("Something went wrong.".into()) };
+    fn setup(&self, x: &Setup) -> Result<String, Refusal> {
+        let Ok(mut s) = self.s.lock() else { return Err(Refusal::Why("Something went wrong.".into())) };
         s.1.push(format!("setup {}", x.email));
         let email = x.email.trim().to_lowercase();
         let Some((_, domain)) = email.split_once('@').filter(|(u, d)| !u.is_empty() && d.contains('.')) else {
-            return Connected::No("That doesn't look like an email address.".into());
+            return Err(Refusal::Why("That doesn't look like an email address.".into()));
         };
         let known = provider(domain);
         if known.is_some_and(|(_, web)| web) {
             let (name, _) = known.unwrap_or(("Email", true));
             s.0 = Some(Inbox { email: email.clone(), provider: name.into(), webmail: true, unread: None });
-            return Connected::Yes(format!("{name}: Atlas will read it in its own browser."));
+            return Ok(format!("{name}: Atlas will read it in its own browser."));
         }
         if x.password.0.is_empty() {
-            return Connected::No("Add the app password.".into());
+            return Err(Refusal::Why("Add the app password.".into()));
         }
         if known.is_none() && x.imap_host.trim().is_empty() {
-            return Connected::No(format!("I couldn't find the server for {domain}. Open Other provider and add it."));
+            return Err(Refusal::Why(format!(
+                "I couldn't find the server for {domain}. Open Other provider and add it."
+            )));
         }
         let name = known.map_or("Email", |(n, _)| n);
         s.0 = Some(Inbox { email, provider: name.into(), webmail: false, unread: Some(3) });
-        Connected::Yes("Connected. 3 unread in the inbox.".into())
+        Ok("Connected. 3 unread in the inbox.".into())
     }
 
     fn check(&self) {
@@ -86,10 +90,11 @@ impl Mail for MockMail {
         }
     }
 
-    fn forget(&self) {
+    fn forget(&self) -> Result<(), Refusal> {
         if let Ok(mut s) = self.s.lock() {
             s.1.push("forget".into());
             s.0 = None;
         }
+        Ok(())
     }
 }

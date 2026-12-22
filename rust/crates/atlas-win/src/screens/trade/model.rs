@@ -422,6 +422,7 @@ impl TradeModel {
         match self.desk.check(&form, keys) {
             CheckResult::Works(t) => self.say(t, "ok"),
             CheckResult::Failed(t) => self.say(t, "bad"),
+            CheckResult::Locked => {}
             CheckResult::Accounts(list) => {
                 self.say(format!("Signed in. {} account(s).", list.len()), "ok");
                 // the first one is picked unless you'd already picked one of them
@@ -438,7 +439,8 @@ impl TradeModel {
 
     /// The page was opened. A question left up when you went elsewhere is answered "no" first: it's stale.
     pub fn opened(&mut self) -> Effect {
-        if self.sheet == Sheet::Confirm { self.dismiss() } else { Effect::default() }
+        let fresh = self.asked.is_some_and(|t| t.elapsed() < READ_FIRST);
+        if self.sheet == Sheet::Confirm && !fresh { self.dismiss() } else { Effect::default() }
     }
 
     /// The sheet's primary button. `ticket`: the question the sheet was drawn with; `now`: when you clicked. A yes to
@@ -626,6 +628,8 @@ impl TradeModel {
 mod tests {
     use super::super::mock::MockDesk;
     use super::*;
+    use crate::screens::bots::guard::{Guarded, Hand};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// Your click, a second after the sheet appeared, on the question it shows.
     fn yes(m: &mut TradeModel, f: &Fields) -> Effect {
@@ -821,18 +825,21 @@ mod tests {
 
     #[test]
     fn while_locked_nothing_is_saved_or_confirmed_but_no_and_stop_work() {
-        let (d, mut m) = model();
+        let d = Arc::new(MockDesk::demo());
+        let locked = Arc::new(AtomicBool::new(false));
+        let hand = Hand::test(&locked, &Arc::default());
+        let mut m = TradeModel::new(Guarded::new(d.clone() as Arc<dyn TradeDesk>, hand));
         let f = m.connect().fill.unwrap_or_default();
         let typed = Fields { key: Hidden("k".into()), secret: Hidden("s".into()), ..f };
-        d.set_locked(true);
+        locked.store(true, Ordering::SeqCst);
         assert_eq!(yes(&mut m, &typed), Effect::default(), "quiet, and what you typed stays");
         assert_eq!(m.view().sheet, Sheet::Account);
         assert_eq!(m.view().accounts.len(), 2);
         // a question already up isn't answered, and is still there for you
-        d.set_locked(false);
+        locked.store(false, Ordering::SeqCst);
         let live = m.edit("acct-demo").fill.unwrap_or_default();
         yes(&mut m, &Fields { mode: "live".into(), ..live });
-        d.set_locked(true);
+        locked.store(true, Ordering::SeqCst);
         assert_eq!(yes(&mut m, &Fields::default()), Effect::default());
         assert_eq!(m.view().sheet, Sheet::Confirm);
         m.no();
@@ -865,6 +872,7 @@ mod tests {
     fn a_question_left_up_is_answered_no_when_the_page_opens_again() {
         let (d, mut m) = model();
         m.resume();
+        m.asked = Instant::now().checked_sub(Duration::from_secs(9));
         m.opened();
         assert_eq!(m.view().sheet, Sheet::None);
         assert!(d.calls().iter().any(|c| c.starts_with("confirm") && c.ends_with("false")));

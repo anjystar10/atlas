@@ -5,6 +5,8 @@
 
 use std::sync::Mutex;
 
+use crate::screens::bots::guard::Refusal;
+
 use super::workshop::{LastCheck, Open, Project, Tool, Workshop};
 
 /// The stand-in.
@@ -75,7 +77,7 @@ impl Workshop for MockWorkshop {
             .collect()
     }
 
-    fn open(&self, project: &str, how: Open) -> Result<String, String> {
+    fn open(&self, project: &str, how: Open) -> Result<String, Refusal> {
         let Ok(mut s) = self.s.lock() else { return Err("Something went wrong.".into()) };
         s.1.push(format!("open {project} {how:?}"));
         let Some(p) = s.0.iter_mut().find(|p| p.name == project) else { return Err("That project is gone.".into()) };
@@ -93,20 +95,20 @@ impl Workshop for MockWorkshop {
         })
     }
 
-    fn check(&self, project: &str) -> String {
+    fn check(&self, project: &str) -> Result<String, Refusal> {
         if let Ok(mut s) = self.s.lock() {
             s.1.push(format!("check {project}"));
         }
-        format!("Checking {project}…")
+        Ok(format!("Checking {project}…"))
     }
 
-    fn zip(&self, project: &str) -> Result<String, String> {
+    fn zip(&self, project: &str) -> Result<String, Refusal> {
         let Ok(mut s) = self.s.lock() else { return Err("Something went wrong.".into()) };
         s.1.push(format!("zip {project}"));
         Ok(format!("{project}.zip is in the Library"))
     }
 
-    fn delete(&self, project: &str) -> Result<(), String> {
+    fn delete(&self, project: &str) -> Result<(), Refusal> {
         let Ok(mut s) = self.s.lock() else { return Err("Something went wrong.".into()) };
         s.1.push(format!("delete {project}"));
         s.0.retain(|p| p.name != project);

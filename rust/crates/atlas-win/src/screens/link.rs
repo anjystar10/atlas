@@ -12,17 +12,18 @@ pub mod mock;
 #[path = "link/model.rs"]
 pub mod model;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::services::Event;
-use crate::shell::{Ctx, Screen};
+use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, LinkData, LinkNote, LinkPeer, Shell};
 
 use self::model::{Effect, LinkModel};
+use crate::screens::bots::guard::Guarded;
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -32,14 +33,16 @@ pub fn screen() -> Box<dyn Screen> {
 
 /// The Link screen over sync and Device Link.
 pub struct LinkScreen {
-    model: Rc<RefCell<LinkModel>>,
+    // the service itself; the model is only ever given it behind the gate (see `attach`)
+    devices: Arc<dyn devices::Devices>,
+    model: OnceCell<Rc<RefCell<LinkModel>>>,
 }
 
 impl LinkScreen {
     /// A screen over `devices` (wave 2: `atlas-sync`; until then [`mock::MockDevices`]).
     #[must_use]
     pub fn new(devices: Arc<dyn devices::Devices>) -> Self {
-        Self { model: Rc::new(RefCell::new(LinkModel::new(devices))) }
+        Self { devices, model: OnceCell::new() }
     }
 }
 
@@ -102,61 +105,63 @@ fn act(
     apply(&ui, &model.borrow(), fx);
 }
 
-/// Screenshot hook: `ATLAS_SCENE=link:<state>` puts this screen in one of its states at start, so the pictures in
-/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
-/// screens for their scenes (Requests from R8). Without the variable it does nothing,
-/// and release builds don't contain it (it clicks buttons, which only you may do).
-#[cfg(debug_assertions)]
-fn scene(ui: &AppWindow) {
-    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
-    let Some(state) = s.strip_prefix("link:") else { return };
-    let d = ui.global::<LinkData>();
-    match state {
-        "name" => d.invoke_rename(),
-        "unlink" => d.invoke_unlink(),
-        "unlinked" => {
-            d.invoke_unlink();
-            d.invoke_yes();
-        }
-        _ => {}
-    }
-}
-
 impl Screen for LinkScreen {
     fn id(&self) -> &'static str {
         "link"
     }
 
-    fn attach(&self, ui: &AppWindow, _ctx: &Ctx) {
+    fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<LinkData>();
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
+        let model = self
+            .model
+            .get_or_init(|| Rc::new(RefCell::new(LinkModel::new(Guarded::new(self.devices.clone(), &ctx.gate)))));
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_link(move || act(&w, &m, |m, d| m.link(d.get_f_code().as_str())));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_new_link(move || act(&w, &m, |m, _| m.new_link()));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_sync_now(move || act(&w, &m, |m, _| m.sync_now()));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_unlink(move || act(&w, &m, |m, _| m.ask_unlink()));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_rename(move || act(&w, &m, |m, _| m.ask_name()));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_yes(move || act(&w, &m, |m, d| m.yes(d.get_f_name().as_str())));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_dismiss(move || act(&w, &m, |m, _| m.dismiss()));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_share_keys_changed(move |on| act(&w, &m, |m, _| m.share_keys(on)));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_allow(move |id, on| act(&w, &m, |m, _| m.allow(id.as_str(), on)));
-        let (w, m) = (ui.as_weak(), self.model.clone());
+        let (w, m) = (ui.as_weak(), model.clone());
         d.on_control(move |id| act(&w, &m, |m, _| m.control(id.as_str())));
-        #[cfg(debug_assertions)]
-        scene(ui);
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
+        let Some(m) = self.model.get() else { return };
         // the shell's own Link event (a sync, the phone coming online) and the first refresh
         if matches!(event, Event::All | Event::Link) {
-            show(ui, &self.model.borrow());
+            show(ui, &m.borrow());
         }
+    }
+
+    fn scenes(&self) -> Vec<ExtraScene> {
+        vec![
+            ("classic-link", |_| {}),
+            ("link-name", |ui| {
+                let d = ui.global::<LinkData>();
+                d.invoke_rename();
+            }),
+            ("link-unlink", |ui| {
+                let d = ui.global::<LinkData>();
+                d.invoke_unlink();
+            }),
+            ("link-unlinked", |ui| {
+                let d = ui.global::<LinkData>();
+                d.invoke_unlink();
+                d.invoke_yes();
+            }),
+        ]
     }
 }

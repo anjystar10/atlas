@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use super::workshop::{Open, Project, Workshop};
+use crate::screens::bots::guard::Refusal;
 
 /// A project in the list.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -78,6 +79,14 @@ pub fn tone(status: &str) -> &'static str {
     }
 }
 
+/// What the page does with a refusal: says why, or, when the press may not have been yours, nothing.
+fn refused(r: Refusal) -> Effect {
+    match r {
+        Refusal::Locked => Effect::default(),
+        Refusal::Why(t) => Effect { toast: Some(t) },
+    }
+}
+
 /// The Projects screen's state and logic.
 pub struct ProjectsModel {
     shop: Arc<dyn Workshop>,
@@ -118,11 +127,11 @@ impl ProjectsModel {
             "folder" => self.shop.open(&p.name, Open::Folder),
             "editor" => self.shop.open(&p.name, Open::Editor),
             "app" => self.shop.open(&p.name, if p.running { Open::Stop } else { Open::App }),
-            "check" => Ok(self.shop.check(&p.name)),
+            "check" => self.shop.check(&p.name),
             "zip" => self.shop.zip(&p.name),
             _ => return Effect::default(),
         };
-        Effect { toast: Some(said.unwrap_or_else(|e| e)) }
+        said.map_or_else(refused, |t| Effect { toast: Some(t) })
     }
 
     /// "Delete Project": the question first.
@@ -136,14 +145,14 @@ impl ProjectsModel {
         if !self.asking_delete {
             return Effect::default();
         }
-        self.asking_delete = false;
         let Some(name) = self.open.clone() else { return Effect::default() };
         match self.shop.delete(&name) {
             Ok(()) => {
+                self.asking_delete = false;
                 self.open = None;
                 Effect { toast: Some(format!("Deleted {name}")) }
             }
-            Err(e) => Effect { toast: Some(e) },
+            Err(r) => refused(r),
         }
     }
 

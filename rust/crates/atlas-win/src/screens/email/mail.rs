@@ -10,6 +10,8 @@
 
 use std::fmt;
 
+use crate::screens::bots::guard::Refusal;
+
 /// The connected inbox.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Inbox {
@@ -54,23 +56,14 @@ pub struct Setup {
     pub user: String,
 }
 
-/// What came of Connect.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Connected {
-    /// Connected; the words to say ("Connected. 3 unread in the inbox.").
-    Yes(String),
-    /// Not connected, in words (the sheet stays open).
-    No(String),
-}
-
 /// The mail service, as the Email screen sees it (wave 2: the PC's mail module in Rust). Returns at once.
 pub trait Mail: Send + Sync {
     /// The connected inbox, if any.
     fn inbox(&self) -> Option<Inbox>;
-    /// Connect (or change) the inbox.
-    fn setup(&self, s: &Setup) -> Connected;
+    /// Connect (or change) the inbox. `Ok`: what to say ("Connected. 3 unread in the inbox."); refused: why.
+    fn setup(&self, s: &Setup) -> Result<String, Refusal>;
     /// Look at the inbox again ("Check Again").
     fn check(&self);
     /// Remove the inbox: Atlas stops reading it and the password is deleted from this PC.
-    fn forget(&self);
+    fn forget(&self) -> Result<(), Refusal>;
 }

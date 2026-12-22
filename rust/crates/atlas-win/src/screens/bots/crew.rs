@@ -12,6 +12,8 @@
 //! ("For Today", "Whole Plan"; never for money), which budget preset is on, whether a trigger can be read, all come
 //! from here, already in words. **Approvals are only ever answered from your own click** (ROADMAP §2 rule 1).
 
+use super::guard::Refusal;
+
 /// Where a bot stands: "Working" (accent, a live dot), "Waiting on you" (warm), "Idle", "Paused", "Budget used today".
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Status {
@@ -383,27 +385,11 @@ pub struct TriggerDraft {
     pub goal: String,
 }
 
-/// Why a call that gives something away didn't happen.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// Atlas's own screen control is at work, so nothing in this window counts as your click right now (the shell's
-    /// lock). The screen says nothing and changes nothing: what you had typed and the open sheet stay as they were.
-    Locked,
-    /// Refused, and why, in words.
-    Why(String),
-}
-
-impl From<&str> for Refusal {
-    fn from(s: &str) -> Self {
-        Self::Why(s.into())
-    }
-}
-
 /// The bots runtime, as the Bots page sees it (wave 2: `atlas-agents`). Every method returns at once; what a bot
 /// does about it arrives later as `Event::Jobs`.
 ///
-/// Every call that returns [`Refusal`] gives a bot something (an OK, an answer, budget, access, a way to start), so
-/// it can be refused as `Locked`. Stopping, pausing, denying and deleting never are: they return nothing to refuse.
+/// The screen never holds this itself, only [`super::guard::Guarded`] around it: a call that returns [`Refusal`] and
+/// gives something away answers `Locked` while Atlas's own hand may be on the mouse.
 pub trait Crew: Send + Sync {
     /// Your team, Atlas first, then by last activity.
     fn roster(&self) -> Vec<Entry>;
@@ -416,7 +402,7 @@ pub trait Crew: Send + Sync {
     /// You read it.
     fn seen(&self, thread: &str);
     /// Your message. `fresh`: start it as a separate task instead of redirecting what the bot is doing.
-    fn post(&self, thread: &str, text: &str, fresh: bool);
+    fn post(&self, thread: &str, text: &str, fresh: bool) -> Result<(), Refusal>;
     /// Stop what a mission is doing now (what's done stays done).
     fn stop(&self, mission: &str);
     /// Your answer to an approval: allow or deny, and how wide ("today", "bot", "plan"; empty: once).
@@ -425,17 +411,17 @@ pub trait Crew: Send + Sync {
     /// Your answer to a bot's question.
     fn answer(&self, mission: &str, text: &str) -> Result<(), Refusal>;
     /// Atlas sums up a group chat.
-    fn sum_up(&self, thread: &str);
+    fn sum_up(&self, thread: &str) -> Result<(), Refusal>;
     /// Start a group chat. `Err` says what's missing.
-    fn new_group(&self, title: &str, bots: &[String]) -> Result<String, String>;
+    fn new_group(&self, title: &str, bots: &[String]) -> Result<String, Refusal>;
     /// Change a group chat's title and bots.
-    fn edit_group(&self, thread: &str, title: &str, bots: &[String]);
+    fn edit_group(&self, thread: &str, title: &str, bots: &[String]) -> Result<(), Refusal>;
     /// Delete a group chat (on both devices).
-    fn delete_group(&self, thread: &str);
+    fn delete_group(&self, thread: &str) -> Result<(), Refusal>;
     /// A bot's Details.
     fn details(&self, bot: &str) -> Option<Details>;
     /// Turn a trigger on or off.
-    fn toggle_trigger(&self, bot: &str, trigger: &str) -> Result<(), Refusal>;
+    fn set_trigger(&self, bot: &str, trigger: &str, on: bool) -> Result<(), Refusal>;
     /// Remove a trigger.
     fn remove_trigger(&self, bot: &str, trigger: &str);
     /// Add a trigger. `Ok` is its summary; `Err` says what's wrong ("I couldn't read that schedule").
@@ -447,13 +433,13 @@ pub trait Crew: Send + Sync {
     /// What a bot may do with one kind of tool.
     fn set_access(&self, bot: &str, cap: &str, level: &str) -> Result<(), Refusal>;
     /// Where it works.
-    fn set_home(&self, bot: &str, home: &str);
+    fn set_home(&self, bot: &str, home: &str) -> Result<(), Refusal>;
     /// Pause (its triggers won't start it) or resume.
-    fn set_paused(&self, bot: &str, paused: bool);
+    fn set_paused(&self, bot: &str, paused: bool) -> Result<(), Refusal>;
     /// A copy with the same job and routines, fresh memory. Its id.
     fn duplicate(&self, bot: &str) -> Result<String, Refusal>;
     /// Delete a bot (its memory, triggers and work log go too).
-    fn delete_bot(&self, bot: &str);
+    fn delete_bot(&self, bot: &str) -> Result<(), Refusal>;
     /// The ready-made bots.
     fn templates(&self) -> Vec<Template>;
     /// A form to start from: empty, a template's, or an existing bot's (Edit Job).
@@ -471,5 +457,5 @@ pub trait Crew: Send + Sync {
     /// Carry on after Atlas was closed mid-step.
     fn carry_on(&self, mission: &str) -> Result<(), Refusal>;
     /// Remove a finished mission from the list.
-    fn remove(&self, mission: &str);
+    fn remove(&self, mission: &str) -> Result<(), Refusal>;
 }

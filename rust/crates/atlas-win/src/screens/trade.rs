@@ -18,7 +18,7 @@ pub mod mock;
 #[path = "trade/model.rs"]
 pub mod model;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -26,10 +26,11 @@ use std::time::Instant;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::services::Event;
-use crate::shell::{Ctx, Screen};
+use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, Shell, TradeAccount, TradeData, TradeRemote};
 
 use self::model::{Effect, Fields, Hidden, TradeModel};
+use crate::screens::bots::guard::Guarded;
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -39,14 +40,16 @@ pub fn screen() -> Box<dyn Screen> {
 
 /// The Trade screen over a trading core.
 pub struct TradeScreen {
-    model: Rc<RefCell<TradeModel>>,
+    // the service itself; the model is only ever given it behind the gate (see `attach`)
+    desk: Arc<dyn desk::TradeDesk>,
+    model: OnceCell<Rc<RefCell<TradeModel>>>,
 }
 
 impl TradeScreen {
     /// A screen over `desk` (wave 2: `atlas-trade`; until then [`mock::MockDesk`]).
     #[must_use]
     pub fn new(desk: Arc<dyn desk::TradeDesk>) -> Self {
-        Self { model: Rc::new(RefCell::new(TradeModel::new(desk))) }
+        Self { desk, model: OnceCell::new() }
     }
 }
 
@@ -179,48 +182,17 @@ fn wire_id(
     }
 }
 
-/// Screenshot hook: `ATLAS_SCENE=trade:<state>` puts this screen in one of its states at start, so the pictures in
-/// docs/rewrite/ui-b/ can be taken from the real app (docs/rewrite/ui-b/shots.sh) until the shell's suite can ask
-/// screens for their scenes (Requests from R8). Without the variable it does nothing,
-/// and release builds don't contain it (it clicks buttons, which only you may do).
-#[cfg(debug_assertions)]
-fn scene(ui: &AppWindow) {
-    let Ok(s) = std::env::var("ATLAS_SCENE") else { return };
-    let Some(state) = s.strip_prefix("trade:") else { return };
-    let d = ui.global::<TradeData>();
-    match state {
-        "connect" => d.invoke_connect(),
-        "connect-projectx" => {
-            d.invoke_connect();
-            d.set_f_broker("projectx".into());
-            d.set_f_user("trader".into());
-            d.set_f_api_key("k".into());
-            d.invoke_check();
-        }
-        "limits" => d.invoke_limits("acct-topstep".into()),
-        "preapprove" => d.invoke_preapprove("acct-topstep".into()),
-        "live" => {
-            d.invoke_edit("acct-demo".into());
-            d.set_f_mode("live".into());
-            d.invoke_yes("".into());
-        }
-        "stop" => d.invoke_stop(),
-        "stopped" => {
-            d.invoke_stop();
-            d.invoke_yes("".into());
-        }
-        _ => {}
-    }
-}
-
 impl Screen for TradeScreen {
     fn id(&self) -> &'static str {
         "trade"
     }
 
-    fn attach(&self, ui: &AppWindow, _ctx: &Ctx) {
+    fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<TradeData>();
-        let m = &self.model;
+        // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
+        let m = self
+            .model
+            .get_or_init(|| Rc::new(RefCell::new(TradeModel::new(Guarded::new(self.desk.clone(), &ctx.gate)))));
         d.on_connect(wire(ui, m, |m, _| m.connect()));
         d.on_stop(wire(ui, m, |m, _| m.ask_stop()));
         d.on_resume(wire(ui, m, |m, _| m.resume()));
@@ -238,22 +210,53 @@ impl Screen for TradeScreen {
         d.on_edit(wire_id(ui, m, TradeModel::edit));
         d.on_limits(wire_id(ui, m, TradeModel::limits));
         d.on_preapprove(wire_id(ui, m, TradeModel::preapprove));
-        // once the page is up: opening it drops a question left from before
-        #[cfg(debug_assertions)]
-        {
-            let weak = ui.as_weak();
-            slint::Timer::single_shot(std::time::Duration::from_millis(500), move || {
-                if let Some(ui) = weak.upgrade() {
-                    scene(&ui);
-                }
-            });
-        }
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
+        let Some(m) = self.model.get() else { return };
         // a stop from the tray or the phone, an account changed; the page also re-reads whenever it's opened
         if matches!(event, Event::All | Event::Trade) {
-            show(ui, &self.model.borrow());
+            show(ui, &m.borrow());
         }
+    }
+
+    fn scenes(&self) -> Vec<ExtraScene> {
+        vec![
+            ("trade-connect", |ui| {
+                let d = ui.global::<TradeData>();
+                d.invoke_connect();
+            }),
+            ("trade-connect-projectx", |ui| {
+                let d = ui.global::<TradeData>();
+                d.invoke_connect();
+                d.set_f_broker("projectx".into());
+                d.set_f_user("trader".into());
+                d.set_f_api_key("k".into());
+                d.invoke_check();
+            }),
+            ("trade-limits", |ui| {
+                let d = ui.global::<TradeData>();
+                d.invoke_limits("acct-topstep".into());
+            }),
+            ("trade-preapprove", |ui| {
+                let d = ui.global::<TradeData>();
+                d.invoke_preapprove("acct-topstep".into());
+            }),
+            ("trade-live", |ui| {
+                let d = ui.global::<TradeData>();
+                d.invoke_edit("acct-demo".into());
+                d.set_f_mode("live".into());
+                d.invoke_yes("".into());
+            }),
+            ("trade-stop", |ui| {
+                let d = ui.global::<TradeData>();
+                d.invoke_stop();
+            }),
+            ("trade-stopped", |ui| {
+                let d = ui.global::<TradeData>();
+                d.invoke_stop();
+                d.invoke_yes("".into());
+            }),
+        ]
     }
 }
