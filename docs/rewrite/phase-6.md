@@ -51,6 +51,7 @@ All in `cargo test -p atlas-trade -p atlas-ffi` (Linux and Windows in `rust.yml`
 | `trade-fixtures` (the risk rule both apps share) | `atlas-rules/tests/trade.rs` (unchanged, phase 1) | every case, as before |
 | 53 recorded Bybit / ProjectX replies: retCodes, 401/403/429, HTML 5xx, empty and truncated bodies, no connection, the 10002 clock retry, partial fills (`PartiallyFilled`, `fillVolume`), dust and unreadable values, `""`/`NaN` prices, the bracket fallback (all ok; stop refused → close; target refused → note; limit entry refused) | `tools/trade-recorded.json` through `tests/recorded.rs` (Rust) **and** `TradeRecordedTest.kt` (Kotlin's own `Bybit`/`ProjectX`) | 53/53 in Rust and 53/53 in Kotlin |
 | The shadow end to end: matching runs report nothing; a different order body, an order Rust would refuse, an uncounted unsure order, a wrong ticket are each reported under their field; records that could carry a credential (a header, a token, the sign-in request, a missing body, a newer format) are refused | `tests/shadow.rs` (12) | pass |
+| **The phone's recorder with the real core**: `Trading.run` and the real broker classes trade against a stand-in for both exchanges (opens with stops, brackets and their fallback, LIVE approvals, refusals, partly filled orders, unreadable replies, closes, cancels, plans, stop-all); `RustTrade` records; its exact bytes go to `trade_shadow` in the library built from the same commit. Every altered order body, unsent order, flipped verdict and changed answer is reported. No fake key or session token is in any record or kept file, even when the exchange echoes it back | `RustTradeShadowTest.kt` (nothing committed as a fixture, so nothing to go stale) | 40 records: 0 refused, 0 different |
 | Every money path fails closed: 3,000 fuzzed runs (garbage in any reply field, limits, arguments, state, tickets; the exchange's refusals) + 3,000 with one unreadable read; and a check that the fuzzer really reaches opens (234), closes (132), cancels (521), LIVE sends (115) and bracket fallbacks (33) | `tests/properties.rs` | pass |
 | Rust can't place an order: every exchange path in the source is a read; one URL maker taking `&'static str`; `net.rs` never mentions an order; `MutOp` has no path; only the tape answers an order | `atlas-trade/tests/no_order_path.rs` (a planted order path makes it fail) | pass |
 | …and in the built library's bytes: the read paths are there, no order path is (the host debug build CI tests; the arm64 release `.so` comes from the same source but isn't scanned itself) | `atlas-ffi/tests/p6_no_order_path.rs` (scans the built `libatlas_ffi.so` / `atlas_ffi.dll`) | pass |
@@ -62,8 +63,8 @@ All in `cargo test -p atlas-trade -p atlas-ffi` (Linux and Windows in `rust.yml`
 - Test time: `cargo test -p atlas-trade` ≈ 16 s, nearly all of it the 6,000 property runs.
 - The shadow's cost on the phone: one JSON record per deciding tool run (size and time not measured), compared on one background
   thread at minimum priority after Kotlin has answered; nothing on the trading path waits for it.
-- `libatlas_ffi.so`, release, uncompressed (`rust.yml`, `252fd93` against p2's `5883b0d`): arm64-v8a 11,252,624 bytes
-  against 10,804,080, so phase 6 adds 448,544 bytes (4.2 %); x86_64 adds 535,256.
+- The phone's `libatlas_ffi.so` for arm64 (p2's size-optimised profile; `rust.yml` against p2's `ff8d1b9`): 7,415,656
+  bytes against 7,108,888, so phase 6 adds 306,768 bytes, 139,521 compressed.
 
 ## Decisions (dated)
 
@@ -100,6 +101,13 @@ milliseconds earlier, and "0 differences over the shadow period" (ROADMAP M6) wo
 reasons that aren't bugs. It would also double the calls against Bybit's and ProjectX's rate limits and open a second
 ProjectX session. So Kotlin records the replies it got and Rust's clients read them from that tape: same bytes in,
 so any difference out is a real difference in behaviour.
+
+### 2026-12-22: a key the exchange echoes back is masked in the whole record
+
+The recorder never keeps a header or a sign-in body, but an exchange could quote a key in an error message, and these
+keys have no recognisable shape for the scrubber. So the recorder asks each connection for its own secrets and replaces
+them with `[secret]` everywhere in the record alike (both sides still read the same words). If masking fails, there is
+no record: never an unmasked one. Records are also built off the trading thread now.
 
 ## New concepts (for CONCEPTS.md)
 
@@ -138,12 +146,10 @@ a hole.
 - [x] Property tests; no-order-path tests (source, library, stand-in exchange).
 - [x] `atlas-ffi/src/p6.rs`, `RustTrade.kt`, hooks in `Trading.kt`.
 - [ ] **Health**: show `RustTrade.status(ctx)` on the Health/about screen (one line; the UI isn't this phase's file).
-- [ ] **The recorder and the core have never met in a test.** Kotlin's brokers and Rust's clients are held to the same
-      file, and `tests/shadow.rs` uses records written by hand in the recorder's shape, but no test feeds a record
-      made by `RustTrade.kt` to `trade_shadow`. A slip in the record's shape would show as refused records or false
-      differences (never as a wrong order). So the shadow period starts counting only after the next item.
+- [x] The recorder and the core together (`RustTradeShadowTest.kt`): 40 real `Trading.run` runs, 0 refused, 0 different.
 - [ ] **On a device**: a demo-account run of each tool with the shadow on, then read `trading-shadow.json` (not done
-      here: no emulator flow drives trading; the JVM can't run `Trading.run`, which needs Android's Keystore).
+      here: no emulator flow drives trading). What only a device shows: Android's own `org.json` (the JVM test uses
+      json.org's, which differs on null text), the Keystore, and the exchanges' live replies.
 - [ ] Not ported (no money decision): `trade_quote`, `trade_history`, `trade_accounts`, `trade_account` text, and
       `Trading.test`. `net.rs` reads cover them; their text isn't compared.
 - [ ] Known shadow blind spots, all rare, all reported as differences rather than hidden: two tool runs at once on
