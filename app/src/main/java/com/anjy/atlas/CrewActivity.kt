@@ -334,16 +334,19 @@ class CrewActivity : Activity() {
             val ac = card()
             ac.addView(text(m.text, Type.READ, FG, serif))
             if (open) {
+                val shown = ApprovalId.token(j!!.approval!!)   // exactly what this card shows
+                j.approval!!.detail.takeIf { it.isNotEmpty() }?.let { ac.addView(text(it, 14f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }) }
+                fun allow(scope: String?) { if (!Bots.approve(j.id, true, scope = scope, shown = shown)) toast(ApprovalId.CHANGED) }
                 val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                keys.addView(OwnScreen.always(button("Deny") { Bots.approve(j!!.id, false) }), LinearLayout.LayoutParams(0, -2, 1f))
-                keys.addView(button("Allow Once", "primary") { Bots.approve(j!!.id, true) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+                keys.addView(OwnScreen.always(button("Deny") { Bots.approve(j.id, false) }), LinearLayout.LayoutParams(0, -2, 1f))
+                keys.addView(button("Allow Once", "primary") { allow(null) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
                 ac.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                 // >>> autonomy: wider OKs (never money or the always-ask kinds; AutonomyRules decides)
-                val wide = wider(j!!)
+                val wide = wider(j)
                 if (wide.isNotEmpty()) {
                     val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     wide.forEachIndexed { i, (scope, label) ->
-                        more.addView(button(label) { Bots.approve(j.id, true, scope = scope) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
+                        more.addView(button(label) { allow(scope) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
                     }
                     ac.addView(more, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }
@@ -414,8 +417,8 @@ class CrewActivity : Activity() {
         keys.addView(button("Save", "primary") { Threads.rename(t.id, title); Threads.setParticipants(t.id, picked.toList()); groupEdit = false; render() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         add(keys, 18)
         add(button("Delete This Group Chat", "danger") {
-            android.app.AlertDialog.Builder(this).setTitle("Delete this group chat?").setMessage("On both your devices. Missions it started carry on.")
-                .setPositiveButton("Delete") { _, _ -> Threads.remove(t.id); finish() }.setNegativeButton("Cancel", null).show()
+            OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Delete this group chat?").setMessage("On both your devices. Missions it started carry on.")
+                .setPositiveButton("Delete") { _, _ -> Threads.remove(t.id); finish() }.setNegativeButton("Cancel", null).create())
         }, 12)
     }
     private fun groupSettingsRedraw(t: ThreadRules.Thread, title: String, picked: Set<String>) {
@@ -540,8 +543,8 @@ class CrewActivity : Activity() {
             keys.addView(button("Duplicate") { duplicate(b) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
             add(keys, 14)
             add(button("Delete This Bot", "danger") {
-                android.app.AlertDialog.Builder(this).setTitle("Delete ${b.optString("name")}?").setMessage("Its memory, triggers and work log go too. Missions it already finished stay in its conversation.")
-                    .setPositiveButton("Delete") { _, _ -> BotExtras.removeSpecialist(botId); finish() }.setNegativeButton("Cancel", null).show()
+                OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Delete ${b.optString("name")}?").setMessage("Its memory, triggers and work log go too. Missions it already finished stay in its conversation.")
+                    .setPositiveButton("Delete") { _, _ -> BotExtras.removeSpecialist(botId); finish() }.setNegativeButton("Cancel", null).create())
             }, 10)
         }
     }
@@ -668,13 +671,13 @@ class CrewActivity : Activity() {
     }
 
     private fun confirmTemplate(t: JSONObject) {
-        android.app.AlertDialog.Builder(this).setTitle("Make ${t.optString("name")}?").setMessage(t.optString("role") + "\n\n" + BotTemplates.summary(t))
+        OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Make ${t.optString("name")}?").setMessage(t.optString("role") + "\n\n" + BotTemplates.summary(t))
             .setPositiveButton("Make It") { _, _ ->
                 val b = BotTemplates.instantiate(t, null, System.currentTimeMillis(), "")
                 val saved = BotExtras.saveSpecialist(b)
                 toast("${saved.optString("name")} is ready. Tell it what you need.")
                 startActivity(bot(this, saved.optString("id"))); finish()
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).create())
     }
 
     // ================================================================ new group

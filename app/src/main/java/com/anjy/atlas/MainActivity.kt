@@ -2755,7 +2755,7 @@ class MainActivity : Activity() {
             showBanner("Testing each voice in turn…")
             Voice.testAll(this) { report ->
                 if (isFinishing || isDestroyed) return@testAll   // the screen was rebuilt meanwhile (font size, language): its dialog would crash
-                android.app.AlertDialog.Builder(this).setTitle("Atlas's voices").setMessage(report).setPositiveButton("OK", null).show()
+                OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Atlas's voices").setMessage(report).setPositiveButton("OK", null).create())
                 if (tab == 2) render(keepScroll = true)
             }
         }, 10)

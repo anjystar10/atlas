@@ -201,13 +201,17 @@ object Bots {
      * The user's tap or own words on an approval. [always]: also allow this kind from now on. [scope] (autonomy):
      * "today", "bot" (this standing bot), "mission" (this mission) or "plan" (every kind its plan names, for this mission).
      * Money and the high kinds are only ever allowed once (AutonomyRules.makeGrant refuses them).
+     * [shown]: the request as it was shown where the user said yes (ApprovalId.token). A yes counts only for exactly
+     * that request; a no always counts. Returns whether it counted.
      */
-    fun approve(id: String, yes: Boolean, always: Boolean = false, scope: String? = null) {
-        val j = job(id) ?: return
-        val a = j.approval ?: return
-        if (j.state != BotRules.AWAITING_APPROVAL) return
+    fun approve(id: String, yes: Boolean, always: Boolean = false, scope: String? = null, shown: String? = null): Boolean {
+        val j = job(id) ?: return false
+        val a = j.approval ?: return false
+        if (j.state != BotRules.AWAITING_APPROVAL || a.decision != null) return false
+        if (yes && (shown == null || shown != ApprovalId.token(a))) return false
         // too old to act on (nobody answered for hours; a stale card or notification): it expires now instead of going ahead
-        if (yes && AutonomyRules.expired(a.askedAt, System.currentTimeMillis(), "bot")) { pump(); return }
+        if (yes && AutonomyRules.expired(a.askedAt, System.currentTimeMillis(), "bot")) { pump(); return false }
+        if (yes) a.ok = shown   // checked again just before it's done (takeDecisions)
         a.decision = if (yes) "approved" else "denied"
         if (yes && ::app.isInitialized) {
             // >>> autonomy: count it (after 3, offer "always"), remember who was messaged, and any wider OK the user gave
@@ -226,6 +230,7 @@ object Bots {
         }
         j.move(BotRules.QUEUED, System.currentTimeMillis()); cancelAlert(j)
         persist(); changed(); pump(); batchNotify()
+        return true
     }
 
     fun answer(id: String, text: String) {
@@ -570,7 +575,7 @@ object Bots {
                         "request_approval" -> {
                             val what = Plain.reply(c.args.optString("action")).ifBlank { "Go ahead with the next step" }
                             if (j.dryRun) { j.intended.add(what.take(300)); j.step("Would ask your OK for: ${what.take(120)}"); results.add(c to "DRY RUN: not asked and not done. Write it down as what you would do, assume it would be approved, and carry on."); continue }
-                            askApproval(j, Approval(what.take(300), null, null, null)); return
+                            askApproval(j, Approval(what.take(2000), null, null, null)); return
                         }
                         // ---- files (BotFiles): only inside this job's folder, so nothing to approve
                         in BotFiles.names -> results.add(c to runFiles(j, c))
@@ -595,7 +600,7 @@ object Bots {
                         // >>> trading: a LIVE order waits for the user's tap on the job page; "always allow" never covers it (Trading.kt)
                         in Trading.names -> {
                             val need = Trading.needForBot(app, j.id, c)
-                            if (need != null) { askApproval(j, Approval(need.take(600), c.name, JSONObject(c.args.toString()), null, category = "purchase", mustAsk = true, kind = "live_trade")); return }
+                            if (need != null) { askApproval(j, Approval(need, c.name, JSONObject(c.args.toString()), null, category = "purchase", mustAsk = true, kind = "live_trade")); return }
                             results.add(c to runTrade(j, c, approved = false))
                         }
                         // <<< trading
@@ -705,6 +710,21 @@ object Bots {
         persistNow(); notifyAlert(j, "Atlas Bot needs you in its browser", what, browser = true); changed()
     }
 
+    /** What the sentence leaves out: the whole text, or the email a draft's number stands for (ApprovalId.kt). */
+    private fun detailFor(a: Approval) = ApprovalId.detailOf(a.tool, a.args, a.what,
+        if (a.tool == "email_send") Email.draftInfo(a.args?.optString("draft_id"))?.let { d -> "To: ${d.to}${if (d.cc.isNotEmpty()) "\nCc: ${d.cc}" else ""}\nSubject: ${d.subject}\n\n${d.body}" } ?: "(that draft is gone)" else "")
+    /** Is the approved action still exactly the one that was shown? (A LIVE order is held to its ticket instead: Trading.kt.) */
+    private suspend fun stillShown(j: BotJob, a: Approval): Boolean {
+        if (a.ok == null || a.ok != ApprovalId.token(a)) return false
+        val tool = a.tool ?: return true; val args = a.args ?: return true
+        if (tool in Trading.names || a.category == "screen" || BotRules.approvalControl(a.elementLabel)) return true   // (the screen and its labels are checked as it runs)
+        val now = if (tool in browserTools) {
+            val (label, inForm) = BotBrowser.inspect(app, j.id, tool, args)
+            BrowserRules.approval(tool, args, label, inForm, BotBrowser.site(), if (tool in BrowserRules.moneyTools) BotBrowser.signals(app, j.id, tool, args) else BrowserRules.Signals())
+        } else BotRules.phoneApproval(tool, args, a.elementLabel)
+        return now == a.what && detailFor(a) == a.detail
+    }
+
     /** The user decided on an approval, or answered a question: act on it before the bot carries on. */
     private suspend fun takeDecisions(j: BotJob) {
         j.question?.let { q -> j.answer?.let { a -> j.notes.add("You asked the user: $q. They answered: $a"); j.step("You answered: ${a.take(120)}") } }
@@ -717,6 +737,10 @@ object Bots {
             j.notes.add(if (a.auto) "The user never allows this kind of action (${a.what}). Don't do it; find another way or finish without it." else "The user said NO to: ${a.what}. Don't do it; find another way or finish without it.")
             if (!a.auto) j.step("You said no to: ${a.what}")
             persist(); return
+        }
+        if (!stillShown(j, a)) {
+            j.notes.add("The user approved: ${a.what}, but it isn't what it was when they saw it, so it was NOT done. Look again; ask again if it's still needed.")
+            j.step("Not done, it changed after your OK: ${a.what}"); persist(); return
         }
         if (!a.auto) j.step("You approved: ${a.what}")
         if (a.tool == null || a.args == null) { j.notes.add("The user approved: ${a.what}. Go ahead with exactly that."); persist(); return }
@@ -755,6 +779,7 @@ object Bots {
     }
 
     private suspend fun askApproval(j: BotJob, a: Approval) {
+        a.req = java.util.UUID.randomUUID().toString(); a.detail = detailFor(a)
         // >>> autonomy: the kind of action, then go / go with 10 seconds to Undo / ask / never (Autonomy.kt; the PC's autonomy.js)
         a.category = a.category ?: BotExtras.Rules.categoryOf(a.tool, a.args, a.what)
         // money (a payment page, or a buy/pay/order action) is the purchase kind and always waits for a tap
@@ -768,7 +793,7 @@ object Bots {
             if (j.state != BotRules.RUNNING) { j.current = null; persist(); changed(); return }
         }
         if (act != "ask") {
-            a.decision = when (act) { "go" -> "approved"; "deny" -> "denied"; else -> "undone" }; a.auto = act != "undone"
+            a.decision = when (act) { "go" -> "approved"; "deny" -> "denied"; else -> "undone" }; a.auto = act != "undone"; a.ok = ApprovalId.token(a)
             j.approval = a; j.current = null
             j.step(when (act) {
                 "go" -> "Did it on its own (${d.why}): ${a.what}"
@@ -793,14 +818,15 @@ object Bots {
     private fun waitingApprovals(): List<BotJob> = (jobs.toList()).filter { it.state == BotRules.AWAITING_APPROVAL && it.approval != null && it.approval?.decision == null }
     private fun batchNotify() {
         if (!::app.isInitialized) return
-        Autonomy.batchNotify(app, waitingApprovals().map { AutonomyRules.Pending(it.id, it.approval!!.what, it.approval!!.kind ?: "other", it.approval!!.mustAsk) })
+        Autonomy.batchNotify(app, waitingApprovals().map { AutonomyRules.Pending(it.id, it.approval!!.what, it.approval!!.kind ?: "other", it.approval!!.mustAsk) },
+            waitingApprovals().associate { it.id to ApprovalId.token(it.approval!!) })
     }
     /** "Approve All" (the user's tap on the batch card): every waiting approval that may be bulk-approved; money and high kinds still need their own tap. */
-    /** [only]: the ones the batch card showed when it was tapped (null: every one waiting now, e.g. the user's own "approve all" in the chat). */
-    fun approveAll(only: Set<String>? = null) {
-        val list = waitingApprovals().filter { only == null || it.id in only }
+    /** [tokens]: the requests the card showed, or the chat had told the user about, when they said so (ApprovalId.token); no others. */
+    fun approveAll(tokens: Set<String>) {
+        val list = waitingApprovals().filter { ApprovalId.token(it.approval!!) in tokens }
         val b = AutonomyRules.batch(list.map { AutonomyRules.Pending(it.id, it.approval!!.what, it.approval!!.kind ?: "other", it.approval!!.mustAsk) })
-        b.bulk.forEach { approve(it.ref, true) }
+        b.bulk.forEach { p -> list.firstOrNull { it.id == p.ref }?.approval?.let { approve(p.ref, true, shown = ApprovalId.token(it)) } }
     }
     /** Expires approvals nobody answered for too long (AutonomyRules.ASK_TTL_MS): the bot is told no and carries on without it. */
     private fun expireOldApprovals(now: Long): Boolean {
@@ -1150,22 +1176,28 @@ ${Tools.logContext(ctx)}
         PendingIntent.getActivity(ctx, code, Intent(ctx, BotActivity::class.java).putExtra(BotActivity.EXTRA_ID, j?.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
+    /** A notification's button. It carries the request it was shown with, and is an intent of its own, so a newer request can't change an old button. */
     fun actionIntent(ctx: Context, j: BotJob, action: String): PendingIntent =
-        PendingIntent.getBroadcast(ctx, notifId(j) * 8 + action.hashCode() % 7, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id),
+        PendingIntent.getBroadcast(ctx, notifId(j) * 8 + action.hashCode() % 7, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id)
+            .apply { j.approval?.let { val t = ApprovalId.token(it); setIdentifier(t); putExtra(BotReceiver.EXTRA_SHOWN, t) } },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun notifyAlert(j: BotJob, title: String, text: String, approval: Boolean = false, browser: Boolean = false) {
         if (!::app.isInitialized) return
         channels(app)
+        // Approve is offered only when the notification shows all of what it would approve
+        val asks = if (approval) j.approval else null; val whole = asks == null || ApprovalId.fits(asks.what, asks.detail)
+        @Suppress("NAME_SHADOWING") val text = if (asks == null || asks.detail.isEmpty()) text else "$text\n${asks.detail}"
+        val more = if (whole) "" else "…\nOpen it to read all of it and answer."
         val b = Notification.Builder(app, CH_BOT_ALERT).setSmallIcon(R.drawable.ic_stat).setContentTitle(title)
-            .setContentText(Plain.reply(text).take(200)).setStyle(Notification.BigTextStyle().bigText(Plain.reply(text).take(600)))
+            .setContentText(Plain.reply(text).take(200)).setStyle(Notification.BigTextStyle().bigText(Plain.reply(text).take(600) + more))
             .setContentIntent(if (browser && BotBrowser.live(j.id)) BotBrowserActivity.openIntent(app, j.id, notifId(j)) else openIntent(app, j, notifId(j))).setAutoCancel(true)
         if (approval) {
-            b.addAction(Notification.Action.Builder(null, "Approve", actionIntent(app, j, BotReceiver.ACTION_APPROVE)).build())
+            if (whole) b.addAction(Notification.Action.Builder(null, "Approve", actionIntent(app, j, BotReceiver.ACTION_APPROVE)).build())
             b.addAction(Notification.Action.Builder(null, "Deny", actionIntent(app, j, BotReceiver.ACTION_DENY)).build())
             // >>> autonomy: one tap for the rest of this mission's plan (never for money or the always-ask kinds)
             val ap = j.approval
-            if (ap != null && !ap.mustAsk && AutonomyRules.tierOf(ap.kind) == "medium") {
+            if (whole && ap != null && !ap.mustAsk && AutonomyRules.tierOf(ap.kind) == "medium") {
                 if (rootOf(j).plan.isNotEmpty()) b.addAction(Notification.Action.Builder(null, "Approve Whole Plan", actionIntent(app, j, BotReceiver.ACTION_APPROVE_PLAN)).build())
                 else b.addAction(Notification.Action.Builder(null, "Allow Today", actionIntent(app, j, BotReceiver.ACTION_APPROVE_TODAY)).build())
             }

@@ -144,10 +144,10 @@ class BotExtrasActivity : Activity() {
                 if (err == null) d.dismiss() else toast(err)
             }
         }
-        d.show()
+        OwnScreen.show(d)
     }
     private fun confirm(title: String, what: String, yes: String, go: () -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setMessage(what).setPositiveButton(yes) { _, _ -> go() }.setNegativeButton("Cancel", null).show()
+        OwnScreen.show(AlertDialog.Builder(this).setTitle(title).setMessage(what).setPositiveButton(yes) { _, _ -> go() }.setNegativeButton("Cancel", null).create())
     }
 
     // ---------------------------------------------------------------- pages
@@ -183,7 +183,7 @@ class BotExtrasActivity : Activity() {
         val names = listOf("Atlas Bot (no specialist)") + team.map { it.optString("name") }
         var pick = team.indexOfFirst { it.optString("id") == chosen } + 1
         val label = TextView(this).apply { textSize = 15f; setPadding(0, dp(14), 0, dp(4)); text = "Send: ${names[pick]}  ›" }
-        label.setOnClickListener { AlertDialog.Builder(this).setItems(names.toTypedArray()) { _, i -> pick = i; label.text = "Send: ${names[i]}  ›" }.show() }
+        label.setOnClickListener { OwnScreen.show(AlertDialog.Builder(this).setItems(names.toTypedArray()) { _, i -> pick = i; label.text = "Send: ${names[i]}  ›" }.create()) }
         return label to { if (pick == 0) null else team[pick - 1].optString("id") }
     }
 

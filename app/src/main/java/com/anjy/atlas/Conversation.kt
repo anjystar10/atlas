@@ -466,11 +466,11 @@ ${Tools.logContext(ctx)}
             session.results(results)
         }
         val text = final ?: "I stopped after $MAX_STEPS steps without finishing. Tell me how you'd like me to continue."
-        reply.text = Plain.reply(text).ifBlank { "Done." }
+        reply.text = Situation.finishReply(ctx, Plain.reply(text).ifBlank { "Done." })   // what the next "yes" can be about, said in full
         // keep the exchange for next time as plain words, with a note of what was done
         history.add(true to (if (media.isEmpty()) q else "$q\n(sent: ${media.joinToString(", ") { if (it.isFile) it.name else if (it.video) "a video" else "a picture" }})") +
             (if (heard.isEmpty()) "" else "\n(while you worked I also said: ${heard.joinToString(" / ")})"))
-        history.add(false to text + stepNote(reply.steps))
+        history.add(false to reply.text + stepNote(reply.steps))
         fixHistory()
     }
 
