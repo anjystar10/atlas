@@ -33,6 +33,7 @@ uniffi.workspace = true
 async-trait = "0.1"
 # phase 4: the bots runtime's event forwarding runs on the one runtime
 tokio.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

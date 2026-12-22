@@ -140,12 +140,11 @@ pub fn grant(
     now: i64,
 ) -> Result<(), String> {
     let g = rules::make_grant(kind, scope, bot_id, mission_id, Some(day), now)?;
-    let mut p = host.policy();
-    let now_grants = policy_of(&p).grants;
-    let list = rules::add_grant(&now_grants, g, Some(day));
-    set(&mut p, "grants", Value::Array(list.iter().map(grant_json).collect()));
-    set(&mut p, "updatedAt", json!(now));
-    host.save_policy(p);
+    host.update_policy(&mut |p| {
+        let list = rules::add_grant(&policy_of(p).grants, g.clone(), Some(day));
+        set(p, "grants", Value::Array(list.iter().map(grant_json).collect()));
+        set(p, "updatedAt", json!(now));
+    });
     Ok(())
 }
 
@@ -164,39 +163,41 @@ pub fn remember_recipients(host: &dyn Host, to: &str, now: i64) {
     if add.is_empty() {
         return;
     }
-    let mut p = host.policy();
-    let mut list = strs(p.get("recipients"));
-    for r in add {
-        if !list.contains(&r) {
-            list.push(r);
+    host.update_policy(&mut |p| {
+        let mut list = strs(p.get("recipients"));
+        for r in &add {
+            if !list.contains(r) {
+                list.push(r.clone());
+            }
         }
-    }
-    let skip = list.len().saturating_sub(500);
-    set(&mut p, "recipients", json!(list[skip..]));
-    set(&mut p, "updatedAt", json!(now));
-    host.save_policy(p);
+        let skip = list.len().saturating_sub(500);
+        set(p, "recipients", json!(list[skip..]));
+        set(p, "updatedAt", json!(now));
+    });
 }
 
 /// The user approved this kind: count it, and offer "Always allow this?" once after three.
 pub fn approved(host: &dyn Host, kind: &str, now: i64) {
-    let mut counts = match host.approval_counts() {
-        Value::Object(o) => o,
-        _ => Map::new(),
-    };
-    let before = crate::job::int_of(counts.get(kind));
-    let p = host.policy();
-    let (n, offer) = rules::after_approval(before, &policy_of(&p).suggested, kind);
-    counts.insert(kind.into(), json!(n));
-    host.save_approval_counts(Value::Object(counts));
-    if offer {
-        let mut p = p;
+    let mut before = 0;
+    host.update_approval_counts(&mut |c| {
+        before = crate::job::int_of(c.get(kind));
+        set(c, kind, json!(before.saturating_add(1)));
+    });
+    let (n, offer) = rules::after_approval(before, &policy_of(&host.policy()).suggested, kind);
+    if !offer {
+        return;
+    }
+    let mut first = false;
+    host.update_policy(&mut |p| {
         let mut s = strs(p.get("suggested"));
-        if !s.iter().any(|x| x == kind) {
+        first = !s.iter().any(|x| x == kind);
+        if first {
             s.push(kind.into());
+            set(p, "suggested", json!(s));
+            set(p, "updatedAt", json!(now));
         }
-        set(&mut p, "suggested", json!(s));
-        set(&mut p, "updatedAt", json!(now));
-        host.save_policy(p);
+    });
+    if first {
         host.offer_always(kind, n);
     }
 }

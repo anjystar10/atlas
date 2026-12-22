@@ -19,7 +19,8 @@ static WRITING: Mutex<()> = Mutex::new(());
 pub fn append(disk: &dyn Disk, entry: Value) {
     // one writer at a time, so two agents finishing a step together don't lose one of the lines
     let _g = WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut list = read(disk);
+    // a log that can't be read now isn't an empty one: leave it alone rather than overwrite it
+    let Ok(mut list) = try_read(disk) else { return };
     list.push(entry);
     let skip = list.len().saturating_sub(KEEP);
     let text = Value::Array(list[skip..].to_vec()).to_string();
@@ -30,10 +31,15 @@ pub fn append(disk: &dyn Disk, entry: Value) {
 
 /// Every action kept, oldest first.
 pub fn read(disk: &dyn Disk) -> Vec<Value> {
-    disk.read(FILE)
+    try_read(disk).unwrap_or_default()
+}
+
+fn try_read(disk: &dyn Disk) -> Result<Vec<Value>, String> {
+    Ok(disk
+        .read(FILE)?
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|v| if let Value::Array(a) = v { Some(a) } else { None })
-        .unwrap_or_default()
+        .unwrap_or_default())
 }
 
 /// A bot's actions (or everyone's), newest first.

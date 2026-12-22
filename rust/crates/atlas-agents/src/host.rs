@@ -228,6 +228,8 @@ pub struct Pending {
     pub kind: String,
     /// Money: never in "Approve all".
     pub must_ask: bool,
+    /// When it was asked: which ask of the mission this is ([`crate::Engine::approve_seen`]).
+    pub asked_at: i64,
 }
 
 /// Everything the runtime asks of the app. Methods with a body are optional.
@@ -315,14 +317,18 @@ pub trait Host: Send + Sync + 'static {
     }
     /// The approval policy (autonomy level, grants, per-category choices, known recipients, offered kinds).
     fn policy(&self) -> Value;
-    /// Saves the policy (the runtime has applied the rules; the app only stores and syncs it).
-    fn save_policy(&self, policy: Value);
+    /// Changes the policy: the app runs `change` on the policy as it is now and stores the result, all under its own
+    /// lock, so a change the user makes at the same moment is never lost. `change` may run more than once (an app that
+    /// compares and swaps); only its last run counts.
+    fn update_policy(&self, change: &mut dyn FnMut(&mut Value));
     /// How many times the user approved each kind on this device.
     fn approval_counts(&self) -> Value {
         Value::Null
     }
-    /// Saves those counts.
-    fn save_approval_counts(&self, _counts: Value) {}
+    /// Changes those counts, in the same way.
+    fn update_approval_counts(&self, change: &mut dyn FnMut(&mut Value)) {
+        change(&mut Value::Null);
+    }
     /// "Done without asking" (Me → Permissions shows the last few).
     fn note_done(&self, _what: &str, _kind: &str) {}
     /// Phone: who an email draft goes to and whether it's a reply (for "messaging someone new").
@@ -336,8 +342,9 @@ pub trait Host: Send + Sync + 'static {
 /// Where the runtime keeps its files: the journal (`bots.json`), today's use (`crew-usage.json`) and the trigger
 /// watcher's state (`triggers-state.json`), the same files and shapes as the 0.12 apps.
 pub trait Disk: Send + Sync + 'static {
-    /// The file's text, or `None` when it doesn't exist.
-    fn read(&self, name: &str) -> Option<String>;
+    /// The file's text, or `None` when it doesn't exist. `Err`: it's there but couldn't be read now, which is never
+    /// the same as "empty" (treating it so would overwrite it).
+    fn read(&self, name: &str) -> Result<Option<String>, String>;
     /// Replaces the file, atomically (a crash leaves the old one or the new one, never half).
     fn write(&self, name: &str, text: &str) -> Result<(), String>;
 }
@@ -392,9 +399,13 @@ impl DirDisk {
 }
 
 impl Disk for DirDisk {
-    fn read(&self, name: &str) -> Option<String> {
-        // damaged text is still read (and then kept aside by the caller), not taken for a missing file
-        std::fs::read(self.dir.join(name)).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+    fn read(&self, name: &str) -> Result<Option<String>, String> {
+        match std::fs::read(self.dir.join(name)) {
+            // damaged text is still read (and then kept aside by the caller), not taken for a missing file
+            Ok(b) => Ok(Some(String::from_utf8_lossy(&b).into_owned())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("couldn't read {name}: {e}")),
+        }
     }
 
     fn write(&self, name: &str, text: &str) -> Result<(), String> {
@@ -414,12 +425,29 @@ impl Disk for DirDisk {
 #[derive(Debug, Default)]
 pub struct MemDisk {
     files: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    broken: std::sync::atomic::AtomicBool,
+}
+
+/// Keeps a file nobody could make sense of under another name, so the next save doesn't destroy the only copy.
+pub(crate) fn keep_aside(disk: &dyn Disk, name: &str, text: &str, now: i64) -> Result<(), String> {
+    let aside = format!("{}.unreadable-{now}.json", name.trim_end_matches(".json"));
+    tracing::warn!("bots: {name} is unreadable; kept as {aside}");
+    disk.write(&aside, text)
 }
 
 impl MemDisk {
     /// An empty one.
     pub fn new() -> Self {
         MemDisk::default()
+    }
+
+    /// Makes every read and write fail (a full or failing disk), or work again.
+    pub fn set_broken(&self, broken: bool) {
+        self.broken.store(broken, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.broken.load(std::sync::atomic::Ordering::SeqCst) { Err("the disk failed".into()) } else { Ok(()) }
     }
 
     /// One with `name` already holding `text`.
@@ -431,11 +459,13 @@ impl MemDisk {
 }
 
 impl Disk for MemDisk {
-    fn read(&self, name: &str) -> Option<String> {
-        self.files.lock().ok()?.get(name).cloned()
+    fn read(&self, name: &str) -> Result<Option<String>, String> {
+        self.check()?;
+        Ok(self.files.lock().map_err(|_| "lock".to_owned())?.get(name).cloned())
     }
 
     fn write(&self, name: &str, text: &str) -> Result<(), String> {
+        self.check()?;
         self.files.lock().map_err(|_| "lock".to_owned())?.insert(name.into(), text.into());
         Ok(())
     }
@@ -449,14 +479,16 @@ mod tests {
     fn files_are_replaced_whole() {
         let dir = std::env::temp_dir().join(format!("atlas-agents-disk-{}", std::process::id()));
         let d = DirDisk::new(&dir);
-        assert_eq!(d.read("bots.json"), None);
+        assert_eq!(d.read("bots.json"), Ok(None));
         d.write("bots.json", "[1]").unwrap();
         d.write("bots.json", "[2]").unwrap();
-        assert_eq!(d.read("bots.json").as_deref(), Some("[2]"));
+        assert_eq!(d.read("bots.json").unwrap().as_deref(), Some("[2]"));
+        std::fs::create_dir(dir.join("folder.json")).unwrap();
+        assert!(d.read("folder.json").is_err(), "unreadable isn't missing");
         assert!(!dir.join("bots.json.rs-tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
         let m = MemDisk::with("a", "b");
-        assert_eq!(m.read("a").as_deref(), Some("b"));
+        assert_eq!(m.read("a").unwrap().as_deref(), Some("b"));
     }
 
     #[test]

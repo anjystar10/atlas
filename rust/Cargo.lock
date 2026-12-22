@@ -169,6 +169,7 @@ dependencies = [
  "atlas-sync",
  "serde_json",
  "tokio",
+ "tracing",
  "uniffi",
 ]
 

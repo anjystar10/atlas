@@ -30,11 +30,11 @@ There is one timer, set for the earliest real deadline.
 ### The API for the desktop app (R5/R8)
 
 ```rust
-let engine = Engine::with_bus(host, disk, clock, Config::pc(), rt.handle().clone(), atlas_core::events::bus().clone());
+let engine = Engine::with_bus(host, disk, clock, Config::pc("atlas"), rt.handle().clone(), atlas_core::events::bus().clone());
 let triggers = Arc::new(TrigRun::new(Device::Pc, disk, clock, ""));
 let crew = Crew::new(engine.clone(), Some(triggers.clone()));
-engine.load();                 // lists are full at once; nothing runs yet
-engine.init().await;           // interrupted missions carry on
+engine.load()?;                // lists are full at once; nothing runs yet. Err: show it and try again later
+engine.init().await?;          // interrupted missions carry on
 rt.spawn(triggers.run(crew.clone(), watch, nudge_rx));   // send on nudge when a bot is edited or a watched file changes
 ```
 
@@ -46,8 +46,13 @@ rt.spawn(triggers.run(crew.clone(), watch, nudge_rx));   // send on nudge when a
 - **Approvals: call `engine.approve_seen(id, asked_at, …)`** with the `approval.asked_at` your card showed. Only a user's tap
   handler may call it. The plain `approve` answers whatever waits now; keep it for the user's own "yes" in the chat, after
   `atlas_rules::consent`.
-- **Screen control:** set `Config.app_package` to a name for Atlas's own window and return it in `Look::front_app`. The
-  runtime then refuses to click, type or press keys there. It can't know this unless the app says so.
+- **"Approve all":** pass the (mission, `asked_at`) pairs the card showed.
+- **`Host::update_policy`:** run the given change on the current policy and store it, all under the policy's own lock. That
+  way an edit the user makes at the same moment is never lost.
+- **Screen control:** `Config::pc` takes a name for Atlas's own window. Return that name in `Look::front_app` whenever any
+  Atlas window (this app, its HUD, the Electron one) is in front. The runtime then refuses to click, type or press keys
+  there, both before asking and again just before an approved action. Check once more in `run_tool`: the front window can
+  change in between, and only the app can see that (R10-R1).
 - **Events** on the bus: `mission.updated`, `agent.updated`, `approval.needed`, `budget.exhausted`, `bots.changed`.
 
 ### The phone's switch
@@ -60,9 +65,10 @@ run and `RustBots.fallbacks` counts it. A later failed call is counted too, but 
 
 - `tests/engine.rs`: the scenarios of `logic.test.mjs`, `bots2.e2e.test.mjs` and `BotJournalTest.kt`, plus late answers,
   expiry, whole-plan grants, access, and a damaged journal.
-- `tests/budgets.rs`: a property test. Random scripts with parallel agents, delegation, wrap-ups, stops and extra
-  allowance; calls never pass the day's allowance. Changing the code back to 0.12's "check, call, count" makes it fail
-  (13 calls on an allowance of 11), so it does test the race.
+- `tests/budgets.rs`: property tests for calls and for time, with parallel agents, delegation, wrap-ups, stops and extra
+  allowance. Both were checked by breaking the code on purpose: 0.12's "check, call, count" gives 13 calls on an
+  allowance of 11, and ignoring how many agents share the time gives 60.6 s used of 60. Time runs on a virtual clock.
+- One test per review finding R9-R1 to R9-R8. R9-R7's is in `RustBotsTest.kt`.
 - `tests/triggers.rs`: slots, baselines, de-duplication, the claim, paused bots, and the sleeping loop.
 - `RustBotsTest.kt`: the real library with a Kotlin host. A journal Kotlin wrote is picked up; one Rust wrote is read by Kotlin.
 
@@ -85,14 +91,18 @@ These change 0.12's behaviour, all towards safety:
 1. **Calls are reserved, not counted afterwards.** In 0.12, agents working at once could each see "one call left".
 2. **With the day's budget used up, no call is made to write the report.** After "stop and report", 0.12 made one more
    call. The report now comes from the notes.
-3. **Time is charged as it passes and checked before each action too.** A step already running isn't cut off, so
-   time can pass the limit by the length of the steps running at that moment. Calls can't.
-4. **A decision names the ask it answers.** 0.12 approves whatever is waiting, so a late tap could approve an ask you never
-   saw. Not covered: an answer from the other device, because the link message doesn't name its ask.
+3. **A model call is cut off when the day's time runs out,** however many agents share it. Time counts as it passes, the
+   checker's included. An action already running is never cut off, so time can pass the limit by what is left of it.
+4. **A decision names the ask it answers, and is checked and stored in one step.** 0.12 approves whatever is waiting, so a
+   late tap could approve an ask you never saw. Not covered: an answer from the other device, because the link message
+   doesn't name its ask.
 5. **An expired approval is refused on the PC too.**
-6. **An action the app couldn't check is refused.**
+6. **An action the app couldn't check is refused,** and so is one that changes things when its "doing it now" mark can't be
+   saved (a full disk): after a crash it could otherwise be done twice.
 7. **Pausing or stopping cuts a model call short, never a tool,** because a tool may be half-way through something real.
 8. **Nothing is written before the journal is read,** and a damaged one is kept as `bots.unreadable-<time>.json`.
+   A journal that can't be read right now stops the bots instead of counting as empty. If today's use can't be read, each
+   bot counts as having used its day up, so you're asked instead of every budget starting again.
 9. **The journal stays JSON.** Alternative: rows in p2's SQLite store. Kept because going back to the old runtime then
    needs no repair. Cost: the whole file is rewritten on each change, as today.
 10. **The PC watcher's 15-second tick is gone.** Each trigger has its own next deadline. Mail, prices and folders are still

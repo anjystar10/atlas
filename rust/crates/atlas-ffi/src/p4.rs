@@ -78,7 +78,7 @@ pub trait BotHost: Send + Sync {
     fn post(&self, markdown: String);
     /// The 10-second Undo: `Some(true)` go, `Some(false)` undone, `None` can't show it.
     async fn countdown(&self, what: String) -> Option<bool>;
-    /// Everything waiting for an OK: `[{ref, what, kind, mustAsk}]`.
+    /// Everything waiting for an OK: `[{ref, what, kind, mustAsk, askedAt}]`.
     fn batch(&self, pending: String);
     /// "Always allow this?"
     fn offer_always(&self, kind: String, count: i64);
@@ -106,12 +106,13 @@ pub trait BotHost: Send + Sync {
     fn legacy_allows(&self, bot: String, tool: String) -> bool;
     /// The bot policy (JSON).
     fn policy(&self) -> String;
-    /// Stores the bot policy.
-    fn save_policy(&self, policy: String);
+    /// Stores `new` as the bot policy if it is still `old` (as [`BotHost::policy`] gave it), in one step under the app's
+    /// own lock; `false` when it changed meanwhile (the runtime reads it again and re-applies its change).
+    fn swap_policy(&self, old: String, new: String) -> bool;
     /// Approval counts per kind (JSON object).
     fn approval_counts(&self) -> String;
-    /// Stores the counts.
-    fn save_approval_counts(&self, counts: String);
+    /// The same for the counts.
+    fn swap_approval_counts(&self, old: String, new: String) -> bool;
     /// "Done without asking".
     fn note_done(&self, what: String, kind: String);
     /// An email draft's recipients and whether it's a reply: `{"to", "reply"}`, or `None`.
@@ -211,6 +212,19 @@ impl Drop for FfiSession {
     }
 }
 
+/// Applies `change` to what `read` gives and stores it only if nobody changed it meanwhile, else starts over.
+fn swap(read: impl Fn() -> String, store: impl Fn(String, String) -> bool, change: &mut dyn FnMut(&mut Value)) {
+    for _ in 0..50 {
+        let old = read();
+        let mut v = parse(&old);
+        change(&mut v);
+        if store(old, v.to_string()) {
+            return;
+        }
+    }
+    tracing::warn!("bots: a policy change couldn't be stored");
+}
+
 /// [`BotHost`] as the runtime's [`Host`].
 struct FfiHost(Arc<dyn BotHost>, Statuses);
 
@@ -304,7 +318,7 @@ impl Host for FfiHost {
     fn batch(&self, pending: Vec<Pending>) {
         let list: Vec<Value> = pending
             .iter()
-            .map(|p| json!({ "ref": p.r#ref, "what": p.what, "kind": p.kind, "mustAsk": p.must_ask }))
+            .map(|p| json!({ "ref": p.r#ref, "what": p.what, "kind": p.kind, "mustAsk": p.must_ask, "askedAt": p.asked_at }))
             .collect();
         self.0.batch(Value::Array(list).to_string());
     }
@@ -347,14 +361,14 @@ impl Host for FfiHost {
     fn policy(&self) -> Value {
         parse(&self.0.policy())
     }
-    fn save_policy(&self, policy: Value) {
-        self.0.save_policy(policy.to_string());
+    fn update_policy(&self, change: &mut dyn FnMut(&mut Value)) {
+        swap(|| self.0.policy(), |old, new| self.0.swap_policy(old, new), change);
     }
     fn approval_counts(&self) -> Value {
         parse(&self.0.approval_counts())
     }
-    fn save_approval_counts(&self, counts: Value) {
-        self.0.save_approval_counts(counts.to_string());
+    fn update_approval_counts(&self, change: &mut dyn FnMut(&mut Value)) {
+        swap(|| self.0.approval_counts(), |old, new| self.0.swap_approval_counts(old, new), change);
     }
     fn note_done(&self, what: &str, kind: &str) {
         self.0.note_done(what.to_owned(), kind.to_owned());
@@ -417,7 +431,9 @@ impl BotRuntime {
             rt.handle().clone(),
         );
         // read at once, so the app's lists are full from the first screen; init() starts the work
-        engine.load();
+        if let Err(e) = engine.load() {
+            tracing::warn!("bots: {e}; init() tries again");
+        }
         // the screens hear every change through one forwarding task, woken only by the engine's events
         let mut rx = engine.subscribe();
         let fwd = host.clone();
@@ -450,13 +466,14 @@ impl BotRuntime {
     }
 
     /// Picks up where the journal left things (a half-done action waits for the user).
-    pub async fn init(&self) {
+    ///
+    /// Fails when the journal is there but can't be read: nothing runs or is saved over it, and calling again retries.
+    pub async fn init(&self) -> Result<(), BotError> {
         let e = self.crew.engine().clone();
-        let _ = atlas_core::rt::run_to_completion(async move {
-            e.init().await;
-            Ok(())
-        })
-        .await;
+        atlas_core::rt::run_to_completion(async move { Ok(e.init().await) })
+            .await
+            .map_err(|_| failed("an internal error"))?
+            .map_err(|e| failed(&e))
     }
 
     /// Sends a bot: `opts` is `{bot?, routine?, parent?, maxCalls?, maxMs?, source?, dryRun?, role?, access?, memo?}`.
@@ -507,10 +524,11 @@ impl BotRuntime {
             self.crew.engine().approve(&id, yes, always, scope.as_deref());
         }
     }
-    /// "Approve all" from the batch card: `only` is a JSON array of the mission ids it showed (or `null`).
+    /// "Approve all" from the batch card: `only` is a JSON object of the asks it showed, `{missionId: askedAt}`.
     pub fn approve_all(&self, only: String) -> Vec<String> {
-        let list: Option<Vec<String>> = serde_json::from_str(&only).ok();
-        self.crew.engine().approve_all(list.as_deref())
+        // unreadable: approves nothing
+        let asks: HashMap<String, i64> = serde_json::from_str(&only).unwrap_or_default();
+        self.crew.engine().approve_all(Some(&asks.into_iter().collect::<Vec<_>>()))
     }
     /// The user's answer to a mission's question.
     pub fn answer(&self, id: String, text: String) {

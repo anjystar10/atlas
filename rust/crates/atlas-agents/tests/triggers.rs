@@ -74,7 +74,7 @@ async fn a_schedule_fires_once_per_slot_even_after_a_long_sleep() {
     assert_eq!(fired[0].bot.as_deref(), Some("sp-news"));
     assert!(fired[0].details.contains("What happened: Scheduled run (Every hour)"), "{}", fired[0].details);
     assert!(tr.tick(&crew, &watch).await.is_empty());
-    let saved: Value = serde_json::from_str(&w.disk.read("triggers-state.json").unwrap()).unwrap();
+    let saved: Value = serde_json::from_str(&w.disk.read("triggers-state.json").unwrap().unwrap()).unwrap();
     assert!(saved["trig"]["sp-news|t1"]["st"]["nextAt"].as_i64().unwrap() > next);
 }
 
@@ -169,4 +169,12 @@ async fn the_watcher_sleeps_until_a_deadline_or_a_nudge() {
     tx.send(()).await.unwrap();
     drop(tx);
     tokio::time::timeout(std::time::Duration::from_secs(5), task).await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_schedule_that_isnt_set_sets_no_deadline() {
+    let b = bot("sp-e", json!([{ "id": "t", "type": "schedule", "config": { "schedule": null } }]));
+    let (_w, crew, tr) = setup(Device::Pc, vec![b]);
+    tr.tick(&crew, &FakeWatch::default()).await;
+    assert_eq!(tr.next_due(&crew.bots()), None);
 }

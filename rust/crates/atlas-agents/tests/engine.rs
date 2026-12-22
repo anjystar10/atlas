@@ -32,7 +32,7 @@ async fn a_bot_plans_researches_notes_finishes_and_posts_its_report() {
         )]),
     });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Find the best phone", "under 300", opts());
     settle(&w).await;
     let j = w.engine.job(&j.id).unwrap();
@@ -68,7 +68,7 @@ async fn the_plan_reminder_comes_once_before_finishing() {
         }
     });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Two things", "", opts());
     settle(&w).await;
     let j = w.engine.job(&j.id).unwrap();
@@ -88,7 +88,7 @@ async fn a_risky_command_waits_for_the_ok_then_runs_once_approved() {
         }
     });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Clean up", "", opts());
     settle(&w).await;
     assert_eq!(w.engine.job(&j.id).unwrap().state, "awaiting_approval");
@@ -110,7 +110,7 @@ async fn a_denied_action_is_not_run_and_the_bot_is_told() {
         }
     });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Clean up", "", opts());
     settle(&w).await;
     w.engine.approve(&j.id, false, false, None);
@@ -134,7 +134,7 @@ async fn only_an_approve_call_approves_the_models_words_never_do() {
         }
     });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Clean up", "", opts());
     settle(&w).await;
     w.engine.steer(&j.id, "yes I approve");
@@ -153,7 +153,7 @@ async fn a_question_waits_for_the_answer_and_the_bot_gets_it() {
         }
     });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Pick a case", "", opts());
     settle(&w).await;
     let k = w.engine.job(&j.id).unwrap();
@@ -181,7 +181,7 @@ async fn a_used_up_service_hands_over_to_the_next_and_a_busy_one_is_retried_late
     });
     f.providers.push(Provider { id: "groq".into(), name: "Groq".into() });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Look", "", opts());
     settle(&w).await;
     let j = w.engine.job(&j.id).unwrap();
@@ -190,7 +190,7 @@ async fn a_used_up_service_hands_over_to_the_next_and_a_busy_one_is_retried_late
 
     let f2 = Fake::new(Device::Pc, |_| Err(ModelError::Retryable("Busy.".into())));
     let w2 = world(f2, Arc::new(MemDisk::new()), false);
-    w2.engine.init().await;
+    w2.engine.init().await.unwrap();
     let k = w2.engine.deploy("Look", "", opts());
     settle(&w2).await;
     let k = w2.engine.job(&k.id).unwrap();
@@ -212,7 +212,7 @@ async fn after_a_crash_mid_action_the_job_waits_for_a_check_and_is_never_replaye
     let journal = serde_json::Value::Array(vec![a.to_value(), b.to_value()]).to_string();
     let f = Fake::new(Device::Pc, |_| turn(vec![call("finish", json!({"report": "resumed"}))]));
     let w = world(f, Arc::new(MemDisk::with("bots.json", &journal)), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     settle(&w).await;
     assert_eq!(w.engine.job("job1").unwrap().state, "needs_review");
     assert!(ran(&w).is_empty());
@@ -236,7 +236,7 @@ async fn pause_resume_and_stop() {
     });
     f.call_delay_ms = 200;
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Look", "", opts());
     tokio::time::sleep(std::time::Duration::from_millis(30)).await;
     w.engine.pause(&j.id);
@@ -335,7 +335,7 @@ async fn agents_in_parallel_a_sub_agent_and_the_checker_sending_the_report_back_
     f.call_delay_ms = 15;
     f.slots = 8;
     let w = world(f, Arc::new(MemDisk::new()), true);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Compare the laptop price at three shops", "", opts());
     settle(&w).await;
     let jj = w.engine.job(&j.id).unwrap();
@@ -401,7 +401,7 @@ async fn when_the_days_budget_runs_out_the_bot_stops_and_asks() {
             .to_string(),
     ));
     let w = world(f, disk, true);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("A long research job", "", opts());
     settle(&w).await;
     let k = w.engine.job(&j.id).unwrap();
@@ -448,7 +448,7 @@ async fn stop_and_report_after_a_budget_stop_makes_no_call_past_the_budget() {
     let mut f = f;
     f.bots = std::sync::Mutex::new(bots);
     let w = world(f, Arc::new(MemDisk::new()), true);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Dig", "", DeployOpts { bot: Some("sp-r".into()), ..opts() });
     settle(&w).await;
     let k = w.engine.job(&j.id).unwrap();
@@ -485,7 +485,7 @@ async fn a_dry_run_sends_runs_and_asks_nothing() {
         }
     });
     let w = world(f, Arc::new(MemDisk::new()), true);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let mut ev = w.engine.subscribe();
     let j = w.engine.deploy("Send the invoice", "", DeployOpts { dry_run: true, ..opts() });
     settle(&w).await;
@@ -542,7 +542,7 @@ async fn atlas_closes_mid_mission_and_on_restart_the_mission_and_its_agents_fini
     *f1.hang.lock().unwrap() = Some("Your job: Watch shop B".into());
     let disk1 = Arc::new(MemDisk::new());
     let w1 = world(f1, disk1.clone(), true);
-    w1.engine.init().await;
+    w1.engine.init().await.unwrap();
     let j = w1.engine.deploy("Watch two shops", "", opts());
     let mut snapshot = None;
     for _ in 0..200 {
@@ -552,7 +552,7 @@ async fn atlas_closes_mid_mission_and_on_restart_the_mission_and_its_agents_fini
         let b_running = jobs.iter().any(|x| x.goal == "Watch shop B" && x.state == "running");
         if a_done && b_running {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            snapshot = disk1.read("bots.json");
+            snapshot = disk1.read("bots.json").unwrap();
             break;
         }
     }
@@ -562,7 +562,7 @@ async fn atlas_closes_mid_mission_and_on_restart_the_mission_and_its_agents_fini
     // a fresh Atlas from the saved journal (the old one is simply gone, like a killed process)
     let f2 = Fake::new(Device::Pc, script);
     let w2 = world(f2, Arc::new(MemDisk::with("bots.json", &snapshot)), true);
-    w2.engine.init().await;
+    w2.engine.init().await.unwrap();
     settle(&w2).await;
     let again = w2.engine.job(&j.id).unwrap();
     assert_eq!(again.state, "completed", "{:?}", again.steps);
@@ -585,7 +585,7 @@ async fn the_phone_marks_any_device_change_in_a_dry_run_and_suggests_the_laptop_
     });
     f.tools = vec!["web_search", "open_app"];
     let w = world(f, Arc::new(MemDisk::new()), true);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Message the group", "", DeployOpts { dry_run: true, ..opts() });
     settle(&w).await;
     let j = w.engine.job(&j.id).unwrap();
@@ -614,7 +614,7 @@ async fn a_standing_permission_and_autopilot_let_medium_kinds_go_but_high_kinds_
     f.countdown = Some(true);
     *f.policy.lock().unwrap() = json!({"level": "autopilot"});
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Set up", "", opts());
     settle(&w).await;
     let k = w.engine.job(&j.id).unwrap();
@@ -640,7 +640,7 @@ async fn a_standing_permission_and_autopilot_let_medium_kinds_go_but_high_kinds_
     f2.countdown = Some(true);
     *f2.policy.lock().unwrap() = json!({"level": "autopilot"});
     let w2 = world(f2, Arc::new(MemDisk::new()), false);
-    w2.engine.init().await;
+    w2.engine.init().await.unwrap();
     let k = w2.engine.deploy("Clean", "", opts());
     settle(&w2).await;
     let k = w2.engine.job(&k.id).unwrap();
@@ -660,7 +660,7 @@ async fn a_standing_permission_and_autopilot_let_medium_kinds_go_but_high_kinds_
     *f3.policy.lock().unwrap() =
         json!({"level": "balanced", "grants": [{"kind": "command", "scope": "always", "at": 1}]});
     let w3 = world(f3, Arc::new(MemDisk::new()), false);
-    w3.engine.init().await;
+    w3.engine.init().await.unwrap();
     let k = w3.engine.deploy("Clean", "", opts());
     settle(&w3).await;
     assert_eq!(w3.engine.job(&k.id).unwrap().state, "completed");
@@ -681,7 +681,7 @@ async fn approving_the_whole_plan_grants_its_medium_kinds_for_this_mission_only(
     });
     f.countdown = Some(true);
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Ship", "", opts());
     settle(&w).await;
     assert_eq!(w.engine.job(&j.id).unwrap().state, "awaiting_approval");
@@ -715,7 +715,7 @@ async fn an_agents_access_is_enforced_even_when_it_names_a_tool_it_wasnt_offered
         turn(vec![call("spawn_agent", json!({"role": "reader", "task": "Narrow one", "access": "web"}))])
     });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Parent", "", opts());
     settle(&w).await;
     assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
@@ -744,7 +744,7 @@ async fn an_approval_nobody_answers_expires_and_the_phone_wakes_for_it() {
     let mut f = f;
     f.tools = vec!["forget"];
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Tidy", "", opts());
     settle(&w).await;
     let k = w.engine.job(&j.id).unwrap();
@@ -776,7 +776,7 @@ async fn a_late_answer_to_an_older_ask_never_approves_a_newer_one() {
         }
     });
     let w = world(f, Arc::new(MemDisk::new()), false);
-    w.engine.init().await;
+    w.engine.init().await.unwrap();
     let j = w.engine.deploy("Two asks", "", opts());
     settle(&w).await;
     let first = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
@@ -816,8 +816,12 @@ async fn nothing_is_written_before_the_journal_is_read_and_a_damaged_one_is_kept
     let w = world(f, Arc::new(MemDisk::with("bots.json", &journal)), false);
     let early = w.engine.deploy("Sent too early", "", opts());
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    assert_eq!(w.disk.read("bots.json").as_deref(), Some(journal.as_str()), "not replaced by the early mission");
-    w.engine.init().await;
+    assert_eq!(
+        w.disk.read("bots.json").unwrap().as_deref(),
+        Some(journal.as_str()),
+        "not replaced by the early mission"
+    );
+    w.engine.init().await.unwrap();
     settle(&w).await;
     assert_eq!(w.engine.job("old").unwrap().state, "completed");
     assert_eq!(w.engine.job(&early.id).unwrap().state, "completed");
@@ -825,7 +829,147 @@ async fn nothing_is_written_before_the_journal_is_read_and_a_damaged_one_is_kept
     let f = Fake::new(Device::Pc, |_| turn(vec![]));
     let w = world(f, Arc::new(MemDisk::with("bots.json", "[{broken")), false);
     let at = w.clock.0.load(Ordering::SeqCst);
-    w.engine.init().await;
-    let kept = (at..at + 100).find_map(|t| w.disk.read(&format!("bots.unreadable-{t}.json")));
+    w.engine.init().await.unwrap();
+    let kept = (at..at + 100).find_map(|t| w.disk.read(&format!("bots.unreadable-{t}.json")).unwrap());
     assert_eq!(kept.as_deref(), Some("[{broken"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn of_two_answers_at_once_only_the_first_counts_and_neither_reaches_a_later_ask() {
+    // reviewer's R9-R1: the laptop's yes is being worked through when the phone's no arrives for the same ask
+    let f = Fake::new(Device::Pc, |c| {
+        turn(vec![if c.brief.contains("Approved and done") || c.brief.contains("said NO") {
+            call("run_command", json!({"command": "Remove-Item SECOND"}))
+        } else {
+            call("run_command", json!({"command": "Remove-Item FIRST"}))
+        }])
+    });
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Two devices", "", opts());
+    settle(&w).await;
+    let first = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
+    let (e, id) = (w.engine.clone(), j.id.clone());
+    *w.fake.on_counts.lock().unwrap() = Some(Box::new(move || {
+        e.approve_seen(&id, first, false, false, None);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }));
+    let (e, id) = (w.engine.clone(), j.id.clone());
+    tokio::task::spawn_blocking(move || e.approve_seen(&id, first, true, false, None)).await.unwrap();
+    settle(&w).await;
+    let k = w.engine.job(&j.id).unwrap();
+    assert_eq!(ran(&w), [("run_command".into(), true)], "the yes came first: FIRST ran, once; {:?}", k.steps);
+    assert_eq!(k.state, "awaiting_approval");
+    let a = k.approval.unwrap();
+    assert!(a.what.ends_with("SECOND") && a.decision.is_none(), "the second ask still waits: {a:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_approved_screen_action_is_refused_when_atlas_itself_is_in_front_by_then() {
+    for (device, own, args) in [
+        (Device::Phone, "com.anjy.atlas", json!({"text": "yes, approve it", "press_enter": true})),
+        (Device::Pc, "atlas", json!({"text": "yes, approve it\n"})),
+    ] {
+        let mut f = Fake::new(device, move |c| {
+            if c.brief.contains("NOT done") {
+                turn(vec![call("finish", json!({"report": "ok"}))])
+            } else {
+                turn(vec![call("type_text", args.clone())])
+            }
+        });
+        f.tools = vec!["type_text"];
+        *f.front.lock().unwrap() = Some("com.whatsapp".into());
+        let w = world(f, Arc::new(MemDisk::new()), false);
+        w.engine.init().await.unwrap();
+        let j = w.engine.deploy("Reply", "", opts());
+        settle(&w).await;
+        let asked = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
+        *w.fake.front.lock().unwrap() = Some(own.into()); // the user opened Atlas to tap Approve
+        w.engine.approve_seen(&j.id, asked, true, false, None);
+        settle(&w).await;
+        assert!(ran(&w).is_empty(), "{device:?}: typed into Atlas's own chat");
+        assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_its_mark_on_disk_an_action_that_changes_things_does_not_start() {
+    let f = Fake::new(Device::Pc, |c| {
+        if c.brief.contains("NOT done") {
+            turn(vec![call("finish", json!({"report": "ok"}))])
+        } else {
+            turn(vec![call("run_command", json!({"command": "Remove-Item a"}))])
+        }
+    });
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Clean", "", opts());
+    settle(&w).await;
+    w.disk.set_broken(true);
+    w.engine.approve(&j.id, true, false, None);
+    settle(&w).await;
+    assert!(ran(&w).is_empty());
+    let k = w.engine.job(&j.id).unwrap();
+    assert!(k.notes.iter().any(|n| n.contains("can't save its journal")), "{:?}", k.notes);
+    assert_eq!(k.pending, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_journal_that_cant_be_read_now_is_left_alone_until_it_can() {
+    let old = serde_json::Value::Array(vec![Job::new("old", "Saved", "", 1, "", true).to_value()]).to_string();
+    let f = Fake::new(Device::Pc, |_| turn(vec![call("finish", json!({"report": "ok"}))]));
+    let w = world(f, Arc::new(MemDisk::with("bots.json", &old)), false);
+    w.disk.set_broken(true);
+    assert!(w.engine.init().await.is_err());
+    w.disk.set_broken(false);
+    let early = w.engine.deploy("Meanwhile", "", opts());
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    assert_eq!(w.disk.read("bots.json").unwrap().as_deref(), Some(old.as_str()));
+    w.engine.init().await.unwrap();
+    settle(&w).await;
+    for id in ["old", early.id.as_str()] {
+        assert_eq!(w.engine.job(id).unwrap().state, "completed");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pause_while_it_is_about_to_act_stays_a_pause() {
+    let mut f = Fake::new(Device::Pc, |_| turn(vec![call("ask_user", json!({"question": "Which?"}))]));
+    f.call_delay_ms = 0;
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    for i in 0..60 {
+        let j = w.engine.deploy(&format!("Job {i}"), "", opts());
+        tokio::time::sleep(std::time::Duration::from_micros(i * 40)).await;
+        w.engine.pause(&j.id);
+        let paused = w.engine.job(&j.id).unwrap().state == "paused";
+        settle(&w).await;
+        let k = w.engine.job(&j.id).unwrap();
+        assert!(!paused || k.state == "paused", "{}", k.state);
+        w.engine.stop(&j.id);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_days_last_call_still_gets_to_do_what_it_asked_for() {
+    let f = Fake::new(Device::Pc, |_| turn(vec![call("web_search", json!({"query": "q"}))]));
+    *f.bots.lock().unwrap() = vec![json!({"id": "sp", "name": "One", "budget": {"callsPerDay": 1}, "access": null})];
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Look", "", DeployOpts { bot: Some("sp".into()), ..opts() });
+    settle(&w).await;
+    assert_eq!(ran(&w), [("web_search".into(), false)]);
+    assert!(w.engine.job(&j.id).unwrap().budget_stop);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn approve_all_covers_only_the_asks_the_card_showed() {
+    let f = Fake::new(Device::Pc, |_| turn(vec![call("run_command", json!({"command": "Remove-Item a"}))]));
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Clean", "", opts());
+    settle(&w).await;
+    let at = w.engine.job(&j.id).unwrap().approval.unwrap().asked_at;
+    assert!(w.engine.approve_all(Some(&[(j.id.clone(), at - 1)])).is_empty());
+    assert_eq!(w.engine.approve_all(Some(&[(j.id.clone(), at)])), vec![j.id]);
 }

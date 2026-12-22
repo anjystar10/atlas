@@ -28,6 +28,8 @@ class RustBotsTest {
         val briefs = java.util.concurrent.ConcurrentHashMap<ULong, String>()
         val ids = AtomicLong()
         @Volatile var policy = "{}"
+        /** The user makes Atlas careful at the very moment a permission is being stored. */
+        @Volatile var meddle = false
         @Volatile var look = "{}"
         override fun provider(): String? = """{"id":"gemini","name":"Gemini"}"""
         override fun openSession(provider: String, brief: String, tools: String): ULong? = ids.incrementAndGet().toULong().also { briefs[it] = brief }
@@ -65,9 +67,9 @@ class RustBotsTest {
         override fun specialistNote(botId: String, text: String, forget: Boolean) = ""
         override fun legacyAllows(bot: String, tool: String) = true
         override fun policy() = policy
-        override fun savePolicy(policy: String) { this.policy = policy }
+        override fun swapPolicy(old: String, new: String): Boolean { if (meddle) { meddle = false; policy = """{"level":"careful"}""" }; return (policy == old).also { if (it) policy = new } }
         override fun approvalCounts() = "{}"
-        override fun saveApprovalCounts(counts: String) {}
+        override fun swapApprovalCounts(old: String, new: String) = true
         override fun noteDone(what: String, kind: String) {}
         override fun draftRecipients(draftId: String): String? = null
         override fun onEvent(event: String) {}
@@ -102,6 +104,19 @@ class RustBotsTest {
         runBlocking { for (i in 0 until 200) { if (File(dir, "bots.json").readText().contains("\"completed\"")) break; delay(10) } }
         val saved = BotJob.parseList(File(dir, "bots.json").readText()).single()
         assertEquals(done.report, saved.report); assertEquals(BotRules.COMPLETED, saved.state)
+    }
+
+    @Test fun theUsersOwnPolicyChangeIsNeverLost() {
+        val app = App { b -> if (b.contains("Approved and done")) turn("finish", JSONObject().put("report", "ok")) else turn("forget") }
+        val rt = BotRuntime(app, dir.path, "com.anjy.atlas")
+        runBlocking { rt.init() }
+        val id = BotJob.from(JSONObject(rt.deploy("Forget", "", "{}"))).id
+        val a = until(rt, id, BotRules.AWAITING_APPROVAL).approval!!
+        app.meddle = true
+        rt.approve(id, a.askedAt, true, true, null)
+        until(rt, id, BotRules.COMPLETED)
+        val p = JSONObject(app.policy)
+        assertEquals("careful", p.getString("level")); assertEquals("forget_memory", p.getJSONArray("grants").getJSONObject(0).getString("kind"))
     }
 
     @Test fun aJournalKotlinWroteIsPickedUpAndAHalfDoneActionWaitsForACheck() {

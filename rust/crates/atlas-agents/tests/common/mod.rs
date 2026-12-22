@@ -63,6 +63,10 @@ pub struct Fake {
     /// Model calls answered (for the budget property).
     pub calls: AtomicUsize,
     pub hang: Mutex<Option<String>>,
+    /// The app in front, as `look` reports it.
+    pub front: Mutex<Option<String>>,
+    /// Runs once, in the middle of the next approval (where another answer could come in).
+    pub on_counts: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 pub fn turn(calls: Vec<ToolCall>) -> Result<Turn, ModelError> {
@@ -95,6 +99,8 @@ impl Fake {
             call_delay_ms: 2,
             calls: AtomicUsize::new(0),
             hang: Mutex::new(None),
+            front: Mutex::new(None),
+            on_counts: Mutex::new(None),
         }
     }
 }
@@ -183,7 +189,8 @@ impl Host for Host2 {
     }
     fn look(&self, _job: Job, call: ToolCall) -> BoxFuture<'_, Look> {
         let extra = (self.0.extra)(&call.name);
-        Box::pin(async move { Look { extra, ..Look::default() } })
+        let front_app = self.0.front.lock().unwrap().clone();
+        Box::pin(async move { Look { extra, front_app, ..Look::default() } })
     }
     fn notify(&self, title: &str, body: &str, _job: &Job, _alert: Alert) {
         self.0.rec.lock().unwrap().notes.push((title.into(), body.into()));
@@ -219,14 +226,18 @@ impl Host for Host2 {
     fn policy(&self) -> Value {
         self.0.policy.lock().unwrap().clone()
     }
-    fn save_policy(&self, policy: Value) {
-        *self.0.policy.lock().unwrap() = policy;
+    fn update_policy(&self, change: &mut dyn FnMut(&mut Value)) {
+        change(&mut self.0.policy.lock().unwrap());
     }
     fn approval_counts(&self) -> Value {
         self.0.counts.lock().unwrap().clone()
     }
-    fn save_approval_counts(&self, counts: Value) {
-        *self.0.counts.lock().unwrap() = counts;
+    fn update_approval_counts(&self, change: &mut dyn FnMut(&mut Value)) {
+        let hook = self.0.on_counts.lock().unwrap().take();
+        if let Some(f) = hook {
+            f();
+        }
+        change(&mut self.0.counts.lock().unwrap());
     }
 }
 
@@ -240,7 +251,7 @@ pub struct World {
 pub fn world(fake: Fake, disk: Arc<MemDisk>, checker: bool) -> World {
     let fake = Arc::new(fake);
     let clock = Arc::new(TestClock(AtomicI64::new(1_000)));
-    let mut cfg = if fake.device == Device::Pc { Config::pc() } else { Config::phone("com.anjy.atlas") };
+    let mut cfg = if fake.device == Device::Pc { Config::pc("atlas") } else { Config::phone("com.anjy.atlas") };
     cfg.checker = checker;
     let engine =
         Engine::new(Arc::new(Host2(fake.clone())), disk.clone(), clock.clone(), cfg, tokio::runtime::Handle::current());
@@ -265,5 +276,5 @@ pub fn ran(w: &World) -> Vec<(String, bool)> {
 }
 
 pub fn saved(w: &World) -> Value {
-    serde_json::from_str(&w.disk.read("bots.json").unwrap()).unwrap()
+    serde_json::from_str(&w.disk.read("bots.json").unwrap().unwrap()).unwrap()
 }

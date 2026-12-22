@@ -69,11 +69,14 @@ object RustBots {
     /** The same for the watcher's waiting calls. Background thread. */
     fun <T> wait(what: String, default: T, f: suspend (BotRuntime) -> T): T = call(what, default) { r -> runBlocking { f(r) } }
 
+    /** The asks the "N things need your OK" card shows (mission to askedAt), so "Approve All" on it covers those and no newer one. */
+    @Volatile var shown: Map<String, Long> = emptyMap(); private set
+
     fun jobs(json: String): List<BotJob> = BotJob.parseList(json)
 
     // ---------------------------------------------------------------- the app's half
 
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
 
     /** On the main thread, where the bots' screens and lists live, and wait for it. */
     private fun <T> onMain(default: T, f: () -> T): T {
@@ -146,13 +149,16 @@ object RustBots {
                         in Bots.browserTools -> BotBrowser.run(app, j.id, c.name, c.args).let { r -> out.put("out", r.text).put("step", r.step).put("url", r.url).put("waitForUser", r.waitForUser) }
                         in BotFiles.names -> BotFiles.run(app, j.id, j.goal, c.name, c.args).let { r -> out.put("out", r.text).put("step", r.step) }
                         in Trading.names -> out.put("out", Trading.runForBot(app, j.id, c, approved))
-                        else -> Bots.runPlain(j.id, c).let { r -> out.put("out", r.out).put("step", r.step) }
+                        // the last look before the screen is touched: Atlas may have come to the front since it was approved
+                        else -> (if (c.name in ScreenGate.driving) BotRules.ownScreenRefusal(c.name, c.args, front(), app.packageName) else null)?.let { out.put("out", it) }
+                            ?: Bots.runPlain(j.id, c).let { r -> out.put("out", r.out).put("step", r.step) }
                     }
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "tool", e); out.put("out", "Error: that didn't work (${e.message ?: e.javaClass.simpleName}). It may have been done in part: check before trying again.") }
             return out.toString()
         }
+        private suspend fun front(): String? = withContext(Dispatchers.Default) { try { AtlasAccess.instance?.rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null } }
         override fun labelFor(call: String): String? = safe(null) { callOf(call).let { c -> if (c.name in Trading.names) Trading.stepLabel(c) else Bots.label(c) } }
 
         /** The facts about a call, and what the app's own rules ask, in the order [Bots] looks at them. */
@@ -176,7 +182,7 @@ object RustBots {
                     in Trading.names -> Trading.needForBot(app, id, c)?.let { o.put("need", need(it.take(600), "purchase", true, "live_trade", null)) }
                     else -> {
                         val label = if (c.name == "tap" || c.name == "long_press") withContext(Dispatchers.Default) { PhoneControl.labelOf(c.args.optInt("element", -1)) } else null
-                        val front = if (c.name in ScreenGate.driving) withContext(Dispatchers.Default) { try { AtlasAccess.instance?.rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null } } else null
+                        val front = if (c.name in ScreenGate.driving) front() else null
                         o.put("label", label).put("frontApp", front)
                         val asks = BotRules.phoneApproval(c.name, c.args, label)
                         o.put("extra", asks)   // the app's own rules (calendar, connections, email, messages); Rust judges its own tools first
@@ -207,6 +213,7 @@ object RustBots {
         override suspend fun countdown(what: String): Boolean? = try { Autonomy.countdown(app, what) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         override fun batch(pending: String) = later {
             val a = JSONArray(pending)
+            shown = List(a.length()) { a.getJSONObject(it) }.associate { it.optString("ref") to it.optLong("askedAt") }
             Autonomy.batchNotify(app, List(a.length()) { a.getJSONObject(it) }.map { AutonomyRules.Pending(it.optString("ref"), it.optString("what"), it.optString("kind"), it.optBoolean("mustAsk")) })
         }
         override fun offerAlways(kind: String, count: Long) = later { Autonomy.offerAlways(app, kind, count.toInt()) }
@@ -229,14 +236,13 @@ object RustBots {
         override fun specialistNote(botId: String, text: String, forget: Boolean): String = onMain("Error: that couldn't be saved.") { BotExtras.specialistNote(botId, text, forget) }
         override fun legacyAllows(bot: String, tool: String): Boolean = safe(false) { BotExtras.Rules.toolAllowed(if (bot == "null") null else JSONObject(bot), tool) }
         override fun policy(): String = safe("{}") { BotExtras.policySnapshot().toString() }
-        /** Only the parts the runtime changes: the user may be editing the rest in Me at the same moment. */
-        override fun savePolicy(policy: String) = safe(Unit) {
-            val n = JSONObject(policy)
-            BotExtras.editPolicy { p -> for (k in listOf("grants", "recipients", "suggested")) if (n.has(k)) p.put(k, n.get(k)) }
-        }
+        /** False: the user (or sync) changed it meanwhile, so the runtime looks again and nothing of theirs is lost. */
+        override fun swapPolicy(old: String, new: String): Boolean = safe(false) { BotExtras.swapPolicy(old, JSONObject(new)) }
         private val prefs get() = app.getSharedPreferences("autonomy", Context.MODE_PRIVATE)
         override fun approvalCounts(): String = safe("{}") { prefs.getString("counts", "{}") ?: "{}" }
-        override fun saveApprovalCounts(counts: String) = safe(Unit) { prefs.edit().putString("counts", counts).apply() }
+        override fun swapApprovalCounts(old: String, new: String): Boolean = safe(false) {
+            synchronized(refreshing) { (approvalCounts() == old).also { if (it) prefs.edit().putString("counts", new).apply() } }
+        }
         override fun noteDone(what: String, kind: String) = safe(Unit) { Autonomy.noteDone(app, what, kind) }
         override fun draftRecipients(draftId: String): String? = safe(null) { Email.draftTo(draftId)?.let { JSONObject().put("to", it).put("reply", Email.draftIsReply(draftId)).toString() } }
 

@@ -17,9 +17,8 @@ use crate::host::{
 };
 use crate::job::{Approval, Job, PlanItem};
 use crate::prompts;
-use crate::states::{self, AWAITING_ANSWER, AWAITING_APPROVAL, QUEUED, WAITING_HELPERS, WAITING_RETRY};
+use crate::states::{self, AWAITING_ANSWER, AWAITING_APPROVAL, QUEUED, RUNNING, WAITING_HELPERS, WAITING_RETRY};
 use crate::text::{self, take};
-use crate::usage::Spend;
 use atlas_rules::approvals::{self, CallArgs};
 use atlas_rules::bots;
 use serde_json::{Value, json};
@@ -33,29 +32,42 @@ enum Flow {
     Stop,
 }
 
-/// Time worked, charged to the mission and to its bot's day as it passes (so a budget check never misses time).
+/// Time worked, charged to the mission and to its bot's day as it passes. Dropping it (however the worker ends)
+/// charges the rest, so a check, a tool before a question or a hand-over is never free.
 struct Ticker {
-    last: i64,
+    me: Arc<Inner>,
+    id: String,
+    ticket: u64,
 }
 
 impl Ticker {
-    fn tick(&mut self, me: &Inner, id: &str) {
-        let n = me.now();
-        let d = (n - self.last).max(0);
-        self.last = n;
-        if d == 0 {
-            return;
-        }
-        let bot = me.with_job(id, |j| {
+    fn new(me: &Arc<Inner>, id: &str) -> Self {
+        Ticker { me: me.clone(), id: id.to_owned(), ticket: me.usage.begin(&me.bot_of_id(id)) }
+    }
+
+    fn tick(&self) {
+        let d = self.me.usage.tick(self.ticket);
+        self.me.with_job(&self.id, |j| {
             j.work_ms += d;
             j.cost.ms += d;
-            j.id.clone()
         });
-        if bot.is_some() {
-            let b = me.bot_of_id(id);
-            me.usage.add(&b, Spend { ms: d, ..Spend::default() });
-        }
     }
+}
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        self.tick();
+        self.me.usage.end(self.ticket);
+    }
+}
+
+/// How a model call ended.
+enum Called {
+    Answered(Result<Turn, ModelError>),
+    /// The user paused or stopped the mission meanwhile.
+    Stopped,
+    /// The bot's time for today ran out meanwhile.
+    TimeUp,
 }
 
 impl Inner {
@@ -177,7 +189,7 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
         return fail(me, id, why);
     };
     me.with_job(id, |j| j.provider = Some(p.name.clone()));
-    let mut t = Ticker { last: me.now() };
+    let t = Ticker::new(me, id);
     take_decisions(me, id, token).await;
     if !me.mine(id, token) {
         return;
@@ -186,7 +198,7 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
     let mut nudges = 0u32;
     let mut extra = String::new();
     while me.mine(id, token) {
-        t.tick(me, id);
+        t.tick();
         inbox(me, id);
         let bot = me.bot_of_id(id);
         let budget = me.budget_of(&bot);
@@ -246,12 +258,19 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
             };
             let answer = call_model(me, id, token, sess.as_mut(), system).await;
             let turn = match answer {
-                None => {
-                    // paused or stopped while it thought: the call didn't answer, so it doesn't count
+                Called::Stopped => {
+                    // the call didn't answer, so it doesn't count
                     me.usage.refund_call(&bot, &day);
                     return;
                 }
-                Some(Err(e)) => {
+                Called::TimeUp => {
+                    me.usage.refund_call(&bot, &day);
+                    if j.wrap_up {
+                        return complete(me, id, &prompts::compiled(&j));
+                    }
+                    return budget_stop(me, id, &json!({ "reason": "time" })).await;
+                }
+                Called::Answered(Err(e)) => {
                     me.usage.refund_call(&bot, &day);
                     if !me.mine(id, token) {
                         return;
@@ -295,11 +314,11 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
                         }
                     }
                 }
-                Some(Ok(turn)) => turn,
+                Called::Answered(Ok(turn)) => turn,
             };
             me.with_job(id, |j| j.retries = 0);
             count_call(me, id, &brief, &turn);
-            t.tick(me, id);
+            t.tick();
             if !me.mine(id, token) {
                 return;
             }
@@ -353,14 +372,14 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
     }
 }
 
-/// The model's next turn, cut short if the user pauses or stops the mission meanwhile (`None`).
+/// The model's next turn, cut short if the user pauses or stops the mission, or its bot's day runs out.
 async fn call_model(
     me: &Arc<Inner>,
     id: &str,
     token: u64,
     sess: &mut dyn crate::host::ModelSession,
     system: String,
-) -> Option<Result<Turn, ModelError>> {
+) -> Called {
     let weak: Weak<Inner> = Arc::downgrade(me);
     let sid = id.to_owned();
     let status: StatusFn = Arc::new(move |st: Option<String>| {
@@ -371,11 +390,27 @@ async fn call_model(
             me.changed();
         }
     });
-    let mut rx = me.cancel_rx(id)?;
-    let call = sess.call(system, status);
-    tokio::select! {
-        r = call => Some(r),
-        _ = rx.wait_for(|stop| *stop) => None,
+    let Some(mut rx) = me.cancel_rx(id) else { return Called::Stopped };
+    let mut call = sess.call(system, status);
+    let bot = me.bot_of_id(id);
+    let budget = me.budget_of(&bot);
+    loop {
+        // listening before looking, so a change in between isn't missed
+        let changed = me.usage.changed.notified();
+        tokio::pin!(changed);
+        changed.as_mut().enable();
+        // the moment the day runs out, with this many workers using it up; worked out again when that changes
+        let (left, workers) = me.usage.time_left(&bot, &budget);
+        if left <= 0 {
+            return Called::TimeUp;
+        }
+        let ms = u64::try_from((left + workers - 1) / workers).unwrap_or(1);
+        tokio::select! {
+            r = &mut call => return Called::Answered(r),
+            _ = rx.wait_for(|stop| *stop) => return Called::Stopped,
+            () = tokio::time::sleep(std::time::Duration::from_millis(ms)) => {}
+            () = &mut changed => {}
+        }
     }
 }
 
@@ -522,12 +557,12 @@ async fn one_call(
                 sess.results(all);
             }
             let now = me.now();
-            me.with_job(id, |j| {
+            me.with_state(id, RUNNING, |j| {
                 j.current = None;
                 j.move_to(WAITING_HELPERS, now);
                 j.step(format!("Waiting for {busy} helper{}", if busy == 1 { "" } else { "s" }));
             });
-            me.persist_now().await;
+            let _ = me.persist_now().await;
             me.changed();
             return Flow::Stop;
         }
@@ -575,14 +610,14 @@ async fn one_call(
             let q =
                 take(if q0.is_empty() { "Could you tell me more about what you want?" } else { &q0 }, 600).to_owned();
             let now = me.now();
-            let j2 = me.with_job(id, |j| {
+            let j2 = me.with_state(id, RUNNING, |j| {
                 j.question = Some(q.clone());
                 j.current = None;
                 j.move_to(AWAITING_ANSWER, now);
                 j.step(format!("Asked you: {}", take(&q, 120)));
                 j.clone()
             });
-            me.persist_now().await;
+            let _ = me.persist_now().await;
             if let Some(j2) = j2 {
                 let alert = if phone && prompts::about_browser(&q) { Alert::Browser } else { Alert::Plain };
                 me.notify(&j2, "Atlas Bot has a question", &q, alert);
@@ -705,10 +740,14 @@ async fn one_call(
         return Flow::Stop;
     }
     // the day's time is checked before every action too, not only before model calls
-    if cap != "core" && me.over_budget(id).is_some() {
+    // (time only: with the day's last call spent, what that call asked for still happens)
+    if cap != "core" && me.over_budget(id).is_some_and(|c| text::field(&c, "reason") == "time") {
         return Flow::Result("Not done: today's budget for this bot is used up.".into(), None);
     }
-    let r = run_tool(me, id, c, false, None).await;
+    let r = match run_tool(me, id, c, false, None).await {
+        Ok(r) => r,
+        Err(why) => return Flow::Result(why, None),
+    };
     if let Some(why) = r.handover {
         hand_over(me, id, &why).await;
         return Flow::Stop;
@@ -972,7 +1011,14 @@ fn delegate(me: &Arc<Inner>, id: &str, j: &Job, a: &Value) -> String {
 }
 
 /// Runs one of the device's tools for the mission, with the "doing it now" mark on disk around it.
-async fn run_tool(me: &Arc<Inner>, id: &str, c: &ToolCall, approved: bool, approved_what: Option<&str>) -> ToolOut {
+/// `Err`: it was not done, and why.
+async fn run_tool(
+    me: &Arc<Inner>,
+    id: &str,
+    c: &ToolCall,
+    approved: bool,
+    approved_what: Option<&str>,
+) -> Result<ToolOut, String> {
     let phone = me.phone();
     let what = me.label(c);
     let j = me.with_job(id, |j| {
@@ -984,8 +1030,15 @@ async fn run_tool(me: &Arc<Inner>, id: &str, c: &ToolCall, approved: bool, appro
         j.pending = Some(what.clone());
         j.clone()
     });
-    let Some(j) = j else { return ToolOut::text("") };
-    me.persist_now().await;
+    let Some(j) = j else { return Err("Error: the mission is gone.".into()) };
+    if me.persist_now().await.is_err() && bots::capability_of(&c.name).1 {
+        // without the mark on disk, a crash in the middle would look like "not started" and it could be done twice
+        me.with_job(id, |j| {
+            j.pending = None;
+            j.step(format!("Not done, Atlas couldn't save its journal: {what}"));
+        });
+        return Err("Error: Atlas can't save its journal right now (is the storage full?), so this was NOT done. Nothing that changes things can be done until it can; say so in your report.".into());
+    }
     me.changed();
     let r = me
         .host
@@ -1021,7 +1074,7 @@ async fn run_tool(me: &Arc<Inner>, id: &str, c: &ToolCall, approved: bool, appro
     });
     me.act(&j, &c.name, approved_what.unwrap_or(&what), text::first_line(&r.out));
     me.persist();
-    r
+    Ok(r)
 }
 
 /// The user decided on an approval, or answered a question: act on it before the bot carries on.
@@ -1099,7 +1152,28 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
     if !me.mine(id, token) {
         return;
     }
-    let r = run_tool(me, id, &call, true, Some(&a.what)).await;
+    if bots::capability_of(&tool).0 == "device" {
+        // tapping Approve on a card is exactly when Atlas itself is in front: look again before touching the screen
+        let Some(j) = me.snapshot_of(id) else { return };
+        let look = me.host.look(j, call.clone()).await;
+        let own = guard::own_screen_refusal(&tool, &call.args, look.front_app.as_deref(), &me.cfg.app_package);
+        if let Some(why) = look.refuse.or(own.map(str::to_owned)) {
+            me.with_job(id, |j| j.note(format!("The user approved: {}, but it was NOT done. {why}", a.what)));
+            me.persist();
+            return;
+        }
+        if !me.mine(id, token) {
+            return;
+        }
+    }
+    let r = match run_tool(me, id, &call, true, Some(&a.what)).await {
+        Ok(r) => r,
+        Err(why) => {
+            me.with_job(id, |j| j.note(format!("The user approved: {}, but it was NOT done. {why}", a.what)));
+            me.persist();
+            return;
+        }
+    };
     let first = take(text::first_line(&r.out), 300).to_owned();
     me.with_job(id, |j| {
         if phone && bots::capability_of(&tool).0 == "trading" {
@@ -1159,7 +1233,7 @@ async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
     let mut act = d.act.to_owned();
     if act == "undo" {
         me.with_job(id, |j| j.current = Some(format!("About to: {} (10 seconds to Undo)", take(&a.what, 100))));
-        me.persist_now().await;
+        let _ = me.persist_now().await;
         me.changed();
         act = match host.countdown(a.what.clone()).await {
             Some(true) => "go".into(),
@@ -1200,7 +1274,7 @@ async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
             host.note_done(&a.what, &kind);
         }
         let now = me.now();
-        me.with_job(id, |j| {
+        me.with_state(id, RUNNING, |j| {
             j.approval = Some(a.clone());
             j.current = None;
             j.step(step);
@@ -1208,21 +1282,21 @@ async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
             j.move_to(AWAITING_APPROVAL, now);
             j.move_to(QUEUED, now);
         });
-        me.persist_now().await;
+        let _ = me.persist_now().await;
         me.changed();
         return;
     }
     a.asked_at = me.now();
     let now = a.asked_at;
     let what = a.what.clone();
-    let j2 = me.with_job(id, |j| {
+    let j2 = me.with_state(id, RUNNING, |j| {
         j.approval = Some(a);
         j.current = None;
         j.move_to(AWAITING_APPROVAL, now);
         j.step(format!("Waiting for your OK: {what}"));
         j.clone()
     });
-    me.persist_now().await;
+    let _ = me.persist_now().await;
     if let Some(j2) = j2 {
         me.notify(&j2, "Atlas Bot needs your OK", &what, Alert::Approval);
         me.approval_needed(&j2, &what);
@@ -1242,7 +1316,7 @@ async fn budget_stop(me: &Arc<Inner>, id: &str, c: &Value) {
         .unwrap_or_else(|| "Atlas Bot".into());
     let why = if text::field(c, "reason") == "calls" { "AI calls" } else { "working time" };
     let now = me.now();
-    let j = me.with_job(id, |j| {
+    let j = me.with_state(id, RUNNING, |j| {
         j.budget_stop = true;
         j.current = None;
         j.question = Some(format!(
@@ -1252,7 +1326,7 @@ async fn budget_stop(me: &Arc<Inner>, id: &str, c: &Value) {
         j.step("Stopped: today's budget is used up");
         j.clone()
     });
-    me.persist_now().await;
+    let _ = me.persist_now().await;
     if let Some(j) = j {
         me.notify(&j, &format!("{name} used today's budget"), &j.goal, Alert::Plain);
         me.budget_exhausted(&bot, &j);
@@ -1266,14 +1340,14 @@ async fn hand_over(me: &Arc<Inner>, id: &str, why: &str) {
     let q0 = atlas_rules::plain::reply(why);
     let q = take(if q0.is_empty() { why } else { &q0 }, 600).to_owned();
     let now = me.now();
-    let j = me.with_job(id, |j| {
+    let j = me.with_state(id, RUNNING, |j| {
         j.question = Some(q.clone());
         j.set_flag("handover", true);
         j.current = None;
         j.move_to(AWAITING_ANSWER, now);
         j.clone()
     });
-    me.persist_now().await;
+    let _ = me.persist_now().await;
     if let Some(j) = j {
         me.notify(&j, "Atlas Bot needs you in the browser", &q, Alert::Browser);
     }
@@ -1283,14 +1357,14 @@ async fn hand_over(me: &Arc<Inner>, id: &str, why: &str) {
 /// Phone: the bot needs the user in its browser (a sign-in, a human check); the alert opens the browser.
 async fn wait_for_user(me: &Arc<Inner>, id: &str, what: &str) {
     let now = me.now();
-    let j = me.with_job(id, |j| {
+    let j = me.with_state(id, RUNNING, |j| {
         j.question = Some(take(what, 600).to_owned());
         j.current = None;
         j.move_to(AWAITING_ANSWER, now);
         j.step(take(what, 120));
         j.clone()
     });
-    me.persist_now().await;
+    let _ = me.persist_now().await;
     if let Some(j) = j {
         me.notify(&j, "Atlas Bot needs you in its browser", what, Alert::Browser);
     }
@@ -1325,7 +1399,7 @@ async fn verify(me: &Arc<Inner>, id: &str, token: u64, p: &Provider, report: &st
         j.current = Some("Checking its work".into());
         j.clone()
     })?;
-    me.persist_now().await;
+    let _ = me.persist_now().await;
     me.changed();
     me.touch(&j);
     let read_only = |name: &str| {
@@ -1343,7 +1417,9 @@ async fn verify(me: &Arc<Inner>, id: &str, token: u64, p: &Provider, report: &st
             return None;
         }
         let day = me.usage.reserve_call(&bot, &budget).ok()?;
-        let Some(Ok(turn)) = call_model(me, id, token, sess.as_mut(), prompts::CHECKER_PROMPT.to_owned()).await else {
+        let Called::Answered(Ok(turn)) =
+            call_model(me, id, token, sess.as_mut(), prompts::CHECKER_PROMPT.to_owned()).await
+        else {
             me.usage.refund_call(&bot, &day);
             return None;
         };
@@ -1369,7 +1445,7 @@ async fn verify(me: &Arc<Inner>, id: &str, token: u64, p: &Provider, report: &st
                 });
                 continue;
             }
-            let r = run_tool(me, id, c, false, None).await;
+            let r = run_tool(me, id, c, false, None).await.unwrap_or_else(ToolOut::text);
             results.push(ToolResult { call: c.clone(), out: r.out, image: r.image });
         }
         sess.results(results);
@@ -1393,7 +1469,8 @@ pub(crate) fn complete(me: &Arc<Inner>, id: &str, report: &str) {
         body.push_str(&last.split('\n').map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n"));
     }
     let footer = me.host.report_footer(&j);
-    let j = me.with_job(id, |j| {
+    // a stop or a pause that came first wins: then nothing is reported as finished
+    let j = me.with_state(id, RUNNING, |j| {
         j.report = Some(format!("{body}{footer}"));
         for p in &mut j.plan {
             p.done = true;
@@ -1456,7 +1533,7 @@ fn bot_log(me: &Inner, j: &Job, text_in: &str) {
 /// It couldn't finish.
 pub(crate) fn fail(me: &Arc<Inner>, id: &str, why: &str) {
     let now = me.now();
-    let r = me.with_job(id, |j| {
+    let r = me.with_state(id, RUNNING, |j| {
         j.error = Some(why.to_owned());
         j.current = None;
         let moved = j.move_to(states::FAILED, now);
@@ -1480,7 +1557,7 @@ pub(crate) fn fail(me: &Arc<Inner>, id: &str, why: &str) {
 
 /// The AI service was busy: wait 1, 2, 4, 8, 16 minutes, then give up after five tries.
 fn wait_and_retry(me: &Arc<Inner>, id: &str, why: &str) {
-    let n = me.with_job(id, |j| {
+    let n = me.with_state(id, RUNNING, |j| {
         j.retries += 1;
         j.retries
     });
@@ -1490,7 +1567,7 @@ fn wait_and_retry(me: &Arc<Inner>, id: &str, why: &str) {
     }
     let wait = states::retry_delay(n);
     let now = me.now();
-    me.with_job(id, |j| {
+    me.with_state(id, RUNNING, |j| {
         j.retry_at = now + wait;
         j.error = Some(why.to_owned());
         j.current = None;

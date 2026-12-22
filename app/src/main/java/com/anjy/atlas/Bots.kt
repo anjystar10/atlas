@@ -846,7 +846,11 @@ object Bots {
     /** "Approve All" (the user's tap on the batch card): every waiting approval that may be bulk-approved; money and high kinds still need their own tap. */
     /** [only]: the ones the batch card showed when it was tapped (null: every one waiting now, e.g. the user's own "approve all" in the chat). */
     fun approveAll(only: Set<String>? = null) {
-        if (rust("approveAll") { it.approveAll(only?.let { s -> JSONArray(s.toList()).toString() } ?: "null") }) return
+        if (RustBots.on) {
+            // the card's own asks; without a card (the user's own "approve all"), the ones on screen now
+            val asks = if (only != null) RustBots.shown.filterKeys { it in only } else waitingApprovals().associate { it.id to it.approval!!.askedAt }
+            rust("approveAll") { it.approveAll(JSONObject(asks).toString()) }; return
+        }
         val list = waitingApprovals().filter { only == null || it.id in only }
         val b = AutonomyRules.batch(list.map { AutonomyRules.Pending(it.id, it.approval!!.what, it.approval!!.kind ?: "other", it.approval!!.mustAsk) })
         b.bulk.forEach { approve(it.ref, true) }

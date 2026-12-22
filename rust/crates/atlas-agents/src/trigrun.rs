@@ -121,6 +121,7 @@ pub struct TrigRun {
     last_poll: Mutex<HashMap<String, i64>>,
     errors: Mutex<HashMap<String, String>>,
     busy: tokio::sync::Mutex<()>,
+    saved: Mutex<String>,
 }
 
 impl std::fmt::Debug for TrigRun {
@@ -141,7 +142,8 @@ impl TrigRun {
     /// A watcher for `device`, keeping its state on `disk`. `app_package`: the phone's own package (its own
     /// notifications never fire a trigger).
     pub fn new(device: Device, disk: Arc<dyn Disk>, clock: Arc<dyn Clock>, app_package: &str) -> Self {
-        let saved = disk.read(FILE).and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        // unreadable: every watcher starts from a fresh look, which never fires for what was already there
+        let saved = disk.read(FILE).ok().flatten().and_then(|t| serde_json::from_str::<Value>(&t).ok());
         let part = |k: &str| {
             saved.as_ref().and_then(|s| s.get(k)).filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}))
         };
@@ -155,13 +157,19 @@ impl TrigRun {
             last_poll: Mutex::new(HashMap::new()),
             errors: Mutex::new(HashMap::new()),
             busy: tokio::sync::Mutex::new(()),
+            saved: Mutex::new(String::new()),
         }
     }
 
     fn save(&self) {
         let text = lock(&self.state).to_string();
-        if let Err(e) = self.disk.write(FILE, &text) {
-            tracing::warn!("triggers: couldn't save their state: {e}");
+        let mut saved = lock(&self.saved);
+        if *saved == text {
+            return;
+        }
+        match self.disk.write(FILE, &text) {
+            Ok(()) => *saved = text,
+            Err(e) => tracing::warn!("triggers: couldn't save their state: {e}"),
         }
     }
 
@@ -374,16 +382,16 @@ impl TrigRun {
         let lp = lock(&self.last_poll);
         self.watched(bots, Some(&polled))
             .iter()
-            .map(|(b, t)| {
+            .filter_map(|(b, t)| {
                 let k = key_of(&text::field(b, "id"), &text::field(t, "id"));
                 let ty = text::field(t, "type");
                 match lp.get(&k) {
-                    None => now,
-                    Some(last) if ty == "schedule" => {
-                        let _ = last;
-                        self.next_at(&text::field(b, "id"), &text::field(t, "id")).unwrap_or(now)
+                    None => Some(now),
+                    Some(_) if ty == "schedule" => {
+                        // looked at and still no slot (no schedule set): nothing to wait for until it's edited
+                        self.next_at(&text::field(b, "id"), &text::field(t, "id"))
                     }
-                    Some(last) => last + poll_ms(self.device, &ty).unwrap_or(60_000),
+                    Some(last) => Some(last + poll_ms(self.device, &ty).unwrap_or(60_000)),
                 }
             })
             .min()

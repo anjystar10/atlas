@@ -20,7 +20,7 @@
 //! in the queue, except one whose action was half-way: that one waits for the user (`needs_review`), never replayed.
 
 use crate::autonomy;
-use crate::host::{Alert, Clock, Device, Disk, Host, Pending};
+use crate::host::{Alert, Clock, Device, Disk, Host, Pending, keep_aside};
 use crate::job::Job;
 use crate::states::{
     self, AWAITING_ANSWER, AWAITING_APPROVAL, CANCELLED, PAUSED, QUEUED, RUNNING, WAITING_HELPERS, WAITING_RETRY,
@@ -54,7 +54,7 @@ pub struct Config {
     pub device: Device,
     /// Run the checker before a top-level report counts as done (both apps do; tests may turn it off).
     pub checker: bool,
-    /// The app's own package (phone): a bot never works Atlas's own screens.
+    /// Atlas itself, as [`crate::host::Look::front_app`] names it (the phone: its package): a bot never works its screens.
     pub app_package: String,
 }
 
@@ -64,9 +64,10 @@ impl Config {
         Config { device: Device::Phone, checker: true, app_package: app_package.into() }
     }
 
-    /// The PC's settings.
-    pub fn pc() -> Self {
-        Config { device: Device::Pc, checker: true, app_package: String::new() }
+    /// The PC's settings. `own_window`: what the app's [`Host::look`] reports in `front_app` when Atlas's own window
+    /// (any version of it) is in front, so a bot can never click or type there.
+    pub fn pc(own_window: &str) -> Self {
+        Config { device: Device::Pc, checker: true, app_package: own_window.into() }
     }
 }
 
@@ -189,12 +190,15 @@ impl Engine {
 
     /// Reads the journal (once) and puts interrupted missions where they belong; starts nothing. Nothing is ever
     /// written before this, so a mission sent too early can't replace a journal nobody has read yet.
-    pub fn load(&self) {
+    ///
+    /// `Err`: the journal is there but can't be read (or a damaged one can't be kept aside). Then nothing runs and
+    /// nothing is saved over it; missions sent meanwhile wait in memory, and the next call tries again.
+    pub fn load(&self) -> Result<(), String> {
         let i = &self.inner;
         if i.lock().loaded {
-            return;
+            return Ok(());
         }
-        let text = i.disk.read(JOURNAL);
+        let text = i.disk.read(JOURNAL)?;
         let pc = i.cfg.device == Device::Pc;
         let mut jobs = Vec::new();
         match text.as_deref().map(serde_json::from_str::<Value>) {
@@ -216,12 +220,7 @@ impl Engine {
                 }
             }
             Some(_) => {
-                // kept aside, never overwritten: the next save would otherwise replace the only copy
-                let aside = format!("bots.unreadable-{}.json", i.now());
-                tracing::warn!("bots: the journal is unreadable; kept as {aside}, starting with an empty one");
-                if let Err(e) = i.disk.write(&aside, text.as_deref().unwrap_or_default()) {
-                    tracing::warn!("bots: couldn't keep it: {e}");
-                }
+                keep_aside(i.disk.as_ref(), JOURNAL, text.as_deref().unwrap_or_default(), i.now())?;
             }
             None => {}
         }
@@ -243,7 +242,7 @@ impl Engine {
         {
             let mut st = i.lock();
             if st.loaded {
-                return;
+                return Ok(());
             }
             // missions sent before the journal was read stay, after the saved ones
             jobs.append(&mut st.jobs);
@@ -251,12 +250,13 @@ impl Engine {
             st.recovered = alerts;
             st.loaded = true;
         }
+        Ok(())
     }
 
-    /// Loads the journal and picks up where things were left (see the module docs, "Crashes").
-    pub async fn init(&self) {
+    /// Loads the journal and picks up where things were left (see the module docs, "Crashes"). `Err`: see [`Self::load`].
+    pub async fn init(&self) -> Result<(), String> {
         let i = &self.inner;
-        self.load();
+        self.load()?;
         let alerts = std::mem::take(&mut i.lock().recovered);
         for j in alerts {
             let doing = j.pending.clone().unwrap_or_default();
@@ -272,8 +272,9 @@ impl Engine {
             };
             i.host.notify(title, &body, &j, Alert::Plain);
         }
-        i.persist_now().await;
+        let _ = i.persist_now().await;
         Inner::pump(i);
+        Ok(())
     }
 
     /// Sends a bot to do `goal`. Returns the new mission.
@@ -380,24 +381,24 @@ impl Engine {
     }
 
     /// "Approve all" (the user's tap on the batch card): every waiting approval that may be bulk-approved; money and
-    /// the high kinds still need their own tap. `only`: the ones the card showed when it was tapped (`None`: every one
+    /// the high kinds still need their own tap. `only`: the asks (mission, `asked_at`) the card showed when it was tapped (`None`: every one
     /// waiting now). Returns the ones approved.
-    pub fn approve_all(&self, only: Option<&[String]>) -> Vec<String> {
+    pub fn approve_all(&self, only: Option<&[(String, i64)]>) -> Vec<String> {
         let i = &self.inner;
-        let list: Vec<atlas_rules::autonomy::Pending> = i
-            .waiting_approvals()
-            .into_iter()
-            .filter(|p| only.is_none_or(|o| o.contains(&p.r#ref)))
+        let mut waiting = i.waiting_approvals();
+        waiting.retain(|p| only.is_none_or(|o| o.iter().any(|(id, at)| *id == p.r#ref && *at == p.asked_at)));
+        let list: Vec<atlas_rules::autonomy::Pending> = waiting
+            .iter()
             .map(|p| atlas_rules::autonomy::Pending {
-                r#ref: p.r#ref,
-                kind: Some(p.kind),
+                r#ref: p.r#ref.clone(),
+                kind: Some(p.kind.clone()),
                 must_ask: p.must_ask,
                 question: false,
             })
             .collect();
         let (bulk, _, _) = atlas_rules::autonomy::batch(&list);
-        for r in &bulk {
-            Inner::approve(i, r, None, true, false, None);
+        for p in waiting.iter().filter(|p| bulk.contains(&p.r#ref)) {
+            Inner::approve(i, &p.r#ref, Some(p.asked_at), true, false, None);
         }
         bulk
     }
@@ -577,7 +578,7 @@ impl Engine {
             }
             notified.await;
         }
-        self.inner.persist_now().await;
+        let _ = self.inner.persist_now().await;
     }
 }
 
@@ -644,6 +645,12 @@ impl Inner {
     pub(crate) fn with_job<R>(&self, id: &str, f: impl FnOnce(&mut Job) -> R) -> Option<R> {
         let mut st = self.lock();
         st.jobs.iter_mut().find(|j| j.id == id).map(f)
+    }
+
+    /// Runs `f` on mission `id` only while it's in `state`: a pause, a stop or another answer that came first wins.
+    pub(crate) fn with_state<R>(&self, id: &str, state: &str, f: impl FnOnce(&mut Job) -> R) -> Option<R> {
+        let mut st = self.lock();
+        st.jobs.iter_mut().find(|j| j.id == id && j.state == state).map(f)
     }
 
     /// A copy of mission `id`.
@@ -740,16 +747,15 @@ impl Inner {
         Value::Array(st.jobs.iter().map(Job::to_value).collect()).to_string()
     }
 
-    fn write(&self, seq: u64, text: &str) {
+    fn write(&self, seq: u64, text: &str) -> Result<(), String> {
         // saves may finish in any order: each carries a number, and an older one never overwrites a newer one
         let mut saved = self.saved_seq.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if seq <= *saved {
-            return;
+            return Ok(());
         }
-        match self.disk.write(JOURNAL, text) {
-            Ok(()) => *saved = seq,
-            Err(e) => tracing::warn!("bots: couldn't save the journal: {e}"),
-        }
+        self.disk.write(JOURNAL, text).inspect_err(|e| tracing::warn!("bots: couldn't save the journal: {e}"))?;
+        *saved = seq;
+        Ok(())
     }
 
     /// `None` before the journal was read: there's nothing to save yet, and saving would lose what's on disk.
@@ -766,16 +772,16 @@ impl Inner {
     pub(crate) fn persist(self: &Arc<Self>) {
         let Some((seq, text)) = self.prepare_save() else { return };
         let me = self.clone();
-        self.rt.spawn_blocking(move || me.write(seq, &text));
+        self.rt.spawn_blocking(move || {
+            let _ = me.write(seq, &text);
+        });
     }
 
     /// Saves and waits until it's on disk (before an action runs, so a crash can't lose the "doing it now" mark).
-    pub(crate) async fn persist_now(self: &Arc<Self>) {
-        let Some((seq, text)) = self.prepare_save() else { return };
+    pub(crate) async fn persist_now(self: &Arc<Self>) -> Result<(), String> {
+        let Some((seq, text)) = self.prepare_save() else { return Err("the journal isn't loaded".into()) };
         let me = self.clone();
-        if self.rt.spawn_blocking(move || me.write(seq, &text)).await.is_err() {
-            tracing::warn!("bots: a save was interrupted");
-        }
+        self.rt.spawn_blocking(move || me.write(seq, &text)).await.map_err(|_| "a save was interrupted".to_owned())?
     }
 
     // ---------------------------------------------------------------- the user's actions
@@ -882,21 +888,31 @@ impl Inner {
 
     pub(crate) fn approve(me: &Arc<Self>, id: &str, seen: Option<i64>, yes: bool, always: bool, scope: Option<&str>) {
         let now = me.now();
-        let Some(j) = me.snapshot_of(id) else { return };
-        let Some(a) = j.approval.clone() else { return };
-        if j.state != AWAITING_APPROVAL || a.decision.is_some() {
-            return;
-        }
-        // an answer to another ask than the one waiting now (an old card, a late answer from the other device)
-        if seen.is_some_and(|s| s != a.asked_at) {
-            return;
-        }
-        // too old to act on (nobody answered for hours; a stale card or notification): it expires now instead. The
-        // phone did this in 0.12; the PC only expired it on its next look, so a late tap could still go through there
-        if yes && atlas_rules::autonomy::expired(a.asked_at, now, "bot") {
+        // checked and decided in one step, under the lock: of two answers arriving together only the first counts, and
+        // neither can land on an ask it wasn't for. Everything an OK also changes comes after, from what was decided
+        let decided = me.with_job(id, |j| {
+            if j.state != AWAITING_APPROVAL {
+                return None;
+            }
+            let a = j.approval.as_mut()?;
+            // already answered, or an answer to another ask than the one waiting now
+            if a.decision.is_some() || seen.is_some_and(|s| s != a.asked_at) {
+                return None;
+            }
+            // too old to act on (nobody answered for hours; a stale card or notification): the pump expires it. The
+            // phone did this in 0.12; the PC only on its next look, so a late tap could still go through there
+            if yes && atlas_rules::autonomy::expired(a.asked_at, now, "bot") {
+                return None;
+            }
+            a.decision = Some(if yes { "approved" } else { "denied" }.into());
+            let a = a.clone();
+            j.move_to(QUEUED, now);
+            Some((a, j.clone()))
+        });
+        let Some(Some((a, j))) = decided else {
             Self::pump(me);
             return;
-        }
+        };
         let bot_id = me.bot_id_of(&j);
         let root = me.root_snapshot(&j);
         if yes {
@@ -968,17 +984,8 @@ impl Inner {
                 }
             }
         }
-        let moved = me.with_job(id, |j| {
-            if let Some(a) = j.approval.as_mut() {
-                a.decision = Some(if yes { "approved" } else { "denied" }.into());
-            }
-            j.move_to(QUEUED, now);
-            j.clone()
-        });
-        if let Some(j) = moved {
-            me.host.cancel_alert(&j);
-            me.touch(&j);
-        }
+        me.host.cancel_alert(&j);
+        me.touch(&j);
         me.persist();
         me.changed();
         Self::pump(me);
@@ -994,7 +1001,7 @@ impl Inner {
         if j.budget_stop {
             // "stop" (any no): it writes the report with what it has; anything else gives it a little more for today
             if atlas_rules::user_said(text_in) == Some(atlas_rules::Said::No) {
-                let j = me.with_job(id, |j| {
+                let j = me.with_state(id, AWAITING_ANSWER, |j| {
                     j.budget_stop = false;
                     j.question = None;
                     j.wrap_up = true;
@@ -1016,7 +1023,7 @@ impl Inner {
             return;
         }
         let t = take(text::trim(text_in), 2000).to_owned();
-        let j = me.with_job(id, |j| {
+        let j = me.with_state(id, AWAITING_ANSWER, |j| {
             j.answer = Some(t);
             if j.rest.contains_key("handover") {
                 j.set_flag("handover", false);
@@ -1092,6 +1099,7 @@ impl Inner {
                     what: a.what.clone(),
                     kind: a.kind.clone().unwrap_or_else(|| "other".into()),
                     must_ask: a.must_ask,
+                    asked_at: a.asked_at,
                 })
             })
             .collect()
