@@ -1141,8 +1141,7 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   the third at `:113`. They cover the approve-then-run path, picking up a Kotlin journal with a half-done action, and
   refusing an action the app couldn't check, so none of these is shown to work through UniFFI yet. I haven't found
   the cause. The switch is off by default, so no user is affected.
-- Status: open: at `bfe7704` the Kotlin tests don't compile (`RustSyncTest.kt`, p2's file, uses `com.sun.net.httpserver`), so
-  `RustBotsTest` hasn't run since.
+- Status: **fixed**: Compile check and Rust core are green on `a8588b2`, and that run includes `RustBotsTest`.
 
 ## R10: desktop integrations (`rewrite-p7-int`)
 
@@ -1174,6 +1173,7 @@ The bar (written before the first push):
 | 2026-12-21 23:07 pass 3 | `1a48ca2` | `1a48ca2` | Read only, not rebuilt here. vpk is pinned (R10-R9). The plain-http exception applies only when the compiled-in prefix is `http://127.0.0.1:`. No new findings |
 | 2026-12-22 02:50 | `1a48ca2` (no new commits) | - | CI run 50921065102: the Windows installer job passes. 0.0.1 installs, updates to 0.0.2 through the signed local feed, refuses a changed package and a wrong key's signature, uninstalls, and leaves the pretend Electron app alone. So the `Update.exe apply` arguments work with vpk 1.2.161. Both `platform` jobs stop at clippy, so the pipe, toast, hotkey, autostart and Notepad tests have still never run in CI |
 | 2026-12-22 03:15 pass 4 | `00a506b` | `f47155c`, `29be057`, `00a506b` | Under Xvfb here: 41 platform tests pass, including the ignored X11 hotkey, own-window and instance ones. Skipped: the notification, autostart and installer ones. The integration workflow was still running |
+| 2026-12-22 03:45 pass 5 | `66a109d` | `66a109d` (the gate, test fixes) | 52 platform tests pass under Xvfb, three times. In CI the Windows platform job is green for the first time, integration tests included; the other three jobs were still running |
 
 Pass 1 verdict: the updater is the strongest part. Signature over a domain-separated description, a required
 SHA-256, a size cap, a re-hash through a no-write share handle before `Update.exe`, no install without the tap,
@@ -1209,9 +1209,8 @@ pipe's foreground handling (R10-R5).
   window under the point. Also refuse a `Keys` combo equal to Atlas's own hotkey. Return a refusal the bot reads
   ("that's Atlas's own window; only the user answers Atlas"), as the phone does. Tests: with a window of this
   process in front, every `Action` is refused; `Keys("ctrl+shift+space")` is refused; the Notepad test still passes.
-- Status: **fixed in `29be057`** for a window that is already there: every action checks whose window it lands on, by process and
-  by program name, and Atlas's hotkey is refused. That covers this process, a second Atlas Native and the Electron
-  `Atlas.exe` (`productName` "Atlas"). The X11 test passes here; the Windows one is unconfirmed. What gets past: R10-R11.
+- Status: open until the shell is wired (main session, 2026-12-22). The platform half is done: a window already there is refused
+  (`29be057`), and so is a bare X11 window without a pid property (`66a109d`, scratch test).
 
 ### R10-R2 (medium): a control number is checked against the last reading, not against what you approved
 
@@ -1343,8 +1342,9 @@ pipe's foreground handling (R10-R5).
 - Fix: check at the receiving end, where there is no gap. Mark Atlas's own input (`dwExtraInfo` on Windows) and have
   Atlas ignore marked input; within the process, also ignore input while a bot's action is in flight and shortly after.
   Refuse when the owner can't be told. For the Electron app and X11, keep the check and send one character at a time.
-- Status: open. Raised to high by the main session, which asked for the receiving side to be closed too. R16's `inputshield.js` is
-  a working model of that. The gate must open again after an error, a timeout or a crash, and must let Stop through (R16-R1, R16-R2).
+- Status: open until p7 wires the gate. The gate itself (`66a109d`, `platform/gate.rs`) is good: in three runs of the swap test
+  here, 33, 28 and 39 events physically reached Atlas's window and none was accepted. I tried to jam it with 12 threads
+  leaking and panicking mid-hold; it opened after 3.0 s. No shell file on `rewrite-p7` (`c1cb9f4`) calls it yet.
 
 ### R10-R12 (low): when the running Atlas doesn't answer, a second one starts beside it
 
@@ -1364,6 +1364,18 @@ pipe's foreground handling (R10-R5).
   refuses by design, so the test is wrong there. It stops the job before the pipe, toast, own-window and Notepad tests.
 - Linux: `--ignored` also picks up `e2e_installed_copy`, which needs the Windows installer job. The other five passed.
 - Fix: find out what that window is; keep the AppImage test and the e2e test to where they apply.
+- Status: open.
+
+### R10-R14 (low): what to settle while wiring the gate
+
+- **Forgotten wiring fails open, silently.** With no reported event-loop passes, `Held::drop` returns without draining
+  (`gate.rs`, `s.round.is_none()`). Fix: once the window exists, treat "no passes" as closed until `DRAIN_LIMIT`, and add
+  a shell test that fails when a pass, `drop_key` or `locked` isn't connected.
+- **A bot acting without pause leaves no moment to approve.** With one hold straight after another, approvals were possible
+  0 % of the time (scratch test; the model's thinking time normally leaves gaps). Stop and Deny still work.
+  Fix: a short open moment after every action, as `breathe` gives between pieces of text.
+- **On Windows no made-up input can approve at all.** That rules out the on-screen keyboard, voice access and the phone's
+  remote view, which R16 deliberately allows as the user's own hand. The two apps should agree on this one.
 - Status: open.
 
 ## R16: a bot can answer Atlas for you, in both shipped apps (`fix-self-approve`, for 0.12.3)
@@ -1396,6 +1408,11 @@ click, key or touch, and it refuses when the owner can't be told. The gate on th
 Trying to get the PC gate stuck: two actions at once, a page that never answers, a page destroyed mid-way and releasing
 twice all end with it open. 20,000 random texts lose no keys. The phone's can stick (R16-R1).
 
+**Pass 2 (2026-12-22 03:45) at `7d417a0`:** the PC fixes (`8ae621a`) and phone fixes (`7d417a0`) read; `selfapprove.test.mjs` 13/13 here, and my page
+stand-in lets Escape through, drops Approve and Enter, and lets go by itself. The Windows, Electron and Kotlin tests were still
+running in CI. I checked the labels of the sheets' second buttons, which now stay live during input, on both apps: all of
+them close, keep or narrow something, except "Prop Firm", which is correctly left out.
+
 ### R16-R1 (high): on the phone, one gesture that never reports back locks you out of Atlas
 
 - `OwnScreen.kt` `hold`/`shut` with `PhoneControl.kt` `gesture`: the hold lasts until `dispatchGesture`'s callback arrives, and
@@ -1406,7 +1423,8 @@ twice all end with it open. 20,000 random texts lose no keys. The phone's can st
   bot. Stopping the bot from its notification may free it, because Stop isn't gated; a chat action has no such button.
 - Fix: a time limit around the wait (the gesture's length plus 2 s), and let `shut()` give up on its own: a hold
   older than a few seconds no longer counts. Test: a hold that never ends opens by itself.
-- Status: open.
+- Status: **fixed in `7d417a0`**: a touch gives up 2 s after its own length, a hold stops counting after 5 s, and switching Phone Control
+  off or restarting it clears it. By reading, with the branch's own tests for each; CI pending.
 
 ### R16-R2 (medium): while Atlas types a long text on the PC, you can't press Stop in Atlas
 
@@ -1415,7 +1433,8 @@ twice all end with it open. 20,000 random texts lose no keys. The phone's can st
   nothing on screen saying why. The dialogs ask again.
 - Fix: raise it for one short piece at a time (say 20 keys) and open it in between, or let Stop, Deny and Cancel
   through always, since a no is safe. Show "Atlas is typing" while it's up.
-- Status: open.
+- Status: **fixed in `8ae621a` and `7d417a0`**: text goes out 20 keys at a time with Atlas open in between, Stop, Deny, Undo and Cancel always
+  work and Stop ends the typing, and the page says what's happening.
 
 ### R16-R3 (low): smaller gaps
 
@@ -1427,7 +1446,7 @@ twice all end with it open. 20,000 random texts lose no keys. The phone's can st
   say unknown owners are refused.
 - On the phone, `OwnScreen.watch` covers activity windows but not `AlertDialog`s, and "Always Allow This Kind?" is one.
   The report says so. Fix: wrap that dialog's window too.
-- Status: open.
+- Status: **fixed in `8ae621a` and `7d417a0`** (all four).
 
 ### R16-R4 (decision for King Anjy): commands get around all of it
 
@@ -1437,3 +1456,21 @@ twice all end with it open. 20,000 random texts lose no keys. The phone's can st
   160 characters. The cost is more taps on Autopilot. I agree with the builder that filtering made-up input system-wide
   isn't dependable.
 - Status: waiting for the decision.
+
+### R16-R5 (medium): the PC's typing now installs a system-wide keyboard hook from PowerShell, which antivirus may block
+
+- `8ae621a`, `pcguard.js` `Watch`: to notice your own typing, the script sets low-level keyboard and mouse hooks
+  (`SetWindowsHookEx` 13 and 14) from C# compiled inside an encoded PowerShell command. That is the classic shape of a
+  keylogger. This one only reads whether a key was made up, never which key, but a scanner judges the shape.
+- If Defender or another scanner blocks it, all of Atlas's typing and shortcuts stop working, and Atlas looks like malware.
+  I haven't seen it blocked. A green CI run wouldn't settle it, because the runner isn't his laptop.
+- Fix: do without the hook. `GetLastInputInfo` can't tell his keys from Atlas's, but the front-window check, Stop and the
+  short pieces already cover most of it. Or keep the hook, and test on his laptop with Defender on before 0.12.3 ships.
+- Status: open.
+
+### R16-R6 (low): on the phone, a touch handled late can slip past the gate
+
+- `7d417a0`, `OwnScreen.kt` `Gate.drops` asks whether the gate is shut when the touch is *handled*. If Atlas's main thread is
+  busy for more than 0.8 s, one of the AI's touches is handled after it has opened. The PC compares the time the event was made.
+- Fix: compare `e.downTime` with the recent holds, as `inputshield.js` does.
+- Status: open.
