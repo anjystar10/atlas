@@ -1738,7 +1738,9 @@ By reading, at `a47ee2d`. Both send words that count for whatever Atlas's *last*
 - Run 51010382469: `BotJournalTest.journalRoundTrips` (line 87), 1 of 423. `BotJob.from` makes up a new number each time it reads a request
   without one, so reading twice gives two different requests. That matters beyond the test: with R9's Rust runtime on, the app re-reads
   the missions on every change, so Allow would never match. Fix: give the number once, when the journal is loaded (with R16-R11's).
-- Status: open.
+- Status: `1e3be9c` numbers every request when it is made, which should turn the test green (CI run 51011613857 was still queued when this
+  was written). That is enough for 0.12.3, which reads the journal once. **Still to do on `rewrite-p4` (part of R9-R11):** a request read
+  without a number still gets a new one on every read, so Rust must keep `req`, `detail` and `ok` in its own journal.
 
 Superseded by the pass at the next DONE: **REVIEWED fix-self-approve 3d6e21b: 2 open** (R16-R8 high, already in 0.12.2; R16-R9 low), plus R16-R4, King Anjy's decision.
 Verdict: ship after R16-R8. Nothing in the branch is worse than 0.12.2. Full pass over the diff against `main`: every place that sends
