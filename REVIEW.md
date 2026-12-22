@@ -792,6 +792,28 @@ kept. `RustTradeShadowTest` was red on `e1ded5a` (a 401 attempt counted as a dec
 Not run here: my local `cargo test -p atlas-trade` hit the time limit before finishing, so the test evidence is CI's
 (Rust core green on `2e2d04d` and `e1ded5a`). No new findings.
 
+**Final pass at `DONE` (`258f33b`).** Since `09c28a3` p6's own files changed only in `phase-6.md`; the rest is p2's `ff8d1b9`.
+Rust core (50960094917) and Compile check (50960094864) are green on `258f33b`.
+
+- *The test drives the real thing:* `RustTradeShadowTest` calls `Trading.run` with the real `Bybit` and `ProjectX` classes
+  against a local socket server; the real `RustTrade` records, and the library built from the commit judges the same
+  bytes. Only storage and the brokers' addresses are replaced. It fails if the library doesn't load, and each run's
+  outcome is asserted, so none passes by failing early.
+- *Altered decisions are reported:* for every order in every record, a changed size/id and a dropped order must show up
+  under `reads`; every flipped verdict and changed answer under its own field, with minimum counts.
+- *Keys:* headers are never recorded; both sign-in halves are reduced; the connection's key, secret and session token
+  are masked in the whole record, and with an exchange echoing all four fakes none appears in a record or in the kept
+  files. The trade crate logs nothing. One gap, not a finding: only the current session token is masked, so a 401 reply
+  that echoed the token it had just rejected would pass; that token is dead and the record stays on the phone.
+- P6-R1 is fixed. No order path: source and built-library tests pass in CI.
+
+**Before release: merge `main`.** It holds R12, and `git merge-tree` reports a conflict in `Trading.kt` (`broker()`). Keep R12's
+`keysOf`/`missingKeys` inside p6's `try`, never `secrets(ctx)`. Two things won't show as conflicts: `RustTradeShadowTest`
+sets the field `secretsCache` by reflection, which R12 removed, so it will fail; and R12's new answer for locked keys ("couldn't
+unlock the keys…") differs from the "missing" words Rust always gives (`shadow.rs`), so such runs would count as mismatches.
+
+REVIEWED rewrite-p6 258f33b: 0 open
+
 ### P6-R1 (low): `shadowCache()` runs on the money path outside the recorder's guard
 
 - Commit `14ed239`, `Trading.kt:436` (`RustTrade.leg(a, b.shadowCache(), keys = true)`) with `:257`, `:332`. The
