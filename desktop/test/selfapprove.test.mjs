@@ -103,6 +103,7 @@ test('the check is made again before every single key press, with Atlas\'s own p
   // in the source: no input call without an owner check since the previous one
   const src = fs.readFileSync(path.join(root, 'pcguard.js'), 'utf8');
   const body = src.slice(src.indexOf('public static string Click'), src.indexOf('}`;'));
+  assert.doesNotMatch(src, /WindowsHook|GetAsyncKeyState|GetKeyboardState|GetLastInputInfo/, 'it never listens to the keyboard');
   let checked = false;
   for (const line of body.split('\n')) {
     if (/who = (Pointer|Front)\(\); if \(who != "ok"\) return/.test(line)) checked = true;
@@ -137,7 +138,7 @@ test('a long text goes in short pieces, with the windows open in between, and St
   assert.match(r.error, /pressed Stop/); assert.ok(desk.landed.length <= reset.at + 1); assert.ok(Date.now() - t0 < 1500);
   await gate.whenDown(); assert.equal(gate.active(), false);
   reset(); assert.equal((await pc.run('type_text', { text: 'next' }, { ...e, shield: gate })).error, undefined, 'an old Stop does not stop the next thing');
-  for (const [how, says] of [['user', /started typing/], ['moved', /came to the front/]]) { reset({ answer: `ATLAS-INPUT ${how} 7` }); assert.match((await pc.run('type_text', { text: 'x' }, e)).error, says); }
+  reset({ answer: 'ATLAS-INPUT moved 7' }); assert.match((await pc.run('type_text', { text: 'x' }, e)).error, /came to the front/);
 });
 
 test('the shield lets go by itself, in the app and in a page that never hears "off"', async () => {

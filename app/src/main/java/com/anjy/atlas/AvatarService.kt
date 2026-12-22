@@ -220,7 +220,7 @@ class AvatarService : Service() {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var dragging = false
         frame.setOnTouchListener { _, ev ->
-            if (OwnScreen.shut()) return@setOnTouchListener true   // Atlas's own AI, not the user's finger
+            if (OwnScreen.shut() || OwnScreen.wasShut(ev.downTime)) return@setOnTouchListener true   // Atlas's own AI, not the user's finger
             when (ev.action) {
                 MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; startX = params.x; startY = params.y; dragging = false; true }
                 MotionEvent.ACTION_MOVE -> {

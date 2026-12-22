@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const cp = require('node:child_process'); const { spawn, spawnSync } = cp;
+const { spawn, spawnSync } = require('node:child_process');
 const skip = process.platform !== 'win32' && 'needs Windows';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-r16-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -50,7 +50,9 @@ async function withWindow(name, own, body) {
   const log = path.join(dir, `${name}-${Math.random().toString(36).slice(2)}.txt`);
   const p = spawn(path.join(dir, name + '.exe'), [log]);
   try {
-    const state = () => { try { const [clicks, hot, front, reg, ...t] = fs.readFileSync(log, 'utf8').split('|'); return { clicks: +clicks, hot: +hot, front: front === 'True', reg: reg === 'True', text: t.join('|') }; } catch { return null; } };
+    // (the window rewrites its file ten times a second: a read can catch it half written)
+    const read = () => { try { const p2 = fs.readFileSync(log, 'utf8').split('|'); return p2.length < 5 ? null : { clicks: +p2[0], hot: +p2[1], front: p2[2] === 'True', reg: p2[3] === 'True', text: p2.slice(4).join('|') }; } catch { return null; } };
+    const state = () => { for (const end = Date.now() + 1000; Date.now() < end;) { const s = read(); if (s) return s; } return null; };
     for (let i = 0; i < 100 && !(state() && state().front); i++) await sleep(100);
     assert.ok(state() && state().front, 'the window is in front: ' + JSON.stringify(state()));
     const me = own === 'pid' ? { pid: p.pid, exe: real.exe } : own === 'exe' ? { pid: real.pid, exe: path.join(dir, name + '.exe') } : real;
@@ -74,17 +76,11 @@ test('on real Windows', { skip }, async (t) => {
     r = await pc.run('click', { ...CENTER, double: true }, e); assert.equal(r.error, undefined); await sleep(300);
     assert.equal(state().clicks, 2);
   }));
-  // The runner has no real keyboard, so its made-up keys are read as real ones (the mark's meaning turned round): the
-  // same hook and stop as when the user types. The test above shows Atlas's own keys, read as they are, don't stop it.
-  await t.test('the user\'s own typing stops it', () => {
-    cp.spawn = (exe, args, o) => { const i = args.indexOf('-EncodedCommand') + 1; if (!i) return spawn(exe, args, o);
-      const was = Buffer.from(args[i], 'base64').toString('utf16le'), now = was.replace('(l, at) & mark) == 0', '(l, at) & mark) != 0'); assert.notEqual(now, was);
-      return spawn(exe, args.map((x, k) => (k === i ? Buffer.from(now, 'utf16le').toString('base64') : x)), o); };
-    return withWindow('other', null, async (pc, state) => {
-      const r = await pc.run('type_text', { text: 'z'.repeat(200) }, e); await sleep(300);
-      assert.match(r.error || '', /started typing/); assert.ok(state().text.length < 40, state().text.length + ' keys');
-    }).finally(() => { cp.spawn = spawn; });
-  });
+  await t.test('another app coming to the front ends it', () => withWindow('other', null, async (pc) => {
+    const p = pc.run('type_text', { text: 'z'.repeat(600) }, e); await sleep(3000);
+    const over = spawn(path.join(dir, 'other.exe'), [path.join(dir, 'over.txt')]);
+    try { assert.match((await p).error || '', /came to the front/); } finally { over.kill(); await sleep(300); }
+  }));
   await t.test('Stop ends a long text within about a second', () => withWindow('other', null, async (pc, state) => {
     let n = 0; const p = pc.run('type_text', { text: 'z'.repeat(2000) }, e);
     while (!(n = state().text.length)) await sleep(50);

@@ -92,13 +92,15 @@ object OwnScreen {
     private val holds = HashMap<Long, Long>()   // number → when it began
     private var seq = 0L
     private var lastEnd: Long? = null
+    private val past = ArrayDeque<LongRange>()   // when it was shut, lately
 
     /** Runs [touch] with Atlas's own side shut, until it's over and drained; opens again on every path, and by itself after [MAX_HOLD_MS]. */
     inline fun <T> hold(touch: () -> T): T { val n = enter(); try { return touch() } finally { leave(n) } }
     @PublishedApi internal fun enter(): Long = synchronized(lock) { seq++; holds[seq] = clock(); seq }
-    @PublishedApi internal fun leave(n: Long) { synchronized(lock) { if (holds.remove(n) != null) lastEnd = clock() } }
+    @PublishedApi internal fun leave(n: Long) { synchronized(lock) { holds.remove(n)?.let { ended(it) } } }
     /** Phone Control was switched off, or Android restarted it: no touch is on its way any more. */
-    fun releaseAll() { synchronized(lock) { if (holds.isNotEmpty()) { holds.clear(); lastEnd = clock() } } }
+    fun releaseAll() { synchronized(lock) { holds.values.forEach { ended(it) }; holds.clear() } }
+    private fun ended(from: Long) { val now = clock(); lastEnd = now; past.addLast(from..minOf(now, from + MAX_HOLD_MS) + DRAIN_MS); while (past.size > 50) past.removeFirst() }
     private fun within(ms: Long) = synchronized(lock) {
         val now = clock()
         holds.values.any { now - it < MAX_HOLD_MS } || lastEnd?.let { now - it < ms } == true
@@ -117,6 +119,11 @@ object OwnScreen {
         } ?: false
     }
 
+    /**
+     * Was Atlas shut when a touch was made ([at], as MotionEvent.downTime: the same clock)? One handled late, by a busy
+     * app, after it opened again, is still the AI's.
+     */
+    fun wasShut(at: Long) = synchronized(lock) { past.any { at in it } || holds.values.any { at in it..it + MAX_HOLD_MS } }
     /** Atlas's windows: is a touch of the AI's on its way? */
     fun shut() = within(DRAIN_MS)
     /** Atlas's notification buttons that approve: ignore this press? (A press reaches Atlas a moment after the touch.) */
@@ -146,7 +153,7 @@ object OwnScreen {
     class Gate {
         private var dropping = false
         fun drops(root: View?, e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) dropping = shut() && !(root?.let { spot(it, e.rawX, e.rawY) }?.let { it.holdsLess() && it.onlyLess() } ?: false)
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) dropping = (shut() || wasShut(e.downTime)) && !(root?.let { spot(it, e.rawX, e.rawY) }?.let { it.holdsLess() && it.onlyLess() } ?: false)
             return dropping
         }
     }

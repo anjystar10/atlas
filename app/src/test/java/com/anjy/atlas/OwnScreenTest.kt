@@ -104,6 +104,18 @@ class OwnScreenTest {
         assertEquals("connect, unbind, destroy", 3, Regex("OwnScreen\\.releaseAll\\(\\)").findAll(src("PhoneControl.kt")).count())
     }
 
+    /** R16-R6: a touch made while it was shut, but only handled once it had opened. */
+    @Test fun aTouchHandledLateIsStillDropped() {
+        var now = 90_000_000L; OwnScreen.clock = { now }
+        val before = now - 1; val n = OwnScreen.enter(); now += 60; val made = now
+        assertTrue("on its way", OwnScreen.wasShut(made)); now += 100; OwnScreen.leave(n)
+        now += 60_000; assertFalse(OwnScreen.shut())
+        assertTrue(OwnScreen.wasShut(made)); assertFalse("the user's, before", OwnScreen.wasShut(before)); assertFalse("the user's, now", OwnScreen.wasShut(now))
+        val stuck = OwnScreen.enter(); val late = now + OwnScreen.MAX_HOLD_MS + OwnScreen.DRAIN_MS + 1; now += 3_600_000; OwnScreen.leave(stuck)
+        assertFalse("a stuck hold covers only its first seconds", OwnScreen.wasShut(late))
+        assertTrue(src("OwnScreen.kt").contains("wasShut(e.downTime)"))
+    }
+
     /** R16-R2: Stop, Deny and Cancel work at all times, but never as a way through to what's over or beside them. */
     @Test fun onlyControlsThatDoLessWorkWhileShut() {
         fun s(tap: Boolean, less: Boolean = false, vararg inside: OwnScreen.Spot) = OwnScreen.Spot(tap, less, inside.toList())
@@ -140,7 +152,7 @@ class OwnScreenTest {
 
     @Test fun approvingButtonsAndAtlasWindowsAskFirst() {
         for (f in listOf("BotService.kt", "Autonomy.kt", "LinkTasks.kt", "ScreenGate.kt")) assertTrue(f, src(f).contains("OwnScreen.buttonsShut()"))
-        assertTrue(src("AvatarService.kt").contains("if (OwnScreen.shut()) return")); assertTrue(src("MiniPanel.kt").contains("if (gate.drops(this, ev)) return true"))
+        assertTrue(src("AvatarService.kt").contains("if (OwnScreen.shut() || OwnScreen.wasShut(ev.downTime)) return")); assertTrue(src("MiniPanel.kt").contains("if (gate.drops(this, ev)) return true"))
         assertTrue("the Always Allow dialog", src("BotActivity.kt").contains("OwnScreen.watch(d.window)"))
         assertTrue(src("AtlasApp.kt").contains("OwnScreen.watch(this)"))
     }

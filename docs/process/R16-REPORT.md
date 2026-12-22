@@ -35,25 +35,36 @@ right before *every* click, key and wheel turn: the window under the pointer (cl
 (wheel). It refuses Atlas's process, any process running Atlas's own program file, and any `atlas.exe` (the native
 app). No answer, an unclear answer or an error is a refusal; before, any output counted as "Typed it".
 
-**PC, the receiving side: `desktop/inputshield.js`.** From just before the first click or key until 250 ms after the
-last, Atlas's main page and orb drop pointer and key events before their own code sees them (by the time Windows made
+**PC, the receiving side: `desktop/inputshield.js`.** From just before each piece of input until 250 ms after it, Atlas's main page and orb drop pointer and key events before their own code sees them (by the time Windows made
 the event too, so a late one is still dropped), the shortcut, orb and tray's Talk do nothing, and a yes in one of
-Atlas's message boxes is asked again. PowerShell starts and compiles first and then waits for "go", so the shield is up
-for a moment, not for its start-up. Every page must confirm or nothing is sent. It comes down on success, error, refusal and
-timeout; the script also has its own time limit.
+Atlas's message boxes is asked again. PowerShell starts and compiles first and then waits for "go", so
+the shield isn't up while it starts. Every page must confirm or nothing is sent, and a page that opens meanwhile asks.
+
+- **Long text goes in short pieces** (20 keys or half a second), and Atlas's windows open between them.
+- **Stop, Deny, Undo, Cancel and Esc work at all times.** Those buttons carry a mark (`data-safe`); they only ever make
+  Atlas do less, so input made up by a bot reaching them is acceptable. Anything that approves or widens stays shut.
+- **Typing ends early** when the user presses Stop or Pause (within about a second), clicks into Atlas or another app, or
+  another app comes to the front. The AI is told how far it got. Atlas doesn't listen to the keyboard to notice the user's
+  own keys: that would need a system-wide hook, which antivirus rightly distrusts.
+- **It can't stay up.** It comes down on success, error, refusal and timeout, and by itself after 6 seconds, both in the
+  app and in each page. A dropped click shows "Atlas is typing or clicking on this PC. Stop still works."
 
 **Phone: `OwnScreen.kt`, called by `PhoneControl.kt` for every touch**, whoever asked (chat, bot, approved action).
 - An element that belongs to Atlas, or is in its window, or whose owner is unknown: refused.
 - In Android's shade and pop-ups, a button that reads like one on Atlas's notifications showing now: refused.
 - A touch by position: the top window there must be the one the element is in, and never Atlas's or unknown.
-- The receiving side: during a touch by position, or a press in the shade, Atlas's screens, panel and orb drop touches (0.8 s
-  after), and its Approve, Always Allow, Allow and Go Ahead notification buttons don't count (1.5 s after).
+- The receiving side: during a touch by position, or a press in the shade, Atlas's screens, panel and orb drop touches (until 0.8 s
+  after), and its Approve, Always Allow, Allow and Go Ahead notification buttons don't count (until 1.5 s
+  after). Stop, Deny, Undo and Cancel still work, unless something else that takes taps lies over them.
+- It can't stay shut: Atlas waits for Android's answer only 2 s longer than the touch, a hold older than 5 s no longer
+  counts, and Phone Control stopping or restarting ends every hold. A touch made while it was shut but handled late, by a
+  busy app, is still dropped (by the time it was made).
 
 **The user's own hand.** Real mouse, keyboard and fingers never pass through any of this. Device Link has its own way
 in on each device (`remote.js`, `Remote.kt`), which only takes input from a linked device the user allowed, in an open
 session; it may work every window, Atlas's too, because it *is* the user. The AI can't call it, and it can't work the
 Device Link viewer either, since that is Atlas's own window. A test holds that separation. A side effect: a real click
-in Atlas during the moment the AI is sending input is dropped, and so is one from Device Link.
+in Atlas (other than Stop and the like) during the moment the AI is sending input is dropped, and so is one from Device Link.
 
 **What the user will notice.** With Atlas in front, the AI must bring the other app forward before typing; it's told so.
 On the phone, if Atlas's notification has a "Stop" button showing, the AI can't press a "Stop" in the shade when Android
@@ -64,13 +75,14 @@ doesn't say whose it is.
 | | Before (0.12.2 `pc.js`, branch `fix-self-approve-red`) | After |
 |---|---|---|
 | Real Windows desktop, real windows and input (`selfapprove.win.test.mjs`): own process, own program file, `atlas.exe`, the shortcut | **Red**: input landed; the shortcut fired. [run 50960400970](https://github.com/anjystar10/atlas/actions/runs/50960400970) | Green |
-| The same, someone else's window: 449 characters with symbols, double click, wheel, Ctrl+A | Works (10.5 s to type) | Works (10.5 s): checking each key costs nothing noticeable |
-| `selfapprove.test.mjs` (stand-in Windows) | 5 of the first 6 red | 10 of 10 |
+| The same, someone else's window: 449 characters with symbols, double click, wheel, Ctrl+A | Works (10.5 s to type) | Works (12.3 s, because the windows open between pieces) |
+| `selfapprove.test.mjs` (stand-in Windows) | 5 of the first 6 red | 13 of 13 |
 | `shield.e2e.js`: real Electron, the real `preload.js`, real Windows input sent with no check at all, as if Atlas had appeared just after it | (new part) | Green: nothing gets in; the same input works after |
-| `OwnScreenTest.kt` (phone rules, holding and release, and that every touch in the source is behind the check) | (new part; its source check fails on 0.12.2's `PhoneControl.kt`, by inspection) | See CI |
+| Real Windows: Stop ends a 2,000-character text; another app coming to the front ends one | (new) | Green: 0.5 s after Stop, 17 keys later |
+| `OwnScreenTest.kt` (phone): the rules; every touch in the source is behind the check; a touch that never reports back; a hold that never ends; Stop and Deny | **Red** on 0.12.2's code: the two source checks. [run 50961828818](https://github.com/anjystar10/atlas/actions/runs/50961828818) | Green |
 
-`npm test`: 310 pass, 1 skipped (needs Windows). `check.yml` now has a `pc-input` job on `windows-latest` that runs the
-Windows tests on every branch push. CI on the last code commit: see the end of this file.
+`npm test`: 313 pass, 1 skipped (needs Windows). `check.yml` now has a `pc-input` job on `windows-latest` that runs the
+Windows tests on every branch push. CI on the last code commit: see §8.
 
 **Not verified:**
 - Nothing ran on his PC or phone. The installed app's whole path (model → `pc.js` → the real Atlas window) wasn't run
@@ -78,12 +90,14 @@ Windows tests on every branch push. CI on the last code commit: see the end of t
 - Whether his phone names the posting app on notification buttons. The design covers both answers.
 - Whether ColorOS shows windows over apps whose owner it won't tell. There, a touch by position would be refused
   (ordinary taps, typing and list scrolling don't use positions).
+- Whether his antivirus is content with the PowerShell input script. It sends input as 0.12.2's did; new are the checks and
+  that typing now compiles a little code first, as clicking already did.
 - Two screens with different scaling on Windows.
 - `desktop.yml`'s start-up check presses keys while Atlas is in front: its log will now show a refusal there. Expected.
 
 **Small gaps left:** the "PC is being controlled" bar and the bots' browser windows don't have the receiving-side
-filter (the check before the input still covers them; the bar can only stop control). On the phone, Atlas's few pop-up
-dialogs rely on the check alone. The wheel is checked before sending but not filtered on arrival (it approves nothing).
+filter (the check before the input still covers them; the bar can only stop control). On the phone, Atlas's
+pop-up dialogs rely on the check alone, except "Always Allow This Kind?", which has the filter too. The wheel is checked before sending but not filtered on arrival (it approves nothing).
 Android's own permission and install prompts belong to Android, not Atlas, so this doesn't cover them.
 
 ## 4. Still open: commands (King Anjy's decision)
@@ -112,12 +126,30 @@ command, like deleting does; running a project's own code asks once per job.* Re
 one tap per command for bots on Autopilot. Nothing in the autonomy rules was changed on this branch. Later, a sandbox
 for project code would remove that tap.
 
-## 5. For the changelog (0.12.3): notes and abilities
+The behaviour is unchanged while King Anjy decides.
+
+## 5. Checks on his laptop after installing 0.12.3
+
+1. Open Notepad. In Atlas's chat: "Type hello from Atlas into Notepad". It should appear there. If nothing does, look at Windows
+   Security → Protection history and tell me what it says.
+2. Ask: "Type the numbers from 1 to 400 into Notepad". While it types, press **Stop** in Atlas. It should end within about a second.
+3. Click in Atlas's chat box and type. Every letter should arrive.
+4. Leave Atlas in front and ask: "Click the middle of Atlas's own window". It should say only you may do that, and nothing
+   should happen.
+5. Press **Ctrl+Shift+Space** yourself. Atlas should come forward, listening. Then ask Atlas to press it: it should refuse.
+6. From the phone, control the laptop: tap, type and scroll in Notepad, then tap something in Atlas's window. All should work.
+7. Give a bot a job that needs an OK, and press **Allow** and, on another, **Deny**. Both should work first time.
+
+On the phone: ask Atlas to open another app and tap something (works); ask it to pull down the notifications and press a
+button on one of its own (refuses); then use Atlas normally straight away (every tap should work).
+
+## 6. For the changelog (0.12.3): notes and abilities
 
 - Only you can answer Atlas: its own AI can no longer click, type or scroll in Atlas's windows on your PC, or touch its
   screens, floating orb or notification buttons on your phone. Before, a web page or email that tricked a bot could have
   used that to approve something for you.
 - Atlas can't press its own Ctrl+Shift+Space shortcut. You still can.
+- Press Stop and Atlas stops typing on your PC within about a second.
 - If Atlas can't tell whose window it's about to click or type in, it stops and says so.
 - Atlas now tells its AI the truth when a click or some typing on the PC didn't go through.
 - Controlling one device from the other works as before.
@@ -125,9 +157,20 @@ for project code would remove that tap.
 **Abilities**
 - "I can click, type and scroll in your apps, but never in my own windows: only you answer my questions."
 
-## 6. Noticed, not changed
+## 7. Noticed, not changed
 
 - `write_file` (needs an OK, but can be "always allowed") can write to Atlas's own data folder, where its settings are.
   Refusing that folder outright would be a small, safe change.
 - R8-R4 (an approval answered by job, not by the exact request) exists in both shipped apps and is a separate fix.
 - Spoken words count as the user's. Nobody checked whether sound played by the device could be heard as a yes.
+
+## 8. Reviewer findings
+
+| Finding | Answer |
+|---|---|
+| R16-R1 (high): a touch that never reports back locks Atlas | Fixed: a limit on the wait, on the hold's age, and release when Phone Control stops. Tests: `aTouchThatNeverReportsBackDoesNotLockAtlas`, `aHoldThatNeverEndsOpensByItselfAndWhenPhoneControlStops` |
+| R16-R2 (medium): Stop doesn't work while Atlas types | Fixed on both devices, as in §2 |
+| R16-R3 (low) | Fixed: pages that open meanwhile ask for the state; each page lets go by itself; a program whose name can't be read counts as unknown; the "Always Allow" dialog has the filter |
+| R16-R4 (decision) | Open, §4 |
+| R16-R5 (medium): a keyboard hook looks like a keylogger | Removed, with no keyboard polling in its place; a test keeps it out |
+| R16-R6 (low): a touch handled late slips past | Fixed: `wasShut(e.downTime)`. A notification button's press carries no time, so it keeps the 1.5 s |
