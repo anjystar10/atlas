@@ -144,3 +144,60 @@ impl Screen for ProjectsScreen {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// The screens that carry the screenshot hook, with their source.
+    const HOOKED: [(&str, &str); 5] = [
+        ("bots", include_str!("bots.rs")),
+        ("email", include_str!("email.rs")),
+        ("link", include_str!("link.rs")),
+        ("projects", include_str!("projects.rs")),
+        ("trade", include_str!("trade.rs")),
+    ];
+
+    /// The screenshot hook clicks buttons, so it may exist only in debug builds. Every debug `cargo test` (CI) checks
+    /// that both the hook and its call are compiled out of release.
+    #[test]
+    fn the_screenshot_hook_is_debug_only_in_every_screen() {
+        for (name, src) in HOOKED {
+            let lines: Vec<&str> = src.lines().map(str::trim).collect();
+            let mut seen = 0;
+            for (i, l) in lines.iter().enumerate() {
+                if *l == "fn scene(ui: &AppWindow) {" || *l == "scene(ui);" {
+                    seen += 1;
+                    assert_eq!(lines[i - 1], "#[cfg(debug_assertions)]", "{name}.rs line {}", i + 1);
+                }
+            }
+            assert_eq!(seen, 2, "{name}.rs: one hook and one call");
+        }
+    }
+
+    /// The same, proven on machine code: `cargo test --release` reads its own binary, which holds every screen, and
+    /// must not find the variable's name. (The name is put together here so this test doesn't plant it.)
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn a_release_build_does_not_contain_the_screenshot_hook() -> Result<(), Box<dyn std::error::Error>> {
+        let needle: Vec<u8> = ["ATLAS", "SCENE"].join("_").into_bytes();
+        let exe = std::fs::read(std::env::current_exe()?)?;
+        assert!(!exe.windows(needle.len()).any(|w| w == needle));
+        Ok(())
+    }
+
+    /// An approval, a sheet's yes and the switches that give something away can't be pressed through the
+    /// accessibility tree's "invoke" (REVIEW.md R8-R2): only a person's click or key does.
+    #[test]
+    fn consent_controls_have_no_accessible_invoke() {
+        let kit = include_str!("../../ui/screens/bots/kit.slint");
+        for part in ["export component TapBtn inherits Btn {", "export component TapSettingRow inherits"] {
+            let at = kit.find(part).unwrap_or_else(|| panic!("{part} is gone"));
+            let body = kit[at..].split("\n}\n").next().unwrap_or("");
+            assert!(body.contains("accessible-action-default => { }"), "{part}");
+        }
+        assert!(kit.contains("if root.primary != \"\": TapBtn {"), "a sheet's yes");
+        let bots = include_str!("../../ui/screens/bots.slint");
+        assert!(bots.contains("TapBtn {\n            text: \"Allow Once\";"));
+        assert!(bots.contains("for w in root.wider: TapBtn {"));
+        assert!(!include_str!("../../ui/screens/link.slint").contains(" SettingRow {"));
+    }
+}

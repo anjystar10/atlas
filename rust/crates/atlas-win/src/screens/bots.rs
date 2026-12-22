@@ -383,40 +383,40 @@ impl Screen for BotsScreen {
         let d = ui.global::<BotsData>();
         let w = Wire { ui: ui.as_weak(), model: self.model.clone(), latest: self.latest.clone() };
         macro_rules! on {
-            ($set:ident, |$($a:ident),*| $step:expr) => {{
+            ($set:ident, [$($a:ident),*], $step:expr) => {{
                 let w = w.clone();
                 d.$set(move |$($a),*| w.run($step));
             }};
         }
-        on!(on_open_row, |id, group| move |m, i| m.open_row(id.as_str(), group, i));
-        on!(on_back, || BotsModel::back);
-        on!(on_new_bot, || |m, i| m.new_bot(None, i));
-        on!(on_new_group, || BotsModel::new_group);
-        on!(on_info_here, || BotsModel::info_here);
-        on!(on_work_here, || BotsModel::work_here);
-        on!(on_stop_here, || |m, _| m.stop_here());
-        on!(on_sum_up, || |m, _| m.sum_up());
-        on!(on_group_settings, || |m, _| m.group_settings());
-        on!(on_send, || BotsModel::send);
-        on!(on_mention, |name| move |m, i| m.mention(name.as_str(), i));
+        on!(on_open_row, [id, group], move |m, i| m.open_row(id.as_str(), group, i));
+        on!(on_back, [], BotsModel::back);
+        on!(on_new_bot, [], |m, i| m.new_bot(None, i));
+        on!(on_new_group, [], BotsModel::new_group);
+        on!(on_info_here, [], BotsModel::info_here);
+        on!(on_work_here, [], BotsModel::work_here);
+        on!(on_stop_here, [], |m, _| m.stop_here());
+        on!(on_sum_up, [], |m, _| m.sum_up());
+        on!(on_group_settings, [], |m, _| m.group_settings());
+        on!(on_send, [], BotsModel::send);
+        on!(on_mention, [name], move |m, i| m.mention(name.as_str(), i));
         // approvals: only from your click on an open card (the model checks it's open)
-        on!(on_approve, |mission, id, allow, scope| move |m, _| {
+        on!(on_approve, [mission, id, allow, scope], move |m, _| {
             m.approve(mission.as_str(), id.as_str(), allow, scope.as_str(), Instant::now())
         });
-        on!(on_open_mission, |id| move |m, i| m.open_mission(id.as_str(), i));
-        on!(on_pick, |id| move |m, _| m.pick(id.as_str()));
-        on!(on_start_group, || BotsModel::start_group);
-        on!(on_template, |id| move |m, _| m.template(id.as_str()));
-        on!(on_draft_choice, |what, id, level| move |m, _| m.draft_choice(what.as_str(), id.as_str(), level.as_str()));
-        on!(on_save_bot, || BotsModel::save_bot);
-        on!(on_info_key, |key, arg| move |m, i| m.info_key(key.as_str(), arg.as_str(), i));
-        on!(on_set_access, |cap, level| move |m, _| m.set_access(cap.as_str(), level.as_str()));
-        on!(on_trigger_choice, |what, id| move |m, _| m.trigger_choice(what.as_str(), id.as_str()));
-        on!(on_answer, || BotsModel::answer);
-        on!(on_mission_key, |key| move |m, i| m.mission_key(key.as_str(), i));
-        on!(on_ask_delete_group, || |m, _| m.ask_delete_group());
-        on!(on_yes, || BotsModel::yes);
-        on!(on_dismiss, || |m, _| m.dismiss());
+        on!(on_open_mission, [id], move |m, i| m.open_mission(id.as_str(), i));
+        on!(on_pick, [id], move |m, _| m.pick(id.as_str()));
+        on!(on_start_group, [], BotsModel::start_group);
+        on!(on_template, [id], move |m, _| m.template(id.as_str()));
+        on!(on_draft_choice, [what, id, level], move |m, _| m.draft_choice(what.as_str(), id.as_str(), level.as_str()));
+        on!(on_save_bot, [], BotsModel::save_bot);
+        on!(on_info_key, [key, arg], move |m, i| m.info_key(key.as_str(), arg.as_str(), i));
+        on!(on_set_access, [cap, level], move |m, _| m.set_access(cap.as_str(), level.as_str()));
+        on!(on_trigger_choice, [what, id], move |m, _| m.trigger_choice(what.as_str(), id.as_str()));
+        on!(on_answer, [], BotsModel::answer);
+        on!(on_mission_key, [key], move |m, i| m.mission_key(key.as_str(), i));
+        on!(on_ask_delete_group, [], |m, _| m.ask_delete_group());
+        on!(on_yes, [], BotsModel::yes);
+        on!(on_dismiss, [], |m, _| m.dismiss());
         #[cfg(debug_assertions)]
         scene(ui);
     }
