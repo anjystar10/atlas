@@ -106,8 +106,10 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 - **On an emulator, through the app itself** (`tools/store_on_device.sh`, `rewrite-p2.yml`): the deep rig's odd state
   is imported (73 seeded records kept, in order), a second start finds the store current, an edit made to the file
   behind its back is imported again, no fallback and no crash.
-- The deep rig on `ea2f68c` (run 50925352563): crawl and monkey on API 34 and 35, all jobs green. Its findings were
-  not triaged by hand.
+- The deep rig on `ea2f68c` (run 50925352563): no crash in the crawls on API 34 and 35. The random-touch runs crashed
+  five times, every time with "invalid pointerIndex -1" when a second finger lifts inside a scroll view
+  (`SwipeScrollView`). The rig's 25 November results show the same crash, so it isn't from this phase, but it is a real
+  bug and still open. Only the crash logs were read, not the rest of the findings.
 - `RustStoreTest.kt` (JVM, through UniFFI): crypto parity both ways, Rust vectors opened by `Sync.decryptKt`, all 11
   seed states read back by `Store.fromJson` as the same lists in the same order, one row per edit, mirror = state.
 
@@ -117,13 +119,16 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
   store writes **41,232 bytes** of WAL (pages of the row, its index entries and the FTS update). The JSON mirror still
   rewrites the file during the transition (at most once per 2 s burst of edits); it goes at the cutover.
 - FTS5 over 10,001 records on the x86_64 emulator (API 34): a rare two-word query **0.1 ms**, a common word (20 hits)
-  **3 to 11 ms**. The bar was 50 ms.
-- Saving a 10,001-record state after one edit: **67 to 150 ms** on the emulator (127 to 238 ms before `311cc8c`). This
+  **2 to 11 ms**. The bar was 50 ms.
+- Saving a 10,001-record state after one edit: **64 to 150 ms** on the emulator (six runs) (127 to 238 ms before `311cc8c`). This
   is time, not bytes: Kotlin still hands over the whole state and the core compares every record. A usual state (a few
   hundred records) takes a few ms. It goes away when the screens edit single records instead of the whole state.
-- **APK growth over 0.12.1 (`968676b`): @@APK@@** (budget 2 MB). At normal optimization it was 2.99 MB; building the
-  phone's library for size, without unused SQLite engines and debug logging, brought it down.
-- The core's first call at app start: 132 to 417 ms on the CI emulator (phase 1 measured 142 to 328 ms). The first read
+- **APK growth over 0.12.1 (`968676b`): 2,203,172 bytes (29,305,811 → 31,508,983), measured on `6954ef1`. This misses the
+  2 MB budget by about 0.2 MB.** At normal optimization it was 2,991,248; building the phone's library for size, without
+  unused SQLite engines and debug logging, saved 788 KB. The library is 3,455,507 bytes compressed in the APK. The next
+  candidate is the Unicode tables that only non-English web addresses need; dropping them would break custom servers
+  with such names, so it wasn't done here.
+- The core's first call at app start: 258 to 363 ms on the CI emulator (5 cold starts on `6954ef1`; phase 1 measured 142 to 328 ms). The first read
   of the state now waits for it, once per start.
 
 ## Decisions (dated)
@@ -164,14 +169,24 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 - (user) Your reminders, memories and Log now live in a fast on-phone database: an edit writes only what changed, and searching thousands of memories and chats is instant. Your old file stays current underneath, so going back to the previous Atlas loses nothing.
 - (abilities) none yet (behaviour-preserving Phase 2 foundation).
 
+## Needs a real device
+
+None of this can be proven on the emulator or in CI:
+
+1. Install over 0.12.x on the phone: chats, memories, reminders, the Log and settings are all still there.
+2. The first sync with the real PC through the real cloud, both ways, including an edit made on each while offline.
+3. Device Link with the real PC: a task, an approval, and the remote screen.
+4. Atlas in the background on ColorOS: sync still runs, and nothing is lost when the system kills the app.
+5. The wait for the core at the first start, and search speed, on the phone itself.
+6. Going back: install 0.12.x over it, edit something, come forward again, and find the edit.
+
 ## Not done / Next
 
 Not part of this phase's port, or left for the main session:
 
 1. **Health doesn't show the fallback counts yet.** They're counted and logged; `RustStore.status(ctx)` gives the
    line. The Health screen isn't p2's file.
-2. **Not tested against the live cloud or a real phone and PC**, by rule. The first real sync after installing is the
-   user's check: chats, memories and reminders still there, and the PC still syncing.
+2. The APK is about 0.2 MB over its budget (Measurements): accept it, or decide on the Unicode tables.
 3. **A 0.12 quirk, kept because both devices must agree:** when the cloud refuses an edit because the other device's is
    newer, the next sync stamps the refused edit again and it wins. Fixing it means changing `sync.js` and the engine
    together.
