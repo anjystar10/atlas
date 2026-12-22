@@ -1677,10 +1677,11 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   request (the other device not updated yet) isn't counted, and the request is sent again; a no may still count.
   Local cards and notifications should pass it to `approve` too. Also close the PC's sheet once it's answered on the phone.
   Test: the case above, plus the right yes still working.
-- Status: **PC half fixed in `a4dc0d2`; open until the phone's half lands.** Each request has a number and a fingerprint of what was
-  shown; a yes must name both, and the action is compared again just before it runs. `approvals.test.mjs` passes here (8 of 8), on the
-  real link, bots and chat code. Checked: a replayed yes, the same request twice, arguments changed before the yes and between the yes
-  and the run, a yes from 0.12.2 (refused, both sides told), a request from 0.12.2 (no Allow offered). Chat and voice: see R16-R10.
+- Status: **fixed on the PC (`a4dc0d2`) and the phone (`a47ee2d`).** Each request has a number and a fingerprint of what was shown; a yes
+  must name both, and the action is compared again just before it runs. The PC was run here: a replayed yes, the same request
+  twice, arguments changed before the yes and between the yes and the run, 0.12.2 on the other side. The phone is by reading plus its
+  unit tests, which use the same fixtures; a notification button now keeps the request it was shown with.
+  Both devices need the update: a device still on 0.12.2 approves the old way.
 
 ### R16-R9 (low): some pop-ups on the phone have no gate of their own
 
@@ -1688,7 +1689,7 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   watched. Not watched: "Make <bot>?" (`CrewActivity.kt:671`), and the routine, skill, bot and rule forms (`BotExtrasActivity.kt:138,150`).
 - The first check (whose window is it?) still refuses these, so this is only the moment between the check and the touch, and none
   of them approves a waiting action. Fix: show them through one helper that calls `OwnScreen.watch(d.window)`.
-- Status: open.
+- Status: **fixed in `a47ee2d`**: every pop-up goes through `OwnScreen.show`, and a test keeps it so.
 
 ### R16-R10 (medium): a yes in the chat, typed or spoken, can still pay for something Atlas never mentioned
 
@@ -1699,15 +1700,17 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
 - By reading: a yes to more budget (`moreBudget`) skips the check altogether.
 - Fix: count only the requests that were in the brief the *last* AI call of that reply was given, and still wait when it ends. Safer for
   money and the always-ask kinds: the app itself shows the request's exact words with the reply. Apply the same on the phone.
-- Status: **PC fixed in `6605d44`; open until the phone does the same.** A plain yes now answers only the one request that Atlas's last
-  reply put to the user in its own words, taken from the brief that reply was written from; the app adds the words if the AI left them
-  out. More budget and a bolder level need words about that. My reproduction no longer pays.
+- Status: **fixed on the PC in `6605d44`** (my reproduction no longer pays) **and mirrored on the phone in `a47ee2d`.** A plain yes answers
+  only the one request that Atlas's last reply put to the user in its own words; the app adds the words if the AI left them out, and
+  the spoken reply includes them. Two ways around it on the phone: R16-R13.
 
 ### R16-R11 (low): a request already waiting when he updates can't be allowed
 
 - One saved by 0.12.2 has no number, so `tokenOf` is null and Allow always says "That request changed". Deny works, and it expires
   after 12 hours. Reproduced with a saved job. Fix: on loading, give a waiting request without a number a new one.
-- Status: **PC fixed in `6605d44`** (my reproduction passes); the phone's half to come.
+- Status: **PC fixed in `6605d44`.** Phone (`a47ee2d`), open: `BotJob.from` gives it a number but no detail, so the card shows only the
+  sentence, and after Allow `stillShown` compares "" with the real detail and says it changed. It fails safe. Fix: work out the
+  detail in `Bots.init`, as the PC does.
 
 ### R16-R12 (low): "asked" is judged by the words appearing, so one request can hide in another
 
@@ -1716,6 +1719,25 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   Delete the folder?", with Bob taken on his card, a plain yes deletes the folder.
 - Fix: in `answered`, require that the reply put exactly *one* request, not that one is left; and count a match only when it isn't
   inside a longer match. Both devices share the fixtures, so change them there.
+- Status: open.
+
+### R16-R13 (medium): on the phone, a yes said or tapped for one thing can still answer another
+
+By reading, at `a47ee2d`. Both send words that count for whatever Atlas's *last* reply asked:
+1. **A yes said while Atlas is still working.** If it comes too late to be read, `Conversation.kt:290-297` waits for the reply to end,
+   then sends it as a new message. `Situation.heard` then ties it to the reply that has only just been given: "Pay 500 dollars, OK?" is
+   answered by a yes said before the question.
+2. **Allow in the floating panel, for something Atlas asked in the chat.** `AvatarService.kt:407` sends "Yes, allow it.". The panel shows the
+   newest chat request, but the last reply may have asked about another (a laptop job's, say), and the yes goes to that one.
+- Fix: for 1, a message sent late keeps what could be answered when it was *said* (nothing new). For 2, the tap passes on its own token,
+  `panelShows`, as the only request that message can answer.
+- Status: open.
+
+### R16-R14 (medium): the phone's unit tests are red at `a47ee2d`
+
+- Run 51010382469: `BotJournalTest.journalRoundTrips` (line 87), 1 of 423. `BotJob.from` makes up a new number each time it reads a request
+  without one, so reading twice gives two different requests. That matters beyond the test: with R9's Rust runtime on, the app re-reads
+  the missions on every change, so Allow would never match. Fix: give the number once, when the journal is loaded (with R16-R11's).
 - Status: open.
 
 Superseded by the pass at the next DONE: **REVIEWED fix-self-approve 3d6e21b: 2 open** (R16-R8 high, already in 0.12.2; R16-R9 low), plus R16-R4, King Anjy's decision.
