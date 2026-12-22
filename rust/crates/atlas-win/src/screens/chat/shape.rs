@@ -268,6 +268,7 @@ pub fn split(text: &str, min_run: usize) -> Vec<Segment> {
 mod tests {
     use super::*;
 
+    #[allow(clippy::unnecessary_wraps)] // reads as what `row` returns
     fn r(key: &str, value: &str, tone: &'static str) -> Option<Row> {
         Some(Row { key: key.into(), value: value.into(), tone })
     }

@@ -34,6 +34,7 @@ pub struct RowCtx {
 }
 
 /// One message as drawn.
+#[allow(clippy::struct_excessive_bools)] // independent facts about one row, each its own property in the UI
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RowView {
     /// Yours.
@@ -149,9 +150,8 @@ pub fn gaps(blocks: &[Block]) -> Vec<f32> {
         Block::Para(_) => (0.0, 12.0),
         Block::Heading { .. } => (20.0, 8.0),
         Block::Item { .. } => (4.0, 4.0),
-        Block::Quote(_) => (12.0, 12.0),
         Block::Code { .. } => (10.0, 10.0),
-        Block::Table { .. } => (12.0, 12.0),
+        Block::Quote(_) | Block::Table { .. } => (12.0, 12.0),
         Block::Rule => (14.0, 14.0),
         Block::Rows(_) => (10.0, 2.0),
     };
@@ -171,10 +171,11 @@ pub fn gaps(blocks: &[Block]) -> Vec<f32> {
         .collect()
 }
 
-/// How much room each column of a table gets: its longest cell, within reason.
+/// Each column's share of a table's width, by its longest cell, within reason. They add up to 1, so the header and
+/// every row line up.
 #[must_use]
 pub fn widths(head: &[String], rows: &[Vec<String>]) -> Vec<f32> {
-    (0..head.len())
+    let room: Vec<f32> = (0..head.len())
         .map(|c| {
             let longest = std::iter::once(head.get(c))
                 .chain(rows.iter().map(|r| r.get(c)))
@@ -186,7 +187,9 @@ pub fn widths(head: &[String], rows: &[Vec<String>]) -> Vec<f32> {
             let w = longest.clamp(4, 40) as f32;
             w
         })
-        .collect()
+        .collect();
+    let all: f32 = room.iter().sum();
+    room.iter().map(|w| w / all).collect()
 }
 
 #[cfg(test)]
@@ -282,6 +285,6 @@ mod tests {
     #[test]
     fn columns_get_room_by_their_longest_cell() {
         let w = widths(&["A".into(), "Name".into()], &[vec!["1".into(), "**A much longer cell**".into()]]);
-        assert_eq!(w, vec![4.0, 18.0]);
+        assert_eq!(w, vec![4.0 / 22.0, 18.0 / 22.0]);
     }
 }

@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 
 /// An AI service as a chip.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Service {
     /// "gemini".
     pub id: String,
@@ -48,6 +48,7 @@ pub struct Voice {
 }
 
 /// Everything the Me page shows, in words.
+#[allow(clippy::struct_excessive_bools)] // each is a switch on the page
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     /// "Gemini · gemini-3.8-flash", or "Not set up".
@@ -425,9 +426,8 @@ impl MeSettings for StandIn {
             },
             keys_note: "Keys stay on this PC (they don't sync unless you turn on Share My AI Keys under Your Devices). When Atlas thinks online, what you say goes to that service.".into(),
             device: vec![
-                "Memory: 6.4 GB free of 7.8 GB".into(),
-                "Processor: measured when the native app reads this PC (stand-in)".into(),
-                "Graphics: no separate graphics memory found".into(),
+                // no made-up numbers: until something measures this PC, the card says so
+                "The native app doesn't measure this PC's memory, processor and graphics yet.".into(),
             ],
             device_note: "Before every local answer Atlas checks the model fits what's free, so it never makes the PC freeze; bots run one at a time when memory is short. These checks stay on this PC.".into(),
             speak_replies: st.on("speak_replies"),

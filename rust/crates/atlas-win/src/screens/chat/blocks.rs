@@ -263,35 +263,31 @@ fn markdown(src: &str, out: &mut Vec<Block>) {
 
 /// Where code spans are in a line: byte ranges, backticks included (a run of n backticks closed by a run of n).
 fn code_spans(s: &str) -> Vec<(usize, usize)> {
-    let b = s.as_bytes();
+    let bytes = s.as_bytes();
+    let run = |at: usize| bytes[at..].iter().take_while(|&&c| c == b'`').count();
     let mut spans = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] != b'`' {
-            i += 1;
+    let mut at = 0;
+    while at < bytes.len() {
+        let open = run(at);
+        if open == 0 {
+            at += 1;
             continue;
         }
-        let n = b[i..].iter().take_while(|&&c| c == b'`').count();
-        let mut j = i + n;
+        let mut look = at + open;
         let mut closed = None;
-        while j < b.len() {
-            if b[j] == b'`' {
-                let m = b[j..].iter().take_while(|&&c| c == b'`').count();
-                if m == n {
-                    closed = Some(j + m);
-                    break;
-                }
-                j += m;
-            } else {
-                j += 1;
+        while look < bytes.len() {
+            let len = run(look);
+            if len == open {
+                closed = Some(look + len);
+                break;
             }
+            look += len.max(1);
         }
-        match closed {
-            Some(end) => {
-                spans.push((i, end));
-                i = end;
-            }
-            None => i += n,
+        if let Some(end) = closed {
+            spans.push((at, end));
+            at = end;
+        } else {
+            at += open;
         }
     }
     spans

@@ -116,16 +116,6 @@ impl Screen for MeScreen {
     fn attach(&self, ui: &AppWindow, _ctx: &Ctx) {
         let d = ui.global::<MeData>();
         // every change: tell the settings, then show what they now say
-        let wire = |f: Box<dyn Fn(&AppWindow, &dyn MeSettings)>| {
-            let (s, weak) = (self.settings.clone(), ui.as_weak());
-            move || {
-                if let Some(ui) = weak.upgrade() {
-                    f(&ui, s.as_ref());
-                    fill(&ui, &s.snapshot());
-                }
-            }
-        };
-
         let (s, weak) = (self.settings.clone(), ui.as_weak());
         d.on_show_service(move |id| {
             s.show(&id);
@@ -165,7 +155,13 @@ impl Screen for MeScreen {
                 fill(&ui, &s.snapshot());
             }
         });
-        d.on_use_shown(wire(Box::new(|_, s| s.use_shown())));
+        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        d.on_use_shown(move || {
+            s.use_shown();
+            if let Some(ui) = weak.upgrade() {
+                fill(&ui, &s.snapshot());
+            }
+        });
         let (s, weak) = (self.settings.clone(), ui.as_weak());
         d.on_set_model(move |m| {
             s.set_model(&m);

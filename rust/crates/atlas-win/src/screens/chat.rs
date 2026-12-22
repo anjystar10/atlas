@@ -341,11 +341,10 @@ fn tick(state: &Rc<RefCell<State>>, ui: &AppWindow) {
         st.flow = None;
     }
     apply(&mut st);
-    if done {
-        if let Some(t) = st.timer.as_ref() {
+    if done
+        && let Some(t) = st.timer.as_ref() {
             t.stop();
         }
-    }
 }
 
 /// Brings the model in line with the conversation, touching only rows (and blocks) whose drawn form changed.
@@ -395,11 +394,10 @@ fn apply(st: &mut State) {
     }
 
     for (i, (msg, ctx)) in wanted.into_iter().enumerate() {
-        if let Some(row) = st.rows.get(i) {
-            if row.msg.as_ref() == msg && row.ctx == ctx {
+        if let Some(row) = st.rows.get(i)
+            && row.msg.as_ref() == msg && row.ctx == ctx {
                 continue;
             }
-        }
         let new_view = msg.map_or_else(|| view::thinking(ctx.status.as_deref()), |m| view::view(m, &ctx));
         if i < st.rows.len() {
             let row = &mut st.rows[i];

@@ -24,6 +24,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 
 use super::stream_mock::{LONG_REPLY, StreamingChat};
 use crate::app::{App, Options};
@@ -36,6 +37,8 @@ use crate::{ChatData, LogData, Motion, Shell};
 enum World {
     Fresh,
     Busy,
+    /// Nothing said yet, with a chat whose replies stream.
+    Stream,
     /// The shell's busy world, with a long conversation in a streaming chat.
     Talk,
 }
@@ -90,7 +93,7 @@ fn scenes() -> Vec<Scene> {
         s("classic-chat-conversation", World::Talk, "chat", false, CLASSIC, none, 900),
         s("classic-chat-conversation-tall", World::Talk, "chat", false, (1180.0, 3000.0), none, 1200),
         s("classic-chat-conversation-light", World::Talk, "chat", true, CLASSIC, none, 900),
-        s("classic-chat-streaming", World::Fresh, "chat", false, CLASSIC, send, 3200),
+        s("classic-chat-streaming", World::Stream, "chat", false, CLASSIC, send, 3200),
         s("classic-log-entries", World::Busy, "log", false, CLASSIC, none, 700),
         s("classic-log-history", World::Busy, "log", false, CLASSIC, full, 700),
         s("classic-log-reminder", World::Busy, "log", false, CLASSIC, reminder, 900),
@@ -101,8 +104,11 @@ fn scenes() -> Vec<Scene> {
 
 /// The mock world of a scene: the shell's mocks, with a streaming chat in place of its chat.
 fn world(w: World, hub: &Hub) -> Services {
-    let mock = MockAtlas::new(if w == World::Fresh { Scenario::Fresh } else { Scenario::Busy }, hub.clone());
+    let mock = MockAtlas::new(if matches!(w, World::Fresh | World::Stream) { Scenario::Fresh } else { Scenario::Busy }, hub.clone());
     let mut services = mock.services();
+    if w == World::Fresh || w == World::Busy {
+        return services;
+    }
     let chat = StreamingChat::new(hub.clone(), LONG_REPLY);
     if w == World::Talk {
         chat.seed(vec![
@@ -156,7 +162,6 @@ fn save_png(path: &Path, buf: &slint::SharedPixelBuffer<slint::Rgba8Pixel>) -> R
 struct Frames {
     /// (start, end) of every frame drawn.
     drawn: Vec<(Instant, Instant)>,
-    began: Option<Instant>,
 }
 
 fn percentile(v: &mut [f64], p: f64) -> f64 {
@@ -179,6 +184,11 @@ fn cpu_seconds() -> f64 {
     (ticks(11) + ticks(12)) / 100.0
 }
 
+thread_local! {
+    /// The frames recorded so far (the redraw hook posts to the loop, which needs `Send`, so they're found here).
+    static REC: RefCell<Option<Rc<RefCell<Frames>>>> = const { RefCell::new(None) };
+}
+
 struct Run {
     out: PathBuf,
     scenes: Vec<Scene>,
@@ -188,7 +198,7 @@ struct Run {
     report: RefCell<serde_json::Value>,
 }
 
-fn step(run: Rc<Run>, i: usize) {
+fn step(run: &Rc<Run>, i: usize) {
     if let Some(old) = run.current.borrow_mut().take() {
         let _ = old.ui.hide();
     }
@@ -235,14 +245,14 @@ fn step(run: Rc<Run>, i: usize) {
         }
         let next = run2.clone();
         // the next scene from a fresh turn of the loop
-        slint::Timer::single_shot(Duration::from_millis(50), move || step(next, i + 1));
+        slint::Timer::single_shot(Duration::from_millis(50), move || step(&next, i + 1));
     });
 }
 
 /// Streams a long reply into the chat and records every frame.
-fn frames(run: Rc<Run>) {
+fn frames(run: &Rc<Run>) {
     let hub = Hub::new();
-    let services = world(World::Fresh, &hub);
+    let services = world(World::Stream, &hub);
     let chat = services.chat.clone();
     let scene = Scene {
         name: "frames",
@@ -267,22 +277,24 @@ fn frames(run: Rc<Run>) {
     app.render_orb_now();
     app.ui.global::<Motion>().set_live(true);
     let rec = Rc::new(RefCell::new(Frames::default()));
-    let r2 = rec.clone();
-    let notified = app.ui.window().set_rendering_notifier(move |state, _| {
-        let mut r = r2.borrow_mut();
-        match state {
-            slint::RenderingState::BeforeRendering => r.began = Some(Instant::now()),
-            slint::RenderingState::AfterRendering => {
-                if let Some(b) = r.began.take() {
-                    r.drawn.push((b, Instant::now()));
-                }
-            }
-            _ => {}
+    // A frame starts when the window is told to redraw (this hook runs just before Slint draws, on this thread) and
+    // counts as drawn when the loop reaches the next thing queued after it, so the times are, if anything, a little
+    // long. Slint's own rendering notifier isn't used: Skia's CPU surface never calls it, and setting it turns off
+    // partial redraws, which would measure a different app.
+    REC.with(|r| *r.borrow_mut() = Some(rec.clone()));
+    app.ui.window().on_winit_window_event(|_, ev| {
+        if matches!(ev, WindowEvent::RedrawRequested) {
+            let began = Instant::now();
+            let _ = slint::invoke_from_event_loop(move || {
+                REC.with(|r| {
+                    if let Some(rec) = r.borrow().as_ref() {
+                        rec.borrow_mut().drawn.push((began, Instant::now()));
+                    }
+                });
+            });
         }
+        EventResult::Propagate
     });
-    if notified.is_err() {
-        *run.failure.borrow_mut() = Some("this renderer can't report its frames".into());
-    }
     *run.current.borrow_mut() = Some(app);
     let started = Instant::now();
     let cpu0 = Rc::new(Cell::new(cpu_seconds()));
@@ -305,13 +317,13 @@ fn frames(run: Rc<Run>) {
             let streaming_end = Instant::now();
             let cpu_stream = cpu_seconds() - cpu0.get();
             let stream_secs = started.elapsed().as_secs_f64();
-            quiet(run2.clone(), rec2.clone(), streaming_end, cpu_stream, stream_secs);
+            quiet(&run2, rec2.clone(), streaming_end, cpu_stream, stream_secs);
         }
     });
 }
 
 /// After the stream: with less motion on, the page must draw nothing; hidden, nothing either.
-fn quiet(run: Rc<Run>, rec: Rc<RefCell<Frames>>, streaming_end: Instant, cpu_stream: f64, stream_secs: f64) {
+fn quiet(run: &Rc<Run>, rec: Rc<RefCell<Frames>>, streaming_end: Instant, cpu_stream: f64, stream_secs: f64) {
     if let Some(app) = run.current.borrow().as_ref() {
         app.ui.global::<Motion>().set_reduce(true);
     }
@@ -384,7 +396,7 @@ fn screens_a_on_screen() {
         report: RefCell::default(),
     });
     let r = run.clone();
-    slint::Timer::single_shot(Duration::ZERO, move || step(r, 0));
+    slint::Timer::single_shot(Duration::ZERO, move || step(&r, 0));
     let looped = slint::run_event_loop_until_quit();
     assert!(looped.is_ok(), "the event loop failed: {looped:?}");
     drop(run.current.borrow_mut().take());
@@ -399,6 +411,8 @@ fn screens_a_on_screen() {
     {
         println!("pictures: {}\n{text}", run.written.borrow().join(", "));
     }
+    // first that the counter counts at all: without this the two checks below would pass on a dead counter
+    assert!(report["frames_while_streaming"].as_u64().is_some_and(|n| n > 100), "no frames recorded while streaming");
     // the page costs nothing when nothing moves
     assert_eq!(report["quiet_3s_less_motion"]["frames"], 0, "frames drawn with nothing moving");
     assert_eq!(report["hidden_3s"]["frames"], 0, "frames drawn while hidden");

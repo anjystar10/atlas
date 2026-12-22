@@ -203,20 +203,17 @@ impl LogBook for StandInBook {
             return Err("A repeating reminder needs a day and time.".into());
         }
         let r = Reminder { title: r.title.trim().to_owned(), ..r.clone() };
-        match id {
-            Some(id) => {
-                let mut made = self.made.borrow_mut();
-                let m = made.iter_mut().find(|m| m.id == id).ok_or_else(|| NOT_YET.to_owned())?;
-                m.r = r;
-            }
-            None => {
-                let n = {
-                    let mut next = self.next.borrow_mut();
-                    *next += 1;
-                    *next
-                };
-                self.made.borrow_mut().push(Made { id: format!("made:{n}"), r, state: "planned" });
-            }
+        if let Some(id) = id {
+            let mut made = self.made.borrow_mut();
+            let m = made.iter_mut().find(|m| m.id == id).ok_or_else(|| NOT_YET.to_owned())?;
+            m.r = r;
+        } else {
+            let n = {
+                let mut next = self.next.borrow_mut();
+                *next += 1;
+                *next
+            };
+            self.made.borrow_mut().push(Made { id: format!("made:{n}"), r, state: "planned" });
         }
         Ok(())
     }

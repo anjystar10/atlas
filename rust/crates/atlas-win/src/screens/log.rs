@@ -160,11 +160,10 @@ impl Screen for LogScreen {
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
-        if matches!(event, Event::All | Event::Log) {
-            if let Some(book) = self.book.get() {
+        if matches!(event, Event::All | Event::Log)
+            && let Some(book) = self.book.get() {
                 fill(ui, book.as_ref());
             }
-        }
     }
 }
 

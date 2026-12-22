@@ -152,14 +152,17 @@ export component LogScreen inherits Rectangle {
             VerticalLayout {
                 alignment: start;
                 padding-top: 8px;
-                if !LogData.full: Btn {
-                    text: "New Reminder";
-                    icon: Icons.plus;
-                    clicked => { LogData.new-reminder(); }
-                }
-                if LogData.full: Btn {
-                    text: "Back to the Log";
-                    clicked => { LogData.full = false; }
+                HorizontalLayout {
+                    alignment: end;
+                    if !LogData.full: Btn {
+                        text: "New Reminder";
+                        icon: Icons.plus;
+                        clicked => { LogData.new-reminder(); }
+                    }
+                    if LogData.full: Btn {
+                        text: "Back to the Log";
+                        clicked => { LogData.full = false; }
+                    }
                 }
             }
         }
@@ -167,7 +170,7 @@ export component LogScreen inherits Rectangle {
         if !LogData.full: VerticalLayout {
             Eyebrow {
                 text: "Remember Something";
-                height: self.preferred-height + 8px + 8px;
+                height: self.preferred-height + 28px;
                 vertical-alignment: bottom;
             }
             Rectangle { height: 8px; }
@@ -177,6 +180,7 @@ export component LogScreen inherits Rectangle {
                     padding: 20px;
                     spacing: 10px;
                     Area {
+                        min-height-of: 74px;
                         placeholder: "Something to remember";
                         text <=> LogData.memo;
                     }
@@ -332,8 +336,10 @@ export component LogScreen inherits Rectangle {
                     opacity: LogData.ed-no-alarm ? 0.5 : 1;
                 }
                 HorizontalLayout {
+                    horizontal-stretch: 0;
+                    width: 122px;
                     spacing: 8px;
-                    alignment: center;
+                    alignment: end;
                     VerticalLayout {
                         alignment: center;
                         Switch {

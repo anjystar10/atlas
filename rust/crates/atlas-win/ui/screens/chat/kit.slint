@@ -114,13 +114,20 @@ export component Sheet inherits Rectangle {
     in property <string> secondary;
     callback primary-clicked();
     callback closed();
-    background: #03030C8C;
     accessible-role: groupbox;
     accessible-label: title;
     opacity: 0;
     // .overlay { animation: fade .18s }
     init => { self.opacity = 1; }
     animate opacity { duration: Motion.reduce ? 0ms : 180ms; }
+    // the dimming covers the whole window, the sidebar and the title strip too (the page starts at 232, 36)
+    Rectangle {
+        x: -232px;
+        y: -36px;
+        width: root.width + 232px;
+        height: root.height + 36px;
+        background: #03030C8C;
+    }
     // the answer listens after 400 ms (SheetBtn): one tick of a timer that then stops
     property <bool> armed: false;
     Timer {
@@ -131,6 +138,16 @@ export component Sheet inherits Rectangle {
     // a click outside the card closes it
     TouchArea {
         clicked => { root.closed(); }
+    }
+    // under the glass: Electron blurs the page behind the card; here the card has a ground of its own instead, so
+    // nothing behind it reads through
+    Rectangle {
+        x: card.x;
+        y: card.y;
+        width: card.width;
+        height: card.height;
+        border-radius: Theme.r-card;
+        background: Theme.surface;
     }
     card := Glass {
         width: min(520px, root.width * 0.92);

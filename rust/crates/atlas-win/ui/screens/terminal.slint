@@ -51,6 +51,7 @@ export component TerminalContent inherits Flickable {
         x: 24px;
         y: 12px;
         width: root.width - 48px;
+        height: self.preferred-height;
         spacing: 0px;
         // .tl { margin-bottom: 6px }, steps 2px
         for l in TerminalData.rows: VerticalLayout {

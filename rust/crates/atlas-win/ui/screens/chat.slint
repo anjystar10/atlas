@@ -54,7 +54,7 @@ export struct ChatBlock {
     lang: string,
     // rows: the card's rows
     rows: [ChatKV],
-    // table: the header, the rows, and how much room each column gets
+    // table: the header, the rows, and each column's share of the width (they add up to 1)
     head: [styled-text],
     body: [ChatCells],
     widths: [float],
@@ -275,7 +275,7 @@ component TableBox inherits VerticalLayout {
     callback link(string);
     HorizontalLayout {
         for c[i] in root.head: VerticalLayout {
-            horizontal-stretch: root.widths[i];
+            width: root.width * root.widths[i];
             padding: 6px;
             padding-left: 12px;
             padding-right: 12px;
@@ -296,7 +296,7 @@ component TableBox inherits VerticalLayout {
     for r in root.body: VerticalLayout {
         HorizontalLayout {
             for c[i] in r.cells: VerticalLayout {
-                horizontal-stretch: root.widths[i];
+                width: root.width * root.widths[i];
                 padding: 6px;
                 padding-left: 12px;
                 padding-right: 12px;
@@ -679,7 +679,13 @@ component BotStrip inherits Rectangle {
 // what was heard so far, Cancel and Done.
 component Listening inherits Rectangle {
     in property <string> heard;
-    background: #03030C8C;
+    Rectangle {
+        x: -232px;
+        y: -36px;
+        width: root.width + 232px;
+        height: root.height + 36px;
+        background: #03030CB8;
+    }
     accessible-role: groupbox;
     accessible-label: "Listening";
     TouchArea { }
@@ -755,9 +761,11 @@ export component ChatScreen inherits Rectangle {
     }
 
     flick := Flickable {
-        y: 0;
+        // under the head, not behind it: Electron blurs what scrolls behind its sticky head; Slint can't blur one
+        // pane, and words showing through the head's own would be unreadable
+        y: root.chat.length > 0 ? root.head-h : 0px;
         width: root.width;
-        height: composer.y;
+        height: composer.y - self.y;
         content-height: max(self.height, page.preferred-height);
         // the page glides to the newest words instead of jumping (#page { scroll-behavior: smooth })
         animate content-y { duration: Motion.reduce ? 0ms : 220ms; easing: ease-out; }
@@ -775,7 +783,10 @@ export component ChatScreen inherits Rectangle {
 
         page := VerticalLayout {
             x: root.col-x;
+            y: 0;
             width: root.col-w;
+            // its own height: filling the view instead would stretch the cards and tables of a short conversation
+            height: self.preferred-height;
             // ---- no conversation yet: the hello
             if root.chat.length == 0: VerticalLayout {
                 padding-top: max(8px, root.height * 0.06);
@@ -811,7 +822,7 @@ export component ChatScreen inherits Rectangle {
                     alignment: center;
                     VerticalLayout {
                         width: min(520px, root.col-w);
-                        spacing: 10px;
+                        spacing: 22px;
                         for idea in ["Remind me to call mum tomorrow at 6pm", "Open Spotify and play something chill", "What can you do on my PC?"]: Glass {
                             height: 50px;
                             radius: 18px;
@@ -861,7 +872,7 @@ export component ChatScreen inherits Rectangle {
             }
             // ---- the conversation
             if root.chat.length > 0: VerticalLayout {
-                padding-top: root.head-h;
+                padding-top: 4px;
                 padding-bottom: 24px;
                 spacing: 0px;
                 if ChatData.bots-line != "": HorizontalLayout {
@@ -897,13 +908,12 @@ export component ChatScreen inherits Rectangle {
         }
     }
 
-    // ---- the head: sticky over the conversation, fading into it (.chathead)
+    // ---- the head: it stays while the conversation scrolls under it (.chathead)
     if root.chat.length > 0: Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: root.head-h;
-        background: @linear-gradient(180deg, Theme.bg 0%, Theme.bg.with-alpha(0.82) 70%, Theme.bg.with-alpha(0) 100%);
         HorizontalLayout {
             x: root.col-x;
             width: root.col-w;
