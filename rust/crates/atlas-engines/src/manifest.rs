@@ -51,8 +51,8 @@ pub const TARGET_SPECS: &[TargetSpec] = &[
         archive_name: "sherpa-onnx-v1.12.23-android.tar.bz2",
         sha256: "74ed3079808f6fda2fe035bf52e22f90c7ff5fc2e7c3dbf4eecd7c9e4df2c07b",
         link_libs: &["sherpa-onnx-c-api", "onnxruntime"],
-        cpp_runtime: Some("c++_shared"),
-        approx_lib_bytes: 16_000_000,
+        cpp_runtime: None,
+        approx_lib_bytes: 20_288_760,
     },
     TargetSpec {
         abi: TargetAbi::AndroidX86_64,
@@ -60,7 +60,7 @@ pub const TARGET_SPECS: &[TargetSpec] = &[
         archive_name: "sherpa-onnx-v1.12.23-android.tar.bz2",
         sha256: "74ed3079808f6fda2fe035bf52e22f90c7ff5fc2e7c3dbf4eecd7c9e4df2c07b",
         link_libs: &["sherpa-onnx-c-api", "onnxruntime"],
-        cpp_runtime: Some("c++_shared"),
+        cpp_runtime: None,
         approx_lib_bytes: 17_000_000,
     },
     TargetSpec {

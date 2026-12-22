@@ -60,14 +60,27 @@ fn verify_stamp(base: &Path, target: &str) {
     );
 }
 
+fn contains_c_api_lib(dir: &Path) -> bool {
+    const CANDIDATE_NAMES: &[&str] =
+        &["libsherpa-onnx-c-api.so", "sherpa-onnx-c-api.lib", "sherpa-onnx-c-api.dll", "libsherpa-onnx-c-api.dylib"];
+    dir.is_dir() && CANDIDATE_NAMES.iter().any(|name| dir.join(name).is_file())
+}
+
 fn resolve_lib_dir(base: &Path, target: &str) -> PathBuf {
     let candidates: Vec<PathBuf> = match target {
-        "aarch64-linux-android" => vec![base.join("jniLibs/arm64-v8a"), base.join("lib"), base.to_path_buf()],
-        "x86_64-linux-android" => vec![base.join("jniLibs/x86_64"), base.join("lib"), base.to_path_buf()],
+        "aarch64-linux-android" => {
+            vec![base.join("jniLibs/arm64-v8a"), base.join("arm64-v8a"), base.join("lib"), base.to_path_buf()]
+        }
+        "x86_64-linux-android" => {
+            vec![base.join("jniLibs/x86_64"), base.join("x86_64"), base.join("lib"), base.to_path_buf()]
+        }
         _ => vec![base.join("lib"), base.to_path_buf()],
     };
-    candidates.into_iter().find(|p| p.is_dir()).unwrap_or_else(|| {
-        panic!("ATLAS_SHERPA_ONNX_DIR ({}) does not contain a valid library directory for {target}", base.display())
+    candidates.into_iter().find(|p| contains_c_api_lib(p)).unwrap_or_else(|| {
+        panic!(
+            "ATLAS_SHERPA_ONNX_DIR ({}) does not contain a sherpa-onnx C-API library directory for {target}",
+            base.display()
+        )
     })
 }
 
@@ -101,15 +114,13 @@ fn main() {
     println!("cargo:rustc-link-lib=dylib=onnxruntime");
 
     match target.as_str() {
-        "aarch64-linux-android" | "x86_64-linux-android" => {
-            println!("cargo:rustc-link-lib=dylib=c++_shared");
-        }
         "x86_64-unknown-linux-gnu" | "aarch64-unknown-linux-gnu" => {
             println!("cargo:rustc-link-lib=dylib=stdc++");
             println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN");
         }
-        "x86_64-pc-windows-msvc" | "x86_64-pc-windows-gnu" => {
-            // MSVC/MinGW import libraries link directly against sherpa-onnx-c-api.dll and onnxruntime.dll.
+        "aarch64-linux-android" | "x86_64-linux-android" | "x86_64-pc-windows-msvc" | "x86_64-pc-windows-gnu" => {
+            // Android prebuilt .so files statically link libc++ (only need system libs).
+            // Windows MSVC/MinGW import libraries link directly against sherpa-onnx-c-api.dll and onnxruntime.dll.
         }
         other => {
             panic!("unsupported target for prebuilt sherpa-onnx linking: {other}");

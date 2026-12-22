@@ -84,7 +84,14 @@ def main() -> int:
         tf.extractall(extract_dir, filter="data")
 
     entries = [os.path.join(extract_dir, e) for e in os.listdir(extract_dir)]
-    root = entries[0] if len(entries) == 1 and os.path.isdir(entries[0]) else extract_dir
+    if (
+        len(entries) == 1
+        and os.path.isdir(entries[0])
+        and os.path.basename(entries[0]) not in ("jniLibs", "lib", "include")
+    ):
+        root = entries[0]
+    else:
+        root = extract_dir
     stamp_path = os.path.join(root, STAMP_FILE)
     with open(stamp_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(f"version={VERSION}\n")

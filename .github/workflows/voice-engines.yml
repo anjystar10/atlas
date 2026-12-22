@@ -93,7 +93,7 @@ jobs:
                   i += len(best)
               return out
           toks = tokenize("HEY") + tokenize("ATLAS")
-          line = " ".join(toks) + " @hey atlas\n"
+          line = " ".join(toks) + " @hey_atlas\n"
           print("Keywords line:", line.strip())
           with open(os.path.join(d, "hey_atlas_keywords.txt"), "w", encoding="utf-8") as f:
               f.write(line)
@@ -133,7 +133,7 @@ jobs:
           SHERPA_DIR="${OUT#ATLAS_SHERPA_ONNX_DIR=}"
           echo "dir=$SHERPA_DIR" >> "$GITHUB_OUTPUT"
           ls -la "$SHERPA_DIR"
-          ls -la "$SHERPA_DIR/jniLibs/arm64-v8a" || true
+          ls -la "$SHERPA_DIR/jniLibs/arm64-v8a"
       - name: Cross-link libatlas_ffi.so (base vs --features sherpa-onnx)
         working-directory: rust
         env:
@@ -145,6 +145,7 @@ jobs:
           BASE_SZ=$(stat -c %s "$RUNNER_TEMP/base/arm64-v8a/libatlas_ffi.so")
           SHERPA_SZ=$(stat -c %s "$RUNNER_TEMP/sherpa/arm64-v8a/libatlas_ffi.so")
           DELTA=$((SHERPA_SZ - BASE_SZ))
+          echo "::notice title=Android arm64 size delta::libatlas_ffi.so default=${BASE_SZ}B, sherpa-onnx=${SHERPA_SZ}B, delta=+${DELTA}B"
           {
             echo "### Android arm64-v8a native sizes (sherpa-onnx v1.12.23)"
             echo "| Artifact | bytes |"

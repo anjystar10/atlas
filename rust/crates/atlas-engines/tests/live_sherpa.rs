@@ -199,7 +199,8 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
     }
     println!("KWS positive hit: {hit:?}");
     let hit = hit.expect("KWS failed to detect synthesized 'Hey Atlas'");
-    assert!(hit.keyword.to_lowercase().contains("hey atlas"), "unexpected keyword: {}", hit.keyword);
+    let kw_low = hit.keyword.to_lowercase();
+    assert!(kw_low.contains("hey_atlas") || kw_low.contains("hey atlas"), "unexpected keyword: {}", hit.keyword);
 
     kws.reset().unwrap();
     let mut neg_hit = None;
