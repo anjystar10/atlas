@@ -76,27 +76,35 @@ export const UPDATE_BOTH = "Update Atlas on both devices: this yes didn't say wh
 
 // ---- a yes in the chat (typed or spoken): only for a request Atlas's last reply really put to the user (R16-R10)
 
-const plain = (s) => String(s || '').replace(/[*_`“”"'‘’\\]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-/** Does [reply] say [text], word for word (whatever the quotes, case and spacing)? */
-export const says = (reply, text) => { const t = plain(text); return !!t && plain(reply).includes(t); };
+const plain = (s) => String(s || '').replace(/[*_`“”"'‘’\\]/g, '').replace(/\s+/g, ' ').trim().replace(/[\s?.!:]+$/, '').toLowerCase();
+/** Is [what] one whole line, or one whole quotation, of [reply]? Never just some of its words: "Pay 50" is not in "Pay 500 dollars". */
+export function saysWhole(reply, what) {
+  const t = plain(what); if (!t) return false;
+  const parts = String(reply || '').split('\n').map((l) => l.replace(/^[\s>*#-]+/, '').replace(/^waiting for your ok:[\s*]*/i, ''));
+  for (const re of [/“([^”]*)”/g, /"([^"]*)"/g]) for (const m of String(reply || '').matchAll(re)) parts.push(m[1]);
+  return parts.some((x) => plain(x) === t);
+}
+const REF = /\[((?:bot|phone|laptop):[\w-]*|chat\d+)\]/g;
 const SHOWN = 600;   // how much of the detail goes in a reply
 /**
  * The end of a reply: what it put to the user. [items]: the requests in the brief it was written from that still wait,
- * [{ token, what, detail }]. [must]: the one it had to ask about (a yes was turned down for it, or it was made just now).
- * If the reply doesn't say it in full, that's added, word for word. Returns { text, told }: only [told] can be answered
- * by the next plain yes.
+ * [{ token, ref, what, detail }]. A request counts as put when the AI ends with its [ref] (in [raw], the reply as the AI
+ * wrote it) or gives its whole sentence as a line or quotation of its own. [must]: the one it had to ask about (a yes was
+ * turned down for it, or it was made just now). The app then shows each in full, word for word, and takes the refs out.
+ * Returns { text, told }: only [told] can be answered by the next plain yes, and only when it is one.
  */
-export function closing(reply, items, must = null) {
-  let text = String(reply || '');
-  const put = must ? items.filter((x) => x.token === must) : items.filter((x) => says(text, x.what));
+export function closing(reply, items, must = null, raw = reply) {
+  const refs = new Set([...String(raw || '').matchAll(REF)].map((m) => m[1]));
+  let text = String(reply || '').replace(REF, '').replace(/[ \t]+$/gm, '').trim();
+  const put = items.filter((x) => plain(x.what) && (x.token === must || (!must && refs.has(x.ref)) || saysWhole(text, x.what)));
   for (const x of put) {
     const d = String(x.detail || ''), cut = d.length > SHOWN ? d.slice(0, SHOWN) + '… (the rest is on its card)' : d;
-    if (!says(text, x.what) || (d && !says(text, d.slice(0, SHOWN)))) text += `\n\n**Waiting for your OK:** ${x.what}${cut ? '\n' + cut : ''}`;
+    if (d || !saysWhole(text, x.what)) text += `${text ? '\n\n' : ''}**Waiting for your OK:** ${x.what}${cut ? '\n' + cut : ''}`;
   }
   return { text, told: put.map((x) => x.token) };
 }
-/** Which request a plain yes answers: exactly one of those told about must still wait ([waiting]: tokens). null: none, or unclear. */
-export function answered(told, waiting) { const left = told.filter((t) => waiting.includes(t)); return left.length === 1 ? left[0] : null; }
+/** Which request a plain yes answers: the only one that was put to the user, if it still waits ([waiting]: tokens). null: none, or unclear. */
+export function answered(told, waiting) { return told.length === 1 && waiting.includes(told[0]) ? told[0] : null; }
 /** The user's own words are about how freely Atlas acts: a plain "yes" to something else must not turn the level up. */
 export const aboutLevel = (text) => /\b(careful|balanced|auto ?pilot|autonomy|permissions?|ask(ing)? (me )?less|without asking|stop asking|don'?t ask)\b/i.test(String(text || ''));
 /** The user's own words are about a bot's budget. */

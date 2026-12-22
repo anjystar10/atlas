@@ -133,7 +133,7 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
       const ref = ask(need, async () => {
         if ((await approvalExtra(call.name, a)) !== was) return { out: "The draft changed after the user saw it, so it was NOT sent. Show it again and ask again." };
         aware.approvedKind(kind); aware.rememberRecipients(to); return run(call, { approved: true });
-      });
+      }, was);
       return { out: `Needs the user's OK first [${ref}]: ${need}.${call.name === 'email_send' ? `\n\n${detail}\n\n` : ' '}Show them${call.name === 'email_send' ? ' the email' : ''} and ask in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + need.slice(0, 60) };
     }
     const yes = confirm ? await confirm(call.name === 'email_send' ? 'Send this email?' : 'Delete these emails?', detail, call.name === 'email_send' ? 'Send It' : 'Delete') : false;
