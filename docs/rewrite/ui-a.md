@@ -46,7 +46,30 @@ How a reply streams without a stutter (`src/screens/chat.rs`):
 
 ## Measurements
 
-Not yet (see "Not done / Next").
+`docs/rewrite/ui-a/frames.json`: a 1,900-character bursty reply streaming into the chat, 1180×820, 22 December 2026.
+**Debug build, Skia's CPU renderer, Xvfb, on a 2-core machine shared with other builds (load 8–10)**, so an upper bound,
+not what a laptop with a GPU will show:
+
+| While streaming (6.2 s) | |
+|---|---|
+| Frames drawn | 205 (about 33 a second) |
+| CPU per frame (everything the process did, divided by frames) | about 10 ms |
+| Time to draw, waiting for a busy CPU included | median 25 ms, 95 % under 38 ms, longest 46 ms |
+| Gap between frames | median 28 ms, 95 % under 66 ms, longest 69 ms |
+| **Nothing moving (less motion on), 3 s** | **0 frames, 0.00 s CPU** |
+| **Hidden, 3 s** | **0 frames, 0.00 s CPU** |
+
+**Not proven: 60 frames a second.** 160 of the 205 frames took longer than 16.7 ms here. The CPU per frame fits in
+that budget, so contention is the likely cause, but only a release build on an idle machine or the laptop settles it.
+
+Frames are counted from the window's redraw events. Slint's rendering notifier never fires on Skia's CPU surface: a
+first version used it, recorded no frames at all and so "passed" the zero-frame checks. The harness now fails if it
+records fewer than 100 frames while streaming.
+
+Pictures: `docs/rewrite/ui-a/compare-*.webp` (Electron left, native right) and one per other state. Differences left:
+Electron's card shadows are deeper and its Medium text looks lighter on dark (both the shell's: request 7); emoji draw in
+one colour on this machine (Slint's Linux font fallback, ARCHITECTURE §4.3; check on Windows); the head is a clean
+edge where Electron blurs what scrolls behind it; sheets have a solid ground where Electron blurs.
 
 ## Decisions (dated)
 
@@ -98,9 +121,15 @@ Not yet (see "Not done / Next").
 6. **Screenshot suite**: add the conversation and streaming scenes of `src/screens/chat/harness.rs` to `shots.rs` (or
    let a screen contribute scenes), so CI shows them next to the Electron reference.
 
+7. **Look**: `Glass`'s shadow is lighter than Electron's `0 18px 50px`; Geist at weight 500 renders heavier than in
+   Electron on the dark theme.
+8. **UI Automation**: the shell's `Switch` and `Btn` have default actions, so another program (or Atlas's own PC
+   control) can flip Me's switches. R10's rule that PC control never acts on Atlas's own window covers it; my sheets that
+   delete or forget already have no default action.
+
 ## Not done / Next
 
-1. Run the harness in release for the frame times and commit the pictures to `docs/rewrite/ui-a/`.
+1. Frame times in release on an idle machine and on the laptop (the harness's module doc has the command).
 2. Selecting text inside your own bubbles (Slint's `Text` can't be selected; a read-only `TextInput` would do).
 3. The Electron Me page's Vault, Connections (MCP), Autonomy and permission cards, and the local-model finder.
 4. Drag-and-drop of files onto the chat, the attachment tray.
