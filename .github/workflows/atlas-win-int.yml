@@ -140,7 +140,9 @@ jobs:
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\Atlas", "$env:APPDATA\Atlas" | Out-Null
           Set-Content "$env:LOCALAPPDATA\Programs\Atlas\marker.txt" 'electron'
           Set-Content "$env:APPDATA\Atlas\prefs.json" '{"electron":true}'
-          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'com.anjy.atlas.desktop' -Value '"C:\fake\Atlas.exe" --hidden' -Force | Out-Null
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }   # some runner images start without it
+          New-ItemProperty -Path $runKey -Name 'com.anjy.atlas.desktop' -Value '"C:\fake\Atlas.exe" --hidden' -Force | Out-Null
           $setup = Get-ChildItem "$env:RUNNER_TEMP\r1\*Setup.exe" | Select-Object -First 1
           Write-Host "Installing with $($setup.Name)"
           $p = Start-Process $setup.FullName -ArgumentList '--silent' -PassThru

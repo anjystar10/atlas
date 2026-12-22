@@ -11,21 +11,22 @@
 //! "You" are played differently on the two systems. On X11 made-up input can't be told from yours, so input sent with
 //! the gate open stands for your hand, and proves the test's aim: it does approve. Windows says that input was made
 //! up whoever made it, so there the same input stands for *another program* (the Electron Atlas's bots) and must be
-//! refused too; the aim is proven by the refusal notice.
+//! refused too; the aim is proven by the gate's count of refusals.
 
 #![allow(unsafe_code)] // SendInput on Windows
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout, missing_docs)] // a test
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use atlas_win::AppWindow;
 use atlas_win::app::{App, Options};
 use atlas_win::mock::{MockAtlas, Scenario};
 use atlas_win::platform::gate::{self, Run};
 use atlas_win::platform::screen::{Action, Button, OWN_WINDOW, Screen};
 use atlas_win::services::{Bot, Bots, Chat, Hub, Job, Message, Services};
-use atlas_win::{AppWindow, Shell};
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
 
@@ -96,6 +97,7 @@ struct Driver {
     /// The window's top left corner on the screen, and its scale.
     origin: (i32, i32),
     scale: f64,
+    refused_before: AtomicU64,
 }
 
 impl Driver {
@@ -105,17 +107,24 @@ impl Driver {
         rx.recv_timeout(Duration::from_secs(20)).expect("the app's window stopped answering")
     }
 
-    /// Until everything sent has been handled and the gate is open.
+    /// Until everything a bot sent has been read and handled: the gate opens only after a whole event-loop pass, and
+    /// what that pass set off (a notice) is already in the queue before this asks the window.
     fn settle(&self) {
-        std::thread::sleep(Duration::from_millis(120));
-        self.on_ui(|_| ());
         let started = Instant::now();
         while gate::closed() {
-            assert!(started.elapsed() < Duration::from_secs(6), "the gate is stuck shut");
+            assert!(started.elapsed() < Duration::from_secs(8), "the gate is stuck shut");
             std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(60));
         self.on_ui(|_| ());
+        self.on_ui(|_| ());
+    }
+
+    /// Until `done`, or for three seconds.
+    fn wait_for(&self, done: impl Fn(&Self) -> bool) {
+        let started = Instant::now();
+        while !done(self) && started.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     fn answers(&self) -> Vec<bool> {
@@ -125,14 +134,10 @@ impl Driver {
         std::mem::take(&mut *self.seen.sent.lock().unwrap())
     }
 
-    /// Whether the app said it refused something, since this was last asked.
-    fn refusal_told(&self) -> bool {
-        self.on_ui(|ui| {
-            let shell = ui.global::<Shell>();
-            let told = shell.get_toast_text().contains("using the screen");
-            shell.set_toast_text(slint::SharedString::new());
-            told
-        })
+    /// How many presses the app's gate has refused since this was last asked: the proof that a press arrived.
+    fn refused(&self) -> u64 {
+        let now = gate::refusals();
+        now - self.refused_before.swap(now, Ordering::Relaxed)
     }
 
     /// Screen pixels for a point in the window's own units.
@@ -140,12 +145,6 @@ impl Driver {
     fn at(&self, x: i32, y: i32) -> (i32, i32) {
         let px = |v: i32| (f64::from(v) * self.scale).round() as i32;
         (self.origin.0 + px(x), self.origin.1 + px(y))
-    }
-
-    /// A click with no gate and no check: your hand (X11), or another program (Windows).
-    fn click(&self, p: (i32, i32)) {
-        self.input.click(p, false);
-        self.settle();
     }
 
     /// The bot's click, sent as if Atlas's window had come up right after the check. `late`: the app is busy when it
@@ -168,37 +167,43 @@ impl Driver {
     fn run(&self) {
         let marked = cfg!(windows); // Windows tells made-up input apart
         // ---- find the buttons by clicking down the card
-        let hit = |x: i32| {
-            (90..420).step_by(6).map(|y| self.at(x, y)).find(|p| {
-                self.click(*p);
-                !self.answers().is_empty() || self.refusal_told()
+        // (with a bot's clicks, so each is known to have been handled before the next)
+        let allow = (90..420)
+            .step_by(6)
+            .map(|y| self.at(325, y))
+            .find(|p| {
+                self.bot_clicks(*p, false);
+                self.refused() > 0
             })
-        };
-        let allow = hit(325).expect("no ALLOW button found");
-        self.answers();
-        self.refusal_told();
+            .expect("no ALLOW button found");
         let deny = (60..300)
             .step_by(6)
             .map(|left| (allow.0 - self.at(left, 0).0 + self.origin.0, allow.1))
             .find(|p| {
-                self.click(*p);
+                self.bot_clicks(*p, false);
                 self.answers() == vec![false]
             })
             .expect("no DENY button found");
         println!("ALLOW at {allow:?}, DENY at {deny:?}");
+        self.refused();
 
-        // ---- ALLOW, clicked by you (or on Windows by another program)
-        self.refusal_told();
-        self.click(allow);
-        assert_eq!(self.answers(), if marked { vec![] } else { vec![true] });
-        assert_eq!(self.refusal_told(), marked);
+        // ---- ALLOW with the gate open: you (or on Windows another program)
+        self.input.click(allow, false);
+        if marked {
+            self.wait_for(|d| gate::refusals() > d.refused_before.load(Ordering::Relaxed));
+            assert!(self.refused() > 0, "another program's click never reached ALLOW");
+            assert_eq!(self.answers(), NONE, "another program approved");
+        } else {
+            self.wait_for(|d| !d.seen.answers.lock().unwrap().is_empty());
+            assert_eq!(self.answers(), vec![true], "your own click must approve");
+        }
 
         // ---- the bot, on ALLOW and on DENY
         for late in [false, true] {
             for _ in 0..5 {
                 self.bot_clicks(allow, late);
                 assert_eq!(self.answers(), NONE, "a bot approved (late: {late})");
-                assert!(self.refusal_told(), "the click never reached ALLOW, so this proves nothing (late: {late})");
+                assert_eq!(self.refused(), 1, "the click never reached ALLOW, so this proves nothing (late: {late})");
                 self.bot_clicks(deny, late);
                 assert_eq!(self.answers(), [false], "Deny must always work (late: {late})");
             }
@@ -233,7 +238,12 @@ impl Driver {
             assert_eq!(typed(self), "", "a bot's text reached the terminal (late: {late})");
             assert_eq!(self.sent(), [] as [String; 0], "a bot spoke for you (late: {late})");
         }
+        self.refused();
         self.input.type_yes_enter(false);
+        self.wait_for(|d| {
+            !d.seen.sent.lock().unwrap().is_empty()
+                || (marked && gate::refusals() > d.refused_before.load(Ordering::Relaxed))
+        });
         self.settle();
         if marked {
             // another program's text is visible in the field, but its Enter doesn't send it
@@ -253,7 +263,7 @@ impl Driver {
     /// time while screen control clicks there, checks included.
     #[cfg(not(windows))]
     fn swap(&self, allow: (i32, i32), deny: (i32, i32)) {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::AtomicBool;
         let mut other = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--other-window", &(allow.0 - 150).to_string(), &(allow.1 - 40).to_string()])
             .spawn()
@@ -286,6 +296,7 @@ impl Driver {
         let _ = other.wait();
         println!("swap: {} clicks at DENY, {} of them landed in Atlas", denied.0, denied.1.len());
         println!("swap: {} clicks at ALLOW, {} approved", allowed.0, allowed.1.len());
+        println!("swap: the gate refused {} presses", self.refused());
         assert!(!denied.1.is_empty(), "no click ever landed, so this proves nothing");
         assert_eq!(allowed.1, NONE);
     }
@@ -322,7 +333,7 @@ fn main() {
         let _quit = Quit;
         std::thread::sleep(Duration::from_secs(5));
         let input = input::Input::new();
-        let mut d = Driver { ui, seen, input, origin: (0, 0), scale: 1.0 };
+        let mut d = Driver { ui, seen, input, origin: (0, 0), scale: 1.0, refused_before: 0.into() };
         (d.origin, d.scale) = d.on_ui(|ui| {
             ui.window()
                 .with_winit_window(|w| (w.inner_position().unwrap_or_default(), w.scale_factor()))

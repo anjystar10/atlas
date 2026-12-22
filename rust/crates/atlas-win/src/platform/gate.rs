@@ -27,6 +27,7 @@
 //! ([`Held::check`] fails). Waiting for the UI thread ends after [`DRAIN_LIMIT`]. So a lost message or a hung action
 //! locks approvals for a few seconds at most.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -215,7 +216,19 @@ pub fn closed() -> bool {
 /// consent). Never for Stop, Deny, Cancel or anything that narrows. Ask on the UI thread, while handling the press.
 #[must_use]
 pub fn locked() -> bool {
-    closed() || made_up_input()
+    let locked = closed() || made_up_input();
+    if locked {
+        REFUSALS.fetch_add(1, Ordering::Relaxed);
+    }
+    locked
+}
+
+static REFUSALS: AtomicU64 = AtomicU64::new(0);
+
+/// How many presses [`locked`] has refused since Atlas started.
+#[must_use]
+pub fn refusals() -> u64 {
+    REFUSALS.load(Ordering::Relaxed)
 }
 
 /// Must the key now arriving at an Atlas window be dropped, because a bot may be typing it? `escape`: it is the
@@ -274,7 +287,7 @@ pub fn test_turn() -> MutexGuard<'static, ()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::AtomicU32;
     use std::thread::sleep;
 
     use super::*;
