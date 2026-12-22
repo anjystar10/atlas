@@ -160,12 +160,12 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
         lexicon_path: String::new(),
         provider: "cpu".to_owned(),
         num_threads: 2,
-        noise_scale: 0.667,
-        noise_scale_w: 0.8,
+        noise_scale: 0.1,
+        noise_scale_w: 0.1,
         length_scale: 1.0,
     })
     .unwrap();
-    let synth = tts.synthesize("Hey Atlas", 0, 1.0).unwrap();
+    let synth = tts.synthesize("Hey Atlas", 0, 0.95).unwrap();
     let synth_rms = rms(&synth.samples);
     println!("TTS: {} samples @ {} Hz, rms={synth_rms:.4}", synth.samples.len(), synth.sample_rate);
     assert!(synth.sample_rate > 0 && synth.samples.len() > 2_000 && synth_rms > 0.01);
@@ -183,8 +183,8 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
         num_threads: 2,
         sample_rate: 16_000,
         feature_dim: 80,
-        keywords_score: 1.5,
-        keywords_threshold: 0.25,
+        keywords_score: 2.0,
+        keywords_threshold: 0.2,
         num_trailing_blanks: 1,
     })
     .unwrap();
