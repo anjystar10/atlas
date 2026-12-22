@@ -588,7 +588,7 @@ impl App {
                 vis.shown.set(false);
                 update_live(&ui, &vis);
             }
-            if has_tray {
+            if has_tray && crate::tray::available() {
                 CloseRequestResponse::HideWindow
             } else {
                 // no tray to come back from: closing quits

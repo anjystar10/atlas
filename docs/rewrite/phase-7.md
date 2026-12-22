@@ -146,6 +146,11 @@ landed; the tray tooltip (request 6) stays "Atlas" until the two apps are actual
 
 ## Proof
 
+Pictures, native next to Electron (same states, same sizes; the results wall and the screens' contents are other
+items): `phase-7/native/hud-0-idle.png`, `hud-1-cards.png`, `hud-2-reply.png`, `hud-4-terminal.png` against the files of
+the same names in `phase-7/electron/`; `classic-chat.png` against `classic-atlas.png`; `classic-me.png` against
+`classic-me.png`. The `-frameless` ones show the window as Windows draws it (rendered on Linux).
+
 Not yet.
 
 ## Measurements

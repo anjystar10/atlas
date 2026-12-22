@@ -111,8 +111,8 @@ mod imp {
     pub fn check() {
         let Some(ours) = OURS.get() else { return };
         let by = cover(ours);
-        watch_cover(by.flatten());
-        let now = by.is_some();
+        watch_cover(if let Cover::Window(w) = by { Some(w) } else { None });
+        let now = by != Cover::None;
         if COVERED.replace(now) != now {
             ON_CHANGE.with(|f| {
                 if let Some(f) = f.borrow().as_ref() {
@@ -122,11 +122,25 @@ mod imp {
         }
     }
 
-    /// `Some(None)`: cloaked; `Some(Some(window))`: covered by that window; `None`: it can be seen.
-    fn cover(ours: HWND) -> Option<Option<HWND>> {
+    /// What hides our window.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Cover {
+        /// Nothing: it can be seen.
+        None,
+        /// It's on another virtual desktop.
+        Cloaked,
+        /// This window, in front of all of it.
+        Window(HWND),
+    }
+
+    fn cover(ours: HWND) -> Cover {
         if attribute::<u32>(ours, DWMWA_CLOAKED).unwrap_or(0) != 0 {
-            return Some(None);
+            return Cover::Cloaked;
         }
+        covering_window(ours).map_or(Cover::None, Cover::Window)
+    }
+
+    fn covering_window(ours: HWND) -> Option<HWND> {
         // SAFETY: read-only queries; a window that has gone away meanwhile makes them return "no"
         let (front, front_style, our_style, shown, own) = unsafe {
             let front = GetForegroundWindow();
@@ -147,7 +161,7 @@ mod imp {
         if !shown || own || see_through || our_style & WS_EX_TOPMOST.0 != 0 {
             return None;
         }
-        bounds(front)?.contains(visible_part(ours)?).then_some(Some(front))
+        bounds(front)?.contains(visible_part(ours)?).then_some(front)
     }
 
     /// Hooks the covering window's thread while it covers us, and lets go afterwards.

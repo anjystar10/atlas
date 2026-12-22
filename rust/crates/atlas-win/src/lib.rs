@@ -50,6 +50,7 @@ pub mod services;
 pub mod shell;
 pub mod shots;
 pub mod theme;
+pub mod tray;
 
 /// The operating system's side: the global hotkey and starting with the system. (Phase 7 seeds it; the desktop
 /// integrations item R10 takes it over: toasts, UI Automation, the installer.)
