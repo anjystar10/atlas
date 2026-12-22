@@ -261,6 +261,7 @@ export async function listen(followUp = false) {
   heard = ''; $('#hudheard').textContent = followUp ? 'GO ON…' : 'LISTENING…';
   let ctl;
   try {
+    aware.listening();
     ctl = voice.listen({
       onLevel: (l) => { micLevel = l; },
       onState: () => { $('#hudheard').textContent = 'ONE MOMENT…'; },
@@ -566,5 +567,5 @@ function decide(arg, yes) {
   // something Atlas asked in the chat: answer it in the chat, in your own words, so it goes through the usual check
   // what's waiting goes in quotes so its own words ("Cancel the order", "reply no to Bob") aren't read as the user's yes or no
   const what = '“' + String(p.what).replace(/[“”"\n]/g, ' ') + '”';
-  deps.submit(false, yes ? `Yes, go ahead: ${what}` : `No, don't: ${what}`);
+  deps.submit(false, yes ? `Yes, go ahead: ${what}` : `No, don't: ${what}`, undefined, p.token ? [p.token] : []);   // it answers only the one that was shown
 }

@@ -142,22 +142,24 @@
  "approvals": {
   "closing": [
    {
-    "reply": "It wants to send the email \"Dinner\" to  **Bob**. OK?",
+    "reply": "A bot wants to email Bob. OK? [bot:11aa]",
     "items": [
      {
       "token": "b",
+      "ref": "bot:11aa",
       "what": "Send the email “Dinner” to Bob",
       "detail": ""
      },
      {
       "token": "p",
+      "ref": "bot:22bb",
       "what": "Pay 500 dollars",
       "detail": "to: Shop\namount: 500"
      }
     ],
     "must": null,
     "out": {
-     "text": "It wants to send the email \"Dinner\" to  **Bob**. OK?",
+     "text": "A bot wants to email Bob. OK?\n\n**Waiting for your OK:** Send the email “Dinner” to Bob",
      "told": [
       "b"
      ]
@@ -168,11 +170,13 @@
     "items": [
      {
       "token": "b",
+      "ref": "bot:11aa",
       "what": "Send the email “Dinner” to Bob",
       "detail": ""
      },
      {
       "token": "p",
+      "ref": "bot:22bb",
       "what": "Pay 500 dollars",
       "detail": "to: Shop\namount: 500"
      }
@@ -184,54 +188,140 @@
     }
    },
    {
-    "reply": "pay 500 dollars?",
+    "reply": "Pay 500 dollars, OK?",
     "items": [
      {
       "token": "b",
+      "ref": "bot:11aa",
       "what": "Send the email “Dinner” to Bob",
       "detail": ""
      },
      {
       "token": "p",
+      "ref": "bot:22bb",
       "what": "Pay 500 dollars",
       "detail": "to: Shop\namount: 500"
+     },
+     {
+      "token": "f",
+      "ref": "bot:33cc",
+      "what": "Pay 50",
+      "detail": ""
      }
     ],
     "must": null,
     "out": {
-     "text": "pay 500 dollars?\n\n**Waiting for your OK:** Pay 500 dollars\nto: Shop\namount: 500",
+     "text": "Pay 500 dollars, OK?",
+     "told": []
+    }
+   },
+   {
+    "reply": "It asks: “Pay 500 dollars”. OK?",
+    "items": [
+     {
+      "token": "p",
+      "ref": "bot:22bb",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     },
+     {
+      "token": "f",
+      "ref": "bot:33cc",
+      "what": "Pay 50",
+      "detail": ""
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "It asks: “Pay 500 dollars”. OK?\n\n**Waiting for your OK:** Pay 500 dollars\nto: Shop\namount: 500",
      "told": [
       "p"
      ]
     }
    },
    {
-    "reply": "Pay 500 dollars (to: Shop amount: 500)?",
+    "reply": "It wants to pay the shop. [bot:22bb]",
     "items": [
      {
       "token": "p",
+      "ref": "bot:22bb",
       "what": "Pay 500 dollars",
       "detail": "to: Shop\namount: 500"
+     },
+     {
+      "token": "f",
+      "ref": "bot:33cc",
+      "what": "Pay 50",
+      "detail": ""
      }
     ],
     "must": null,
     "out": {
-     "text": "Pay 500 dollars (to: Shop amount: 500)?",
+     "text": "It wants to pay the shop.\n\n**Waiting for your OK:** Pay 500 dollars\nto: Shop\namount: 500",
      "told": [
       "p"
      ]
     }
    },
    {
-    "reply": "Shall I?",
+    "reply": "Shall I pay 500 dollars to Shop?",
+    "items": [
+     {
+      "token": "f",
+      "ref": "bot:33cc",
+      "what": "Pay 50",
+      "detail": ""
+     },
+     {
+      "token": "p",
+      "ref": "bot:22bb",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "Shall I pay 500 dollars to Shop?",
+     "told": []
+    }
+   },
+   {
+    "reply": "Two things: [bot:11aa] and [chat3]",
     "items": [
      {
       "token": "b",
+      "ref": "bot:11aa",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     },
+     {
+      "token": "l",
+      "ref": "chat3",
+      "what": "Write the file a.txt",
+      "detail": "text: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "Two things:  and\n\n**Waiting for your OK:** Send the email “Dinner” to Bob\n\n**Waiting for your OK:** Write the file a.txt\ntext: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz… (the rest is on its card)",
+     "told": [
+      "b",
+      "l"
+     ]
+    }
+   },
+   {
+    "reply": "Shall I? [bot:11aa]",
+    "items": [
+     {
+      "token": "b",
+      "ref": "bot:11aa",
       "what": "Send the email “Dinner” to Bob",
       "detail": ""
      },
      {
       "token": "p",
+      "ref": "bot:22bb",
       "what": "Pay 500 dollars",
       "detail": "to: Shop\namount: 500"
      }
@@ -245,24 +335,50 @@
     }
    },
    {
-    "reply": "Shall I pay 500 dollars or send the email “Dinner” to Bob?",
+    "reply": "Send the email \"Dinner\" to Bob?",
     "items": [
      {
       "token": "b",
+      "ref": "bot:11aa",
       "what": "Send the email “Dinner” to Bob",
       "detail": ""
      },
      {
       "token": "p",
+      "ref": "bot:22bb",
       "what": "Pay 500 dollars",
       "detail": "to: Shop\namount: 500"
      }
     ],
     "must": "b",
     "out": {
-     "text": "Shall I pay 500 dollars or send the email “Dinner” to Bob?",
+     "text": "Send the email \"Dinner\" to Bob?",
      "told": [
       "b"
+     ]
+    }
+   },
+   {
+    "reply": "- Pay 50",
+    "items": [
+     {
+      "token": "f",
+      "ref": "bot:33cc",
+      "what": "Pay 50",
+      "detail": ""
+     },
+     {
+      "token": "p",
+      "ref": "bot:22bb",
+      "what": "Pay 500 dollars",
+      "detail": "to: Shop\namount: 500"
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "- Pay 50",
+     "told": [
+      "f"
      ]
     }
    },
@@ -271,6 +387,7 @@
     "items": [
      {
       "token": "l",
+      "ref": "chat3",
       "what": "Write the file a.txt",
       "detail": "text: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
      }
@@ -288,6 +405,7 @@
     "items": [
      {
       "token": "b",
+      "ref": "bot:11aa",
       "what": "Send the email “Dinner” to Bob",
       "detail": ""
      }
@@ -308,10 +426,27 @@
     }
    },
    {
+    "reply": "[chat9] x",
+    "items": [
+     {
+      "token": "b",
+      "ref": "bot:11aa",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "x",
+     "told": []
+    }
+   },
+   {
     "reply": "x",
     "items": [
      {
       "token": "e",
+      "ref": "chat1",
       "what": "",
       "detail": ""
      }
@@ -342,7 +477,7 @@
     "waiting": [
      "b"
     ],
-    "out": "b"
+    "out": null
    },
    {
     "told": [
@@ -354,6 +489,15 @@
      "b"
     ],
     "out": null
+   },
+   {
+    "told": [
+     "a"
+    ],
+    "waiting": [
+     "a"
+    ],
+    "out": "a"
    },
    {
     "told": [

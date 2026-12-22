@@ -74,7 +74,7 @@ test('a plain yes answers the only thing waiting; with several it asks which', a
   assert.equal(aware.pick([{ ref: 'bot:x1234' }], '').ref, 'bot:x1234');
   assert.equal(aware.pick([{ ref: 'bot:x1234' }, { ref: 'chat1' }], ''), null);
   calls.length = 0;
-  await tell('It wants to click “Place order” on shop.test. OK?'); aware.heard('yes');
+  await tell('It wants to order the socks. OK? [bot:bbbb2222-ok]'); aware.heard('yes');
   const r = await aware.run({ name: 'answer_approval', args: { yes: true } });
   assert.match(r.out, /Allowed/); assert.deepEqual(calls, [['approve', 'bbbb2222-ok', true, false]]);
   aware.addAsk('Submit the form', async () => ({ out: 'submitted' }));
@@ -167,7 +167,7 @@ test('the chat loop: the model sees the brief and the right tool runs for each r
     if (last.role === 'tool') return { text: 'Done: ' + last.content.slice(0, 40) };
     const u = String(lastUser(b));
     if (/bots doing/.test(u)) return { call: 'bots', args: { action: 'list' } };
-    if (/waiting/.test(u)) return { text: 'It wants to click "Place order" on shop.test. OK?' };
+    if (/waiting/.test(u)) return { text: 'It wants to order. OK? [bot:bbbb2222-ok]' };
     if (/approve it/.test(u)) return { call: 'answer_approval', args: { yes: true } };
     if (/on my phone/.test(u)) return { call: 'on_phone', args: { task: 'open the camera' } };
     return { text: 'hm' };

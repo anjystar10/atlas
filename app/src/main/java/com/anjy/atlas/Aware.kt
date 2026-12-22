@@ -77,15 +77,16 @@ class Pending(val ref: String, val what: String, val from: String, val question:
 
 /** Actions the main Atlas wanted to take from the chat that need the user's OK first. */
 object ChatAsk {
-    class Ask(val ref: String, val what: String, val at: Long, val run: suspend (Context) -> String) { val token = "chat." + java.util.UUID.randomUUID() }
+    /** [detail]: what the sentence leaves out (an email's text). */
+    class Ask(val ref: String, val what: String, val at: Long, val detail: String = "", val run: suspend (Context) -> String) { val token = "chat." + java.util.UUID.randomUUID() }
     private val asks = CopyOnWriteArrayList<Ask>()
     private var n = 0
     private const val TTL = 30 * 60_000L
 
-    fun add(what: String, run: suspend (Context) -> String): String {
+    fun add(what: String, detail: String = "", run: suspend (Context) -> String): String {
         prune()
         val ref = "chat${++n}"
-        Ask(ref, what, System.currentTimeMillis(), run).let { asks.add(it); Situation.mustName(it.token) }
+        Ask(ref, what, System.currentTimeMillis(), detail, run).let { asks.add(it); Situation.mustName(it.token) }
         return ref
     }
     fun list(): List<Ask> { prune(); return asks.toList() }
@@ -99,7 +100,17 @@ object Situation {
 
     // ---- only the user's own words authorize (docs/BOTS_V2.md §8): Conversation.send records the raw message the user typed or said
     @Volatile private var heardText = ""
-    fun heard(text: String) { heardText = text; answerable = told; naming = null }
+    /**
+     * [spoken]: it was said, so it answers what had been asked when they began to speak. [can]: only these, whatever was
+     * asked last (a button that showed one request; something said earlier and read late). Returns what it can answer.
+     */
+    fun heard(text: String, spoken: Boolean = false, can: List<String>? = null): List<String> {
+        heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: told; atListen = null; naming = null
+        return answerable
+    }
+    @Volatile private var atListen: List<String>? = null
+    /** The microphone just opened. */
+    fun listening() { atListen = told }
     // ... and only for what Atlas's last reply put to them, word for word (R16-R10, ApprovalId.closing): "yes" to Bob's
     // email must not pay a bill that came up since, or that the reply never mentioned.
     @Volatile private var told: List<String> = emptyList()
@@ -108,10 +119,10 @@ object Situation {
     @Volatile private var briefed: List<String> = emptyList()
     /** Something was just asked in the chat: Atlas's reply has to name it. */
     internal fun mustName(token: String) { naming = token }
-    /** Atlas's reply is finished: [text] with what it must ask added where it left it out. */
-    suspend fun finishReply(ctx: Context, text: String): String {
-        val items = pending(ctx).filter { it.token != null && it.token in briefed }.map { ApprovalId.Item(it.token!!, it.what, it.detail) }
-        val (out, t) = ApprovalId.closing(text, items, naming?.takeIf { n -> items.any { it.token == n } })
+    /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. */
+    suspend fun finishReply(ctx: Context, text: String, raw: String): String {
+        val items = pending(ctx).filter { it.token != null && it.token in briefed }.map { ApprovalId.Item(it.token!!, it.ref, it.what, it.detail) }
+        val (out, t) = ApprovalId.closing(text, items, naming?.takeIf { n -> items.any { it.token == n } }, raw)
         told = t; naming = null; return out
     }
     /** Why the user's yes can't answer [p], or null. Atlas's reply will then name [p], so their next yes can. */
@@ -119,7 +130,7 @@ object Situation {
         val token = p.token ?: return ApprovalId.UPDATE_BOTH + " Tell the user that."
         if (ApprovalId.answered(answerable, all.mapNotNull { it.token }) == token) return null
         naming = token
-        return "their yes can't be tied to this one: your last reply didn't put it to them, or put more than one. Nothing was allowed. Ask about this one alone, in these words: “${p.what}”" + if (p.detail.isEmpty()) "" else " (${p.detail.take(600)})"
+        return "their yes can't be tied to this one: your last reply didn't put it to them, or put more than one. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”" + if (p.detail.isEmpty()) "" else " (${p.detail.take(600)})"
     }
     /** The user's own words make Atlas or a bot ask less: a yes, and about that. */
     fun wantsLevel() = consent().yes && ApprovalId.aboutLevel(heardText)
@@ -168,7 +179,7 @@ object Situation {
                     if (t.optString("state") == "awaiting_approval") out.add(Pending("laptop:$tid", t.optString("approval"), "your laptop (doing “${t.optString("title").ifEmpty { t.optString("text") }.take(60)}”)", detail = t.optString("detail"), token = LinkTasks.token(t)))
                 } }
         } catch (_: Exception) {}
-        ChatAsk.list().forEach { out.add(Pending(it.ref, it.what, "you, in this chat", token = it.token)) }
+        ChatAsk.list().forEach { out.add(Pending(it.ref, it.what, "you, in this chat", detail = it.detail, token = it.token)) }
         return out
     }
 
@@ -186,7 +197,7 @@ object Situation {
         val now = System.currentTimeMillis()
 
         // waiting on the user: first, because it's what they most need to hear about
-        add("Waiting for the user (answer with answer_approval; if they just say \"yes\"/\"go ahead\"/\"no\" and one thing is waiting, that's the one; to ask about one, use its exact words)",
+        add("Waiting for the user (answer with answer_approval; if they just say \"yes\"/\"go ahead\"/\"no\" and one thing is waiting, that's the one; to ask about one, end your reply with its [ref]: Atlas then shows them its exact words)",
             pending(ctx).take(6).also { l -> briefed = l.mapNotNull { it.token } }.map { "[${it.ref}] ${if (it.question) "question" else "needs OK"} from ${it.from}: ${it.what.take(140)}${if (it.token != null || it.question) "" else " (can only be allowed there: Atlas needs updating on both devices)"}" })
         // >>> autonomy: how freely Atlas may act (one short line)
         Autonomy.briefLine(ctx).takeIf { it.isNotEmpty() }?.let { parts.add(it) }

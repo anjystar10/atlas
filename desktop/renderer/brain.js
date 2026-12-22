@@ -602,10 +602,10 @@ ${brief ? `\nWhat's going on right now (for you; don't read it out):\n${brief}\n
  * Sends [text] (with [attachments]: {kind, mime, name, base64|text}) and runs the conversation until Atlas answers.
  * [onUpdate] is called as the reply and status change.
  */
-export async function send(text, { spoken = false, attachments = [] } = {}) {
+export async function send(text, { spoken = false, attachments = [], can = null } = {}) {
   const q = (text || '').trim() || (attachments.length ? (attachments.some((x) => x.kind === 'video') ? "What's in this video?" : attachments.some((x) => x.kind === 'image') ? "What's in this picture?" : 'Have a look at this.') : '');
   if (!q) return null;
-  aware.heard((text || '').trim());   // only what the user actually typed or said can approve things (aware.consent)
+  aware.heard((text || '').trim(), { spoken, can });   // only what the user actually typed or said can approve things (aware.consent)
   const hist = history();
   const user = { id: crypto.randomUUID(), user: true, text: q, source: 'You', at: Date.now(), steps: [], media: attachments.map((x) => ({ kind: x.kind, name: x.name, thumb: x.thumb || null })) };
   const reply = { id: crypto.randomUUID(), user: false, text: '', source: 'Atlas', at: Date.now() + 1, steps: [], pending: true };
@@ -659,7 +659,7 @@ export async function send(text, { spoken = false, attachments = [] } = {}) {
       sess.results(results);
     }
     reply.text = plainReply(final ?? `I stopped after ${MAX_STEPS} steps without finishing. Tell me how you'd like me to continue.`) || 'Done.';
-    if (mine === convo.stopFlag) reply.text = aware.finishReply(reply.text);   // what the next "yes" can be about, said in full
+    if (mine === convo.stopFlag) reply.text = aware.finishReply(reply.text, final);   // what the next "yes" can be about, said in full
   } catch (e) {
     reply.text = e.message === 'Stopped.' ? (reply.text || 'Stopped.') : (e.message || String(e));
     reply.source = e.message === 'Stopped.' ? 'Stopped' : 'error';

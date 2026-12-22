@@ -11,13 +11,15 @@ const details = [['run_command', { command: 'Get-Date; Remove-Item C:\\x', timeo
   ['write_file', { path: 'a.txt', text: 'x'.repeat(DETAIL_MAX + 50) }, 'Write the file a.txt', ''], ['mcp__a__b', { on: true, list: ['b', 'a'], n: { z: 1, a: 'q"' }, none: null, empty: '' }, 'Use a: b', ''], [null, {}, 'Buy it', '']];
 const answers = [{ allow: true, req: 'r-2', fp: waiting.fp }, { allow: true, req: 'r-1', fp: waiting.fp }, { allow: true, req: 'r-2', fp: 'e'.repeat(64) }, { allow: true }, { allow: true, req: 'r-2' }, { allow: true, fp: waiting.fp },
   { allow: true, req: '', fp: '' }, { allow: false }, { allow: false, req: 'r-1', fp: 'x' }, { allow: 'true', req: 'r-2', fp: waiting.fp }, {}];
-const bob = { token: 'b', what: 'Send the email “Dinner” to Bob', detail: '' }, pay = { token: 'p', what: 'Pay 500 dollars', detail: 'to: Shop\namount: 500' }, long = { token: 'l', what: 'Write the file a.txt', detail: 'text: ' + 'z'.repeat(700) };
-const replies = [['It wants to send the email "Dinner" to  **Bob**. OK?', [bob, pay], null], ['Paris.', [bob, pay], null], ['pay 500 dollars?', [bob, pay], null], ['Pay 500 dollars (to: Shop amount: 500)?', [pay], null],
-  ['Shall I?', [bob, pay], 'p'], ['Shall I pay 500 dollars or send the email “Dinner” to Bob?', [bob, pay], 'b'], ['OK?', [long], 'l'], ['OK?', [bob], 'gone'], ['', [], null], ['x', [{ token: 'e', what: '', detail: '' }], null]];
+const bob = { token: 'b', ref: 'bot:11aa', what: 'Send the email “Dinner” to Bob', detail: '' }, pay = { token: 'p', ref: 'bot:22bb', what: 'Pay 500 dollars', detail: 'to: Shop\namount: 500' }, long = { token: 'l', ref: 'chat3', what: 'Write the file a.txt', detail: 'text: ' + 'z'.repeat(700) };
+const fifty = { token: 'f', ref: 'bot:33cc', what: 'Pay 50', detail: '' };
+const replies = [['A bot wants to email Bob. OK? [bot:11aa]', [bob, pay], null], ['Paris.', [bob, pay], null], ['Pay 500 dollars, OK?', [bob, pay, fifty], null], ['It asks: “Pay 500 dollars”. OK?', [pay, fifty], null], ['It wants to pay the shop. [bot:22bb]', [pay, fifty], null],
+  ['Shall I pay 500 dollars to Shop?', [fifty, pay], null], ['Two things: [bot:11aa] and [chat3]', [bob, long], null], ['Shall I? [bot:11aa]', [bob, pay], 'p'], ['Send the email "Dinner" to Bob?', [bob, pay], 'b'], ['- Pay 50', [fifty, pay], null],
+  ['OK?', [long], 'l'], ['OK?', [bob], 'gone'], ['', [], null], ['[chat9] x', [bob], null], ['x', [{ token: 'e', ref: 'chat1', what: '', detail: '' }], null]];
 const words = ['yes', 'yes, go Autopilot', 'ok ask me less', "don't ask again", 'yes give it more', 'increase its budget', 'yes, more details please', 'let the trading bot have more', 'autopilots'];
 fx.approvals = {
   closing: replies.map(([reply, items, must]) => ({ reply, items, must, out: closing(reply, items, must) })),
-  answered: [[['a'], ['a', 'b']], [['a', 'b'], ['b']], [['a', 'b'], ['a', 'b']], [['a'], []], [[], ['a']]].map(([told, waiting]) => ({ told, waiting, out: answered(told, waiting) })),
+  answered: [[['a'], ['a', 'b']], [['a', 'b'], ['b']], [['a', 'b'], ['a', 'b']], [['a'], ['a']], [['a'], []], [[], ['a']]].map(([told, waiting]) => ({ told, waiting, out: answered(told, waiting) })),
   words: words.map((text) => ({ text, level: aboutLevel(text), budget: aboutBudget(text) })),
   sha256: ['', 'abc', 'é😀'.repeat(30)].map((text) => ({ text, hex: sha256(text) })),
   fingerprints: shown.map(([what, detail, action]) => ({ what, detail, action, fp: fingerprint(what, detail, action) })),

@@ -117,15 +117,31 @@ pub fn judge(waiting: Option<&(String, String)>, m: &Value) -> Answer {
 /// How much of the detail goes in a reply.
 const SHOWN: usize = 600;
 
+#[allow(clippy::unwrap_used)] // fixed patterns, compiled by the tests
+fn pattern(p: &str) -> Regex {
+    Regex::new(p).unwrap()
+}
+/// A waiting request's reference, as the brief lists it: `[bot:…]`, `[chat3]`.
+static REF: LazyLock<Regex> = LazyLock::new(|| pattern(r"\[((?:bot|phone|laptop):[A-Za-z0-9_-]*|chat[0-9]+)\]"));
+static LINE_END: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?m)[ \t]+$"));
+static LINE_MARKS: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[\s>*#-]+"));
+static WAITING: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^waiting for your ok:[\s*]*"));
+static QUOTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"“([^”]*)”"));
+static QUOTED_STRAIGHT: LazyLock<Regex> = LazyLock::new(|| pattern(r#""([^"]*)""#));
+
+/// Without quotes, marks, extra spaces, the punctuation at its end, and case.
 fn plain(s: &str) -> String {
     let bare = s.replace(['*', '_', '`', '“', '”', '"', '\'', '‘', '’', '\\'], "");
-    trim(&squash_spaces(&bare)).to_lowercase()
+    trim(&squash_spaces(&bare)).trim_end_matches(|c: char| c.is_whitespace() || "?.!:".contains(c)).to_lowercase()
 }
 
-/// Does `reply` say `text`, word for word (whatever the quotes, case and spacing)?
-pub fn says(reply: &str, text: &str) -> bool {
-    let t = plain(text);
-    !t.is_empty() && plain(reply).contains(&t)
+/// Is `what` one whole line, or one whole quotation, of `reply`? Never just some of its words: "Pay 50" is not in "Pay
+/// 500 dollars".
+pub fn says_whole(reply: &str, what: &str) -> bool {
+    let t = plain(what);
+    let line = |l: &str| plain(&WAITING.replace(&LINE_MARKS.replace(l, ""), "")) == t;
+    let quoted = |r: &Regex| r.captures_iter(reply).any(|c| plain(&c[1]) == t);
+    !t.is_empty() && (reply.split('\n').any(line) || quoted(&QUOTED) || quoted(&QUOTED_STRAIGHT))
 }
 
 /// A waiting request, as the brief a reply was written from had it.
@@ -133,27 +149,39 @@ pub fn says(reply: &str, text: &str) -> bool {
 pub struct Item {
     /// Which request ([`token_of`]).
     pub token: String,
+    /// How the brief names it (`bot:<mission>`).
+    pub r#ref: String,
     /// Its sentence.
     pub what: String,
     /// What the sentence leaves out.
     pub detail: String,
 }
 
-/// The end of a reply: what it put to the user. `items`: the requests in the brief it was written from that still wait.
-/// `must`: the one it had to ask about (a yes was turned down for it, or it was made just now). If the reply doesn't say
-/// it in full, that's added, word for word. Returns the text, and the requests told: only those can be answered by the
-/// next plain yes ([`answered`]).
-pub fn closing(reply: &str, items: &[Item], must: Option<&str>) -> (String, Vec<String>) {
-    let mut out = reply.to_owned();
-    let put: Vec<&Item> =
-        items.iter().filter(|x| must.map_or_else(|| says(reply, &x.what), |m| m == x.token)).collect();
+/// The end of a reply: what it put to the user. `items`: the requests in the brief it was written from that still wait. A
+/// request counts as put when the AI names its reference (in `raw`, the reply as the AI wrote it) or gives its whole
+/// sentence as a line or quotation of its own. `must`: the one it had to ask about (a yes was turned down for it, or it
+/// was made just now). Each is then shown in full, word for word, and the references are taken out. Returns the text, and
+/// the requests told: only those can be answered by the next plain yes ([`answered`]).
+pub fn closing(reply: &str, items: &[Item], must: Option<&str>, raw: &str) -> (String, Vec<String>) {
+    let named: Vec<&str> = REF.captures_iter(raw).filter_map(|c| c.get(1)).map(|m| m.as_str()).collect();
+    let bare = REF.replace_all(reply, "");
+    let mut out = trim(&LINE_END.replace_all(&bare, "")).to_owned();
+    let put: Vec<&Item> = items
+        .iter()
+        .filter(|x| !plain(&x.what).is_empty())
+        .filter(|x| {
+            must.map_or_else(|| named.contains(&x.r#ref.as_str()), |m| m == x.token) || says_whole(&out, &x.what)
+        })
+        .collect();
     for x in &put {
-        let head = take(&x.detail, SHOWN);
-        if !says(&out, &x.what) || (!x.detail.is_empty() && !says(&out, head)) {
-            let _ = write!(out, "\n\n**Waiting for your OK:** {}", x.what);
-            if !x.detail.is_empty() {
-                let _ = write!(out, "\n{head}");
-            }
+        if x.detail.is_empty() && says_whole(&out, &x.what) {
+            continue;
+        }
+        let gap = if out.is_empty() { "" } else { "\n\n" };
+        let _ = write!(out, "{gap}**Waiting for your OK:** {}", x.what);
+        if !x.detail.is_empty() {
+            let head = take(&x.detail, SHOWN);
+            let _ = write!(out, "\n{head}");
             if head.len() < x.detail.len() {
                 out.push_str("… (the rest is on its card)");
             }
@@ -162,23 +190,24 @@ pub fn closing(reply: &str, items: &[Item], must: Option<&str>) -> (String, Vec<
     (out, put.iter().map(|x| x.token.clone()).collect())
 }
 
-/// Which request a plain yes answers: exactly one of those `told` about must still wait. `None`: none, or unclear, so
-/// ask again.
+/// Which request a plain yes answers: the only one that was put to the user, if it still waits unchanged. `None`: none, or
+/// more than one was put, so ask again.
 pub fn answered<'a>(told: &'a [String], waiting: &[String]) -> Option<&'a str> {
-    let mut left = told.iter().filter(|t| waiting.contains(t));
-    match (left.next(), left.next()) {
-        (Some(one), None) => Some(one),
+    match told {
+        [one] if waiting.contains(one) => Some(one),
         _ => None,
     }
 }
 
-#[allow(clippy::unwrap_used)] // fixed patterns, compiled by the tests
 static LEVEL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?-u:\b)(careful|balanced|auto ?pilot|autonomy|permissions?|ask(ing)? (me )?less|without asking|stop asking|don'?t ask)(?-u:\b)").unwrap()
+    pattern(
+        r"(?i)(?-u:\b)(careful|balanced|auto ?pilot|autonomy|permissions?|ask(ing)? (me )?less|without asking|stop asking|don'?t ask)(?-u:\b)",
+    )
 });
-#[allow(clippy::unwrap_used)]
 static BUDGET: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?-u:\b)budget(?-u:\b)|(?-u:\b)more (time|calls|minutes)(?-u:\b)|(?-u:\b)(give|let|allow)(?-u:\b).{0,40}(?-u:\b)more(?-u:\b)").unwrap()
+    pattern(
+        r"(?i)(?-u:\b)budget(?-u:\b)|(?-u:\b)more (time|calls|minutes)(?-u:\b)|(?-u:\b)(give|let|allow)(?-u:\b).{0,40}(?-u:\b)more(?-u:\b)",
+    )
 });
 
 /// The user's own words are about how freely Atlas acts: a plain "yes" to something else must not turn the level up.

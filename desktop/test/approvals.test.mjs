@@ -54,6 +54,7 @@ test('shared with the phone: hashes, what is shown, and what each answer means',
   for (const c of F.details) assert.equal(A.detailOf(c.tool, c.args, c.what, c.extra), c.detail);
   for (const c of F.fits) assert.equal(A.fits('x'.repeat(c.what), 'y'.repeat(c.detail)), c.fits);
   for (const c of F.closing) assert.deepEqual(A.closing(c.reply, c.items, c.must), c.out, c.reply);
+  assert.equal(A.saysWhole('Shall I pay 500 dollars?', 'Pay 50'), false); assert.deepEqual(A.closing('Pay 500 dollars', [{ token: 'x', ref: 'chat1', what: 'Pay 50' }]).told, []);
   for (const c of F.answered) assert.equal(A.answered(c.told, c.waiting), c.out);
   for (const c of F.words) assert.deepEqual([A.aboutLevel(c.text), A.aboutBudget(c.text)], [c.level, c.budget], c.text);
   for (const c of F.answers) assert.equal(A.judge(c.waiting, c.m), c.out, JSON.stringify(c.m));
@@ -106,7 +107,7 @@ test('answering a phone job from this PC: the yes names what the sheet showed; a
 test("a yes in the chat answers only what Atlas's last reply put to the user (R16-R10)", async () => {
   // while Atlas writes about Bob, Bob is allowed on the card and the bot asks for 500 dollars
   let w = await jobAsking('Email Bob', 'Pay 500 dollars'); await w.waiting('Email Bob'); const rest = script;
-  script = [() => { script = rest; bots.approve(w.id, true, false, null, B.tokenOf(w.job().approval)); return { text: 'A bot wants to: Email Bob. OK?' }; }];
+  script = [() => { script = rest; bots.approve(w.id, true, false, null, B.tokenOf(w.job().approval)); return { text: `A bot wants to email Bob. OK? [bot:${w.id}]` }; }];
   let r = await brain.send('anything waiting?'); await w.waiting('Pay 500 dollars');
   const after = script; script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Something else came up. OK?' }]; r = await brain.send('yes');
   assert.equal(w.job().state, B.S.AWAITING_APPROVAL, 'the yes was about Bob');
@@ -122,11 +123,18 @@ test("a yes in the chat answers only what Atlas's last reply put to the user (R1
 
 test('two put to the user at once: a plain yes answers neither; a yes to something else raises no level and no budget', async () => {
   const a = aware.addAsk('Send the report', async () => ({ out: 'sent' })), b = aware.addAsk('Delete the folder', async () => ({ out: 'deleted' }));
-  aware.heard('hello'); await aware.brief(); aware.finishReply('Send the report? Delete the folder?'); aware.heard('yes');
+  aware.heard('hello'); await aware.brief(); assert.doesNotMatch(aware.finishReply(`Two things. [${a}] [${b}]`), /\[chat/); aware.heard('yes');
   for (const ref of [a, b]) assert.match((await aware.run({ name: 'answer_approval', args: { ref, yes: true } })).out, /not allowed/);
   await aware.brief(); assert.match(aware.finishReply('Hm.'), /Waiting for your OK:\*\* Delete the folder$/); aware.heard('yes');
   assert.match((await aware.run({ name: 'answer_approval', args: { ref: a, yes: true } })).out, /not allowed/); assert.equal((await aware.run({ name: 'answer_approval', args: { ref: b, yes: true } })).out, 'deleted');
-  aware.heard('no'); await aware.run({ name: 'answer_approval', args: { ref: a, yes: false } });
+  // the other one alone is answered by a yes said after it was asked, not by one begun before
+  aware.heard('hello'); await aware.brief(); aware.finishReply('Anything else?'); aware.listening(); aware.heard('hm'); await aware.brief(); aware.finishReply(`And this? [${a}]`); 
+  aware.listening(); await aware.brief(); aware.finishReply('Nothing.'); aware.heard('yes', { spoken: true }); assert.equal((await aware.run({ name: 'answer_approval', args: { ref: a, yes: true } })).out, 'sent', 'it answers what was asked when they began to speak');
+  const c = aware.addAsk('Pay the shop', async () => ({ out: 'paid' })), d = aware.addAsk('Email Bob', async () => ({ out: 'mailed' })); const tok = (ref) => aware.pending().find((p) => p.ref === ref).token;
+  aware.heard('x'); await aware.brief(); aware.finishReply('Hm.'); aware.listening(); aware.heard('y'); await aware.brief(); aware.finishReply(`Pay? [${c}]`);
+  // a button that showed one request answers only that one, whatever the last reply asked
+  aware.heard('Yes, allow it.', { can: [tok(d)] }); assert.match((await aware.run({ name: 'answer_approval', args: { ref: c, yes: true } })).out, /not allowed/); assert.equal((await aware.run({ name: 'answer_approval', args: { ref: d, yes: true } })).out, 'mailed');
+  aware.heard('no'); await aware.run({ name: 'answer_approval', args: { ref: c, yes: false } });
   aware.heard('yes'); assert.match((await aware.run({ name: 'autonomy', args: { action: 'set_level', level: 'autopilot' } })).out, /not changed|isn't available/);
   assert.equal(A.aboutLevel('yes, go autopilot'), true); assert.equal(A.aboutBudget('yes'), false); assert.equal(A.aboutBudget('yes give it more'), true);
 });

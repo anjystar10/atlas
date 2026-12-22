@@ -42,14 +42,19 @@ export function use(parts) { Object.assign(src, parts); }
 
 // ---- only the user's own words authorize (docs/BOTS_V2.md §8): brain.send() records the raw message the user typed or said
 let heardText = '', heardAt = 0;
-export function heard(text) { heardText = String(text || ''); heardAt = Date.now(); answerable = told; naming = null; }
+/** [spoken]: it was said, so it answers what had been asked when they began to speak. [can]: a button that showed one request: only that. */
+export function heard(text, { spoken = false, can = null } = {}) {
+  heardText = String(text || ''); heardAt = Date.now(); answerable = can || (spoken && atListen) || told; atListen = null; naming = null;
+}
+/** The microphone just opened. */
+export function listening() { atListen = told; }
 // ... and only for what Atlas's last reply put to them, word for word (R16-R10, approvalid.js closing): "yes" to Bob's
 // email must not pay a bill that came up since, or that the reply never mentioned.
-let told = [], answerable = [], naming = null, briefed = [];
-/** Atlas's reply is finished: [text] with what it must ask added where it left it out. */
-export function finishReply(text) {
+let told = [], answerable = [], atListen = null, naming = null, briefed = [];
+/** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. */
+export function finishReply(text, raw = text) {
   const items = pending().filter((p) => p.token && briefed.includes(p.token));
-  const r = closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null);
+  const r = closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null, raw);
   told = r.told; naming = null; return r.text;
 }
 /** Why the user's yes can't answer [p], or null. Atlas's reply will then name [p], so their next yes can. */
@@ -57,7 +62,7 @@ function notTold(p) {
   if (!p.token) return UPDATE_BOTH + ' Tell the user that.';
   if (answered(answerable, pending().map((x) => x.token)) === p.token) return null;
   naming = p.token;
-  return `their yes can't be tied to this one: your last reply didn't put it to them, or put more than one. Nothing was allowed. Ask about this one alone, in these words: “${p.what}”${p.detail ? ` (${p.detail.slice(0, 600)})` : ''}`;
+  return `their yes can't be tied to this one: your last reply didn't put it to them, or put more than one. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”${p.detail ? ` (${p.detail.slice(0, 600)})` : ''}`;
 }
 /** May a yes be given now? Only when the user's latest message itself says yes (a page, email or tool result never counts). crew.js consent. */
 export const consent = (text = heardText) => crewConsent(text);
@@ -88,7 +93,8 @@ export const kindOf = (tool, args, what, ctx = {}) => (src.autonomy ? src.autono
 export const rememberRecipients = (to) => { if (src.autonomy) src.autonomy.rememberRecipients(to); };
 export function approvedKind(kind) { const au = src.autonomy; if (!au) return; const r = au.approved(kind); if (r.offer && src.offerAlways) src.offerAlways(kind); }
 
-export function addAsk(what, runIt) { prune(); const ref = 'chat' + (++askN); asks.set(ref, { ref, what, at: Date.now(), run: runIt, token: 'chat.' + crypto.randomUUID() }); naming = asks.get(ref).token; return ref; }
+/** [detail]: what the sentence leaves out (an email's text). */
+export function addAsk(what, runIt, detail = '') { prune(); const ref = 'chat' + (++askN); asks.set(ref, { ref, what, at: Date.now(), run: runIt, detail, token: 'chat.' + crypto.randomUUID() }); naming = asks.get(ref).token; return ref; }
 function prune() { const now = Date.now(); for (const [k, v] of asks) if (now - v.at > ASK_TTL) asks.delete(k); }
 export const listAsks = () => { prune(); return [...asks.values()]; };
 
@@ -102,7 +108,7 @@ export function pending() {
     }
   } catch {}
   try { if (src.link && src.link.linked()) for (const t of src.link.outgoing()) if (t.state === 'awaiting_approval') out.push({ ref: 'phone:' + t.tid, what: t.approval || 'an action', detail: t.detail || '', token: t.token || null, from: `your phone (doing “${(t.title || t.text || '').slice(0, 60)}”)` }); } catch {}
-  for (const a of listAsks()) out.push({ ref: a.ref, what: a.what, token: a.token, from: 'you, in this chat' });
+  for (const a of listAsks()) out.push({ ref: a.ref, what: a.what, detail: a.detail || '', token: a.token, from: 'you, in this chat' });
   return out;
 }
 
@@ -127,7 +133,7 @@ export async function brief({ markSeen = true } = {}) {
   const parts = []; const now = Date.now();
   briefed = pending().slice(0, 6).map((p) => p.token).filter(Boolean);   // what the reply written from this can put to the user
   const add = (title, lines) => { const l = lines.filter(Boolean); if (l.length) parts.push(title + ':\n' + l.map((x) => '- ' + x).join('\n')); };
-  add('Waiting for the user (answer with answer_approval; if they just say "yes"/"go ahead"/"no" and one thing is waiting, that\'s the one; to ask about one, use its exact words)',
+  add('Waiting for the user (answer with answer_approval; if they just say "yes"/"go ahead"/"no" and one thing is waiting, that\'s the one; to ask about one, end your reply with its [ref]: Atlas then shows them its exact words)',
     pending().slice(0, 6).map((p) => `[${p.ref}] ${p.question ? 'question' : 'needs OK'} from ${p.from}: ${String(p.what).slice(0, 140)}${p.token || p.question ? '' : ' (can only be allowed there: Atlas needs updating on both devices)'}`));
   // around: the now line and alerts worth mentioning (whats_around has the rest) — selfwire.js
   try { if (src.self) add('Around you', await src.self.aroundLines(markSeen)); } catch {}

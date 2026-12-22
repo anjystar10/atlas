@@ -55,7 +55,8 @@ rt.spawn(triggers.run(crew.clone(), watch, nudge_rx));   // send on nudge when a
 - **An answer from the other device:** `engine.decide_from_link(id, &message)`. After `Unnamed` or `Changed` nothing was
   approved; send the request again.
 - **Chat and voice:** end each reply with `askid::closing`, keep the `told` list it returns, and take the next plain yes only
-  for `askid::answered(told, waiting)`. This holds for more budget too (token `budget.<mission>.<updatedAt>`).
+  for `askid::answered(told, waiting)`. Something said aloud answers what had been asked when the user began to speak, so
+  keep the list from then; a button passes only its own request. This holds for more budget too (token `budget.<mission>.<updatedAt>`).
 - **`Host::approval_extra`:** for a call that only names a thing (an email draft), return the whole thing, so it is shown.
 - **`Host::update_policy`:** run the given change on the current policy and store it, all under the policy's own lock. That
   way an edit the user makes at the same moment is never lost.

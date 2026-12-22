@@ -303,7 +303,7 @@ class BotJob(
             .put("kind", a.kind ?: JSONObject.NULL).put("askedAt", a.askedAt)
             .put("req", a.req).put("detail", a.detail).put("ok", a.ok ?: JSONObject.NULL)
         fun approvalOf(a: JSONObject): Approval = Approval(a.optString("what"), a.str("tool"), a.optJSONObject("args"), a.str("elementLabel"), a.str("decision"), a.str("category"), a.optBoolean("auto"), a.optBoolean("mustAsk"), a.str("kind"), a.optLong("askedAt"),
-                a.optString("req").ifEmpty { java.util.UUID.randomUUID().toString() }, a.optString("detail"), a.str("ok"))
+                a.optString("req").ifEmpty { ApprovalId.sha256("old|" + a.optLong("askedAt") + "|" + a.optString("what")).take(32) }, a.optString("detail"), a.str("ok"))
         private fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k).takeIf { has(k) }
         private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { optString(it) }
 
