@@ -750,8 +750,8 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
 
 - `.github/workflows/voice-engines.yml`: the Whisper and KWS model archives are downloaded without a SHA-256 check
   (Silero and Piper have one).
-- The hashes live in three places. The unit test compares `manifest.rs` with the fetch script; check it covers
-  `build.rs`'s copy too, or have `build.rs` read one shared list.
+- The hashes live in three places. The unit test compares `manifest.rs` with the fetch script only, not
+  `build.rs`'s copy. Cover it, or have `build.rs` read one shared list.
 - `build.rs`'s header says `ATLAS_SHERPA_ONNX_NO_LINK=1` can "run layout unit tests without downloading libraries". On
   Linux here `cargo test --features sherpa-onnx` with it fails to link (undefined `SherpaOnnx…` symbols).
 - Status: open.
@@ -772,6 +772,23 @@ only. To check when it builds: the reveal animation and the reading fonts agains
 with a long chat open, and that the Me page's switches (Don't Switch Services, Share My AI Keys) can't be pressed
 through UI Automation (same concern as R8-R2).
 
+Pass 3 (2026-12-22): `ad8c741` (not `DONE`). Read: `log/guarded.rs`, `me/guarded.rs`, and the diffs of chat, Log and Me
+since pass 2. A refused call keeps what you typed and shows no success. The Atlas and Me pictures beside Electron's
+keep the orb, glass and glow. The Me switches and a guarded sheet's "yes" can't be pressed through the accessibility
+tree (run in a scratch program on the real `chat/kit.slint`). CI: atlas-win's Linux job, Compile check and Rust core
+are green; its Windows job was still running. One low, below. Still to do at `DONE`: a full read, idle CPU with a
+long chat open, and the reveal animation.
+
+### UIA-R1 (low): the "yes" of a guarded sheet, and the Me switches, work only with a mouse
+
+- `ad8c741`, `ui/screens/chat/kit.slint`: `SheetBtn` (`:60`) and `AskRow` (`:370`) rightly have no accessible default
+  action, but they have no `FocusScope` either. Reproduced on the real file: four rounds of Tab then Enter pressed
+  neither, while ui-b's `TapBtn` and `TapSettingRow` answered to the same keys. Someone who can't use a mouse can't
+  confirm a new chat or a delete. Today's app uses real buttons in its sheets; its switches are mouse-only too.
+- Fix: use ui-b's pattern (`TapBtn`, `TapSettingRow` in its `bots/kit.slint`): a `FocusScope` that takes Enter and
+  Space, ignores a repeating key, and shows a focus ring. Keep `SheetBtn`'s 400 ms wait for keys as well (`armed`).
+- Status: open.
+
 ## ui-b: desktop screens B (`rewrite-ui-b`, board R8)
 
 Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the shell is reviewed under p7).
@@ -781,6 +798,7 @@ Reviewer 2. Review range: the branch's own commits on top of `rewrite-p7` (the s
 | 2026-12-22 pass 1 | `5554e30` (WIP, `[skip ci]`, on p7's `c1de189`, which doesn't compile) | read only, not built; 2 medium, 1 low |
 | 2026-12-22 pass 2 | `a582efe` (WIP: Link, Projects, Bots model) | skimmed for approval and secret paths, not read in full; R8-R4 medium, R8-R5 low; R8-R2 widened |
 | 2026-12-22 pass 3 | `b122f9f` (WIP: Bots page Slint + glue; merges p7 `2a49493`) | skimmed (diff of the models, approve wiring, timers); no new findings; the Bots page's breathing timer is gated on `Motion.live`, the page and `wanted` (0 % hidden). R8-R1…R5 still open (the trade/link model changes are formatting); the Bots glue wires R8-R4's mission-keyed `approve` (`bots.slint:278-290`, `bots.rs:353`) |
+| 2026-12-22 pass 4 | `07e05cc` (not `DONE`; p7's `guarded!` merged) | gate decisions (`bots/guard.rs`) read in full and right; the other changes since `74a7492` read in the diff; Bots and Trading pictures beside Electron's keep the glass and glow. R8-R1…R5 fixed; **R8-R6 medium, new**. `74a7492` failed CI on clippy on both systems, so its tests never ran there; `07e05cc`'s atlas-win run was still going |
 
 What's right: the screen decides nothing about money (every save, limit, pre-approval, stop and resume goes to
 `TradeDesk` and shows its answer); an unknown mode reads as PAPER; the broker of an existing account can't change;
@@ -799,7 +817,8 @@ over; a confirm closed by Esc or a click outside answers "no".
 - Fix: the Slint `yes` callback passes the ticket the sheet was drawn with, and the model answers only if it equals
   `self.confirm.ticket`; ignore "yes" for about 500 ms after a confirm sheet appears. Test: `yes()` twice in a row
   with a mock whose first answer is another `Confirm` leaves the second unanswered.
-- Status: open.
+- Status: fixed (`a9a0992`; read at `07e05cc`, test not run by me): "yes" carries the ticket the sheet was drawn with and is
+  ignored for 500 ms (`a_double_click_or_an_old_ticket_never_answers_a_question`).
 
 ### R8-R2 (medium): the confirm sheet's "yes" can be pressed by UI Automation
 
@@ -812,7 +831,9 @@ over; a confirm closed by Esc or a click outside answers "no".
 - Fix: no accessible default action on a confirm sheet's "yes" (keep its name and role so screen readers read it,
   and keep keyboard activation); and the rule in R10's UIA layer that it never acts on Atlas's own window (I've
   flagged that to the R10 bar via this note). Test that the confirm "yes" has no default action.
-- Status: open.
+- Status: fixed (`a9a0992`). Checked by running it: a scratch program compiled the real `bots/kit.slint` and pressed
+  each widget through the accessibility tree. An ordinary `Btn` fired; `TapBtn` and `TapSettingRow` did not. Tab then
+  Enter still works on both. (The repo's own test only looks for the words in the source.)
 
 ### R8-R4 (medium): an approval is answered by mission, so a click on one card can approve the next request
 
@@ -825,7 +846,8 @@ over; a confirm closed by Esc or a click outside answers "no".
 - Fix: the card's buttons pass the approval id the card was drawn with (`Message.approval`'s id), the trait becomes
   `approve(mission, approval_id, allow, scope)`, and the model (and later `atlas-agents`) refuses when the id isn't
   the open one. Test: the mock swaps the open approval between view and click; the click does nothing.
-- Status: open.
+- Status: fixed (`a9a0992`; read, test not run by me): `approve(mission, approval, ...)` with
+  `a_click_answers_only_the_request_the_card_showed`. `atlas-agents` must refuse a stale id too when it's wired in.
 
 ### R8-R3 (low): a question left open when you leave the page, and a stop made elsewhere isn't shown
 
@@ -835,7 +857,9 @@ over; a confirm closed by Esc or a click outside answers "no".
   question.
 - Fix: the `Event::Trade` you asked R5 for, and until then re-read on every refresh; answer an open confirm "no" when
   the page is left or the window hidden (needs a hide hook from R5), or have the core expire tickets.
-- Status: open.
+- Status: fixed on the screen (`a9a0992`; read, test not run by me): it re-reads on `Event::Trade`, and a question left up is
+  answered "no" when the page is next opened. Until then the core still holds it, so whoever wires the real
+  `TradeDesk` should let tickets expire.
 
 ### R8-R5 (low): the Link page's `View` prints the sync code in `Debug`
 
@@ -843,6 +867,24 @@ over; a confirm closed by Esc or a click outside answers "no".
   purpose on screen, but ARCHITECTURE §2.5 makes it a secret type everywhere else; `LinkCode` itself redacts).
   A `{:?}` of the view in a log or a failed `assert_eq!` prints it.
 - Fix: keep it a `LinkCode` until the glue copies it into the Slint property, or hand-write `View`'s `Debug`.
+- Status: fixed (`a9a0992`, read): `View.code` is a `LinkCode`, which redacts.
+
+### R8-R6 (medium): the tests that a locked gate refuses an approval no longer run in CI
+
+- `67533e2`, `src/screens/bots/guard.rs` (`CLOSED = !cfg!(debug_assertions)`), and `#[cfg(not(debug_assertions))]` on
+  `bots/model.rs:1033`, `link/model.rs:397`, `trade/model.rs:825`. `atlas-win.yml:63` and `:104` run a plain
+  `cargo test`, which has debug assertions, so the three tests aren't compiled and the fourth checks only that an open
+  gate lets calls through. At `74a7492` a test constructor (`Hand::test`) closed the gate in the normal run.
+- What gets past CI (from reading the tests, not run): change `asks if (allow) fn approve` to `reads fn approve`.
+  `every_method_has_been_decided_on` compares names, not the word in front; the shell's check rejects `reads` only for
+  a method that returns nothing, and `approve` returns a `Result`. A bot's press would then approve, with CI green.
+  The same goes for `confirm`, `save`, `allow_control` and `set_share_keys`.
+- `ui-b.md` says this openly (request 9), and the builder reports 79 passing in the closed build. The gap is that
+  nothing keeps it true.
+- Fix: give `Gate` a `#[cfg(test)] pub(crate)` constructor that takes the lock (R5 owns `gate.rs`), and drop the
+  `cfg(not(debug_assertions))`. Or, sooner, add this step to both jobs in `atlas-win.yml`:
+  `cargo test -p atlas-win --lib --locked --config 'profile.dev.package.atlas-win.debug-assertions=false'`.
+  Then show that the `approve` change above turns it red.
 - Status: open.
 
 ## p6: trading in shadow mode (`rewrite-p6`)
