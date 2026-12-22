@@ -60,8 +60,23 @@ SQLite (bundled `rusqlite`, WAL, `synchronous=NORMAL`, FTS5), one row per record
 - **`Link.kt`** (switch `rust_link`, default on): relay calls go through `LinkRelay`. One client per link code
   (`LinkPath.kt`); if it can't go on, the Kotlin calls continue from its cursor, so nothing is skipped or repeated.
 
-Every switch is a string in Atlas's small settings file (`"on"` / `"off"`), and every fallback is counted:
-`RustStore.fallbacks`, `RustSync.fallbacks`, `Link.rustFallbacks`. **No screen shows the counts yet** (see Next).
+**When Rust can't connect (P2-R15).** The core now tells "no connection was made, so nothing was sent" (name lookup,
+TLS setup, the certificate store, a refused certificate, a network that needs a proxy) apart from "it was sent, but no
+answer came".
+
+- Only the first lets the Kotlin code try. It does so right after, never side by side. For sync it carries on from the
+  same state file.
+- If Kotlin gets through, Rust was the problem. That counts as a fallback, and Kotlin does the syncs for half an hour
+  before Rust is tried again. If Kotlin can't connect either, the phone is offline, and nothing is counted.
+- After "sent, no answer" nobody sends again, so a change can't go up twice.
+- A Device Link message has one id whichever client sends it, and the other device handles an id once. When reading
+  moves to Kotlin, it starts exactly where Rust stopped.
+- Neither path relaxes a certificate check.
+
+**Me → About (P2-R16)** has a line for each part (what it runs on, how often the old code stepped in since Atlas
+started) and one switch, "Use the New Engine", for going back. Switches are read once per process, so the change takes
+effect the next time Atlas starts. `RustParts.lines` is where `RustTrade.status` and `RustBrain.status` go when their
+branches merge.
 
 ### 4. The HTTP policy (P3-R1, P2-R11)
 
@@ -110,6 +125,12 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
   five times, every time with "invalid pointerIndex -1" when a second finger lifts inside a scroll view
   (`SwipeScrollView`). The rig's 25 November results show the same crash, so it isn't from this phase, but it is a real
   bug and still open. Only the crash logs were read, not the rest of the findings.
+- **Rust's HTTPS on Android** (`tools/https_on_device.sh`, API 33 and 34): from the real APK, through the sync engine and
+  the Device Link client. A public server (`example.com`) answers. A server with a certificate nobody signed is refused
+  by Rust and by the Kotlin fallback, and it receives no request. Both Android versions passed on `adf238d` (run 51006565516).
+- `LinkPathTest.kt` also covers the fallback: Kotlin sends once and only when nothing was sent, offline isn't counted,
+  and no message is skipped or repeated when reading moves over. In Rust, `tests/engine.rs` has a second client carry on
+  after a lost connection with nothing sent twice, and `tests/transport.rs` checks what counts as "never sent".
 - `RustStoreTest.kt` (JVM, through UniFFI): crypto parity both ways, Rust vectors opened by `Sync.decryptKt`, all 11
   seed states read back by `Store.fromJson` as the same lists in the same order, one row per edit, mirror = state.
 
@@ -133,6 +154,11 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 
 ## Decisions (dated)
 
+- **2026-12-22, by the main session: the APK may be 0.2 MB over its 2 MB budget.** Dropping the Unicode tables for
+  non-English web addresses would have saved more, but would break custom servers with such names.
+- **2026-12-22: Kotlin's own attempt decides between "Rust can't connect" and "offline"**, not Android's network status:
+  a phone can report a working network while the cloud can't be reached, and the reverse. Cost: when offline, each sync
+  attempt tries twice.
 - **2026-12-13: Android trusts the OS's CA files, not `rustls-platform-verifier`** (it needs JNI + a Context before
   first use and panics without them; the core is loaded through JNA).
 - **2026-12-13: keep `ring` although rustls 0.23.48 deprecated its provider** (NDK clang only; aws-lc-rs later is one
@@ -184,9 +210,10 @@ None of this can be proven on the emulator or in CI:
 
 Not part of this phase's port, or left for the main session:
 
-1. **Health doesn't show the fallback counts yet.** They're counted and logged; `RustStore.status(ctx)` gives the
-   line. The Health screen isn't p2's file.
-2. The APK is about 0.2 MB over its budget (Measurements): accept it, or decide on the Unicode tables.
+1. The fallback counts start again with every start of Atlas. Phase 8's rule (two weeks without a fallback) needs them
+   kept across starts.
+2. `atlas-core`'s HTTP client doesn't read the Wi-Fi network's proxy setting. Sync and Device Link fall back to Kotlin
+   there; other parts that use the client need their own answer.
 3. **A 0.12 quirk, kept because both devices must agree:** when the cloud refuses an edit because the other device's is
    newer, the next sync stamps the refused edit again and it wins. Fixing it means changing `sync.js` and the engine
    together.
