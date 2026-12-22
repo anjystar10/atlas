@@ -1098,6 +1098,11 @@ reserved under one lock and the count never passes the day; high kinds and money
 mission; a crash mid-action goes to `needs_review`. `approve_seen` names its ask, which closes the oracle's "late
 answer" hole except for R9-R1. Reproductions below use the branch's own fake host with small hooks added.
 
+Pass at `735eef8` (2026-12-22): `brain.rs` lets an app in Rust think through `atlas-brain`. Nothing new found. `cargo test -p
+atlas-agents`: 84 pass here. Keys stay in `Secret` until the call and don't reach the journal; a dead key is rested once and passed
+over; "Don't Switch Services" is kept; access never comes from `atlas-brain`'s marking (P3-R12), shown by a test in which the checker
+calls nine such tools and all nine are refused. Known gap, in the notes: pictures from tools don't reach the model this way yet.
+
 ### R9-R1 (high): two answers at once can approve an ask nobody answered
 
 - `cd53442`, `engine.rs:856-959`: `approve` checks the state, `asked_at` and "no decision yet" on a *copy*
@@ -1285,8 +1290,10 @@ pipe's foreground handling (R10-R5).
   window under the point. Also refuse a `Keys` combo equal to Atlas's own hotkey. Return a refusal the bot reads
   ("that's Atlas's own window; only the user answers Atlas"), as the phone does. Tests: with a window of this
   process in front, every `Action` is refused; `Keys("ctrl+shift+space")` is refused; the Notepad test still passes.
-- Status: open until the shell is wired (main session, 2026-12-22). The platform half is done: a window already there is refused
-  (`29be057`), and so is a bare X11 window without a pid property (`66a109d`, scratch test).
+- Status: open until it is shown on the real app. `7abe6a5` puts every service behind the gate (`src/gate.rs`), and it reads right:
+  ALLOW, answers, chat, `/` commands, linking, remembering, adding a project or inbox all ask; Stop and Deny never do.
+  `tests/gate_app.rs` (`dfbfaa0`) is the right test, the real app clicked and typed at as a bot would, but it **doesn't compile**
+  (R10-R13), so nothing has been proven yet.
 
 ### R10-R2 (medium): a control number is checked against the last reading, not against what you approved
 
@@ -1418,9 +1425,8 @@ pipe's foreground handling (R10-R5).
 - Fix: check at the receiving end, where there is no gap. Mark Atlas's own input (`dwExtraInfo` on Windows) and have
   Atlas ignore marked input; within the process, also ignore input while a bot's action is in flight and shortly after.
   Refuse when the owner can't be told. For the Electron app and X11, keep the check and send one character at a time.
-- Status: open until p7 wires the gate. The gate itself (`66a109d`, `platform/gate.rs`) is good: in three runs of the swap test
-  here, 33, 28 and 39 events physically reached Atlas's window and none was accepted. I tried to jam it with 12 threads
-  leaking and panicking mid-hold; it opened after 3.0 s. No shell file on `rewrite-p7` (`c1cb9f4`) calls it yet.
+- Status: open for the same reason as R10-R1. The gate itself (`66a109d`) held in the swap test and couldn't be jammed: 33, 28 and 39
+  events reached Atlas's window in three runs, none accepted; 12 threads leaking and panicking mid-hold, and it opened after 3.0 s.
 
 ### R10-R12 (low): when the running Atlas doesn't answer, a second one starts beside it
 
@@ -1429,7 +1435,8 @@ pipe's foreground handling (R10-R5).
   two runtimes on one journal, which can do the same action twice.
 - Fix: if the pipe's owner is Atlas, exit and say so. Separately, take a lock file beside `bots.json` before starting
   the runtime.
-- Status: open.
+- Status: fixed in `e8f061a` by reading: the second start exits, and says so unless it was started with the system. The CI step that
+  starts a second copy on Windows still hasn't been reached (R10-R13).
 
 ### R10-R13 (medium): CI on Windows and Linux is red on R10's own tests
 
@@ -1440,9 +1447,11 @@ pipe's foreground handling (R10-R5).
   refuses by design, so the test is wrong there. It stops the job before the pipe, toast, own-window and Notepad tests.
 - Linux: `--ignored` also picks up `e2e_installed_copy`, which needs the Windows installer job. The other five passed.
 - Fix: find out what that window is; keep the AppImage test and the e2e test to where they apply.
-- Status: mostly fixed at `66a109d` (run 50963336062): both platform jobs are green. The installer job still fails on "--hidden showed
-  a window", and the log now names it: winit's own "Thread Event Target", a helper window every winit app has. So the app is
-  fine and the check should skip that class. The second-start steps after it still haven't run.
+- Status: open, two causes at `dfbfaa0` (run 51003862002):
+  1. `tests/gate_app.rs` doesn't compile, on Linux or Windows: lines 197, 220 and 287 compare with a bare `[]`, whose type can't be
+     worked out now that more crates are linked. Use `assert!(x.is_empty(), ...)` or `[] as [bool; 0]`, as line 247 does.
+  2. The installer job still stops at "--hidden showed a window". The new "has an area" check doesn't help: winit's helper
+     window has one. Skip the class `Winit Thread Event Target` by name. The app itself is fine: its own window is hidden.
 
 ### R10-R14 (low): what to settle while wiring the gate
 
@@ -1563,4 +1572,8 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   the second window never came forward on the runner, or typing carried on into it. The log doesn't say which. It has to be
   settled, because with the hook gone this check is what stops typing from running on when he switches apps.
   Have the test record which window was in front and where the keys landed.
-- Status: open.
+- Status: **fixed in `609a0fa` and `29141ab`** (run 51004840973, all green). The Windows test now records where every key went. On
+  real Windows a second app came forward after 40 of 600 keys: typing stopped there, the first window had 40 keys and the second
+  none. When Windows didn't let a second app come forward, all 600 went to the first. Stop ended a long text after 398 ms.
+  `29141ab` also looks the front window up once per key, so the window checked is the window compared. The two red runs before
+  it (`fda1b39`, tried twice) were Maven refusing downloads (HTTP 429); no test ran in them.
