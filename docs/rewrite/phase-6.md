@@ -3,7 +3,7 @@
 The brief is `docs/process/REWRITE-SWARM.md` (section p6); the design is ARCHITECTURE.md §1 (`atlas-trade`), §2.5
 (secrets) and §6's phase-6 row; the milestone is ROADMAP M6. Board item: R4 (`swarm-board`, restricted to Claude).
 
-**Status: done for this wave (shadow).** "Not done / Next" at the bottom is what's left before Rust may execute.
+**Status: done for this wave (shadow).** Merged with 0.12.2 (`main`) and p2's `6954ef1`. "Not done / Next" at the bottom is what's left before Rust may execute.
 
 ## What was built
 
