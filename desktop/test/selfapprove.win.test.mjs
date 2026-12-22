@@ -49,13 +49,18 @@ const e = { screen: { getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1, size: {
   shield: { up: async () => () => {}, whenDown: async () => {} } };   // Atlas's side of the door is tested in shield.e2e.js
 const real = { pid: process.pid, exe: process.execPath };
 
+/** What a window wrote down (it rewrites its file ten times a second: a read can catch it half written). */
+function stateOf(log, ms = 1000) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    try { const p = fs.readFileSync(log, 'utf8').split('|'); if (p.length >= 5) return { clicks: +p[0], hot: +p[1], front: p[2] === 'True', reg: p[3] === 'True', text: p.slice(4).join('|') }; } catch {}
+  }
+  return null;
+}
 async function withWindow(name, own, body, more = []) {
   const log = path.join(dir, `${name}-${Math.random().toString(36).slice(2)}.txt`);
   const p = spawn(path.join(dir, name + '.exe'), [log, ...more]);
   try {
-    // (the window rewrites its file ten times a second: a read can catch it half written)
-    const read = () => { try { const p2 = fs.readFileSync(log, 'utf8').split('|'); return p2.length < 5 ? null : { clicks: +p2[0], hot: +p2[1], front: p2[2] === 'True', reg: p2[3] === 'True', text: p2.slice(4).join('|') }; } catch { return null; } };
-    const state = () => { for (const end = Date.now() + 1000; Date.now() < end;) { const s = read(); if (s) return s; } return null; };
+    const state = () => stateOf(log);
     for (let i = 0; i < 100 && !(state() && state().front); i++) await sleep(100);
     assert.ok(state() && state().front, 'the window is in front: ' + JSON.stringify(state()));
     const me = own === 'pid' ? { pid: p.pid, exe: real.exe } : own === 'exe' ? { pid: real.pid, exe: path.join(dir, name + '.exe') } : real;
@@ -63,7 +68,7 @@ async function withWindow(name, own, body, more = []) {
     for (const f of ['../pc.js', '../pcguard.js']) { try { delete require.cache[require.resolve(f)]; } catch {} }
     const pc = require('../pc.js');
     await pc.run('look_at_screen', {}, e);
-    await body(pc, state);
+    await body(pc, state, log);
   } finally { Object.defineProperty(process, 'pid', { value: real.pid, configurable: true }); process.execPath = real.exe; p.kill(); await sleep(300); }
 }
 
@@ -79,12 +84,37 @@ test('on real Windows', { skip }, async (t) => {
     r = await pc.run('click', { ...CENTER, double: true }, e); assert.equal(r.error, undefined); await sleep(300);
     assert.equal(state().clicks, 2);
   }));
-  await t.test('another app coming to the front ends it', () => withWindow('other', null, async (pc, state) => {
-    try {
-      const r = await pc.run('type_text', { text: 'z'.repeat(600) }, e); await sleep(300);
-      assert.match(r.error || '', /came to the front/); assert.ok(state().text.length < 600, state().text.length + ' keys');
+  // Another app comes to the front while Atlas types: it must stop, and the new window must not get the rest. Both windows
+  // write down what they got and whether they were in front, so the result shows which of them had the keys.
+  const total = 600;
+  const account = (r, under, over, came) => {
+    t.diagnostic(`second window came forward: ${came}; keys in the first: ${under.text.length}, in the second: ${over.text.length}; said: ${r.error || 'typed all of it'}`);
+    if (!came) { assert.equal(r.error, undefined); assert.equal(under.text.length, total); assert.equal(over.text, ''); return; }
+    assert.match(r.error || '', /came to the front/);
+    const said = Number(/after (\d+) keys/.exec(r.error)[1]);
+    assert.equal(under.text.length + over.text.length, said, 'every key sent is accounted for');
+    assert.ok(said < total); assert.ok(over.text.length <= 1, `the second window got ${over.text.length} keys (at most the one already on its way)`);
+  };
+  await t.test('another app coming to the front ends it', () => withWindow('other', null, async (pc, state, log) => {
+    try {   // the first window starts it as the 40th key arrives, and lets it come forward
+      const r = await pc.run('type_text', { text: 'z'.repeat(total) }, e); await sleep(500);
+      const over = stateOf(log + '.over', 5000);
+      assert.ok(over && over.front, 'the second window really is in front: ' + JSON.stringify(over)); assert.equal(state().front, false);
+      account(r, state(), over, true);
     } finally { spawnSync('taskkill', ['/im', 'over.exe', '/f']); await sleep(300); }
   }, [path.join(dir, 'over.exe')]));
+  await t.test('a window opened by something else ends it if Windows lets it come forward, and gets nothing if not', () => withWindow('other', null, async (pc, state) => {
+    const log2 = path.join(dir, 'alone.txt'); let came = false;
+    const p = pc.run('type_text', { text: 'z'.repeat(total) }, e);
+    for (const end = Date.now() + 20000; Date.now() < end && !state().text;) await sleep(50);
+    const w = spawn(path.join(dir, 'over.exe'), [log2]);
+    try {
+      const watch = setInterval(() => { const s = stateOf(log2, 1); if (s && s.front) came = true; }, 60);
+      const r = await p; await sleep(500); clearInterval(watch);
+      const over = stateOf(log2, 5000); assert.ok(over, 'the second window opened');
+      account(r, state(), over, came || over.front);
+    } finally { w.kill(); await sleep(300); }
+  }));
   await t.test('Stop ends a long text within about a second', () => withWindow('other', null, async (pc, state) => {
     let n = 0; const p = pc.run('type_text', { text: 'z'.repeat(2000) }, e);
     while (!(n = state().text.length)) await sleep(50);

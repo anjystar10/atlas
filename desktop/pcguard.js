@@ -94,8 +94,9 @@ public static class AtlasInput {
     int start = Environment.TickCount, from = next;
     for (; next < presses.Length; next++) {
       if (next - from >= 20 || unchecked(Environment.TickCount - start) > 500) return End("more", next);
-      string who = Front(); if (who != "ok") return End(who, next);
-      uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+      IntPtr front = GetForegroundWindow();   // looked up once: the window that's checked is the one that's compared
+      string who = Owner(front); if (who != "ok") return End(who, next);
+      uint pid; GetWindowThreadProcessId(front, out pid);
       if (first == 0) first = pid; else if (pid != first) return End("moved", next);
       System.Windows.Forms.SendKeys.SendWait(presses[next]);
     }

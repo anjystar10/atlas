@@ -106,7 +106,7 @@ test('the check is made again before every single key press, with Atlas\'s own p
   assert.doesNotMatch(src, /WindowsHook|GetAsyncKeyState|GetKeyboardState|GetLastInputInfo/, 'it never listens to the keyboard');
   let checked = false;
   for (const line of body.split('\n')) {
-    if (/who = (Pointer|Front)\(\); if \(who != "ok"\) return/.test(line)) checked = true;
+    if (/who = (Pointer\(\)|Front\(\)|Owner\(front\)); if \(who != "ok"\) return/.test(line)) checked = true;
     if (/mouse_event\(|SendWait\(/.test(line)) { assert.ok(checked, line); checked = false; }
   }
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'pc.js'), 'utf8'), /mouse_event|SendWait|keybd_event|SendInput/, 'pc.js sends input only through pcguard.js');

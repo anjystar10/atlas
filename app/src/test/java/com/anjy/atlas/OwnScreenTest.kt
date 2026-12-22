@@ -67,10 +67,12 @@ class OwnScreenTest {
     @Test fun whileATouchIsOnItsWayAtlasTakesNoneAndThenItDoesAgain() {
         var now = 1_000_000L; OwnScreen.clock = { now }
         assertFalse(OwnScreen.shut()); assertFalse(OwnScreen.buttonsShut())
-        OwnScreen.hold { now += 5_000; assertTrue(OwnScreen.shut()); OwnScreen.hold { }; assertTrue("the outer one still holds", OwnScreen.shut()); assertTrue(OwnScreen.buttonsShut()) }
+        OwnScreen.hold { now += OwnScreen.MAX_HOLD_MS - 1; assertTrue("right up to the limit", OwnScreen.shut()); OwnScreen.hold { }; assertTrue("the outer one still holds", OwnScreen.shut()); assertTrue(OwnScreen.buttonsShut()) }
         assertTrue("draining", OwnScreen.shut())
         now += OwnScreen.DRAIN_MS; assertFalse(OwnScreen.shut()); assertTrue(OwnScreen.buttonsShut())
         now += OwnScreen.BUTTON_DRAIN_MS; assertFalse(OwnScreen.buttonsShut())
+        // an end written by a clock ahead of this one (as another test here leaves behind) doesn't read as "still shut"
+        OwnScreen.hold { }; now -= 500_000; assertFalse(OwnScreen.shut()); assertFalse(OwnScreen.buttonsShut()); now += 500_000 + OwnScreen.BUTTON_DRAIN_MS
         try { OwnScreen.hold { throw IllegalStateException() } } catch (_: IllegalStateException) {}
         now += OwnScreen.BUTTON_DRAIN_MS; assertFalse("opens again after an error", OwnScreen.buttonsShut())
     }
