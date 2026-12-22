@@ -51,7 +51,19 @@ Owner: Google Antigravity (`rewrite-p5`).
 - `ATLAS_SHERPA_ONNX_NO_LINK=1 cargo clippy -p atlas-engines --features sherpa-onnx --offline --locked -- -D warnings`: **0 errors, 0 warnings**.
 - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --offline --locked`: **clean (0 warnings)**.
 - `cargo test -p atlas-core -p atlas-engines -p atlas-voice -p atlas-ffi --offline --locked`: **28 passed; 0 failed** (note: `atlas-rules::triggers::any_glob_is_just_a_match_or_not` ran in 5.44 s vs 5.0 s local Windows debug limit; untouched).
-- Android `libatlas_ffi.so` size delta: reported by CI `Rust core` Android cross-compile job on this push.
+- Android `arm64-v8a` cross-link (`readelf -d` verified `DT_NEEDED: libsherpa-onnx-c-api.so`):
+  - `libatlas_ffi.so` (default): `4,392,824` B
+  - `libatlas_ffi.so` (`--features sherpa-onnx`): `4,394,952` B (**delta: `+2,128` B**)
+  - Prebuilt `libonnxruntime.so` (`15,988,232` B) + `libsherpa-onnx-c-api.so` (`4,300,528` B) = `20,288,760` B (`libc++` statically linked; `cpp_runtime: None`)
+- Live `sherpa-onnx` `v1.12.23` CI metrics (`linux-x64`, `Voice engines` `50939745123`):
+  - Silero VAD: `2 segments, 135680 samples`
+  - Whisper-tiny STT: `"Good evening. I've cleared your inbox and moved the meeting to Thursday. Shall I start the trading bot, or would you prefer to look at the plan first?"` (exact match to `desktop/voice-server/atlas-voice.txt`)
+  - Piper VITS TTS: `13312 samples @ 16000 Hz, rms=0.1099`
+  - KWS (`▁HE Y ▁AT LA S @hey_atlas`, `score=1.5, threshold=0.25, blanks=1`): positive hit `KeywordHit { keyword: "hey_atlas", tokens: [" HE", "Y", " AT", "LA", "S"], timestamps: [0.64, 0.76, 0.88, 1.12, 1.16] }`; negative hit `None`
+- Green CI runs on `7b64642`:
+  - `Rust core` `50939745144` (5/5 jobs green: `fmt + clippy`, `tests (ubuntu-latest)`, `tests (windows-latest)`, `fixtures + differential`, `Android cross-compile (arm64-v8a, x86_64)`)
+  - `Compile check` `50939745093` (`check` green)
+  - `Voice engines` `50939745123` (2/2 jobs green: `sherpa-linux-x64`, `sherpa-android-arm64`)
 
 ## Decisions (dated)
 
@@ -84,10 +96,9 @@ Owner: Google Antigravity (`rewrite-p5`).
 
 ## Status
 
-**In review fixes (`P5-R1..P5-R6`)** — updating FFI layouts, SHA-256 pinning, UTF-16/boundary/URL fixes, and adding `voice-engines.yml` CI before `DONE`.
+**DONE (ready for re-review)** — fixed `P5-R1..P5-R6` and passed all 3 CI workflows on `7b64642` (`Rust core` `50939745144`, `Compile check` `50939745093`, `Voice engines` `50939745123`).
 
 ### Remaining / follow-ups (outside R6)
 
-1. Reviewer pass on `origin/rewrite-p5` (`atlas-engines`, `atlas-voice`, `atlas-ffi/src/p5.rs`, `RustVoice.kt`, `RustVoiceTest.kt`).
-2. `atlas_core::http::client()` redirect policy (see **Requests to p2** above).
-3. Future (after `hotword_eval` runs with user recordings): switch `useSherpaWakeWord` on only if `sherpa-onnx` wins on recall and false accepts; remove Vosk only in Phase 8.
+1. Re-review pass on `origin/rewrite-p5` (`atlas-engines`, `atlas-voice`, `atlas-ffi/src/p5.rs`, `RustVoice.kt`, `RustVoiceTest.kt`, `.github/workflows/voice-engines.yml`).
+2. Future (after `hotword_eval` runs with user recordings): switch `useSherpaWakeWord` on only if `sherpa-onnx` wins on recall and false accepts; remove Vosk only in Phase 8.
