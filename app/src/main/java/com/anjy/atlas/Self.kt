@@ -79,22 +79,15 @@ object Self {
                 "your_name" -> { if (v.isBlank()) throw AtlasError("Give the name."); Store.edit(ctx) { it.settings.name = v.take(40) }; "I'll call you ${v.take(40)}." }
                 "dont_switch" -> { val b = needFlag(); KeyRouter.setDontSwitch(ctx, b); if (b) "I'll stay on the service you chose and won't switch to another one (your other keys for it can still take over)." else "I'll switch to another service again when one keeps failing or runs out." }
                 "brain_kotlin" -> {
-                    val lv = v.lowercase()
-                    when {
-                        lv == "all" || lv == "on" || lv == "true" -> { RustBrain.setForceKotlin(true, ctx); "Brain engine switched to Kotlin for all services." }
-                        lv == "off" || lv == "none" || lv == "rust" || lv == "false" -> { RustBrain.clearOverrides(ctx); "Brain engine switched back to Rust." }
-                        lv.contains(":") -> {
-                            val id = lv.substringBefore(":").trim()
-                            val on = flag(lv.substringAfter(":")) ?: throw AtlasError("Use '<service>:on' or '<service>:off'.")
-                            if (id.isEmpty()) throw AtlasError("Name a service id.")
-                            RustBrain.setUseKotlin(id, on, ctx)
-                            "Brain engine for $id switched to ${if (on) "Kotlin" else "Rust"}."
-                        }
-                        else -> {
-                            RustBrain.setUseKotlin(lv, true, ctx)
-                            "Brain engine for $lv switched to Kotlin."
-                        }
-                    }
+                    Providers.load(ctx)
+                    val knownIds = Providers.all.mapTo(LinkedHashSet()) { it.id }
+                    changeBrainKotlin(
+                        rawValue = v,
+                        knownIds = knownIds,
+                        onForceAll = { RustBrain.setForceKotlin(true, ctx) },
+                        onClearAll = { RustBrain.clearOverrides(ctx) },
+                        onSetProvider = { id, on -> RustBrain.setUseKotlin(id, on, ctx) },
+                    )
                 }
                 "speaking_speed" -> "I'll speak at ${Voice.setSpeed(ctx, v)} speed."
                 "hearing" -> { Hear.setMode(ctx, v); "Hearing: ${Hear.describe(ctx)}." }
@@ -106,6 +99,52 @@ object Self {
                 else -> "Error: I can't change \"$name\". Settings I can change: ${names.joinToString(", ")}."
             }
         } catch (e: AtlasError) { "Error: ${e.message}" }
+    }
+
+    internal fun changeBrainKotlin(
+        rawValue: String,
+        knownIds: Set<String>,
+        onForceAll: () -> Unit,
+        onClearAll: () -> Unit,
+        onSetProvider: (String, Boolean) -> Unit,
+    ): String {
+        val lv = rawValue.trim().lowercase()
+        fun checkKnown(id: String): String {
+            if (id !in knownIds) {
+                throw AtlasError("Unknown AI service \"$id\". Known services: ${knownIds.joinToString(", ")}.")
+            }
+            return id
+        }
+        return when {
+            lv == "all" || lv == "on" || lv == "true" -> { onForceAll(); "Brain engine switched to Kotlin for all services." }
+            lv == "off" || lv == "none" || lv == "rust" || lv == "false" -> { onClearAll(); "Brain engine switched back to Rust." }
+            lv.contains(":") -> {
+                val id = lv.substringBefore(":").trim()
+                val on = flag(lv.substringAfter(":")) ?: throw AtlasError("Use '<service>:on' or '<service>:off'.")
+                if (id.isEmpty()) throw AtlasError("Name a service id.")
+                checkKnown(id)
+                onSetProvider(id, on)
+                "Brain engine for $id switched to ${if (on) "Kotlin" else "Rust"}."
+            }
+            else -> {
+                if (lv.isEmpty()) throw AtlasError("Name a service id, 'all', or 'off'.")
+                checkKnown(lv)
+                onSetProvider(lv, true)
+                "Brain engine for $lv switched to Kotlin."
+            }
+        }
+    }
+
+    internal fun changeBrainKotlinForTest(
+        rawValue: String,
+        knownIds: Set<String>,
+        onForceAll: () -> Unit,
+        onClearAll: () -> Unit,
+        onSetProvider: (String, Boolean) -> Unit,
+    ): String = try {
+        changeBrainKotlin(rawValue, knownIds, onForceAll, onClearAll, onSetProvider)
+    } catch (e: AtlasError) {
+        "Error: ${e.message}"
     }
 
     private class AtlasError(msg: String) : Exception(msg)

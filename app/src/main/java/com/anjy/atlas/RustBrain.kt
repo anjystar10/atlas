@@ -1,6 +1,7 @@
 package com.anjy.atlas
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.anjy.atlas.rust.BrainCallRequest
 import com.anjy.atlas.rust.BrainException
 import com.anjy.atlas.rust.BrainTurn
@@ -41,7 +42,11 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object RustBrain {
     const val PREF_ALL = "brain_kotlin_all"
-    fun prefProvider(providerId: String): String = "brain_kotlin_$providerId"
+    private const val PREF_PREFIX = "brain_kotlin_"
+    fun prefProvider(providerId: String): String = "$PREF_PREFIX$providerId"
+
+    private fun plainPrefs(ctx: Context): SharedPreferences =
+        ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE)
 
     private val kotlinProviders = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var syncedFromStore = false
@@ -64,55 +69,89 @@ object RustBrain {
     /** Explicit per-provider Kotlin switch uses (separate from error fallbacks so Health distinguishes them). */
     val switchedByProvider = ConcurrentHashMap<String, AtomicInteger>()
 
+    /**
+     * Loads persisted `brain_kotlin_all` and every `brain_kotlin_<id>` flag from [prefs] once (or when [force] is
+     * true). Scanning all preference keys guarantees custom user services (`c_...`) keep their flag even if this
+     * runs before `Providers.load(ctx)` (`P3-R18`).
+     */
+    @Synchronized internal fun syncFromPrefs(prefs: SharedPreferences, force: Boolean = false) {
+        if (syncedFromStore && !force) return
+        forceKotlin = prefs.getBoolean(PREF_ALL, false)
+        kotlinProviders.clear()
+        for ((key, value) in prefs.all) {
+            if (key.startsWith(PREF_PREFIX) && key != PREF_ALL && value == true) {
+                val id = key.removePrefix(PREF_PREFIX)
+                if (id.isNotEmpty()) kotlinProviders.add(id)
+            }
+        }
+        syncedFromStore = true
+    }
+
     /** Loads persisted `brain_kotlin_all` and `brain_kotlin_<id>` flags from [Store] once (or when [force] is true). */
     @Synchronized fun syncFromStore(ctx: Context, force: Boolean = false) {
         if (syncedFromStore && !force) return
         try {
-            forceKotlin = Store.getFlag(ctx, PREF_ALL, false)
-            kotlinProviders.clear()
-            for (p in Providers.all) {
-                if (Store.getFlag(ctx, prefProvider(p.id), false)) {
-                    kotlinProviders.add(p.id)
-                }
-            }
-            syncedFromStore = true
+            try { Providers.load(ctx) } catch (_: Throwable) {}
+            syncFromPrefs(plainPrefs(ctx), force)
         } catch (_: Throwable) {
             // Tests without Android SharedPreferences ignore Store loading.
         }
     }
 
+    internal fun setUseKotlin(providerId: String, useKotlin: Boolean, prefs: SharedPreferences) {
+        if (useKotlin) kotlinProviders.add(providerId) else kotlinProviders.remove(providerId)
+        prefs.edit().putBoolean(prefProvider(providerId), useKotlin).apply()
+        syncedFromStore = true
+    }
+
     /** Switches [providerId] back to Kotlin (`true`) or Rust (`false`), persisting to [Store] when [ctx] is given. */
     fun setUseKotlin(providerId: String, useKotlin: Boolean, ctx: Context? = null) {
-        if (useKotlin) kotlinProviders.add(providerId) else kotlinProviders.remove(providerId)
         if (ctx != null) {
-            Store.setFlag(ctx, prefProvider(providerId), useKotlin)
-            syncedFromStore = true
+            setUseKotlin(providerId, useKotlin, plainPrefs(ctx))
+        } else {
+            if (useKotlin) kotlinProviders.add(providerId) else kotlinProviders.remove(providerId)
         }
+    }
+
+    internal fun setForceKotlin(useKotlin: Boolean, prefs: SharedPreferences) {
+        forceKotlin = useKotlin
+        prefs.edit().putBoolean(PREF_ALL, useKotlin).apply()
+        syncedFromStore = true
     }
 
     /** Switches all providers back to Kotlin (`true`) or Rust (`false`), persisting to [Store] when [ctx] is given. */
     fun setForceKotlin(useKotlin: Boolean, ctx: Context? = null) {
-        forceKotlin = useKotlin
         if (ctx != null) {
-            Store.setFlag(ctx, PREF_ALL, useKotlin)
-            syncedFromStore = true
+            setForceKotlin(useKotlin, plainPrefs(ctx))
+        } else {
+            forceKotlin = useKotlin
         }
     }
 
     /** List of provider IDs currently forced to Kotlin. */
     fun kotlinProviderIds(): List<String> = kotlinProviders.toList().sorted()
 
-    /** Clears all per-provider Kotlin overrides (for tests). */
-    fun clearOverrides(ctx: Context? = null) {
+    internal fun clearOverrides(prefs: SharedPreferences) {
         forceKotlin = false
         kotlinProviders.clear()
-        syncedFromStore = false
-        if (ctx != null) {
-            Store.setFlag(ctx, PREF_ALL, false)
-            for (p in Providers.all) {
-                Store.setFlag(ctx, prefProvider(p.id), false)
+        val editor = prefs.edit().putBoolean(PREF_ALL, false)
+        for (key in prefs.all.keys) {
+            if (key.startsWith(PREF_PREFIX) && key != PREF_ALL) {
+                editor.remove(key)
             }
-            syncedFromStore = true
+        }
+        editor.apply()
+        syncedFromStore = true
+    }
+
+    /** Clears all per-provider Kotlin overrides (for tests and `brain_kotlin=off`). */
+    fun clearOverrides(ctx: Context? = null) {
+        if (ctx != null) {
+            clearOverrides(plainPrefs(ctx))
+        } else {
+            forceKotlin = false
+            kotlinProviders.clear()
+            syncedFromStore = false
         }
     }
 
@@ -292,7 +331,7 @@ object RustBrain {
 
     // ---------------------------------------------------------------- Live HTTP turn
 
-    fun callTurn(
+    internal fun callTurnWith(
         style: String,
         providerId: String,
         serviceName: String,
@@ -305,6 +344,7 @@ object RustBrain {
         idleTimeoutMs: Long = 120_000L,
         nowMs: Long = System.currentTimeMillis(),
         zone: String? = null,
+        callRust: (BrainCallRequest) -> BrainTurn,
         kotlin: () -> Gemini.Turn,
     ): Gemini.Turn {
         if (!useRust(providerId)) {
@@ -332,7 +372,7 @@ object RustBrain {
         }
         recordRustEntry(providerId)
         val rawTurn = try {
-            brainCallTurn(req)
+            callRust(req)
         } catch (e: BrainException.CallFailed) {
             // Real provider/network failure: propagate directly, never double-send via Kotlin HTTP.
             throw toFailure(e)
@@ -357,4 +397,35 @@ object RustBrain {
             throw Gemini.Failure("$serviceName sent back something unreadable.", offline = false, code = 0, retryAfterMs = 0)
         }
     }
+
+    fun callTurn(
+        style: String,
+        providerId: String,
+        serviceName: String,
+        apiKey: String,
+        model: String,
+        baseUrl: String,
+        system: String,
+        messages: List<JSONObject>,
+        tools: JSONArray,
+        idleTimeoutMs: Long = 120_000L,
+        nowMs: Long = System.currentTimeMillis(),
+        zone: String? = null,
+        kotlin: () -> Gemini.Turn,
+    ): Gemini.Turn = callTurnWith(
+        style = style,
+        providerId = providerId,
+        serviceName = serviceName,
+        apiKey = apiKey,
+        model = model,
+        baseUrl = baseUrl,
+        system = system,
+        messages = messages,
+        tools = tools,
+        idleTimeoutMs = idleTimeoutMs,
+        nowMs = nowMs,
+        zone = zone,
+        callRust = ::brainCallTurn,
+        kotlin = kotlin,
+    )
 }

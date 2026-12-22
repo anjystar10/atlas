@@ -160,15 +160,17 @@ impl ToolRegistry {
 }
 
 /// Classifies a tool name as [`ToolAccess::Read`] or [`ToolAccess::Write`].
-/// Delegates to `atlas_rules::bots::capability_of` (plus the read-only `SelfAware` phone tools) and fails closed to
-/// [`ToolAccess::Write`] for unknown tools (`P3-R12`).
+/// Delegates to `atlas_rules::bots::capability_of` (plus the read-only `SelfAware` phone tools). Core bot tools
+/// (`"core"`) are treated as [`ToolAccess::Write`] because `"core"` means "always allowed for bots", not
+/// "read-only" (`Bots.kt:829` excludes `"core"` from `readOnly`), and unknown tools fail closed to
+/// [`ToolAccess::Write`] (`P3-R12`).
 pub fn classify_access(name: &str) -> ToolAccess {
     if matches!(name, "about_atlas" | "self_status" | "whats_around" | "check_updates") {
         return ToolAccess::Read;
     }
     match atlas_rules::bots::capability_of(name) {
+        ("core", _) | (_, true) => ToolAccess::Write,
         (_, false) => ToolAccess::Read,
-        (_, true) => ToolAccess::Write,
     }
 }
 
@@ -461,12 +463,28 @@ mod tests {
 
     #[test]
     fn classify_access_defaults_fail_closed_to_write() {
-        assert_eq!(classify_access("read_log"), ToolAccess::Read);
-        assert_eq!(classify_access("read_screen"), ToolAccess::Read);
-        assert_eq!(classify_access("web_search"), ToolAccess::Read);
-        assert_eq!(classify_access("tap"), ToolAccess::Write);
-        assert_eq!(classify_access("deploy_bot"), ToolAccess::Write);
-        assert_eq!(classify_access("unknown_future_tool"), ToolAccess::Write);
+        for read_tool in [
+            "about_atlas",
+            "self_status",
+            "whats_around",
+            "check_updates",
+            "read_log",
+            "read_screen",
+            "web_search",
+            "calendar_events",
+            "find_contact",
+            "get_location",
+            "email_read",
+            "trade_quote",
+        ] {
+            assert_eq!(classify_access(read_tool), ToolAccess::Read, "{read_tool} should be Read");
+        }
+        for core_tool in atlas_rules::bots::CORE {
+            assert_eq!(classify_access(core_tool), ToolAccess::Write, "core tool {core_tool} should be Write");
+        }
+        for write_tool in ["tap", "deploy_bot", "mcp__demo__ping", "unknown_future_tool"] {
+            assert_eq!(classify_access(write_tool), ToolAccess::Write, "{write_tool} should be Write");
+        }
     }
 
     #[test]

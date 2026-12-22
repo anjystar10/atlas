@@ -61,7 +61,24 @@ pub fn validate_url(url: &str, service: &str) -> Result<reqwest::Url, CallFailur
     Ok(parsed)
 }
 
-fn map_transport_failure(f: &atlas_core::Failure, service: &str, body_phase: bool) -> CallFailure {
+async fn is_dns_failure(parsed: &reqwest::Url) -> bool {
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let bare = host.trim_matches(['[', ']']);
+    if bare.parse::<std::net::IpAddr>().is_ok() {
+        return false;
+    }
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    let host_owned = bare.to_owned();
+    let lookup = tokio::task::spawn_blocking(move || {
+        use std::net::ToSocketAddrs;
+        (host_owned.as_str(), port).to_socket_addrs().is_ok_and(|mut it| it.next().is_some())
+    });
+    !matches!(tokio::time::timeout(Duration::from_secs(2), lookup).await, Ok(Ok(true)))
+}
+
+fn map_transport_failure(f: &atlas_core::Failure, service: &str, body_phase: bool, dns_failed: bool) -> CallFailure {
     match &f.kind {
         Kind::TimedOut => CallFailure::new(format!("{service} took too long to answer."), 0, true, 0),
         Kind::TooBig => CallFailure::new(format!("{service} sent back too large a reply."), 0, false, 0),
@@ -80,9 +97,11 @@ fn map_transport_failure(f: &atlas_core::Failure, service: &str, body_phase: boo
             )
         }
         Kind::Bug => CallFailure::new(format!("Couldn't reach {service}."), 0, false, 0),
-        Kind::Offline if !body_phase => CallFailure::new("No internet connection.", 0, true, 0),
+        Kind::Offline if !body_phase && dns_failed => CallFailure::new("No internet connection.", 0, true, 0),
+        Kind::Offline if !body_phase => CallFailure::new(format!("Couldn't reach {service}."), 0, true, 0),
         _ if body_phase => CallFailure::new(format!("Couldn't reach {service}: connection dropped."), 0, true, 0),
-        _ => CallFailure::new("No internet connection.", 0, true, 0),
+        _ if dns_failed => CallFailure::new("No internet connection.", 0, true, 0),
+        _ => CallFailure::new(format!("Couldn't reach {service}."), 0, true, 0),
     }
 }
 
@@ -145,7 +164,7 @@ pub async fn read_body_bounded(
 ) -> Result<String, CallFailure> {
     atlas_core::http::read_text_idle(resp, idle, max_bytes, service)
         .await
-        .map_err(|f| map_transport_failure(&f, service, true))
+        .map_err(|f| map_transport_failure(&f, service, true, false))
 }
 
 /// Sends a JSON POST request through the shared pooled HTTP client and parses a JSON response.
@@ -164,14 +183,19 @@ pub async fn post_json(
 ) -> Result<Value, CallFailure> {
     let parsed = validate_url(url, service)?;
     let mut req = atlas_core::http::post(parsed.as_str())
-        .map_err(|f| map_transport_failure(&f, service, false))?
+        .map_err(|f| map_transport_failure(&f, service, false, false))?
         .header("Content-Type", "application/json; charset=utf-8")
         .body(body.to_string());
     for &(k, v) in headers {
         req = req.header(k, v);
     }
-    let resp =
-        atlas_core::http::send_idle(req, idle, service).await.map_err(|f| map_transport_failure(&f, service, false))?;
+    let resp = match atlas_core::http::send_idle(req, idle, service).await {
+        Ok(r) => r,
+        Err(f) => {
+            let dns = matches!(f.kind, Kind::Offline) && is_dns_failure(&parsed).await;
+            return Err(map_transport_failure(&f, service, false, dns));
+        }
+    };
 
     let status = resp.status().as_u16();
     if !(200..=299).contains(&status) {
@@ -199,15 +223,20 @@ pub async fn post_sse(
 ) -> Result<(), CallFailure> {
     let parsed = validate_url(url, service)?;
     let mut req = atlas_core::http::post(parsed.as_str())
-        .map_err(|f| map_transport_failure(&f, service, false))?
+        .map_err(|f| map_transport_failure(&f, service, false, false))?
         .header("Content-Type", "application/json; charset=utf-8")
         .header("Accept", "text/event-stream")
         .body(body.to_string());
     for &(k, v) in headers {
         req = req.header(k, v);
     }
-    let mut resp =
-        atlas_core::http::send_idle(req, idle, service).await.map_err(|f| map_transport_failure(&f, service, false))?;
+    let mut resp = match atlas_core::http::send_idle(req, idle, service).await {
+        Ok(r) => r,
+        Err(f) => {
+            let dns = matches!(f.kind, Kind::Offline) && is_dns_failure(&parsed).await;
+            return Err(map_transport_failure(&f, service, false, dns));
+        }
+    };
 
     let status = resp.status().as_u16();
     if !(200..=299).contains(&status) {
@@ -217,7 +246,7 @@ pub async fn post_sse(
     let mut parser = SseParser::new();
     while let Some(bytes) = atlas_core::http::next_chunk_idle(&mut resp, idle, service)
         .await
-        .map_err(|f| map_transport_failure(&f, service, true))?
+        .map_err(|f| map_transport_failure(&f, service, true, false))?
     {
         let events = parser
             .push(&bytes)
@@ -383,5 +412,46 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(got, vec![r#"{"delta":"Hi"}"#, "[DONE]"]);
+    }
+
+    #[tokio::test]
+    async fn refused_connection_reports_couldnt_reach_not_no_internet() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let err = post_json(
+            &format!("http://{addr}/test"),
+            &[],
+            &serde_json::json!({}),
+            "StandIn",
+            false,
+            Duration::from_secs(10),
+            0,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.offline);
+        assert_eq!(err.code, 0);
+        assert_eq!(err.message, "Couldn't reach StandIn.");
+    }
+
+    #[tokio::test]
+    async fn dns_failure_reports_no_internet_connection() {
+        let err = post_json(
+            "https://nonexistent.invalid/v1/chat/completions",
+            &[],
+            &serde_json::json!({}),
+            "OpenAI",
+            false,
+            Duration::from_secs(5),
+            0,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.offline);
+        assert_eq!(err.code, 0);
+        assert_eq!(err.message, "No internet connection.");
     }
 }

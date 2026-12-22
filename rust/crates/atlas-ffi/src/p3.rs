@@ -343,6 +343,14 @@ pub fn brain_classify_tool_access(name: &str) -> String {
     .to_owned()
 }
 
+fn map_core_result(res: Result<Result<Turn, CallFailure>, atlas_core::Failure>) -> Result<BrainTurn, BrainError> {
+    match res {
+        Ok(Ok(turn)) => Ok(map_turn(turn)),
+        Ok(Err(f)) => Err(map_call_failure(f)),
+        Err(core_fail) => Err(BrainError::Panicked { msg: core_fail.words() }),
+    }
+}
+
 /// Executes one provider HTTP turn through `atlas-core`'s pooled client and runtime.
 #[uniffi::export]
 pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {
@@ -385,11 +393,7 @@ pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {
         Ok(call_turn(&turn_req).await)
     });
 
-    match res {
-        Ok(Ok(turn)) => Ok(map_turn(turn)),
-        Ok(Err(f)) => Err(map_call_failure(f)),
-        Err(core_fail) => Err(BrainError::Panicked { msg: core_fail.words() }),
-    }
+    map_core_result(res)
 }
 
 #[cfg(test)]
@@ -416,5 +420,15 @@ mod tests {
         let dbg = format!("{req:?}");
         assert!(!dbg.contains(canary), "api_key leaked in BrainCallRequest Debug: {dbg}");
         assert!(dbg.contains("[redacted]"));
+    }
+
+    #[test]
+    fn runtime_panic_maps_to_brain_error_panicked() {
+        let res = atlas_core::rt::block_on::<_, Result<Turn, CallFailure>>(async {
+            panic!("simulated panic with sk-proj-PANIC-CANARY");
+        });
+        let err = map_core_result(res).unwrap_err();
+        assert!(matches!(err, BrainError::Panicked { .. }), "expected Panicked, got {err:?}");
+        assert!(!format!("{err:?}").contains("sk-proj-PANIC-CANARY"));
     }
 }

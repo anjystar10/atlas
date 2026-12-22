@@ -525,3 +525,31 @@ fn fallback_tracker_switches_per_provider_and_counts() {
     tracker.set_kotlin_override("openai", false);
     assert!(!tracker.use_kotlin("openai"));
 }
+
+#[tokio::test]
+async fn refused_connection_is_couldnt_reach_not_no_internet_p3r17() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let list = built_in();
+    for id in ["gemini", "openai", "anthropic"] {
+        let p = list.iter().find(|p| p.id == id).unwrap();
+        let base_url =
+            if id == "gemini" { format!("http://{addr}/v1beta/models/") } else { format!("http://{addr}/v1") };
+        let mut session = Session::open(SessionConfig {
+            provider: p,
+            api_key: Secret::new("test-key".into()),
+            model: p.default_model.clone(),
+            base_url,
+            history: &[],
+            user: "hi",
+            media: &[],
+            tools_gemini: json!([]),
+        })
+        .unwrap();
+        let err = session.call("sys", Duration::from_secs(10), 0, None).await.unwrap_err();
+        assert!(err.offline, "{id}: must be offline");
+        assert_eq!(err.code, 0, "{id}: code must be 0");
+        assert_eq!(err.message, format!("Couldn't reach {}.", p.name), "{id}: wrong message");
+    }
+}

@@ -1,6 +1,9 @@
 package com.anjy.atlas
 
+import android.content.SharedPreferences
 import com.anjy.atlas.core.Engine
+import com.anjy.atlas.rust.BrainException
+import com.anjy.atlas.rust.BrainTurn
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -255,6 +258,15 @@ class RustBrainTest {
         assertEquals("read", RustBrain.classifyToolAccess("about_atlas"))
         assertEquals("write", RustBrain.classifyToolAccess("calendar_add"))
         assertEquals("write", RustBrain.classifyToolAccess("tap"))
+        assertEquals("write", RustBrain.classifyToolAccess("spawn_agent"))
+        assertEquals("write", RustBrain.classifyToolAccess("delegate"))
+        assertEquals("write", RustBrain.classifyToolAccess("bot_remember"))
+        assertEquals("write", RustBrain.classifyToolAccess("bot_forget"))
+        assertEquals("write", RustBrain.classifyToolAccess("trade_stop_all"))
+        assertEquals("write", RustBrain.classifyToolAccess("finish"))
+        assertEquals("write", RustBrain.classifyToolAccess("wait_for_helpers"))
+        assertEquals("write", RustBrain.classifyToolAccess("verdict"))
+        assertEquals("write", RustBrain.classifyToolAccess("mcp__demo__ping"))
         assertEquals("write", RustBrain.classifyToolAccess("unknown_tool"))
     }
 
@@ -424,5 +436,272 @@ class RustBrainTest {
                 assertTrue("$label daily wait must be > 60 s", rustRes.second[0].third)
             }
         }
+    }
+
+    private class FakeSharedPreferences : SharedPreferences {
+        private val data = LinkedHashMap<String, Any?>()
+
+        override fun getAll(): MutableMap<String, *> = LinkedHashMap(data)
+        override fun getString(key: String?, defValue: String?): String? = data[key] as? String ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            (data[key] as? Set<String>)?.toMutableSet() ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int = data[key] as? Int ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = data[key] as? Long ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = data[key] as? Float ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = data[key] as? Boolean ?: defValue
+        override fun contains(key: String?): Boolean = data.containsKey(key)
+        override fun edit(): SharedPreferences.Editor = EditorImpl()
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+
+        private inner class EditorImpl : SharedPreferences.Editor {
+            private val pending = LinkedHashMap<String, Any?>()
+            private var clearAll = false
+
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply {
+                if (key != null) pending[key] = values?.toSet()
+            }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = REMOVED }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+            override fun apply() {
+                if (clearAll) data.clear()
+                for ((k, v) in pending) {
+                    if (v === REMOVED) data.remove(k) else data[k] = v
+                }
+            }
+        }
+
+        private companion object {
+            val REMOVED = Any()
+        }
+    }
+
+    @Test
+    fun refusedConnectionReportsCouldntReachNotNoInternet_p3r17() {
+        val srv = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val closedPort = srv.localPort
+        srv.close()
+
+        val providers = listOf(
+            "gemini" to Providers.builtIn.first { it.id == "gemini" },
+            "openai" to Providers.builtIn.first { it.id == "openai" },
+            "anthropic" to Providers.builtIn.first { it.id == "anthropic" },
+        )
+        for ((styleKey, p) in providers) {
+            val base = if (styleKey == "gemini") {
+                "http://127.0.0.1:$closedPort/v1beta/models/"
+            } else {
+                "http://127.0.0.1:$closedPort/v1"
+            }
+            fun runOnce(useKotlin: Boolean): Gemini.Failure {
+                RustBrain.setUseKotlin(p.id, useKotlin)
+                val s: Providers.Session = when (styleKey) {
+                    "gemini" -> Providers.GeminiSession("fake-key", p.defaultModel, base, emptyList(), "hi")
+                    "anthropic" -> Providers.AnthropicSession("fake-key", p.defaultModel, base, emptyList(), "hi")
+                    else -> Providers.OpenAiSession("fake-key", p.defaultModel, base, p, emptyList(), "hi")
+                }
+                return try {
+                    s.call("sys")
+                    throw AssertionError("$styleKey (kotlin=$useKotlin) unexpectedly succeeded")
+                } catch (f: Gemini.Failure) {
+                    f
+                } finally {
+                    RustBrain.setUseKotlin(p.id, false)
+                }
+            }
+            val rustErr = runOnce(false)
+            val ktErr = runOnce(true)
+            assertEquals("$styleKey code", 0, rustErr.code)
+            assertEquals("$styleKey offline", ktErr.offline, rustErr.offline)
+            assertTrue("$styleKey offline true", rustErr.offline)
+            assertEquals("$styleKey retryAfterMs", 0L, rustErr.retryAfterMs)
+            assertEquals("$styleKey rust msg", "Couldn't reach ${p.name}.", rustErr.message)
+            assertTrue("$styleKey kt msg prefix", ktErr.message.startsWith("Couldn't reach "))
+        }
+    }
+
+    @Test
+    fun notSentPanickedAndPostSendFailuresNeverDoubleSend_p3r15_p3r18() {
+        val openai = Providers.builtIn.first { it.id == "openai" }
+        val status = AtomicInteger(200)
+        val body = AtomicReference("{cut")
+        try {
+            LoopbackServer {
+                Triple(status.get(), "application/json", body.get())
+            }.use { srv ->
+                val base = "http://127.0.0.1:${srv.port}/v1"
+
+                // 1) Post-send HTTP 200 malformed body and HTTP 500: strictly 1 HTTP request, 0 fallbacks.
+                for ((code, payload) in listOf(200 to "{cut", 500 to """{"error":{"message":"boom"}}""")) {
+                    status.set(code)
+                    body.set(payload)
+                    srv.seenKeys.clear()
+                    RustBrain.resetCounters()
+                    RustCore.fallbacks.set(0)
+                    try {
+                        Providers.OpenAiSession("fake", openai.defaultModel, base, openai, emptyList(), "hi").call("sys")
+                        fail("expected failure for HTTP $code")
+                    } catch (_: Gemini.Failure) {
+                        // expected
+                    }
+                    assertEquals("HTTP $code must send exactly once", 1, srv.seenKeys.size)
+                    assertEquals("HTTP $code must not record fallback", 0, RustBrain.fallbacks.get())
+                }
+
+                // 2) Real UniFFI BrainException.NotSent (unknown style): 0 Rust sends, 1 counted fallback, Kotlin called once.
+                status.set(200)
+                body.set("""{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"from kotlin"}}]}""")
+                srv.seenKeys.clear()
+                RustBrain.resetCounters()
+                RustCore.fallbacks.set(0)
+                val notSentTurn = RustBrain.callTurn(
+                    style = "unknown_dialect",
+                    providerId = "openai",
+                    serviceName = "OpenAI",
+                    apiKey = "fake",
+                    model = openai.defaultModel,
+                    baseUrl = base,
+                    system = "sys",
+                    messages = emptyList(),
+                    tools = JSONArray(),
+                ) {
+                    Providers.OpenAiSession("fake", openai.defaultModel, base, openai, emptyList(), "hi").let { s ->
+                        RustBrain.setUseKotlin("openai", true)
+                        try { s.call("sys") } finally { RustBrain.setUseKotlin("openai", false) }
+                    }
+                }
+                assertEquals("from kotlin", notSentTurn.text)
+                assertEquals("NotSent falls back to 1 Kotlin send", 1, srv.seenKeys.size)
+                assertEquals("NotSent increments fallbacks", 1, RustBrain.fallbacks.get())
+
+                // 3) Post-send toTurn decode failure: 1 send, kotlin() never runs, 1 counted fallback.
+                srv.seenKeys.clear()
+                RustBrain.resetCounters()
+                RustCore.fallbacks.set(0)
+                val kotlinCallsDecode = AtomicInteger(0)
+                try {
+                    RustBrain.callTurnWith(
+                        style = "openai",
+                        providerId = "openai",
+                        serviceName = "OpenAI",
+                        apiKey = "fake",
+                        model = openai.defaultModel,
+                        baseUrl = base,
+                        system = "sys",
+                        messages = emptyList(),
+                        tools = JSONArray(),
+                        callRust = {
+                            srv.seenKeys.add("rust-sent")
+                            BrainTurn(rawContentJson = "{bad-json", text = "ok", calls = emptyList(), finishReason = "stop")
+                        },
+                        kotlin = {
+                            kotlinCallsDecode.incrementAndGet()
+                            throw AssertionError("kotlin fallback must not run after send")
+                        },
+                    )
+                    fail("expected decode Gemini.Failure")
+                } catch (f: Gemini.Failure) {
+                    assertEquals("OpenAI sent back something unreadable.", f.message)
+                    assertEquals(0, f.code)
+                }
+                assertEquals(1, srv.seenKeys.size)
+                assertEquals(0, kotlinCallsDecode.get())
+                assertEquals(1, RustBrain.fallbacks.get())
+
+                // 4) BrainException.Panicked: kotlin() never runs, 1 counted fallback, throws Gemini.Failure.
+                RustBrain.resetCounters()
+                RustCore.fallbacks.set(0)
+                val kotlinCallsPanic = AtomicInteger(0)
+                try {
+                    RustBrain.callTurnWith(
+                        style = "openai",
+                        providerId = "openai",
+                        serviceName = "OpenAI",
+                        apiKey = "fake",
+                        model = openai.defaultModel,
+                        baseUrl = base,
+                        system = "sys",
+                        messages = emptyList(),
+                        tools = JSONArray(),
+                        callRust = { throw BrainException.Panicked("boom") },
+                        kotlin = {
+                            kotlinCallsPanic.incrementAndGet()
+                            throw AssertionError("kotlin fallback must not run on panic")
+                        },
+                    )
+                    fail("expected panic Gemini.Failure")
+                } catch (f: Gemini.Failure) {
+                    assertEquals("boom", f.message)
+                    assertFalse(f.offline)
+                    assertEquals(0, f.code)
+                }
+                assertEquals(0, kotlinCallsPanic.get())
+                assertEquals(1, RustBrain.fallbacks.get())
+            }
+        } finally {
+            // Reset intentional fallbacks so @After checks 0 unexpected fallbacks across the suite.
+            RustBrain.resetCounters()
+            RustCore.fallbacks.set(0)
+        }
+    }
+
+    @Test
+    fun storeFlagPersistenceCustomProviderAndUnknownIdValidation_p3r4_p3r18() {
+        val prefs = FakeSharedPreferences()
+        val knownIds = Providers.builtIn.mapTo(LinkedHashSet()) { it.id }.apply { add("c_mybox") }
+
+        fun applyCmd(value: String): String = Self.changeBrainKotlinForTest(
+            rawValue = value,
+            knownIds = knownIds,
+            onForceAll = { RustBrain.setForceKotlin(true, prefs) },
+            onClearAll = { RustBrain.clearOverrides(prefs) },
+            onSetProvider = { id, on -> RustBrain.setUseKotlin(id, on, prefs) },
+        )
+
+        val typo1 = applyCmd("gemni")
+        val typo2 = applyCmd("gemni:on")
+        assertTrue("typo refused: $typo1", typo1.startsWith("Error: Unknown AI service \"gemni\""))
+        assertTrue("typo:on refused: $typo2", typo2.startsWith("Error: Unknown AI service \"gemni\""))
+        assertTrue(RustBrain.kotlinProviderIds().isEmpty())
+        assertTrue(prefs.all.isEmpty())
+
+        assertEquals("Brain engine for groq switched to Kotlin.", applyCmd("groq"))
+        assertEquals("Brain engine for c_mybox switched to Kotlin.", applyCmd("c_mybox:on"))
+        assertTrue(prefs.getBoolean("brain_kotlin_groq", false))
+        assertTrue(prefs.getBoolean("brain_kotlin_c_mybox", false))
+
+        // Simulate restart in memory BEFORE custom providers are loaded: prefs still holds saved flags.
+        RustBrain.clearOverrides()
+        assertTrue(RustBrain.useRust("groq"))
+        assertTrue(RustBrain.useRust("c_mybox"))
+        RustBrain.syncFromPrefs(prefs, force = true)
+        assertFalse(RustBrain.useRust("groq"))
+        assertFalse(RustBrain.useRust("c_mybox"))
+        assertTrue(RustBrain.useRust("gemini"))
+        assertEquals(listOf("c_mybox", "groq"), RustBrain.kotlinProviderIds())
+
+        // Persist "all" and reload across restart.
+        assertEquals("Brain engine switched to Kotlin for all services.", applyCmd("all"))
+        RustBrain.clearOverrides()
+        RustBrain.syncFromPrefs(prefs, force = true)
+        assertFalse(RustBrain.useRust("gemini"))
+
+        // Persist "off" and verify custom provider key is cleared too.
+        assertEquals("Brain engine switched back to Rust.", applyCmd("off"))
+        RustBrain.clearOverrides()
+        RustBrain.syncFromPrefs(prefs, force = true)
+        assertTrue(RustBrain.useRust("groq"))
+        assertTrue(RustBrain.useRust("c_mybox"))
+        assertTrue(RustBrain.useRust("gemini"))
     }
 }
