@@ -127,17 +127,17 @@ edge where Electron blurs what scrolls behind it; sheets have a solid ground whe
    control) can flip Me's switches. R10's rule that PC control never acts on Atlas's own window covers it; my sheets that
    delete or forget already have no default action.
 
-9. **The gate** (p7's `src/gate.rs`). Done here: `LogBook` and `MeSettings` sit behind wrappers of their own
-   (`log/guarded.rs`, `me/guarded.rs`), each tested with a closed gate and failing on a method nobody decided on; swap
-   them for the shell's shared wrapper when it lands. A refusal keeps what you typed: the ask bar and the memory box clear
-   only when the words have arrived, the sheets stay open, and Me's switches show what the settings say.
-   **Asked of p7:** `Chat::new_chat` is in the "always" column, but it deletes the conversation; the chat asks the gate
-   itself before calling it, the terminal's `/new` relies on `Commands::run`. And the shell's `Switch` flips itself
-   before anyone agrees (`LookSettings`).
+9. **The gate** (p7's `src/gate.rs`). `LogBook` and `MeSettings` each have their `guarded!` block (`log/guarded.rs`,
+   `me/guarded.rs`) and are wrapped once at `attach`. A refusal keeps what you typed: the ask bar and the memory box
+   clear only when the words have arrived, the sheets stay open, and Me's switches show what the settings say.
+   **Asked of p7:** (a) `Chat::new_chat` is marked `narrows`, but it deletes the conversation, and phase-7.md lists
+   deleting under `asks`; the chat asks the gate itself before calling it. (b) The shell's `Switch` flips itself before
+   anyone agrees (`LookSettings`). (c) A way for a screen's test to build a closed gate.
 
 ## Not done / Next
 
-1. Frame times in release on an idle machine and on the laptop (the harness's module doc has the command).
+1. Frame times in release on an idle machine and on the laptop (the harness's module doc has the command; it needs R10's
+   real gate merged, because a release build without it refuses every send).
 2. Selecting text inside your own bubbles (Slint's `Text` can't be selected; a read-only `TextInput` would do).
 3. The Electron Me page's Vault, Connections (MCP), Autonomy and permission cards, and the local-model finder.
 4. Drag-and-drop of files onto the chat, the attachment tray.

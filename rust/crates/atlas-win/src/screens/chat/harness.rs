@@ -11,11 +11,12 @@
 //! 3. checks the page costs nothing when nothing moves: with less motion on (so the shell's orb holds still) and
 //!    the reply finished, no frames are drawn; hidden, none either.
 //!
-//! Run it under Xvfb with Skia's CPU renderer, in release for the frame times:
+//! Run it under Xvfb with Skia's CPU renderer. For frame times add `--release`, which needs the platform's real gate:
+//! without it a release build refuses every send (`no_hooks.rs`), and the harness fails and says so.
 //!
 //! ```text
 //! xvfb-run -a -s "-screen 0 1920x4400x24" env SLINT_BACKEND=winit-skia-software ATLAS_UI_A_OUT=/tmp/ui-a \
-//!     cargo test -p atlas-win --release --lib screens_a_on_screen -- --ignored --nocapture
+//!     cargo test -p atlas-win --lib screens_a_on_screen -- --ignored --nocapture
 //! ```
 
 use std::cell::{Cell, RefCell};

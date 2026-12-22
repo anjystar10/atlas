@@ -570,17 +570,14 @@ fn to_msg(v: &RowView, blocks: &Rc<VecModel<ChatBlock>>) -> ChatMsg {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    /// The methods of `trait_name` in `source` that nobody has decided on (does it ask the gate, or not?).
-    pub(crate) fn undecided(source: &str, trait_name: &str, decided: &[&str]) -> Vec<String> {
-        let body = source.split_once(&format!("pub trait {trait_name}")).map_or("", |(_, rest)| rest);
-        let body = body.split_once("\n}").map_or("", |(b, _)| b);
-        let names: Vec<String> = body
+    /// The methods a `guarded!` block marks `asks`, with the condition if there is one, in order.
+    pub(crate) fn asks(source: &str) -> Vec<String> {
+        source
             .lines()
-            .filter_map(|l| l.trim_start().strip_prefix("fn "))
-            .map(|l| l.split('(').next().unwrap_or("").to_owned())
-            .collect();
-        assert!(!names.is_empty(), "no methods found in {trait_name}: this check would pass on anything");
-        names.into_iter().filter(|n| !decided.contains(&n.as_str())).collect()
+            .filter_map(|l| l.trim_start().strip_prefix("asks "))
+            .filter_map(|l| l.split_once("fn "))
+            .map(|(when, rest)| format!("{} {}", rest.split('(').next().unwrap_or(""), when.trim()).trim().to_owned())
+            .collect()
     }
 
     use super::*;

@@ -85,9 +85,8 @@ impl Screen for LogScreen {
 
     fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let book: Rc<dyn LogBook> = self.book.get_or_init(|| {
-            let gate = ctx.gate.clone();
-            let book = Rc::new(StandInBook::new(ctx.services.log.clone()));
-            Rc::new(guarded::Guarded::new(book, Rc::new(move || gate.open())))
+            let book: Rc<dyn LogBook> = Rc::new(StandInBook::new(ctx.services.log.clone()));
+            ctx.gate.wrap_rc(book)
         }).clone();
         let data = ui.global::<LogData>();
 

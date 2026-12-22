@@ -123,9 +123,7 @@ impl Screen for MeScreen {
 
     fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<MeData>();
-        let gate = ctx.gate.clone();
-        let settings: Rc<dyn MeSettings> =
-            Rc::new(guarded::Guarded::new(self.settings.clone(), Rc::new(move || gate.open())));
+        let settings: Rc<dyn MeSettings> = ctx.gate.wrap_rc(self.settings.clone());
         // every change: tell the settings, then show what they now say
         let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_show_service(move |id| {
