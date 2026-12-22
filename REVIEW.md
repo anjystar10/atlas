@@ -638,8 +638,10 @@ Reviewer 2. Review range: Antigravity's `9eabd9f..c6ea6b6` on top of `57d7a9e` (
 | 2026-12-22 pass 1 (full, after `DONE`) | `c6ea6b6` | `cargo test -p atlas-voice -p atlas-engines`: 11/11 pass here; CI green per phase-5.md (not checked by me). 5 findings: 1 high, 3 medium, 1 low |
 | pass 1, completed | `c6ea6b6` | The first post called this a full pass, but the DSP, endpointer, wake coordinator, clients and STT/TTS wrappers hadn't been read. They have now: `dsp.rs` (finish) and `endpointer.rs` follow the Kotlin line by line; the engine wrappers' ownership and drop order look right apart from P5-R1. One new low, P5-R6 |
 
-**REVIEWED rewrite-p5 c6ea6b6: 6 open** (P5-R1 high; P5-R2…R4 medium; P5-R5, R6 low). Verdict: don't ship the engines
-until P5-R1 is fixed; the phone-side rule ports (Speech, Hotword checks, AudioFinish) could ship after P5-R4.
+| 2026-12-22 pass 2 (full, after `DONE`) | `3dba373` | `cargo test -p atlas-voice -p atlas-engines`: 13 pass here; 6 fixes undone one at a time, all 6 caught. CI green (Voice engines, Rust core, Compile check). `atlas-core/src/http.rs` identical to `rewrite-p2`'s |
+
+**REVIEWED rewrite-p5 3dba373: 2 open** (P5-R7 medium, P5-R8 low). Verdict: ship after P5-R7, which needs only an
+honest record, not new engine work. Nothing the user runs changes: Vosk stays the wake word and the engines are off.
 
 What's right: Vosk stays the wake engine (`useSherpaWakeWord = false`, `WakeBackendChoice::VoskLegacy`) until
 hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fallbacks; the Rust hotword checks match
@@ -671,7 +673,7 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   and diffs it), or at least a C test compiled in CI against the pinned header that `static_assert`s every
   `sizeof`/`offsetof` the Rust side uses (and a Rust test asserting the same numbers). Then fix the wrappers to fill
   the new fields with zero/null as the C API's own examples do.
-- Status: open.
+- Status: fixed in `95ae779`. I compared all 41 config/result structs with the real v1.12.23 `c-api.h` by script: every field name, order and type matches. CI also compiles a C layout check against the pinned header.
 
 ### P5-R2 (medium): the prebuilt C++ libraries aren't pinned by SHA-256
 
@@ -680,7 +682,7 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   version and SHA-256)". A replaced release asset would be linked into the APK and the desktop app unnoticed.
 - Fix: the SHA-256 of each archive in `TARGET_SPECS`; the script refuses a download without a matching hash (no
   flag); `build.rs` checks a stamp written by the script, so a hand-extracted directory can't skip it.
-- Status: open.
+- Status: fixed in `95ae779`: hashes mandatory, archive deleted on mismatch, `build.rs` checks the stamp. Leftovers in P5-R8.
 
 ### P5-R3 (medium): nothing shows the engines work: no test links sherpa-onnx, on any target
 
@@ -692,7 +694,7 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   (doesn't); VAD segments on a known clip; Whisper-tiny on a known sentence; TTS producing non-silent audio at the
   reported rate. Record the APK size delta with the feature on. (hotword_eval against Vosk stays the gate for
   switching, as phase-5.md says.)
-- Status: open.
+- Status: fixed in `95ae779`…`5e24375`: Voice engines run 50946155633 links the real library and runs VAD, Whisper, Piper and KWS on audio (from its log; Whisper transcribes `atlas-voice.wav` sensibly). What it says about "Hey Atlas" is P5-R7.
 
 ### P5-R4 (medium): lengths are counted in bytes where Kotlin counts UTF-16 units, so non-English replies are cut differently; and the cleartext guard can be bypassed
 
@@ -707,14 +709,14 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   `host_str()` of the parsed URL, the one actually sent.
 - Fix: `encode_utf16().count()` (and cut at UTF-16 positions) wherever Kotlin uses `length`/`substring`; parity
   cases with non-ASCII text in `RustVoiceTest`; the URL check on the parsed URL, with the backslash case as a test.
-- Status: open.
+- Status: fixed in `95ae779`. Bytes-for-units, the URL check and the redirect policy were each undone here and caught.
 
 ### P5-R5 (low): AudioFinish parity is "within 2 LSBs", not equal, and that isn't recorded
 
 - `RustVoiceTest.kt` accepts up to 2 LSB per sample between `applyKt` and Rust. Probably float order of operations;
   fine for audio, but it's a decision: record it under Decisions (with the max difference seen over the test clips),
   and keep the bound in the test so it can't drift wider.
-- Status: open.
+- Status: fixed: recorded as a decision, bound kept.
 
 ### P5-R6 (low): the hand-made word boundaries eat a character, and smaller differences
 
@@ -727,6 +729,31 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   message shown to the user (ARCHITECTURE §2.6: no raw JSON).
 - Fix: match without consuming (check the following character by hand with `char::is_alphanumeric`, or capture it and
   put it back); parity cases for the inputs above; give the STT clients an `explain` like the others.
+- Status: fixed in `95ae779`. Word boundary and raw JSON each undone here and caught.
+
+### P5-R7 (medium): the engine missed "Hey Atlas" in 3 of 4 CI runs; the test was changed to another phrase and nothing says so
+
+- `live_sherpa.rs` first asked the keyword spotter for "Hey Atlas", spoken by the Piper voice. From the Voice engines
+  logs: missed in 50938599969 (`e2c103a`), found in 50939745123 (`7b64642`), missed in 50942626682 (`9831530`, itself
+  marked DONE) and in 50943492467 (`0131abe`, after loosening to score 2.0, threshold 0.2).
+- `5e24375` then replaced it with "LIGHT UP" on the model's own bundled sample. It went green. That proves the binding
+  works; it proves nothing about Atlas's wake word. `phase-5.md` reports the "LIGHT UP" hit and doesn't mention the
+  four "Hey Atlas" runs, so a reader would take the wake word as shown to work.
+- The synthetic voice may be the cause (its audio varies per run), so this isn't proof the engine is bad. It is the
+  only evidence there is on the real phrase, and it's what the later Vosk decision needs.
+- Fix: put the four runs and their settings in phase-5.md (Proof, and Not done), say plainly that "Hey Atlas" isn't
+  shown to work with sherpa-onnx yet, and add a "Hey Atlas" step that reports hits out of N varied clips without
+  failing the job. `tools/hotword_eval` on real recordings stays the gate for replacing Vosk.
+- Status: open.
+
+### P5-R8 (low): loose ends in the pinning
+
+- `.github/workflows/voice-engines.yml`: the Whisper and KWS model archives are downloaded without a SHA-256 check
+  (Silero and Piper have one).
+- The hashes live in three places. The unit test compares `manifest.rs` with the fetch script; check it covers
+  `build.rs`'s copy too, or have `build.rs` read one shared list.
+- `build.rs`'s header says `ATLAS_SHERPA_ONNX_NO_LINK=1` can "run layout unit tests without downloading libraries". On
+  Linux here `cargo test --features sherpa-onnx` with it fails to link (undefined `SherpaOnnx…` symbols).
 - Status: open.
 
 ## ui-a: desktop screens A (`rewrite-ui-a`, board R7)
