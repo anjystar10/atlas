@@ -1712,7 +1712,7 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   sentence, and after Allow `stillShown` compares "" with the real detail and says it changed. It fails safe. Fix: work out the
   detail in `Bots.init`, as the PC does.
 
-### R16-R12 (low): "asked" is judged by the words appearing, so one request can hide in another
+### R16-R12 (medium, raised by main): "asked" is judged by the words appearing, so one request can hide in another
 
 - `approvalid.js` `closing`/`says`: with "Pay 50" and "Pay 500 dollars to Shop" waiting, a reply about the 500 counts both as asked. If
   the 500 is then answered on its card, a plain yes in the chat pays the 50 (tested on the function at `6605d44`). Likewise after "Email Bob?
