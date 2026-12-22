@@ -1251,6 +1251,20 @@ calls nine such tools and all nine are refused. Known gap, in the notes: picture
   the cause. The switch is off by default, so no user is affected.
 - Status: **fixed**: Compile check and Rust core are green on `a8588b2`, and that run includes `RustBotsTest`.
 
+### R9-R11 (high): an answer from the other device doesn't name its request (same as R16-R8)
+
+- The engine is right: `approve_seen` ignores a late yes to an older request. But `LinkTasks.kt:137` calls `Bots.approve` without
+  `askedAt`, and `Bots.kt:245` then fills in *the request waiting now*, so the late yes counts for the new one.
+- Tested on the real engine at `735eef8`: two commands in a row, then a late yes to the first. Named: nothing runs. Unnamed: the second
+  command runs.
+- Fix: R16-R8's, merged here, passing the message's `askedAt` through. And let `Bots.approve` with no `askedAt` be refused for a yes,
+  except from the user's own chat words, so a new caller can't forget it.
+- Status: open; clears with R16-R8's fix.
+
+**REVIEWED rewrite-p4 0aec5b2: 1 open** (R9-R11 high, shared with R16-R8). Verdict: ship after R9-R11. R9-R1 to R9-R10 stay fixed. At
+`735eef8` (same code): 84 crate tests, clippy and my hostile tests pass; one old hostile test fails because it assumes a clock
+the fixed design no longer uses. CI green at `0aec5b2`. The phone's switch is off by default and **hasn't been tried on a device**.
+
 ## R10: desktop integrations (`rewrite-p7-int`)
 
 Review range: `origin/rewrite-p7-int ^origin/rewrite-p7` (the shell itself is reviewed under p7), with
@@ -1604,3 +1618,36 @@ them close, keep or narrow something, except "Prop Firm", which is correctly lef
   none. When Windows didn't let a second app come forward, all 600 went to the first. Stop ended a long text after 398 ms.
   `29141ab` also looks the front window up once per key, so the window checked is the window compared. The two red runs before
   it (`fda1b39`, tried twice) were Maven refusing downloads (HTTP 429); no test ran in them.
+
+### R16-R8 (high): a "yes" given on the other device can approve a different request (in 0.12.2 today, both apps)
+
+- Where: `task_decide` carries only the task's id and yes or no. The device doing the job approves whatever that job waits for *when
+  the message is read*: `linkwire.js:126` `decideIn`, `LinkTasks.kt:133` `decideIn`. Not caused by this branch.
+- How it happens, with no attacker: the job asks "Email Bob". You allow it on the laptop, nothing seems to happen, so you allow
+  it on the phone too. The bot goes on and asks "Pay 500 dollars". The first yes, still on its way, approves the payment. A phone
+  in the background with its screen off fetches messages every 30 s (`Link.kt:95`), so the gap can be that long, and longer if
+  the device is offline: the relay keeps messages for about ten minutes. "Money always asks" doesn't help, because this
+  counts as the answer.
+- Reproduced at `3d6e21b` with the shipped `bots.js`, `linkcore.js` and the exact `decideIn`, over the tests' stand-in relay, with
+  a scripted AI: the payment ran, marked approved. The phone's side is by reading; the code is the same.
+- Fix, on both devices: put the request's `askedAt` in `task_approval`; the sheet, card, notification and chat answer keep the one
+  they showed and send it back in `task_decide`; `decideIn` approves only if it equals the waiting request's. A yes that names no
+  request (the other device not updated yet) isn't counted, and the request is sent again; a no may still count.
+  Local cards and notifications should pass it to `approve` too. Also close the PC's sheet once it's answered on the phone.
+  Test: the case above, plus the right yes still working.
+- Status: open.
+
+### R16-R9 (low): some pop-ups on the phone have no gate of their own
+
+- Android gives each `AlertDialog` its own window, so `OwnScreen.watch(activity)` doesn't cover it. Only "Always Allow This Kind?" is
+  watched. Not watched: "Make <bot>?" (`CrewActivity.kt:671`), and the routine, skill, bot and rule forms (`BotExtrasActivity.kt:138,150`).
+- The first check (whose window is it?) still refuses these, so this is only the moment between the check and the touch, and none
+  of them approves a waiting action. Fix: show them through one helper that calls `OwnScreen.watch(d.window)`.
+- Status: open.
+
+**REVIEWED fix-self-approve 3d6e21b: 2 open** (R16-R8 high, already in 0.12.2; R16-R9 low), plus R16-R4, King Anjy's decision.
+Verdict: ship after R16-R8. Nothing in the branch is worse than 0.12.2. Full pass over the diff against `main`: every place that sends
+clicks, keys or touches, and every place that approves. Here: `npm test` files all pass (`logic.test.mjs` run apart, with a
+borrowed Electron), and my hostile shield and Stop tests pass. CI green at `3d6e21b` (run 51005944644), real Windows input included.
+**Not tested by anyone:** a real phone, or his own laptop (the report's §5 list).
+
