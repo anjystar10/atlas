@@ -84,38 +84,25 @@ export component Orb inherits Rectangle {
     }
 }
 
-// One gyroscope ring, half of it: the front half (facing you) or the back. Coordinates are a 1000 × 1000 box with
-// the centre at 500, 500. The ring is a circle of radius `r` turned by `ax` about the x axis, then by `ay` about the
-// y axis (radians, as in hudring.js); seen from the front it's an ellipse whose long axis keeps the radius and whose
-// short axis shrinks by how much the ring's plane faces you (the z of its normal).
-component RingHalf inherits Path {
-    in property <float> r;
-    in property <float> ax;
-    in property <float> ay;
-    in property <bool> front;
-    property <float> nx: cos(ax * 1rad) * sin(ay * 1rad);
-    property <float> ny: -sin(ax * 1rad);
-    property <float> nz: cos(ax * 1rad) * cos(ay * 1rad);
-    property <angle> major: abs(nx) + abs(ny) < 0.0001 ? 0deg : atan2(ny, nx) + 90deg;
-    property <float> mx: cos(major) * r;
-    property <float> my: sin(major) * r;
-    property <float> minor: max(abs(nz) * r, 0.5);
-    // the half that passes the +90° side of the long axis is the back when the normal points away from you
-    property <bool> plus-side: front ? nz <= 0 : nz > 0;
-    property <string> a: " A " + r + " " + minor + " " + (major / 1deg) + " 0 1 ";
-    commands: plus-side
-        ? "M " + (500 + mx) + " " + (500 + my) + a + (500 - mx) + " " + (500 - my)
-        : "M " + (500 - mx) + " " + (500 - my) + a + (500 + mx) + " " + (500 + my);
+// A gyroscope ring: a circle of radius `r` turned by `ax` about the x axis, then by `ay` about the y axis (radians, as
+// in hudring.js), in a 1000 × 1000 box with the centre at 500, 500. Seen from the front it's an ellipse whose long axis
+// keeps the radius and whose short axis shrinks by how much the ring's plane faces you (the z of its normal).
+//
+// How near a point of the ring is grows evenly along the ellipse's short axis, from the far edge to the near one. So
+// one straight gradient across that axis shades the whole ring by depth, without steps: faint at the back, bright at
+// the front, white-hot on the part nearest to you. Four strokes of it, as hudring.js draws its light: a wide soft
+// bloom, a glow, the line, and the white core.
+component RingPass inherits Path {
+    in property <string> outline;
+    commands: outline;
     viewbox-width: 1000;
     viewbox-height: 1000;
     fill: transparent;
-    stroke-line-cap: round;
 }
 
-// A ring drawn in three passes of light, as hudring.js does: a wide soft bloom, a glow, and the bright thin line.
-// The back half is faint, the front half bright and whiter. `dashed` breaks the line into dashes (the outer ring).
-// Slint wants literal dash lengths: these are hudring.js's 4-on-2-off segments at the HUD's usual core size.
-component DashedHalf inherits RingHalf {
+// The outer ring is broken into dashes. Slint wants literal lengths: hudring.js's 4-on-2-off segments at the HUD's
+// usual core size.
+component DashedPass inherits RingPass {
     stroke-dash-array: [44px, 22px];
 }
 
@@ -128,35 +115,68 @@ component Ring {
     in property <float> glow;    // G in hudring.js
     in property <float> lvl;     // L
     in property <bool> dashed;
-    in property <length> scale;  // logical pixels per unit of the 1000-unit box, for the dash pattern
-    for half in [{ front: false, f: 0.15 }, { front: true, f: 0.85 }]: Rectangle {
-        property <[{ c: color, w: length }]> passes: [
-            { c: root.tint.with-alpha(clamp((0.035 + 0.075 * half.f) * root.glow + root.lvl * 0.06, 0, 1)), w: 12px },
-            { c: root.tint.with-alpha(clamp((0.06 + 0.22 * half.f) * root.glow + root.lvl * 0.1, 0, 1)), w: 4px },
-            { c: (half.front ? root.tint.mix(#EBF2FF, 0.55) : root.tint).with-alpha(clamp((0.14 + 0.8 * half.f) * (0.75 + 0.25 * root.glow) + root.lvl * 0.2, 0, 1)), w: root.w * (0.7 + 0.7 * half.f) },
-        ];
-        for p in passes: Rectangle {
-            if !root.dashed: RingHalf {
-                width: root.width;
-                height: root.height;
-                r: root.r;
-                ax: root.ax;
-                ay: root.ay;
-                front: half.front;
-                stroke: p.c;
-                stroke-width: p.w;
-            }
-            if root.dashed: DashedHalf {
-                width: root.width;
-                height: root.height;
-                r: root.r;
-                ax: root.ax;
-                ay: root.ay;
-                front: half.front;
-                stroke: p.c;
-                stroke-width: p.w;
-            }
+
+    // the ring's normal, and how much of it lies in the picture's plane
+    property <float> nx: cos(ax * 1rad) * sin(ay * 1rad);
+    property <float> ny: -sin(ax * 1rad);
+    property <float> nz: cos(ax * 1rad) * cos(ay * 1rad);
+    property <float> flat: sqrt(nx * nx + ny * ny);
+    property <angle> major: flat < 0.0001 ? 0deg : atan2(ny, nx) + 90deg;
+
+    // the ellipse, drawn from the ring's own first point, so dashes stay fixed on the ring while it turns
+    property <float> px: r * cos(ay * 1rad);
+    property <string> arc: " A " + r + " " + max(abs(nz) * r, 0.5) + " " + (major / 1deg) + " 0 " + (nz > 0 ? 1 : 0) + " ";
+    property <string> outline: "M " + (500 + px) + " 500" + arc + (500 - px) + " 500" + arc + (500 + px) + " 500";
+
+    // the gradient: towards the near edge, and `m` = the short axis as a share of the gradient's length
+    property <angle> toward: nz > 0 ? major : major + 180deg;
+    property <float> m: max(abs(nz) * r, 0.5) / (1000 * (abs(sin(toward)) + abs(cos(toward))));
+    property <float> far: 0.5 - m;
+    property <float> near: 0.5 + m;
+    // depth at the two edges: 0 behind, 1 facing you (`front` in hudring.js)
+    property <float> f0: 0.5 - 0.5 * flat;
+    property <float> f1: 0.5 + 0.5 * flat;
+    // where the white core begins (front > 0.72), if the ring comes that near
+    property <float> hot: 0.5 + m * clamp((0.72 - 0.5) / max(0.5 * flat, 0.001), -1, 1);
+
+    pure function lit(base: float, gain: float, scale: float, sound: float, f: float) -> float {
+        return clamp((base + gain * f) * scale + lvl * sound, 0, 1);
+    }
+
+    property <[{ a: color, b: color, w: length }]> passes: [
+        { a: tint.with-alpha(lit(0.035, 0.075, glow, 0.06, f0)), b: tint.with-alpha(lit(0.035, 0.075, glow, 0.06, f1)), w: 12px },
+        { a: tint.with-alpha(lit(0.06, 0.22, glow, 0.1, f0)), b: tint.with-alpha(lit(0.06, 0.22, glow, 0.1, f1)), w: 4px },
+        { a: tint.with-alpha(lit(0.14, 0.8, 0.75 + 0.25 * glow, 0.2, f0)), b: tint.with-alpha(lit(0.14, 0.8, 0.75 + 0.25 * glow, 0.2, f1)), w: w * 1.15 },
+    ];
+    for p in passes: Rectangle {
+        if !root.dashed: RingPass {
+            width: root.width;
+            height: root.height;
+            outline: root.outline;
+            stroke: @linear-gradient(root.toward, p.a far, p.b near);
+            stroke-width: p.w;
         }
+        if root.dashed: DashedPass {
+            width: root.width;
+            height: root.height;
+            outline: root.outline;
+            stroke: @linear-gradient(root.toward, p.a far, p.b near);
+            stroke-width: p.w;
+        }
+    }
+    if f1 > 0.72 && !dashed: RingPass {
+        width: root.width;
+        height: root.height;
+        outline: root.outline;
+        stroke: @linear-gradient(root.toward, #ffffff00 hot, #ffffff near);
+        stroke-width: root.w * 1.5;
+    }
+    if f1 > 0.72 && dashed: DashedPass {
+        width: root.width;
+        height: root.height;
+        outline: root.outline;
+        stroke: @linear-gradient(root.toward, #ffffff00 hot, #ffffff near);
+        stroke-width: root.w * 1.5;
     }
 }
 
@@ -254,6 +274,19 @@ export component HudCore inherits Rectangle {
         border-color: #EBF2FF1F;
     }
 
+    // the dashed circle around it all, which the arcs run along
+    Path {
+        width: side;
+        height: side;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        commands: "M 1004 500 A 504 504 0 0 1 -4 500 A 504 504 0 0 1 1004 500";
+        stroke: Hud.line;
+        stroke-width: 1px;
+        stroke-dash-array: [3px, 3px];
+        fill: transparent;
+    }
+
     // arcs on a wider ring, turning the other way, each with a bright point at its start
     for i in 3: Rectangle {
         width: side;
@@ -293,7 +326,6 @@ export component HudCore inherits Rectangle {
         glow: glow;
         lvl: L;
         dashed: false;
-        scale: u;
     }
     Ring {
         width: side;
@@ -306,7 +338,6 @@ export component HudCore inherits Rectangle {
         glow: glow;
         lvl: L;
         dashed: false;
-        scale: u;
     }
     Ring {
         width: side;
@@ -319,7 +350,6 @@ export component HudCore inherits Rectangle {
         glow: glow;
         lvl: L;
         dashed: true;
-        scale: u;
     }
 
     // a bright bead travelling round each ring (its point on the turned circle, in front or behind)

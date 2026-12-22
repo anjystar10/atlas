@@ -15,15 +15,17 @@
 //! - **Never asks:** Stop, Deny, Cancel, Stop All Trading, `/stop`, muting, reading. You must always be able to stop
 //!   things, and a bot that stops itself does no harm. Stop also ends the screen control itself.
 //!
-//! A test reads the traits in `services.rs` and fails when a method is in neither list, so a new one has to be
-//! decided on. Screens with service traits of their own ask [`Gate::open`] in the same places
-//! (docs/rewrite/phase-7.md "The gate").
+//! Each service has a [`guarded!`](crate::guarded) block that decides on every one of its methods; screens write one
+//! for each service trait of their own and wrap it once with [`Gate::wrap`]. A tested check reads the source of every
+//! service trait, the screens' included, and fails on a method nobody decided on (docs/rewrite/phase-7.md "The
+//! gate").
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::services::{
     Bot, Bots, Chat, Commands, Device, Event, Hub, Inbox, Job, Link, Log, LogEntry, Mail, Message, Position, Project,
-    Projects, Services, Trade,
+    Projects, Services, Trade, Voice,
 };
 
 /// Asks the platform whether a press may be a bot's, and tells you when one was refused.
@@ -52,171 +54,202 @@ impl Gate {
         open
     }
 
+    /// Puts a service behind the gate; [`guarded!`](crate::guarded) says what each of its methods does there.
+    pub fn wrap<T: ?Sized>(&self, service: Arc<T>) -> Arc<Guarded<Arc<T>>> {
+        Arc::new(Guarded { inner: service, gate: self.clone() })
+    }
+
+    /// [`Gate::wrap`] for a service that stays on the UI thread.
+    pub fn wrap_rc<T: ?Sized>(&self, service: Rc<T>) -> Rc<Guarded<Rc<T>>> {
+        Rc::new(Guarded { inner: service, gate: self.clone() })
+    }
+
     /// Stop was pressed: also ends whatever Atlas is doing with the mouse and keyboard.
     pub fn stop_screen_control(&self) {
         (self.stop)();
     }
 }
 
-/// A service behind the gate. The service inside is private to this module on purpose.
-struct Guarded<T: ?Sized> {
-    inner: Arc<T>,
+/// A service behind the gate: `P` is the pointer to the real one (`Arc<dyn Trade>`, `Rc<dyn LogBook>`). It implements
+/// the service's trait through [`guarded!`](crate::guarded), so it can stand wherever the real one would.
+pub struct Guarded<P> {
+    inner: P,
     gate: Gate,
+}
+
+impl<P> Guarded<P> {
+    /// For [`guarded!`](crate::guarded) only: the real service. Calling this elsewhere goes around the gate.
+    #[doc(hidden)]
+    pub fn unguarded(&self) -> &P {
+        &self.inner
+    }
+
+    /// For [`guarded!`](crate::guarded) only.
+    #[doc(hidden)]
+    pub fn gate(&self) -> &Gate {
+        &self.gate
+    }
+}
+
+/// Decides, method by method, what a service may do while Atlas's own screen control might be the one pressing.
+///
+/// ```ignore
+/// guarded! {
+///     impl TradeDesk for Arc {
+///         reads fn desk(&self) -> Desk;
+///         asks fn save(&self, form: &AccountForm, keys: Option<Keys>) -> Outcome => refused();
+///         asks if (yes) fn confirm(&self, ticket: &str, yes: bool) -> Outcome => refused();
+///         stops fn stop_all(&self, reason: &str) -> Outcome;
+///     }
+/// }
+/// // where the screen gets its service, once:
+/// let desk = ctx.gate.wrap(desk);
+/// ```
+///
+/// - `reads`: only looks. It must return something.
+/// - `asks`: approves, turns something risky on, widens what Atlas may do, spends, sends words as yours, deletes, or
+///   changes a key or a setting that matters. Refused while locked, with a notice; `=> value` is what the caller
+///   gets then. `asks if (condition)` asks only for the widening half (`allow`, `on`).
+/// - `narrows`: does something, but only stops, denies, narrows, or changes how things look. Always works.
+/// - `stops`: the same, and it also ends the screen control itself.
+///
+/// A method left out doesn't compile. One with a default body would compile, so a test in `gate.rs` reads every
+/// service trait's source and compares it with these lists.
+#[macro_export]
+macro_rules! guarded {
+    (impl $service:ident for $ptr:ident {
+        $( $kind:ident $(if ($when:expr))? fn $name:ident(&$me:ident $(, $arg:ident: $ty:ty)* $(,)?) $(-> $ret:ty)? $(=> $refused:expr)?; )*
+    }) => {
+        impl $service for $crate::gate::Guarded<$ptr<dyn $service>> {
+            $( fn $name(&$me $(, $arg: $ty)*) $(-> $ret)? {
+                $crate::guarded!(@$kind $me, [$($when)?], [$($refused)?], $name($($arg),*))
+            } )*
+        }
+    };
+    (@reads $me:ident, [], [], $name:ident($($arg:ident),*)) => { $me.unguarded().$name($($arg),*) };
+    (@narrows $me:ident, [], [], $name:ident($($arg:ident),*)) => { $me.unguarded().$name($($arg),*) };
+    (@stops $me:ident, [], [], $name:ident($($arg:ident),*)) => {{
+        $me.gate().stop_screen_control();
+        $me.unguarded().$name($($arg),*)
+    }};
+    (@asks $me:ident, [], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if !$me.gate().open() {
+            return $($refused)?;
+        }
+        $me.unguarded().$name($($arg),*)
+    }};
+    (@asks $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if $when && !$me.gate().open() {
+            return $($refused)?;
+        }
+        $me.unguarded().$name($($arg),*)
+    }};
 }
 
 /// Puts every service behind the gate. What the window and the screens get is this, never the originals.
 #[must_use]
 pub fn guard(s: Services, gate: &Gate) -> Services {
-    fn wrap<T: ?Sized>(inner: Arc<T>, gate: &Gate) -> Arc<Guarded<T>> {
-        Arc::new(Guarded { inner, gate: gate.clone() })
-    }
     Services {
-        chat: wrap(s.chat, gate),
-        bots: wrap(s.bots, gate),
-        voice: s.voice, // the microphone hears you, not the keyboard; nothing here approves
-        link: wrap(s.link, gate),
-        log: wrap(s.log, gate),
-        commands: wrap(s.commands, gate),
-        trade: wrap(s.trade, gate),
-        projects: wrap(s.projects, gate),
-        mail: wrap(s.mail, gate),
+        chat: gate.wrap(s.chat),
+        bots: gate.wrap(s.bots),
+        voice: gate.wrap(s.voice),
+        link: gate.wrap(s.link),
+        log: gate.wrap(s.log),
+        commands: gate.wrap(s.commands),
+        trade: gate.wrap(s.trade),
+        projects: gate.wrap(s.projects),
+        mail: gate.wrap(s.mail),
     }
 }
 
-impl Chat for Guarded<dyn Chat> {
-    fn messages(&self) -> Vec<Message> {
-        self.inner.messages()
-    }
-    fn send(&self, text: &str, spoken: bool) {
-        if self.gate.open() {
-            self.inner.send(text, spoken);
-        }
-    }
-    fn stop(&self) {
-        self.gate.stop_screen_control();
-        self.inner.stop();
-    }
-    fn new_chat(&self) {
-        self.inner.new_chat();
-    }
-    fn busy(&self) -> bool {
-        self.inner.busy()
-    }
-    fn status(&self) -> Option<String> {
-        self.inner.status()
-    }
-    fn brain(&self) -> Option<String> {
-        self.inner.brain()
+guarded! {
+    impl Chat for Arc {
+        reads fn messages(&self) -> Vec<Message>;
+        asks fn send(&self, text: &str, spoken: bool);
+        stops fn stop(&self);
+        narrows fn new_chat(&self);
+        reads fn busy(&self) -> bool;
+        reads fn status(&self) -> Option<String>;
+        reads fn brain(&self) -> Option<String>;
     }
 }
 
-impl Bots for Guarded<dyn Bots> {
-    fn jobs(&self) -> Vec<Job> {
-        self.inner.jobs()
-    }
-    fn bots(&self) -> Vec<Bot> {
-        self.inner.bots()
-    }
-    fn approve(&self, job: &str, allow: bool) {
-        // Deny always works
-        if !allow || self.gate.open() {
-            self.inner.approve(job, allow);
-        }
-    }
-    fn answer(&self, job: &str, text: &str) {
-        if self.gate.open() {
-            self.inner.answer(job, text);
-        }
-    }
-    fn summary(&self) -> Option<String> {
-        self.inner.summary()
+guarded! {
+    impl Bots for Arc {
+        reads fn jobs(&self) -> Vec<Job>;
+        reads fn bots(&self) -> Vec<Bot>;
+        asks if (allow) fn approve(&self, job: &str, allow: bool);
+        asks fn answer(&self, job: &str, text: &str);
+        reads fn summary(&self) -> Option<String>;
     }
 }
 
-impl Link for Guarded<dyn Link> {
-    fn linked(&self) -> bool {
-        self.inner.linked()
-    }
-    fn online(&self) -> bool {
-        self.inner.online()
-    }
-    fn devices(&self) -> Vec<Device> {
-        self.inner.devices()
-    }
-    fn start_link(&self) {
-        if self.gate.open() {
-            self.inner.start_link();
-        }
+// the microphone hears you, not the keyboard: nothing here approves by itself
+guarded! {
+    impl Voice for Arc {
+        narrows fn listen(&self);
+        narrows fn cancel(&self);
+        narrows fn hush(&self);
+        reads fn muted(&self) -> bool;
+        narrows fn set_muted(&self, muted: bool);
+        reads fn speaking(&self) -> bool;
     }
 }
 
-impl Log for Guarded<dyn Log> {
-    fn entries(&self) -> Vec<LogEntry> {
-        self.inner.entries()
-    }
-    fn remember(&self, text: &str) {
-        if self.gate.open() {
-            self.inner.remember(text);
-        }
+guarded! {
+    impl Link for Arc {
+        reads fn linked(&self) -> bool;
+        reads fn online(&self) -> bool;
+        reads fn devices(&self) -> Vec<Device>;
+        asks fn start_link(&self);
     }
 }
 
-impl Commands for Guarded<dyn Commands> {
-    fn run(&self, line: &str) {
-        if line.trim().eq_ignore_ascii_case("/stop") {
-            self.gate.stop_screen_control();
-            self.inner.run(line);
-        } else if self.gate.open() {
-            self.inner.run(line);
-        }
+guarded! {
+    impl Log for Arc {
+        reads fn entries(&self) -> Vec<LogEntry>;
+        asks fn remember(&self, text: &str);
     }
 }
 
-impl Trade for Guarded<dyn Trade> {
-    fn mode(&self) -> String {
-        self.inner.mode()
-    }
-    fn account(&self) -> String {
-        self.inner.account()
-    }
-    fn positions(&self) -> Vec<Position> {
-        self.inner.positions()
-    }
-    fn rules(&self) -> String {
-        self.inner.rules()
-    }
-    fn stop_all(&self) {
-        self.gate.stop_screen_control();
-        self.inner.stop_all();
+guarded! {
+    impl Trade for Arc {
+        reads fn mode(&self) -> String;
+        reads fn account(&self) -> String;
+        reads fn positions(&self) -> Vec<Position>;
+        reads fn rules(&self) -> String;
+        stops fn stop_all(&self);
     }
 }
 
-impl Projects for Guarded<dyn Projects> {
-    fn projects(&self) -> Vec<Project> {
-        self.inner.projects()
-    }
-    fn add(&self) {
-        if self.gate.open() {
-            self.inner.add();
-        }
+guarded! {
+    impl Projects for Arc {
+        reads fn projects(&self) -> Vec<Project>;
+        asks fn add(&self);
     }
 }
 
-impl Mail for Guarded<dyn Mail> {
-    fn inboxes(&self) -> Vec<Inbox> {
-        self.inner.inboxes()
+guarded! {
+    impl Mail for Arc {
+        reads fn inboxes(&self) -> Vec<Inbox>;
+        asks fn add(&self);
     }
-    fn add(&self) {
-        if self.gate.open() {
-            self.inner.add();
-        }
+}
+
+guarded! {
+    impl Commands for Arc {
+        asks if (!harmless(line)) fn run(&self, line: &str);
     }
+}
+
+/// Terminal commands that only stop or read. `/stop` also ends the screen control (the terminal itself does that).
+fn harmless(line: &str) -> bool {
+    ["/stop", "/help", "/status", "/bots"].iter().any(|c| line.trim().eq_ignore_ascii_case(c))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::Voice;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Mutex, PoisonError};
 
@@ -376,6 +409,7 @@ mod tests {
     }
 
     struct World {
+        gate: Gate,
         spy: Arc<Spy>,
         services: Services,
         locked: Arc<AtomicBool>,
@@ -411,7 +445,7 @@ mod tests {
             projects: spy.clone(),
             mail: spy.clone(),
         };
-        World { services: guard(raw, &gate), spy, locked, stops, notices }
+        World { services: guard(raw, &gate), gate, spy, locked, stops, notices }
     }
 
     #[test]
@@ -441,33 +475,149 @@ mod tests {
         w.services.commands.run("/stop");
         assert_eq!(w.spy.take(), vec!["deny".to_owned(), "/stop".to_owned()]);
         assert_eq!(w.notices.load(Ordering::SeqCst), 0);
-        // Stop, Stop All Trading and /stop also end the screen control
-        assert_eq!(w.stops.load(Ordering::SeqCst), 3);
+        // Stop and Stop All Trading also end the screen control
+        assert_eq!(w.stops.load(Ordering::SeqCst), 2);
+    }
+
+    /// A service whose methods answer, kept on the UI thread: what a screen's own trait looks like.
+    trait Desk {
+        fn save(&self, on: bool) -> Result<u32, String>;
+    }
+    struct RealDesk;
+    impl Desk for RealDesk {
+        fn save(&self, _: bool) -> Result<u32, String> {
+            Ok(7)
+        }
+    }
+    guarded! {
+        impl Desk for Rc {
+            asks if (on) fn save(&self, on: bool) -> Result<u32, String> => Err("busy".into());
+        }
     }
 
     #[test]
-    fn every_service_method_has_been_decided_on() {
-        // a method that returns something only reads; one that returns nothing does something, so it must be in
-        // one of the two lists above
-        let mut current = "";
-        let mut doing = Vec::new();
-        for line in include_str!("services.rs").lines() {
-            if let Some(rest) = line.strip_prefix("pub trait ") {
-                current = rest.split(':').next().unwrap_or_default();
-            } else if line == "}" {
-                current = "";
-            } else if let Some(rest) = line.trim_start().strip_prefix("fn ")
-                && !current.is_empty()
-            {
-                let name = rest.split('(').next().unwrap_or_default();
-                let decided = ASKS.iter().chain(ALWAYS).any(|(n, _)| *n == format!("{current}::{name}"));
-                assert!(line.ends_with(';'), "{current}::{name}: keep each signature on one line for this test");
-                if !line.contains("->") {
-                    doing.push(name);
-                    assert!(decided, "{current}::{name} is new: does it ask the gate? Add it to ASKS or ALWAYS");
+    fn a_refused_call_that_answers_gives_the_refusal() {
+        let w = world();
+        let desk: Rc<dyn Desk> = w.gate.wrap_rc(Rc::new(RealDesk) as Rc<dyn Desk>);
+        assert_eq!(desk.save(true), Err("busy".to_owned()));
+        assert_eq!(desk.save(false), Ok(7), "turning off always works");
+        w.locked.store(false, Ordering::SeqCst);
+        assert_eq!(desk.save(true), Ok(7));
+    }
+
+    /// Method names in a block of source, with the word before `fn` and whether it returns something.
+    fn methods(block: &str) -> Vec<(String, String, bool)> {
+        let flat = block.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join(" ");
+        flat.split("fn ")
+            .collect::<Vec<_>>()
+            .windows(2)
+            .filter_map(|w| {
+                let before = w[0].rsplit([';', '{', '}']).next().unwrap_or_default();
+                let kind = before.split_whitespace().next().unwrap_or_default().to_owned();
+                let (name, rest) = w[1].split_once('(')?;
+                let signature = rest.split([';', '{']).next().unwrap_or_default();
+                name.chars()
+                    .all(|c| c.is_alphanumeric() || c == '_')
+                    .then(|| (name.to_owned(), kind, signature.contains("->")))
+            })
+            .collect()
+    }
+
+    /// The text from `start` to the line that closes it at the same indentation.
+    fn block(source: &str, start: usize) -> &str {
+        let line = source[..start].rfind('\n').map_or(0, |i| i + 1);
+        let indent: String = source[line..].chars().take_while(|c| *c == ' ').collect();
+        let end = source[start..].find(&format!("\n{indent}}}")).map_or(source.len(), |i| start + i);
+        &source[start..end]
+    }
+
+    fn sources(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                sources(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push((p.display().to_string(), std::fs::read_to_string(&p).unwrap_or_default()));
+            }
+        }
+    }
+
+    /// What's wrong with the decisions about the traits in these files. A `pub trait` that isn't a service says so
+    /// on the line above it: `// gate: not a service, because …`.
+    fn undecided(files: &[(String, String)]) -> Vec<String> {
+        let mut wrong = Vec::new();
+        for (file, text) in files {
+            let text = text.replace("\r\n", "\n");
+            for (at, _) in text.match_indices("\npub trait ") {
+                let above = text[..at].rsplit('\n').next().unwrap_or_default();
+                if above.trim_start().starts_with("// gate: not a service, because ") {
+                    continue;
+                }
+                let start = at + 1;
+                let head = &text[start + "pub trait ".len()..];
+                let name: String = head.chars().take_while(|c| c.is_alphanumeric()).collect();
+                let wanted = methods(block(&text, start));
+                let marker = format!("impl {name} for ");
+                // the decisions sit in a guarded! block, in this file or a neighbour
+                let decided = files.iter().find_map(|(_, t)| {
+                    t.match_indices(&marker)
+                        .find_map(|(i, _)| t[..i].trim_end().ends_with("guarded! {").then(|| methods(block(t, i))))
+                });
+                let Some(decided) = decided else {
+                    wrong.push(format!("{file}: {name} has no guarded! block"));
+                    continue;
+                };
+                for (method, _, returns) in &wanted {
+                    match decided.iter().find(|(m, _, _)| m == method) {
+                        None => wrong.push(format!("{file}: {name}::{method} is undecided")),
+                        Some((_, kind, _)) if kind == "reads" && !returns => wrong.push(format!(
+                            "{file}: {name}::{method} returns nothing, so it does something: asks, narrows or stops"
+                        )),
+                        Some(_) => {}
+                    }
                 }
             }
         }
-        assert_eq!(doing.len(), ASKS.len() + ALWAYS.len(), "the test read every trait");
+        wrong
+    }
+
+    #[test]
+    fn every_method_of_every_service_has_been_decided_on() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let read = |f: &str| (f.to_owned(), std::fs::read_to_string(src.join(f)).unwrap_or_default());
+        let shell = [read("services.rs"), read("gate.rs")];
+        assert!(shell[0].1.matches("\npub trait ").count() >= 9, "the test reads the shell's traits");
+        assert_eq!(undecided(&shell), Vec::<String>::new());
+
+        let mut screens = Vec::new();
+        sources(&src.join("screens"), &mut screens);
+        assert_eq!(undecided(&screens), Vec::<String>::new());
+        // and a screen that has decided also has to use it
+        if screens.iter().any(|(_, t)| t.contains("guarded! {")) {
+            for (file, t) in screens.iter().filter(|(_, t)| t.contains("guarded! {")) {
+                let folder = file.rsplit_once(['/', '\\']).map_or("", |(d, _)| d);
+                let used = |(f, t): &(String, String)| {
+                    (f.starts_with(folder) || *f == format!("{folder}.rs")) && t.contains("gate.wrap")
+                };
+                assert!(screens.iter().any(used) || t.contains("gate.wrap"), "{file}: nothing calls ctx.gate.wrap");
+            }
+        }
+    }
+
+    #[test]
+    fn the_check_itself_finds_what_is_missing() {
+        let file = |t: &str| vec![("x.rs".to_owned(), t.to_owned())];
+        let bare = "\npub trait Shop {\n    fn buy(&self);\n}\n";
+        assert_eq!(undecided(&file(bare)).len(), 1);
+        let half = "\npub trait Shop {\n    fn buy(&self);\n    fn gift(&self) {\n        self.buy();\n    }\n    fn list(\n        &self,\n    ) -> u8;\n}\nguarded! {\n    impl Shop for Arc {\n        reads fn buy(&self);\n        reads fn list(&self) -> u8;\n    }\n}\n";
+        let wrong = undecided(&file(half));
+        assert_eq!(wrong.len(), 2, "{wrong:?}");
+        assert!(wrong[0].contains("buy returns nothing") && wrong[1].contains("gift is undecided"), "{wrong:?}");
+        assert!(
+            undecided(&file(
+                "\n// gate: not a service, because it only draws\npub trait Paint {\n    fn p(&self);\n}\n"
+            ))
+            .is_empty()
+        );
     }
 }

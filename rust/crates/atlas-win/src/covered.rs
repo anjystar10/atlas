@@ -3,7 +3,7 @@
 //! winit has no word for it on Windows or Wayland, so:
 //!
 //! - **Windows** (this file): the window counts as covered when it is *cloaked* (it's on another virtual desktop) or
-//!   when the window in front, from another app, contains it entirely (a maximised browser, a full-screen video).
+//!   when a window above it, from another app, contains it entirely (a maximised browser, a full-screen video).
 //!   Windows tells us when that can have changed through `SetWinEventHook`: another window came to the front, was
 //!   minimised or restored, finished being moved, or was cloaked. The callback arrives through the app's own message
 //!   loop: no thread, no polling. While covered, one more hook watches the covering window's thread, because that
@@ -62,10 +62,10 @@ mod imp {
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows::Win32::UI::WindowsAndMessaging::{
         EVENT_OBJECT_CLOAKED, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-        EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE,
-        GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GW_HWNDPREV, GWL_EXSTYLE,
+        GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
         SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WINEVENT_OUTOFCONTEXT,
-        WS_EX_LAYERED, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        WS_EX_LAYERED, WS_EX_TRANSPARENT,
     };
 
     use super::Rect;
@@ -144,28 +144,35 @@ mod imp {
         covering_window(ours).map_or(Cover::None, Cover::Window)
     }
 
+    /// The first window above ours, from another app, that hides all of it.
     fn covering_window(ours: HWND) -> Option<HWND> {
-        // SAFETY: read-only queries; a window that has gone away meanwhile makes them return "no"
-        let (front, front_style, our_style, shown, own) = unsafe {
-            let front = GetForegroundWindow();
-            if front.is_invalid() || front == ours {
-                return None;
+        let part = visible_part(ours)?;
+        let mut above = ours;
+        // the desktop holds a few hundred windows at most, nearly all invisible and dismissed at once; the bound is
+        // for windows that change order while we walk
+        for _ in 0..1000 {
+            // SAFETY: read-only; an error means there is nothing above
+            above = unsafe { GetWindow(above, GW_HWNDPREV) }.ok().filter(|w| !w.is_invalid())?;
+            if hides(above) && bounds(above).is_some_and(|b| b.contains(part)) {
+                return Some(above);
             }
-            let mut pid = 0;
-            GetWindowThreadProcessId(front, Some(&raw mut pid));
-            (
-                front,
-                GetWindowLongW(front, GWL_EXSTYLE).cast_unsigned(),
-                GetWindowLongW(ours, GWL_EXSTYLE).cast_unsigned(),
-                IsWindowVisible(front).as_bool() && !IsIconic(front).as_bool(),
-                pid == std::process::id(),
-            )
-        };
-        let see_through = front_style & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) != 0;
-        if !shown || own || see_through || our_style & WS_EX_TOPMOST.0 != 0 {
-            return None;
         }
-        bounds(front)?.contains(visible_part(ours)?).then_some(front)
+        None
+    }
+
+    /// Can this window hide what's under it: another app's, on screen, and not see-through.
+    fn hides(w: HWND) -> bool {
+        // SAFETY: read-only queries; a window that has gone away meanwhile makes them return "no"
+        let (shown, style, pid) = unsafe {
+            let mut pid = 0;
+            GetWindowThreadProcessId(w, Some(&raw mut pid));
+            let shown = IsWindowVisible(w).as_bool() && !IsIconic(w).as_bool();
+            (shown, GetWindowLongW(w, GWL_EXSTYLE).cast_unsigned(), pid)
+        };
+        shown
+            && style & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) == 0
+            && pid != std::process::id()
+            && attribute::<u32>(w, DWMWA_CLOAKED) == Some(0)
     }
 
     /// Hooks the covering window's thread while it covers us, and lets go afterwards.

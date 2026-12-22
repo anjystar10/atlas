@@ -131,27 +131,21 @@ export component AppWindow inherits Window {
     }
 
     // ---- the aurora behind the classic window (body::before in style.css)
+    // (the ellipses' centres and half-axes are style.css's, worked out for its box, which is 20 % larger all round)
     if !hud: Rectangle {
-        Rectangle {
-            x: parent.width * 0.20 - self.width / 2;
-            y: parent.height * 0.15 - self.height / 2;
-            width: parent.width * 0.95;
+        for g in [
+            { x: 0.08, y: 0.01, rx: 0.392, ry: 0.343, c: Theme.aurora1 },
+            { x: 0.99, y: 0.92, rx: 0.343, ry: 0.294, c: Theme.aurora2 },
+            { x: 0.78, y: -0.06, rx: 0.294, ry: 0.245, c: Theme.aurora2 },
+        ]: Rectangle {
+            // a round light, squeezed into the ellipse (a circle gradient reaches the square's corners: 70.7 % is
+            // the middle of its sides)
+            width: root.width * g.rx * 2;
             height: self.width;
-            background: @radial-gradient(circle, Theme.aurora1 0%, Theme.aurora1.with-alpha(0) 60%);
-        }
-        Rectangle {
-            x: parent.width * 0.85 - self.width / 2;
-            y: parent.height * 0.80 - self.height / 2;
-            width: parent.width * 0.85;
-            height: self.width;
-            background: @radial-gradient(circle, Theme.aurora2 0%, Theme.aurora2.with-alpha(0) 60%);
-        }
-        Rectangle {
-            x: parent.width * 0.70 - self.width / 2;
-            y: parent.height * 0.10 - self.height / 2;
-            width: parent.width * 0.70;
-            height: self.width;
-            background: @radial-gradient(circle, Theme.aurora2 0%, Theme.aurora2.with-alpha(0) 60%);
+            x: root.width * g.x - self.width / 2;
+            y: root.height * g.y - self.height / 2;
+            transform-scale-y: (root.height * g.ry * 2) / self.height * 100%;
+            background: @radial-gradient(circle, g.c 0%, g.c.with-alpha(0) 70.7%);
         }
     }
 
