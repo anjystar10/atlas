@@ -99,7 +99,8 @@ export component AppWindow inherits Window {
     callback listen();
     callback hud-tool(string);
     callback approve(string, bool);
-    callback term-submit(string);
+    // true: taken; false: refused for now, so the line stays in the input
+    callback term-submit(string) -> bool;
     callback hide-to-tray();
     callback toggle-maximized();
     callback escape();
@@ -217,12 +218,28 @@ export component AppWindow inherits Window {
             tool(k) => { root.hud-tool(k); }
             talk => { root.listen(); }
             approve(id, ok) => { root.approve(id, ok); }
-            term-submit(t) => { root.term-submit(t); }
+            term-submit(t) => { return root.term-submit(t); }
             term-close => {
                 root.term-open = false;
                 keys.focus();
             }
         }
+    }
+
+    // ---- a screen's sheet is open: the parts around the page dim with it (.overlay in style.css)
+    if !root.hud && Shell.dim: Rectangle {
+        x: 0;
+        width: 232px;
+        background: #03030c8c;
+        TouchArea { }
+    }
+    if !root.hud && Shell.dim: Rectangle {
+        x: 232px;
+        y: 0;
+        width: root.width - 232px;
+        height: 36px;
+        background: #03030c8c;
+        TouchArea { }
     }
 
     // ---- no system frame (Windows): a strip along the top to drag the window by, and its own buttons
@@ -275,8 +292,9 @@ export component AppWindow inherits Window {
 // The tray icon (Shell_NotifyIconW on Windows, StatusNotifierItem on Linux): the same menu as the Electron app's.
 export component AtlasTray inherits SystemTrayIcon {
     icon: @image-url("images/icon.png");
-    tooltip: "Atlas";
-    title: "Atlas";
+    // not just "Atlas" while the Electron app may be running beside it
+    tooltip: "Atlas Native";
+    title: "Atlas Native";
     callback open();
     callback talk();
     callback stop-trading();

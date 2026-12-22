@@ -20,7 +20,13 @@ export component HudBtn inherits Rectangle {
     callback clicked();
     accessible-role: button;
     accessible-label: text;
-    accessible-action-default => { clicked(); }
+    // ALLOW is for your own hand only: other programs (and Atlas's own screen control) can press buttons through
+    // the accessibility tree, so that way in is closed for it. Screen readers still read it; click it to allow.
+    accessible-action-default => {
+        if (!root.alert) {
+            clicked();
+        }
+    }
     height: 26px;
     width: lay.preferred-width;
     border-radius: 2px;
@@ -215,7 +221,7 @@ component Meter inherits HorizontalLayout {
 export component Terminal inherits Rectangle {
     in-out property <bool> full: false;
     in-out property <string> input;
-    callback submit(string);
+    callback submit(string) -> bool;
     callback close();
     background: #03060CFB;
     accessible-role: groupbox;
@@ -306,8 +312,9 @@ export component Terminal inherits Rectangle {
                 selection-background-color: #7FD9FF40;
                 accessible-label: "Type to Atlas";
                 accepted => {
-                    root.submit(self.text);
-                    self.text = "";
+                    if (root.submit(self.text)) {
+                        self.text = "";
+                    }
                 }
             }
         }
@@ -342,7 +349,7 @@ export component HudScreen inherits Rectangle {
     callback tool(string);
     callback talk();
     callback approve(string, bool);
-    callback term-submit(string);
+    callback term-submit(string) -> bool;
     callback term-close();
 
     background: Hud.bg;
@@ -594,7 +601,7 @@ export component HudScreen inherits Rectangle {
         height: root.term-full ? root.height - 64px - 46px : root.height * 0.46;
         full <=> root.term-full;
         input <=> root.term-input;
-        submit(t) => { root.term-submit(t); }
+        submit(t) => { return root.term-submit(t); }
         close => { root.term-close(); }
         init => { self.focus-input(); }
     }

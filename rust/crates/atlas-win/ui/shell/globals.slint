@@ -16,6 +16,10 @@ export global Shell {
     callback toast(string);
     in property <string> toast-text;
 
+    // A sheet or dialog is open on the page: the shell dims the sidebar and the title strip with it, and they stop
+    // taking clicks, so the whole window waits for your answer. Set it with your sheet, clear it on close.
+    in-out property <bool> dim;
+
     // HUD mode is on (the screens are hidden while it is)
     in property <bool> hud;
     // the OS's name ("Windows" / "Linux") and this build's version, for words like "Start With Windows"
