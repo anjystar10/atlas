@@ -15,6 +15,7 @@
 //! - [`update`] and [`verify`]: the updater (same release channel as today, SHA-256 and signature checked, installs
 //!   only when you say so);
 //! - [`shell_hooks`]: what the shell calls (its contract: `src/no_hooks.rs`);
+//! - [`gate`]: while Atlas makes input, its own windows, approvals and hotkey ignore input;
 //! - [`process`]: which program a process runs (so Atlas's own windows can be told apart);
 //! - [`screen`]: seeing and using the PC's screen (UI Automation and input on Windows; input on Linux X11).
 //!
@@ -23,6 +24,7 @@
 //! outside input (a pipe message, a notification, a command-line argument) can approve or change anything; no key
 //! or secret is written anywhere.
 
+pub mod gate;
 pub mod hotkey;
 pub mod identity;
 pub mod instance;

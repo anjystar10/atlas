@@ -684,9 +684,14 @@ mod tests {
         });
         let ready = ready.unwrap();
         assert_eq!(seen, pkg.len() as u64);
-        assert_eq!(u.install(&ready).unwrap(), Applied::OnNextStart);
-        let Installed::AppImage { file, .. } = inst else { unreachable!() };
-        assert_eq!(std::fs::read(&file).unwrap(), pkg);
+        assert_eq!(std::fs::read(&ready.file).unwrap(), pkg);
+        // an AppImage replaces itself; the Windows installer has its own end-to-end job
+        #[cfg(not(windows))]
+        {
+            assert_eq!(u.install(&ready).unwrap(), Applied::OnNextStart);
+            let Installed::AppImage { file, .. } = inst else { unreachable!() };
+            assert_eq!(std::fs::read(&file).unwrap(), pkg);
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

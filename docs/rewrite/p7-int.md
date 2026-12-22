@@ -14,6 +14,20 @@ hooks and identity, one copy at a time, notifications, the "This PC" lines, the 
 
 Still open:
 
+0. **The gate (R10-R11, HIGH): without these calls Atlas's real window is not protected.** `platform/gate.rs` knows
+   when input may be a bot's; the shell has to ask it (`src/no_hooks.rs` needs the same functions, returning `false`):
+   - **event-loop passes**, or draining isn't noticed: where the backend is selected, always add
+     `.with_winit_custom_application_handler(h)`; `h.new_events` calls `crate::hooks::round_began()`,
+     `h.about_to_wait` calls `crate::hooks::round_ended()`, both return `EventResult::Propagate`;
+   - **keys**: in `on_winit_window_event`, for `KeyboardInput` and `Ime`, return `PreventDefault` when
+     `crate::hooks::drop_key(is_escape)`. Let `ModifiersChanged` and all mouse events through (Stop must work);
+   - **controls**: refuse with a notice when `crate::hooks::locked()`, first thing in the callback, for everything
+     that approves, turns something risky on or widens (Approve, Approve all, autonomy level, standing limits, resume
+     trading, "Let … Control This PC", adding a connection, Install update), **and for sending a chat or terminal
+     line** (a typed "yes" is consent). The check must be in the callback itself: Slint runs accessibility presses
+     without a window event. **Never** for Stop, Deny, Cancel, Stop All Trading, or anything that narrows;
+   - **Stop** also calls `crate::hooks::stop_screen_control()`.
+
 1. **Updater UI** (Me → About, and the brain's "update Atlas"): `platform::update::Updater::default()` on a worker
    thread: `check()` → `download(&release, progress)` → on your tap of Install, `install(&ready)`; on
    `Applied::QuitNow` quit the event loop (the installer waits for that). Check at start and every 12 hours with a
@@ -61,7 +75,12 @@ Work in progress; see "Not done / Next" for what's left.
 
 ## Proof
 
-Not yet (CI being set up: Linux and Windows jobs, an installer end-to-end job with an ephemeral key).
+- `Desktop integrations` workflow: unit tests on both OSes; hotkey, single instance, notifications, autostart, own-window
+  refusal and the gate in a real session on each; the Windows installer end to end; the Linux AppImage.
+- R10-R11's swap test (`nothing_lands_when_atlas_comes_up…`): Atlas's window and another program's change places every
+  0.7 ms while a bot clicks and types. Locally 39 and 45 events physically reached Atlas's window; 0 were accepted.
+  With draining switched off it accepted 12 of 49, with any event-loop pass counted 21 of 42, so the test can fail.
+  Its window is a plain X11 one that asks the gate as the shell must; the Slint window isn't covered until request 0.
 
 ## Measurements
 
@@ -102,6 +121,16 @@ sleep in the kernel until the OS wakes them.
 - 2026-12-22: **After the first release**, commit the public key the release job prints as
   `installer/release-key.spki.b64`; the keystore is then opened only in the signing step. The release jobs use the
   GitHub environment `release`: it only gates anything once required reviewers are added in the repository settings.
+
+- 2026-12-22: **A gate on the receiving side** (R10-R11): a check before input can't exclude that Atlas's window comes
+  up right after it, so approvals, widening, chat lines and the hotkey are locked while Atlas makes input and until
+  the UI thread has done a whole pass afterwards. Hard limits: 3 s per hold, 5 s for draining. Stop, Deny and Cancel
+  never ask. On Windows, input made by any program can't approve (so a remote-desktop tool that injects input can use
+  Atlas, but not approve in it).
+- **What remains**: (1) the *Electron* Atlas can't be locked from here. It is refused as a target right before every
+  single event, but if its window comes up in the microseconds between, that one event can land in it; its own fix is
+  R16. (2) On X11, if Atlas's UI thread hangs for more than 5 s with a bot's input still unread, the
+  lock has ended by the time it is read. (3) `run_command` can make input by itself, outside this module.
 
 ## New concepts (for CONCEPTS.md)
 

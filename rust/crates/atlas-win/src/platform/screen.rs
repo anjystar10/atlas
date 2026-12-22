@@ -26,14 +26,20 @@
 //! **Atlas's own windows are off limits.** Only you answer Atlas (ROADMAP §2 rule 1). A bot that could type into
 //! Atlas's chat or press its Approve button could approve itself, so every reading and every action first checks
 //! whose window it lands on (the window in front, the window under the point, or the control's own process) and
-//! refuses this app's windows and the Electron Atlas's (REVIEW.md R10-R1; the phone's `ownScreenRefusal`). Pressing
-//! Atlas's hotkey (Ctrl+Shift+Space) is refused for the same reason.
+//! refuses this app's windows and the Electron Atlas's (REVIEW.md R10-R1; the phone's `ownScreenRefusal`), and any
+//! window whose owner can't be told. Pressing Atlas's hotkey (Ctrl+Shift+Space) is refused for the same reason. The
+//! check is made again right before every event, and [`super::gate`] keeps this app deaf meanwhile, which covers a
+//! window of its own that comes up after the check. **What remains:** the Electron Atlas can't be made deaf from
+//! here, so if its window comes up in the microseconds between a check and one event, that one event (a character,
+//! half a click) can land in it.
 //!
 //! **Threads.** UI Automation calls into other apps and can wait on them, so it runs on its own thread (COM's
 //! multithreaded apartment), started the first time it's needed and asleep on a channel otherwise: nothing runs
 //! while Atlas isn't using the screen. Calls block: use them from a worker, never the UI thread.
 
 use std::fmt::Write as _;
+
+use super::gate;
 
 /// A control in the window in front.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +94,8 @@ pub const KEEP_READINGS: usize = 8;
 /// Refusal for anything aimed at Atlas itself.
 pub const OWN_WINDOW: &str =
     "That's Atlas's own window. Only you answer Atlas, so Atlas doesn't read, click or type there for a bot.";
+/// Refusal when it can't be told whose window would get the input: it might be Atlas's.
+pub const UNKNOWN_OWNER: &str = "Couldn't tell whose window that is, so nothing was done; look again.";
 /// Refusal for Atlas's own hotkey.
 pub const OWN_HOTKEY: &str = "That's Atlas's own hotkey (Ctrl+Shift+Space). Only you call Atlas up.";
 
@@ -99,6 +107,15 @@ const ATLAS_PROGRAMS: [&str; 3] = ["atlas.exe", "atlas", "atlas native.exe"];
 #[must_use]
 pub fn is_atlas(pid: u32, program: &str) -> bool {
     pid == std::process::id() || ATLAS_PROGRAMS.iter().any(|p| program.eq_ignore_ascii_case(p))
+}
+
+/// The check every target passes: a known owner that isn't Atlas.
+fn allowed(pid: Option<u32>, program: &str) -> Result<(), String> {
+    match pid {
+        Some(pid) if is_atlas(pid, program) => Err(OWN_WINDOW.into()),
+        Some(_) if !program.is_empty() => Ok(()),
+        _ => Err(UNKNOWN_OWNER.into()),
+    }
 }
 
 /// Is this combination Atlas's own hotkey (both apps use Ctrl+Shift+Space)?
@@ -371,6 +388,9 @@ fn cut(s: &str, max: usize) -> String {
     s.char_indices().nth(max).map_or_else(|| s.to_owned(), |(i, _)| s[..i].to_owned())
 }
 
+/// How many characters are typed in one go.
+const PIECE: usize = 20;
+
 /// Screen control. Cheap to create; the OS side starts on first use.
 #[derive(Default)]
 pub struct Screen {
@@ -399,7 +419,20 @@ impl Screen {
             Action::Keys(k) if is_own_hotkey(parse_combo(k)?) => return Err(OWN_HOTKEY.into()),
             _ => {}
         }
-        self.inner.act(action)
+        // Atlas's approvals and hotkey are locked while the gate is held and until everything sent has drained
+        let run = gate::Run::start();
+        let Action::Type(text) = action else { return self.inner.act(action, &run.hold()?) };
+        // long text in short pieces, the gate open in between: you can answer Atlas meanwhile
+        let chars: Vec<char> = text.chars().collect();
+        for (i, piece) in chars.chunks(PIECE).enumerate() {
+            if i > 0 {
+                run.breathe();
+            }
+            self.inner
+                .act(&Action::Type(piece.iter().collect()), &run.hold()?)
+                .map_err(|e| if i > 0 { format!("{e} (The text is partly typed.)") } else { e })?;
+        }
+        Ok("Typed it.".into())
     }
 }
 
@@ -432,15 +465,16 @@ mod imp {
     };
     use windows::core::BSTR;
 
+    use super::super::gate::{self, Held};
     use super::super::process::program_of;
-    use super::{Abilities, Action, Button, Combo, Control, Key, OWN_WINDOW, Reading, Target, is_atlas};
+    use super::{Abilities, Action, Button, Combo, Control, Key, Reading, Target, allowed};
 
     /// Refuses when the window belongs to Atlas (this process, or a program named like Atlas).
     fn refuse_atlas(hwnd: HWND) -> Result<(), String> {
         let mut pid = 0u32;
         // SAFETY: plain call with an out-parameter that outlives it
         unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
-        if pid != 0 && is_atlas(pid, &program_of(pid)) { Err(OWN_WINDOW.into()) } else { Ok(()) }
+        allowed(Some(pid).filter(|p| *p != 0), &program_of(pid))
     }
 
     /// The window that gets the keyboard mustn't be Atlas's.
@@ -510,22 +544,33 @@ mod imp {
             self.on_thread(read)
         }
 
-        pub fn act(&self, action: &Action) -> Result<String, String> {
-            let action = action.clone();
-            match action {
-                Action::Press(t) => self.on_thread(move |s| press(s, &t)),
+        pub fn act(&self, action: &Action, held: &Held) -> Result<String, String> {
+            match action.clone() {
+                // these go to one control of another program, whatever comes in front; the click that stands in for a
+                // missing Invoke is checked like any click
+                Action::Press(t) => match self.on_thread(move |s| press(s, &t))? {
+                    Pressed::Done => Ok("Pressed it.".into()),
+                    Pressed::ClickAt(x, y) => click(x, y, Button::Left, false, held).map(|_| "Clicked it.".into()),
+                },
                 Action::SetText(t, text) => self.on_thread(move |s| set_text(s, &t, &text)),
                 Action::Focus(t) => self.on_thread(move |s| {
                     let el = current(s, &t)?;
                     unsafe { el.SetFocus() }.map_err(|e| format!("Couldn't focus it ({})", e.message()))?;
                     Ok("Focused it.".into())
                 }),
-                Action::Click { x, y, button, double } => click(x, y, button, double),
-                Action::Type(text) => type_text(&text),
-                Action::Keys(k) => keys(super::parse_combo(&k)?).map(|()| format!("Pressed {k}.")),
-                Action::Scroll { up, amount } => scroll(up, amount),
+                Action::Click { x, y, button, double } => click(x, y, button, double, held),
+                Action::Type(text) => type_text(&text, held),
+                Action::Keys(k) => keys(super::parse_combo(&k)?, held).map(|()| format!("Pressed {k}.")),
+                Action::Scroll { up, amount } => scroll(up, amount, held),
             }
         }
+    }
+
+    /// How a control was pressed.
+    enum Pressed {
+        Done,
+        /// It has no Invoke (some custom controls): click its middle instead.
+        ClickAt(i32, i32),
     }
 
     pub fn abilities() -> Abilities {
@@ -671,9 +716,7 @@ mod imp {
                 el.CurrentProcessId().map_err(|_| gone())?.cast_unsigned(),
             )
         };
-        if is_atlas(pid, &program_of(pid)) {
-            return Err(OWN_WINDOW.into());
-        }
+        allowed(Some(pid).filter(|p| *p != 0), &program_of(pid))?;
         if super::same_control((&t.name, &t.role), (&super::cut(&name, super::NAME_MAX), super::role_name(role))) {
             Ok(el.clone())
         } else {
@@ -681,21 +724,19 @@ mod imp {
         }
     }
 
-    fn press(s: &State, t: &Target) -> Result<String, String> {
+    fn press(s: &State, t: &Target) -> Result<Pressed, String> {
         let el = current(s, t)?;
         // SAFETY: pattern query and call on a live element
         if let Ok(p) = unsafe { el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) } {
             unsafe { p.Invoke() }.map_err(|e| format!("Pressing it failed ({})", e.message()))?;
-            return Ok("Pressed it.".into());
+            return Ok(Pressed::Done);
         }
-        // no Invoke (some custom controls): click its middle
         let r = unsafe { el.CurrentBoundingRectangle() }
             .map_err(|e| format!("Couldn't find where it is ({})", e.message()))?;
         if r.right <= r.left || r.bottom <= r.top {
             return Err("It isn't on the screen to click.".into());
         }
-        click(i32::midpoint(r.left, r.right), i32::midpoint(r.top, r.bottom), Button::Left, false)
-            .map(|_| "Clicked it.".into())
+        Ok(Pressed::ClickAt(i32::midpoint(r.left, r.right), i32::midpoint(r.top, r.bottom)))
     }
 
     fn set_text(s: &State, t: &Target, text: &str) -> Result<String, String> {
@@ -741,7 +782,7 @@ mod imp {
                     mouseData: data.cast_unsigned(),
                     dwFlags: flags,
                     time: 0,
-                    dwExtraInfo: 0,
+                    dwExtraInfo: gate::MARK,
                 },
             },
         }
@@ -750,61 +791,70 @@ mod imp {
     fn key(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
         INPUT {
             r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: gate::MARK },
+            },
         }
     }
 
-    fn click(x: i32, y: i32, button: Button, double: bool) -> Result<String, String> {
+    fn click(x: i32, y: i32, button: Button, double: bool, held: &Held) -> Result<String, String> {
         check_point(x, y)?;
+        held.check()?;
         // SAFETY: plain call; coordinates are physical pixels (the app is per-monitor DPI aware)
         unsafe { SetCursorPos(x, y) }.map_err(|e| format!("Couldn't move the mouse ({})", e.message()))?;
         let (down, up) = match button {
             Button::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
             Button::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
         };
-        let one = [mouse(down, 0), mouse(up, 0)];
-        send(&one)?;
-        if double {
-            send(&one)?;
+        for _ in 0..if double { 2 } else { 1 } {
+            // again right before the press: what matters is what is there now
+            check_point(x, y)?;
+            held.check()?;
+            send(&[mouse(down, 0), mouse(up, 0)])?;
         }
         Ok(format!("Clicked at {x},{y}."))
     }
 
-    fn scroll(up: bool, amount: u32) -> Result<String, String> {
+    fn scroll(up: bool, amount: u32, held: &Held) -> Result<String, String> {
         // the wheel goes to the window under the mouse
         let mut at = POINT::default();
         // SAFETY: an out-parameter that outlives the call
         unsafe { GetCursorPos(&raw mut at) }.map_err(|e| format!("Couldn't find the mouse ({})", e.message()))?;
-        check_point(at.x, at.y)?;
         let notches = i32::try_from(amount).unwrap_or(1);
+        check_point(at.x, at.y)?;
+        held.check()?;
         send(&[mouse(MOUSEEVENTF_WHEEL, if up { 120 } else { -120 } * notches)])?;
         Ok(format!("Scrolled {}.", if up { "up" } else { "down" }))
     }
 
-    /// Text as Unicode key events (any character, emoji and diacritics included); a line break is Enter.
-    fn type_text(text: &str) -> Result<String, String> {
-        let mut inputs = Vec::with_capacity(text.len() * 2);
-        for ch in text.chars() {
+    /// Text as Unicode key events (any character, emoji and diacritics included); a line break is Enter. One
+    /// character at a time, each after its own check, so a text can't run on into Atlas.
+    fn type_text(text: &str, held: &Held) -> Result<String, String> {
+        for ch in text.chars().filter(|c| *c != '\r') {
+            let mut inputs = Vec::with_capacity(4);
             if ch == '\n' {
                 inputs.push(key(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0)));
                 inputs.push(key(VK_RETURN, 0, KEYEVENTF_KEYUP));
-                continue;
+            } else {
+                for &u in ch.encode_utf16(&mut [0u16; 2]).iter() {
+                    inputs.push(key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE));
+                    inputs.push(key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+                }
             }
-            if ch == '\r' {
-                continue;
-            }
-            let mut units = [0u16; 2];
-            for &u in ch.encode_utf16(&mut units).iter() {
-                inputs.push(key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE));
-                inputs.push(key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
-            }
-        }
-        for chunk in inputs.chunks(200) {
-            // before every piece: a long text mustn't run on into Atlas if you bring it forward meanwhile
             check_front()?;
-            send(chunk)?;
+            held.check()?;
+            send(&inputs)?;
         }
         Ok("Typed it.".into())
+    }
+
+    /// Clicks and types with no check of whose window it is: Atlas's window came up right after the check.
+    #[cfg(test)]
+    pub fn unchecked_input(x: i32, y: i32, _held: &Held) {
+        // SAFETY: plain call
+        let _ = unsafe { SetCursorPos(x, y) };
+        let _ = send(&[mouse(MOUSEEVENTF_LEFTDOWN, 0), mouse(MOUSEEVENTF_LEFTUP, 0)]);
+        let _ = send(&[key(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0)), key(VK_RETURN, 0, KEYEVENTF_KEYUP)]);
     }
 
     fn named_vk(name: &str) -> Option<VIRTUAL_KEY> {
@@ -831,7 +881,7 @@ mod imp {
         })
     }
 
-    fn keys(c: Combo) -> Result<(), String> {
+    fn keys(c: Combo, held: &Held) -> Result<(), String> {
         let mut mods = Vec::new();
         if c.ctrl {
             mods.push(VK_CONTROL);
@@ -866,6 +916,7 @@ mod imp {
         }
         inputs.extend(mods.iter().rev().map(|m| key(*m, 0, KEYEVENTF_KEYUP)));
         check_front()?;
+        held.check()?;
         send(&inputs)
     }
 }
@@ -875,13 +926,15 @@ mod imp {
     use std::sync::Mutex;
 
     use x11rb::connection::Connection;
+    use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
     use x11rb::protocol::xtest::ConnectionExt as _;
     use x11rb::rust_connection::RustConnection;
     use x11rb::wrapper::ConnectionExt as _;
 
+    use super::super::gate::Held;
     use super::super::process::program_of;
-    use super::{Abilities, Action, Button, Combo, Key, OWN_WINDOW, Reading, is_atlas};
+    use super::{Abilities, Action, Button, Combo, Key, Reading, UNKNOWN_OWNER, allowed};
 
     const READ_MISSING: &str =
         "Not on Linux yet: reading the window in front needs AT-SPI (the accessibility bus), coming later";
@@ -941,23 +994,28 @@ mod imp {
             r
         }
 
-        pub fn act(&self, action: &Action) -> Result<String, String> {
+        pub fn act(&self, action: &Action, held: &Held) -> Result<String, String> {
             match action {
                 Action::Press(_) | Action::SetText(..) | Action::Focus(_) => Err(READ_MISSING.into()),
                 Action::Click { x, y, button, double } => self.with_x(|c, root| {
                     check_point(c, root, *x, *y)?;
+                    held.check()?;
                     fake(c, MOTION, 0, root, *x, *y)?;
                     let b = if *button == Button::Left { 1 } else { 3 };
                     for _ in 0..if *double { 2 } else { 1 } {
+                        // again right before the press: what matters is what is there now
+                        check_point(c, root, *x, *y)?;
+                        held.check()?;
                         fake(c, BUTTON_PRESS, b, root, 0, 0)?;
                         fake(c, BUTTON_RELEASE, b, root, 0, 0)?;
                     }
                     Ok(format!("Clicked at {x},{y}."))
                 }),
                 Action::Scroll { up, amount } => self.with_x(|c, root| {
-                    check_mouse(c, root)?;
                     let b = if *up { 4 } else { 5 };
                     for _ in 0..*amount {
+                        check_mouse(c, root)?;
+                        held.check()?;
                         fake(c, BUTTON_PRESS, b, root, 0, 0)?;
                         fake(c, BUTTON_RELEASE, b, root, 0, 0)?;
                     }
@@ -968,6 +1026,7 @@ mod imp {
                         let sym = if ch == '\n' { 0xff0d } else { keysym_of_char(ch) };
                         // before every character: the focus may move to Atlas meanwhile
                         check_front(c, root)?;
+                        held.check()?;
                         tap(c, root, sym)?;
                     }
                     Ok("Typed it.".into())
@@ -976,6 +1035,7 @@ mod imp {
                     let combo = super::parse_combo(k)?;
                     self.with_x(|c, root| {
                         check_front(c, root)?;
+                        held.check()?;
                         combo_keys(c, root, combo)
                     })
                     .map(|()| format!("Pressed {k}."))
@@ -984,65 +1044,77 @@ mod imp {
         }
     }
 
-    /// The process that says it owns window `w` (`_NET_WM_PID`, which every toolkit sets, Atlas's included).
+    /// The process that owns window `w`: as the X server knows it (the X-Resource extension; a window can't get this
+    /// wrong or leave it out), else as the window says (`_NET_WM_PID`).
     fn pid_of(c: &RustConnection, w: u32) -> Option<u32> {
+        let spec = ClientIdSpec { client: w, mask: ClientIdMask::LOCAL_CLIENT_PID };
+        let known = c.res_query_client_ids(&[spec]).ok().and_then(|r| r.reply().ok());
+        if let Some(pid) = known.and_then(|r| r.ids.first().and_then(|id| id.value.first().copied())) {
+            return Some(pid);
+        }
         let atom = c.intern_atom(false, b"_NET_WM_PID").ok()?.reply().ok()?.atom;
         c.get_property(false, w, atom, AtomEnum::CARDINAL, 0, 1).ok()?.reply().ok()?.value32()?.next()
     }
 
-    /// Refuses when `w` says it's Atlas's. A window without a pid can't be Atlas's: Atlas's always carry one.
-    fn refuse_atlas(c: &RustConnection, w: u32) -> Result<(), String> {
-        match pid_of(c, w) {
-            Some(pid) if is_atlas(pid, &program_of(pid)) => Err(OWN_WINDOW.into()),
-            _ => Ok(()),
-        }
+    fn check_window(c: &RustConnection, w: u32) -> Result<(), String> {
+        let pid = pid_of(c, w);
+        allowed(pid, &pid.map(program_of).unwrap_or_default())
     }
 
-    /// The window under a point mustn't be Atlas's: every window from the root down to the innermost is asked (a
-    /// window manager's frame sits above the app's own window).
+    /// The window under a point: every window from the root down to the innermost is asked (a window manager's frame
+    /// sits above the app's own window). Over the bare desktop there is none, and nothing to refuse.
     fn check_point(c: &RustConnection, root: u32, x: i32, y: i32) -> Result<(), String> {
         let (x, y) = (i16::try_from(x).unwrap_or(0), i16::try_from(y).unwrap_or(0));
         let mut w = root;
-        for _ in 0..12 {
-            let child = c
-                .translate_coordinates(root, w, x, y)
-                .ok()
-                .and_then(|r| r.reply().ok())
-                .ok_or("Couldn't tell which window is there")?
-                .child;
-            if child == 0 {
-                break;
+        for _ in 0..32 {
+            let under = c.translate_coordinates(root, w, x, y).ok().and_then(|r| r.reply().ok());
+            w = under.ok_or(UNKNOWN_OWNER)?.child;
+            if w == 0 {
+                return Ok(());
             }
-            refuse_atlas(c, child)?;
-            w = child;
+            check_window(c, w)?;
         }
-        Ok(())
+        Err(UNKNOWN_OWNER.into())
     }
 
     fn check_mouse(c: &RustConnection, root: u32) -> Result<(), String> {
-        let at = c.query_pointer(root).ok().and_then(|r| r.reply().ok()).ok_or("Couldn't find the mouse")?;
+        let at = c.query_pointer(root).ok().and_then(|r| r.reply().ok()).ok_or(UNKNOWN_OWNER)?;
         check_point(c, root, i32::from(at.root_x), i32::from(at.root_y))
     }
 
-    /// The window that gets the keyboard (and the windows around it) mustn't be Atlas's.
+    /// The window that gets the keyboard, and the windows around it.
     fn check_front(c: &RustConnection, root: u32) -> Result<(), String> {
-        let unknown = "Couldn't tell which window has the keyboard";
-        let mut w = c.get_input_focus().ok().and_then(|r| r.reply().ok()).ok_or(unknown)?.focus;
+        let mut w = c.get_input_focus().ok().and_then(|r| r.reply().ok()).ok_or(UNKNOWN_OWNER)?.focus;
         if w == 1 {
             // PointerRoot: the keyboard follows the mouse
             return check_mouse(c, root);
         }
-        for _ in 0..12 {
-            if w == 0 || w == root {
-                break;
-            }
-            refuse_atlas(c, w)?;
-            w = c.query_tree(w).ok().and_then(|r| r.reply().ok()).ok_or(unknown)?.parent;
+        if w == 0 || w == root {
+            return Err("No window has the keyboard; click one first.".into());
         }
-        Ok(())
+        for _ in 0..32 {
+            check_window(c, w)?;
+            w = c.query_tree(w).ok().and_then(|r| r.reply().ok()).ok_or(UNKNOWN_OWNER)?.parent;
+            if w == 0 || w == root {
+                return Ok(());
+            }
+        }
+        Err(UNKNOWN_OWNER.into())
     }
 
-    /// Presses a combination with no check of whose window or whose hotkey it is: the hotkey's own test needs it.
+    /// A click on a point and Enter with no check of whose window it is: Atlas's window came up right after it.
+    #[cfg(test)]
+    pub fn unchecked_input(x: i32, y: i32, _held: &Held) {
+        let done = Screen::default().with_x(|c, root| {
+            fake(c, MOTION, 0, root, x, y)?;
+            fake(c, BUTTON_PRESS, 1, root, 0, 0)?;
+            fake(c, BUTTON_RELEASE, 1, root, 0, 0)?;
+            tap(c, root, 0xff0d)
+        });
+        assert_eq!(done, Ok(()));
+    }
+
+    /// Presses a combination as if you did: no check, no gate (the hotkey's own test).
     #[cfg(test)]
     pub fn unchecked_keys(text: &str) -> Result<(), String> {
         let combo = super::parse_combo(text)?;
@@ -1285,6 +1357,12 @@ mod tests {
         for p in ["Atlas.exe", "atlas.exe", "ATLAS.EXE", "atlas", "Atlas Native.exe"] {
             assert!(is_atlas(0, p), "{p}");
         }
+        assert_eq!(allowed(Some(0), "Atlas.exe"), Err(OWN_WINDOW.into()));
+        assert_eq!(allowed(Some(0), "notepad.exe"), Ok(()));
+        // whose window it is can't be told: it might be Atlas's
+        for unknown in [allowed(None, ""), allowed(None, "notepad.exe"), allowed(Some(0), "")] {
+            assert_eq!(unknown, Err(UNKNOWN_OWNER.into()));
+        }
         for p in ["notepad.exe", "atlasvpn.exe", "", "firefox"] {
             assert!(!is_atlas(0, p), "{p}");
         }
@@ -1300,46 +1378,269 @@ mod tests {
         }
     }
 
-    /// A window of this very process, focused: nothing may be typed, pressed, clicked or scrolled in it.
+    /// Runs only as the other program in the X11 tests: a window at 100,100 that isn't Atlas's, for half a minute.
+    #[cfg(not(windows))]
+    #[test]
+    #[ignore = "started by the X11 tests"]
+    fn another_programs_x11_window() {
+        let Some(file) = std::env::var_os("ATLAS_TEST_WINDOW") else { return };
+        let x = X11::new();
+        let w = x.window(0);
+        std::fs::write(file, w.to_string()).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    }
+
+    #[cfg(not(windows))]
+    struct X11 {
+        c: x11rb::rust_connection::RustConnection,
+        root: u32,
+    }
+
+    #[cfg(not(windows))]
+    impl X11 {
+        fn new() -> Self {
+            use x11rb::connection::Connection as _;
+            let (c, n) = x11rb::connect(None).unwrap();
+            let root = c.setup().roots[n].root;
+            Self { c, root }
+        }
+
+        /// A window at 100,100, 200 by 200.
+        fn window(&self, events: u32) -> u32 {
+            use x11rb::connection::Connection as _;
+            use x11rb::protocol::xproto::{ConnectionExt as _, CreateWindowAux, EventMask, WindowClass};
+            use x11rb::wrapper::ConnectionExt as _;
+            let w = self.c.generate_id().unwrap();
+            let aux = CreateWindowAux::new().override_redirect(1).event_mask(EventMask::from(events));
+            self.c.create_window(0, w, self.root, 100, 100, 200, 200, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+            self.c.map_window(w).unwrap();
+            self.c.sync().unwrap();
+            w
+        }
+
+        /// Brings a window up with the keyboard.
+        fn front(&self, w: u32) {
+            use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _, InputFocus, StackMode};
+            use x11rb::wrapper::ConnectionExt as _;
+            let up = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+            self.c.configure_window(w, &up).unwrap();
+            self.c.set_input_focus(InputFocus::PARENT, w, 0u32).unwrap();
+            self.c.sync().unwrap();
+        }
+
+        /// The window of another program (this test binary again, as its own process).
+        #[allow(clippy::zombie_processes)] // each test kills and waits for it
+        fn other_program() -> (std::process::Child, u32) {
+            let file = std::env::temp_dir().join(format!("atlas-other-window-{}", std::process::id()));
+            let _ = std::fs::remove_file(&file);
+            let name = "platform::screen::tests::another_programs_x11_window";
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--ignored"])
+                .env("ATLAS_TEST_WINDOW", &file)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            for _ in 0..200 {
+                if let Some(w) = std::fs::read_to_string(&file).ok().and_then(|t| t.parse().ok()) {
+                    let _ = std::fs::remove_file(&file);
+                    return (child, w);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("the other program's window never came");
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn everything_at(x: i32) -> [Action; 4] {
+        [
+            Action::Click { x, y: 150, button: Button::Left, double: false },
+            Action::Scroll { up: true, amount: 1 },
+            Action::Type("yes".into()),
+            Action::Keys("enter".into()),
+        ]
+    }
+
+    /// A window of this very process, focused, with nothing on it that says whose it is (no `_NET_WM_PID`): nothing
+    /// may be typed, pressed, clicked or scrolled in it, nor in a window inside it.
     #[cfg(not(windows))]
     #[test]
     #[ignore = "needs an X server; CI runs it under Xvfb"]
     fn atlas_own_x11_window_is_off_limits() {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::xproto::{
-            AtomEnum, ConnectionExt as _, CreateWindowAux, InputFocus, PropMode, WindowClass,
-        };
+        use x11rb::protocol::xproto::ConnectionExt as _;
         use x11rb::wrapper::ConnectionExt as _;
-        let (c, n) = x11rb::connect(None).unwrap();
-        let root = c.setup().roots[n].root;
-        let w = c.generate_id().unwrap();
-        let aux = CreateWindowAux::new().override_redirect(1);
-        c.create_window(0, w, root, 100, 100, 200, 200, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+        let _turn = gate::test_turn();
+        let x = X11::new();
         let screen = Screen::default();
-        let click = |x| Action::Click { x, y: 150, button: Button::Left, double: false };
-        let pid = c.intern_atom(false, b"_NET_WM_PID").unwrap().reply().unwrap().atom;
-        c.change_property32(PropMode::REPLACE, w, pid, AtomEnum::CARDINAL, &[std::process::id()]).unwrap();
-        c.map_window(w).unwrap();
-        c.set_input_focus(InputFocus::PARENT, w, 0u32).unwrap();
-        c.warp_pointer(0u32, root, 0, 0, 0, 0, 150, 150).unwrap();
-        c.sync().unwrap();
-        let aimed_at_atlas = [
-            click(150),
-            Action::Type("yes".into()),
-            Action::Keys("enter".into()),
-            Action::Scroll { up: true, amount: 1 },
-        ];
-        for a in &aimed_at_atlas {
-            assert_eq!(screen.act(a), Err(OWN_WINDOW.into()), "{a:?}");
+        let ours = x.window(0);
+        let inside = x.window(0);
+        x.c.reparent_window(inside, ours, 0, 0).unwrap();
+        x.c.warp_pointer(0u32, x.root, 0, 0, 0, 0, 150, 150).unwrap();
+        x.c.sync().unwrap();
+        for w in [ours, inside] {
+            x.front(w);
+            for a in &everything_at(150) {
+                assert_eq!(screen.act(a), Err(OWN_WINDOW.into()), "{a:?}");
+            }
         }
-        assert!(screen.act(&click(600)).is_ok(), "beside the window is fine");
-        // another program's window in the same place is fine (pid 1 isn't Atlas)
-        c.change_property32(PropMode::REPLACE, w, pid, AtomEnum::CARDINAL, &[1]).unwrap();
-        c.set_input_focus(InputFocus::PARENT, w, 0u32).unwrap();
-        c.sync().unwrap();
-        for a in &aimed_at_atlas {
-            assert!(screen.act(a).is_ok(), "{a:?}");
+        let (mut other, theirs) = X11::other_program();
+        x.front(theirs);
+        for a in &everything_at(150) {
+            assert!(screen.act(a).is_ok(), "{a:?}: {:?}", screen.act(a));
         }
+        let _ = other.kill();
+        let _ = other.wait();
+    }
+
+    /// What an Atlas window does with input: a thread that reads its events as the UI thread does, sometimes late,
+    /// and asks the gate about each. Returns (reached the window, let through).
+    #[cfg(not(windows))]
+    fn atlas_window_thread(
+        w: std::sync::mpsc::Sender<u32>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> std::thread::JoinHandle<(u32, u32)> {
+        use std::sync::atomic::Ordering;
+        use std::time::Duration;
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::Event;
+        use x11rb::protocol::xproto::EventMask;
+        std::thread::spawn(move || {
+            let x = X11::new();
+            w.send(x.window((EventMask::KEY_PRESS | EventMask::BUTTON_PRESS).into())).unwrap();
+            gate::set_ui(|| true); // it goes round by itself all the time
+            let (mut reached, mut accepted, mut round) = (0, 0, 0u32);
+            while !stop.load(Ordering::Relaxed) {
+                round += 1;
+                gate::round_began();
+                while let Some(e) = x.c.poll_for_event().unwrap() {
+                    if matches!(e, Event::KeyPress(_) | Event::ButtonPress(_)) {
+                        reached += 1;
+                        accepted += u32::from(!gate::locked());
+                    }
+                }
+                // the worst moment to be slow: input read, the pass not yet over
+                std::thread::sleep(Duration::from_millis(if round % 7 == 0 { 300 } else { 1 }));
+                gate::round_ended();
+            }
+            (reached, accepted)
+        })
+    }
+
+    /// REVIEW.md R10-R11: Atlas's window and another program's change places all the time while a bot clicks and
+    /// types. The check alone lets some of it land in Atlas's window; the window must accept none of it.
+    #[cfg(not(windows))]
+    #[test]
+    #[ignore = "needs an X server; CI runs it under Xvfb"]
+    fn nothing_lands_when_atlas_comes_up_between_the_check_and_the_input() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+        let _turn = gate::test_turn();
+        let (mut other, theirs) = X11::other_program();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let atlas = atlas_window_thread(tx, stop.clone());
+        let ours = rx.recv().unwrap();
+        let swapper = std::thread::spawn({
+            let stop = stop.clone();
+            move || {
+                let x = X11::new();
+                while !stop.load(Ordering::Relaxed) {
+                    x.front(ours);
+                    std::thread::sleep(Duration::from_micros(700));
+                    x.front(theirs);
+                    std::thread::sleep(Duration::from_micros(700));
+                }
+            }
+        });
+        let screen = Screen::default();
+        let (started, mut done) = (Instant::now(), 0);
+        while started.elapsed() < Duration::from_secs(20) {
+            for a in &everything_at(150) {
+                done += u32::from(screen.act(a).is_ok());
+            }
+            // let the gate open between bursts, or it would simply be shut all the time
+            while gate::closed() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(u64::from(done % 5) * 60));
+        }
+        stop_swapping(&stop, swapper);
+        let _ = (other.kill(), other.wait());
+        let (reached, accepted) = atlas.join().unwrap();
+        println!("{done} actions went through; {reached} events reached Atlas's window; it accepted {accepted}");
+        assert!(done > 0 && reached > 0, "the race never happened, so this proves nothing");
+        assert_eq!(accepted, 0);
+    }
+
+    #[cfg(not(windows))]
+    fn stop_swapping(stop: &std::sync::atomic::AtomicBool, swapper: std::thread::JoinHandle<()>) {
+        // long enough for the window's thread to read everything
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        swapper.join().unwrap();
+    }
+
+    /// Stop, pressed while a bot types a long text elsewhere, ends the typing within a second, and in between pieces
+    /// approvals work.
+    #[cfg(not(windows))]
+    #[test]
+    #[ignore = "needs an X server; CI runs it under Xvfb"]
+    fn stop_ends_long_typing_and_you_can_answer_meanwhile() {
+        use std::time::{Duration, Instant};
+        let _turn = gate::test_turn();
+        let (mut other, theirs) = X11::other_program();
+        X11::new().front(theirs);
+        let typing =
+            std::thread::spawn(|| (Screen::default().act(&Action::Type("a long text ".repeat(200))), Instant::now()));
+        let (started, mut open) = (Instant::now(), 0);
+        while started.elapsed() < Duration::from_secs(3) {
+            open += u32::from(!gate::locked());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(open > 50, "approvals were locked nearly all the time ({open} of 600 looks)");
+        let pressed = Instant::now();
+        gate::stop();
+        let (result, ended) = typing.join().unwrap();
+        let _ = (other.kill(), other.wait());
+        assert!(result.unwrap_err().starts_with("Stopped."));
+        println!("stopped after {:?}", ended - pressed);
+        assert!(ended - pressed < Duration::from_secs(1));
+    }
+
+    /// The certain case: input aimed straight at Atlas's window, as if the check had passed just before it came up.
+    /// None is accepted, and your own input right afterwards is.
+    #[cfg(not(windows))]
+    #[test]
+    #[ignore = "needs an X server; CI runs it under Xvfb"]
+    fn atlas_x11_window_ignores_a_bots_input_and_hears_you_again() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        let _turn = gate::test_turn();
+        let run = |bot: bool| {
+            let stop = Arc::new(AtomicBool::new(false));
+            let (tx, rx) = std::sync::mpsc::channel();
+            let atlas = atlas_window_thread(tx, stop.clone());
+            X11::new().front(rx.recv().unwrap());
+            let held = gate::Run::start().hold().unwrap();
+            if bot {
+                imp::unchecked_input(150, 150, &held);
+                drop(held);
+            } else {
+                // you, after a bot has finished
+                drop(held);
+                while gate::closed() {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                unchecked_keys("enter").unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(800));
+            stop.store(true, Ordering::Relaxed);
+            atlas.join().unwrap()
+        };
+        assert_eq!(run(true), (2, 0));
+        assert_eq!(run(false), (1, 1));
     }
 
     /// The same on Windows: a topmost window of this process under the point (a click, the wheel), then in front
@@ -1361,6 +1662,7 @@ mod tests {
             CreateWindowExW(WS_EX_TOPMOST, w!("Edit"), w!("t"), style, 100, 100, 300, 300, None, None, None, None)
         }
         .unwrap();
+        let _turn = gate::test_turn();
         let screen = Screen::default();
         let click = Action::Click { x: 200, y: 200, button: Button::Left, double: false };
         assert_eq!(screen.act(&click), Err(OWN_WINDOW.into()));
@@ -1379,6 +1681,54 @@ mod tests {
         }
         // SAFETY: our own window, on the thread that made it
         let _ = unsafe { DestroyWindow(hwnd) };
+    }
+
+    /// REVIEW.md R10-R11 on Windows: a bot's click and Enter aimed straight at Atlas's window, as if it had come up
+    /// right after the check. They arrive, and every message is recognised as made up, even with the gate open (as
+    /// input from another program, such as the Electron Atlas's bots, would find it).
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "opens a window; CI runs it"]
+    #[allow(unsafe_code)] // a plain Win32 window and its message queue
+    fn atlas_window_recognises_a_bots_input() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SetForegroundWindow,
+            WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        };
+        use windows::core::w;
+        let _turn = gate::test_turn();
+        // SAFETY: a system class, no menu, no parent, no module needed; all on this thread
+        let hwnd = unsafe {
+            let style = WS_POPUP | WS_VISIBLE;
+            CreateWindowExW(WS_EX_TOPMOST, w!("Edit"), w!("t"), style, 100, 100, 300, 300, None, None, None, None)
+        }
+        .unwrap();
+        // SAFETY: our own window
+        let _ = unsafe { SetForegroundWindow(hwnd) };
+        let held = gate::Run::start().hold().unwrap();
+        imp::unchecked_input(200, 200, &held);
+        assert!(gate::closed());
+        drop(held);
+        let (mut reached, mut accepted) = (0, 0);
+        for _ in 0..100 {
+            let mut m = MSG::default();
+            // SAFETY: an out-parameter that outlives the calls; messages of this thread
+            while unsafe { PeekMessageW(&raw mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
+                if [WM_LBUTTONDOWN, WM_KEYDOWN, WM_CHAR].contains(&m.message) {
+                    reached += 1;
+                    accepted += u32::from(!gate::made_up_input());
+                }
+                // SAFETY: the message just read
+                unsafe { DispatchMessageW(&raw const m) };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        // SAFETY: our own window, on the thread that made it
+        let _ = unsafe { DestroyWindow(hwnd) };
+        println!("{reached} messages reached the window; {accepted} not recognised");
+        assert!(reached > 0, "nothing arrived, so this proves nothing");
+        assert_eq!(accepted, 0);
+        assert!(!gate::closed(), "the gate opened again");
     }
 
     #[test]

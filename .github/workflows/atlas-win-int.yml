@@ -76,11 +76,11 @@ jobs:
           export XDG_RUNTIME_DIR="$(mktemp -d)"; chmod 700 "$XDG_RUNTIME_DIR"
           Xvfb :99 -screen 0 1280x800x24 & sleep 2
           export DISPLAY=:99
-          dbus-run-session -- bash -c 'dunst & sleep 1; cargo test -p atlas-win --lib --locked -- platform:: --ignored --test-threads=1 --nocapture'
+          dbus-run-session -- bash -c 'dunst & sleep 1; cargo test -p atlas-win --lib --locked -- platform:: --ignored --test-threads=1 --nocapture --skip e2e_installed_copy'
       - name: Integration on Windows (registry, single-instance pipe, toast, Notepad through UI Automation and SendInput)
         if: runner.os == 'Windows'
         run: |
-          cargo test -p atlas-win --lib --locked -- platform:: --ignored --test-threads=1 --nocapture
+          cargo test -p atlas-win --lib --locked -- platform:: --ignored --test-threads=1 --nocapture --skip e2e_installed_copy
 
   installer-windows:
     # Packs two versions with Velopack, installs the first next to a pretend Electron Atlas, updates it through a
@@ -91,6 +91,8 @@ jobs:
     timeout-minutes: 60
     env:
       ATLAS_UPDATE_TEST_BASE: http://127.0.0.1:8765/
+      # as in a release build: no console window beside the app (main.rs ties it to debug assertions)
+      CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: 'false'
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain (pinned by rust/rust-toolchain.toml)
@@ -177,23 +179,42 @@ jobs:
       - name: A second start brings the first forward (started --hidden, so it has no window until then)
         shell: pwsh
         run: |
-          Add-Type 'using System; using System.Runtime.InteropServices; public static class Fg { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
+          Add-Type @"
+          using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+          public static class Win {
+            delegate bool Each(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            // every window of the process, "visible" ones being those you would see
+            public static string[] Of(int pid, bool visibleOnly) {
+              var l = new List<string>();
+              EnumWindows((h, _) => { uint p; GetWindowThreadProcessId(h, out p);
+                if (p == pid && (!visibleOnly || IsWindowVisible(h))) { var t = new StringBuilder(200); var c = new StringBuilder(200);
+                  GetWindowText(h, t, 200); GetClassName(h, c, 200); l.Add(h + " '" + t + "' class " + c + " visible " + IsWindowVisible(h)); }
+                return true; }, IntPtr.Zero);
+              return l.ToArray(); } }
+          "@
           $exe = "$env:LOCALAPPDATA\AtlasNative\current\atlas.exe"
           $first = Start-Process $exe -ArgumentList '--hidden' -PassThru
           Start-Sleep 15
           $first.Refresh()
           if ($first.HasExited) { throw "the first copy ended ($($first.ExitCode))" }
-          if ($first.MainWindowHandle -ne 0) { throw '--hidden showed a window' }
+          Write-Host 'started --hidden, its windows:'; [Win]::Of($first.Id, $false) | Write-Host
+          if ([Win]::Of($first.Id, $true)) { throw '--hidden showed a window' }
           $again = Start-Process $exe -ArgumentList '--hidden' -PassThru
           if (-not $again.WaitForExit(15000)) { throw 'a second hidden start kept running' }
-          $first.Refresh()
-          if ($first.MainWindowHandle -ne 0) { throw 'a hidden second start showed the window' }
+          if ([Win]::Of($first.Id, $true)) { throw 'a hidden second start showed the window' }
           $second = Start-Process $exe -PassThru
           if (-not $second.WaitForExit(15000)) { throw 'a second copy kept running' }
           Start-Sleep 3
           $first.Refresh()
-          if ($first.HasExited -or $first.MainWindowHandle -eq 0) { throw 'the first copy did not show its window' }
-          Write-Host "in the foreground: $([Fg]::GetForegroundWindow() -eq $first.MainWindowHandle)"
+          Write-Host 'after a second start:'; [Win]::Of($first.Id, $true) | Write-Host
+          if ($first.HasExited -or -not [Win]::Of($first.Id, $true)) { throw 'the first copy did not show its window' }
+          Write-Host "in the foreground: $([Win]::GetForegroundWindow() -eq $first.MainWindowHandle)"
           $first | Stop-Process -Force
       - name: Uninstall; the Electron app's things are untouched
         shell: pwsh

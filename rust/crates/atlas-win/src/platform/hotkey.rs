@@ -31,7 +31,12 @@ pub struct Guard {
 /// Registers Ctrl+Shift+Space. `on_press` runs on some thread for every press; it should only hand the work to
 /// the UI thread (`slint::invoke_from_event_loop`).
 pub fn register(on_press: impl Fn() + Send + Sync + 'static) -> (Guard, Status) {
-    imp::register(on_press)
+    imp::register(move || {
+        // a bot's keys must not call Atlas up: the hotkey does nothing while Atlas is making input
+        if !super::gate::closed() {
+            on_press();
+        }
+    })
 }
 
 #[cfg(windows)]
@@ -171,6 +176,7 @@ mod tests {
 
         // (Atlas's own screen control refuses this combination, so the test presses it underneath)
         use super::super::screen::unchecked_keys;
+        let _turn = super::super::gate::test_turn();
         let (tx, rx) = std::sync::mpsc::channel();
         let (_guard, status) = super::register(move || {
             let _ = tx.send(());
@@ -181,5 +187,13 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(800)).is_err(), "fired without all of Ctrl+Shift+Space");
         unchecked_keys("ctrl+shift+space").unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(()));
+        // the same keys while Atlas is making input: nothing
+        {
+            let _held = super::super::gate::Run::start().hold();
+            unchecked_keys("ctrl+shift+space").unwrap();
+        }
+        assert!(rx.recv_timeout(Duration::from_secs(1)).is_err(), "a bot's keys fired Atlas's hotkey");
+        unchecked_keys("ctrl+shift+space").unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(()), "the hotkey works again afterwards");
     }
 }

@@ -8,6 +8,7 @@ use std::any::Any;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Sender, channel};
 
+use super::gate;
 use super::instance::{self, Claim, Request};
 use super::notify::{Status, Toaster};
 use super::screen::Screen;
@@ -40,6 +41,8 @@ static NOTES: OnceLock<Sender<Note>> = OnceLock::new();
 /// Starts the notification thread. Showing one can wait on the desktop, so it never happens on the UI thread; the
 /// thread sleeps on its channel until there is something to show, and holds the shown ones so their clicks arrive.
 pub fn start_notifications(on_click: impl Fn(String) + Send + Sync + 'static) {
+    // the window exists from here on: the gate can ask its thread for a pass
+    gate::set_ui(|| slint::invoke_from_event_loop(|| {}).is_ok());
     NOTES.get_or_init(|| {
         let (tx, rx) = channel::<Note>();
         let _ = std::thread::Builder::new().name("atlas-toasts".into()).spawn(move || {
@@ -84,6 +87,34 @@ pub fn capabilities() -> Vec<(String, bool, String)> {
         lines.push(line("One Atlas at a time", Err(why.clone())));
     }
     lines
+}
+
+/// Must an approving or widening control, or sending a chat message, refuse the press it just got? See
+/// [`gate::locked`]. Stop, Deny and Cancel never ask.
+#[must_use]
+pub fn locked() -> bool {
+    gate::locked()
+}
+
+/// Must the key now arriving at the window be dropped? See [`gate::drop_key`].
+#[must_use]
+pub fn drop_key(escape: bool) -> bool {
+    gate::drop_key(escape)
+}
+
+/// Stop: ends whatever screen control is doing, before its next event.
+pub fn stop_screen_control() {
+    gate::stop();
+}
+
+/// The event loop starts a pass (winit's `new_events`); see [`gate::round_began`].
+pub fn round_began() {
+    gate::round_began();
+}
+
+/// The pass is over (winit's `about_to_wait`); see [`gate::round_ended`].
+pub fn round_ended() {
+    gate::round_ended();
 }
 
 /// The version to show in About.
