@@ -613,6 +613,8 @@ impl App {
             }
         });
         let vis = self.vis.clone();
+        #[cfg(windows)]
+        let weak = self.ui.as_weak();
         self.ui.window().on_winit_window_event(move |_, ev| {
             match ev {
                 WindowEvent::Occluded(o) => {
@@ -622,6 +624,15 @@ impl App {
                 // Slint draws in answer to this event, right after this filter. (Its own "rendering notifier" would
                 // say so too, but setting one turns off redrawing only what changed.)
                 WindowEvent::RedrawRequested => {
+                    #[cfg(windows)]
+                    if vis.drawn.get().is_none() {
+                        let (weak, vis) = (weak.clone(), vis.clone());
+                        slint::Timer::single_shot(Duration::ZERO, move || {
+                            if let Some(ui) = weak.upgrade() {
+                                watch_covered(&ui, &vis);
+                            }
+                        });
+                    }
                     if vis.frame_drawn() {
                         set_live(vis.live());
                     }
@@ -722,23 +733,30 @@ fn show_window(ui: &AppWindow, vis: &Rc<Visibility>) {
     let _ = ui.show();
     vis.shown.set(true);
     vis.stalled.set(false);
+    // the OS window may be a new one after hiding: the next redraw counts from nothing and watches that one
+    vis.drawn.set(None);
     vis.drawn_before.set(None);
     ui.window().set_minimized(false);
     ui.window().with_winit_window(|w| {
         w.focus_window();
-        #[cfg(windows)]
-        {
-            let (weak, vis) = (ui.as_weak(), vis.clone());
-            crate::covered::watch(w, move |covered| {
-                vis.covered.set(covered);
-                if let Some(ui) = weak.upgrade() {
-                    update_live(&ui, &vis);
-                }
-            });
-        }
     });
     update_live(ui, vis);
     ui.invoke_focus_keys();
+}
+
+/// Starts watching for windows that cover ours (Windows). The OS window doesn't exist until the event loop runs, so
+/// this waits for the first redraw rather than for `show_window`.
+#[cfg(windows)]
+fn watch_covered(ui: &AppWindow, vis: &Rc<Visibility>) {
+    let (weak, vis) = (ui.as_weak(), vis.clone());
+    ui.window().with_winit_window(|w| {
+        crate::covered::watch(w, move |covered| {
+            vis.covered.set(covered);
+            if let Some(ui) = weak.upgrade() {
+                update_live(&ui, &vis);
+            }
+        });
+    });
 }
 
 /// [`show_window`] for callers on other threads' behalf (the hotkey, a second start, a notification's click), once
