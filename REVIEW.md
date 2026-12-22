@@ -1439,10 +1439,9 @@ pipe's foreground handling (R10-R5).
   window under the point. Also refuse a `Keys` combo equal to Atlas's own hotkey. Return a refusal the bot reads
   ("that's Atlas's own window; only the user answers Atlas"), as the phone does. Tests: with a window of this
   process in front, every `Action` is refused; `Keys("ctrl+shift+space")` is refused; the Notepad test still passes.
-- Status: open until it is shown on the real app. `7abe6a5` puts every service behind the gate (`src/gate.rs`), and it reads right:
-  ALLOW, answers, chat, `/` commands, linking, remembering, adding a project or inbox all ask; Stop and Deny never do.
-  `tests/gate_app.rs` (`dfbfaa0`) is the right test, the real app clicked and typed at as a bot would, but it **doesn't compile**
-  (R10-R13), so nothing has been proven yet.
+- Status: **works as far as tested; open until its test is steady (R10-R15).** The real app, clicked and typed at as a bot would: nothing
+  was approved or sent in any run. Here on X11: 15 runs at `d818fbf` and `98209dc`; the 10 that got to the swap test made 414 clicks at
+  ALLOW with another window changing places over it, none approved. On real Windows the whole test passed at `d818fbf` (run 51011432269).
 
 ### R10-R2 (medium): a control number is checked against the last reading, not against what you approved
 
@@ -1574,8 +1573,8 @@ pipe's foreground handling (R10-R5).
 - Fix: check at the receiving end, where there is no gap. Mark Atlas's own input (`dwExtraInfo` on Windows) and have
   Atlas ignore marked input; within the process, also ignore input while a bot's action is in flight and shortly after.
   Refuse when the owner can't be told. For the Electron app and X11, keep the check and send one character at a time.
-- Status: open for the same reason as R10-R1. The gate itself (`66a109d`) held in the swap test and couldn't be jammed: 33, 28 and 39
-  events reached Atlas's window in three runs, none accepted; 12 threads leaking and panicking mid-hold, and it opened after 3.0 s.
+- Status: as R10-R1. Made to fail on purpose by its builder (lock off, no draining), which I haven't repeated. At `98209dc` I attacked the gate
+  alone: 12 threads leaking and panicking mid-hold, two bots at once, no event-loop passes reported. It never stuck and never opened early.
 
 ### R10-R12 (low): when the running Atlas doesn't answer, a second one starts beside it
 
@@ -1584,8 +1583,7 @@ pipe's foreground handling (R10-R5).
   two runtimes on one journal, which can do the same action twice.
 - Fix: if the pipe's owner is Atlas, exit and say so. Separately, take a lock file beside `bots.json` before starting
   the runtime.
-- Status: fixed in `e8f061a` by reading: the second start exits, and says so unless it was started with the system. The CI step that
-  starts a second copy on Windows still hasn't been reached (R10-R13).
+- Status: **fixed in `e8f061a`**; the installed app's second start passed on Windows at `d818fbf` (run 51011432269).
 
 ### R10-R13 (medium): CI on Windows and Linux is red on R10's own tests
 
@@ -1596,11 +1594,7 @@ pipe's foreground handling (R10-R5).
   refuses by design, so the test is wrong there. It stops the job before the pipe, toast, own-window and Notepad tests.
 - Linux: `--ignored` also picks up `e2e_installed_copy`, which needs the Windows installer job. The other five passed.
 - Fix: find out what that window is; keep the AppImage test and the e2e test to where they apply.
-- Status: open, two causes at `dfbfaa0` (run 51003862002):
-  1. `tests/gate_app.rs` doesn't compile, on Linux or Windows: lines 197, 220 and 287 compare with a bare `[]`, whose type can't be
-     worked out now that more crates are linked. Use `assert!(x.is_empty(), ...)` or `[] as [bool; 0]`, as line 247 does.
-  2. The installer job still stops at "--hidden showed a window". The new "has an area" check doesn't help: winit's helper
-     window has one. Skip the class `Winit Thread Event Target` by name. The app itself is fine: its own window is hidden.
+- Status: **fixed** (`172cc9c`, `cd04c6f`): the gate test compiles and the installer job passed end to end at `d818fbf`.
 
 ### R10-R14 (low): what to settle while wiring the gate
 
@@ -1612,6 +1606,21 @@ pipe's foreground handling (R10-R5).
   Fix: a short open moment after every action, as `breathe` gives between pieces of text.
 - **On Windows no made-up input can approve at all.** That rules out the on-screen keyboard, voice access and the phone's
   remote view, which R16 deliberately allows as the user's own hand. The two apps should agree on this one.
+- Status: points 1 and 2 **fixed in `98209dc`**, tested here: with no passes reported the gate stays shut for 5 s; between holds it is open
+  for at least 100 ms, 56 % of the time against a bot that never pauses, and Stop reaches a bot waiting for its turn. Point 3 (the two
+  apps disagree on whether the on-screen keyboard and the phone's remote view may approve) is open.
+
+### R10-R15 (medium): the gate's own test fails at random, on both systems, so CI can't vouch for the gate
+
+At `98209dc` (run 51017456105) both platform jobs are red. Neither failure is an approval:
+1. **Windows**, "a bot approved": the answer recorded was `[false]`, a *Deny*. The click aimed at ALLOW was applied to DENY, where the
+   pointer had just been: probably the button press was handled before the window heard of the move (`SetCursorPos`). The message is wrong
+   and the test should send the move as input, wait until the app has seen it, and check for `true` in the answers.
+2. **Linux**, "the click never reached ALLOW": 5 of my 12 unmodified runs too. With a copy that waits 3 s more, 8 of 240 clicks were lost
+   altogether: no notice, no approval, so nothing slips through late. Fix: try again when a click is lost, and require enough that landed.
+   Worth finding out why they're lost: if yours can be too, a press on ALLOW sometimes does nothing.
+- The installer job is red at the same commit, in its preparation: `New-ItemProperty` failed while the workflow set up the pretend Electron
+  app, before Atlas was installed. It passed at `d818fbf`. `atlas-win` failed at `d818fbf` on a clippy warning; the new run isn't done.
 - Status: open.
 
 ## R16: a bot can answer Atlas for you, in both shipped apps (`fix-self-approve`, for 0.12.3)
