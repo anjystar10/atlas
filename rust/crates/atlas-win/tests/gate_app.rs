@@ -474,6 +474,7 @@ mod input {
         })
     }
 
+    #[allow(clippy::unused_self)] // the same shape as X11's, which holds a connection
     impl Input {
         pub fn new() -> Self {
             Self

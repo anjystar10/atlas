@@ -19,7 +19,8 @@
 //!
 //! **Stop, Deny and Cancel always work.** They never ask the gate: a bot that stops itself does no harm, and you must
 //! be able to stop one at any moment. [`stop`] also ends whatever screen control is doing, before its next event.
-//! Long text is typed in short pieces with the gate open in between, so you can answer Atlas meanwhile too.
+//! Between two holds the gate is always open for a moment ([`BREATH`]), however many bots act at once, and long text
+//! is typed in short pieces, so you can answer Atlas meanwhile too.
 //!
 //! **Never stuck shut.** The hold is released when its guard is dropped: on success, on every error, and when an
 //! action panics. A hold ends by itself after [`HOLD_LIMIT`], and with it the right to send anything more
@@ -36,6 +37,8 @@ pub const HOLD_LIMIT: Duration = Duration::from_secs(3);
 pub const DRAIN_LIMIT: Duration = Duration::from_secs(5);
 /// The time the system gets to deliver the last event, before the UI thread's next pass is waited for.
 pub const SETTLE: Duration = Duration::from_millis(80);
+/// The time the gate stays open before the next hold may close it.
+pub const BREATH: Duration = Duration::from_millis(100);
 /// What Atlas's own input carries on Windows (`dwExtraInfo`): "ATLS".
 pub const MARK: usize = 0x4154_4C53;
 
@@ -45,6 +48,8 @@ struct State {
     next: u64,
     /// Actions under way: id, and when the hold lapses.
     active: Vec<(u64, Instant)>,
+    /// When the gate was last known to be closed.
+    last_closed: Option<Instant>,
     /// How often you have pressed Stop.
     stops: u64,
     /// Finished actions whose events the UI thread may not have read yet: when each finished.
@@ -55,8 +60,27 @@ struct State {
     wake: Option<Wake>,
 }
 
-static STATE: Mutex<State> =
-    Mutex::new(State { next: 0, active: Vec::new(), stops: 0, draining: Vec::new(), round: None, wake: None });
+static STATE: Mutex<State> = Mutex::new(State {
+    next: 0,
+    active: Vec::new(),
+    last_closed: None,
+    stops: 0,
+    draining: Vec::new(),
+    round: None,
+    wake: None,
+});
+
+impl State {
+    fn closed(&mut self) -> bool {
+        let now = Instant::now();
+        let closed = self.draining.iter().any(|sent| now < *sent + DRAIN_LIMIT)
+            || self.active.iter().any(|(_, until)| now < *until);
+        if closed {
+            self.last_closed = Some(now);
+        }
+        closed
+    }
+}
 
 /// The lists stay consistent whatever a panicking thread was doing, so a poisoned lock is used all the same: the
 /// gate must keep working after a crash.
@@ -80,14 +104,16 @@ pub fn round_ended() {
     let wake = {
         let mut s = state();
         let began = s.round;
+        let had = !s.draining.is_empty();
         s.draining.retain(|sent| began.is_none_or(|b| b <= *sent));
         if s.draining.is_empty() {
+            s.last_closed = had.then(Instant::now).or(s.last_closed);
             return;
         }
         s.wake.clone()
     };
     // an action finished during this pass: one more. Without the lock, as the UI thread may act on it at once
-    if !wake.is_some_and(|w| w()) {
+    if wake.is_some_and(|w| !w()) {
         state().draining.clear();
     }
 }
@@ -111,25 +137,25 @@ impl Run {
         Self { stops: state().stops }
     }
 
-    /// Closes the gate. Take it before checking the target, keep it until the last event is sent.
+    /// Closes the gate, after it has been open for [`BREATH`]: waits for other actions to finish if it must. Take it
+    /// before checking the target, keep it until the last event is sent.
     pub fn hold(&self) -> Result<Held, String> {
-        let mut s = state();
-        if s.stops != self.stops {
-            return Err(STOPPED.into());
-        }
-        s.next += 1;
-        let id = s.next;
-        s.active.push((id, Instant::now() + HOLD_LIMIT));
-        Ok(Held { id, stops: self.stops })
-    }
-
-    /// Between two pieces of a long action: waits for the gate to open, then leaves it open for a moment.
-    pub fn breathe(&self) {
-        let until = Instant::now() + DRAIN_LIMIT;
-        while closed() && Instant::now() < until && state().stops == self.stops {
+        loop {
+            {
+                let mut s = state();
+                if s.stops != self.stops {
+                    return Err(STOPPED.into());
+                }
+                if !s.closed() && s.last_closed.is_none_or(|t| t.elapsed() >= BREATH) {
+                    s.next += 1;
+                    let id = s.next;
+                    s.active.push((id, Instant::now() + HOLD_LIMIT));
+                    return Ok(Held { id, stops: self.stops });
+                }
+            }
+            // a bot's own thread, for a fraction of a second; every hold and every wait ends by itself
             std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -162,15 +188,17 @@ impl Drop for Held {
         std::thread::sleep(SETTLE);
         let wake = {
             let mut s = state();
+            s.last_closed = Some(Instant::now());
             s.active.retain(|(id, _)| *id != self.id);
-            if s.round.is_none() {
+            if s.wake.is_none() && s.round.is_none() {
                 return; // no window that could have received anything
             }
             s.draining.push(Instant::now());
             s.wake.clone()
         };
-        if !wake.is_some_and(|w| w()) {
-            // the event loop has ended, and its windows with it
+        // The event loop has ended, and its windows with it. (If it runs but reports no passes, or nobody said how to
+        // wake it, the wiring is missing: then the gate stays closed for DRAIN_LIMIT rather than opening too early.)
+        if wake.is_some_and(|w| !w()) {
             state().draining.clear();
         }
     }
@@ -179,9 +207,7 @@ impl Drop for Held {
 /// Is Atlas making input, or may some still be on its way to Atlas's windows?
 #[must_use]
 pub fn closed() -> bool {
-    let now = Instant::now();
-    let s = state();
-    s.draining.iter().any(|sent| now < *sent + DRAIN_LIMIT) || s.active.iter().any(|(_, until)| now < *until)
+    state().closed()
 }
 
 /// Must the control you just used refuse, because a program may have pressed it, not you? For every control that
@@ -240,6 +266,7 @@ pub fn test_turn() -> MutexGuard<'static, ()> {
     let mut s = state();
     s.active.clear();
     s.draining.clear();
+    s.last_closed = None;
     s.round = None;
     s.wake = None;
     turn
@@ -345,6 +372,7 @@ mod tests {
         stop();
         assert_eq!(h.check(), Err(STOPPED.into()));
         assert!(run.hold().is_err(), "no further piece either");
+        drop(h);
         assert!(Run::start().hold().unwrap().check().is_ok(), "a later action isn't stopped");
     }
 
@@ -357,12 +385,47 @@ mod tests {
     }
 
     #[test]
-    fn two_actions_at_once_both_have_to_finish() {
+    fn bots_acting_without_pause_still_leave_you_moments_to_answer() {
         let _turn = test_turn();
-        let (a, b) = (Run::start().hold(), Run::start().hold());
-        drop(a);
-        assert!(closed());
-        drop(b);
-        assert!(!closed());
+        let stop_at = Instant::now() + Duration::from_secs(3);
+        let bots: Vec<_> = (0..4)
+            .map(|_| {
+                std::thread::spawn(move || {
+                    let mut done = 0;
+                    while Instant::now() < stop_at {
+                        drop(Run::start().hold());
+                        done += 1;
+                    }
+                    done
+                })
+            })
+            .collect();
+        let (mut open, mut looks) = (0, 0);
+        while Instant::now() < stop_at {
+            open += u32::from(!locked());
+            looks += 1;
+            sleep(Duration::from_millis(2));
+        }
+        let done: u32 = bots.into_iter().map(|b| b.join().unwrap()).sum();
+        assert!(done >= 4, "the bots got nowhere");
+        assert!(open * 4 > looks, "approvals were possible in only {open} of {looks} looks");
+    }
+
+    #[test]
+    fn missing_wiring_fails_closed() {
+        let _turn = test_turn();
+        // a window that can be woken, but nobody reports its event loop's passes
+        set_ui(|| true);
+        drop(Run::start().hold());
+        assert!(locked());
+        // passes reported, but nobody said how to wake the window
+        let _ = state().wake.take();
+        round_began();
+        round_ended();
+        drop(Run::start().hold());
+        assert!(locked());
+        round_began();
+        round_ended();
+        assert!(!locked());
     }
 }

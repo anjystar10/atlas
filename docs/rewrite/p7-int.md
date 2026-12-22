@@ -117,8 +117,12 @@ sleep in the kernel until the OS wakes them.
 - 2026-12-22: **A gate on the receiving side** (R10-R11): a check before input can't exclude that Atlas's window comes
   up right after it, so approvals, widening, chat lines and the hotkey are locked while Atlas makes input and until
   the UI thread has done a whole pass afterwards. Hard limits: 3 s per hold, 5 s for draining. Stop, Deny and Cancel
-  never ask. On Windows, input made by any program can't approve (so a remote-desktop tool that injects input can use
-  Atlas, but not approve in it).
+  never ask. On Windows, input injected by any ordinary program can't approve. That doesn't touch assistive tools:
+  Windows counts input from programs with UIAccess (On-Screen Keyboard, Voice Access, Narrator) as hardware
+  (`IMO_HARDWARE`; from Microsoft's documentation, not tested here). It does mean that a remote-desktop tool, and the
+  phone's remote view as the Electron app does it, can use Atlas Native but not approve in it. **For the main session
+  to settle:** 0.12.3 (R16) allows those; this app is stricter on purpose while both run side by side, because the
+  Electron Atlas's bots inject in exactly the same way. The remote view should get its own trusted path in the core.
 - **What remains**: (1) the *Electron* Atlas can't be locked from here. It is refused as a target right before every
   single event, but if its window comes up in the microseconds between, that one event can land in it; its own fix is
   R16. (2) On X11, if Atlas's UI thread hangs for more than 5 s with a bot's input still unread, the

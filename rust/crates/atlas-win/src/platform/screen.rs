@@ -425,11 +425,8 @@ impl Screen {
         // long text in short pieces, the gate open in between: you can answer Atlas meanwhile
         let chars: Vec<char> = text.chars().collect();
         for (i, piece) in chars.chunks(PIECE).enumerate() {
-            if i > 0 {
-                run.breathe();
-            }
-            self.inner
-                .act(&Action::Type(piece.iter().collect()), &run.hold()?)
+            run.hold()
+                .and_then(|held| self.inner.act(&Action::Type(piece.iter().collect()), &held))
                 .map_err(|e| if i > 0 { format!("{e} (The text is partly typed.)") } else { e })?;
         }
         Ok("Typed it.".into())
