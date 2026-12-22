@@ -15,8 +15,9 @@ app.whenReady().then(async () => {
   const html = path.join(app.getPath('userData'), 'p.html');
   fs.writeFileSync(html, '<body style="margin:0"><input id=t style="position:absolute;left:20px;top:20px;width:200px;height:40px"><button id=b style="position:absolute;left:20px;top:100px;width:200px;height:80px">Approve</button><script>window.n=0;b.onclick=()=>{n++};t.focus()</script>');
   const win = new BrowserWindow({ x: 100, y: 100, width: 400, height: 300, frame: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false } });
-  const shield = createShield({ pages: () => [win.webContents], send: (p, on, id) => p.send('input-shield', on, id) });
+  const shield = createShield({ maxMs: 30000, pages: () => [win.webContents], send: (p, on, id) => p.send('input-shield', on, id) });
   ipcMain.on('input-shield:ack', (e, id) => shield.ack(e.sender.id, id));
+  ipcMain.on('input-shield:state', (e) => { e.returnValue = shield.active(); });
   await win.loadFile(html); win.show(); win.focus(); await sleep(800);
   const page = () => win.webContents.executeJavaScript('({ n, text: t.value })');
   const f = screen.getPrimaryDisplay().scaleFactor, px = Math.round(220 * f), py = Math.round(240 * f);
@@ -31,9 +32,15 @@ C ${px} ${py}; C ${Math.round(150 * f)} ${Math.round(140 * f)}; [System.Windows.
       at(120, 140); at(50, 40); for (const c of 'yes') for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: c });
     }
   };
-  const down = await shield.up(); await raw(); down();
+  // kept up for as long as PowerShell takes to start here (each page lets go by itself after 6 s unless told again)
+  const hold = async () => { let d = await shield.up(); const t = setInterval(async () => { const n = await shield.up(); d(); d = n; }, 1500); return () => { clearInterval(t); d(); }; };
+  const down = await hold(); await raw(); await sleep(400); down();
   await shield.whenDown(); await sleep(200);
   assert.deepEqual(await page(), { n: 0, text: '' }, 'shielded: nothing got in');
+  // a page that opens while it's up is shielded from the start, and Stop still works
+  const again = await hold(); await win.loadFile(html); await win.webContents.executeJavaScript('b.dataset.safe = ""; t.focus(); 0'); await sleep(300);
+  await raw(); await sleep(400); assert.deepEqual(await page(), { n: 1, text: '' }, 'a safe button works, typing does not');
+  again(); await shield.whenDown(); await win.loadFile(html); await sleep(300);
   await raw(); await sleep(400);
   assert.deepEqual(await page(), { n: 1, text: 'yes' }, 'afterwards the window works as before');
   if (WIN) {   // and pc.js's own tools refuse this window (its pieces belong to several processes)

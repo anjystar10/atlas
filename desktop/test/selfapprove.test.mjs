@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const desk = { pointer: 'ok', front: 'ok', landed: [], scripts: [], answer: null, atLanding: null };
+const desk = { pointer: 'ok', front: 'ok', landed: [], scripts: [], answer: null, atLanding: null, pieces: 1 };
 const cp = require('node:child_process');
 Object.defineProperty(process, 'platform', { value: 'win32' });
 cp.spawn = (_exe, args) => {
@@ -19,10 +19,16 @@ cp.spawn = (_exe, args) => {
   p.stdout = Object.assign(new EventEmitter(), { setEncoding() {} }); p.stderr = Object.assign(new EventEmitter(), { setEncoding() {} }); p.kill = () => {};
   const script = Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
   desk.scripts.push(script);
-  const act = () => { p.stdout.emit('data', desk.answer != null ? desk.answer : windows(script)); if (desk.hang) return; p.emit('close', 0); };
-  p.stdin = Object.assign(new EventEmitter(), { end: (line) => setImmediate(() => { if (line === 'go\n') act(); else p.emit('close', 0); }) });
-  // a script that waits for "go" acts only then
-  setImmediate(() => { if (/::In\.ReadLine\(\) -ceq 'go'/.test(script)) p.stdout.emit('data', 'ATLAS-INPUT ready\n'); else act(); });
+  const end = () => setImmediate(() => p.emit('close', 0));
+  // a script that waits for "go" acts only then, once per piece; [desk.pieces]: how many pieces a text takes
+  const waits = /while \(\[Console\]::In\.ReadLine\(\) -ceq 'go'\)/.test(script); let piece = 0;
+  p.stdin = Object.assign(new EventEmitter(), { write: (line) => setImmediate(() => {
+    if (line !== 'go\n') return end();
+    const said = desk.answer != null ? desk.answer : windows(script);
+    if (/ done /.test(said) && ++piece < desk.pieces) return p.stdout.emit('data', `ATLAS-INPUT more ${piece * 20}\n`);
+    p.stdout.emit('data', said + '\n'); end();
+  }) });
+  setImmediate(() => { if (waits) p.stdout.emit('data', 'ATLAS-INPUT ready\r\n'); else { p.stdout.emit('data', desk.answer != null ? desk.answer : windows(script)); end(); } });
   return p;
 };
 /** What Windows would do with [script]: a script that asks who owns the window stops there; one that doesn't just acts. */
@@ -44,7 +50,7 @@ const { createShield, guardDialogs, filter } = require('../inputshield.js');
 /** A shield over one page that always answers. */
 const shielded = (over = {}) => { const told = []; const s = createShield({ pages: () => [{ id: 1 }], send: (page, on, id) => { told.push(on); setImmediate(() => s.ack(1, id)); }, drainMs: 20, ackMs: 100, ...over }); s.told = told; return s; };
 e.shield = shielded();
-const reset = (over = {}) => Object.assign(desk, { pointer: 'ok', front: 'ok', landed: [], scripts: [], answer: null, atLanding: null }, over);
+const reset = (over = {}) => Object.assign(desk, { pointer: 'ok', front: 'ok', landed: [], scripts: [], answer: null, atLanding: null, pieces: 1 }, over);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const INPUTS = [['click', { x: 10, y: 10 }], ['click', { x: 10, y: 10, double: true }], ['click', { x: 10, y: 10, button: 'right' }], ['type_text', { text: 'hello' }],
   ['type_text', { text: 'hello\n' }], ['press_keys', { keys: 'enter' }], ['press_keys', { keys: 'space' }], ['press_keys', { keys: 'tab' }], ['scroll', { direction: 'down' }]];
@@ -120,6 +126,40 @@ test("while input is on its way, and until it has drained, Atlas's own windows a
   assert.match((await pc.run('type_text', { text: 'x' }, { ...e, shield: deaf })).error, /shield/); assert.deepEqual(desk.landed, []); assert.equal(deaf.active(), false);
   // two at once: up until both are done
   const s = shielded(), a = await s.up(), b = await s.up(); a(); a(); await sleep(40); assert.equal(s.active(), true); b(); await s.whenDown(); assert.equal(s.told.at(-1), false);
+});
+
+test('a long text goes in short pieces, with the windows open in between, and Stop ends it at the next one', async () => {
+  const gate = shielded(); let ups = 0, open = 0; const up = gate.up; gate.up = () => { ups++; if (!gate.active()) open++; return up(); };
+  reset({ pieces: 4 }); assert.equal((await pc.run('type_text', { text: 'long' }, { ...e, shield: gate })).error, undefined);
+  assert.equal(desk.landed.length, 4); assert.equal(ups, 4); assert.equal(open, 4, 'down before each piece');
+  reset({ pieces: 1000 }); const t0 = Date.now(); setTimeout(() => { reset.at = desk.landed.length; pc.stopInput(); }, 300);
+  const r = await pc.run('type_text', { text: 'long' }, { ...e, shield: gate });
+  assert.match(r.error, /pressed Stop/); assert.ok(desk.landed.length <= reset.at + 1); assert.ok(Date.now() - t0 < 1500);
+  await gate.whenDown(); assert.equal(gate.active(), false);
+  reset(); assert.equal((await pc.run('type_text', { text: 'next' }, { ...e, shield: gate })).error, undefined, 'an old Stop does not stop the next thing');
+  for (const [how, says] of [['user', /started typing/], ['moved', /came to the front/]]) { reset({ answer: `ATLAS-INPUT ${how} 7` }); assert.match((await pc.run('type_text', { text: 'x' }, e)).error, says); }
+});
+
+test('the shield lets go by itself, in the app and in a page that never hears "off"', async () => {
+  const s = shielded({ maxMs: 40 }); await s.up(); assert.equal(s.active(), true); await s.whenDown(); assert.equal(s.active(), false);
+  const on = {}; let clock = 100; const set = filter({ addEventListener: (n, f) => { on[n] = f; } }, () => clock, { maxMs: 1000 });
+  const dropped = (timeStamp) => { let d = false; on.click({ type: 'click', isTrusted: true, timeStamp, preventDefault() { d = true; }, stopImmediatePropagation() {} }); return d; };
+  set(true); clock = 900; assert.equal(dropped(900), true); set(true); clock = 1800; assert.equal(dropped(1800), true, 'renewed');
+  clock = 2000; assert.equal(dropped(2000), false); assert.equal(dropped(1500), true, 'made while it was up');
+});
+
+test('Stop, Deny, Undo and Cancel always work; everything else waits', () => {
+  const on = {}; const set = filter({ addEventListener: (n, f) => { on[n] = f; } }, () => 100); set(true);
+  const el = (safe) => ({ closest: (q) => (safe && q === '[data-safe]' ? {} : null) });
+  const dropped = (type, target, key) => { let d = false; on[type]({ type, key, target, isTrusted: true, timeStamp: 101, preventDefault() { d = true; }, stopImmediatePropagation() {} }); return d; };
+  for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click']) { assert.equal(dropped(t, el(true)), false); assert.equal(dropped(t, el(false)), true); }
+  assert.equal(dropped('keydown', el(true), 'Enter'), false); assert.equal(dropped('keydown', el(false), 'Enter'), true);
+  assert.equal(dropped('keydown', el(false), 'Escape'), false); assert.equal(dropped('keydown', el(true), 'y'), true);
+  // only controls that make Atlas do less carry the mark
+  const marks = [];
+  for (const f of fs.readdirSync(path.join(root, 'renderer')).filter((x) => x.endsWith('.js'))) for (const m of fs.readFileSync(path.join(root, 'renderer', f), 'utf8').matchAll(/data-safe[^>]{0,120}>([^<`]*)/g)) marks.push(m[1]);
+  assert.ok(marks.length >= 7); for (const m of marks) assert.doesNotMatch(m, /allow|approve|yes|carry on|resume|send/i);
+  for (const [f, call] of [['brain.js', 'host.pcStop()'], ['botwire.js', 'host.pcStop()'], ['bots.js', 'deps.stopInput()']]) assert.ok(fs.readFileSync(path.join(root, 'renderer', f), 'utf8').includes(call), f);
 });
 
 test('a page drops real clicks and keys made while shielded, even when it gets to them late', () => {

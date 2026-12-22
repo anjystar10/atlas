@@ -170,6 +170,7 @@ export const bots = createBots({
   labelFor: (c) => browserLabel(c) || filesLabel(c) || projectLabel(c) || trade.label(c) || conn.label(c.name, c.args || {}) || mail.label(c.name, c.args || {}),
   runTool: (call, opts) => (call.name === 'vault_list' ? (host.vault ? host.vault.model().then((out) => ({ out, step: 'Checked your saved sign-ins' })) : Promise.resolve({ out: "Error: the vault isn't available here." }))
     : BROWSER.has(call.name) ? runBrowser(call, opts) : FILES.has(call.name) ? runFiles(call, opts && opts.job) : PROJECTS.has(call.name) ? runProject(call, { approved: !!(opts && opts.approved) }) : trade.NAMES.has(call.name) ? trade.runForBot(call, opts) : brain.runTool(call, opts)),
+  stopInput: () => { if (host.pcStop) host.pcStop(); },
   reportFooter: filesFooter,
   checkApproval: (call, job) => (BROWSER.has(call.name) && host.botBrowser ? host.botBrowser.check(job.id, job.goal, call.name, call.args || {}) : PROJECTS.has(call.name) ? projectApproval(call) : trade.NAMES.has(call.name) ? trade.checkForBot(call, job) : Promise.resolve(null)),
   onFinal: (job) => { if (job.browser && host.botBrowser) host.botBrowser.close(job.id); },

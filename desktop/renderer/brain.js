@@ -669,7 +669,7 @@ export async function send(text, { spoken = false, attachments = [] } = {}) {
   }
   return reply;
 }
-export function stop() { convo.stopFlag++; convo.busy = false; convo.status = null; changed('chat'); }
+export function stop() { if (host.pcStop) host.pcStop(); convo.stopFlag++; convo.busy = false; convo.status = null; changed('chat'); }
 
 export class Switch extends Error { constructor(to, msg) { super(msg); this.to = to; } }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

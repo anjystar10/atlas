@@ -333,10 +333,11 @@ export function createBots(deps) {
     if (j.state === S.PAUSED || j.state === S.WAITING_HELPERS) move(j, S.QUEUED, now());
     persist(); changed(); pump();
   }
-  function pause(id) { const j = job(id); if (j && move(j, S.PAUSED, now())) { j.current = null; persist(); changed(); } }
+  function pause(id) { const j = job(id); if (j && j.state === S.RUNNING && deps.stopInput) deps.stopInput(); if (j && move(j, S.PAUSED, now())) { j.current = null; persist(); changed(); } }
   function resume(id) { const j = job(id); if (j && j.state === S.PAUSED && move(j, S.QUEUED, now())) { persist(); changed(); pump(); } }
   function stop(id) {
     const j = job(id); if (!j || FINAL.has(j.state)) return;
+    if (j.state === S.RUNNING && deps.stopInput) deps.stopInput();   // it may be typing right now
     workers.delete(id); move(j, S.CANCELLED, now()); j.current = null; j.handover = false;
     for (const c of j.children || []) stop(c);   // its helpers stop with it
     persist(); changed(); finalHook(j); pump();

@@ -307,7 +307,7 @@ function cardHtml(c) {
     <div class="hud-card-step">${esc(c.step)}</div>
     <div class="hud-segs" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((c.frac || 0) * 100)}">${segs}</div>
     <div class="hud-card-foot">${c.counts.map((x) => `<span>${esc(x)}</span>`).join('')}</div>
-    ${c.approval ? `<div class="hud-card-acts"><button class="hud-btn" data-k="deny">DENY</button><button class="hud-btn hud-alert" data-k="allow">ALLOW</button></div>` : ''}
+    ${c.approval ? `<div class="hud-card-acts"><button class="hud-btn" data-k="deny" data-safe>DENY</button><button class="hud-btn hud-alert" data-k="allow">ALLOW</button></div>` : ''}
     ${c.question ? `<div class="hud-card-ask"><div>${esc(c.question)}</div><div class="hud-card-acts"><input class="hud-input" aria-label="Your answer" placeholder="Your answer"><button class="hud-btn hud-alert" data-k="answer">SEND</button></div></div>` : ''}
   </article>`;
 }

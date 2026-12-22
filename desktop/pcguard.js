@@ -47,6 +47,25 @@ public static class AtlasInput {
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, uint flags, StringBuilder name, ref uint size);
+  // The user's own keys and mouse buttons while Atlas types (Windows marks made-up input; theirs isn't marked): it stops.
+  delegate IntPtr Hook(int code, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, Hook f, IntPtr module, uint thread);
+  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+  static volatile bool user = false;
+  static readonly Hook onKey = Key, onMouse = Mouse;
+  static bool Real(IntPtr l, int at, int mark) { return (Marshal.ReadInt32(l, at) & mark) == 0; }
+  static IntPtr Key(int code, IntPtr w, IntPtr l) { int m = (int)w; if (code >= 0 && (m == 0x100 || m == 0x104) && Real(l, 8, 0x10)) user = true; return CallNextHookEx(IntPtr.Zero, code, w, l); }
+  static IntPtr Mouse(int code, IntPtr w, IntPtr l) { int m = (int)w; if (code >= 0 && (m == 0x201 || m == 0x204 || m == 0x207) && Real(l, 12, 0x01)) user = true; return CallNextHookEx(IntPtr.Zero, code, w, l); }
+  public static void Watch() {
+    Thread t = new Thread(delegate() {
+      IntPtr me = GetModuleHandle(null);
+      SetWindowsHookEx(13, onKey, me, 0); SetWindowsHookEx(14, onMouse, me, 0);
+      System.Windows.Forms.Application.Run();
+    });
+    t.IsBackground = true; t.Start();
+  }
+  static int next = 0; static uint first = 0;
   static uint ownPid; static string ownExe = "";
   public static void Start(uint pid, string exe) { ownPid = pid; ownExe = exe; SetProcessDPIAware(); }
   static string Exe(uint pid) {
@@ -60,7 +79,8 @@ public static class AtlasInput {
     if (h == IntPtr.Zero || GetWindowThreadProcessId(h, out pid) == 0 || pid == 0) return "unknown";
     if (pid == ownPid) return "own";
     string exe = Exe(pid);
-    if (exe.Length > 0 && (String.Equals(exe, ownExe, StringComparison.OrdinalIgnoreCase) || String.Equals(Path.GetFileName(exe), "atlas.exe", StringComparison.OrdinalIgnoreCase))) return "own";
+    if (exe.Length == 0) return "unknown";
+    if (String.Equals(exe, ownExe, StringComparison.OrdinalIgnoreCase) || String.Equals(Path.GetFileName(exe), "atlas.exe", StringComparison.OrdinalIgnoreCase)) return "own";
     return "ok";
   }
   static string Owner(IntPtr h) {
@@ -87,12 +107,17 @@ public static class AtlasInput {
     mouse_event(0x0800, 0, 0, amount, UIntPtr.Zero);
     return End("done", 1);
   }
-  public static string Keys(string[] presses, int limitMs) {
-    int start = Environment.TickCount;
-    for (int i = 0; i < presses.Length; i++) {
-      if (unchecked(Environment.TickCount - start) > limitMs) return End("late", i);
-      string who = Front(); if (who != "ok") return End(who, i);
-      System.Windows.Forms.SendKeys.SendWait(presses[i]);
+  /** One short piece (20 keys or half a second), then "more": Atlas's windows open again before the next one. */
+  public static string Keys(string[] presses) {
+    int start = Environment.TickCount, from = next;
+    if (next == 0) user = false;
+    for (; next < presses.Length; next++) {
+      if (user) return End("user", next);
+      if (next - from >= 20 || unchecked(Environment.TickCount - start) > 500) return End("more", next);
+      string who = Front(); if (who != "ok") return End(who, next);
+      uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+      if (first == 0) first = pid; else if (pid != first) return End("moved", next);
+      System.Windows.Forms.SendKeys.SendWait(presses[next]);
     }
     return End("done", presses.Length);
   }
@@ -102,34 +127,40 @@ const int = (v) => { const n = Math.round(Number(v)); if (!Number.isFinite(n)) t
 const b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');   // no quoting rules to get wrong
 
 const READY = 'ATLAS-INPUT ready';
-/** The script that does [call] with the checks above, once it's told "go" (pc.js: when Atlas's own windows are shielded, inputshield.js). [own]: Atlas's main process, { pid, exe }. */
-function script(call, own) {
+/** The script that does [call] with the checks above, once it's told "go" (pc.js, once per piece: when Atlas's own windows are shielded, inputshield.js). [own]: Atlas's main process, { pid, exe }. */
+function script(call, own, before = '') {
   return `$ErrorActionPreference = 'Stop'
 Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @'
 ${SOURCE}
 '@
 function Text($b) { [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)) }
 [AtlasInput]::Start(${int(own.pid)}, (Text '${b64(own.exe)}'))
+${before}
 [Console]::Out.WriteLine('${READY}')
-if ([Console]::In.ReadLine() -ceq 'go') { ${call} }
+while ([Console]::In.ReadLine() -ceq 'go') {
+  $r = ${call}
+  [Console]::Out.WriteLine($r)
+  if (-not $r.StartsWith('ATLAS-INPUT more')) { break }
+}
 `;
 }
 const click = (own, x, y, { right = false, double = false } = {}) => script(`[AtlasInput]::Click(${int(x)}, ${int(y)}, ${right ? '8, 16' : '2, 4'}, ${double ? 2 : 1})`, own);
 const wheel = (own, amount) => script(`[AtlasInput]::Wheel(${int(amount)})`, own);
-const keys = (own, sendKeys, limitMs) => script(`[AtlasInput]::Keys([string[]]((Text '${b64(keyPresses(sendKeys).join('\0'))}').Split([char]0)), ${int(limitMs)})`, own);
+const keys = (own, sendKeys) => script(`[AtlasInput]::Keys($presses)`, own, `$presses = [string[]]((Text '${b64(keyPresses(sendKeys).join('\0'))}').Split([char]0)); [AtlasInput]::Watch()`);
 
 const OWN = "That's Atlas's own window, and only the user may click or type there";
 const UNKNOWN = "Windows couldn't say whose window that is, so Atlas left it alone";
 const NEXT = 'Bring the app you need to the front first (open_app), or do it another way. Never try to answer Atlas yourself.';
 /** What a script's result means: null when all the input was sent, else the error to give back. Anything unclear is an error. */
 function refusal(r) {
-  const m = /^ATLAS-INPUT (done|own|unknown|late) (\d+)\s*$/m.exec((r && r.out) || '');
+  const m = /^ATLAS-INPUT (done|own|unknown|moved|user) (\d+)\s*$/m.exec((r && r.out) || '');
   if (!m) return 'It didn\'t go through: ' + (String((r && r.err) || '').trim().slice(0, 300) || 'Windows gave no answer.');
   if (m[1] === 'done') return null;
   const n = Number(m[2]);
-  if (m[1] === 'late') return `It took too long, so it stopped after ${n} keys (the rest was not sent). Look at the screen before going on.`;
+  if (m[1] === 'user') return `The user started typing or clicking, so it stopped after ${n} keys (the rest was not sent). Ask before going on.`;
+  if (m[1] === 'moved') return `Another app came to the front, so it stopped after ${n} keys (the rest was not sent). Look at the screen before going on.`;
   return `${m[1] === 'own' ? OWN : UNKNOWN}. ${n ? `It stopped after ${n} (the rest was not sent).` : 'Nothing was sent.'} ${NEXT}`;
 }
 const HOTKEY_REFUSAL = `That's Atlas's own shortcut, and only the user may press it. Nothing was sent. ${NEXT}`;
 
-module.exports = { READY, HOTKEY, HOTKEY_REFUSAL, isOwnHotkey, keyPresses, click, wheel, keys, refusal };
+module.exports = { READY, MORE: 'ATLAS-INPUT more', HOTKEY, HOTKEY_REFUSAL, isOwnHotkey, keyPresses, click, wheel, keys, refusal };

@@ -27,6 +27,7 @@ const shield = createShield({
   pages: () => [win, orbWin].filter((w) => w && !w.isDestroyed() && !w.webContents.isCrashed()).map((w) => w.webContents),
   send: (page, on, id) => page.send('input-shield', on, id),
 });
+ipcMain.on('input-shield:state', (e) => { e.returnValue = shield.active(); });   // a page that opens while it's up
 ipcMain.on('input-shield:ack', (e, id) => shield.ack(e.sender.id, id));
 guardDialogs(dialog, shield);
 
@@ -276,6 +277,7 @@ ipcMain.handle('file:load', (e, p) => { if (!fromMain(e)) throw new Error('not a
 
 // ------------------------------------------------------------------ controlling the PC
 
+ipcMain.on('pc:stop', (e) => { if (fromMain(e)) pc.stopInput(); });   // the user pressed Stop: it only ever stops
 ipcMain.handle('pc:run', async (e, name, args) => {
   if (!fromMain(e)) return { error: 'not allowed' };
   args = args || {};

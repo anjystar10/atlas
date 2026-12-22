@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
+const cp = require('node:child_process'); const { spawn, spawnSync } = cp;
 const skip = process.platform !== 'win32' && 'needs Windows';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-r16-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,7 +43,7 @@ function build() {
 const CENTER = { x: 250, y: 245 };
 const image = { getSize: () => ({ width: 1000, height: 700 }), toJPEG: () => Buffer.from('x') };
 const e = { screen: { getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1, size: { width: 1000, height: 700 } }) }, desktopCapturer: { getSources: async () => [{ display_id: '1', thumbnail: image }] },
-  shield: { up: async () => () => {} } };   // Atlas's side of the door is tested in shield.e2e.js
+  shield: { up: async () => () => {}, whenDown: async () => {} } };   // Atlas's side of the door is tested in shield.e2e.js
 const real = { pid: process.pid, exe: process.execPath };
 
 async function withWindow(name, own, body) {
@@ -73,6 +73,24 @@ test('on real Windows', { skip }, async (t) => {
     r = await pc.run('scroll', { direction: 'down' }, e); assert.equal(r.error, undefined);
     r = await pc.run('click', { ...CENTER, double: true }, e); assert.equal(r.error, undefined); await sleep(300);
     assert.equal(state().clicks, 2);
+  }));
+  // The runner has no real keyboard, so its made-up keys are read as real ones (the mark's meaning turned round): the
+  // same hook and stop as when the user types. The test above shows Atlas's own keys, read as they are, don't stop it.
+  await t.test('the user\'s own typing stops it', () => {
+    cp.spawn = (exe, args, o) => { const i = args.indexOf('-EncodedCommand') + 1; if (!i) return spawn(exe, args, o);
+      const was = Buffer.from(args[i], 'base64').toString('utf16le'), now = was.replace('(l, at) & mark) == 0', '(l, at) & mark) != 0'); assert.notEqual(now, was);
+      return spawn(exe, args.map((x, k) => (k === i ? Buffer.from(now, 'utf16le').toString('base64') : x)), o); };
+    return withWindow('other', null, async (pc, state) => {
+      const r = await pc.run('type_text', { text: 'z'.repeat(200) }, e); await sleep(300);
+      assert.match(r.error || '', /started typing/); assert.ok(state().text.length < 40, state().text.length + ' keys');
+    }).finally(() => { cp.spawn = spawn; });
+  });
+  await t.test('Stop ends a long text within about a second', () => withWindow('other', null, async (pc, state) => {
+    let n = 0; const p = pc.run('type_text', { text: 'z'.repeat(2000) }, e);
+    while (!(n = state().text.length)) await sleep(50);
+    const t0 = Date.now(); pc.stopInput(); const r = await p; const ms = Date.now() - t0; await sleep(300);
+    t.diagnostic(`stopped ${ms} ms after Stop, ${state().text.length - n} keys later`);
+    assert.match(r.error || '', /pressed Stop/); assert.ok(ms < 2500, ms + ' ms'); assert.ok(state().text.length < 100);
   }));
   // the shortcut registered by Atlas can be pressed by synthetic keys (that's why pc.js refuses it by name)
   await t.test("Atlas's shortcut is not pressed even with another app in front", () => withWindow('other', null, async (pc, state) => {

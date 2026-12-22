@@ -16,7 +16,7 @@ export function approvalCard(col, j, k) {
   const kind = j.approval.category ? extras.label(j.approval.category) : null;
   const c = k.h(`<div class="card" style="margin-top:14px"><div class="small warn" style="font-weight:600">It wants to:</div><div style="font:400 19px var(--serif);margin-top:4px">${k.esc(j.approval.what)}</div>
     ${kind ? `<div class="small muted" style="margin-top:6px">Kind: ${k.esc(kind)}</div>` : ''}
-    <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn grow" id="bdeny">Deny</button><button class="btn grow" id="balways" ${kind ? '' : 'hidden'}>Always Allow This Kind</button><button class="btn primary grow" id="bok">Allow Once</button></div></div>`);
+    <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn grow" id="bdeny" data-safe>Deny</button><button class="btn grow" id="balways" ${kind ? '' : 'hidden'}>Always Allow This Kind</button><button class="btn primary grow" id="bok">Allow Once</button></div></div>`);
   c.querySelector('#bdeny').onclick = () => bots.approve(j.id, false);
   c.querySelector('#bok').onclick = () => bots.approve(j.id, true);
   c.querySelector('#balways').onclick = async () => {
