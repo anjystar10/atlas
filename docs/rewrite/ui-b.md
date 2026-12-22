@@ -89,7 +89,7 @@ sheet dialog, the breathing clock).
 
 ## Measurements
 
-The Bots page with live dots, this machine, debug build, Skia on the CPU: 22 ticks in 6 s while shown (about 4 % of one core); **0 ticks in 18 s once hidden**. RAM and first frame are the shell's (`phase-7.md`); CI measures them on this branch too.
+The Bots page with live dots, this machine, debug build, Skia on the CPU: 22 ticks in 6 s while shown (about 4 % of one core); **0 ticks in 18 s once hidden**. RAM and first frame are the shell's (`phase-7.md`); CI measured them on this branch too (run 51017059100, green on Linux and Windows).
 
 ## Decisions (dated)
 
