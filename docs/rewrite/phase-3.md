@@ -33,7 +33,8 @@ Owner: Google Antigravity (`rewrite-p3`).
 - `tests/sse_corpus.rs`: **1 passed; 0 failed** — committed SSE edge-case corpus verified split-invariant across chunk sizes `1..=8`.
 - `atlas-core` unit tests: **22 passed; 0 failed** (with `b4746fd`'s `http.rs` pulled verbatim for HTTPS-only, loopback-bound requests, and same-origin redirects).
 - `atlas-ffi` unit tests: **1 passed; 0 failed** (`p3::tests::brain_call_request_debug_redacts_api_key`).
-- `RustBrainTest.kt`: updated with full JSON equality, differential `Turn`/`Failure` parity across all 3 dialects × 13 modes, H4/H5/H11/H12/H13, `P3-R4` zero-`rustEntries` check, and `P3-R6` Kotlin `KeyRouter.run` failover parity test (verified by CI `Compile check`).
+- `RustBrainTest.kt`: **passed in CI** (`Compile check` run `50932255354` on `42b7024`) — full JSON equality, differential `Turn`/`Failure` parity across all 3 dialects × 13 modes, H4/H5/H11/H12/H13, `P3-R4` zero-`rustEntries` check, and `P3-R6` Kotlin `KeyRouter.run` failover parity test, all passing with `0` unexpected fallbacks.
+- `Rust core` CI: **passed** (run `50932255446` on `42b7024`) — all 5 jobs green (`fmt + clippy`, `tests (ubuntu-latest)`, `tests (windows-latest)`, `fixtures + differential`, `Android cross-compile (arm64-v8a, x86_64)`).
 
 ## Measurements
 
@@ -95,7 +96,7 @@ Owner: Google Antigravity (`rewrite-p3`).
 
 ## Status
 
-**In review fixes (`P3-R1..P3-R16`)** — local Rust verification passing; pushing to CI (`Rust core` + `Compile check`) before `DONE`.
+**DONE (ready for re-review)** — all 16 findings (`P3-R1..P3-R16`) from `origin/rewrite-review:REVIEW.md` (`46238a4`) are fixed on `rewrite-p3`; both `Rust core` (`50932255446`) and `Compile check` (`50932255354`) are green on `42b7024`.
 
 ### Remaining / follow-ups (outside R3)
 
