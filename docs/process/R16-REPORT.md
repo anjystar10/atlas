@@ -4,6 +4,8 @@ Branch `fix-self-approve` (from `main` fd0a7e8). Board row R16. Reviewer finding
 section R16. Nothing was pushed to `main` or `v08`, no release build was dispatched, the live database wasn't touched,
 and no version or `CHANGELOG.json` changed.
 
+**Part two of 0.12.3's approval fixes is [R17-REPORT.md](R17-REPORT.md); its changelog notes go with these.**
+
 **In one line:** in 0.12.2 both apps' AI could press Atlas's own buttons or type in its chat, so a page or email that
 misled it could have answered an approval. That is closed for screen control on both devices. **Commands are still a
 way around it, and need King Anjy's decision (§4).**
@@ -97,8 +99,8 @@ Windows tests on every branch push. CI on the last code commit: see §8.
 - `desktop.yml`'s start-up check presses keys while Atlas is in front: its log will now show a refusal there. Expected.
 
 **Small gaps left:** the "PC is being controlled" bar and the bots' browser windows don't have the receiving-side
-filter (the check before the input still covers them; the bar can only stop control). On the phone, Atlas's
-pop-up dialogs rely on the check alone, except "Always Allow This Kind?", which has the filter too. The wheel is checked before sending but not filtered on arrival (it approves nothing).
+filter (the check before the input still covers them; the bar can only stop control). On the phone, every
+pop-up dialog now has the filter too (R16-R9). The wheel is checked before sending but not filtered on arrival (it approves nothing).
 Android's own permission and install prompts belong to Android, not Atlas, so this doesn't cover them.
 
 ## 4. Still open: commands (King Anjy's decision)
@@ -114,8 +116,8 @@ a tap can get around any window check. When commands run without a tap today:
 | … after "always allow", "today", "for this bot", or an approved plan with a command step | **runs** | **runs after 10 s to Undo** | same |
 | A project's build, test and run commands (`projectrules.js`): these run code Atlas wrote in the project | **runs** | **runs** | **runs** |
 
-Typing into a terminal window is a command too, and isn't treated as one. And a bot's approval sentence shows only the
-first 160 characters of a command.
+Typing into a terminal window is a command too, and isn't treated as one. (A bot's approval used to show only the
+first 160 characters of a command; since R17 it shows all of it.)
 
 **Can Atlas refuse input that another program made up?** Not reliably. Windows does mark synthetic input, but only for
 a system-wide hook that Atlas would have to run all the time, over every mouse move. It would also block the touch
@@ -162,7 +164,7 @@ button on one of its own (refuses); then use Atlas normally straight away (every
 
 - `write_file` (needs an OK, but can be "always allowed") can write to Atlas's own data folder, where its settings are.
   Refusing that folder outright would be a small, safe change.
-- R8-R4 (an approval answered by job, not by the exact request) exists in both shipped apps and is a separate fix.
+- R8-R4 (an approval answered by job, not by the exact request) existed in both shipped apps: fixed as R17.
 - Spoken words count as the user's. Nobody checked whether sound played by the device could be heard as a yes.
 
 ## 8. Reviewer findings
@@ -175,6 +177,7 @@ button on one of its own (refuses); then use Atlas normally straight away (every
 | R16-R4 (decision) | Open, §4 |
 | R16-R5 (medium): a keyboard hook looks like a keylogger | Removed, with no keyboard polling in its place; a test keeps it out |
 | R16-R6 (low): a touch handled late slips past | Fixed: `wasShut(e.downTime)`. A notification button's press carries no time, so it keeps the 1.5 s |
+| R16-R8 (high), R16-R9, R16-R10, R16-R11: a yes answers the wrong request | Fixed: [R17-REPORT.md](R17-REPORT.md) |
 | R16-R7 (medium): two tests red at `3a174ab` | **Windows:** the second window had never come forward: Windows kept it behind, so typing rightly carried on in the first (600 keys there, 0 in the other). The test now starts it so that it does come forward, proves that it did, and accounts for every key; the old case stays, with both windows' keys recorded. The front window is also looked up once per key now, for both checks. **Phone:** the failing line was a time left by another test's clock, ahead of this one's, read as "still shut". The rule now ignores a time still to come, and the test uses the hold's own limit (6 s on both devices) |
 
 **CI:** the Compile check on the last code commit, `29141ab`:

@@ -260,8 +260,8 @@ class FocusActivity : Activity() {
 
     private fun breakChooser() {
         val opts = arrayOf("5 minutes", "10 minutes", "15 minutes")
-        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Take a break")
-            .setItems(opts) { _, i -> Focus.takeBreak(this, intArrayOf(5, 10, 15)[i]); update() }.show()
+        OwnScreen.show(android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Take a break")
+            .setItems(opts) { _, i -> Focus.takeBreak(this, intArrayOf(5, 10, 15)[i]); update() }.create())
     }
 
     private fun chime() {

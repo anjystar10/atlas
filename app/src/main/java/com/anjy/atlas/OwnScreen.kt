@@ -171,6 +171,9 @@ object OwnScreen {
     /** The same for one window: a pop-up dialog that can widen what Atlas may do has its own. */
     fun watch(w: Window?) { w?.callback?.let { if (it !is Shut) w.callback = Shut(w, it) } }
 
+    /** Shows a pop-up dialog like Atlas's screens: the AI's touches don't reach it, its Cancel always works. (Android gives each its own window.) */
+    fun <D : android.app.AlertDialog> show(d: D): D { d.show(); watch(d.window); d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)?.let { always(it) }; return d }
+
     private class Shut(private val w: Window, private val to: Window.Callback) : Window.Callback by to {
         private val gate = Gate()
         override fun dispatchTouchEvent(e: MotionEvent?): Boolean = if (e != null && gate.drops(w.peekDecorView(), e)) true else to.dispatchTouchEvent(e)

@@ -83,8 +83,8 @@ object LinkTasks {
         val tid = m.optString("tid"); val o = outbox(); val t = o.optJSONObject(tid) ?: return
         when (m.optString("k")) {
             "task_ack" -> t.put("state", "running").put("title", m.optString("title").ifEmpty { t.optString("text") })
-            "task_update" -> t.put("state", m.optString("state")).put("line", m.optString("line"))
-            "task_approval" -> { t.put("state", "awaiting_approval").put("approval", m.optString("what")).put("from", m.optString("from")); notifyApproval(tid, m.optString("what")) }
+            "task_update" -> { t.put("state", m.optString("state")).put("line", m.optString("line")); app.getSystemService(NotificationManager::class.java).cancel(tid.hashCode()) }   // answered there: the question here goes
+            "task_approval" -> { asked(t, m); notifyApproval(tid, t) }
             "task_done" -> {
                 o.remove(tid); save("link_out", o)
                 val title = t.optString("title").ifEmpty { t.optString("text") }
@@ -96,14 +96,29 @@ object LinkTasks {
         o.put(tid, t); save("link_out", o)
     }
 
-    /** The user's answer to a laptop job's approval (from the notification or Me). Background-safe. */
-    fun answer(tid: String, allow: Boolean) {
-        val o = outbox(); val t = o.optJSONObject(tid) ?: return
-        if (t.optString("state") != "awaiting_approval") return
+    /** Stores a request from the laptop as it will be shown: a yes will name it by its number and by the fingerprint of what's shown here. */
+    internal fun asked(t: JSONObject, m: JSONObject) {
+        val req = m.optString("req")
+        t.put("state", "awaiting_approval").put("approval", m.optString("what")).put("detail", m.optString("detail")).put("from", m.optString("from")).put("req", req)
+            .put("fp", if (req.isEmpty()) "" else ApprovalId.fingerprint(m.optString("what"), m.optString("detail"), m.optString("action")))
+    }
+    /** What a button here carries for the request in [t]; null when it can't be named (the laptop's Atlas is older), so not allowed from here. */
+    fun token(t: JSONObject): String? = if (t.optString("req").isEmpty()) null else t.optString("req") + "." + t.optString("fp")
+
+    /**
+     * The user's answer to a laptop job's approval (from the notification, Me or the chat). Background-safe. [shown]: the
+     * request they answered; a yes to one that isn't waiting any more isn't sent. Returns whether it counted.
+     */
+    fun answer(tid: String, allow: Boolean, shown: String?): Boolean {
+        val o = outbox(); val t = o.optJSONObject(tid) ?: return false
+        if (t.optString("state") != "awaiting_approval") return false
+        if (allow && (shown == null || shown != token(t))) return false
         val to = t.optString("from").ifEmpty { t.optString("to") }
-        t.put("state", if (allow) "running" else "denied").remove("approval"); o.put(tid, t); save("link_out", o)
-        Link.sendAsync(to, "task_decide", JSONObject().put("tid", tid).put("allow", allow))
+        t.put("state", if (allow) "running" else "denied").remove("approval")
+        val said = ApprovalId.reply(tid, allow, t); t.remove("detail"); t.remove("req"); t.remove("fp"); o.put(tid, t); save("link_out", o)
+        Link.sendAsync(to, "task_decide", said)
         app.getSystemService(NotificationManager::class.java).cancel(tid.hashCode())
+        return true
     }
 
     // ---------------------------------------------------------------- tasks from the laptop (run here)
@@ -134,7 +149,18 @@ object LinkTasks {
         val rj = remoteJobs()
         val id = rj.keys().asSequence().firstOrNull { rj.optJSONObject(it)?.optString("tid") == m.optString("tid") } ?: return
         val j = Bots.job(id) ?: return
-        if (j.state == BotRules.AWAITING_APPROVAL) Bots.approve(id, m.optBoolean("allow"))   // first answer wins (here or there)
+        val a = j.approval?.takeIf { j.state == BotRules.AWAITING_APPROVAL }; val from = m.optString("from"); val tid = m.optString("tid")
+        // the first answer wins (here or there), and a yes only ever answers the request it names (ApprovalId.kt)
+        when (ApprovalId.judge(a, m)) {
+            ApprovalId.Say.APPROVE -> Bots.approve(id, true, shown = ApprovalId.token(a!!))
+            ApprovalId.Say.DENY -> Bots.approve(id, false)
+            ApprovalId.Say.CHANGED -> Link.sendAsync(from, "task_approval", ApprovalId.message(tid, a!!))   // show what it asks now
+            ApprovalId.Say.UNNAMED -> {   // the laptop's Atlas is older: it says so there too, where it shows the request
+                notify((tid + "old").hashCode(), "Update Atlas on both devices", "${ApprovalId.UPDATE_BOTH} It still waits for: ${a!!.what}", null)
+                Link.sendAsync(from, "task_approval", ApprovalId.message(tid, a, "${ApprovalId.UPDATE_BOTH} Or allow it on the phone: ${a.what}"))
+            }
+            ApprovalId.Say.NONE -> {}
+        }
     }
 
     private var watching = false
@@ -149,13 +175,13 @@ object LinkTasks {
             val j = Bots.job(id)
             if (j == null) { rj.remove(id); dirty = true; continue }
             val a = j.approval
-            val line = if (j.state == BotRules.AWAITING_APPROVAL && a != null) "approval:" + a.what else j.state + ":" + (j.current ?: "")
+            val line = if (j.state == BotRules.AWAITING_APPROVAL && a != null) "approval:" + ApprovalId.token(a) else j.state + ":" + (j.current ?: "")
             if (line == r.optString("last")) continue
             r.put("last", line); dirty = true
             val to = r.optString("from"); val tid = r.optString("tid")
             when {
                 j.state == BotRules.AWAITING_APPROVAL && a != null && a.decision == null ->
-                    Link.sendAsync(to, "task_approval", JSONObject().put("tid", tid).put("what", a.what).put("category", a.category ?: ""))
+                    Link.sendAsync(to, "task_approval", ApprovalId.message(tid, a))
                 j.state in BotRules.FINAL -> {
                     val ok = j.state == BotRules.COMPLETED
                     Link.sendAsync(to, "task_done", JSONObject().put("tid", tid).put("ok", ok).put("state", j.state)
@@ -175,11 +201,18 @@ object LinkTasks {
         if (nm.getNotificationChannel(CH) == null)
             nm.createNotificationChannel(NotificationChannel(CH, "Your devices", NotificationManager.IMPORTANCE_HIGH).apply { description = "Your laptop doing things for you, and asking for your OK" })
     }
-    private fun notifyApproval(tid: String, what: String) {
+    private fun notifyApproval(tid: String, t: JSONObject) {
+        val what = t.optString("approval"); val detail = t.optString("detail"); val shown = token(t)
         fun act(allow: Boolean) = PendingIntent.getBroadcast(app, (tid + allow).hashCode(),
-            Intent(app, LinkReceiver::class.java).setAction(if (allow) LinkReceiver.ALLOW else LinkReceiver.DENY).putExtra("tid", tid),
+            Intent(app, LinkReceiver::class.java).setAction(if (allow) LinkReceiver.ALLOW else LinkReceiver.DENY).putExtra("tid", tid).putExtra("shown", shown).setIdentifier(shown),   // its own: a newer request can't change an old button
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        notify(tid.hashCode(), "Your laptop needs your OK", what, listOf("Allow" to act(true), "Deny" to act(false)))
+        val whole = ApprovalId.fits(what, detail)
+        val text = (if (detail.isEmpty()) what else "$what\n$detail").take(ApprovalId.NOTE_MAX) + when {
+            shown == null -> "\nTo allow this from here, update Atlas on both devices. Or allow it on the laptop."
+            !whole -> "…\nOpen Me → Your Devices to read all of it and answer."
+            else -> ""
+        }
+        notify(tid.hashCode(), "Your laptop needs your OK", text, listOfNotNull(if (whole && shown != null) "Allow" to act(true) else null, "Deny" to act(false)))
     }
     internal fun notify(id: Int, title: String, body: String, actions: List<Pair<String, PendingIntent>>?, ongoing: Boolean = false) {
         if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
@@ -202,7 +235,7 @@ class LinkReceiver : BroadcastReceiver() {
         Thread {
             try {
                 when (intent.action) {
-                    ALLOW, DENY -> LinkTasks.answer(intent.getStringExtra("tid") ?: "", intent.action == ALLOW)
+                    ALLOW, DENY -> LinkTasks.answer(intent.getStringExtra("tid") ?: "", intent.action == ALLOW, intent.getStringExtra("shown"))
                     CTRL_ALLOW, CTRL_DENY -> Remote.consent(intent.getStringExtra("sid") ?: "", intent.action == CTRL_ALLOW)
                     STOP -> Remote.stopAll("Stopped on the phone.")
                 }

@@ -221,10 +221,13 @@ class BotActivity : Activity() {
                 add(card().apply {
                     addView(text("It wants to:", 13f, WARN, semi))
                     addView(text(a.what, 17f, FG, serif), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                    if (a.detail.isNotEmpty()) addView(text(a.detail, 14f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                    val shown = ApprovalId.token(a)   // exactly what this card shows
+                    fun allow(always: Boolean) { if (!Bots.approve(j.id, true, always = always, shown = shown)) android.widget.Toast.makeText(this@BotActivity, ApprovalId.CHANGED, android.widget.Toast.LENGTH_LONG).show() }
                     // Allow once, or always allow this kind of action (the standing choice in Me → Bot Permissions)
                     val kind = a.category?.let { BotExtras.Rules.label(it) }
                     if (kind != null) addView(text("Kind: $kind", 12f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-                    addView(row(OwnScreen.always(button("Deny") { Bots.approve(j.id, false) }), button("Allow Once", primary = true) { Bots.approve(j.id, true) }),
+                    addView(row(OwnScreen.always(button("Deny") { Bots.approve(j.id, false) }), button("Allow Once", primary = true) { allow(false) }),
                         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                     // only where "always" can really be given (never money or the always-ask kinds: Bots.approve and AutonomyRules.makeGrant refuse them),
                     // named by the kind the grant is made for, so the promise is true
@@ -232,8 +235,8 @@ class BotActivity : Activity() {
                     if (ak != null && AutonomyRules.tierOf(ak).let { it == "low" || it == "medium" }) addView(button("Always Allow This Kind") {
                         val d = android.app.AlertDialog.Builder(this@BotActivity).setTitle("Always Allow This Kind?")
                             .setMessage("Bots won't ask again before: ${AutonomyRules.kindLabel(ak).lowercase()}. You can change this in Me → Permissions.")
-                            .setPositiveButton("Always Allow") { _, _ -> Bots.approve(j.id, true, always = true) }.setNegativeButton("Cancel", null).show()
-                        OwnScreen.watch(d.window); d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)?.let { OwnScreen.always(it) }
+                            .setPositiveButton("Always Allow") { _, _ -> allow(true) }.setNegativeButton("Cancel", null).create()
+                        OwnScreen.show(d)
                     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }, 14)
             }

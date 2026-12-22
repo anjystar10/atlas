@@ -155,7 +155,7 @@ class OwnScreenTest {
     @Test fun approvingButtonsAndAtlasWindowsAskFirst() {
         for (f in listOf("BotService.kt", "Autonomy.kt", "LinkTasks.kt", "ScreenGate.kt")) assertTrue(f, src(f).contains("OwnScreen.buttonsShut()"))
         assertTrue(src("AvatarService.kt").contains("if (OwnScreen.shut() || OwnScreen.wasShut(ev.downTime)) return")); assertTrue(src("MiniPanel.kt").contains("if (gate.drops(this, ev)) return true"))
-        assertTrue("the Always Allow dialog", src("BotActivity.kt").contains("OwnScreen.watch(d.window)"))
+        assertTrue("the Always Allow dialog", src("BotActivity.kt").contains("OwnScreen.show(d)"))
         assertTrue(src("AtlasApp.kt").contains("OwnScreen.watch(this)"))
     }
 }
