@@ -43,7 +43,10 @@ impl ToolDef {
     }
 
     fn schema_or_empty_object(&self) -> Value {
-        self.parameters.clone().unwrap_or_else(|| json!({ "type": "object", "properties": {} }))
+        self.parameters
+            .clone()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({ "type": "object", "properties": {} }))
     }
 
     /// Converts this definition into a Gemini `functionDeclarations` entry.
@@ -137,6 +140,7 @@ impl ToolRegistry {
 
     /// Parses a Gemini-style JSON array of tool declarations into a [`ToolRegistry`], marking each tool
     /// [`ToolAccess::Read`] or [`ToolAccess::Write`] via [`classify_access`].
+    /// Preserves declaration order and duplicate names (`P3-R12` H12).
     pub fn from_gemini_declarations(decls: &Value) -> Result<Self, String> {
         let Some(arr) = decls.as_array() else {
             return Err("tool declarations must be a JSON array".to_owned());
@@ -147,22 +151,24 @@ impl ToolRegistry {
                 return Err("tool declaration missing non-empty name".to_owned());
             };
             let description = item.get("description").and_then(Value::as_str).unwrap_or("").to_owned();
-            let parameters = item.get("parameters").cloned();
+            let parameters = item.get("parameters").filter(|v| !v.is_null()).cloned();
             let access = classify_access(name);
-            reg.register(ToolDef { name: name.to_owned(), description, parameters, access });
+            reg.tools.push(ToolDef { name: name.to_owned(), description, parameters, access });
         }
         Ok(reg)
     }
 }
 
 /// Classifies a tool name as [`ToolAccess::Read`] or [`ToolAccess::Write`].
-/// Defaults fail-closed to [`ToolAccess::Write`] for any unknown tool.
+/// Delegates to `atlas_rules::bots::capability_of` (plus the read-only `SelfAware` phone tools) and fails closed to
+/// [`ToolAccess::Write`] for unknown tools (`P3-R12`).
 pub fn classify_access(name: &str) -> ToolAccess {
-    match name {
-        "read_log" | "read_screen" | "web_search" | "read_page" | "wait" | "about_atlas" | "self_status"
-        | "whats_around" | "messages_recent" | "calendar_list" | "contacts_search" | "location_now" | "vault_list"
-        | "check_updates" => ToolAccess::Read,
-        _ => ToolAccess::Write,
+    if matches!(name, "about_atlas" | "self_status" | "whats_around" | "check_updates") {
+        return ToolAccess::Read;
+    }
+    match atlas_rules::bots::capability_of(name) {
+        (_, false) => ToolAccess::Read,
+        (_, true) => ToolAccess::Write,
     }
 }
 

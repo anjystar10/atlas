@@ -177,13 +177,13 @@ pub fn cause(code: u16, offline: bool, message: &str) -> Cause {
 /// Checks `Retry-After` header (seconds), Gemini `"retryDelay": "37s"`, and phrases like `"try again in 1m30s"`.
 pub fn retry_hint(body: Option<&str>, header: Option<&str>) -> u64 {
     static RETRY_DELAY: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#""retryDelay"[ \t]*:[ \t]*"([0-9.]+)s""#).ok());
+        LazyLock::new(|| Regex::new(r#""retryDelay"[ \t\r\n]*:[ \t\r\n]*"([0-9.]+)s""#).ok());
     static HINT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(concat!(
-            r"(?i)(?:try again|retry)(?: after| in)?[ \t]+",
-            r"([0-9]+(?:\.[0-9]+)?)[ \t]*",
+            r"(?i)(?:try again|retry)(?: after| in)?[ \t\r\n]+",
+            r"([0-9]+(?:\.[0-9]+)?)[ \t\r\n]*",
             r"(ms|milliseconds?|s|secs?|seconds?|minutes?|mins?|m)",
-            r"(?:[ \t]*([0-9]+(?:\.[0-9]+)?)[ \t]*(ms|milliseconds?|s|secs?|seconds?)?)?",
+            r"(?:[ \t\r\n]*([0-9]+(?:\.[0-9]+)?)[ \t\r\n]*(ms|milliseconds?|s|secs?|seconds?)?)?",
             r"(?:$|[^A-Za-z0-9_])",
         ))
         .ok()
@@ -244,7 +244,7 @@ fn secs_to_ms(secs: f64) -> u64 {
 /// Returns `0` if this is not a daily quota limit.
 pub fn daily_reset_ms(body: Option<&str>, now_ms: i64) -> u64 {
     static DAILY: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#""quotaId"[ \t]*:[ \t]*"[A-Za-z]*PerDay"#).ok());
+        LazyLock::new(|| Regex::new(r#""quotaId"[ \t\r\n]*:[ \t\r\n]*"[A-Za-z]*PerDay"#).ok());
     let Some(b) = body else {
         return 0;
     };

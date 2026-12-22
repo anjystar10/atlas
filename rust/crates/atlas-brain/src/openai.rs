@@ -30,16 +30,52 @@ pub fn body_error(service: &str, body: &Value) -> Option<CallFailure> {
     let err_obj = body.get("error").filter(|v| v.is_object()).or_else(|| {
         body.get("choices").and_then(|c| c.get(0)).and_then(|c| c.get("error")).filter(|v| v.is_object())
     })?;
-    let code = err_obj
-        .get("code")
-        .and_then(Value::as_u64)
-        .and_then(|c| u16::try_from(c).ok())
-        .filter(|&c| (400..=599).contains(&c))
-        .unwrap_or(502);
+    let code = err_obj.get("code").and_then(opt_status_code).filter(|&c| (400..=599).contains(&c)).unwrap_or(502);
     let wrapped = json!({ "error": err_obj }).to_string();
     let msg = explain_common(service, code, &wrapped);
     let wait = retry_hint(Some(&wrapped), None);
     Some(CallFailure::new(msg, code, false, wait))
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn opt_status_code(v: &Value) -> Option<u16> {
+    if let Some(n) = v.as_u64() {
+        return u16::try_from(n).ok();
+    }
+    if let Some(f) = v.as_f64()
+        && f.is_finite()
+        && f >= 0.0
+        && f <= f64::from(u16::MAX)
+    {
+        return Some(f as u16);
+    }
+    if let Some(s) = v.as_str()
+        && let Ok(f) = s.trim().parse::<f64>()
+        && f.is_finite()
+        && f >= 0.0
+        && f <= f64::from(u16::MAX)
+    {
+        return Some(f as u16);
+    }
+    None
+}
+
+fn extract_content_text(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(arr)) => {
+            let mut out = String::new();
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    out.push_str(s);
+                } else if let Some(s) = item.get("text").and_then(Value::as_str) {
+                    out.push_str(s);
+                }
+            }
+            out
+        }
+        _ => String::new(),
+    }
 }
 
 /// Parses an OpenAI Chat Completions JSON body into a [`Turn`].
@@ -53,7 +89,7 @@ pub fn parse_response(service: &str, body: &Value) -> Result<Turn, CallFailure> 
     let Some(msg) = choice.get("message").filter(|m| m.is_object()) else {
         return Err(CallFailure::new(format!("{service} sent back an empty answer."), 0, false, 0));
     };
-    let text = msg.get("content").and_then(Value::as_str).unwrap_or("").to_owned();
+    let text = extract_content_text(msg.get("content"));
     let mut calls = Vec::new();
     let raw_tool_calls = msg.get("tool_calls").and_then(Value::as_array);
     if let Some(arr) = raw_tool_calls {
@@ -62,11 +98,13 @@ pub fn parse_response(service: &str, body: &Value) -> Result<Turn, CallFailure> 
                 continue;
             };
             let name = f.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
-            let raw_args = f.get("arguments").and_then(Value::as_str).unwrap_or("");
-            let args = if raw_args.trim().is_empty() {
-                json!({})
-            } else {
-                serde_json::from_str::<Value>(raw_args).unwrap_or_else(|_| json!({}))
+            // P3-R3: keep object arguments as-is (some OpenAI-compatible servers send JSON objects instead of strings).
+            let args = match f.get("arguments") {
+                Some(Value::Object(_)) => f.get("arguments").cloned().unwrap_or_else(|| json!({})),
+                Some(Value::String(raw_args)) if !raw_args.trim().is_empty() => {
+                    serde_json::from_str::<Value>(raw_args).unwrap_or_else(|_| json!({}))
+                }
+                _ => json!({}),
             };
             let id = tc
                 .get("id")

@@ -7,7 +7,7 @@ import android.content.Context
  * "switch to light mode", "stop floating on my screen"). Each returns a sentence saying what changed, or why not.
  */
 object Self {
-    val names = listOf("speak_replies", "natural_voice", "voice", "theme", "on_screen", "hey_atlas", "reduce_motion", "alarm_sound", "your_name", "speaking_speed", "hearing", "keep_listening", "listen_language", "dont_switch")
+    val names = listOf("speak_replies", "natural_voice", "voice", "theme", "on_screen", "hey_atlas", "reduce_motion", "alarm_sound", "your_name", "speaking_speed", "hearing", "keep_listening", "listen_language", "dont_switch", "brain_kotlin")
 
     /** For the model: what each setting is and its current value. */
     fun describe(ctx: Context): String {
@@ -28,7 +28,8 @@ object Self {
             "hearing (auto/phone): auto = a speech model writes down what's said when there's a key for one (most accurate); phone = always the phone's own recognition — now ${Hear.mode(ctx)}, using ${Hear.describe(ctx)}",
             "keep_listening (on/off): after a spoken answer, listen again without a tap — now ${onOff(Hear.handsFree(ctx))}",
             "listen_language (a language code like en, en-GB, fr, yo, or auto): the language the user speaks — now ${Hear.language(ctx) ?: "auto"}",
-            "dont_switch (on/off): stay on the chosen AI service instead of moving to another when it fails or runs out (other keys of the same service still take over) — now ${onOff(KeyRouter.dontSwitch(ctx))}"
+            "dont_switch (on/off): stay on the chosen AI service instead of moving to another when it fails or runs out (other keys of the same service still take over) — now ${onOff(KeyRouter.dontSwitch(ctx))}",
+            "brain_kotlin (off/all/<provider>:on/<provider>:off): switch the AI brain engine back to Kotlin for one provider or all providers — now ${if (RustBrain.forceKotlin) "all" else RustBrain.kotlinProviderIds().joinToString(",").ifEmpty { "off" }}"
         ).joinToString("\n- ", prefix = "- ")
     }
 
@@ -77,6 +78,24 @@ object Self {
                 "alarm_sound" -> { val b = needFlag(); Store.edit(ctx) { it.settings.sound = b }; "Alarm sound ${onOff(b)}." }
                 "your_name" -> { if (v.isBlank()) throw AtlasError("Give the name."); Store.edit(ctx) { it.settings.name = v.take(40) }; "I'll call you ${v.take(40)}." }
                 "dont_switch" -> { val b = needFlag(); KeyRouter.setDontSwitch(ctx, b); if (b) "I'll stay on the service you chose and won't switch to another one (your other keys for it can still take over)." else "I'll switch to another service again when one keeps failing or runs out." }
+                "brain_kotlin" -> {
+                    val lv = v.lowercase()
+                    when {
+                        lv == "all" || lv == "on" || lv == "true" -> { RustBrain.setForceKotlin(true, ctx); "Brain engine switched to Kotlin for all services." }
+                        lv == "off" || lv == "none" || lv == "rust" || lv == "false" -> { RustBrain.clearOverrides(ctx); "Brain engine switched back to Rust." }
+                        lv.contains(":") -> {
+                            val id = lv.substringBefore(":").trim()
+                            val on = flag(lv.substringAfter(":")) ?: throw AtlasError("Use '<service>:on' or '<service>:off'.")
+                            if (id.isEmpty()) throw AtlasError("Name a service id.")
+                            RustBrain.setUseKotlin(id, on, ctx)
+                            "Brain engine for $id switched to ${if (on) "Kotlin" else "Rust"}."
+                        }
+                        else -> {
+                            RustBrain.setUseKotlin(lv, true, ctx)
+                            "Brain engine for $lv switched to Kotlin."
+                        }
+                    }
+                }
                 "speaking_speed" -> "I'll speak at ${Voice.setSpeed(ctx, v)} speed."
                 "hearing" -> { Hear.setMode(ctx, v); "Hearing: ${Hear.describe(ctx)}." }
                 "keep_listening" -> { val b = needFlag(); Hear.setHandsFree(ctx, b); if (b) "I'll keep listening after I answer." else "I'll listen only when you tap or say Hey Atlas." }

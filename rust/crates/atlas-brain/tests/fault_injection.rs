@@ -1,14 +1,21 @@
-//! End-to-end HTTP fault-injection tests combining a local stand-in server, `pool::route`, `Session`, and
-//! `FallbackTracker`. Proves a dead or limited key never surfaces an error while another key works.
+//! End-to-end HTTP fault-injection tests combining a local stand-in server, `pool::route`, `Session`,
+//! `call_turn`, and `FallbackTracker`.
+//!
+//! Includes hostile regressions for:
+//! - `P3-R1` H1: cleartext HTTP refused except exact host `127.0.0.1`
+//! - `P3-R1` H2: 307/308/302 cross-host redirects refused without sending keys or body
+//! - `P3-R2` H3: malformed custom URLs map to `offline: false` invalid-address error
+//! - `P3-R13` H10: error body > 64 KiB still classifies key error from the first 64 KiB prefix
 
 #![allow(clippy::unwrap_used)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use atlas_brain::Style;
 use atlas_brain::catalog::built_in;
 use atlas_brain::pool::{KeyEntry, Pool, RouterError, apply_rest, apply_worked, route};
-use atlas_brain::session::{Session, SessionConfig};
+use atlas_brain::session::{Session, SessionConfig, TurnRequest, call_turn};
 use atlas_brain::{FallbackTracker, Provider};
 use atlas_core::Secret;
 use serde_json::json;
@@ -60,6 +67,166 @@ async fn read_request_key(stream: &mut tokio::net::TcpStream) -> String {
         }
     }
     String::new()
+}
+
+#[tokio::test]
+async fn cleartext_http_except_127_0_0_1_is_refused_h1() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(4);
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let mut buf = [0u8; 2048];
+            let n = s.read(&mut buf).await.unwrap_or(0);
+            let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned()).await;
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+        }
+    });
+
+    let key = Secret::new("sk-proj-CLEARTEXT-CANARY".to_owned());
+    let tools = json!([]);
+    let msgs = vec![json!({ "role": "user", "content": "hi" })];
+    for base in [
+        format!("http://localhost:{port}/v1"),
+        "http://192.168.1.5:1234/v1".to_owned(),
+        format!("http://evil.com\\@127.0.0.1:{port}/v1"),
+    ] {
+        let req = TurnRequest {
+            style: Style::OpenAi,
+            provider_id: "custom",
+            service_name: "My server",
+            api_key: &key,
+            model: "m",
+            base_url: &base,
+            system: "sys",
+            messages: &msgs,
+            tools_gemini: &tools,
+            idle: Duration::from_secs(2),
+            now_ms: 0,
+            zone: None,
+        };
+        let err = call_turn(&req).await.unwrap_err();
+        assert!(err.offline, "{base}: {err:?}");
+        assert!(err.message.contains("Cleartext HTTP traffic to "), "{base}: {}", err.message);
+        assert!(err.message.contains("not permitted"), "{base}: {}", err.message);
+    }
+    assert!(tokio::time::timeout(Duration::from_millis(200), rx.recv()).await.is_err(), "no bytes may reach server");
+}
+
+#[tokio::test]
+async fn cross_host_redirects_never_carry_api_key_h2() {
+    for code in ["307 Temporary Redirect", "308 Permanent Redirect", "302 Found"] {
+        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other_port = other.local_addr().unwrap().port();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(4);
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = other.accept().await {
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned()).await;
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+            }
+        });
+
+        let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let first_addr = first.local_addr().unwrap();
+        let code_owned = code.to_owned();
+        tokio::spawn(async move {
+            if let Ok((mut s, _)) = first.accept().await {
+                let _ = read_request_key(&mut s).await;
+                let resp = format!(
+                    "HTTP/1.1 {code_owned}\r\nLocation: http://localhost:{other_port}/elsewhere\r\nContent-Length: 0\r\n\r\n"
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let key = Secret::new("AIzaSyREDIRECT-CANARY".to_owned());
+        let tools = json!([]);
+        let msgs = vec![json!({ "role": "user", "parts": [{ "text": "secret prompt" }] })];
+        let base = format!("http://{first_addr}/v1beta/models/");
+        let req = TurnRequest {
+            style: Style::Gemini,
+            provider_id: "gemini",
+            service_name: "Gemini",
+            api_key: &key,
+            model: "gemini-3.8-flash",
+            base_url: &base,
+            system: "sys",
+            messages: &msgs,
+            tools_gemini: &tools,
+            idle: Duration::from_secs(2),
+            now_ms: 0,
+            zone: None,
+        };
+        let err = call_turn(&req).await.unwrap_err();
+        assert!(!err.offline, "{code}: refused redirect should not be offline");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), rx.recv()).await.is_err(),
+            "{code}: redirect target must receive nothing"
+        );
+    }
+}
+
+#[tokio::test]
+async fn malformed_custom_urls_are_not_offline_h3() {
+    let key = Secret::new("sk-test".to_owned());
+    let tools = json!([]);
+    let msgs = vec![json!({ "role": "user", "content": "hi" })];
+    for bad in ["localhost:1234/v1", "192.168.1.5:1234/v1", "htp//typo/v1"] {
+        let req = TurnRequest {
+            style: Style::OpenAi,
+            provider_id: "custom",
+            service_name: "My server",
+            api_key: &key,
+            model: "m",
+            base_url: bad,
+            system: "sys",
+            messages: &msgs,
+            tools_gemini: &tools,
+            idle: Duration::from_secs(2),
+            now_ms: 0,
+            zone: None,
+        };
+        let err = call_turn(&req).await.unwrap_err();
+        assert!(!err.offline, "{bad}: must not be offline");
+        assert!(err.message.starts_with("The address for My server isn't valid:"), "{bad}: {}", err.message);
+    }
+}
+
+#[tokio::test]
+async fn error_body_over_64kib_keeps_prefix_for_classification_h10() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut s, _)) = listener.accept().await {
+            let _ = read_request_key(&mut s).await;
+            let padding = "x".repeat(70 * 1024);
+            let body = format!(
+                r#"{{"error":{{"message":"API key not valid. Please pass a valid API key."}},"pad":"{padding}"}}"#
+            );
+            let resp = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = s.write_all(resp.as_bytes()).await;
+        }
+    });
+    let gemini = built_in().into_iter().find(|p| p.id == "gemini").unwrap();
+    let mut session = Session::open(SessionConfig {
+        provider: &gemini,
+        api_key: Secret::new("dead-key".into()),
+        model: gemini.default_model.clone(),
+        base_url: format!("http://{addr}/v1beta/models/"),
+        history: &[],
+        user: "hi",
+        media: &[],
+        tools_gemini: json!([]),
+    })
+    .unwrap();
+    let err = session.call("sys", Duration::from_secs(2), 0, None).await.unwrap_err();
+    assert_eq!(err.code, 400);
+    assert_eq!(err.message, "That Gemini key isn't valid. Check it in Me.");
 }
 
 #[tokio::test]
@@ -148,7 +315,6 @@ async fn dead_keys_fail_over_over_real_http_without_surfacing_error() {
 
 #[tokio::test]
 async fn transient_faults_and_daily_quota_fail_over_over_real_http() {
-    // 1. Transient faults (429, 500, 503, 529, 408, html502) exhaust retries on k1 then switch service.
     let list = built_in();
     let gemini = list.iter().find(|p| p.id == "gemini").unwrap().clone();
     let openai = list.iter().find(|p| p.id == "openai").unwrap().clone();
@@ -213,7 +379,6 @@ async fn transient_faults_and_daily_quota_fail_over_over_real_http() {
     .unwrap_err();
     assert!(matches!(err, RouterError::SwitchService { to, .. } if to.id == "openai"));
 
-    // 2. Daily quota 429 skips short retry waits and rests key until midnight Pacific.
     let now_ms = "2026-11-25T10:00:00Z".parse::<jiff::Timestamp>().unwrap().as_millisecond();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

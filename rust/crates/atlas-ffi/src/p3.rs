@@ -60,7 +60,7 @@ pub struct BrainCallFailure {
 }
 
 /// Parameters for one synchronous (blocking via `atlas_core::rt::block_on`) model turn.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct BrainCallRequest {
     /// `"gemini"`, `"openai"`, or `"anthropic"`.
     pub style: String,
@@ -68,7 +68,7 @@ pub struct BrainCallRequest {
     pub provider_id: String,
     /// Display name for user-safe error messages.
     pub service_name: String,
-    /// API key (immediately wrapped in `Secret<String>` and never logged).
+    /// API key (redacted in `Debug`, immediately wrapped in `Secret<String>`, and never logged).
     pub api_key: String,
     /// Model ID.
     pub model: String,
@@ -88,7 +88,28 @@ pub struct BrainCallRequest {
     pub zone: Option<String>,
 }
 
-/// Error returned across UniFFI for brain calls. Not flat so `CallFailed` preserves status/offline/retry metadata.
+// P3-R9 (H9): hand-written Debug so an API key never leaks into logs, assertions, or panic payloads.
+impl std::fmt::Debug for BrainCallRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrainCallRequest")
+            .field("style", &self.style)
+            .field("provider_id", &self.provider_id)
+            .field("service_name", &self.service_name)
+            .field("api_key", &"[redacted]")
+            .field("model", &self.model)
+            .field("base_url", &self.base_url)
+            .field("system", &self.system)
+            .field("messages_json", &self.messages_json)
+            .field("tools_json", &self.tools_json)
+            .field("idle_timeout_ms", &self.idle_timeout_ms)
+            .field("now_ms", &self.now_ms)
+            .field("zone", &self.zone)
+            .finish()
+    }
+}
+
+/// Error returned across UniFFI for brain calls. Not flat so `CallFailed` preserves status/offline/retry metadata
+/// and `NotSent` vs `Panicked` prevent double-sending after a request leaves (`P3-R15`).
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
 pub enum BrainError {
     /// Provider or model returned an error (do NOT fall back to Kotlin HTTP for this; rethrow as `Gemini.Failure`).
@@ -102,18 +123,23 @@ pub enum BrainError {
         /// Server-requested wait in milliseconds (0 if none).
         retry_after_ms: u64,
     },
-    /// Invalid JSON or unknown dialect passed from Kotlin (caller falls back to Kotlin and counts it).
-    InvalidInput {
+    /// Invalid JSON or unknown dialect rejected BEFORE anything was sent (safe for Kotlin to fall back and count).
+    NotSent {
         /// Description of the bad input.
         why: String,
+    },
+    /// Rust runtime panicked during or after sending (count as fallback, do NOT re-send via Kotlin HTTP).
+    Panicked {
+        /// User-safe scrubbed failure message.
+        msg: String,
     },
 }
 
 impl std::fmt::Display for BrainError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BrainError::CallFailed { msg, .. } => f.write_str(msg),
-            BrainError::InvalidInput { why } => f.write_str(why),
+            BrainError::CallFailed { msg, .. } | BrainError::Panicked { msg } => f.write_str(msg),
+            BrainError::NotSent { why } => f.write_str(why),
         }
     }
 }
@@ -129,7 +155,7 @@ fn map_turn(t: Turn) -> BrainTurn {
 }
 
 fn parse_json(text: &str, what: &str) -> Result<Value, BrainError> {
-    serde_json::from_str::<Value>(text).map_err(|e| BrainError::InvalidInput { why: format!("invalid {what}: {e}") })
+    serde_json::from_str::<Value>(text).map_err(|e| BrainError::NotSent { why: format!("invalid {what}: {e}") })
 }
 
 fn parse_style(style: &str) -> Result<Style, BrainError> {
@@ -137,7 +163,7 @@ fn parse_style(style: &str) -> Result<Style, BrainError> {
         "gemini" => Ok(Style::Gemini),
         "openai" => Ok(Style::OpenAi),
         "anthropic" => Ok(Style::Anthropic),
-        other => Err(BrainError::InvalidInput { why: format!("unknown style: {other}") }),
+        other => Err(BrainError::NotSent { why: format!("unknown style: {other}") }),
     }
 }
 
@@ -240,7 +266,7 @@ pub fn brain_gemini_request(
     let contents_val = parse_json(contents_json, "contents")?;
     let contents = contents_val
         .as_array()
-        .ok_or_else(|| BrainError::InvalidInput { why: "contents must be a JSON array".to_owned() })?;
+        .ok_or_else(|| BrainError::NotSent { why: "contents must be a JSON array".to_owned() })?;
     let tools = parse_json(tools_json, "tools")?;
     Ok(gemini::build_request(system, contents, &tools, model).to_string())
 }
@@ -263,8 +289,7 @@ pub fn brain_gemini_explain(code: u16, body: &str, now_ms: i64, zone: Option<Str
 #[uniffi::export]
 pub fn brain_gemini_trim_screens(contents_json: &str, keep: u32) -> Result<String, BrainError> {
     let val = parse_json(contents_json, "contents")?;
-    let arr =
-        val.as_array().ok_or_else(|| BrainError::InvalidInput { why: "contents must be a JSON array".to_owned() })?;
+    let arr = val.as_array().ok_or_else(|| BrainError::NotSent { why: "contents must be a JSON array".to_owned() })?;
     Ok(Value::Array(gemini::trim_screens(arr, keep as usize)).to_string())
 }
 
@@ -286,8 +311,7 @@ pub fn brain_anthropic_tools(decl_json: &str) -> Result<String, BrainError> {
 #[uniffi::export]
 pub fn brain_trim_tool_screens(messages_json: &str, keep: u32) -> Result<String, BrainError> {
     let val = parse_json(messages_json, "messages")?;
-    let arr =
-        val.as_array().ok_or_else(|| BrainError::InvalidInput { why: "messages must be a JSON array".to_owned() })?;
+    let arr = val.as_array().ok_or_else(|| BrainError::NotSent { why: "messages must be a JSON array".to_owned() })?;
     Ok(Value::Array(openai::trim_tool_screens(arr, keep as usize)).to_string())
 }
 
@@ -327,7 +351,7 @@ pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {
     let messages = messages_val
         .as_array()
         .cloned()
-        .ok_or_else(|| BrainError::InvalidInput { why: "messages must be a JSON array".to_owned() })?;
+        .ok_or_else(|| BrainError::NotSent { why: "messages must be a JSON array".to_owned() })?;
     let tools_gemini = parse_json(&req.tools_json, "tools")?;
     let idle = if req.idle_timeout_ms == 0 {
         atlas_brain::http::DEFAULT_IDLE_TIMEOUT
@@ -364,8 +388,33 @@ pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {
     match res {
         Ok(Ok(turn)) => Ok(map_turn(turn)),
         Ok(Err(f)) => Err(map_call_failure(f)),
-        Err(core_fail) => {
-            Err(BrainError::CallFailed { msg: core_fail.words(), code: 0, offline: false, retry_after_ms: 0 })
-        }
+        Err(core_fail) => Err(BrainError::Panicked { msg: core_fail.words() }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brain_call_request_debug_redacts_api_key() {
+        let canary = "sk-proj-DEBUG-CANARY-123456";
+        let req = BrainCallRequest {
+            style: "openai".into(),
+            provider_id: "openai".into(),
+            service_name: "OpenAI".into(),
+            api_key: canary.into(),
+            model: "gpt-6-sol".into(),
+            base_url: "https://api.openai.com/v1".into(),
+            system: "sys".into(),
+            messages_json: "[]".into(),
+            tools_json: "[]".into(),
+            idle_timeout_ms: 0,
+            now_ms: 0,
+            zone: None,
+        };
+        let dbg = format!("{req:?}");
+        assert!(!dbg.contains(canary), "api_key leaked in BrainCallRequest Debug: {dbg}");
+        assert!(dbg.contains("[redacted]"));
     }
 }

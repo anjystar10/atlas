@@ -1,14 +1,15 @@
 //! Secret-canary tests (ARCHITECTURE §2.5).
 //!
-//! Plants distinct fake provider keys and verifies ZERO of them survive into any `Debug` output, `CallFailure`,
-//! `KeyEntry.problem`, HTTP error explanation, or traced log line.
+//! Uses a **raw non-scrubbing** tracing subscriber (`P3-R14`) so any unredacted secret emitted by `atlas-brain`
+//! or `atlas-core::http` immediately fails the test. Plants distinct fake provider keys and verifies ZERO of them
+//! survive into any `Debug` output, `CallFailure`, `KeyEntry.problem`, HTTP error explanation, or raw log event.
 
 #![allow(clippy::unwrap_used)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use atlas_brain::http::post_json;
+use atlas_brain::http::{post_json, post_sse};
 use atlas_brain::pool::{CallFailure, KeyEntry, apply_rest};
 use atlas_brain::{gemini, types};
 use serde_json::json;
@@ -31,9 +32,9 @@ fn assert_no_canary(haystack: &str, context: &str) {
 }
 
 #[derive(Default)]
-struct CaptureVisitor(String);
+struct RawCaptureVisitor(String);
 
-impl tracing::field::Visit for CaptureVisitor {
+impl tracing::field::Visit for RawCaptureVisitor {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
         use std::fmt::Write;
         let _ = write!(self.0, "{}={value:?} ", field.name());
@@ -46,9 +47,10 @@ impl tracing::field::Visit for CaptureVisitor {
     }
 }
 
-struct CaptureSubscriber(Arc<Mutex<Vec<String>>>);
+/// Intentionally does NOT scrub captured events: catches real leaks in library tracing calls.
+struct RawCaptureSubscriber(Arc<Mutex<Vec<String>>>);
 
-impl tracing::Subscriber for CaptureSubscriber {
+impl tracing::Subscriber for RawCaptureSubscriber {
     fn enabled(&self, _metadata: &tracing::Metadata<'_>) -> bool {
         true
     }
@@ -58,11 +60,10 @@ impl tracing::Subscriber for CaptureSubscriber {
     fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
     fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
     fn event(&self, event: &tracing::Event<'_>) {
-        let mut visitor = CaptureVisitor::default();
+        let mut visitor = RawCaptureVisitor::default();
         event.record(&mut visitor);
-        let scrubbed = atlas_core::scrub::scrub(&visitor.0).into_owned();
         if let Ok(mut lines) = self.0.lock() {
-            lines.push(scrubbed);
+            lines.push(visitor.0);
         }
     }
     fn enter(&self, _span: &tracing::span::Id) {}
@@ -70,9 +71,9 @@ impl tracing::Subscriber for CaptureSubscriber {
 }
 
 #[tokio::test]
-async fn planted_secrets_never_leak_in_errors_debug_or_logs() {
+async fn planted_secrets_never_leak_in_errors_debug_or_raw_logs() {
     let logs = Arc::new(Mutex::new(Vec::<String>::new()));
-    let subscriber = CaptureSubscriber(logs.clone());
+    let subscriber = RawCaptureSubscriber(logs.clone());
     let _guard = tracing::subscriber::set_default(subscriber);
 
     for &canary in CANARIES {
@@ -93,25 +94,26 @@ async fn planted_secrets_never_leak_in_errors_debug_or_logs() {
         apply_rest(&mut entry, 401, &format!("refused {canary}"), 0, 0);
         assert_no_canary(&entry.problem, "KeyEntry::problem");
         assert_no_canary(&format!("{entry:?}"), "KeyEntry::Debug after rest");
-
-        tracing::info!(target: "atlas::brain", msg = %echoed_body, "provider refused");
     }
 
-    // Also test HTTP error echoing every canary across 400/401/403/429/500.
+    // Drive real HTTP error paths across both post_json and post_sse echoing every canary.
     for status in [400u16, 401, 403, 429, 500] {
         let echoed = CANARIES.join(" ");
         let body = json!({ "error": { "message": format!("echo {echoed}") } }).to_string();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let body_clone = body.clone();
         tokio::spawn(async move {
-            if let Ok((mut s, _)) = listener.accept().await {
-                let mut buf = [0u8; 2048];
-                let _ = s.read(&mut buf).await;
-                let resp = format!(
-                    "HTTP/1.1 {status} Status\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = s.write_all(resp.as_bytes()).await;
+            for _ in 0..2 {
+                if let Ok((mut s, _)) = listener.accept().await {
+                    let mut buf = [0u8; 2048];
+                    let _ = s.read(&mut buf).await;
+                    let resp = format!(
+                        "HTTP/1.1 {status} Status\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body_clone}",
+                        body_clone.len()
+                    );
+                    let _ = s.write_all(resp.as_bytes()).await;
+                }
             }
         });
         let err = post_json(
@@ -122,14 +124,45 @@ async fn planted_secrets_never_leak_in_errors_debug_or_logs() {
             true,
             Duration::from_secs(2),
             0,
+            Some("Africa/Lagos"),
         )
         .await
         .unwrap_err();
-        assert_no_canary(&err.message, &format!("HTTP {status} error"));
+        assert_no_canary(&err.message, &format!("post_json HTTP {status} error"));
+
+        let err = post_sse(
+            &format!("http://{addr}/stream"),
+            &[("x-goog-api-key", CANARIES[0])],
+            &json!({}),
+            "Gemini",
+            true,
+            Duration::from_secs(2),
+            0,
+            Some("Africa/Lagos"),
+            |_| true,
+        )
+        .await
+        .unwrap_err();
+        assert_no_canary(&err.message, &format!("post_sse HTTP {status} error"));
     }
 
+    // Drive cleartext refusal logging path in atlas-core::http as well.
+    let err = post_json(
+        "http://evil.example.com/v1/chat/completions",
+        &[("Authorization", &format!("Bearer {}", CANARIES[2]))],
+        &json!({}),
+        "OpenAI",
+        false,
+        Duration::from_secs(2),
+        0,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_no_canary(&err.message, "cleartext refusal error");
+
     for line in logs.lock().unwrap().iter() {
-        assert_no_canary(line, "scrubbed tracing log");
+        assert_no_canary(line, "raw tracing log");
     }
 }
 

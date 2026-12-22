@@ -121,6 +121,7 @@ name = "atlas-brain"
 version = "0.0.1"
 dependencies = [
  "atlas-core",
+ "atlas-rules",
  "jiff",
  "proptest",
  "regex",

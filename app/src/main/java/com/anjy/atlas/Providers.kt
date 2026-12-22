@@ -295,7 +295,7 @@ object Providers {
 
     // ---- one HTTP call, with errors in plain words ----
 
-    fun post(url: String, headers: Map<String, String>, body: JSONObject, service: String): JSONObject {
+    fun post(url: String, headers: Map<String, String>, body: JSONObject, service: String, providerId: String? = null, useKotlin: Boolean = false): JSONObject {
         val con = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { throw Gemini.Failure("The address for $service isn't valid: $url") }
         try {
             con.requestMethod = "POST"
@@ -306,7 +306,11 @@ object Providers {
             con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
             val text = (if (code in 200..299) con.inputStream else con.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
-            if (code !in 200..299) throw Gemini.Failure(explain(service, code, text), code = code, retryAfterMs = KeyRouter.retryHint(text, con.getHeaderField("retry-after")))
+            if (code !in 200..299) {
+                val msg = if (useKotlin) explainKt(service, code, text) else explain(service, code, text, providerId)
+                val wait = if (useKotlin) KeyRouter.retryHintKt(text, con.getHeaderField("retry-after")) else KeyRouter.retryHint(text, con.getHeaderField("retry-after"), providerId)
+                throw Gemini.Failure(msg, code = code, retryAfterMs = wait)
+            }
             return try { JSONObject(text) } catch (e: Exception) { throw Gemini.Failure("$service sent back something unreadable.") }
         } catch (e: Gemini.Failure) { throw e
         } catch (e: UnknownHostException) { throw Gemini.Failure("No internet connection.", offline = true)
@@ -321,8 +325,8 @@ object Providers {
      * Read as the HTTP error it stands for (a passing 502 when it doesn't say), so it's retried or moved on from,
      * rather than shown as "an empty answer".
      */
-    fun bodyError(service: String, r: JSONObject): Gemini.Failure? =
-        RustBrain.openAiBodyError(service, r) { bodyErrorKt(service, r) }
+    fun bodyError(service: String, r: JSONObject, providerId: String? = null): Gemini.Failure? =
+        RustBrain.openAiBodyError(service, r, providerId) { bodyErrorKt(service, r) }
 
     internal fun bodyErrorKt(service: String, r: JSONObject): Gemini.Failure? {
         val e = r.optJSONObject("error") ?: r.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("error") ?: return null
@@ -331,17 +335,17 @@ object Providers {
         return Gemini.Failure(explainKt(service, code, body), code = code, retryAfterMs = KeyRouter.retryHintKt(body, null))
     }
 
-    fun explain(service: String, code: Int, body: String): String =
-        RustBrain.providerExplain(service, code, body) { explainKt(service, code, body) }
+    fun explain(service: String, code: Int, body: String, providerId: String? = null): String =
+        RustBrain.providerExplain(service, code, body, providerId) { explainKt(service, code, body) }
 
     internal fun explainKt(service: String, code: Int, body: String): String {
         val msg = try {
             val o = JSONObject(body)
             o.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } ?: o.optString("message")
         } catch (_: Exception) { "" }
-        return KeyRouter.scrubKeys(when (code) {
+        return KeyRouter.scrubKeysKt(when (code) {
             401, 403 -> "$service turned the key down: ${msg.ifBlank { "not authorised" }.take(160)}"
-            400 -> if (KeyRouter.keyProblem(msg) && (msg.contains("invalid", true) || msg.contains("not valid", true))) "That $service key isn't valid. Check it in Me."
+            400 -> if (KeyRouter.keyProblemKt(msg) && (msg.contains("invalid", true) || msg.contains("not valid", true))) "That $service key isn't valid. Check it in Me."
                    else "$service didn't accept the request: ${msg.ifBlank { "bad request" }.take(180)}"
             404 -> "$service doesn't know the model set in Me: ${msg.take(160)}"
             402 -> "$service says the account has no credit left: ${msg.take(120)}"
@@ -375,6 +379,7 @@ object Providers {
      */
     fun session(ctx: Context, p: Provider, history: List<Pair<Boolean, String>>, user: String, media: List<Media> = emptyList(),
                 tools: JSONArray = Tools.declarations): Session {
+        RustBrain.syncFromStore(ctx)
         val key = key(ctx, p.id) ?: throw Gemini.Failure("No key for ${p.name}.")
         val model = model(ctx, p)
         if (media.any { it.video } && p.style != "gemini") throw Gemini.Failure("${p.name} can't watch videos. Gemini can: switch to it in Me → Brain, or send a picture instead.")
@@ -400,8 +405,23 @@ object Providers {
             }
         }
         override fun call(system: String): Gemini.Turn {
-            val req = Gemini.request(system, Gemini.trimScreens(contents), tools, model)
-            val t = Gemini.call(key, model, req, endpoint)
+            // P3-R10: hand untrimmed contents straight to RustBrain.callTurn (1 hop instead of 3);
+            // trimScreensKt/requestKt run only on the Kotlin fallback path.
+            val t = RustBrain.callTurn(
+                style = "gemini",
+                providerId = "gemini",
+                serviceName = "Gemini",
+                apiKey = key,
+                model = model,
+                baseUrl = endpoint,
+                system = system,
+                messages = contents,
+                tools = tools,
+                zone = com.anjy.atlas.core.Engine.zone.id,
+            ) {
+                val req = Gemini.requestKt(system, Gemini.trimScreensKt(contents), tools, model)
+                Gemini.callKt(key, model, req, endpoint)
+            }
             contents.add(t.content)
             return t
         }
@@ -448,7 +468,7 @@ object Providers {
             if (p.id == "openai" && model.startsWith("gpt-6")) body.put("reasoning_effort", "none")
             val headers = mutableMapOf("Authorization" to "Bearer $key")
             if (p.id == "openrouter") { headers["HTTP-Referer"] = "https://github.com/anjystar10/atlas"; headers["X-Title"] = "Atlas" }
-            val r = post("$base/chat/completions", headers, body, p.name)
+            val r = post("$base/chat/completions", headers, body, p.name, providerId = p.id, useKotlin = true)
             bodyErrorKt(p.name, r)?.let { throw it }
             val choice = r.optJSONArray("choices")?.optJSONObject(0) ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val m = choice.optJSONObject("message") ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
@@ -508,7 +528,7 @@ object Providers {
             val msgs = JSONArray(); trimToolScreensKt(messages).forEach { msgs.put(it) }
             val body = JSONObject().put("model", model).put("max_tokens", 4096).put("system", system)
                 .put("messages", msgs).put("tools", anthropicToolsKt(tools))
-            val r = post("$base/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"), body, "Claude")
+            val r = post("$base/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"), body, "Claude", providerId = "anthropic", useKotlin = true)
             val content = r.optJSONArray("content") ?: JSONArray()
             val text = StringBuilder(); val calls = mutableListOf<Gemini.Call>()
             for (i in 0 until content.length()) {
@@ -533,8 +553,8 @@ object Providers {
      * Older screen readings within a task are cut to their first line (the same idea as [Gemini.trimScreens]) so long
      * phone tasks stay within limits. Works on both tool-message shapes; returns copies.
      */
-    fun trimToolScreens(messages: List<JSONObject>, keep: Int = 2): List<JSONObject> =
-        RustBrain.trimToolScreens(messages, keep) { trimToolScreensKt(messages, keep) }
+    fun trimToolScreens(messages: List<JSONObject>, keep: Int = 2, providerId: String? = null): List<JSONObject> =
+        RustBrain.trimToolScreens(messages, keep, providerId) { trimToolScreensKt(messages, keep) }
 
     internal fun trimToolScreensKt(messages: List<JSONObject>, keep: Int = 2): List<JSONObject> {
         fun isResult(m: JSONObject) = m.optString("role") == "tool" ||
