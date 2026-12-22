@@ -979,6 +979,7 @@ Pass 1 (2026-12-21): `32baeed` / `751bcf1` are the phase-4 base (merges of `main
 | 2026-12-21 pass 2 | `cd53442` | `0f10e2c`, `6f56c32`, `28b3881`, `cd53442` | `cargo test -p atlas-agents`: 63 pass (35 unit, 1 budget property, 21 engine, 6 triggers). Nine hostile tests outside the repo fail, one per path named below |
 | 2026-12-22 02:50 pass 3 | `8fa250a` | `4237566`, `8fa250a` (UniFFI layer, `RustBots.kt`, safe loading) | `atlas-agents` 64 pass here; `atlas-ffi` and the Kotlin side read, not built here. CI red: all three `RustBotsTest` cases (R9-R10), and `atlas-brain` http tests, which are p3's. The hostile tests for R1, R2, R3, R6 and R8 still fail, as expected before their fixes |
 | 2026-12-22 03:15 pass 4 | `bfe7704` | `386f0ec`, `bfe7704` | `atlas-agents` 76 pass; the hostile tests for R1, R2, R3, R4, R6 and R8 pass (R1's and R3's rewritten to fit the new design). CI red: the Kotlin tests don't compile (R9-R10); Rust core's cause not looked into |
+| 2026-12-22 03:25 pass 5 | `2706e1d` | `2706e1d` | `atlas-agents` 80 pass. CI for the head was still running, so R9-R10 is unchanged |
 
 Pass 2 verdict: a careful port. Read closely: `engine`, `work`, `usage`, `guard`, `autonomy`, `crew`, `trigrun`, the
 `Host`/`Disk` traits and `states`. Not read closely: `prompts`, `job`, `actions`, `text`. Holding up: model calls are
@@ -1096,7 +1097,8 @@ answer" hole except for R9-R1. Reproductions below use the branch's own fake hos
   times with 296 calls left. High kinds and money still ask. The file's header promises a "safe answer".
 - Fix: let `bots()` and `policy()` say "couldn't answer" (`None`), and then refuse the tool or wait and retry. A
   mission whose named bot has no record should stop and say so, not run as an unrestricted one.
-- Status: open at `bfe7704` (the scratch test still fails). Raised to high by the main session: it must fail closed.
+- Status: **fixed in `2706e1d`**: no answer from the app is now its own case. Nothing runs or is spent, actions that need an OK ask,
+  and a mission whose bot is gone stops and says so. Read closely; the branch's two tests for it pass here.
 
 ### R9-R10 (medium): the phone bridge's own tests fail in CI
 
@@ -1293,7 +1295,7 @@ pipe's foreground handling (R10-R5).
 - Status: **fixed in `29be057`** (one file holds description and signature; packages upload first). For the main session:
   `environment: release` protects nothing until it has required reviewers in the repository's settings.
 
-### R10-R11 (medium): Atlas's window can still get the input if it appears between the check and the input
+### R10-R11 (high): Atlas's window can still get the input if it appears between the check and the input
 
 - `00a506b`, `screen.rs`: the check and the input are separate steps. On Windows `type_text` checks once per 200 events,
   which is 100 characters, so "yes, approve it" and Enter go out in one piece after one check. `click` checks the point,
@@ -1306,7 +1308,8 @@ pipe's foreground handling (R10-R5).
 - Fix: check at the receiving end, where there is no gap. Mark Atlas's own input (`dwExtraInfo` on Windows) and have
   Atlas ignore marked input; within the process, also ignore input while a bot's action is in flight and shortly after.
   Refuse when the owner can't be told. For the Electron app and X11, keep the check and send one character at a time.
-- Status: open.
+- Status: open. Raised to high by the main session, which asked for the receiving side to be closed too. R16's `inputshield.js` is
+  a working model of that. The gate must open again after an error, a timeout or a crash, and must let Stop through (R16-R1, R16-R2).
 
 ### R10-R12 (low): when the running Atlas doesn't answer, a second one starts beside it
 
@@ -1317,9 +1320,20 @@ pipe's foreground handling (R10-R5).
   the runtime.
 - Status: open.
 
+### R10-R13 (medium): CI on Windows and Linux is red on R10's own tests
+
+- `00a506b`, run 50958065888. Windows installer job: "--hidden showed a window", so the installed app started with
+  `--hidden` had a main window 15 s later. I can't tell from here whether you would see it or it's a helper window.
+  Either way the second-start check behind it never ran, so R10-R5 and R10-R6 stay unproven.
+- Windows unit tests: `a_signed_newer_release_downloads_verifies_and_installs` installs an AppImage, which Windows
+  refuses by design, so the test is wrong there. It stops the job before the pipe, toast, own-window and Notepad tests.
+- Linux: `--ignored` also picks up `e2e_installed_copy`, which needs the Windows installer job. The other five passed.
+- Fix: find out what that window is; keep the AppImage test and the e2e test to where they apply.
+- Status: open.
+
 ## R16: a bot can answer Atlas for you, in both shipped apps (`fix-self-approve`, for 0.12.3)
 
-Reviewer 3 owns this section. The branch is at `fd0a7e8`, with no work of its own yet.
+Reviewer 3 owns this section.
 
 **The problem in today's PC app, by reading `origin/main`:** `desktop/pc.js` `click` (`mouse_event` at any point), `type_text`,
 `press_keys` (`SendKeys` to whatever is in front) and `scroll` never look at whose window it is. A typed "yes" in Atlas's
@@ -1338,3 +1352,53 @@ before asking (`Bots.kt:607`), but not when an approved action runs (`takeDecisi
 - each caller of `pc.run`: bots, the chat, and tasks sent from the phone;
 - `run_command`, which can send keys or edit Atlas's files by itself. A standing "always allow" for commands gives all of
   this away, so the branch should say what it does about that.
+
+**Pass 1 (2026-12-22 03:25) at `c9bbafb`:** all of the branch's code and the report read. `selfapprove.test.mjs` 10/10 here, and
+my own probes of `inputshield.js` and `pcguard.js`. Not run here: the Windows and Electron tests (the builder reports them
+green) and the phone tests. The first line of defence is right on both apps: the check sits next to each
+click, key or touch, and it refuses when the owner can't be told. The gate on the receiving side is where it can go wrong.
+
+Trying to get the PC gate stuck: two actions at once, a page that never answers, a page destroyed mid-way and releasing
+twice all end with it open. 20,000 random texts lose no keys. The phone's can stick (R16-R1).
+
+### R16-R1 (high): on the phone, one gesture that never reports back locks you out of Atlas
+
+- `OwnScreen.kt` `hold`/`shut` with `PhoneControl.kt` `gesture`: the hold lasts until `dispatchGesture`'s callback arrives, and
+  nothing limits that wait. If the callback never comes (Phone Control switched off, or the service killed or restarted
+  during the touch), `holds` stays at 1 and `shut()` stays true. Every Atlas screen, the panel and the orb then drop your
+  touches, and Approve in notifications does nothing, until the app is killed.
+- From reading; I can't make Android drop the callback here. The old code could wait forever too, but that only hung the
+  bot. Stopping the bot from its notification may free it, because Stop isn't gated; a chat action has no such button.
+- Fix: a time limit around the wait (the gesture's length plus 2 s), and let `shut()` give up on its own: a hold
+  older than a few seconds no longer counts. Test: a hold that never ends opens by itself.
+- Status: open.
+
+### R16-R2 (medium): while Atlas types a long text on the PC, you can't press Stop in Atlas
+
+- `pc.js` `send` raises the shield for the whole action. The builder measured 10.5 s for 449 characters, and the limit for
+  long texts is 150 s. All that time every click and key in Atlas's window is dropped, Stop and Deny included, with
+  nothing on screen saying why. The dialogs ask again.
+- Fix: raise it for one short piece at a time (say 20 keys) and open it in between, or let Stop, Deny and Cancel
+  through always, since a no is safe. Show "Atlas is typing" while it's up.
+- Status: open.
+
+### R16-R3 (low): smaller gaps
+
+- A page that opens or reloads while the shield is up starts unshielded, because `up()` tells only the pages open then.
+  Fix: the preload asks for the current state when it starts.
+- The page filter has no limit of its own. If the "off" message is lost, that page stays deaf until reloaded (shown with
+  a stand-in, not in Electron). Fix: it lets go by itself after a few seconds unless renewed.
+- `pcguard.js` `One`: a process whose program name can't be read counts as fine, though the comment and the message
+  say unknown owners are refused.
+- On the phone, `OwnScreen.watch` covers activity windows but not `AlertDialog`s, and "Always Allow This Kind?" is one.
+  The report says so. Fix: wrap that dialog's window too.
+- Status: open.
+
+### R16-R4 (decision for King Anjy): commands get around all of it
+
+- Not a defect in the branch; its report says it plainly (§4). A program running as you can press Atlas's buttons or change its
+  files. On Autopilot, or after "always allow" for commands, a bot's command runs after 10 s to Undo without your tap.
+- My view: make a bot's changing commands ask every time, like money and deleting, and show the whole command rather than the first
+  160 characters. The cost is more taps on Autopilot. I agree with the builder that filtering made-up input system-wide
+  isn't dependable.
+- Status: waiting for the decision.
