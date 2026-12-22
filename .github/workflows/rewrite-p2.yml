@@ -10,7 +10,8 @@ on:
   # a dispatch-only workflow can't be started until it is on main, so it also runs when the store changes on this branch
   push:
     branches: ['rewrite-p2']
-    paths: ['.github/workflows/rewrite-p2.yml', 'rust/crates/atlas-core/src/store.rs', 'rust/crates/atlas-core/tests/seeds.rs']
+    paths: ['.github/workflows/rewrite-p2.yml', 'rust/crates/atlas-core/src/store.rs', 'rust/crates/atlas-core/tests/seeds.rs',
+            'tools/store_on_device.sh', 'app/src/main/java/com/anjy/atlas/RustStore.kt', 'app/src/main/java/com/anjy/atlas/Store.kt']
 
 permissions:
   contents: read
@@ -58,3 +59,49 @@ jobs:
             for i in 1 2 3; do adb shell "cd /data/local/tmp && TMPDIR=/data/local/tmp ./seeds measure --nocapture --test-threads=1" | tee -a "$RUNNER_TEMP/m.txt"; done
             { echo "### Store on the x86_64 emulator (API 34, release build, 3 runs)"; echo '```'; grep MEASURE "$RUNNER_TEMP/m.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/m.txt"
+
+  # the app itself, on Android: an existing state imported through the phone's own Kotlin glue (tools/store_on_device.sh)
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LLAMA_CPP_REF: 9e2a04a439edc49f08c5acdafefae19dfa25a658
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ${{ env.LLAMA_CPP_REF }}
+          path: llama.cpp
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: NDK, CMake, Rust targets, cargo-ndk
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
+          cd rust
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: A throwaway signing key (never the user's), and the APK
+        run: |
+          keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass measure-only -keypass measure-only \
+            -dname "CN=measure" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
+          ATLAS_KEYSTORE_PASSWORD=measure-only ./gradlew --no-daemon -q :app:assembleDebug -Patlas.abis=arm64-v8a,x86_64
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/store_on_device.sh app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/store"

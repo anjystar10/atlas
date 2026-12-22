@@ -182,6 +182,12 @@ impl LinkClient {
         Ok(out)
     }
 
+    /// The newest relay id read; -1 before the first pull. Another client given this position misses nothing and
+    /// repeats nothing.
+    pub fn cursor(&self) -> i64 {
+        self.cursor.lock().map_or(-1, |c| *c)
+    }
+
     /// Remembers `id`; false if it was already handed out.
     fn first_time(&self, id: &str) -> bool {
         let Ok(mut g) = self.seen.lock() else { return true };

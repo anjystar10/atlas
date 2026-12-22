@@ -61,6 +61,15 @@ test('messages go both ways once, with every field; the relay sees only cipherte
   assert.ok(!wire.join('').includes('SECRET-WORDS'));
 });
 
+test('the phone\'s own calls can carry on from the Rust client\'s place: nothing missed, nothing twice', async () => {
+  const at = await phone({ do: 'cursor' });
+  assert.ok(at > 0);
+  await pc.send('phone-rust', 'task_update', { tid: 't1', after: 'the handover' });
+  const rows = await relay.rpc('link_pull', { p_owner: await sync.owner(CODE), p_device: 'phone-rust', p_since: at, p_wait_ms: 0 });
+  assert.equal(rows.length, 1);
+  assert.equal(JSON.parse(await sync.decrypt(CODE, rows[0].payload)).after, 'the handover');
+});
+
 test('screen frames both ways: the newest, and nothing when there is none newer', async () => {
   await phone({ do: 'framePut', seq: 1, frame: { sid: 's', jpg: 'old' } });
   await phone({ do: 'framePut', seq: 2, frame: { sid: 's', jpg: 'new' } });
