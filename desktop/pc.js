@@ -7,11 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const zlib = require('zlib');
-const guard = require('./pcguard');
 
 const WIN = process.platform === 'win32';
-/** Atlas itself, whose windows its own clicks and typing never reach (pcguard.js). All its windows belong to this process. */
-const OWN = { pid: process.pid, exe: process.execPath };
 let lastShot = null;   // size of the last screenshot, to turn its coordinates into real screen pixels
 
 /** Runs a PowerShell script (passed encoded, so quotes in it can't break anything). */
@@ -51,6 +48,18 @@ function cleanErr(e) {
   if (!t.startsWith('#< CLIXML')) return t;
   return [...t.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)].map((m) => m[1].replace(/_x000D__x000A_/g, '\n').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')).join('').trim();
 }
+
+const INPUT = `
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class AtlasInput {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr extra);
+}
+"@
+[void][AtlasInput]::SetProcessDPIAware()
+`;
 
 /** SendKeys spelling: special characters wrapped in braces so they're typed as themselves. */
 function sendKeysText(t) { return String(t).replace(/[+^%~(){}\[\]]/g, (c) => '{' + c + '}').replace(/\r?\n/g, '{ENTER}'); }
@@ -213,27 +222,26 @@ else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catc
       const ax = num(a.x, NaN), ay = num(a.y, NaN);
       if (!Number.isFinite(ax) || !Number.isFinite(ay) || ax < 0 || ay < 0 || ax > lastShot.w || ay > lastShot.h) return { error: `Give x and y inside the screenshot (0-${lastShot.w}, 0-${lastShot.h}).` };
       const x = Math.round(ax * lastShot.realW / lastShot.w), y = Math.round(ay * lastShot.realH / lastShot.h);
-      const no = guard.refusal(await ps(guard.click(OWN, x, y, { right: a.button === 'right', double: !!a.double }), 15000));
-      return no ? { error: no } : { out: `Clicked at ${a.x},${a.y}. Look at the screen again to see what happened.`, step: 'Clicked' };
+      const [down, up] = a.button === 'right' ? [8, 16] : [2, 4];
+      const times = a.double ? 2 : 1;
+      const r = await ps(INPUT + `[void][AtlasInput]::SetCursorPos(${x}, ${y}); Start-Sleep -Milliseconds 60
+for ($i = 0; $i -lt ${times}; $i++) { [AtlasInput]::mouse_event(${down}, 0, 0, 0, [UIntPtr]::Zero); [AtlasInput]::mouse_event(${up}, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
+"clicked"`, 15000);
+      return r.code === -1 ? { error: r.err } : { out: `Clicked at ${a.x},${a.y}. Look at the screen again to see what happened.`, step: 'Clicked' };
     }
     case 'type_text': {
-      const text = String(a.text || '');
-      if (!text) return { error: 'Say what to type.' };
-      // each key is checked and sent on its own, so a long text gets longer to finish
-      const no = guard.refusal(await ps(guard.keys(OWN, sendKeysText(text)), Math.min(180000, 30000 + text.length * 30)));
-      return no ? { error: no } : { out: 'Typed it.', step: 'Typed' };
+      const r = await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${q(sendKeysText(a.text || ''))}); "typed"`, 30000);
+      return r.code === -1 ? { error: r.err } : { out: 'Typed it.', step: 'Typed' };
     }
     case 'press_keys': {
       let k; try { k = sendKeysCombo(a.keys || ''); } catch (err) { return { error: err.message }; }
-      if (guard.isOwnHotkey(a.keys)) return { error: guard.HOTKEY_REFUSAL };
-      if (!guard.keyPresses(k).length) return { error: 'Say which keys.' };
-      const no = guard.refusal(await ps(guard.keys(OWN, k), 15000));
-      return no ? { error: no } : { out: 'Pressed ' + a.keys + '.', step: 'Pressed ' + a.keys };
+      const r = await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${q(k)}); "pressed"`, 15000);
+      return r.code === -1 ? { error: r.err } : { out: 'Pressed ' + a.keys + '.', step: 'Pressed ' + a.keys };
     }
     case 'scroll': {
       const amount = (a.direction === 'up' ? 1 : -1) * 120 * Math.min(20, Math.max(1, num(a.amount, 5)));
-      const no = guard.refusal(await ps(guard.wheel(OWN, amount), 15000));
-      return no ? { error: no } : { out: 'Scrolled ' + (a.direction || 'down') + '.', step: 'Scrolled' };
+      const r = await ps(INPUT + `[AtlasInput]::mouse_event(0x0800, 0, 0, ${amount}, [UIntPtr]::Zero); "scrolled"`, 15000);
+      return r.code === -1 ? { error: r.err } : { out: 'Scrolled ' + (a.direction || 'down') + '.', step: 'Scrolled' };
     }
     default: return { error: 'Unknown PC action ' + name };
   }
