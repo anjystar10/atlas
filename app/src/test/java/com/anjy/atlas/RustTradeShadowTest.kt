@@ -207,7 +207,7 @@ class RustTradeShadowTest {
 
     @Test fun aDecisionThatWasAlteredIsReported() {
         trade()
-        var bodies = 0; var dropped = 0; var words = 0; var verdicts = 0
+        var bodies = 0; var dropped = 0; var expired = 0; var words = 0; var verdicts = 0
         val orders = setOf("bybit.create", "bybit.cancel", "px.place", "px.cancel", "px.closeContract")
         fun reported(what: String, field: String, altered: JSONObject) {
             val j = judge(altered.toString())
@@ -226,7 +226,9 @@ class RustTradeShadowTest {
                 val k = listOf("qty", "size", "orderId", "contractId").first { b.has(it) }
                 b.put(k, if (b.opt(k) is Number) b.getLong(k) + 1 else b.getString(k) + "1")
                 ex(o).getJSONObject(x).put("body", b.toString()); reported("an altered ${e.optString("op")} $k", "reads", o); bodies++
-                // Kotlin didn't send it at all
+                // Kotlin didn't send it at all. (Not the attempt a 401 turned away: without it the record is a sign-in and
+                // the same one order, which is a valid run with the same decision.)
+                if (e.optInt("code") == 401) { expired++; continue }
                 val d = fresh(); ex(d).remove(x); reported("a missing ${e.optString("op")}", "reads", d); dropped++
             }
             val notes = fresh().getJSONObject("kotlin").getJSONObject("notes")
@@ -237,6 +239,6 @@ class RustTradeShadowTest {
             if (!res.optString("out").startsWith("Plan confirmed")) { val key = if (res.isNull("out")) "need" else "out"
                 val o = fresh(); o.getJSONObject("kotlin").getJSONObject("res").put(key, res.getString(key) + "!"); reported("altered words", "res.", o); words++ }
         }
-        assertTrue("$bodies $dropped $verdicts $words", bodies >= 15 && dropped == bodies && verdicts >= 15 && words >= 30)
+        assertTrue("$bodies $dropped $expired $verdicts $words", bodies >= 15 && expired == 1 && dropped == bodies - expired && verdicts >= 15 && words >= 30)
     }
 }
