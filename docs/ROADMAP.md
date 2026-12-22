@@ -220,9 +220,9 @@ milestone sits on the store: memory search, the bots' work logs and the shared f
   where email, exchange and connection secrets already are. On the PC, Windows DPAPI protects them, as it already does
   for email and trading. After this, nothing secret stays on disk in plain text. The old plain copies are erased only
   after each move is verified. This ships first, as its own patch, ahead of the rest of M1.
-- [ ] **The same protection for the other secure stores** (email, connections, sign-ins, trading). The 0.12.1 review
+- [x] **The same protection for the other secure stores** (0.12.2, 2026-12-22) (email, connections, sign-ins, trading). The 0.12.1 review
   found that a passing Keystore error can make them replace their key and lose what they hold. This is board item
-  R12, shipping as 0.12.2 (report: `docs/process/R12-REPORT.md`; ticked when it ships).
+  R12, shipping as 0.12.2 (report: `docs/process/R12-REPORT.md`).
 - [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.
