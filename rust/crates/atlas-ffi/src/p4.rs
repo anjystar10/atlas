@@ -628,6 +628,6 @@ impl BotRuntime {
 /// Which request an approval (as the journal keeps it, JSON) is: `number.fingerprint`. `None`: unreadable, or without a
 /// number.
 #[uniffi::export]
-pub fn bot_approval_token(approval: String) -> Option<String> {
-    atlas_agents::askid::token_of(&atlas_agents::job::Approval::from_value(&parse(&approval))?)
+pub fn bot_approval_token(approval: &str) -> Option<String> {
+    atlas_agents::askid::token_of(&atlas_agents::job::Approval::from_value(&parse(approval))?)
 }
