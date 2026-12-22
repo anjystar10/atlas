@@ -83,8 +83,8 @@ object OwnScreen {
     /** How long after a touch Atlas's windows still ignore touches, and its notifications' buttons still don't count. */
     const val DRAIN_MS = 800L   // longer than any one touch, so a tool stopped halfway is covered too
     const val BUTTON_DRAIN_MS = 1500L
-    /** No touch takes this long: a hold older than this no longer counts, whatever became of it. */
-    const val MAX_HOLD_MS = 5_000L
+    /** No touch takes this long (the longest is under 3 s, its wait included): an older hold no longer counts, whatever became of it. The PC's MAX_MS is the same. */
+    const val MAX_HOLD_MS = 6_000L
     /** How much longer than the touch itself Atlas waits for Android to say it's over. */
     const val REPLY_MS = 2_000L
     internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }

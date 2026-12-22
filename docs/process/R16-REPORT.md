@@ -56,7 +56,7 @@ the shield isn't up while it starts. Every page must confirm or nothing is sent,
 - The receiving side: during a touch by position, or a press in the shade, Atlas's screens, panel and orb drop touches (until 0.8 s
   after), and its Approve, Always Allow, Allow and Go Ahead notification buttons don't count (until 1.5 s
   after). Stop, Deny, Undo and Cancel still work, unless something else that takes taps lies over them.
-- It can't stay shut: Atlas waits for Android's answer only 2 s longer than the touch, a hold older than 5 s no longer
+- It can't stay shut: Atlas waits for Android's answer only 2 s longer than the touch, a hold older than 6 s no longer
   counts, and Phone Control stopping or restarting ends every hold. A touch made while it was shut but handled late, by a
   busy app, is still dropped (by the time it was made).
 

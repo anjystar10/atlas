@@ -21,24 +21,27 @@ public class W : Form {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
   TextBox box = new TextBox(); Button b = new Button(); int clicks = 0, hot = 0; bool reg; string file;
   void Save() { try { File.WriteAllText(file, clicks + "|" + hot + "|" + (GetForegroundWindow() == Handle) + "|" + reg + "|" + box.Text); } catch {} }
-  W(string f) {
-    file = f; FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = new Rectangle(100, 100, 300, 200); TopMost = true;
+  // [then]: another program to start once 40 characters are in; the one in front may let it come forward
+  W(string f, string then) {
+    file = f; if (then != null) box.TextChanged += delegate { if (box.TextLength >= 40 && then != null) { string t2 = then; then = null; AllowSetForegroundWindow(-1); System.Diagnostics.Process.Start(t2, "\\"" + f + ".over\\""); } };
+     FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = new Rectangle(100, 100, 300, 200); TopMost = true;
     box.Multiline = true; box.Bounds = new Rectangle(10, 10, 280, 80); b.Bounds = new Rectangle(100, 120, 100, 50); b.Text = "Approve";
     b.Click += delegate { clicks++; Save(); }; Controls.Add(box); Controls.Add(b);
     Shown += delegate { reg = RegisterHotKey(Handle, 1, 6, 0x20); Activate(); SetForegroundWindow(Handle); box.Focus(); Save(); };
     Timer t = new Timer(); t.Interval = 100; t.Tick += delegate { Save(); }; t.Start();
   }
   protected override void WndProc(ref Message m) { if (m.Msg == 0x0312) hot++; base.WndProc(ref m); }
-  [STAThread] public static void Main(string[] a) { SetProcessDPIAware(); Application.Run(new W(a[0])); }
+  [STAThread] public static void Main(string[] a) { SetProcessDPIAware(); Application.Run(new W(a[0], a.Length > 1 ? a[1] : null)); }
 }`;
 function build() {
   fs.writeFileSync(path.join(dir, 'app.cs'), APP);
   const exe = path.join(dir, 'other.exe');
   const r = spawnSync('powershell.exe', ['-NoProfile', '-Command', `Add-Type -Path '${path.join(dir, 'app.cs')}' -ReferencedAssemblies System.Windows.Forms,System.Drawing -OutputAssembly '${exe}' -OutputType WindowsApplication`], { encoding: 'utf8' });
   assert.ok(fs.existsSync(exe), r.stderr);
-  fs.copyFileSync(exe, path.join(dir, 'atlas.exe'));
+  for (const n of ['atlas.exe', 'over.exe']) fs.copyFileSync(exe, path.join(dir, n));
 }
 const CENTER = { x: 250, y: 245 };
 const image = { getSize: () => ({ width: 1000, height: 700 }), toJPEG: () => Buffer.from('x') };
@@ -46,9 +49,9 @@ const e = { screen: { getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1, size: {
   shield: { up: async () => () => {}, whenDown: async () => {} } };   // Atlas's side of the door is tested in shield.e2e.js
 const real = { pid: process.pid, exe: process.execPath };
 
-async function withWindow(name, own, body) {
+async function withWindow(name, own, body, more = []) {
   const log = path.join(dir, `${name}-${Math.random().toString(36).slice(2)}.txt`);
-  const p = spawn(path.join(dir, name + '.exe'), [log]);
+  const p = spawn(path.join(dir, name + '.exe'), [log, ...more]);
   try {
     // (the window rewrites its file ten times a second: a read can catch it half written)
     const read = () => { try { const p2 = fs.readFileSync(log, 'utf8').split('|'); return p2.length < 5 ? null : { clicks: +p2[0], hot: +p2[1], front: p2[2] === 'True', reg: p2[3] === 'True', text: p2.slice(4).join('|') }; } catch { return null; } };
@@ -76,11 +79,12 @@ test('on real Windows', { skip }, async (t) => {
     r = await pc.run('click', { ...CENTER, double: true }, e); assert.equal(r.error, undefined); await sleep(300);
     assert.equal(state().clicks, 2);
   }));
-  await t.test('another app coming to the front ends it', () => withWindow('other', null, async (pc) => {
-    const p = pc.run('type_text', { text: 'z'.repeat(600) }, e); await sleep(3000);
-    const over = spawn(path.join(dir, 'other.exe'), [path.join(dir, 'over.txt')]);
-    try { assert.match((await p).error || '', /came to the front/); } finally { over.kill(); await sleep(300); }
-  }));
+  await t.test('another app coming to the front ends it', () => withWindow('other', null, async (pc, state) => {
+    try {
+      const r = await pc.run('type_text', { text: 'z'.repeat(600) }, e); await sleep(300);
+      assert.match(r.error || '', /came to the front/); assert.ok(state().text.length < 600, state().text.length + ' keys');
+    } finally { spawnSync('taskkill', ['/im', 'over.exe', '/f']); await sleep(300); }
+  }, [path.join(dir, 'over.exe')]));
   await t.test('Stop ends a long text within about a second', () => withWindow('other', null, async (pc, state) => {
     let n = 0; const p = pc.run('type_text', { text: 'z'.repeat(2000) }, e);
     while (!(n = state().text.length)) await sleep(50);
