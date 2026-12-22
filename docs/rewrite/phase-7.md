@@ -193,8 +193,33 @@ Not yet.
 
 ## Measurements
 
-Not yet. Targets: < 80 MB RAM, 0 % CPU hidden, first frame < 300 ms (BASELINE.md: Electron ~395 MB, 10–11 % hidden,
-~0.7 s to show its window).
+CI, release build, 22 December 2026 (run 51006306209, commit `87845ac`; every push repeats it and fails when a figure
+is missing or over its limit). Neither machine has a graphics chip, so both draw on the CPU.
+
+| | Electron today (BASELINE.md, Linux) | Native, Linux | Native, Windows | Target |
+|---|---|---|---|---|
+| RAM, HUD shown | 395 MB | 30 MB | 36 MB | < 80 MB |
+| RAM, hidden | 371 MB | 30 MB | 33 MB | not above shown |
+| CPU, HUD shown (one core) | 67–73 % | 44 % | 48 % | – |
+| CPU, classic window shown | – | 1 % | 1 % | – |
+| CPU, hidden | 10–11 % | 0 % | 0 % | 0 % |
+| First frame after launch | ~729 ms | 130 ms | 268 ms | < 300 ms |
+
+RAM is PSS on Linux and the whole working set on Windows. The orb page's 1 % is the classic window's 15 frames a second;
+the HUD redraws its core 30 times a second.
+
+**On a real graphics chip: not measured, and at risk.** That is what the laptop will use. On Windows' simulated chip
+(WARP) the HUD took 361 MB after 9 s, 638 MB from 27 s on, and stayed there, hidden included. So it isn't a leak that
+grows for ever: it's a cache that fills once (Skia keeps shapes it has drawn, up to a fixed budget, and the rings are
+new shapes every frame), and Slint 1.19 offers no way to shrink it. How much of that a real chip keeps in the
+laptop's own RAM is unknown. **Before the switch-over**, run on the laptop, plugged in and on battery:
+
+```
+ci\measure-windows.ps1 atlas.exe out\gpu --hud
+$env:SLINT_BACKEND = 'winit-skia-software'; ci\measure-windows.ps1 atlas.exe out\cpu --hud
+```
+
+If the first is over 80 MB, make the CPU renderer the default (`src/renderer.rs`, one line): it meets every target.
 
 ## Decisions (dated)
 
@@ -238,11 +263,11 @@ Not yet. Targets: < 80 MB RAM, 0 % CPU hidden, first frame < 300 ms (BASELINE.md
 
 ## Not done / Next
 
-1. CI green on Linux and Windows; numbers filled into "Measurements"; screenshots committed to
-   `docs/rewrite/phase-7/native/` next to `electron/`.
-2. Read REVIEW.md (`rewrite-review`, section p7) before each checkpoint; answer findings.
-3. Known gaps (wave 2 / R10 / R11): the results wall (show_panels), HISTORY / CAMERA / SCREENS, the floating orb
-   window (`--hidden` mode's orb in the Electron app), single instance, toasts, UI Automation, installer and updater
-   (R10); emoji fallback on Linux (wrap emoji runs in the emoji font, ARCHITECTURE §4.3); whether Windows reports
-   "occluded" for a window on another virtual desktop (verify on the laptop; if not, the orb keeps animating there).
-4. The laptop numbers (ROADMAP M7's gate) need the user's machine: run `ci/measure-windows.ps1` there.
+1. **The laptop**: the two measurements above; a look at the real window; whether Windows' emoji are in colour; Atlas
+   on a second virtual desktop (should stop drawing: `covered.rs`).
+2. **After R7, R8 and R10 are merged**: the gate end to end (screen control really pressing at Atlas's window), and
+   the updater's controls in Me → About (p7-int request 1).
+3. **Linux**: a covered window on X11 keeps drawing (X11 can't say); on Wayland the stop is untested; the hotkey is
+   X11 only.
+4. Not in any item yet: the results wall, HISTORY / CAMERA / SCREENS (their buttons say so), the camera picker, and
+   the floating orb window. Emoji inside ordinary text on Linux may be monochrome (ARCHITECTURE §4.3).
