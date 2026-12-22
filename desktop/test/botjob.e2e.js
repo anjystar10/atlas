@@ -75,14 +75,14 @@ app.whenReady().then(async () => {
     await until(() => j.state === B.S.AWAITING_APPROVAL, 'the upload approval');
     ok('uploading a file waits for the OK first', () => { assert.match(j.approval.what, /Upload notes\.txt to 127\.0\.0\.1/); assert.equal(got.upload, null); });
     ok('by then: searched the shop, step 1 sent with the right values', () => { assert.deepEqual(got.searches, ['kettle']); assert.deepEqual(got.step1, { name: 'King Anjy', country: 'ng' }); });
-    bots.approve(j.id, true);
+    bots.approve(j.id, true, false, null, B.tokenOf(j.approval));
     await until(() => j.state === B.S.AWAITING_APPROVAL && /Place order/.test(j.approval.what), 'the order approval');
     ok('approved upload went through, form finished', () => { assert.equal(got.done, true); assert.deepEqual(got.upload, { filename: 'notes.txt', content: 'hello from atlas' }); });
     ok('the price list downloaded into the job folder', () => {
       const f = path.join(bb.jobs.get(j.id).folder, 'price list.csv'); assert.equal(fs.readFileSync(f, 'utf8'), 'item,price\nBlue Kettle,25\nRed Kettle,30\n');
     });
     ok('"Place order" waits for the OK; nothing ordered yet', () => { assert.match(j.approval.what, /Click “Place order” on a payment page on 127\.0\.0\.1/); assert.equal(j.approval.mustAsk, true, 'money: no rule may skip it'); assert.equal(got.orders, 0); });
-    bots.approve(j.id, true);
+    bots.approve(j.id, true, false, null, B.tokenOf(j.approval));
     await until(() => j.state === B.S.AWAITING_ANSWER, 'the sign-in hand-over');
     ok('approved order placed exactly once', () => assert.equal(got.orders, 1));
     ok('sign-in is handed to the user, with the window shown', () => { assert.equal(j.handover, true); assert.match(j.question, /sign in.*Hand Back/s); assert.equal(bb.info(j.id).visible, true); });

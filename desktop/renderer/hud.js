@@ -8,7 +8,8 @@ import * as voice from './voice.js';
 import * as sync from './sync.js';
 import * as aware from './aware.js';
 import { bots } from './botwire.js';
-import { FINAL as BOT_FINAL, summary as botSummary } from './bots.js';
+import { FINAL as BOT_FINAL, summary as botSummary, tokenOf, CHANGED } from './bots.js';
+import { UPDATE_BOTH } from './approvalid.js';
 import { Core } from './hudring.js';
 import * as H from './hudcore.js';
 import { renderMarkdown } from './md.js';
@@ -162,7 +163,7 @@ function onClick(e) {
   else if (k === 'look') lookNow();
   else if (k === 'classic') exit();
   else if (k === 'mute') toggleMute();
-  else if (k === 'allow' || k === 'deny') { const id = b.closest('[data-job]')?.dataset.job; if (id) bots.approve(id, k === 'allow'); }
+  else if (k === 'allow' || k === 'deny') { const id = b.closest('[data-job]')?.dataset.job; if (id && k === 'deny') bots.approve(id, false); else if (id) allow(id, b.dataset.token); }
   else if (k === 'answer') { const card = b.closest('[data-job]'); const inp = card && card.querySelector('input'); const t = inp && inp.value.trim(); if (t) { bots.answer(card.dataset.job, t); inp.value = ''; } }
   else if (k === 'boxclose') closeBox();
   else if (k === 'wallclose') clearWall();
@@ -291,7 +292,7 @@ function refreshCards() {
   for (const el of [...box.children]) if (!keep.has(el.dataset.job)) { el.classList.add('out'); setTimeout(() => el.remove(), 260); }
   cards.forEach((c, i) => {
     let el = box.querySelector(`[data-job="${CSS.escape(c.id)}"]`);
-    const sig = JSON.stringify([c.label, c.title, c.step, c.lit, c.counts, c.time, !!c.approval, c.question]);
+    const sig = JSON.stringify([c.label, c.title, c.step, c.lit, c.counts, c.time, c.approval && c.approval.token, c.question]);
     if (el && el.dataset.sig === sig) return;
     const html = cardHtml(c);
     if (!el) { el = h(html); el.classList.add('in'); box.appendChild(el); }
@@ -307,7 +308,7 @@ function cardHtml(c) {
     <div class="hud-card-step">${esc(c.step)}</div>
     <div class="hud-segs" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((c.frac || 0) * 100)}">${segs}</div>
     <div class="hud-card-foot">${c.counts.map((x) => `<span>${esc(x)}</span>`).join('')}</div>
-    ${c.approval ? `<div class="hud-card-acts"><button class="hud-btn" data-k="deny" data-safe>DENY</button><button class="hud-btn hud-alert" data-k="allow">ALLOW</button></div>` : ''}
+    ${c.approval ? `<div class="hud-card-acts"><button class="hud-btn" data-k="deny" data-safe>DENY</button><button class="hud-btn hud-alert" data-k="allow" data-token="${esc(c.approval.token)}">ALLOW</button></div>` : ''}
     ${c.question ? `<div class="hud-card-ask"><div>${esc(c.question)}</div><div class="hud-card-acts"><input class="hud-input" aria-label="Your answer" placeholder="Your answer"><button class="hud-btn hud-alert" data-k="answer">SEND</button></div></div>` : ''}
   </article>`;
 }
@@ -541,15 +542,25 @@ const COMMANDS_RUN = {
   classic: () => exit(),
   mute: () => termPrint('sys', toggleMute() ? 'Muted: replies only appear.' : 'Unmuted: spoken questions get spoken answers again.'),
 };
+/** Allow on a card: the card may show only the start of it, so a longer one is shown whole first. The yes is for what was shown. */
+async function allow(id, token) {
+  const j = bots.job(id), a = j && j.approval;
+  if (!a || tokenOf(a) !== token) return deps.toast(CHANGED, 5000);
+  if ((a.detail || a.what.length > 100) && !(await brain.ui.confirm('Allow This?', a.what + (a.detail ? '\n\n' + a.detail : ''), 'Allow'))) return;
+  if (!bots.approve(id, true, false, null, token)) deps.toast(CHANGED, 5000);
+}
+const told = new Set();   // requests the terminal has shown in full: only those can be answered with /approve
 /** /approve and /deny: the user's own command, so it counts like tapping Allow or Deny. Bots' asks are answered here; others are named. */
 function decide(arg, yes) {
   const list = aware.pending().filter((p) => !p.question);
   const p = aware.pick(list, arg);
   if (!p) return termPrint('err', list.length ? `More than one thing is waiting; say which:\n${list.map((x) => `  ${x.ref}  ${x.what} (${x.from})`).join('\n')}` : 'Nothing is waiting for you.');
+  if (yes && !p.token) return termPrint('err', UPDATE_BOTH);
+  if (yes && !told.has(p.token)) { told.add(p.token); return termPrint('sys', `It wants to: ${p.what}${p.detail ? '\n' + p.detail : ''}\nType /approve${arg ? ' ' + arg : ''} again to allow exactly this.`); }
   const [kind, id] = p.ref.includes(':') ? p.ref.split(':') : [p.ref, ''];
-  if (kind === 'bot') { bots.approve(id, yes); return termPrint('sys', `${yes ? 'Allowed' : 'Denied'}: ${p.what}`); }
+  if (kind === 'bot') { if (!bots.approve(id, yes, false, null, p.token)) return termPrint('err', CHANGED); return termPrint('sys', `${yes ? 'Allowed' : 'Denied'}: ${p.what}`); }
   if (kind === 'phone' && aware.src.link) {
-    Promise.resolve(aware.src.link.answerTask(id, yes)).then((ok) => termPrint('sys', ok ? `${yes ? 'Allowed' : 'Denied'} on your phone: ${p.what}` : 'It was already answered on the phone.')).catch((e) => termPrint('err', e.message));
+    Promise.resolve(aware.src.link.answerTask(id, yes, p.token)).then((ok) => termPrint('sys', ok ? `${yes ? 'Allowed' : 'Denied'} on your phone: ${p.what}` : 'It was already answered on the phone.')).catch((e) => termPrint('err', e.message));
     return;
   }
   // something Atlas asked in the chat: answer it in the chat, in your own words, so it goes through the usual check

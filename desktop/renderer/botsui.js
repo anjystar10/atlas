@@ -2,7 +2,7 @@
 // draws into a column it's given; app.js passes its small helpers in [k] (h, esc, sheet, toast, render).
 import { extras, bots } from './botwire.js';
 import { CATEGORIES, describeSchedule, parseSchedule, TOOL_GROUPS } from './botx.js';
-import { FINAL as BOT_FINAL, LABELS as BOT_LABELS } from './bots.js';
+import { FINAL as BOT_FINAL, LABELS as BOT_LABELS, tokenOf, CHANGED } from './bots.js';
 
 const when = (ms) => (ms ? new Date(ms).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 const val = (o, sel) => (o.querySelector(sel).value || '').trim();
@@ -15,12 +15,15 @@ const spOptions = (k, chosen) => `<option value="">Atlas Bot (no specialist)</op
 export function approvalCard(col, j, k) {
   const kind = j.approval.category ? extras.label(j.approval.category) : null;
   const c = k.h(`<div class="card" style="margin-top:14px"><div class="small warn" style="font-weight:600">It wants to:</div><div style="font:400 19px var(--serif);margin-top:4px">${k.esc(j.approval.what)}</div>
+    ${j.approval.detail ? `<pre class="small" style="white-space:pre-wrap;max-height:260px;overflow:auto;margin-top:8px">${k.esc(j.approval.detail)}</pre>` : ''}
     ${kind ? `<div class="small muted" style="margin-top:6px">Kind: ${k.esc(kind)}</div>` : ''}
     <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn grow" id="bdeny" data-safe>Deny</button><button class="btn grow" id="balways" ${kind ? '' : 'hidden'}>Always Allow This Kind</button><button class="btn primary grow" id="bok">Allow Once</button></div></div>`);
+  const shown = tokenOf(j.approval);   // exactly what this card shows
+  const yes = (always) => { if (!bots.approve(j.id, true, always, null, shown)) k.toast(CHANGED); };
   c.querySelector('#bdeny').onclick = () => bots.approve(j.id, false);
-  c.querySelector('#bok').onclick = () => bots.approve(j.id, true);
+  c.querySelector('#bok').onclick = () => yes(false);
   c.querySelector('#balways').onclick = async () => {
-    if (await k.sheet({ title: 'Always Allow This Kind?', body: `Bots won't ask again before: ${kind.toLowerCase()}. You can change this in Me → Bot Permissions.`, primary: 'Always Allow' })) bots.approve(j.id, true, true);
+    if (await k.sheet({ title: 'Always Allow This Kind?', body: `Bots won't ask again before: ${kind.toLowerCase()}. You can change this in Me → Bot Permissions.`, primary: 'Always Allow' })) yes(true);
   };
   col.appendChild(c);
 }

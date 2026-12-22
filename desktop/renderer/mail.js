@@ -60,6 +60,12 @@ export function approvalFor(name, a = {}) {
   if (name === 'email_delete') { const n = String(a.ids || '').split(/[\s,]+/).filter(Boolean).length; return `Delete ${n === 1 ? 'an email' : n + ' emails'} (to the trash)`; }
   return null;
 }
+/** The email a send would send, whole: a draft's number says nothing, and could name another draft after a restart. */
+export async function approvalExtra(name, a = {}) {
+  if (name !== 'email_send' || !host || !host.mail) return '';
+  const d = (await host.mail('getDraft', { id: a.draft_id })).ok;
+  return d ? `To: ${d.to}${d.cc ? `\nCc: ${d.cc}` : ''}\nSubject: ${d.subject}\n\n${d.body}` : '(that draft is gone)';
+}
 /** For the approval kinds (ask / always / never): sending is a message, deleting is deleting. */
 export function category(name) { return name === 'email_send' ? 'message' : name === 'email_delete' ? 'delete' : null; }
 
@@ -123,7 +129,11 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
     if (g.go) return run(call, { approved: true });
     // <<< autonomy
     if (ask && !confirm) {
-      const ref = ask(need, () => { aware.approvedKind(kind); aware.rememberRecipients(to); return run(call, { approved: true }); });
+      const was = await approvalExtra(call.name, a);
+      const ref = ask(need, async () => {
+        if ((await approvalExtra(call.name, a)) !== was) return { out: "The draft changed after the user saw it, so it was NOT sent. Show it again and ask again." };
+        aware.approvedKind(kind); aware.rememberRecipients(to); return run(call, { approved: true });
+      });
       return { out: `Needs the user's OK first [${ref}]: ${need}.${call.name === 'email_send' ? `\n\n${detail}\n\n` : ' '}Show them${call.name === 'email_send' ? ' the email' : ''} and ask in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + need.slice(0, 60) };
     }
     const yes = confirm ? await confirm(call.name === 'email_send' ? 'Send this email?' : 'Delete these emails?', detail, call.name === 'email_send' ? 'Send It' : 'Delete') : false;

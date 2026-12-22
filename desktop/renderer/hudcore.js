@@ -2,6 +2,7 @@
 // how it's cleaned), how a running job becomes a HUD card, the terminal's commands, and small number formats.
 // No DOM and no imports, so the tests run it in plain Node (test/hud.test.mjs).
 
+import { tokenOf } from './bots.js';   // which request a card's Allow answers
 export const PANEL_TYPES = ['text', 'image', 'video', 'chart', 'stat', 'link', 'table'];
 export const MAX_PANELS = 12, MAX_WALLS = 20;
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -221,7 +222,7 @@ export function cardFor(j, now, agents = 0) {
     lit: Math.round(frac * SEGMENTS), frac,
     counts: [total ? `${done}/${total} STEPS` : `${j.toolCalls || 0} STEPS`, `${(j.sources || []).length} SOURCES`, agents ? `${agents} AGENT${agents === 1 ? '' : 'S'}` : null].filter(Boolean),
     time: elapsed(end - start),
-    approval: j.state === 'awaiting_approval' && j.approval ? { what: clip(j.approval.what, 160) } : null,
+    approval: j.state === 'awaiting_approval' && j.approval ? { what: clip(j.approval.what, 160), token: tokenOf(j.approval) } : null,
     question: j.state === 'awaiting_answer' ? clip(j.question, 200) : null,
   };
 }

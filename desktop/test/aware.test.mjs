@@ -18,7 +18,7 @@ globalThis.window = { atlasHost: {
 
 const aware = await import('../renderer/aware.js');
 const brain = await import('../renderer/brain.js');
-const { S, LABELS, FINAL } = await import('../renderer/bots.js');
+const { S, LABELS, FINAL, tokenOf } = await import('../renderer/bots.js');
 const store = await import('../renderer/store.js');
 const { db } = store;
 await store.load();   // a fresh, empty Atlas (the fake host has no saved files)
@@ -27,12 +27,12 @@ await store.load();   // a fresh, empty Atlas (the fake host has no saved files)
 const calls = [];
 const jobs = [
   { id: 'aaaa1111-run', goal: 'Compare three budget laptops for coding', state: S.RUNNING, current: 'Reading reviews', plan: [{ text: 'search', done: true }, { text: 'compare', done: false }], steps: ['Searched'], updatedAt: Date.now() },
-  { id: 'bbbb2222-ok', goal: 'Order the blue socks from shop.test', state: S.AWAITING_APPROVAL, approval: { what: 'Click “Place order” on shop.test' }, plan: [], steps: [], updatedAt: Date.now() },
+  { id: 'bbbb2222-ok', goal: 'Order the blue socks from shop.test', state: S.AWAITING_APPROVAL, approval: { req: 'r1', what: 'Click “Place order” on shop.test' }, plan: [], steps: [], updatedAt: Date.now() },
   { id: 'cccc3333-done', goal: 'Find a cheap flight to Abuja', state: S.COMPLETED, report: '# Flights\nCheapest is ₦92,000 on Friday with Air Peace.', plan: [], steps: [], updatedAt: Date.now() - 60000 },
 ];
 const fakeBots = {
   visible: () => jobs, helpers: () => [], job: (id) => jobs.find((j) => j.id === id),
-  approve: (id, yes, always) => calls.push(['approve', id, yes, !!always]),
+  approve: (id, yes, always, scope, shown) => { calls.push(['approve', id, yes, !!always]); return !yes || shown === tokenOf(jobs.find((j) => j.id === id).approval); },
   steer: (id, t) => { calls.push(['steer', id, t]); return true; },
   wrapUp: (id) => calls.push(['wrapUp', id]), pause: (id) => calls.push(['pause', id]), resume: (id) => calls.push(['resume', id]),
   stop: (id) => calls.push(['stop', id]), answer: (id, t) => calls.push(['answer', id, t]),
@@ -72,7 +72,7 @@ test('a plain yes answers the only thing waiting; with several it asks which', a
   assert.equal(aware.pick([{ ref: 'bot:x1234' }], '').ref, 'bot:x1234');
   assert.equal(aware.pick([{ ref: 'bot:x1234' }, { ref: 'chat1' }], ''), null);
   calls.length = 0;
-  aware.heard('yes');
+  aware.repliedNow(); aware.heard('yes');
   const r = await aware.run({ name: 'answer_approval', args: { yes: true } });
   assert.match(r.out, /Allowed/); assert.deepEqual(calls, [['approve', 'bbbb2222-ok', true, false]]);
   aware.addAsk('Submit the form', async () => ({ out: 'submitted' }));
@@ -98,7 +98,7 @@ test("the chat's browser: ordinary steps just happen, a risky one waits for the 
   const r = await aware.run({ name: 'web', args: { action: 'click', target: 'Place order' } });
   const ref = /\[(chat\d+)\]/.exec(r.out)[1];
   assert.equal(pageRuns.length, 1, 'nothing was clicked before the OK');
-  aware.heard('ok go ahead');
+  aware.repliedNow(); aware.heard('ok go ahead');
   const done = await aware.run({ name: 'answer_approval', args: { ref, yes: true } });
   assert.equal(done.out, 'ran browser_click'); assert.equal(pageRuns.length, 2);
 });
@@ -121,7 +121,7 @@ test("only the user's own words approve: a yes the model makes up is refused, a 
   aware.heard('no');
   assert.match((await aware.run({ name: 'answer_approval', args: { yes: false } })).out, /Denied/);
   calls.length = 0;
-  aware.heard('yes');   // the model asks for always, the user only said yes
+  aware.repliedNow(); aware.heard('yes');   // the model asks for always, the user only said yes
   await aware.run({ name: 'answer_approval', args: { yes: true, always: true } });
   assert.deepEqual(calls, [['approve', 'bbbb2222-ok', true, false]]);
 });
