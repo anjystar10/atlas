@@ -105,7 +105,7 @@ pub fn kind_for(
         (None, false)
     };
     let ctx = Ctx {
-        known: policy_of(&host.policy()).recipients,
+        known: host.policy().map(|p| policy_of(&p).recipients).unwrap_or_default(),
         reply_thread: reply,
         to,
         live: false,
@@ -117,7 +117,16 @@ pub fn kind_for(
 
 /// What to do with one action of `kind` by `bot_id` in mission `mission_id`.
 pub fn decide(host: &dyn Host, kind: &str, must_ask: bool, bot_id: &str, mission_id: &str, day: &str) -> Decision {
-    let p = policy_of(&host.policy());
+    let Some(p) = host.policy() else {
+        // the user's choices are unknown (it could be "never", or Careful): only they can say
+        let d = rules::decide(None, kind, &Where { must_ask: true, ..Where::default() });
+        return if d.act == "go" {
+            d
+        } else {
+            Decision { act: "ask", why: "Atlas couldn't read your permissions", ..d }
+        };
+    };
+    let p = policy_of(&p);
     let w = Where {
         must_ask,
         bot_id: Some(bot_id.into()),
@@ -183,7 +192,8 @@ pub fn approved(host: &dyn Host, kind: &str, now: i64) {
         before = crate::job::int_of(c.get(kind));
         set(c, kind, json!(before.saturating_add(1)));
     });
-    let (n, offer) = rules::after_approval(before, &policy_of(&host.policy()).suggested, kind);
+    let (n, offer) =
+        rules::after_approval(before, &host.policy().map(|p| policy_of(&p).suggested).unwrap_or_default(), kind);
     if !offer {
         return;
     }

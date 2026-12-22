@@ -230,12 +230,13 @@ object RustBots {
 
         // ---- the synced bots, skills and policy
         private fun list(l: List<JSONObject>): String = synchronized(l) { JSONArray().apply { l.forEach { put(JSONObject(it.toString())) } }.toString() }
-        override fun bots(): String = onMain("[]") { list(BotExtras.specialists) }
+        /** null, not "none", when they can't be read: a bot without its record would have no limits. */
+        override fun bots(): String? = onMain<String?>(null) { list(BotExtras.specialists) }
         override fun skills(): String = onMain("[]") { list(BotExtras.skills) }
         override fun skillText(skill: String): String = safe("") { BotExtras.Rules.skillText(JSONObject(skill)) }
         override fun specialistNote(botId: String, text: String, forget: Boolean): String = onMain("Error: that couldn't be saved.") { BotExtras.specialistNote(botId, text, forget) }
         override fun legacyAllows(bot: String, tool: String): Boolean = safe(false) { BotExtras.Rules.toolAllowed(if (bot == "null") null else JSONObject(bot), tool) }
-        override fun policy(): String = safe("{}") { BotExtras.policySnapshot().toString() }
+        override fun policy(): String? = safe<String?>(null) { BotExtras.policySnapshot().toString() }
         /** False: the user (or sync) changed it meanwhile, so the runtime looks again and nothing of theirs is lost. */
         override fun swapPolicy(old: String, new: String): Boolean = safe(false) { BotExtras.swapPolicy(old, JSONObject(new)) }
         private val prefs get() = app.getSharedPreferences("autonomy", Context.MODE_PRIVATE)

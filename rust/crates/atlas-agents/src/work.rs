@@ -10,7 +10,7 @@
 //! own rules, then the app's facts, then the autonomy rules). Nothing the model says can change any of them.
 
 use crate::autonomy;
-use crate::engine::{DeployOpts, Inner, root_of, tree_size};
+use crate::engine::{DeployOpts, Inner, NoAnswer, root_of, tree_size};
 use crate::guard;
 use crate::host::{
     Alert, Device, ModelError, Need, Provider, RunOpts, StatusFn, StepText, ToolCall, ToolOut, ToolResult, Turn,
@@ -80,7 +80,8 @@ impl Inner {
     /// `None` when the bot may carry on today; else the budget check's answer.
     fn over_budget(&self, id: &str) -> Option<Value> {
         let bot = self.bot_of_id(id);
-        let c = self.usage.check(&bot, &self.budget_of(&bot));
+        let Ok(budget) = self.budget_of(&bot) else { return Some(json!({ "ok": false, "reason": "unknown" })) };
+        let c = self.usage.check(&bot, &budget);
         (c.get("ok") != Some(&Value::Bool(true))).then_some(c)
     }
 
@@ -94,10 +95,30 @@ impl Inner {
             }),
             Device::Pc => j.specialist.clone(),
         };
-        let bot = sp_id.and_then(|id| self.bot_record(&id)).unwrap_or(Value::Null);
+        let bot = match sp_id.filter(|id| !id.is_empty() && id != "atlas").map(|id| self.bot_record(&id)) {
+            None => Value::Null,
+            Some(Ok(Some(b))) => b,
+            // its limits aren't known (no answer, or the bot is gone): nothing but its own bookkeeping
+            Some(_) => return bots::capability_of(tool).0 == "core",
+        };
         let host = self.host.clone();
         let legacy = move |b: &Value, t: &str| host.legacy_allows(b, t);
-        bots::allows(&bot, tool, Some(&legacy), j.access.as_ref())
+        // an agent of an older bot (tool groups, no access map) can't get past them with an access list of its own
+        let groups = j.access.is_none() || bot.is_null() || bots::allows(&bot, tool, Some(&legacy), None);
+        groups && bots::allows(&bot, tool, Some(&legacy), j.access.as_ref())
+    }
+
+    /// Whether this mission's bots are there with their limits. `Err((why, for_good))` when not.
+    fn bots_ready(&self, id: &str) -> Result<(), (&'static str, bool)> {
+        let Some(j) = self.snapshot_of(id) else { return Ok(()) };
+        for b in [Some(self.bot_of_id(id)), j.specialist].into_iter().flatten() {
+            match self.bot_record(&b) {
+                Err(NoAnswer) => return Err(("Atlas couldn't read your bots.", false)),
+                Ok(None) if !b.is_empty() && b != "atlas" => return Err(("Its bot isn't there any more.", true)),
+                Ok(_) => {}
+            }
+        }
+        Ok(())
     }
 
     /// The tools this mission is offered: what its access allows; agents and helpers only at the allowed depth.
@@ -116,8 +137,8 @@ impl Inner {
             out.push(d);
         }
         let deep = j.depth < i64::try_from(bots::MAX_AGENT_DEPTH).unwrap_or(4);
-        let has_team = !self.host.bots().is_empty();
-        let sp = j.specialist.as_ref().and_then(|s| self.bot_record(s));
+        let has_team = self.host.bots().is_some_and(|b| !b.is_empty());
+        let sp = j.specialist.as_ref().and_then(|s| self.bot_record(s).ok().flatten());
         match dev {
             Device::Phone => {
                 out.push(prompts::use_skill());
@@ -190,6 +211,10 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
     };
     me.with_job(id, |j| j.provider = Some(p.name.clone()));
     let t = Ticker::new(me, id);
+    // before anything else, an approved action included
+    if let Err((why, for_good)) = me.bots_ready(id) {
+        return if for_good { fail(me, id, why) } else { wait_and_retry(me, id, why) };
+    }
     take_decisions(me, id, token).await;
     if !me.mine(id, token) {
         return;
@@ -201,11 +226,17 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
         t.tick();
         inbox(me, id);
         let bot = me.bot_of_id(id);
-        let budget = me.budget_of(&bot);
+        let (Ok(()), Ok(budget)) = (me.bots_ready(id), me.budget_of(&bot)) else {
+            // looked at again from the start, which says why
+            return;
+        };
         let Some(j) = me.snapshot_of(id) else { return };
         let cap_calls = if j.max_calls > 0 { j.max_calls } else { i64::MAX };
         let cap_ms = if j.max_ms > 0 { j.max_ms } else { i64::MAX };
         if let Some(c) = me.over_budget(id) {
+            if text::field(&c, "reason") == "unknown" {
+                return;
+            }
             if !j.wrap_up {
                 return budget_stop(me, id, &c).await;
             }
@@ -256,7 +287,7 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
                     return budget_stop(me, id, &c).await;
                 }
             };
-            let answer = call_model(me, id, token, sess.as_mut(), system).await;
+            let answer = call_model(me, id, token, sess.as_mut(), system, &budget).await;
             let turn = match answer {
                 Called::Stopped => {
                     // the call didn't answer, so it doesn't count
@@ -379,6 +410,7 @@ async fn call_model(
     token: u64,
     sess: &mut dyn crate::host::ModelSession,
     system: String,
+    budget: &Value,
 ) -> Called {
     let weak: Weak<Inner> = Arc::downgrade(me);
     let sid = id.to_owned();
@@ -393,14 +425,13 @@ async fn call_model(
     let Some(mut rx) = me.cancel_rx(id) else { return Called::Stopped };
     let mut call = sess.call(system, status);
     let bot = me.bot_of_id(id);
-    let budget = me.budget_of(&bot);
     loop {
         // listening before looking, so a change in between isn't missed
         let changed = me.usage.changed.notified();
         tokio::pin!(changed);
         changed.as_mut().enable();
         // the moment the day runs out, with this many workers using it up; worked out again when that changes
-        let (left, workers) = me.usage.time_left(&bot, &budget);
+        let (left, workers) = me.usage.time_left(&bot, budget);
         if left <= 0 {
             return Called::TimeUp;
         }
@@ -534,7 +565,7 @@ async fn one_call(
             };
             if busy == 0 {
                 {
-                    let bots = me.host.bots();
+                    let bots = me.host.bots().unwrap_or_default();
                     let mut st = me.lock();
                     Inner::take_helper_reports(&mut st, id, &bots);
                 }
@@ -741,7 +772,7 @@ async fn one_call(
     }
     // the day's time is checked before every action too, not only before model calls
     // (time only: with the day's last call spent, what that call asked for still happens)
-    if cap != "core" && me.over_budget(id).is_some_and(|c| text::field(&c, "reason") == "time") {
+    if cap != "core" && me.over_budget(id).is_some_and(|c| text::field(&c, "reason") != "calls") {
         return Flow::Result("Not done: today's budget for this bot is used up.".into(), None);
     }
     let r = match run_tool(me, id, c, false, None).await {
@@ -925,10 +956,13 @@ fn spawn_agent(me: &Arc<Inner>, id: &str, j: &Job, a: &Value) -> String {
     // narrower access only: never wider than this bot's own
     let want = text::field(a, "access");
     let root = me.root_snapshot(j);
-    let mine: Option<Value> = j.access.clone().or_else(|| {
-        let sp = if phone { j.specialist.clone().or_else(|| root.bot.clone()) } else { root.specialist.clone() };
-        sp.and_then(|s| me.bot_record(&s)).and_then(|b| b.get("access").filter(|x| x.is_object()).cloned())
-    });
+    let bot = me.bot_of_id(id);
+    let sp = if phone { j.specialist.clone().or_else(|| root.bot.clone()) } else { root.specialist.clone() };
+    let (Ok(record), Ok(budget)) = (sp.map_or(Ok(None), |s| me.bot_record(&s)), me.budget_of(&bot)) else {
+        return "Error: Atlas couldn't read this bot's limits just now, so no agent was started. Try again in a moment.".into();
+    };
+    let mine: Option<Value> =
+        j.access.clone().or_else(|| record.and_then(|b| b.get("access").filter(|x| x.is_object()).cloned()));
     let access = if !text::trim(&want).is_empty() {
         Some(bots::narrow_access(mine.as_ref().unwrap_or(&Value::Null), &wanted_access(&want)))
     } else if phone {
@@ -936,8 +970,7 @@ fn spawn_agent(me: &Arc<Inner>, id: &str, j: &Job, a: &Value) -> String {
     } else {
         j.access.clone()
     };
-    let bot = me.bot_of_id(id);
-    let left = me.usage.check(&bot, &me.budget_of(&bot));
+    let left = me.usage.check(&bot, &budget);
     let num = |k: &str| text::as_text(left.get(k)).parse::<f64>().unwrap_or(0.0);
     let (calls, ms) = bots::agent_slice(num("callsLeft"), num("msLeft"));
     let opts = DeployOpts {
@@ -969,7 +1002,7 @@ fn delegate(me: &Arc<Inner>, id: &str, j: &Job, a: &Value) -> String {
     }
     let want = text::field(a, "specialist");
     let Some(sp) = me.bot_by_name(&want) else {
-        let team: Vec<String> = me.host.bots().iter().map(|b| text::field(b, "name")).collect();
+        let team: Vec<String> = me.host.bots().unwrap_or_default().iter().map(|b| text::field(b, "name")).collect();
         return format!("There's no specialist bot called \"{want}\". The team: {}.", team.join(", "));
     };
     let task = text::trim(&text::field(a, "task")).to_owned();
@@ -1311,6 +1344,8 @@ async fn budget_stop(me: &Arc<Inner>, id: &str, c: &Value) {
     let bot = me.bot_of_id(id);
     let name = me
         .bot_record(&bot)
+        .ok()
+        .flatten()
         .map(|b| text::field(&b, "name"))
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| "Atlas Bot".into());
@@ -1411,14 +1446,14 @@ async fn verify(me: &Arc<Inner>, id: &str, token: u64, p: &Provider, report: &st
     let brief = prompts::checker_brief(dev, &j, report);
     let mut sess = me.host.open_session(p, &brief, &tools).ok()?;
     let bot = me.bot_of_id(id);
-    let budget = me.budget_of(&bot);
+    let budget = me.budget_of(&bot).ok()?;
     for _ in 0..8 {
         if me.over_budget(id).is_some() || !me.mine(id, token) {
             return None;
         }
         let day = me.usage.reserve_call(&bot, &budget).ok()?;
         let Called::Answered(Ok(turn)) =
-            call_model(me, id, token, sess.as_mut(), prompts::CHECKER_PROMPT.to_owned()).await
+            call_model(me, id, token, sess.as_mut(), prompts::CHECKER_PROMPT.to_owned(), &budget).await
         else {
             me.usage.refund_call(&bot, &day);
             return None;

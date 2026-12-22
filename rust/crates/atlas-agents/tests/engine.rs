@@ -973,3 +973,73 @@ async fn approve_all_covers_only_the_asks_the_card_showed() {
     assert!(w.engine.approve_all(Some(&[(j.id.clone(), at - 1)])).is_empty());
     assert_eq!(w.engine.approve_all(Some(&[(j.id.clone(), at)])), vec![j.id]);
 }
+
+fn web_only() -> serde_json::Value {
+    json!({"id": "web-only", "name": "Reader", "access": {"web": "read"}, "budget": {"callsPerDay": 4}})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn when_the_app_cant_answer_for_its_bots_nothing_runs_or_is_spent() {
+    let mut f =
+        Fake::new(Device::Pc, |_| turn(vec![call("email_list", json!({})), call("finish", json!({"report": "ok"}))]));
+    f.tools = vec!["email_list"];
+    *f.bots.lock().unwrap() = vec![web_only()];
+    f.silent.store(true, Ordering::SeqCst);
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Read", "", DeployOpts { bot: Some("web-only".into()), ..opts() });
+    settle(&w).await;
+    let k = w.engine.job(&j.id).unwrap();
+    assert_eq!((k.state.as_str(), k.error.as_deref()), ("waiting_retry", Some("Atlas couldn't read your bots.")));
+    assert_eq!(w.fake.calls.load(Ordering::SeqCst), 0);
+    // it answers again: the mission carries on, within its limits
+    w.fake.silent.store(false, Ordering::SeqCst);
+    w.clock.0.fetch_add(61_000, Ordering::SeqCst);
+    w.engine.pump();
+    settle(&w).await;
+    assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
+    assert!(ran(&w).is_empty(), "its access never included email");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn silence_in_the_middle_of_a_mission_stops_it_before_the_next_step() {
+    let mut f =
+        Fake::new(Device::Pc, |_| turn(vec![call("web_search", json!({"query": "q"})), call("email_list", json!({}))]));
+    f.tools = vec!["web_search", "email_list"];
+    f.call_delay_ms = 60;
+    *f.bots.lock().unwrap() = vec![web_only()];
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Read", "", DeployOpts { bot: Some("web-only".into()), ..opts() });
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    w.fake.silent.store(true, Ordering::SeqCst); // while the first call is out
+    settle(&w).await;
+    assert_eq!(w.engine.job(&j.id).unwrap().state, "waiting_retry");
+    assert!(ran(&w).is_empty());
+    assert_eq!(w.fake.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mission_whose_bot_is_gone_stops_and_says_so() {
+    let f = Fake::new(Device::Phone, |_| turn(vec![call("web_search", json!({"query": "q"}))]));
+    let w = world(f, Arc::new(MemDisk::new()), false);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Read", "", DeployOpts { bot: Some("deleted".into()), ..opts() });
+    settle(&w).await;
+    let k = w.engine.job(&j.id).unwrap();
+    assert_eq!((k.state.as_str(), k.error.as_deref()), ("failed", Some("Its bot isn't there any more.")));
+    assert!(ran(&w).is_empty());
+}
+
+#[tokio::test]
+async fn without_the_policy_everything_that_needs_an_ok_asks() {
+    let mut f = Fake::new(Device::Pc, |_| turn(vec![]));
+    *f.policy.get_mut().unwrap() =
+        json!({"level": "autopilot", "grants": [{"kind": "command", "scope": "always", "at": 1}]});
+    f.silent.store(true, Ordering::SeqCst);
+    let h = Host2(Arc::new(f));
+    for kind in ["command", "screen", "trash_email", "message_send", "purchase", "nonsense"] {
+        let d = atlas_agents::autonomy::decide(&h, kind, false, "atlas", "m", "1970-01-01");
+        assert_eq!(d.act, "ask", "{kind}");
+    }
+}

@@ -34,6 +34,11 @@ impl Crew {
 
     /// The standing bots.
     pub fn bots(&self) -> Vec<Value> {
+        self.bots_now().unwrap_or_default()
+    }
+
+    /// The same, or `None` when the app can't say right now.
+    pub(crate) fn bots_now(&self) -> Option<Vec<Value>> {
         self.engine.inner.host.bots()
     }
 

@@ -320,7 +320,9 @@ impl TrigRun {
         let now = self.clock.now();
         let mut live = HashSet::new();
         let polled = self.polled();
-        for (b, t) in self.watched(&crew.bots(), Some(&polled)) {
+        // no answer isn't "no triggers": the watchers keep what they've seen, and look again next time
+        let Some(bots) = crew.bots_now() else { return started };
+        for (b, t) in self.watched(&bots, Some(&polled)) {
             let k = key_of(&text::field(&b, "id"), &text::field(&t, "id"));
             live.insert(k.clone());
             let every = poll_ms(self.device, &text::field(&t, "type")).unwrap_or(0);
@@ -402,7 +404,10 @@ impl TrigRun {
     pub async fn run(self: Arc<Self>, crew: Crew, watch: Arc<dyn Watch>, mut nudge: tokio::sync::mpsc::Receiver<()>) {
         loop {
             self.tick(&crew, watch.as_ref()).await;
-            let next = self.next_due(&crew.bots());
+            let next = match crew.bots_now() {
+                Some(bots) => self.next_due(&bots),
+                None => Some(self.clock.now() + 60_000),
+            };
             let now = self.clock.now();
             match next {
                 Some(at) => {

@@ -8,7 +8,7 @@ use atlas_agents::host::{
 };
 use atlas_agents::{Config, Engine, Job};
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// What the scripted model sees on each call.
@@ -65,6 +65,8 @@ pub struct Fake {
     pub hang: Mutex<Option<String>>,
     /// The app in front, as `look` reports it.
     pub front: Mutex<Option<String>>,
+    /// The app can't answer for its bots and policy.
+    pub silent: AtomicBool,
     /// Runs once, in the middle of the next approval (where another answer could come in).
     pub on_counts: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -101,6 +103,7 @@ impl Fake {
             hang: Mutex::new(None),
             front: Mutex::new(None),
             on_counts: Mutex::new(None),
+            silent: AtomicBool::new(false),
         }
     }
 }
@@ -214,8 +217,8 @@ impl Host for Host2 {
     fn new_id(&self) -> String {
         format!("j{}", self.0.ids.fetch_add(1, Ordering::SeqCst) + 1)
     }
-    fn bots(&self) -> Vec<Value> {
-        self.0.bots.lock().unwrap().clone()
+    fn bots(&self) -> Option<Vec<Value>> {
+        (!self.0.silent.load(Ordering::SeqCst)).then(|| self.0.bots.lock().unwrap().clone())
     }
     fn specialist_note(&self, _bot_id: &str, _text: &str, forget: bool) -> String {
         if forget { "Forgotten.".into() } else { "Noted for next time.".into() }
@@ -223,8 +226,8 @@ impl Host for Host2 {
     fn add_bot_log(&self, bot_id: &str, _at: i64, _mission: &str, text: &str) {
         self.0.rec.lock().unwrap().logs.push(format!("{bot_id}: {text}"));
     }
-    fn policy(&self) -> Value {
-        self.0.policy.lock().unwrap().clone()
+    fn policy(&self) -> Option<Value> {
+        (!self.0.silent.load(Ordering::SeqCst)).then(|| self.0.policy.lock().unwrap().clone())
     }
     fn update_policy(&self, change: &mut dyn FnMut(&mut Value)) {
         change(&mut self.0.policy.lock().unwrap());

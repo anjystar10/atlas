@@ -103,6 +103,10 @@ struct Worker {
     cancel: watch::Sender<bool>,
 }
 
+/// The app couldn't say which bots there are. Never read as "no limits".
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NoAnswer;
+
 pub(crate) struct State {
     pub(crate) jobs: Vec<Job>,
     workers: HashMap<String, Worker>,
@@ -550,7 +554,7 @@ impl Engine {
     pub fn usage(&self, bot_id: &str) -> Value {
         let i = &self.inner;
         let u = i.usage.today(bot_id);
-        let c = atlas_rules::bots::budget_check(&i.budget_of(bot_id), &u);
+        let c = atlas_rules::bots::budget_check(&i.budget_of(bot_id).unwrap_or(Value::Null), &u);
         let mut o = u.as_object().cloned().unwrap_or_default();
         if let Value::Object(c) = c {
             o.extend(c);
@@ -676,8 +680,8 @@ impl Inner {
     }
 
     /// The standing bot's record.
-    pub(crate) fn bot_record(&self, bot_id: &str) -> Option<Value> {
-        self.host.bots().into_iter().find(|b| text::field(b, "id") == bot_id)
+    pub(crate) fn bot_record(&self, bot_id: &str) -> Result<Option<Value>, NoAnswer> {
+        Ok(self.host.bots().ok_or(NoAnswer)?.into_iter().find(|b| text::field(b, "id") == bot_id))
     }
 
     /// A standing bot by id or name (as the bots name each other).
@@ -686,7 +690,7 @@ impl Inner {
         if want.is_empty() {
             return None;
         }
-        let bots = self.host.bots();
+        let bots = self.host.bots()?;
         bots.iter()
             .find(|b| text::field(b, "id") == id_or_name)
             .or_else(|| bots.iter().find(|b| text::field(b, "name").to_lowercase() == want))
@@ -694,8 +698,8 @@ impl Inner {
     }
 
     /// A bot's daily budget (null: the defaults).
-    pub(crate) fn budget_of(&self, bot_id: &str) -> Value {
-        self.bot_record(bot_id).and_then(|b| b.get("budget").cloned()).unwrap_or(Value::Null)
+    pub(crate) fn budget_of(&self, bot_id: &str) -> Result<Value, NoAnswer> {
+        Ok(self.bot_record(bot_id)?.and_then(|b| b.get("budget").cloned()).unwrap_or(Value::Null))
     }
 
     // ---------------------------------------------------------------- events
@@ -1143,7 +1147,7 @@ impl Inner {
             return false;
         }
         // asked before locking: the app may answer from its main thread, which may itself be waiting for this lock
-        let bots = self.host.bots();
+        let bots = self.host.bots().unwrap_or_default();
         let mut st = self.lock();
         let ready: Vec<String> = st
             .jobs

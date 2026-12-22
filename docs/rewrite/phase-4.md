@@ -68,7 +68,7 @@ run and `RustBots.fallbacks` counts it. A later failed call is counted too, but 
 - `tests/budgets.rs`: property tests for calls and for time, with parallel agents, delegation, wrap-ups, stops and extra
   allowance. Both were checked by breaking the code on purpose: 0.12's "check, call, count" gives 13 calls on an
   allowance of 11, and ignoring how many agents share the time gives 60.6 s used of 60. Time runs on a virtual clock.
-- One test per review finding R9-R1 to R9-R8. R9-R7's is in `RustBotsTest.kt`.
+- One test per review finding R9-R1 to R9-R9. R9-R7's is in `RustBotsTest.kt`.
 - `tests/triggers.rs`: slots, baselines, de-duplication, the claim, paused bots, and the sleeping loop.
 - `RustBotsTest.kt`: the real library with a Kotlin host. A journal Kotlin wrote is picked up; one Rust wrote is read by Kotlin.
 
@@ -103,6 +103,8 @@ These change 0.12's behaviour, all towards safety:
 8. **Nothing is written before the journal is read,** and a damaged one is kept as `bots.unreadable-<time>.json`.
    A journal that can't be read right now stops the bots instead of counting as empty. If today's use can't be read, each
    bot counts as having used its day up, so you're asked instead of every budget starting again.
+   The same goes for the bots and the permissions: when the app can't say, the mission waits and tries again, and every
+   action that needs an OK asks. A mission whose bot was deleted stops; in 0.12 it carried on without that bot's limits.
 9. **The journal stays JSON.** Alternative: rows in p2's SQLite store. Kept because going back to the old runtime then
    needs no repair. Cost: the whole file is rewritten on each change, as today.
 10. **The PC watcher's 15-second tick is gone.** Each trigger has its own next deadline. Mail, prices and folders are still

@@ -295,8 +295,9 @@ pub trait Host: Send + Sync + 'static {
     fn new_id(&self) -> String;
 
     // ---- standing bots, skills and the policy (the app's synced store)
-    /// The standing bots (`specialists`), as their records.
-    fn bots(&self) -> Vec<Value>;
+    /// The standing bots (`specialists`), as their records. `None`: the app can't say right now, which is never the same
+    /// as "there are none" (a bot's limits are in its record): nothing runs or is spent until it can.
+    fn bots(&self) -> Option<Vec<Value>>;
     /// The skills the user taught.
     fn skills(&self) -> Vec<Value> {
         Vec::new()
@@ -316,7 +317,8 @@ pub trait Host: Send + Sync + 'static {
         true
     }
     /// The approval policy (autonomy level, grants, per-category choices, known recipients, offered kinds).
-    fn policy(&self) -> Value;
+    /// `None`: the app can't say right now; then everything that needs an OK asks.
+    fn policy(&self) -> Option<Value>;
     /// Changes the policy: the app runs `change` on the policy as it is now and stores the result, all under its own
     /// lock, so a change the user makes at the same moment is never lost. `change` may run more than once (an app that
     /// compares and swaps); only its last run counts.

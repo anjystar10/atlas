@@ -94,8 +94,8 @@ pub trait BotHost: Send + Sync {
     fn device_id(&self) -> String;
     /// A new mission id.
     fn new_id(&self) -> String;
-    /// The standing bots: a JSON array.
-    fn bots(&self) -> String;
+    /// The standing bots: a JSON array; `None` when the app can't say right now (then nothing runs).
+    fn bots(&self) -> Option<String>;
     /// The skills: a JSON array.
     fn skills(&self) -> String;
     /// A skill as the bot reads it.
@@ -104,8 +104,8 @@ pub trait BotHost: Send + Sync {
     fn specialist_note(&self, bot_id: String, text: String, forget: bool) -> String;
     /// The v1 tool-group rule for bots without an access map.
     fn legacy_allows(&self, bot: String, tool: String) -> bool;
-    /// The bot policy (JSON).
-    fn policy(&self) -> String;
+    /// The bot policy (JSON); `None` when the app can't say right now (then everything asks).
+    fn policy(&self) -> Option<String>;
     /// Stores `new` as the bot policy if it is still `old` (as [`BotHost::policy`] gave it), in one step under the app's
     /// own lock; `false` when it changed meanwhile (the runtime reads it again and re-applies its change).
     fn swap_policy(&self, old: String, new: String) -> bool;
@@ -213,9 +213,9 @@ impl Drop for FfiSession {
 }
 
 /// Applies `change` to what `read` gives and stores it only if nobody changed it meanwhile, else starts over.
-fn swap(read: impl Fn() -> String, store: impl Fn(String, String) -> bool, change: &mut dyn FnMut(&mut Value)) {
+fn swap(read: impl Fn() -> Option<String>, store: impl Fn(String, String) -> bool, change: &mut dyn FnMut(&mut Value)) {
     for _ in 0..50 {
-        let old = read();
+        let Some(old) = read() else { break };
         let mut v = parse(&old);
         change(&mut v);
         if store(old, v.to_string()) {
@@ -343,8 +343,8 @@ impl Host for FfiHost {
     fn new_id(&self) -> String {
         self.0.new_id()
     }
-    fn bots(&self) -> Vec<Value> {
-        parse(&self.0.bots()).as_array().cloned().unwrap_or_default()
+    fn bots(&self) -> Option<Vec<Value>> {
+        parse(&self.0.bots()?).as_array().cloned()
     }
     fn skills(&self) -> Vec<Value> {
         parse(&self.0.skills()).as_array().cloned().unwrap_or_default()
@@ -358,8 +358,8 @@ impl Host for FfiHost {
     fn legacy_allows(&self, bot: &Value, tool: &str) -> bool {
         self.0.legacy_allows(bot.to_string(), tool.to_owned())
     }
-    fn policy(&self) -> Value {
-        parse(&self.0.policy())
+    fn policy(&self) -> Option<Value> {
+        Some(parse(&self.0.policy()?)).filter(Value::is_object)
     }
     fn update_policy(&self, change: &mut dyn FnMut(&mut Value)) {
         swap(|| self.0.policy(), |old, new| self.0.swap_policy(old, new), change);
@@ -368,7 +368,7 @@ impl Host for FfiHost {
         parse(&self.0.approval_counts())
     }
     fn update_approval_counts(&self, change: &mut dyn FnMut(&mut Value)) {
-        swap(|| self.0.approval_counts(), |old, new| self.0.swap_approval_counts(old, new), change);
+        swap(|| Some(self.0.approval_counts()), |old, new| self.0.swap_approval_counts(old, new), change);
     }
     fn note_done(&self, what: &str, kind: &str) {
         self.0.note_done(what.to_owned(), kind.to_owned());

@@ -61,12 +61,13 @@ class RustBotsTest {
         override fun slots() = 2u
         override fun deviceId() = "phone-1"
         override fun newId() = "m" + ids.incrementAndGet()
-        override fun bots() = "[]"
+        @Volatile var bots: String? = "[]"
+        override fun bots(): String? = bots
         override fun skills() = "[]"
         override fun skillText(skill: String) = ""
         override fun specialistNote(botId: String, text: String, forget: Boolean) = ""
         override fun legacyAllows(bot: String, tool: String) = true
-        override fun policy() = policy
+        override fun policy(): String? = policy
         override fun swapPolicy(old: String, new: String): Boolean { if (meddle) { meddle = false; policy = """{"level":"careful"}""" }; return (policy == old).also { if (it) policy = new } }
         override fun approvalCounts() = "{}"
         override fun swapApprovalCounts(old: String, new: String) = true
@@ -130,6 +131,18 @@ class RustBotsTest {
         until(rt, "between", BotRules.COMPLETED)
         until(rt, "half", BotRules.NEEDS_REVIEW)
         assertTrue("plain:Needs a check" in app.alerts); assertTrue(app.ran.isEmpty())
+    }
+
+    @Test fun noAnswerAboutTheBotsMeansNothingRuns() {
+        for (none in listOf(null, "garbage")) {
+            val app = App { turn("web_search") }
+            app.bots = none
+            val rt = BotRuntime(app, File(dir, "n$none").path, "com.anjy.atlas")
+            runBlocking { rt.init() }
+            val id = BotJob.from(JSONObject(rt.deploy("Look", "", "{}"))).id
+            assertEquals("Atlas couldn't read your bots.", until(rt, id, BotRules.WAITING_RETRY).error)
+            assertTrue(app.briefs.isEmpty()); assertTrue(app.ran.isEmpty())
+        }
     }
 
     @Test fun anActionTheAppCouldntCheckIsNotDone() {
