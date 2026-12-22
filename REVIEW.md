@@ -20,6 +20,7 @@ Review range: p2 and p7 are reviewed as `origin/m1-secrets..origin/rewrite-pN`; 
 | 2026-12-14 pass 1 | bc5ccf1 | 8a6ba36 (merge only) | e3727ac (merge only) | 968676b (no own commits) |
 | 2026-12-22 pass 2 | 4ca38ad | (second reviewer) | ee4facd | 0738869 |
 | 2026-12-22 pass 8 | adf238d | (second reviewer) | 0d4fd00 | 87845ac |
+| 2026-12-22 pass 9 | a7c7a3e | (second reviewer) | 0d4fd00 | dc164df |
 
 ## p2: store, sync, Device Link (`rewrite-p2`)
 
@@ -319,6 +320,10 @@ CI on `adf238d`: Rust core, Compile check and the emulator run are green. (`32c4
 answered 429, too many requests; the rerun passed.)
 
 REVIEWED rewrite-p2 adf238d: 1 open (P2-R17 low)
+
+DONE `a7c7a3e` changes only `phase-2.md` since `adf238d`; read, it matches the code. CI green, and it contains `main`. P2-R17 isn't answered yet.
+
+REVIEWED rewrite-p2 a7c7a3e: 1 open (P2-R17 low)
 
 ### P2-R10 (low, process): Antigravity committed to this Claude-only branch
 
@@ -1125,6 +1130,14 @@ terminal match, the light theme too, and nothing is flat. Where it's worse than 
     calling < 80 MB met.
   - A missing figure now fails the check, and so does growth after hiding.
 
+
+Update on P7-R2, `dc164df` (run 51013173354, green):
+  - *Covered: fixed*, 35.5 % → 0 %, with the cover logged above Atlas and containing the part that shows. The fault was in Atlas, not
+    in the test: at start-up the watch was set before the OS window existed, so it was never set. The covered case ran on the CPU
+    renderer only; the graphics path uses the same on/off property, and hiding stops it there too (224 s of CPU time at 81 s and 90 s).
+  - *Memory on a real graphics chip: the only part still open.* 642 MB on the simulated chip, kept after hiding. `phase-7.md` now says
+    so plainly, gives the two commands to run on the laptop, and falls back to the CPU renderer (36 MB) if the chip's figure is over
+    80 MB. That is the right plan; it closes when the laptop has been measured, or if the CPU renderer becomes the default now.
 
 ### P7-R7 (low): a money or approval method marked `reads` or `narrows` passes the gate's check
 
