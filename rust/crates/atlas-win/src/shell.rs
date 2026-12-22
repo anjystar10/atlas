@@ -13,6 +13,7 @@
 //! shows what the services say (ARCHITECTURE.md §1).
 
 use crate::AppWindow;
+use crate::gate::Gate;
 use crate::services::{Event, Services};
 
 /// What every screen is given.
@@ -20,6 +21,9 @@ use crate::services::{Event, Services};
 pub struct Ctx {
     /// The services (chat, bots, voice, link, log, commands, trade, projects, mail).
     pub services: Services,
+    /// For screens with service traits of their own: `if !ctx.gate.open() { return; }` first in everything that
+    /// approves, widens or sends words as yours. `services` above asks by itself.
+    pub gate: Gate,
 }
 
 /// A state of a page for the screenshot suite: the picture's file name, and what to do to a fresh window to get there.

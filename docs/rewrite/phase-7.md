@@ -130,10 +130,33 @@ and attachments. Your kit parts stay in your folders until both branches are mer
 type (a line starting with `/` goes to `Commands::run`, anything else to `Chat::send`) and keeps `Term.lines`. The
 terminal screen (`TerminalContent`) only draws the lines.
 
+### The gate: only your own hand approves
+
+Atlas can move the mouse and type. So that a bot can never press Atlas's own ALLOW or type "yes" into its chat, the
+shell asks the platform (`hooks::locked()`) whether a press may be a bot's. It asks in **one place**, `src/gate.rs`,
+which wraps every service before the window or a screen gets it:
+
+| Asks first (refused while locked, with a notice) | Never asks |
+|---|---|
+| `Bots::approve(_, true)`, `Bots::answer`, `Chat::send`, `Commands::run`, `Log::remember`, `Link::start_link`, `Projects::add`, `Mail::add` | `Bots::approve(_, false)`, `Chat::stop` / `new_chat`, `/stop`, `Trade::stop_all`, all of `Voice`, everything that only reads |
+
+- **Screens:** `ctx.services` asks by itself. For a service trait of your own, write
+  `if !ctx.gate.open() { return; }` first in every callback that approves, turns something risky on, widens what
+  Atlas may do, or sends words as yours. Never for Stop, Deny or Cancel. Ship a test like the one in `gate.rs`: a
+  closed gate, every such call, nothing gets through.
+- **Stop** (`Chat::stop`, `/stop`, Stop All Trading, Esc) also calls `hooks::stop_screen_control()`.
+- **Keys** that may be a bot's are dropped before they reach a text field (`hooks::drop_key`); modifiers and the
+  mouse always arrive. The event loop reports its passes (`round_began`, `round_ended`), so the platform knows when
+  everything it sent has been read. If that can't be set up, Atlas doesn't start.
+- Tests (`gate.rs`): with the gate closed none of the left column reaches a service and each refusal is told; the
+  right column always works; and a new service method fails the tests until someone puts it in a column.
+- What it depends on: `locked()` is only as good as R10's `platform/gate.rs`. Until that branch is merged the shell
+  uses `no_hooks.rs`, which always says "not locked" (and there is no screen control to guard against).
+
 ### Platform hooks: how R10 plugs in
 
 Same idea as the screens. If `src/platform/shell_hooks.rs` exists, `build.rs` makes it `crate::hooks`; otherwise the
-shell uses `src/no_hooks.rs`, whose functions do nothing. That file is the contract: export the same six functions.
+shell uses `src/no_hooks.rs`, whose functions do nothing. That file is the contract: export the same functions.
 
 | Function | When the shell calls it | R10's request |
 |---|---|---|
@@ -143,6 +166,7 @@ shell uses `src/no_hooks.rs`, whose functions do nothing. That file is the contr
 | `notify(title, body, tag) -> bool` | for services that want a system notification (none in this wave) | 3 |
 | `capabilities() -> Vec<(name, works, note)>` | the "This PC" card | 4 |
 | `version() -> String` | About | 7 |
+| `locked`, `drop_key(escape)`, `stop_screen_control`, `round_began`, `round_ended` | the gate, above | 0 |
 
 Not done: the updater's UI (request 5) needs `Me → About` controls and is best built once `platform/update.rs` has
 landed; the tray says "Atlas Native" (request 6).

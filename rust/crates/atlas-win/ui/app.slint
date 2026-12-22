@@ -99,7 +99,8 @@ export component AppWindow inherits Window {
     callback listen();
     callback hud-tool(string);
     callback approve(string, bool);
-    callback term-submit(string);
+    // true: taken; false: refused for now, so the line stays in the input
+    callback term-submit(string) -> bool;
     callback hide-to-tray();
     callback toggle-maximized();
     callback escape();
@@ -217,7 +218,7 @@ export component AppWindow inherits Window {
             tool(k) => { root.hud-tool(k); }
             talk => { root.listen(); }
             approve(id, ok) => { root.approve(id, ok); }
-            term-submit(t) => { root.term-submit(t); }
+            term-submit(t) => { return root.term-submit(t); }
             term-close => {
                 root.term-open = false;
                 keys.focus();
