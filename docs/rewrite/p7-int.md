@@ -14,19 +14,7 @@ hooks and identity, one copy at a time, notifications, the "This PC" lines, the 
 
 Still open:
 
-0. **The gate (R10-R11, HIGH): without these calls Atlas's real window is not protected.** `platform/gate.rs` knows
-   when input may be a bot's; the shell has to ask it (`src/no_hooks.rs` needs the same functions, returning `false`):
-   - **event-loop passes**, or draining isn't noticed: where the backend is selected, always add
-     `.with_winit_custom_application_handler(h)`; `h.new_events` calls `crate::hooks::round_began()`,
-     `h.about_to_wait` calls `crate::hooks::round_ended()`, both return `EventResult::Propagate`;
-   - **keys**: in `on_winit_window_event`, for `KeyboardInput` and `Ime`, return `PreventDefault` when
-     `crate::hooks::drop_key(is_escape)`. Let `ModifiersChanged` and all mouse events through (Stop must work);
-   - **controls**: refuse with a notice when `crate::hooks::locked()`, first thing in the callback, for everything
-     that approves, turns something risky on or widens (Approve, Approve all, autonomy level, standing limits, resume
-     trading, "Let … Control This PC", adding a connection, Install update), **and for sending a chat or terminal
-     line** (a typed "yes" is consent). The check must be in the callback itself: Slint runs accessibility presses
-     without a window event. **Never** for Stop, Deny, Cancel, Stop All Trading, or anything that narrows;
-   - **Stop** also calls `crate::hooks::stop_screen_control()`.
+(0. The gate, R10-R11: wired by p7 in `bc80c13`, one place for every service, `src/gate.rs`.)
 
 1. **Updater UI** (Me → About, and the brain's "update Atlas"): `platform::update::Updater::default()` on a worker
    thread: `check()` → `download(&release, progress)` → on your tap of Install, `install(&ready)`; on
@@ -80,7 +68,11 @@ Work in progress; see "Not done / Next" for what's left.
 - R10-R11's swap test (`nothing_lands_when_atlas_comes_up…`): Atlas's window and another program's change places every
   0.7 ms while a bot clicks and types. Locally 39 and 45 events physically reached Atlas's window; 0 were accepted.
   With draining switched off it accepted 12 of 49, with any event-loop pass counted 21 of 42, so the test can fail.
-  Its window is a plain X11 one that asks the gate as the shell must; the Slint window isn't covered until request 0.
+- **The real app** (`tests/gate_app.rs`): its real window, event loop and gate, with real mouse and key events on ALLOW,
+  DENY and the terminal, sent as if the check had just passed; also while the app is busy and reads them late; also a
+  press through the accessibility path. Nothing is approved or sent, Deny and Escape always work. Swap test on it
+  (Linux): of 56 clicks at DENY 15 landed in Atlas; of 61 at ALLOW none approved. With the lock switched off, or
+  without draining, it fails in the matching case.
 
 ## Measurements
 
