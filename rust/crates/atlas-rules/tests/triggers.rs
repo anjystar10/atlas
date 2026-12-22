@@ -160,3 +160,120 @@ fn any_glob_is_just_a_match_or_not() {
     assert!(t::glob_match("??", "😀") && !t::glob_match("?", "😀"), "? is one UTF-16 unit");
     assert!(t::glob_match("[x].txt", "[x].txt") && t::glob_match("(x).txt", "(X).TXT"));
 }
+
+fn glob_match_dp_oracle(pattern: &str, name: &str) -> bool {
+    let p0 = if pattern.is_empty() { "*" } else { pattern }.to_lowercase();
+    let p = p0.trim();
+    let p: Vec<u16> = if p.is_empty() { "*" } else { p }.encode_utf16().collect();
+    let n: Vec<u16> = name.to_lowercase().encode_utf16().collect();
+    let line_end = |u: u16| matches!(u, 0x0A | 0x0D | 0x2028 | 0x2029);
+    let mut row = vec![false; n.len() + 1];
+    row[0] = true;
+    for &pc in &p {
+        let mut next = vec![false; n.len() + 1];
+        match pc {
+            0x2A => {
+                for j in 0..=n.len() {
+                    next[j] = row[j] || (j > 0 && next[j - 1] && !line_end(n[j - 1]));
+                }
+            }
+            0x3F => {
+                for j in 1..=n.len() {
+                    next[j] = row[j - 1] && !line_end(n[j - 1]);
+                }
+            }
+            c => {
+                for j in 1..=n.len() {
+                    next[j] = row[j - 1] && n[j - 1] == c;
+                }
+            }
+        }
+        row = next;
+        if !row.contains(&true) {
+            return false;
+        }
+    }
+    row[n.len()]
+}
+
+#[test]
+fn glob_match_matches_dp_oracle_on_edge_cases_and_random_inputs() {
+    let edges = [
+        ("", ""),
+        ("", "a"),
+        ("", "a\nb"),
+        ("   ", "anything"),
+        ("   ", "a\nb"),
+        ("*", ""),
+        ("*", "abc"),
+        ("*", "a\nb"),
+        ("***", "abc"),
+        ("?", ""),
+        ("?", "a"),
+        ("?", "\n"),
+        ("?", "😀"),
+        ("??", "😀"),
+        ("a*b", "ab"),
+        ("a*b", "a\nb"),
+        ("a\nb", "a\nb"),
+        ("a\nb", "a\rb"),
+        ("a*\n*b", "axx\nyyb"),
+        ("a*\n*b", "axx\ryyb"),
+        ("a*\n", "axxx\n"),
+        ("a*\n", "axxx"),
+        ("a\u{2028}*", "a\u{2028}xyz"),
+        ("a*\u{2029}b", "a123\u{2029}b"),
+        ("a*\u{2029}b", "a123\u{2028}b"),
+        ("?a?b?", "xaybz"),
+        ("*a?b*", "xxazbyy"),
+        ("*??a??*", "12a34"),
+        ("*??a??*", "1a23"),
+        ("*.PDF", "Report.pdf"),
+        ("STRASSE*", "strasse-1"),
+        ("*😀*", "hi 😀 bye"),
+        ("*?*?", "x"),
+        ("*?*?", "xy"),
+    ];
+    for (pat, name) in edges {
+        assert_eq!(t::glob_match(pat, name), glob_match_dp_oracle(pat, name), "edge pat={pat:?} name={name:?}");
+    }
+
+    // Adversarial single-star literal and `?`-anchor patterns must finish quickly with exact answers.
+    let long_a = "a".repeat(20_000);
+    let adv_pat = format!("*{}b", "a".repeat(5_000));
+    let t0 = std::time::Instant::now();
+    assert!(!t::glob_match(&adv_pat, &long_a));
+    assert!(t::glob_match(&adv_pat, &format!("{long_a}b")));
+    let adv_q_pat = format!("*{}b*", "a?".repeat(200));
+    assert!(!t::glob_match(&adv_q_pat, &long_a));
+    assert!(t::glob_match(&adv_q_pat, &format!("{}b", "ax".repeat(200))));
+    let adv_anchor = format!("*{}?{}*", "a".repeat(24), "a".repeat(24));
+    assert!(t::glob_match(&adv_anchor, &format!("zzz{}x{}yyy", "a".repeat(24), "a".repeat(24))));
+    assert!(!t::glob_match(&adv_anchor, &format!("zzz{}yyy", "a".repeat(48))));
+    assert!(t0.elapsed().as_secs_f64() < 2.0, "adversarial took {:?}", t0.elapsed());
+
+    // Deterministic equivalence fuzz across 20,000 random (pattern, name) pairs.
+    let alphabet: &[char] = &['a', 'A', 'b', '*', '?', '\n', '\r', '\u{2028}', '\u{2029}', '😀', ' ', '.'];
+    let mut seed: u64 = 0x5EED_CAFE_1234_5678;
+    let mut next_u64 = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let mut matches = 0usize;
+    for case in 0..20_000 {
+        let p_len = (next_u64() % 12) as usize;
+        let n_len = (next_u64() % 16) as usize;
+        let pat: String = (0..p_len).map(|_| alphabet[(next_u64() as usize) % alphabet.len()]).collect();
+        let name: String = (0..n_len).map(|_| alphabet[(next_u64() as usize) % alphabet.len()]).collect();
+        // Skip cases whose pattern has non-ASCII whitespace or `js::lower`/`js::trim` differences outside ASCII.
+        let want = glob_match_dp_oracle(&pat, &name);
+        let got = t::glob_match(&pat, &name);
+        if got {
+            matches += 1;
+        }
+        assert_eq!(got, want, "case={case} pat={pat:?} name={name:?}");
+    }
+    assert!(matches > 0, "random suite should hit both true and false cases");
+}

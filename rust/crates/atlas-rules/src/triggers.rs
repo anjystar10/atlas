@@ -558,47 +558,176 @@ pub fn app_event(o: &Value, at: i64) -> Value {
     })
 }
 
+fn is_line_end(u: u16) -> bool {
+    matches!(u, 0x0A | 0x0D | 0x2028 | 0x2029)
+}
+
+fn fixed_eq(pat: &[u16], text: &[u16]) -> bool {
+    pat.len() == text.len() && pat.iter().zip(text).all(|(&pc, &nc)| pc == 0x3F || pc == nc)
+}
+
+fn kmp_table(needle: &[u16]) -> Vec<usize> {
+    let mut lps = vec![0usize; needle.len()];
+    let mut matched = 0usize;
+    let mut idx = 1usize;
+    while idx < needle.len() {
+        if needle[idx] == needle[matched] {
+            matched += 1;
+            lps[idx] = matched;
+            idx += 1;
+        } else if matched > 0 {
+            matched = lps[matched - 1];
+        } else {
+            idx += 1;
+        }
+    }
+    lps
+}
+
+fn kmp_find_from(hay: &[u16], needle: &[u16], lps: &[usize], start: usize) -> Option<usize> {
+    let mut hi = start;
+    let mut ni = 0usize;
+    while hi < hay.len() {
+        if hay[hi] == needle[ni] {
+            hi += 1;
+            ni += 1;
+            if ni == needle.len() {
+                return Some(hi - ni);
+            }
+        } else if ni > 0 {
+            ni = lps[ni - 1];
+        } else {
+            hi += 1;
+        }
+    }
+    None
+}
+
+fn find_fixed(hay: &[u16], needle: &[u16]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    if hay.len() < needle.len() {
+        return None;
+    }
+    let lead_q = needle.iter().take_while(|&&u| u == 0x3F).count();
+    if lead_q == needle.len() {
+        return Some(0);
+    }
+    let trail_q = needle.iter().rev().take_while(|&&u| u == 0x3F).count();
+    let core = &needle[lead_q..needle.len() - trail_q];
+    let search_hay = &hay[lead_q..hay.len() - trail_q];
+
+    // Longest literal run (no `?`) inside `core`, used as a KMP anchor when long enough.
+    let (mut best_off, mut best_len) = (0usize, 0usize);
+    let mut cur_start = 0usize;
+    for (idx, &unit) in core.iter().enumerate() {
+        if unit == 0x3F {
+            if idx - cur_start > best_len {
+                best_off = cur_start;
+                best_len = idx - cur_start;
+            }
+            cur_start = idx + 1;
+        }
+    }
+    if core.len() - cur_start > best_len {
+        best_off = cur_start;
+        best_len = core.len() - cur_start;
+    }
+
+    if best_len == core.len() {
+        if core.len() >= 16 {
+            let lps = kmp_table(core);
+            return kmp_find_from(search_hay, core, &lps, 0);
+        }
+        let first = core[0];
+        let last = core[core.len() - 1];
+        return (0..=search_hay.len() - core.len()).find(|&pos| {
+            search_hay[pos] == first
+                && search_hay[pos + core.len() - 1] == last
+                && &search_hay[pos..pos + core.len()] == core
+        });
+    }
+
+    if best_len >= 8 {
+        let anchor = &core[best_off..best_off + best_len];
+        let tail_after_anchor = core.len() - best_off - best_len;
+        let anchor_hay = &search_hay[best_off..search_hay.len() - tail_after_anchor];
+        let lps = kmp_table(anchor);
+        let mut from = 0usize;
+        while from < anchor_hay.len() {
+            let pos = kmp_find_from(anchor_hay, anchor, &lps, from)?;
+            if fixed_eq(core, &search_hay[pos..pos + core.len()]) {
+                return Some(pos);
+            }
+            from = pos + 1;
+        }
+        return None;
+    }
+
+    let first = core[0];
+    let last = core[core.len() - 1];
+    (0..=search_hay.len() - core.len()).find(|&pos| {
+        search_hay[pos] == first
+            && search_hay[pos + core.len() - 1] == last
+            && fixed_eq(core, &search_hay[pos..pos + core.len()])
+    })
+}
+
+fn glob_match_line(pat: &[u16], name: &[u16]) -> bool {
+    let Some(first_star) = pat.iter().position(|&u| u == 0x2A) else {
+        return fixed_eq(pat, name);
+    };
+    let last_star = pat.iter().rposition(|&u| u == 0x2A).unwrap_or(first_star);
+    let prefix = &pat[..first_star];
+    let suffix = &pat[last_star + 1..];
+    if name.len() < prefix.len() + suffix.len() {
+        return false;
+    }
+    if !fixed_eq(prefix, &name[..prefix.len()]) || !fixed_eq(suffix, &name[name.len() - suffix.len()..]) {
+        return false;
+    }
+    if first_star < last_star {
+        let mut rem = &name[prefix.len()..name.len() - suffix.len()];
+        for mid in pat[first_star + 1..last_star].split(|&u| u == 0x2A).filter(|chunk| !chunk.is_empty()) {
+            let Some(pos) = find_fixed(rem, mid) else {
+                return false;
+            };
+            rem = &rem[pos + mid.len()..];
+        }
+    }
+    true
+}
+
 /// "*.pdf", "report*", "*" → whether `name` matches (case-insensitive).
 ///
 /// The same answer as trigrules.js, whose pattern becomes the regex `^…$` with `*` → `.*` and `?` → `.`: both
 /// lowercased, `?` one UTF-16 unit and `*` any run of them, neither crossing a line terminator (JavaScript's `.`).
-/// Matched directly (O(pattern × name) time, O(name) memory) rather than compiling a regex from user text, so any
-/// pattern, however long, is just a slower no.
+/// Splits both sides on line terminators (which neither wildcard can cross) and greedily matches each `*`-separated
+/// chunk left-to-right with prefix/suffix checks and KMP-anchored literal scanning (linear in typical cases, zero
+/// per-row heap allocations) rather than compiling a regex from user text.
 pub fn glob_match(pattern: &str, name: &str) -> bool {
     let p0 = js::lower(if pattern.is_empty() { "*" } else { pattern });
     let p = js::trim(&p0);
     let p: Vec<u16> = if p.is_empty() { "*" } else { p }.encode_utf16().collect();
     let n: Vec<u16> = js::lower(name).encode_utf16().collect();
-    let line_end = |u: u16| matches!(u, 0x0A | 0x0D | 0x2028 | 0x2029);
-    // row[j]: the pattern so far matches the first j units of the name
-    let mut row = vec![false; n.len() + 1];
-    row[0] = true;
-    for &pc in &p {
-        let mut next = vec![false; n.len() + 1];
-        match pc {
-            0x2A => {
-                // `*`: what matched before, extended over any run without a line terminator
-                for j in 0..=n.len() {
-                    next[j] = row[j] || (j > 0 && next[j - 1] && !line_end(n[j - 1]));
+    let mut ps = p.as_slice();
+    let mut ns = n.as_slice();
+    loop {
+        let pi = ps.iter().position(|&u| is_line_end(u));
+        let ni = ns.iter().position(|&u| is_line_end(u));
+        match (pi, ni) {
+            (Some(pi), Some(ni)) => {
+                if ps[pi] != ns[ni] || !glob_match_line(&ps[..pi], &ns[..ni]) {
+                    return false;
                 }
+                ps = &ps[pi + 1..];
+                ns = &ns[ni + 1..];
             }
-            0x3F => {
-                for j in 1..=n.len() {
-                    next[j] = row[j - 1] && !line_end(n[j - 1]);
-                }
-            }
-            c => {
-                for j in 1..=n.len() {
-                    next[j] = row[j - 1] && n[j - 1] == c;
-                }
-            }
-        }
-        row = next;
-        if !row.contains(&true) {
-            return false;
+            (None, None) => return glob_match_line(ps, ns),
+            _ => return false,
         }
     }
-    row[n.len()]
 }
 
 /// (events, state) for a new listing of the watched folder (`[{name, size, mtime, path}]`). A file fires once it's
