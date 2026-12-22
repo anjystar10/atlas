@@ -3,13 +3,21 @@
 // never synced. Passwords stay in this (main) process: the app's page gets names, sites and usernames only, a password
 // only when the user asks to see it and confirms; the model gets names and sites. Filling a sign-in into the bot's
 // browser happens here, straight into the page, and only on the entry's own site.
+// vault.bin keeps its name and format. Since 0.12.2 a vault Windows can't decrypt is never written over: it's kept aside
+// and merged back when it opens (sealedfile.js); before, the next save replaced it with just the new sign-in.
 'use strict';
 const { app, safeStorage, dialog, BrowserWindow } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { createSealedFile, mergeById, listBook, plain } = require('./sealedfile');
 
-const FILE = () => path.join(app.getPath('userData'), 'vault.bin');
+let book = null;
+/** vault.bin in Atlas's data folder (made on first use: the folder is only known once the app is ready). */
+function vaultBook() {
+  if (!book) book = listBook(createSealedFile({ fs, dir: app.getPath('userData'), name: 'vault.bin', safeStorage, merge: mergeById, log: (l) => console.log('[vault] ' + l) }));
+  return book;
+}
 
 function siteOf(s) {
   const t = String(s || '').trim().toLowerCase();
@@ -33,37 +41,31 @@ function forModel(entries) {
   return 'Saved sign-ins (use browser_fill_login with the name, on that site\'s sign-in page):\n' + entries.map((e) => `- ${e.name} — ${e.site}${e.trusted ? ' (allowed without asking)' : ''}`).join('\n');
 }
 
-function available() { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } }
-
-function all() {
-  try {
-    if (!fs.existsSync(FILE())) return [];
-    if (!available()) return [];
-    const a = JSON.parse(safeStorage.decryptString(fs.readFileSync(FILE())));
-    return Array.isArray(a) ? a : [];
-  } catch { return []; }
-}
-function write(entries) {
-  if (!available()) throw new Error("Windows can't protect the vault on this PC, so nothing was saved.");
-  const tmp = FILE() + '.tmp';
-  fs.writeFileSync(tmp, safeStorage.encryptString(JSON.stringify(entries)));
-  fs.renameSync(tmp, FILE());
-}
+/** Every entry that opens now (what doesn't is kept, not shown: notice() says so). */
+function all() { return vaultBook().all(); }
+/** Me → Vault: a line when saved sign-ins couldn't be unlocked just now, else null. */
+function notice() { all(); return vaultBook().problem() ? "Some saved sign-ins couldn't be unlocked just now. They're kept, and Atlas tries again each time." : null; }
 
 /** For the app's page: no passwords. */
 function list() { return all().map(({ password, ...rest }) => ({ ...rest, hasPassword: !!password })); }
 
+/** Saves a new or changed entry. Throws (a message safe to show) with nothing changed when it can't be encrypted. */
 function save(e) {
-  const entries = all();
   const name = String(e.name || '').trim().slice(0, 60), site = siteOf(e.site);
-  const old = e.id ? entries.find((x) => x.id === e.id) : null;
-  const password = e.password ? String(e.password) : old ? old.password : '';
-  if (!name || !site || !password) throw new Error('A name, a site and a password are needed.');
-  const entry = { id: old ? old.id : crypto.randomUUID(), name, site, username: String(e.username || '').trim(), password, notes: String(e.notes || '').trim().slice(0, 500), trusted: !!e.trusted, updated: Date.now() };
-  write(old ? entries.map((x) => (x.id === old.id ? entry : x)) : [...entries, entry]);
+  if (!name || !site || (!e.password && !e.id)) throw new Error('A name, a site and a password are needed.');
+  vaultBook().update((entries) => {
+    const old = e.id ? entries.find((x) => x.id === e.id) : null;
+    const password = e.password ? String(e.password) : old ? old.password : '';
+    if (!password) throw plain('A name, a site and a password are needed.');
+    // an edit keeps its entry's id even while the saved vault can't be opened (the page had it from before), so when
+    // the kept copy opens again the edit wins the merge instead of standing beside the old entry (review R12-R1)
+    const keep = typeof e.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(e.id) ? e.id : null;
+    const entry = { id: old ? old.id : keep || crypto.randomUUID(), name, site, username: String(e.username || '').trim(), password, notes: String(e.notes || '').trim().slice(0, 500), trusted: !!e.trusted, updated: Date.now() };
+    return old ? entries.map((x) => (x.id === old.id ? entry : x)) : [...entries, entry];
+  });
   return true;
 }
-function remove(id) { write(all().filter((x) => x.id !== id)); return true; }
+function remove(id) { vaultBook().update((entries) => entries.filter((x) => x.id !== id)); return true; }
 
 /** Shows a password after the user confirms in a Windows dialog (the page can't open one by itself). */
 async function reveal(id, parent) {
@@ -109,4 +111,4 @@ function needsOk(ref, host) {
   return `Sign in${host ? ' on ' + siteOf(host) : ''} with your saved sign-in “${String(e ? e.name : ref).slice(0, 40)}”`;
 }
 
-module.exports = { siteOf, siteMatches, find, forModel, fillScript, list, save, remove, reveal, fillLogin, needsOk, forModelNow: () => forModel(all()) };
+module.exports = { siteOf, siteMatches, find, forModel, fillScript, list, notice, save, remove, reveal, fillLogin, needsOk, forModelNow: () => forModel(all()) };
