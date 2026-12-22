@@ -73,7 +73,7 @@ sheet dialog, the breathing clock).
   text and the keys stay. Switches move only when the service has said yes, so a refusal never looks like a change.
 - **How the closed gate is tested.** `Gate` has no test constructor, so the closed half runs against the real gate in
   a build without debug assertions, where `no_hooks::locked` always says yes:
-  `cargo test -p atlas-win --lib --config 'profile.dev.package.atlas-win.debug-assertions=false'` (79 tests, passed
+  `cargo test -p atlas-win --lib --config 'profile.dev.package.atlas-win.debug-assertions=false'` (80 tests, passed
   2026-12-22). CI runs the open half, and `the_marks_are_pinned`: the
   word in front of every method, and each condition, is fixed, so weakening one fails the ordinary run (fixes R8-R6;
   shown by marking `approve` and `allow_control` as `reads`, `save` as `narrows` and `confirm` as `asks if (!yes)`: red each time).
