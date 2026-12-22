@@ -826,6 +826,9 @@ pub struct SherpaOnnxGeneratedAudio {
 // ------------------------------------------------------------------ extern C functions
 
 unsafe extern "C" {
+    // Version query
+    pub fn SherpaOnnxGetVersionStr() -> *const c_char;
+
     // Keyword spotter
     pub fn SherpaOnnxCreateKeywordSpotter(
         config: *const SherpaOnnxKeywordSpotterConfig,

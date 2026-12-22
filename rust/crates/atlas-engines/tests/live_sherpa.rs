@@ -95,6 +95,7 @@ fn rms(samples: &[f32]) -> f32 {
 #[test]
 #[ignore = "requires prebuilt sherpa-onnx libs and ATLAS_SHERPA_TEST_MODELS_DIR; run by voice-engines CI"]
 fn live_vad_stt_tts_and_kws_end_to_end() {
+    assert_eq!(atlas_engines::sherpa_runtime_version(), atlas_engines::SHERPA_ONNX_VERSION);
     let models = PathBuf::from(env::var("ATLAS_SHERPA_TEST_MODELS_DIR").unwrap());
     let wav_path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../desktop/voice-server/atlas-voice.wav"));
     let (wav_rate, wav_raw) = read_wav_f32_mono(&wav_path);
@@ -171,6 +172,7 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
 
     // 4. KWS detects TTS-synthesized "Hey Atlas" and ignores unrelated speech (atlas-voice.wav)
     let kws_dir = models.join("kws");
+    println!("KWS line: {}", fs::read_to_string(kws_dir.join("hey_atlas_keywords.txt")).unwrap().trim());
     let mut kws = open_keyword_spotter(&KwsConfig {
         encoder_path: find_file(&kws_dir, "encoder", ".onnx").to_string_lossy().into_owned(),
         decoder_path: find_file(&kws_dir, "decoder", ".onnx").to_string_lossy().into_owned(),
@@ -181,9 +183,9 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
         num_threads: 2,
         sample_rate: 16_000,
         feature_dim: 80,
-        keywords_score: 2.0,
-        keywords_threshold: 0.1,
-        num_trailing_blanks: 2,
+        keywords_score: 1.5,
+        keywords_threshold: 0.25,
+        num_trailing_blanks: 1,
     })
     .unwrap();
 

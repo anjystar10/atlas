@@ -96,7 +96,7 @@ pub fn voice_engine_info() -> VoiceEngineInfo {
         sherpa_onnx: caps.sherpa_onnx,
         llama_cpp: caps.llama_cpp,
         target_triple: caps.target_triple.to_owned(),
-        sherpa_version: atlas_engines::SHERPA_ONNX_VERSION.to_owned(),
+        sherpa_version: atlas_engines::sherpa_runtime_version(),
     }
 }
 

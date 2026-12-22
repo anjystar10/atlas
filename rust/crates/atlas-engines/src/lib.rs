@@ -25,7 +25,7 @@ pub use manifest::{
     TargetAbi, TargetSpec, spec_for_triple,
 };
 pub use mock::{MockKeywordSpotter, MockOfflineStt, MockOfflineTts, MockVad};
-pub use sherpa::{open_keyword_spotter, open_offline_stt, open_offline_tts, open_vad};
+pub use sherpa::{open_keyword_spotter, open_offline_stt, open_offline_tts, open_vad, sherpa_runtime_version};
 pub use traits::{
     EngineCapabilities, GeneratedAudio, KeywordHit, KeywordSpotterEngine, KwsConfig, OfflineSttConfig,
     OfflineSttEngine, OfflineSttKind, OfflineTtsConfig, OfflineTtsEngine, SpeechSegment, SttResult, VadConfig,

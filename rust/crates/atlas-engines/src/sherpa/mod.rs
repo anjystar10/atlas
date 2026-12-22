@@ -555,6 +555,19 @@ impl Drop for SherpaOfflineTts {
     }
 }
 
+/// Returns the linked `sherpa-onnx` C-API runtime version string (or the pinned manifest version when disabled).
+pub fn sherpa_runtime_version() -> String {
+    #[cfg(feature = "sherpa-onnx")]
+    {
+        // SAFETY: `SherpaOnnxGetVersionStr` returns a static NUL-terminated string.
+        let s = unsafe { read_c_str(ffi::SherpaOnnxGetVersionStr()) };
+        if !s.is_empty() {
+            return s;
+        }
+    }
+    crate::manifest::SHERPA_ONNX_VERSION.to_owned()
+}
+
 // ------------------------------------------------------------------ feature-disabled stubs
 
 /// Attempts to create a `sherpa-onnx` keyword spotter (returns `FeatureDisabled` when built without the feature).
