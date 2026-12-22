@@ -88,5 +88,20 @@ panic = "unwind"
 strip = "debuginfo"
 debug = "line-tables-only"
 
+# The library in the APK (cargoNdk in app/build.gradle.kts): built for size, because the phone's work is waiting for the
+# network and one-row writes, and every byte is downloaded and mapped by the user (ROADMAP M1: the APK grows by at most
+# 2 MB). What does run hot keeps full speed: the regex engines, JSON, and the crypto and hashes.
+[profile.phone]
+inherits = "release"
+opt-level = "s"
+[profile.phone.package]
+aho-corasick = { opt-level = 3 }
+memchr = { opt-level = 3 }
+regex-automata = { opt-level = 3 }
+ring = { opt-level = 3 }
+serde_json = { opt-level = 3 }
+sha1 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+
 [profile.dev.package."*"]
 opt-level = 1                   # dependencies (regex) fast enough in tests, our own code still quick to rebuild

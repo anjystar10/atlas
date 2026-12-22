@@ -9,7 +9,6 @@ import com.anjy.atlas.rust.SyncHost
 import com.anjy.atlas.rust.SyncRecord
 import com.anjy.atlas.rust.SyncSnapshot
 import com.anjy.atlas.rust.syncRunOnce
-import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -20,7 +19,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
 
 /**
@@ -33,35 +34,42 @@ class RustSyncTest {
     private val code = "ATLS-ABCD-EFGH-JKMN-PQRS-TV23"
     private val rows = LinkedHashMap<String, JSONObject>()
     private var rev = 0L
-    private lateinit var server: HttpServer
+    private lateinit var server: ServerSocket
     private lateinit var dir: File
 
     @Before
     fun up() {
         dir = Files.createTempDirectory("atlas-rust-sync").toFile()
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { x ->
-            val b = JSONObject(x.requestBody.readBytes().toString(Charsets.UTF_8).ifEmpty { "{}" })
-            val now = System.currentTimeMillis()
-            val out = synchronized(rows) {
-                when (x.requestURI.path.removePrefix("/")) {
-                    "sync_time" -> now.toString()
-                    "sync_pull" -> JSONArray(rows.values.filter { it.getLong("rev") > b.getLong("p_since") }.sortedBy { it.getLong("rev") }).toString()
-                    "sync_push2" -> {
-                        val a = b.getJSONArray("p_items")
-                        for (i in 0 until a.length()) a.getJSONObject(i).let { rows[it.getString("kind") + ":" + it.getString("id")] = it.put("rev", ++rev) }
-                        JSONObject().put("now", now).put("rejected", JSONArray()).toString()
-                    }
-                    else -> "{}"
+        server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        Thread { while (true) { val c = try { server.accept() } catch (_: Exception) { break }; Thread { c.use { serve(it) } }.apply { isDaemon = true }.start() } }.apply { isDaemon = true }.start()
+    }
+
+    /** One request, one answer, close (the Android test classpath has no HTTP server of its own). */
+    private fun serve(c: Socket) {
+        val inp = c.getInputStream().buffered()
+        fun line(): String { val b = StringBuilder(); while (true) { val x = inp.read(); if (x < 0 || x == 10) break; if (x != 13) b.append(x.toChar()) }; return b.toString() }
+        val fn = line().split(" ").getOrNull(1)?.removePrefix("/") ?: return
+        var len = 0
+        while (true) { val h = line(); if (h.isEmpty()) break; if (h.startsWith("content-length:", true)) len = h.substringAfter(':').trim().toInt() }
+        val b = JSONObject(inp.readNBytes(len).toString(Charsets.UTF_8).ifEmpty { "{}" })
+        val now = System.currentTimeMillis()
+        val out = synchronized(rows) {
+            when (fn) {
+                "sync_time" -> now.toString()
+                "sync_pull" -> JSONArray(rows.values.filter { it.getLong("rev") > b.getLong("p_since") }.sortedBy { it.getLong("rev") }).toString()
+                "sync_push2" -> {
+                    val a = b.getJSONArray("p_items")
+                    for (i in 0 until a.length()) a.getJSONObject(i).let { rows[it.getString("kind") + ":" + it.getString("id")] = it.put("rev", ++rev) }
+                    JSONObject().put("now", now).put("rejected", JSONArray()).toString()
                 }
-            }.toByteArray()
-            x.sendResponseHeaders(200, out.size.toLong()); x.responseBody.use { it.write(out) }
-        }
-        server.start()
+                else -> "{}"
+            }
+        }.toByteArray()
+        c.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(out); flush() }
     }
 
     @After
-    fun down() { server.stop(0); dir.deleteRecursively() }
+    fun down() { server.close(); dir.deleteRecursively() }
 
     private class Phone(val recs: MutableMap<String, String>, val busy: Boolean = false) : SyncHost {
         var gone = listOf<SyncGone>()
@@ -75,7 +83,7 @@ class RustSyncTest {
         override fun dropGone(keys: List<String>) { gone = gone.filter { it.key !in keys } }
     }
 
-    private fun sync(me: String, host: SyncHost, port: Int = server.address.port) = syncRunOnce(host, code, SyncConfig(
+    private fun sync(me: String, host: SyncHost, port: Int = server.localPort) = syncRunOnce(host, code, SyncConfig(
         "http://127.0.0.1:$port", "test", me, File(dir, "$me.json").path, "android", me, "0.12.1", emptyList(), emptyList(), 0L))
 
     @Test
@@ -111,7 +119,7 @@ class RustSyncTest {
 
     @Test
     fun offlineIsAnAnswerNotAFailure() {
-        val port = java.net.ServerSocket(0).use { it.localPort }
+        val port = ServerSocket(0).use { it.localPort }
         val o = sync("a", Phone(mutableMapOf()), port)
         assertEquals("offline", o.problem?.kind)
         assertEquals("Couldn't sync: offline", o.text)
