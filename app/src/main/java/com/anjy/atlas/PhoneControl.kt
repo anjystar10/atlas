@@ -14,8 +14,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
 
 /**
  * Atlas's hands on the phone: an accessibility service. It only acts when Atlas asks it to (on the user's request);
@@ -23,7 +21,7 @@ import kotlin.coroutines.resume
  * "when you open <app>" is told which app came to the front (the app's name only, nothing on screen).
  */
 class AtlasAccess : AccessibilityService() {
-    override fun onServiceConnected() { super.onServiceConnected(); instance = this; Log.i("AtlasAccess", "connected") }
+    override fun onServiceConnected() { super.onServiceConnected(); OwnScreen.releaseAll(); instance = this; Log.i("AtlasAccess", "connected") }
     private var frontPkg = ""
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -40,8 +38,8 @@ class AtlasAccess : AccessibilityService() {
         }.start()
     }
     override fun onInterrupt() {}
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; OwnScreen.releaseAll(); return super.onUnbind(intent) }
+    override fun onDestroy() { instance = null; OwnScreen.releaseAll(); super.onDestroy() }
 
     companion object {
         @Volatile var instance: AtlasAccess? = null; private set
@@ -294,12 +292,11 @@ object PhoneControl {
         fun cy(v: Float) = v.coerceIn(1f, dm.heightPixels - 1f)
         val p = Path().apply { moveTo(cx(x1), cy(y1)); lineTo(cx(x2), cy(y2)) }
         val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, ms)).build()
-        return OwnScreen.hold { OwnScreen.guarded(OwnScreen.refusalAt(windowsAt(s, cx(x1).toInt(), cy(y1).toInt()), s.packageName, expect)) { suspendCancellableCoroutine { cont ->
-            val sent = s.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
-                override fun onCompleted(d: GestureDescription?) { if (cont.isActive) cont.resume(true) }
-                override fun onCancelled(d: GestureDescription?) { if (cont.isActive) cont.resume(false) }
+        return OwnScreen.touch(ms, { OwnScreen.refusalAt(windowsAt(s, cx(x1).toInt(), cy(y1).toInt()), s.packageName, expect) }) { done ->
+            s.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(d: GestureDescription?) = done(true)
+                override fun onCancelled(d: GestureDescription?) = done(false)
             }, null)
-            if (!sent && cont.isActive) cont.resume(false)
-        } } }
+        }
     }
 }

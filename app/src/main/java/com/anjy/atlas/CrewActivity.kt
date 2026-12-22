@@ -256,7 +256,7 @@ class CrewActivity : Activity() {
         val busy = Threads.activeMission(t.id)
         val inIt = t.participants.filter { it != ThreadRules.USER }
         val right = mutableListOf<View>()
-        if (busy != null) right.add(button("Stop", "danger") { Bots.stop(busy.id); toast("Stopped. What's already done stays done.") }.apply { contentDescription = "Stop what it's doing now" })
+        if (busy != null) right.add(OwnScreen.always(button("Stop", "danger") { Bots.stop(busy.id); toast("Stopped. What's already done stays done.") }).apply { contentDescription = "Stop what it's doing now" })
         if (direct) right.add(button("Details") { go(info(this, botId!!)) })
         else right.add(button("⋯") { groupSettings(t) }.apply { contentDescription = "Group chat settings" })
         if (direct) {
@@ -335,7 +335,7 @@ class CrewActivity : Activity() {
             ac.addView(text(m.text, Type.READ, FG, serif))
             if (open) {
                 val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                keys.addView(button("Deny") { Bots.approve(j!!.id, false) }, LinearLayout.LayoutParams(0, -2, 1f))
+                keys.addView(OwnScreen.always(button("Deny") { Bots.approve(j!!.id, false) }), LinearLayout.LayoutParams(0, -2, 1f))
                 keys.addView(button("Allow Once", "primary") { Bots.approve(j!!.id, true) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
                 ac.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                 // >>> autonomy: wider OKs (never money or the always-ask kinds; AutonomyRules decides)

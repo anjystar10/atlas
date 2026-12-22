@@ -1,5 +1,6 @@
 package com.anjy.atlas
 
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,13 +75,55 @@ class OwnScreenTest {
         now += OwnScreen.BUTTON_DRAIN_MS; assertFalse("opens again after an error", OwnScreen.buttonsShut())
     }
 
+    /** R16-R1: Android never says how the touch went. Atlas gives up on it, and its windows open again. */
+    @Test fun aTouchThatNeverReportsBackDoesNotLockAtlas() = runBlocking {
+        var skew = 0L; OwnScreen.clock = { System.nanoTime() / 1_000_000 + skew }
+        val t0 = System.nanoTime(); var sent = 0
+        assertFalse(OwnScreen.touch(60, { null }) { sent++; true })
+        val took = (System.nanoTime() - t0) / 1_000_000
+        assertEquals(1, sent); assertTrue("$took ms", took in 2000..4000)
+        skew += OwnScreen.BUTTON_DRAIN_MS; assertFalse(OwnScreen.shut()); assertFalse(OwnScreen.buttonsShut())
+        // and the ordinary ends
+        assertTrue(OwnScreen.touch(60, { null }) { done -> done(true); true })
+        assertFalse(OwnScreen.touch(60, { null }) { done -> done(false); true })
+        assertFalse("Android didn't take it", OwnScreen.touch(60, { null }) { false })
+        try { OwnScreen.touch(60, { "no" }) { sent++; true }; fail("not refused") } catch (_: OwnScreen.Refused) {}
+        assertEquals(1, sent)
+        skew += OwnScreen.BUTTON_DRAIN_MS; assertFalse(OwnScreen.buttonsShut())
+    }
+
+    @Test fun aHoldThatNeverEndsOpensByItselfAndWhenPhoneControlStops() {
+        var now = 50_000_000L; OwnScreen.clock = { now }
+        val stuck = OwnScreen.enter()
+        now += OwnScreen.MAX_HOLD_MS - 1; assertTrue(OwnScreen.shut())
+        now += 1; assertFalse(OwnScreen.shut()); assertFalse(OwnScreen.buttonsShut())
+        OwnScreen.leave(stuck); now += OwnScreen.BUTTON_DRAIN_MS
+        val again = OwnScreen.enter(); OwnScreen.releaseAll(); now += OwnScreen.BUTTON_DRAIN_MS
+        assertFalse(OwnScreen.shut()); assertFalse(OwnScreen.buttonsShut())
+        OwnScreen.leave(again); assertFalse("a late end changes nothing", OwnScreen.shut())
+        assertEquals("connect, unbind, destroy", 3, Regex("OwnScreen\\.releaseAll\\(\\)").findAll(src("PhoneControl.kt")).count())
+    }
+
+    /** R16-R2: Stop, Deny and Cancel work at all times, but never as a way through to what's over or beside them. */
+    @Test fun onlyControlsThatDoLessWorkWhileShut() {
+        fun s(tap: Boolean, less: Boolean = false, vararg inside: OwnScreen.Spot) = OwnScreen.Spot(tap, less, inside.toList())
+        fun ok(v: OwnScreen.Spot) = v.holdsLess() && v.onlyLess()
+        val stop = s(true, true); val approve = s(true)
+        assertTrue(ok(s(false, false, stop))); assertTrue("in a card that takes taps", ok(s(true, false, stop)))
+        assertFalse(ok(s(false, false, approve))); assertFalse("nothing marked there", ok(s(false)))
+        assertFalse("Approve over Stop", ok(s(false, false, stop, s(false, false, approve))))
+        // what carries the mark, in the source
+        val marked = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { Regex("OwnScreen\\.always\\((?:button|chip|secondary|text)\\(\"([^\"]+)\"").findAll(it.readText()).map { m -> m.groupValues[1] } }.toSet()
+        assertEquals(setOf("Deny", "Stop", "Pause", "Stop Now", "Stop All Trading", "Undo"), marked)
+    }
+
     // ---- wired in: read from the source, since the accessibility service itself only runs on a phone
 
     private fun src(f: String) = File("src/main/java/com/anjy/atlas/$f").readText()
 
     @Test fun everyTouchTheAiMakesIsChecked() {
         val s = src("PhoneControl.kt")
-        for ((call, guard) in listOf(".performAction(" to "OwnScreen.guarded(OwnScreen.refusal(", ".dispatchGesture(" to "OwnScreen.guarded(OwnScreen.refusalAt(")) {
+        for ((call, guard) in listOf(".performAction(" to "OwnScreen.guarded(OwnScreen.refusal(", ".dispatchGesture(" to "OwnScreen.touch(ms, { OwnScreen.refusalAt(")) {
             val at = Regex(Regex.escape(call)).findAll(s).map { it.range.first }.toList()
             assertTrue("$call is used", at.isNotEmpty())
             for (i in at) {
@@ -97,7 +140,8 @@ class OwnScreenTest {
 
     @Test fun approvingButtonsAndAtlasWindowsAskFirst() {
         for (f in listOf("BotService.kt", "Autonomy.kt", "LinkTasks.kt", "ScreenGate.kt")) assertTrue(f, src(f).contains("OwnScreen.buttonsShut()"))
-        for (f in listOf("MiniPanel.kt", "AvatarService.kt")) assertTrue(f, src(f).contains("if (OwnScreen.shut()) return"))
+        assertTrue(src("AvatarService.kt").contains("if (OwnScreen.shut()) return")); assertTrue(src("MiniPanel.kt").contains("if (gate.drops(this, ev)) return true"))
+        assertTrue("the Always Allow dialog", src("BotActivity.kt").contains("OwnScreen.watch(d.window)"))
         assertTrue(src("AtlasApp.kt").contains("OwnScreen.watch(this)"))
     }
 }

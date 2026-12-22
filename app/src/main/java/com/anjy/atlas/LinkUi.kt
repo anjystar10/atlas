@@ -35,7 +35,7 @@ internal fun MainActivity.linkCard(): View {
     val who = Remote.who()
     if (who.isNotEmpty()) {
         c.add(text("${who.joinToString(", ")} is controlling this phone now.", 14f, WARM, MED), 12)
-        c.add(secondary("Stop Now") { Thread { Remote.stopAll("Stopped on the phone.") }.start(); render(keepScroll = true) }, 8)
+        c.add(OwnScreen.always(secondary("Stop Now") { Thread { Remote.stopAll("Stopped on the phone.") }.start(); render(keepScroll = true) }), 8)
     }
     val out = LinkTasks.outbox()
     for (tid in out.keys().asSequence().toList()) {
@@ -46,7 +46,7 @@ internal fun MainActivity.linkCard(): View {
         if (t.optString("state") == "awaiting_approval") {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(primary("Allow") { linkScope.launch { withContext(Dispatchers.IO) { LinkTasks.answer(tid, true) }; render(keepScroll = true) } }, LinearLayout.LayoutParams(0, WRAP, 1f))
-            row.addView(secondary("Deny") { linkScope.launch { withContext(Dispatchers.IO) { LinkTasks.answer(tid, false) }; render(keepScroll = true) } }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(8) })
+            row.addView(OwnScreen.always(secondary("Deny") { linkScope.launch { withContext(Dispatchers.IO) { LinkTasks.answer(tid, false) }; render(keepScroll = true) } }), LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(8) })
             c.add(row, 6)
         }
     }

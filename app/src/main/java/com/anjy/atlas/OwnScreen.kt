@@ -4,7 +4,12 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.Window
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /**
  * Only the user answers Atlas. Its chat takes typed text as the user's own words, and its cards and notifications have
@@ -16,7 +21,7 @@ import android.view.Window
  *  - [refusal] and [refusalAt] decide whose element, or whose window at a point, is about to be touched. Atlas's, or one
  *    whose owner can't be told, is refused ([guarded] does the touch only when it isn't).
  *  - [hold]: while a touch is on its way, Atlas's own windows drop touches and its notifications' Approve and Allow do
- *    nothing, in case one appeared under the finger just after the check.
+ *    nothing, in case one appeared under the finger just after the check. Stop, Deny and Cancel ([always]) still work.
  *
  * The user's own touches never come this way, and nor do the laptop's in Device Link (Remote.kt does those itself, only
  * for a device the user allowed): that is the user's own hand, and may work Atlas too.
@@ -78,25 +83,77 @@ object OwnScreen {
     /** How long after a touch Atlas's windows still ignore touches, and its notifications' buttons still don't count. */
     const val DRAIN_MS = 800L   // longer than any one touch, so a tool stopped halfway is covered too
     const val BUTTON_DRAIN_MS = 1500L
+    /** No touch takes this long: a hold older than this no longer counts, whatever became of it. */
+    const val MAX_HOLD_MS = 5_000L
+    /** How much longer than the touch itself Atlas waits for Android to say it's over. */
+    const val REPLY_MS = 2_000L
     internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
     private val lock = Any()
-    private var holds = 0
+    private val holds = HashMap<Long, Long>()   // number → when it began
+    private var seq = 0L
     private var lastEnd: Long? = null
 
-    /** Runs [touch] with Atlas's own side shut, until it's over and drained; opens again on every path. */
-    inline fun <T> hold(touch: () -> T): T { enter(); try { return touch() } finally { leave() } }
-    @PublishedApi internal fun enter() = synchronized(lock) { holds++; Unit }
-    @PublishedApi internal fun leave() = synchronized(lock) { holds--; lastEnd = clock() }
-    private fun within(ms: Long) = synchronized(lock) { holds > 0 || lastEnd?.let { clock() - it < ms } == true }
+    /** Runs [touch] with Atlas's own side shut, until it's over and drained; opens again on every path, and by itself after [MAX_HOLD_MS]. */
+    inline fun <T> hold(touch: () -> T): T { val n = enter(); try { return touch() } finally { leave(n) } }
+    @PublishedApi internal fun enter(): Long = synchronized(lock) { seq++; holds[seq] = clock(); seq }
+    @PublishedApi internal fun leave(n: Long) { synchronized(lock) { if (holds.remove(n) != null) lastEnd = clock() } }
+    /** Phone Control was switched off, or Android restarted it: no touch is on its way any more. */
+    fun releaseAll() { synchronized(lock) { if (holds.isNotEmpty()) { holds.clear(); lastEnd = clock() } } }
+    private fun within(ms: Long) = synchronized(lock) {
+        val now = clock()
+        holds.values.any { now - it < MAX_HOLD_MS } || lastEnd?.let { now - it < ms } == true
+    }
 
-    /** Atlas's windows: drop this touch? */
+    /**
+     * One real touch lasting [ms], with Atlas's side shut: checked by [why] right before [send] hands it to Android, which
+     * says how it went through the function it's given. If it never does, the touch counts as failed soon after.
+     */
+    suspend fun touch(ms: Long, why: () -> String?, send: ((Boolean) -> Unit) -> Boolean): Boolean = hold {
+        withTimeoutOrNull(ms + REPLY_MS) {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                val done = { ok: Boolean -> if (cont.isActive) cont.resume(ok) }
+                if (!guarded(why()) { send(done) }) done(false)
+            }
+        } ?: false
+    }
+
+    /** Atlas's windows: is a touch of the AI's on its way? */
     fun shut() = within(DRAIN_MS)
     /** Atlas's notification buttons that approve: ignore this press? (A press reaches Atlas a moment after the touch.) */
     fun buttonsShut() = within(BUTTON_DRAIN_MS)
 
+    // ---- what still works while it's shut: Stop, Deny, Undo, Cancel. They only ever make Atlas do less.
+
+    private val less = java.util.WeakHashMap<View, () -> Boolean>()
+    /** Marks a control that only makes Atlas do less ([now]: whether it does at this moment): it works at all times. */
+    fun <V : View> always(v: V, now: () -> Boolean = { true }): V { less[v] = now; return v }
+
+    /** One view under a finger: whether it takes a tap, whether it's marked [always], and what's under the finger inside it. */
+    class Spot(val takesTap: Boolean, val less: Boolean, val inside: List<Spot>) {
+        fun holdsLess(): Boolean = less || inside.any { it.holdsLess() }
+        /** Everything here that would take the tap is a marked control (or a container around one). */
+        fun onlyLess(): Boolean = if (less) true else (!takesTap || holdsLess()) && inside.all { it.onlyLess() }
+    }
+    private fun spot(v: View, x: Float, y: Float): Spot? {
+        if (v.visibility != View.VISIBLE) return null
+        val at = IntArray(2); v.getLocationOnScreen(at)
+        if (x < at[0] || y < at[1] || x >= at[0] + v.width || y >= at[1] + v.height) return null
+        val kids = (v as? ViewGroup)?.let { g -> (0 until g.childCount).mapNotNull { spot(g.getChildAt(it), x, y) } }.orEmpty()
+        return Spot(v.isClickable || v.isLongClickable, less[v]?.invoke() == true, kids)
+    }
+
+    /** One window's touches. Decided as the finger goes down, for the whole touch: one that began before isn't cut off. */
+    class Gate {
+        private var dropping = false
+        fun drops(root: View?, e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) dropping = shut() && !(root?.let { spot(it, e.rawX, e.rawY) }?.let { it.holdsLess() && it.onlyLess() } ?: false)
+            return dropping
+        }
+    }
+
     /** Every screen of Atlas's drops touches while [shut]. Set once, in AtlasApp. */
     fun watch(app: Application) = app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-        override fun onActivityCreated(a: Activity, b: Bundle?) { a.window.callback?.let { if (it !is Shut) a.window.callback = Shut(it) } }
+        override fun onActivityCreated(a: Activity, b: Bundle?) = watch(a.window)
         override fun onActivityStarted(a: Activity) {}
         override fun onActivityResumed(a: Activity) {}
         override fun onActivityPaused(a: Activity) {}
@@ -104,9 +161,12 @@ object OwnScreen {
         override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
         override fun onActivityDestroyed(a: Activity) {}
     })
+    /** The same for one window: a pop-up dialog that can widen what Atlas may do has its own. */
+    fun watch(w: Window?) { w?.callback?.let { if (it !is Shut) w.callback = Shut(w, it) } }
 
-    private class Shut(private val to: Window.Callback) : Window.Callback by to {
-        override fun dispatchTouchEvent(e: MotionEvent?): Boolean = if (shut()) true else to.dispatchTouchEvent(e)
+    private class Shut(private val w: Window, private val to: Window.Callback) : Window.Callback by to {
+        private val gate = Gate()
+        override fun dispatchTouchEvent(e: MotionEvent?): Boolean = if (e != null && gate.drops(w.peekDecorView(), e)) true else to.dispatchTouchEvent(e)
         // ("by" doesn't pass on the methods Java gives a body)
         override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>?, menu: android.view.Menu?, deviceId: Int) = to.onProvideKeyboardShortcuts(data, menu, deviceId)
         override fun onPointerCaptureChanged(on: Boolean) = to.onPointerCaptureChanged(on)

@@ -254,6 +254,7 @@ class AssistActivity : Activity() {
         }
         steps.visibility = if (last.steps.isEmpty()) View.GONE else View.VISIBLE
         steps.text = last.steps.joinToString("\n")
+        OwnScreen.always(sendBtn) { Conversation.busy }   // Stop works at all times; Send doesn't
         sendBtn.contentDescription = if (Conversation.busy) "Stop" else "Send"
     }
 

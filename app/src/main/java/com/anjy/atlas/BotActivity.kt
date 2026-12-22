@@ -224,15 +224,16 @@ class BotActivity : Activity() {
                     // Allow once, or always allow this kind of action (the standing choice in Me → Bot Permissions)
                     val kind = a.category?.let { BotExtras.Rules.label(it) }
                     if (kind != null) addView(text("Kind: $kind", 12f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-                    addView(row(button("Deny") { Bots.approve(j.id, false) }, button("Allow Once", primary = true) { Bots.approve(j.id, true) }),
+                    addView(row(OwnScreen.always(button("Deny") { Bots.approve(j.id, false) }), button("Allow Once", primary = true) { Bots.approve(j.id, true) }),
                         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                     // only where "always" can really be given (never money or the always-ask kinds: Bots.approve and AutonomyRules.makeGrant refuse them),
                     // named by the kind the grant is made for, so the promise is true
                     val ak = if (a.mustAsk) null else try { a.kind ?: Autonomy.kindFor(applicationContext, a.tool, a.args, a.category, a.what) } catch (_: Exception) { null }
                     if (ak != null && AutonomyRules.tierOf(ak).let { it == "low" || it == "medium" }) addView(button("Always Allow This Kind") {
-                        android.app.AlertDialog.Builder(this@BotActivity).setTitle("Always Allow This Kind?")
+                        val d = android.app.AlertDialog.Builder(this@BotActivity).setTitle("Always Allow This Kind?")
                             .setMessage("Bots won't ask again before: ${AutonomyRules.kindLabel(ak).lowercase()}. You can change this in Me → Permissions.")
                             .setPositiveButton("Always Allow") { _, _ -> Bots.approve(j.id, true, always = true) }.setNegativeButton("Cancel", null).show()
+                        OwnScreen.watch(d.window); d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)?.let { OwnScreen.always(it) }
                     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }, 14)
             }
@@ -245,16 +246,16 @@ class BotActivity : Activity() {
             }
             BotRules.NEEDS_REVIEW -> add(card().apply {
                 addView(text("Atlas was closed while the bot was doing: ${j.pending ?: "a step"}. It may or may not have happened. Check, then carry on or stop.", 15f, FG))
-                addView(row(button("Stop") { Bots.stop(j.id) }, button("Carry On", primary = true) { Bots.carryOn(j.id) }),
+                addView(row(OwnScreen.always(button("Stop") { Bots.stop(j.id) }), button("Carry On", primary = true) { Bots.carryOn(j.id) }),
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
             }, 14)
         }
 
         // the keys for where it is
         when {
-            j.state == BotRules.PAUSED -> add(row(button("Stop") { Bots.stop(j.id) }, button("Resume", primary = true) { Bots.resume(j.id) }), 14)
-            !j.final && j.state !in BotRules.WAITING_ON_USER -> add(row(button("Pause") { Bots.pause(j.id) }, button("Stop") { Bots.stop(j.id) }), 14)
-            j.state == BotRules.AWAITING_APPROVAL || j.state == BotRules.AWAITING_ANSWER -> add(row(button("Pause") { Bots.pause(j.id) }, button("Stop") { Bots.stop(j.id) }), 10)
+            j.state == BotRules.PAUSED -> add(row(OwnScreen.always(button("Stop") { Bots.stop(j.id) }), button("Resume", primary = true) { Bots.resume(j.id) }), 14)
+            !j.final && j.state !in BotRules.WAITING_ON_USER -> add(row(OwnScreen.always(button("Pause") { Bots.pause(j.id) }), OwnScreen.always(button("Stop") { Bots.stop(j.id) })), 14)
+            j.state == BotRules.AWAITING_APPROVAL || j.state == BotRules.AWAITING_ANSWER -> add(row(OwnScreen.always(button("Pause") { Bots.pause(j.id) }), OwnScreen.always(button("Stop") { Bots.stop(j.id) })), 10)
         }
 
         // talk to it while it works, or ask it to wrap up (not while it waits on an answer: that box is above)

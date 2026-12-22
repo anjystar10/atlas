@@ -75,8 +75,9 @@ class MiniPanel(
             if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) { onDismiss(); return true }
             return super.dispatchKeyEvent(event)
         }
+        private val gate = OwnScreen.Gate()
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            if (OwnScreen.shut()) return true   // not the user's finger
+            if (gate.drops(this, ev)) return true   // not the user's finger
             if (ev.actionMasked != MotionEvent.ACTION_OUTSIDE) onTouched()
             return super.dispatchTouchEvent(ev)
         }
@@ -137,7 +138,7 @@ class MiniPanel(
         // something waiting on you: what it is, and Allow / Deny
         card.addView(waiting, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         chips.addView(chip("Allow", true) { onAnswer(true) })
-        chips.addView(chip("Deny", false) { onAnswer(false) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
+        chips.addView(OwnScreen.always(chip("Deny", false) { onAnswer(false) }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
         card.addView(chips, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         // the bar: the mic (keep talking) and a field to type in
