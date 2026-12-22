@@ -733,6 +733,8 @@ fn show_window(ui: &AppWindow, vis: &Rc<Visibility>) {
     let _ = ui.show();
     vis.shown.set(true);
     vis.stalled.set(false);
+    // the OS window may be a new one after hiding: the next redraw counts from nothing and watches that one
+    vis.drawn.set(None);
     vis.drawn_before.set(None);
     ui.window().set_minimized(false);
     ui.window().with_winit_window(|w| {
