@@ -8,8 +8,8 @@ import android.view.View
 
 /**
  * Touches a real [SwipeScrollView] with two fingers, on Android itself (the crash is inside Android's ScrollView, so a
- * JVM test can't show it). The random-touch rig found it: both fingers down, a sideways swipe, then the second finger
- * lifts: "invalid pointerIndex -1". Run by tools/https_on_device.sh through
+ * JVM test can't show it). The random-touch rig found it: the second finger scrolls, the first swipes sideways, then
+ * the second lifts: "invalid pointerIndex -1". Run by tools/https_on_device.sh through
  * [HttpsOnDevice] (the Android build keeps only one runner per test APK).
  */
 object TouchOnDevice {
@@ -33,8 +33,11 @@ object TouchOnDevice {
                 val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
                 page.dispatchTouchEvent(event(MotionEvent.ACTION_DOWN, Triple(0, 200f, 700f)))
                 page.dispatchTouchEvent(event(MotionEvent.ACTION_POINTER_DOWN or second, Triple(0, 200f, 700f), Triple(1, 600f, 700f)))
-                page.dispatchTouchEvent(event(MotionEvent.ACTION_MOVE, Triple(0, 500f, 705f), Triple(1, 900f, 705f)))
-                page.dispatchTouchEvent(event(MotionEvent.ACTION_POINTER_UP or second, Triple(0, 500f, 705f), Triple(1, 900f, 705f)))
+                // the second finger moves down, so Android's ScrollView starts scrolling with it...
+                page.dispatchTouchEvent(event(MotionEvent.ACTION_MOVE, Triple(0, 200f, 700f), Triple(1, 600f, 950f)))
+                // ...then the first one goes sideways: a swipe, so the ScrollView is told its touch is over
+                page.dispatchTouchEvent(event(MotionEvent.ACTION_MOVE, Triple(0, 500f, 705f), Triple(1, 600f, 950f)))
+                page.dispatchTouchEvent(event(MotionEvent.ACTION_POINTER_UP or second, Triple(0, 500f, 705f), Triple(1, 600f, 950f)))
                 page.dispatchTouchEvent(event(MotionEvent.ACTION_MOVE, Triple(0, 520f, 705f)))
                 page.dispatchTouchEvent(event(MotionEvent.ACTION_UP, Triple(0, 520f, 705f)))
             } catch (t: Throwable) { failed = t }
