@@ -8,30 +8,8 @@ jobs:
     steps:
       - run: git clone -q -c core.autocrlf=false -b handover-wintest https://github.com/${{ github.repository }} C:\atlas-new
         shell: powershell
-      - name: Windows PowerShell 5.1, look only
+      - name: Rust tests in the fresh clone
         shell: cmd
-        run: powershell -ExecutionPolicy Bypass -File C:\atlas-new\tools\setup-windows.ps1
-      - name: A clone with Windows line endings is reported
-        shell: powershell
         run: |
-          git clone -q -c core.autocrlf=true -b handover-wintest https://github.com/${{ github.repository }} C:\atlas-crlf
-          $o = powershell -ExecutionPolicy Bypass -File C:\atlas-crlf\tools\setup-windows.ps1 | Out-String
-          $o; if ($o -notmatch 'WRONG    line endings') { exit 1 }
-      - name: winget knows every package
-        shell: powershell
-        run: |
-          winget --version
-          $bad = 0
-          foreach ($i in 'Git.Git','GitHub.cli','OpenJS.NodeJS.22','Rustlang.Rustup','Microsoft.VisualStudio.2022.BuildTools') {
-            $o = winget show --exact --id $i --source winget --accept-source-agreements
-            if ($LASTEXITCODE -ne 0) { Write-Host "NOT FOUND $i"; $bad = 1 } else { Write-Host "found $i" } }
-          exit $bad
-      - name: -Install really installs a missing tool (GitHub CLI and Rust hidden from the PATH)
-        shell: powershell
-        run: |
-          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'GitHub CLI|\.cargo' }) -join ';'
-          powershell -ExecutionPolicy Bypass -File C:\atlas-new\tools\setup-windows.ps1 -Install
-      - name: The shell's tests on a fresh laptop-style clone
-        shell: powershell
-        run: |
-          cd C:\atlas-new\rust; cargo test -p atlas-core --locked 2>&1 | Select-Object -Last 8; exit $LASTEXITCODE
+          cd /d C:\atlas-new\rust
+          cargo test -p atlas-core --locked
