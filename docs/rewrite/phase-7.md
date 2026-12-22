@@ -150,7 +150,8 @@ which wraps every service before the window or a screen gets it:
   permission, how things look. In doubt: `asks`.
 - **A test reads your source** (`every_method_of_every_service_has_been_decided_on`): every `pub trait` in
   `src/screens/` needs its block and a `gate.wrap`, or fails. A trait that isn't a service says so on the line above:
-  `// gate: not a service, because …`.
+  `// gate: not a service, because …`. A method whose name sounds risky (`save…`, `set…`, `confirm…`) but isn't `asks`
+  needs a reason too: `// gate: TradeDesk::confirm …`.
 - **Stop** (`Chat::stop`, `/stop`, Stop All Trading, Esc) also calls `hooks::stop_screen_control()`.
 - **Keys** that may be a bot's are dropped before they reach a text field (`hooks::drop_key`); modifiers and the
   mouse always arrive. The event loop reports its passes (`round_began`, `round_ended`), so the platform knows when
@@ -189,23 +190,28 @@ the same names in `phase-7/electron/`; `classic-chat.jpg` against `classic-atlas
 colours, which washed the HUD's gold out to cream; the app's own pixel is `(239, 199, 124)`, Electron's exactly.)
 The `-frameless` ones show the window as Windows draws it (rendered on Linux).
 
-Not yet.
+What ran, on both systems in CI: clippy without warnings, 25 tests, the screenshot suite, and the measurements below.
+Not proven by any run: the gate against real screen control (R10's branch isn't merged), the tray, the hotkey and
+closing to the tray on a real desktop, Wayland, and the look on a graphics chip. The Windows pictures are CI artifacts
+this session couldn't download, so nobody has looked at them here.
 
 ## Measurements
 
-CI, release build, 22 December 2026 (run 51006306209, commit `87845ac`; every push repeats it and fails when a figure
+CI, release build, 22 December 2026 (run 51015896991 on `905261c`, all green; every push repeats it and fails when a figure
 is missing or over its limit). Neither machine has a graphics chip, so both draw on the CPU.
 
 | | Electron today (BASELINE.md, Linux) | Native, Linux | Native, Windows | Target |
 |---|---|---|---|---|
 | RAM, HUD shown | 395 MB | 30 MB | 36 MB | < 80 MB |
 | RAM, hidden | 371 MB | 30 MB | 33 MB | not above shown |
-| CPU, HUD shown (one core) | 67–73 % | 44 % | 48 % | – |
+| CPU, HUD shown (one core; varies by runner) | 67–73 % | 23–44 % | 23–48 % | – |
 | CPU, classic window shown | – | 1 % | 1 % | – |
 | CPU, hidden | 10–11 % | 0 % | 0 % | 0 % |
-| First frame after launch | ~729 ms | 130 ms | 268 ms | < 300 ms |
+| CPU, HUD covered by another window | – | keeps drawing (X11) | 0 % | 0 % |
+| First frame after launch | ~729 ms | 75–130 ms | 207–268 ms | < 300 ms |
 
-RAM is PSS on Linux and the whole working set on Windows. The orb page's 1 % is the classic window's 15 frames a second;
+RAM is PSS on Linux and the whole working set on Windows. The baseline is the Electron app on a different, slower
+machine, so compare sizes, not decimals. The orb page's 1 % is the classic window's 15 frames a second;
 the HUD redraws its core 30 times a second.
 
 **On a real graphics chip: not measured, and at risk.** That is what the laptop will use. On Windows' simulated chip

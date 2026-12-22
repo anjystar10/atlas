@@ -185,6 +185,7 @@ guarded! {
 }
 
 // the microphone hears you, not the keyboard: nothing here approves by itself
+// gate: Voice::set_muted only decides whether Atlas talks out loud
 guarded! {
     impl Voice for Arc {
         narrows fn listen(&self);
@@ -542,20 +543,38 @@ mod tests {
         }
     }
 
+    /// Method names that sound like approving, spending or widening. Marked anything but `asks`, they need a reason
+    /// in a comment, so a wrong mark is a sentence a reviewer can disagree with, not one quiet word.
+    const RISKY: &[&str] = &[
+        "accept", "act", "add", "allow", "answer", "approve", "carry_on", "confirm", "connect", "control", "delete",
+        "enable", "give", "grant", "install", "link", "new_link", "order", "pay", "place", "post", "remember",
+        "resume", "run", "save", "send", "set", "share", "start", "submit", "toggle", "trade", "try_key", "use",
+    ];
+
     /// What's wrong with the decisions about the traits in these files. A `pub trait` that isn't a service says so
     /// on the line above it: `// gate: not a service, because …`.
     fn undecided(files: &[(String, String)]) -> Vec<String> {
         let mut wrong = Vec::new();
+        let reasons: String = files.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n");
         for (file, text) in files {
             let text = text.replace("\r\n", "\n");
-            for (at, _) in text.match_indices("\npub trait ") {
-                let above = text[..at].rsplit('\n').next().unwrap_or_default();
+            for (at, _) in text.match_indices("trait ") {
+                // a declaration: at the start of a line, with any visibility before it
+                let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+                let before = text[line_start..at].trim_end();
+                if !(before.is_empty() || before == "pub" || before.starts_with("pub(")) {
+                    continue;
+                }
+                let above = text[..line_start].trim_end().rsplit('\n').next().unwrap_or_default();
                 if above.trim_start().starts_with("// gate: not a service, because ") {
                     continue;
                 }
-                let start = at + 1;
-                let head = &text[start + "pub trait ".len()..];
+                let start = line_start;
+                let head = &text[at + "trait ".len()..];
                 let name: String = head.chars().take_while(|c| c.is_alphanumeric()).collect();
+                if name.is_empty() || text[at..].find('{').is_none() {
+                    continue;
+                }
                 let wanted = methods(block(&text, start));
                 let marker = format!("impl {name} for ");
                 // the decisions sit in a guarded! block, in this file or a neighbour
@@ -573,6 +592,19 @@ mod tests {
                         Some((_, kind, _)) if kind == "reads" && !returns => wrong.push(format!(
                             "{file}: {name}::{method} returns nothing, so it does something: asks, narrows or stops"
                         )),
+                        Some((_, kind, _))
+                            if kind != "asks"
+                                && RISKY.iter().any(|w| {
+                                    method.strip_prefix(w).is_some_and(|r| r.is_empty() || r.starts_with('_'))
+                                }) =>
+                        {
+                            if !reasons.contains(&format!("// gate: {name}::{method} ")) {
+                                wrong.push(format!(
+                                    "{file}: {name}::{method} sounds like it approves or widens but is `{kind}`: make \
+                                     it `asks`, or say why not: `// gate: {name}::{method} …`"
+                                ));
+                            }
+                        }
                         Some(_) => {}
                     }
                 }
