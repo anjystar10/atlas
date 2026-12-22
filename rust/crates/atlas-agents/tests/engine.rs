@@ -1043,3 +1043,52 @@ async fn without_the_policy_everything_that_needs_an_ok_asks() {
         assert_eq!(d.act, "ask", "{kind}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_checker_cant_start_agents_or_change_a_bots_memory() {
+    // P3-R12: atlas-brain marks these "read"; here they count as changing things, whatever anyone marks them
+    const TOOLS: [&str; 9] = [
+        "spawn_agent",
+        "delegate",
+        "bot_forget",
+        "bot_remember",
+        "update_plan",
+        "note",
+        "ask_user",
+        "request_approval",
+        "finish",
+    ];
+    let f = Fake::new(Device::Pc, |c| {
+        if !c.first.starts_with("You are checking") {
+            return turn(vec![call("finish", json!({"report": "r"}))]);
+        }
+        assert!(!c.tools.iter().any(|t| TOOLS.contains(&t.as_str())), "not offered: {:?}", c.tools);
+        if c.n == 0 {
+            let args = json!({"role": "x", "task": "y", "specialist": "Bot", "text": "z", "plan": "[ ] p", "question": "q", "action": "a", "report": "b"});
+            return turn(TOOLS.iter().map(|t| call(t, args.clone())).collect());
+        }
+        turn(vec![call("verdict", json!({"ok": true}))])
+    });
+    *f.bots.lock().unwrap() = vec![json!({"id": "b", "name": "Bot", "access": null})];
+    let w = world(f, Arc::new(MemDisk::new()), true);
+    w.engine.init().await.unwrap();
+    let j = w.engine.deploy("Job", "", DeployOpts { bot: Some("b".into()), ..opts() });
+    settle(&w).await;
+    let k = w.engine.job(&j.id).unwrap();
+    assert_eq!((k.state.as_str(), k.report.as_deref()), ("completed", Some("r")));
+    assert!(k.children.is_empty() && k.plan.is_empty() && k.notes.is_empty());
+    let r = w.fake.rec.lock().unwrap();
+    let refused = r.results.iter().flatten().filter(|o| o.starts_with("The checker may only read")).count();
+    assert_eq!(refused, TOOLS.len());
+}
+
+#[test]
+fn atlas_brains_tool_marking_is_never_asked() {
+    for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+        let p = f.unwrap().path();
+        let src = std::fs::read_to_string(&p).unwrap();
+        for word in ["classify_access", "ToolAccess", "ToolRegistry"] {
+            assert!(!src.contains(word), "{} uses {word}: access comes from atlas-rules only", p.display());
+        }
+    }
+}

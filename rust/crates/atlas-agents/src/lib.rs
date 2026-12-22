@@ -32,6 +32,7 @@
 
 pub mod actions;
 pub mod autonomy;
+pub mod brain;
 pub mod crew;
 pub mod engine;
 pub mod guard;

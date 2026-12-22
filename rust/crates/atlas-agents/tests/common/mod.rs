@@ -65,6 +65,8 @@ pub struct Fake {
     pub hang: Mutex<Option<String>>,
     /// The app in front, as `look` reports it.
     pub front: Mutex<Option<String>>,
+    /// Thinks with the real `atlas-brain` instead of the script.
+    pub brain: Option<atlas_agents::brain::BrainModel>,
     /// The app can't answer for its bots and policy.
     pub silent: AtomicBool,
     /// Runs once, in the middle of the next approval (where another answer could come in).
@@ -104,6 +106,7 @@ impl Fake {
             front: Mutex::new(None),
             on_counts: Mutex::new(None),
             silent: AtomicBool::new(false),
+            brain: None,
         }
     }
 }
@@ -150,9 +153,15 @@ pub struct Host2(pub Arc<Fake>);
 
 impl Host for Host2 {
     fn provider(&self) -> Option<Provider> {
-        self.0.providers.first().cloned()
+        self.0
+            .brain
+            .as_ref()
+            .map_or_else(|| self.0.providers.first().cloned(), atlas_agents::brain::BrainModel::provider)
     }
-    fn open_session(&self, _p: &Provider, brief: &str, tools: &[Value]) -> Result<Box<dyn ModelSession>, String> {
+    fn open_session(&self, p: &Provider, brief: &str, tools: &[Value]) -> Result<Box<dyn ModelSession>, String> {
+        if let Some(b) = &self.0.brain {
+            return b.open_session(p, brief, tools);
+        }
         let names: Vec<String> = tools.iter().map(|t| t["name"].as_str().unwrap_or("").to_owned()).collect();
         {
             let mut r = self.0.rec.lock().unwrap();

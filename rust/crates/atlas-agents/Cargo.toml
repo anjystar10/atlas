@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 atlas-core.workspace = true
+# thinking only (providers, the key pool), behind this crate's own ModelSession; never permissions
+atlas-brain.workspace = true
 atlas-rules.workspace = true
 serde_json.workspace = true
 # the approval sentences match the originals' patterns (linear time, no backtracking)
@@ -21,7 +23,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "test-util"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "test-util", "net", "io-util"] }
 
 [lints]
 workspace = true

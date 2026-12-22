@@ -9,8 +9,8 @@
 //! interfaces, `atlas-ffi`) and the native Windows app (`atlas-win`, directly) can both plug in. Every method takes and
 //! returns owned data (ARCHITECTURE §1), so nothing the app holds is borrowed across a wait.
 //!
-//! Until phase 3's brain lands, the model comes through [`ModelSession`] from the app's own key pool; an adapter to
-//! `atlas-brain` is the next step (docs/rewrite/phase-4.md, "Not done / Next").
+//! The model comes through [`ModelSession`]: from `atlas-brain` with [`crate::brain::BrainModel`] (an app in Rust), or
+//! from the app's own key pool (the phone, whose pool calls `atlas-brain` itself).
 
 use crate::job::Job;
 use serde_json::Value;

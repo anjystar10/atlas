@@ -16,6 +16,7 @@ Owner: R9 (`rewrite-p4`). Oracle: the phone's `Bots.kt`, `BotJournal.kt`, `TrigR
 | `trigrun.rs` | The trigger watcher, on real deadlines (`triggers-state.json`) |
 | `crew.rs` | `Crew`: the API the rest of an app calls |
 | `actions.rs` | The PC's audit trail (`crew-actions.json`, last 500) |
+| `brain.rs` | `BrainModel`: thinking through `atlas-brain` (providers, key pool), for an app in Rust |
 | `host.rs` | The traits an app implements: `Host`, `ModelSession`, `Disk`, `Clock` |
 | `prompts.rs` | What the model sees, in each device's own words |
 
@@ -38,6 +39,8 @@ engine.init().await?;          // interrupted missions carry on
 rt.spawn(triggers.run(crew.clone(), watch, nudge_rx));   // send on nudge when a bot is edited or a watched file changes
 ```
 
+- **Model:** keep the keys in your secure store, implement `brain::Keys`, and answer `Host::provider` and `open_session` from
+  a `BrainModel`.
 - **Implement** `Host` (model, tools, notifications, the synced bots and policy) and `trigrun::Watch` (mail, quotes,
   files, the cloud claim). Use `DirDisk::new(folder)` and `SystemClock`.
 - **Read:** `crew.missions`, `tree`, `usage`, `actions`; `engine.visible`, `helpers`, `summary`.
@@ -68,6 +71,10 @@ run and `RustBots.fallbacks` counts it. A later failed call is counted too, but 
 - `tests/budgets.rs`: property tests for calls and for time, with parallel agents, delegation, wrap-ups, stops and extra
   allowance. Both were checked by breaking the code on purpose: 0.12's "check, call, count" gives 13 calls on an
   allowance of 11, and ignoring how many agents share the time gives 60.6 s used of 60. Time runs on a virtual clock.
+- `tests/brain.rs`: whole missions on the real `atlas-brain`, over HTTP to a stand-in on the same machine. A dead key is
+  passed over; with a service's only key dead, the next service carries on.
+- `atlas-brain` marks `spawn_agent`, `delegate`, `bot_forget` and similar tools as "read" (P3-R12). That marking is never used
+  here. A test has the checker call each of them and shows none is offered or run.
 - One test per review finding R9-R1 to R9-R9. R9-R7's is in `RustBotsTest.kt`.
 - `tests/triggers.rs`: slots, baselines, de-duplication, the claim, paused bots, and the sleeping loop.
 - `RustBotsTest.kt`: the real library with a Kotlin host. A journal Kotlin wrote is picked up; one Rust wrote is read by Kotlin.
@@ -76,7 +83,16 @@ run and `RustBots.fallbacks` counts it. A later failed call is counted too, but 
 
 ## Measurements
 
-None taken yet. Still needed: APK growth, and idle CPU with a waiting mission.
+From `rewrite-apk.yml` on `a8588b2` (run 50962259253), for the whole Rust core, phases 1 to 4 together:
+
+| | |
+|---|---|
+| `libatlas_ffi.so` in the APK, arm64 | 8,141,792 bytes; 3,908,165 compressed |
+| The whole APK | 32,445,351 bytes |
+| The core's first call at start, emulator, 5 cold starts | 588 to 906 ms |
+
+Phase 4's own share wasn't separated. Not measured: CPU with a mission waiting. By design one timer is set and nothing
+else runs.
 
 ## Where the two devices differ
 
@@ -129,7 +145,8 @@ Abilities for Atlas: none new.
 
 1. Run the phone with the switch on in the deep rig, including a kill in the middle of a mission. Then put the switch
    and the fallback count on the Health screen.
-2. Model through `atlas-brain` (behind `ModelSession`) once p3 is approved; today it uses Kotlin's key pool.
+2. On the phone the model still goes through Kotlin's `KeyRouter`, which calls `atlas-brain`. Moving it to `BrainModel` means
+   moving the keys' store behind `Keys` first. Pictures a tool returns don't reach the model through `BrainModel` yet.
 3. Name the ask in `task_decide` on both devices (item 4 above).
 4. Move the approval sentences still in Kotlin into `atlas-rules`: calendar, connections, email, messages, screen heads-up.
 5. Standing bots, skills and routines stay in the app's store; group chats only start missions, as in 0.12's `postToThread`.

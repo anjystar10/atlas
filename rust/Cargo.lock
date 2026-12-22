@@ -106,6 +106,7 @@ dependencies = [
 name = "atlas-agents"
 version = "0.0.1"
 dependencies = [
+ "atlas-brain",
  "atlas-core",
  "atlas-rules",
  "jiff",
