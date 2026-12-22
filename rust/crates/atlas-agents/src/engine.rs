@@ -372,7 +372,7 @@ impl Engine {
     /// always-ask kinds are only ever allowed once (the rules refuse to make a grant for them).
     ///
     /// Only the app's own UI handlers call this (a tap on the card or the notification), and the chat only when the
-    /// user's own latest message says yes ([`atlas_rules::consent`]): ROADMAP §2 rule 1.
+    /// user's own latest message says yes ([`atlas_rules::consent()`]): ROADMAP §2 rule 1.
     pub fn approve(&self, id: &str, yes: bool, always: bool, scope: Option<&str>) {
         Inner::approve(&self.inner, id, None, yes, always, scope);
     }
