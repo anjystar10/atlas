@@ -1,23 +1,17 @@
 package com.anjy.atlas
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.AtomicFile
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Sign-ins the user keeps for Atlas Bot (site, username, password, notes), on this phone only.
  *
  * - Encrypted with an AES-256 key that lives in Android's Keystore (the key never leaves the phone's secure hardware).
+ *   The file and its format are as they always were (vault.enc: iv ‖ ciphertext ‖ tag). Since 0.12.2 the key is only
+ *   looked up truthfully and never made over the old one, and a vault that can't be opened is never written over: it's
+ *   kept aside and merged back when it opens (SealedFile.kt, [StoreKeys]).
  * - Never synced, never in a backup or a phone-to-phone transfer (see data_extraction_rules.xml), never in a bot's
  *   journal. The model only ever sees an entry's name and site: the values go straight from here into the bot's
  *   browser page, and only after the user's OK (or "always allow on this site").
@@ -25,7 +19,6 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object Vault {
     private const val TAG = "AtlasVault"
-    private const val ALIAS = "atlas_vault_v1"
     private const val FILE = "vault.enc"
 
     class Entry(
@@ -48,51 +41,26 @@ object Vault {
     }
 
     private val lock = Any()
-
-    private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        g.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
-        return g.generateKey()
+    @Volatile private var book: VaultBook? = null
+    private fun book(ctx: Context): VaultBook = book ?: synchronized(lock) {
+        book ?: VaultBook(SealedFile(FilesDisk(ctx.applicationContext.filesDir), FILE, AndroidKeys.box(StoreKeys.VAULT), StoreMerge::byId, { Log.i(TAG, it) })).also { book = it }
     }
 
-    private fun file(ctx: Context) = AtomicFile(File(ctx.applicationContext.filesDir, FILE))
+    /** Every entry (with its values): for this file and Me only. Blocking. What can't be unlocked now is kept, not shown. */
+    fun all(ctx: Context): List<Entry> = synchronized(lock) { book(ctx).all().mapNotNull { try { Entry.from(it) } catch (_: Exception) { null } } }
 
-    /** Every entry (with its values): for this file and Me only. Blocking. */
-    fun all(ctx: Context): List<Entry> = synchronized(lock) {
-        val f = file(ctx)
-        if (!f.baseFile.exists()) return emptyList()
-        try {
-            val raw = f.readFully()
-            if (raw.size < 13) return emptyList()
-            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
-            val a = JSONArray(String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8))
-            List(a.length()) { Entry.from(a.getJSONObject(it)) }
-        } catch (e: Exception) {
-            // unreadable (e.g. the Keystore key was wiped): keep the file as it is, show nothing
-            Log.w(TAG, "vault unreadable", e); emptyList()
-        }
+    /** Me → Vault: a line when saved sign-ins couldn't be unlocked just now (they're kept), else null. */
+    fun notice(ctx: Context): String? = synchronized(lock) { book(ctx).problem }?.let {
+        "Some saved sign-ins couldn't be unlocked just now. They're kept, and Atlas tries again each time."
     }
 
-    private fun write(ctx: Context, entries: List<Entry>) = synchronized(lock) {
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val body = c.doFinal(JSONArray().apply { entries.forEach { put(it.toJson()) } }.toString().toByteArray(Charsets.UTF_8))
-        val f = file(ctx)
-        val out = f.startWrite()
-        try { out.write(c.iv); out.write(body); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
-    }
-
+    /** Saves [e] (new or changed). Throws, with nothing changed, when it can't be sealed (the message is safe to show). */
     fun save(ctx: Context, e: Entry) = synchronized(lock) {
-        val list = all(ctx).toMutableList()
         e.site = siteOf(e.site); e.updatedAt = System.currentTimeMillis()
-        val i = list.indexOfFirst { it.id == e.id }
-        if (i >= 0) list[i] = e else list.add(e)
-        write(ctx, list)
+        book(ctx).save(e.toJson())
     }
 
-    fun delete(ctx: Context, id: String) = synchronized(lock) { write(ctx, all(ctx).filter { it.id != id }) }
+    fun delete(ctx: Context, id: String) = synchronized(lock) { book(ctx).delete(id) }
 
     /** "https://www.accounts.google.com/login" → "accounts.google.com" (what's stored and compared). */
     fun siteOf(s: String): String {

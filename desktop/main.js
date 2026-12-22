@@ -322,7 +322,8 @@ const vault = require('./vault');
 ipcMain.handle('vault:list', (e) => (fromMain(e) ? vault.list() : []));
 ipcMain.handle('vault:model', (e) => (fromMain(e) ? vault.forModelNow() : ''));
 ipcMain.handle('vault:save', (e, entry) => { if (!fromMain(e) || !entry || typeof entry !== 'object') return { error: 'not allowed' }; try { return { ok: vault.save(entry) }; } catch (err) { return { error: err.message } } });
-ipcMain.handle('vault:remove', (e, id) => (fromMain(e) && typeof id === 'string' ? vault.remove(id) : false));
+ipcMain.handle('vault:notice', (e) => (fromMain(e) ? vault.notice() : null));
+ipcMain.handle('vault:remove', (e, id) => { if (!fromMain(e) || typeof id !== 'string') return false; try { return vault.remove(id); } catch (err) { return { error: err.message }; } });
 ipcMain.handle('vault:reveal', (e, id) => (fromMain(e) && typeof id === 'string' ? vault.reveal(id, BrowserWindow.fromWebContents(e.sender)) : null));
 // <<< vault
 
@@ -365,7 +366,8 @@ function conns() {
   // secrets (tokens, environment values) are encrypted with Windows' own protection for this user; they never sync
   const can = () => { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } };
   connections = require('./mcp').createConnections({
-    load: () => { try { return fs.readFileSync(file('connections.json'), 'utf8'); } catch { return null; } },
+    // null only when there's no file yet: any other error is passed on, so mcp.js never writes over a list it couldn't read
+    load: () => { try { return fs.readFileSync(file('connections.json'), 'utf8'); } catch (e) { if (e && e.code === 'ENOENT') return null; throw e; } },
     save: (text) => writeAtomic('connections.json', text),
     encrypt: (t) => (can() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : 'raw:' + Buffer.from(t, 'utf8').toString('base64')),
     decrypt: (v) => (String(v).startsWith('enc:') ? safeStorage.decryptString(Buffer.from(String(v).slice(4), 'base64')) : Buffer.from(String(v).slice(4), 'base64').toString('utf8')),
@@ -443,7 +445,7 @@ ipcMain.handle('trade:run', async (e, name, args, opts) => {
 });
 ipcMain.handle('trade:list', (e) => (fromMain(e) ? trade().list() : { accounts: [] }));
 ipcMain.handle('trade:save', (e, acc, secret) => (fromMain(e) && acc && typeof acc === 'object' ? trade().save(BrowserWindow.fromWebContents(e.sender), acc, secret && typeof secret === 'object' ? secret : null).catch((err) => ({ error: err.message })) : { error: 'not allowed' }));
-ipcMain.handle('trade:remove', (e, id) => (fromMain(e) && typeof id === 'string' ? trade().remove(id) : false));
+ipcMain.handle('trade:remove', (e, id) => { if (!fromMain(e) || typeof id !== 'string') return false; try { return trade().remove(id); } catch (err) { return { error: err.message }; } });
 ipcMain.handle('trade:limits', (e, id, limits) => (fromMain(e) && typeof id === 'string' ? trade().setLimits(id, limits || {}) : false));
 ipcMain.handle('trade:standing', (e, id, lim) => (fromMain(e) && typeof id === 'string' ? trade().setStanding(BrowserWindow.fromWebContents(e.sender), id, lim && typeof lim === 'object' ? lim : null) : { error: 'not allowed' }));
 ipcMain.handle('trade:standingGet', (e, id) => (fromMain(e) && typeof id === 'string' ? trade().core.standing(id) : null));

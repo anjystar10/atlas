@@ -651,7 +651,7 @@ async function vaultEdit(old) {
     ${old ? '<div class="row"><button class="btn" id="vshow">Show Password</button><button class="btn danger" id="vdel">Delete</button></div>' : ''}</div>`;
   await sheet({ title: old ? 'Edit ' + old.name : 'Add a Sign-in', html, primary: 'Save', onOpen: (o) => {
     const show = o.querySelector('#vshow'); if (show) show.onclick = async () => { const pw = await host.vault.reveal(old.id); if (pw != null) { const f = o.querySelector('#vp'); f.type = 'text'; f.value = pw; } };
-    const del = o.querySelector('#vdel'); if (del) del.onclick = async () => { await host.vault.remove(old.id); o.remove(); toast('Deleted ' + old.name); render(true); };
+    const del = o.querySelector('#vdel'); if (del) del.onclick = async () => { const r = await host.vault.remove(old.id); if (r && r.error) { toast(r.error); return; } o.remove(); toast('Deleted ' + old.name); render(true); };
   }, onPrimary: async (o) => {
     const q = (id) => o.querySelector(id);
     const r = await host.vault.save({ id: old ? old.id : undefined, name: q('#vn').value, site: q('#vs').value, username: q('#vu').value, password: q('#vp').value, notes: q('#vo').value, trusted: q('#vt').checked });
@@ -810,6 +810,7 @@ function renderMe(page) {
       vc.innerHTML = '';
       vc.appendChild(h(`<div style="font:400 22px var(--serif)">${entries.length ? entries.length + ' saved sign-in' + (entries.length === 1 ? '' : 's') : 'No saved sign-ins'}</div>`));
       vc.appendChild(h('<p class="muted">Sign-ins Atlas Bot can use in its browser. It never sees them: they go straight into the page, after your OK unless you allow a site. Kept on this PC only, encrypted by Windows, never synced.</p>'));
+      if (host.vault.notice) host.vault.notice().then((n) => { if (n) vc.insertBefore(h(`<p class="small warn">${esc(n)}</p>`), vc.children[2] || null); }).catch(() => {});
       entries.slice().sort((x, y) => x.name.localeCompare(y.name)).forEach((e) => {
         const r = h(`<div class="vault-row" style="padding:10px 0;cursor:pointer;border-top:1px solid var(--line)"><div style="font-weight:500">${esc(e.name)}</div><div class="small muted">${esc(e.site)}${e.trusted ? ' · allowed without asking' : ''}</div></div>`);
         r.onclick = () => vaultEdit(e); vc.appendChild(r);
