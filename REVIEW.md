@@ -1621,7 +1621,27 @@ At `98209dc` (run 51017456105) both platform jobs are red. Neither failure is an
    Worth finding out why they're lost: if yours can be too, a press on ALLOW sometimes does nothing.
 - The installer job is red at the same commit, in its preparation: `New-ItemProperty` failed while the workflow set up the pretend Electron
   app, before Atlas was installed. It passed at `d818fbf`. `atlas-win` failed at `d818fbf` on a clippy warning; the new run isn't done.
-- Status: open.
+
+**Added by the main session on 2026-12-22, at King Anjy's request** (from reading `98209dc..728ca18` and its CI; not a review pass, and
+nothing was rerun):
+
+- *What changed.* `f6edd62` and `7a24bc5` make the test wait for event-loop passes, count refusals inside the gate instead of watching for
+  the notice, and rest the pointer before a press. All jobs are green at `728ca18` (run 51032135550).
+- *Why that doesn't close it.* The changes are to the test and its counter; how the app takes a press is the same. On Windows the test may
+  try each click up to 5 times and doesn't report how many it needed, so a click that counts for the wrong button can pass unseen. On Linux
+  "read too early" doesn't clearly explain the clicks still missing after 3 s more, and at about 3 % lost a few green runs can be luck.
+- **The risk: his own click on Deny could count as Allow.** By the builder's account, winit passes a Windows press on without its place and
+  Slint uses the pointer's last known one. The test saw a click aimed at ALLOW recorded as DENY; the reverse would approve something he
+  refused. The gate can't stop that, because the click really is his. Not reproduced: it follows from the same cause, and a real mouse
+  sends many small moves, so it should be rare.
+- **To close it, all three:**
+  1. Several hundred clicks at ALLOW and at DENY on each system, without retries, with every lost or misplaced one reported.
+  2. On Windows, use the pointer's real position at the moment of the press, with a test that fails without that change. It must cover a
+     press meant for DENY with ALLOW as the last known place.
+  3. A reviewer who didn't build it confirms both.
+- **Hard rule (King Anjy, 2026-12-22; `docs/ROADMAP.md` §2, rule 12): the new desktop app handles no real approvals until this is closed.**
+  Its approvals stay on stand-in data. No build that connects it to real bots, chat, trading or Device Link approvals may ship before then.
+- Status: **open, and blocks real approvals in the new desktop app.**
 
 ## R16: a bot can answer Atlas for you, in both shipped apps (`fix-self-approve`, for 0.12.3)
 
