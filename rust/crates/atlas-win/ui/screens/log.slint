@@ -13,6 +13,7 @@
 import { Theme, Motion } from "@shell/theme.slint";
 import { Glass, Btn, Switch, Field, Title, Sub, Eyebrow, Icons } from "@shell/widgets.slint";
 import { Page } from "@shell/kit.slint";
+import { Shell } from "@shell/globals.slint";
 import { Sheet, Area, Tag, BlockBtn, Choice } from "chat/kit.slint";
 
 // An entry, already in words: its tag (`label`, coloured by `tone`: ok, accent, warn, bad or muted), whether it's
@@ -126,6 +127,10 @@ export component LogScreen inherits Rectangle {
     property <LogItem> chosen;
     accessible-role: groupbox;
     accessible-label: "Log";
+    // a sheet dims the whole window (the shell does the sidebar and the title strip)
+    property <bool> asking: sheet != "" || LogData.editing;
+    changed asking => { Shell.dim = root.asking; }
+    init => { Shell.dim = root.asking; }
 
     Page {
         width: root.width;

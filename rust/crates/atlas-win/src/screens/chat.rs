@@ -136,8 +136,13 @@ impl Screen for ChatScreen {
         data.on_cancel_listen(move || voice.cancel());
         let chat = s.chat.clone();
         data.on_stop(move || chat.stop());
-        let chat = s.chat.clone();
-        data.on_new_chat(move || chat.new_chat());
+        // a new chat deletes the conversation, so it asks here (the shell's gate lets it through)
+        let (chat, gate) = (s.chat.clone(), ctx.gate.clone());
+        data.on_new_chat(move || {
+            if gate.open() {
+                chat.new_chat();
+            }
+        });
 
         let (log, weak) = (s.log.clone(), ui.as_weak());
         let state = Rc::downgrade(&self.state);
@@ -564,7 +569,20 @@ fn to_msg(v: &RowView, blocks: &Rc<VecModel<ChatBlock>>) -> ChatMsg {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    /// The methods of `trait_name` in `source` that nobody has decided on (does it ask the gate, or not?).
+    pub(crate) fn undecided(source: &str, trait_name: &str, decided: &[&str]) -> Vec<String> {
+        let body = source.split_once(&format!("pub trait {trait_name}")).map_or("", |(_, rest)| rest);
+        let body = body.split_once("\n}").map_or("", |(b, _)| b);
+        let names: Vec<String> = body
+            .lines()
+            .filter_map(|l| l.trim_start().strip_prefix("fn "))
+            .map(|l| l.split('(').next().unwrap_or("").to_owned())
+            .collect();
+        assert!(!names.is_empty(), "no methods found in {trait_name}: this check would pass on anything");
+        names.into_iter().filter(|n| !decided.contains(&n.as_str())).collect()
+    }
+
     use super::*;
     use crate::mock::{MockAtlas, Scenario};
     use crate::services::Hub;

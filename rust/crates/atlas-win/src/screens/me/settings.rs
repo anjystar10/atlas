@@ -146,7 +146,7 @@ pub trait MeSettings {
     /// Think with the shown service.
     fn use_shown(&self);
     /// The shown service's model.
-    fn set_model(&self, model: &str);
+    fn set_model(&self, model: &str) -> Result<(), String>;
     /// A switch: `dont_switch`, `speak_replies`, `natural`, `finish`, `sir`, `keep_listening`, `patient`,
     /// `on_screen`, `ring_here`, `alarm_sound`.
     fn set(&self, what: &str, on: bool);
@@ -161,9 +161,9 @@ pub trait MeSettings {
     /// Remove the ElevenLabs keys.
     fn remove_eleven_keys(&self);
     /// Words Atlas should know.
-    fn set_words(&self, words: &str);
+    fn set_words(&self, words: &str) -> Result<(), String>;
     /// What Atlas calls you.
-    fn set_name(&self, name: &str);
+    fn set_name(&self, name: &str) -> Result<(), String>;
 }
 
 struct Provider {
@@ -514,11 +514,12 @@ impl MeSettings for StandIn {
         st.active = Some(st.shown.clone());
     }
 
-    fn set_model(&self, model: &str) {
+    fn set_model(&self, model: &str) -> Result<(), String> {
         let mut st = self.st.borrow_mut();
         let id = st.shown.clone();
         st.models.retain(|m| m.0 != id);
         st.models.push((id, model.trim().to_owned()));
+        Ok(())
     }
 
     fn set(&self, what: &str, on: bool) {
@@ -562,13 +563,15 @@ impl MeSettings for StandIn {
         self.st.borrow_mut().eleven = 0;
     }
 
-    fn set_words(&self, words: &str) {
+    fn set_words(&self, words: &str) -> Result<(), String> {
         self.st.borrow_mut().words =
             words.lines().map(str::trim).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("\n");
+        Ok(())
     }
 
-    fn set_name(&self, name: &str) {
+    fn set_name(&self, name: &str) -> Result<(), String> {
         self.st.borrow_mut().name = name.trim().chars().take(40).collect();
+        Ok(())
     }
 }
 
@@ -619,7 +622,7 @@ mod tests {
         me.pick("speed", "fast");
         me.pick("speed", "warp");
         me.pick("language", "yo");
-        me.set_name("  A name far longer than the forty characters a name may have  ");
+        assert!(me.set_name("  A name far longer than the forty characters a name may have  ").is_ok());
         let s = me.snapshot();
         assert!(s.dont_switch && s.sir);
         assert!(s.dont_switch_note.starts_with("Atlas stays on"));

@@ -9,6 +9,8 @@
 
 #[path = "log/book.rs"]
 pub mod book;
+#[path = "log/guarded.rs"]
+pub mod guarded;
 
 use std::rc::Rc;
 
@@ -16,7 +18,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use self::book::{Action, Item, LogBook, Reminder, StandInBook};
 use crate::services::Event;
-use crate::shell::{Ctx, Screen};
+use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, LogData, LogItem, Shell};
 
 /// The Log screen, for the shell to attach.
@@ -55,6 +57,10 @@ fn fill(ui: &AppWindow, book: &dyn LogBook) {
 }
 
 fn toast(ui: &AppWindow, text: &str) {
+    // an empty message is the gate's refusal: it has told you itself
+    if text.is_empty() {
+        return;
+    }
     ui.global::<Shell>().invoke_toast(SharedString::from(text));
 }
 
@@ -78,7 +84,11 @@ impl Screen for LogScreen {
     }
 
     fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
-        let book: Rc<dyn LogBook> = self.book.get_or_init(|| Rc::new(StandInBook::new(ctx.services.log.clone()))).clone();
+        let book: Rc<dyn LogBook> = self.book.get_or_init(|| {
+            let gate = ctx.gate.clone();
+            let book = Rc::new(StandInBook::new(ctx.services.log.clone()));
+            Rc::new(guarded::Guarded::new(book, Rc::new(move || gate.open())))
+        }).clone();
         let data = ui.global::<LogData>();
 
         let (b, weak) = (book.clone(), ui.as_weak());
@@ -155,6 +165,13 @@ impl Screen for LogScreen {
                 Err(why) => toast(&ui, &why),
             }
         });
+    }
+
+    fn scenes(&self) -> Vec<ExtraScene> {
+        vec![
+            ("log-history", |ui| ui.global::<LogData>().set_full(true)),
+            ("log-reminder", |ui| ui.global::<LogData>().invoke_new_reminder()),
+        ]
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {

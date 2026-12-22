@@ -50,17 +50,17 @@ How a reply streams without a stutter (`src/screens/chat.rs`):
 **Debug build, Skia's CPU renderer, Xvfb, on a 2-core machine shared with other builds (load 8–10)**, so an upper bound,
 not what a laptop with a GPU will show:
 
-| While streaming (6.2 s) | |
-|---|---|
-| Frames drawn | 205 (about 33 a second) |
-| CPU per frame (everything the process did, divided by frames) | about 10 ms |
-| Time to draw, waiting for a busy CPU included | median 25 ms, 95 % under 38 ms, longest 46 ms |
-| Gap between frames | median 28 ms, 95 % under 66 ms, longest 69 ms |
-| **Nothing moving (less motion on), 3 s** | **0 frames, 0.00 s CPU** |
-| **Hidden, 3 s** | **0 frames, 0.00 s CPU** |
+| While streaming (about 6.3 s), three runs | Best | Middle | Worst (`frames.json`) |
+|---|---|---|---|
+| Frames drawn | 262 | 205 | 112 |
+| CPU per frame (all the process did, by frames) | 11 ms | 10 ms | 14 ms |
+| Time to draw, waiting for a busy CPU included: median / 95 % / longest | 18 / 28 / 39 ms | 25 / 38 / 46 ms | 50 / 91 / 112 ms |
+| Gap between frames: median / 95 % / longest | 20 / 61 / 69 ms | 28 / 66 / 69 ms | 60 / 94 / 113 ms |
+| **Nothing moving (less motion on), 3 s** | **0 frames, 0.00 s CPU** | the same | the same |
+| **Hidden, 3 s** | **0 frames, 0.00 s CPU** | the same | the same |
 
-**Not proven: 60 frames a second.** 160 of the 205 frames took longer than 16.7 ms here. The CPU per frame fits in
-that budget, so contention is the likely cause, but only a release build on an idle machine or the laptop settles it.
+**Not proven: 60 frames a second.** In every run most frames took longer than 16.7 ms, and the
+times follow how busy the machine was. The CPU per frame fits in that budget, so contention is the likely cause, but only a release build on an idle machine or the laptop settles it.
 
 Frames are counted from the window's redraw events. Slint's rendering notifier never fires on Skia's CPU surface: a
 first version used it, recorded no frames at all and so "passed" the zero-frame checks. The harness now fails if it
@@ -118,7 +118,7 @@ edge where Electron blurs what scrolls behind it; sheets have a solid ground whe
 4. **Link opening**: a platform `open_url` (R10's `src/platform/`) to replace the screens' small http(s)-only opener.
 5. **atlas-rules**: depend on `atlas-rules` so the chat uses `atlas_rules::uishape` instead of its hand copy
    (`src/screens/chat/shape.rs`, tested on the same cases).
-6. **Screenshot suite**: add the conversation and streaming scenes of `src/screens/chat/harness.rs` to `shots.rs` (or
+6. (Done by p7: `Screen::scenes()`; the Log adds two.) **Screenshot suite**: add the conversation and streaming scenes of `src/screens/chat/harness.rs` to `shots.rs` (or
    let a screen contribute scenes), so CI shows them next to the Electron reference.
 
 7. **Look**: `Glass`'s shadow is lighter than Electron's `0 18px 50px`; Geist at weight 500 renders heavier than in
@@ -127,14 +127,13 @@ edge where Electron blurs what scrolls behind it; sheets have a solid ground whe
    control) can flip Me's switches. R10's rule that PC control never acts on Atlas's own window covers it; my sheets that
    delete or forget already have no default action.
 
-9. **The lock against Atlas's own screen control** (main, 22 December). Chat sends, Ask Again, New Chat and Remember
-   go through `Services`. A refusal needs no new type for the chat: the words leave the ask bar only when they appear in
-   the conversation, and "Remembered." / "Saved" wait for the entry. **What still isn't behind `Services`**, because
-   there's nothing there to call: Me's settings (`MeSettings`: the AI keys, which brain, Don't Switch, voice, this PC's
-   switches) and the reminder changes (`LogBook`), both in-memory stand-ins (requests 2 and 3). None of them is an
-   approval, a permission or an autonomy level, and none does anything real yet; the lock must cover them when they move.
-   In the shell: `Switch` flips itself before anyone agrees (Me uses its own `AskRow`; `LookSettings` still has it), and
-   the terminal's input clears its text on Enter whether or not the send was taken.
+9. **The gate** (p7's `src/gate.rs`). Done here: `LogBook` and `MeSettings` sit behind wrappers of their own
+   (`log/guarded.rs`, `me/guarded.rs`), each tested with a closed gate and failing on a method nobody decided on; swap
+   them for the shell's shared wrapper when it lands. A refusal keeps what you typed: the ask bar and the memory box clear
+   only when the words have arrived, the sheets stay open, and Me's switches show what the settings say.
+   **Asked of p7:** `Chat::new_chat` is in the "always" column, but it deletes the conversation; the chat asks the gate
+   itself before calling it, the terminal's `/new` relies on `Commands::run`. And the shell's `Switch` flips itself
+   before anyone agrees (`LookSettings`).
 
 ## Not done / Next
 

@@ -90,15 +90,15 @@ export global MeData {
     callback try-key(int);
     callback remove-key(int);
     callback use-shown();
-    callback set-model(string);
+    callback set-model(string) -> bool;
     callback set(string, bool);
     callback pick(string, string);
     callback preview(string);
     callback test-voices();
     callback add-eleven-key(string);
     callback eleven-button();
-    callback set-words(string);
-    callback set-name(string);
+    callback set-words(string) -> bool;
+    callback set-name(string) -> bool;
 }
 
 // A line of small print.
@@ -271,6 +271,10 @@ export component MeScreen inherits Rectangle {
     property <string> typed;
     accessible-role: groupbox;
     accessible-label: "Me";
+    // a sheet dims the whole window (the shell does the sidebar and the title strip)
+    property <bool> asking: sheet != "" || MeData.report != "";
+    changed asking => { Shell.dim = root.asking; }
+    init => { Shell.dim = root.asking; }
 
     Page {
         width: root.width;
@@ -710,8 +714,10 @@ export component MeScreen inherits Rectangle {
         primary: "Save";
         secondary: "Cancel";
         primary-clicked => {
-            root.sheet = "";
-            MeData.set-model(root.typed);
+            // refused: the sheet stays, with what you typed
+            if (MeData.set-model(root.typed)) {
+                root.sheet = "";
+            }
         }
         closed => { root.sheet = ""; }
         Field { text <=> root.typed; }
@@ -724,8 +730,10 @@ export component MeScreen inherits Rectangle {
         primary: "Save";
         secondary: "Cancel";
         primary-clicked => {
-            root.sheet = "";
-            MeData.set-name(root.typed);
+            // refused: the sheet stays, with what you typed
+            if (MeData.set-name(root.typed)) {
+                root.sheet = "";
+            }
         }
         closed => { root.sheet = ""; }
         Field { text <=> root.typed; }

@@ -679,13 +679,7 @@ component BotStrip inherits Rectangle {
 // what was heard so far, Cancel and Done.
 component Listening inherits Rectangle {
     in property <string> heard;
-    Rectangle {
-        x: -232px;
-        y: -36px;
-        width: root.width + 232px;
-        height: root.height + 36px;
-        background: #03030CB8;
-    }
+    background: #03030C8C;
     accessible-role: groupbox;
     accessible-label: "Listening";
     TouchArea { }
@@ -734,6 +728,10 @@ export component ChatScreen inherits Rectangle {
     property <bool> busy: ChatData.busy;
     accessible-role: groupbox;
     accessible-label: "Talk to Atlas";
+    // a sheet or the listening overlay dims the whole window (the shell does the sidebar and the title strip)
+    property <bool> asking: sheet != "" || ChatData.listening;
+    changed asking => { Shell.dim = root.asking; }
+    init => { Shell.dim = root.asking; }
 
     // the column: 780 px at most, centred, 40 px from the edges (.column, #page padding)
     property <length> col-x: max(40px, (root.width - 780px) / 2);

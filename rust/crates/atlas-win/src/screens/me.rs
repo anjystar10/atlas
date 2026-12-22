@@ -11,10 +11,12 @@
 
 #[path = "me/settings.rs"]
 pub mod settings;
+#[path = "me/guarded.rs"]
+pub mod guarded;
 
 use std::process::Child;
 use std::rc::Rc;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -26,12 +28,15 @@ use crate::{AppWindow, MeChip, MeData, MeKey, MeVoice, Shell};
 /// The Me screen, for the shell to attach.
 #[must_use]
 pub fn screen() -> Box<dyn Screen> {
-    Box::new(MeScreen { settings: Rc::new(StandIn::default()), opened: Rc::default() })
+    Box::new(MeScreen { settings: Rc::new(StandIn::default()), opened: Rc::default(), words_shown: Cell::default() })
 }
 
 struct MeScreen {
+    /// Unguarded; `attach` puts it behind the gate for everything you can press.
     settings: Rc<dyn MeSettings>,
     opened: Rc<RefCell<Vec<Child>>>,
+    /// The words Atlas should know are in their box: from then on the box is yours, and only you change it.
+    words_shown: Cell<bool>,
 }
 
 fn chips(v: &[settings::Service]) -> ModelRc<MeChip> {
@@ -95,7 +100,6 @@ fn fill(ui: &AppWindow, s: &Snapshot) {
     d.set_language(s.language.as_str().into());
     d.set_patient(s.patient);
     d.set_patient_note(s.patient_note.as_str().into());
-    d.set_words(s.words.as_str().into());
     d.set_eleven_note(s.eleven_note.as_str().into());
     d.set_eleven_keys(s.eleven_keys);
     d.set_on_screen(s.on_screen);
@@ -105,6 +109,10 @@ fn fill(ui: &AppWindow, s: &Snapshot) {
 }
 
 fn toast(ui: &AppWindow, text: &str) {
+    // an empty message is the gate's refusal: it has told you itself
+    if text.is_empty() {
+        return;
+    }
     ui.global::<Shell>().invoke_toast(text.into());
 }
 
@@ -113,17 +121,20 @@ impl Screen for MeScreen {
         "me"
     }
 
-    fn attach(&self, ui: &AppWindow, _ctx: &Ctx) {
+    fn attach(&self, ui: &AppWindow, ctx: &Ctx) {
         let d = ui.global::<MeData>();
+        let gate = ctx.gate.clone();
+        let settings: Rc<dyn MeSettings> =
+            Rc::new(guarded::Guarded::new(self.settings.clone(), Rc::new(move || gate.open())));
         // every change: tell the settings, then show what they now say
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_show_service(move |id| {
             s.show(&id);
             if let Some(ui) = weak.upgrade() {
                 fill(&ui, &s.snapshot());
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_add_key(move |key| {
             let Some(ui) = weak.upgrade() else { return };
             match s.add_key(&key) {
@@ -137,20 +148,20 @@ impl Screen for MeScreen {
             }
             fill(&ui, &s.snapshot());
         });
-        let (s, opened) = (self.settings.clone(), self.opened.clone());
+        let (s, opened) = (settings.clone(), self.opened.clone());
         d.on_get_key(move || {
             if let Some(url) = s.key_url() {
                 super::chat::open_web_link(&mut opened.borrow_mut(), &url);
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_try_key(move |i| {
             let Some(ui) = weak.upgrade() else { return };
             let said = s.try_key(usize::try_from(i).unwrap_or(0));
             toast(&ui, &said);
             fill(&ui, &s.snapshot());
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_remove_key(move |i| {
             if let Ok(i) = usize::try_from(i) {
                 s.remove_key(i);
@@ -159,48 +170,56 @@ impl Screen for MeScreen {
                 fill(&ui, &s.snapshot());
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_use_shown(move || {
             s.use_shown();
             if let Some(ui) = weak.upgrade() {
                 fill(&ui, &s.snapshot());
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
-        d.on_set_model(move |m| {
-            s.set_model(&m);
-            if let Some(ui) = weak.upgrade() {
-                fill(&ui, &s.snapshot());
+        let (s, weak) = (settings.clone(), ui.as_weak());
+        d.on_set_model(move |text| {
+            let Some(ui) = weak.upgrade() else { return false };
+            match s.set_model(&text) {
+                Ok(()) => {
+                    fill(&ui, &s.snapshot());
+                    true
+                }
+                // not taken: what you typed stays where it is
+                Err(why) => {
+                    toast(&ui, &why);
+                    false
+                }
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_set(move |what, on| {
             s.set(&what, on);
             if let Some(ui) = weak.upgrade() {
                 fill(&ui, &s.snapshot());
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_pick(move |what, id| {
             s.pick(&what, &id);
             if let Some(ui) = weak.upgrade() {
                 fill(&ui, &s.snapshot());
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_preview(move |id| {
             s.preview(&id);
             if let Some(ui) = weak.upgrade() {
                 fill(&ui, &s.snapshot());
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_test_voices(move || {
             let Some(ui) = weak.upgrade() else { return };
             let report = s.test_voices();
             ui.global::<MeData>().set_report(report.into());
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
+        let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_add_eleven_key(move |key| {
             let Some(ui) = weak.upgrade() else { return };
             match s.add_eleven_key(&key) {
@@ -212,7 +231,7 @@ impl Screen for MeScreen {
             }
             fill(&ui, &s.snapshot());
         });
-        let (s, weak, opened) = (self.settings.clone(), ui.as_weak(), self.opened.clone());
+        let (s, weak, opened) = (settings.clone(), ui.as_weak(), self.opened.clone());
         d.on_eleven_button(move || {
             let Some(ui) = weak.upgrade() else { return };
             if s.snapshot().eleven_keys {
@@ -222,26 +241,46 @@ impl Screen for MeScreen {
                 super::chat::open_web_link(&mut opened.borrow_mut(), "https://elevenlabs.io/app/settings/api-keys");
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
-        d.on_set_words(move |w| {
-            s.set_words(&w);
-            if let Some(ui) = weak.upgrade() {
-                toast(&ui, "Saved");
-                fill(&ui, &s.snapshot());
+        let (s, weak) = (settings.clone(), ui.as_weak());
+        d.on_set_words(move |text| {
+            let Some(ui) = weak.upgrade() else { return false };
+            match s.set_words(&text) {
+                Ok(()) => {
+                    toast(&ui, "Saved");
+                    fill(&ui, &s.snapshot());
+                    true
+                }
+                // not taken: what you typed stays where it is
+                Err(why) => {
+                    toast(&ui, &why);
+                    false
+                }
             }
         });
-        let (s, weak) = (self.settings.clone(), ui.as_weak());
-        d.on_set_name(move |n| {
-            s.set_name(&n);
-            if let Some(ui) = weak.upgrade() {
-                fill(&ui, &s.snapshot());
+        let (s, weak) = (settings.clone(), ui.as_weak());
+        d.on_set_name(move |text| {
+            let Some(ui) = weak.upgrade() else { return false };
+            match s.set_name(&text) {
+                Ok(()) => {
+                    fill(&ui, &s.snapshot());
+                    true
+                }
+                // not taken: what you typed stays where it is
+                Err(why) => {
+                    toast(&ui, &why);
+                    false
+                }
             }
         });
     }
 
     fn refresh(&self, ui: &AppWindow, _ctx: &Ctx, event: &Event) {
         if matches!(event, Event::All) {
-            fill(ui, &self.settings.snapshot());
+            let s = self.settings.snapshot();
+            fill(ui, &s);
+            if !self.words_shown.replace(true) {
+                ui.global::<MeData>().set_words(s.words.as_str().into());
+            }
         }
     }
 }
