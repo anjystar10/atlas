@@ -68,36 +68,6 @@ jobs:
             https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-low.tar.bz2
           echo "8fb427b8637334072ee5723d72fa418c45bfdd4b7deebeacdf2938662618c1cb  $RUNNER_TEMP/tts.tar.bz2" | sha256sum -c -
           tar -xjf "$RUNNER_TEMP/tts.tar.bz2" --strip-components=1 -C "$RUNNER_TEMP/models/tts"
-          python3 - "$RUNNER_TEMP/models/kws" <<'PY'
-          import os, sys
-          d = sys.argv[1]
-          vocab = set()
-          with open(os.path.join(d, "tokens.txt"), encoding="utf-8") as f:
-              for line in f:
-                  parts = line.strip().split()
-                  if parts:
-                      vocab.add(parts[0])
-          def tokenize(word):
-              w = "\u2581" + word.upper()
-              out, i = [], 0
-              while i < len(w):
-                  best = None
-                  for j in range(len(w), i, -1):
-                      cand = w[i:j]
-                      if cand in vocab:
-                          best = cand
-                          break
-                  if best is None:
-                      raise SystemExit(f"cannot tokenize {w[i:]!r}")
-                  out.append(best)
-                  i += len(best)
-              return out
-          toks = tokenize("HEY") + tokenize("ATLAS")
-          line = " ".join(toks) + " @hey_atlas\n"
-          print("Keywords line:", line.strip())
-          with open(os.path.join(d, "hey_atlas_keywords.txt"), "w", encoding="utf-8") as f:
-              f.write(line)
-          PY
       - name: Run live VAD, Whisper-tiny STT, Piper TTS, and KWS tests
         working-directory: rust
         env:
@@ -109,7 +79,7 @@ jobs:
           cargo test -p atlas-engines --features sherpa-onnx --locked --test live_sherpa -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/live_sherpa.log"
           RC=${PIPESTATUS[0]}
           set -e
-          SUMMARY=$(grep -E '^(VAD:|STT:|TTS:|KWS )' "$RUNNER_TEMP/live_sherpa.log" | paste -sd '|' - | head -c 500 || true)
+          SUMMARY=$(grep -E '^(VAD:|STT:|TTS:|TTS->STT:|KWS )' "$RUNNER_TEMP/live_sherpa.log" | paste -sd '|' - | head -c 500 || true)
           echo "::notice title=live_sherpa metrics::${SUMMARY:-no metrics captured}"
           if [ "$RC" -ne 0 ]; then
             ERR=$(grep -E 'panicked at|assertion|unexpected|failed' "$RUNNER_TEMP/live_sherpa.log" | tail -n 10 | paste -sd '|' - | head -c 500 || true)

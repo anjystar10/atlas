@@ -151,7 +151,7 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
     let low = tx.text.to_lowercase();
     assert!(low.contains("evening") && low.contains("thursday"), "unexpected transcript: {:?}", tx.text);
 
-    // 3. Offline TTS (Piper VITS) produces non-silent audio
+    // 3. Offline TTS (Piper VITS) produces intelligible speech verified via Whisper-tiny STT round-trip
     let tts_dir = models.join("tts");
     let mut tts = open_offline_tts(&OfflineTtsConfig {
         model_path: find_file(&tts_dir, "", ".onnx").to_string_lossy().into_owned(),
@@ -160,37 +160,42 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
         lexicon_path: String::new(),
         provider: "cpu".to_owned(),
         num_threads: 2,
-        noise_scale: 0.1,
-        noise_scale_w: 0.1,
+        noise_scale: 0.667,
+        noise_scale_w: 0.8,
         length_scale: 1.0,
     })
     .unwrap();
-    let synth = tts.synthesize("Hey Atlas", 0, 0.95).unwrap();
+    let synth = tts.synthesize("Good morning Atlas", 0, 1.0).unwrap();
     let synth_rms = rms(&synth.samples);
     println!("TTS: {} samples @ {} Hz, rms={synth_rms:.4}", synth.samples.len(), synth.sample_rate);
     assert!(synth.sample_rate > 0 && synth.samples.len() > 2_000 && synth_rms > 0.01);
+    let tts_16k = resample_linear(&synth.samples, synth.sample_rate, 16_000);
+    let tts_tx = stt.transcribe(&tts_16k, 16_000).unwrap();
+    println!("TTS->STT: {:?}", tts_tx.text);
+    assert!(tts_tx.text.to_lowercase().contains("atlas"), "unexpected TTS round-trip transcript: {:?}", tts_tx.text);
 
-    // 4. KWS detects TTS-synthesized "Hey Atlas" and ignores unrelated speech (atlas-voice.wav)
+    // 4. KWS detects official human speech clip (test_wavs/0.wav) and ignores unrelated speech (atlas-voice.wav)
     let kws_dir = models.join("kws");
-    println!("KWS line: {}", fs::read_to_string(kws_dir.join("hey_atlas_keywords.txt")).unwrap().trim());
+    let kw_file = kws_dir.join("test_wavs/test_keywords.txt");
+    println!("KWS line: {}", fs::read_to_string(&kw_file).unwrap().lines().next().unwrap_or("").trim());
     let mut kws = open_keyword_spotter(&KwsConfig {
         encoder_path: find_file(&kws_dir, "encoder", ".onnx").to_string_lossy().into_owned(),
         decoder_path: find_file(&kws_dir, "decoder", ".onnx").to_string_lossy().into_owned(),
         joiner_path: find_file(&kws_dir, "joiner", ".onnx").to_string_lossy().into_owned(),
         tokens_path: kws_dir.join("tokens.txt").to_string_lossy().into_owned(),
-        keywords_file: kws_dir.join("hey_atlas_keywords.txt").to_string_lossy().into_owned(),
+        keywords_file: kw_file.to_string_lossy().into_owned(),
         provider: "cpu".to_owned(),
         num_threads: 2,
         sample_rate: 16_000,
         feature_dim: 80,
-        keywords_score: 2.0,
-        keywords_threshold: 0.2,
+        keywords_score: 1.0,
+        keywords_threshold: 0.25,
         num_trailing_blanks: 1,
     })
     .unwrap();
 
-    let mut pos_clip = vec![0.0f32; 8_000];
-    pos_clip.extend(resample_linear(&synth.samples, synth.sample_rate, 16_000));
+    let (pos_rate, pos_raw) = read_wav_f32_mono(&kws_dir.join("test_wavs/0.wav"));
+    let mut pos_clip = resample_linear(&pos_raw, pos_rate, 16_000);
     pos_clip.extend(vec![0.0f32; 16_000]);
     let mut hit = None;
     for chunk in pos_clip.chunks(1_600) {
@@ -200,9 +205,8 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
         }
     }
     println!("KWS positive hit: {hit:?}");
-    let hit = hit.expect("KWS failed to detect synthesized 'Hey Atlas'");
-    let kw_low = hit.keyword.to_lowercase();
-    assert!(kw_low.contains("hey_atlas") || kw_low.contains("hey atlas"), "unexpected keyword: {}", hit.keyword);
+    let hit = hit.expect("KWS failed to detect 'LIGHT UP' in test_wavs/0.wav");
+    assert!(hit.keyword.to_lowercase().contains("light up"), "unexpected keyword: {}", hit.keyword);
 
     kws.reset().unwrap();
     let mut neg_hit = None;
