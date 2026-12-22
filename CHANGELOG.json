@@ -2,6 +2,23 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+   "version": "0.12.3",
+   "versionCode": 32,
+   "date": "2026-12-22",
+   "released": true,
+   "notes": [
+    "Atlas can't press its own approvals: its AI can no longer click, type or scroll in Atlas's windows on your PC, or touch its screens, floating orb or notification buttons on your phone. Before, a web page or email that tricked a bot could have used that to approve something for you.",
+    "Atlas can't press its own Ctrl+Shift+Space shortcut. You still can.",
+    "Press Stop and Atlas stops typing on your PC within about a second.",
+    "If Atlas can't tell whose window it's about to click or type in, it stops and says so.",
+    "Atlas now tells its AI the truth when a click or some typing on the PC didn't go through.",
+    "Controlling one device from the other works as before."
+   ],
+   "abilities": [
+    "I can click, type and scroll in your apps, but never in my own windows: only you answer my questions."
+   ]
+  },
+  {
    "version": "0.12.2",
    "versionCode": 31,
    "date": "2026-12-22",
