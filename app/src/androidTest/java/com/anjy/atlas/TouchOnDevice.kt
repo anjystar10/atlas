@@ -9,25 +9,25 @@ import android.view.View
 /**
  * Touches a real [SwipeScrollView] with two fingers, on Android itself (the crash is inside Android's ScrollView, so a
  * JVM test can't show it). The random-touch rig found it: both fingers down, a sideways swipe, then the second finger
- * lifts: "invalid pointerIndex -1". Run by tools/https_on_device.sh.
+ * lifts: "invalid pointerIndex -1". Run by tools/https_on_device.sh through
+ * [HttpsOnDevice] (the Android build keeps only one runner per test APK).
  */
-class TouchOnDevice : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); start() }
+object TouchOnDevice {
 
     private fun event(action: Int, vararg fingers: Triple<Int, Float, Float>): MotionEvent = MotionEvent.obtain(1000, 1000, action, fingers.size,
         Array(fingers.size) { i -> MotionEvent.PointerProperties().apply { id = fingers[i].first; toolType = MotionEvent.TOOL_TYPE_FINGER } },
         Array(fingers.size) { i -> MotionEvent.PointerCoords().apply { x = fingers[i].second; y = fingers[i].third; pressure = 1f; size = 1f } },
         0, 0, 1f, 1f, 0, 0, 0x1002, 0)
 
-    override fun onStart() {
+    fun run(on: Instrumentation) {
         var drags = 0; var releases = 0; var failed: Throwable? = null
-        runOnMainSync {
+        on.runOnMainSync {
             try {
-                val page = SwipeScrollView(targetContext, object : SwipeScrollView.Listener {
+                val page = SwipeScrollView(on.targetContext, object : SwipeScrollView.Listener {
                     override fun onDrag(dx: Float, y: Float) { drags++ }
                     override fun onRelease(dx: Float, velocityX: Float, x: Float, y: Float) { releases++ }
                 })
-                page.addView(View(targetContext).apply { minimumHeight = 5000 })
+                page.addView(View(on.targetContext).apply { minimumHeight = 5000 })
                 page.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.EXACTLY))
                 page.layout(0, 0, 1000, 1500)
                 val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
@@ -40,7 +40,7 @@ class TouchOnDevice : Instrumentation() {
             } catch (t: Throwable) { failed = t }
         }
         val ok = failed == null && drags == 2 && releases == 1
-        finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
+        on.finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
             putString("stream", "\n" + (if (ok) "TOUCH ON DEVICE OK" else "TOUCH ON DEVICE FAILED") + "  (drags $drags, releases $releases, ${failed ?: "no crash"})")
         })
     }

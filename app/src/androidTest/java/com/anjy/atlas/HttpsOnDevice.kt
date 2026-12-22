@@ -42,6 +42,7 @@ class HttpsOnDevice : Instrumentation() {
     }
 
     override fun onStart() {
+        if (args.getString("touch") != null) { TouchOnDevice.run(this); return }
         val out = StringBuilder(); var ok = true
         fun check(what: String, good: Boolean, saw: String) { ok = ok && good; out.append(if (good) "ok   " else "FAIL ").append(what).append("  (").append(saw).append(")\n") }
         try {
