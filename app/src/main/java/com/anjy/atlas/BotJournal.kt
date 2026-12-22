@@ -186,7 +186,7 @@ class Approval(val what: String, val tool: String?, val args: JSONObject?, val e
     /** The autonomy kind (AutonomyRules.KINDS) and when the user was asked (an old ask expires: AutonomyRules.expired). */
     var kind: String? = null, var askedAt: Long = 0,
     /** This request's own number, what the sentence leaves out, and the request the user's yes named (ApprovalId.kt). */
-    var req: String = "", var detail: String = "", var ok: String? = null)
+    var req: String = java.util.UUID.randomUUID().toString(), var detail: String = "", var ok: String? = null)
 
 /**
  * One job. Plain JSON with no secrets (never a key), an id, updated_ms and the device that owns it, so it can later
