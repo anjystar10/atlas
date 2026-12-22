@@ -1,0 +1,4 @@
+# SQLite is compiled in with what Atlas uses (FTS5, JSON); the older full-text engines, R-Tree geometry and the
+# statistics tables that libsqlite3-sys turns on by default would only make the phone's APK bigger.
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_SOUNDEX -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION"
