@@ -60,8 +60,8 @@ function resolve(p) {
 const idOf = (p) => { try { const st = fs.statSync(p, { bigint: true }); return st.ino ? st.dev + ':' + st.ino : null; } catch { return null; } };
 const norm = (p) => { const s = p.replace(/^\\\\\?\\(UNC\\)?/i, (_m, unc) => (unc ? '\\\\' : '')); return anyCase ? s.toLowerCase() : s; };
 const within = (p, dir) => { const a = norm(p), d = norm(dir); return a === d || a.startsWith(d.endsWith(path.sep) ? d : d + path.sep); };
-/** Atlas's folders as they are now: { at, id }. */
-const own = () => ownDirs().map((d) => { let at = path.resolve(d); try { at = finalPath(d); } catch {} return { at, id: idOf(at) }; });
+/** Atlas's folders as they are now: { at, id }. One that isn't there yet (the native app's) is still known by where it would be. */
+const own = () => ownDirs().map((d) => { let at = path.resolve(d); try { const r = resolve(d); at = path.join(r.there, ...r.rest); } catch {} return { at, id: idOf(at) }; });
 
 function isOwn({ there, rest }) {
   const dirs = own(), full = path.join(there, ...rest);
@@ -106,15 +106,19 @@ function write(file, data, { append = false } = {}) {
   const at = place(file);
   let fd, made = false;
   try { fd = fs.openSync(at, 'r+'); } catch (e) { if (!gone(e)) throw e; fd = fs.openSync(at, 'wx+'); made = true; }
-  let old = null, ok = false;
+  let old = null, ok = false, st = null;
   try {
-    const st = fs.fstatSync(fd, { bigint: true });
+    st = fs.fstatSync(fd, { bigint: true });
     const now = place(file);   // where that name leads now that the file is open
     if (!st.isFile() || idOf(now) !== st.dev + ':' + st.ino) throw new Refused(UNSURE);
     if (!made && st.nlink > 1n) old = append ? fs.readFileSync(fd) : Buffer.alloc(0);   // one file under several names
     else { const end = append ? Number(st.size) : 0; if (!append) fs.ftruncateSync(fd, 0); writeAll(fd, buf, end); }
     ok = true;
-  } finally { fs.closeSync(fd); if (made && !ok) { try { fs.rmSync(at, { force: true }); } catch {} } }
+  } finally {
+    fs.closeSync(fd);
+    // the empty file just made goes, but only if that name still leads to it: by now it could lead to one of Atlas's
+    if (made && !ok && st) { try { const f = finalPath(at); if (idOf(f) === st.dev + ':' + st.ino) fs.rmSync(f, { force: true }); } catch {} }
+  }
   // the other name could be one of Atlas's files: this name gets a file of its own, and the other keeps what it had
   if (old) {
     const tmp = `${at}.${process.pid}-${Date.now()}.tmp`, t = fs.openSync(tmp, 'wx');
@@ -124,4 +128,30 @@ function write(file, data, { append = false } = {}) {
   return at;
 }
 
-module.exports = { Refused, refusal, readRefusal, removeRefusal, place, write, ownDirs };
+const HERE = () => new Set(['localhost', '127.0.0.1', '::1', '--1.ipv6-literal.net', '.', '?', os.hostname().toLowerCase()]);
+/**
+ * Why a connection's tool (an MCP server, a program of its own) may not be called with [args]: a path in them leads into
+ * Atlas's folders, or, for a [tool] that by its name moves or deletes, holds them. Only full paths can be judged: what a server makes of a relative one, only it knows.
+ */
+function argsRefusal(args, tool = '') {
+  const seen = new Set(), takesAway = /delete|remove|move|rename|trash|erase|unlink|rmdir|purge|(^|_)(rm|mv)(_|$)/i.test(tool);
+  const look = (v, depth) => {
+    if (typeof v === 'string') {
+      let s = v.trim(); if (s.length < 3 || s.length > 4096 || /[\r\n]/.test(s)) return null;
+      if (/^file:/i.test(s)) { try { s = require('url').fileURLToPath(s); } catch { return null; } }
+      s = s.replace(/%([^%]+)%/g, (m, k) => process.env[k] || m).replace(/^~(?=[\\/]|$)/, () => os.homedir());
+      // another PC's share isn't this folder, and asking for it could hang; this PC under its network name could be
+      const unc = /^[\\/]{2}([^\\/]+)/.exec(s);
+      if (unc ? !HERE().has(unc[1].toLowerCase()) : !(WIN ? /^([a-z]:|[\\/])/i : /^\//).test(s)) return null;
+      const no = refusal(s) || (takesAway ? removeRefusal(s) : null);
+      return no === OWN || (no && WIN && /^([a-z]:|[\\/]{2})/i.test(s)) ? no : null;
+    }
+    if (!v || typeof v !== 'object' || depth > 8 || seen.has(v)) return null;
+    seen.add(v);
+    for (const x of Object.values(v)) { const no = look(x, depth + 1); if (no) return no; }
+    return null;
+  };
+  return look(args, 0);
+}
+
+module.exports = { argsRefusal, Refused, refusal, readRefusal, removeRefusal, place, write, ownDirs };

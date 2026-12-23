@@ -16,6 +16,10 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-r18-'));
 const data = path.join(tmp, 'Atlas Settings Folder'), docs = path.join(tmp, 'Documents'), plain = path.join(tmp, 'elsewhere');
 for (const d of [data, docs, plain]) fs.mkdirSync(d);
+// the usual folders too are stand-ins here: a test never looks at the real Atlas on the PC it runs on
+const roaming = path.join(tmp, 'Roaming'), local = path.join(tmp, 'Local'); for (const d of [roaming, local]) fs.mkdirSync(d);
+Object.assign(process.env, { APPDATA: roaming, LOCALAPPDATA: local, XDG_CONFIG_HOME: roaming });
+process.on('exit', () => { try { process.chdir(os.tmpdir()); fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
 const opened = [];
 const electron = { app: { on() {}, getPath: (n) => (n === 'userData' ? data : n === 'documents' ? docs : path.join(tmp, n)), getVersion: () => '0' }, session: {}, BrowserWindow: class {}, shell: { openPath: async (p) => { opened.push(p); return ''; } } };
 try { require.cache[require.resolve('electron')] = { id: 'electron', filename: 'electron', loaded: true, exports: electron }; }
@@ -116,6 +120,53 @@ test('the place is checked again on the open file, so swapping it in between cha
   fs.openSync = (p, ...r) => { if (!swapped && String(p).endsWith('prefs.json')) { swapped = true; fs.renameSync(d, d + '-was'); link(data, d); } return open(p, ...r); };
   try { assert.throws(() => own.write(f, 'x'), own.Refused); } finally { fs.openSync = open; }
   assert.ok(swapped); untouched('swapped');
+});
+
+test('swapped right after a new file was made: the clean-up deletes nothing of Atlas\'s', () => {
+  reset(); const own = require('../ownfolder.js');
+  const d = fresh(plain); fs.mkdirSync(d); const f = path.join(d, 'prefs.json');
+  const open = fs.openSync; let swapped = false;
+  fs.openSync = (p, how, ...r) => { const fd = open(p, how, ...r); if (!swapped && how === 'wx+') { swapped = true; fs.closeSync(fd); fs.renameSync(d, d + '-was'); link(data, d); return open(path.join(d + '-was', 'prefs.json'), 'r+'); } return fd; };
+  try { assert.throws(() => own.write(f, 'x'), own.Refused); } finally { fs.openSync = open; }
+  assert.ok(swapped); untouched('swapped after making it');
+});
+
+test('the usual folders count as well: the installed app, and the native app before it exists, also through a moved AppData', async () => {
+  reset(); const moved = path.join(tmp, 'Roaming moved'); if (!fs.existsSync(moved)) link(roaming, moved);
+  const was = process.env.APPDATA; const no = async (p) => assert.ok((await pc.run('write_file', { path: p, text: 'x' }, e)).error, p);
+  try {
+    for (const env of [roaming, moved]) {
+      process.env.APPDATA = env; process.env.XDG_CONFIG_HOME = env;
+      for (const at of [roaming, moved]) { await no(path.join(at, 'Atlas', 'prefs.json')); if (WIN) await no(path.join(at, 'ATLAS NATIVE', 'settings.json')); await no(path.join(at, 'atlas-native', 'a')); }
+    }
+    if (WIN) { await no(path.join(local, 'Programs', 'Atlas', 'resources', 'app.asar')); await no(path.join(local, 'AtlasNative', 'atlas.exe')); }
+  } finally { process.env.APPDATA = was; process.env.XDG_CONFIG_HOME = was; }
+  assert.deepEqual(fs.readdirSync(roaming), []); assert.deepEqual(fs.readdirSync(local), []);
+});
+
+test('open_app: a name without a full path never means a file in the folder Atlas runs from', { skip: !WIN && 'needs Windows' }, async () => {
+  reset(); const marker = path.join(plain, 'ran.txt'), was = process.cwd(); fs.writeFileSync(path.join(data, 'r18probe.cmd'), `@echo ran> "${marker}"\r\n@exit\r\n`);
+  process.chdir(data);   // the installed app's shortcut starts it in its program folder, where its uninstaller is
+  try { for (const name of ['.\\r18probe', '.\\r18probe.cmd', 'r18probe.cmd']) assert.ok((await pc.run('open_app', { name }, e)).error, name); await new Promise((r) => setTimeout(r, 1500)); } finally { process.chdir(was); }
+  assert.equal(fs.existsSync(marker), false); assert.ok(pc.ownRefusal('open_app', { name: '"shell:startup"' }));
+});
+
+test('a project\'s zip leaves out a second name for one of Atlas\'s files', async () => {
+  reset(); await projects.run('project_new', { name: 'Zipped' }); const dir = path.join(projects.base(), 'Zipped');
+  fs.linkSync(path.join(data, 'secrets.json'), path.join(dir, 'mine.json')); fs.writeFileSync(path.join(dir, 'a.txt'), 'a'); fs.linkSync(path.join(dir, 'a.txt'), path.join(dir, 'b.txt')); link(data, path.join(dir, 'conf'));
+  let zip = null; const r = await projects.run('project_zip', { project: 'Zipped' }, { library: (name, buf) => { zip = buf.toString('latin1'); return { name: name + '.zip' }; } });
+  assert.match(r.out, /^Zipped 2 files/); assert.ok(zip.includes('Zipped/b.txt')); assert.ok(!zip.includes('mine.json') && !zip.includes('prefs.json')); untouched('zip');
+});
+
+test('a connection\'s tools (a file server the user added) can\'t be pointed at Atlas\'s folders', async () => {
+  reset(); const own = require('../ownfolder.js'), s = spellings(prefs);
+  try {
+    for (const [k, p] of Object.entries(s)) assert.ok(own.argsRefusal({ path: p }), k);
+    assert.ok(own.argsRefusal({ edits: [{ files: ['a', prefs] }] })); assert.ok(own.argsRefusal({ uri: require('node:url').pathToFileURL(prefs).href }));
+    assert.ok(own.argsRefusal({ source: tmp, destination: plain }, 'move_file'), 'the folder Atlas is in'); assert.equal(own.argsRefusal({ path: tmp }, 'list_directory'), null);
+    for (const v of [{ path: path.join(plain, 'a.txt') }, { q: '/search for "x"' }, { url: 'https://example.com/a' }, { text: '// a comment: here' }, { path: '\\\\other-pc\\share\\a.txt' }, { path: 'src/a.js' }, 'x', null, { n: 1 }]) assert.equal(own.argsRefusal(v, 'delete_file'), null, JSON.stringify(v));
+  } finally { unsubst(s); }
+  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8'), at = main.indexOf('argsRefusal(a[2]'); assert.ok(at > 0 && at < main.indexOf('c.call(String(a[0])'));
 });
 
 test('everything else still works: other folders, links to them, new folders, appending, project and bot files', async () => {

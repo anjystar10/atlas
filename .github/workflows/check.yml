@@ -39,7 +39,7 @@ jobs:
   # Atlas's own clicks and typing can't reach Atlas's windows: the PC app's input scripts on a real Windows desktop.
   pc-input:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,6 +47,18 @@ jobs:
           node-version: 22
       - run: node --no-warnings --test --test-reporter=spec test/selfapprove.test.mjs test/selfapprove.win.test.mjs
         working-directory: desktop
+      # the AI's file tools never reach Atlas's own folders: short names, junctions, subst drives, streams (made-up folders)
+      - run: node --no-warnings --test --test-reporter=spec test/ownfolder.test.mjs
+        working-directory: desktop
       # and Atlas's own windows take no input while Atlas is sending some: real Electron, real input, no check in between
       - run: npm ci && npm run test:shield
+        working-directory: desktop
+      # the same file rules on the Node inside Electron, which is what the installed app runs
+      - run: npx electron --no-warnings test/ownfolder.test.mjs
+        working-directory: desktop
+        shell: bash
+        env:
+          ELECTRON_RUN_AS_NODE: 1
+      # and everything else that needs no screen
+      - run: npm test
         working-directory: desktop

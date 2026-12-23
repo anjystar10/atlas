@@ -16,13 +16,13 @@ const OWN = { pid: process.pid, exe: process.execPath };
 let lastShot = null;   // size of the last screenshot, to turn its coordinates into real screen pixels
 
 /** Runs a PowerShell script (passed encoded, so quotes in it can't break anything). */
-function ps(script, timeoutMs = 60000, onLine = null) {
+function ps(script, timeoutMs = 60000, onLine = null, cwd = undefined) {
   return new Promise((resolve) => {
     if (!WIN) return resolve({ code: -1, out: '', err: 'This only works on Windows.' });
     // no progress bars (PowerShell sends them as noise on the error stream when run like this)
     // output as UTF-8 (piped, Windows PowerShell otherwise writes the OEM code page: "Résumé" came back garbled)
     const enc = Buffer.from("$ProgressPreference = 'SilentlyContinue'\ntry { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}\n" + script, 'utf16le').toString('base64');
-    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true });
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, cwd });
     let out = '', err = '', done = false, code = null;
     const finish = (r) => { if (done) return; done = true; clearTimeout(t); clearTimeout(late); resolve(r); };
     // a program the script started (a GUI app, "ping -t", a dev server) keeps the output pipes open after PowerShell
@@ -195,7 +195,7 @@ function ownRefusal(name, a) {
     case 'read_file': return own.readRefusal(expand(a.path));
     case 'open_app': {
       const n = String(a.name || '').trim();
-      if (/^(shell|file):/i.test(n)) return 'That opens a folder or a file, not an app: use open_path with its path.';
+      if (/^["'\s]*(shell|file):/i.test(n)) return 'That opens a folder or a file, not an app: use open_path with its path.';
       // Windows drops dots and spaces at the end of a name when it starts something
       return /[\\/]|^[a-z]:/i.test(n) ? own.refusal(expand(n).split(path.sep).map((s, i) => (i ? s.replace(/[. ]+$/, '') : s)).join(path.sep)) : null;
     }
@@ -211,7 +211,7 @@ async function run(name, a, e) {
       if (!n) return { error: 'Say which app.' };
       const r = await ps(`$a = Get-StartApps | Where-Object { $_.Name -like ${q('*' + n + '*')} } | Sort-Object { $_.Name.Length } | Select-Object -First 1
 if ($a) { Start-Process ("shell:AppsFolder\\" + $a.AppID); "Opened " + $a.Name }
-else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catch { "NOTFOUND" } }`, 20000);
+else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catch { "NOTFOUND" } }`, 20000, null, os.homedir());   // from the user's folder: a bare or relative name never means a file in Atlas's own (its uninstaller), and it's the folder ownRefusal judged
       if (r.code === -1) return { error: r.err };
       if (r.out.includes('NOTFOUND') || !r.out) return { error: `No app called “${n}” was found on this PC.` };
       return { out: r.out, step: r.out };

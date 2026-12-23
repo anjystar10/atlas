@@ -33,9 +33,9 @@ function dirOf(name) {
 }
 function readManifest(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')); } catch { return null; } }
 function writeManifest(dir, m) {
-  const f = path.join(dir, MANIFEST), tmp = f + '.tmp';
+  const tmp = path.join(dir, MANIFEST + '.tmp');
   m.history = (m.history || []).slice(-80);
-  own.write(tmp, JSON.stringify(m, null, 2)); fs.renameSync(tmp, f);
+  const at = own.write(tmp, JSON.stringify(m, null, 2)); fs.renameSync(at, path.join(path.dirname(at), MANIFEST));
 }
 function note(dir, what, extra = {}) {
   const m = readManifest(dir); if (!m) return;
@@ -330,7 +330,8 @@ async function runTool(name, args, { approved = false, library = null }) {
           const r = rel ? rel + '/' + e.name : e.name;
           if (e.isDirectory()) { if (SKIP.has(e.name) && e.name !== 'bin') { skipped++; continue; } walk(path.join(d, e.name), r); continue; }
           if (!e.isFile() || e.name.endsWith('.tmp') || (!rel && e.name === MANIFEST)) continue;
-          const f = path.join(d, e.name), size = fs.statSync(f).size;
+          const f = path.join(d, e.name), st = fs.statSync(f), size = st.size;
+          if (st.nlink > 1 && own.readRefusal(f)) { skipped++; continue; }   // a second name for one of Atlas's own files
           if (total + size > MAX_ZIP) { skipped++; continue; }
           total += size; files.push({ name: path.basename(dir) + '/' + r, data: fs.readFileSync(f) });
         }
@@ -346,8 +347,7 @@ async function runTool(name, args, { approved = false, library = null }) {
       const no = own.removeRefusal(dir); if (no) return { out: 'Error: ' + no };
       if (!approved) return { needs: `Delete the whole project "${pname}" from Documents\\Atlas Projects`, category: 'delete', out: '' };
       const a = apps.get(dir); if (a) { killTree(a.child); apps.delete(dir); }
-      own.place(dir);
-      fs.rmSync(dir, { recursive: true, force: true });   // (links inside are removed, not followed)
+      fs.rmSync(own.place(dir), { recursive: true, force: true });   // the real place, checked just now (links inside are removed, not followed)
       return { out: `Deleted the project ${pname}.`, step: 'Deleted the project ' + pname };
     }
     default: return { out: 'Error: there is no such project tool.' };
