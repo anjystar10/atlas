@@ -234,6 +234,9 @@ milestone sits on the store: memory search, the bots' work logs and the shared f
   R12, shipping as 0.12.2 (report: `docs/process/R12-REPORT.md`).
 - [x] **Only you answer Atlas** (0.12.3, 2026-12-22). Its AI can't click, type or touch in Atlas's own windows, and a yes counts only
   for the exact request you were shown (R16 and R17; reports: `docs/process/R16-REPORT.md`, `docs/process/R17-REPORT.md`).
+- [x] **Atlas's own files are out of its AI's reach** (0.12.4, 2026-12-23). Its file tools can't change, delete or open anything in
+  Atlas's own folders, and on the phone it can't press Uninstall or Clear Data for Atlas (R18; report: `docs/process/R18-REPORT.md`).
+  Commands can still reach those folders: that is the R16-R4 decision. Two low findings, R18-R2 and R18-R3, are for a later version.
 - [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.
