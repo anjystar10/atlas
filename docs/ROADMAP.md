@@ -379,6 +379,15 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - [ ] **Atlas Voice on the laptop without the Python server**: Qwen3-TTS through ONNX Runtime in Rust, if the quality
   holds up in a blind listening test.
 - [ ] **Your final voice pick**: A, B, C or A-Chatterbox.
+- [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices:** a list of free voices to hear, download, choose and
+  delete, with one good calm voice as the default. They run on the device, with no key and no internet once downloaded.
+  - **Engine:** sherpa-onnx, already coming for the wake word. First choice Kokoro (Apache-2.0; about 90 MB in its small form,
+    many voices in one download, four of them British men); then Piper voices (about 60 MB each).
+  - **Atlas's own list, not all of Hugging Face:** each voice's own licence is checked, since it can differ from the collection's
+    (Piper's "alan" isn't licensed for commercial use). Downloads have a fixed address and checksum, and he presses Download.
+  - **No voice made to sound like a real person** (§2), which rules out the "movie-accurate" Jarvis ones: they imitate the film's actor.
+    The Jarvis feel comes from a calm British voice, the pace, the wording and the sound treatment.
+  - **Before building:** measure speed, memory and battery on his phone and laptop, and let him hear samples and pick the default.
 - [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
   recognition takes over when there's no network.
 - [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
