@@ -1960,3 +1960,55 @@ touches in Android's own screens (App Info → Clear Data or Uninstall). `files/
 
 **Proof I'll ask for:** one table-driven test over the real tool functions, not only over the path check; it fails without the fix; real junctions, short names and hard links on Windows in CI; nothing in a test
 touches the real `%APPDATA%\Atlas`. Reading Atlas's own files (saved chats, settings) isn't in the item's text; the report should say what happens there.
+
+### R18 pass at `DONE` (`a8c832a`), 2026-12-23
+
+Base 0.12.3. **All changed code, tests and the report read in full**, on both devices; also the unchanged tools around it (`expand`, `runsSomething`, the rest of `projects.js`, the phone's tap and gesture code).
+CI on `a8c832a` (run 51403105395) is green: phone tests, real Windows input, the 13 file-rule tests on Node and on Electron's Node, real shortcuts, the whole `npm test`. The red branch (run 51401704137) fails 9 of 13 PC tests and 4 phone
+tests, as the report says. The three it can't show red (the two swaps, connections) are named there.
+
+My own tests ran the real modules on this PC, on Node 26, in made-up folders. About 14 further spellings for `write_file` (an NT path, `\\?\GLOBALROOT`, drive-relative, `~`, quotes, doubled slashes, `%appdata%`) wrote nothing into the stand-in Atlas
+folders. Ordinary work still works: Desktop, hidden files, long paths, new folders, projects, bots' folders, and opening apps by name.
+
+### R18-R1 (medium): a web shortcut (`.url`) can still start something in Atlas's folder
+
+- `desktop/ownfolder.js`, `openRefusal`: it looks for the first line `URL=file:…` anywhere in the file, and allows the file when there is none. Windows reads it differently. All three of these are **allowed**, and Windows
+  itself (asked for the shortcut's target, nothing was opened) reads each as `file:///…/Uninstall Atlas.exe`:
+  1. `URL=C:\…\Uninstall Atlas.exe`, a plain path without `file:`;
+  2. a harmless `URL=file:///C:/Windows/notepad.exe` under another heading, before the real `[InternetShortcut]`;
+  3. the same file saved as UTF-16.
+- The first two are plain text, so `write_file` can make them, or a site can offer one as a download. `.website`, `.pif` and `.scf` files aren't looked into at all, and `.website` isn't in the list that asks first.
+- What limits it: opening a `.url` still asks "Open this program?", showing the shortcut's name and not what it starts, and Atlas's uninstaller is a wizard with its own questions. So it needs his yes, and it isn't worse than 0.12.3. But the report says
+  "Refused", and the changelog note says a downloaded shortcut "can't start Atlas's uninstaller".
+- Fix: allow a `.url` only when it can be read for certain: no zero bytes or UTF-16 mark, exactly one `URL=` line, and an address that is neither a path nor `file:`; refuse everything else, and treat the other three kinds the same way or refuse them. Tests: the cases above.
+- Status: open.
+
+### R18-R2 (low): on the phone, "which app is this for?" is satisfied by words like Phone or Camera
+
+- `OwnScreen.kt`, `removalRefusal`: when Atlas's name isn't on the screen, Uninstall, Clear Data and Force Stop are refused unless another app's name shows. Names such as Phone, Contacts, Camera and Settings are apps too, and an app's own page lists them as
+  permissions ("Camera, Contacts, Microphone, Phone"). So on Atlas's page, scrolled until its name is gone, the button is allowed. Checked by running the same matching on a made-up page.
+- Low: Android's uninstall box names the app, and there the rule refuses. Force Stop has no such second stop; whether Clear Data does depends on the phone's screens, which nobody has seen.
+- Fix: count another app's name only when it is a whole line by itself, and never one of Android's own apps.
+- Status: open.
+
+### R18-R3 (low): gaps in what is read out of a shortcut's or a connection's arguments
+
+- Shortcut to a command: the folder it works in isn't checked (`cmd /c del prefs.json`, started in Atlas's folder), nor a path inside a quoted command or after `--file=`. It asks first, and it is a command, so this belongs with R16-R4; but the report says "paths in what they pass along are checked".
+- Connections: a path used as a key (`{files: {"C:\…": "text"}}`), several paths on separate lines, and this PC's share through `127.0.0.2` aren't seen. They matter only with a file server he added that can reach that folder.
+- Fix: check the shortcut's working folder; look at keys and at each line; treat all of `127.*` and this PC's own addresses as here. Or say so in §4.
+- Status: open.
+
+### R18-R4 (low, process): the phone's new file writer has never run on Android
+
+- Every file a bot, a site or an email makes on the phone now goes through `OwnFiles.write` (`FileChannel.open` with `NOFOLLOW_LINKS`, real paths under `/data/user/0`). Its tests run on a PC's Java. By reading, Android supports all of it, but if
+  one part behaves differently, bots can't save anything on the phone.
+- Fix: before release, one emulator run in which a bot writes a file and a spreadsheet, or his own check of the same (report §5), before relying on it.
+- Status: open.
+
+**Holds:** writes check the file that was really opened, before changing it; the refusal sits in the tools themselves and covers jobs from the phone; deleting a project can't take Atlas with it; nothing of 0.12.3's gate, approvals or key stores was changed or weakened.
+**Commands (R16-R4)** are said plainly to be still open, in the report's first lines and §4, and in the changelog note. So are Startup-folder writes, scripts and clicking in other programs.
+
+**Not tested by anyone:** the installed app on his PC, any real phone or its ColorOS screens, a phone in another language, a real network drive or OneDrive folder, and a real file-server connection end to end.
+
+REVIEWED fix-own-folder a8c832a: 4 open (R18-R1 medium; R18-R2, R3, R4 low)
+Verdict: ship after R18-R1.
