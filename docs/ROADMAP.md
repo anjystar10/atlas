@@ -500,8 +500,9 @@ built.
 
 **Ideas from 2026-12-23, so none is forgotten:**
 
-- [ ] **The Atlas Mind** replaces the orb everywhere: a star of light with clusters made from what is really in Atlas. You like the
-  direction and want it worked on more. Started on branch `ui-mind` (paused until you have picked a look).
+- [ ] **No orb at all, anywhere** (your decision): no blob, ball, sphere or star in the middle. The first Atlas Mind on branch `ui-mind`
+  still had one, so its look is dropped. Proposed instead: **the living map**, a night landscape where each mountain is a part of
+  Atlas and light runs to the answer (`docs/design/living-map.html` on `ui-mind`). Not built until you choose it.
 - [ ] **A HUD button** instead of a setting. On `ui-mind`.
 - [ ] **New fonts.** You no longer like Newsreader and Geist.
 - [ ] **A video** of the HUD being used, sent to you once the Mind is right.
