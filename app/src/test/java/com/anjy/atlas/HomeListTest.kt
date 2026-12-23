@@ -2,6 +2,7 @@ package com.anjy.atlas
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,6 +57,12 @@ class HomeListTest {
     @Test fun theCountInWordsAndTheGreeting() {
         assertEquals("Nothing needs you.", HomeList.countLine(0)); assertEquals("Three things.", HomeList.countLine(3)); assertEquals("12 things.", HomeList.countLine(12))
         assertEquals(listOf("Still up", "Good morning", "Good afternoon", "Good evening"), listOf(4, 5, 12, 18).map { HomeList.greeting(it) })
+    }
+
+    @Test fun theListIsDrawnAgainOnlyWhenItSaysSomethingElse() {
+        val j = ask("a", "Send it"); val work = BotJob("w", "Compare", "", now).apply { state = BotRules.RUNNING }; val d = HomeList.Drawn(); fun rows() = home(listOf(j, work))
+        assertTrue(d.isNew(rows())); work.current = "Reading a page"; j.steps.add("x"); assertFalse("a tap on Allow would be lost", d.isNew(rows()))
+        j.approval = ask("a", "Send it").approval!!.also { it.args!!.put("to", "someone else") }; assertTrue("the same words, but another request", d.isNew(rows()))
     }
 
     @Test fun aBotsRowSaysWhatItIsDoing() {

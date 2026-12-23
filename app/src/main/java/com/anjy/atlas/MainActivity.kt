@@ -973,6 +973,7 @@ class MainActivity : Activity() {
         if (tab == 0 && Conversation.messages.isNotEmpty() && (pausedAt == 0L || System.currentTimeMillis() - pausedAt > 20_000)) toLatest()
         Connections.asker = connectionsAsker(); refreshConnections()   // >>> connections: chat asks here; tools checked again
         Trading.asker = tradingAsker()   // >>> trading: a LIVE order from chat waits for a tap here
+        talkScreen?.watch(true)
         if (!Prefs.reduceMotion(this)) Tilt.start(this)
         if (::aurora.isInitialized) aurora.resume()
         if (returnedFromSystem && tab != 0) render(keepScroll = true)
@@ -988,6 +989,7 @@ class MainActivity : Activity() {
         PermissionCenter.atlasInFront = false   // >>> background first
         Connections.asker = null   // >>> connections: nothing on screen to ask with
         Trading.asker = null   // >>> trading
+        talkScreen?.watch(false)
         Conversation.unlisten(onChat); Bots.unlisten(onBots); Threads.unlisten(onBots); BotExtras.unlisten(onBots); Sync.unlisten(onSync); Sync.setForeground(this, false)
         Link.unlisten(onLink); Link.setForeground(this, false)   // >>> device link
         stopVoice()
@@ -2334,6 +2336,9 @@ class MainActivity : Activity() {
      * Under the team on the Bots page: a new bot, group chats, the Library, and the older routines and skills. The team
      * itself is a list of conversations like Grok Bot's (HomeUi.kt): a row opens that bot's own (CrewActivity).
      */
+    /** Everything [fillMoreBots] is drawn from. */
+    internal fun moreBotsSay(): Any = listOf(BotExtras.specialists.size, try { BotMirror.others(this).joinToString { it.toString() } } catch (_: Exception) { "" },
+        Threads.groups().map { t -> listOf(t.id, t.title, t.participants, ThreadRules.preview(t)?.text, t.updatedAt / 60_000, Threads.unread(t.id), Threads.approvalsWaiting(t.id), t.participants.any { CrewActivity.statusOf(it).second == "live" }) })
     internal fun fillMoreBots(body: LinearLayout) {
         val newKeys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         newKeys.addView(pill("New bot") { startActivity(CrewActivity.newBot(this)) })

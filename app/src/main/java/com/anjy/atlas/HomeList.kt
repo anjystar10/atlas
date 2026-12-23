@@ -11,7 +11,7 @@ object HomeList {
 
     enum class Kind { APPROVAL, QUESTION, CHECK, LATE, DUE, DONE }
     /** One row. [token]: for an approval, the request exactly as this row shows it (ApprovalId.token). */
-    class Item(val kind: Kind, val id: String, val title: String, val note: String, val token: String? = null)
+    data class Item(val kind: Kind, val id: String, val title: String, val note: String, val token: String? = null)
     class Due(val id: String, val title: String, val at: Long?, val status: String)
 
     private fun clip(s: String?): String { val t = (s ?: "").replace(Regex("\\s+"), " ").trim(); return if (t.length > SHOWN) t.take(SHOWN - 1).trimEnd() + "…" else t }
@@ -37,6 +37,12 @@ object HomeList {
     /** The line under the greeting: how many there are, in words. */
     fun countLine(n: Int) = if (n == 0) "Nothing needs you." else WORDS.getOrNull(n) ?: "$n things."
     fun greeting(hour: Int) = when { hour < 5 -> "Still up"; hour < 12 -> "Good morning"; hour < 18 -> "Good afternoon"; else -> "Good evening" }
+
+    /**
+     * What a list on screen was last drawn from. A working bot says something several times a minute, and a list drawn
+     * again under a finger loses the tap: the same words are left as they are.
+     */
+    class Drawn { private var says: Any? = null; fun isNew(now: Any): Boolean { if (now == says) return false; says = now; return true } }
 
     /** What a tap on Allow does with the request [a] waiting now, when the row showed [token]. */
     enum class Yes { CHANGED, SHOW_WHOLE, ALLOW }

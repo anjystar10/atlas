@@ -57,8 +57,10 @@ internal class TalkScreen(private val a: MainActivity, /** The round key: done t
     }
 
     private val back: () -> Unit = { close() }
-    /** Atlas's voice starts and stops without telling anyone: looked at a few times a second, only while this is open. */
+    /** Atlas's voice starts and stops without telling anyone: looked at a few times a second, only while this is open and Atlas is in front. */
     private val look = object : Runnable { override fun run() { if (open) { a.talkMoved(); page.postDelayed(this, 150) } } }
+
+    fun watch(on: Boolean) { page.removeCallbacks(look); if (on && open) page.post(look) }
 
     fun show() {
         if (open) return
@@ -67,14 +69,14 @@ internal class TalkScreen(private val a: MainActivity, /** The round key: done t
         root.addView(page, root.indexOfChild(a.confetti), FrameLayout.LayoutParams(a.MATCH, a.MATCH))
         a.backStack.add(back)
         page.alpha = 0f; page.animate().alpha(1f).setDuration(if (Prefs.reduceMotion(a)) 0 else 220).withEndAction { if (open) under(false) }.start()
-        mind.name(7000); page.post(look)
+        mind.name(7000); watch(true)
     }
     /** What is behind it isn't seen, so it isn't drawn either (Home's own Mind stops). */
     private fun under(on: Boolean) { (a.pageHost.parent as View).visibility = if (on) View.VISIBLE else View.INVISIBLE }
 
     fun close() {
         if (!open) return
-        open = false; a.backStack.remove(back); page.removeCallbacks(look); under(true); onClosed()
+        open = false; a.backStack.remove(back); watch(false); under(true); onClosed()
         page.animate().alpha(0f).setDuration(160).withEndAction { (page.parent as? ViewGroup)?.removeView(page) }.start()
     }
 

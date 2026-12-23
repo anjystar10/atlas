@@ -42,7 +42,7 @@ def task(title, at, n, status="planned", **k):
                 updatedAt=n - 60 * M, version=2, deviceId="seed", completedAt=None, blockedReason="", skipReason="", seriesId=None, remindedAt=None, nextCheckAt=None, promptedAt=None, followUpsSent=0)
 
 
-def seed(theme="dark", soft=True, alarm=False, needs=True, still=False, chat=True, key_on=True):
+def seed(theme="dark", theme_id="", soft=True, alarm=False, needs=True, still=False, chat=True, key_on=True):
     """A believable Atlas: a name, reminders, memories, three bots at work, one of them waiting for an OK, a chat."""
     sh(f"am force-stop {PKG}"); n = now_ms()
     tasks = [task("Electricity bill", n + 20 * 60 * M, n), task("Call the dentist", n + 30 * 60 * M, n), task("Gym", n + 50 * 60 * M, n), task("Renew the domain", n + 90 * 60 * M, n)]
@@ -67,7 +67,7 @@ def seed(theme="dark", soft=True, alarm=False, needs=True, still=False, chat=Tru
         say(True, "How long does the battery last?", n - 7 * M), say(False, "About 18 hours in the reviews I read:\n\n- 17 hours of video\n- 19 hours of writing\n\nDo you want me to watch its price?", n - 6 * M)] if chat else []), "files/chat.json")
     for f in ("threads.json",): sh(f"rm -f /data/data/{PKG}/files/{f}")
     b = lambda k, v: f'    <boolean name="{k}" value="{str(v).lower()}" />\n'
-    put('<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n' + b("reduceMotion", still) + b("soft_gpu_ok", soft) + f'    <string name="theme2">{theme}</string>\n' +
+    put('<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n' + b("reduceMotion", still) + b("soft_gpu_ok", soft) + f'    <string name="theme2">{theme}</string>\n' + (f'    <string name="look_theme">{theme_id}</string>\n' if theme_id else "") +
         ('    <string name="gemini_key">AIzaDeepTestKey-not-real-0000000000000</string>\n    <string name="gemini_endpoint">http://127.0.0.1:8765/v1beta/models/</string>\n' if key_on else "") + "</map>\n", "shared_prefs/atlas_ui.xml")
     sh(f"rm -f /data/data/{PKG}/shared_prefs/atlas_secrets.xml")
 
@@ -112,6 +112,16 @@ def pictures():
         if tap("Talk to Atlas"):
             for i in range(3): time.sleep(0.6); shot(f"{theme}-listening-{i + 1}")
             time.sleep(6); shot(f"{theme}-after-listening"); key(4); time.sleep(1)
+        # a bot's own page, the job behind "See it all", and what is in a cluster of the Mind
+        sh(f"am force-stop {PKG}"); start("home", 5)
+        if tap("See it all"): time.sleep(2.5); shot(f"{theme}-job"); key(4); time.sleep(1)
+        start("bots", 4)
+        if tap("Inbox bot"): time.sleep(2.5); shot(f"{theme}-bot-chat"); key(4); time.sleep(1)
+        start("home", 4)
+        if tap("Talk to Atlas"):
+            time.sleep(1.5)
+            if tap("Memories"): time.sleep(1.5); shot(f"{theme}-cluster"); key(4); time.sleep(0.5)
+            key(4); time.sleep(1)
         # thinking, in the chat
         start("chat", 3)
         if tap("Ask Atlas", "Ask Atlas anything", "Message"):
@@ -125,6 +135,8 @@ def pictures():
         seed(theme, alarm=True); sh(f"am broadcast -n {PKG}/.AlarmReceiver -a com.anjy.atlas.TICK"); time.sleep(6); shot(f"{theme}-alarm")
         if tap("Doing It Now"): time.sleep(3); shot(f"{theme}-focus"); tap("End", "End the session"); time.sleep(1)
         sh(f"am start -n {PKG}/.AssistActivity"); time.sleep(3); shot(f"{theme}-assist"); key(4)
+    # another colour theme keeps its colours, and gold still means only one thing
+    seed("dark", theme_id="graphite"); start("home", 6); shot("graphite-home"); start("bots", 4); shot("graphite-bots")
     # the still picture a phone without a usable graphics chip gets, large text, and a small screen
     seed("dark", soft=False); start("home", 7); shot("still-home"); key(3); time.sleep(4); shot("still-floating")
     seed("light", soft=False); start("home", 7); shot("still-home-light")

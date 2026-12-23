@@ -21,6 +21,7 @@ import java.time.Instant
  */
 internal class MindPage(val tab: Int, private val look: String, val title: TextView, val mind: MindView, val list: LinearLayout) {
     fun fits(tab: Int, look: String) = tab == this.tab && look == this.look && list.isAttachedToWindow
+    val drawn = HomeList.Drawn()
 }
 
 /** Builds the page's frame into the empty body: the title, the Mind [height] dp tall and as wide as the screen, the list. */
@@ -99,7 +100,13 @@ internal fun MainActivity.fillHome(p: MindPage) {
     val now = System.currentTimeMillis()
     val (name, due) = Store.read(this) { s -> s.settings.name.trim().split(" ").first() to s.tasks.map { HomeList.Due(it.id, Plain.memory(it.title), it.startAt, it.status) } }
     val items = HomeList.items(Bots.jobs, due, Engine.OPEN, now, ::nameOfBot, { "${Brain.dayLabel(it).replaceFirstChar { c -> c.uppercase() }} ${Reminders.fmt(it)}" })
+    // jobs the user gave the PC from here
+    val out = LinkTasks.outbox()
+    val pc = out.keys().asSequence().mapNotNull { tid -> out.optJSONObject(tid)?.let { tid to it } }.filter { (_, t) -> t.optString("state") in setOf("running", "sent", "awaiting_approval") }.take(2)
+        .map { (tid, t) -> Triple(tid, t.optString("title").ifEmpty { t.optString("text") }.take(100), if (t.optString("state") == "awaiting_approval") "Your PC is waiting for your OK" else "On your PC: ${t.optString("line").ifEmpty { "working" }}") }.toList()
+    val noBrain = !Conversation.online(this) && !ModelManager.ready && ModelManager.modelName(this) == null
     p.title.text = HomeList.greeting(Instant.ofEpochMilli(now).atZone(Engine.zone).hour) + (if (name.isEmpty()) "" else ", $name") + ".\n" + HomeList.countLine(items.size)
+    if (!p.drawn.isNew(listOf(items, pc, noBrain))) return
     p.list.removeAllViews()
     fun add(v: View) = p.list.addView(v, LinearLayout.LayoutParams(MATCH, WRAP))
     for (it in items) add(when (it.kind) {
@@ -109,15 +116,9 @@ internal fun MainActivity.fillHome(p: MindPage) {
         HomeList.Kind.QUESTION, HomeList.Kind.CHECK -> plainRow(it.title, it.note, noteColor = WARM) { openJob(it.id) }
         HomeList.Kind.DONE -> plainRow(it.title, it.note) { openJob(it.id) }
     })
-    // jobs the user gave the PC from here
-    val out = LinkTasks.outbox()
-    out.keys().asSequence().mapNotNull { tid -> out.optJSONObject(tid)?.let { tid to it } }.filter { (_, t) -> t.optString("state") in setOf("running", "sent", "awaiting_approval") }.take(2).forEach { (tid, t) ->
-        val asks = t.optString("state") == "awaiting_approval"
-        add(plainRow(t.optString("title").ifEmpty { t.optString("text") }.take(100), if (asks) "Your PC is waiting for your OK" else "On your PC: ${t.optString("line").ifEmpty { "working" }}", noteColor = if (asks) WARM else MUTED) { pcPage(tid) })
-    }
+    pc.forEach { (tid, title, note) -> add(plainRow(title, note, noteColor = if (note.startsWith("Your PC")) WARM else MUTED) { pcPage(tid) }) }
     if (items.isEmpty()) add(text("Tap the star and talk, or write in Chat.", 15f, MUTED).apply { setPadding(0, 0, 0, dp(16)) })
-    if (!Conversation.online(this) && !ModelManager.ready && ModelManager.modelName(this) == null)
-        add(plainRow("Atlas needs something to think with", "An AI key (Gemini's is free) or a model on this phone. Open Me.") { switchTab(2, 1) })
+    if (noBrain) add(plainRow("Atlas needs something to think with", "An AI key (Gemini's is free) or a model on this phone. Open Me.") { switchTab(2, 1) })
     add(plainRow("Reminders and memories", "Everything Atlas is keeping for you") { openLog() })
 }
 
@@ -127,28 +128,34 @@ internal fun MainActivity.fillBots(p: MindPage) {
         .map { id -> id to Threads.missionsOf(id).filter { !it.final } }
     val working = bots.count { (_, js) -> js.any { it.state !in BotRules.WAITING_ON_USER && it.state != BotRules.PAUSED } }; val asking = bots.count { (_, js) -> js.any { it.state in BotRules.WAITING_ON_USER } }
     p.title.text = BotLines.title(working, asking)
+    val rows = bots.map { (id, js) -> botSays(id, js) }
+    if (!p.drawn.isNew(listOf(rows.map { listOf(it.id, it.name, it.line.what, it.line.note, it.line.done, it.asks, it.unread) }, moreBotsSay()))) return
     p.list.removeAllViews()
     // whoever needs the user first, then whoever is at work; the rest as they were, latest first
-    bots.sortedBy { (_, js) -> if (js.any { it.state in BotRules.WAITING_ON_USER }) 0 else if (js.isNotEmpty()) 1 else 2 }.forEach { (id, js) -> p.list.addView(botRow(id, js), LinearLayout.LayoutParams(MATCH, WRAP)) }
+    rows.sortedBy { if (it.asks) 0 else if (it.job) 1 else 2 }.forEach { p.list.addView(botRow(it), LinearLayout.LayoutParams(MATCH, WRAP)) }
     val more = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     fillMoreBots(more); p.list.addView(more, LinearLayout.LayoutParams(MATCH, WRAP))
 }
 
-private fun MainActivity.botRow(id: String, live: List<BotJob>): View {
+private class BotSays(val id: String, val name: String, val line: BotLines.Line, val job: Boolean, val asks: Boolean, val unread: Int)
+private fun botSays(id: String, live: List<BotJob>): BotSays {
     val b = BotExtras.specialistById(id); val atlas = id == ThreadRules.ATLAS
     val j = live.firstOrNull { it.state in BotRules.WAITING_ON_USER } ?: live.firstOrNull { it.state == BotRules.RUNNING } ?: live.firstOrNull()
-    val asks = j != null && j.state in BotRules.WAITING_ON_USER
     val t = Threads.directOf(id); val last = ThreadRules.preview(t)
-    val line = BotLines.of(j, if (atlas) "Your chief of staff" else b?.optString("role")?.ifBlank { null } ?: "A bot of yours", last?.let { (if (it.from == ThreadRules.USER) "You: " else "") + it.text.replace(Regex("\\s+"), " ").take(120) })
-    val row = plainRow(if (atlas) "Atlas" else b?.optString("name")?.ifBlank { null } ?: "Bot", "", titleColor = if (asks) WARM else FG) { startActivity(CrewActivity.bot(this, id)) }
-    val un = t?.let { Threads.unread(it.id) } ?: 0
-    if (un > 0) { val name = row.getChildAt(0); row.removeView(name); row.addView(LinearLayout(this).apply {
-        gravity = Gravity.CENTER_VERTICAL; addView(name, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(text(if (un > 99) "99+ new" else "$un new", 13f, ACCENT_INK, SEMI))
+    val role = if (atlas) "Your chief of staff" else b?.optString("role")?.ifBlank { null } ?: "A bot of yours"
+    return BotSays(id, if (atlas) "Atlas" else b?.optString("name")?.ifBlank { null } ?: "Bot", BotLines.of(j, role, last?.let { (if (it.from == ThreadRules.USER) "You: " else "") + it.text.replace(Regex("\\s+"), " ").take(120) }),
+        j != null, j != null && j.state in BotRules.WAITING_ON_USER, t?.let { Threads.unread(it.id) } ?: 0)
+}
+
+private fun MainActivity.botRow(b: BotSays): View {
+    val row = plainRow(b.name, "", titleColor = if (b.asks) WARM else FG) { startActivity(CrewActivity.bot(this, b.id)) }
+    if (b.unread > 0) { val name = row.getChildAt(0); row.removeView(name); row.addView(LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL; addView(name, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(text(if (b.unread > 99) "99+ new" else "${b.unread} new", 13f, ACCENT_INK, SEMI))
     }, 0, LinearLayout.LayoutParams(MATCH, WRAP)) }
-    fun say(s: String, c: Int, top: Int) = row.addView(text(s, if (c == FG) 15.5f else 14f, c, keepEmoji = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.18f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(top) })
-    say(line.what, if (j == null) MUTED else FG, 1); if (line.note.isNotEmpty()) say(line.note, MUTED, 1)
-    line.done?.let { row.addView(bar(it, if (asks) Palette.NEEDS else GOLD), LinearLayout.LayoutParams(MATCH, dp(5)).apply { topMargin = dp(9) }) }
-    row.contentDescription = listOf(row.getChildAt(0).let { if (it is TextView) it.text else b?.optString("name") ?: "Atlas" }, line.what, line.note).filter { !it.isNullOrBlank() }.joinToString(". ") + if (un > 0) ". $un unread" else ""
+    fun say(s: String, c: Int) = row.addView(text(s, if (c == FG) 15.5f else 14f, c, keepEmoji = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.18f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(1) })
+    say(b.line.what, if (b.job) FG else MUTED); if (b.line.note.isNotEmpty()) say(b.line.note, MUTED)
+    b.line.done?.let { row.addView(bar(it, if (b.asks) Palette.NEEDS else GOLD), LinearLayout.LayoutParams(MATCH, dp(5)).apply { topMargin = dp(9) }) }
+    row.contentDescription = listOf(b.name, b.line.what, b.line.note).filter { it.isNotBlank() }.joinToString(". ") + if (b.unread > 0) ". ${b.unread} unread" else ""
     return row
 }
 
