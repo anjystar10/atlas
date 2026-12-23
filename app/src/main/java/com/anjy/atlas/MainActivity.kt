@@ -157,6 +157,7 @@ class MainActivity : Activity() {
 
     /** Behind every page and behind the phone's own bars: one pool of light (Backdrop). */
     private fun ground() = Backdrop.drawable(BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool)
+    private fun ground0(w: Float, h: Float) = Backdrop.pool(w, h, BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool)
     private fun clearBars() { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT; window.isNavigationBarContrastEnforced = false }
 
     /** A soft panel: rounded, no outline in dark mode, a whisper of light across the top. [c] is the corner radius. */
@@ -631,7 +632,7 @@ class MainActivity : Activity() {
                       /** The request the first button says yes to, if it does: a tap must then count as one on Allow (AllowTap). */
                       asks: String? = null): () -> Unit {
         val root = confetti.parent as ViewGroup
-        val scrim = FrameLayout(this).apply { setBackgroundColor(Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
+        val scrim = FrameLayout(this).apply { background = Shade(root, Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
         val d = resources.displayMetrics.density
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -765,7 +766,7 @@ class MainActivity : Activity() {
     private lateinit var chatHead: LinearLayout
     private lateinit var composerField: EditText
     private var sendIcon: LineIcon? = null
-    private lateinit var fade: View
+    private lateinit var fade: GroundFade
     private var lastLogSig = ""
     private var returnedFromSystem = false
     private var modelProgressView: TextView? = null
@@ -864,7 +865,7 @@ class MainActivity : Activity() {
         column.addView(pageHost, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         // the page fades out under the ask bar and the tab bar, so words never run into them
-        fade = View(this).apply { isClickable = false; background = fadeDrawable() }
+        fade = GroundFade(this, ::ground0).apply { isClickable = false }
         root.addView(fade, FrameLayout.LayoutParams(MATCH, dp(190), Gravity.BOTTOM))
         // Atlas: the ask bar floats over the page above the tab bar, on the Atlas tab
         composer = buildComposer()
@@ -880,7 +881,7 @@ class MainActivity : Activity() {
             background = rounded(BLUE, 999)
         }
         root.addView(banner, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(60) })
-        root.clipChildren = false   // (the ask bar's soft shadow was cut off square)
+        root.clipToPadding = false; root.clipChildren = false   // (the ask bar's soft shadow was cut off square)
         setContentView(root)
         if (Build.VERSION.SDK_INT >= 29) { root.isForceDarkAllowed = false; window.decorView.isForceDarkAllowed = false }
         // Edge-to-edge: draw behind the system bars, then pad the content by their size, and by the keyboard's when it's open.
@@ -918,10 +919,6 @@ class MainActivity : Activity() {
         }
         showTray(); updateSend()
     }
-
-    private fun fadeDrawable() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        // (whole from behind the tab bar down: words came out again, faintly, under it)
-        (if (dark) blend(BG, Color.BLACK, 0.2f) else BG).let { intArrayOf(withAlpha(it, 0), withAlpha(it, 215), it, it) }).apply { setColors(colors!!, floatArrayOf(0f, 0.45f, 0.64f, 1f)) }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
@@ -1221,7 +1218,7 @@ class MainActivity : Activity() {
         root.removeView(composer)
         composer = buildComposer(); composerField.setText(draft)
         root.addView(composer, i, lp)
-        fade.background = fadeDrawable()
+        fade.renew()
         placeComposer()
     }
 
@@ -1385,7 +1382,7 @@ class MainActivity : Activity() {
 
     private var botChip: TextView? = null
     private fun botLine(): String = BotRules.summary(Bots.jobs, System.currentTimeMillis())
-        .let { if (resources.configuration.screenWidthDp < 400) it.split(" · ").take(3).joinToString(" · ") else it }   // (whole words, never cut in the middle)
+        .let { val room = resources.configuration.run { screenWidthDp / fontScale }; it.split(" · ").take(if (room < 330) 2 else if (room < 400) 3 else 4).joinToString(" · ") }   // (whole words, never cut in the middle)
 
     /** A bot moved on: the header's strip follows (redrawn: it's small), and the Bots tab too. */
     private val onBots: () -> Unit = {

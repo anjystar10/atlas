@@ -43,6 +43,30 @@ object Backdrop {
     }
 }
 
+/** The page fades into its own ground above the tab bar, and is quite gone behind it. [pool]: the ground of a window this size. */
+class GroundFade(ctx: android.content.Context, private val pool: (Float, Float) -> Shader) : android.view.View(ctx) {
+    private val p = Paint(); private var made = ""
+    /** The colours changed. */
+    fun renew() { made = ""; invalidate() }
+    override fun onDraw(c: Canvas) {
+        val root = parent as android.view.View; val now = "$width $height $top ${root.width} ${root.height}"
+        if (now != made) {
+            made = now
+            val ground = pool(root.width.toFloat(), root.height.toFloat()).apply { val m = android.graphics.Matrix(); getLocalMatrix(m); m.postTranslate(-left.toFloat(), -top.toFloat()); setLocalMatrix(m) }
+            val gone = (1f - 72 * resources.displayMetrics.density / height).coerceIn(0.1f, 1f)   // (where the tab bar begins)
+            val mask = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(0, withAlpha(Color.BLACK, 205), Color.BLACK, Color.BLACK), floatArrayOf(0f, gone * 0.7f, gone, 1f), Shader.TileMode.CLAMP)
+            p.shader = android.graphics.ComposeShader(ground, mask, android.graphics.PorterDuff.Mode.DST_IN)
+        }
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+    }
+}
+
+/** What dims the page behind a pop-up: up to the edges of the screen, behind Android's own bars too. */
+internal class Shade(private val root: android.view.View, color: Int) : android.graphics.drawable.ColorDrawable(color) {
+    private val p = Paint().apply { this.color = color }
+    override fun draw(c: Canvas) = c.drawRect(-root.paddingLeft.toFloat(), -root.paddingTop.toFloat(), bounds.width() + root.paddingRight.toFloat(), bounds.height() + root.paddingBottom.toFloat(), p)
+}
+
 /**
  * A surface. Night: a near-black panel with a hairline edge. Day: frosted glass, whiter at the top, with a bright rim
  * edge so it reads as raised.

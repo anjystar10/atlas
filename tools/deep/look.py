@@ -133,7 +133,7 @@ def pictures():
         # a request the row can't show whole: Allow shows all of it first, and has allowed nothing yet
         seed(theme, long=True); start("home", 5)
         if tap("Allow"):
-            time.sleep(1.5); shot(f"{theme}-allow-whole"); j = next(x for x in json.loads(sh(f"cat /data/data/{PKG}/files/bots.json")) if x["goal"].startswith("Answer"))
+            time.sleep(1.5); shot(f"{theme}-allow-whole-1"); time.sleep(2.5); shot(f"{theme}-allow-whole"); j = next(x for x in json.loads(sh(f"cat /data/data/{PKG}/files/bots.json")) if x["goal"].startswith("Answer"))
             log("after one tap on Allow the request", "STILL WAITS" if j["state"] == "awaiting_approval" and not (j.get("approval") or {}).get("decision") else "WAS ANSWERED: " + str(j)); tap("Not Now"); time.sleep(1)
         # nothing needs him: Home when it's calm, and a chat with nothing in it
         seed(theme, needs=False, chat=False); start("home", 6); shot(f"{theme}-home-calm"); sh(f"am force-stop {PKG}"); start("chat", 5); shot(f"{theme}-chat-empty")
