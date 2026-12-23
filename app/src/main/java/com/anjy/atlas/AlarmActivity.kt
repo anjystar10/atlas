@@ -70,7 +70,7 @@ class AlarmActivity : Activity() {
             setPadding(dp(22), dp(20), dp(22), dp(22))
             background = Finish(Palette.NIGHT.surface2, dp(28).toFloat(), true, d, glass = true)
         }
-        whenView = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 15f; typeface = med; gravity = Gravity.CENTER; isAllCaps = true }
+        whenView = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 15f; typeface = med; gravity = Gravity.CENTER }
         pane.addView(whenView, LinearLayout.LayoutParams(-1, -2))
         titleView = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 28f; typeface = semi; gravity = Gravity.CENTER; setLineSpacing(0f, 1.04f) }
         pane.addView(titleView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })

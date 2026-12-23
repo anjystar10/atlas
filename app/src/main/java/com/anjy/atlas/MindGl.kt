@@ -58,7 +58,7 @@ internal class MindGl(context: Context, private val owner: MindView, private val
     // with the screen off nothing it draws is seen: it stops (the always-on Mind over other apps would otherwise keep
     // the chip working until its frames backed up)
     override fun onScreenStateChanged(screenState: Int) { super.onScreenStateChanged(screenState); updatePaused(screenState == SCREEN_STATE_ON) }
-    fun updatePaused(screenOn: Boolean = MindView.screenOn(this)) { thread?.paused = !(isShown && windowVisibility == View.VISIBLE && !owner.scrolledAway) }
+    fun updatePaused(screenOn: Boolean = MindView.screenOn(this)) { thread?.paused = !(isShown && windowVisibility == View.VISIBLE && screenOn && !owner.scrolledAway) }
 
     private inner class Renderer(private val st: SurfaceTexture, @Volatile private var w: Int, @Volatile private var h: Int) : Thread("atlas-mind-gl") {
         private val lock = Object()

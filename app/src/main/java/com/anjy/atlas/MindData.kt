@@ -40,7 +40,7 @@ object MindData {
     private fun items(xs: List<Named>) = xs.map { Item(clean(it.name), it.note) }.filter { it.title.isNotEmpty() }
 
     fun partsFrom(src: Src = Src()): List<Part> {
-        val jobs = src.jobs.filter { true }   // a helper is part of its bot's job, not one of its own
+        val jobs = src.jobs.filter { it.parent == null }   // a helper is part of its bot's job, not one of its own
         val needs = jobs.any { it.state in src.waiting }; val works = jobs.any { it.state == src.running }
         val items = mapOf(
             "memories" to src.memories.asReversed().map { Item(clean(it)) }.filter { it.title.isNotEmpty() },

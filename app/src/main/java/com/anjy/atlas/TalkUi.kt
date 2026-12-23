@@ -49,7 +49,7 @@ internal class TalkScreen(private val a: MainActivity, /** The round key: done t
         }
         bar.addView(a.text("Ask Atlas", 16.5f, a.quietMuted()), LinearLayout.LayoutParams(0, a.WRAP, 1f))
         key.apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF5B5CF5.toInt(), 0xFF9560FF.toInt())).apply { shape = GradientDrawable.OVAL }; isClickable = true; setOnClickListener { onKey() }; pressFx() }
-        OwnScreen.always(key)   // Stop works at all times; talking doesn't
+        OwnScreen.always(key) { keyKind == "stop" }   // Stop works at all times; talking doesn't
         bar.addView(key, LinearLayout.LayoutParams(dp(46), dp(46)))
         low.addView(bar, LinearLayout.LayoutParams(a.MATCH, dp(58)).apply { leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(18) })
         col.addView(low)

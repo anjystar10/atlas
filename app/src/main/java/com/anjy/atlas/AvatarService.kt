@@ -395,7 +395,7 @@ class AvatarService : Service() {
         // Allow is for what the panel showed, and only when it showed all of it (the job's page does otherwise)
         val now = bot?.approval?.let { ApprovalId.token(it) } ?: ChatAsk.list().lastOrNull()?.token
         if (yes && now != panelShows) { panelRefresh(); return }
-        if (yes && bot == null && ChatAsk.list().lastOrNull()?.detail?.isNotEmpty() == true) { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }   // the chat shows all of it
+        if (yes && bot == null && ChatAsk.list().lastOrNull()?.detail?.isNotEmpty() == true) { startActivity(Intent(this, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }   // the chat shows all of it
         if (yes && bot?.approval?.let { !ApprovalId.fits(it.what, it.detail) || it.detail.isNotEmpty() } == true) {
             try { Bots.openIntent(this, bot, Bots.notifId(bot)).send() } catch (_: Exception) {}
             return

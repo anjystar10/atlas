@@ -74,7 +74,7 @@ class MindShape private constructor(
                 dirs += doubleArrayOf(s, 0.0, 0.0) to 0.92; dirs += doubleArrayOf(0.0, s, 0.0) to 0.92; dirs += doubleArrayOf(0.0, 0.0, s) to 0.8
                 for (a in listOf(1.0, -1.0)) { dirs += norm(doubleArrayOf(s, a, 0.0)) to 0.62; dirs += norm(doubleArrayOf(s, 0.0, a)) to 0.5; dirs += norm(doubleArrayOf(0.0, s, a)) to 0.5 }
             }
-            for (i in 0 until if (small) 1700 else 1700) {
+            for (i in 0 until if (small) 700 else 1700) {
                 val (d, len) = dirs[i % dirs.size]; val t = r().pow(1.7); val w = 0.15 * (1 - t).pow(1.6) + 0.006
                 point(DoubleArray(3) { k -> d[k] * t * len + g() * w }, mix(WHITE, doubleArrayOf(0.45, 0.5, 1.0), t * 0.9), 1.5 + r() * 1.8, 6, 0)
             }
@@ -108,7 +108,7 @@ class MindShape private constructor(
                 val shown = min(part.count, if (small) 24 else MindData.MAX_NODES); val wide = spread(part.count, small)
                 repeat(shown) { ns += doubleArrayOf(at[0] + g() * 0.64 * wide, at[1] + g() * 0.52 * wide, at[2] + g() * 0.55 * wide) }
                 places += at
-                val lit = if (shown > 0) 1.0 else 1.0; val own = DoubleArray(3) { part.color[it].toDouble() }
+                val lit = if (shown > 0) 1.0 else 0.4; val own = DoubleArray(3) { part.color[it].toDouble() }
                 fun dim(c: DoubleArray) = DoubleArray(3) { c[it] * lit }
                 ns.forEachIndexed { i, p ->
                     val c = dim(mix(own, WHITE, if (i <= 8) 0.35 else r() * 0.2)); point(p, c, if (i == 0) 8.0 else if (i <= 8) 5.2 else 2.4 + r() * 2, gr, 2)
