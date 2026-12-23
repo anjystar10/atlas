@@ -20,6 +20,7 @@ import * as BTPL from './bottemplates.js';
 import { registerTemplate } from './crewface.js';
 import { homeItems, countLine } from './homelist.js';   // >>> Home: what needs you first
 import { allowShown } from './allow.js';
+import { choose, worthAsking, seenKey, offerText } from './localoffer.js';
 import * as aware from './aware.js';
 import { renderLibrary, refreshLibrary } from './library.js';
 import * as fitRules from './fit.js';
@@ -141,14 +142,62 @@ function renderFoot() {
 // ---- Atlas: talk ----
 function greeting(d = new Date()) { const t = d.getHours(); return t < 5 ? 'Still up' : t < 12 ? 'Good morning' : t < 18 ? 'Good afternoon' : 'Good evening'; }
 // ---- Home: what needs you, beside the Mind ----
-const needBrain = (at) => { if (!brain.active()) at.appendChild(h('<p class="muted small nobrain">To think, Atlas needs an AI key (Gemini\'s is free) or a local model: Me → Brain.</p>')); };
+const needBrain = (at) => { if (!brain.active() && !(local.pick && (local.pick.best || local.pick.tooBig))) at.appendChild(h('<p class="muted small nobrain">To think, Atlas needs an AI key (Gemini\'s is free) or a local model: Me → Brain.</p>')); };
+
+// >>> local models: with no AI connected, Atlas looks for models already on this PC and asks before using one (localoffer.js)
+const local = { pick: null, prof: null, asked: false, starting: false };
+const localDeclined = () => !worthAsking(local.prof, pref('localDeclined', []));
+async function lookForLocal(fresh = false) {
+  if (brain.active()) { local.pick = null; return null; }
+  local.prof = await brain.device.get(fresh).catch(() => null);
+  local.pick = local.prof && !brain.active() ? choose(local.prof) : null;
+  if (tab === 'home' || (tab === 'atlas' && !db.chat.length)) render(true, true);
+  return local.pick;
+}
+function useLocal(m) { setPref('model_local', m.id); setPref('base_local', m.base); setPref('provider', 'local'); local.pick = null; toast(`Atlas now thinks with ${m.id}. Change it in Me → Brain.`, 5000); render(true); }
+function declineLocal() { setPref('localDeclined', seenKey(local.prof)); render(true); }
+/** Asks in a box: when something is said and there is nothing to think with, and once when the HUD is up. True when the user said yes. */
+async function askLocal(again = true) {
+  const p = local.pick || await lookForLocal(true); if (!p || !p.best || (!again && localDeclined())) return false;
+  const t = offerText(p.best);
+  if (await sheet({ title: t.title, body: t.note, primary: 'Use It', secondary: 'Not Now' })) { useLocal(p.best); return true; }
+  declineLocal(); return false;
+}
+brain.ui.offerLocal = () => askLocal();
+/** The question on Home, above everything else: without a brain nothing else works. */
+function localRow() {
+  if (brain.active()) return null;
+  const p = local.pick, prof = local.prof;
+  if (p && p.best && !localDeclined()) {
+    const t = offerText(p.best), row = h(`<div class="homerow approval"><b>${esc(t.title)}</b><span>${esc(t.note)}</span><div class="acts"><button class="btn">Not Now</button><button class="btn yes">Use It</button>${p.others ? '<button class="btn ghost">Choose Another</button>' : ''}</div></div>`);
+    const [no, yes, other] = row.querySelectorAll('button');
+    no.onclick = declineLocal; yes.onclick = () => useLocal(p.best); if (other) other.onclick = () => { brainShown = 'local'; tab = 'me'; render(); };
+    return row;
+  }
+  if (p && p.tooBig) {
+    const m = p.tooBig, need = (mb) => (mb / 1024).toFixed(1) + ' GB';
+    const row = h(`<div class="homerow approval"><b>Not enough free memory for ${esc(m.id)}</b><span>It’s on this PC and needs about ${need(m.fit.peakMb)}. Close some apps and check again, or add a free Gemini key.</span><div class="acts"><button class="btn">Check Again</button><button class="btn ghost">Add a Key</button></div></div>`);
+    const [again, key] = row.querySelectorAll('button');
+    again.onclick = async () => { again.disabled = true; again.textContent = 'Checking…'; await lookForLocal(true); render(true); if (local.pick && local.pick.tooBig) toast('Still not enough free memory.'); };
+    key.onclick = () => { brainShown = 'gemini'; tab = 'me'; render(); }; return row;
+  }
+  if (prof && prof.ollamaInstalled && !(prof.runtimes || []).some((r) => r.name === 'Ollama')) {
+    const row = h(`<div class="homerow approval"><b>${local.starting ? 'Opening Ollama…' : 'Open Ollama to look for models?'}</b><span>It’s installed on this PC but not running. Its models are free and private.</span><div class="acts"></div></div>`);
+    if (!local.starting) row.querySelector('.acts').appendChild(Object.assign(h('<button class="btn yes">Open Ollama</button>'), { onclick: async () => { local.starting = true; render(true); const ok = await host.startOllama(); local.starting = false; if (!ok) toast('Ollama didn’t start. Open it yourself, then come back.', 5000); await lookForLocal(true); render(true); } }));
+    return row;
+  }
+  return null;
+}
+// <<< local models
 function renderHome(page) {
   if (homeMind && !homeMind.dead) page.appendChild(homeMind.el);   // kept between redraws, so it never restarts
   else { homeMind = new Mind(page, { kind: 'full', onOpen: (p) => { tab = p.tab; botView = null; render(); } }); homeMind.onCore = () => startListening(); }
   const name = (db.state.settings.name || '').trim().split(' ')[0], now = Date.now();
   const nameOf = (j) => (extras.data.specialists.find((s) => s.id === j.specialist) || {}).name || 'Atlas Bot';
   const items = homeItems({ jobs: bots.jobs, tasks: db.state.tasks, openStates: store.OPEN, nameOf, when: whenLabel }, now);
-  const box = h(`<div class="homelist"><h1>${esc(greeting())}${name ? ', ' + esc(name) : ''}.<br>${esc(countLine(items.length))}</h1></div>`);
+  const asks = localRow();
+  const box = h(`<div class="homelist"><h1>${esc(greeting())}${name ? ', ' + esc(name) : ''}.<br>${esc(countLine(items.length + (asks ? 1 : 0)))}</h1></div>`);
+  if (asks) box.appendChild(asks);
   const openJob = (id) => { tab = 'bots'; botView = id; render(); };
   for (const it of items) {
     const row = h(`<div class="homerow ${it.kind}"><b>${esc(it.title)}</b><span>${esc(it.note)}</span></div>`); box.appendChild(row);
@@ -159,7 +208,7 @@ function renderHome(page) {
     } else if (it.kind === 'late' || it.kind === 'due') { row.tabIndex = 0; row.role = 'button'; row.onclick = () => { tab = 'log'; render(); }; } else { row.tabIndex = 0; row.role = 'button'; row.onclick = () => openJob(it.id); }
     if (row.role) row.onkeydown = (e) => { if (e.key === 'Enter' && e.target === row) row.onclick(); };
   }
-  if (!items.length) box.appendChild(h('<p class="muted">Ask for something, or press the microphone and talk.</p>'));
+  if (!items.length && !asks) box.appendChild(h('<p class="muted">Ask for something, or press the microphone and talk.</p>'));
   needBrain(box); page.appendChild(box);
 }
 /** What the Mind is made of: only what is really in Atlas (minddata.js). */
@@ -1196,6 +1245,8 @@ async function main() {
   // >>> HUD mode: on by default on the PC; the normal window is a click (Exit HUD) or Ctrl+Alt+H away, and its HUD button leads back
   HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
   // <<< HUD mode
+  lookForLocal(true).then(() => { if (HUD.isOn() && !local.asked) { local.asked = true; askLocal(false); } }).catch(() => {});
+  setInterval(() => { if (!brain.active() && !document.hidden) lookForLocal(true).catch(() => {}); }, 60000);   // one started later is noticed too
 }
 main();
 

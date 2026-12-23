@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
     install: (version) => ipcRenderer.invoke('self:install', version),
   },
   device: () => ipcRenderer.invoke('device:profile'),
+  startOllama: () => ipcRenderer.invoke('device:start-ollama'),
   openExternal: (url) => ipcRenderer.invoke('open:external', url),
   pickFiles: () => ipcRenderer.invoke('file:pick'),
   loadFile: (p) => ipcRenderer.invoke('file:load', p),

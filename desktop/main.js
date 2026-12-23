@@ -222,7 +222,9 @@ ipcMain.handle('self:download', (e, url, sha256, version) => (fromMain(e) ? self
 ipcMain.handle('self:install', (e, version) => (fromMain(e) ? selfhost.install({ dialog, app }, DATA(), version) : { error: 'not allowed' }));
 // <<< self-awareness
 // ---- this PC's hardware, measured (device.js): for picking local models that fit and pacing bots ----
-ipcMain.handle('device:profile', async (e) => { if (!fromMain(e)) return null; try { return await require('./device').profile(DATA()); } catch { return null; } });
+ipcMain.handle('device:start-ollama', async (e) => { if (!fromMain(e)) return false; try { return await require('./device').startOllama(); } catch { return false; } });
+ipcMain.handle('device:profile', async (e) => { if (!fromMain(e)) return null; try { if (process.env.ATLAS_DATA && process.env.ATLAS_DEVICE) return JSON.parse(process.env.ATLAS_DEVICE);   // test hook: a made-up PC
+     return await require('./device').profile(DATA()); } catch { return null; } });
 // ---- end hardware ----
 ipcMain.handle('open:external', (e, url) => { if (fromMain(e)) openSafe(url); });
 
