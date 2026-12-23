@@ -141,7 +141,8 @@ test('the usual folders count as well: the installed app, and the native app bef
     }
     if (WIN) { await no(path.join(local, 'Programs', 'Atlas', 'resources', 'app.asar')); await no(path.join(local, 'AtlasNative', 'atlas.exe')); }
   } finally { process.env.APPDATA = was; process.env.XDG_CONFIG_HOME = was; }
-  assert.deepEqual(fs.readdirSync(roaming), []); assert.deepEqual(fs.readdirSync(local), []);
+  // (other programs' folders may be there: project_check asks "go --version", which makes itself one)
+  for (const d of [roaming, local, path.join(local, 'Programs')]) assert.deepEqual((fs.existsSync(d) ? fs.readdirSync(d) : []).filter((n) => /atlas/i.test(n)), [], d);
 });
 
 test('open_app: a name without a full path never means a file in the folder Atlas runs from', { skip: !WIN && 'needs Windows' }, async () => {
