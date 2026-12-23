@@ -245,6 +245,17 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
         fun isSoftware(renderer: String) = SOFTWARE.any { renderer.contains(it, ignoreCase = true) }
 
         /**
+         * What is wrong with a first frame, or null. [alpha] and [light]: the most in its middle row, [light] of any one
+         * colour: gold by day has next to no blue, and looking for blue took every Mind that needs the user for a broken one.
+         */
+        fun wrong(alpha: Int, light: Int, corner: Int): String? = when {
+            alpha < 90 -> "nothing drawn (alpha $alpha)"
+            light < 50 -> "drew a shape with no light ($light)"
+            corner > 40 -> "drew a filled square (corner alpha $corner)"
+            else -> null
+        }
+
+        /**
          * Is frame number [n] a sign of a chip that can't keep up? The first two may include the driver preparing the
          * shaders: only an extreme time counts. After that, one very long frame or a slow average ([avg], 0 until there
          * are enough).

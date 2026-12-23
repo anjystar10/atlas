@@ -340,17 +340,12 @@ internal class MindGl(context: Context, private val owner: MindView, private val
             if (glErr != GLES30.GL_NO_ERROR) return "GL error $glErr"
             val row = ByteBuffer.allocateDirect(bw * 4).order(ByteOrder.nativeOrder())
             GLES30.glReadPixels(0, bh / 2, bw, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, row)
-            var maxA = 0; var maxB = 0
-            for (x in 0 until bw) { maxB = maxOf(maxB, row.get(x * 4 + 2).toInt() and 0xFF); maxA = maxOf(maxA, row.get(x * 4 + 3).toInt() and 0xFF) }
+            var maxA = 0; var light = 0
+            for (x in 0 until bw) { for (i in 0..2) light = maxOf(light, row.get(x * 4 + i).toInt() and 0xFF); maxA = maxOf(maxA, row.get(x * 4 + 3).toInt() and 0xFF) }
             val corner = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
             GLES30.glReadPixels(0, 0, 1, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, corner)
             val cornerA = corner.get(3).toInt() and 0xFF
-            return when {
-                maxA < 90 -> "nothing drawn (alpha $maxA)"
-                maxB < 50 -> "drew a shape with no light (blue $maxB)"
-                cornerA > 40 -> "drew a filled square (corner alpha $cornerA)"
-                else -> null
-            }
+            return MindView.wrong(maxA, light, cornerA)
         }
 
         /** After [release]: nothing is held, so [setup] starts from scratch. */

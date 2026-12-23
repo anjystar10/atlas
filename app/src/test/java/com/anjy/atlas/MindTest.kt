@@ -55,6 +55,12 @@ class MindTest {
         for (s in S) { val m = MindMotion(false); m.step(s, 0f, 0.0, 84.0, 84.0, emptyList(), hold = true); assertEquals("$s", s == MindState.NEEDS, m.gold.any { it > 0f }) }
     }
 
+    /** Gold ink by day is (232, 153, 13): opening Atlas on a light page with a request waiting froze the Mind into the still picture. */
+    @Test fun aGoldMindByDayIsNotABrokenOne() {
+        assertEquals(null, MindView.wrong(255, 232, 0)); assertTrue(src("MindGl.kt").contains("for (i in 0..2) light = maxOf(light, row.get(x * 4 + i)")); assertFalse(src("MindGl.kt").contains("maxB"))
+        for ((a, l, c) in listOf(Triple(10, 0, 0), Triple(255, 20, 0), Triple(255, 200, 255))) assertNotNull(MindView.wrong(a, l, c))
+    }
+
     @Test fun atRestItDrawsAtMost24TimesASecond() {
         for (s in listOf(MindState.IDLE, MindState.WORKING, MindState.NEEDS)) {
             assertTrue("$s", 1000.0 / MindMotion.gapMs(s, 0f, false, small = false) <= 24.0)
