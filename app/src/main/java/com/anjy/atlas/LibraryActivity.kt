@@ -46,16 +46,13 @@ class LibraryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Bots.init(applicationContext)
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { finish() }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(32)) }
         val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
         val root = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Palette.NIGHT.glowTop, BG, Palette.NIGHT.glowBottom))
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
         }
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins -> val b = ins.getInsets(WindowInsets.Type.systemBars()); v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsets.CONSUMED }

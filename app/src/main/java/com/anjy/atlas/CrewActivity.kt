@@ -108,8 +108,6 @@ class CrewActivity : Activity() {
         Bots.init(applicationContext); Threads.init(applicationContext)
         mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_CHAT
         id = intent?.getStringExtra(EXTRA_ID)
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { finish() }
         header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(24)) }
@@ -117,11 +115,11 @@ class CrewActivity : Activity() {
         footer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(10)) }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(P.glowTop, BG, P.glowBottom))
             addView(header, LinearLayout.LayoutParams(-1, -2))
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(footer, LinearLayout.LayoutParams(-1, -2))
         }
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins ->

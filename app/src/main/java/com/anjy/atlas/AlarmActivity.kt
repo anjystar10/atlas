@@ -50,9 +50,6 @@ class AlarmActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true); setTurnScreenOn(true)
-        val bg = Palette.NIGHT.bg
-        window.statusBarColor = bg; window.navigationBarColor = bg
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
         queue.addAll(intent?.getStringArrayExtra(EXTRA_IDS)?.toList() ?: emptyList())
 
         val body = font(R.font.onest_regular, Typeface.DEFAULT)
@@ -97,9 +94,9 @@ class AlarmActivity : Activity() {
         col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         val root = FrameLayout(this).apply {
-            background = Backdrop.drawable(bg, true, Palette.NIGHT.pool)
         }
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins ->

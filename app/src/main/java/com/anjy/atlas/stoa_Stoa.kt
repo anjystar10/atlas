@@ -34,6 +34,13 @@ object Backdrop {
         shape = android.graphics.drawable.shapes.RectShape()
         shaderFactory = object : android.graphics.drawable.ShapeDrawable.ShaderFactory() { override fun resize(w: Int, h: Int) = pool(w.toFloat(), h.toFloat(), bg, dark, light) }
     }
+
+    /** An always-dark screen: the light on [root], and nothing of Android's own painted over it at the top and the bottom. */
+    fun night(a: android.app.Activity, root: android.view.View) {
+        val p = Palette.NIGHT; val w = a.window
+        w.statusBarColor = Color.TRANSPARENT; w.navigationBarColor = Color.TRANSPARENT; w.isNavigationBarContrastEnforced = false
+        w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(p.bg)); root.background = drawable(p.bg, true, p.pool)
+    }
 }
 
 /**

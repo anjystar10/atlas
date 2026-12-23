@@ -28,10 +28,6 @@ class Palette(
     /** The floating nav bar's fill. */
     val nav: Int = surface
 ) {
-    /** The top and bottom of an always-dark screen's backdrop: the page colour with a breath of the accent above, a shade deeper below. */
-    val glowTop: Int get() = blend(bg, accent, 0.07f)
-    val glowBottom: Int get() = blend(bg, 0xFF000000.toInt(), 0.18f)
-
     /** The light behind every page at night (stoa_Stoa.kt, Backdrop): the main button's blue where the theme has one, else its accent. */
     val pool: Int get() = if ((primaryTop and 255) > (primaryTop shr 16 and 255)) primaryTop else accent
 

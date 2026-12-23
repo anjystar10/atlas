@@ -155,9 +155,6 @@ class FocusActivity : Activity() {
         }
         val s = Focus.state(this) ?: run { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val bg = Palette.NIGHT.bg
-        window.statusBarColor = bg; window.navigationBarColor = bg
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
         // Back does nothing here: the session ends with End
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { hint() }
 
@@ -203,9 +200,9 @@ class FocusActivity : Activity() {
         col.addView(end, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         val root = FrameLayout(this).apply {
-            background = Backdrop.drawable(bg, true, Palette.NIGHT.pool)
         }
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins -> val b = ins.getInsets(WindowInsets.Type.systemBars()); v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsets.CONSUMED }

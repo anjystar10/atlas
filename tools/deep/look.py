@@ -42,7 +42,7 @@ def task(title, at, n, status="planned", **k):
                 updatedAt=n - 60 * M, version=2, deviceId="seed", completedAt=None, blockedReason="", skipReason="", seriesId=None, remindedAt=None, nextCheckAt=None, promptedAt=None, followUpsSent=0)
 
 
-def seed(theme="dark", theme_id="", soft=True, alarm=False, needs=True, still=False, chat=True, key_on=True):
+def seed(theme="dark", theme_id="", soft=True, alarm=False, needs=True, still=False, chat=True, key_on=True, long=False):
     """A believable Atlas: a name, reminders, memories, three bots at work, one of them waiting for an OK, a chat."""
     sh(f"am force-stop {PKG}"); n = now_ms()
     tasks = [task("Electricity bill", n + 20 * 60 * M, n), task("Call the dentist", n + 30 * 60 * M, n), task("Gym", n + 50 * 60 * M, n), task("Renew the domain", n + 90 * 60 * M, n)]
@@ -60,7 +60,8 @@ def seed(theme="dark", theme_id="", soft=True, alarm=False, needs=True, still=Fa
     jobs = [job("Compare six laptops", "b-research", "queued", n - 2 * M, plan=plan(4, 6)), job("Six laptops compared", "b-research", "completed", n - 40 * M, report="The Swift 16."),
             job("Watch two prices", "b-price", "paused", n - 20 * M, plan=plan(1, 3))]
     if needs: jobs.insert(0, job("Answer the morning's email", "b-inbox", "awaiting_approval", n - 4 * M, plan=plan(3, 4),
-        approval=dict(what="Send the reply to Ada?", tool=None, args=None, askedAt=n - 4 * M, req=uid(), detail="")))
+        approval=dict(what="Send the reply to Ada?", tool=None, args=None, askedAt=n - 4 * M, req=uid(),
+            detail="to: ada@example.com\nsubject: Saturday\ntext: Hi Ada, Saturday works. I will bring the cake and the two chairs, and Tobi is coming with me. See you at four." if long else "")))
     put(json.dumps(jobs), "files/bots.json")
     say = lambda me, t, at: dict(id=uid(), user=me, source="You" if me else "Gemini", at=at, text=t, steps=[], media=[])
     put(json.dumps([say(True, "Which laptop should I buy?", n - 9 * M), say(False, "Get the **Swift 16**. It has the longest battery of the six, and it’s $51 under your budget.\n\nThe Zen 14 is lighter, but its screen is smaller than you like.", n - 8 * M),
@@ -120,11 +121,8 @@ def pictures():
         if tap("See it all"): time.sleep(2.5); shot(f"{theme}-job"); key(4); time.sleep(1)
         start("bots", 4)
         if tap("Inbox bot"): time.sleep(2.5); shot(f"{theme}-bot-chat"); key(4); time.sleep(1)
-        start("home", 4)
-        if tap("Talk to Atlas"):
-            time.sleep(1.5)
-            if tap("Memories"): time.sleep(1.5); shot(f"{theme}-cluster"); key(4); time.sleep(0.5)
-            key(4); time.sleep(1)
+        # a cluster of the Mind, tapped where it is on Home (its names are gone again before Android can list them)
+        start("home", 4); sh("input tap 313 590"); time.sleep(2); shot(f"{theme}-cluster"); key(4); time.sleep(1)
         # thinking, in the chat
         start("chat", 3)
         if tap("Ask Atlas", "Ask Atlas anything", "Message"):
@@ -132,6 +130,11 @@ def pictures():
         # floating over the launcher, then the panel "Hey Atlas" opens
         key(3); time.sleep(5); shot(f"{theme}-floating")
         sh(f"am startservice -n {PKG}/.AvatarService -a com.anjy.atlas.WAKE"); time.sleep(1.6); shot(f"{theme}-panel"); time.sleep(8); shot(f"{theme}-panel-later"); key(4)
+        # a request the row can't show whole: Allow shows all of it first, and has allowed nothing yet
+        seed(theme, long=True); start("home", 5)
+        if tap("Allow"):
+            time.sleep(1.5); shot(f"{theme}-allow-whole"); j = next(x for x in json.loads(sh(f"cat /data/data/{PKG}/files/bots.json")) if x["goal"].startswith("Answer"))
+            log("after one tap on Allow the request", "STILL WAITS" if j["state"] == "awaiting_approval" and not (j.get("approval") or {}).get("decision") else "WAS ANSWERED: " + str(j)); tap("Not Now"); time.sleep(1)
         # nothing needs him: Home when it's calm, and a chat with nothing in it
         seed(theme, needs=False, chat=False); start("home", 6); shot(f"{theme}-home-calm"); sh(f"am force-stop {PKG}"); start("chat", 5); shot(f"{theme}-chat-empty")
         # an alarm, then its focus screen
@@ -143,7 +146,8 @@ def pictures():
     # the still picture a phone without a usable graphics chip gets, large text, and a small screen
     seed("dark", soft=False); start("home", 7); shot("still-home"); key(3); time.sleep(4); shot("still-floating")
     seed("light", soft=False); start("home", 7); shot("still-home-light")
-    seed("dark"); sh("settings put system font_scale 1.3"); start("home", 6); shot("bigtext-home"); start("bots", 4); shot("bigtext-bots"); sh("settings put system font_scale 1.0")
+    seed("light", soft=False, needs=False); start("home", 7); shot("still-home-light-calm")
+    seed("dark"); sh("settings put system font_scale 1.3"); start("home", 6); shot("bigtext-home"); start("bots", 4); shot("bigtext-bots"); start("chat", 4); shot("bigtext-chat"); start("home", 4); tap("Talk to Atlas"); time.sleep(9); shot("bigtext-talk"); key(4); sh("settings put system font_scale 1.0")
     seed("dark"); sh("wm size 720x1280"); sh("wm density 320"); time.sleep(2); start("home", 6); shot("small-home"); start("chat", 4); shot("small-chat"); start("bots", 4); shot("small-bots"); sh("wm size reset"); sh("wm density reset")
 
 

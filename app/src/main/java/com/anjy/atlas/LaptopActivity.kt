@@ -54,8 +54,7 @@ class LaptopActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Link.init(applicationContext)
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(10), dp(12), dp(8)) }
         top.addView(TextView(this).apply { text = "Your Laptop"; textSize = 22f; typeface = titleFace; setTextColor(FG) })
         status = TextView(this).apply { text = "  Connecting…"; textSize = 13f; typeface = med; setTextColor(MUTED) }
@@ -83,6 +82,7 @@ class LaptopActivity : Activity() {
         typeRow.addView(box, LinearLayout.LayoutParams(0, -2, 1f))
         typeRow.addView(key("Type") { sendText() }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
         root.addView(typeRow)
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins -> val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime()); v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsets.CONSUMED }

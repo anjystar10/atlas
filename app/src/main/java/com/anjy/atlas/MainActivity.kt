@@ -915,7 +915,8 @@ class MainActivity : Activity() {
     }
 
     private fun fadeDrawable() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        (if (dark) blend(Color.BLACK, BG, 0.2f) else BG).let { intArrayOf(withAlpha(it, 0), withAlpha(it, 225), it) })
+        // (whole from behind the tab bar down: words came out again, faintly, under it)
+        (if (dark) blend(BG, Color.BLACK, 0.2f) else BG).let { intArrayOf(withAlpha(it, 0), withAlpha(it, 215), it, it) }).apply { setColors(colors!!, floatArrayOf(0f, 0.45f, 0.64f, 1f)) }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
@@ -1376,6 +1377,7 @@ class MainActivity : Activity() {
 
     private var botChip: TextView? = null
     private fun botLine(): String = BotRules.summary(Bots.jobs, System.currentTimeMillis())
+        .let { if (resources.configuration.screenWidthDp < 400) it.split(" · ").take(3).joinToString(" · ") else it }   // (whole words, never cut in the middle)
 
     /** A bot moved on: the header's strip follows (redrawn: it's small), and the Bots tab too. */
     private val onBots: () -> Unit = {
