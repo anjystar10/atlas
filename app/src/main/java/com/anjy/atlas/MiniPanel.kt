@@ -77,6 +77,7 @@ class MiniPanel(
         }
         private val gate = OwnScreen.Gate()
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            AllowTap.heard(ev)
             if (gate.drops(this, ev)) return true   // not the user's finger
             if (ev.actionMasked != MotionEvent.ACTION_OUTSIDE) onTouched()
             return super.dispatchTouchEvent(ev)
@@ -138,7 +139,7 @@ class MiniPanel(
         // something waiting on you: what it is, and Allow / Deny
         card.addView(waiting, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         chips.addView(OwnScreen.always(chip("Deny", false) { onAnswer(false) }))
-        chips.addView(chip("Allow", true) { onAnswer(true) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
+        chips.addView(AllowTap.guard(chip("Allow", true) {}, { asks }) { onAnswer(true) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
         card.addView(chips, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         // the bar: the mic (keep talking) and a field to type in
@@ -273,7 +274,10 @@ class MiniPanel(
     }
 
     /** Something waiting on your OK (null: nothing): what it is, with Allow / Deny. */
-    fun waitingOn(what: String?) {
+    /** Which request the two buttons are about (ApprovalId.token). */
+    private var asks: String? = null
+    fun waitingOn(what: String?, request: String? = null) {
+        asks = request
         waiting.visibility = if (what == null) View.GONE else View.VISIBLE
         chips.visibility = waiting.visibility
         waiting.text = what?.let { "Waiting for your OK: $it" } ?: ""

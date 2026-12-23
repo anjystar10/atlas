@@ -52,6 +52,7 @@ class FilesOnDevice : Instrumentation() {
             File(pdfs, "said.txt").writeText(said.joinToString("\n"))
             File(pdfs, "check.pdf").outputStream().use { o -> DocPdf.write(ctx, said[0], said.joinToString("\n\n") { "## $it\n\n$it\n\n- $it" } + "\n\n| ${said[1]} | ${said[3]} |\n|---|---|\n| ${said[2]} | ${said[4]} |", "Today", o) }
             check("a PDF to read back", File(pdfs, "check.pdf").length() > 1000, pdfs.list()?.toList())
+            TapsOnDevice.run(this, ::check)
         } catch (t: Throwable) { ok = false; out.append("FAIL ").append(t).append('\n').append(t.stackTraceToString().take(1500)) }
         dir.deleteRecursively()
         finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\n$out" + if (ok) "FILES ON DEVICE OK" else "FILES ON DEVICE FAILED") })

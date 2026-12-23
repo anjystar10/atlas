@@ -75,15 +75,19 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
     // ---- asked by the drawing thread
     /** The voice it moves with. Android doesn't say how loud Atlas's own voice is, so while Atlas speaks it is a steady lively beat. */
     private fun voice() = if (state == MindState.SPEAKING && level <= 0.02f) MindMotion.beat(motion.time) else level
-    internal fun gapMs() = MindMotion.gapMs(showing(), level, touching, !full, saver)
+    internal fun gapMs() = MindMotion.gapMs(showing(), level, touching, !full, saver, motion.calm)
     internal fun step(dt: Double, hold: Boolean) = synchronized(motion) {
         motion.touching = touching
         motion.step(showing(), if (hold) 0f else voice(), dt, (width / density).toDouble().coerceAtLeast(1.0), (height / density).toDouble().coerceAtLeast(1.0), shape.places, hold)
     }
+    internal fun wake() = synchronized(motion) { motion.wake() }
     internal fun drawnFrame() { if (naming || named) post(placeNames) }
 
     // ---- is it seen
-    private val onScroll = ViewTreeObserver.OnScrollChangedListener { val away = isShown && !getGlobalVisibleRect(seenRect); if (away != scrolledAway) { scrolledAway = away; gl?.updatePaused() } }
+    private val onScroll = ViewTreeObserver.OnScrollChangedListener { lookAway() }
+    private val onLayout = ViewTreeObserver.OnGlobalLayoutListener { lookAway() }
+    /** Scrolled off, or pushed off by something that grew: either way no part of it is on screen. */
+    private fun lookAway() { val away = isShown && !getGlobalVisibleRect(seenRect); if (away != scrolledAway) { scrolledAway = away; gl?.updatePaused() } }
     private val seenRect = Rect()
 
     // a watchdog: a Mind that is on screen but hasn't shown a frame within 4 s (say, in a window the graphics chip
@@ -99,11 +103,11 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
     }
 
     override fun onAttachedToWindow() {
-        super.onAttachedToWindow(); armWatchdog(); Mind.add(this); viewTreeObserver.addOnScrollChangedListener(onScroll)
+        super.onAttachedToWindow(); armWatchdog(); Mind.add(this); viewTreeObserver.addOnScrollChangedListener(onScroll); viewTreeObserver.addOnGlobalLayoutListener(onLayout)
         saver = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
     }
     override fun onDetachedFromWindow() {
-        removeCallbacks(watchdog); removeCallbacks(unname); Mind.remove(this); if (viewTreeObserver.isAlive) viewTreeObserver.removeOnScrollChangedListener(onScroll)
+        removeCallbacks(watchdog); removeCallbacks(unname); Mind.remove(this); if (viewTreeObserver.isAlive) { viewTreeObserver.removeOnScrollChangedListener(onScroll); viewTreeObserver.removeOnGlobalLayoutListener(onLayout) }
         super.onDetachedFromWindow()
     }
     override fun onWindowVisibilityChanged(visibility: Int) {

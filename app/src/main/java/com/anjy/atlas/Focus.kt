@@ -199,8 +199,8 @@ class FocusActivity : Activity() {
         }
         col.addView(end, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        val root = FrameLayout(this).apply {
-        }
+        col.clipToPadding = false   // (the big button's glow was cut off square)
+        val root = FrameLayout(this)
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         Backdrop.night(this, root)
         setContentView(root)

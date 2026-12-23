@@ -72,12 +72,15 @@ object Mind {
 
     private fun <T> list(f: () -> List<T>): List<T> = try { f() } catch (e: Exception) { Log.w(MindView.TAG, "one list", e); emptyList() }
 
+    /** This phone and the linked ones, "Online" only for one that is at this moment (looked at again when the list is opened). */
+    internal fun devices() = listOf(MindData.Named("This phone")) + list { Link.peers.map { MindData.Named(it.name.ifBlank { it.platform }, if (it.online) "Online" else "Seen ${Link.ago(it.ago)}") } }
+
     private fun gather(c: Context, jobs: List<MindData.Job>): MindData.Src {
         val (memories, tasks) = Store.read(c) { s -> s.memories.map { it.text } to s.tasks.map { t -> MindData.Task(Plain.memory(t.title), t.status, t.startAt, t.startAt?.let { "${Brain.dayLabel(it).replaceFirstChar { x -> x.uppercase() }} ${Reminders.fmt(it)}" } ?: "") } }
         return MindData.Src(memories, tasks, com.anjy.atlas.core.Engine.OPEN,
             bots = list { BotExtras.specialists.toList().map { MindData.Named(it.optString("name"), id = it.optString("id")) } }, jobs = jobs, waiting = BotRules.WAITING_ON_USER, running = BotRules.RUNNING,
             accounts = list { Trading.accounts(c).map { MindData.Named(it.optString("name").ifBlank { it.optString("id") }, if (it.optString("mode") == "live") "Live" else "Paper") } },
-            devices = listOf(MindData.Named("This phone", "Online")) + list { Link.peers.map { MindData.Named(it.name.ifBlank { it.platform }, if (it.online) "Online" else "") } },
+            devices = devices(),
             apps = list { listOfNotNull(Email.account(c)?.let { MindData.Named("Email · ${it.email}") }) + Connections.servers(c).map { MindData.Named(it.name) } + Connections.apis(c).map { MindData.Named(it.name) } })
     }
 }

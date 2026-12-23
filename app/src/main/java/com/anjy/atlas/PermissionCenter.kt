@@ -148,8 +148,8 @@ class PermissionAskActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
         row.addView(TextView(this).apply { text = "Not now"; textSize = 15f; setTextColor(P.muted); setPadding(dp(14), dp(10), dp(14), dp(10))
             setOnClickListener { PermissionCenter.declined(this@PermissionAskActivity, id); finish() } })
-        row.addView(TextView(this).apply { text = "Allow"; textSize = 15f; setTextColor(P.accentInk); setPadding(dp(14), dp(10), dp(14), dp(10))
-            setOnClickListener { PermissionCenter.open(this@PermissionAskActivity, id); finish() } })
+        row.addView(AllowTap.guard(TextView(this).apply { text = "Allow"; textSize = 15f; setTextColor(P.accentInk); setPadding(dp(14), dp(10), dp(14), dp(10)) }, { id }) {
+            PermissionCenter.open(this@PermissionAskActivity, id); finish() })
         box.addView(row)
         setContentView(box)
         window?.setLayout((resources.displayMetrics.widthPixels * 0.9).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)

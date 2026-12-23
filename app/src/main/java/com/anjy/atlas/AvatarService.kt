@@ -414,7 +414,7 @@ class AvatarService : Service() {
         p.stepAside(Conversation.busy && Conversation.usingPhone)
         val bot = try { Bots.visible().firstOrNull { it.state == BotRules.AWAITING_APPROVAL } } catch (_: Exception) { null }
         panelShows = bot?.approval?.let { ApprovalId.token(it) } ?: ChatAsk.list().lastOrNull()?.token
-        p.waitingOn(bot?.approval?.what ?: ChatAsk.list().lastOrNull()?.what)
+        p.waitingOn(bot?.approval?.what ?: ChatAsk.list().lastOrNull()?.what, panelShows)
         p.status(panelNote ?: when {
             voice != null && !alongside -> "Listening…"
             Voice.speaking -> "Speaking"

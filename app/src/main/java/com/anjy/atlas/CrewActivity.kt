@@ -339,14 +339,14 @@ class CrewActivity : Activity() {
                 fun allow(scope: String?) { if (!Bots.approve(j.id, true, scope = scope, shown = shown)) toast(ApprovalId.CHANGED) }
                 val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 keys.addView(OwnScreen.always(button("Deny") { Bots.approve(j.id, false) }), LinearLayout.LayoutParams(0, -2, 1f))
-                keys.addView(button("Allow Once", "needs") { allow(null) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+                keys.addView(AllowTap.guard(button("Allow Once", "needs") {}, { shown }) { allow(null) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
                 ac.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                 // >>> autonomy: wider OKs (never money or the always-ask kinds; AutonomyRules decides)
                 val wide = wider(j)
                 if (wide.isNotEmpty()) {
                     val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     wide.forEachIndexed { i, (scope, label) ->
-                        more.addView(button(label) { allow(scope) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
+                        more.addView(AllowTap.guard(button(label) {}, { shown }) { allow(scope) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
                     }
                     ac.addView(more, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }

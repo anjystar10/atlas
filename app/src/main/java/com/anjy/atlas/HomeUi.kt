@@ -70,7 +70,7 @@ internal fun MainActivity.pill(label: String, gold: Boolean = false, onTap: () -
 /** Deny and Allow for the request a row shows, and a way to read all of it. The yes is for exactly [token]. */
 internal fun MainActivity.approvalKeys(job: String, token: String?): ViewGroup = FlowLayout(this, dp(8), dp(8)).apply {   // (large text: onto a second line, never squashed)
     addView(OwnScreen.always(pill("Deny") { Bots.approve(job, false) }))
-    addView(pill("Allow", gold = true) { allowShown(job, token) })
+    addView(AllowTap.guard(pill("Allow", gold = true) {}, { token }) { allowShown(job, token) })
     addView(text("See it all", 15f, MUTED, MED).apply {
         gravity = Gravity.CENTER; minHeight = dp(44); setPadding(dp(10), 0, dp(10), 0); maxLines = 1; isClickable = true; setOnClickListener { openJob(job) }
     })
@@ -87,7 +87,7 @@ internal fun MainActivity.allowShown(job: String, token: String?) {
         HomeList.Yes.CHANGED -> { showBanner(ApprovalId.CHANGED); refreshPage() }
         HomeList.Yes.ALLOW -> allow()
         HomeList.Yes.SHOW_WHOLE -> sheet(null, "Allow This?", null, content = text(a!!.what + if (a.detail.isEmpty()) "" else "\n\n" + a.detail, 15.5f, FG, keepEmoji = true),
-            primaryLabel = "Allow", primaryColor = Palette.NEEDS, onPrimary = { allow() }, secondaryLabel = "Not Now")
+            primaryLabel = "Allow", primaryColor = Palette.NEEDS, onPrimary = { allow() }, secondaryLabel = "Not Now", asks = token)
     }
 }
 
@@ -190,7 +190,9 @@ object BotLines {
 /** What is in a cluster of the Mind, and a way to its page. */
 internal fun MainActivity.clusterSheet(p: MindData.Part) {
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    p.items.take(6).forEach { col.addView(plainRow(it.title, it.note, noteColor = if (it.note == "Needs you") WARM else MUTED), LinearLayout.LayoutParams(MATCH, WRAP)) }
+    // (who is online is looked at now: the Mind's own list may be from a while ago)
+    val items = if (p.id == "devices") MindData.partsFrom(MindData.Src(devices = Mind.devices())).first { it.id == p.id }.items else p.items
+    items.take(6).forEach { col.addView(plainRow(it.title, it.note, noteColor = if (it.note == "Needs you") WARM else MUTED), LinearLayout.LayoutParams(MATCH, WRAP)) }
     if (p.count > 6) col.addView(text("and ${p.count - 6} more", 14f, MUTED).apply { setPadding(0, dp(4), 0, 0) })
     sheet(null, p.name, if (p.count == 0) p.none else p.about, content = if (p.count == 0) null else col, primaryLabel = "Open ${p.name}", onPrimary = {
         when (p.tab) { "log" -> openLog(); "bots" -> switchTab(3, 0); else -> switchTab(2, 0) }

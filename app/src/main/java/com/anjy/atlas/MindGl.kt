@@ -119,11 +119,11 @@ internal class MindGl(context: Context, private val owner: MindView, private val
                     synchronized(lock) { while (running && (paused || (owner.still && drewStill))) { lock.wait(); waited = true } }
                     if (!running) break
                     // back on screen after a pause: the first frames may be slow while the chip wakes up, as at the start
-                    if (waited) { frames = 0; recent.fill(0f) }
+                    if (waited) { frames = 0; recent.fill(0f); owner.wake() }
                     val still = owner.still
                     val wait = last + owner.gapMs() * 1_000_000L - System.nanoTime()
-                    if (wait > 1_000_000L && !still) { sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt()); continue }
-                    val now = System.nanoTime(); val dt = if (last == 0L) 0.0 else ((now - last) / 1e9).coerceAtMost(0.1); last = now
+                    if (wait > 1_000_000L && !still) { synchronized(lock) { if (running && !paused) lock.wait(wait / 1_000_000L) }; continue }   // (a touch or a change needn't wait for it)
+                    val now = System.nanoTime(); val dt = if (last == 0L) 0.0 else ((now - last) / 1e9).coerceAtMost(0.2); last = now
                     if (still) drewStill = true   // (set first: a change while it draws asks for one more)
                     // the first frame starts at how it looks, not from the dark
                     val before = if (soft) android.os.Debug.threadCpuTimeNanos() else 0L

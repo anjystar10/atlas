@@ -48,7 +48,7 @@ internal fun MainActivity.linkCard(): View {
             val shown = LinkTasks.token(t)   // exactly what is shown here
             t.optString("detail").takeIf { it.isNotEmpty() }?.let { c.add(text(it, 13f, MUTED), 6) }
             if (shown == null) c.add(text("To allow this from here, update Atlas on both devices. Or allow it on the laptop.", 13f, MUTED), 6)
-            else row.addView(primary("Allow", Palette.NEEDS) { linkScope.launch { val ok = withContext(Dispatchers.IO) { LinkTasks.answer(tid, true, shown) }; if (!ok) showBanner(ApprovalId.CHANGED); render(keepScroll = true) } }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            else row.addView(AllowTap.guard(primary("Allow", Palette.NEEDS) {}, { shown }) { linkScope.launch { val ok = withContext(Dispatchers.IO) { LinkTasks.answer(tid, true, shown) }; if (!ok) showBanner(ApprovalId.CHANGED); render(keepScroll = true) } }, LinearLayout.LayoutParams(0, WRAP, 1f))
             row.addView(OwnScreen.always(secondary("Deny") { linkScope.launch { withContext(Dispatchers.IO) { LinkTasks.answer(tid, false, null) }; render(keepScroll = true) } }), LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(8) })
             c.add(row, 6)
         }

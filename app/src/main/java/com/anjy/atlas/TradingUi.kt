@@ -19,7 +19,7 @@ import org.json.JSONObject
 internal fun MainActivity.tradingAsker(): suspend (String, String, String) -> Boolean = { title, detail, button ->
     withContext(Dispatchers.Main) {
         val answer = CompletableDeferred<Boolean>()
-        sheet(null, title, detail, primaryLabel = button, primaryColor = MISS, onPrimary = { answer.complete(true) }, secondaryLabel = "Don't", onSecondary = { answer.complete(false) }, locked = true)
+        sheet(null, title, detail, primaryLabel = button, primaryColor = MISS, onPrimary = { answer.complete(true) }, secondaryLabel = "Don't", onSecondary = { answer.complete(false) }, locked = true, asks = "$title $detail")
         answer.await()
     }
 }

@@ -49,6 +49,13 @@ class MindMotion(private val full: Boolean) {
     /** The cluster that is open, or -1. */
     var open = -1
 
+    /** Seconds it has been at rest without a break. After [CALM_AFTER] it is [calm]: it drifts more slowly, and so needs fewer frames. */
+    private var rested = 0.0
+    private var pace = 1.0
+    val calm get() = rested >= CALM_AFTER
+    /** Seen again, touched or spoken to: lively from the start. */
+    fun wake() { rested = 0.0 }
+
     /** The finger moved by [dx], [dy] (dp). */
     fun drag(dx: Float, dy: Float) { vy = dx * 0.006; vp = dy * 0.005; yaw += vy; pitch += vp }
 
@@ -61,8 +68,10 @@ class MindMotion(private val full: Boolean) {
      */
     fun step(state: MindState, voice: Float, dt: Double, w: Double, h: Double, places: List<DoubleArray>, hold: Boolean = false) {
         val s = LOOKS.getValue(state)
-        if (!hold) { time += dt; if (time > 20_000) time = 20.0 }   // (a number the shader can still count in small steps)
         fun ease(rate: Double) = if (hold) 1.0 else 1 - exp(-dt * rate)
+        rested = if (resting(state, voice, touching)) rested + dt else 0.0
+        pace += ((if (calm) CALM_PACE else 1.0) - pace) * ease(if (calm) 0.8 else 5.0)
+        if (!hold) { time += dt * pace; if (time > 20_000) time = 20.0 }   // (a number the shader can still count in small steps)
         val e = ease(4.5); val f = ease(3.0); val lv = max(s.level, voice.toDouble())
         level += (lv - level) * ease(16.0)
         val beat = if (hold) 0.55 else 0.55 + 0.45 * max(0.0, sin(time * (if (state == MindState.THINKING) 2.3 else 1.05))).pow(3)
@@ -110,6 +119,9 @@ class MindMotion(private val full: Boolean) {
 
     companion object {
         const val CORE = 99
+        /** After this many seconds with nobody near it, it is calm: it moves at [CALM_PACE], so each frame still moves it as little as a lively one does. */
+        const val CALM_AFTER = 8.0
+        const val CALM_PACE = 0.33
         private fun acts(vararg a: Double) = a
         private val LOOKS = mapOf(
             MindState.IDLE to Look(0.0, 0.25, 0.5, acts(0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.25), acts(0.45, 0.5, 1.0)),
@@ -134,12 +146,13 @@ class MindMotion(private val full: Boolean) {
         fun resting(shown: MindState, voice: Float, touching: Boolean) = !touching && voice <= 0.02f && (shown == MindState.IDLE || shown == MindState.WORKING || shown == MindState.NEEDS)
 
         /**
-         * The least time between two frames (ms). At rest at most 24 a second, and 15 for the small ones; 30 while it
+         * The least time between two frames (ms). At rest at most 24 a second, and 15 for the small ones, then 6 once it is
+         * [calm] (it may be on screen for hours, over other apps); 30 while it
          * thinks (that can take minutes); as smooth as the screen only while it follows a voice or a finger. [saver]:
          * Battery Saver is on, so 10 a second at rest.
          */
-        fun gapMs(shown: MindState, voice: Float, touching: Boolean, small: Boolean, saver: Boolean = false): Long = when {
-            resting(shown, voice, touching) -> if (saver) 100L else if (small) 66L else 42L
+        fun gapMs(shown: MindState, voice: Float, touching: Boolean, small: Boolean, saver: Boolean = false, calm: Boolean = false): Long = when {
+            resting(shown, voice, touching) -> if (calm) 160L else if (saver) 100L else if (small) 66L else 42L
             shown == MindState.THINKING && voice <= 0.02f && !touching -> 33L
             else -> 16L
         }

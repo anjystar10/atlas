@@ -138,7 +138,7 @@ private fun MainActivity.apiOptions(a: Connections.Api) {
 internal fun MainActivity.connectionsAsker(): suspend (String) -> Boolean = { need ->
     withContext(Dispatchers.Main) {
         val answer = CompletableDeferred<Boolean>()
-        sheet(null, "Allow This?", need, primaryLabel = "Allow", onPrimary = { answer.complete(true) }, secondaryLabel = "Don't", onSecondary = { answer.complete(false) }, locked = true)
+        sheet(null, "Allow This?", need, primaryLabel = "Allow", onPrimary = { answer.complete(true) }, secondaryLabel = "Don't", onSecondary = { answer.complete(false) }, locked = true, asks = need)
         answer.await()
     }
 }

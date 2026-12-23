@@ -229,7 +229,8 @@ object LinkTasks {
 class LinkReceiver : BroadcastReceiver() {
     companion object { const val ALLOW = "com.anjy.atlas.LINK_ALLOW"; const val DENY = "com.anjy.atlas.LINK_DENY"; const val CTRL_ALLOW = "com.anjy.atlas.LINK_CTRL_ALLOW"; const val CTRL_DENY = "com.anjy.atlas.LINK_CTRL_DENY"; const val STOP = "com.anjy.atlas.LINK_STOP" }
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action in setOf(ALLOW, CTRL_ALLOW) && OwnScreen.buttonsShut()) return   // only the user's own tap approves
+        val again = AllowTap.again()
+        if (intent.action in setOf(ALLOW, CTRL_ALLOW) && (again || OwnScreen.buttonsShut())) return   // only the user's own tap approves
         Link.init(ctx)
         val pending = goAsync()
         Thread {

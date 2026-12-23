@@ -93,8 +93,8 @@ class AlarmActivity : Activity() {
         row.addView(button("Not Doing It", false) { answer("skip") }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
-        val root = FrameLayout(this).apply {
-        }
+        col.clipToPadding = false   // (the big button's glow was cut off square)
+        val root = FrameLayout(this)
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         Backdrop.night(this, root)
         setContentView(root)

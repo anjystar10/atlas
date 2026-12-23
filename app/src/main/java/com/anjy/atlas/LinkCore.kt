@@ -15,6 +15,8 @@ object LinkCore {
     const val VERSION = 1
     /** A device counts as online when it checked in within this long. */
     const val ONLINE_MS = 75_000L
+    /** Is a device online that the cloud had seen [agoMs] before it told us, [sinceMs] ago? */
+    fun online(agoMs: Long, sinceMs: Long) = sinceMs >= 0 && agoMs + sinceMs < ONLINE_MS
     /** A remote-screen session ends when the viewer hasn't been heard from for this long. */
     const val SESSION_IDLE_MS = 20_000L
     private val ACTS = setOf("back", "home", "recents", "notifications", "lock", "volume_up", "volume_down", "mute", "show_desktop", "task_manager")

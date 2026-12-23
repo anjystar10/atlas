@@ -65,13 +65,28 @@ class MindTest {
         for (small in listOf(true, false)) { assertEquals(16L, MindMotion.gapMs(MindState.LISTENING, 0.3f, false, small)); assertEquals("a finger on it", 16L, MindMotion.gapMs(MindState.IDLE, 0f, true, small)) }
     }
 
+    /** Left alone it drifts more slowly and draws far less; a touch, a voice or something to do and it is lively again at once. */
+    @Test fun leftAloneItIsCalmUntilSomebodyComes() {
+        val m = MindMotion(true); val places = MindShape.build(MindData.partsFrom(), true).places
+        fun run(s: MindState, seconds: Double, voice: Float = 0f): Double { val t = m.time; val n = (seconds * 10).toInt(); repeat(n) { m.step(s, voice, 0.1, 372.0, 250.0, places) }; return (m.time - t) / seconds }
+        assertEquals("lively first", 1.0, run(MindState.IDLE, 7.0), 0.001); assertFalse(m.calm)
+        run(MindState.IDLE, 10.0); assertTrue(m.calm); assertEquals(MindMotion.CALM_PACE, run(MindState.IDLE, 5.0), 0.02)
+        for (small in listOf(true, false)) {
+            assertEquals(160L, MindMotion.gapMs(MindState.IDLE, 0f, false, small, calm = true)); assertEquals("a voice is never slowed", 16L, MindMotion.gapMs(MindState.LISTENING, 0.3f, false, small, calm = true))
+        }
+        assertTrue("no frame moves it further than a lively one of 15 a second", 0.160 * MindMotion.CALM_PACE <= 0.066)
+        run(MindState.LISTENING, 0.1); assertFalse("somebody spoke", m.calm); assertTrue(run(MindState.LISTENING, 1.0) > 0.8)
+        run(MindState.NEEDS, 9.0); assertTrue(m.calm); m.touching = true; m.step(MindState.NEEDS, 0f, 0.1, 372.0, 250.0, places); assertFalse("touched", m.calm)
+        m.touching = false; run(MindState.NEEDS, 9.0); m.wake(); assertFalse("seen again", m.calm); assertTrue(src("MindGl.kt").contains("recent.fill(0f); owner.wake() }"))
+    }
+
     /** Wired in: nothing drawn while it can't be seen, the screen is off, or it is scrolled away, and one thing at a time decides that. */
     @Test fun nothingIsDrawnWhileItCantBeSeen() {
         val gl = src("MindGl.kt"); val v = src("MindView.kt")
         assertTrue(gl.contains("thread?.paused = !(isShown && windowVisibility == View.VISIBLE && screenOn && !owner.scrolledAway)"))
         assertTrue(gl.contains("while (running && (paused || (owner.still && drewStill))) { lock.wait()"))
         for (f in listOf("onVisibilityChanged", "onWindowVisibilityChanged", "onScreenStateChanged")) assertTrue(f, Regex("override fun $f\\([^\\n]*updatePaused\\(").containsMatchIn(gl))
-        assertTrue(v.contains("scrolledAway = away; gl?.updatePaused()"))
+        assertTrue(v.contains("scrolledAway = away; gl?.updatePaused()")); assertTrue("pushed off without a scroll", v.contains("OnGlobalLayoutListener { lookAway() }")); assertTrue("under a page of its own", src("stoa_Pages.kt").contains("pagesShown(false)"))
         assertTrue("software chips get the picture", v.contains("usePicture()") && gl.contains("if (!soft && MindView.isSoftware(renderer)) throw"))
         val main = src("MainActivity.kt"); assertTrue("Home's stops under the talking screen", src("TalkUi.kt").contains("a.pagesShown(false)")); assertTrue(main.contains("(pageHost.parent as View).visibility = if (on) View.VISIBLE else View.INVISIBLE")); assertTrue(main.contains("if (keepScroll && page?.fits(tab, pageLook()) == true) { refreshPage(); return }"))
     }

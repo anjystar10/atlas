@@ -207,7 +207,7 @@ object OwnScreen {
 
     private class Shut(private val w: Window, private val to: Window.Callback) : Window.Callback by to {
         private val gate = Gate()
-        override fun dispatchTouchEvent(e: MotionEvent?): Boolean = if (e != null && gate.drops(w.peekDecorView(), e)) true else to.dispatchTouchEvent(e)
+        override fun dispatchTouchEvent(e: MotionEvent?): Boolean { if (e != null) AllowTap.heard(e); return if (e != null && gate.drops(w.peekDecorView(), e)) true else to.dispatchTouchEvent(e) }
         // ("by" doesn't pass on the methods Java gives a body)
         override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>?, menu: android.view.Menu?, deviceId: Int) = to.onProvideKeyboardShortcuts(data, menu, deviceId)
         override fun onPointerCaptureChanged(on: Boolean) = to.onPointerCaptureChanged(on)

@@ -627,7 +627,9 @@ class MainActivity : Activity() {
                       primaryLabel: String? = "OK", primaryColor: Int = BLUE, onPrimary: () -> Unit = {},
                       secondaryLabel: String? = null, onSecondary: () -> Unit = {}, secondaryLess: Boolean = true, locked: Boolean = false,
                       /** Runs once when the sheet closes, however it closes (a button, ✕, a tap outside, Back). */
-                      onClose: (() -> Unit)? = null): () -> Unit {
+                      onClose: (() -> Unit)? = null,
+                      /** The request the first button says yes to, if it does: a tap must then count as one on Allow (AllowTap). */
+                      asks: String? = null): () -> Unit {
         val root = confetti.parent as ViewGroup
         val scrim = FrameLayout(this).apply { setBackgroundColor(Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
         val d = resources.displayMetrics.density
@@ -668,7 +670,8 @@ class MainActivity : Activity() {
         if (message != null) panel.addView(text(noEmoji(L.t(message)), 15f, MUTED), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         if (content != null) panel.addView(content, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
         // a second tap while the card is going away does nothing (a quick double tap on Add made two reminders)
-        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor) { if (!closed) { keepSheet = false; onPrimary(); if (!keepSheet) close() } }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
+        val go: () -> Unit = { if (!closed) { keepSheet = false; onPrimary(); if (!keepSheet) close() } }
+        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor, go).also { if (asks != null) AllowTap.guard(it, { asks }, go) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
         if (secondaryLabel != null) panel.addView(OwnScreen.always(text(secondaryLabel, 15f, MUTED, MED)) { secondaryLess }.apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { if (!closed) { close(); onSecondary() } }
         })
@@ -876,6 +879,7 @@ class MainActivity : Activity() {
             background = rounded(BLUE, 999)
         }
         root.addView(banner, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(60) })
+        root.clipChildren = false   // (the ask bar's soft shadow was cut off square)
         setContentView(root)
         if (Build.VERSION.SDK_INT >= 29) { root.isForceDarkAllowed = false; window.decorView.isForceDarkAllowed = false }
         // Edge-to-edge: draw behind the system bars, then pad the content by their size, and by the keyboard's when it's open.
@@ -1097,7 +1101,10 @@ class MainActivity : Activity() {
     private fun pageLook() = "${Themes.current.id}|$dark|${resources.configuration.screenWidthDp}x${resources.configuration.screenHeightDp}|${resources.configuration.fontScale}"
     private fun fillPage(p: MindPage) { if (p.tab == HOME) fillHome(p) else fillBots(p); if (!Prefs.haptics(this)) quietTouch(p.list) }
     /** The pages, the ask bar and the tab bar, away while the talking screen is up (and not drawn: Home's Mind stops). */
+    /** How many full screens are over the pages (talking, a page of its own). */
+    internal var covers = 0; private set
     internal fun pagesShown(on: Boolean) {
+        covers = maxOf(0, covers + if (on) -1 else 1); if (on && covers > 0) return
         (pageHost.parent as View).visibility = if (on) View.VISIBLE else View.INVISIBLE
         if (on) placeComposer() else listOf(composer, fade, nav).forEach { it.visibility = View.INVISIBLE }
         if (!on) latestChip?.visibility = View.GONE
@@ -1915,7 +1922,7 @@ class MainActivity : Activity() {
 
     /** The ask bar sits above the tab bar; with the keyboard open the tab bar steps aside and the bar rests on the keyboard. */
     private fun placeComposer() {
-        if (!::composer.isInitialized || talkScreen != null) return
+        if (!::composer.isInitialized || talkScreen != null || covers > 0) return
         composer.visibility = if (tab == 0) View.VISIBLE else View.GONE
         fade.visibility = if (imeOpen && tab != 0) View.GONE else View.VISIBLE
         fade.layoutParams = fade.layoutParams.apply { height = dp(if (tab == 0) 190 else 116) }
