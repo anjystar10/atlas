@@ -500,14 +500,13 @@ built.
 
 **Ideas from 2026-12-23, so none is forgotten:**
 
-- [ ] **The old blob goes everywhere.** What replaces it isn't chosen yet:
-  - **The Atlas Mind** (`ui-mind`): a bright core with branching threads and a cluster for each part of Atlas. On 2026-12-23 you first
-    wanted no orb at all, then saw the newest version and liked it much better, so it is back in the running. Known fault: labels can
-    cover each other when it turns ("Reminders" over "Bots").
-  - **The living map** (`docs/design/living-map.html` on `ui-mind`): a night landscape, no orb.
-  - More ideas are being collected from YouTube, TikTok and the videos you send. Nothing is built until you choose.
+- [ ] **The new look (approved by you on 2026-12-23, for 0.12.5 on both devices).** The design is `docs/design/ui-pitch/` on branch
+  `ui-mind`: the Atlas Mind is Atlas's face everywhere and the old blob goes; Home shows what needs you first; Chat answers with
+  cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map was not chosen
+  (`docs/design/living-map.html`). Atlas's own cursor is part of the design and follows in the release after, because it touches
+  the 0.12.3 protections.
 - [ ] **A HUD button** instead of a setting. On `ui-mind`.
-- [ ] **New fonts.** You no longer like Newsreader and Geist.
+- [ ] **New font: Onest** (approved 2026-12-23), instead of Newsreader and Geist.
 - [ ] **A video** of the HUD being used, sent to you once the Mind is right.
 - [ ] **Watch me once:** you do a task on screen, Atlas lists the steps, then does the next one and leaves the final click to you.
 - [ ] **Reaches you, and is reachable, anywhere:** it calls or messages you when something can't wait, on whichever channel you use.
