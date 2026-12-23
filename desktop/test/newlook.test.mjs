@@ -92,17 +92,21 @@ test('a yes counts only on a button that has been in its place for a moment (R20
   t.look([[B, top]], 2010 + WAIT); assert.equal(t.ok(B, 2010 + WAIT), true, 'seen for long enough');
   t.look([['home:b:2', top]], 4000); assert.equal(t.ok('home:b:2', 4100), false, 'another request of the same bot, in the same place');
   t.look([['home:b:2', [302, 401]]], 4800); assert.equal(t.ok('home:b:2', 4800), true, 'a pixel or two is not a move');
+  t.clear(); t.look([['home:b:2', top]], 5000); assert.equal(t.ok('home:b:2', 5100), false, 'the window was put away: it counts from when it is back');
 });
 
 test('every button that says yes to a request is under that rule', () => {
   const app = read('app.js'), hud = read('hud.js'), bots = read('botsui.js'), team = read('crewui.js');
   assert.match(app, /dataset\.yes = `home:\$\{it\.id\}:\$\{it\.token\}`/); assert.match(app, /watch\(\(\) => toast/); assert.match(app, /data-k="yes"\$\{yes\}/);
+  const auto = read('autonomyui.js'); assert.match(auto, /data-k="all" data-yes=/); assert.match(auto, /data-k="yes" data-yes="offer:/);   // the bars that appear by themselves
+  assert.match(app, /data-yes="home:local:/); assert.match(app, /data-yes="home:ollama"/);
+  assert.match(read('linkwire.js'), /Control This PC[^\n]*safe: true \}\)/);
   for (const m of hud.matchAll(/<button[^>]*data-k="allow"[^>]*>/g)) assert.match(m[0], /data-yes=/);
   for (const id of ['balways', 'bok']) assert.match(bots, new RegExp(`id="${id}" data-yes=`));
   for (const b of ['data-s="${s}" data-yes="team-', 'data-y data-yes="team:']) assert.ok(team.includes(b), b);
 });
 
 test('nothing is drawn while the window is put away, and the page is told by the app', () => {
-  assert.match(readFileSync(join(R, '..', 'main.js'), 'utf8'), /'show', 'hide', 'minimize', 'restore'[\s\S]{0,60}shown/);
-  assert.match(readFileSync(join(R, '..', 'preload.js'), 'utf8'), /'window-shown'/); assert.match(read('app.js'), /'window-shown', \(on\) => setAwake/);
+  assert.match(readFileSync(join(R, '..', 'main.js'), 'utf8'), /'show', 'hide', 'minimize', 'restore', 'enter-full-screen', 'leave-full-screen'[^\n]*shown/);
+  assert.match(readFileSync(join(R, '..', 'preload.js'), 'utf8'), /'window-shown'/); assert.match(read('app.js'), /shown = \(on\) => \{ setAwake[^\n]*afresh\(\)[\s\S]*'window-shown', shown\); host\.windowShown\(\)/);
 });

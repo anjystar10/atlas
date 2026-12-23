@@ -56,7 +56,7 @@ voice.notices.show = (msg) => toast(msg, 7000);   // the natural voice failed an
 let boxes = 0;
 function sheet({ title, body = '', html = '', primary = 'OK', danger = false, secondary = 'Cancel', onPrimary = () => true, onOpen, safe = false }) {
   return new Promise((resolve) => {
-    const yes = safe ? ` data-yes="box:${++boxes}"` : '';   // an approval's box: its yes counts once it has been seen (steady.js)
+    const yes = safe || danger ? ` data-yes="box:${++boxes}"` : '';   // an approval's or a deletion's box: its yes counts once it has been seen (steady.js)
     const o = h(`<div class="overlay"><div class="card sheet"><h2>${esc(title)}</h2>${body ? `<p class="muted">${esc(body)}</p>` : ''}${html}
       <div class="actions">${secondary ? `<button class="btn" data-k="no" data-safe>${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes"${yes}>${esc(primary)}</button>` : ''}</div></div></div>`);
     document.body.appendChild(o);
@@ -175,7 +175,7 @@ function localRow() {
   if (brain.active()) return null;
   const p = local.pick, prof = local.prof;
   if (p && p.best && !localDeclined()) {
-    const t = offerText(p.best), row = h(`<div class="homerow approval"><b>${esc(t.title)}</b><span>${esc(t.note)}</span><div class="acts"><button class="btn">Not Now</button><button class="btn yes">Use It</button>${p.others ? '<button class="btn ghost">Choose Another</button>' : ''}</div></div>`);
+    const t = offerText(p.best), row = h(`<div class="homerow approval"><b>${esc(t.title)}</b><span>${esc(t.note)}</span><div class="acts"><button class="btn">Not Now</button><button class="btn yes" data-yes="home:local:${esc(p.best.id)}">Use It</button>${p.others ? '<button class="btn ghost">Choose Another</button>' : ''}</div></div>`);
     const [no, yes, other] = row.querySelectorAll('button');
     no.onclick = declineLocal; yes.onclick = () => useLocal(p.best); if (other) other.onclick = () => { brainShown = 'local'; tab = 'me'; render(); };
     return row;
@@ -189,7 +189,7 @@ function localRow() {
   }
   if (prof && prof.ollamaInstalled && !(prof.runtimes || []).some((r) => r.name === 'Ollama')) {
     const row = h(`<div class="homerow approval"><b>${local.starting ? 'Opening Ollama…' : 'Open Ollama to look for models?'}</b><span>It’s installed on this PC but not running. Its models are free and private.</span><div class="acts"></div></div>`);
-    if (!local.starting) row.querySelector('.acts').appendChild(Object.assign(h('<button class="btn yes">Open Ollama</button>'), { onclick: async () => { local.starting = true; render(true); const ok = await host.startOllama(); local.starting = false; if (!ok) toast('Ollama didn’t start. Open it yourself, then come back.', 5000); await lookForLocal(true); render(true); } }));
+    if (!local.starting) row.querySelector('.acts').appendChild(Object.assign(h('<button class="btn yes" data-yes="home:ollama">Open Ollama</button>'), { onclick: async () => { local.starting = true; render(true); const ok = await host.startOllama(); local.starting = false; if (!ok) toast('Ollama didn’t start. Open it yourself, then come back.', 5000); await lookForLocal(true); render(true); } }));
     return row;
   }
   return null;
@@ -1235,8 +1235,9 @@ async function main() {
   });
   document.addEventListener('click', (e) => { const c = e.target.closest('.copy'); if (c) { navigator.clipboard.writeText(c.dataset.copy); toast('Copied'); } });
   host.on('orb-clicked', () => startListening());
-  host.on('window-shown', (on) => setAwake(on !== false));
-  watch(() => toast('That had only just appeared or moved, so nothing was allowed. Look at it, then press again.', 5000));
+  const afresh = watch(() => toast('That had only just appeared or moved, so nothing was allowed. Look at it, then press again.', 5000), awake);
+  const shown = (on) => { setAwake(on !== false); afresh(); };   // what waited while it was put away hasn't been seen yet
+  host.on('window-shown', shown); host.windowShown().then(shown).catch(() => {});
   host.on('notification-click', (id) => {
     if (id && String(id).startsWith('bot:')) { tab = 'bots'; botView = String(id).slice(4); render(); return; }
     if (id && store.findTask(id)) showAlarm([id], true);

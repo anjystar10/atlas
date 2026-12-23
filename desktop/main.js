@@ -33,6 +33,8 @@ guardDialogs(dialog, shield);
 
 function icon() { return nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')); }
 
+const onScreen = () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+ipcMain.handle('win:shown', onScreen);   // asked once by the page when it is ready
 function createMain() {
   win = new BrowserWindow({
     width: 1180, height: 820, minWidth: 760, minHeight: 560, show: false,
@@ -70,9 +72,9 @@ function createMain() {
     });
   }
   // the page draws nothing while its window is put away (it can't tell by itself: backgroundThrottling is off for voice and bots)
-  const shown = () => { if (win && !win.isDestroyed()) win.webContents.send('window-shown', win.isVisible() && !win.isMinimized()); };
-  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, shown);
-  win.webContents.on('did-finish-load', shown);
+  let was = null; const shown = () => { if (!win || win.isDestroyed()) return; const on = onScreen(); if (on !== was) win.webContents.send('window-shown', was = on); };
+  // a full-screen window comes back from minimised with enter-full-screen, not restore; one event too many does no harm
+  for (const ev of ['show', 'hide', 'minimize', 'restore', 'enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize', 'focus']) win.on(ev, shown);
   // closing hides to the tray; Quit (tray menu) really quits
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });

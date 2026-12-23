@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   secrets: { status: () => ipcRenderer.invoke('secrets:status') },
   fetch: (url, opts) => ipcRenderer.invoke('net:fetch', url, opts),
   show: () => ipcRenderer.invoke('win:show'),
+  windowShown: () => ipcRenderer.invoke('win:shown'),
   attention: (on) => ipcRenderer.invoke('win:attention', on),
   fullscreen: (on) => ipcRenderer.invoke('win:fullscreen', on),
   notify: (title, body, tag) => ipcRenderer.invoke('notify', title, body, tag),
