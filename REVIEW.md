@@ -2053,3 +2053,9 @@ The difference from `409a09d` is `webShortcut` and its test only; read in full, 
 - **Ordinary shortcuts still open:** Edge, the older IE layout, an icon path with an accent, `BASEURL`, Steam and email. Refused though they lead to the web: files with odd characters or two `URL` lines, and an address without `http`. Not a finding.
 - **The test fails without the fix:** with `409a09d`'s `ownfolder.js` it stops at "open_path: a control character before the name"; with `d2df98a`'s it passes. Run here.
 - **R18-R1 status: fixed in `d2df98a`.** Not tested: opening such a shortcut for real. The proof is Windows' own reading of where it leads, on this one PC (code page 1252).
+- **R18-R4 status: fixed in `409a09d`.** [Files on device 51405578574](https://github.com/anjystar10/atlas/actions/runs/51405578574) is green on Android 13 and 14; I read all ten checks in both logs. It ran on `409a09d`; nothing under `app/` differs in `d2df98a`.
+  Still only by reading: browser downloads and email attachments, which use the same writer.
+- CI on `d2df98a`: [Compile check 51407683656](https://github.com/anjystar10/atlas/actions/runs/51407683656) is green, both jobs.
+
+REVIEWED fix-own-folder d2df98a: 2 open (R18-R2, R18-R3 low, for the next version)
+Verdict: ship. "Not tested by anyone" from the pass at `a8c832a` still holds, except for the phone's file writer, which has now run on emulators.
