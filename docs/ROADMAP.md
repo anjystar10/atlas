@@ -500,9 +500,12 @@ built.
 
 **Ideas from 2026-12-23, so none is forgotten:**
 
-- [ ] **No orb at all, anywhere** (your decision): no blob, ball, sphere or star in the middle. The first Atlas Mind on branch `ui-mind`
-  still had one, so its look is dropped. Proposed instead: **the living map**, a night landscape where each mountain is a part of
-  Atlas and light runs to the answer (`docs/design/living-map.html` on `ui-mind`). Not built until you choose it.
+- [ ] **The old blob goes everywhere.** What replaces it isn't chosen yet:
+  - **The Atlas Mind** (`ui-mind`): a bright core with branching threads and a cluster for each part of Atlas. On 2026-12-23 you first
+    wanted no orb at all, then saw the newest version and liked it much better, so it is back in the running. Known fault: labels can
+    cover each other when it turns ("Reminders" over "Bots").
+  - **The living map** (`docs/design/living-map.html` on `ui-mind`): a night landscape, no orb.
+  - More ideas are being collected from YouTube, TikTok and the videos you send. Nothing is built until you choose.
 - [ ] **A HUD button** instead of a setting. On `ui-mind`.
 - [ ] **New fonts.** You no longer like Newsreader and Geist.
 - [ ] **A video** of the HUD being used, sent to you once the Mind is right.
