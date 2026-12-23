@@ -351,7 +351,7 @@ def ask(text, wait=8.0, tag=""):
 
 def scenario_tabs(note):
     seen = {}
-    for tab in ("atlas", "log", "bots", "me"):
+    for tab in ("home", "atlas", "log", "bots", "me"):
         launch(tab); s = dump(); name = shot(f"{note}-{tab}")
         save_ui(s, name)
         seen[tab] = {"shot": name, "words": s.words()[:60]}
@@ -444,7 +444,7 @@ def scenario_lifecycle():
     r = {}
     prefs(stub_key_prefs())
     # rotation on every tab, and with the Chats sheet open
-    for tab in ("atlas", "log", "bots", "me"):
+    for tab in ("home", "atlas", "log", "bots", "me"):
         launch(tab, fresh=False); rotate(1); screen_size()
         s = dump(); r[f"rotate-{tab}"] = {"shot": shot(f"landscape-{tab}"), "words": len(s.words())}
         save_ui(s, f"landscape-{tab}.png")
@@ -508,7 +508,7 @@ def scenario_looks():
     orb = s.find("Talk to Atlas. Hold")
     if orb:
         tap(orb, long=True); time.sleep(3)
-        r["held-orb"] = {t: (launch(t, fresh=False), shot(f"held-orb-{t}"))[1] for t in ("atlas", "log", "bots", "me")}
+        r["held-orb"] = {t: (launch(t, fresh=False), shot(f"held-orb-{t}"))[1] for t in ("home", "atlas", "log", "bots", "me")}
         launch("atlas", fresh=False); s = dump(); orb = s.find("Talk to Atlas. Hold")
         if orb:
             tap(orb, long=True); time.sleep(3); r["held-orb-again"] = shot("held-orb-back")
@@ -537,7 +537,7 @@ def scenario_looks():
         f.write('<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="reduceMotion" value="false" />\n' + stub_key_prefs() + "</map>\n")
     sh(f"am force-stop {PKG}"); put_file(p, "shared_prefs/atlas_ui.xml")
     motion = {}
-    for tab in ("atlas", "log", "bots", "me"):
+    for tab in ("home", "atlas", "log", "bots", "me"):
         launch(tab); motion[tab] = shot(f"motion-{tab}")
         sh(f"input swipe {W // 2} {int(H * 0.6)} {W // 2} {int(H * 0.3)} 300"); time.sleep(1)
         health({"scenario": "motion", "label": tab})
@@ -890,7 +890,7 @@ def main():
         DEADLINE = time.time() + MINUTES * 60   # the crawl's own budget, after the scenarios
         prefs(stub_key_prefs()); stub("ok")
         mem["before_crawl"] = (launch("atlas"), meminfo("before-crawl"))[1]
-        for tab in ("atlas", "log", "bots", "me"):
+        for tab in ("home", "atlas", "log", "bots", "me"):
             if time.time() > DEADLINE:
                 break
             log("crawl", tab)

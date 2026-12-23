@@ -35,10 +35,11 @@ class LibraryActivity : Activity() {
     private val SURFACE = Palette.NIGHT.surface2
     private lateinit var col: LinearLayout
     private var filter = "all"
-    private val serif by lazy { Type.serif(this) }
-    private val med by lazy { Type.sansMedium(this) }
-    private val semi by lazy { Type.sansSemi(this) }
-    private val body by lazy { Type.sans(this) }
+    /** Titles. */
+    private val titleFace by lazy { Type.semi(this) }
+    private val med by lazy { Type.medium(this) }
+    private val semi by lazy { Type.semi(this) }
+    private val body by lazy { Type.body(this) }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
     private val whenFmt = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
 
@@ -87,8 +88,8 @@ class LibraryActivity : Activity() {
     private fun render() {
         col.removeAllViews()
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("‹", 30f, FG, serif).apply { setPadding(dp(4), 0, dp(14), dp(4)); contentDescription = "Back"; isClickable = true; setOnClickListener { finish() } })
-        top.addView(text("Library", 26f, FG, serif), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(text("‹", 30f, FG, titleFace).apply { setPadding(dp(4), 0, dp(14), dp(4)); contentDescription = "Back"; isClickable = true; setOnClickListener { finish() } })
+        top.addView(text("Library", 26f, FG, titleFace), LinearLayout.LayoutParams(0, -2, 1f))
         add(top)
         add(text("Documents, spreadsheets, pages and downloads your bots made. They stay on this phone and don’t sync to your PC.", 15f, MUTED), 4)
         val all = try { BotFiles.library(this) } catch (_: Exception) { emptyList() }
@@ -102,7 +103,7 @@ class LibraryActivity : Activity() {
         val shown = all.filter { filter == "all" || it.kind == filter }
         if (shown.isEmpty()) {
             add(card().apply {
-                addView(text("Nothing here yet", 18f, FG, serif))
+                addView(text("Nothing here yet", 18f, FG, titleFace))
                 addView(text("Ask a bot for a report, a spreadsheet or a page, like “compare the five best budget phones and make me a spreadsheet”.", 14f, MUTED),
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             }, 18)
@@ -114,7 +115,7 @@ class LibraryActivity : Activity() {
     private fun itemCard(it: BotFiles.Item): View {
         val f = it.file
         val c = card()
-        c.addView(text(it.title, 17f, FG, serif).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+        c.addView(text(it.title, 17f, FG, titleFace).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
         val meta = listOfNotNull(KIND[it.kind] ?: "File", if (f.name != it.title) f.name else null, BotFileRules.size(f.length()),
             whenFmt.format(Instant.ofEpochMilli(it.at).atZone(com.anjy.atlas.core.Engine.zone))).joinToString(" · ")
         c.addView(text(meta, 12.5f, MUTED, med).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })

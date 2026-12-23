@@ -39,6 +39,7 @@ class AlarmActivity : Activity() {
     private var vibrator: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<String>()
+    private lateinit var mind: MindView
     private lateinit var titleView: TextView
     private lateinit var whenView: TextView
     private lateinit var moreView: TextView
@@ -54,14 +55,14 @@ class AlarmActivity : Activity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
         queue.addAll(intent?.getStringArrayExtra(EXTRA_IDS)?.toList() ?: emptyList())
 
-        val display = font(R.font.newsreader_regular, Typeface.create("serif", Typeface.NORMAL))
-        val body = font(R.font.geist_regular, Typeface.DEFAULT)
-        val med = font(R.font.geist_medium, Typeface.DEFAULT)
-        val semi = font(R.font.geist_semibold, Typeface.DEFAULT_BOLD)
+        val body = font(R.font.onest_regular, Typeface.DEFAULT)
+        val med = font(R.font.onest_medium, Typeface.DEFAULT)
+        val semi = font(R.font.onest_semibold, Typeface.DEFAULT_BOLD)
         val d = resources.displayMetrics.density
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(22), dp(32), dp(22), dp(26)) }
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        col.addView(OrbView(this).apply { energy = 1f; still = Prefs.reduceMotion(this@AlarmActivity) }, LinearLayout.LayoutParams(dp(176), dp(176)))
+        mind = MindView(this)
+        col.addView(mind, LinearLayout.LayoutParams(dp(230), dp(230)))
 
         // the question, on a pane of glass
         val pane = LinearLayout(this).apply {
@@ -69,11 +70,11 @@ class AlarmActivity : Activity() {
             setPadding(dp(22), dp(20), dp(22), dp(22))
             background = Finish(Palette.NIGHT.surface2, dp(28).toFloat(), true, d, glass = true)
         }
-        whenView = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 12f; typeface = semi; gravity = Gravity.CENTER; letterSpacing = 0.16f; isAllCaps = true }
+        whenView = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 15f; typeface = med; gravity = Gravity.CENTER }
         pane.addView(whenView, LinearLayout.LayoutParams(-1, -2))
-        titleView = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 30f; typeface = display; gravity = Gravity.CENTER; setLineSpacing(0f, 1.04f) }
+        titleView = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 28f; typeface = semi; gravity = Gravity.CENTER; setLineSpacing(0f, 1.04f) }
         pane.addView(titleView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        pane.addView(TextView(this).apply { text = "Will you do it?"; setTextColor(Palette.NIGHT.muted); textSize = Type.READ; typeface = display; gravity = Gravity.CENTER },
+        pane.addView(TextView(this).apply { text = "Will you do it?"; setTextColor(Palette.NIGHT.muted); textSize = Type.READ; typeface = body; gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         moreView = TextView(this).apply { setTextColor(Palette.NIGHT.faint); textSize = 13f; typeface = body; gravity = Gravity.CENTER }
         pane.addView(moreView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
@@ -96,7 +97,7 @@ class AlarmActivity : Activity() {
         col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         val root = FrameLayout(this).apply {
-            // a deep night with a soft violet glow behind the orb
+            // a deep night with a soft violet glow behind the Mind
             background = android.graphics.drawable.LayerDrawable(arrayOf(
                 GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Palette.NIGHT.glowTop, bg, Palette.NIGHT.glowBottom)),
                 GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(320).toFloat(); setGradientCenter(0.5f, 0.36f)
@@ -172,6 +173,7 @@ class AlarmActivity : Activity() {
             }
         } catch (e: Exception) { android.util.Log.w("AtlasAlarms", "no alarm sound", e) }
         try {
+            mind.state = MindState.SPEAKING   // it calls while it rings, then rests
             vibrator = getSystemService(Vibrator::class.java)
             vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0),
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
@@ -186,6 +188,7 @@ class AlarmActivity : Activity() {
         try { player?.stop() } catch (_: Exception) {}
         try { player?.release() } catch (_: Exception) {}
         player = null
+        if (::mind.isInitialized) mind.state = MindState.IDLE
         try { vibrator?.cancel() } catch (_: Exception) {}
     }
 

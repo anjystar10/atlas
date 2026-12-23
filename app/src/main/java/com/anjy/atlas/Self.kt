@@ -21,7 +21,7 @@ object Self {
             "color_theme (${Themes.ALL.joinToString(" / ") { it.name }}): the app's colours on this device — now ${Themes.current.name}",
             "on_screen (on/off): Atlas floating over other apps — now ${onOff(s.avatarOn)}",
             "hey_atlas (on/off): listening for \"Hey Atlas\" — now ${onOff(s.wakeWord)}",
-            "reduce_motion (on/off): keep the orb still — now ${onOff(Prefs.reduceMotion(ctx))}",
+            "reduce_motion (on/off): keep the Atlas Mind still — now ${onOff(Prefs.reduceMotion(ctx))}",
             "alarm_sound (on/off) — now ${onOff(s.sound)}",
             "your_name (text): what Atlas calls the user — now ${s.name.ifBlank { "not set" }}",
             "speaking_speed (slow/normal/fast): how fast Atlas talks — now ${Voice.speed(ctx)}",
@@ -73,7 +73,7 @@ object Self {
                         "Hey Atlas needs a one-time setup (microphone permission and a small download). Turn it on in Atlas → Me → Voice."
                     else { Store.edit(ctx) { it.settings.wakeWord = true }; AvatarService.refresh(ctx); "Listening for Hey Atlas. It starts once Atlas is open on screen." }
                 }
-                "reduce_motion" -> { val b = needFlag(); Store.setFlag(ctx, "reduceMotion", b); if (b) "The orb will hold still." else "The orb will move again." }
+                "reduce_motion" -> { val b = needFlag(); Store.setFlag(ctx, "reduceMotion", b); if (b) "The Atlas Mind will hold still." else "The Atlas Mind will move again." }
                 "alarm_sound" -> { val b = needFlag(); Store.edit(ctx) { it.settings.sound = b }; "Alarm sound ${onOff(b)}." }
                 "your_name" -> { if (v.isBlank()) throw AtlasError("Give the name."); Store.edit(ctx) { it.settings.name = v.take(40) }; "I'll call you ${v.take(40)}." }
                 "dont_switch" -> { val b = needFlag(); KeyRouter.setDontSwitch(ctx, b); if (b) "I'll stay on the service you chose and won't switch to another one (your other keys for it can still take over)." else "I'll switch to another service again when one keeps failing or runs out." }

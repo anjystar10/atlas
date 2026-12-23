@@ -13,7 +13,7 @@ import android.text.TextPaint
 import java.io.OutputStream
 
 /**
- * A document Atlas Bot hands over, typeset as a PDF on the phone: A4 pages, Newsreader for reading, Geist for labels,
+ * A document Atlas Bot hands over, typeset as a PDF on the phone: A4 pages, Onest throughout,
  * the Atlas palette on white paper. The Markdown is laid out by Android's own text engine (the same spans the chat
  * uses, so lists, bold, italics, quotes and code look the same) and tables are drawn as real grids. Text stays text
  * in the PDF, so it can be searched and copied.
@@ -35,19 +35,18 @@ object DocPdf {
 
     /** Writes the document to [out]. */
     fun write(ctx: Context, title: String, markdown: String, stamp: String, out: OutputStream) {
-        val serif = Type.serif(ctx); val semi = Type.serifSemi(ctx); val medium = Type.serifMedium(ctx); val italic = Type.serifItalic(ctx)
-        val sans = Type.sans(ctx); val sansSemi = Type.sansSemi(ctx); val mono = Type.mono(ctx)
-        val st = Markdown.Style(serif, semi, medium, mono, INK, MUTED, ACCENT, Color.parseColor("#EEF0FB"), 1f, 11.5f, italic = italic)
+        val body = Type.body(ctx); val semi = Type.semi(ctx); val mono = Type.mono(ctx)
+        val st = Markdown.Style(body, semi, semi, mono, INK, MUTED, ACCENT, Color.parseColor("#EEF0FB"), 1f, 11f)
         val doc = PdfDocument()
         var pages = 0
         lateinit var p: Page
-        fun newPage() { if (pages > 0) finish(p, pages, sans); pages++; p = Page(doc, pages) }
+        fun newPage() { if (pages > 0) finish(p, pages, body); pages++; p = Page(doc, pages) }
         newPage()
 
         // the head: a small label, the title, the date, an accent rule
-        p.y = draw(p, label("ATLAS BOT", sansSemi, 8f, ACCENT, letter = 0.14f), p.y) + 6f
-        p.y = draw(p, layout(title, paint(medium, 24f, INK), CW, 1.12f), p.y) + 4f
-        p.y = draw(p, label(stamp, sans, 8.5f, MUTED), p.y) + 10f
+        p.y = draw(p, label("Atlas Bot", semi, 9.5f, ACCENT), p.y) + 6f
+        p.y = draw(p, layout(title, paint(semi, 24f, INK), CW, 1.12f), p.y) + 4f
+        p.y = draw(p, label(stamp, body, 8.5f, MUTED), p.y) + 10f
         p.canvas.drawRect(M_X, p.y, M_X + CW, p.y + 1.2f, Paint().apply { color = ACCENT }); p.y += 18f
 
         fun ensure(h: Float) { if (p.y + h > H - M_BOTTOM && p.y > M_TOP + 1f) newPage() }
@@ -72,23 +71,23 @@ object DocPdf {
             when (part) {
                 is BotFileRules.Part.Table -> {
                     p.y += 4f
-                    table(part.rows, sans, sansSemi, { h -> ensure(h) }, { p }, { newPage() })
+                    table(part.rows, body, semi, { h -> ensure(h) }, { p }, { newPage() })
                     p.y += 10f
                 }
                 is BotFileRules.Part.Text -> for (b in Markdown.parse(part.md, st)) {
                     when (b) {
-                        is Markdown.Prose -> { val l = layout(b.text, paint(serif, 11.5f, INK), CW, 1.42f); ensure(minOf(l.height.toFloat(), 40f)); flow(l); p.y += 8f }
+                        is Markdown.Prose -> { val l = layout(b.text, paint(body, 11f, INK), CW, 1.42f); ensure(minOf(l.height.toFloat(), 40f)); flow(l); p.y += 8f }
                         is Markdown.Code -> { val l = layout(b.text, paint(mono, 8.8f, INK), CW - 16f, 1.4f); ensure(minOf(l.height.toFloat() + 16f, 40f)); flow(l, padX = 8f, bg = CODE_BG, padY = 7f); p.y += 9f }
                     }
                 }
             }
         }
-        finish(p, pages, sans)
+        finish(p, pages, body)
         doc.writeTo(out); doc.close()
     }
 
-    private fun finish(p: Page, n: Int, sans: Typeface) {
-        val paint = paint(sans, 8f, MUTED).apply { textAlign = Paint.Align.CENTER }
+    private fun finish(p: Page, n: Int, body: Typeface) {
+        val paint = paint(body, 8f, MUTED).apply { textAlign = Paint.Align.CENTER }
         p.canvas.drawText("$n", W / 2f, H - 30f, paint)
         p.doc.finishPage(p.page)
     }
@@ -110,7 +109,7 @@ object DocPdf {
     // ---------------------------------------------------------------- tables
 
     /** A real grid: header row tinted and bold, cells wrapped, rows kept whole (a new page starts before a row that doesn't fit). */
-    private fun table(rows: List<List<String>>, sans: Typeface, semi: Typeface, ensure: (Float) -> Unit, page: () -> Page, newPage: () -> Unit) {
+    private fun table(rows: List<List<String>>, body: Typeface, semi: Typeface, ensure: (Float) -> Unit, page: () -> Page, newPage: () -> Unit) {
         if (rows.isEmpty()) return
         val n = rows.maxOf { it.size }
         // column widths by content, every column at least a fair share
@@ -120,11 +119,11 @@ object DocPdf {
         val border = Paint().apply { color = LINE; strokeWidth = 0.6f; style = Paint.Style.STROKE }
         val fill = Paint().apply { color = HEAD_BG }
         rows.forEachIndexed { ri, r ->
-            val paint = paint(if (ri == 0) semi else sans, 9f, INK)
+            val paint = paint(if (ri == 0) semi else body, 9f, INK)
             val cells = (0 until n).map { c -> layout(clean(r.getOrNull(c) ?: ""), paint, widths[c] - 2 * pad, 1.3f) }
             val h = cells.maxOf { it.height } + 2 * pad
             val room = H - M_TOP - M_BOTTOM
-            if (h > room) { tallRow(cells, widths, pad, ri == 0, border, fill, sans, page, newPage); return@forEachIndexed }
+            if (h > room) { tallRow(cells, widths, pad, ri == 0, border, fill, body, page, newPage); return@forEachIndexed }
             ensure(h)
             val p = page()
             var x = M_X
@@ -141,10 +140,10 @@ object DocPdf {
      * A row taller than a whole page: drawn in slices across pages, each slice ending on a line of its tallest cell,
      * with "continued" under each slice that goes on, so nothing runs off the bottom of the paper.
      */
-    private fun tallRow(cells: List<StaticLayout>, widths: List<Float>, pad: Float, head: Boolean, border: Paint, fill: Paint, sans: Typeface, page: () -> Page, newPage: () -> Unit) {
+    private fun tallRow(cells: List<StaticLayout>, widths: List<Float>, pad: Float, head: Boolean, border: Paint, fill: Paint, body: Typeface, page: () -> Page, newPage: () -> Unit) {
         val tall = cells.maxByOrNull { it.height } ?: return
         val total = tall.height.toFloat()
-        val mark = paint(sans, 7.5f, MUTED).apply { textAlign = Paint.Align.RIGHT }
+        val mark = paint(body, 7.5f, MUTED).apply { textAlign = Paint.Align.RIGHT }
         var from = 0f
         while (from < total) {
             var p = page()

@@ -162,7 +162,7 @@ object PhoneControl {
     /** What element [i] of the latest reading says, to check an action before it's taken (Atlas Bot); null if it's gone. */
     fun labelOf(i: Int): String? = try { node(i)?.let { n -> label(n).ifEmpty { innerText(n) } } } catch (_: Exception) { null }
 
-    // ---- the last check before a touch (OwnScreen.kt): never Atlas's own screens, panel, orb or notification buttons
+    // ---- the last check before a touch (OwnScreen.kt): never Atlas's own screens, panel, Mind or notification buttons
 
     /** What [n] is and whose, for the check. */
     private fun target(n: AccessibilityNodeInfo): OwnScreen.Target {

@@ -94,6 +94,12 @@ class ApprovalIdTest {
             for (m in Regex("Bots\\.approve\\([^\\n]*").findAll(s)) if (!m.value.contains(", false)")) assertTrue("${f.name}: ${m.value}", m.value.contains("shown = "))
             assertFalse(f.name, s.contains("Bots.approveAll()"))
         }
+        // Home and the talking screen: one way to say yes, with the row's own token, and Bots checks it again
+        val home = src("HomeUi.kt")
+        assertEquals("one place on Home approves", 1, Regex("Bots\\.approve\\([^)]*true").findAll(home).count()); assertTrue(home.contains("Bots.approve(job, true, shown = token)"))
+        assertTrue(home.contains("when (HomeList.yes(a, token))")); assertTrue(home.contains("pill(\"Allow\", gold = true) { allowShown(job, token) }"))
+        assertTrue("shown whole first", Regex("SHOW_WHOLE -> sheet\\(null, \"Allow This\\?\", null, content = text\\(a!!\\.what \\+ if \\(a\\.detail\\.isEmpty\\(\\)\\) \"\" else \"\\\\n\\\\n\" \\+ a\\.detail").containsMatchIn(home))
+        assertTrue(home.contains("approvalKeys(it.id, it.token)")); assertTrue(src("TalkUi.kt").contains("a.approvalKeys(it.id, it.token)")); assertFalse(src("TalkUi.kt").contains("Bots.approve("))
         // a button's intent is its own, so a newer request can't change what an old notification answers
         for (f in listOf("Bots.kt", "LinkTasks.kt", "Autonomy.kt")) assertTrue(f, src(f).contains("setIdentifier("))
         assertTrue(src("Bots.kt").contains("if (yes && (shown == null || shown != ApprovalId.token(a))) return false")); assertTrue(src("Bots.kt").contains("if (!stillShown(j, a))"))

@@ -11,7 +11,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 
-/** R16: the AI's hands never touch Atlas's own screens, panel, orb or notification buttons (OwnScreen.kt). */
+/** R16: the AI's hands never touch Atlas's own screens, panel, Mind or notification buttons (OwnScreen.kt). */
 class OwnScreenTest {
     private val me = "com.anjy.atlas"
     private val ui = OwnScreen.SYSTEM_UI
@@ -127,7 +127,7 @@ class OwnScreenTest {
         assertFalse(ok(s(false, false, approve))); assertFalse("nothing marked there", ok(s(false)))
         assertFalse("Approve over Stop", ok(s(false, false, stop, s(false, false, approve))))
         // what carries the mark, in the source
-        val marked = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { Regex("OwnScreen\\.always\\((?:button|chip|secondary|text)\\(\"([^\"]+)\"").findAll(it.readText()).map { m -> m.groupValues[1] } }.toSet()
+        val marked = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { Regex("OwnScreen\\.always\\((?:button|chip|secondary|text|pill)\\(\"([^\"]+)\"").findAll(it.readText()).map { m -> m.groupValues[1] } }.toSet()
         assertEquals(setOf("Deny", "Stop", "Pause", "Stop Now", "Stop All Trading", "Undo"), marked)
     }
 
@@ -157,5 +157,9 @@ class OwnScreenTest {
         assertTrue(src("AvatarService.kt").contains("if (OwnScreen.shut() || OwnScreen.wasShut(ev.downTime)) return")); assertTrue(src("MiniPanel.kt").contains("if (gate.drops(this, ev)) return true"))
         assertTrue("the Always Allow dialog", src("BotActivity.kt").contains("OwnScreen.show(d)"))
         assertTrue(src("AtlasApp.kt").contains("OwnScreen.watch(this)"))
+        // Home, Chat and the talking screen are pages of MainActivity's own window, which AtlasApp's watch covers; nothing here opens a window of its own
+        for (f in listOf("HomeUi.kt", "TalkUi.kt", "MindView.kt", "MindGl.kt")) assertFalse(f, Regex("WindowManager|\\.addView\\([^\\n]*WindowManager|PopupWindow|Dialog\\(").containsMatchIn(src(f)))
+        assertTrue("Deny works at all times", src("HomeUi.kt").contains("OwnScreen.always(pill(\"Deny\")")); assertTrue("Stop too, but not Talk", src("TalkUi.kt").contains("OwnScreen.always(key) { keyKind == \"stop\" }"))
+        assertFalse("Allow is never let through", src("HomeUi.kt").contains("OwnScreen.always(pill(\"Allow\""))
     }
 }

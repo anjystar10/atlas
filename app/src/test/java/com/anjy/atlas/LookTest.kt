@@ -1,0 +1,54 @@
+package com.anjy.atlas
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+
+/** The new look (0.12.5): one face, one typeface, gold only for what needs the user, no shouting labels. Read from the source, as the PC's test does. */
+class LookTest {
+    private val code = File("src/main/java").walk().filter { it.extension == "kt" }.associate { it.name to it.readText() }
+    private val fonts = File("src/main/res/font")
+
+    @Test fun theOldOrbAndItsFontsAreGone() {
+        for ((f, s) in code) assertFalse("$f still draws the orb", Regex("\\b(OrbView|GlOrbView|CpuOrbView|OrbPainter|orb\\.frag|orb_still)\\b").containsMatchIn(s))
+        for (f in listOf("assets/orb.frag", "res/drawable-nodpi/orb_still.png")) assertFalse(f, File("src/main/$f").exists())
+        assertEquals(setOf("onest_regular.ttf", "onest_medium.ttf", "onest_semibold.ttf", "geist_mono.ttf"), fonts.list()!!.toSet())
+        for ((f, s) in code) for (m in Regex("R\\.font\\.(\\w+)").findAll(s)) assertTrue("$f: ${m.value}", File(fonts, m.groupValues[1] + ".ttf").exists())
+        assertTrue("Onest's licence travels with it", File("src/main/assets/licenses/Onest-OFL.txt").readText().contains("SIL Open Font License"))
+    }
+
+    /** Each weight is a file of its own, so it is the same on every Android version and in a PDF. */
+    @Test fun theWeightsAreReal() {
+        for ((name, want) in listOf("regular" to 400, "medium" to 500, "semibold" to 600)) {
+            val b = ByteBuffer.wrap(File(fonts, "onest_$name.ttf").readBytes()); val tables = HashMap<String, Int>()
+            for (i in 0 until b.getShort(4)) { val at = 12 + i * 16; tables[String(ByteArray(4) { b.get(at + it) }, Charsets.US_ASCII)] = b.getInt(at + 8) }
+            assertEquals(name, want, b.getShort(tables.getValue("OS/2") + 4).toInt()); assertFalse("$name varies", "fvar" in tables)
+        }
+    }
+
+    @Test fun goldOnlyMeansNeedsYou() {
+        assertEquals(0xFFFFC861.toInt(), Palette.NEEDS)
+        for ((f, s) in code) if (f != "Design.kt") assertFalse("$f names the gold itself instead of Palette.NEEDS", s.contains("FFC861", ignoreCase = true))
+        fun ratio(a: Int, b: Int): Double { val x = luminance(a); val y = luminance(b); return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05) }
+        assertTrue("words on it can be read", ratio(Palette.NEEDS, Palette.NEEDS_INK) > 7)
+        // every Allow is gold, wherever it is offered
+        assertTrue(code.getValue("HomeUi.kt").contains("pill(\"Allow\", gold = true)")); assertTrue(code.getValue("CrewActivity.kt").contains("button(\"Allow Once\", \"needs\")"))
+        assertTrue(code.getValue("BotActivity.kt").contains("button(\"Allow Once\", needs = true)")); assertTrue(code.getValue("LinkUi.kt").contains("primary(\"Allow\", Palette.NEEDS)"))
+    }
+
+    @Test fun noShoutingAndNoBallsForFaces() {
+        for ((f, s) in code) { assertFalse("$f has small capitals", s.contains("isAllCaps = true")); assertFalse(f, Regex("text\\(s\\.uppercase\\(\\)|text\\(\"[A-Z][A-Z ]{3,}\"").containsMatchIn(s)) }
+        for (f in listOf("MainActivity.kt", "CrewActivity.kt", "HomeUi.kt")) assertFalse("$f paints a glossy ball", code.getValue(f).contains("DDE6FF"))
+    }
+
+    @Test fun homeIsFirstAndChatIsAPageOfItsOwn() {
+        val m = code.getValue("MainActivity.kt")
+        assertTrue(m.contains("get() = listOf(HOME, 0, 3, 2)")); assertTrue(m.contains("?: HOME\n")); assertTrue("a widget or an older link still finds Chat", m.contains("\"atlas\", \"chat\" -> 0"))
+        assertTrue(code.getValue("HomeUi.kt").contains("listOf(MainActivity.HOME to \"Home\", 0 to \"Chat\", 3 to \"Bots\", 2 to \"Me\")"))
+        // the panel sends a long request to where all of it is shown: Chat, not whatever page opens first
+        assertTrue(Regex("detail\\?\\.isNotEmpty\\(\\) == true\\) \\{ startActivity\\(Intent\\(this, MainActivity::class\\.java\\)\\.putExtra\\(\"tab\", \"chat\"\\)").containsMatchIn(code.getValue("AvatarService.kt")))
+    }
+}

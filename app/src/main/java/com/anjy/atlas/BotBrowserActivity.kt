@@ -60,23 +60,23 @@ class BotBrowserActivity : Activity() {
 
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(10)) }
         top.addView(TextView(this).apply {
-            text = "‹"; textSize = 30f; setTextColor(P.fg); typeface = Type.serif(this@BotBrowserActivity)
+            text = "‹"; textSize = 30f; setTextColor(P.fg); typeface = Type.semi(this@BotBrowserActivity)
             setPadding(dp(2), 0, dp(12), dp(4)); contentDescription = "Close"; isClickable = true; setOnClickListener { finish() }
         })
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(TextView(this).apply { text = "Bot's Browser"; textSize = 19f; setTextColor(P.fg); typeface = Type.serifMedium(this@BotBrowserActivity) })
-        site = TextView(this).apply { textSize = 13f; setTextColor(P.muted); typeface = Type.sans(this@BotBrowserActivity); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }
+        titles.addView(TextView(this).apply { text = "Bot's Browser"; textSize = 19f; setTextColor(P.fg); typeface = Type.semi(this@BotBrowserActivity) })
+        site = TextView(this).apply { textSize = 13f; setTextColor(P.muted); typeface = Type.body(this@BotBrowserActivity); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }
         titles.addView(site)
         top.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         key = TextView(this).apply {
-            textSize = 14f; typeface = Type.sansSemi(this@BotBrowserActivity); setTextColor(P.onPrimary); gravity = Gravity.CENTER
+            textSize = 14f; typeface = Type.semi(this@BotBrowserActivity); setTextColor(P.onPrimary); gravity = Gravity.CENTER
             setPadding(dp(16), dp(10), dp(16), dp(11))
             background = Finish(P.primaryBottom, -1f, true, resources.displayMetrics.density, glass = false)
             isClickable = true; setOnClickListener { if (mine) handBack() else takeOver() }
             pressFx()
         }
         top.addView(key)
-        status = TextView(this).apply { textSize = 13f; setTextColor(P.muted); typeface = Type.sans(this@BotBrowserActivity); setPadding(dp(16), 0, dp(16), dp(8)) }
+        status = TextView(this).apply { textSize = 13f; setTextColor(P.muted); typeface = Type.body(this@BotBrowserActivity); setPadding(dp(16), 0, dp(16), dp(8)) }
 
         holder = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         // while watching, the page is shown but touches don't reach it
@@ -95,7 +95,7 @@ class BotBrowserActivity : Activity() {
             holder.setBackgroundColor(P.bg)
             holder.addView(TextView(this).apply {
                 text = "The bot's browser isn't open right now. It opens when a bot works on a website."
-                textSize = 16f; setTextColor(P.muted); typeface = Type.serif(this@BotBrowserActivity); gravity = Gravity.CENTER; setPadding(dp(32), 0, dp(32), 0)
+                textSize = 16f; setTextColor(P.muted); typeface = Type.body(this@BotBrowserActivity); gravity = Gravity.CENTER; setPadding(dp(32), 0, dp(32), 0)
             }, FrameLayout.LayoutParams(-1, -1))
             key.visibility = View.GONE
         } else {

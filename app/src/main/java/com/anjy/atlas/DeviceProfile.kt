@@ -18,7 +18,7 @@ import java.io.File
 
 /** Measures this phone as it is right now. Cheap (a few system calls), so it is read fresh before each decision. */
 object DeviceProfiler {
-    /** The graphics chip's name, once the orb has asked it (see OrbGl). */
+    /** The graphics chip's name, once the Mind has asked it (see MindGl). */
     @Volatile var graphics: String = ""
 
     fun read(ctx: Context): DeviceProfile {
