@@ -167,6 +167,11 @@ class OwnScreenTest {
         val s = src("PhoneControl.kt"); assertTrue(s.contains("?: removal(s, n, own)")); assertTrue(s.contains("if (press) OwnScreen.guarded(removal(s, n, t))"))
     }
 
+    /** R20-R8: a rule that knows its own screen (Stop on the talking screen) must not keep that screen in memory. For real: TapsOnDevice.kt. */
+    @Test fun whatWorksAtAllTimesIsKeptOnTheViewItself() {
+        val s = src("OwnScreen.kt"); assertTrue(s.contains("v.setTag(R.id.does_less, now)")); assertFalse(Regex("(Map|Set|List)<View\\b").containsMatchIn(s)); assertFalse(Regex("(Map|Set|List)<View\\b").containsMatchIn(src("AllowTap.kt")))
+    }
+
     @Test fun approvingButtonsAndAtlasWindowsAskFirst() {
         for (f in listOf("BotService.kt", "Autonomy.kt", "LinkTasks.kt", "ScreenGate.kt")) assertTrue(f, src(f).contains("OwnScreen.buttonsShut()"))
         assertTrue(src("AvatarService.kt").contains("if (OwnScreen.shut() || OwnScreen.wasShut(ev.downTime)) return")); assertTrue(src("MiniPanel.kt").contains("if (gate.drops(this, ev)) return true"))

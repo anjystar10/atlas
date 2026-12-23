@@ -26,6 +26,12 @@ object TapsOnDevice {
         fun state(id: String): String = main { val j = Bots.job(id); when { j == null -> "gone"; j.approval == null || j.approval?.decision == "approved" -> "allowed"; j.approval?.decision == null -> "waits"; else -> "denied" } }
         fun put(vararg js: BotJob) = main { Bots.jobs.removeAll { it.id.startsWith("tap-") }; Bots.jobs.addAll(js); Unit }
 
+        // R20-R8: a control whose rule knows its own screen is let go of with that screen
+        class Screen { val key = android.widget.FrameLayout(ctx); var kind = "stop"; init { OwnScreen.always(key) { kind == "stop" } } }
+        val screens = main { List(20) { java.lang.ref.WeakReference(Screen()) } }
+        for (i in 1..10) { Runtime.getRuntime().gc(); System.runFinalization(); SystemClock.sleep(200); if (screens.all { it.get() == null }) break }
+        check("closed screens leave memory", screens.count { it.get() != null } <= 1, "${screens.count { it.get() != null }} of 20 still there")
+
         main { Bots.init(ctx) }
         put(ask("tap-a", "Say yes to the first"), ask("tap-b", "Say yes to the second"))
         val home = ins.startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "home").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity

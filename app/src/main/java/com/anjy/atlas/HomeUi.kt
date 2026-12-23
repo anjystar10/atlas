@@ -98,11 +98,13 @@ private fun nameOfBot(j: BotJob) = BotExtras.specialistById(Bots.botIdOf(j))?.op
 internal fun MainActivity.fillHome(p: MindPage) {
     val now = System.currentTimeMillis()
     val (name, due) = Store.read(this) { s -> s.settings.name.trim().split(" ").first() to s.tasks.map { HomeList.Due(it.id, Plain.memory(it.title), it.startAt, it.status) } }
-    val items = HomeList.items(Bots.jobs, due, Engine.OPEN, now, ::nameOfBot, { "${Brain.dayLabel(it).replaceFirstChar { c -> c.uppercase() }} ${Reminders.fmt(it)}" })
+    val pcWaits = LinkTasks.waiting(this, now)
+    val items = HomeList.items(Bots.jobs, due, Engine.OPEN, now, ::nameOfBot, { "${Brain.dayLabel(it).replaceFirstChar { c -> c.uppercase() }} ${Reminders.fmt(it)}" },
+        pc = pcWaits.map { (tid, t) -> HomeList.Pc(tid, t.optString("approval").ifBlank { t.optString("title") }.ifBlank { t.optString("text") }, t.optLong("askedAt", t.optLong("at"))) })
     // jobs the user gave the PC from here
     val out = LinkTasks.outbox()
-    val pc = out.keys().asSequence().mapNotNull { tid -> out.optJSONObject(tid)?.let { tid to it } }.filter { (_, t) -> t.optString("state") in setOf("running", "sent", "awaiting_approval") }.take(2)
-        .map { (tid, t) -> Triple(tid, t.optString("title").ifEmpty { t.optString("text") }.take(100), if (t.optString("state") == "awaiting_approval") "Your PC is waiting for your OK" else "On your PC: ${t.optString("line").ifEmpty { "working" }}") }.toList()
+    val pc = out.keys().asSequence().mapNotNull { tid -> out.optJSONObject(tid)?.let { tid to it } }.filter { (tid, t) -> tid !in pcWaits && t.optString("state") in setOf("running", "sent", "awaiting_approval") }.take(2)
+        .map { (tid, t) -> Triple(tid, t.optString("title").ifEmpty { t.optString("text") }.take(100), if (t.optString("state") == "awaiting_approval") "Your PC asked for your OK, but it isn't online now" else "On your PC: ${t.optString("line").ifEmpty { "working" }}") }.toList()
     val noBrain = !Conversation.online(this) && !ModelManager.ready && ModelManager.modelName(this) == null
     p.title.text = HomeList.greeting(Instant.ofEpochMilli(now).atZone(Engine.zone).hour) + (if (name.isEmpty()) "" else ", $name") + ".\n" + HomeList.countLine(items.size)
     if (!p.drawn.isNew(listOf(items, pc, noBrain))) return
@@ -110,12 +112,13 @@ internal fun MainActivity.fillHome(p: MindPage) {
     fun add(v: View) = p.list.addView(v, LinearLayout.LayoutParams(MATCH, WRAP))
     for (it in items) add(when (it.kind) {
         HomeList.Kind.APPROVAL -> plainRow(it.title, it.note).apply { addView(approvalKeys(it.id, it.token), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }) }
+        HomeList.Kind.PC -> plainRow(it.title, it.note, noteColor = WARM) { pcPage(it.id) }
         HomeList.Kind.LATE -> plainRow(it.title, "${it.note}, waiting for you", noteColor = WARM) { openLog() }
         HomeList.Kind.DUE -> plainRow(it.title, it.note) { openLog() }
         HomeList.Kind.QUESTION, HomeList.Kind.CHECK -> plainRow(it.title, it.note, noteColor = WARM) { openJob(it.id) }
         HomeList.Kind.DONE -> plainRow(it.title, it.note) { openJob(it.id) }
     })
-    pc.forEach { (tid, title, note) -> add(plainRow(title, note, noteColor = if (note.startsWith("Your PC")) WARM else MUTED) { pcPage(tid) }) }
+    pc.forEach { (tid, title, note) -> add(plainRow(title, note, noteColor = MUTED) { pcPage(tid) }) }
     if (items.isEmpty()) add(text("Tap the star and talk, or write in Chat.", 15f, MUTED).apply { setPadding(0, 0, 0, dp(16)) })
     if (noBrain) add(plainRow("Atlas needs something to think with", "An AI key (Gemini's is free) or a model on this phone. Open Me.") { switchTab(2, 1) })
     add(plainRow("Reminders and memories", "Everything Atlas is keeping for you") { openLog() })
@@ -264,7 +267,7 @@ internal class NavBar(private val a: MainActivity) {
             point.background = GradientDrawable().apply { cornerRadius = a.dp(4).toFloat(); setColor(Palette.NEEDS) }
         }
         names.forEachIndexed { i, (id, n) -> val on = id == a.tab; words[i].apply { setTextColor(if (on) a.FG else a.MUTED); typeface = if (on) a.SEMI else a.MED; contentDescription = n + if (on) ", current page" else "" } }
-        val needs = a.tab != MainActivity.HOME && Bots.jobs.any { it.parent == null && it.state in BotRules.WAITING_ON_USER }
+        val needs = a.tab != MainActivity.HOME && (Bots.jobs.any { it.parent == null && it.state in BotRules.WAITING_ON_USER } || LinkTasks.waiting(a).isNotEmpty())
         point.visibility = if (needs) View.VISIBLE else View.GONE; if (needs) words[0].contentDescription = "Home, something needs you"
         place(true)
     }

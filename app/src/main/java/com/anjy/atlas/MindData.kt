@@ -34,14 +34,14 @@ object MindData {
     /** Everything it is made from, each as Atlas keeps it. [waiting] and [running]: the job states that need the user, and that mean "at work". */
     class Src(val memories: List<String?> = emptyList(), val tasks: List<Task> = emptyList(), val openStates: Set<String> = emptySet(), val bots: List<Named> = emptyList(),
               val jobs: List<Job> = emptyList(), val waiting: Set<String> = emptySet(), val running: String = "", val accounts: List<Named> = emptyList(),
-              val devices: List<Named> = emptyList(), val apps: List<Named> = emptyList())
+              val devices: List<Named> = emptyList(), val apps: List<Named> = emptyList(), /** The user's PC waits for their OK. */ val pcWaits: Boolean = false)
 
     private fun clean(s: String?) = (s ?: "").replace(Regex("\\s+"), " ").trim().take(90)
     private fun items(xs: List<Named>) = xs.map { Item(clean(it.name), it.note) }.filter { it.title.isNotEmpty() }
 
     fun partsFrom(src: Src = Src()): List<Part> {
         val jobs = src.jobs.filter { it.parent == null }   // a helper is part of its bot's job, not one of its own
-        val needs = jobs.any { it.state in src.waiting }; val works = jobs.any { it.state == src.running }
+        val needs = src.pcWaits || jobs.any { it.state in src.waiting }; val works = jobs.any { it.state == src.running }
         val items = mapOf(
             "memories" to src.memories.asReversed().map { Item(clean(it)) }.filter { it.title.isNotEmpty() },
             "reminders" to src.tasks.filter { it.status in src.openStates }.sortedBy { it.at ?: Long.MAX_VALUE }.map { Item(clean(it.title), it.whenSaid) }.filter { it.title.isNotEmpty() },

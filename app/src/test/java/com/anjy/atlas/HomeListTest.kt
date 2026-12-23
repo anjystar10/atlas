@@ -23,6 +23,22 @@ class HomeListTest {
         assertEquals("the rest fills up to four", 4, home(tasks = (1..9).map { due("t$it", now + it * h) }).size)
     }
 
+    /** R20-R9: Home said "Nothing needs you." while the PC waited for an OK. */
+    @Test fun aRequestOnThePcCountsAndComesFirst() {
+        val pc = listOf(HomeList.Pc("t1", "Delete the old invoices?", now - 10)); fun list(jobs: List<BotJob>, tasks: List<HomeList.Due>) = HomeList.items(jobs, tasks, setOf("planned"), now, { "Inbox bot" }, { "then" }, pc = pc)
+        assertEquals("One thing.", HomeList.countLine(list(emptyList(), emptyList()).size))
+        val out = list(listOf(ask("a", "Send it", now - 5), done("d", "Compare", now - h)), listOf(due("t", now + h)))
+        assertEquals(listOf(HomeList.Kind.PC, HomeList.Kind.APPROVAL, HomeList.Kind.DUE, HomeList.Kind.DONE), out.map { it.kind }); assertEquals("Delete the old invoices?", out[0].title); assertEquals("it is answered where all of it shows", null, out[0].token)
+        // only one that is really waiting now
+        val t = JSONObject().put("state", "awaiting_approval").put("askedAt", now - 60_000)
+        assertTrue(LinkTasks.waitsNow(t, true, now)); assertFalse("that PC is offline", LinkTasks.waitsNow(t, false, now)); assertFalse("answered there", LinkTasks.waitsNow(JSONObject(t.toString()).put("state", "running"), true, now))
+        assertFalse("too old", LinkTasks.waitsNow(JSONObject(t.toString()).put("askedAt", now - 30 * 24 * h), true, now))
+        val m = JSONObject(); LinkTasks.asked(m, JSONObject().put("what", "Delete?").put("req", "r")); assertTrue(m.optLong("askedAt") > 0)
+        assertTrue("the Mind turns gold too", MindData.partsFrom(MindData.Src(pcWaits = true))[MindData.BOTS].needs); assertFalse(MindData.partsFrom()[MindData.BOTS].needs)
+        fun src(f: String) = java.io.File("src/main/java/com/anjy/atlas/$f").readText()
+        assertTrue("and the bar's point", src("HomeUi.kt").contains("|| LinkTasks.waiting(a).isNotEmpty())")); assertTrue(src("Mind.kt").contains("pcWaits = try { LinkTasks.waiting(c)"))
+    }
+
     @Test fun allowCarriesTheRequestThatWasDrawn() {
         val j = ask("a", "x".repeat(300)); val it = home(listOf(j)).single()
         assertEquals(ApprovalId.token(j.approval!!), it.token); assertEquals("Inbox bot is waiting for your OK", it.note)

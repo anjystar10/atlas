@@ -943,7 +943,7 @@ class MainActivity : Activity() {
     }
 
     // >>> device link: Me follows the laptop coming online, tasks and control (not while something's being typed)
-    private val onLink: () -> Unit = { if (tab == 2 && currentFocus !is android.widget.EditText) render(keepScroll = true) }
+    private val onLink: () -> Unit = { if (tab == 2 && currentFocus !is android.widget.EditText) render(keepScroll = true) else refreshPage() }   // (Home says when the PC waits)
 
     override fun onResume() {
         super.onResume()

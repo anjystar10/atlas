@@ -52,6 +52,7 @@ object Mind {
     /** Reduce Motion was switched: every Mind on screen follows. */
     fun hold(on: Boolean) = views.forEach { it.still = on }
 
+    private val lookAgain = Runnable { ctx?.let { soon(it) } }
     private var asked = false
     /** Looks again, a moment from now: many changes at once (a sync) are one look. */
     fun soon(c: Context) {
@@ -80,7 +81,7 @@ object Mind {
         return MindData.Src(memories, tasks, com.anjy.atlas.core.Engine.OPEN,
             bots = list { BotExtras.specialists.toList().map { MindData.Named(it.optString("name"), id = it.optString("id")) } }, jobs = jobs, waiting = BotRules.WAITING_ON_USER, running = BotRules.RUNNING,
             accounts = list { Trading.accounts(c).map { MindData.Named(it.optString("name").ifBlank { it.optString("id") }, if (it.optString("mode") == "live") "Live" else "Paper") } },
-            devices = devices(),
+            devices = devices(), pcWaits = try { LinkTasks.waiting(c).isNotEmpty().also { main.removeCallbacks(lookAgain); if (it) main.postDelayed(lookAgain, 60_000) } } catch (e: Exception) { false },   // (looked at again: a PC goes offline without a word)
             apps = list { listOfNotNull(Email.account(c)?.let { MindData.Named("Email · ${it.email}") }) + Connections.servers(c).map { MindData.Named(it.name) } + Connections.apis(c).map { MindData.Named(it.name) } })
     }
 }

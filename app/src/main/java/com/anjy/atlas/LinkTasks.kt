@@ -99,8 +99,19 @@ object LinkTasks {
     /** Stores a request from the laptop as it will be shown: a yes will name it by its number and by the fingerprint of what's shown here. */
     internal fun asked(t: JSONObject, m: JSONObject) {
         val req = m.optString("req")
-        t.put("state", "awaiting_approval").put("approval", m.optString("what")).put("detail", m.optString("detail")).put("from", m.optString("from")).put("req", req)
+        t.put("askedAt", System.currentTimeMillis()).put("state", "awaiting_approval").put("approval", m.optString("what")).put("detail", m.optString("detail")).put("from", m.optString("from")).put("req", req)
             .put("fp", if (req.isEmpty()) "" else ApprovalId.fingerprint(m.optString("what"), m.optString("detail"), m.optString("action")))
+    }
+    /**
+     * Does the user's PC wait for their OK at this moment? Only while that PC is [online] and the request is one it would still
+     * take a yes for: what an offline PC asked yesterday may be answered there already, or over.
+     */
+    fun waitsNow(t: JSONObject, online: Boolean, now: Long) = t.optString("state") == "awaiting_approval" && online && !AutonomyRules.expired(t.optLong("askedAt", t.optLong("at")), now, "bot")
+    /** Those requests, by their number. */
+    fun waiting(ctx: Context, now: Long = System.currentTimeMillis()): Map<String, JSONObject> {
+        Link.init(ctx); val o = outbox()
+        return o.keys().asSequence().toList().mapNotNull { tid -> o.optJSONObject(tid)?.let { tid to it } }
+            .filter { (_, t) -> val from = t.optString("from").ifEmpty { t.optString("to") }; waitsNow(t, Link.peers.any { it.device == from && it.online }, now) }.toMap()
     }
     /** What a button here carries for the request in [t]; null when it can't be named (the laptop's Atlas is older), so not allowed from here. */
     fun token(t: JSONObject): String? = if (t.optString("req").isEmpty()) null else t.optString("req") + "." + t.optString("fp")

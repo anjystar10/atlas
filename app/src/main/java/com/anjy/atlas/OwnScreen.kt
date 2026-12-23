@@ -162,9 +162,9 @@ object OwnScreen {
 
     // ---- what still works while it's shut: Stop, Deny, Undo, Cancel. They only ever make Atlas do less.
 
-    private val less = java.util.WeakHashMap<View, () -> Boolean>()
     /** Marks a control that only makes Atlas do less ([now]: whether it does at this moment): it works at all times. */
-    fun <V : View> always(v: V, now: () -> Boolean = { true }): V { less[v] = now; return v }
+    fun <V : View> always(v: V, now: () -> Boolean = { true }): V { v.setTag(R.id.does_less, now); return v }   // (on the view itself: in a list of ours, a rule that knows its own screen kept that screen in memory for good, R20-R8)
+    @Suppress("UNCHECKED_CAST") private fun lessNow(v: View) = (v.getTag(R.id.does_less) as? () -> Boolean)?.invoke() == true
 
     /** One view under a finger: whether it takes a tap, whether it's marked [always], and what's under the finger inside it. */
     class Spot(val takesTap: Boolean, val less: Boolean, val inside: List<Spot>) {
@@ -177,7 +177,7 @@ object OwnScreen {
         val at = IntArray(2); v.getLocationOnScreen(at)
         if (x < at[0] || y < at[1] || x >= at[0] + v.width || y >= at[1] + v.height) return null
         val kids = (v as? ViewGroup)?.let { g -> (0 until g.childCount).mapNotNull { spot(g.getChildAt(it), x, y) } }.orEmpty()
-        return Spot(v.isClickable || v.isLongClickable, less[v]?.invoke() == true, kids)
+        return Spot(v.isClickable || v.isLongClickable, lessNow(v), kids)
     }
 
     /** One window's touches. Decided as the finger goes down, for the whole touch: one that began before isn't cut off. */
