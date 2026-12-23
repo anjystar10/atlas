@@ -41,7 +41,13 @@ class LookTest {
 
     /** One colour for the main button on every page, in every theme, and never gold. */
     @Test fun theMainButtonIsTheSameEverywhere() {
-        for (t in Themes.ALL) for (p in listOf(t.dark, t.light)) { val r = p.main shr 16 and 255; val g = p.main shr 8 and 255; val b = p.main and 255; assertFalse("${t.id} is gold", r >= g && r > b + 60 && g > b + 40) }
+        val themes = org.json.JSONObject(File("../tools/themes.json").readText()).getJSONArray("themes"); var golden = 0
+        for (i in 0 until themes.length()) for (mode in listOf("dark", "light")) {
+            val t = themes.getJSONObject(i); val o = t.getJSONObject(mode); fun c(k: String) = o.getString(k).removePrefix("#").toInt(16) or (0xFF shl 24)
+            val p = Palette(c("bg"), 0, 0, 0, c("fg"), 0, 0, 0, 0, 0, 0, 0, 0, c("primaryTop"), c("primaryBottom"), c("onPrimary"))
+            if (p.main == p.primaryBottom) assertEquals(p.onPrimary, p.mainInk) else { golden++; assertEquals(p.fg, p.main); assertEquals(p.bg, p.mainInk); assertEquals("only the gold theme's nights", "midnight dark", "${t.getString("id")} $mode") }
+        }
+        assertEquals(1, golden)
         for ((f, s) in code) if (f.endsWith("Activity.kt") || f == "Focus.kt") assertFalse("$f fills a button by itself", Regex("Finish\\(BLUE|Finish\\([^\\n]*primaryBottom").containsMatchIn(s))
         val m = code.getValue("MainActivity.kt"); assertTrue(m.contains("val color = if (colorAsked == DONE || colorAsked == BLUE) MAIN else colorAsked")); assertTrue(m.contains("Finish(if (color == BLUE) MAIN else color,"))
         assertTrue(code.getValue("stoa_StoaUi.kt").contains("Finish(MAIN, -1f, dark, d)"))
