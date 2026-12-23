@@ -99,7 +99,10 @@ def quiet(): sh("cmd statusbar collapse"); sh("cmd notification set_dnd on")
 
 
 def pictures():
-    size = sh("wm size").split()[-1].split("x"); W, H = int(size[0]), int(size[1])
+    # the runner's emulator is a 320 by 640 toy; his phone's screen is 1080 by 2400
+    sh("wm size 1080x2400"); sh("wm density 420"); time.sleep(3)
+    size = sh("wm size").split()[-1].split("x")   # (the last line is the size set above)
+    W, H = int(size[0]), int(size[1])
     def up(): sh(f"input swipe {W // 2} {H * 7 // 10} {W // 2} {H * 3 // 10} 300"); time.sleep(1.2)
     quiet()
     for theme in ("dark", "light"):
@@ -141,7 +144,7 @@ def pictures():
     seed("dark", soft=False); start("home", 7); shot("still-home"); key(3); time.sleep(4); shot("still-floating")
     seed("light", soft=False); start("home", 7); shot("still-home-light")
     seed("dark"); sh("settings put system font_scale 1.3"); start("home", 6); shot("bigtext-home"); start("bots", 4); shot("bigtext-bots"); sh("settings put system font_scale 1.0")
-    seed("dark"); sh("wm size 720x1280"); sh("wm density 320"); time.sleep(2); start("home", 6); shot("small-home"); start("chat", 4); shot("small-chat"); sh("wm size reset"); sh("wm density reset")
+    seed("dark"); sh("wm size 720x1280"); sh("wm density 320"); time.sleep(2); start("home", 6); shot("small-home"); start("chat", 4); shot("small-chat"); start("bots", 4); shot("small-bots"); sh("wm size reset"); sh("wm density reset")
 
 
 def cpu():
