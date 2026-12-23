@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Does Atlas's drawing take the emulator down? Opens and kills Atlas again and again and watches the emulator itself.
-A=$(type -P adb); adb() { timeout 40 "$A" "$@"; }; P=com.anjy.atlas; APK=$1; N=${2:-40}
-Q() { pgrep -f qemu-system | head -1; }
-mem() { local q; q=$(Q); echo "$1 qemu=$(awk '/VmRSS/{print int($2/1024)}' /proc/$q/status 2>/dev/null)MB threads=$(ls /proc/$q/task 2>/dev/null | wc -l) free=$(free -m | awk '/Mem:/{print $7}')MB"; }
-adb install -r -g "$APK" | tail -1; adb logcat -c; mem start; T0=$(date +%s)
-end() { mem "$1"; adb logcat -d 2>/dev/null | grep -E "FATAL|AtlasMind|MindView|EGL_|GLES|lowmemory" | tail -15; echo "== kernel"; sudo dmesg | grep -iE "out of memory|killed process|segfault|trap|qemu" | tail -8; echo "== dumps"; find /tmp ~/.android -name "*.dmp" -mmin -20 2>/dev/null | head; echo "== vkcube/host"; tail -5 /tmp/emu.log 2>/dev/null; }
-for i in $(seq 1 $N); do
-  adb shell am force-stop $P >/dev/null; adb shell am start -W -n $P/.MainActivity --es tab $([ $((i%2)) = 0 ] && echo home || echo atlas) >/dev/null 2>&1; sleep 5
-  if ! Q >/dev/null || [ -z "$(Q)" ]; then echo "RESULT: EMULATOR DIED at launch $i after $(( $(date +%s)-T0 ))s"; end dead; exit 1; fi
-  [ $((i%5)) = 0 ] && mem "launch $i"
-done
-echo "RESULT: ALIVE after $N launches, $(( $(date +%s)-T0 ))s"; end alive
+# Runs the smoke test up to the offline chat, while a watcher catches the emulator freezing and writes down its threads.
+A=$(type -P adb); APK=$1; mkdir -p diag; cp "$APK" apk/Atlas-latest.apk
+sudo sysctl -q kernel.yama.ptrace_scope=0
+Q=$(pgrep -f qemu-system | head -1); sudo prlimit --core=unlimited --pid $Q; sudo sysctl -q kernel.core_pattern=/tmp/core.%p; echo "qemu $Q"
+( while true; do "$A" logcat -v time 2>/dev/null >> diag/logcat.txt; sleep 1; done ) & LC=$!
+( bad=0; while kill -0 $Q 2>/dev/null; do
+    if timeout 9 "$A" shell echo ok 2>/dev/null | grep -q ok; then bad=0; else bad=$((bad+1)); echo "$(date +%T) no answer ($bad) $(awk '/VmRSS/{print int($2/1024)}' /proc/$Q/status 2>/dev/null)MB cpu=$(ps -o pcpu= -p $Q)"
+      if [ $bad = 1 ] || [ $bad = 3 ]; then sudo timeout 60 gdb -p $Q -batch -ex "set pagination off" -ex "thread apply all bt 14" > diag/threads-$bad.txt 2>/dev/null; echo "$(date +%T) threads written $(wc -l < diag/threads-$bad.txt)"; fi; fi
+    sleep 2; done; echo "$(date +%T) EMULATOR GONE" ) > diag/watch.txt 2>&1 & WA=$!
+sed '/CRASH in offline chat/q' tools/smoke.sh > /tmp/part.sh; timeout 420 bash /tmp/part.sh 2>&1 | grep -E "^== |not found" | head -40
+sleep 3; kill $LC $WA 2>/dev/null; echo "== WATCH"; cat diag/watch.txt
+kill -0 $Q 2>/dev/null && echo "RESULT: ALIVE" || echo "RESULT: EMULATOR DIED"
+echo "== KERNEL"; sudo dmesg | grep -iE "out of memory|killed process|segfault|traps:|general protection" | tail -5
+C=$(ls /tmp/core.* 2>/dev/null | head -1); [ -n "$C" ] && { ls -l $C; sudo timeout 120 gdb -batch -ex "bt 30" "$(readlink -f $ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless)" $C 2>/dev/null | grep -E "^#|signal" | head -34; }
+for t in diag/threads-*.txt; do echo "== $t"; grep -E "^#" $t 2>/dev/null | grep -vE "poll|futex|cond_wait|epoll|nanosleep|clone|start_thread|\?\? \(\)|ioctl|select" | sed -E 's/0x[0-9a-f]+//g; s/^#[0-9]+ +//' | sort | uniq -c | sort -rn | head -25; done
+echo "== LOG"; tail -60 diag/logcat.txt | cut -c1-190
+exit 0

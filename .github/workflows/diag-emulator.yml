@@ -4,9 +4,9 @@ on: { push: { branches: ['diag-emulator'] } }
 permissions: { contents: read }
 jobs:
   life:
-    strategy: { fail-fast: false, matrix: { apk: [old, new], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { include: [ { apk: new, n: 1 }, { apk: new, n: 2 }, { apk: new, n: 3 }, { apk: old, n: 1 } ] } }
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
       - name: The APK
@@ -14,7 +14,7 @@ jobs:
           mkdir -p apk
           if [ "${{ matrix.apk }}" = old ]; then git fetch -q --depth 1 origin releases && git show FETCH_HEAD:Atlas.apk > apk/a.apk && git show FETCH_HEAD:latest.json | head -4
           else git fetch -q --depth 1 origin apk-builds && git show FETCH_HEAD:Atlas-latest.apk > apk/a.apk && git show FETCH_HEAD:built-from.txt; fi
-          ls -l apk; free -m; nproc
+          ls -l apk; free -m; nproc; which gdb || (sudo apt-get update -q && sudo apt-get install -yq gdb) | tail -1
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -27,4 +27,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash tools/emulator_life.sh apk/a.apk 45
+          script: bash tools/emulator_life.sh apk/a.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "diag-${{ matrix.apk }}-${{ matrix.n }}", path: diag, retention-days: 3 }
