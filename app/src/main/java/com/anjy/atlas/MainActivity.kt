@@ -995,7 +995,7 @@ class MainActivity : Activity() {
                     lastLogSig = sig
                     if (tab == 1) render(keepScroll = true)
                 }
-                if (tab == HOME && !switching) refreshPage()   // something may have become due
+                if (tab == HOME && !switching) refreshPage() else renderNav()   // something may have become due; and on every page the gold point by Home goes once nothing waits
             }
             ticker.postDelayed(this, 30_000)
         }

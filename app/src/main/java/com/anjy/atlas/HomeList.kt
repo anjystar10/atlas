@@ -15,7 +15,7 @@ object HomeList {
     class Due(val id: String, val title: String, val at: Long?, val status: String)
 
     /** A request the user's PC waits on now (LinkTasks.waiting). */
-    class Pc(val id: String, val what: String, val at: Long)
+    class Pc(val id: String, val what: String, val at: Long, val note: String = "Your PC is waiting for your OK")
 
     private fun clip(s: String?): String { val t = (s ?: "").replace(Regex("\\s+"), " ").trim(); return if (t.length > SHOWN) t.take(SHOWN - 1).trimEnd() + "…" else t }
 
@@ -29,7 +29,7 @@ object HomeList {
                 j.state == BotRules.AWAITING_ANSWER -> Item(Kind.QUESTION, j.id, clip(j.question?.ifBlank { null } ?: "It has a question"), "${who(j)} is asking")
                 else -> Item(Kind.CHECK, j.id, clip(j.goal), "${who(j)} needs you to check this")
             }
-        } + pc.map { it.at to Item(Kind.PC, it.id, clip(it.what), "Your PC is waiting for your OK") }).sortedBy { it.first }.map { it.second }
+        } + pc.map { it.at to Item(Kind.PC, it.id, clip(it.what), it.note) }).sortedBy { it.first }.map { it.second }
         val open = tasks.filter { it.status in openStates && it.at != null && it.at < now + DAY }.sortedBy { it.at }
             .map { Item(if (it.at!! <= now) Kind.LATE else Kind.DUE, it.id, clip(it.title), whenSaid(it.at)) }
         val done = top.filter { it.state == BotRules.COMPLETED && now - it.updatedAt < DAY / 2 }.sortedByDescending { it.updatedAt }.map { Item(Kind.DONE, it.id, clip(it.goal), "${who(it)} finished") }

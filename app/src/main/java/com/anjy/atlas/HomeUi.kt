@@ -100,11 +100,11 @@ internal fun MainActivity.fillHome(p: MindPage) {
     val (name, due) = Store.read(this) { s -> s.settings.name.trim().split(" ").first() to s.tasks.map { HomeList.Due(it.id, Plain.memory(it.title), it.startAt, it.status) } }
     val pcWaits = LinkTasks.waiting(this, now)
     val items = HomeList.items(Bots.jobs, due, Engine.OPEN, now, ::nameOfBot, { "${Brain.dayLabel(it).replaceFirstChar { c -> c.uppercase() }} ${Reminders.fmt(it)}" },
-        pc = pcWaits.map { (tid, t) -> HomeList.Pc(tid, t.optString("approval").ifBlank { t.optString("title") }.ifBlank { t.optString("text") }, t.optLong("askedAt", t.optLong("at"))) })
+        pc = pcWaits.map { (tid, t) -> val (what, note) = LinkTasks.said(t); HomeList.Pc(tid, what, t.optLong("askedAt", t.optLong("at")), note) })
     // jobs the user gave the PC from here
     val out = LinkTasks.outbox()
-    val pc = out.keys().asSequence().mapNotNull { tid -> out.optJSONObject(tid)?.let { tid to it } }.filter { (tid, t) -> tid !in pcWaits && t.optString("state") in setOf("running", "sent", "awaiting_approval") }.take(2)
-        .map { (tid, t) -> Triple(tid, t.optString("title").ifEmpty { t.optString("text") }.take(100), if (t.optString("state") == "awaiting_approval") "Your PC asked for your OK, but it isn't online now" else "On your PC: ${t.optString("line").ifEmpty { "working" }}") }.toList()
+    val pc = out.keys().asSequence().mapNotNull { tid -> out.optJSONObject(tid)?.let { tid to it } }.filter { (tid, t) -> tid !in pcWaits && (t.optString("state") in setOf("running", "sent") || t.optString("state") in BotRules.WAITING_ON_USER) }.take(2)
+        .map { (tid, t) -> Triple(tid, t.optString("title").ifEmpty { t.optString("text") }.take(100), if (t.optString("state") in BotRules.WAITING_ON_USER) "Your PC asked you something, but it isn't online now" else "On your PC: ${t.optString("line").ifEmpty { "working" }}") }.toList()
     val noBrain = !Conversation.online(this) && !ModelManager.ready && ModelManager.modelName(this) == null
     p.title.text = HomeList.greeting(Instant.ofEpochMilli(now).atZone(Engine.zone).hour) + (if (name.isEmpty()) "" else ", $name") + ".\n" + HomeList.countLine(items.size)
     if (!p.drawn.isNew(listOf(items, pc, noBrain))) return
@@ -207,11 +207,12 @@ internal fun MainActivity.pcPage(tid: String) {
     val t = LinkTasks.outbox().optJSONObject(tid) ?: return showBanner("That one is finished.")
     fullPage("On your PC") { col, close ->
         col.gravity = Gravity.CENTER_HORIZONTAL
-        val asks = t.optString("state") == "awaiting_approval"
-        col.addView(MindView(this, day = !dark).apply { state = if (asks) MindState.NEEDS else MindState.WORKING }, LinearLayout.LayoutParams(dp(210), dp(210)))
-        col.addView(text(if (asks) "Your PC needs your OK" else t.optString("line").ifEmpty { "Working on it" }, 26f, FG, HEAD).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(20) })
+        val asks = t.optString("state") == "awaiting_approval"; val there = !asks && t.optString("state") in BotRules.WAITING_ON_USER   // (a question is answered on the PC)
+        col.addView(MindView(this, day = !dark).apply { state = if (asks || there) MindState.NEEDS else MindState.WORKING }, LinearLayout.LayoutParams(dp(210), dp(210)))
+        col.addView(text(if (asks) "Your PC needs your OK" else if (there) "Your PC needs you" else t.optString("line").ifEmpty { "Working on it" }, 26f, FG, HEAD).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(20) })
         val c = card(); c.addView(text(t.optString("title").ifEmpty { t.optString("text") }.take(300), 16.5f, FG, SEMI, keepEmoji = true))
         if (asks) c.add(text("Read all of it and answer in Me, under Your Devices.", 14f, MUTED), 4)
+        if (there) c.add(text("Its question can only be answered on the PC. You can get to it from here with “See the screen”.", 14f, MUTED), 4)
         val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         keys.addView(pill("See the screen") { startActivity(Intent(this, LaptopActivity::class.java)) }, LinearLayout.LayoutParams(0, WRAP, 1f))
         if (asks) keys.addView(pill("Answer", gold = true) { close(); switchTab(2, 0) }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(8) })

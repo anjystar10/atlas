@@ -83,7 +83,7 @@ object LinkTasks {
         val tid = m.optString("tid"); val o = outbox(); val t = o.optJSONObject(tid) ?: return
         when (m.optString("k")) {
             "task_ack" -> t.put("state", "running").put("title", m.optString("title").ifEmpty { t.optString("text") })
-            "task_update" -> { t.put("state", m.optString("state")).put("line", m.optString("line")); app.getSystemService(NotificationManager::class.java).cancel(tid.hashCode()) }   // answered there: the question here goes
+            "task_update" -> { if (m.optString("state") != t.optString("state")) t.put("askedAt", System.currentTimeMillis()); t.put("state", m.optString("state")).put("line", m.optString("line")); app.getSystemService(NotificationManager::class.java).cancel(tid.hashCode()) }   // answered there: the question here goes
             "task_approval" -> { asked(t, m); notifyApproval(tid, t) }
             "task_done" -> {
                 o.remove(tid); save("link_out", o)
@@ -103,10 +103,16 @@ object LinkTasks {
             .put("fp", if (req.isEmpty()) "" else ApprovalId.fingerprint(m.optString("what"), m.optString("detail"), m.optString("action")))
     }
     /**
-     * Does the user's PC wait for their OK at this moment? Only while that PC is [online] and the request is one it would still
+     * Does the user's PC wait for them at this moment, for an OK, an answer or a look? Only while that PC is [online] and the request is one it would still
      * take a yes for: what an offline PC asked yesterday may be answered there already, or over.
      */
-    fun waitsNow(t: JSONObject, online: Boolean, now: Long) = t.optString("state") == "awaiting_approval" && online && !AutonomyRules.expired(t.optLong("askedAt", t.optLong("at")), now, "bot")
+    fun waitsNow(t: JSONObject, online: Boolean, now: Long) = t.optString("state") in BotRules.WAITING_ON_USER && online && !AutonomyRules.expired(t.optLong("askedAt", t.optLong("at")), now, "bot")
+    /** What Home says of such a job: the request itself, else the job (the PC doesn't send its question here), and where it is answered. */
+    fun said(t: JSONObject): Pair<String, String> { val job = t.optString("title").ifBlank { t.optString("text") }; return when (t.optString("state")) {
+        BotRules.AWAITING_APPROVAL -> t.optString("approval").ifBlank { job } to "Your PC is waiting for your OK"
+        BotRules.AWAITING_ANSWER -> job to "Your PC has a question. You can only answer it there."
+        else -> job to "Your PC needs you to check this. You can only do that there."
+    } }
     /** Those requests, by their number. */
     fun waiting(ctx: Context, now: Long = System.currentTimeMillis()): Map<String, JSONObject> {
         Link.init(ctx); val o = outbox()

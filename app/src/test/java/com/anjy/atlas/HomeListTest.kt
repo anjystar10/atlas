@@ -39,6 +39,17 @@ class HomeListTest {
         assertTrue("and the bar's point", src("HomeUi.kt").contains("|| LinkTasks.waiting(a).isNotEmpty())")); assertTrue(src("Mind.kt").contains("pcWaits = try { LinkTasks.waiting(c)"))
     }
 
+    /** R20-R11: a question a PC job asks waits for the user too, though it can only be answered there. */
+    @Test fun aQuestionOnThePcWaitsToo() {
+        val t = JSONObject().put("state", BotRules.AWAITING_ANSWER).put("title", "Book a table").put("approval", "an older request").put("askedAt", now - 60_000)
+        assertTrue(LinkTasks.waitsNow(t, true, now)); assertFalse("offline", LinkTasks.waitsNow(t, false, now)); assertFalse("old", LinkTasks.waitsNow(JSONObject(t.toString()).put("askedAt", now - 30 * 24 * h), true, now))
+        for (s in listOf("running", "sent", "denied")) assertFalse(s, LinkTasks.waitsNow(JSONObject(t.toString()).put("state", s), true, now))
+        val (what, note) = LinkTasks.said(t); assertEquals("the job, never an older request", "Book a table", what); assertTrue(note, note.contains("only answer it there"))
+        val row = HomeList.items(emptyList(), emptyList(), emptySet(), now, { "" }, { "" }, pc = listOf(HomeList.Pc("t", what, now, note))).single(); assertEquals(note, row.note); assertEquals(null, row.token)
+        assertEquals("Delete?" to "Your PC is waiting for your OK", LinkTasks.said(JSONObject().put("state", BotRules.AWAITING_APPROVAL).put("approval", "Delete?")))
+        assertTrue("the gold point goes on every page", java.io.File("src/main/java/com/anjy/atlas/MainActivity.kt").readText().contains("if (tab == HOME && !switching) refreshPage() else renderNav()"))
+    }
+
     @Test fun allowCarriesTheRequestThatWasDrawn() {
         val j = ask("a", "x".repeat(300)); val it = home(listOf(j)).single()
         assertEquals(ApprovalId.token(j.approval!!), it.token); assertEquals("Inbox bot is waiting for your OK", it.note)
