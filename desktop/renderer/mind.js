@@ -325,12 +325,16 @@ export class Mind {
     if (this.onOpen) add('button', 'btn', `Open ${p.name}`).onclick = () => { const f = this.onOpen; this.close(); f(p); };
   }
   placeLabels() {
-    this.tags.forEach((b, g) => {
+    const put = this.tags.map((b, g) => {
       const on = this.focus ? this.focus.g === g : this.hint > 0; b.classList.toggle('on', on);
       const q = this.toPx(this.shapeNow.places[g].at), w = b.offsetWidth || 80, size = this.cur.S * (0.45 + 0.55 * Math.min(1, parts[g].count / 26));
       const above = q[1] - size * q[2] - 24, y = above < 6 ? q[1] + size * 0.85 * q[2] : above;
-      b.style.transform = `translate(${Math.round(Math.min(this.W - w - 8, Math.max(8, q[0] - w / 2)))}px,${Math.round(y)}px)`;
+      return { b, on, w, x: Math.min(this.W - w - 8, Math.max(8, q[0] - w / 2)), y };
     });
+    // names never cover each other: the lower of two that touch moves down
+    const shown = put.filter((p) => p.on).sort((a, b) => a.y - b.y);
+    shown.forEach((p, i) => { for (const o of shown.slice(0, i)) if (Math.abs(p.y - o.y) < 24 && p.x < o.x + o.w && o.x < p.x + p.w) p.y = o.y + 24; });
+    for (const p of put) { const at = p.b.labelY ?? p.y; p.b.labelY = at + (p.y - at) * 0.25; p.b.style.transform = `translate(${Math.round(p.x)}px,${Math.round(p.b.labelY)}px)`; }
   }
   update(rebuilt) { if (rebuilt) { this.shapeNow = build(parts, this.kind !== 'full'); this.upload(); this.flatKey = ''; } if (this.focus && this.info) this.fillInfo(); }
 }
