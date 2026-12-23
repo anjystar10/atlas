@@ -189,6 +189,7 @@ class GlOrbView(context: Context, private val onFailed: (String) -> Unit) : Text
         private var lost = false
         private var rebuilds = 0
         private var swapWarned = false
+        private var soft = false
 
         fun wake() = synchronized(lock) { lock.notifyAll() }
         fun resize(nw: Int, nh: Int) { w = nw; h = nh; resized = true; drewStill = false; wake() }
@@ -256,7 +257,8 @@ class GlOrbView(context: Context, private val onFailed: (String) -> Unit) : Text
             val renderer = (GLES30.glGetString(GLES30.GL_RENDERER) ?: "") + " " + (GLES30.glGetString(GLES30.GL_VENDOR) ?: "")
             Log.i("AtlasOrb", "graphics chip: $renderer")
             DeviceProfiler.graphics = renderer.trim()
-            if (SOFTWARE.any { renderer.contains(it, ignoreCase = true) }) throw IllegalStateException("software graphics ($renderer)")
+            soft = Store.getFlag(context, "soft_gpu_ok")   // only the test rig sets it (tools/deep/look.py), for its pictures
+            if (!soft && SOFTWARE.any { renderer.contains(it, ignoreCase = true) }) throw IllegalStateException("software graphics ($renderer)")
 
             val frag = context.assets.open("orb.frag").bufferedReader().use { it.readText() }
             val vs = compile(GLES30.GL_VERTEX_SHADER, VERTEX)
@@ -341,6 +343,7 @@ class GlOrbView(context: Context, private val onFailed: (String) -> Unit) : Text
          * that is still slow, hands over to the processor. False when it has handed over.
          */
         private fun judge(ms: Float): Boolean {
+            if (soft) return true
             val n = frames++
             recent[n % recent.size] = ms
             val avg = if (n + 1 >= recent.size) recent.average().toFloat() else 0f
