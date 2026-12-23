@@ -49,9 +49,38 @@ same test on the code before the fix.
 Onest's calt swaps letters for shapes a PDF can't turn back: "Six laptops" read "Six lap ops", "21:30" read "21 30" (run
 51427770909, Android 13 and 14). `DocPdf.kt` turns it off; `tools/deep/pdf_words.py` reads a real PDF back in CI.
 
+## Pictures
+
+From Android 14 on an emulator, deep run 51440456047 on `f375d7e` (only rules about saying yes, their tests and these
+notes changed after it): `dark.jpg`, `light.jpg`, `allow-and-around.jpg`, `calm-small-large.jpg`, `other.jpg`.
+
+## What it costs at rest
+
+Percent of one processor core on the same emulators and by the same method. "Before" is the old orb (run 51407100152).
+After is two runs (51430467165 / 51440456047).
+
+| | Android 14 before | after | Android 15 before | after |
+|---|---|---|---|---|
+| Home | 37.9 | 35.9 / 34.2 | 33.7 | 28.1 / 42.4 |
+| Chat | 39.7 | 12.6 / 14.4 | 44.8 | 8.2 / 14.1 |
+| Floating | 12.8 | 12.2 / 14.0 | 15.4 | 7.8 / 14.0 |
+| Screen off | 0 | 0 | 0 | 0 |
+| Frames a second, Home | 40 | 6.3 | 32 | 6.3 |
+
+- Atlas's own work is about 0.3 ms a frame. Nearly all the rest is the emulator pretending to be a graphics chip, and that
+  differs from one machine to the next by up to twice. So Home and floating are "about the same as before", Chat is
+  clearly less. Home's Mind covers about 34 times the area of the old 44 dp orb.
+- For the first 8 seconds, and while it is touched or talked to, it costs more. That isn't in the table.
+- The still picture (Reduce Motion, or no usable chip): 0.6 at most, against 13 to 15 before.
+
 ## Not done / Next
 
-- [x] The rig, the "before" numbers with the old orb (deep run 51407100152), the look, the tests
-- [ ] Final pictures and the last "after" numbers (deep run 51436732439)
-- [ ] Not tried on a real phone: how it looks and what it costs on a real graphics chip, the feel of the 700 ms
+- [x] The rig, the "before" numbers, the look, pictures, "after" numbers, review findings R20-R1, R8, R9, R11
+- Later: after a fourth lost graphics context the last picture stays, with no fall-back to the still one (R20-R10)
+- Later: Android 15's picture emulator vanished partway in the last two deep runs ("device not found", no crash of Atlas in
+  its log; cause not found). Its other emulator drew Home, Chat and the floating Mind to the end. The last full set of
+  Android 15 pictures is run 51424693300, on `b397208`
+- Later: job pages, alarms, focus and the assist panel are dark in light mode too
+- Not tried on a real phone: the look and the cost on a real graphics chip, the feel of the 700 ms, a real PC's request
+  or question on Home
 - `app/src/main/assets/page.html` changes on `ui-mind`, with the PC's copy; it comes in when the branches are joined
