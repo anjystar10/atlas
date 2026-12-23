@@ -518,9 +518,26 @@ built.
 
 - [ ] **The new look (approved by you on 2026-12-23, for 0.12.5 on both devices).** The design is `docs/design/ui-pitch/` on branch
   `ui-mind`: the Atlas Mind is Atlas's face everywhere and the old blob goes; Home shows what needs you first; Chat answers with
-  cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map was not chosen
-  (`docs/design/living-map.html`). Atlas's own cursor is part of the design and follows in the release after, because it touches
+  cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map is not part of it
+  (`docs/design/living-map.html`); see "The living map, later" below. Atlas's own cursor is part of the design and follows in the release after, because it touches
   the 0.12.3 protections.
+- [ ] **The living map, later (King Anjy, 2026-12-23: "this isn't a bad idea, we'll just find a way to integrate it into Atlas later").**
+  Nobody works on it until he says so. One way in: a view he opens from the Mind to explore everything Atlas keeps, not a replacement
+  for the Mind or Home. Design: `docs/design/living-map.html`.
+- [ ] **Erase Atlas: one button that resets it completely (asked for by King Anjy, 2026-12-23), after 0.12.5, on both devices.** At the
+  very bottom of Me. It erases the chat, memories, reminders, Log, bots, keys, sign-ins, trading setup, voices and settings on that device.
+  - **Only he can do it:** Atlas's AI, bots, web pages, the other device and voice can never start it or press anything in it.
+  - **Guardrails, in order:** a page that lists what goes and what stays, with real numbers; an offer to save a backup first, which is
+    read back to check it (keys and passwords are never in it); refused while a bot is working or a trade is open; he types
+    ERASE ATLAS; Windows Hello or the phone's fingerprint or PIN; then a 10-second countdown with Cancel, starting on Cancel.
+  - **This device only:** it unlinks first, so nothing is recorded as "deleted" and the other device keeps everything. The page says
+    that linking again brings the synced things back.
+  - **Files bots made in Documents stay** unless he ticks a separate box.
+  - **The copy in his Supabase project stays** in the first version. Erasing it changes the live database, so it needs his say-so,
+    its own confirmation, and a warning that the other device can no longer restore from it.
+  - **If it is interrupted** (power cut), Atlas finishes erasing at the next start and never opens half-erased.
+  - **Tests:** on made-up data only, never his real folder: nothing is left behind, the other device loses nothing, every guardrail
+    stops it alone, and the AI's tools are refused.
 - [ ] **Atlas finds local models by itself** (your idea, 2026-12-23) and asks before using one, when no AI is connected. PC: built on
   `ui-mind` for 0.12.5 (Ollama and LM Studio). Phone: Android doesn't let an app search the whole phone for model files, so there it
   should offer the models on your linked PC through Device Link, or ask you to pick the file.
