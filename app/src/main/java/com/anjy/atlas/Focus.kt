@@ -191,8 +191,8 @@ class FocusActivity : Activity() {
         row.addView(breakBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
         col.addView(row, LinearLayout.LayoutParams(-1, -2))
         val end = TextView(this).apply {
-            text = "End"; textSize = 22f; typeface = semi; gravity = Gravity.CENTER; setTextColor(Palette.NIGHT.onPrimary)
-            setPadding(dp(16), dp(22), dp(16), dp(23)); background = Finish(Palette.NIGHT.primaryBottom, -1f, true, d)
+            text = "End"; textSize = 22f; typeface = semi; gravity = Gravity.CENTER; setTextColor(Palette.NIGHT.mainInk)
+            setPadding(dp(16), dp(22), dp(16), dp(23)); background = Finish(Palette.NIGHT.main, -1f, true, d)
             elevation = dp(10).toFloat(); outlineSpotShadowColor = Palette.NIGHT.accent; outlineAmbientShadowColor = Palette.NIGHT.accent
             isClickable = true; setOnClickListener { finishSession() }; pressFx()
             contentDescription = "End the session"

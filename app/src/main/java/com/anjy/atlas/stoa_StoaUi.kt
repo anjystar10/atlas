@@ -19,8 +19,8 @@ import java.util.Locale
  * trails behind it) and let go most of the way across, or tap and it slides across by itself. TalkBack users
  * double-tap. The label is the first child, so a caller can change its words.
  */
-internal fun MainActivity.goPill(label: String, color: Int = BLUE, icon: String = "arrow", hint: Boolean = false, height: Int = 58, onClick: () -> Unit): View {
-    val ink = if (color == BLUE) ON else Color.WHITE
+internal fun MainActivity.goPill(label: String, color: Int = MAIN, icon: String = "arrow", hint: Boolean = false, height: Int = 58, onClick: () -> Unit): View {
+    val ink = if (color == MAIN) MAIN_INK else Color.WHITE
     val frame = SlideFrame(this, ACCENT).apply {
         background = finished(color)
         minimumHeight = dp(height)
@@ -405,8 +405,8 @@ internal fun MainActivity.segmented(options: List<Pair<String, String>>, isOn: (
             val on = isOn(key)
             val t = TextView(this).apply {
                 text = noEmoji(L.t(label)); textSize = 14f; typeface = if (on) SEMI else MED; gravity = Gravity.CENTER
-                setTextColor(if (on) ON else FG)
-                background = if (on) Finish(BLUE, -1f, dark, d) else null
+                setTextColor(if (on) MAIN_INK else FG)
+                background = if (on) Finish(MAIN, -1f, dark, d) else null
                 setPadding(dp(6), dp(10), dp(6), dp(10))
                 contentDescription = L.t(label) + if (on) ", selected" else ""
                 setOnClickListener { if (!isOn(key)) { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); onTap(key); build() } }

@@ -68,9 +68,9 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
     internal fun changed() {
         gl?.changed()
         // (no drawing thread moves the still one: where its clusters are is worked out here, for the names and for taps)
-        picture?.let { if (width > 0) step(0.0, true); it.changed() }
+        picture?.let { if (width > 0) { step(0.0, true); drawnFrame() }; it.changed() }
     }
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); if (picture != null) step(0.0, true) }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); if (picture != null) { step(0.0, true); drawnFrame() } }
 
     // ---- asked by the drawing thread
     /** The voice it moves with. Android doesn't say how loud Atlas's own voice is, so while Atlas speaks it is a steady lively beat. */
@@ -81,7 +81,11 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
         motion.step(showing(), if (hold) 0f else voice(), dt, (width / density).toDouble().coerceAtLeast(1.0), (height / density).toDouble().coerceAtLeast(1.0), shape.places, hold)
     }
     internal fun wake() = synchronized(motion) { motion.wake() }
-    internal fun drawnFrame() { if (naming || named) post(placeNames) }
+    internal fun drawnFrame() { if (!placed) { placed = true; post(firstNames) } else if (naming || named) post(placeNames) }
+    /** A frame has been drawn: until then nobody knows where the clusters are, and their names would lie in a corner of an empty screen. */
+    @Volatile private var placed = false
+    private var nameUntil = 0L
+    private val firstNames = Runnable { val left = nameUntil - android.os.SystemClock.uptimeMillis(); nameUntil = 0L; if (left > 0) name(left) }
 
     // ---- is it seen
     private val onScroll = ViewTreeObserver.OnScrollChangedListener { lookAway() }
@@ -134,6 +138,7 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
     private fun usePicture() {
         if (picture != null) return
         picture = MindStill(context, this).also { it.level = level; addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+        if (width > 0) changed()
     }
 
     /** What it shows right now, for a page that is about to turn away (a page's own picture leaves a hole where it is). */
@@ -159,6 +164,7 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
     /** Shows what each cluster is, for [ms]. */
     fun name(ms: Long) {
         if (!full) return
+        if (!placed || width == 0) { nameUntil = android.os.SystemClock.uptimeMillis() + ms; return }
         removeCallbacks(unname); postDelayed(unname, ms)
         if (naming) return
         naming = true; named = true; place(1f)

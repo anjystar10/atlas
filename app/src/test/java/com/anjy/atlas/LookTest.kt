@@ -39,6 +39,14 @@ class LookTest {
         assertTrue(code.getValue("BotActivity.kt").contains("button(\"Allow Once\", needs = true)")); assertTrue(code.getValue("LinkUi.kt").contains("primary(\"Allow\", Palette.NEEDS)"))
     }
 
+    /** One colour for the main button on every page, in every theme, and never gold. */
+    @Test fun theMainButtonIsTheSameEverywhere() {
+        for (t in Themes.ALL) for (p in listOf(t.dark, t.light)) { val r = p.main shr 16 and 255; val g = p.main shr 8 and 255; val b = p.main and 255; assertFalse("${t.id} is gold", r >= g && r > b + 60 && g > b + 40) }
+        for ((f, s) in code) if (f.endsWith("Activity.kt") || f == "Focus.kt") assertFalse("$f fills a button by itself", Regex("Finish\\(BLUE|Finish\\([^\\n]*primaryBottom").containsMatchIn(s))
+        val m = code.getValue("MainActivity.kt"); assertTrue(m.contains("val color = if (colorAsked == DONE || colorAsked == BLUE) MAIN else colorAsked")); assertTrue(m.contains("Finish(if (color == BLUE) MAIN else color,"))
+        assertTrue(code.getValue("stoa_StoaUi.kt").contains("Finish(MAIN, -1f, dark, d)"))
+    }
+
     /** Every word in a PDF is drawn with the one paint that keeps its letters readable. Read back for real by files-on-device.yml. */
     @Test fun aPdfsTextStaysText() {
         val s = code.getValue("DocPdf.kt"); assertTrue(s.contains("fontFeatureSettings = \"'calt' off\"")); assertEquals("one place makes text paint", 1, Regex("TextPaint\\(Paint").findAll(s).count())

@@ -31,6 +31,12 @@ class Palette(
     /** The light behind every page at night (stoa_Stoa.kt, Backdrop): the main button's blue where the theme has one, else its accent. */
     val pool: Int get() = if ((primaryTop and 255) > (primaryTop shr 16 and 255)) primaryTop else accent
 
+    private val golden: Boolean get() { val r = primaryBottom shr 16 and 255; val g = primaryBottom shr 8 and 255; val b = primaryBottom and 255; return r >= g && r > b + 60 && g > b + 40 }
+    /** The main button, the same on every page: the theme's own colour (indigo in the first theme). A theme whose own is gold uses ink instead: gold only ever means [NEEDS]. */
+    val main: Int get() = if (golden) fg else primaryBottom
+    /** Words on [main]. */
+    val mainInk: Int get() = if (golden) bg else onPrimary
+
     companion object {
         /** Gold, and only ever for one thing: Atlas needs the user (Allow, a request, the Mind when something waits). */
         const val NEEDS = 0xFFFFC861.toInt()

@@ -122,6 +122,12 @@ class MindTest {
         assertEquals(-1, m.hit(2.0, 2.0, places))
     }
 
+    /** The names wait for the first frame: before it every cluster is at the top left corner of an empty screen. */
+    @Test fun namesWaitForTheFirstFrame() {
+        val m = MindMotion(true); val at = MindShape.build(MindData.partsFrom(), true).places.map { m.toScreen(it[0], it[1], it[2]) }; assertTrue("in the corner", at.all { abs(it[0]) < 5 && abs(it[1]) < 5 })
+        val v = src("MindView.kt"); assertTrue(v.contains("if (!placed || width == 0) { nameUntil = ")); assertTrue(v.contains("if (!placed) { placed = true; post(firstNames) }")); assertEquals("nowhere else", 1, Regex("placed = true").findAll(v).count())
+    }
+
     @Test fun namesNeverCoverEachOther() {
         val y = MindMotion.apart(listOf(doubleArrayOf(10.0, 100.0, 80.0), doubleArrayOf(50.0, 95.0, 80.0), doubleArrayOf(200.0, 98.0, 60.0)))
         assertEquals(95.0, y[1], 0.0); assertEquals("the lower one moves down", 117.0, y[0], 0.0); assertEquals("beside them, it stays", 98.0, y[2], 0.0)

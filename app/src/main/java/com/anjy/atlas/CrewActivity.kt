@@ -147,15 +147,15 @@ class CrewActivity : Activity() {
     }
     private fun button(label: String, kind: String = "quiet", onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = 15f; typeface = if (kind == "primary" || kind == "needs") semi else med; gravity = Gravity.CENTER
-        setTextColor(when (kind) { "needs" -> Palette.NEEDS_INK; "primary" -> P.onPrimary; "danger" -> BAD; else -> FG })
+        setTextColor(when (kind) { "needs" -> Palette.NEEDS_INK; "primary" -> P.mainInk; "danger" -> BAD; else -> FG })
         setPadding(dp(16), dp(11), dp(16), dp(12)); minHeight = dp(44)
-        background = Finish(when (kind) { "needs" -> Palette.NEEDS; "primary" -> P.primaryBottom; else -> SURFACE }, -1f, true, density, glass = kind != "primary" && kind != "needs")
+        background = Finish(when (kind) { "needs" -> Palette.NEEDS; "primary" -> P.main; else -> SURFACE }, -1f, true, density, glass = kind != "primary" && kind != "needs")
         isClickable = true; setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }; pressFx()
     }
     private fun chip(label: String, on: Boolean, onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = 14f; typeface = med; gravity = Gravity.CENTER
-        setTextColor(if (on) P.onPrimary else FG); setPadding(dp(14), dp(8), dp(14), dp(9)); minHeight = dp(40)
-        background = Finish(if (on) P.primaryBottom else SURFACE, -1f, true, density, glass = !on)
+        setTextColor(if (on) P.mainInk else FG); setPadding(dp(14), dp(8), dp(14), dp(9)); minHeight = dp(40)
+        background = Finish(if (on) P.main else SURFACE, -1f, true, density, glass = !on)
         isClickable = true; setOnClickListener { onTap() }; pressFx()
         contentDescription = label + if (on) ", selected" else ""
     }

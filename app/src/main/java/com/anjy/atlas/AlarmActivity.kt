@@ -80,9 +80,9 @@ class AlarmActivity : Activity() {
 
         fun button(label: String, primary: Boolean, onTap: () -> Unit) = TextView(this).apply {
             text = label; textSize = if (primary) 17f else 15f; typeface = if (primary) semi else med; gravity = Gravity.CENTER
-            setTextColor(if (primary) Palette.NIGHT.onPrimary else Palette.NIGHT.fg)
+            setTextColor(if (primary) Palette.NIGHT.mainInk else Palette.NIGHT.fg)
             setPadding(dp(14), dp(if (primary) 17 else 14), dp(14), dp(if (primary) 18 else 15))
-            background = if (primary) Finish(Palette.NIGHT.primaryBottom, -1f, true, d) else Finish(Palette.NIGHT.surface2, -1f, true, d, glass = true)
+            background = if (primary) Finish(Palette.NIGHT.main, -1f, true, d) else Finish(Palette.NIGHT.surface2, -1f, true, d, glass = true)
             if (primary) { elevation = dp(10).toFloat(); outlineSpotShadowColor = Palette.NIGHT.accent; outlineAmbientShadowColor = Palette.NIGHT.accent }
             isClickable = true; setOnClickListener { onTap() }; pressFx()
         }

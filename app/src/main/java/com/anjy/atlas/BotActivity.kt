@@ -114,8 +114,8 @@ class BotActivity : Activity() {
 
     private fun button(label: String, primary: Boolean = false, needs: Boolean = false, onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = 15f; typeface = if (primary || needs) semi else med; gravity = Gravity.CENTER
-        setTextColor(if (needs) Palette.NEEDS_INK else if (primary) Palette.NIGHT.onPrimary else FG); setPadding(dp(14), dp(13), dp(14), dp(14))
-        background = Finish(if (needs) Palette.NEEDS else if (primary) Palette.NIGHT.primaryBottom else SURFACE, -1f, true, resources.displayMetrics.density, glass = !primary && !needs)
+        setTextColor(if (needs) Palette.NEEDS_INK else if (primary) Palette.NIGHT.mainInk else FG); setPadding(dp(14), dp(13), dp(14), dp(14))
+        background = Finish(if (needs) Palette.NEEDS else if (primary) Palette.NIGHT.main else SURFACE, -1f, true, resources.displayMetrics.density, glass = !primary && !needs)
         isClickable = true; setOnClickListener { onTap() }; pressFx()
     }
 

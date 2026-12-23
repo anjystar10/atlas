@@ -80,6 +80,10 @@ class MainActivity : Activity() {
     internal var STEEL = Color.parseColor("#17193A")     // neutral tag fill
     internal var NAVBG = Color.parseColor("#15162E")
 
+    /** The main button and the chosen one of a few, and the words on them (Palette.main). */
+    internal val MAIN get() = (if (dark) Palette.DARK else Palette.LIGHT).main
+    internal val MAIN_INK get() = (if (dark) Palette.DARK else Palette.LIGHT).mainInk
+
     internal fun applyPalette() {
         val mode = Store.getString(this, "theme2") ?: Store.read(this) { it.settings.theme }.takeIf { it in setOf("dark", "light", "system") } ?: "dark"
         val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
@@ -289,15 +293,15 @@ class MainActivity : Activity() {
         addState(intArrayOf(android.R.attr.state_pressed), metal(radius, pressed = true)); addState(intArrayOf(), metal(radius))
     }
 
-    /** The main action: a pill in ink (or a status colour), text in the opposite tone. */
+    /** The main action: a pill in the main button's colour (or a status colour), words that read on it. */
     internal fun primary(label: String, colorAsked: Int = BLUE, onClick: () -> Unit) = LText(this).apply {
         val gold = colorAsked == Palette.NEEDS
-        // green buttons don't fit the look: a "done"-coloured button is drawn in ink like every other main action
-        val color = if (colorAsked == DONE) BLUE else colorAsked
+        // green buttons don't fit the look: a "done"-coloured button is drawn like every other main action
+        val color = if (colorAsked == DONE || colorAsked == BLUE) MAIN else colorAsked
         plain = true
         text = L.t(label); textSize = 16f; typeface = MED; gravity = Gravity.CENTER
         val plain = color == SURFACE2 || color == SURFACE || color == STEEL
-        setTextColor(when { gold -> Palette.NEEDS_INK; plain -> quietInk(); color == BLUE -> ON; else -> inkOn(color) })
+        setTextColor(when { gold -> Palette.NEEDS_INK; plain -> quietInk(); color == MAIN -> MAIN_INK; else -> inkOn(color) })
         background = if (plain) quietBg() else finished(color)
         minHeight = dp(56)
         setPadding(dp(20), dp(15), dp(20), dp(15))
@@ -344,8 +348,8 @@ class MainActivity : Activity() {
     internal fun chip(label: String, selected: Boolean, color: Int = BLUE) = LText(this).apply {
         plain = true
         text = L.t(label); textSize = 14f; typeface = MED; gravity = Gravity.CENTER
-        setTextColor(if (selected) (if (color == BLUE) ON else Color.WHITE) else FG)
-        background = if (selected) Finish(color, -1f, dark, resources.displayMetrics.density) else Finish(SURFACE, -1f, dark, resources.displayMetrics.density, glass = true)
+        setTextColor(if (selected) (if (color == BLUE) MAIN_INK else Color.WHITE) else FG)
+        background = if (selected) Finish(if (color == BLUE) MAIN else color, -1f, dark, resources.displayMetrics.density) else Finish(SURFACE, -1f, dark, resources.displayMetrics.density, glass = true)
         setPadding(dp(15), dp(10), dp(15), dp(10))
     }
 
