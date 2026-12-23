@@ -222,7 +222,7 @@ class MainActivity : Activity() {
         if (!s.trim().contains(' ') && ((f === HEAD && size >= 22f) || (f === NUM && size >= 26f))) fitLine(minOf(16f, size))
     }
 
-    internal fun eyebrow(s: String) = text(noEmoji(L.t(s)), 13f, MUTED, SEMI).apply { plain = true }
+    internal fun eyebrow(s: String) = text(noEmoji(L.t(s)), 15f, MUTED, SEMI).apply { plain = true }
 
     /** A chart's name on the left and its latest value on the right. */
     internal fun chartHead(title: String, value: String): View = LinearLayout(this).apply {
@@ -1154,7 +1154,7 @@ class MainActivity : Activity() {
 
     private fun pageTitle(title: String, extra: View? = null) {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text(title, 26f, FG, HEAD), LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(text(title, Type.DISPLAY, FG, HEAD).apply { letterSpacing = -0.025f }, LinearLayout.LayoutParams(0, WRAP, 1f))
         if (extra != null) top.addView(extra)
         body.add(top)
     }
