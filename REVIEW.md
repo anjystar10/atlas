@@ -1910,8 +1910,8 @@ The day-count is what decides that the old code may be deleted, so it should not
 
 - **P2-R17 is fixed.** Its test passes here in 7 s, and with only the shorter connect time taken out it fails as before (`Unreachable` after 9.0 s). It runs the shipped `HttpCloud` with
   Device Link's own limit; the new client keeps the same HTTPS-only and redirect rules.
-- **The two-finger crash is fixed.** Run 51032748802 (the fix's lines removed, nothing else in the app) crashes with `invalid pointerIndex -1` on Android 13; on Android 14 I rely on the
-  builder's report for the same words. Run 51032741716 (`0424021`) passes on both.
+- **The two-finger crash is fixed.** Run 51032748802 (the fix's lines removed, nothing else in the app) crashes with `invalid pointerIndex -1` on
+  Android 13 and 14, read in both logs. Run 51032741716 (`0424021`) passes on both.
 - **Import, restart and rollback** pass on the Android 13 and 14 emulators through the app's own code: imported, current, and imported again after an edit made behind its back.
   The seed data is made up; it covers odd records but isn't his real file.
 - **The random-touch crash on Android 15 isn't Atlas's.** The trace is all Android: its long-screenshot code (`ScrollCaptureConnection.startCapture`) runs after its callback was cleared.
@@ -1920,7 +1920,10 @@ The day-count is what decides that the old code may be deleted, so it should not
 
 **Not tested by anyone:** a real phone, an upgrade from 0.12.3 with his real data, a real power cut or full disk, and Device Link or sync from Rust against the real cloud.
 
+CI on `1e10912`: Compile check 51220894125 and Rust core 51220894182 are green. The size comparison with 0.12.3 (run 51220656082) was still running.
+
 REVIEWED rewrite-013 1e10912: 4 open (R19-R1 medium; R19-R2, R3, R4 low)
+Verdict: ship after R19-R1.
 
 ## R18: the AI's file tools and Atlas's own folders (`fix-own-folder`, for 0.12.4)
 
