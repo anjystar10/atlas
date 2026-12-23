@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const sheets = require('./sheets');
 const { safeName } = require('./botbrowser');
+const own = require('./ownfolder');   // the job folder could be a link to somewhere else: every write checks where it really leads
 
 const MAX_READ = 20000;           // characters a bot reads from one file at a time
 const MAX_WRITE = 1024 * 1024;    // a bot writes text files up to 1 MB
@@ -183,7 +184,11 @@ function openPage(file) {
  * makeHtml: the document's body as HTML (the renderer turns the bot's Markdown into HTML with Atlas's own renderer).
  */
 async function run(jobId, goal, name, args = {}) {
+  try { return await runTool(jobId, goal, name, args); } catch (e) { if (e instanceof own.Refused) return { out: 'Error: ' + e.message }; throw e; }
+}
+async function runTool(jobId, goal, name, args) {
   const dir = folderFor(jobId, goal);
+  own.place(dir);
   const when = new Date().toLocaleString(undefined, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   switch (name) {
     case 'workspace_list': {
@@ -197,6 +202,7 @@ async function run(jobId, goal, name, args = {}) {
       if (!fs.existsSync(f)) return { out: `There's no file called "${n}" in this job's folder. Use workspace_list to see what's there.` };
       const ext = path.extname(n).toLowerCase();
       if (!TEXT_EXT.has(ext)) return { out: `"${n}" isn't a text file, so it can't be read here (you can still upload it on a website or mention it in the report).` };
+      const no = own.readRefusal(f); if (no) return { out: 'Error: ' + no };
       const text = fs.readFileSync(f, 'utf8');
       const from = Math.max(0, Number(args.from) || 0);
       const part = text.slice(from, from + MAX_READ);
@@ -209,10 +215,9 @@ async function run(jobId, goal, name, args = {}) {
       if (!TEXT_EXT.has(ext)) return { out: 'Only text files can be written this way (.txt, .md, .csv, .json, .html…). For a PDF use make_document; for Excel use make_spreadsheet.' };
       const text = String(args.text ?? '');
       if (Buffer.byteLength(text) > MAX_WRITE) return { out: 'That is too long for one file (1 MB at most). Split it.' };
-      fs.mkdirSync(dir, { recursive: true });
       const f = path.join(dir, n);
       const existed = fs.existsSync(f);
-      fs.writeFileSync(f, args.append && existed ? fs.readFileSync(f, 'utf8') + text : text, 'utf8');
+      own.write(f, text, { append: !!args.append });
       remember({ file: f, title: n, kind: 'file', job: jobId, goal: String(goal || ''), at: Date.now() });
       // a working file, not a deliverable: it shows in the Library, but the report's file list is for what make_* produced
       return { out: `${existed ? (args.append ? 'Added to' : 'Replaced') : 'Wrote'} ${n} in this job's folder.`, step: 'Wrote ' + n };
@@ -221,12 +226,11 @@ async function run(jobId, goal, name, args = {}) {
       const title = String(args.title || 'Document').slice(0, 160);
       const md = String(args.markdown || args.text || '');
       if (!md.trim()) return { out: 'The document is empty: give it the text in Markdown.' };
-      fs.mkdirSync(dir, { recursive: true });
       const pdf = await printPdf(documentHtml(title, String(args.html || ''), when));
       const pf = freshPath(dir, fileName(title, '.pdf').replace(/\.[^.]+$/, '') + '.pdf');
-      fs.writeFileSync(pf, pdf);
+      own.write(pf, pdf);
       const mf = pf.replace(/\.pdf$/, '.md');
-      fs.writeFileSync(mf, `# ${title}\n\n${md}\n`, 'utf8');
+      own.write(mf, `# ${title}\n\n${md}\n`);
       remember({ file: pf, title, kind: 'document', job: jobId, goal: String(goal || ''), at: Date.now() });
       return { out: `Made the document "${path.basename(pf)}" (PDF, ${fmtSize(pdf.length)}), with the text also saved as ${path.basename(mf)}.`, step: 'Made a document: ' + title.slice(0, 60), made: path.basename(pf) };
     }
@@ -242,11 +246,10 @@ async function run(jobId, goal, name, args = {}) {
         book.push({ name: s.name || title, rows: columns.length ? [columns, ...rows] : rows });
       }
       if (!book.some((s) => s.rows.length)) return { out: 'The spreadsheet is empty: give it columns and rows.' };
-      fs.mkdirSync(dir, { recursive: true });
       const xf = freshPath(dir, fileName(title, '.xlsx').replace(/\.[^.]+$/, '') + '.xlsx');
-      fs.writeFileSync(xf, sheets.xlsx(book));
+      own.write(xf, sheets.xlsx(book));
       const cf = xf.replace(/\.xlsx$/, '.csv');
-      fs.writeFileSync(cf, '﻿' + sheets.toCsv(book[0].rows), 'utf8');
+      own.write(cf, '﻿' + sheets.toCsv(book[0].rows));
       remember({ file: xf, title, kind: 'spreadsheet', job: jobId, goal: String(goal || ''), at: Date.now() });
       const rowsN = book.reduce((n, s) => n + Math.max(0, s.rows.length - 1), 0);
       return { out: `Made the spreadsheet "${path.basename(xf)}" (Excel, ${book.length} sheet${book.length === 1 ? '' : 's'}, ${rowsN} rows), plus ${path.basename(cf)} for the first sheet.`, step: 'Made a spreadsheet: ' + title.slice(0, 60), made: path.basename(xf) };
@@ -262,9 +265,8 @@ async function run(jobId, goal, name, args = {}) {
         if (!spec.intro && !(spec.tables || []).length && !(spec.charts || []).length) return { out: 'The page is empty: give it some text, tables or charts.' };
         html = pageFromSpec(spec);
       }
-      fs.mkdirSync(dir, { recursive: true });
       const f = freshPath(dir, fileName(title, '.html').replace(/\.[^.]+$/, '') + '.html');
-      fs.writeFileSync(f, html, 'utf8');
+      own.write(f, html);
       remember({ file: f, title, kind: 'page', job: jobId, goal: String(goal || ''), at: Date.now() });
       return { out: `Made the page "${path.basename(f)}". It opens in Atlas's viewer from the Library.`, step: 'Made a page: ' + title.slice(0, 60), made: path.basename(f) };
     }
@@ -297,14 +299,14 @@ function library() {
   return out.sort((a, b) => b.at - a.at);
 }
 function open(file) {
-  if (!inside(file) || !fs.existsSync(file)) return false;
+  if (!inside(file) || !fs.existsSync(file) || own.openRefusal(file)) return false;
   if (/\.html?$/i.test(file)) { openPage(file); return true; }
   shell.openPath(file); return true;
 }
-function showInFolder(file) { if (!inside(file) || !fs.existsSync(file)) return false; shell.showItemInFolder(file); return true; }
+function showInFolder(file) { if (!inside(file) || !fs.existsSync(file) || own.refusal(file)) return false; shell.showItemInFolder(file); return true; }
 function remove(file) {
-  if (!inside(file)) return false;
-  try { fs.rmSync(file, { force: true }); } catch { return false; }
+  if (!inside(file) || own.refusal(path.dirname(file))) return false;   // (a link in the folder is removed itself, not what it leads to)
+  try { fs.rmSync(path.join(own.place(path.dirname(file)), path.basename(file)), { force: true }); } catch { return false; }
   writeIndex(readIndex().filter((x) => path.resolve(x.file) !== path.resolve(file)));
   return true;
 }
@@ -315,9 +317,9 @@ function keepUpload(file, title) { remember({ file, title, kind: 'file', job: nu
 // >>> projects (projects.js): a finished project's zip goes in the Library, under Documents/Atlas Bot/Projects
 function saveProjectZip(projectName, buf) {
   const dir = path.join(base(), 'Projects');
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(own.place(dir), { recursive: true });
   const f = freshPath(dir, fileName(projectName, '.zip').replace(/\.[^.]+$/, '') + '.zip');
-  fs.writeFileSync(f, buf);
+  own.write(f, buf);
   remember({ file: f, title: projectName, kind: 'project', job: null, goal: 'Projects', at: Date.now() });
   return { file: f, name: path.basename(f) };
 }

@@ -152,6 +152,21 @@ class OwnScreenTest {
         assertFalse(src("Remote.kt").contains("OwnScreen.refusal"))
     }
 
+    /** R18: Uninstall and Clear Data for Atlas in Android's own screens would delete all it has. */
+    @Test fun atlasCannotBeRemovedOrWipedFromAndroidsScreens() {
+        val settings = "com.android.settings"; val installer = "com.google.android.packageinstaller"
+        fun no(pkg: String, says: String, vararg page: String) = OwnScreen.removalRefusal(pkg, listOf(says), page.toList() + says, "Atlas") { listOf("Atlas", "Instagram", "Maps") }
+        for (b in listOf("Uninstall", "Force stop", "Clear data", "CLEAR STORAGE", "Clear app data", "Manage space", "Disable")) assertNotNull(b, no(settings, b, "App info", "Atlas"))
+        assertNotNull(no(installer, "OK", "Atlas", "Do you want to uninstall this app?")); assertNotNull(no("com.oppo.launcher", "Uninstall", "Uninstall “Atlas”?"))
+        assertNotNull("the dialog over its page", no(settings, "Delete", "Atlas", "Delete app data?")); assertNotNull("its row in the list", no(settings, "Atlas 212 MB", "Apps", "Instagram"))
+        assertNotNull("nothing says which app", no(settings, "Uninstall", "App info")); assertNotNull(no(settings, "Erase all data (factory reset)", "Reset options"))
+        for (b in listOf("Uninstall", "Clear data")) assertNull("another app", no(settings, b, "App info", "Instagram"))
+        assertNull(no(installer, "OK", "Instagram", "Do you want to uninstall this app?")); assertNull(no(settings, "Wi-Fi", "Atlas", "Settings")); assertNull(no(settings, "OK", "Set time zone?"))
+        assertNull("a name that only starts the same", no(settings, "Uninstall", "Maps", "Atlassian")); assertNull("not Android's screen", no("com.whatsapp", "Delete", "Atlas", "Clear data"))
+        assertNull("opening apps", no("com.oppo.launcher", "Atlas", "Maps"))
+        val s = src("PhoneControl.kt"); assertTrue(s.contains("?: removal(s, n, own)")); assertTrue(s.contains("if (press) OwnScreen.guarded(removal(s, n, t))"))
+    }
+
     @Test fun approvingButtonsAndAtlasWindowsAskFirst() {
         for (f in listOf("BotService.kt", "Autonomy.kt", "LinkTasks.kt", "ScreenGate.kt")) assertTrue(f, src(f).contains("OwnScreen.buttonsShut()"))
         assertTrue(src("AvatarService.kt").contains("if (OwnScreen.shut() || OwnScreen.wasShut(ev.downTime)) return")); assertTrue(src("MiniPanel.kt").contains("if (gate.drops(this, ev)) return true"))

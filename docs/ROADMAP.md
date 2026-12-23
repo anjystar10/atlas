@@ -234,6 +234,9 @@ milestone sits on the store: memory search, the bots' work logs and the shared f
   R12, shipping as 0.12.2 (report: `docs/process/R12-REPORT.md`).
 - [x] **Only you answer Atlas** (0.12.3, 2026-12-22). Its AI can't click, type or touch in Atlas's own windows, and a yes counts only
   for the exact request you were shown (R16 and R17; reports: `docs/process/R16-REPORT.md`, `docs/process/R17-REPORT.md`).
+- [x] **Atlas's own files are out of its AI's reach** (0.12.4, 2026-12-23). Its file tools can't change, delete or open anything in
+  Atlas's own folders, and on the phone it can't press Uninstall or Clear Data for Atlas (R18; report: `docs/process/R18-REPORT.md`).
+  Commands can still reach those folders: that is the R16-R4 decision. Two low findings, R18-R2 and R18-R3, are for a later version.
 - [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.
@@ -376,6 +379,15 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - [ ] **Atlas Voice on the laptop without the Python server**: Qwen3-TTS through ONNX Runtime in Rust, if the quality
   holds up in a blind listening test.
 - [ ] **Your final voice pick**: A, B, C or A-Chatterbox.
+- [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices:** a list of free voices to hear, download, choose and
+  delete, with one good calm voice as the default. They run on the device, with no key and no internet once downloaded.
+  - **Engine:** sherpa-onnx, already coming for the wake word. First choice Kokoro (Apache-2.0; about 90 MB in its small form,
+    many voices in one download, four of them British men); then Piper voices (about 60 MB each).
+  - **Atlas's own list, not all of Hugging Face:** each voice's own licence is checked, since it can differ from the collection's
+    (Piper's "alan" isn't licensed for commercial use). Downloads have a fixed address and checksum, and he presses Download.
+  - **No voice made to sound like a real person** (§2), which rules out the "movie-accurate" Jarvis ones: they imitate the film's actor.
+    The Jarvis feel comes from a calm British voice, the pace, the wording and the sound treatment.
+  - **Before building:** measure speed, memory and battery on his phone and laptop, and let him hear samples and pick the default.
 - [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
   recognition takes over when there's no network.
 - [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
@@ -505,6 +517,9 @@ built.
   cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map was not chosen
   (`docs/design/living-map.html`). Atlas's own cursor is part of the design and follows in the release after, because it touches
   the 0.12.3 protections.
+- [ ] **Atlas finds local models by itself** (your idea, 2026-12-23) and asks before using one, when no AI is connected. PC: built on
+  `ui-mind` for 0.12.5 (Ollama and LM Studio). Phone: Android doesn't let an app search the whole phone for model files, so there it
+  should offer the models on your linked PC through Device Link, or ask you to pick the file.
 - [ ] **A HUD button** instead of a setting. On `ui-mind`.
 - [ ] **New font: Onest** (approved 2026-12-23), instead of Newsreader and Geist.
 - [ ] **A video** of the HUD being used, sent to you once the Mind is right.

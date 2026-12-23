@@ -65,16 +65,16 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
   7. Push the release branch to `main` and `v08`. This publishes. Check that `latest.json` on branch `releases` shows
      the new version, then tick the roadmap and the board.
 
-## 5. State when the cloud side stopped (2026-12-22, 13:45 Lagos)
+## 5. State (releases updated 2026-12-23; the rest is from 2026-12-22, when the cloud side stopped)
 
 `BOARD.md` and `REVIEW.md` hold the details. Check them against GitHub before relying on this.
 
-**Published: 0.12.3** (`e4ce0de`, 2026-12-22, with King Anjy's yes). His devices run 0.12.2 until he installs it.
+**Published: 0.12.4** (`057b462`, 2026-12-23, with King Anjy's yes); before it 0.12.3 (`e4ce0de`, 2026-12-22).
 
 | Next release | State | What it needs |
 |---|---|---|
-| **0.12.4** the AI can't write in Atlas's own folders (R18) | Branch `fix-own-folder`, PC half only | Merge `fix-self-approve`, a real-Windows test, the phone's tests, review |
-| **0.13.0** storage, sync and trading shadow in Rust on the phone (R19) | Branch `rewrite-013` `0424021`. All four changes are in and its checks pass; not `DONE`, not reviewed | Fill `@@TOUCH@@` in `013-REPORT.md` (the two-finger test crashes without the fix on Android 13 and 14: `rewrite-013-touchproof`, run 51032748802; its run with the fix is green), then `DONE`, review, version and changelog |
+| **0.12.5** the new look on both devices (R20), approved by King Anjy on 2026-12-23 | PC half on `ui-mind` (`eb5f8af`, CI green, not reviewed); phone half on `ui-mind-phone`, being built | Merge `main` (0.12.4) into it, review, pictures from the emulator, version and changelog, his yes |
+| **0.13.0** storage, sync and trading shadow in Rust on the phone (R19) | Branch `rewrite-013`, reviewed at `1e10912`: "ship after R19-R1" | R19-R1 (medium: a power cut after a sync can lose records on the PC) and R19-R2..R4; a half-done fix is **uncommitted** in the laptop's `atlas-r013` worktree. Merge 0.12.4 and 0.12.5; `build.gradle.kts` will conflict on `testInstrumentationRunner` (keep both on-device tests running). He backs up first |
 | **0.14.0** brain and bots | Bots (`rewrite-p4` `7c1ec12`): reviewed, ship with the phone switch off. Brain (`rewrite-p3` `b25c7e5`): the version before it passed review | The brain's last commit **doesn't compile its phone tests** (`RustBrainTest.kt:529`, a nullable String), although it says DONE. It conflicts with `rewrite-p2` in `Cargo.lock` and `atlas-ffi`. Add `RustBrain.status` to `RustParts.lines` |
 
 **Voice** (`rewrite-p5` `8fa3941`): fixes for P5-R7 and P5-R8 pushed, CI green, needs a last review. The new engine heard
@@ -104,10 +104,10 @@ nothing is pushed yet. Its next job should be the compile error in `rewrite-p3`.
 
 **Ready, not started:** R13 (settings files overwritten after a read error).
 
-**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
+**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
 exist to show tests failing.
 
-**Only he can check:** 0.12.2's encrypted storage and 0.12.3's approvals on his own devices, `phase-2.md`'s phone checks,
+**Only he can check:** 0.12.2's encrypted storage, 0.12.3's approvals and 0.12.4's file rules on his own devices, `phase-2.md`'s phone checks,
 and a demo-account trading run before the two-week shadow period counts.
 
 **Decisions waiting for King Anjy** (the default holds until he answers):
