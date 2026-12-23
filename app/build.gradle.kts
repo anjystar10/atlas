@@ -19,8 +19,8 @@ android {
         applicationId = "com.anjy.atlas"
         minSdk = 33
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.12.4"
+        versionCode = 34
+        versionName = "0.12.5"
         // the emulator's check of the bots' file tools (src/androidTest, its own APK: nothing of it is in Atlas)
         testInstrumentationRunner = "com.anjy.atlas.FilesOnDevice"
         ndk {

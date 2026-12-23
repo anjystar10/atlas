@@ -2,6 +2,27 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+    "version": "0.12.5",
+    "versionCode": 34,
+    "date": "2026-12-24",
+    "released": true,
+    "notes": [
+      "**A new look on your phone and PC.** The old orb is gone. The Atlas Mind takes its place: every named point on it is something real in your Atlas, such as a memory, a reminder, a bot or a device. Gold means something needs you.",
+      "**Home is now the first page.** It shows what needs you at the top: requests waiting for your OK, reminders for the next day and jobs that finished today. Chat has its own page.",
+      "On your PC, the HUD is a button at the top now, not a setting.",
+      "On your phone, talking to Atlas opens a full screen, and the Log opens from Home.",
+      "A new font, Onest, everywhere, also in the PDFs and pages your bots make. A colour theme you picked yourself stays.",
+      "**An Allow counts only when you've had time to see it.** If it had only just appeared or moved, nothing is allowed and Atlas asks you to press again. A double press can't allow two requests.",
+      "**No AI connected? On your PC, Atlas looks for models already on it** (Ollama and LM Studio) and asks before using one. If you say Not Now, it asks again only when there's a new model.",
+      "On your PC, Atlas uses less of the processor while you're not talking to it, and draws nothing while it's closed to the tray or minimised."
+    ],
+    "abilities": [
+      "My home page shows what needs the user first, and I look like a mind made of what is really in their Atlas; gold means something needs them.",
+      "On the PC, when no AI is connected, I can offer a model that is already on it (Ollama or LM Studio). I use it only after the user presses Use It.",
+      "The user opens my HUD on the PC with the HUD button at the top of the window."
+    ]
+  },
+  {
     "version": "0.12.4",
     "versionCode": 33,
     "date": "2026-12-23",
