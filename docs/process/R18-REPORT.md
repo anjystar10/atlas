@@ -16,7 +16,7 @@ Atlas's settings say what it may do without asking, and its program folder is At
 | **PC, `write_file`** with any path | **Real.** Reproduced on real Windows (§3) | Refused |
 | **PC, `read_file`, `open_path`, `open_app`** with a path into those folders | Real | Refused |
 | **PC, `open_app` with a relative name.** Atlas's shortcut starts it in its program folder, so `.\Uninstall Atlas` meant its uninstaller; without ".exe" nothing asked first | **Real** | Names are looked up from the user's folder |
-| **PC, `open_path` or `open_app` on a shortcut** (`.lnk`, `.url`), for example a downloaded one, that starts something in those folders | After "Open this program?", which showed the shortcut's name, not what it starts | Refused; a shortcut is judged by what it starts |
+| **PC, `open_path` or `open_app` on a shortcut** (`.lnk`, `.url`), for example a downloaded one, that starts something in those folders | After "Open this program?", which showed the shortcut's name, not what it starts | Refused; a `.lnk` is judged by what it starts. A `.url` opens only if it certainly leads to a web page, an email or a game, and `.website`, `.pif` and `.scf` never open (R18-R1, found in review of `a8c832a`) |
 | **PC, project tools** (write, patch, read, list, delete, zip) through a link inside a project, or a project folder that is one | Real, once a link is there | Refused |
 | **PC, bot files, downloads, email attachments, chat uploads, project zips** when their folder was swapped for a link | Real, once a link is there | Refused |
 | **PC, a connection's tool** (a file server the user added) given a path there | Real | Refused, when the path is a full one (§4) |
@@ -129,7 +129,7 @@ last button for an app you don't need: that should still work. If it says it can
 - That holds however the folder is spelled or linked to. If Atlas can't tell where a path leads, it leaves it alone and says so.
 - On the phone, bots' files, downloads and email attachments are checked to land only in their own job's folder.
 - On the phone, Atlas's AI can't uninstall Atlas, clear its data or reset the phone.
-- A shortcut is judged by what it starts, so a downloaded one can't start Atlas's uninstaller.
+- A shortcut is judged by what it starts, and a web shortcut opens only if it certainly leads to a web page, an email or a game, so a downloaded one can't start Atlas's uninstaller.
 - Commands you approve on your PC can still change any file, so read them before you say yes.
 
 **Abilities**

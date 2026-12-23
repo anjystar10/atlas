@@ -1,0 +1,47 @@
+package com.anjy.atlas
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.os.Bundle
+import android.system.Os
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.zip.ZipFile
+
+/**
+ * R18-R4: every file a bot makes on the phone goes through OwnFiles.write, whose own tests run on a PC's Java. This runs the real
+ * bot file tools on real Android, in the app's process and folders. The test code is in a separate APK, never in the one
+ * the user gets (.github/workflows/files-on-device.yml).
+ */
+class FilesOnDevice : Instrumentation() {
+    override fun onCreate(arguments: Bundle) { super.onCreate(arguments); start() }
+
+    override fun onStart() {
+        val out = StringBuilder(); var ok = true
+        fun check(what: String, good: Boolean, saw: Any?) { ok = ok && good; out.append(if (good) "ok   " else "FAIL ").append(what).append("  (").append(saw.toString().take(200)).append(")\n") }
+        val ctx = targetContext; val job = "device-test"; val dir = OwnFiles.jobDir(ctx.filesDir, job)
+        fun tool(name: String, args: JSONObject) = runBlocking { BotFiles.run(ctx, job, "a test", name, args) }
+        try {
+            dir.deleteRecursively()
+            tool("workspace_write", JSONObject().put("name", "notes.txt").put("text", "one\n")).let { check("a bot writes a text file", File(dir, "notes.txt").readText() == "one\n", it.text) }
+            tool("workspace_write", JSONObject().put("name", "notes.txt").put("text", "two\n").put("append", true)).let { check("and adds to it", File(dir, "notes.txt").readText() == "one\ntwo\n", it.text) }
+            tool("workspace_write", JSONObject().put("name", "notes.txt").put("text", "3")).let { check("and replaces it with something shorter", File(dir, "notes.txt").readText() == "3", it.text) }
+            tool("workspace_read", JSONObject().put("name", "notes.txt")).let { check("and reads it back", it.text == "3", it.text) }
+            val rows = JSONArray().put(JSONArray().put("Rent").put(500)).put(JSONArray().put("Food").put(200))
+            tool("make_spreadsheet", JSONObject().put("title", "Budget").put("columns", JSONArray().put("What").put("Cost")).put("rows", rows)).let {
+                val x = File(dir, "Budget.xlsx"); check("a spreadsheet that opens", x.isFile && ZipFile(x).use { z -> z.getEntry("xl/workbook.xml") != null }, it.text); check("with its CSV", File(dir, "Budget.csv").readText().contains("Rent"), dir.list()?.toList()) }
+            tool("make_document", JSONObject().put("title", "Report").put("markdown", "# Hello\n\nA *test* document.")).let { check("a PDF", File(dir, "Report.pdf").inputStream().use { s -> String(s.readNBytes(4)) } == "%PDF", it.text) }
+            tool("make_page", JSONObject().put("title", "Page").put("intro", "Hello")).let { check("a page", File(dir, "Page.html").length() > 100, it.text) }
+            // and what it must refuse, on Android's own file system
+            val secret = File(ctx.filesDir, "device-test-secret.txt").apply { writeText("mine") }
+            Os.symlink(secret.path, File(dir, "link.txt").path)
+            tool("workspace_write", JSONObject().put("name", "link.txt").put("text", "changed")).let { check("a link out of the folder is refused", secret.readText() == "mine" && it.text.startsWith("Error"), it.text) }
+            tool("workspace_write", JSONObject().put("name", "../../device-test-secret.txt").put("text", "changed")).let { check("a path out of the folder changes nothing there", secret.readText() == "mine", it.text) }
+            secret.delete()
+        } catch (t: Throwable) { ok = false; out.append("FAIL ").append(t).append('\n').append(t.stackTraceToString().take(1500)) }
+        dir.deleteRecursively()
+        finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\n$out" + if (ok) "FILES ON DEVICE OK" else "FILES ON DEVICE FAILED") })
+    }
+}

@@ -177,6 +177,15 @@ test('every protected place, through every tool that takes a path', async (t) =>
   fs.writeFileSync(lnk, 'damaged'); await tries(false); say({ target: path.join(plain, 'mine.txt'), args: '/a b' }); await tries(true); say({ target: '' }); await tries(true);
   const url = path.join(dir, 'Site.url'); fs.writeFileSync(url, `[InternetShortcut]\r\nURL=${require('node:url').pathToFileURL(prefs).href}\r\n`); assert.ok(pc.ownRefusal('open_path', { path: url }));
   fs.writeFileSync(url, '[InternetShortcut]\r\nURL=https://example.com/\r\n'); assert.equal(pc.ownRefusal('open_path', { path: url }), null);
+  // R18-R1: every way Windows accepts to put something other than a web page in a web shortcut, and the old kinds
+  const prog = places['the program'], head = '[InternetShortcut]\r\n', fileUrl = require('node:url').pathToFileURL(prog).href, site = 'URL=https://example.com/\r\n';
+  const bad = { 'a plain path': head + 'URL=' + prog, 'a quoted path': head + 'URL="' + prog + '"', 'a harmless line under another heading first': '[Other]\r\nURL=file:///C:/Windows/notepad.exe\r\n' + head + 'URL=' + fileUrl,
+    'a web page under another heading first': '[Other]\r\n' + site + head + 'URL=' + prog, 'the same key twice': head + site + 'URL=' + prog, 'UTF-16': Buffer.from('\ufeff' + head + 'URL=' + fileUrl, 'utf16le'),
+    'UTF-16 without its mark': Buffer.from(head + 'URL=' + fileUrl, 'utf16le'), 'a variable': head + 'URL=%APPDATA%\\Atlas\\prefs.json', 'another kind of address': head + 'URL=shell:startup', 'nothing at all': head, 'spaces and case': head + '  url  =  FILE:///' + prog.replace(/\\/g, '/') };
+  const allowed = (ok, f, what) => { for (const [name, a] of [['open_path', { path: f }], ['open_app', { name: f }]]) assert.equal(!pc.ownRefusal(name, a), ok, `${name}: ${what}`); opened.length = 0; assert.equal(botfiles.open(f), ok, 'Library: ' + what); assert.equal(opened.length, ok ? 1 : 0, what); };
+  for (const [what, text] of Object.entries(bad)) { fs.writeFileSync(url, text); allowed(false, url, what); }
+  for (const text of [head + site, head + 'URL=http://example.com/a?b=C:\\x\r\nIconIndex=0\r\nIconFile=C:\\x.ico\r\n', head + 'URL=mailto:ada@example.com', head + 'URL=steam://rungameid/730']) { fs.writeFileSync(url, text); allowed(true, url, text); }
+  for (const kind of ['.website', '.pif', '.scf']) { const f = path.join(dir, 'Site' + kind); fs.writeFileSync(f, head + site); allowed(false, f, kind); }
   assert.ok((await pc.run('open_link', { url: require('node:url').pathToFileURL(prefs).href }, e)).error);
   // the Library's own buttons, on a job folder that became a link
   const swapped = botfiles.folderFor('job6', 'Swapped'); link(data, swapped); opened.length = 0;

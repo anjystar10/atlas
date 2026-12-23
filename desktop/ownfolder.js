@@ -22,6 +22,7 @@ const anyCase = WIN || process.platform === 'darwin';
 class Refused extends Error { constructor(m) { super(m); this.plain = true; } }   // plain: a sentence to show as it is (mail.js)
 const OWN = "That's in Atlas's own folders (its settings, data or program), so Atlas's AI can't touch it, whatever was approved. Only the user can change things there, in the app. Use another folder.";
 const UNSURE = "Atlas couldn't work out where that path really leads, so it left it alone. Use a plain path in another folder.";
+const ODD = "That shortcut doesn't lead to a web page for certain, so Atlas's AI can't open it. The user can open it.";
 
 /** This copy's folders, the usual ones even when this copy keeps its data elsewhere, the native app's, and the shortcuts that start them. */
 function ownDirs() {
@@ -93,20 +94,31 @@ const readRefusal = (p) => why(() => {
   }
 });
 
+/**
+ * Whether a web shortcut (.url) certainly leads to a web page, an email or a game, and to nothing on this PC. Windows takes a
+ * plain path, "file:", UTF-16 and lines under several headings, so it isn't searched for what is bad: only a plain text
+ * file with exactly one URL line, and an address of a known kind on it, passes (R18-R1).
+ */
+function webShortcut(f) {
+  if (fs.statSync(f).size > 64 * 1024) return false;
+  const text = fs.readFileSync(f, 'latin1');
+  if (/\0|^(\xff\xfe|\xfe\xff)/.test(text)) return false;
+  const urls = text.split(/[\r\n]+/).filter((l) => /^[\s"']*URL[\s"']*=/i.test(l));
+  return urls.length === 1 && /^\s*URL\s*=\s*(https?:\/\/|mailto:|steam:\/\/|com\.epicgames\.launcher:\/\/)/i.test(urls[0]);
+}
+const ODD_SHORTCUTS = new Set(['.website', '.pif', '.scf']);   // old kinds that start things and can't be judged
+
 /** Why [p] may not be opened: as refusal(), and a shortcut is judged by what it starts. One that can't be read is refused. */
 const openRefusal = (p) => why(() => {
   let f = place(p);
   for (let hop = 0; hop < 5; hop++) {
     const ext = path.extname(f).toLowerCase();
-    if ((ext !== '.lnk' && ext !== '.url') || !fs.existsSync(f)) return;
-    let to = '';
-    if (ext === '.url') {
-      const m = /^\s*URL\s*=\s*"?(file:[^\r\n"]*)/im.exec(fs.readFileSync(f, 'latin1')); if (!m) return;
-      try { to = require('url').fileURLToPath(m[1].trim().replace(/\\/g, '/')); } catch { throw new Refused(UNSURE); }
-    } else {
-      const s = require('electron').shell.readShortcutLink(f); to = String(s.target || '');
-      for (const w of String(s.args || '').match(/"[^"]*"|\S+/g) || []) { const no = argsRefusal(w.replace(/"/g, '')); if (no) throw new Refused(no); }
-    }
+    if (!fs.existsSync(f)) return;
+    if (ODD_SHORTCUTS.has(ext)) throw new Refused(ODD);
+    if (ext === '.url') { if (webShortcut(f)) return; throw new Refused(ODD); }
+    if (ext !== '.lnk') return;
+    const s = require('electron').shell.readShortcutLink(f), to = String(s.target || '');
+    for (const w of String(s.args || '').match(/"[^"]*"|\S+/g) || []) { const no = argsRefusal(w.replace(/"/g, '')); if (no) throw new Refused(no); }
     if (!to) return;   // an app from the Store has no file
     f = place(to.replace(/%([^%]+)%/g, (m, k) => process.env[k] || m));
   }
