@@ -70,25 +70,20 @@ const FONT_DIR = path.join(__dirname, 'renderer', 'fonts');
 const fontUrl = (f) => 'file:///' + path.join(FONT_DIR, f).replace(/\\/g, '/').replace(/^\/+/, '');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** The printed page: Newsreader for reading, Geist for small labels, the Atlas palette on white paper. */
+/** The printed page: Onest, as in the app, the Atlas palette on white paper. */
 function documentHtml(title, bodyHtml, when) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: file:; style-src 'unsafe-inline'; font-src file:">
 <style>
-@font-face{font-family:Newsreader;src:url('${fontUrl('newsreader_regular.ttf')}');font-weight:400}
-@font-face{font-family:Newsreader;src:url('${fontUrl('newsreader_medium.ttf')}');font-weight:500}
-@font-face{font-family:Newsreader;src:url('${fontUrl('newsreader_semibold.ttf')}');font-weight:600 700}
-@font-face{font-family:Newsreader;src:url('${fontUrl('newsreader_italic.ttf')}');font-style:italic}
-@font-face{font-family:Geist;src:url('${fontUrl('geist_regular.ttf')}');font-weight:400}
-@font-face{font-family:Geist;src:url('${fontUrl('geist_semibold.ttf')}');font-weight:600}
+@font-face{font-family:Onest;src:url('${fontUrl('onest.ttf')}');font-weight:100 900}
 @font-face{font-family:GeistMono;src:url('${fontUrl('geist_mono.ttf')}')}
 @page{size:A4;margin:22mm 20mm 22mm 20mm}
 html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-body{font:400 11.5pt/1.55 Newsreader,Georgia,serif;color:#14152E;margin:0}
-.kicker{font:600 8pt Geist,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#4A32C8;margin:0 0 6pt}
-h1.doc{font:500 25pt/1.12 Newsreader,serif;margin:0 0 4pt;color:#0A0B1F}
-.meta{font:400 8.5pt Geist,sans-serif;color:#4B4F7A;margin:0 0 18pt;padding-bottom:10pt;border-bottom:1.2pt solid #4A32C8}
-h1,h2,h3,h4{font-family:Newsreader,serif;font-weight:500;color:#0A0B1F;break-after:avoid;page-break-after:avoid}
+body{font:400 10.5pt/1.55 Onest,'Segoe UI',sans-serif;color:#14152E;margin:0}
+.kicker{font:600 9pt Onest,'Segoe UI',sans-serif;color:#4A32C8;margin:0 0 6pt}
+h1.doc{font:600 25pt/1.12 Onest,'Segoe UI',sans-serif;margin:0 0 4pt;color:#0A0B1F}
+.meta{font:400 8.5pt Onest,'Segoe UI',sans-serif;color:#4B4F7A;margin:0 0 18pt;padding-bottom:10pt;border-bottom:1.2pt solid #4A32C8}
+h1,h2,h3,h4{font-family:Onest,'Segoe UI',sans-serif;font-weight:600;color:#0A0B1F;break-after:avoid;page-break-after:avoid}
 h1{font-size:19pt;margin:18pt 0 6pt} h2{font-size:15.5pt;margin:16pt 0 5pt} h3{font-size:13pt;margin:13pt 0 4pt} h4{font-size:11.5pt;margin:11pt 0 3pt}
 p{margin:0 0 8pt} ul,ol{margin:0 0 8pt 0;padding-left:18pt} li{margin:2pt 0}
 a{color:#4A32C8;text-decoration:none} strong,b{font-weight:600}
@@ -96,12 +91,12 @@ blockquote{margin:8pt 0;padding:2pt 0 2pt 10pt;border-left:2.5pt solid #8B6CFF;c
 code{font:9.5pt GeistMono,monospace;background:#EEF0FB;padding:0 2pt;border-radius:2pt}
 pre{font:9pt/1.45 GeistMono,monospace;background:#F3F4FC;border:0.6pt solid #D3D5F2;border-radius:4pt;padding:8pt;white-space:pre-wrap;break-inside:avoid}
 pre code{background:none;padding:0}
-table{border-collapse:collapse;width:100%;margin:6pt 0 10pt;font:9.5pt/1.4 Geist,sans-serif;break-inside:auto}
+table{border-collapse:collapse;width:100%;margin:6pt 0 10pt;font:9.5pt/1.4 Onest,'Segoe UI',sans-serif;break-inside:auto}
 th{background:#ECEBFB;color:#0A0B1F;font-weight:600;text-align:left}
 th,td{border:0.6pt solid #D3D5F2;padding:4pt 6pt;vertical-align:top} tr{break-inside:avoid}
 hr{border:none;border-top:0.8pt solid #D3D5F2;margin:12pt 0}
 img{max-width:100%}
-</style></head><body>
+*{font-variant-ligatures:none!important;font-feature-settings:'liga' 0,'clig' 0,'calt' 0,'dlig' 0!important}</style></head><body>
 <div class="kicker">Atlas Bot</div><h1 class="doc">${esc(title)}</h1><div class="meta">${esc(when)}</div>
 ${bodyHtml}
 </body></html>`;

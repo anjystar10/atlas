@@ -270,7 +270,7 @@ async function screenStart(m) {
     await link.send(m.from, 'screen_reply', { sid: m.sid, ok: false, why: 'asking' });
     host.show(); host.notify(`${who} wants to control this PC`, 'Open Atlas to allow it.', 'link');
     if (!ui) return;
-    const o = await ui.sheet({ title: `Let ${who} Control This PC?`, body: `${who} will see this screen and can click and type here. A bar at the top shows while it does, with Stop. You can turn this off in Me → Your Devices.`, primary: 'Allow', secondary: "Don't Allow" });
+    const o = await ui.sheet({ title: `Let ${who} Control This PC?`, body: `${who} will see this screen and can click and type here. A bar at the top shows while it does, with Stop. You can turn this off in Me → Your Devices.`, primary: 'Allow', secondary: "Don't Allow", safe: true });
     if (o) allowControl(m.from, true);
     ok = !!o;
   }

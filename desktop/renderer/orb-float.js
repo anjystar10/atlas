@@ -1,7 +1,7 @@
 // Atlas in the corner of the screen: drag it anywhere; click to talk. It stirs while Atlas listens or works.
-import { Orb } from './orb.js';
+import { Mind, setSource } from './mind.js';
 const host = window.atlasHost;
-const orb = new Orb(document.getElementById('o'), { size: 108 });
+const orb = new Mind(document.getElementById('o'), { size: 108 });
 // the pointer is captured while dragging, so a quick drag that leaves the little window still moves it
 let down = null, moved = false;
 window.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; down = { x: e.screenX, y: e.screenY }; moved = false; try { document.body.setPointerCapture(e.pointerId); } catch {} });
@@ -13,4 +13,14 @@ window.addEventListener('pointermove', (e) => {
 });
 window.addEventListener('pointerup', () => { if (down && !moved) host.orbClicked(); down = null; });
 window.addEventListener('pointercancel', () => { down = null; });
-host.on('orb-state', (st) => { orb.energy = st.energy || 0; orb.level = st.level || 0; });
+host.on('orb-state', (st) => {
+  if (!st) return;
+  // how much is in each cluster, never what: this little window is told numbers only
+  if (st.mind) {
+    const m = st.mind, some = (n, k) => Array.from({ length: Math.min(200, Number(n) || 0) }, () => ({ [k]: '·', status: 'open' }));
+    setSource(() => ({ memories: some(m.memories, 'text'), tasks: some(m.tasks, 'title'), openStates: new Set(['open']), bots: some(m.bots, 'name'), accounts: some(m.accounts, 'name'), devices: some(m.devices, 'name'), apps: some(m.apps, 'name'),
+      waiting: new Set(['needs']), running: 'busy', jobs: [...(m.needs ? [{ state: 'needs' }] : []), ...(m.busy ? [{ state: 'busy' }] : [])] }));
+    return;
+  }
+  orb.setState(st.listening ? 'listening' : st.energy ? 'thinking' : 'idle'); orb.setLevel((st.level || 0) * 4);
+});

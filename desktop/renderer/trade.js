@@ -33,6 +33,7 @@ export const label = (c) => (NAMES.has(c.name) ? (c.name === 'trade_order' && c.
 
 let confirm = async () => false;   // the app's tap-to-confirm sheet (set by the app)
 let last = null;                   // the latest account list, for the brief
+export const seen = () => last;    // …and for the Mind's Trading cluster (names only)
 export function setConfirm(fn) { confirm = fn; }
 export async function refresh() { try { last = await host.trading.list(); } catch {} return last; }
 
