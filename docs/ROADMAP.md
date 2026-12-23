@@ -514,6 +514,14 @@ built.
 - [ ] **Makes calls for you**, and comes back to you before agreeing to anything new. Costs money per minute; always asks.
 - [ ] **Interrupt it mid-sentence** (already in M4).
 - [ ] **Watches long videos and calls** and answers with the time it was said.
+- [ ] **Skydive-level PC control.** OpenAI's Skydive (Mac Dec 14, Windows Dec 18) watches the screen as live video instead of single
+  pictures; OpenAI's own tests say about 2 minutes a task against 11. Atlas takes pictures and types through PowerShell: 449
+  characters took 16 to 18 seconds on your laptop. First step: a fast native helper for the mouse and keyboard, keeping every
+  0.12.3 protection. Then test which services accept live video. Measure before claiming anything.
+- [ ] **Atlas's own cursor**, a second pointer in Atlas's colour that can point at, circle and label things on your screen.
+- [ ] **Answers as cards** that open beside the Mind (pictures, facts, sources), not only text.
+- [ ] **Show it heard you:** the picture reacts the moment you speak, and reply times are measured.
+- [ ] **Modes you can call by voice** that change the whole look for a while.
 - [ ] **Later:** news and live world map, 3D building by voice, hand gestures.
 
 ## 6. The finish line for 1.0: the best on your devices
