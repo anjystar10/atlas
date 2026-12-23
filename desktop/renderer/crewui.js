@@ -38,7 +38,7 @@ function statusOf(b) {
 const busyIn = (t) => (t ? threads.activeMission(t.id) : null);
 
 function avatar(k, b, size = '') {
-  if (!b || b.id === ATLAS) return `<div class="bav orb ${size}" aria-hidden="true"></div>`;
+  if (!b || b.id === ATLAS) return `<div class="bav mark ${size}" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 3l2.6 11.4L32 8l-6.4 9.4L37 20l-11.4 2.6L32 32l-9.4-6.4L20 37l-2.6-11.4L8 32l6.4-9.4L3 20l11.4-2.6L8 8l9.4 6.4z"/></svg></div>`;
   return `<div class="bav ${size}" aria-hidden="true">${k.esc(iconOf(b))}</div>`;
 }
 function meter(pct, tone) { return `<div class="meter${tone ? ' ' + tone : ''}"><i style="width:${Math.round(Math.max(0.02, pct) * 100)}%"></i></div>`; }

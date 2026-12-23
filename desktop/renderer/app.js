@@ -18,6 +18,8 @@ import * as CREW from './crewui.js';   // the Bots page, built like Grok Bot's (
 import * as THREADS from './threads.js';
 import * as BTPL from './bottemplates.js';
 import { registerTemplate } from './crewface.js';
+import { homeItems, countLine } from './homelist.js';   // >>> Home: what needs you first
+import { allowShown } from './allow.js';
 import * as aware from './aware.js';
 import { renderLibrary, refreshLibrary } from './library.js';
 import * as fitRules from './fit.js';
@@ -40,7 +42,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 let botView = null, botDraft = '';
-let tab = 'atlas', logFull = false, brainShown = null, attachments = [], listenCtl = null, homeMind = null, chatMind = null;
+let tab = 'home', logFull = false, brainShown = null, attachments = [], listenCtl = null, homeMind = null, chatMind = null;
 
 // ------------------------------------------------------------------ small pieces
 
@@ -95,9 +97,9 @@ function render(keepScroll, keepInputs) {
   const kept = keepInputs ? [...page.querySelectorAll('input[id]:not([type=checkbox]),textarea[id]')]
     .map((el) => ({ id: el.id, v: el.value, f: el === document.activeElement, s: el.selectionStart, e: el.selectionEnd })).filter((x) => x.v || x.f) : [];
   document.querySelectorAll('.nav').forEach((n) => n.classList.toggle('on', n.dataset.tab === tab));
-  page.innerHTML = ''; page.classList.toggle('home', tab === 'atlas' && !db.chat.length);
-  if (tab === 'atlas') renderAtlas(page); else if (tab === 'log') renderLog(page); else if (tab === 'bots') renderBots(page); else renderMe(page);
-  $('#composer').style.display = tab === 'atlas' ? '' : 'none';
+  page.innerHTML = ''; page.classList.toggle('home', tab === 'home');
+  if (tab === 'home') renderHome(page); else if (tab === 'atlas') renderAtlas(page); else if (tab === 'log') renderLog(page); else if (tab === 'bots') renderBots(page); else renderMe(page);
+  $('#composer').style.display = tab === 'atlas' || tab === 'home' ? '' : 'none';
   for (const k of kept) {
     const el = page.querySelector('#' + CSS.escape(k.id)); if (!el) continue;
     if (k.v && !el.value) el.value = k.v;
@@ -138,6 +140,28 @@ function renderFoot() {
 
 // ---- Atlas: talk ----
 function greeting(d = new Date()) { const t = d.getHours(); return t < 5 ? 'Still up' : t < 12 ? 'Good morning' : t < 18 ? 'Good afternoon' : 'Good evening'; }
+// ---- Home: what needs you, beside the Mind ----
+const needBrain = (at) => { if (!brain.active()) at.appendChild(h('<p class="muted small nobrain">To think, Atlas needs an AI key (Gemini\'s is free) or a local model: Me → Brain.</p>')); };
+function renderHome(page) {
+  if (homeMind && !homeMind.dead) page.appendChild(homeMind.el);   // kept between redraws, so it never restarts
+  else { homeMind = new Mind(page, { kind: 'full', onOpen: (p) => { tab = p.tab; botView = null; render(); } }); homeMind.onCore = () => startListening(); }
+  const name = (db.state.settings.name || '').trim().split(' ')[0], now = Date.now();
+  const nameOf = (j) => (extras.data.specialists.find((s) => s.id === j.specialist) || {}).name || 'Atlas Bot';
+  const items = homeItems({ jobs: bots.jobs, tasks: db.state.tasks, openStates: store.OPEN, nameOf, when: whenLabel }, now);
+  const box = h(`<div class="homelist"><h1>${esc(greeting())}${name ? ', ' + esc(name) : ''}.<br>${esc(countLine(items.length))}</h1></div>`);
+  const openJob = (id) => { tab = 'bots'; botView = id; render(); };
+  for (const it of items) {
+    const row = h(`<div class="homerow ${it.kind}"><b>${esc(it.title)}</b><span>${esc(it.note)}</span></div>`); box.appendChild(row);
+    if (it.kind === 'approval') {
+      const acts = h('<div class="acts"><button class="btn" data-safe>Deny</button><button class="btn yes">Allow</button><button class="btn ghost">See it all</button></div>');
+      const [no, yes, all] = acts.children;
+      no.onclick = () => bots.approve(it.id, false); yes.onclick = () => allowShown(it.id, it.token, toast); all.onclick = () => openJob(it.id); row.appendChild(acts);
+    } else if (it.kind === 'late' || it.kind === 'due') { row.tabIndex = 0; row.role = 'button'; row.onclick = () => { tab = 'log'; render(); }; } else { row.tabIndex = 0; row.role = 'button'; row.onclick = () => openJob(it.id); }
+    if (row.role) row.onkeydown = (e) => { if (e.key === 'Enter' && e.target === row) row.onclick(); };
+  }
+  if (!items.length) box.appendChild(h('<p class="muted">Ask for something, or press the microphone and talk.</p>'));
+  needBrain(box); page.appendChild(box);
+}
 /** What the Mind is made of: only what is really in Atlas (minddata.js). */
 function mindParts() {
   const peers = LW.peers(), mail = mailState.account;
@@ -157,28 +181,25 @@ function redrawMind() {
   }, 250);
 }
 function renderAtlas(page) {
-  const name = (db.state.settings.name || '').trim().split(' ')[0];
   const msgs = db.chat;
   if (!msgs.length) {
-    // the home page is the Mind itself, with the words under it. It is kept between redraws, so it never restarts
-    if (homeMind && !homeMind.dead) page.appendChild(homeMind.el);
-    else { homeMind = new Mind(page, { kind: 'full', lift: 0.27, onOpen: (p) => { tab = p.tab; botView = null; render(); } }); homeMind.onCore = () => startListening(); }
-    const hello = h('<div class="hello"></div>'); page.appendChild(hello);
-    hello.appendChild(h(`<h1>${esc(greeting())}${name ? ', ' + esc(name) : ''}</h1>`));
+    const hello = h('<div class="column hello"></div>'); page.appendChild(hello);
+    const slot = h('<div class="hello-mind"></div>'); hello.appendChild(slot);
+    if (chatMind && !chatMind.dead) chatMind.destroy();
+    chatMind = new Mind(slot, { size: 240 }); chatMind.el.style.cursor = 'pointer'; chatMind.el.title = 'Talk to Atlas'; chatMind.el.onclick = () => startListening();
+    hello.appendChild(h('<h1>What can I help with?</h1>'));
     const ideas = h('<div class="ideas"></div>');
     for (const idea of ['Remind me to call mum tomorrow at 6pm', 'Open Spotify and play something chill', 'What can you do on my PC?'])
       ideas.appendChild(Object.assign(h(`<button class="idea">${esc(idea)}</button>`), { onclick: () => { const ta = $('#ask'); ta.value = idea; ta.focus(); autosize(); updateSend(); } }));
-    hello.appendChild(ideas);
-    botStrip(hello, true);
-    if (!brain.active()) hello.appendChild(h('<p class="muted small" style="margin-top:20px">To think, Atlas needs an AI key (Gemini\'s is free) or a local model: Me → Brain.</p>'));
+    hello.appendChild(ideas); needBrain(hello);
     return;
   }
   const col = h('<div class="column"></div>'); page.appendChild(col);
-  const head = h(`<div class="chathead"><div class="grow"><div style="font:500 20px var(--serif)">Atlas</div><div class="small muted" id="brainline"></div></div>
+  const head = h(`<div class="chathead"><div class="grow"><div class="chattitle">Chat</div><div class="small muted" id="brainline"></div></div>
     <button class="round" id="newchat" title="New chat" aria-label="New chat">${ICON.compose}</button></div>`);
-  const orbSlot = h('<div style="width:56px;height:56px"></div>'); head.prepend(orbSlot); col.appendChild(head);
-  if (chatMind && !chatMind.dead) orbSlot.appendChild(chatMind.el);
-  else { chatMind = new Mind(orbSlot, { size: 56 }); chatMind.el.style.cursor = 'pointer'; chatMind.el.title = 'Talk to Atlas'; chatMind.el.onclick = () => startListening(); }
+  const orbSlot = h('<div style="width:64px;height:64px"></div>'); head.prepend(orbSlot); col.appendChild(head);
+  if (chatMind && !chatMind.dead && chatMind.size === 64) orbSlot.appendChild(chatMind.el);
+  else { if (chatMind && !chatMind.dead) chatMind.destroy(); chatMind = new Mind(orbSlot, { size: 64 }); chatMind.size = 64; chatMind.el.style.cursor = 'pointer'; chatMind.el.title = 'Talk to Atlas'; chatMind.el.onclick = () => startListening(); }
   head.querySelector('#newchat').onclick = () => newChat();
   botStrip(col);
   const chat = h('<div class="chat" id="chat"></div>'); col.appendChild(chat);
@@ -1141,7 +1162,7 @@ async function main() {
       if (tab === 'atlas') { if (!$('#chat') && db.chat.length) render(); else if (!db.chat.length && $('#chat')) render(); else { const p = $('#page'); const atBottom = p.scrollTop + p.clientHeight >= p.scrollHeight - 260; fillChat(); if (atBottom || brain.convo.busy) toLatest(); else latestChip(); } }
       if (!brain.convo.busy) sync.syncSoon();
     }
-    if (what === 'state') { sync.syncSoon(); if (tab === 'log') render(true, true); }
+    if (what === 'state') { sync.syncSoon(); if (tab === 'log' || tab === 'home') render(true, true); }
     if (what === 'sync') { renderFoot(); if (tab === 'me') render(true, true); }
     if (what === 'bots') {
       // the Bots page redraws (keeping what's being typed); the strip on the Atlas tab follows along
@@ -1151,6 +1172,7 @@ async function main() {
         render(true, true);
         if (id) { const t = $('#' + id); if (t) { t.focus(); try { t.selectionStart = t.selectionEnd = pos; } catch {} } }
       }
+      if (tab === 'home') render(true, true);
       if (tab === 'atlas') { const line = botSummary(bots.jobs, Date.now()); const st = $('#botstrip'); if (!!st !== !!line) render(true); else if (st) st.querySelector('span').textContent = line; }
     }
     if (what === 'prefs' && tab === 'atlas') { const bl = $('#brainline'); if (bl && !brain.convo.busy) bl.textContent = brainLine(); }

@@ -241,14 +241,14 @@ export class Mind {
     const raw = now - (this.tick || now); this.tick = now;
     if (document.hidden) return;
     const s = this.showing(), busy = this.touching || !(s === 'idle' || s === 'working' || s === 'needs') || this.level > 0.02;
-    const gap = this.reduce ? 250 : busy ? 15 : this.kind === 'full' && !document.hasFocus() ? 60 : 32;
+    const gap = this.reduce ? 250 : busy ? 15 : this.kind === 'full' && !document.hasFocus() ? 80 : this.kind === 'full' ? 40 : 55;
     if (now - this.last < gap) return;
     if (!this.el.checkVisibility({ visibilityProperty: true })) { this.last = now; return; }   // the HUD is over it, or it's on another page
     this.W = this.el.clientWidth; this.H = this.el.clientHeight; if (this.W < 4 || this.H < 4) return;
     const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0.016; this.last = now;
     this.measure(raw); this.step(s, dt);
     if (this.gl) { if (this.prog) this.draw(); } else if (this.flat) this.draw2d();
-    if (this.labels) this.placeLabels();
+    if (this.labels && (this.focus || this.hint > 0 || this.named)) this.placeLabels();
   }
   /** Too slow? Draw fewer pixels; but keep the sharpness if that doesn't help. */
   measure(ms) {
@@ -332,6 +332,7 @@ export class Mind {
       return { b, on, w, x: Math.min(this.W - w - 8, Math.max(8, q[0] - w / 2)), y };
     });
     // names never cover each other: the lower of two that touch moves down
+    this.named = put.some((p) => p.on);
     const shown = put.filter((p) => p.on).sort((a, b) => a.y - b.y);
     shown.forEach((p, i) => { for (const o of shown.slice(0, i)) if (Math.abs(p.y - o.y) < 24 && p.x < o.x + o.w && o.x < p.x + p.w) p.y = o.y + 24; });
     for (const p of put) { const at = p.b.labelY ?? p.y; p.b.labelY = at + (p.y - at) * 0.25; p.b.style.transform = `translate(${Math.round(p.x)}px,${Math.round(p.b.labelY)}px)`; }

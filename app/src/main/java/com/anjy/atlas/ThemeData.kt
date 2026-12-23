@@ -7,7 +7,7 @@ import android.graphics.Color
 /** Atlas's colour themes. Every text colour clears WCAG AA on bg, surface and surface2 (checked when generated). */
 object ThemeData {
     private fun c(hex: String) = Color.parseColor(hex)
-    const val DEFAULT = "midnight"
+    const val DEFAULT = "indigo"
     val ALL: List<Theme> = listOf(
         Theme("midnight", "Midnight & Gold", listOf("gold", "midnight", "midnight and gold", "midnight & gold", "jarvis"),
             dark = Palette(bg = c("#0A0D16"), surface = c("#131826"), surface2 = c("#1B2132"), line = c("#2A3248"), fg = c("#F3EFE6"), muted = c("#ABADBC"), faint = c("#9093A4"), accent = c("#E8B65A"), accentInk = c("#EFC77C"), blue = c("#7D97FF"), warm = c("#F5A65B"), done = c("#63D4A6"), danger = c("#FF6B5E"), primaryTop = c("#F0C46E"), primaryBottom = c("#DCA845"), onPrimary = c("#1A1405"), nav = c("#151A28")),
