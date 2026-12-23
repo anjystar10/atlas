@@ -50,15 +50,23 @@ function build(list, mini) {
   // the shell that carries the voice
   const n = mini ? 200 : 460, shell = [];
   for (let i = 0; i < n; i++) { const y = 1 - (2 * (i + 0.5)) / n, q = Math.sqrt(1 - y * y), a = i * 2.39996; shell.push([Math.cos(a) * q, y, Math.sin(a) * q]); }
-  shell.forEach((p, i) => {
-    P(p, mix(ICE, [0.55, 0.4, 1], r()), 2 + r() * 1.6, 7, 1);
-    for (const j of nearest(shell, i, 3)) if (j > i) L(p, shell[j], [0.42, 0.55, 1], 0, 1, r(), 7, 0.8, 0.3);
-  });
+  const gap = (p) => 0.5 + 0.5 * Math.sin(p[0] * 3.1 + 1) * Math.sin(p[1] * 2.7 + p[2] * 1.9);
+  for (let i = 0; i < n; i++) {
+    const p = shell[i]; P(p, mix(ICE, [0.55, 0.4, 1], r()), (gap(p) < 0.42 ? 1.1 : 2) + r() * 1.6, 7, 1);
+    if (gap(p) < 0.42) continue;   // left open: a half-finished constellation, not a neat ball
+    for (const j of nearest(shell, i, 3)) if (j > i && gap(shell[j]) > 0.3) L(p, shell[j], [0.42, 0.55, 1], 0, 1, r(), 7, 0.8, 0.34);
+  }
   // loose threads
   for (let i = 0; i < (mini ? 46 : 120); i++) {
     const d = norm([g(), g(), g() * 0.55]), q = norm([g(), g(), g()]), len = 0.6 + r() * (mini ? 1.2 : 1.7), bend = (r() - 0.5) * 0.9, c = mix(ICE, [0.5, 0.42, 1], r());
     const f = (t) => XYZ.map((k) => d[k] * (1 + len * t) + q[k] * bend * t * t + q[(k + 1) % 3] * 0.09 * Math.sin(t * 7 + i));
-    path(f, mini ? 9 : 14, c, 6, 0.75 + r() * 0.5, 0.2); P(f(1), WHITE, 2.4 + r() * 2, 6, 2);
+    path(f, mini ? 9 : 14, c, 6, 0.75 + r() * 0.5, 0.2); P(f(1), WHITE, 1.6 + r() ** 3 * 4, 6, 2);
+    if (mini) continue;
+    for (let b = 0, many = Math.floor(r() * 3.4); b < many; b++) {
+      const at = 0.35 + r() * 0.5, o = f(at), way = norm(XYZ.map((k) => d[k] * 0.9 + g() * 0.9)), far = 0.18 + r() * 0.5, curl = (r() - 0.5) * 0.5;
+      const w = (t) => XYZ.map((k) => o[k] + way[k] * far * t + q[k] * curl * t * t);
+      path(w, 6, c, 6, 0.5 + r() * 0.3, 0.17); P(w(1), mix(ICE, WHITE, r()), 1 + r() * 1.6, 6, 2);
+    }
   }
   // the clusters: each has its own dice, so remembering one more thing doesn't rearrange the others
   list.forEach((c, gr) => {
