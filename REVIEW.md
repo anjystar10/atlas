@@ -1844,3 +1844,116 @@ clicks, keys or touches, and every place that approves. Here: `npm test` files a
 borrowed Electron), and my hostile shield and Stop tests pass. CI green at `3d6e21b` (run 51005944644), real Windows input included.
 **Not tested by anyone:** a real phone, or his own laptop (the report's §5 list).
 
+
+## R19: the 0.13.0 candidate (`rewrite-013`)
+
+Reviewer, 2026-12-23. Base: 0.12.3 (`3faa513`) + p2 `a7c7a3e` + p6 `0d4fd00`, both reviewed before. **Read in full:** everything the branch adds
+(`472b487..1e10912`), both merges, `store.rs`, `RustStore`/`RustParts`/`RustSync`/`RustTrade`/`LinkPath`/`Store.kt`, the call sites in `Link.kt`
+and `Sync.kt`, the sync engine's run, `link.rs`, `p2.rs`. **Not re-read:** the inside of `atlas-trade` (byte-identical to the reviewed
+`0d4fd00`) and p2's other tests.
+
+**The merges lost nothing.** Compared with git's own automatic merge, the only hand-made change is `build.gradle.kts` (it keeps 0.12.3's version). Against `main`,
+only 14 files under `app/src/main` differ, none of them R12's stores or R16/R17's gate, approvals or link tasks; `desktop/`'s product code is the same. R17's fields
+(`req`, `fp`, `detail`) pass through Rust's `send` and `pull` unchanged, because both carry the whole message.
+
+**The trading shadow can't place, change or delay an order in a way I could find.** `Trading.kt` and the trade crate are p6's reviewed ones; this branch only adds a
+line that reads the counts file for Me → About.
+
+### R19-R1 (medium): a power cut just after a sync can make the phone delete the new records on the PC too
+
+- `atlas-core/src/store.rs:194` (`synchronous = NORMAL`) with `atlas-sync/src/engine.rs:304` (`write_atomic` fsyncs `sync-state.json`). In WAL mode NORMAL doesn't
+  fsync a commit, and the mirror (which is fsynced) comes up to 2 s later. But the sync state, saying "the phone has these records", is
+  fsynced at once. If the power goes in between, the phone comes back without the records and with a state file that says it had them. The next sync reads that as "he
+  deleted them" (tasks and memories: absent means deleted) and deletes them in the cloud and on the PC.
+- The same holds for his own edit on the phone, once it has been sent (a sync starts 1.5 s after an edit, the mirror 2 s after).
+- This is new: 0.12.3 fsyncs the whole file on every edit, before the sync state is written.
+- Reproduced with the real store and engine, two devices and a stand-in cloud: 6 reminders on the PC, the phone takes in 5, then only what was certainly on the disk is
+  kept (the database without its `-wal`, the file, the sync state). Result: `Current, 1 tasks` → `Synced (0 in, 5 out)` → **1 left on the PC**. The power cut is
+  simulated; how much of the `-wal` a real phone would lose depends on its file system.
+- Rare (a window of about 2 s, and a power cut or a frozen phone, not Android closing the app), but silent and on both devices.
+- Fix: `synchronous = FULL` (one small fsync per edit; 0.12 already pays for one, for the whole file). Add a test that reads the pragma back from the store's own
+  connection, and correct `store.rs:190-193`, ARCHITECTURE §2.3 and `phase-2.md`, which say the mirror covers this window.
+- Status: open.
+
+### R19-R2 (low): if noting the mirror's hash fails, the next mirror takes Atlas's own file for someone else's and undoes an edit
+
+- `store.rs:517-519`: the file is renamed into place, then its hash is saved. If that one write fails (full disk, I/O error), the store no longer recognises its own file.
+  After the next edit, `flush_mirror` "imports the newer file", which is the older state.
+- Reproduced (the hash write made to fail once): 4 tasks saved, `flush` → `Reimported`, store and file both have 3. A copy is kept aside in `atlas-state.store-*.json`,
+  but nothing in Atlas reads or mentions it.
+- Low: the running app still has the edit in memory and its next save puts it back. It is lost only if Atlas is closed before another edit; then the sync would also delete it on
+  the PC, if it had been sent.
+- A related gap, by reading only: when a save fails and Kotlin writes the file, a mirror already past its check (`:496`) can rename its older document over Kotlin's.
+  Milliseconds wide.
+- Fix: save the hash the mirror is about to write (`mirror_next`) before the rename, and accept either hash as Atlas's own.
+- Status: open.
+
+### R19-R3 (low): "The old code hasn't had to step in" can be shown when it did
+
+The day-count is what decides that the old code may be deleted, so it should not flatter itself.
+- If the Rust library doesn't load, sync and Device Link use the old code without counting (`RustSync.kt:71`, `Link.kt:254` return null), and the rules line only shows it until the next
+  start (`RustCore.load` doesn't count). Storage does count it, so the total isn't zero.
+- With the switch off, everything runs on the old code; when it is switched on again, "Counting since" still shows the first day.
+- The trading line leaves out the recorder's own failures, and "3 refused" (records the core couldn't use) reads like refused orders.
+- The kept counts' test uses a map in memory: nothing tests that a real fallback reaches the saved file (`RustParts.fellBack`).
+- Fix: count a failed load once per start for each part; restart the day when the switch is turned on; say "couldn't be checked" and add the recorder failures.
+- Status: open.
+
+### R19-R4 (low): switching back to the old engine doesn't say so when the file couldn't be brought up to date
+
+- `RustParts.setWanted` calls `RustStore.flush`, which swallows a failure, while the screen promises "Your data stays the same". If the file couldn't be written (full disk), the old
+  code starts from an older file, and the sync then treats the missing records as deleted (as in R1).
+- Fix: have `flush` return whether the file is current; if not, keep the switch on and say why.
+- Status: open.
+
+### What was checked and holds
+
+- **P2-R17 is fixed.** Its test passes here in 7 s, and with only the shorter connect time taken out it fails as before (`Unreachable` after 9.0 s). It runs the shipped `HttpCloud` with
+  Device Link's own limit; the new client keeps the same HTTPS-only and redirect rules.
+- **The two-finger crash is fixed.** Run 51032748802 (the fix's lines removed, nothing else in the app) crashes with `invalid pointerIndex -1` on Android 13; on Android 14 I rely on the
+  builder's report for the same words. Run 51032741716 (`0424021`) passes on both.
+- **Import, restart and rollback** pass on the Android 13 and 14 emulators through the app's own code: imported, current, and imported again after an edit made behind its back.
+  The seed data is made up; it covers odd records but isn't his real file.
+- **The random-touch crash on Android 15 isn't Atlas's.** The trace is all Android: its long-screenshot code (`ScrollCaptureConnection.startCapture`) runs after its callback was cleared.
+  Atlas never uses that feature, and any screen that scrolls can be captured. The branch changes nothing there, so 0.12.3 should be equally exposed; that is by reading, not by a run.
+- Small: the report says no picture of the About lines is saved. There is one in run 51032741716's log (`ABOUT-PNG`); it looks right.
+
+**Not tested by anyone:** a real phone, an upgrade from 0.12.3 with his real data, a real power cut or full disk, and Device Link or sync from Rust against the real cloud.
+
+REVIEWED rewrite-013 1e10912: 4 open (R19-R1 medium; R19-R2, R3, R4 low)
+
+## R18: the AI's file tools and Atlas's own folders (`fix-own-folder`, for 0.12.4)
+
+**The bar, written 2026-12-23 before reading the branch's design**, from 0.12.3's code. No tool the AI can reach may write, move, delete or start anything in
+Atlas's own folders, at any approval level, and the refusal must happen in the code that does the work, right before it, not in the prompt or the approval sheet.
+
+**What must be protected on the PC:** the data folder (`userData`, and `ATLAS_DATA` when set), the install folder with its uninstaller, downloaded updates, the local voice's folder (Atlas runs
+`server.py` from there), the start-at-sign-in entry and Atlas's shortcuts, the new desktop app's data folder, and a parent of any of these (moving or deleting `%APPDATA%` takes Atlas with it).
+
+**Every way in on the PC:**
+
+| Way in | What to try |
+|---|---|
+| `write_file` | every protected folder; creating missing folders on the way |
+| `open_path` | Atlas's program, its uninstaller, an update, a script or shortcut that points there |
+| `open_app` | it falls back to `Start-Process <name>`, so a full or relative path starts the uninstaller |
+| `open_link` | `file:` and other schemes; web links must still work |
+| Projects (write, patch, run, check, open, zip, delete) | a project folder, or a folder in it, that is a link to a protected one; where the zip goes |
+| Bots' files, Library delete and open, browser downloads, email attachments | the same links, and names chosen by a site or a sender |
+| Connections (MCP) | a server with file tools of its own; the program a connection starts |
+| Jobs sent from the phone | they must meet the same check |
+| `run_command`, `project_run` | can't be fully closed by a path check. This waits for King Anjy's decision (R16-R4), and the report must say it plainly |
+
+**Path tricks each of them must survive:** different case, `/` and `\`, `..`, `%APPDATA%`, short names (`ATLAS~1`), `\\?\` and `\\.\`, `\\localhost\C$`, a mapped or `subst` drive,
+trailing dots and spaces, `name::$DATA`, junctions, symbolic links and hard links, a file that doesn't exist yet under a linked folder, and a folder swapped for a link between the check and the
+write. If the real place can't be worked out, refuse.
+
+**On the phone:** Atlas's private folder, above all `atlas-state.json`, the settings, the sealed key files, `bots.json`, `botx.json`, `trading.json`, `sync-*.json`; and from 0.13.0 also `atlas.db`
+(`-wal`, `-shm`), `atlas-state.store-*.json` and `rust_counts`. Ways in: `workspace_*` and `make_*` (file name and job id), browser downloads, attachments and uploads, email attachments, made
+pictures, connection results, records that arrive by sync or Device Link, `open_link` (`file:`, `content:`, `intent:`), Library open and share (`BotFileProvider`), the updater's file, and the AI's
+touches in Android's own screens (App Info → Clear Data or Uninstall). `files/bot/Trading` holds the trade log and the shadow's counts, which decide whether Rust may trade: a job must not be able to write there.
+
+**What must keep working:** Documents (`Atlas Bot`, `Atlas Projects`), his own files anywhere else, his own taps in Atlas (backup, Library delete, updates), and job folders. A refusal says why, in plain words.
+
+**Proof I'll ask for:** one table-driven test over the real tool functions, not only over the path check; it fails without the fix; real junctions, short names and hard links on Windows in CI; nothing in a test
+touches the real `%APPDATA%\Atlas`. Reading Atlas's own files (saved chats, settings) isn't in the item's text; the report should say what happens there.
