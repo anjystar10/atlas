@@ -47,7 +47,7 @@ class AllowTapTest {
             if (line.contains("primaryLabel = \"Allow\"") && !line.contains("asks = ")) throw AssertionError("$f: $line")
             assertFalse("$f: $line", Regex("AllowTap\\.guard\\((pill|chip|button|secondary)\\(\"Deny").containsMatchIn(line))
         }
-        assertTrue(code.getValue("TradingUi.kt").contains("locked = true, asks = ")); assertTrue(code.getValue("MainActivity.kt").contains("if (asks != null) AllowTap.guard(it, { asks }, go)"))
+        assertTrue(code.getValue("TradingUi.kt").contains("locked = true, asks = ")); assertTrue(code.getValue("MainActivity.kt").contains("if (yes != null) AllowTap.guard(it, { yes }, go)"))
         assertTrue("Always Allow's own pop-up", code.getValue("BotActivity.kt").contains("AllowTap.guard(it, { shown }) { allow(true); d.dismiss() }")); assertTrue("wider OKs", code.getValue("CrewActivity.kt").contains("AllowTap.guard(button(label) {}, { shown }) { allow(scope) }"))
         // every touch is heard before a button gets it
         assertTrue(code.getValue("OwnScreen.kt").contains("if (e != null) AllowTap.heard(e); return")); assertTrue(code.getValue("MiniPanel.kt").contains("AllowTap.heard(ev)"))

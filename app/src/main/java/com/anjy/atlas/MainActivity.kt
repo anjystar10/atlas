@@ -670,8 +670,9 @@ class MainActivity : Activity() {
         if (message != null) panel.addView(text(noEmoji(L.t(message)), 15f, MUTED), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         if (content != null) panel.addView(content, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
         // a second tap while the card is going away does nothing (a quick double tap on Add made two reminders)
+        val yes = asks ?: title.takeIf { primaryColor == MISS }   // (deleting something, too)
         val go: () -> Unit = { if (!closed) { keepSheet = false; onPrimary(); if (!keepSheet) close() } }
-        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor, go).also { if (asks != null) AllowTap.guard(it, { asks }, go) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
+        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor, go).also { if (yes != null) AllowTap.guard(it, { yes }, go) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
         if (secondaryLabel != null) panel.addView(OwnScreen.always(text(secondaryLabel, 15f, MUTED, MED)) { secondaryLess }.apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { if (!closed) { close(); onSecondary() } }
         })

@@ -249,7 +249,7 @@ class BotActivity : Activity() {
             }
             BotRules.NEEDS_REVIEW -> add(card().apply {
                 addView(text("Atlas was closed while the bot was doing: ${j.pending ?: "a step"}. It may or may not have happened. Check, then carry on or stop.", 15f, FG))
-                addView(row(OwnScreen.always(button("Stop") { Bots.stop(j.id) }), button("Carry On", primary = true) { Bots.carryOn(j.id) }),
+                addView(row(OwnScreen.always(button("Stop") { Bots.stop(j.id) }), AllowTap.guard(button("Carry On", primary = true) {}, { j.id }) { Bots.carryOn(j.id) }),
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
             }, 14)
         }

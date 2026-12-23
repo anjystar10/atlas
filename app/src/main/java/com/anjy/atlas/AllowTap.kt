@@ -67,7 +67,7 @@ object AllowTap {
         fun name(r: String?) = "${(v as? android.widget.TextView)?.text}|$r"
         fun look() {
             val p = v.parent as? View; val now = SystemClock.uptimeMillis()
-            if (p == null || !v.isShown || v.windowVisibility != View.VISIBLE || v.width == 0) return rule.gone()
+            if (p == null || !v.isShown || v.windowVisibility != View.VISIBLE || v.width == 0 || covered(v)) return rule.gone()
             // where the page puts it: its own small shrink under a finger is not a move
             p.getLocationOnScreen(at); val x = at[0] + v.left - p.scrollX; val y = at[1] + v.top - p.scrollY; val r = request()
             val was = left[name(r)]?.takeIf { now - it.at < 250 && abs(x - it.x) <= slop && abs(y - it.y) <= slop }
@@ -95,6 +95,19 @@ object AllowTap {
             else if (!second) android.widget.Toast.makeText(it.context, TOO_SOON, android.widget.Toast.LENGTH_LONG).show()   // (after a double tap the first tap's own answer is on screen)
         }
         return v
+    }
+
+    /** Is a pop-up, or another page, over the middle of [v] in Atlas's own window? What can't be seen isn't being read. */
+    private fun covered(v: View): Boolean {
+        val at = IntArray(2); v.getLocationOnScreen(at); val x = at[0] + v.width / 2; val y = at[1] + v.height / 2; var c: View = v
+        while (true) {
+            val p = c.parent as? android.view.ViewGroup ?: return false
+            for (i in p.indexOfChild(c) + 1 until p.childCount) {
+                val s = p.getChildAt(i); if (s.visibility != View.VISIBLE || !s.isClickable) continue
+                s.getLocationOnScreen(at); if (x in at[0] until at[0] + s.width && y in at[1] until at[1] + s.height) return true
+            }
+            c = p
+        }
     }
 
     private var pressed = 0L
