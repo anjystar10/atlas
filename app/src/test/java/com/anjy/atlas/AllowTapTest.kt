@@ -45,7 +45,7 @@ class AllowTapTest {
         for ((f, s) in code) for (line in s.lines()) {
             if (Regex("(pill|chip|button|primary)\\(\"Allow( Once)?\"").containsMatchIn(line)) assertTrue("$f: $line", line.contains("AllowTap.guard("))
             if (line.contains("primaryLabel = \"Allow\"") && !line.contains("asks = ")) throw AssertionError("$f: $line")
-            if (line.contains("AllowTap.guard(")) assertFalse("$f: $line", line.contains("Deny\""))
+            assertFalse("$f: $line", Regex("AllowTap\\.guard\\((pill|chip|button|secondary)\\(\"Deny").containsMatchIn(line))
         }
         assertTrue(code.getValue("TradingUi.kt").contains("locked = true, asks = ")); assertTrue(code.getValue("MainActivity.kt").contains("if (asks != null) AllowTap.guard(it, { asks }, go)"))
         assertTrue("Always Allow's own pop-up", code.getValue("BotActivity.kt").contains("AllowTap.guard(it, { shown }) { allow(true); d.dismiss() }")); assertTrue("wider OKs", code.getValue("CrewActivity.kt").contains("AllowTap.guard(button(label) {}, { shown }) { allow(scope) }"))

@@ -92,9 +92,13 @@ object DocPdf {
         p.doc.finishPage(p.page)
     }
 
-    /** Paint for text in points (density 1: a PDF page is measured in points). */
+    /**
+     * Paint for text in points (density 1: a PDF page is measured in points). Onest swaps some letters for other shapes
+     * beside certain neighbours (calt), and a PDF can't turn those back into letters: "Six laptops" could be neither found
+     * nor copied. Off here, so the text stays text (tools/deep/pdf_words.py reads a real one back in CI).
+     */
     private fun paint(face: Typeface, size: Float, color: Int, letter: Float = 0f) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = face; textSize = size; this.color = color; density = 1f; letterSpacing = letter
+        typeface = face; textSize = size; this.color = color; density = 1f; letterSpacing = letter; fontFeatureSettings = "'calt' off"
     }
     /** Draws [l] at the left margin at [y]; returns the y below it. */
     private fun draw(p: Page, l: StaticLayout, y: Float): Float { p.canvas.save(); p.canvas.translate(M_X, y); l.draw(p.canvas); p.canvas.restore(); return y + l.height }

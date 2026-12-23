@@ -39,6 +39,12 @@ class LookTest {
         assertTrue(code.getValue("BotActivity.kt").contains("button(\"Allow Once\", needs = true)")); assertTrue(code.getValue("LinkUi.kt").contains("primary(\"Allow\", Palette.NEEDS)"))
     }
 
+    /** Every word in a PDF is drawn with the one paint that keeps its letters readable. Read back for real by files-on-device.yml. */
+    @Test fun aPdfsTextStaysText() {
+        val s = code.getValue("DocPdf.kt"); assertTrue(s.contains("fontFeatureSettings = \"'calt' off\"")); assertEquals("one place makes text paint", 1, Regex("TextPaint\\(Paint").findAll(s).count())
+        assertFalse(Regex("fontFeatureSettings").findAll(code.getValue("Markdown.kt")).any())
+    }
+
     /** The space above a paragraph is above its first line only, whether Android measures each line afresh or passes the last one's numbers on. */
     @Test fun onlyTheFirstLineOfAParagraphHasSpaceAbove() {
         for (passedOn in listOf(true, false)) {

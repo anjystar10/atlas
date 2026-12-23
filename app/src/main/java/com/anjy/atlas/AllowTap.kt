@@ -18,6 +18,7 @@ object AllowTap {
     const val SETTLE_MS = 700L
     /** Two touches in one place closer together than this are a double tap. */
     const val DOUBLE_MS = 400L
+    const val TOO_SOON = "That had only just appeared or moved, so nothing was allowed. Look at it, then tap again."
 
     /** One Allow button: which request it has been for, where, and since when. All times are SystemClock.uptimeMillis. */
     class Rule {
@@ -91,6 +92,7 @@ object AllowTap {
         v.setOnClickListener {
             look(); val (down, second) = touches.of(SystemClock.uptimeMillis())
             if (rule.counts(down, second)) { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); yes() }
+            else if (!second) android.widget.Toast.makeText(it.context, TOO_SOON, android.widget.Toast.LENGTH_LONG).show()   // (after a double tap the first tap's own answer is on screen)
         }
         return v
     }
