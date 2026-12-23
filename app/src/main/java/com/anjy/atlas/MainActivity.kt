@@ -79,8 +79,6 @@ class MainActivity : Activity() {
     internal var FAINT = Color.parseColor("#7C81AD")
     internal var STEEL = Color.parseColor("#17193A")     // neutral tag fill
     internal var NAVBG = Color.parseColor("#15162E")
-    /** By day, the fill of the quieter buttons: dark glass, like the main ones. (At night they're clear glass.) */
-    internal var BTN2 = Color.parseColor("#0E0F22")
 
     internal fun applyPalette() {
         val mode = Store.getString(this, "theme2") ?: Store.read(this) { it.settings.theme }.takeIf { it in setOf("dark", "light", "system") } ?: "dark"
@@ -99,9 +97,9 @@ class MainActivity : Activity() {
         ON = p.bg; BLUE = p.fg   // ON is the ink on BLUE (= fg) pills, so the page colour reads on it at full contrast
         if (!dark) {
             // by day: frosted glass panels on the theme's page colour, dark ink, dark glass buttons
-            STEEL = p.surface2; NAVBG = p.fg; BTN2 = p.fg
+            STEEL = p.surface2; NAVBG = p.fg
         } else {
-            STEEL = p.surface2; NAVBG = p.nav; BTN2 = p.surface
+            STEEL = p.surface2; NAVBG = p.nav
         }
         LIGHT_GLASS = hex(Palette.LIGHT.surface); LIGHT_FIELD = hex(Palette.LIGHT.surface2)
         // <<< themes
@@ -115,11 +113,11 @@ class MainActivity : Activity() {
     /** Light mode's text fields: clearer glass, a shade brighter than the panels they sit on. */
     internal var LIGHT_FIELD = "#E9EAF9"
 
-    /** A quieter button's background: glass at night, black glass by day. [radius] < 0 means a pill. */
-    internal fun quietBg(radius: Float = -1f): android.graphics.drawable.Drawable = if (dark) finished(SURFACE, radius, glass = true) else finished(BTN2, radius)
+    /** A quieter button's background: a pane of glass, clear at night and frosted by day. [radius] < 0 means a pill. */
+    internal fun quietBg(radius: Float = -1f): android.graphics.drawable.Drawable = finished(SURFACE, radius, glass = true)
     /** Words and icons on a quieter button. */
-    internal fun quietInk() = if (dark) FG else Color.WHITE
-    internal fun quietMuted() = if (dark) MUTED else Color.argb(210, 255, 255, 255)
+    internal fun quietInk() = FG
+    internal fun quietMuted() = MUTED
 
     internal val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
     internal val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -136,7 +134,6 @@ class MainActivity : Activity() {
     internal val MONO by lazy { Type.mono(this) }
 
     internal lateinit var scroll: ScrollView
-    internal lateinit var aurora: Backdrop
     internal lateinit var morph: MorphView
     internal lateinit var body: LinearLayout
     internal lateinit var pageHost: FrameLayout
@@ -158,19 +155,9 @@ class MainActivity : Activity() {
 
     internal fun dialogTheme() = if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
 
-    /** Page background: one soft blue glow from the top and a faint warm hint, like the icon, kept low. */
-    internal fun wash(): android.graphics.drawable.Drawable {
-        val w = resources.displayMetrics.widthPixels.toFloat()
-        fun glow(col: Int, a: Int, cx: Float, cy: Float, r: Float) = GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT; setGradientCenter(cx, cy); gradientRadius = r
-            colors = intArrayOf(Color.argb(a, Color.red(col), Color.green(col), Color.blue(col)), Color.argb(0, Color.red(col), Color.green(col), Color.blue(col)))
-        }
-        return android.graphics.drawable.LayerDrawable(arrayOf(
-            android.graphics.drawable.ColorDrawable(BG),
-            glow(ACCENT, if (dark) 0x18 else 0x10, 1.0f, 0.0f, w * 0.9f)
-        ))
-    }
-    internal fun washTop() = BG
+    /** Behind every page and behind the phone's own bars: one pool of light (Backdrop). */
+    private fun ground() = Backdrop.drawable(BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool)
+    private fun clearBars() { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT; window.isNavigationBarContrastEnforced = false }
 
     /** A soft panel: rounded, no outline in dark mode, a whisper of light across the top. [c] is the corner radius. */
     internal fun cut(color: Int, c: Int = 20, stroke: Int? = LINE, colors: IntArray? = null, all: Boolean = false, topLine: Int? = null): GradientDrawable =
@@ -217,9 +204,9 @@ class MainActivity : Activity() {
         if (f !== MONO) letterSpacing = if (size >= 26f) -0.02f else if (size >= 18f) -0.01f else 0f
         // a lone symbol means nothing to a screen reader: give it its word (a caller can still set its own)
         symbolWords[s.trim()]?.let { contentDescription = L.t(it) }
-        setLineSpacing(0f, if (size <= 16f) 1.3f else 1.1f)
+        setLineSpacing(0f, if (size <= 18f) 1.12f else 0.92f)
         // one-word titles and big numbers never break mid-word: they shrink to fit a narrow phone or large text
-        if (!s.trim().contains(' ') && ((f === HEAD && size >= 22f) || (f === NUM && size >= 26f))) fitLine(minOf(16f, size))
+        if (s.isNotBlank() && !s.trim().contains(' ') && ((f === HEAD && size >= 22f) || (f === NUM && size >= 26f))) fitLine(minOf(16f, size))
     }
 
     internal fun eyebrow(s: String) = text(noEmoji(L.t(s)), 15f, MUTED, SEMI).apply { plain = true }
@@ -317,7 +304,7 @@ class MainActivity : Activity() {
         setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onClick() }
     }
 
-    /** A quieter action: a glass pill at night, black glass by day. */
+    /** A quieter action: a glass pill. */
     internal fun secondary(label: String, onClick: () -> Unit) = LText(this).apply {
         plain = true
         text = L.t(label); textSize = 15f; typeface = MED; gravity = Gravity.CENTER
@@ -728,7 +715,7 @@ class MainActivity : Activity() {
     internal fun relook() {
         latestChip?.let { (it.parent as? ViewGroup)?.removeView(it) }; latestChip = null   // re-made in the new colours
         applyPalette()
-        window.statusBarColor = washTop(); window.navigationBarColor = BG
+        clearBars()
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -737,11 +724,7 @@ class MainActivity : Activity() {
             window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
         }
         val root = confetti.parent as ViewGroup
-        root.setBackgroundColor(BG)
-        val i = root.indexOfChild(aurora)
-        root.removeView(aurora)
-        aurora = Backdrop(this, BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool).apply { still = Prefs.reduceMotion(this@MainActivity); scrollRef = scroll }
-        root.addView(aurora, i.coerceAtLeast(0), FrameLayout.LayoutParams(MATCH, MATCH))
+        root.background = ground()
         val mi = pageHost.indexOfChild(morph)
         pageHost.removeView(morph)
         morph = MorphView(this, BG).apply { visibility = View.GONE; ring = BLUE; warm = ACCENT }
@@ -834,8 +817,7 @@ class MainActivity : Activity() {
         L.init(this)
         tab = savedInstanceState?.getInt("tab") ?: tabFor(intent?.getStringExtra("tab")) ?: HOME
         savedInstanceState?.getString("snap")?.let { snapFile = java.io.File(it) }   // a snap taken while Atlas was closed
-        window.statusBarColor = washTop()
-        window.navigationBarColor = BG
+        clearBars()
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
 
         // Anything laid over the page after the nav (sheets, banners) must sit above the nav. (Stoa)
@@ -845,16 +827,13 @@ class MainActivity : Activity() {
                 if (::nav.isInitialized && child !== nav && indexOfChild(child) > indexOfChild(nav) && indexOfChild(nav) >= 0)
                     child.translationZ = maxOf(child.translationZ, nav.elevation + dp(2))
             }
-        }.apply { setBackgroundColor(BG) }
-        aurora = Backdrop(this, BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool).apply { still = Prefs.reduceMotion(this@MainActivity) }
-        root.addView(aurora, FrameLayout.LayoutParams(MATCH, MATCH))
+        }.apply { background = ground() }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll = SwipeScrollView(this, object : SwipeScrollView.Listener {
             override fun onDrag(dx: Float, y: Float) = dragPage(dx, y)
             override fun onRelease(dx: Float, velocityX: Float, x: Float, y: Float) = releasePage(dx, velocityX, x, y)
         }).apply { isVerticalScrollBarEnabled = false; background = null }
-        aurora.scrollRef = scroll
-        scroll.setOnScrollChangeListener { _, _, _, _, _ -> if (aurora.still) aurora.invalidate(); updateLatestChip() }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateLatestChip() }
         scroll.setOnTouchListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) followUntil = 0L; false }
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -936,7 +915,7 @@ class MainActivity : Activity() {
     }
 
     private fun fadeDrawable() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.argb(0, Color.red(BG), Color.green(BG), Color.blue(BG)), Color.argb(235, Color.red(BG), Color.green(BG), Color.blue(BG)), BG))
+        (if (dark) blend(Color.BLACK, BG, 0.2f) else BG).let { intArrayOf(withAlpha(it, 0), withAlpha(it, 225), it) })
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
@@ -975,7 +954,6 @@ class MainActivity : Activity() {
         Trading.asker = tradingAsker()   // >>> trading: a LIVE order from chat waits for a tap here
         talkScreen?.watch(true)
         if (!Prefs.reduceMotion(this)) Tilt.start(this)
-        if (::aurora.isInitialized) aurora.resume()
         if (returnedFromSystem && tab != 0) render(keepScroll = true)
         else chatChanged()
         returnedFromSystem = false
@@ -994,7 +972,7 @@ class MainActivity : Activity() {
         Link.unlisten(onLink); Link.setForeground(this, false)   // >>> device link
         stopVoice()
         AvatarService.setAppInFront(this, false)
-        Tilt.stop(); if (::aurora.isInitialized) aurora.pause()
+        Tilt.stop()
         super.onPause()
     }
 
@@ -1117,6 +1095,12 @@ class MainActivity : Activity() {
     private var page: MindPage? = null
     private fun pageLook() = "${Themes.current.id}|$dark|${resources.configuration.screenWidthDp}x${resources.configuration.screenHeightDp}|${resources.configuration.fontScale}"
     private fun fillPage(p: MindPage) { if (p.tab == HOME) fillHome(p) else fillBots(p); if (!Prefs.haptics(this)) quietTouch(p.list) }
+    /** The pages, the ask bar and the tab bar, away while the talking screen is up (and not drawn: Home's Mind stops). */
+    internal fun pagesShown(on: Boolean) {
+        (pageHost.parent as View).visibility = if (on) View.VISIBLE else View.INVISIBLE
+        if (on) placeComposer() else listOf(composer, fade, nav).forEach { it.visibility = View.INVISIBLE }
+        if (!on) latestChip?.visibility = View.GONE
+    }
     /** The words of Home or Bots again; nothing on another page. */
     internal fun refreshPage() { page?.takeIf { it.fits(tab, pageLook()) }?.let { fillPage(it) }; renderNav() }
     private fun quietTouch(v: View) { v.isHapticFeedbackEnabled = false; if (v is ViewGroup) for (i in 0 until v.childCount) quietTouch(v.getChildAt(i)) }
@@ -1130,7 +1114,6 @@ class MainActivity : Activity() {
         body.clipToPadding = true
         body.clipChildren = true; page = null
         chatList = null; statusLine = null; shownCount = -1
-        window.statusBarColor = washTop()
         placeComposer()
         fillChatHead()
         shownW = resources.configuration.screenWidthDp; shownH = resources.configuration.screenHeightDp
@@ -1236,9 +1219,8 @@ class MainActivity : Activity() {
     // ================================================================ ATLAS (talk)
 
     private fun brainLine(): String {
-        val phone = if (PhoneControl.on()) "phone control on" else "phone control off"
         return when {
-            Conversation.online(this) -> "${Conversation.provider(this)?.name} · $phone"
+            Conversation.online(this) -> Conversation.provider(this)?.name + if (PhoneControl.on()) " · phone control on" else ""
             ModelManager.ready -> "Offline model · ${ModelManager.modelName(this) ?: ""}".trimEnd(' ', '·')
             else -> "No brain set up yet · add an API key in Me"
         }
@@ -1301,7 +1283,7 @@ class MainActivity : Activity() {
         if (line.isNotEmpty()) {
             val chip = text("Bots: $line  ›", 13f, FG, MED, keepEmoji = true).apply {
                 background = finished(SURFACE, -1f, glass = true); setPadding(dp(14), dp(9), dp(14), dp(10)); maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END; isClickable = true; contentDescription = "Bots: $line"
+                ellipsize = android.text.TextUtils.TruncateAt.END; isClickable = true; contentDescription = "Bots: $line"; maxWidth = resources.displayMetrics.widthPixels - 2 * dp(gutterDp() + 6)
                 setOnClickListener { switchTab(3, 1) }
                 pressFx()
             }
@@ -1468,7 +1450,7 @@ class MainActivity : Activity() {
         if (m.fromUser) {
             if (m.media.isNotEmpty()) wrap.addView(mediaStrip(m.media, dp(84)), LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(6) })
             wrap.addView(text(m.text, Type.READ, FG, BODY, keepEmoji = true).apply {
-                setLineSpacing(0f, 1.3f)
+                setLineSpacing(0f, 1.13f)
                 background = Finish(SURFACE, dp(20).toFloat(), dark, density, glass = true)
                 setPadding(dp(15), dp(10), dp(15), dp(11))
                 maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
@@ -1537,7 +1519,7 @@ class MainActivity : Activity() {
             // the value's own bold, code and links are drawn (they showed as ** and [text](address), and nothing was tappable)
             val value = linkified(Markdown.inlineText(r.value, rowStyle))
             line.addView(text("", 15f, FG, keepEmoji = true).apply {
-                text = value; setLineSpacing(0f, 1.2f); setTextIsSelectable(false)
+                text = value; setLineSpacing(0f, 1.04f); setTextIsSelectable(false)
                 if (value is android.text.Spanned && value.getSpans(0, value.length, android.text.style.URLSpan::class.java).isNotEmpty()) {
                     movementMethod = android.text.method.LinkMovementMethod.getInstance(); setOnLongClickListener(onHold)
                 }
@@ -1642,7 +1624,7 @@ class MainActivity : Activity() {
             setOnClickListener { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", c.text)); showBanner("Copied") } })
         box.addView(head)
         val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        hs.addView(TextView(this).apply { text = c.text; typeface = MONO; textSize = 13.5f; setTextColor(FG); setLineSpacing(0f, 1.25f); setTextIsSelectable(true) })
+        hs.addView(TextView(this).apply { text = c.text; typeface = MONO; textSize = 13.5f; setTextColor(FG); setLineSpacing(0f, 1.09f); setTextIsSelectable(true) })
         box.addView(hs, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
         return box
     }
@@ -1931,9 +1913,10 @@ class MainActivity : Activity() {
 
     /** The ask bar sits above the tab bar; with the keyboard open the tab bar steps aside and the bar rests on the keyboard. */
     private fun placeComposer() {
-        if (!::composer.isInitialized) return
+        if (!::composer.isInitialized || talkScreen != null) return
         composer.visibility = if (tab == 0) View.VISIBLE else View.GONE
-        fade.visibility = if (tab == 0) View.VISIBLE else View.GONE
+        fade.visibility = if (imeOpen && tab != 0) View.GONE else View.VISIBLE
+        fade.layoutParams = fade.layoutParams.apply { height = dp(if (tab == 0) 190 else 116) }
         // with the keyboard open the tab bar steps aside on every page: a field scrolled up to the keyboard's edge sat under it
         nav.visibility = if (imeOpen) View.GONE else View.VISIBLE
         (composer.layoutParams as? FrameLayout.LayoutParams)?.let {
@@ -2106,7 +2089,7 @@ class MainActivity : Activity() {
         if (t != null) {
             mid.addView(text(Plain.memory(t.title), 16f, if (t.status in setOf("done", "skipped", "cancelled")) MUTED else FG, MED, keepEmoji = true))
             val meta = mutableListOf<String>()
-            t.startAt?.let { meta.add("⏰ ${whenLabel(it)}") }
+            t.startAt?.let { meta.add(whenLabel(it)) }
             if (t.recurrence != "none") meta.add(t.recurrence.replaceFirstChar { it.uppercase() })
             if (t.notes.isNotBlank()) meta.add(Plain.memory(t.notes))
             meta.add("Logged ${logged(t.createdAt)}")
@@ -2496,7 +2479,7 @@ class MainActivity : Activity() {
         Secrets.keysNotice(this)?.let { brain.add(text(it, 13f, WARM), 6) }
         var keyDraft = ""
         val kf = field("Paste an API key (${shown.keyHint})", "") { keyDraft = it }.apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; typeface = BODY; setSingleLine(true)   // (a password box brings its own typewriter face)
         }
         brain.add(kf, 14)
         brain.add(eyebrow("Service"), 12)
@@ -2891,7 +2874,7 @@ class MainActivity : Activity() {
             }, secondaryLabel = "Cancel")
         })
         you.add(switchRow(null, "Reduce Motion", Prefs.reduceMotion(this)) { on ->
-            Store.setFlag(this, "reduceMotion", on); aurora.still = on; render(keepScroll = true)
+            Store.setFlag(this, "reduceMotion", on); Mind.hold(on); render(keepScroll = true)
         }, 8)
         body.add(you, 8)
 

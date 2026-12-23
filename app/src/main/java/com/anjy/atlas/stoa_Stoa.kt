@@ -20,49 +20,19 @@ import android.view.View
 import kotlin.math.max
 import kotlin.math.min
 
-/** One shared tile of fine noise: the grain that keeps flat black and flat stone from looking digital. */
-object Grain {
-    private var tile: Bitmap? = null
-    fun shader(): BitmapShader {
-        val b = tile ?: Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).also { bmp ->
-            val r = java.util.Random(7)
-            val px = IntArray(160 * 160) { val v = r.nextInt(256); Color.argb(255, v, v, v) }
-            bmp.setPixels(px, 0, 160, 0, 0, 160, 160); tile = bmp
-        }
-        return BitmapShader(b, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-    }
-}
-
-/** Behind every page: at night a pool of the theme's light in the middle, falling off to near black at the edges; by day the page's own colour with a whiter middle. */
-class Backdrop(context: Context, private val bg: Int, private val dark: Boolean, private val light: Int) : View(context) {
-    var scrollRef: android.widget.ScrollView? = null
-    var still = false
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
-    private val g = Paint().apply { shader = Grain.shader() }
-    fun pause() {}
-    fun resume() {}
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { p.shader = pool(w.toFloat(), h.toFloat(), bg, dark, light) }
-    override fun onDraw(cv: Canvas) {
-        cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
-        // plain see-through grain: a MULTIPLY blend here also multiplied the window's alpha and turned the
-        // whole Day page black on real phones
-        g.alpha = if (dark) 9 else 6
-        g.xfermode = null
-        cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), g)
+/** What is behind every page: at night a pool of the theme's light in the middle, falling off to near black at the edges; by day the page's own colour with a whiter middle. */
+object Backdrop {
+    /** The light itself, for a screen of [w] by [h]: the talking screen has the same. */
+    fun pool(w: Float, h: Float, bg: Int, dark: Boolean, light: Int): Shader = RadialGradient(0.5f, 0.4f, 1f,
+        if (dark) intArrayOf(blend(bg, light, 0.23f), blend(bg, light, 0.065f), blend(bg, Color.BLACK, 0.2f)) else intArrayOf(blend(bg, Color.WHITE, 0.5f), blend(bg, Color.WHITE, 0.14f), bg),
+        floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP).apply {
+        setLocalMatrix(android.graphics.Matrix().apply { setScale(0.8f, 0.9f, 0.5f, 0.4f); postScale(w, h) })
     }
 
-    companion object {
-        /** The light itself, for a screen of [w] by [h]: the talking screen has the same. */
-        fun pool(w: Float, h: Float, bg: Int, dark: Boolean, light: Int): Shader = RadialGradient(0.5f, 0.4f, 1f,
-            if (dark) intArrayOf(blend(bg, light, 0.23f), blend(bg, light, 0.065f), blend(bg, Color.BLACK, 0.2f)) else intArrayOf(blend(bg, Color.WHITE, 0.5f), blend(bg, Color.WHITE, 0.14f), bg),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP).apply {
-            setLocalMatrix(android.graphics.Matrix().apply { setScale(0.8f, 0.9f, 0.5f, 0.4f); postScale(w, h) })
-        }
-        /** The same light as a background, for a screen that has no page under it (talking, an alarm, focus). */
-        fun drawable(bg: Int, dark: Boolean, light: Int): Drawable = android.graphics.drawable.PaintDrawable().apply {
-            shape = android.graphics.drawable.shapes.RectShape()
-            shaderFactory = object : android.graphics.drawable.ShapeDrawable.ShaderFactory() { override fun resize(w: Int, h: Int) = pool(w.toFloat(), h.toFloat(), bg, dark, light) }
-        }
+    /** The same light as a background, for a screen that has no page under it (talking, an alarm, focus). */
+    fun drawable(bg: Int, dark: Boolean, light: Int): Drawable = android.graphics.drawable.PaintDrawable().apply {
+        shape = android.graphics.drawable.shapes.RectShape()
+        shaderFactory = object : android.graphics.drawable.ShapeDrawable.ShaderFactory() { override fun resize(w: Int, h: Int) = pool(w.toFloat(), h.toFloat(), bg, dark, light) }
     }
 }
 

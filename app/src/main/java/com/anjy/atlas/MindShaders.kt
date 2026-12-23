@@ -55,6 +55,6 @@ void main(){vec3 c=texture(s,u).rgb+texture(b1,u).rgb*.85+texture(b2,u).rgb*1.05
  c=1.-exp(-c*1.25);float a1=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));vec3 hue=c/max(a1,.001);
  vec3 ink=mix(hue*hue*.62,vec3(.20,.16,.58),smoothstep(.55,.95,lo/max(a1,.001)));
  float n=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5)-.5)/255.;a1=clamp(a1+n,0.,1.);
- float edge=1.;if(uFade>1.5){float v=u.y;edge=smoothstep(0.,.14,v)*smoothstep(0.,.16,1.-v);}else if(uFade>.5){edge=1.-smoothstep(.62,1.,length(u*2.-1.));}
+ float edge=1.;if(uFade>1.5){float v=u.y;edge=smoothstep(0.,.14,v)*smoothstep(0.,.16,1.-v);}else if(uFade>.5){edge=1.-smoothstep(.5,1.,length(u*2.-1.));}
  vec4 q=uLight>.5?vec4(ink*a1,a1):vec4(min(c+n,vec3(a1)),a1);o=q*edge;}"""
 }

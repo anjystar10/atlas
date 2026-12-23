@@ -154,14 +154,23 @@ def cpu():
         f = sh(f"cat /proc/{p}/stat").rsplit(")", 1)[-1].split()
         if len(f) > 13: t += int(f[11]) + int(f[12])
     return t
+def threads():
+    """The same by thread name: on an emulator most of a drawn frame is Atlas's drawing thread waiting for a chip that is really a processor."""
+    out = {}
+    for p in sh(f"pidof {PKG}").split():
+        for line in sh(f"cat /proc/{p}/task/*/stat 2>/dev/null").splitlines():
+            m = re.match(r"\d+ \((.*)\) (.*)", line)
+            if m: f = m.group(2).split(); n = re.sub(r"[-_ ]?\d+$", "", m.group(1)); out[n] = out.get(n, 0) + int(f[11]) + int(f[12])
+    return out
 def frames():
     """Frames every window of Atlas has drawn, by Android's own count."""
     return sum(int(x) for x in re.findall(r"Total frames rendered: (\d+)", sh(f"dumpsys gfxinfo {PKG}")))
 def cost():
     res = {}
     def measure(name, secs=40):
-        c, f, t = cpu(), frames(), time.time(); time.sleep(secs); c2, f2, dt = cpu(), frames(), time.time() - t
-        res[name] = dict(cpu_percent_of_one_core=round((c2 - c) / dt, 2), frames_per_second=round((f2 - f) / dt, 1), seconds=round(dt)); log(name, res[name])
+        th, c, f, t = threads(), cpu(), frames(), time.time(); time.sleep(secs); c2, f2, dt = cpu(), frames(), time.time() - t; th2 = threads()
+        res[name] = dict(cpu_percent_of_one_core=round((c2 - c) / dt, 2), frames_per_second=round((f2 - f) / dt, 1), seconds=round(dt),
+                         threads={k: v for k, v in sorted(((k, round((v - th.get(k, 0)) / dt, 1)) for k, v in th2.items()), key=lambda x: -x[1])[:5] if v > 0}); log(name, res[name])
     quiet()
     for soft in (True, False):
         k = "drawn" if soft else "still"
@@ -172,7 +181,7 @@ def cost():
         sh("input keyevent 223"); time.sleep(8); measure(f"{k}: screen off", 30); sh("input keyevent 224"); time.sleep(2); sh("wm dismiss-keyguard"); time.sleep(2)
         start("home", 4)
     json.dump(res, open(os.path.join(OUT, "cost.json"), "w"), indent=1)
-    lines = ["| what | processor, % of one core | frames a second |", "|---|---|---|"] + [f"| {k} | {v['cpu_percent_of_one_core']} | {v['frames_per_second']} |" for k, v in res.items()]
+    lines = ["| what | processor, % of one core | frames a second | by thread |", "|---|---|---|---|"] + [f"| {k} | {v['cpu_percent_of_one_core']} | {v['frames_per_second']} | {', '.join(f'{a} {b}' for a, b in v['threads'].items())} |" for k, v in res.items()]
     open(os.path.join(OUT, "cost.md"), "w").write("\n".join(lines) + "\n"); print("\n".join(lines))
 
 

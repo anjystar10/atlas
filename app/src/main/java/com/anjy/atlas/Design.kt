@@ -118,8 +118,8 @@ object Type {
     const val BODY = 15f
     const val LABEL = 13f
     const val CAPTION = 12f
-    /** Line heights (multipliers): tight for big titles, open for reading. */
-    const val LEAD_READ = 1.32f
+    /** Line distance for reading, as a share of Onest's own (which is 1.275 times its size): about one and a half. */
+    const val LEAD_READ = 1.16f
 
     private val cache = HashMap<Int, Typeface>()
     private fun font(ctx: Context, id: Int, fallback: Typeface): Typeface =

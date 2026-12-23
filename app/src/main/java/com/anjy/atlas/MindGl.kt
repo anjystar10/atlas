@@ -79,6 +79,7 @@ internal class MindGl(context: Context, private val owner: MindView, private val
         private var scaleApplied = 1f
         private var bw = 0; private var bh = 0
         private var frames = 0
+        private var since = 0
         private val recent = FloatArray(8)
         /** The last swap found the context lost; [rebuilds] counts how often it has been set up again. */
         private var lost = false
@@ -229,8 +230,9 @@ internal class MindGl(context: Context, private val owner: MindView, private val
                 checked = true
                 main.post { shown = true }
             }
-            GLES30.glFinish()
-            if (!judge((System.nanoTime() - started) / 1e6f)) return false
+            // Timing a frame means waiting until the chip has finished it. That is only done for the first ones after a start
+            // and one in ten from then on: the rest are handed over, and the processor sleeps.
+            if (frames < 16 || ++since >= 10) { since = 0; GLES30.glFinish(); if (!judge((System.nanoTime() - started) / 1e6f)) return false }
             if (!EGL14.eglSwapBuffers(display, surface)) {
                 val err = EGL14.eglGetError()
                 if (err == EGL14.EGL_BAD_SURFACE || err == EGL14.EGL_BAD_NATIVE_WINDOW) return false

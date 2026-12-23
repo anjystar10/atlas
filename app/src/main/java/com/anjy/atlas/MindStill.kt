@@ -88,7 +88,7 @@ internal class MindStill(context: Context, private val owner: MindView) : View(c
             c.drawRect(0f, 0f, fw, fh, Paint().apply {
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
                 shader = if (full) LinearGradient(0f, 0f, 0f, fh, intArrayOf(off, on, on, off), floatArrayOf(0f, 0.16f, 0.86f, 1f), Shader.TileMode.CLAMP)
-                    else RadialGradient(fw / 2, fh / 2, min(fw, fh) / 2, intArrayOf(on, on, off), floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
+                    else RadialGradient(fw / 2, fh / 2, min(fw, fh) / 2, intArrayOf(on, on, off), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
             })
             return out
         }

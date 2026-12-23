@@ -17,7 +17,7 @@ import android.widget.ScrollView
 internal class TalkScreen(private val a: MainActivity, /** The round key: done talking, stop, or talk. */ private val onKey: () -> Unit, private val onWrite: () -> Unit, private val onClosed: () -> Unit) {
     private fun dp(v: Int) = a.dp(v)
     private val mind = MindView(a, full = true, day = !a.dark).apply { alone = true; contentDescription = "Atlas"; onCore = { onKey() }; onOpen = { a.clusterSheet(it) } }
-    private val say = a.text("", 24f, a.FG, a.MED, keepEmoji = true).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.1f); breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED }
+    private val say = a.text("", 24f, a.FG, a.MED, keepEmoji = true).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 0.96f); breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED }
     /** A long answer scrolls: it is never cut, because the next yes may answer something it asks. */
     private val words = object : ScrollView(a) {
         override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec((a.resources.displayMetrics.heightPixels * 0.34f).toInt(), MeasureSpec.AT_MOST))
@@ -32,7 +32,6 @@ internal class TalkScreen(private val a: MainActivity, /** The round key: done t
 
     init {
         page.isClickable = true
-        page.background = Backdrop.drawable(a.BG, a.dark, (if (a.dark) Palette.DARK else Palette.LIGHT).pool)
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(24), dp(12), dp(14), 0) }
         top.addView(a.text("Atlas", 22f, a.FG, a.HEAD), LinearLayout.LayoutParams(0, a.WRAP, 1f))
@@ -68,15 +67,12 @@ internal class TalkScreen(private val a: MainActivity, /** The round key: done t
         val root = a.confetti.parent as ViewGroup
         root.addView(page, root.indexOfChild(a.confetti), FrameLayout.LayoutParams(a.MATCH, a.MATCH))
         a.backStack.add(back)
-        page.alpha = 0f; page.animate().alpha(1f).setDuration(if (Prefs.reduceMotion(a)) 0 else 220).withEndAction { if (open) under(false) }.start()
+        page.alpha = 0f; page.animate().alpha(1f).setDuration(if (Prefs.reduceMotion(a)) 0 else 220).start(); a.pagesShown(false)
         mind.name(7000); watch(true)
     }
-    /** What is behind it isn't seen, so it isn't drawn either (Home's own Mind stops). */
-    private fun under(on: Boolean) { (a.pageHost.parent as View).visibility = if (on) View.VISIBLE else View.INVISIBLE }
-
     fun close() {
         if (!open) return
-        open = false; a.backStack.remove(back); watch(false); under(true); onClosed()
+        open = false; a.backStack.remove(back); watch(false); onClosed(); a.pagesShown(true)
         page.animate().alpha(0f).setDuration(160).withEndAction { (page.parent as? ViewGroup)?.removeView(page) }.start()
     }
 

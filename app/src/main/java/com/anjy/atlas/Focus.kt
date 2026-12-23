@@ -168,7 +168,7 @@ class FocusActivity : Activity() {
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(24), dp(28), dp(24), dp(28)) }
         col.addView(TextView(this).apply { text = "Doing it now"; setTextColor(Palette.NIGHT.muted); textSize = 15f; typeface = med; gravity = Gravity.CENTER })
-        col.addView(TextView(this).apply { text = s.title; setTextColor(Palette.NIGHT.fg); textSize = 28f; typeface = semi; gravity = Gravity.CENTER; setLineSpacing(0f, 1.05f) },
+        col.addView(TextView(this).apply { text = s.title; setTextColor(Palette.NIGHT.fg); textSize = 28f; typeface = semi; gravity = Gravity.CENTER; setLineSpacing(0f, 0.88f) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         col.addView(TextView(this).apply { text = "No distractions. Just this."; setTextColor(Palette.NIGHT.muted); textSize = Type.READ; typeface = body; gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })

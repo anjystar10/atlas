@@ -26,7 +26,7 @@ internal class MindPage(val tab: Int, private val look: String, val title: TextV
 
 /** Builds the page's frame into the empty body: the title, the Mind [height] dp tall and as wide as the screen, the list. */
 internal fun MainActivity.mindPage(tab: Int, look: String, height: Int): MindPage {
-    val title = text("", Type.DISPLAY, FG, HEAD, keepEmoji = true).apply { setLineSpacing(0f, 1.02f); letterSpacing = -0.025f; breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED }
+    val title = text("", Type.DISPLAY, FG, HEAD, keepEmoji = true).apply { setLineSpacing(0f, 0.88f); letterSpacing = -0.025f; breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED }
     val mind = MindView(this, full = true, day = !dark).apply {
         contentDescription = "Talk to Atlas"
         onCore = { talk() }
@@ -51,8 +51,8 @@ private fun MainActivity.plainRow(title: String, note: String, titleColor: Int =
         override fun setColorFilter(f: android.graphics.ColorFilter?) {}
         @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
-    addView(text(title, 16.5f, titleColor, SEMI, keepEmoji = true).apply { setLineSpacing(0f, 1.18f) })
-    if (note.isNotEmpty()) addView(text(note, 14f, noteColor, keepEmoji = true).apply { setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(1) })
+    addView(text(title, 16.5f, titleColor, SEMI, keepEmoji = true).apply { setLineSpacing(0f, 1.03f) })
+    if (note.isNotEmpty()) addView(text(note, 14f, noteColor, keepEmoji = true).apply { setLineSpacing(0f, 1.04f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(1) })
     if (onTap != null) {
         isClickable = true; isFocusable = true; pressFx()
         setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }
@@ -68,13 +68,12 @@ internal fun MainActivity.pill(label: String, gold: Boolean = false, onTap: () -
 }
 
 /** Deny and Allow for the request a row shows, and a way to read all of it. The yes is for exactly [token]. */
-internal fun MainActivity.approvalKeys(job: String, token: String?): LinearLayout = LinearLayout(this).apply {
-    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+internal fun MainActivity.approvalKeys(job: String, token: String?): ViewGroup = FlowLayout(this, dp(8), dp(8)).apply {   // (large text: onto a second line, never squashed)
     addView(OwnScreen.always(pill("Deny") { Bots.approve(job, false) }))
-    addView(pill("Allow", gold = true) { allowShown(job, token) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
+    addView(pill("Allow", gold = true) { allowShown(job, token) })
     addView(text("See it all", 15f, MUTED, MED).apply {
-        gravity = Gravity.CENTER; minHeight = dp(44); setPadding(dp(14), 0, dp(14), 0); isClickable = true; setOnClickListener { openJob(job) }
-    }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(4) })
+        gravity = Gravity.CENTER; minHeight = dp(44); setPadding(dp(10), 0, dp(10), 0); maxLines = 1; isClickable = true; setOnClickListener { openJob(job) }
+    })
 }
 
 /**
@@ -152,7 +151,7 @@ private fun MainActivity.botRow(b: BotSays): View {
     if (b.unread > 0) { val name = row.getChildAt(0); row.removeView(name); row.addView(LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL; addView(name, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(text(if (b.unread > 99) "99+ new" else "${b.unread} new", 13f, ACCENT_INK, SEMI))
     }, 0, LinearLayout.LayoutParams(MATCH, WRAP)) }
-    fun say(s: String, c: Int) = row.addView(text(s, if (c == FG) 15.5f else 14f, c, keepEmoji = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.18f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(1) })
+    fun say(s: String, c: Int) = row.addView(text(s, if (c == FG) 15.5f else 14f, c, keepEmoji = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.03f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(1) })
     say(b.line.what, if (b.job) FG else MUTED); if (b.line.note.isNotEmpty()) say(b.line.note, MUTED)
     b.line.done?.let { row.addView(bar(it, if (b.asks) Palette.NEEDS else GOLD), LinearLayout.LayoutParams(MATCH, dp(5)).apply { topMargin = dp(9) }) }
     row.contentDescription = listOf(b.name, b.line.what, b.line.note).filter { it.isNotBlank() }.joinToString(". ") + if (b.unread > 0) ". ${b.unread} unread" else ""
@@ -258,7 +257,7 @@ internal class NavBar(private val a: MainActivity) {
         if (now != look) {
             look = now; val r = a.dp(29).toFloat()
             (row.parent as View).background = android.graphics.drawable.LayerDrawable(arrayOf(
-                GradientDrawable().apply { cornerRadius = r; setColor(if (a.dark) withAlpha(blend(a.BG, a.SURFACE, 0.7f), 242) else withAlpha(Color.WHITE, 215)) }, Finish(a.SURFACE, r, a.dark, a.resources.displayMetrics.density, glass = true)))
+                GradientDrawable().apply { cornerRadius = r; setColor(if (a.dark) blend(a.BG, a.SURFACE, 0.7f) else blend(a.BG, Color.WHITE, 0.72f)) }, Finish(a.SURFACE, r, a.dark, a.resources.displayMetrics.density, glass = true)))
             pane.background = GradientDrawable().apply { cornerRadius = a.dp(23).toFloat(); setColor(withAlpha(a.FG, if (a.dark) 30 else 22)) }
             point.background = GradientDrawable().apply { cornerRadius = a.dp(4).toFloat(); setColor(Palette.NEEDS) }
         }

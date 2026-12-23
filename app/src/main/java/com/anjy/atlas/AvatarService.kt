@@ -610,7 +610,7 @@ class AvatarService : Service() {
             val w = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 12f
                 try { typeface = resources.getFont(R.font.onest_semibold) } catch (_: Throwable) {} }
             val body = TextView(this).apply { setTextColor(Color.WHITE); textSize = 15f; maxLines = 7; ellipsize = android.text.TextUtils.TruncateAt.END
-                setLineSpacing(0f, 1.15f); maxWidth = dp(250)
+                setLineSpacing(0f, 1.0f); maxWidth = dp(250)
                 try { typeface = resources.getFont(R.font.onest_regular) } catch (_: Throwable) {} }
             box.addView(w); box.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
             val p = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,

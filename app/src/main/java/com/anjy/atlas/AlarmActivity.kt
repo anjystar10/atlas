@@ -72,7 +72,7 @@ class AlarmActivity : Activity() {
         }
         whenView = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 15f; typeface = med; gravity = Gravity.CENTER }
         pane.addView(whenView, LinearLayout.LayoutParams(-1, -2))
-        titleView = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 28f; typeface = semi; gravity = Gravity.CENTER; setLineSpacing(0f, 1.04f) }
+        titleView = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 28f; typeface = semi; gravity = Gravity.CENTER; setLineSpacing(0f, 0.88f) }
         pane.addView(titleView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         pane.addView(TextView(this).apply { text = "Will you do it?"; setTextColor(Palette.NIGHT.muted); textSize = Type.READ; typeface = body; gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -128,6 +128,7 @@ class AlarmActivity : Activity() {
             titleView.text = Plain.memory(t.first)
             whenView.text = t.second?.let { "${Brain.dayLabel(it).replaceFirstChar { c -> c.uppercase() }} · ${Reminders.fmt(it)}" } ?: ""
             moreView.text = if (queue.size > 1) "${queue.size - 1} more after this" else ""
+            moreView.visibility = if (queue.size > 1) View.VISIBLE else View.GONE
             return true
         }
         return false

@@ -99,12 +99,12 @@ class AssistActivity : Activity() {
         greet = TextView(this).apply {
             text = if (name.isNotEmpty()) "Hey $name,\nWhat can I help with?" else "Hey there,\nWhat can I help with?"
             setTextColor(FG); textSize = 21f; typeface = semiFace; gravity = Gravity.CENTER; letterSpacing = -0.005f
-            setLineSpacing(0f, 1.05f)
+            setLineSpacing(0f, 0.88f)
         }
         col.addView(greet, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         said = TextView(this).apply { setTextColor(MUTED); textSize = 16f; typeface = med; gravity = Gravity.CENTER; visibility = View.GONE }
         col.addView(said, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
-        answer = TextView(this).apply { setTextColor(FG); textSize = 18f; typeface = body; gravity = Gravity.CENTER; setLineSpacing(0f, 1.25f); visibility = View.GONE; setTextIsSelectable(true) }
+        answer = TextView(this).apply { setTextColor(FG); textSize = 18f; typeface = body; gravity = Gravity.CENTER; setLineSpacing(0f, 1.09f); visibility = View.GONE; setTextIsSelectable(true) }
         col.addView(answer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         steps = TextView(this).apply { setTextColor(MUTED); textSize = 13f; typeface = body; gravity = Gravity.CENTER; visibility = View.GONE }
         col.addView(steps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })

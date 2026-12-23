@@ -73,7 +73,7 @@ class MindTest {
         for (f in listOf("onVisibilityChanged", "onWindowVisibilityChanged", "onScreenStateChanged")) assertTrue(f, Regex("override fun $f\\([^\\n]*updatePaused\\(").containsMatchIn(gl))
         assertTrue(v.contains("scrolledAway = away; gl?.updatePaused()"))
         assertTrue("software chips get the picture", v.contains("usePicture()") && gl.contains("if (!soft && MindView.isSoftware(renderer)) throw"))
-        val main = src("MainActivity.kt"); assertTrue("Home's stops under the talking screen", src("TalkUi.kt").contains("under(false)")); assertTrue(main.contains("if (keepScroll && page?.fits(tab, pageLook()) == true) { refreshPage(); return }"))
+        val main = src("MainActivity.kt"); assertTrue("Home's stops under the talking screen", src("TalkUi.kt").contains("a.pagesShown(false)")); assertTrue(main.contains("(pageHost.parent as View).visibility = if (on) View.VISIBLE else View.INVISIBLE")); assertTrue(main.contains("if (keepScroll && page?.fits(tab, pageLook()) == true) { refreshPage(); return }"))
     }
 
     @Test fun aSlowChipGetsFewerPixelsThenThePicture() {

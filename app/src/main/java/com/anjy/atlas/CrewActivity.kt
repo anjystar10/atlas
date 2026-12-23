@@ -139,7 +139,7 @@ class CrewActivity : Activity() {
     // ---------------------------------------------------------------- pieces
 
     private fun text(s: CharSequence, size: Float, color: Int = FG, face: Typeface = body) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.25f)
+        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.09f)
     }
     private fun add(v: View, top: Int = 0) = col.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
     private fun eyebrow(s: String) = text(s, 14f, MUTED, semi)
@@ -516,7 +516,7 @@ class CrewActivity : Activity() {
             add(eyebrow("Settings"), 22)
             val st = card()
             st.addView(text("Its job", 13f, MUTED, semi))
-            st.addView(text(b.optString("instructions").ifBlank { b.optString("role") }, Type.READ, FG, body).apply { setLineSpacing(0f, 1.4f) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            st.addView(text(b.optString("instructions").ifBlank { b.optString("role") }, Type.READ, FG, body).apply { setLineSpacing(0f, 1.22f) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             st.addView(text("To change its job, tell it in its conversation, or ask Atlas.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             st.addView(text("What it may do", 13f, MUTED, semi), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
             val acc = b.optJSONObject("access") ?: Crew.defaultAccess()

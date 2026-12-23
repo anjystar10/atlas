@@ -45,7 +45,7 @@ object DocPdf {
 
         // the head: a small label, the title, the date, an accent rule
         p.y = draw(p, label("Atlas Bot", semi, 9.5f, ACCENT), p.y) + 6f
-        p.y = draw(p, layout(title, paint(semi, 24f, INK), CW, 1.12f), p.y) + 4f
+        p.y = draw(p, layout(title, paint(semi, 24f, INK), CW, 0.92f), p.y) + 4f
         p.y = draw(p, label(stamp, body, 8.5f, MUTED), p.y) + 10f
         p.canvas.drawRect(M_X, p.y, M_X + CW, p.y + 1.2f, Paint().apply { color = ACCENT }); p.y += 18f
 
@@ -76,7 +76,7 @@ object DocPdf {
                 }
                 is BotFileRules.Part.Text -> for (b in Markdown.parse(part.md, st)) {
                     when (b) {
-                        is Markdown.Prose -> { val l = layout(b.text, paint(body, 11f, INK), CW, 1.42f); ensure(minOf(l.height.toFloat(), 40f)); flow(l); p.y += 8f }
+                        is Markdown.Prose -> { val l = layout(b.text, paint(body, 11f, INK), CW, 1.18f); ensure(minOf(l.height.toFloat(), 40f)); flow(l); p.y += 8f }
                         is Markdown.Code -> { val l = layout(b.text, paint(mono, 8.8f, INK), CW - 16f, 1.4f); ensure(minOf(l.height.toFloat() + 16f, 40f)); flow(l, padX = 8f, bg = CODE_BG, padY = 7f); p.y += 9f }
                     }
                 }

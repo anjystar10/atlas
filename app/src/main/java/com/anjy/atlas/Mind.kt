@@ -49,6 +49,9 @@ object Mind {
         Bots.unlisten(onChange); Sync.unlisten(onChange); Link.unlisten(onChange); Connections.offChange(onChange)
     }
 
+    /** Reduce Motion was switched: every Mind on screen follows. */
+    fun hold(on: Boolean) = views.forEach { it.still = on }
+
     private var asked = false
     /** Looks again, a moment from now: many changes at once (a sync) are one look. */
     fun soon(c: Context) {

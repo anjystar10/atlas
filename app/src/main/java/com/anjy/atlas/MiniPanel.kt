@@ -121,7 +121,7 @@ class MiniPanel(
 
         // the top: the Mind, what Atlas is doing, Open Atlas
         val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(mind, LinearLayout.LayoutParams(dp(72), dp(72)).apply { leftMargin = -dp(10); topMargin = -dp(6); bottomMargin = -dp(6) })
+        top.addView(mind, LinearLayout.LayoutParams(dp(68), dp(68)))
         top.addView(status, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(4) })
         val open = TextView(ctx).apply {
             text = "Open Atlas"; setTextColor(pal.accentInk); textSize = 13f; typeface = semi
@@ -260,7 +260,7 @@ class MiniPanel(
         try {
             Markdown.parse(md, st).take(12).forEach { b ->
                 val tv = TextView(ctx).apply {
-                    setTextColor(pal.fg); textSize = 16f; typeface = body; setLineSpacing(0f, 1.22f); setTextIsSelectable(false)
+                    setTextColor(pal.fg); textSize = 16f; typeface = body; setLineSpacing(0f, 1.06f); setTextIsSelectable(false)
                     text = when (b) { is Markdown.Prose -> b.text; is Markdown.Code -> b.text }
                     if (b is Markdown.Code) { typeface = Typeface.MONOSPACE; textSize = 13f }
                 }
