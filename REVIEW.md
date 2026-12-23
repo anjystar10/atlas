@@ -2012,3 +2012,11 @@ folders. Ordinary work still works: Desktop, hidden files, long paths, new folde
 
 REVIEWED fix-own-folder a8c832a: 4 open (R18-R1 medium; R18-R2, R3, R4 low)
 Verdict: ship after R18-R1.
+
+### R18-R1 again at `409a09d` (2026-12-23): not closed, one more way in
+
+- `ownfolder.js`, `webShortcut`: it counts the lines that start with `URL`, allowing only spaces and quotes around the word. Windows also ignores control characters there. With `\x01URL=C:\…\Uninstall Atlas.exe` on one line and
+  `URL=https://example.com/` on the next, the check sees one web address and **allows** it, and Windows reads the file as `file:///C:/…/Uninstall%20Atlas.exe`. The same with the character after `URL`.
+- Found with 107 made-up shortcuts, each compared with what Windows itself says it leads to (nothing was opened). Plain text, so `write_file` can make one.
+- Severity unchanged: medium. It still needs his yes to "Open this program?".
+- Status: open. A tested fix follows below.
