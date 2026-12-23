@@ -102,9 +102,12 @@ const readRefusal = (p) => why(() => {
 function webShortcut(f) {
   if (fs.statSync(f).size > 64 * 1024) return false;
   const text = fs.readFileSync(f, 'latin1');
-  if (/\0|^(\xff\xfe|\xfe\xff)/.test(text)) return false;
-  const urls = text.split(/[\r\n]+/).filter((l) => /^[\s"']*URL[\s"']*=/i.test(l));
-  return urls.length === 1 && /^\s*URL\s*=\s*(https?:\/\/|mailto:|steam:\/\/|com\.epicgames\.launcher:\/\/)/i.test(urls[0]);
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|^(\xff\xfe|\xfe\xff)/.test(text)) return false;
+  // Windows ignores characters that can't be seen around a key's name, so a name with anything but plain ASCII is refused
+  const keyed = text.split(/[\r\n]+/).filter((l) => l.includes('=')), key = (l) => l.slice(0, l.indexOf('='));
+  if (!keyed.every((l) => /^[\t\x20-\x7e]*$/.test(key(l)))) return false;
+  const urls = keyed.filter((l) => key(l).replace(/[^a-z]/gi, '').toLowerCase() === 'url');
+  return urls.length === 1 && /^[ \t]*URL[ \t]*=[ \t]*(https?:\/\/|mailto:|steam:\/\/|com\.epicgames\.launcher:\/\/)/i.test(urls[0]);
 }
 const ODD_SHORTCUTS = new Set(['.website', '.pif', '.scf']);   // old kinds that start things and can't be judged
 
