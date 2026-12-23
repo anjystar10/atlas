@@ -62,7 +62,7 @@ class AlarmActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(22), dp(32), dp(22), dp(26)) }
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         mind = MindView(this)
-        col.addView(mind, LinearLayout.LayoutParams(dp(230), dp(230)))
+        col.addView(mind, (resources.configuration.screenHeightDp * 0.3f).toInt().coerceIn(120, 240).let { LinearLayout.LayoutParams(dp(it), dp(it)) })
 
         // the question, on a pane of glass
         val pane = LinearLayout(this).apply {
@@ -189,5 +189,7 @@ class AlarmActivity : Activity() {
         try { vibrator?.cancel() } catch (_: Exception) {}
     }
 
+    override fun onResume() { super.onResume(); AvatarService.cover(this, true) }
+    override fun onPause() { AvatarService.cover(this, false); super.onPause() }
     override fun onDestroy() { stopRinging(); super.onDestroy() }
 }

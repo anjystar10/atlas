@@ -44,6 +44,12 @@ class LookTest {
         for (f in listOf("MainActivity.kt", "CrewActivity.kt", "HomeUi.kt")) assertFalse("$f paints a glossy ball", code.getValue(f).contains("DDE6FF"))
     }
 
+    /** An alarm and focus have a Mind of their own: the floating one beside it was a second one to look at and to pay for. */
+    @Test fun oneMindOnAScreen() {
+        for (f in listOf("AlarmActivity.kt", "Focus.kt")) { assertTrue(f, code.getValue(f).contains("AvatarService.cover(this, true)")); assertTrue(f, code.getValue(f).contains("AvatarService.cover(this, false)")) }
+        assertEquals("every place that shows the floating one asks", 3, Regex("mindFrame\\?\\.visibility = if \\(\\(?hidden\\b").findAll(code.getValue("AvatarService.kt")).count())
+    }
+
     @Test fun homeIsFirstAndChatIsAPageOfItsOwn() {
         val m = code.getValue("MainActivity.kt")
         assertTrue(m.contains("get() = listOf(HOME, 0, 3, 2)")); assertTrue(m.contains("?: HOME\n")); assertTrue("a widget or an older link still finds Chat", m.contains("\"atlas\", \"chat\" -> 0"))

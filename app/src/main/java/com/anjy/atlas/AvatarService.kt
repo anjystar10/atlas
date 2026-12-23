@@ -126,7 +126,7 @@ class AvatarService : Service() {
         }
         if (!avatarOn && !wakeOn && panel == null) { HotwordService.stop(this); stopSelf(); return }
         if (avatarOn && Settings.canDrawOverlays(this)) addMind() else if (panel == null) removeMind()
-        mindFrame?.visibility = if ((appInFront && !talking) || panel != null) View.GONE else View.VISIBLE
+        mindFrame?.visibility = if ((hidden && !talking) || panel != null) View.GONE else View.VISIBLE
         val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (wakeOn && micOk && HotwordFiles.ready(this)) {
             // talking back after "Hey Atlas" uses the microphone from here too
@@ -299,7 +299,7 @@ class AvatarService : Service() {
                         keepOnScreen(pp)
                         o.scaleX = 1f; o.scaleY = 1f
                         try { wm?.updateViewLayout(mindFrame, pp) } catch (_: Exception) {}
-                        mindFrame?.visibility = if (appInFront) View.GONE else View.VISIBLE
+                        mindFrame?.visibility = if (hidden) View.GONE else View.VISIBLE
                     }
                 })
                 start()
@@ -360,7 +360,7 @@ class AvatarService : Service() {
         p.close()
         mind = floatingMind; floatingMind = null
         endTalk()
-        mindFrame?.visibility = if (appInFront || mindParams == null) View.GONE else View.VISIBLE
+        mindFrame?.visibility = if (hidden || mindParams == null) View.GONE else View.VISIBLE
         updatePill()
     }
 
@@ -737,6 +737,10 @@ class AvatarService : Service() {
         @Volatile var running = false; private set
         @Volatile var appInFront = false; private set
         @Volatile private var instance: AvatarService? = null
+        /** A screen of Atlas's with a Mind of its own is up (an alarm, focus): the floating one isn't needed as well. */
+        @Volatile private var covered = false
+        private val hidden get() = appInFront || covered
+        fun cover(ctx: Context, on: Boolean) { covered = on; if (running) refresh(ctx) }
 
         /** What the wake word listener is doing, for the settings screen. */
         fun hotwordState(ctx: Context): String = if (HotwordService.running(ctx)) "listening" else "off"

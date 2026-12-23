@@ -174,7 +174,7 @@ class FocusActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         mind = MindView(this)
-        col.addView(mind, LinearLayout.LayoutParams(dp(210), dp(210)))
+        col.addView(mind, (resources.configuration.screenHeightDp * 0.26f).toInt().coerceIn(90, 230).let { LinearLayout.LayoutParams(dp(it), dp(it)) })
         timer = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 60f; typeface = med; includeFontPadding = false; gravity = Gravity.CENTER; letterSpacing = -0.01f; fontFeatureSettings = "tnum"  /* digits of equal width: the time doesn't jiggle as it counts */
             fontFeatureSettings = "tnum" }
         col.addView(timer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
@@ -223,8 +223,8 @@ class FocusActivity : Activity() {
     @Deprecated("Deprecated in Java") override fun onBackPressed() { hint() }
     private fun hint() { sub.text = "Press End when you're finished."; h.postDelayed({ update() }, 2500) }
 
-    override fun onResume() { super.onResume(); h.post(tick) }
-    override fun onPause() { h.removeCallbacks(tick); super.onPause() }
+    override fun onResume() { super.onResume(); h.post(tick); AvatarService.cover(this, true) }
+    override fun onPause() { h.removeCallbacks(tick); AvatarService.cover(this, false); super.onPause() }
 
     private fun fmt(ms: Long): String {
         val t = ms / 1000; val hh = t / 3600; val mm = (t % 3600) / 60; val ss = t % 60
