@@ -7,6 +7,7 @@
 const { BrowserWindow, session, app } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const own = require('./ownfolder');
 
 const PARTITION = 'persist:atlas-bot';
 const MAX_WINDOWS = 2;
@@ -245,6 +246,7 @@ function botSession() {
   ses.on('will-download', (_e, item, wc) => {
     const entry = [...jobs.values()].find((j) => j.win && !j.win.isDestroyed() && j.win.webContents === wc);
     if (!entry) { item.cancel(); return; }
+    if (own.refusal(entry.folder)) { item.cancel(); return; }   // the job folder turned into a link to Atlas's own
     fs.mkdirSync(entry.folder, { recursive: true });
     // keep the extension when a long name is shortened, so the file still opens with the right app
     const raw = String(item.getFilename() || ''), ext = path.extname(raw).replace(/[^\w.]/g, '').slice(0, 12);
@@ -252,7 +254,8 @@ function botSession() {
     let name = (base.trim() ? safeName(base) : 'download') + ext;
     let file = path.join(entry.folder, name), k = 1;
     while (fs.existsSync(file)) { const ext = path.extname(name); file = path.join(entry.folder, `${path.basename(name, ext)} (${++k})${ext}`); }
-    item.setSavePath(file);
+    if (own.refusal(file)) { item.cancel(); return; }
+    item.setSavePath(own.place(file));
     const d = { name: path.basename(file), file, state: 'downloading', bytes: 0 };
     entry.downloads.push(d);
     item.on('updated', () => { d.bytes = item.getReceivedBytes(); });
@@ -494,6 +497,7 @@ async function run(jobId, title, name, args = {}) {
       if (!d.file) return { out: `[${d.id}] isn't a file upload.` };
       const f = inFolder(e, args.file);
       if (!f) return { out: `That file isn't in the job folder (${e.folder}). Only files there can be uploaded.` };
+      const no = own.readRefusal(f); if (no) return { out: 'Error: ' + no };
       const dbg = wc.debugger;
       try {
         if (!dbg.isAttached()) dbg.attach('1.3');

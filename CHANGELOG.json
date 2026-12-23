@@ -2,6 +2,24 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+    "version": "0.12.4",
+    "versionCode": 33,
+    "date": "2026-12-23",
+    "released": true,
+    "notes": [
+      "Atlas's AI can no longer change, move, delete or open anything in Atlas's own settings, data or program folders with its file tools, even if you let it save files without asking. Before, a web page or email that tricked it could have used that to change what Atlas may do on its own.",
+      "That holds however the folder is spelled or linked to. If Atlas can't tell where something leads, it leaves it alone and says so.",
+      "On your PC, Atlas's AI can't start Atlas's own uninstaller when it opens an app, a file or a shortcut.",
+      "Atlas's AI opens a web shortcut only if it clearly leads to a web page, an email or a game. You can still open any shortcut yourself.",
+      "On your phone, Atlas's AI won't press Uninstall or Clear Data for Atlas. This knows English screens only for now.",
+      "On your phone, files that bots make, download or save from an email can only land in that job's own folder.",
+      "Commands you approve on your PC can still change any file, so read them before you say yes."
+    ],
+    "abilities": [
+      "I can save and change files for you, but never in my own settings, data or program folders: only you change those, in the app."
+    ]
+  },
+  {
    "version": "0.12.3",
    "versionCode": 32,
    "date": "2026-12-22",
