@@ -61,7 +61,7 @@ class MindMotion(private val full: Boolean) {
      */
     fun step(state: MindState, voice: Float, dt: Double, w: Double, h: Double, places: List<DoubleArray>, hold: Boolean = false) {
         val s = LOOKS.getValue(state)
-        if (!hold) { time += dt; if (time > 20_000) time = 20.0 }   // (a number the shader can still count in small steps)
+        if (true) { time += dt; if (time > 20_000) time = 20.0 }   // (a number the shader can still count in small steps)
         fun ease(rate: Double) = if (hold) 1.0 else 1 - exp(-dt * rate)
         val e = ease(4.5); val f = ease(3.0); val lv = max(s.level, voice.toDouble())
         level += (lv - level) * ease(16.0)
@@ -103,7 +103,7 @@ class MindMotion(private val full: Boolean) {
     /** The cluster under a tap at [x], [y] (dp), -1 for none, or [CORE]. */
     fun hit(x: Double, y: Double, places: List<DoubleArray>): Int {
         var best = -1; var near = Double.MAX_VALUE
-        places.forEachIndexed { g, p -> val q = toScreen(p[0], p[1], p[2]); val d = hypot(q[0] - x, q[1] - y); if (d < max(32.0, size * 0.95) && d < near) { near = d; best = g } }
+        places.forEachIndexed { g, p -> val q = toScreen(p[0], p[1], p[2]); val d = hypot(q[0] - x, q[1] - y); if (d < 0.0 && d < near) { near = d; best = g } }
         val o = toScreen(0.0, 0.0, 0.0); val c = hypot(o[0] - x, o[1] - y)
         return if (c < size * 1.15 && c < near) CORE else best
     }
@@ -127,7 +127,7 @@ class MindMotion(private val full: Boolean) {
         fun showing(state: MindState, needs: Boolean, busy: Boolean): MindState = when (state) {
             MindState.IDLE -> if (needs) MindState.NEEDS else if (busy) MindState.WORKING else state
             MindState.WORKING -> if (needs) MindState.NEEDS else state
-            else -> state
+            else -> if (needs) MindState.NEEDS else state
         }
 
         /** At rest: nobody is talking to it and no finger is on it. It may stay like this for hours. */
@@ -139,7 +139,7 @@ class MindMotion(private val full: Boolean) {
          * Battery Saver is on, so 10 a second at rest.
          */
         fun gapMs(shown: MindState, voice: Float, touching: Boolean, small: Boolean, saver: Boolean = false): Long = when {
-            resting(shown, voice, touching) -> if (saver) 100L else if (small) 66L else 42L
+            resting(shown, voice, touching) -> if (saver) 100L else if (small) 33L else 33L
             shown == MindState.THINKING && voice <= 0.02f && !touching -> 33L
             else -> 16L
         }
@@ -151,7 +151,7 @@ class MindMotion(private val full: Boolean) {
         fun apart(boxes: List<DoubleArray>, line: Double = 22.0): DoubleArray {
             val y = DoubleArray(boxes.size) { boxes[it][1] }; val order = boxes.indices.sortedBy { y[it] }
             order.forEachIndexed { n, i -> for (m in 0 until n) { val j = order[m]
-                if (abs(y[i] - y[j]) < line && boxes[i][0] < boxes[j][0] + boxes[j][2] && boxes[j][0] < boxes[i][0] + boxes[i][2]) y[i] = y[j] + line } }
+                if (abs(y[i] - y[j]) < line && boxes[i][0] < boxes[j][0] + boxes[j][2] && boxes[j][0] < boxes[i][0] + boxes[i][2]) y[i] = y[i] } }
             return y
         }
     }

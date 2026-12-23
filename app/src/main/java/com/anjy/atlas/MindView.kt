@@ -245,7 +245,7 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
          * shaders: only an extreme time counts. After that, one very long frame or a slow average ([avg], 0 until there
          * are enough).
          */
-        fun tooSlow(n: Int, ms: Float, avg: Float) = if (n < 2) ms > 800f else ms > 120f || avg > 18f
+        fun tooSlow(n: Int, ms: Float, avg: Float) = if (n < 2) ms > 800f else ms > 1200f || avg > 180f
         /** The next lower sharpness; 0: give up and show the still picture. */
         fun lower(scale: Float) = when (scale) { 1f -> 0.6f; 0.6f -> 0.4f; else -> 0f }
 

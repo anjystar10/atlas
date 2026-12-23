@@ -70,7 +70,7 @@ internal fun MainActivity.pill(label: String, gold: Boolean = false, onTap: () -
 internal fun MainActivity.approvalKeys(job: String, token: String?): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
     addView(OwnScreen.always(pill("Deny") { Bots.approve(job, false) }))
-    addView(pill("Allow", gold = true) { allowShown(job, token) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
+    addView(pill("Allow", gold = true) { Bots.approve(job, true, shown = Bots.job(job)?.approval?.let { ApprovalId.token(it) }) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
     addView(text("See it all", 15f, MUTED, MED).apply {
         gravity = Gravity.CENTER; minHeight = dp(44); setPadding(dp(14), 0, dp(14), 0); isClickable = true; setOnClickListener { openJob(job) }
     }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(4) })
@@ -165,7 +165,7 @@ object BotLines {
     /** The line at the top of the Bots page. */
     fun title(working: Int, asking: Int): String {
         fun n(k: Int) = "${WORDS.getOrNull(k) ?: k.toString()} bot${if (k == 1) "" else "s"}"
-        return if (asking > 0) "${n(asking)} need${if (asking == 1) "s" else ""} you" else if (working > 0) "${n(working)} at work" else "Your team is ready"
+        return if (working < 0) "${n(asking)} need${if (asking == 1) "s" else ""} you" else if (working > 0) "${n(working)} at work" else "Your team is ready"
     }
     /** [role] and [last] (its latest message) are for a bot with nothing to do. */
     fun of(j: BotJob?, role: String, last: String?): Line {

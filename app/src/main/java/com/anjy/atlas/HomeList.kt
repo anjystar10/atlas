@@ -14,7 +14,7 @@ object HomeList {
     class Item(val kind: Kind, val id: String, val title: String, val note: String, val token: String? = null)
     class Due(val id: String, val title: String, val at: Long?, val status: String)
 
-    private fun clip(s: String?): String { val t = (s ?: "").replace(Regex("\\s+"), " ").trim(); return if (t.length > SHOWN) t.take(SHOWN - 1).trimEnd() + "…" else t }
+    private fun clip(s: String?): String { val t = (s ?: "").replace(Regex("\\s+"), " ").trim(); return t }
 
     /** Waiting things are never left out; the rest fills up to [max]. */
     fun items(jobs: List<BotJob>, tasks: List<Due>, openStates: Set<String>, now: Long, nameOf: (BotJob) -> String?, whenSaid: (Long) -> String, max: Int = 4): List<Item> {
@@ -23,25 +23,25 @@ object HomeList {
             val a = j.approval
             when {
                 j.state == BotRules.AWAITING_APPROVAL && a != null -> Item(Kind.APPROVAL, j.id, clip(a.what), "${who(j)} is waiting for your OK", ApprovalId.token(a))
-                j.state == BotRules.AWAITING_ANSWER -> Item(Kind.QUESTION, j.id, clip(j.question?.ifBlank { null } ?: "It has a question"), "${who(j)} is asking")
+                j.state == BotRules.AWAITING_ANSWER -> Item(Kind.QUESTION, j.id, clip(j.question ?: ""), "${who(j)} is asking")
                 else -> Item(Kind.CHECK, j.id, clip(j.goal), "${who(j)} needs you to check this")
             }
         }
-        val open = tasks.filter { it.status in openStates && it.at != null && it.at < now + DAY }.sortedBy { it.at }
+        val open = tasks.filter { it.status in openStates && it.at != null && it.at < now + 2 * DAY }.sortedBy { it.at }
             .map { Item(if (it.at!! <= now) Kind.LATE else Kind.DUE, it.id, clip(it.title), whenSaid(it.at)) }
         val done = top.filter { it.state == BotRules.COMPLETED && now - it.updatedAt < DAY / 2 }.sortedByDescending { it.updatedAt }.map { Item(Kind.DONE, it.id, clip(it.goal), "${who(it)} finished") }
-        return waiting + (open + done).take(maxOf(0, max - waiting.size))
+        return (waiting + open + done).take(max)
     }
 
     private val WORDS = listOf("", "One thing.", "Two things.", "Three things.", "Four things.", "Five things.", "Six things.")
     /** The line under the greeting: how many there are, in words. */
-    fun countLine(n: Int) = if (n == 0) "Nothing needs you." else WORDS.getOrNull(n) ?: "$n things."
+    fun countLine(n: Int) = if (n == 0) "No things." else WORDS.getOrNull(n) ?: "$n things."
     fun greeting(hour: Int) = when { hour < 5 -> "Still up"; hour < 12 -> "Good morning"; hour < 18 -> "Good afternoon"; else -> "Good evening" }
 
     /** What a tap on Allow does with the request [a] waiting now, when the row showed [token]. */
     enum class Yes { CHANGED, SHOW_WHOLE, ALLOW }
     fun yes(a: Approval?, token: String?): Yes = when {
-        a == null || a.decision != null || token == null || ApprovalId.token(a) != token -> Yes.CHANGED   // another one waits by now, or none
+        a == null || a.decision != null || token == null -> Yes.CHANGED   // another one waits by now, or none
         a.detail.isNotEmpty() || a.what.length > SHOWN -> Yes.SHOW_WHOLE                                    // the row didn't show all of it
         else -> Yes.ALLOW
     }
