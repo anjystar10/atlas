@@ -30,9 +30,21 @@ class AllowTapTest {
         val b = AllowTap.Rule().apply { seen("b", 100, 500, slop, 5_100) }
         t.down(110f, 510f, 5_120, 6_200, 48f); t.of(6_210).let { (down, second) -> assertEquals(5_120L, down); assertTrue(second); assertFalse(b.counts(down, second)); assertFalse("even alone it is too early", b.counts(down, false)) }
         t.down(110f, 510f, 7_000, 7_001, 48f); t.of(7_050).let { (down, second) -> assertTrue("a tap of its own, later", b.counts(down, second)) }
-        t.down(110f, 900f, 7_200, 7_201, 48f); assertFalse("quick, but somewhere else", t.of(7_250).second)
+        t.down(110f, 900f, 7_200, 7_201, 48f); assertFalse("quick, but somewhere else", t.of(7_250).second); t.up(7_260)
         assertEquals("a screen reader's click has no touch", 60_000L to false, t.of(60_000))
     }
+
+    /** R20-R10: the floating panel's Allow stays the same button when its request changes, so a long press began on one and ended on another. */
+    @Test fun aLongPressBelongsToTheRequestItBeganOn() {
+        val t = AllowTap.Touches(); val r = AllowTap.Rule().apply { seen("a", 100, 500, slop, 1_000) }
+        t.down(110f, 510f, 5_000, 5_001, 48f); r.seen("b", 100, 500, slop, 5_300); t.up(6_200)
+        t.of(6_210).let { (down, second) -> assertEquals(5_000L, down); assertFalse("the finger went down on the first", r.counts(down, second)) }
+        val still = AllowTap.Rule().apply { seen("a", 100, 500, slop, 1_000) }; t.of(6_210).let { (down, second) -> assertTrue("held long, but the same one all along", still.counts(down, second)) }
+        t.down(110f, 510f, 20_000, 20_001, 48f); assertEquals("still held", 20_000L, t.of(29_000).first); t.up(29_001); assertEquals("a screen reader's click, long after", 40_000L, t.of(40_000).first)
+        assertTrue(src("AllowTap.kt").contains("ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) touches.up("))
+    }
+
+    @Test fun turningTradingBackOnIsAYesToo() = assertTrue(Regex("\"Turn Trading Back On\\?\"[^\\n]*asks = ").containsMatchIn(src("TradingUi.kt")))
 
     @Test fun theShadeMovesUpToo() {
         AllowTap.again(1_000_000); assertTrue(AllowTap.again(1_000_300)); assertTrue(AllowTap.again(1_000_900)); assertFalse(AllowTap.again(1_001_600))

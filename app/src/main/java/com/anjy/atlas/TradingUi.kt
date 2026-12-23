@@ -52,7 +52,7 @@ internal fun MainActivity.tradingCard(): View {
             primaryLabel = "Bybit", onPrimary = { tradeConnect(null, "bybit") }, secondaryLabel = "Prop Firm", secondaryLess = false, onSecondary = { tradeConnect(null, "projectx") })
     }, 14)
     if (killed) c.add(primary("Turn Trading Back On") {
-        sheet(null, "Turn Trading Back On?", "Atlas will be able to place orders again, inside each account's limits (LIVE orders still ask you).", primaryLabel = "Turn It On",
+        sheet(null, "Turn Trading Back On?", "Atlas will be able to place orders again, inside each account's limits (LIVE orders still ask you).", primaryLabel = "Turn It On", asks = "trading on",
             onPrimary = { Trading.resume(applicationContext); showBanner("Trading is back on", DONE); render(keepScroll = true) }, secondaryLabel = "Keep It Stopped")
     }, 8)
     else if (list.isNotEmpty()) c.add(OwnScreen.always(secondary("Stop All Trading") {

@@ -41,20 +41,23 @@ object AllowTap {
     class Touches {
         private var x = 0f; private var y = 0f
         private var down = 0L; private var heard = 0L
-        private var second = false
+        private var second = false; private var held = false
         /** A finger came down at [at]; Atlas hears of it [now]. */
         fun down(x: Float, y: Float, at: Long, now: Long, near: Float) {
             second = down != 0L && at - down < DOUBLE_MS && abs(x - this.x) <= near && abs(y - this.y) <= near
-            this.x = x; this.y = y; down = at; heard = now
+            this.x = x; this.y = y; down = at; heard = now; held = true
         }
+        /** It was lifted (or taken away): the click it makes comes right after. However long it was held, it began when it came down. */
+        fun up(now: Long) { held = false; heard = now }
         /** The touch a click [now] comes from: when it began, and whether it was the second of two. A click with no touch (a screen reader's) begins now. */
-        fun of(now: Long): Pair<Long, Boolean> = if (down != 0L && now - heard < 1_000) down to second else now to false
+        fun of(now: Long): Pair<Long, Boolean> = if (down != 0L && now - heard < (if (held) 60_000 else 1_000)) down to second else now to false
     }
 
     private val touches = Touches()
     /** Every touch in Atlas's windows, before any button gets it (OwnScreen's windows, and the floating panel). */
     fun heard(e: MotionEvent) {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) touches.down(e.rawX, e.rawY, e.downTime, SystemClock.uptimeMillis(), 48 * android.content.res.Resources.getSystem().displayMetrics.density)
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) touches.up(SystemClock.uptimeMillis())
+        else if (e.actionMasked == MotionEvent.ACTION_DOWN) touches.down(e.rawX, e.rawY, e.downTime, SystemClock.uptimeMillis(), 48 * android.content.res.Resources.getSystem().displayMetrics.density)
     }
 
     private class Left(val x: Int, val y: Int, val since: Long, val at: Long)
