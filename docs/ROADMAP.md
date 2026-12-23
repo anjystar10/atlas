@@ -505,6 +505,9 @@ built.
   cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map was not chosen
   (`docs/design/living-map.html`). Atlas's own cursor is part of the design and follows in the release after, because it touches
   the 0.12.3 protections.
+- [ ] **Atlas finds local models by itself** (your idea, 2026-12-23) and asks before using one, when no AI is connected. PC: built on
+  `ui-mind` for 0.12.5 (Ollama and LM Studio). Phone: Android doesn't let an app search the whole phone for model files, so there it
+  should offer the models on your linked PC through Device Link, or ask you to pick the file.
 - [ ] **A HUD button** instead of a setting. On `ui-mind`.
 - [ ] **New font: Onest** (approved 2026-12-23), instead of Newsreader and Geist.
 - [ ] **A video** of the HUD being used, sent to you once the Mind is right.
