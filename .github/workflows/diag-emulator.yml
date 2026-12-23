@@ -4,7 +4,7 @@ on: { push: { branches: ['diag-emulator'] } }
 permissions: { contents: read }
 jobs:
   life:
-    strategy: { fail-fast: false, matrix: { include: [ { apk: new, n: 1 }, { apk: new, n: 2 }, { apk: new, n: 3 }, { apk: old, n: 1 } ] } }
+    strategy: { fail-fast: false, matrix: { include: [ { apk: new, n: 1 }, { apk: new, n: 2 }, { apk: new, n: 3 }, { apk: new, n: 4 }, { apk: new, n: 5 }, { apk: old, n: 1 }, { apk: old, n: 2 }, { apk: old, n: 3 }, { apk: old, n: 4 }, { apk: old, n: 5 } ] } }
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:

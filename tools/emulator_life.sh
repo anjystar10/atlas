@@ -12,7 +12,7 @@ sed '/CRASH in offline chat/q' tools/smoke.sh > /tmp/part.sh; timeout 420 bash /
 sleep 3; kill $LC $WA 2>/dev/null; echo "== WATCH"; cat diag/watch.txt
 kill -0 $Q 2>/dev/null && echo "RESULT: ALIVE" || echo "RESULT: EMULATOR DIED"
 echo "== KERNEL"; sudo dmesg | grep -iE "out of memory|killed process|segfault|traps:|general protection" | tail -5
-C=$(ls /tmp/core.* 2>/dev/null | head -1); [ -n "$C" ] && { ls -l $C; sudo timeout 120 gdb -batch -ex "bt 30" "$(readlink -f $ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless)" $C 2>/dev/null | grep -E "^#|signal" | head -34; }
+C=$(ls /tmp/core.* 2>/dev/null | head -1); [ -n "$C" ] && { echo "== CORE"; sudo timeout 200 gdb -batch -ex "x/6i \$pc" -ex "x/12fw \$rsp" -x tools/core.py "$(ls $ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless)" $C 2>&1 | grep -vE "^.New|^warning|^$" | tail -30; }
 for t in diag/threads-*.txt; do echo "== $t"; grep -E "^#" $t 2>/dev/null | grep -vE "poll|futex|cond_wait|epoll|nanosleep|clone|start_thread|\?\? \(\)|ioctl|select" | sed -E 's/0x[0-9a-f]+//g; s/^#[0-9]+ +//' | sort | uniq -c | sort -rn | head -25; done
-echo "== LOG"; tail -60 diag/logcat.txt | cut -c1-190
+echo "== LOG"; grep -E "com.anjy.atlas|AtlasMind|FATAL EXCEPTION" diag/logcat.txt | tail -25 | cut -c1-170
 exit 0
