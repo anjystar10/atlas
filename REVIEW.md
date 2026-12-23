@@ -2185,13 +2185,13 @@ Pass at `507e0956`, 2026-12-23, against `origin/main` (0.12.4). Not a `DONE` com
 - Each opening leaves a page of views, its `MindView` and the activity behind until the process ends, and the floating service keeps that alive for days. By reading; not measured.
 - `MainActivity.kt:1911` has the same pattern, once per activity, older than this branch.
 - Fix: keep the rule on the view (`setTag`) instead of in a static map.
-- Status: open at `507e0956`.
+- Status: fixed in `f375d7e8`.
 
 ### R20-R9 (medium): Home can say "Nothing needs you." while the PC waits for his OK
 
 - `HomeUi.kt`, `fillHome`: the line counts only this phone's jobs and reminders. A PC job in `awaiting_approval` is a row below what is due and done. The bar's gold point and the Mind's gold also look only at `Bots.jobs`.
 - Fix: count it, list it with what waits, and include it in the point and in `Mind.needs`.
-- Status: open at `507e0956`.
+- Status: fixed in `f375d7e8`.
 
 ### R20-R10 (low): smaller things
 
@@ -2199,7 +2199,7 @@ Pass at `507e0956`, 2026-12-23, against `origin/main` (0.12.4). Not a `DONE` com
 - **"Turn Trading Back On?"** (`TradingUi.kt:55`) isn't under the 700 ms rule, though deletions are.
 - **The Mind's names start in a pile at the top left** of the talking screen until its first frames are drawn (seen in two pictures). `show()` places them before the page has a size.
 - **After the graphics context is lost a fourth time** (`MindGl.kt`, `rebuilds`), the drawing thread ends and the last picture stays; there is no fall-back to the still one. The old orb did the same.
-- Status: open at `507e0956`.
+- Status: the names are fixed in `eb76f254`; the long press and turning trading back on are in `78c21c25`, not reviewed yet; the lost graphics context is open.
 
 ### What holds, and how it was checked
 
@@ -2220,3 +2220,19 @@ Pass at `507e0956`, 2026-12-23, against `origin/main` (0.12.4). Not a `DONE` com
 
 REVIEWED ui-mind-phone 507e0956: 3 open (R20-R8, R20-R9 medium; R20-R10 low)
 Verdict: ship after R20-R8 and R20-R9, and after a pass over the `DONE` commit.
+
+### `507e0956..f375d7e8` (2026-12-23): the fixes hold, one new low; not the final pass
+
+Read in full. The REVIEWED line waits for the `DONE` commit.
+
+- **R20-R8, the touch filter isn't weaker.** The rule is now a tag on the view, under an id only Atlas uses, and is asked for that exact view as before. No tag means "not a Stop". The callers are the same. A device test counts what stays in memory; its run (51440447179) wasn't finished.
+- **R20-R9, a PC request can't stay gold for ever.** It counts only in `awaiting_approval`, while that PC is online by the clock now (75 s), and for 12 hours. Answered on the phone, the state changes at once; answered on the PC, its next message changes it. While it counts and a Mind is on screen, it is looked at again every minute.
+  An offline PC's request stays on Home as a quiet row that says so, and isn't counted.
+- The names wait for the first frame, also for the still picture. The main button is the theme's own colour, or ink where that would be gold; Allow stays gold.
+- **CI is red** on [51440446236](https://github.com/anjystar10/atlas/actions/runs/51440446236): `LookTest.theMainButtonIsTheSameEverywhere` calls Android's `Color.parseColor`, which plain unit tests don't have. The test is at fault, not the app, but the button colours have no working test until it is fixed.
+
+### R20-R11 (low): two gaps around the PC's requests
+
+- **The PC's question isn't on Home.** A PC job in `awaiting_answer` is neither counted nor listed (`HomeUi.kt`, `fillHome`), so Home can still say "Nothing needs you." It can only be answered on the PC, so a row saying so is enough.
+- **The gold point by Home can stay a while** on another page if this phone itself loses its connection: only Home is redrawn every 30 s. Fix: call `renderNav()` there on every page.
+- Status: open.
