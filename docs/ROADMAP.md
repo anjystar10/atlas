@@ -378,7 +378,8 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - [ ] **On the phone, the new wake word replaces Vosk only if it wins** on your own recordings.
 - [ ] **Atlas Voice on the laptop without the Python server**: Qwen3-TTS through ONNX Runtime in Rust, if the quality
   holds up in a blind listening test.
-- [ ] **Your final voice pick**: A, B, C or A-Chatterbox.
+- [ ] **The default voice is George** (King Anjy, 2026-12-23: "it could still be improved but for now just use George"): Kokoro's
+  `bm_george`, chosen from samples of its four British men. It replaces the choice between A, B, C and A-Chatterbox for now.
 - [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices:** a list of free voices to hear, download, choose and
   delete, with one good calm voice as the default. They run on the device, with no key and no internet once downloaded.
   - **Engine:** sherpa-onnx, already coming for the wake word. First choice Kokoro (Apache-2.0; about 90 MB in its small form,
@@ -387,7 +388,10 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
     (Piper's "alan" isn't licensed for commercial use). Downloads have a fixed address and checksum, and he presses Download.
   - **No voice made to sound like a real person** (§2), which rules out the "movie-accurate" Jarvis ones: they imitate the film's actor.
     The Jarvis feel comes from a calm British voice, the pace, the wording and the sound treatment.
-  - **Before building:** measure speed, memory and battery on his phone and laptop, and let him hear samples and pick the default.
+  - **Measured on his laptop (2026-12-23, processor only, the 92 MB version):** 21 s of George in 4.4 s, the first sentence after 1.5 s.
+    Shorten that wait by speaking in smaller pieces. The phone's speed, memory and battery are still to be measured, before building.
+  - **Improving George:** teach it his name and other names, tune the pace, try the larger versions of the model, and offer the
+    light "AI system" sound. He compares before and after by ear.
 - [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
   recognition takes over when there's no network.
 - [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
@@ -411,7 +415,7 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 **Needs you:** about 10 minutes of recordings ("Hey Atlas" plus ordinary talk and background noise), and one blind
 listening test.
 
-**Decision:** the voice pick. The default is today's voice until you choose.
+**Decision:** made on 2026-12-23: George, for now. Today's voice stays until the Voices section ships.
 
 ### M5: Shared space and device security (M)
 
@@ -562,7 +566,6 @@ Each decision has a default, so the work never waits on one.
 | Run the live eval on your keys | M2 | Off (recorded answers only) |
 | Default model for each kind of request (openness) | M2 | As today |
 | A GitHub token so Atlas can open pull requests | M3 | Read-only (no token) |
-| Voice A, B, C or A-Chatterbox | M4 | Today's voice |
 | Live conversation: Gemini free tier (Google may use it) or paid | M4 | Off |
 | Which folders to share | M5 | None until you pick |
 | How long shadow trading runs | M6 | Two weeks of demo |
