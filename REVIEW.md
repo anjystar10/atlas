@@ -2126,7 +2126,7 @@ The difference from `f053dc2`, read in full. `renderer/steady.js` does what it s
 - **"Let your phone control this PC?"** (`linkwire.js:273`): opens by itself without `safe: true`, so the focus starts on Allow. By reading: an Enter he was typing lets that phone see and control the PC, and it is remembered. Only a device with his link code can ask.
 - Smaller: "Use It" and "Open Ollama" on Home (`app.js`, `localRow`) slide in above the requests, so a press meant for Allow can land on them.
 - Fix: `data-yes="all:<the tokens>"`, `data-yes="always:<kind>:<n>"`, `safe: true`, and `data-yes` on the two Home buttons. The test should list every such button, not only the ones already done.
-- Status: open.
+- Status: fixed in `6a0d4ae`.
 
 ### R20-R6 (medium): in full screen, the Mind freezes after Atlas is minimised and brought back
 
@@ -2134,14 +2134,14 @@ The difference from `f053dc2`, read in full. `renderer/steady.js` does what it s
 - So after F11 in the HUD and then Win+D, the page is still told "put away": the Mind stands still, and the minute check for local models stops, until the window is hidden and shown or minimised again out of full screen. A maximised window does send `restore`.
 - From Electron's source, not run: bringing a window back takes the focus, which I may not do here.
 - Fix: add `enter-full-screen`, `leave-full-screen`, `maximize`, `unmaximize` and `focus` to the list. `shown()` works out the real state each time, so extra events do no harm.
-- Status: open.
+- Status: fixed in `6a0d4ae`.
 
 ### R20-R7 (low): "seen for 700 ms" also counts time when nobody could see it
 
 - `steady.js`, `look`: a button counts as seen while the window is in the tray or minimised, and while the HUD or a box covers it. Run here: a request arrived with the window hidden, and one while the HUD covered Home; in both, the first press right after it came into view was allowed.
 - It needs a press at that very spot, on the right request, so it is small. Fix: call `t.look([], now)` when the window is shown or gets the focus, and skip buttons that fail `checkVisibility({ visibilityProperty: true })` or sit under an `.overlay`.
 - Also: with `--hidden`, the first `window-shown` can arrive before the page listens. Run here: a never-shown window still drew 2 times in 2 s. Let the page ask once when it starts.
-- Status: open.
+- Status: fixed in `6a0d4ae`.
 
 ### What I tried against `steady.js`
 
@@ -2155,3 +2155,22 @@ The difference from `f053dc2`, read in full. `renderer/steady.js` does what it s
 
 REVIEWED ui-mind 2f37521: 3 open (R20-R5, R20-R6 medium; R20-R7 low)
 Verdict: ship after R20-R5 and R20-R6.
+
+### R20 at `6a0d4ae` (2026-12-23): all fixed, nothing open
+
+The difference from `2f37521`, read in full. Every result below is from the real app with temporary data and made-up requests; presses were made by script inside the page.
+
+- **R20-R5:** "Approve All" and "Always Allow" ignored a press the moment they appeared and took a calm one 900 ms later. A bar redrawn every 200 ms still took its press, so it can't lock him out.
+  By reading: the phone-control box is `safe: true`, Home's "Use It" and "Open Ollama" carry `data-yes`, and boxes opened with `danger: true` are under the rule too.
+- **R20-R6:** with the minimised state and Electron's events played by hand, the Mind drew 0 times in 2 s when minimised and 24 after `enter-full-screen` alone, the same as before. **A real full-screen window was not minimised and brought back**: that takes the focus. Worth one try by hand.
+- **R20-R7:** a request that arrived under the HUD, and one that arrived in the tray, both refused the first press on coming into view and took a calm one. A window started hidden drew 0 times in 2 s.
+  Not restarting the wait on focus is a fair choice: he can already see that window.
+- **R20-R1 again:** two presses at one spot still allow only the first, on Home and in the HUD.
+- **New risk looked at:** if the page wrongly believed its window was put away, no Allow would work. Main works out the real state on nine events, `focus` among them, and the page asks once at start, so I found no way to get stuck.
+  The "nothing was allowed" note lies near the bottom for 5 s and can cover a button there; that only delays the press.
+- `npm test` without `selfapprove.win.test.mjs`: 352 of 352. [Compile check 51431482488](https://github.com/anjystar10/atlas/actions/runs/51431482488) on this commit is green, both jobs.
+
+**Still not tested by anyone, as far as I know:** the full-screen return above with a real window, a window covered by another, an answer from a local model chosen this way, the Open Ollama button, a PC without a graphics chip, a screen reader, and the installed app.
+
+REVIEWED ui-mind 6a0d4ae: 0 open
+Verdict: ship (the PC half; the phone half is not reviewed).
