@@ -112,6 +112,13 @@ These are not up for trade-offs. A milestone that breaks one of them isn't done.
 7. **Tell you.** Say what shipped and what changed for you. If something needs checking on your device, include a
    short checklist. Then go straight on to the next item.
 
+### Ship as we go (your decision, 2026-12-23)
+
+You don't want all the rewrites and fixes finished before anything new arrives. So each release carries a mix: one thing you can see
+or use, one safety fix or finished piece, and the next step of the rewrite that thing needs. A part moves to Rust when we are
+working on it anyway, not ahead of time. One builder and one reviewer by default, to save compute. Nothing skips its review, and
+you still say yes to each release.
+
 ### When things compete
 
 1. **Something broken or unsafe, or anything touching money**, whether you report it or I find it, is fixed first and
@@ -488,8 +495,33 @@ You parked this until the optimization work is done. Its contents are listed her
   - a designed look for each bot.
 - [ ] **The styling of the "Latest" chip.**
 
-It's planned after M7, so the PC is polished once, in its final toolkit. The phone's part doesn't depend on M4–M7 and
-can come sooner if you ask.
+It was planned after M7. **You brought it forward on 2026-12-23:** it now ships gradually, and you see and choose a look before it is
+built.
+
+**Ideas from 2026-12-23, so none is forgotten:**
+
+- [ ] **The new look (approved by you on 2026-12-23, for 0.12.5 on both devices).** The design is `docs/design/ui-pitch/` on branch
+  `ui-mind`: the Atlas Mind is Atlas's face everywhere and the old blob goes; Home shows what needs you first; Chat answers with
+  cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map was not chosen
+  (`docs/design/living-map.html`). Atlas's own cursor is part of the design and follows in the release after, because it touches
+  the 0.12.3 protections.
+- [ ] **A HUD button** instead of a setting. On `ui-mind`.
+- [ ] **New font: Onest** (approved 2026-12-23), instead of Newsreader and Geist.
+- [ ] **A video** of the HUD being used, sent to you once the Mind is right.
+- [ ] **Watch me once:** you do a task on screen, Atlas lists the steps, then does the next one and leaves the final click to you.
+- [ ] **Reaches you, and is reachable, anywhere:** it calls or messages you when something can't wait, on whichever channel you use.
+- [ ] **Makes calls for you**, and comes back to you before agreeing to anything new. Costs money per minute; always asks.
+- [ ] **Interrupt it mid-sentence** (already in M4).
+- [ ] **Watches long videos and calls** and answers with the time it was said.
+- [ ] **Skydive-level PC control.** OpenAI's Skydive (Mac Dec 14, Windows Dec 18) watches the screen as live video instead of single
+  pictures; OpenAI's own tests say about 2 minutes a task against 11. Atlas takes pictures and types through PowerShell: 449
+  characters took 16 to 18 seconds on your laptop. First step: a fast native helper for the mouse and keyboard, keeping every
+  0.12.3 protection. Then test which services accept live video. Measure before claiming anything.
+- [ ] **Atlas's own cursor**, a second pointer in Atlas's colour that can point at, circle and label things on your screen.
+- [ ] **Answers as cards** that open beside the Mind (pictures, facts, sources), not only text.
+- [ ] **Show it heard you:** the picture reacts the moment you speak, and reply times are measured.
+- [ ] **Modes you can call by voice** that change the whole look for a while.
+- [ ] **Later:** news and live world map, 3D building by voice, hand gestures.
 
 ## 6. The finish line for 1.0: the best on your devices
 
@@ -704,6 +736,8 @@ release's message.
 ## 11. Changes to this roadmap
 
 - 2026-12-08: first version, written after 0.12.0 shipped.
+- 2026-12-23: ship as we go (§3): rewrite steps, fixes and new ideas travel together in small releases. The UI work was brought
+  forward, and the ideas from your Jarvis research were added to P.
 - 2026-12-13:
   - §8 rewritten from a wish list into a real path (U1–U6), with what each step needs and when it's done.
   - Awareness and model openness were added to M2, live conversation to M4, and the direct link to M5, because
