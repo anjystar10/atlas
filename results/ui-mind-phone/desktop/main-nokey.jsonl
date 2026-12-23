@@ -1,0 +1,5 @@
+{"t":1798060764218,"kind":"net","detail":"GET github.com/anjystar10/atlas/releases/download/desktop/latest.json"}
+{"t":1798060810479,"kind":"open-dialog","detail":"{\"properties\":[\"openFile\",\"multiSelections\"],\"filters\":[{\"name\":\"All files\",\"extensions\":[\"*\"]}]}"}
+{"t":1798060869798,"kind":"net","detail":"POST generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"}
+{"t":1798060870455,"kind":"open-external","detail":"https://aistudio.google.com/apikey"}
+{"t":1798060871117,"kind":"net","detail":"POST generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"}

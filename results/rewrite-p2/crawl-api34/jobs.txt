@@ -1,0 +1,24 @@
+  TopAppTimer{<0>com.anjy.atlas} started at 2148956 (22124ms ago)
+    com.anjy.atlas.MainActivity
+  TopAppTimer{<0>com.android.settings} NOT active
+  TopAppTimer{<0>com.google.android.apps.nexuslauncher} NOT active
+  TopAppTimer{<0>com.google.android.googlesdksetup} NOT active
+  TopAppTimer{<0>com.google.android.permissioncontroller} NOT active
+  
+  Cached execution stats:
+--
+    <0>com.anjy.atlas: ShrinkableDebits { debit tally: 0, bucket: 0 }
+    <0>com.google.android.inputmethod.latin: ShrinkableDebits { debit tally: 0, bucket: 0 }
+  
+  In quota alarms:
+    NOT WAITING
+
+ComponentController:
+--
+  10192: {com.anjy.atlas}
+
+Current stats at 2026-12-22-00-44-27 (-35m45s147ms) over +35m45s147ms:
+  Max concurrency: 12 total, 0 foreground
+  
+  1000 / android:
+    2x pending 2x active 

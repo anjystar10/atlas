@@ -1,0 +1,141 @@
+{
+ "part": "monkey",
+ "pids": {
+  "2893": "com.anjy.atlas",
+  "3520": "com.anjy.atlas",
+  "5402": "com.anjy.atlas",
+  "6007": "com.anjy.atlas"
+ },
+ "crashes": [
+  {
+   "at": "12-22 09:56:38.547",
+   "stack": [
+    "FATAL EXCEPTION: main",
+    "Process: com.anjy.atlas, PID: 5402",
+    "java.lang.NullPointerException: Attempt to invoke interface method 'void android.view.ScrollCaptureCallback.onScrollCaptureStart(android.view.ScrollCaptureSession, android.os.CancellationSignal, java.lang.Runnable)' on a null object reference",
+    "\tat android.view.ScrollCaptureConnection.lambda$startCapture$0(ScrollCaptureConnection.java:118)",
+    "\tat android.view.ScrollCaptureConnection.$r8$lambda$kfVYrIYw_PJpJs1N9YAU-hCOJTw(Unknown Source:0)",
+    "\tat android.view.ScrollCaptureConnection$$ExternalSyntheticLambda6.run(D8$$SyntheticClass:0)",
+    "\tat android.os.Handler.handleCallback(Handler.java:959)",
+    "\tat android.os.Handler.dispatchMessage(Handler.java:100)",
+    "\tat android.os.Looper.loopOnce(Looper.java:232)",
+    "\tat android.os.Looper.loop(Looper.java:317)",
+    "\tat android.app.ActivityThread.main(ActivityThread.java:8705)",
+    "\tat java.lang.reflect.Method.invoke(Native Method)",
+    "\tat com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)",
+    "\tat com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)"
+   ]
+  }
+ ],
+ "anrs": [],
+ "anr_traces": [],
+ "native": [],
+ "known_emulator": 0,
+ "errors": [
+  [
+   "ImeBackDispatcher: Ime callback not found. Ignoring unregisterReceivedCallback. callbackId: #",
+   12
+  ],
+  [
+   "FrameTracker: force finish cuj, time out: J<IME_INSETS_SHOW_ANIMATION::#@#@com.anjy.atlas>",
+   10
+  ],
+  [
+   "FrameTracker: force finish cuj, time out: J<IME_INSETS_HIDE_ANIMATION::#@#@com.anjy.atlas>",
+   10
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(wmsSync-VRI[MainActivity]##) as ready",
+   4
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(VRI[MainActivity]##) as ready",
+   4
+  ],
+  [
+   "AtlasOrb: orb renderer",
+   3
+  ],
+  [
+   "AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))",
+   3
+  ],
+  [
+   "AtlasOrb: \tat com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:#)",
+   3
+  ],
+  [
+   "AtlasOrb: \tat com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:#)",
+   3
+  ]
+ ],
+ "caught": [],
+ "strictmode": [],
+ "leaks": [],
+ "skipped_frames": {
+  "count": 4,
+  "max": 153,
+  "over_30": 4
+ },
+ "monkey": [
+  {
+   "file": "monkey-101.txt",
+   "kind": "summary",
+   "events": "8000",
+   "aborted": false,
+   "tail": [
+    "## Network stats: elapsed time=131160ms (0ms mobile, 0ms wifi, 131160ms not connected)",
+    "// Monkey finished",
+    "exit 0"
+   ]
+  },
+  {
+   "file": "monkey-202.txt",
+   "kind": "CRASH",
+   "proc": "com.anjy.atlas",
+   "head": [
+    "// Short Msg: java.lang.NullPointerException",
+    "// Long Msg: java.lang.NullPointerException: Attempt to invoke interface method 'void android.view.ScrollCaptureCallback.onScrollCaptureStart(android.view.ScrollCaptureSession, android.os.CancellationSignal, java.lang.Runnable)' on a null object reference",
+    "// Build Label: google/sdk_gphone64_x86_64/emu64xa:15/AE3A.240806.043/12960925:userdebug/dev-keys",
+    "// Build Changelist: 12960925",
+    "// Build Time: 1737651906000",
+    "// java.lang.NullPointerException: Attempt to invoke interface method 'void android.view.ScrollCaptureCallback.onScrollCaptureStart(android.view.ScrollCaptureSession, android.os.CancellationSignal, java.lang.Runnable)' on a null object reference",
+    "// \tat android.view.ScrollCaptureConnection.lambda$startCapture$0(ScrollCaptureConnection.java:118)",
+    "// \tat android.view.ScrollCaptureConnection.$r8$lambda$kfVYrIYw_PJpJs1N9YAU-hCOJTw(Unknown Source:0)",
+    "// \tat android.view.ScrollCaptureConnection$$ExternalSyntheticLambda6.run(D8$$SyntheticClass:0)",
+    "// \tat android.os.Handler.handleCallback(Handler.java:959)",
+    "// \tat android.os.Handler.dispatchMessage(Handler.java:100)",
+    "// \tat android.os.Looper.loopOnce(Looper.java:232)",
+    "// \tat android.os.Looper.loop(Looper.java:317)",
+    "// \tat android.app.ActivityThread.main(ActivityThread.java:8705)",
+    "// \tat java.lang.reflect.Method.invoke(Native Method)",
+    "// \tat com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)",
+    "// \tat com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)",
+    "// "
+   ]
+  },
+  {
+   "file": "monkey-202.txt",
+   "kind": "summary",
+   "events": "8000",
+   "aborted": false,
+   "tail": [
+    "## Network stats: elapsed time=118190ms (0ms mobile, 0ms wifi, 118190ms not connected)",
+    "// Monkey finished",
+    "exit 0"
+   ]
+  }
+ ],
+ "crawler_events": [],
+ "dropbox": {
+  "data_app_crash": 1
+ },
+ "coverage": {
+  "tapped": null,
+  "inputs": null,
+  "replay_failed": null,
+  "must_reach": null,
+  "memory_pss_kb": null,
+  "minutes": null
+ }
+}

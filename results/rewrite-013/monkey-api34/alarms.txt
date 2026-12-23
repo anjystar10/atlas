@@ -1,0 +1,29 @@
+      operation=PendingIntent{2e6d2c: PendingIntentRecord{51013f5 com.google.android.gms/com.google.android.gms.stats startService}}
+    RTC_WAKEUP #49: Alarm{26b558a type 0 origWhen 1798026744000 whenElapsed 93645213 com.anjy.atlas}
+      tag=*walarm*:com.anjy.atlas.TICK
+      type=RTC_WAKEUP origWhen=2026-12-23 12:52:24.000 window=0 exactAllowReason=policy_permission repeatInterval=0 count=0 flags=0x3
+      policyWhenElapsed: requester=+1d1h56m8s993ms app_standby=-1s518ms device_idle=-- battery_saver=-- tare=-1s518ms
+      whenElapsed=+1d1h56m8s993ms maxWhenElapsed=+1d1h56m8s993ms
+      Alarm clock:
+        triggerTime=2026-12-23 12:52:24.000
+        showIntent=PendingIntent{e7fa7fb: PendingIntentRecord{8ab3018 com.anjy.atlas startActivity}}
+      operation=PendingIntent{41afa71: PendingIntentRecord{c314056 com.anjy.atlas broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=false, android:broadcast.temporaryAppAllowlistReasonCode=301, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=0, android:broadcast.flags=8}]
+    ELAPSED #50: Alarm{b16c8d7 type 3 origWhen 103848814 whenElapsed 103848814 com.google.android.gms}
+      tag=*alarm*:com.google.android.gms.auth.authzen.CHECK_REGISTRATION
+      type=ELAPSED origWhen=+1d4h46m12s594ms window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x0
+--
+  
+  Next wake from idle: Alarm{26b558a type 0 origWhen 1798026744000 whenElapsed 93645213 com.anjy.atlas}
+    tag=*walarm*:com.anjy.atlas.TICK
+    type=RTC_WAKEUP origWhen=2026-12-23 12:52:24.000 window=0 exactAllowReason=policy_permission repeatInterval=0 count=0 flags=0x3
+    policyWhenElapsed: requester=+1d1h56m8s993ms app_standby=-1s518ms device_idle=-- battery_saver=-- tare=-1s518ms
+    whenElapsed=+1d1h56m8s993ms maxWhenElapsed=+1d1h56m8s993ms
+    Alarm clock:
+      triggerTime=2026-12-23 12:52:24.000
+      showIntent=PendingIntent{e7fa7fb: PendingIntentRecord{8ab3018 com.anjy.atlas startActivity}}
+    operation=PendingIntent{41afa71: PendingIntentRecord{c314056 com.anjy.atlas broadcastIntent}}
+    idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=false, android:broadcast.temporaryAppAllowlistReasonCode=301, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=0, android:broadcast.flags=8}]
+  
+  Past-due non-wakeup alarms: (none)
+    Number of delayed alarms: 0, total delay time: 0

@@ -1,0 +1,28 @@
+[  28.7s] picture cost-drawn-home
+[  69.4s] drawn: Home at rest {'cpu_percent_of_one_core': 34.18, 'frames_per_second': 6.3, 'seconds': 40, 'threads': {'atlas-mind-gl': 30.1, 'RenderThread': 3.1, 'com.anjy.atlas': 1.0}}
+[ 119.9s] drawn: Chat at rest {'cpu_percent_of_one_core': 14.35, 'frames_per_second': 6.3, 'seconds': 40, 'threads': {'atlas-mind-gl': 11.9, 'com.anjy.atlas': 1.2, 'RenderThread': 1.1, 'binder:4740': 0.2}}
+[ 132.1s] picture cost-drawn-floating
+[ 172.4s] drawn: floating over the launcher {'cpu_percent_of_one_core': 13.95, 'frames_per_second': 6.3, 'seconds': 40, 'threads': {'atlas-mind-gl': 12.2, 'RenderThread': 1.0, 'com.anjy.atlas': 0.6, 'binder:4740': 0.2}}
+[ 210.6s] drawn: screen off {'cpu_percent_of_one_core': 0.0, 'frames_per_second': 0.0, 'seconds': 30, 'threads': {}}
+[ 245.6s] picture cost-still-home
+[ 285.8s] still: Home at rest {'cpu_percent_of_one_core': 0.57, 'frames_per_second': 0.0, 'seconds': 40, 'threads': {'com.anjy.atlas': 0.5}}
+[ 336.1s] still: Chat at rest {'cpu_percent_of_one_core': 0.45, 'frames_per_second': 0.0, 'seconds': 40, 'threads': {'com.anjy.atlas': 0.4}}
+[ 348.3s] picture cost-still-floating
+[ 388.5s] still: floating over the launcher {'cpu_percent_of_one_core': 0.0, 'frames_per_second': 0.0, 'seconds': 40, 'threads': {}}
+[ 426.7s] still: screen off {'cpu_percent_of_one_core': 0.03, 'frames_per_second': 0.0, 'seconds': 30, 'threads': {}}
+12-23 22:38:33.682  4740  4783 I AtlasMind: cost of a frame, ms of processor: moving 1.08, drawing 1.50, waiting 32.32
+12-23 22:39:05.630  4740  4783 I AtlasMind: cost of a frame, ms of processor: moving 0.17, drawing 0.31, waiting 45.79
+12-23 22:39:36.639  4740  5955 I AtlasMind: cost of a frame, ms of processor: moving 0.24, drawing 2.05, waiting 15.31
+12-23 22:40:26.978  4740  6311 I AtlasMind: cost of a frame, ms of processor: moving 0.22, drawing 1.36, waiting 18.46
+12-23 22:41:36.490  4740  6311 I AtlasMind: cost of a frame, ms of processor: moving 0.23, drawing 0.37, waiting 18.38
+
+| what | processor, % of one core | frames a second | by thread |
+|---|---|---|---|
+| drawn: Home at rest | 34.18 | 6.3 | atlas-mind-gl 30.1, RenderThread 3.1, com.anjy.atlas 1.0 |
+| drawn: Chat at rest | 14.35 | 6.3 | atlas-mind-gl 11.9, com.anjy.atlas 1.2, RenderThread 1.1, binder:4740 0.2 |
+| drawn: floating over the launcher | 13.95 | 6.3 | atlas-mind-gl 12.2, RenderThread 1.0, com.anjy.atlas 0.6, binder:4740 0.2 |
+| drawn: screen off | 0.0 | 0.0 |  |
+| still: Home at rest | 0.57 | 0.0 | com.anjy.atlas 0.5 |
+| still: Chat at rest | 0.45 | 0.0 | com.anjy.atlas 0.4 |
+| still: floating over the launcher | 0.0 | 0.0 |  |
+| still: screen off | 0.03 | 0.0 |  |

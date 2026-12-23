@@ -1,0 +1,212 @@
+{
+ "part": "monkey",
+ "pids": {
+  "3982": "com.anjy.atlas",
+  "4691": "com.anjy.atlas",
+  "6669": "com.anjy.atlas"
+ },
+ "crashes": [],
+ "anrs": [],
+ "anr_traces": [],
+ "native": [],
+ "known_emulator": 0,
+ "errors": [
+  [
+   "ImeBackDispatcher: Ime callback not found. Ignoring unregisterReceivedCallback. callbackId: #",
+   18
+  ],
+  [
+   "FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::#@#@com.anjy.atlas>",
+   18
+  ],
+  [
+   "AtlasOrb: orb renderer",
+   4
+  ],
+  [
+   "AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))",
+   4
+  ],
+  [
+   "AtlasOrb: \tat com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:#)",
+   4
+  ],
+  [
+   "AtlasOrb: \tat com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:#)",
+   4
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(wmsSync-VRI[MainActivity]##) as ready",
+   3
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(VRI[MainActivity]##) as ready",
+   3
+  ],
+  [
+   "WindowManager: \tat android.view.ViewRootImpl.<init>(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "RippleDrawable: The RippleDrawable.STYLE_PATTERNED animation is not supported for a non-hardware accelerated Canvas. Skipping animation.",
+   1
+  ],
+  [
+   "WindowManager: android.view.WindowLeaked: Activity com.anjy.atlas.BotExtrasActivity has leaked window DecorView@c88c86e[BotExtrasActivity] that was originally added here",
+   1
+  ],
+  [
+   "WindowManager: \tat android.view.WindowManagerGlobal.addView(WindowManagerGlobal.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.view.WindowManagerImpl.addView(WindowManagerImpl.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.app.Dialog.show(Dialog.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.OwnScreen.show(OwnScreen.kt:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity.form(BotExtrasActivity.kt:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity.form$default(BotExtrasActivity.kt:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity.editSkill(BotExtrasActivity.kt:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity.skills$lambda$#(BotExtrasActivity.kt:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity.$r8$lambda$HZSb5NW8YPVdo6b5WGlyjMyA4UE(Unknown Source:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity$$ExternalSyntheticLambda36.invoke(D8$$SyntheticClass:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity.button$lambda$#$#(BotExtrasActivity.kt:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity.$r8$lambda$uFu-ByNzkaefitiUGLKb44nY4Ws(Unknown Source:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.anjy.atlas.BotExtrasActivity$$ExternalSyntheticLambda5.onClick(D8$$SyntheticClass:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.view.View.performClick(View.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.view.View.performClickInternal(View.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.view.View.-$$Nest$mperformClickInternal(Unknown Source:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.view.View$PerformClick.run(View.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.os.Handler.handleCallback(Handler.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.os.Handler.dispatchMessage(Handler.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.os.Looper.loopOnce(Looper.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.os.Looper.loop(Looper.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat android.app.ActivityThread.main(ActivityThread.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat java.lang.reflect.Method.invoke(Native Method)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:#)",
+   1
+  ],
+  [
+   "WindowManager: \tat com.android.internal.os.ZygoteInit.main(ZygoteInit.java:#)",
+   1
+  ],
+  [
+   "SpeechRecognizer: not connected to the recognition service",
+   1
+  ]
+ ],
+ "caught": [],
+ "strictmode": [],
+ "leaks": [
+  [
+   "android.view.WindowLeaked: Activity com.anjy.atlas.BotExtrasActivity has leaked window DecorView@c88c86e[BotExtrasActivity] that was originally added here",
+   1
+  ]
+ ],
+ "skipped_frames": {
+  "count": 6,
+  "max": 126,
+  "over_30": 6
+ },
+ "monkey": [
+  {
+   "file": "monkey-101.txt",
+   "kind": "summary",
+   "events": "8000",
+   "aborted": false,
+   "tail": [
+    "## Network stats: elapsed time=110641ms (0ms mobile, 0ms wifi, 110641ms not connected)",
+    "// Monkey finished",
+    "exit 0"
+   ]
+  },
+  {
+   "file": "monkey-202.txt",
+   "kind": "summary",
+   "events": "8000",
+   "aborted": false,
+   "tail": [
+    "## Network stats: elapsed time=104573ms (0ms mobile, 0ms wifi, 104573ms not connected)",
+    "// Monkey finished",
+    "exit 0"
+   ]
+  }
+ ],
+ "crawler_events": [],
+ "dropbox": {
+  "data_app_crash": 1
+ },
+ "coverage": {
+  "tapped": null,
+  "inputs": null,
+  "replay_failed": null,
+  "must_reach": null,
+  "memory_pss_kb": null,
+  "minutes": null
+ }
+}

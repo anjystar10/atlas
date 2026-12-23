@@ -1,0 +1,29 @@
+/data/data/com.anjy.atlas/files:
+total 448
+drwxrwx--x 4 u0_a192 u0_a192   4096 2026-12-22 01:19 .
+drwx------ 6 u0_a192 u0_a192   4096 2026-12-22 00:44 ..
+-rw------- 1 u0_a192 u0_a192  19983 2026-12-22 01:07 atlas-state.json
+-rw------- 1 u0_a192 u0_a192   4096 2026-12-22 00:44 atlas.db
+-rw------- 1 u0_a192 u0_a192  32768 2026-12-22 01:19 atlas.db-shm
+-rw------- 1 u0_a192 u0_a192 309032 2026-12-22 01:07 atlas.db-wal
+drwx------ 2 u0_a192 u0_a192   4096 2026-12-22 00:45 attachments
+-rw------- 1 u0_a192 u0_a192      2 2026-12-22 01:19 bots.json
+-rw------- 1 u0_a192 u0_a192   2104 2026-12-22 01:19 botx.json
+-rw------- 1 u0_a192 u0_a192      2 2026-12-22 01:07 chat.json
+drwx------ 2 u0_a192 u0_a192   4096 2026-12-22 01:07 chats
+-rw------- 1 u0_a192 u0_a192     24 2026-12-22 01:13 profileInstalled
+-rw------- 1 u0_a192 u0_a192    200 2026-12-22 01:19 threads.json
+
+/data/data/com.anjy.atlas/shared_prefs:
+total 48
+drwxrwx--x 2 u0_a192 u0_a192 4096 2026-12-22 01:04 .
+drwx------ 6 u0_a192 u0_a192 4096 2026-12-22 00:44 ..
+-rw-rw---- 1 u0_a192 u0_a192  115 2026-12-22 00:44 atlas_channels.xml
+-rw-rw---- 1 u0_a192 u0_a192  288 2026-12-22 01:04 atlas_secrets.xml
+-rw-rw---- 1 u0_a192 u0_a192 2156 2026-12-22 00:44 atlas_self.xml
+-rw-rw---- 1 u0_a192 u0_a192  247 2026-12-22 01:04 atlas_ui.xml
+total 64
+drwx------ 2 u0_a192 u0_a192  4096 2026-12-22 01:07 .
+drwxrwx--x 4 u0_a192 u0_a192  4096 2026-12-22 01:19 ..
+-rw------- 1 u0_a192 u0_a192 35030 2026-12-22 01:07 604c12d1-0a2f-4e1b-bfab-3b2da0e58987.json
+-rw------- 1 u0_a192 u0_a192   110 2026-12-22 01:07 index.json

@@ -1,0 +1,85 @@
+{
+ "screens": {
+  "atlas": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Chats|Log|Me|New chat|Talk to Atlas|Talk to Atlas. Hold to switch b",
+   "taps": 4
+  },
+  "atlas/Talk to Atlas. Hold to switch between light and dark.": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Cancel|Chats|Close|Done|Log|Me|New chat|Talk to Atlas|Talk to Atlas",
+   "taps": 6
+  },
+  "atlas/Talk to Atlas. Hold to switch between light and dark./Chats": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Chats|Chats / Close|Close|Log|Me|New Chat|New chat|Search chats|Tal",
+   "taps": 8
+  },
+  "atlas/New chat": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Chats|Log|Me|New chat|Next: Gym at #:#|Remind me to call mum tomorr",
+   "taps": 3
+  },
+  "atlas/New chat/Talk to Atlas": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Cancel|Chats|Close|Done|Log|Me|New chat|Next: Gym at #:#|Remind me ",
+   "taps": 4
+  },
+  "atlas/New chat/Talk to Atlas/Next: Gym at 12:52": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New reminder|Save to memory|Something for Atlas to reme",
+   "taps": 5
+  },
+  "atlas/Add: take a photo, photos and videos, or files (hold to take a photo now)": {
+   "sig": "com.anjy.atlas|Add to Your Message / Close|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Cancel|Chats|Close|Files (any kind)|Log",
+   "taps": 2
+  },
+  "log": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New reminder|Save to memory|Something for Atlas to reme",
+   "taps": 2
+  },
+  "log/Gym / ⏰ Today 12:52 · Daily · Logged Today 08:52": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Cancel|Cancel It|Close|Delete|Edit|Gym / Close|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New remi",
+   "taps": 11
+  },
+  "log/Gym / ⏰ Today 12:52 · Daily · Logged Today 08:52/No time yet": {
+   "sig": "com.anjy.atlas|Add|Cancel|Choose Time|Close|Daily|Fri #|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Mon #|Never|New Reminder / Close|New reminder|",
+   "taps": 10
+  },
+  "log/Long one / ⏰ Today 13:52 · Weekdays · Logged Today 08:52": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Cancel|Cancel It|Close|Delete|Edit|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / Close|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New",
+   "taps": 3
+  },
+  "log/Long one / ⏰ Today 13:52 · Weekdays · Logged Today 08:52/No time yet": {
+   "sig": "com.anjy.atlas|Add|Atlas|Bots|Cancel|Choose Time|Close|Daily|Fri #|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|Mon #|Never|Ne",
+   "taps": 15
+  },
+  "log/Long one / ⏰ Today 13:52 · Weekdays · Logged Today 08:52/Long one / ⏰ Today 13:52 · Weekdays · Logged Today 08:52": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Cancel|Close|Daily|Edit Reminder / Close|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|Never",
+   "taps": 2
+  },
+  "log/Long one / ⏰ Today 13:52 · Weekdays · Logged Today 08:52/Long one / ⏰ Today 13:52 · Weekdays · Logged Today 08:52/Today 13:52": {
+   "sig": "com.anjy.atlas|Add|Cancel|Choose Time|Close|Daily|Edit Reminder / Close|Fri #|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Long one|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Mon #|Never|New",
+   "taps": 12
+  }
+ },
+ "tapped": 87,
+ "danger": [],
+ "inputs": 34,
+ "left_app": [],
+ "replay_failed": 0,
+ "must_reach": {
+  "Chats": true,
+  "New chat": true,
+  "Add: take a photo": true,
+  "New Bot": false,
+  "New Group": false,
+  "Library": false,
+  "Routines": false,
+  "Skills": false,
+  "Details": false,
+  "New Reminder": true,
+  "Save to memory": true,
+  "Talk to Atlas": true
+ },
+ "memory_pss_kb": {
+  "start": 109493,
+  "before_crawl": 114276,
+  "end": 98835
+ },
+ "minutes": 35.4
+}

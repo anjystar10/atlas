@@ -1,0 +1,19 @@
+/data/data/com.anjy.atlas/files:
+total 64
+drwxrwx--x 2 u0_a192 u0_a192 4096 2026-12-23 22:45 .
+drwx------ 6 u0_a192 u0_a192 4096 2026-12-23 22:37 ..
+-rw------- 1 u0_a192 u0_a192 2802 2026-12-23 22:45 atlas-state.json
+-rw------- 1 u0_a192 u0_a192    2 2026-12-23 22:41 bots.json
+-rw------- 1 u0_a192 u0_a192  468 2026-12-23 22:41 botx.json
+-rw------- 1 u0_a192 u0_a192    2 2026-12-23 22:41 chat.json
+-rw------- 1 u0_a192 u0_a192   24 2026-12-23 22:41 profileInstalled
+-rw------- 1 u0_a192 u0_a192   62 2026-12-23 22:41 threads.json
+
+/data/data/com.anjy.atlas/shared_prefs:
+total 40
+drwxrwx--x 2 u0_a192 u0_a192 4096 2026-12-23 22:41 .
+drwx------ 6 u0_a192 u0_a192 4096 2026-12-23 22:37 ..
+-rw-rw---- 1 u0_a192 u0_a192  115 2026-12-23 22:37 atlas_channels.xml
+-rw-rw---- 1 u0_a192 u0_a192 1738 2026-12-23 22:37 atlas_self.xml
+-rw-rw---- 1 u0_a192 u0_a192  256 2026-12-23 22:41 atlas_ui.xml
+ls: /data/data/com.anjy.atlas/files/chats/: No such file or directory

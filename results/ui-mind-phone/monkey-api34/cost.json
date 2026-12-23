@@ -1,0 +1,68 @@
+{
+ "drawn: Home at rest": {
+  "cpu_percent_of_one_core": 34.18,
+  "frames_per_second": 6.3,
+  "seconds": 40,
+  "threads": {
+   "atlas-mind-gl": 30.1,
+   "RenderThread": 3.1,
+   "com.anjy.atlas": 1.0
+  }
+ },
+ "drawn: Chat at rest": {
+  "cpu_percent_of_one_core": 14.35,
+  "frames_per_second": 6.3,
+  "seconds": 40,
+  "threads": {
+   "atlas-mind-gl": 11.9,
+   "com.anjy.atlas": 1.2,
+   "RenderThread": 1.1,
+   "binder:4740": 0.2
+  }
+ },
+ "drawn: floating over the launcher": {
+  "cpu_percent_of_one_core": 13.95,
+  "frames_per_second": 6.3,
+  "seconds": 40,
+  "threads": {
+   "atlas-mind-gl": 12.2,
+   "RenderThread": 1.0,
+   "com.anjy.atlas": 0.6,
+   "binder:4740": 0.2
+  }
+ },
+ "drawn: screen off": {
+  "cpu_percent_of_one_core": 0.0,
+  "frames_per_second": 0.0,
+  "seconds": 30,
+  "threads": {}
+ },
+ "still: Home at rest": {
+  "cpu_percent_of_one_core": 0.57,
+  "frames_per_second": 0.0,
+  "seconds": 40,
+  "threads": {
+   "com.anjy.atlas": 0.5
+  }
+ },
+ "still: Chat at rest": {
+  "cpu_percent_of_one_core": 0.45,
+  "frames_per_second": 0.0,
+  "seconds": 40,
+  "threads": {
+   "com.anjy.atlas": 0.4
+  }
+ },
+ "still: floating over the launcher": {
+  "cpu_percent_of_one_core": 0.0,
+  "frames_per_second": 0.0,
+  "seconds": 40,
+  "threads": {}
+ },
+ "still: screen off": {
+  "cpu_percent_of_one_core": 0.03,
+  "frames_per_second": 0.0,
+  "seconds": 30,
+  "threads": {}
+ }
+}

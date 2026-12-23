@@ -1,0 +1,52 @@
+{
+ "part": "monkey",
+ "pids": {
+  "3877": "com.anjy.atlas",
+  "4740": "com.anjy.atlas",
+  "6565": "com.anjy.atlas"
+ },
+ "crashes": [],
+ "anrs": [],
+ "anr_traces": [],
+ "native": [],
+ "known_emulator": 0,
+ "errors": [
+  [
+   "AtlasMind: drawing",
+   3
+  ],
+  [
+   "AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))",
+   3
+  ],
+  [
+   "AtlasMind: \tat com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:#)",
+   3
+  ],
+  [
+   "AtlasMind: \tat com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:#)",
+   3
+  ]
+ ],
+ "caught": [],
+ "strictmode": [],
+ "leaks": [],
+ "skipped_frames": {
+  "count": 4,
+  "max": 57,
+  "over_30": 4
+ },
+ "monkey": [],
+ "crawler_events": [],
+ "dropbox": {
+  "data_app_crash": 1
+ },
+ "coverage": {
+  "tapped": null,
+  "inputs": null,
+  "replay_failed": null,
+  "must_reach": null,
+  "memory_pss_kb": null,
+  "minutes": null
+ }
+}

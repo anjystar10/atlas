@@ -1,0 +1,421 @@
+# Deep test — crawl
+
+abi: x86_64,arm64-v8a
+sdk: 34
+release: 14
+tz: Africa/Lagos
+translation: libndk_translation.so
+Physical size: 320x640
+Physical density: 160
+    versionCode=30 minSdk=33 targetSdk=35
+    versionName=0.12.1
+
+Atlas processes seen: ['com.anjy.atlas']
+
+## Crashes (0)
+
+## ANRs (0, traces 0)
+
+## Native crashes (0; known emulator SIGILL in the wake word engine: 0)
+
+## Monkey
+
+## Crawler events (372)
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: StrictMode policy violation; ~duration=8099 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat libcore.io.BlockGuardOs.access(BlockGuardOs.java:74)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat libcore.io.ForwardingOs.access(ForwardingOs.java:128)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ActivityThread$AndroidOs.access(ActivityThread.java:8054)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.io.UnixFileSystem.checkAccess(UnixFileSystem.java:313)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.io.File.exists(File.java:813)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ContextImpl.getDataDir(ContextImpl.java:3196)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ContextImpl.getFilesDir(ContextImpl.java:824)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getFilesDir(ContextWrapper.java:286)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getFilesDir(ContextWrapper.java:286)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getFilesDir(ContextWrapper.java:286)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat aoao.i(:com.google.android.gms@231818047@23.18.18 (190800-535401451):5)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat com.google.android.gms.fonts.service.FontsChimeraProvider.onCreate(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat com.google.android.chimera.ContentProvider.attachInfo(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat hfr.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat hfr.query(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProvider$Transport.query(ContentProvider.java:292)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderNative.onTransact(ContentProviderNative.java:107)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Binder.execTransactInternal(Binder.java:1339)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Binder.execTransact(Binder.java:1275)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: # via Binder call with stack:", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.StrictMode.readAndHandleBinderCallViolations(StrictMode.java:2538)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Parcel.readExceptionCode(Parcel.java:3002)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.database.DatabaseUtils.readExceptionFromParcel(DatabaseUtils.java:139)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderProxy.query(ContentProviderNative.java:495)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderClient.query(ContentProviderClient.java:196)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderClient.query(ContentProviderClient.java:178)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat bbo.a(PG:273)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat bkb.a(PG:14)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: StrictMode policy violation; ~duration=8099 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat libcore.io.BlockGuardOs.access(BlockGuardOs.java:74)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat libcore.io.ForwardingOs.access(ForwardingOs.java:128)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ActivityThread$AndroidOs.access(ActivityThread.java:8054)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.io.UnixFileSystem.checkAccess(UnixFileSystem.java:313)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.io.File.exists(File.java:813)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ContextImpl.ensurePrivateDirExists(ContextImpl.java:790)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ContextImpl.ensurePrivateDirExists(ContextImpl.java:781)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ContextImpl.getFilesDir(ContextImpl.java:826)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getFilesDir(ContextWrapper.java:286)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getFilesDir(ContextWrapper.java:286)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getFilesDir(ContextWrapper.java:286)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat aoao.i(:com.google.android.gms@231818047@23.18.18 (190800-535401451):5)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat com.google.android.gms.fonts.service.FontsChimeraProvider.onCreate(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat com.google.android.chimera.ContentProvider.attachInfo(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat hfr.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat hfr.query(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProvider$Transport.query(ContentProvider.java:292)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderNative.onTransact(ContentProviderNative.java:107)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Binder.execTransactInternal(Binder.java:1339)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Binder.execTransact(Binder.java:1275)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: # via Binder call with stack:", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.StrictMode.readAndHandleBinderCallViolations(StrictMode.java:2538)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Parcel.readExceptionCode(Parcel.java:3002)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.database.DatabaseUtils.readExceptionFromParcel(DatabaseUtils.java:139)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderProxy.query(ContentProviderNative.java:495)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderClient.query(ContentProviderClient.java:196)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderClient.query(ContentProviderClient.java:178)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat bbo.a(PG:273)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat bkb.a(PG:14)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: StrictMode policy violation; ~duration=8096 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat libcore.io.BlockGuardOs.access(BlockGuardOs.java:74)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat libcore.io.ForwardingOs.access(ForwardingOs.java:128)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ActivityThread$AndroidOs.access(ActivityThread.java:8054)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.io.UnixFileSystem.checkAccess(UnixFileSystem.java:313)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.io.File.exists(File.java:813)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ContextImpl.getDataDir(ContextImpl.java:3196)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.app.ContextImpl.getCacheDir(ContextImpl.java:895)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getCacheDir(ContextWrapper.java:326)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getCacheDir(ContextWrapper.java:326)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContextWrapper.getCacheDir(ContextWrapper.java:326)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat anyw.<init>(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat aoao.i(:com.google.android.gms@231818047@23.18.18 (190800-535401451):5)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat com.google.android.gms.fonts.service.FontsChimeraProvider.onCreate(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat com.google.android.chimera.ContentProvider.attachInfo(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat hfr.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat hfr.query(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProvider$Transport.query(ContentProvider.java:292)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderNative.onTransact(ContentProviderNative.java:107)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Binder.execTransactInternal(Binder.java:1339)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Binder.execTransact(Binder.java:1275)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: # via Binder call with stack:", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.StrictMode.readAndHandleBinderCallViolations(StrictMode.java:2538)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Parcel.readExceptionCode(Parcel.java:3002)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.database.DatabaseUtils.readExceptionFromParcel(DatabaseUtils.java:139)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderProxy.query(ContentProviderNative.java:495)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderClient.query(ContentProviderClient.java:196)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.content.ContentProviderClient.query(ContentProviderClient.java:178)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat bbo.a(PG:273)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat bkb.a(PG:14)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.357  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: StrictMode policy violation; ~duration=23 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileDispatcherImpl.size(FileDispatcherImpl.java:106)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileChannelImpl.size(FileChannelImpl.java:359)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.graphics.fonts.Font$Builder.<init>(Font.java:167)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.graphics.fonts.Font$Builder.<init>(Font.java:153)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bag.a(PG:25)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bac.a(PG:3)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat azw.b(PG:2)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bkb.a(PG:166)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: StrictMode policy violation; ~duration=23 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileDispatcherImpl.size(FileDispatcherImpl.java:106)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileChannelImpl.map(FileChannelImpl.java:945)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.graphics.fonts.Font$Builder.<init>(Font.java:168)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.graphics.fonts.Font$Builder.<init>(Font.java:153)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bag.a(PG:25)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bac.a(PG:3)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat azw.b(PG:2)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bkb.a(PG:166)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: StrictMode policy violation; ~duration=23 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileChannelImpl.map(FileChannelImpl.java:982)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.graphics.fonts.Font$Builder.<init>(Font.java:168)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.graphics.fonts.Font$Builder.<init>(Font.java:153)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bag.a(PG:25)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bac.a(PG:3)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat azw.b(PG:2)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bkb.a(PG:166)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: StrictMode policy violation; ~duration=21 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileDispatcherImpl.size(FileDispatcherImpl.java:106)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileChannelImpl.size(FileChannelImpl.java:359)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat ayy.c(PG:28)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bkb.a(PG:174)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: StrictMode policy violation; ~duration=21 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileDispatcherImpl.size(FileDispatcherImpl.java:106)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileChannelImpl.map(FileChannelImpl.java:945)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat ayy.c(PG:36)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bkb.a(PG:174)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: StrictMode policy violation; ~duration=21 ms: android.os.strictmode.DiskReadViolation", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat sun.nio.ch.FileChannelImpl.map(FileChannelImpl.java:982)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat ayy.c(PG:36)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat bkb.a(PG:174)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat aqy.run(PG:173)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.handleCallback(Handler.java:958)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:99)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgi.run(PG:13)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qgg.run(PG:604)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "start"}, "t": 0.1}
+- strictmode: {"line": "12-22 00:44:47.362  1714  2068 D StrictMode: \tat qig.run(PG:64)", "after": {"scenario": "start"}, "t": 0.1}
+- leak: {"line": "12-22 00:45:12.821  5007  5007 E ActivityThread: Service com.google.android.ims.service.JibeService has leaked IntentReceiver com.google.android.ims.receiver.sip.DebugOptionsReceiver@22a1bb1 that was originally registered here. Are you missing a call to unregisterReceiver()?", "after": {"scenario": "tab", "label": "atlas"}, "t": 19.7}
+- leak: {"line": "12-22 00:45:12.821  5007  5007 E ActivityThread: android.app.IntentReceiverLeaked: Service com.google.android.ims.service.JibeService has leaked IntentReceiver com.google.android.ims.receiver.sip.DebugOptionsReceiver@22a1bb1 that was originally registered here. Are you missing a call to unregisterReceiver()?", "after": {"scenario": "tab", "label": "atlas"}, "t": 19.7}
+- leak: {"line": "12-22 00:45:12.824  5007  5007 E ActivityThread: Service com.google.android.ims.service.JibeService has leaked IntentReceiver bsch@3cbec17 that was originally registered here. Are you missing a call to unregisterReceiver()?", "after": {"scenario": "tab", "label": "atlas"}, "t": 19.7}
+- leak: {"line": "12-22 00:45:12.824  5007  5007 E ActivityThread: android.app.IntentReceiverLeaked: Service com.google.android.ims.service.JibeService has leaked IntentReceiver bsch@3cbec17 that was originally registered here. Are you missing a call to unregisterReceiver()?", "after": {"scenario": "tab", "label": "atlas"}, "t": 19.7}
+- strictmode: {"line": "12-22 00:54:33.279  1812  1879 D StrictMode: StrictMode policy violation: android.os.strictmode.SqliteObjectLeakedViolation: Finalizing a Cursor that has not been deactivated or closed. database = /data/user/0/com.android.providers.contacts/databases/contacts2.db, table = raw_contacts, query = SELECT contacts_view._id AS _id, contacts_view.display_name AS display_name, contacts_view.photo_thumb_ur", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.279  1812  1879 D StrictMode: \tat android.os.StrictMode.onSqliteObjectLeaked(StrictMode.java:2222)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.279  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteCursor.finalize(SQLiteCursor.java:282)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.279  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:339)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.279  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.processReference(Daemons.java:324)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.279  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:300)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.279  1812  1879 D StrictMode: \tat java.lang.Daemons$Daemon.run(Daemons.java:145)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.279  1812  1879 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: StrictMode policy violation: android.os.strictmode.LeakedClosableViolation: A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.os.StrictMode$AndroidCloseGuardReporter.report(StrictMode.java:1994)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat dalvik.system.CloseGuard.warnIfOpen(CloseGuard.java:336)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.database.AbstractCursor.finalize(AbstractCursor.java:531)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteCursor.finalize(SQLiteCursor.java:291)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:339)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.processReference(Daemons.java:324)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:300)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat java.lang.Daemons$Daemon.run(Daemons.java:145)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: Caused by: java.lang.Throwable: Explicit termination method 'AbstractCursor.close' not called", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat dalvik.system.CloseGuard.open(CloseGuard.java:257)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.database.AbstractCursor.<init>(AbstractCursor.java:227)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.database.AbstractWindowedCursor.<init>(AbstractWindowedCursor.java:39)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteCursor.<init>(SQLiteCursor.java:98)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteDirectCursorDriver.query(SQLiteDirectCursorDriver.java:52)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteDatabase.rawQueryWithFactory(SQLiteDatabase.java:1714)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteQueryBuilder.query(SQLiteQueryBuilder.java:592)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.doQuery(ContactsProvider2.java:7543)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryLocal(ContactsProvider2.java:7249)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryCorpLookupIfNecessary(ContactsProvider2.java:7728)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryLookupEnterprise(ContactsProvider2.java:7867)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryPhoneLookupEnterprise(ContactsProvider2.java:7838)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryLocal(ContactsProvider2.java:7172)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryDirectoryIfNecessary(ContactsProvider2.java:5883)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryInternal(ContactsProvider2.java:5728)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.query(ContactsProvider2.java:5673)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.content.ContentProvider.query(ContentProvider.java:1692)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.content.ContentProvider$Transport.query(ContentProvider.java:292)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.content.ContentProviderNative.onTransact(ContentProviderNative.java:107)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.os.Binder.execTransactInternal(Binder.java:1339)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:54:33.280  1812  1879 D StrictMode: \tat android.os.Binder.execTransact(Binder.java:1275)", "after": {"scenario": "ask", "label": "deep test while offline"}, "t": 617.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: StrictMode policy violation: android.os.strictmode.DiskReadViolation", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat libcore.io.BlockGuardOs.access(BlockGuardOs.java:74)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat libcore.io.ForwardingOs.access(ForwardingOs.java:128)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat android.app.ActivityThread$AndroidOs.access(ActivityThread.java:8054)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat java.io.UnixFileSystem.checkAccess(UnixFileSystem.java:313)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat java.io.File.exists(File.java:813)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat android.app.ContextImpl.ensurePrivateDirExists(ContextImpl.java:790)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat android.app.ContextImpl.ensurePrivateDirExists(ContextImpl.java:781)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat android.app.ContextImpl.getPreferencesDir(ContextImpl.java:737)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat android.app.ContextImpl.getSharedPreferencesPath(ContextImpl.java:962)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat android.app.ContextImpl.getSharedPreferences(ContextImpl.java:583)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat android.content.ContextWrapper.getSharedPreferences(ContextWrapper.java:221)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat zrs.d(PG:93)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat zrs.b(PG:264)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat daqh.b(PG:1)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat cfbk.f(PG:1)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat cfbk.e(PG:24)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat cfbk.a(PG:1)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat bzrh.apply(PG:18)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat ctbh.d(PG:2)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat ctbi.run(PG:9)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat bxfd.run(PG:1)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat bxho.run(PG:3)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat bxei.run(PG:2)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.662  9125  9175 D StrictMode: \tat bxfj.run(PG:5)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: StrictMode policy violation: android.os.strictmode.DiskReadViolation", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1666)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat android.app.SharedPreferencesImpl.awaitLoadedLocked(SharedPreferencesImpl.java:275)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat android.app.SharedPreferencesImpl.getString(SharedPreferencesImpl.java:301)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat cfbk.f(PG:1)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat cfbk.e(PG:24)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat cfbk.a(PG:1)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat bzrh.apply(PG:18)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat ctbh.d(PG:2)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat ctbi.run(PG:9)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat bxfd.run(PG:1)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat bxho.run(PG:3)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat bxei.run(PG:2)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- strictmode: {"line": "12-22 00:55:28.664  9125  9175 D StrictMode: \tat bxfj.run(PG:5)", "after": {"scenario": "ask", "label": "deep test back online with a key that is not real"}, "t": 669.4}
+- died: {"line": "12-22 00:57:41.846   519  1114 I ActivityManager: Process com.anjy.atlas (pid 10026) has died: fg +50 FGS ", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: StrictMode policy violation: android.os.strictmode.NonSdkApiUsedViolation: Landroid/os/UserHandle;->getUserId(I)I", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.os.StrictMode.lambda$static$1(StrictMode.java:430)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.os.StrictMode$$ExternalSyntheticLambda2.accept(Unknown Source:2)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat java.lang.Class.getDeclaredMethodInternal(Native Method)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat java.lang.Class.getPublicMethodRecursive(Class.java:2944)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat java.lang.Class.getMethod(Class.java:2931)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat java.lang.Class.getMethod(Class.java:2449)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat achx.<clinit>(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat zdg.onCreate(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.app.ActivityThread.handleCreateService(ActivityThread.java:4651)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.app.ActivityThread.-$$Nest$mhandleCreateService(Unknown Source:0)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.app.ActivityThread$H.handleMessage(ActivityThread.java:2264)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.os.Handler.dispatchMessage(Handler.java:106)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.os.Looper.loopOnce(Looper.java:205)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.os.Looper.loop(Looper.java:294)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat android.app.ActivityThread.main(ActivityThread.java:8177)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat java.lang.reflect.Method.invoke(Native Method)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:552)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- strictmode: {"line": "12-22 00:57:45.912 10660 10660 D StrictMode: \tat com.android.internal.os.ZygoteInit.main(ZygoteInit.java:971)", "after": {"scenario": "process-death", "label": "me"}, "t": 776.7}
+- died: {"line": "12-22 00:58:12.374   519   919 I ActivityManager: Process com.anjy.atlas (pid 10603) has died: fg +50 FGS ", "after": {"scenario": "process-death", "label": "bots"}, "t": 807.6}
+- strictmode: {"line": "12-22 01:04:40.382  1812  1879 D StrictMode: StrictMode policy violation: android.os.strictmode.SqliteObjectLeakedViolation: Finalizing a Cursor that has not been deactivated or closed. database = /data/user/0/com.android.providers.contacts/databases/contacts2.db, table = raw_contacts, query = SELECT contacts_view._id AS _id, contacts_view.display_name AS display_name, contacts_view.photo_thumb_ur", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.382  1812  1879 D StrictMode: \tat android.os.StrictMode.onSqliteObjectLeaked(StrictMode.java:2222)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.382  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteCursor.finalize(SQLiteCursor.java:282)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.382  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:339)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.382  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.processReference(Daemons.java:324)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.382  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:300)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.382  1812  1879 D StrictMode: \tat java.lang.Daemons$Daemon.run(Daemons.java:145)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.382  1812  1879 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: StrictMode policy violation: android.os.strictmode.LeakedClosableViolation: A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.os.StrictMode$AndroidCloseGuardReporter.report(StrictMode.java:1994)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat dalvik.system.CloseGuard.warnIfOpen(CloseGuard.java:336)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.database.AbstractCursor.finalize(AbstractCursor.java:531)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteCursor.finalize(SQLiteCursor.java:291)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:339)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.processReference(Daemons.java:324)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:300)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat java.lang.Daemons$Daemon.run(Daemons.java:145)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat java.lang.Thread.run(Thread.java:1012)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: Caused by: java.lang.Throwable: Explicit termination method 'AbstractCursor.close' not called", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat dalvik.system.CloseGuard.open(CloseGuard.java:257)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.database.AbstractCursor.<init>(AbstractCursor.java:227)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.database.AbstractWindowedCursor.<init>(AbstractWindowedCursor.java:39)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteCursor.<init>(SQLiteCursor.java:98)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteDirectCursorDriver.query(SQLiteDirectCursorDriver.java:52)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteDatabase.rawQueryWithFactory(SQLiteDatabase.java:1714)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.database.sqlite.SQLiteQueryBuilder.query(SQLiteQueryBuilder.java:592)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.doQuery(ContactsProvider2.java:7543)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryLocal(ContactsProvider2.java:7249)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryCorpLookupIfNecessary(ContactsProvider2.java:7728)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryLookupEnterprise(ContactsProvider2.java:7867)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryPhoneLookupEnterprise(ContactsProvider2.java:7838)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryLocal(ContactsProvider2.java:7172)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryDirectoryIfNecessary(ContactsProvider2.java:5883)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.queryInternal(ContactsProvider2.java:5728)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat com.android.providers.contacts.ContactsProvider2.query(ContactsProvider2.java:5673)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.content.ContentProvider.query(ContentProvider.java:1692)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.content.ContentProvider$Transport.query(ContentProvider.java:292)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.content.ContentProviderNative.onTransact(ContentProviderNative.java:107)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.os.Binder.execTransactInternal(Binder.java:1339)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+- strictmode: {"line": "12-22 01:04:40.383  1812  1879 D StrictMode: \tat android.os.Binder.execTransact(Binder.java:1275)", "after": {"path": ["atlas"], "label": "Talk to Atlas. Hold to switch between light and dark.", "round": 0}, "t": 1198.9}
+
+## Atlas's error lines (134, 8 kinds)
+- ×43 12-22 00:44:49.679 [com.anjy.atlas] SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(wmsSync-VRI[MainActivity]#0) as ready
+- ×43 12-22 00:44:49.688 [com.anjy.atlas] SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(VRI[MainActivity]#1) as ready
+- ×10 12-22 00:44:49.298 [com.anjy.atlas] AtlasOrb: orb renderer
+- ×10 12-22 00:44:49.298 [com.anjy.atlas] AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+- ×10 12-22 00:44:49.298 [com.anjy.atlas] AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:259)
+- ×10 12-22 00:44:49.298 [com.anjy.atlas] AtlasOrb: 	at com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:199)
+- ×7 12-22 00:46:05.534 [com.anjy.atlas] FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::0@0@com.anjy.atlas>
+- ×1 12-22 01:07:53.575 [com.anjy.atlas] ImeBackDispatcher: Ime callback not found. Ignoring unregisterReceivedCallback. callbackId: 66632522
+
+## Exceptions printed to the log (0, 0 kinds)
+
+## StrictMode (0)
+
+## Leaks (0)
+
+## Frames: {'count': 68, 'max': 174, 'over_30': 68}
+
+## Dropbox: {'data_app_crash': 1}
+
+## Crawl coverage
+- taps 87, odd inputs 34, screens 14, replays failed 0, minutes 35.3
+- must reach: {'Chats': True, 'New chat': True, 'Add: take a photo': True, 'New Bot': False, 'New Group': False, 'Library': False, 'Routines': False, 'Skills': False, 'Details': False, 'New Reminder': True, 'Save to memory': True, 'Talk to Atlas': True}
+- memory (PSS kB): {'start': 112607, 'before_crawl': 115624, 'end': 100810}
+- left the app 0 times; destructive buttons found 0

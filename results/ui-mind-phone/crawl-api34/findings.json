@@ -1,0 +1,102 @@
+{
+ "part": "crawl",
+ "pids": {
+  "3974": "com.anjy.atlas",
+  "4697": "com.anjy.atlas",
+  "5021": "com.anjy.atlas",
+  "5163": "com.anjy.atlas",
+  "5267": "com.anjy.atlas",
+  "5443": "com.anjy.atlas",
+  "5635": "com.anjy.atlas",
+  "6126": "com.anjy.atlas",
+  "7300": "com.anjy.atlas",
+  "7563": "com.anjy.atlas",
+  "7631": "com.anjy.atlas",
+  "7757": "com.anjy.atlas",
+  "7995": "com.anjy.atlas",
+  "8083": "com.anjy.atlas",
+  "8154": "com.anjy.atlas",
+  "8229": "com.anjy.atlas",
+  "8309": "com.anjy.atlas",
+  "8374": "com.anjy.atlas",
+  "8531": "com.anjy.atlas",
+  "8938": "com.anjy.atlas",
+  "9122": "com.anjy.atlas",
+  "9191": "com.anjy.atlas",
+  "9317": "com.anjy.atlas",
+  "9531": "com.anjy.atlas",
+  "9670": "com.anjy.atlas",
+  "9807": "com.anjy.atlas",
+  "9932": "com.anjy.atlas",
+  "10065": "com.anjy.atlas",
+  "10393": "com.anjy.atlas"
+ },
+ "crashes": [],
+ "anrs": [],
+ "anr_traces": [],
+ "native": [],
+ "known_emulator": 0,
+ "errors": [
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(wmsSync-VRI[MainActivity]##) as ready",
+   10
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(VRI[MainActivity]##) as ready",
+   10
+  ],
+  [
+   "AtlasMind: drawing",
+   5
+  ],
+  [
+   "AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))",
+   5
+  ],
+  [
+   "AtlasMind: \tat com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:#)",
+   5
+  ],
+  [
+   "AtlasMind: \tat com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:#)",
+   5
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(wmsSync-VRI[AssistActivity]##) as ready",
+   2
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(VRI[AssistActivity]##) as ready",
+   2
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(wmsSync-VRI[AlarmActivity]##) as ready",
+   1
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(VRI[AlarmActivity]##) as ready",
+   1
+  ]
+ ],
+ "caught": [],
+ "strictmode": [],
+ "leaks": [],
+ "skipped_frames": {
+  "count": 42,
+  "max": 99,
+  "over_30": 42
+ },
+ "monkey": [],
+ "crawler_events": [],
+ "dropbox": {
+  "data_app_crash": 1
+ },
+ "coverage": {
+  "tapped": null,
+  "inputs": null,
+  "replay_failed": null,
+  "must_reach": null,
+  "memory_pss_kb": null,
+  "minutes": null
+ }
+}

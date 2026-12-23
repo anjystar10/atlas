@@ -1,0 +1,3 @@
+== 21:37:51 install apk/Atlas-deep.apk
+== 21:38:05 look (monkey)
+== 21:45:20 gather

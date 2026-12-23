@@ -1,0 +1,4 @@
+== 23:44:28 install apk/Atlas-deep.apk
+== 23:44:48 monkey seed 101 (8000 events)
+== 23:47:19 monkey seed 202 (8000 events)
+== 23:49:24 gather

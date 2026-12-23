@@ -1,0 +1,62 @@
+Current Notification Manager state:
+  Notification List:
+    NotificationRecord(0x04fe4912: pkg=com.anjy.atlas user=UserHandle{0} id=2147483647 tag=ranker_group importance=2 key=0|com.anjy.atlas|2147483647|ranker_group|10192|ranker_group: Notification(channel=atlas_avatar shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x722 color=0x00000000 groupKey=ranker_group vis=PRIVATE))
+      uid=10192 userId=0
+      opPkg=com.anjy.atlas
+      icon=Icon(typ=RESOURCE pkg=com.anjy.atlas id=0x7f04000a)
+      flags=0x722
+      originalFlags=0x722
+      pri=0
+      key=0|com.anjy.atlas|2147483647|ranker_group|10192|ranker_group
+      seen=false
+      groupKey=0|com.anjy.atlas|g:ranker_group
+      notification=
+            fullscreenIntent=null
+            contentIntent=PendingIntent{74c8e3: PendingIntentRecord{8d58c04 com.anjy.atlas startActivity}}
+            deleteIntent=null
+            number=0
+            groupAlertBehavior=2
+            when=1798062385472
+            tickerText=null
+--
+      shortcut=null found valid? false
+      mUserVisOverride=-1000
+    NotificationRecord(0x0a410999: pkg=com.anjy.atlas user=UserHandle{0} id=7 tag=null importance=2 key=0|com.anjy.atlas|7|null|10192: Notification(channel=atlas_avatar shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 vis=PRIVATE))
+      uid=10192 userId=0
+      opPkg=com.anjy.atlas
+      icon=Icon(typ=RESOURCE pkg=com.anjy.atlas id=0x7f04000a)
+      flags=0x62
+      originalFlags=0x42
+      pri=0
+      key=0|com.anjy.atlas|7|null|10192
+      seen=false
+      groupKey=0|com.anjy.atlas|g:ranker_group
+      notification=
+            fullscreenIntent=null
+            contentIntent=PendingIntent{3f3e45e: PendingIntentRecord{be1fbbb com.anjy.atlas startActivity (allowlist: 38a77a7:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+            deleteIntent=null
+            number=0
+            groupAlertBehavior=0
+            when=1798062402262
+            tickerText=null
+--
+      shortcut=null found valid? false
+      mUserVisOverride=-1000
+    NotificationRecord(0x09c14d0c: pkg=com.anjy.atlas user=UserHandle{0} id=5099 tag=null importance=2 key=0|com.anjy.atlas|5099|null|10192: Notification(channel=atlas_bot shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x6a color=0x00000000 actions=2 vis=PRIVATE))
+      uid=10192 userId=0
+      opPkg=com.anjy.atlas
+      icon=Icon(typ=RESOURCE pkg=com.anjy.atlas id=0x7f04000a)
+      flags=0x6a
+      originalFlags=0x4a
+      pri=0
+      key=0|com.anjy.atlas|5099|null|10192
+      seen=false
+      groupKey=0|com.anjy.atlas|g:ranker_group
+      notification=
+            fullscreenIntent=null
+            contentIntent=PendingIntent{fa655: PendingIntentRecord{e64f58e com.anjy.atlas startActivity (allowlist: 38a77a7:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+            deleteIntent=null
+            number=0
+            groupAlertBehavior=0
+            when=1798062385840
+            tickerText=null

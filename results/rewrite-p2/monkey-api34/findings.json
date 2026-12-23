@@ -1,0 +1,409 @@
+{
+ "part": "monkey",
+ "pids": {
+  "4078": "com.anjy.atlas",
+  "4623": "com.anjy.atlas",
+  "6602": "com.anjy.atlas",
+  "6705": "com.anjy.atlas",
+  "6953": "com.anjy.atlas"
+ },
+ "crashes": [
+  {
+   "at": "12-22 00:46:46.338",
+   "stack": [
+    "FATAL EXCEPTION: main",
+    "Process: com.anjy.atlas, PID: 4623",
+    "java.lang.IllegalArgumentException: invalid pointerIndex -1 for MotionEvent { action=POINTER_UP(1), id[0]=0, x[0]=250.481, y[0]=498.79, toolType[0]=UNKNOWN, id[1]=1, x[1]=287.994, y[1]=490.389, toolType[1]=UNKNOWN, pointerCount=2, eventTime=180882000000, downTime=180875000000, deviceId=-1, source=TOUCHSCREEN, displayId=0, eventId=-867019462}",
+    "\tat android.view.MotionEvent.nativeGetAxisValue(Native Method)",
+    "\tat android.view.MotionEvent.getY(MotionEvent.java:2667)",
+    "\tat android.widget.ScrollView.onTouchEvent(ScrollView.java:913)",
+    "\tat android.view.View.dispatchTouchEvent(View.java:15655)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3114)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2787)",
+    "\tat com.anjy.atlas.SwipeScrollView.dispatchTouchEvent(stoa_Views.kt:253)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat com.android.internal.policy.DecorView.superDispatchTouchEvent(DecorView.java:490)",
+    "\tat com.android.internal.policy.PhoneWindow.superDispatchTouchEvent(PhoneWindow.java:1904)",
+    "\tat android.app.Activity.dispatchTouchEvent(Activity.java:4377)",
+    "\tat com.anjy.atlas.MainActivity.dispatchTouchEvent(MainActivity.kt:650)",
+    "\tat com.android.internal.policy.DecorView.dispatchTouchEvent(DecorView.java:448)",
+    "\tat android.view.View.dispatchPointerEvent(View.java:15919)",
+    "\tat android.view.ViewRootImpl$ViewPostImeInputStage.processPointerEvent(ViewRootImpl.java:7021)",
+    "\tat android.view.ViewRootImpl$ViewPostImeInputStage.onProcess(ViewRootImpl.java:6815)",
+    "\tat android.view.ViewRootImpl$InputStage.deliver(ViewRootImpl.java:6229)",
+    "\tat android.view.ViewRootImpl$InputStage.onDeliverToNext(ViewRootImpl.java:6286)",
+    "\tat android.view.ViewRootImpl$InputStage.forward(ViewRootImpl.java:6252)",
+    "\tat android.view.ViewRootImpl$AsyncInputStage.forward(ViewRootImpl.java:6417)",
+    "\tat android.view.ViewRootImpl$InputStage.apply(ViewRootImpl.java:6260)",
+    "\tat android.view.ViewRootImpl$AsyncInputStage.apply(ViewRootImpl.java:6474)",
+    "\tat android.view.ViewRootImpl$InputStage.deliver(ViewRootImpl.java:6233)",
+    "\tat android.view.ViewRootImpl$InputStage.onDeliverToNext(ViewRootImpl.java:6286)",
+    "\tat android.view.ViewRootImpl$InputStage.forward(ViewRootImpl.java:6252)",
+    "\tat android.view.ViewRootImpl$InputStage.apply(ViewRootImpl.java:6260)"
+   ]
+  },
+  {
+   "at": "12-22 00:46:57.880",
+   "stack": [
+    "FATAL EXCEPTION: main",
+    "Process: com.anjy.atlas, PID: 6602",
+    "java.lang.IllegalArgumentException: invalid pointerIndex -1 for MotionEvent { action=POINTER_UP(1), id[0]=0, x[0]=203.385, y[0]=297.455, toolType[0]=UNKNOWN, id[1]=1, x[1]=171.279, y[1]=434.868, toolType[1]=UNKNOWN, pointerCount=2, eventTime=192420000000, downTime=192414000000, deviceId=-1, source=TOUCHSCREEN, displayId=0, eventId=-183650062}",
+    "\tat android.view.MotionEvent.nativeGetAxisValue(Native Method)",
+    "\tat android.view.MotionEvent.getY(MotionEvent.java:2667)",
+    "\tat android.widget.ScrollView.onTouchEvent(ScrollView.java:913)",
+    "\tat android.view.View.dispatchTouchEvent(View.java:15655)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3114)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2787)",
+    "\tat com.anjy.atlas.SwipeScrollView.dispatchTouchEvent(stoa_Views.kt:253)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "\tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "\tat com.android.internal.policy.DecorView.superDispatchTouchEvent(DecorView.java:490)",
+    "\tat com.android.internal.policy.PhoneWindow.superDispatchTouchEvent(PhoneWindow.java:1904)",
+    "\tat android.app.Activity.dispatchTouchEvent(Activity.java:4377)",
+    "\tat com.anjy.atlas.MainActivity.dispatchTouchEvent(MainActivity.kt:650)",
+    "\tat com.android.internal.policy.DecorView.dispatchTouchEvent(DecorView.java:448)",
+    "\tat android.view.View.dispatchPointerEvent(View.java:15919)",
+    "\tat android.view.ViewRootImpl$ViewPostImeInputStage.processPointerEvent(ViewRootImpl.java:7021)",
+    "\tat android.view.ViewRootImpl$ViewPostImeInputStage.onProcess(ViewRootImpl.java:6815)",
+    "\tat android.view.ViewRootImpl$InputStage.deliver(ViewRootImpl.java:6229)",
+    "\tat android.view.ViewRootImpl$InputStage.onDeliverToNext(ViewRootImpl.java:6286)",
+    "\tat android.view.ViewRootImpl$InputStage.forward(ViewRootImpl.java:6252)",
+    "\tat android.view.ViewRootImpl$AsyncInputStage.forward(ViewRootImpl.java:6417)",
+    "\tat android.view.ViewRootImpl$InputStage.apply(ViewRootImpl.java:6260)",
+    "\tat android.view.ViewRootImpl$AsyncInputStage.apply(ViewRootImpl.java:6474)",
+    "\tat android.view.ViewRootImpl$InputStage.deliver(ViewRootImpl.java:6233)",
+    "\tat android.view.ViewRootImpl$InputStage.onDeliverToNext(ViewRootImpl.java:6286)",
+    "\tat android.view.ViewRootImpl$InputStage.forward(ViewRootImpl.java:6252)",
+    "\tat android.view.ViewRootImpl$InputStage.apply(ViewRootImpl.java:6260)"
+   ]
+  }
+ ],
+ "anrs": [],
+ "anr_traces": [
+  {
+   "file": "anr/anr/anr_2026-12-22-00-45-23-480",
+   "main": "\"main\" prio=5 tid=1 Native\n  | group=\"main\" sCount=1 ucsCount=0 flags=1 obj=0x72facf98 self=0x7a1cacc6c6f0\n  | sysTid=842 nice=0 cgrp=foreground sched=0/0 handle=0x7a1ef6ac54f8\n  | state=S schedstat=( 1471118363 8136870765 7904 ) utm=121 stm=25 core=1 HZ=100\n  | stack=0x7ffd22939000-0x7ffd2293b000 stackSize=8188KB\n  | held mutexes=\n  native: #00 pc 0005db96  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+22) (BuildId: fa337969c798946280caa45e2d71a2e7)\n  native: #01 pc 003cf3eb  /apex/com.android.art/lib64/libart.so (art::ConditionVariable::WaitHoldingLocks+107) (BuildId: b6dc79e02101ea00827a35a55ab6597a)\n  native: #02 pc 0091d90f  /apex/com.android.art/lib64/libart.so (artJniMethodEnd+431) (BuildId: b6dc79e02101ea00827a35a55ab6597a)\n  native: #03 pc 003762e7  /apex/com.android.art/lib64/libart.so (art_jni_method_end+23) (BuildId: b6dc79e02101ea00827a35a55ab6597a)\n  at android.os.MessageQueue.nativeWake(Native method)\n  at android.os.MessageQueue.enqueueMessage(MessageQueue.java:598)\n  - locked <0x0ce88e63> (a android.os.MessageQueue)\n  at android.os.Handler.enqueueMessage(Handler.java:786)\n  at android.os.Handler.sendMessageAtTime(Handler.java:735)\n  at android.os.Handler.sendMessageDelayed(Handler.java:705)\n  at android.os.Handler.post(Handler.java:435)\n  at com.android.internal.jank.InteractionJankMonitor.postEventLogToWorkerThread(InteractionJankMonitor.java:1398)\n  at com.android.internal.jank.InteractionJankMonitor.begin(InteractionJankMonitor.java:612)\n  at com.android.systemui.shade.QuickSettingsController.beginJankMonitoring(go/retraceme 19693c2b0a8439b7183751b64d60893829dbf56dc1e08e0669fc0cfc55754948:24)\n  at com.android.systemui.shade.NotificationPanelViewController.-$$Nest$mstartExpandMotion(go/retraceme 19693c2b0a8439b7183751b64d60893829dbf56dc1e08e0669fc0cfc55754948:19)\n  at com.android.systemui.shade.NotificationPanelViewController$TouchHandler.onTouchEvent(go/retraceme 19693c2b0a8439b7183751b64d60893829dbf56dc1e08e0669fc0cfc55754948:281)\n  at com.android.systemui.statusbar.phone.PhoneStatusBarViewController$PhoneStatusBarViewTouchHandler.onTouchEvent(go/retraceme 19693c2b0a8439b7183751b64d60893829dbf56dc1e08e0669fc0cfc55754948:146)\n  at com.android.systemui.statusbar.phone.PhoneStatusBarView.onTouchEvent(go/retraceme 19693c2b0a8439b7183751b64d60893829dbf56dc1e08e0669fc0cfc55754948:40)\n  at android.view.View.dispatchTouchEvent(View.java:15655)\n  at android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3114)\n  at android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2787)\n  at android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)\n  at android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2744)\n  at android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)\n  at android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2744)\n  at com.android.systemui.statusbar.window.StatusBarWindowView.dispatchTouchEvent(go/retraceme 19693c2b0a8439b7183751b64d60893829dbf56dc1e08e0669fc0cf"
+  }
+ ],
+ "native": [],
+ "known_emulator": 0,
+ "errors": [
+  [
+   "MessageQueue-JNI: \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:#)",
+   14
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:#)",
+   14
+  ],
+  [
+   "ImeBackDispatcher: Ime callback not found. Ignoring unregisterReceivedCallback. callbackId: #",
+   8
+  ],
+  [
+   "FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::#@#@com.anjy.atlas>",
+   6
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$InputStage.deliver(ViewRootImpl.java:#)",
+   6
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(wmsSync-VRI[MainActivity]##) as ready",
+   5
+  ],
+  [
+   "SurfaceSyncGroup: Failed to receive transaction ready in 1000ms. Marking SurfaceSyncGroup(VRI[MainActivity]##) as ready",
+   5
+  ],
+  [
+   "AtlasOrb: orb renderer",
+   4
+  ],
+  [
+   "AtlasOrb: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))",
+   4
+  ],
+  [
+   "AtlasOrb: \tat com.anjy.atlas.GlOrbView$Renderer.setup(OrbGl.kt:#)",
+   4
+  ],
+  [
+   "AtlasOrb: \tat com.anjy.atlas.GlOrbView$Renderer.run(OrbGl.kt:#)",
+   4
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$InputStage.onDeliverToNext(ViewRootImpl.java:#)",
+   4
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$InputStage.forward(ViewRootImpl.java:#)",
+   4
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$InputStage.apply(ViewRootImpl.java:#)",
+   4
+  ],
+  [
+   "InputEventReceiver: Exception dispatching input event.",
+   2
+  ],
+  [
+   "MessageQueue-JNI: Exception in MessageQueue callback: handleReceiveCallback",
+   2
+  ],
+  [
+   "MessageQueue-JNI: java.lang.IllegalArgumentException: invalid pointerIndex -# for MotionEvent { action=POINTER_UP(#), id[#]=#, x[#]=#.#, y[#]=#.#, toolType[#]=UNKNOWN, id[#]=#, x[#]=#.#, y[#]=#.#, toolType[#]=UNKNOWN, pointerCount=#, even",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.MotionEvent.nativeGetAxisValue(Native Method)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.MotionEvent.getY(MotionEvent.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.widget.ScrollView.onTouchEvent(ScrollView.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.View.dispatchTouchEvent(View.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat com.anjy.atlas.SwipeScrollView.dispatchTouchEvent(stoa_Views.kt:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat com.android.internal.policy.DecorView.superDispatchTouchEvent(DecorView.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat com.android.internal.policy.PhoneWindow.superDispatchTouchEvent(PhoneWindow.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.app.Activity.dispatchTouchEvent(Activity.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat com.anjy.atlas.MainActivity.dispatchTouchEvent(MainActivity.kt:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat com.android.internal.policy.DecorView.dispatchTouchEvent(DecorView.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.View.dispatchPointerEvent(View.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$ViewPostImeInputStage.processPointerEvent(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$ViewPostImeInputStage.onProcess(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$AsyncInputStage.forward(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$AsyncInputStage.apply(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl.deliverInputEvent(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl.doProcessInputEvents(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl.enqueueInputEvent(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.ViewRootImpl$WindowInputEventReceiver.onInputEvent(ViewRootImpl.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.view.InputEventReceiver.dispatchInputEvent(InputEventReceiver.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.os.MessageQueue.nativePollOnce(Native Method)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.os.MessageQueue.next(MessageQueue.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.os.Looper.loopOnce(Looper.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.os.Looper.loop(Looper.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat android.app.ActivityThread.main(ActivityThread.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat java.lang.reflect.Method.invoke(Native Method)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:#)",
+   2
+  ],
+  [
+   "MessageQueue-JNI: \tat com.android.internal.os.ZygoteInit.main(ZygoteInit.java:#)",
+   2
+  ],
+  [
+   "RippleDrawable: The RippleDrawable.STYLE_PATTERNED animation is not supported for a non-hardware accelerated Canvas. Skipping animation.",
+   1
+  ]
+ ],
+ "caught": [],
+ "strictmode": [],
+ "leaks": [],
+ "skipped_frames": {
+  "count": 12,
+  "max": 204,
+  "over_30": 12
+ },
+ "monkey": [
+  {
+   "file": "monkey-101.txt",
+   "kind": "NOT RESPONDING",
+   "proc": "com.android.systemui",
+   "head": []
+  },
+  {
+   "file": "monkey-101.txt",
+   "kind": "CRASH",
+   "proc": "com.anjy.atlas",
+   "head": [
+    "// Short Msg: java.lang.IllegalArgumentException",
+    "// Long Msg: java.lang.IllegalArgumentException: invalid pointerIndex -1 for MotionEvent { action=POINTER_UP(1), id[0]=0, x[0]=250.481, y[0]=498.79, toolType[0]=UNKNOWN, id[1]=1, x[1]=287.994, y[1]=490.389, toolType[1]=UNKNOWN, pointerCount=2, eventTime=180882000000, downTime=180875000000, deviceId=-1, source=TOUCHSCREEN, displayId=0, eventId=-867019462}",
+    "// Build Label: google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys",
+    "// Build Changelist: 12077443",
+    "// Build Time: 1720722121000",
+    "// java.lang.IllegalArgumentException: invalid pointerIndex -1 for MotionEvent { action=POINTER_UP(1), id[0]=0, x[0]=250.481, y[0]=498.79, toolType[0]=UNKNOWN, id[1]=1, x[1]=287.994, y[1]=490.389, toolType[1]=UNKNOWN, pointerCount=2, eventTime=180882000000, downTime=180875000000, deviceId=-1, source=TOUCHSCREEN, displayId=0, eventId=-867019462}",
+    "// \tat android.view.MotionEvent.nativeGetAxisValue(Native Method)",
+    "// \tat android.view.MotionEvent.getY(MotionEvent.java:2667)",
+    "// \tat android.widget.ScrollView.onTouchEvent(ScrollView.java:913)",
+    "// \tat android.view.View.dispatchTouchEvent(View.java:15655)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3114)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2787)",
+    "// \tat com.anjy.atlas.SwipeScrollView.dispatchTouchEvent(stoa_Views.kt:253)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)"
+   ]
+  },
+  {
+   "file": "monkey-101.txt",
+   "kind": "CRASH",
+   "proc": "com.anjy.atlas",
+   "head": [
+    "// Short Msg: java.lang.IllegalArgumentException",
+    "// Long Msg: java.lang.IllegalArgumentException: invalid pointerIndex -1 for MotionEvent { action=POINTER_UP(1), id[0]=0, x[0]=203.385, y[0]=297.455, toolType[0]=UNKNOWN, id[1]=1, x[1]=171.279, y[1]=434.868, toolType[1]=UNKNOWN, pointerCount=2, eventTime=192420000000, downTime=192414000000, deviceId=-1, source=TOUCHSCREEN, displayId=0, eventId=-183650062}",
+    "// Build Label: google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys",
+    "// Build Changelist: 12077443",
+    "// Build Time: 1720722121000",
+    "// java.lang.IllegalArgumentException: invalid pointerIndex -1 for MotionEvent { action=POINTER_UP(1), id[0]=0, x[0]=203.385, y[0]=297.455, toolType[0]=UNKNOWN, id[1]=1, x[1]=171.279, y[1]=434.868, toolType[1]=UNKNOWN, pointerCount=2, eventTime=192420000000, downTime=192414000000, deviceId=-1, source=TOUCHSCREEN, displayId=0, eventId=-183650062}",
+    "// \tat android.view.MotionEvent.nativeGetAxisValue(Native Method)",
+    "// \tat android.view.MotionEvent.getY(MotionEvent.java:2667)",
+    "// \tat android.widget.ScrollView.onTouchEvent(ScrollView.java:913)",
+    "// \tat android.view.View.dispatchTouchEvent(View.java:15655)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3114)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2787)",
+    "// \tat com.anjy.atlas.SwipeScrollView.dispatchTouchEvent(stoa_Views.kt:253)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)",
+    "// \tat android.view.ViewGroup.dispatchTouchEvent(ViewGroup.java:2801)",
+    "// \tat android.view.ViewGroup.dispatchTransformedTouchEvent(ViewGroup.java:3120)"
+   ]
+  },
+  {
+   "file": "monkey-101.txt",
+   "kind": "summary",
+   "events": "8000",
+   "aborted": false,
+   "tail": [
+    "## Network stats: elapsed time=152181ms (0ms mobile, 0ms wifi, 152181ms not connected)",
+    "// Monkey finished",
+    "exit 0"
+   ]
+  },
+  {
+   "file": "monkey-202.txt",
+   "kind": "summary",
+   "events": "8000",
+   "aborted": false,
+   "tail": [
+    "## Network stats: elapsed time=100872ms (0ms mobile, 0ms wifi, 100872ms not connected)",
+    "// Monkey finished",
+    "exit 0"
+   ]
+  }
+ ],
+ "crawler_events": [],
+ "dropbox": {
+  "data_app_crash": 1
+ },
+ "coverage": {
+  "tapped": null,
+  "inputs": null,
+  "replay_failed": null,
+  "must_reach": null,
+  "memory_pss_kb": null,
+  "minutes": null
+ }
+}

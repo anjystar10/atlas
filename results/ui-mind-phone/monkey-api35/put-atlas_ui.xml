@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<map>
+    <boolean name="reduceMotion" value="false" />
+    <boolean name="soft_gpu_ok" value="false" />
+    <string name="theme2">dark</string>
+</map>

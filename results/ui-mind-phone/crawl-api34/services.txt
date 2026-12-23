@@ -1,0 +1,41 @@
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  User 0 active services:
+  * ServiceRecord{bc0c2a1 u0 com.anjy.atlas/.AvatarService}
+    intent={cmp=com.anjy.atlas/.AvatarService}
+    packageName=com.anjy.atlas
+    processName=com.anjy.atlas
+    baseDir=/data/app/~~dUXJqFpndTTtfX0k8jbFtA==/com.anjy.atlas-co1XnIghKQY3v0Nlf243sQ==/base.apk
+    dataDir=/data/user/0/com.anjy.atlas
+    app=ProcessRecord{30c2cec 10393:com.anjy.atlas/u0a192}
+    mAllowWhileInUsePermissionInFgsReason=PROC_STATE_TOP
+    allowUiJobScheduling=true
+    recentCallingPackage=com.anjy.atlas
+    recentCallingUid=10192
+    allowStartForeground=PROC_STATE_TOP
+    startForegroundCount=1
+    infoAllowStartForeground=[callingPackage: com.anjy.atlas; callingUid: 10192; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { cmp=com.anjy.atlas/.AvatarService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:35; callerTargetSdkVersion:35; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+    isForeground=true foregroundId=7 types=40000000 foregroundNoti=Notification(channel=atlas_avatar shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 vis=PRIVATE)
+    createTime=-19s801ms startingBgTimeout=--
+    lastActivity=-1s372ms restartTime=-19s801ms createdFromFg=true
+    startRequested=true delayedStop=false stopIfKilled=false callStart=true lastStartId=9
+ startCommandResult=1
+
+  * ServiceRecord{785128f u0 com.anjy.atlas/.BotService}
+    intent={cmp=com.anjy.atlas/.BotService}
+    packageName=com.anjy.atlas
+    processName=com.anjy.atlas
+    baseDir=/data/app/~~dUXJqFpndTTtfX0k8jbFtA==/com.anjy.atlas-co1XnIghKQY3v0Nlf243sQ==/base.apk
+    dataDir=/data/user/0/com.anjy.atlas
+    app=ProcessRecord{30c2cec 10393:com.anjy.atlas/u0a192}
+    mAllowWhileInUsePermissionInFgsReason=PROC_STATE_TOP
+    allowUiJobScheduling=true
+    recentCallingPackage=com.anjy.atlas
+    recentCallingUid=10192
+    allowStartForeground=PROC_STATE_TOP
+    startForegroundCount=1
+    infoAllowStartForeground=[callingPackage: com.anjy.atlas; callingUid: 10192; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { cmp=com.anjy.atlas/.BotService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:35; callerTargetSdkVersion:35; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+    isForeground=true foregroundId=5099 types=40000000 foregroundNoti=Notification(channel=atlas_bot shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x6a color=0x00000000 actions=2 vis=PRIVATE)
+    createTime=-19s857ms startingBgTimeout=--
+    lastActivity=-19s857ms restartTime=-19s857ms createdFromFg=true
+    startRequested=true delayedStop=false stopIfKilled=false callStart=true lastStartId=1
+ startCommandResult=1

@@ -1,0 +1,15 @@
+--------- beginning of crash
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: FATAL EXCEPTION: main
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: Process: com.anjy.atlas, PID: 5402
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke interface method 'void android.view.ScrollCaptureCallback.onScrollCaptureStart(android.view.ScrollCaptureSession, android.os.CancellationSignal, java.lang.Runnable)' on a null object reference
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at android.view.ScrollCaptureConnection.lambda$startCapture$0(ScrollCaptureConnection.java:118)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at android.view.ScrollCaptureConnection.$r8$lambda$kfVYrIYw_PJpJs1N9YAU-hCOJTw(Unknown Source:0)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at android.view.ScrollCaptureConnection$$ExternalSyntheticLambda6.run(D8$$SyntheticClass:0)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at android.os.Handler.handleCallback(Handler.java:959)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:100)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:232)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:317)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:8705)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+12-22 09:56:38.547  5402  5402 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)

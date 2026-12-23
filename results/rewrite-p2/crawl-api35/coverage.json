@@ -1,0 +1,95 @@
+{
+ "screens": {
+  "atlas": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Chats|Log|Me|New chat|Talk to Atlas|Talk to Atlas. Hold to switch b",
+   "taps": 4
+  },
+  "atlas/Talk to Atlas. Hold to switch between light and dark.": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Cancel|Chats|Close|Done|Log|Me|New chat|Talk to Atlas|Talk to Atlas",
+   "taps": 6
+  },
+  "atlas/Talk to Atlas. Hold to switch between light and dark./Chats": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Chats|Chats / Close|Close|Log|Me|New Chat|New chat|Search chats|Tal",
+   "taps": 8
+  },
+  "atlas/New chat": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Chats|Log|Me|New chat|Next: Gym at #:#|Remind me to call mum tomorr",
+   "taps": 3
+  },
+  "atlas/New chat/Talk to Atlas": {
+   "sig": "com.anjy.atlas|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Cancel|Chats|Close|Done|Log|Me|New chat|Next: Gym at #:#|Remind me ",
+   "taps": 4
+  },
+  "atlas/New chat/Talk to Atlas/Next: Gym at 20:44": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New reminder|Save to memory|Something for Atlas to reme",
+   "taps": 4
+  },
+  "atlas/Add: take a photo, photos and videos, or files (hold to take a photo now)": {
+   "sig": "com.anjy.atlas|Add to Your Message / Close|Add: take a photo, photos and videos, or files (hold to take a photo now)|Ask Atlas anything|Atlas, current page|Bots|Cancel|Chats|Close|Files (any kind)|Log",
+   "taps": 2
+  },
+  "log": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New reminder|Save to memory|Something for Atlas to reme",
+   "taps": 4
+  },
+  "log/Gym / ⏰ Today 20:44 · Daily · Logged Today 16:44": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Cancel|Cancel It|Close|Delete|Edit|Gym / Close|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New remi",
+   "taps": 23
+  },
+  "log/Long one / ⏰ Today 21:44 · Weekdays · Logged Today 16:44": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Cancel|Cancel It|Close|Delete|Edit|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / Close|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New",
+   "taps": 8
+  },
+  "log/Long one / ⏰ Today 21:44 · Weekdays · Logged Today 16:44/No time yet": {
+   "sig": "com.anjy.atlas|Add|Atlas|Bots|Cancel|Choose Time|Close|Daily|Fri #|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|Mon #|Never|Ne",
+   "taps": 33
+  },
+  "log/हिन्दी परीक्षण / ⏰ Today 23:03 · Logged Today 16:44": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Cancel|Cancel It|Close|Delete|Edit|Gym / ⏰ Today #:# · Daily · Logged Today #:#|Log, current page|Long one / ⏰ Today #:# · Weekdays · Logged Today #:#|Me|New reminder|Save to",
+   "taps": 0
+  },
+  "log/Long one / ⏰ Today 21:44 · Weekdays · Logged Today 16:44/Read 20 pages / ⏰ Today 17:54 · Logged Today 16:44": {
+   "sig": "com.anjy.atlas|Atlas|Bots|Call mum / ⏰ Tomorrow #:# · Img src=x onerror=alert(#) and **markdown** · Logg|Cancel|Close|Code Atlas / ⏰ Today #:# · Logged Today #:#|Delete|Edit|Log, current page|Long one",
+   "taps": 0
+  }
+ },
+ "tapped": 99,
+ "danger": [],
+ "inputs": 32,
+ "left_app": [
+  {
+   "pkg": "com.android.settings",
+   "after": {
+    "path": [
+     "log",
+     "Long one / ⏰ Today 21:44 · Weekdays · Logged Today 16:44",
+     "No time yet"
+    ],
+    "label": "Robert'); DROP TABLE tasks;--",
+    "typed": "-1"
+   },
+   "shot": "0120-left-com-android-settings-Robert-DROP-TABLE-ta.png"
+  }
+ ],
+ "replay_failed": 0,
+ "must_reach": {
+  "Chats": true,
+  "New chat": true,
+  "Add: take a photo": true,
+  "New Bot": false,
+  "New Group": false,
+  "Library": false,
+  "Routines": false,
+  "Skills": false,
+  "Details": false,
+  "New Reminder": true,
+  "Save to memory": true,
+  "Talk to Atlas": true
+ },
+ "memory_pss_kb": {
+  "start": 118784,
+  "before_crawl": 121289,
+  "end": 107742
+ },
+ "minutes": 35.1
+}

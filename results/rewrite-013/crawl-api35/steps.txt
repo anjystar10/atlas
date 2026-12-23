@@ -1,0 +1,3 @@
+== 09:52:18 install apk/Atlas-deep.apk
+== 09:52:34 crawl for 15 minutes
+== 10:27:35 gather

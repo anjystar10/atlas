@@ -1,0 +1,9 @@
+{"t":1797932112066,"kind":"net","detail":"POST api.openai.com/v1/chat/completions"}
+{"t":1797932119264,"kind":"net","detail":"POST api.openai.com/v1/chat/completions"}
+{"t":1797932126494,"kind":"net","detail":"POST api.openai.com/v1/chat/completions"}
+{"t":1797932126556,"kind":"net","detail":"GET github.com/anjystar10/atlas/releases/download/desktop/latest.json"}
+{"t":1797932131552,"kind":"net","detail":"POST api.openai.com/v1/chat/completions"}
+{"t":1797932142709,"kind":"net","detail":"POST api.openai.com/v1/chat/completions"}
+{"t":1797932144756,"kind":"net","detail":"POST api.openai.com/v1/chat/completions"}
+{"t":1797932149807,"kind":"net","detail":"POST api.openai.com/v1/chat/completions"}
+{"t":1797932158950,"kind":"net","detail":"POST api.openai.com/v1/chat/completions"}
