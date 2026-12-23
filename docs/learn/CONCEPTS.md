@@ -68,6 +68,7 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 | Hashing (SHA-256), signatures | `📱 Updater.kt`, `selfhost.js` | proving a download is genuine |
 | Fail-closed design | `🦀 trade.rs` (module docs + property tests) | when data is unreadable, refuse — never allow |
 | Confused deputy, and check-then-act races | `💻 pcguard.js`, `inputshield.js`; `📱 OwnScreen.kt` (0.12.3) | a trusted helper (Atlas's hands) tricked by outside text into using *your* authority. Check who owns the target right before acting, and also shut the receiving side, because things can change between the check and the act |
+| Binding consent to what was seen (fingerprints, replay) | `💻 renderer/approvalid.js`; `📱 ApprovalId.kt` (0.12.3) | an answer carries a one-time number and a hash of exactly what was shown, so an old or repeated yes can't be used for something else |
 | Least privilege / approvals | `🦀 autonomy.rs`; `docs/BOTS_V2.md` | risk tiers: free, undo-able, ask-once, always-ask |
 
 ## 6. Concurrency & mobile systems

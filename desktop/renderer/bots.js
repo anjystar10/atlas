@@ -11,6 +11,7 @@ import { parsePlanTree, planText, planProgress, missionDefaults, allows as crewA
   dryRunSkips, userSaid, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
 import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired } from './autonomy.js';   // >>> autonomy
 
+import { detailOf, actionHash, fingerprint } from './approvalid.js';   // which request a yes answers
 export const S = {
   QUEUED: 'queued', RUNNING: 'running', WAITING_RETRY: 'waiting_retry', AWAITING_APPROVAL: 'awaiting_approval', AWAITING_ANSWER: 'awaiting_answer',
   PAUSED: 'paused', NEEDS_REVIEW: 'needs_review', COMPLETED: 'completed', FAILED: 'failed', CANCELLED: 'cancelled',
@@ -49,6 +50,12 @@ const MOVES = {
   [S.PAUSED]: [S.QUEUED, S.CANCELLED],
   [S.NEEDS_REVIEW]: [S.QUEUED, S.CANCELLED],
 };
+/** The request [a] as an answer must name it: { req, fp }. Worked out afresh each time, so a changed action never matches. */
+export const requestOf = (a) => (a && a.req ? { req: a.req, fp: fingerprint(a.what, a.detail, actionHash(a.tool, a.args)) } : null);
+/** The same as one word, for a button to carry: "number.fingerprint". */
+export const tokenOf = (a) => { const r = requestOf(a); return r && r.req + '.' + r.fp; };
+/** Said when a yes was for something that isn't waiting any more. */
+export const CHANGED = 'That request changed or was already answered, so your OK didn\'t count. Look at what it asks now.';
 export const canMove = (from, to) => (MOVES[from] || []).includes(to);
 /** After a restart: a running job goes back in the queue, unless an action was mid-way (outcome unknown: the user checks). */
 export const recover = (state, actionPending) => (state === S.RUNNING ? (actionPending ? S.NEEDS_REVIEW : S.QUEUED) : state);
@@ -77,10 +84,10 @@ const RISKY_LINKS = ['tel:', 'sms:', 'smsto:', 'mms:', 'mailto:'];
 /** A sentence saying what would happen, when a bot needs the user's OK before running [tool]; null when it can go ahead. */
 export function approvalFor(tool, a = {}) {
   switch (tool) {
-    case 'run_command': return readOnlyCommand(a.command) ? null : `Run this command on your PC: ${String(a.command || '').slice(0, 160)}`;
+    case 'run_command': return readOnlyCommand(a.command) ? null : `Run this command on your PC: ${String(a.command || '')}`;
     // a new line in typed text is pressed as Enter (pc.js), which may send or submit something, like press_keys Enter
     case 'type_text': return /[\r\n]/.test(String(a.text || '')) ? `Type “${String(a.text || '').replace(/\s+/g, ' ').slice(0, 60)}” with Enter (this may send or submit something)` : null;
-    case 'write_file': return `Write the file ${String(a.path || '').slice(0, 120)}`;
+    case 'write_file': return `Write the file ${String(a.path || '')}`;
     case 'forget': return 'Delete a saved memory';
     case 'update_reminder': return a.action === 'delete' ? 'Delete a reminder from your Log' : a.action === 'cancel' ? 'Cancel a reminder' : null;
     case 'open_link': { const u = String(a.url || '').trim().toLowerCase(); return RISKY_LINKS.some((s) => u.startsWith(s)) ? `Open ${String(a.url).slice(0, 80)} (starts a call, message or email)` : null; }
@@ -279,6 +286,8 @@ export function createBots(deps) {
     try { const t = await deps.load(); if (t) for (const j of JSON.parse(t)) if (j && j.id && ALL.includes(j.state)) jobs.push(j); } catch (e) { console.error('bots: journal unreadable', e); }
     // jobs saved by an older Atlas don't have the newer fields yet
     for (const j of jobs) { j.inbox = j.inbox || []; j.children = j.children || []; j.depth = j.depth || 0; j.wrapUp = !!j.wrapUp; missionDefaults(j); j.intended = j.intended || []; }
+    // a request saved by an older Atlas has no number yet: it gets one, so it can still be answered (R16-R11)
+    for (const j of jobs) if (j.approval && !j.approval.req && !j.approval.decision) { j.approval.req = deps.uid(); j.approval.detail = await detailFor(j.approval).catch(() => ''); }
     const t = now();
     for (const j of jobs) {
       const to = recover(j.state, !!j.pending);
@@ -346,10 +355,14 @@ export function createBots(deps) {
    * The user's tap or own words on an approval. [always]: also allow this kind from now on. [scope] (autonomy):
    * 'today', 'bot' (this standing bot), 'mission', or 'plan' (every kind its plan names, for this mission).
    * Money and the always-ask kinds are only ever allowed once (autonomy.js makeGrant refuses them).
+   * [shown]: the request as it was drawn where the user said yes (tokenOf). A yes counts only for exactly that request;
+   * a no always counts. Returns whether it counted.
    */
-  function approve(id, yes, always = false, scope = null) {
-    const j = job(id); if (!j || !j.approval || j.state !== S.AWAITING_APPROVAL) return;
+  function approve(id, yes, always = false, scope = null, shown = null) {
+    const j = job(id); if (!j || !j.approval || j.approval.decision || j.state !== S.AWAITING_APPROVAL) return false;
     const a = j.approval;
+    if (yes && (!shown || shown !== tokenOf(a))) return false;
+    if (yes) a.ok = shown;   // checked again just before it's done (takeDecisions)
     a.decision = yes ? 'approved' : 'denied';
     const au = ex && ex.autonomy;
     if (yes && au) {
@@ -366,12 +379,14 @@ export function createBots(deps) {
       }
     } else if (yes && always && ex && a.category) ex.setMode(a.category, 'allow');
     move(j, S.QUEUED, now()); persist(); changed(); pump(); batchNotify();
+    return true;
   }
   /** >>> autonomy: everything the bots are waiting on, as one batch; "Approve All" covers only what may be bulk-approved. */
   const waitingApprovals = () => jobs.filter((x) => x.state === S.AWAITING_APPROVAL && x.approval && !x.approval.decision);
-  const pendingOf = (x) => ({ ref: x.id, what: x.approval.what, kind: x.approval.kind || 'other', mustAsk: !!x.approval.mustAsk });
+  const pendingOf = (x) => ({ ref: x.id, what: x.approval.what, kind: x.approval.kind || 'other', mustAsk: !!x.approval.mustAsk, token: tokenOf(x.approval) });
   function batchNotify() { if (deps.batch) { try { deps.batch(waitingApprovals().map(pendingOf)); } catch (e) { console.error(e); } } }
-  function approveAll() { const b = autonomyBatch(waitingApprovals().map(pendingOf)); for (const p of b.bulk) approve(p.ref, true); return b; }
+  /** [tokens]: the requests that were on screen (or that the chat had told the user about) when they said so; no others. */
+  function approveAll(tokens = []) { const b = autonomyBatch(waitingApprovals().map(pendingOf)); b.bulk = b.bulk.filter((p) => tokens.includes(p.token)); for (const p of b.bulk) approve(p.ref, true, false, null, p.token); return b; }
   /** Approvals nobody answered for too long: the bot is told no and carries on without it. */
   function expireOldApprovals(t) {
     for (const x of waitingApprovals()) {
@@ -482,7 +497,10 @@ export function createBots(deps) {
     persist(); changed(); finalHook(j); touch(j);
   }
 
+  /** What the sentence leaves out: the whole command, text or email (approvalid.js). */
+  const detailFor = async (a) => detailOf(a.tool, a.args, a.what, a.tool && deps.approvalExtra ? await deps.approvalExtra(a.tool, a.args || {}) : '');
   async function askApproval(j, a) {
+    a.req = deps.uid(); a.detail = await detailFor(a);
     if (ex) {
       // its kind: the strongest risk in everything it says (the page around it too, when the browser looked)
       a.category = a.category || (a.riskText && ex.guess ? ex.guess(a.riskText + ' ' + a.what, a.tool, a.args) : ex.categoryOf(a.tool, a.args || {}, a.what));
@@ -506,7 +524,7 @@ export function createBots(deps) {
         act = act === 'allow' ? 'go' : act;
       }
       if (act !== 'ask') {
-        j.approval = { ...a, decision: act === 'go' ? 'approved' : act === 'deny' ? 'denied' : 'undone', auto: act !== 'undone' };
+        j.approval = { ...a, decision: act === 'go' ? 'approved' : act === 'deny' ? 'denied' : 'undone', auto: act !== 'undone', ok: tokenOf(a) };
         step(j, act === 'go' ? `Did it on its own${why ? ` (${why})` : ''}: ${a.what}` : act === 'deny' ? `Not done: you never allow ${ex.label(a.category).toLowerCase()}: ${a.what}` : 'You tapped Undo: ' + a.what);
         if (act === 'go' && ex.autonomy) ex.autonomy.noteDone(a.what, a.kind);
         // straight back in the queue: the decision is acted on at the start of its next turn, like a tapped one
@@ -597,6 +615,16 @@ export function createBots(deps) {
     return r;
   }
 
+  /** Does this call need the user's OK first? A sentence, or { what, mustAsk, riskText }, or null. */
+  const needFor = async (name, a, j, c = { name, args: a }) => approvalFor(name, a) || (deps.extraApproval ? deps.extraApproval(name, a) : null) || (deps.checkApproval ? await deps.checkApproval(c, j) : null);
+  /** Is the approved action still exactly the one that was shown? (A LIVE order is held to its ticket instead: trade.js.) */
+  async function stillShown(j, a) {
+    if (!a.ok || a.ok !== tokenOf(a)) return false;
+    if (!a.tool || String(a.tool).startsWith('trade_')) return true;
+    const raw = await needFor(a.tool, a.args || {}, j);
+    return (raw && typeof raw === 'object' ? raw.what : raw) === a.what && (await detailFor(a)) === a.detail;
+  }
+
   async function takeDecisions(j) {
     if (j.question && j.answer) { j.notes.push(`You asked the user: ${j.question}. They answered: ${j.answer}`); step(j, 'You answered: ' + j.answer.slice(0, 120)); }
     if (j.answer) { j.question = null; j.answer = null; }
@@ -607,6 +635,10 @@ export function createBots(deps) {
       j.notes.push(a.auto ? `The user never allows this kind of action (${a.what}). Don't do it; find another way or finish without it.` : `The user said NO to: ${a.what}. Don't do it; find another way or finish without it.`);
       if (!a.auto) step(j, 'You said no to: ' + a.what);
       persist(); return;
+    }
+    if (!(await stillShown(j, a))) {
+      j.notes.push(`The user approved: ${a.what}, but it isn't what it was when they saw it, so it was NOT done. Look again; ask again if it's still needed.`);
+      step(j, 'Not done, it changed after your OK: ' + a.what); persist(); return;
     }
     if (!a.auto) step(j, 'You approved: ' + a.what);
     if (!a.tool) { j.notes.push(`The user approved: ${a.what}. Go ahead with exactly that.`); persist(); return; }
@@ -776,7 +808,7 @@ export function createBots(deps) {
           if (!toolNames.has(c.name)) { results.push({ call: c, out: `Error: there's no tool called ${c.name}.` }); continue; }
           // access is enforced here too: a tool that wasn't offered can't be used by naming it
           if (!mayUse(j, c.name)) { results.push({ call: c, out: `Error: this bot's access doesn't include ${c.name} (${capabilityOf(c.name).cap}). Do it another way, or say in your report that the user would need to allow it.` }); continue; }
-          const raw = approvalFor(c.name, a) || (deps.extraApproval ? deps.extraApproval(c.name, a) : null) || (deps.checkApproval ? await deps.checkApproval(c, j) : null);
+          const raw = await needFor(c.name, a, j, c);
           if (!mine()) return;
           // a check of the real page may say more than a sentence: money (always ask) and everything the action says (its kind)
           const need = raw && typeof raw === 'object' ? raw.what : raw;

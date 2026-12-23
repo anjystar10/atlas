@@ -83,6 +83,8 @@ These are not up for trade-offs. A milestone that breaks one of them isn't done.
     repairing data.
 11. **Documentation.** Every change keeps the docs current: [CONCEPTS.md](learn/CONCEPTS.md), the decision log,
     [PROGRESS.md](rewrite/PROGRESS.md) and this file.
+12. **The new desktop app and approvals** (your rule, 2026-12-22). It handles no real approvals until review finding R10-R15 is
+    closed: a click must always count for the button it was on. Until then its approvals stay on stand-in data.
 
 ## 3. How I run this without being prompted
 
@@ -223,6 +225,8 @@ milestone sits on the store: memory search, the bots' work logs and the shared f
 - [x] **The same protection for the other secure stores** (0.12.2, 2026-12-22) (email, connections, sign-ins, trading). The 0.12.1 review
   found that a passing Keystore error can make them replace their key and lose what they hold. This is board item
   R12, shipping as 0.12.2 (report: `docs/process/R12-REPORT.md`).
+- [x] **Only you answer Atlas** (0.12.3, 2026-12-22). Its AI can't click, type or touch in Atlas's own windows, and a yes counts only
+  for the exact request you were shown (R16 and R17; reports: `docs/process/R16-REPORT.md`, `docs/process/R17-REPORT.md`).
 - [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.
@@ -455,6 +459,7 @@ listening test.
 - 0 % CPU when the window is hidden or covered.
 - First frame in under 300 ms (today about 0.7 s).
 - The parity checklist is 100 % done, and the HUD screenshot suite matches.
+- R10-R15 is closed (§2, rule 12): hundreds of clicks on each system with none lost or misplaced, confirmed by a reviewer.
 
 **Needs you:**
 

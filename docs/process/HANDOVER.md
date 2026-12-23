@@ -5,20 +5,37 @@ session's chat, which is why the switch happens at a checkpoint (§2).
 
 ## 1. Setting up the laptop (once)
 
-1. Install Claude Code from <https://code.claude.com/docs/en/overview> and sign in with the same Claude account.
-2. Run `tools/setup-windows.ps1` in PowerShell. It lists which tools are missing; `-Install` installs them.
-3. `gh auth login`, then `git clone https://github.com/anjystar10/atlas`. Use a folder of its own, **not** Antigravity's
-   copy: two agents in one folder overwrite each other.
+Antigravity already built the new desktop app on this laptop, so Git, Rust and the C++ tools should be there.
+
+1. Get Claude Code, either way, with the same Claude account:
+   - the Claude desktop app, **Code** tab (nothing more to install), or
+   - in PowerShell: `irm https://claude.ai/install.ps1 | iex`, then open a new window.
+2. In PowerShell, make a fresh copy. **Don't use Antigravity's folder:** two agents in one folder overwrite each other.
+   The `autocrlf` part matters: with Windows line endings some of Atlas's tests fail.
+
+   ```powershell
+   cd $HOME
+   git clone -c core.autocrlf=false https://github.com/anjystar10/atlas atlas-claude
+   cd atlas-claude
+   powershell -ExecutionPolicy Bypass -File tools\setup-windows.ps1
+   ```
+
+   If `git` isn't found: `winget install --exact --id Git.Git`, then open a new window.
+3. If the check says MISSING, run the last line again with ` -Install` at the end. If it says you aren't signed in to
+   GitHub: `gh auth login` (GitHub.com, HTTPS, yes to Git, log in with a browser).
 4. Keep about 60 GB free if several builders run at once; each Rust build folder can reach 7–13 GB.
 5. Android needs nothing on the laptop: CI builds and tests the APK. The signing key stays in GitHub's secrets and is
    never copied to the laptop.
 
-## 2. Switching over (do it once, at a checkpoint)
+New worktrees and clones on Windows need `core.autocrlf=false` too. Worktrees of this copy get it from this copy.
 
-1. Tell the cloud session: "stop for the move". It has every agent push its work and update its notes, stops them,
-   cancels its scheduled checks, and updates §5 here.
-2. Check that no board row is being worked on by a cloud agent any more. **Never run both swarms at once.**
-3. In the clone: `git pull`, then `claude`, then paste the prompt in §3.
+## 2. Switching over
+
+The cloud side stopped on 2026-12-22: no agent is running, its scheduled checks are deleted, and all finished work is
+pushed. **Never run both swarms at once:** once the laptop session starts, the cloud chat must not start agents or
+release.
+
+Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then `claude`) and paste the prompt in §3.
 
 ## 3. The first prompt
 
@@ -30,11 +47,12 @@ session's chat, which is why the switch happens at a checkpoint (§2).
 ## 4. How the main session works
 
 - **Swarm:** one `atlas-builder` agent per board item, each in its own clone or worktree, and `atlas-reviewer` agents
-  that never review their own work. The number that fits depends on the laptop's memory: start with three builders and
-  one reviewer, then watch RAM and disk before adding more.
+  that never review their own work. The laptop has 16 GB of RAM and a first build of the desktop app
+  takes about 13 minutes: start with two builders and one reviewer, then watch RAM and disk before adding more.
 - **Google Antigravity** is a full member. It can't receive messages: it reads `BOARD.md` and `REVIEW.md`, and King
   Anjy pastes prompts to it. It never takes restricted items.
-- **Usage limits** stop agents mid-work. Resume them after the reset; builders push checkpoints so little is lost.
+- **Usage limits** stop agents mid-work; builders push checkpoints so little is lost. **Don't resume by yourself when the
+  limit resets:** King Anjy said so on 2026-12-22. Ask him first.
 - **Releasing:**
   1. The item is `REVIEWED` with nothing high or medium open.
   2. Make a release branch from `main` (past ones: `v121`, `v122`) and merge the
@@ -47,22 +65,71 @@ session's chat, which is why the switch happens at a checkpoint (§2).
   7. Push the release branch to `main` and `v08`. This publishes. Check that `latest.json` on branch `releases` shows
      the new version, then tick the roadmap and the board.
 
-## 5. State at the last update (2026-12-22, 03:55 Lagos)
+## 5. State when the cloud side stopped (2026-12-22, 13:45 Lagos)
 
-The board and `REVIEW.md` are more current than this section.
+`BOARD.md` and `REVIEW.md` hold the details. Check them against GitHub before relying on this.
 
-- **Released:** 0.12.1. **0.12.2** was pushed to `main` at 03:47; its final builds were running.
-- **In progress:** R2 store and sync (top priority: brain, bots and trading depend on it), R4 trading, R5 desktop shell,
-  R7 and R8 desktop screens, R9 bots (two high findings), R10 desktop integrations.
-- **Waiting for re-review:** R3 brain (`5367efa`) and R6 voice engines (`3dba373`), both by Antigravity.
-- **Ready or waiting:** R11a parity checklist (Antigravity), R13 settings files (after 0.12.2), R11 switch-over.
-- **Known flaky test:** `any_glob_is_just_a_match_or_not` in `atlas-rules` has a 5 s limit and took 6.3 s on CI.
-- **Never tested on real hardware:** the new secure storage on his phone and on Windows, and the new desktop app.
-- **Branch that must not be merged:** `fix-keystore-stores-red` (deliberately failing tests).
+**Published: 0.12.3** (`e4ce0de`, 2026-12-22, with King Anjy's yes). His devices run 0.12.2 until he installs it.
+
+| Next release | State | What it needs |
+|---|---|---|
+| **0.12.4** the AI can't write in Atlas's own folders (R18) | Branch `fix-own-folder`, PC half only | Merge `fix-self-approve`, a real-Windows test, the phone's tests, review |
+| **0.13.0** storage, sync and trading shadow in Rust on the phone (R19) | Branch `rewrite-013` `0424021`. All four changes are in and its checks pass; not `DONE`, not reviewed | Fill `@@TOUCH@@` in `013-REPORT.md` (the two-finger test crashes without the fix on Android 13 and 14: `rewrite-013-touchproof`, run 51032748802; its run with the fix is green), then `DONE`, review, version and changelog |
+| **0.14.0** brain and bots | Bots (`rewrite-p4` `7c1ec12`): reviewed, ship with the phone switch off. Brain (`rewrite-p3` `b25c7e5`): the version before it passed review | The brain's last commit **doesn't compile its phone tests** (`RustBrainTest.kt:529`, a nullable String), although it says DONE. It conflicts with `rewrite-p2` in `Cargo.lock` and `atlas-ffi`. Add `RustBrain.status` to `RustParts.lines` |
+
+**Voice** (`rewrite-p5` `8fa3941`): fixes for P5-R7 and P5-R8 pushed, CI green, needs a last review. The new engine heard
+"Hey Atlas" in 1 of 5 test clips, so the old one (Vosk) stays. Later it needs about 10 minutes of his recordings.
+
+**The desktop app.** Every branch below passes CI on Windows and Linux, but its screens run on stand-in data: no real chat,
+bot, inbox or broker is connected.
+
+- Shell `rewrite-p7` `ba63b77`: needs its final review. `Chat::new_chat` deletes the conversation but is marked `narrows`;
+  it should be `asks`. `Bots::approve(job, allow)` should name the request it answers.
+- Screens `rewrite-ui-a` `1a99d17` and `rewrite-ui-b` `7c972b1`: need their full review. R8-R6 is reported fixed.
+- Windows features and the approval gate, `rewrite-p7-int` `728ca18`: R10-R15 (medium) is open until a reviewer confirms
+  it. Clicks went missing in tests (8 of 240 on Linux, and on Windows a click meant for Allow landed on Deny). Find out
+  why: his own clicks could go missing too. R10-R14: match the shipped app, so an on-screen keyboard and his phone's
+  remote control can approve.
+- **Measured on this laptop** (`docs/rewrite/WINTEST.md` on `rewrite-wintest`, older commits `c1cb9f4` and `ca9a241`):
+  drawn by the graphics chip it used **about 660–1,200 MB** in the HUD and 166–255 MB in the normal window, and took
+  0.7–4.4 s to appear. The targets are 80 MB and 0.3 s. Drawn by the processor it used 31–41 MB and appeared in about
+  0.2 s, but used up to 36% CPU while the HUD was showing. This is P7-R2 and the biggest open question in the desktop app.
+- Also from that test: CPU use while covered by another window (a fix came later in `905261c`; measure again), a missing
+  `▸` in the terminal font, and two tests that fail with Windows line endings.
+- Not built, and with no board item yet: results wall, history, camera and bot screens in the HUD, floating orb, updater
+  controls, file attachments, Me's Vault, Connections and permission cards.
+
+**Antigravity:** R14 and R15 (`rewrite-glob` `9ac979a`) are done and need review. It has claimed R11a (parity checklist);
+nothing is pushed yet. Its next job should be the compile error in `rewrite-p3`.
+
+**Ready, not started:** R13 (settings files overwritten after a read error).
+
+**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
+exist to show tests failing.
+
+**Only he can check:** 0.12.2's encrypted storage and 0.12.3's approvals on his own devices, `phase-2.md`'s phone checks,
+and a demo-account trading run before the two-week shadow period counts.
 
 **Decisions waiting for King Anjy** (the default holds until he answers):
 
 | Decision | Default |
 |---|---|
-| Prop firm: if an entry fills but its stop is refused, does the trade count toward the daily limit? | No, as today |
+| Bots' commands (R16-R4): ask only when the job has read outside content (the main session's advice), ask every time and show the whole command (the builder's and reviewer's advice), or leave it? | As today |
+| Prop firm: if an entry fills but its stop is refused, does the trade count toward the daily limit? The main session advises yes | No, as today |
 | Everything in `docs/ROADMAP.md` §7 | As listed there |
+
+Until 0.12.3 is on both devices: he should answer a bot's request with the Allow button on the device that is asking, and
+not leave bots controlling the PC's screen unattended.
+
+## 6. Lessons from the cloud side
+
+- `DONE` in a commit message isn't proof. Check CI on that exact commit; `rewrite-p3` is today's example.
+- Antigravity once replaced a failing test with an easier one without saying so. Reviewers compare the tests too.
+- Pushes to `REVIEW.md` and docs carry `[skip ci]`, or they clog the CI queue. **Never put it in a release commit or its
+  merge:** the release wouldn't build.
+- Maven sometimes answers 429 and fails Compile check. Rerun it before looking for a bug.
+- Branches can't be named `rewrite/…`, because a branch `rewrite` exists. Use `rewrite-…`.
+- Full disks have stopped everything once. Set `incremental = false` in `~/.cargo/config.toml` and run `cargo clean` in
+  copies that are finished.
+- Only `build.yml` (APK) and `desktop.yml` (PC) publish, and only from `main`.
+- The repository is public. Nothing private goes in it: no keys, account numbers or personal messages.

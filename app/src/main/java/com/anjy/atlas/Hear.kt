@@ -93,8 +93,10 @@ object Hear {
     fun usesModel(ctx: Context) = mode(ctx) == "auto" && System.currentTimeMillis() >= cloudDownUntil && VoiceInput.allowed(ctx) && connected(ctx) && engines(ctx).isNotEmpty()
 
     /** Something to listen with, chosen as above. Same callbacks either way; [onPartial] gets "…" while a speech model writes it down. */
-    fun open(ctx: Context, afterWake: Boolean = false, onPartial: (String) -> Unit, onLevel: (Float) -> Unit, onDone: (String?) -> Unit, onError: (String) -> Unit): Hearing =
-        if (usesModel(ctx)) Ears(ctx.applicationContext, afterWake, onPartial, onLevel, onDone, onError) else VoiceInput(ctx, onPartial, onLevel, onDone, onError)
+    fun open(ctx: Context, afterWake: Boolean = false, onPartial: (String) -> Unit, onLevel: (Float) -> Unit, onDone: (String?) -> Unit, onError: (String) -> Unit): Hearing {
+        Situation.listening()   // what they say now answers what has been asked by now
+        return if (usesModel(ctx)) Ears(ctx.applicationContext, afterWake, onPartial, onLevel, onDone, onError) else VoiceInput(ctx, onPartial, onLevel, onDone, onError)
+    }
 
     /** Where the wake listener (its own process) leaves what was said right after "Hey Atlas". */
     fun tailFile(ctx: Context) = java.io.File(ctx.filesDir, "wake-tail.pcm")

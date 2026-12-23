@@ -5,6 +5,8 @@
 //   of the device that asked (and syncs to the other as usual).
 // - Remote screen both ways: the phone can watch and drive this PC (after you allow it here, with a banner and Stop
 //   while it happens); this PC can watch and drive the phone (the phone asks its owner the same way).
+import { judge, fingerprint, actionHash, UPDATE_BOTH } from './approvalid.js';   // which request a yes answers
+import { requestOf, tokenOf } from './bots.js';
 import { createLink, inputPlan, sessionAlive, toFraction, uid, ONLINE_MS } from './linkcore.js';
 import * as sync from './sync.js';
 import { db, pref, setPref, saveChat, changed } from './store.js';
@@ -127,8 +129,20 @@ function decideIn(m) {
   const rj = remoteJobs();
   const id = Object.keys(rj).find((k) => rj[k].tid === m.tid); if (!id) return;
   const j = bots.job(id);
-  if (j && j.state === BOT.AWAITING_APPROVAL) bots.approve(id, !!m.allow);   // first answer wins (here or there)
+  const waiting = j && j.state === BOT.AWAITING_APPROVAL && j.approval && !j.approval.decision ? requestOf(j.approval) : null;
+  // the first answer wins (here or there), and a yes only ever answers the request it names (approvalid.js)
+  switch (judge(waiting, m)) {
+    case 'approve': bots.approve(id, true, false, null, tokenOf(j.approval)); break;
+    case 'deny': bots.approve(id, false); break;
+    case 'unnamed':   // the phone's Atlas is older: it says so there too, in the place it shows the request
+      host.notify('Update Atlas on both devices', `${UPDATE_BOTH} It still waits for: ${j.approval.what}`.slice(0, 240), 'bot:' + id);
+      sendApproval(m.from, m.tid, { ...j.approval, what: `${UPDATE_BOTH} Or allow it on the laptop: ${j.approval.what}` }).catch(() => {}); break;
+    case 'changed': sendApproval(m.from, m.tid, j.approval).catch(() => {}); break;   // show what it asks now
+  }
 }
+/** A request for the user's OK as the other device gets it: the sentence, everything it leaves out, and what a yes must name. */
+export const approvalMessage = (tid, a) => ({ tid, what: a.what || 'An action that needs your OK', category: a.category || '', detail: a.detail || '', action: actionHash(a.tool, a.args), req: a.req || '' });
+const sendApproval = (to, tid, a) => link.send(to, 'task_approval', approvalMessage(tid, a));
 let watching = false;
 function watchJobs() {
   if (watching) return; watching = true;
@@ -141,11 +155,11 @@ async function reportJobs() {
   for (const [id, r] of Object.entries(rj)) {
     const j = bots.job(id);
     if (!j) { delete rj[id]; dirty = true; continue; }
-    const line = j.state === BOT.AWAITING_APPROVAL && j.approval ? 'approval:' + (j.approval.what || '') : j.state + ':' + (j.current || '');
+    const line = j.state === BOT.AWAITING_APPROVAL && j.approval ? 'approval:' + tokenOf(j.approval) : j.state + ':' + (j.current || '');
     if (line === r.last) continue;
     r.last = line; dirty = true;
     if (j.state === BOT.AWAITING_APPROVAL && j.approval && !j.approval.decision) {
-      await link.send(r.from, 'task_approval', { tid: r.tid, what: j.approval.what || 'An action that needs your OK', category: j.approval.category || '' });
+      await sendApproval(r.from, r.tid, j.approval);
     } else if (BOT_FINAL.has(j.state)) {
       const ok = j.state === BOT.COMPLETED;
       await link.send(r.from, 'task_done', { tid: r.tid, ok, state: j.state, report: ok ? (j.report || 'Done.') : (j.error || (j.state === BOT.CANCELLED ? 'It was stopped.' : "It couldn't finish.")) });
@@ -195,27 +209,46 @@ function taskOutUpdate(m) {
   const o = outbox(), t = o[m.tid]; if (!t) return;
   if (m.k === 'task_ack') { t.state = 'running'; t.title = m.title || t.text; }
   if (m.k === 'task_update') { t.state = m.state; t.line = m.line || ''; }
-  if (m.k === 'task_approval') { t.state = 'awaiting_approval'; t.approval = m.what; t.from = m.from; askApproval(m.tid, m.what, m.from); }
+  if (m.k === 'task_approval') {
+    // the yes will name this request by its number and by the fingerprint of what is shown here
+    Object.assign(t, { state: 'awaiting_approval', approval: String(m.what || ''), detail: String(m.detail || ''), from: m.from, req: m.req || '', fp: m.req ? fingerprint(m.what, m.detail, m.action) : '' });
+    t.token = t.req ? t.req + '.' + t.fp : null;
+  } else closeSheet(m.tid);   // answered on the phone, or over: the question here goes
+
   if (m.k === 'task_done') {
     delete o[m.tid];
     post(`**From your phone:** ${t.title || t.text}\n\n${m.report || (m.ok ? 'Done.' : "It couldn't finish.")}`);
     host.notify(m.ok ? 'Your phone finished' : "Your phone couldn't finish", (t.title || t.text).slice(0, 120), 'link');
   } else o[m.tid] = t;
   saveOut(o);
+  if (m.k === 'task_approval') askApproval(m.tid);
 }
-async function askApproval(tid, what, from) {
-  host.notify('Your phone needs your OK', what, 'link');
+const sheets = new Map();   // tid → closes the question on screen without answering it
+function closeSheet(tid) { const c = sheets.get(tid); sheets.delete(tid); if (c) c(); }
+async function askApproval(tid) {
+  const t = outbox()[tid]; if (!t) return;
+  host.notify('Your phone needs your OK', t.approval, 'link');
   if (!ui) return;
-  const yes = await ui.sheet({ title: 'Allow This on Your Phone?', body: what, primary: 'Allow', secondary: 'Deny' });
-  const o = outbox(); if (!o[tid] || o[tid].state !== 'awaiting_approval') return;   // answered on the phone already
-  await link.send(from, 'task_decide', { tid, allow: !!yes });
-  o[tid].state = yes ? 'running' : 'denied'; o[tid].approval = null; saveOut(o);
+  closeSheet(tid);   // a newer request takes the older one's place
+  let dropped = false;
+  const yes = await ui.sheet({ title: 'Allow This on Your Phone?', body: t.token ? t.approval : `${t.approval}\n\nTo allow this from here, update Atlas on both devices. Or allow it on the phone.`,
+    html: t.detail ? `<pre style="white-space:pre-wrap;max-height:40vh;overflow:auto">${escHtml(t.detail)}</pre>` : '', primary: t.token ? 'Allow' : null, secondary: 'Deny', safe: true,
+    onOpen: (o) => sheets.set(tid, () => { dropped = true; o.querySelector('[data-k=no]').click(); }) });
+  if (dropped) return;
+  sheets.delete(tid);
+  await answerTask(tid, !!yes, t.token);
 }
-/** The user's answer to a phone job's approval, from the chat ("yes, go ahead"). First answer wins. */
-export async function answerTask(tid, yes) {
-  const o = outbox(), t = o[tid]; if (!t || t.state !== 'awaiting_approval' || !link) return false;
-  await link.send(t.from || t.to, 'task_decide', { tid, allow: !!yes });
-  t.state = yes ? 'running' : 'denied'; t.approval = null; saveOut(o);
+const escHtml = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/**
+ * The user's answer to a phone job's approval, from the sheet or the chat ("yes, go ahead"). First answer wins.
+ * [shown]: the request they answered (its token); a yes to one that isn't waiting any more isn't sent.
+ */
+export async function answerTask(tid, yes, shown = null) {
+  const o = outbox(), t = o[tid]; if (!t || t.state !== 'awaiting_approval' || !link) return false;   // answered on the phone already
+  if (yes && (!t.token || shown !== t.token)) return false;
+  closeSheet(tid);
+  await link.send(t.from || t.to, 'task_decide', { tid, allow: !!yes, ...(t.req ? { req: t.req, fp: t.fp } : {}) });
+  t.state = yes ? 'running' : 'denied'; t.approval = null; t.detail = ''; t.token = null; saveOut(o);
   return true;
 }
 function post(text) {

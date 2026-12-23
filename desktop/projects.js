@@ -195,7 +195,7 @@ async function check(name, args = {}) {
     const command = String(args.command || (name === 'project_open' ? (readManifest(dir) || {}).run || '' : ''));
     if (!command && name !== 'project_run') return null;
     const r = rules.checkCommand(command, { hasVenv: hasVenv(dir) });
-    return r.ask ? `Run this in the project "${path.basename(dir)}" (${r.why}): ${command.slice(0, 160)}` : null;
+    return r.ask ? `Run this in the project "${path.basename(dir)}" (${r.why}): ${command}` : null;
   }
   return null;
 }
@@ -268,7 +268,7 @@ async function runTool(name, args, { approved = false, library = null }) {
     case 'project_run': {
       const command = String(args.command || '').trim();
       if (!command) return { out: 'Error: give the command to run.' };
-      if (!approved) { const c = rules.checkCommand(command, { hasVenv: hasVenv(dir) }); if (c.ask) return { needs: `Run this in the project "${pname}" (${c.why}): ${command.slice(0, 160)}`, category: c.category, out: '' }; }
+      if (!approved) { const c = rules.checkCommand(command, { hasVenv: hasVenv(dir) }); if (c.ask) return { needs: `Run this in the project "${pname}" (${c.why}): ${command}`, category: c.category, out: '' }; }
       const r = await exec(dir, command, Number(args.timeout_s) || DEFAULT_TIMEOUT);
       note(dir, `Ran ${command.slice(0, 120)} → ${r.timedOut ? 'timed out' : 'exit ' + r.code}`);
       return { out: result(command, r), step: `Ran ${command.slice(0, 60)}${r.code === 0 ? '' : r.timedOut ? ' (timed out)' : ' (failed)'}` };
@@ -276,7 +276,7 @@ async function runTool(name, args, { approved = false, library = null }) {
     case 'project_check': {
       const m = readManifest(dir) || {};
       let command = String(args.command || '').trim();
-      if (command && !approved) { const c = rules.checkCommand(command, { hasVenv: hasVenv(dir) }); if (c.ask) return { needs: `Use this as the project's check (${c.why}): ${command.slice(0, 160)}`, category: c.category, out: '' }; }
+      if (command && !approved) { const c = rules.checkCommand(command, { hasVenv: hasVenv(dir) }); if (c.ask) return { needs: `Use this as the project's check (${c.why}): ${command}`, category: c.category, out: '' }; }
       if (command) note(dir, 'Set the check command', { check: command });
       else command = await checkCommandFor(dir, m);
       if (!command) return { out: "Error: Atlas can't tell how to check this project yet. Give the command (e.g. project_check with command \"npm test\" or \"python -m pytest -q\"); it's remembered for next time." };
@@ -309,7 +309,7 @@ async function runTool(name, args, { approved = false, library = null }) {
         const m = readManifest(dir) || {};
         const command = String(args.command || m.run || '').trim();
         if (!command) return { out: "Error: say how to start it (command), e.g. \"npm start\" or \"python app.py\"; it's remembered for next time." };
-        if (!approved) { const c = rules.checkCommand(command, { hasVenv: hasVenv(dir) }); if (c.ask) return { needs: `Start this from the project "${pname}" (${c.why}): ${command.slice(0, 160)}`, category: c.category, out: '' }; }
+        if (!approved) { const c = rules.checkCommand(command, { hasVenv: hasVenv(dir) }); if (c.ask) return { needs: `Start this from the project "${pname}" (${c.why}): ${command}`, category: c.category, out: '' }; }
         const prev = apps.get(dir); if (prev) killTree(prev.child);
         const child = shellSpawn(command, dir, true);
         let out = ''; const add = (b) => { out = (out + b.toString('utf8')).slice(-20000); };

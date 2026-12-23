@@ -469,7 +469,7 @@ async function newChat() {
   sync.noteDeleted('chat', db.chat.map((m) => m.id)); db.chat = []; store.saveChat(); render(); return true;
 }
 /** [given]: files sent with this message instead of the tray's (the HUD's camera); the tray is left as it is. */
-async function submit(spoken = false, textOverride, given) {
+async function submit(spoken = false, textOverride, given, can = null) {
   const ta = $('#ask');
   const text = textOverride ?? ta.value.trim();
   if (!text && !attachments.length && !(given && given.length)) return;
@@ -478,7 +478,7 @@ async function submit(spoken = false, textOverride, given) {
   if (!textOverride) { ta.value = ''; autosize(); }
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
   host.orbState({ energy: 1 });
-  const reply = await brain.send(text, { spoken, attachments: att });
+  const reply = await brain.send(text, { spoken, attachments: att, can });
   host.orbState({ energy: 0 });
   if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && (spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.speak(reply.text, () => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); });
 }
@@ -496,6 +496,7 @@ async function classicListening(followUp = false) {
   const orb = new Orb(o.querySelector('#lorb'), { size: 220 }); orb.energy = 1;
   host.orbState({ energy: 1, listening: true });
   let cancelled = false;
+  aware.listening();
   listenCtl = voice.listen({ onLevel: (l) => { orb.level = l; host.orbState({ energy: 1, level: l, listening: true }); }, onState: () => { const el = o.querySelector('.heard'); if (el) el.textContent = 'One moment…'; }, onPause: (p) => { const el = o.querySelector('.heard'); if (el && el.textContent !== 'One moment…') el.textContent = p ? 'Still listening…' : 'Listening…'; } });
   o.querySelector('[data-k=done]').onclick = () => listenCtl && listenCtl.stop();
   o.querySelector('[data-k=cancel]').onclick = () => { cancelled = true; listenCtl && listenCtl.stop(); };
@@ -1148,7 +1149,7 @@ async function main() {
   LW.onChange(() => { if (tab === 'me') render(true, true); });
   // <<< device link
   // >>> HUD mode: on by default on the PC; the classic window is a click (CLASSIC) or Ctrl+Alt+H away
-  HUD.init({ submit: (spoken, text, att) => submit(spoken, text, att), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
+  HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
   // <<< HUD mode
 }
 main();
