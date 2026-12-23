@@ -15,7 +15,8 @@ import java.util.Locale
  * What Atlas Bot makes on the phone: its job folder (the same one its browser downloads into), documents (a typeset
  * PDF plus the Markdown), spreadsheets (a real Excel file plus a CSV), interactive pages (one .html file that opens in
  * Atlas's own viewer, with no internet), and the Library that lists them all. Files stay on the phone (they don't sync).
- * Every name a bot gives becomes a plain file name inside its own job folder, so it can't touch anything else.
+ * Every name a bot gives becomes a plain file name inside its own job folder, and every write goes through OwnFiles,
+ * which checks that this is where it really leads: it can't touch anything else.
  */
 object BotFiles {
     private const val TAG = "AtlasBotFiles"
@@ -71,9 +72,12 @@ object BotFiles {
 
     private val stampFmt = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.ENGLISH)
 
-    suspend fun run(ctx: Context, jobId: String, goal: String, name: String, args: JSONObject): Out = withContext(Dispatchers.IO) {
+    suspend fun run(ctx: Context, jobId: String, goal: String, name: String, args: JSONObject): Out =
+        try { runTool(ctx, jobId, goal, name, args) } catch (e: OwnFiles.Refused) { Out("Error: ${e.message}", "Left a file alone") }
+
+    private suspend fun runTool(ctx: Context, jobId: String, goal: String, name: String, args: JSONObject): Out = withContext(Dispatchers.IO) {
         val app = ctx.applicationContext
-        val dir = dir(app, jobId)
+        val dir = dir(app, jobId); val home = app.filesDir
         fun fresh(n: String) = File(dir, BotFileRules.freshName(n) { File(dir, it).exists() })
         when (name) {
             "workspace_list" -> {
@@ -82,7 +86,7 @@ object BotFiles {
                 else Out("Files in this job's folder:\n" + files.joinToString("\n") { "- ${it.name} (${BotFileRules.size(it.length())})" }, "Looked at its files")
             }
             "workspace_read" -> {
-                val n = BotFileRules.fileName(args.optString("name")); val f = File(dir, n)
+                val n = BotFileRules.fileName(args.optString("name")); val f = OwnFiles.place(home, File(dir, n))
                 when {
                     !f.isFile -> Out("There's no file called \"$n\" in this job's folder. Use workspace_list to see what's there.", "Looked for $n")
                     !BotFileRules.isText(n) -> Out("\"$n\" isn't a text file, so it can't be read here.", "Looked at $n")
@@ -102,8 +106,8 @@ object BotFiles {
                     !BotFileRules.isText(n) -> Out("Only text files can be written this way (.txt, .md, .csv, .json, .html…). For a PDF use make_document; for Excel use make_spreadsheet.", "Couldn't write $n")
                     text.toByteArray().size > BotFileRules.MAX_WRITE -> Out("That is too long for one file (1 MB at most). Split it.", "Couldn't write $n")
                     else -> {
-                        dir.mkdirs(); val f = File(dir, n); val existed = f.exists()
-                        if (args.optBoolean("append") && existed) f.appendText(text) else f.writeText(text)
+                        val f = File(dir, n); val existed = f.exists()
+                        OwnFiles.write(home, f, text, append = args.optBoolean("append"))
                         remember(app, f, n, "file", jobId, goal)
                         Out("${if (existed) (if (args.optBoolean("append")) "Added to" else "Replaced") else "Wrote"} $n in this job's folder.", "Wrote $n")
                     }
@@ -113,12 +117,12 @@ object BotFiles {
                 val title = args.optString("title").ifBlank { "Document" }.take(160)
                 val md = args.optString("markdown").ifBlank { args.optString("text") }
                 if (md.isBlank()) return@withContext Out("The document is empty: give it the text in Markdown.", "Couldn't make the document")
-                dir.mkdirs()
                 val pf = fresh(BotFileRules.fileName(title, "pdf").substringBeforeLast('.') + ".pdf")
                 val stamp = stampFmt.format(Instant.now().atZone(com.anjy.atlas.core.Engine.zone))
-                try { pf.outputStream().use { DocPdf.write(app, title, md, stamp, it) } }
-                catch (e: Exception) { pf.delete(); Log.w(TAG, "pdf", e); return@withContext Out("Couldn't make the PDF (${e.message ?: e.javaClass.simpleName}).", "Couldn't make the document") }
-                val mf = File(dir, pf.name.removeSuffix(".pdf") + ".md"); mf.writeText("# $title\n\n$md\n")
+                try { OwnFiles.write(home, pf) { DocPdf.write(app, title, md, stamp, it) } }
+                catch (e: OwnFiles.Refused) { throw e }
+                catch (e: Exception) { OwnFiles.remove(home, pf); Log.w(TAG, "pdf", e); return@withContext Out("Couldn't make the PDF (${e.message ?: e.javaClass.simpleName}).", "Couldn't make the document") }
+                val mf = File(dir, pf.name.removeSuffix(".pdf") + ".md"); OwnFiles.write(home, mf, "# $title\n\n$md\n")
                 remember(app, pf, title, "document", jobId, goal)
                 Out("Made the document \"${pf.name}\" (PDF, ${BotFileRules.size(pf.length())}), with the text also saved as ${mf.name}.", "Made a document: ${title.take(60)}", pf.name)
             }
@@ -126,10 +130,9 @@ object BotFiles {
                 val title = args.optString("title").ifBlank { "Spreadsheet" }.take(160)
                 val book = BotFileRules.sheetsFrom(title, args)
                 if (book.none { it.second.isNotEmpty() }) return@withContext Out("The spreadsheet is empty: give it columns and rows.", "Couldn't make the spreadsheet")
-                dir.mkdirs()
                 val xf = fresh(BotFileRules.fileName(title, "xlsx").substringBeforeLast('.') + ".xlsx")
-                xf.writeBytes(BotFileRules.xlsx(book))
-                val cf = File(dir, xf.name.removeSuffix(".xlsx") + ".csv"); cf.writeText("﻿" + BotFileRules.toCsv(book.first().second))
+                OwnFiles.write(home, xf) { it.write(BotFileRules.xlsx(book)) }
+                val cf = File(dir, xf.name.removeSuffix(".xlsx") + ".csv"); OwnFiles.write(home, cf, "﻿" + BotFileRules.toCsv(book.first().second))
                 remember(app, xf, title, "spreadsheet", jobId, goal)
                 val rows = book.sumOf { maxOf(0, it.second.size - 1) }
                 Out("Made the spreadsheet \"${xf.name}\" (Excel, ${book.size} sheet${if (book.size == 1) "" else "s"}, $rows rows), plus ${cf.name} for the first sheet.", "Made a spreadsheet: ${title.take(60)}", xf.name)
@@ -146,9 +149,8 @@ object BotFiles {
                     if (intro.isBlank() && (tables?.length() ?: 0) == 0 && (charts?.length() ?: 0) == 0) return@withContext Out("The page is empty: give it some text, tables or charts.", "Couldn't make the page")
                     BotFileRules.pageHtml(template(app), BotFileRules.cleanSpec(title, intro, tables, charts))
                 }
-                dir.mkdirs()
                 val f = fresh(BotFileRules.fileName(title, "html").substringBeforeLast('.') + ".html")
-                f.writeText(html)
+                OwnFiles.write(home, f, html)
                 remember(app, f, title, "page", jobId, goal)
                 Out("Made the page \"${f.name}\". It opens in Atlas's viewer from Bots › Library.", "Made a page: ${title.take(60)}", f.name)
             }
