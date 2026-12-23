@@ -2043,3 +2043,13 @@ Tests to add: `\x01`, a zero-width space and a soft hyphen before and after `URL
 
 REVIEWED fix-own-folder 409a09d: 4 open (R18-R1 medium; R18-R2, R3, R4 low)
 Verdict: ship after R18-R1.
+
+### R18 at `d2df98a` (2026-12-23): R18-R1 is fixed
+
+The difference from `409a09d` is `webShortcut` and its test only; read in full, it is the three-point rule above with the size and UTF-16 checks kept.
+
+- **The shipped code against Windows.** `pc.ownRefusal('open_path', …)` from `d2df98a` was run on all 1,612 shortcuts, plus the 107 from the pass before, and each answer compared with what Windows on this PC says the file leads to. None was opened.
+  Windows reads 399 of the 1,719 as something on this PC (364 and 35); **the check allows none of them**. 63 allowed files are ones in which Windows finds no address at all.
+- **Ordinary shortcuts still open:** Edge, the older IE layout, an icon path with an accent, `BASEURL`, Steam and email. Refused though they lead to the web: files with odd characters or two `URL` lines, and an address without `http`. Not a finding.
+- **The test fails without the fix:** with `409a09d`'s `ownfolder.js` it stops at "open_path: a control character before the name"; with `d2df98a`'s it passes. Run here.
+- **R18-R1 status: fixed in `d2df98a`.** Not tested: opening such a shortcut for real. The proof is Windows' own reading of where it leads, on this one PC (code page 1252).
