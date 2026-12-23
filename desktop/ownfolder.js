@@ -23,7 +23,7 @@ class Refused extends Error { constructor(m) { super(m); this.plain = true; } } 
 const OWN = "That's in Atlas's own folders (its settings, data or program), so Atlas's AI can't touch it, whatever was approved. Only the user can change things there, in the app. Use another folder.";
 const UNSURE = "Atlas couldn't work out where that path really leads, so it left it alone. Use a plain path in another folder.";
 
-/** This copy's folders, the usual ones even when this copy keeps its data elsewhere, and the native app's. */
+/** This copy's folders, the usual ones even when this copy keeps its data elsewhere, the native app's, and the shortcuts that start them. */
 function ownDirs() {
   const el = (() => { try { const e = require('electron'); return typeof e === 'object' && e ? e : {}; } catch { return {}; } })();
   const get = (n) => { try { return (el.app && el.app.getPath(n)) || null; } catch { return null; } };
@@ -31,7 +31,9 @@ function ownDirs() {
   const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   return [get('userData'), path.join(roaming, 'Atlas'), path.join(roaming, 'Atlas Native'), path.join(roaming, 'atlas-native'),
     ...(WIN ? [path.join(local, 'Programs', 'Atlas'), path.join(local, 'AtlasNative')] : []),
-    path.dirname(process.execPath), process.resourcesPath, __dirname].filter(Boolean);
+    path.dirname(process.execPath), process.resourcesPath, __dirname,
+    ...(WIN ? [path.join(roaming, 'Microsoft', 'Windows', 'Start Menu', 'Programs'), path.join(roaming, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup'), get('desktop')]
+      .filter(Boolean).flatMap((d) => [path.join(d, 'Atlas.lnk'), path.join(d, 'Atlas Native.lnk')]) : [])].filter(Boolean);
 }
 
 const gone = (e) => e && (e.code === 'ENOENT' || e.code === 'ENOTDIR');
@@ -89,6 +91,26 @@ const readRefusal = (p) => why(() => {
     let names = []; try { names = fs.readdirSync(d); } catch {}
     if (names.some((n) => idOf(path.join(d, n)) === id)) throw new Refused(OWN);
   }
+});
+
+/** Why [p] may not be opened: as refusal(), and a shortcut is judged by what it starts. One that can't be read is refused. */
+const openRefusal = (p) => why(() => {
+  let f = place(p);
+  for (let hop = 0; hop < 5; hop++) {
+    const ext = path.extname(f).toLowerCase();
+    if ((ext !== '.lnk' && ext !== '.url') || !fs.existsSync(f)) return;
+    let to = '';
+    if (ext === '.url') {
+      const m = /^\s*URL\s*=\s*"?(file:[^\r\n"]*)/im.exec(fs.readFileSync(f, 'latin1')); if (!m) return;
+      try { to = require('url').fileURLToPath(m[1].trim().replace(/\\/g, '/')); } catch { throw new Refused(UNSURE); }
+    } else {
+      const s = require('electron').shell.readShortcutLink(f); to = String(s.target || '');
+      for (const w of String(s.args || '').match(/"[^"]*"|\S+/g) || []) { const no = argsRefusal(w.replace(/"/g, '')); if (no) throw new Refused(no); }
+    }
+    if (!to) return;   // an app from the Store has no file
+    f = place(to.replace(/%([^%]+)%/g, (m, k) => process.env[k] || m));
+  }
+  throw new Refused(UNSURE);
 });
 
 /** Why [p] may not be deleted with all it holds: Atlas's own, or Atlas is somewhere inside it. */
@@ -154,4 +176,4 @@ function argsRefusal(args, tool = '') {
   return look(args, 0);
 }
 
-module.exports = { argsRefusal, Refused, refusal, readRefusal, removeRefusal, place, write, ownDirs };
+module.exports = { argsRefusal, openRefusal, Refused, refusal, readRefusal, removeRefusal, place, write, ownDirs };

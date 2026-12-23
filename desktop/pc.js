@@ -191,13 +191,14 @@ function expand(p, folder = knownFolder) {
 /** Why [name] may not touch the path it was given: Atlas's own folders are off limits to the AI (ownfolder.js). null: go ahead. */
 function ownRefusal(name, a) {
   switch (name) {
-    case 'open_path': case 'write_file': return own.refusal(expand(a.path));
+    case 'open_path': return own.openRefusal(expand(a.path));
+    case 'write_file': return own.refusal(expand(a.path));
     case 'read_file': return own.readRefusal(expand(a.path));
     case 'open_app': {
       const n = String(a.name || '').trim();
       if (/^["'\s]*(shell|file):/i.test(n)) return 'That opens a folder or a file, not an app: use open_path with its path.';
       // Windows drops dots and spaces at the end of a name when it starts something
-      return /[\\/]|^[a-z]:/i.test(n) ? own.refusal(expand(n).split(path.sep).map((s, i) => (i ? s.replace(/[. ]+$/, '') : s)).join(path.sep)) : null;
+      return /[\\/]|^[a-z]:/i.test(n) || !n.includes(':') ? own.openRefusal(expand(n).split(path.sep).map((s, i) => (i ? s.replace(/[. ]+$/, '') : s)).join(path.sep)) : null;
     }
     default: return null;
   }

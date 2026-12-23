@@ -299,14 +299,14 @@ function library() {
   return out.sort((a, b) => b.at - a.at);
 }
 function open(file) {
-  if (!inside(file) || !fs.existsSync(file)) return false;
+  if (!inside(file) || !fs.existsSync(file) || own.openRefusal(file)) return false;
   if (/\.html?$/i.test(file)) { openPage(file); return true; }
   shell.openPath(file); return true;
 }
-function showInFolder(file) { if (!inside(file) || !fs.existsSync(file)) return false; shell.showItemInFolder(file); return true; }
+function showInFolder(file) { if (!inside(file) || !fs.existsSync(file) || own.refusal(file)) return false; shell.showItemInFolder(file); return true; }
 function remove(file) {
-  if (!inside(file)) return false;
-  try { fs.rmSync(file, { force: true }); } catch { return false; }
+  if (!inside(file) || own.refusal(path.dirname(file))) return false;   // (a link in the folder is removed itself, not what it leads to)
+  try { fs.rmSync(path.join(own.place(path.dirname(file)), path.basename(file)), { force: true }); } catch { return false; }
   writeIndex(readIndex().filter((x) => path.resolve(x.file) !== path.resolve(file)));
   return true;
 }

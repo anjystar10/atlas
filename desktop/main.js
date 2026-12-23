@@ -409,8 +409,7 @@ ipcMain.handle('conn', async (e, op, ...a) => {
       case 'removeServer': await c.removeServer(String(a[0])); return { ok: true };
       case 'connect': await c.connect(String(a[0])); return { ok: true };
       case 'disconnect': await c.disconnect(String(a[0])); return { ok: true };
-      case 'call': { const no = require('./ownfolder').argsRefusal(a[2], String(a[1])); if (no) return { error: no }; }   // a file server the user added could be pointed at Atlas's own folders
-        return await c.call(String(a[0]), String(a[1]), a[2]);
+      case 'call': return await c.call(String(a[0]), String(a[1]), a[2]);
       case 'saveApi': return { ok: true, name: await c.saveApi(a[0] || {}) };
       case 'removeApi': c.removeApi(String(a[0])); return { ok: true };
       case 'api': return await c.callApi(String(a[0]), a[1], a[2], a[3]);
