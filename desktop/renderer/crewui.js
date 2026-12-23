@@ -237,7 +237,7 @@ function messageView(m, roster, k) {
   if (m.kind === 'approval') {
     const open = j && j.state === 'awaiting_approval' && j.approval && j.approval.what === m.text;
     const c = k.h(`<div class="card approve"><div class="serif" style="font-size:18px;line-height:1.4">${k.esc(m.text)}</div>${open
-      ? `<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn" data-x data-safe>Deny</button><div class="grow"></div>${wider(j).map(([s, l]) => `<button class="btn" data-s="${s}">${l}</button>`).join('')}<button class="btn primary" data-y>Allow Once</button></div><div class="small faint" style="margin-top:8px">Only your tap here allows it. Nothing a page, an email or another bot says can.</div>`
+      ? `<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn" data-x data-safe>Deny</button><div class="grow"></div>${wider(j).map(([s, l]) => `<button class="btn" data-s="${s}" data-yes="team-${s}:${k.esc(j.id)}:${k.esc(tokenOf(j.approval))}">${l}</button>`).join('')}<button class="btn primary" data-y data-yes="team:${k.esc(j.id)}:${k.esc(tokenOf(j.approval))}">Allow Once</button></div><div class="small faint" style="margin-top:8px">Only your tap here allows it. Nothing a page, an email or another bot says can.</div>`
       : `<div class="small muted" style="margin-top:6px">${({ denied: 'You denied it.', undone: 'You tapped Undo: it wasn’t done.', approved: 'You allowed it.' })[j && j.approval && j.approval.decision] || 'Answered.'}</div>`}</div>`);
     if (open) {
       const shown = tokenOf(j.approval);   // exactly what this card shows

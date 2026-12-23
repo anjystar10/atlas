@@ -9,6 +9,7 @@ import { homeItems, countLine } from '../renderer/homelist.js';
 import { partsFrom, shapeOf, PARTS, MAX_NODES } from '../renderer/minddata.js';
 import { tokenOf } from '../renderer/bots.js';
 import { SHOWN } from '../renderer/allowsize.js';
+import { tracker, WAIT } from '../renderer/steady.js';
 
 const R = join(dirname(fileURLToPath(import.meta.url)), '..', 'renderer');
 const read = (f) => readFileSync(join(R, f), 'utf8');
@@ -81,4 +82,27 @@ test('a printed document can be searched and copied: Onest\'s joined letters are
   // with them on, Chromium's PDF loses the letters it can't name ("lapops", "shor answer")
   const doc = readFileSync(join(R, '..', 'botfiles.js'), 'utf8');
   assert.match(doc, /\*\{[^}]*font-feature-settings:[^}]*'calt' 0[^}]*!important\}/);   // "font:" on an element resets anything inherited
+});
+
+test('a yes counts only on a button that has been in its place for a moment (R20-R1)', () => {
+  const t = tracker(), A = 'home:a:1', B = 'home:b:1', top = [300, 400], next = [300, 520];
+  t.look([[A, top], [B, next]], 0); assert.equal(t.ok(A, 100), false, 'only just drawn');
+  t.look([[A, top], [B, next]], 2000); assert.equal(t.ok(A, 2000), true); assert.equal(t.ok(A, 2000, 2), false, 'the second click of a double click');
+  t.look([[B, top]], 2010); assert.equal(t.ok(B, 2130), false, 'slid into the place that was just pressed'); assert.equal(t.ok(A, 2130), false, 'gone');
+  t.look([[B, top]], 2010 + WAIT); assert.equal(t.ok(B, 2010 + WAIT), true, 'seen for long enough');
+  t.look([['home:b:2', top]], 4000); assert.equal(t.ok('home:b:2', 4100), false, 'another request of the same bot, in the same place');
+  t.look([['home:b:2', [302, 401]]], 4800); assert.equal(t.ok('home:b:2', 4800), true, 'a pixel or two is not a move');
+});
+
+test('every button that says yes to a request is under that rule', () => {
+  const app = read('app.js'), hud = read('hud.js'), bots = read('botsui.js'), team = read('crewui.js');
+  assert.match(app, /dataset\.yes = `home:\$\{it\.id\}:\$\{it\.token\}`/); assert.match(app, /watch\(\(\) => toast/); assert.match(app, /data-k="yes"\$\{yes\}/);
+  for (const m of hud.matchAll(/<button[^>]*data-k="allow"[^>]*>/g)) assert.match(m[0], /data-yes=/);
+  for (const id of ['balways', 'bok']) assert.match(bots, new RegExp(`id="${id}" data-yes=`));
+  for (const b of ['data-s="${s}" data-yes="team-', 'data-y data-yes="team:']) assert.ok(team.includes(b), b);
+});
+
+test('nothing is drawn while the window is put away, and the page is told by the app', () => {
+  assert.match(readFileSync(join(R, '..', 'main.js'), 'utf8'), /'show', 'hide', 'minimize', 'restore'[\s\S]{0,60}shown/);
+  assert.match(readFileSync(join(R, '..', 'preload.js'), 'utf8'), /'window-shown'/); assert.match(read('app.js'), /'window-shown', \(on\) => setAwake/);
 });

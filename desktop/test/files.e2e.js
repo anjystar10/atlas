@@ -99,10 +99,10 @@ app.whenReady().then(async () => {
       for (const w of ['Budget phones, compared', 'Summary', 'Pixel 9a', 'best camera', 'Galaxy A56', '$449', 'Battery: both last a day', '7 years vs 6 years']) assert.ok(text.includes(w), 'missing in PDF: ' + w + '\n' + text.slice(0, 800));
       assert.ok(text.includes('document.title'), 'the script tag should show as text');
     });
-    await ok('the PDF uses the Newsreader font', () => {
+    await ok('the PDF uses the app\'s font', () => {
       if (!have('pdffonts')) return;
       const f = execFileSync('pdffonts', [path.join(dir, 'Budget phones, compared.pdf')], { encoding: 'utf8' });
-      assert.match(f, /Newsreader/i, f);
+      assert.match(f, /Onest/i, f);
     });
     await ok('LibreOffice opens the Excel file and works out the formulas', () => {
       if (!have('soffice')) return;

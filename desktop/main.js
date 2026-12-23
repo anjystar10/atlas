@@ -69,6 +69,10 @@ function createMain() {
       quitting = true; app.quit();
     });
   }
+  // the page draws nothing while its window is put away (it can't tell by itself: backgroundThrottling is off for voice and bots)
+  const shown = () => { if (win && !win.isDestroyed()) win.webContents.send('window-shown', win.isVisible() && !win.isMinimized()); };
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, shown);
+  win.webContents.on('did-finish-load', shown);
   // closing hides to the tray; Quit (tray menu) really quits
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });

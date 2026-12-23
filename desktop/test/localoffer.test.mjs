@@ -38,6 +38,6 @@ test('"Not now" is remembered until there is a new model', () => {
 test('Atlas never picks one by itself: only a press uses it, and only the known Ollama app can be opened', () => {
   const app = readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8'), dev = readFileSync(new URL('../device.js', import.meta.url), 'utf8'), main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.equal([...app.matchAll(/useLocal\(/g)].length, 3, 'its definition, the button on Home, and the box');
-  assert.match(app, /yes\.onclick = \(\) => useLocal\(p\.best\)/); assert.match(app, /primary: 'Use It', secondary: 'Not Now' \}\)\) \{ useLocal\(p\.best\); return true; \}/);
+  assert.match(app, /yes\.onclick = \(\) => useLocal\(p\.best\)/); assert.match(app, /primary: 'Use It', secondary: 'Not Now', safe: true \}\)\) \{ useLocal\(p\.best\); return true; \}/);
   assert.match(dev, /'Programs', 'Ollama', 'ollama app\.exe'/); assert.match(main, /'device:start-ollama', async \(e\) => \{ if \(!fromMain\(e\)\) return false;/);
 });

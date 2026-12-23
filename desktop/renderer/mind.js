@@ -110,6 +110,14 @@ const STATES = {
   needs: { level: 0.05, flare: 0.3, glow: 0.62, act: [0.05, 0.05, 1, 0.05, 0.05, 0.05, 0.3], lead: [1, 0.72, 0.3], gold: true },
 };
 
+let asleep = false;
+export const awake = () => !asleep;
+/** Told by the app when its window is shown or put away. The page can't tell by itself: it keeps running in the tray for voice and bots. */
+export function setAwake(on) {
+  if (asleep === !on) return; asleep = !on;
+  if (on) for (const m of minds) if (m.resting) { m.resting = false; m.tick = 0; m.last = 0; requestAnimationFrame(m.frame); }
+}
+
 export class Mind {
   /** [onOpen](part): "Open" in a cluster's panel. [lift]: the part of the height kept clear below, for words. */
   constructor(container, { kind = 'mini', size = 0, lift = 0, onOpen = null } = {}) {
@@ -140,8 +148,8 @@ export class Mind {
     const gl = c.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl || software(gl)) return this.still();
     this.gl = gl;
-    c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.prog = null; });
-    c.addEventListener('webglcontextrestored', () => { if (!this.dead) this.setup(); });
+    c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.prog = null; clearTimeout(this.wait); this.wait = setTimeout(() => { if (!this.dead && !this.prog && this.gl) { this.still(); this.last = 0; } }, 4000); });   // the chip never came back: the picture
+    c.addEventListener('webglcontextrestored', () => { clearTimeout(this.wait); if (!this.dead && this.gl) this.setup(); });
     try { this.setup(); } catch (e) { console.warn('mind', e.message); this.free(); c.remove(); this.start2d(); }
   }
   setup() {
@@ -236,6 +244,7 @@ export class Mind {
   }
   frame(now) {
     if (this.dead) return;
+    if (asleep) { this.resting = true; return; }   // closed to the tray or minimised: not even a timer
     if (!this.el.isConnected) { if (this.seen) this.destroy(); else requestAnimationFrame(this.frame); return; }   // its page was redrawn
     this.seen = true; requestAnimationFrame(this.frame);
     const raw = now - (this.tick || now); this.tick = now;

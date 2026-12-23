@@ -7,7 +7,7 @@ import * as keyshare from './keyshare.js';
 import * as botmirror from './botmirror.js';
 import * as voice from './voice.js';
 import { endsTalk } from './speech.js';
-import { Mind, setSource as mindSource, refresh as mindRefresh } from './mind.js';   // >>> the Atlas Mind (it replaced the orb)
+import { Mind, setSource as mindSource, refresh as mindRefresh, awake, setAwake } from './mind.js';   // >>> the Atlas Mind (it replaced the orb)
 import { renderMarkdown } from './md.js';
 import * as UI from './uishape.js';   // replies: prose plus tidy rows (same rules as the phone)
 import { plainMemory } from './plain.js';
@@ -20,6 +20,7 @@ import * as BTPL from './bottemplates.js';
 import { registerTemplate } from './crewface.js';
 import { homeItems, countLine } from './homelist.js';   // >>> Home: what needs you first
 import { allowShown } from './allow.js';
+import { watch } from './steady.js';
 import { choose, worthAsking, seenKey, offerText } from './localoffer.js';
 import * as aware from './aware.js';
 import { renderLibrary, refreshLibrary } from './library.js';
@@ -52,10 +53,12 @@ function toast(msg, ms = 2600) {
   const t = h(`<div class="toast">${esc(msg)}</div>`); document.body.appendChild(t); setTimeout(() => t.remove(), ms);
 }
 voice.notices.show = (msg) => toast(msg, 7000);   // the natural voice failed and Windows' voice spoke: say so (once every few hours)
+let boxes = 0;
 function sheet({ title, body = '', html = '', primary = 'OK', danger = false, secondary = 'Cancel', onPrimary = () => true, onOpen, safe = false }) {
   return new Promise((resolve) => {
+    const yes = safe ? ` data-yes="box:${++boxes}"` : '';   // an approval's box: its yes counts once it has been seen (steady.js)
     const o = h(`<div class="overlay"><div class="card sheet"><h2>${esc(title)}</h2>${body ? `<p class="muted">${esc(body)}</p>` : ''}${html}
-      <div class="actions">${secondary ? `<button class="btn" data-k="no" data-safe>${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes">${esc(primary)}</button>` : ''}</div></div></div>`);
+      <div class="actions">${secondary ? `<button class="btn" data-k="no" data-safe>${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes"${yes}>${esc(primary)}</button>` : ''}</div></div></div>`);
     document.body.appendChild(o);
     const close = (v) => { o.remove(); resolve(v); };
     o.addEventListener('click', async (e) => {
@@ -98,8 +101,10 @@ function render(keepScroll, keepInputs) {
   const kept = keepInputs ? [...page.querySelectorAll('input[id]:not([type=checkbox]),textarea[id]')]
     .map((el) => ({ id: el.id, v: el.value, f: el === document.activeElement, s: el.selectionStart, e: el.selectionEnd })).filter((x) => x.v || x.f) : [];
   document.querySelectorAll('.nav').forEach((n) => n.classList.toggle('on', n.dataset.tab === tab));
+  const at = tab === 'home' && page.contains(document.activeElement) ? document.activeElement.dataset.at : '';   // where the keyboard was on Home
   page.innerHTML = ''; page.classList.toggle('home', tab === 'home');
   if (tab === 'home') renderHome(page); else if (tab === 'atlas') renderAtlas(page); else if (tab === 'log') renderLog(page); else if (tab === 'bots') renderBots(page); else renderMe(page);
+  if (at) page.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
   $('#composer').style.display = tab === 'atlas' || tab === 'home' ? '' : 'none';
   for (const k of kept) {
     const el = page.querySelector('#' + CSS.escape(k.id)); if (!el) continue;
@@ -154,16 +159,17 @@ async function lookForLocal(fresh = false) {
   if (tab === 'home' || (tab === 'atlas' && !db.chat.length)) render(true, true);
   return local.pick;
 }
-function useLocal(m) { setPref('model_local', m.id); setPref('base_local', m.base); setPref('provider', 'local'); local.pick = null; toast(`Atlas now thinks with ${m.id}. Change it in Me → Brain.`, 5000); render(true); }
+function useLocal(m) { if (brain.active()) return;   // something else was connected while the question stood there
+  setPref('model_local', m.id); setPref('base_local', m.base); setPref('provider', 'local'); local.pick = null; toast(`Atlas now thinks with ${m.id}. Change it in Me → Brain.`, 5000); render(true); }
 function declineLocal() { setPref('localDeclined', seenKey(local.prof)); render(true); }
-/** Asks in a box: when something is said and there is nothing to think with, and once when the HUD is up. True when the user said yes. */
-async function askLocal(again = true) {
+/** Asks in a box: when something is said and there is nothing to think with, and once when the HUD is up. After "Not Now" only a new model asks again. True on a yes. */
+async function askLocal(again = false) {
   const p = local.pick || await lookForLocal(true); if (!p || !p.best || (!again && localDeclined())) return false;
   const t = offerText(p.best);
-  if (await sheet({ title: t.title, body: t.note, primary: 'Use It', secondary: 'Not Now' })) { useLocal(p.best); return true; }
+  if (await sheet({ title: t.title, body: t.note, primary: 'Use It', secondary: 'Not Now', safe: true })) { useLocal(p.best); return true; }
   declineLocal(); return false;
 }
-brain.ui.offerLocal = () => askLocal();
+brain.ui.offerLocal = () => askLocal(false);
 /** The question on Home, above everything else: without a brain nothing else works. */
 function localRow() {
   if (brain.active()) return null;
@@ -202,10 +208,11 @@ function renderHome(page) {
   for (const it of items) {
     const row = h(`<div class="homerow ${it.kind}"><b>${esc(it.title)}</b><span>${esc(it.note)}</span></div>`); box.appendChild(row);
     if (it.kind === 'approval') {
-      const acts = h('<div class="acts"><button class="btn" data-safe>Deny</button><button class="btn yes">Allow</button><button class="btn ghost">See it all</button></div>');
+      const acts = h('<div class="acts"><button class="btn" data-safe>Deny</button><button class="btn yes">Allow</button><button class="btn ghost">See it all</button></div>'); acts.children[1].dataset.yes = `home:${it.id}:${it.token}`;
       const [no, yes, all] = acts.children;
       no.onclick = () => bots.approve(it.id, false); yes.onclick = () => allowShown(it.id, it.token, toast); all.onclick = () => openJob(it.id); row.appendChild(acts);
     } else if (it.kind === 'late' || it.kind === 'due') { row.tabIndex = 0; row.role = 'button'; row.onclick = () => { tab = 'log'; render(); }; } else { row.tabIndex = 0; row.role = 'button'; row.onclick = () => openJob(it.id); }
+    [row, ...row.querySelectorAll('button')].forEach((el, i) => { el.dataset.at = `${it.kind}:${it.id}:${it.token || ''}:${i}`; });
     if (row.role) row.onkeydown = (e) => { if (e.key === 'Enter' && e.target === row) row.onclick(); };
   }
   if (!items.length && !asks) box.appendChild(h('<p class="muted">Ask for something, or press the microphone and talk.</p>'));
@@ -217,7 +224,7 @@ function mindParts() {
   return {
     memories: db.state.memories, tasks: db.state.tasks.map((t) => ({ title: t.title, status: t.status, startAt: t.startAt, when: whenLabel(t.startAt) })), openStates: store.OPEN,
     bots: extras.data.specialists, jobs: bots.jobs, waiting: BOT_WAITING, running: BOT.RUNNING, accounts: (trade.seen() || {}).accounts,
-    devices: [{ name: 'This PC', online: true }, ...peers.map((p) => ({ name: p.name || p.platform, online: true }))],
+    devices: [{ name: 'This PC', online: true }, ...peers.map((p) => ({ name: p.name || p.platform, online: !!p.online }))],
     apps: [...(mail ? [{ name: `Email · ${mail.email || mail.user || mail.address || ''}`.replace(/ · $/, '') }] : []), ...conn.state.snapshot.servers.map((s) => ({ name: s.name })), ...conn.state.snapshot.apis.map((a) => ({ name: a.name }))],
   };
 }
@@ -1228,6 +1235,8 @@ async function main() {
   });
   document.addEventListener('click', (e) => { const c = e.target.closest('.copy'); if (c) { navigator.clipboard.writeText(c.dataset.copy); toast('Copied'); } });
   host.on('orb-clicked', () => startListening());
+  host.on('window-shown', (on) => setAwake(on !== false));
+  watch(() => toast('That had only just appeared or moved, so nothing was allowed. Look at it, then press again.', 5000));
   host.on('notification-click', (id) => {
     if (id && String(id).startsWith('bot:')) { tab = 'bots'; botView = String(id).slice(4); render(); return; }
     if (id && store.findTask(id)) showAlarm([id], true);
@@ -1246,7 +1255,7 @@ async function main() {
   HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
   // <<< HUD mode
   lookForLocal(true).then(() => { if (HUD.isOn() && !local.asked) { local.asked = true; askLocal(false); } }).catch(() => {});
-  setInterval(() => { if (!brain.active() && !document.hidden) lookForLocal(true).catch(() => {}); }, 60000);   // one started later is noticed too
+  setInterval(() => { if (!brain.active() && !document.hidden && awake()) lookForLocal(true).catch(() => {}); }, 60000);   // one started later is noticed too
 }
 main();
 
