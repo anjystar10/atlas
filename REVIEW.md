@@ -2174,3 +2174,49 @@ The difference from `2f37521`, read in full. Every result below is from the real
 
 REVIEWED ui-mind 6a0d4ae: 0 open
 Verdict: ship (the PC half; the phone half is not reviewed).
+
+## R20, the phone half (`ui-mind-phone`, for 0.12.5)
+
+Pass at `507e0956`, 2026-12-23, against `origin/main` (0.12.4). Not a `DONE` commit. The builder has since pushed `eb76f254` and `f375d7e8`, which say they fix R20-R8, R20-R9 and the names in R20-R10; those commits are **not reviewed yet**.
+
+### R20-R8 (medium): every talking screen that was opened stays in memory
+
+- `TalkUi.kt:51`, `OwnScreen.always(key) { keyKind == "stop" }`, with `less` in `OwnScreen.kt`. `less` is a static `WeakHashMap`, but its value (the function) holds the `TalkScreen`, which holds the key. So the entry can never be let go.
+- Each opening leaves a page of views, its `MindView` and the activity behind until the process ends, and the floating service keeps that alive for days. By reading; not measured.
+- `MainActivity.kt:1911` has the same pattern, once per activity, older than this branch.
+- Fix: keep the rule on the view (`setTag`) instead of in a static map.
+- Status: open at `507e0956`.
+
+### R20-R9 (medium): Home can say "Nothing needs you." while the PC waits for his OK
+
+- `HomeUi.kt`, `fillHome`: the line counts only this phone's jobs and reminders. A PC job in `awaiting_approval` is a row below what is due and done. The bar's gold point and the Mind's gold also look only at `Bots.jobs`.
+- Fix: count it, list it with what waits, and include it in the point and in `Mind.needs`.
+- Status: open at `507e0956`.
+
+### R20-R10 (low): smaller things
+
+- **A long press in the floating panel can answer a newer request.** `AllowTap.Touches.of` treats a click more than 1 s after the finger came down as beginning now, and the panel's Allow stays the same button when its request changes. Finger down on A, B replaces it 0.3 s later, finger up at 1.2 s: by the rule, B is allowed. By reading. Fix: use the real down time until the finger is up.
+- **"Turn Trading Back On?"** (`TradingUi.kt:55`) isn't under the 700 ms rule, though deletions are.
+- **The Mind's names start in a pile at the top left** of the talking screen until its first frames are drawn (seen in two pictures). `show()` places them before the page has a size.
+- **After the graphics context is lost a fourth time** (`MindGl.kt`, `rebuilds`), the drawing thread ends and the last picture stays; there is no fall-back to the still one. The old orb did the same.
+- Status: open at `507e0956`.
+
+### What holds, and how it was checked
+
+- **Real touches on Android 13 and 14**, [Files on device 51436576112](https://github.com/anjystar10/atlas/actions/runs/51436576112), on `d51f683`; nothing about Allow changed after it. Two quick taps allow only the first; a request that slides under the finger isn't allowed; a calm tap is; two quick taps on a long one show it whole and allow nothing.
+  0.12.4's file rules pass in the same run, as do the font weights and a PDF's words.
+- [Compile check 51436697570](https://github.com/anjystar10/atlas/actions/runs/51436697570) on `507e0956` is green.
+- **Approvals, by reading:** each yes to a request goes through `AllowTap.guard` with that request's token (Home, talking, a bot's chat, the job page, the panel, a laptop's request, connections, live orders). The notification buttons drop a second quick press. Being covered, hidden or out of focus starts the wait again. Deny and Stop are never held up. A screen reader's tap follows the same rule. I found no lock-out.
+- **0.12.4, by reading:** `OwnFiles.kt` is unchanged, and so is `removalRefusal`. The new pages are in `MainActivity`'s own window, which the touch filter covers; the panel has its own.
+- **Life cycle:** measured with the screen off, 0 frames and 0 % of a core. By reading: the drawing thread stops when the view is hidden, scrolled away or its surface goes, and is joined.
+- **`507e0956`, by reading:** the check still refuses an empty picture, a black square and a filled one. It now takes light of any colour for a good sign, so a chip that draws the wrong colours would pass; before, only one that lost its blue was caught.
+- **Names:** only real lists. "Online" is worked out at the moment it is asked.
+- **Upgrade, by reading:** page numbers, saved theme, the floating one's place and its service settings are read as before. Someone who never chose a theme gets indigo, as decided.
+- **Pictures**, from the newest finished deep run, [51430467165](https://github.com/anjystar10/atlas/actions/runs/51430467165) on `54259652`, so **older than this commit** (Android 14; I looked at 21 of its 61): Home, Bots, Chat, talking, alarm, focus, panel and the job page read well in dark and light, with large text and on a small screen.
+  In `dark-allow-whole` the page is dimmed but the card isn't there 1.5 s after the tap; the light one is fine. Probably the slow emulator; look at it in the next run. The deep run on `507e0956` (51436732439) was cancelled.
+- **Cost at rest**, same run, on an emulator with no graphics chip: Home 36 % of a core, floating 12 %, 6 frames a second. This says nothing about a real phone.
+
+**Read less closely:** `MindShape.kt`, the picture and theme code (`stoa_*`, `Design.kt`, `DocPdf.kt`) and the rig, `tools/deep`. **Not tested by anyone, as far as I know:** any real phone, TalkBack, a real lost graphics context, and an update from 0.12.4 on a phone with his kind of data.
+
+REVIEWED ui-mind-phone 507e0956: 3 open (R20-R8, R20-R9 medium; R20-R10 low)
+Verdict: ship after R20-R8 and R20-R9, and after a pass over the `DONE` commit.
