@@ -39,6 +39,14 @@ class LookTest {
         assertTrue(code.getValue("BotActivity.kt").contains("button(\"Allow Once\", needs = true)")); assertTrue(code.getValue("LinkUi.kt").contains("primary(\"Allow\", Palette.NEEDS)"))
     }
 
+    /** The space above a paragraph is above its first line only, whether Android measures each line afresh or passes the last one's numbers on. */
+    @Test fun onlyTheFirstLineOfAParagraphHasSpaceAbove() {
+        for (passedOn in listOf(true, false)) {
+            val r = Markdown.Raise(26); var fm = -40; val lines = (0..3).map { i -> fm = r.of(i == 0, if (passedOn) fm else -40); fm }
+            assertEquals("passed on: $passedOn", listOf(-66, -40, -40, -40), lines)
+        }
+    }
+
     @Test fun noShoutingAndNoBallsForFaces() {
         for ((f, s) in code) { assertFalse("$f has small capitals", s.contains("isAllCaps = true")); assertFalse(f, Regex("text\\(s\\.uppercase\\(\\)|text\\(\"[A-Z][A-Z ]{3,}\"").containsMatchIn(s)) }
         for (f in listOf("MainActivity.kt", "CrewActivity.kt", "HomeUi.kt")) assertFalse("$f paints a glossy ball", code.getValue(f).contains("DDE6FF"))

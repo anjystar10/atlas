@@ -3,7 +3,9 @@ package com.anjy.atlas
 /**
  * The Atlas Mind's shaders (MindGl.kt draws with them), the same as the PC's (desktop/renderer/mindshaders.js). Lines and
  * points are light added together, then blurred twice for the glow; the last pass adds the star's rays and turns it all
- * into colour over a see-through ground. Only the soft edge ([FINISH]'s uFade) is the phone's own: the PC does it in CSS.
+ * into colour over a see-through ground. The phone's own, in [FINISH]: the
+ * soft edge (uFade; the PC does it in CSS), and gold ink by day (uWarm: 1 when something needs the user), which the PC's
+ * way of turning light into ink makes brown, with dark blue where the gold is brightest.
  */
 internal object MindShaders {
     private const val COMMON = """#version 300 es
@@ -48,12 +50,14 @@ out vec2 u;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);u=p;gl_Posi
     const val BLUR_F = """#version 300 es
 precision highp float;precision mediump sampler2D;in vec2 u;out vec4 o;uniform sampler2D s;uniform vec2 d;void main(){vec3 c=texture(s,u).rgb*.227;float w[4]=float[](.194,.121,.054,.016);for(int i=0;i<4;i++){vec2 k=d*float(i+1);c+=(texture(s,u+k).rgb+texture(s,u-k).rgb)*w[i];}o=vec4(c,1);}"""
     const val FINISH = """#version 300 es
-precision highp float;precision mediump sampler2D;in vec2 u;out vec4 o;uniform sampler2D s,b1,b2;uniform vec2 uRes,uC,uOff;uniform float uS,uE,uTurn;uniform vec3 uLead;uniform float uLight,uFade;
+precision highp float;precision mediump sampler2D;in vec2 u;out vec4 o;uniform sampler2D s,b1,b2;uniform vec2 uRes,uC,uOff;uniform float uS,uE,uTurn;uniform vec3 uLead;uniform float uLight,uFade,uWarm;
 void main(){vec3 c=texture(s,u).rgb+texture(b1,u).rgb*.85+texture(b2,u).rgb*1.05;vec2 p=(vec2(u.x,1.-u.y)*uRes-uC-uOff)/uS;float r=length(p),a=atan(p.y,p.x)+uTurn;
  float ray=pow(abs(cos(a*2.)),90.)*exp(-r*1.15)+pow(abs(cos(a*2.+.7854)),70.)*exp(-r*2.3)*.7;
  c+=mix(uLead,vec3(1),.25)*(exp(-r*4.2)*.5+exp(-r*1.1)*.12)*uE+vec3(.9,.95,1)*ray*uE*.75+vec3(1)*exp(-r*r*60.)*uE*1.3;
- c=1.-exp(-c*1.25);float a1=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));vec3 hue=c/max(a1,.001);
+ vec3 h0=c/max(max(c.r,max(c.g,c.b)),.001);c=1.-exp(-c*1.25);float a1=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));vec3 hue=c/max(a1,.001);
  vec3 ink=mix(hue*hue*.62,vec3(.20,.16,.58),smoothstep(.55,.95,lo/max(a1,.001)));
+ float gd=smoothstep(.2-.15*uWarm,.36-.2*uWarm,h0.g-h0.b)*smoothstep(.6,.85,h0.r)*(1.-smoothstep(.3,.42,h0.r-h0.g));
+ gd=max(gd,uWarm*smoothstep(.65,.79,min(h0.g,h0.b)));ink=mix(ink,mix(vec3(1.,.79,.28),vec3(.91,.60,.05),a1),gd);
  float n=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5)-.5)/255.;a1=clamp(a1+n,0.,1.);
  float edge=1.;if(uFade>1.5){float v=u.y;edge=smoothstep(0.,.14,v)*smoothstep(0.,.16,1.-v);}else if(uFade>.5){edge=1.-smoothstep(.5,1.,length(u*2.-1.));}
  vec4 q=uLight>.5?vec4(ink*a1,a1):vec4(min(c+n,vec3(a1)),a1);o=q*edge;}"""

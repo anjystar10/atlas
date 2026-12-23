@@ -180,7 +180,7 @@ def cost():
         key(3); time.sleep(12); shot(f"cost-{k}-floating"); measure(f"{k}: floating over the launcher")
         sh("input keyevent 223"); time.sleep(8); measure(f"{k}: screen off", 30); sh("input keyevent 224"); time.sleep(2); sh("wm dismiss-keyguard"); time.sleep(2)
         start("home", 4)
-    json.dump(res, open(os.path.join(OUT, "cost.json"), "w"), indent=1)
+    json.dump(res, open(os.path.join(OUT, "cost.json"), "w"), indent=1); print(sh("logcat -d -s AtlasMind:I | grep \"cost of a frame\" | tail -8"))
     lines = ["| what | processor, % of one core | frames a second | by thread |", "|---|---|---|---|"] + [f"| {k} | {v['cpu_percent_of_one_core']} | {v['frames_per_second']} | {', '.join(f'{a} {b}' for a, b in v['threads'].items())} |" for k, v in res.items()]
     open(os.path.join(OUT, "cost.md"), "w").write("\n".join(lines) + "\n"); print("\n".join(lines))
 

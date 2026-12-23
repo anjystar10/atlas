@@ -80,6 +80,7 @@ internal class MindGl(context: Context, private val owner: MindView, private val
         private var bw = 0; private var bh = 0
         private var frames = 0
         private var since = 0
+        private val spent = LongArray(3); private var counted = 0
         private val recent = FloatArray(8)
         /** The last swap found the context lost; [rebuilds] counts how often it has been set up again. */
         private var lost = false
@@ -125,7 +126,9 @@ internal class MindGl(context: Context, private val owner: MindView, private val
                     val now = System.nanoTime(); val dt = if (last == 0L) 0.0 else ((now - last) / 1e9).coerceAtMost(0.1); last = now
                     if (still) drewStill = true   // (set first: a change while it draws asks for one more)
                     // the first frame starts at how it looks, not from the dark
+                    val before = if (soft) android.os.Debug.threadCpuTimeNanos() else 0L
                     owner.step(if (checked) dt else 0.0, still || !checked)
+                    if (soft) spent[0] += android.os.Debug.threadCpuTimeNanos() - before
                     if (!draw()) {
                         // the chip lost its state (EGL_CONTEXT_LOST, after a power event): everything is set up again
                         if (lost && running && rebuilds++ < 3) {
@@ -222,7 +225,9 @@ internal class MindGl(context: Context, private val owner: MindView, private val
                 drawn = sh
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buf[1]); fill(sh.seg); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buf[2]); fill(sh.pts)
             }
+            val cpu = if (soft) android.os.Debug.threadCpuTimeNanos() else 0L
             synchronized(owner.motion) { paint(sh, owner.motion) }
+            val drew = if (soft) android.os.Debug.threadCpuTimeNanos() else 0L
             if (!checked) {
                 // look at the first frame before showing it: a broken driver gives black, nothing, or an error
                 val problem = inspect()
@@ -239,6 +244,11 @@ internal class MindGl(context: Context, private val owner: MindView, private val
                 // a lost context never comes back by itself: every later frame would fail too (and log, many times a second)
                 if (err == EGL14.EGL_CONTEXT_LOST) { Log.w(MindView.TAG, "graphics context lost; setting up again"); lost = true; return false }
                 if (!swapWarned) { swapWarned = true; Log.w(MindView.TAG, "swap failed: $err") }
+            }
+            if (soft) {
+                // the test rig's: Atlas's own arithmetic, handing the drawing over, and waiting for the (pretended) chip
+                spent[1] += drew - cpu; spent[2] += android.os.Debug.threadCpuTimeNanos() - drew
+                if (++counted == 200) { Log.i(MindView.TAG, "cost of a frame, ms of processor: moving %.2f, drawing %.2f, waiting %.2f".format(spent[0] / 2e8, spent[1] / 2e8, spent[2] / 2e8)); spent.fill(0); counted = 0 }
             }
             owner.drawnFrame()
             return true
@@ -279,7 +289,7 @@ internal class MindGl(context: Context, private val owner: MindView, private val
             GLES30.glUniform2f(f["uOff"], ((o[0] - m.cx) * k).toFloat(), ((o[1] - m.cy) * k).toFloat()); GLES30.glUniform1f(f["uS"], (m.size * k).toFloat())
             GLES30.glUniform1f(f["uE"], m.glow.toFloat()); GLES30.glUniform1f(f["uTurn"], (sin(t * 0.13) * 0.12).toFloat())
             GLES30.glUniform3f(f["uLead"], m.lead[0].toFloat(), m.lead[1].toFloat(), m.lead[2].toFloat())
-            GLES30.glUniform1f(f["uLight"], if (owner.day) 1f else 0f); GLES30.glUniform1f(f["uFade"], if (owner.full) 2f else 1f)
+            GLES30.glUniform1f(f["uLight"], if (owner.day) 1f else 0f); GLES30.glUniform1f(f["uFade"], if (owner.full) 2f else 1f); GLES30.glUniform1f(f["uWarm"], (m.gold[6] / 0.9f).coerceIn(0f, 1f))
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         }
 

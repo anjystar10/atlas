@@ -55,8 +55,9 @@ internal class MindStill(context: Context, private val owner: MindView) : View(c
             val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888); val c = Canvas(out); c.scale(k, k)
             val light = if (day) null else PorterDuffXfermode(PorterDuff.Mode.ADD)
             fun col(r: Float, g: Float, b: Float, a: Float, gold: Float): Int {
-                fun to(x: Float, y: Float) = ((x + (y - x) * gold).coerceIn(0f, 1f) * (if (day) 0.45f else 1f) * 255).toInt()
-                return Color.argb((a.coerceIn(0f, 1f) * 255).toInt(), to(r, 1f), to(g, 0.76f), to(b, 0.32f))
+                // by day it is ink: a colour is darkened, and gold is a gold that reads on a pale page (darkened, it is brown)
+                val k = if (day) 0.45f else 1f; fun to(x: Float, y: Float) = ((x * k + (y - x * k) * gold).coerceIn(0f, 1f) * 255).toInt()
+                return Color.argb((a.coerceIn(0f, 1f) * 255).toInt(), to(r, if (day) 0.93f else 1f), to(g, if (day) 0.62f else 0.76f), to(b, if (day) 0.08f else 0.32f))
             }
             val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; xfermode = light }
             val s = shape.seg
@@ -79,7 +80,8 @@ internal class MindStill(context: Context, private val owner: MindView) : View(c
             // the star in the middle
             val o = m.toScreen(0.0, 0.0, 0.0); val x = o[0].toFloat(); val y = o[1].toFloat(); val r = (m.size * 1.15).toFloat(); val gold = state == MindState.NEEDS
             val stops = floatArrayOf(0f, 0.13f, 0.45f, 1f)
-            val cols = if (day) intArrayOf(Color.argb(225, 60, 44, 190), Color.argb(110, 80, 66, 210), Color.argb(26, 90, 80, 220), Color.argb(0, 90, 80, 220))
+            val cols = if (day && gold) intArrayOf(Color.rgb(235, 155, 15), Color.argb(150, 246, 178, 50), Color.argb(50, 255, 200, 80), Color.argb(0, 255, 205, 90))
+                else if (day) intArrayOf(Color.argb(225, 60, 44, 190), Color.argb(110, 80, 66, 210), Color.argb(26, 90, 80, 220), Color.argb(0, 90, 80, 220))
                 else if (gold) intArrayOf(Color.WHITE, Color.argb(180, 255, 214, 140), Color.argb(40, 255, 190, 90), Color.argb(0, 255, 180, 90))
                 else intArrayOf(Color.WHITE, Color.argb(180, 200, 210, 255), Color.argb(46, 120, 130, 255), Color.argb(0, 90, 100, 255))
             c.drawCircle(x, y, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(x, y, r, cols, stops, Shader.TileMode.CLAMP); xfermode = light })
