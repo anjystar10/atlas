@@ -2059,3 +2059,56 @@ The difference from `409a09d` is `webShortcut` and its test only; read in full, 
 
 REVIEWED fix-own-folder d2df98a: 2 open (R18-R2, R18-R3 low, for the next version)
 Verdict: ship. "Not tested by anyone" from the pass at `a8c832a` still holds, except for the phone's file writer, which has now run on emulators.
+
+## R20: Atlas's new look, the PC half (`ui-mind`, for 0.12.5)
+
+The phone half (`ui-mind-phone`) is not part of this. Pass at `f053dc2`, 2026-12-23, against `origin/main` (`59b9ebc`).
+
+### R20-R1 (high): a double click on Allow, on Home, also allows the next request
+
+- `desktop/renderer/app.js:207` (Home's Allow) and `renderHome`; `allow.js:9`. An answer redraws Home at once and the next waiting request slides up, its Allow exactly where the first one's was. The second click of a double click lands on it,
+  with that request's own valid token, so `allowShown` agrees. A request of 100 characters or less with no detail gets no second question.
+- **Reproduced** in the real app (hidden window, temporary data, made-up jobs): "Send the reply to Ada" and "Pay 500 pounds to Bob Ltd" waiting, two clicks at one spot 120 ms apart: both `approved`, the payment too (`mustAsk` was set).
+- The same slide happens without a double click when the first request is answered on the phone, or when the local-model question above the list goes away, just as he presses. The HUD's cards are also reordered (as in 0.12.4); there my second click missed the button, because the cards had different heights.
+- Fix: in Home and the HUD, refuse an Allow whose button was drawn or moved under the pointer less than about 700 ms ago, and any click with `event.detail > 1`. Test it by clicking the same spot twice with two requests waiting; today's test only matches the source text.
+- Status: open.
+
+### R20-R2 (medium): the Mind keeps drawing after Atlas is closed to the tray
+
+- `desktop/renderer/mind.js`, `frame`: it relies on `document.hidden`, but `main.js:42` sets `backgroundThrottling: false`, and with that the page always counts as visible.
+- **Measured**, draws in the same length of time: shown 25, closed to the tray 24. Minimised, or never shown, it drops to about 1 a second. `document.hidden` was `false` every time. A window covered by another wasn't measured; the same flag suggests it draws too.
+- So closing Atlas saves nothing of the roughly 34% of a core the builder measured. The old orb relied on the same check, so this isn't new, but the file says nothing is drawn while it can't be seen.
+- Fix: main tells the page on `show`, `hide`, `minimize` and `restore`, and `frame` stops on that. Keep `backgroundThrottling` as it is: voice and bots need it.
+- Status: open.
+
+### R20-R3 (medium): the local-model question can be answered Yes by a key meant for something else
+
+- `desktop/renderer/app.js`, `askLocal`: the sheet is opened without `safe: true`, so 30 ms later the focus is on **Use It**. It opens when he sends a message (Enter) and by itself when the HUD starts, where Space means "talk".
+- **Seen** in the real app: the focused button is "Use It" in both cases. By reading, a held Enter or a Space then presses it, and the model is chosen without a real yes.
+- Fix: pass `safe: true` (focus on Not Now, held keys ignored). Also have `useLocal` stop if `brain.active()` is set by then, so a key that arrived while the box was open isn't replaced.
+- Status: open.
+
+### R20-R4 (low): smaller things
+
+- **"Not Now" isn't remembered in the chat.** `brain.ui.offerLocal = () => askLocal()` skips the remembered answer, so with no AI connected every message brings the box back (seen twice in a row). The code's comment says it is meant. Suggest: after a Not Now, the usual "add a key" reply.
+- **The Mind says "Online" for devices that aren't.** `app.js`, `mindParts`: every linked device gets `online: true`, though `LW.peers()` has the real `p.online`. Use it.
+- **Keyboard on Home:** any change to a bot redraws Home and drops the focus to the page (seen: Deny focused, then `BODY`), so with bots working Home is hard to use by keyboard. `render`'s `keepInputs` restores only fields with an id.
+- **A check every minute, for as long as no AI is connected:** `app.js`, end of `main()`, runs `nvidia-smi`, asks both local servers and redraws, also in the tray (R20-R2's cause). Stop while hidden, and redraw only if the answer changed.
+- **Lost graphics:** drawing came back after the graphics context was lost and restored (run here). If it never comes back, the Mind stays empty: there is no fall-back to the 2D picture.
+- **`desktop/test/files.e2e.js:102`** still expects Newsreader in the PDF, so `test:browser` will fail where `pdffonts` is installed. `npm test` and CI don't run it.
+- Status: open.
+
+### What holds, and how it was checked
+
+- **Run here:** `npm test` without `selfapprove.win.test.mjs`: 349 of 349. The list in `package.json` is main's plus the two new files. [Compile check 51427635338](https://github.com/anjystar10/atlas/actions/runs/51427635338) on this commit is green.
+- **0.12.4's file rules:** `ownfolder.js`, `pc.js`, `secrets.js` and `inputshield.js` are the same as on main, and CI's own-folder run passes 13 of 13.
+- **Run in the app:** HTML in a request, a job's goal and a memory shows as text on Home and in the Mind's panel.
+- **By reading:** other drawn text is escaped or set as text. A long request, or one with detail, is shown whole before a yes. A token that no longer matches is refused. The input shield covers the new buttons, and only Deny and Not Now are exempt.
+- **Local models, by reading:** only `localhost` is contacted. Only `%LOCALAPPDATA%\Programs\Ollama\ollama app.exe` is started, with no arguments. `ATLAS_DEVICE` needs `ATLAS_DATA`. An active key or model means no question.
+- **Settings and leftovers:** a palette he chose in 0.12.4 is kept, and someone who never chose one gets indigo, as decided. `pcLook` means the same as before, so if his PC was in the HUD it still starts there, not on Home. No shipped code names the removed files.
+- **By reading only:** contrast, reduced motion and the 2D picture. I didn't look at the screens in either theme.
+
+**Not tested by anyone, as far as I know:** an answer from a local model chosen this way, the Open Ollama button, a PC without a graphics chip, a screen reader, and the installed app.
+
+REVIEWED ui-mind f053dc2: 4 open (R20-R1 high; R20-R2, R20-R3 medium; R20-R4 low)
+Verdict: ship after R20-R1, R20-R2 and R20-R3.
