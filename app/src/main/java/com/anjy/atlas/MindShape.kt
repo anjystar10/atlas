@@ -58,7 +58,8 @@ class MindShape private constructor(
         fun build(list: List<MindData.Part>, small: Boolean): MindShape {
             val pts = Floats(); val seg = Floats(); val places = mutableListOf<DoubleArray>()
             var dice = Dice(7)
-            fun r() = dice.r(); fun g() = dice.g()
+            fun r() = dice.r()
+            fun g() = dice.g()
             fun point(p: DoubleArray, c: DoubleArray, s: Double, gr: Int, k: Int) { p.forEach(pts::add); c.forEach(pts::add); pts.add(s); pts.add(gr.toDouble()); pts.add(r()); pts.add(k.toDouble()) }
             fun line(a: DoubleArray, b: DoubleArray, c: DoubleArray, t0: Double, t1: Double, ph: Double, gr: Int, w: Double, l: Double) {
                 a.forEach(seg::add); b.forEach(seg::add); c.forEach(seg::add); seg.add(t0); seg.add(t1); seg.add(ph); seg.add(gr.toDouble()); seg.add(w); seg.add(l)

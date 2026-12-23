@@ -65,7 +65,12 @@ class MindView(context: Context, val full: Boolean = false, /** On a light page:
     }
 
     internal fun showing() = MindMotion.showing(state, Mind.needs, Mind.busy)
-    internal fun changed() { gl?.changed(); picture?.changed() }
+    internal fun changed() {
+        gl?.changed()
+        // (no drawing thread moves the still one: where its clusters are is worked out here, for the names and for taps)
+        picture?.let { if (width > 0) step(0.0, true); it.changed() }
+    }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); if (picture != null) step(0.0, true) }
 
     // ---- asked by the drawing thread
     /** The voice it moves with. Android doesn't say how loud Atlas's own voice is, so while Atlas speaks it is a steady lively beat. */
