@@ -21,7 +21,7 @@ const roaming = path.join(tmp, 'Roaming'), local = path.join(tmp, 'Local'); for 
 Object.assign(process.env, { APPDATA: roaming, LOCALAPPDATA: local, XDG_CONFIG_HOME: roaming });
 process.on('exit', () => { try { process.chdir(os.tmpdir()); fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
 const opened = [];
-const electron = { app: { on() {}, getPath: (n) => (n === 'userData' ? data : n === 'documents' ? docs : path.join(tmp, n)), getVersion: () => '0' }, session: {}, BrowserWindow: class {}, shell: { openPath: async (p) => { opened.push(p); return ''; } } };
+const electron = { app: { on() {}, getPath: (n) => (n === 'userData' ? data : n === 'documents' ? docs : path.join(tmp, n)), getVersion: () => '0' }, session: {}, BrowserWindow: class {}, shell: { openPath: async (p) => { opened.push(p); return ''; }, showItemInFolder: (p) => opened.push(p), readShortcutLink: (p) => { const s = fs.readFileSync(p, 'utf8'); if (s[0] !== '{') throw new Error('bad'); return JSON.parse(s); } } };
 try { require.cache[require.resolve('electron')] = { id: 'electron', filename: 'electron', loaded: true, exports: electron }; }
 catch {
   const M = require('node:module'), was = M._load; M._load = (n, ...r) => (n === 'electron' ? electron : was(n, ...r));   // not installed here
@@ -45,7 +45,7 @@ function spellings(file) {
   const l2 = fresh(plain); link(tmp, l2); out.linkAbove = path.join(l2, path.basename(dir), name);
   const l3 = fresh(plain); link(l, l3); out.linkToLink = path.join(l3, name);
   if (WIN) {
-    out.capitals = file.toUpperCase(); out.slashes = file.replace(/\\/g, '/'); out.stream = file + '::$DATA'; out.device = '\\\\?\\' + file; out.device2 = '\\\\.\\' + file;
+    out.capitals = file.toUpperCase(); out.slashes = file.replace(/\\/g, '/'); out.stream = file + '::$DATA'; out.dot = file + '.'; out.space = file + ' '; out.folderDot = dir + '.\\' + name; out.device = '\\\\?\\' + file; out.device2 = '\\\\.\\' + file;
     const short = execFileSync('cmd.exe', ['/d', '/c', `for %I in ("${dir}") do @echo %~sI`], { encoding: 'utf8', windowsVerbatimArguments: true }).trim();
     if (/~\d/.test(path.basename(short))) out.shortName = path.join(short, name);
     out.share = '\\\\localhost\\' + dir[0] + '$' + dir.slice(2) + '\\' + name;
@@ -152,6 +152,38 @@ test('open_app: a name without a full path never means a file in the folder Atla
   assert.equal(fs.existsSync(marker), false); assert.ok(pc.ownRefusal('open_app', { name: '"shell:startup"' }));
 });
 
+test('every protected place, through every tool that takes a path', async (t) => {
+  reset(); const { createConnections } = (() => { try { require.resolve('@modelcontextprotocol/sdk/client/index.js'); return require('../mcp.js'); } catch { return {}; } })();
+  if (!createConnections) t.diagnostic('connections not tried: their library is not installed here');
+  const conns = createConnections && createConnections({ load: () => null, save() {}, encrypt: (x) => x, decrypt: (x) => x });
+  const menu = path.join(roaming, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  const places = { settings: prefs, 'an update': path.join(data, 'updates', 'Atlas-Setup-9.exe'), 'the local voice': path.join(data, 'atlas-voice', 'config.json'), 'the usual data folder': path.join(roaming, 'Atlas', 'trading.json'),
+    'the program': path.join(path.dirname(process.execPath), 'Uninstall Atlas.exe'), 'its code': path.join(root, 'main.js'),
+    ...(WIN ? { 'the installed program': path.join(local, 'Programs', 'Atlas', 'Atlas.exe'), 'the native app': path.join(roaming, 'Atlas Native', 'settings.json'),
+      'the Start menu shortcut': path.join(menu, 'Atlas.lnk'), 'a sign-in shortcut': path.join(menu, 'Startup', 'Atlas.lnk') } : {}) };
+  const tools = { write_file: { text: 'x' }, open_path: {}, read_file: {} };
+  for (const [what, p] of Object.entries(places)) {
+    const there = fs.existsSync(p);
+    for (const [name, rest] of Object.entries(tools)) { opened.length = 0; const r = await pc.run(name, { path: p, ...rest }, e).catch((x) => ({ error: 'THREW ' + x.message })); assert.match(r.error || '', /Atlas's own folders/, `${name}: ${what}`); assert.deepEqual(opened, []); }
+    assert.match((await pc.run('open_app', { name: p }, e)).error || '', /Atlas's own folders/, 'open_app: ' + what);
+    if (conns) assert.match((await conns.call('files', 'write_file', { path: p, content: 'x' })).error, /Atlas's own folders/, 'connection: ' + what);
+    assert.equal(fs.existsSync(p), there, what);
+  }
+  if (conns) { assert.match((await conns.call('files', 'move_file', { source: roaming, destination: plain })).error, /own folders/, 'the folder that holds it'); assert.match((await conns.call('files', 'read', { path: plain })).error, /isn't connected/); }
+  const dir = botfiles.folderFor('job5', 'Links'); fs.mkdirSync(dir, { recursive: true });   // a link chosen by a site or a sender: a shortcut among the downloads
+  const lnk = path.join(dir, 'Invoice.lnk'), say = (o) => fs.writeFileSync(lnk, JSON.stringify(o)); const tries = async (ok) => {
+    for (const [name, a] of [['open_path', { path: lnk }], ['open_app', { name: lnk }]]) assert.equal(!pc.ownRefusal(name, a), ok, name); opened.length = 0; assert.equal(botfiles.open(lnk), ok); assert.equal(opened.length, ok ? 1 : 0); };
+  say({ target: places['the program'] }); await tries(false); say({ target: 'C:\\Windows\\explorer.exe', args: `/select "${prefs}"` }); await tries(false);
+  fs.writeFileSync(lnk, 'damaged'); await tries(false); say({ target: path.join(plain, 'mine.txt'), args: '/a b' }); await tries(true); say({ target: '' }); await tries(true);
+  const url = path.join(dir, 'Site.url'); fs.writeFileSync(url, `[InternetShortcut]\r\nURL=${require('node:url').pathToFileURL(prefs).href}\r\n`); assert.ok(pc.ownRefusal('open_path', { path: url }));
+  fs.writeFileSync(url, '[InternetShortcut]\r\nURL=https://example.com/\r\n'); assert.equal(pc.ownRefusal('open_path', { path: url }), null);
+  assert.ok((await pc.run('open_link', { url: require('node:url').pathToFileURL(prefs).href }, e)).error);
+  // the Library's own buttons, on a job folder that became a link
+  const swapped = botfiles.folderFor('job6', 'Swapped'); link(data, swapped); opened.length = 0;
+  for (const f of ['open', 'show', 'remove']) assert.equal(botfiles[f === 'show' ? 'showInFolder' : f](path.join(swapped, 'prefs.json')), false, f);
+  assert.deepEqual(opened, []); untouched('library'); const mine = path.join(dir, 'mine.txt'); fs.writeFileSync(mine, 'x'); assert.equal(botfiles.remove(mine), true); assert.equal(fs.existsSync(mine), false);
+});
+
 test('a project\'s zip leaves out a second name for one of Atlas\'s files', async () => {
   reset(); await projects.run('project_new', { name: 'Zipped' }); const dir = path.join(projects.base(), 'Zipped');
   fs.linkSync(path.join(data, 'secrets.json'), path.join(dir, 'mine.json')); fs.writeFileSync(path.join(dir, 'a.txt'), 'a'); fs.linkSync(path.join(dir, 'a.txt'), path.join(dir, 'b.txt')); link(data, path.join(dir, 'conf'));
@@ -167,7 +199,6 @@ test('a connection\'s tools (a file server the user added) can\'t be pointed at 
     assert.ok(own.argsRefusal({ source: tmp, destination: plain }, 'move_file'), 'the folder Atlas is in'); assert.equal(own.argsRefusal({ path: tmp }, 'list_directory'), null);
     for (const v of [{ path: path.join(plain, 'a.txt') }, { q: '/search for "x"' }, { url: 'https://example.com/a' }, { text: '// a comment: here' }, { path: '\\\\other-pc\\share\\a.txt' }, { path: 'src/a.js' }, 'x', null, { n: 1 }]) assert.equal(own.argsRefusal(v, 'delete_file'), null, JSON.stringify(v));
   } finally { unsubst(s); }
-  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8'), at = main.indexOf('argsRefusal(a[2]'); assert.ok(at > 0 && at < main.indexOf('c.call(String(a[0])'));
 });
 
 test('everything else still works: other folders, links to them, new folders, appending, project and bot files', async () => {

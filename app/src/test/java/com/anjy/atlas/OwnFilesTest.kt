@@ -41,7 +41,7 @@ class OwnFilesTest {
     @Test fun onlyAJobsOwnFolderCanBeWritten() {
         val outside = File(tmp, "shared").apply { mkdirs() }
         for (p in listOf("atlas-state.json", "new.json", "bot/library.json", "bot/x.txt", "bot/job/../../atlas-state.json", "bot/job/../library.json", "bot/job/deeper/x.txt",
-            "bot/Trading/trading-log.csv", "bot/uploads/Report.docx", "bot/job/.Report.docx.txt", "bot/../x.txt", "../shared/x.txt", "bot/job/..", "bot", "")) {
+            "bot/Trading/trading-log.csv", "bot/Trading/shadow.json", "bots.json", "botx.json", "trading.json", "sync-state.json", "atlas.db", "atlas.db-wal", "atlas-state.store-1.json", "../shared_prefs/atlas.xml", "bot/uploads/Report.docx", "bot/job/.Report.docx.txt", "bot/../x.txt", "../shared/x.txt", "bot/job/..", "bot", "")) {
             refused("write $p") { OwnFiles.write(files, File(files, p), "x") }
             refused("append $p") { OwnFiles.write(files, File(files, p), "x", append = true) }
             assertFalse("remove $p", OwnFiles.remove(files, File(files, p))); untouched("remove $p")
@@ -72,7 +72,8 @@ class OwnFilesTest {
             "make_page" to arrayOf<Pair<String, Any>>("title" to "P", "html" to "<p>x"))) {
             val out = tool("job2", name, *args); assertTrue("$name: ${out.text}", out.text.startsWith("Error")); untouched(name)
         }
-        for (kept in listOf("Trading", "uploads")) assertTrue(kept, tool(kept, "workspace_write", "name" to "trading-log.csv", "text" to "x").text.startsWith("Error"))
+        for (kept in listOf("Trading", "uploads", "../Trading", "x/Trading", "trading", " Trading ", "a\\Trading"))   // a job's id can arrive by sync
+             assertTrue(kept, tool(kept, "workspace_write", "name" to "trading-log.csv", "text" to "x").text.startsWith("Error"))
     }
 
     @Test fun ordinaryWorkStillWorks() {
