@@ -2020,3 +2020,26 @@ Verdict: ship after R18-R1.
 - Found with 107 made-up shortcuts, each compared with what Windows itself says it leads to (nothing was opened). Plain text, so `write_file` can make one.
 - Severity unchanged: medium. It still needs his yes to "Open this program?".
 - Status: open. A tested fix follows below.
+
+**How big the hole is.** 1,612 made-up shortcuts (every byte, 21 invisible Unicode characters and some look-alike letters, before, after and inside `URL`), each compared with Windows' own reading on this PC, none opened.
+Windows reads 364 as Atlas's uninstaller; `409a09d` allows 349 of those. It isn't only control characters: a zero-width space, a soft hyphen or almost any non-ASCII character beside `URL` does it.
+
+**A rule that closes it.** On the same files it lets none of the 364 through and still allows ordinary shortcuts (Edge, the older IE layout, an icon path with an accent, `BASEURL`, Steam, email):
+
+1. refuse any control character except tab, CR and LF (`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`), and the UTF-16 marks as now;
+2. for each line holding `=`, the part before the first `=` must be plain ASCII (`[\t\x20-\x7e]`), otherwise refuse the file;
+3. a line counts as a `URL` line when that part, with everything but letters removed, is `url`; there must be exactly one, and it must match `^[ \t]*URL[ \t]*=[ \t]*(https?://|mailto:|steam://|com.epicgames.launcher://)`.
+
+Tests to add: `\x01`, a zero-width space and a soft hyphen before and after `URL`, each with a good web line after it.
+
+**The rest of `409a09d`, read in full:**
+- My three cases from `a8c832a`, `.website`, `.pif` and `.scf` are refused, also through a `.lnk`. `IconFile`, `WorkingDirectory`, `BASEURL`, `IDList`, `[InternetShortcut.W]`, the property sections, a lone CR and very long lines don't change where Windows goes, or are refused.
+- Now refused though harmless: `ftp:`, `battlenet:`, `spotify:` and other apps' addresses, `URL=www.example.com` without `http`, and a file with two `URL` lines (Windows' own `[InternetShortcut.W]` copy). The AI says the user can open it. Fine as a trade; not a finding.
+- **R18-R4:** `FilesOnDevice.kt` runs the real `BotFiles.run` in the app's own process and folders: write, add, replace with something shorter, read, spreadsheet, PDF, page, a link that must be refused, and a `..` name. It is the right test. Downloads and email attachments use the same writer but aren't run.
+  Status: open until its run is green.
+- For later: `rewrite-013` sets `testInstrumentationRunner` to its own class, so merging 0.12.4 into it will conflict in `build.gradle.kts`. Both tests must keep running.
+
+**CI on `409a09d`:** [Compile check 51405578381](https://github.com/anjystar10/atlas/actions/runs/51405578381) is green (both jobs). [Files on device 51405578574](https://github.com/anjystar10/atlas/actions/runs/51405578574) was still running on Android 13 and 14 when this was written.
+
+REVIEWED fix-own-folder 409a09d: 4 open (R18-R1 medium; R18-R2, R3, R4 low)
+Verdict: ship after R18-R1.
