@@ -54,6 +54,7 @@ class OwnFilesTest {
         assertFalse(OwnFiles.remove(files, File(bot, "swapped/atlas-state.json"))); untouched("removed through a link")
         link(File(bot, "job/notes.txt"), prefs); refused("the file is a link") { OwnFiles.write(files, File(bot, "job/notes.txt"), "x", append = true) }
         link(File(bot, "job/made.txt"), File(files, "made.json")); refused("a link to nothing yet") { OwnFiles.write(files, File(bot, "job/made.txt"), "x") }
+        link(File(bot, "later"), File(files, "made")); refused("a folder that is one") { OwnFiles.write(files, File(bot, "later/x.txt"), "x") }
         Files.createLink(File(bot, "job/hard.txt").toPath(), prefs.toPath()); refused("a second name") { OwnFiles.write(files, File(bot, "job/hard.txt"), "x") }
     }
 
@@ -62,7 +63,7 @@ class OwnFilesTest {
             tool("job1", "workspace_write", "name" to name, "text" to "x"); untouched("write $name")
             assertFalse("read $name", KEEP in tool("job1", "workspace_read", "name" to name).text)
         }
-        assertFalse("still there" , File(bot, "job1").list()!!.any { it.startsWith(".") })
+        assertFalse("a hidden file", File(bot, "job1").list()!!.any { it.startsWith(".") })
         // the folder turned into a link to Atlas's own
         link(File(bot, "job2"), files)
         val rows = JSONArray().put(JSONArray().put("1"))
@@ -97,7 +98,7 @@ class OwnFilesTest {
     // ---- wired in: read from the source
 
     private val src = File("src/main/java/com/anjy/atlas")
-    private val writes = Regex("\\.(writeText|writeBytes|appendText|createNewFile|renameTo|deleteRecursively|delete)\\(|\\.outputStream\\(\\)|FileOutputStream|FileWriter|FileChannel\\.open|openFileOutput|, \"rw|\\.copyTo\\((java\\.io\\.)?File")
+    private val writes = Regex("\\.(writeText|writeBytes|appendText|createNewFile|renameTo|deleteRecursively)\\(|\\.delete\\(\\)|\\.outputStream\\(\\)|FileOutputStream|FileWriter|FileChannel\\.open|openFileOutput|, \"rw|\\.copyTo\\((java\\.io\\.)?File")
 
     @Test fun everyToolWritesThroughTheCheck() {
         fun count(f: String) = writes.findAll(File(src, f).readText()).count()

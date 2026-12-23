@@ -29,12 +29,17 @@ object OwnFiles {
     /** Folders beside the jobs' that Atlas keeps itself: the trading log, and what the user sent in the chat. */
     private val KEPT = setOf("trading", "uploads")
 
+    /** The folder of the job [id] inside [files] (Atlas's private folder). */
+    fun jobDir(files: File, id: String): File = File(files, "bot/${BrowserRules.safeFileName(id, "job")}")
+
     /** The real place of [f] when it's a plain file name in a job's folder inside [files] (Atlas's private folder). Throws [Refused] otherwise. */
     fun place(files: File, f: File): File {
         val job = f.absoluteFile.parentFile?.name ?: throw Refused(OWN)
         if (job.isEmpty() || job.startsWith(".") || job.lowercase() in KEPT || f.name.isEmpty() || f.name.startsWith(".")) throw Refused(OWN)
         val want = File(files.canonicalFile, "bot${File.separator}$job${File.separator}${f.name}")
         if (f.canonicalFile != want) throw Refused(OWN)   // elsewhere, or a link on the way
+        // a link to something that isn't there yet doesn't show in the real path: writing would make it, wherever that is
+        var up: File? = want; repeat(3) { if (up != null && Files.isSymbolicLink(up!!.toPath())) throw Refused(OWN); up = up?.parentFile }
         return want
     }
 

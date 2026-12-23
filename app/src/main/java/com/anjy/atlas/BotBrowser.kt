@@ -574,7 +574,7 @@ object BotBrowser {
 
     // ---------------------------------------------------------------- downloads
 
-    fun jobDir(ctx: Context, jobId: String): File = File(ctx.applicationContext.filesDir, "bot/${BrowserRules.safeFileName(jobId, "job")}")
+    fun jobDir(ctx: Context, jobId: String): File = OwnFiles.jobDir(ctx.applicationContext.filesDir, jobId)
     fun files(ctx: Context, jobId: String): List<File> = jobDir(ctx, jobId).listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: emptyList()
 
     /** Fetches [url] with the browser's sign-in (cookies) into the job's folder. Returns a sentence for the bot. */

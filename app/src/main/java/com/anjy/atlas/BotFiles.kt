@@ -24,7 +24,7 @@ object BotFiles {
 
     class Out(val text: String, val step: String, val made: String? = null)
 
-    fun dir(ctx: Context, jobId: String): File = BotBrowser.jobDir(ctx, jobId)
+    fun dir(ctx: Context, jobId: String): File = OwnFiles.jobDir(ctx.applicationContext.filesDir, jobId)   // the same as BotBrowser's
     private fun root(ctx: Context) = File(ctx.applicationContext.filesDir, "bot")
 
     // ---------------------------------------------------------------- the tools' descriptions (same as the PC's)
