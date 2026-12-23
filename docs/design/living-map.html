@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Atlas as a living map</title>
+<meta name="claude:search" content="Interactive moving mock-up of the Atlas assistant as a living map: a night landscape drawn in glowing contour lines, with no orb. Mountains are memories, reminders, bots, trading, devices and apps; voice moves as waves across the land. Switch between HUD, home and phone, and try each state. Sample data only.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f1f3ff;--dim:#a7b0d2;--line:#ffffff24;--gold:#ffc861}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:#04060f;color:var(--ink);font:16px/1.45 Onest,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#stage{position:fixed;inset:0 0 var(--bar,116px);overflow:hidden;background:#04060f}
+#view{position:absolute;inset:0;overflow:hidden}
+[data-v=phone] #view{inset:12px auto 12px 50%;translate:-50% 0;aspect-ratio:9/19;border-radius:38px;box-shadow:0 0 0 1px #ffffff40}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+.o{position:absolute;pointer-events:none}.o button{pointer-events:auto}
+#who{left:30px;top:24px;font-size:24px;font-weight:600;line-height:1.2}#who span{display:block;font-size:15px;font-weight:400;color:var(--dim)}
+#say{left:50%;translate:-50% 0;bottom:98px;width:min(760px,calc(100% - 36px));text-align:center;font-size:clamp(21px,2.5vw,32px);font-weight:500;line-height:1.2;text-wrap:balance;text-shadow:0 0 24px #04060f,0 0 7px #04060f}
+#say.you{color:#c3cbeb}
+#ask{left:50%;translate:-50% 0;bottom:24px;width:min(560px,calc(100% - 32px));height:54px;border:1px solid var(--line);border-radius:28px;background:#0b1024cc;color:var(--dim);display:flex;align-items:center;padding:0 24px}
+#list{left:52px;top:84px;width:min(400px,calc(100% - 48px));display:none}
+#list h1{font-size:46px;line-height:1.04;letter-spacing:-.02em;font-weight:600;margin:0 0 20px}
+#list p{margin:0;padding:12px 0;border-top:1px solid var(--line);font-weight:600}#list small{display:block;font-weight:400;font-size:15px;color:var(--dim)}
+[data-v=home] #list,[data-v=phone] #list{display:block}[data-v=home] #say,[data-v=phone] #say,[data-v=home] #who span,[data-v=phone] #who{display:none}
+[data-v=phone] #list{left:22px;top:26px;width:auto;right:22px}[data-v=phone] #list h1{font-size:33px;margin-bottom:10px}[data-v=phone] #list p{padding:9px 0;font-size:15px}[data-v=phone] #list p:last-child{display:none}[data-v=phone] #ask{bottom:16px}
+.b{display:flex;gap:8px;margin-top:10px}.b button{min-height:42px;border:1px solid var(--line);border-radius:21px;background:#ffffff14;padding:0 20px;font-weight:600;font-size:15px}.b .y{background:var(--gold);border-color:var(--gold);color:#231800}
+#card{left:50%;translate:-50% 0;bottom:98px;width:min(370px,calc(100% - 32px));padding:16px 20px;border-radius:20px;border:1px solid #ffc86180;background:#171208f0;display:none;pointer-events:auto}
+#card.on{display:block}#card b{color:var(--gold)}
+.l{position:absolute;left:0;top:0;border:0;background:none;padding:5px 9px;font-weight:600;font-size:15px;text-align:center;line-height:1.2;white-space:nowrap;text-shadow:0 0 9px #04060f,0 0 3px #04060f;opacity:.9;transition:opacity .4s}.l small{display:block;font-weight:400;color:#dfe4ff}
+.l.off{opacity:.3}
+#bar{position:fixed;inset:auto 0 0;background:#0b0e1c;border-top:1px solid var(--line);padding:8px 14px 10px;display:grid;gap:6px;justify-items:center}
+.row{display:flex;gap:6px;max-width:100%;overflow-x:auto;scrollbar-width:none}.row button{flex:none;min-height:44px;border:0;border-radius:12px;background:none;color:var(--dim);padding:0 14px}.row [aria-pressed=true]{background:#ffffff1f;color:var(--ink)}
+#play{background:#f1f3ff!important;color:#0b0e1c!important;font-weight:600}
+#note{position:fixed;right:14px;bottom:10px;font-size:13px;color:#8d95b8}
+@media(max-width:1080px){#note{display:none}}
+@media(max-width:700px){#bar{justify-items:start;padding-inline:8px}[data-v=phone] #view{inset:0;translate:0;aspect-ratio:auto;border-radius:0}#who{left:18px;top:14px}#list{left:22px;top:60px}#list h1{font-size:33px}.l{font-size:14px}}
+</style>
+</head>
+<body>
+<main id="stage" data-v="hud"><div id="view">
+  <canvas id="c" aria-label="A night landscape of glowing contour lines. Each mountain is a part of Atlas. Drag to look around, tap a mountain."></canvas>
+  <div class="o" id="labs" style="inset:0"></div>
+  <div class="o" id="who">Atlas<span id="st" role="status">Ready</span></div>
+  <div class="o" id="list"><h1>Good evening. Three things.</h1><p>Send the reply to Ada?<small>Inbox bot wrote it</small><span class="b"><button>Deny</button><button class="y">Allow</button></span></p><p>Electricity bill<small>Due tomorrow</small></p><p>Six laptops compared<small>Research bot finished</small></p></div>
+  <div class="o" id="say" aria-live="polite"></div>
+  <div class="o" id="card"><b>Atlas needs you</b><div>Send the reply to Ada about Thursday?</div><span class="b"><button id="no">Deny</button><button class="y" id="yes">Allow</button></span></div>
+  <div class="o" id="ask">Ask Atlas</div>
+</div></main>
+<nav id="bar" aria-label="Mock-up controls"><div class="row" id="vs"></div><div class="row" id="ss"></div></nav>
+<div id="note">Mock-up with sample data</div>
+<script>
+{
+const $=i=>document.getElementById(i),stage=$('stage'),cv=$('c'),still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* x, z, height, width, colour, lights */
+const R=[
+ {n:'Memories',p:[-3.5,-2.3],h:1.75,w:1.55,c:[.64,.45,1],k:80},{n:'Reminders',p:[2.35,.15],h:.95,w:1.05,c:[1,.38,.6],k:26},{n:'Bots',p:[4.4,-2.6],h:1.65,w:1.35,c:[.2,.85,1],k:40},
+ {n:'Trading',p:[.7,-4.7],h:2.35,w:1.5,c:[.25,1,.62],k:34},{n:'Devices',p:[-1.55,.55],h:.72,w:.95,c:[.38,.56,1],k:14},{n:'Apps',p:[-6.6,-4.6],h:1.7,w:1.6,c:[1,.56,.35],k:36}];
+const ridge=(x,z)=>1-Math.abs(.55*Math.sin(1.3*x+.7*z)+.3*Math.sin(2.9*z-1.7*x+1)+.15*Math.sin(4.7*x+3.1*z+2));
+const H=(x,z)=>{let h=.2*ridge(x,z)*ridge(x*.6+3,z*.7);for(const r of R){const d=((x-r.p[0])**2+(z-r.p[1])**2)/(r.w*r.w);h+=r.h*Math.exp(-d)*(.66+.34*ridge(x*2.1,z*2.1))}return h-.1};
+let sd=11;const rnd=()=>(sd=sd*16807%2147483647)/2147483647,gs=()=>(rnd()+rnd()+rnd()-1.5)*1.15;
+const G=`#version 300 es
+precision highp float;uniform mat4 uM;uniform float uT,uL;uniform vec4 uR[6];uniform vec3 uK[6];uniform float uA[6],uG;uniform vec2 uRes;
+float rg(float x,float z){return 1.-abs(.55*sin(1.3*x+.7*z)+.3*sin(2.9*z-1.7*x+1.)+.15*sin(4.7*x+3.1*z+2.));}
+float hh(vec2 p){float h=.2*rg(p.x,p.y)*rg(p.x*.6+3.,p.y*.7);for(int i=0;i<6;i++){vec2 d=p-uR[i].xy;h+=uR[i].z*exp(-dot(d,d)/(uR[i].w*uR[i].w))*(.66+.34*rg(p.x*2.1,p.y*2.1));}return h-.1;}
+float wv(vec2 p){float d=length((p-vec2(0,3.6))*vec2(.75,1.));return uL*.3*sin(d*2.3-uT*6.)*exp(-d*.13)*smoothstep(0.,1.4,d);}
+`;
+const O='#version 300 es\nprecision highp float;out vec4 o;\n';
+const S={
+land:[G+`layout(location=0)in vec2 a;out vec3 w;out float h0;void main(){h0=hh(a);w=vec3(a.x,h0+wv(a),a.y);gl_Position=uM*vec4(w,1);}`,
+ O+`in vec3 w;in float h0;uniform float uT,uL,uG;uniform vec4 uR[6];uniform vec3 uK[6];uniform float uA[6];
+void main(){vec3 k=vec3(.30,.40,.95)*.55;float act=0.,near=0.;for(int i=0;i<6;i++){vec2 d=w.xz-uR[i].xy;float g=exp(-dot(d,d)/(uR[i].w*uR[i].w*1.5));vec3 c=i==2?mix(uK[i],vec3(1.,.72,.25),uG):uK[i];k=mix(k,c,clamp(g*1.25,0.,1.));act+=g*uA[i];near+=g;}
+ float q=h0*8.5,f=fwidth(q),l=1.-smoothstep(.0,1.25,abs(fract(q-.5)-.5)/max(f,.0001));l*=1.-smoothstep(.45,1.1,f);float q5=h0*1.7,f5=fwidth(q5),m=1.-smoothstep(0.,1.7,abs(fract(q5-.5)-.5)/max(f5,.0001));
+ vec2 gq=w.xz*1.25,gf=fwidth(gq),ga=abs(fract(gq-.5)-.5)/gf;float grid=(1.-smoothstep(0.,1.,min(ga.x,ga.y)))*(1.-clamp(max(gf.x,gf.y)*2.2,0.,1.))*.16;
+ float d=length((w.xz-vec2(0,3.6))*vec2(.75,1.)),wave=pow(max(sin(d*2.3-uT*6.),0.),5.)*uL*exp(-d*.08)*1.5;
+ float far=exp(-max(2.2-w.z,0.)*.13)*smoothstep(4.6,2.6,w.z)*smoothstep(11.,7.,abs(w.x));
+ vec3 body=k*(.018+.05*h0+.09*act*h0);vec3 line=k*(l*(.48+act*.95)+m*(.55+act*.9)+grid)+vec3(.75,.85,1.)*wave*(l*1.5+m+.045);
+ o=vec4((body+line)*far,1);}`],
+pt:[G+`layout(location=0)in vec3 a;layout(location=1)in vec4 b;out vec4 c;void main(){int i=int(b.x+.5);vec3 p=vec3(a.x,hh(a.xz)+wv(a.xz)+a.y,a.z);float tw=.7+.3*sin(uT*(1.+b.z*2.)+b.z*50.);c=vec4(1);
+ if(i<6){vec3 k=i==2?mix(uK[i],vec3(1.,.72,.25),uG):uK[i];c.rgb=mix(k,vec3(1),.45)*(.8+uA[i]*1.5)*tw;}else{p=a;c.rgb=vec3(.7,.78,1.)*tw*b.w;}
+ gl_Position=uM*vec4(p,1);gl_PointSize=clamp(b.y*uRes.y*.011/gl_Position.w*(i<6?6.5:7.),1.2,40.);}`,
+ O+`in vec4 c;void main(){vec2 d=gl_PointCoord*2.-1.;float r=dot(d,d);if(r>1.)discard;o=vec4(c.rgb*(exp(-r*7.)*1.5+exp(-r*2.)*.25),1);}`],
+beam:[G+`layout(location=0)in vec2 a;out vec2 u;out vec3 c;void main(){int i=gl_InstanceID;vec2 p=uR[i].xy;float a0=uA[i];c=(i==2?mix(uK[i],vec3(1.,.72,.25),uG):uK[i])*max(a0-.12,0.);u=a;vec4 q=uM*vec4(p.x,hh(p)-.15+a.y*(2.2+a0*1.6),p.y,1);q.x+=a.x*.42*uRes.y/uRes.x*1.6;gl_Position=q;}`,
+ O+`in vec2 u;in vec3 c;void main(){float s=exp(-u.x*u.x*90.)*.8+exp(-u.x*u.x*6.)*.3;o=vec4(c*s*pow(1.-u.y,1.7)*1.1,1);}`],
+path:[G+`layout(location=0)in float a;uniform vec2 uTo;uniform float uP;out float v;void main(){vec2 s=vec2(0,3.5),m=mix(s,uTo,.5)+vec2((uTo.y-s.y)*.16,0);vec2 p=mix(mix(s,m,a),mix(m,uTo,a),a);float x=a-fract(uT*.55);v=(.28+1.9*exp(-x*x*260.)+(x<0.?exp(x*7.)*.7:0.))*uP;gl_Position=uM*vec4(p.x,hh(p)+wv(p)+.05,p.y,1);gl_PointSize=clamp(uRes.y*.05/gl_Position.w,2.,22.);}`,
+ O+`in float v;void main(){vec2 d=gl_PointCoord*2.-1.;float r=dot(d,d);if(r>1.)discard;o=vec4(vec3(.82,.9,1.)*v*exp(-r*3.2)*.55,1);}`],
+blur:['#version 300 es\nout vec2 u;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);u=p;gl_Position=vec4(p*2.-1.,0,1);}',
+ O+`in vec2 u;uniform sampler2D s;uniform vec2 d;void main(){vec3 c=texture(s,u).rgb*.227;float w[4]=float[](.194,.121,.054,.016);for(int i=0;i<4;i++){vec2 k=d*float(i+1);c+=(texture(s,u+k).rgb+texture(s,u-k).rgb)*w[i];}o=vec4(c,1);}`],
+comp:['#version 300 es\nout vec2 u;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);u=p;gl_Position=vec4(p*2.-1.,0,1);}',
+ O+`in vec2 u;uniform sampler2D s,b1,b2;uniform float uH,uE,uL;uniform vec3 uSky;void main(){vec3 c=texture(s,u).rgb+texture(b1,u).rgb*.75+texture(b2,u).rgb*.95;float y=u.y-uH;
+ vec3 sky=mix(vec3(.010,.016,.045),vec3(.02,.035,.10),exp(-abs(y)*3.));sky+=uSky*(exp(-abs(y)*11.)*.34+exp(-abs(y)*3.6)*.13)*(uE+uL*.5)*(.55+.45*exp(-pow((u.x-.5)*2.1,2.)));if(y<0.)sky*=exp(y*7.);
+ c=1.-exp(-(c+sky)*1.3);o=vec4(c+(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5)-.5)/200.,1);}`]};
+const gl=cv.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'});
+const Q={};let T=null,NI=0,NP=0;
+function mk([v,f]){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name;u[n.replace('[0]','')]=gl.getUniformLocation(p,n)}return{p,u}}
+const vao=(list,idx)=>{const a=gl.createVertexArray();gl.bindVertexArray(a);for(const[d,parts,st]of list){gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);for(const[l,n,o]of parts){gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,n,gl.FLOAT,false,st*4,o*4)}}if(idx){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(idx),gl.STATIC_DRAW)}return a};
+let fl;
+function setup(){fl=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');for(const k in S)Q[k]=mk(S[k]);
+ const nx=300,nz=190,g=[],ix=[];for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++)g.push(-11+22*i/nx,-10+14.8*j/nz);for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=j*(nx+1)+i;ix.push(a,a+1,a+nx+1,a+1,a+nx+2,a+nx+1)}NI=ix.length;Q.landA=vao([[g,[[0,2,0]],2]],ix);
+ const p=[];R.forEach((r,i)=>{for(let k=0;k<r.k;k++)p.push(r.p[0]+gs()*r.w*.85,.03,r.p[1]+gs()*r.w*.85,i,k<5?2.6:1+rnd()*1.1,rnd(),1)});for(let k=0;k<520;k++){const a=(rnd()-.5)*2.4;p.push(Math.sin(a)*26,1.5+rnd()**1.6*17,-13-Math.cos(a)*9,9,1.4+rnd()**4*4,rnd(),.3+rnd()*.7)}NP=p.length/7;Q.ptA=vao([[p,[[0,3,0],[1,4,3]],7]]);
+ Q.beamA=vao([[[-1,0,1,0,-1,1,1,1],[[0,2,0]],2]]);Q.pathA=vao([[Array.from({length:520},(_,i)=>i/519),[[0,1,0]],1]]);Q.no=gl.createVertexArray()}
+const tex=(w,h,depth)=>{const t=gl.createTexture(),f=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,t);fl?gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.HALF_FLOAT,null):gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);let r=null;if(depth){r=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,r);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,r)}return{t,f,r,w,h}};
+let qual=1,W=0,Hh=0;
+function size(){const d=Math.min(devicePixelRatio||1,1.6)*qual,w=Math.max(2,cv.clientWidth*d|0),h=Math.max(2,cv.clientHeight*d|0);if(w===W&&h===Hh)return;cv.width=W=w;cv.height=Hh=h;if(T)for(const x of Object.values(T)){gl.deleteTexture(x.t);gl.deleteFramebuffer(x.f);if(x.r)gl.deleteRenderbuffer(x.r)}const q=n=>[Math.max(1,w/n|0),Math.max(1,h/n|0)];T={s:tex(w,h,1),a:tex(...q(3)),b:tex(...q(3)),c:tex(...q(9)),d:tex(...q(9))}}
+
+const ST={calm:['Ready',0,.75,[.1,.1,.1,.1,.1,.1],[.25,.4,1]],listen:['Listening',.75,.95,[.1,.1,.1,.1,.1,.1],[.2,.7,1]],think:['Thinking',.05,1.15,[.6,.5,.5,.4,.35,.45],[.55,.4,1]],speak:['Speaking',1,1.1,[.12,.12,.12,.12,.12,.12],[.35,.55,1]],work:['Research bot is working',.02,.85,[.08,.08,1,.08,.08,.35],[.2,.7,1]],need:['Needs you',.02,1.15,[.05,.05,1.1,.05,.05,.05],[1,.62,.2]]};
+const NM={calm:'Calm',listen:'Listening',think:'Thinking',speak:'Speaking',work:'Bot working',need:'Needs you'},VW={hud:'HUD',home:'Home',phone:'Phone'};
+let s='calm',v='hud',f=-1,note='',tm=[];const cur={l:0,e:.5,a:[0,0,0,0,0,0],g:0,k:[.25,.4,1],p:0,to:[0,0],yaw:0,zoom:1,cx:0};const cam={yaw:0,vy:0,zoom:1};let hold=false;
+const say=(t='',you)=>{$('say').textContent=t;$('say').className='o'+(you?' you':'')};
+function set(x,t,you,region=-1,n=''){s=x;f=region;note=n;$('st').textContent=ST[x][0];$('card').className='o'+(x==='need'&&v==='hud'?' on':'');say(x==='need'?'':t,you);paint()}
+function paint(){for(const b of $('vs').children)b.setAttribute('aria-pressed',b.dataset.k===v);for(const b of $('ss').children)if(b.dataset.k)b.setAttribute('aria-pressed',b.dataset.k===s)}
+const stop=()=>{tm.forEach(clearTimeout);tm=[]};
+function demo(){stop();if(v!=='hud')view('hud');let t=0;const go=(ms,fn)=>{tm.push(setTimeout(fn,t));t+=ms};
+ go(2700,()=>set('listen','When am I calling mum?',1));go(2700,()=>set('think','',0,1));go(4000,()=>set('speak','Tomorrow at 6 PM. You haven’t spoken in two weeks.',0,1,'Call mum, 6 PM'));go(3600,()=>set('work','Research bot is comparing six laptops.',0,2,'4 of 6 done'));go(100,()=>set('need','',0,2))}
+function view(x){v=x;stage.dataset.v=x;if(x!=='hud'){stop();set('calm','',0,2,'')}else set('calm','Good evening.')}
+$('vs').innerHTML=Object.entries(VW).map(([k,n])=>`<button data-k="${k}">${n}</button>`).join('');$('ss').innerHTML='<button id="play">Play demo</button>'+Object.entries(NM).map(([k,n])=>`<button data-k="${k}">${n}</button>`).join('');
+$('vs').onclick=e=>{const k=e.target.dataset.k;if(k)view(k)};
+$('ss').onclick=e=>{if(e.target.id==='play')return demo();const k=e.target.dataset.k;if(!k)return;stop();if(v!=='hud')view('hud');({calm:()=>set(k,'Good evening.'),listen:()=>set(k,'What’s waiting for me today?',1),think:()=>set(k,''),speak:()=>set(k,'You have one reminder, and two bots finished overnight.'),work:()=>set(k,'Research bot is comparing six laptops.',0,2,'4 of 6 done'),need:()=>set(k,'',0,2)})[k]()};
+$('no').onclick=()=>{stop();set('calm','Okay, I won’t send it.')};$('yes').onclick=()=>{stop();set('speak','Sent to Ada.',0,5)};
+$('labs').innerHTML=R.map((r,i)=>`<button class="l" data-i="${i}" style="color:rgb(${r.c.map(x=>(x*.6+.4)*255|0)})">${r.n}<small></small></button>`).join('');const L=[...$('labs').children];
+$('labs').onclick=e=>{const b=e.target.closest('.l');if(b){stop();const i=+b.dataset.i;set('calm',v==='hud'?`${R[i].n}: ${R[i].k} things`:'',0,i)}};
+let last=null,x0=0,y0=0;cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);last=x0=e.clientX;y0=e.clientY;hold=true};cv.onpointermove=e=>{if(last===null)return;cam.vy=(e.clientX-last)*.0022;cam.yaw+=cam.vy;last=e.clientX};const go=i=>{stop();set('calm',v==='hud'?`${R[i].n}: ${R[i].k} things`:'',0,i)};cv.onpointerup=e=>{last=null;hold=false;if(Math.hypot(e.clientX-x0,e.clientY-y0)>7)return;const b=cv.getBoundingClientRect();let m=[90,-1];R.forEach((r,i)=>{const q=px(r.p[0],H(...r.p)*.5,r.p[1]),d=Math.hypot(q[0]-e.clientX+b.left,q[1]-e.clientY+b.top);if(d<m[0])m=[d,i]});m[1]>=0?go(m[1]):f>=0&&set('calm',v==='hud'?'Good evening.':'')};cv.onpointercancel=()=>{last=null;hold=false};
+cv.addEventListener('wheel',e=>{e.preventDefault();cam.zoom=Math.min(1.7,Math.max(.8,cam.zoom*Math.exp(-e.deltaY*.001)))},{passive:false});
+
+const mul=(a,b)=>{const o=Array(16).fill(0);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o};
+let M;
+function camera(asp){const tall=asp<.85,home=v==='home',yaw=cur.yaw+(still?0:Math.sin(t*.09)*.07),dist=(tall?11.6:8.3)/cur.zoom,ty=tall?.3:.5,cx=cur.cx,px=cx+Math.sin(yaw)*dist,pz=-1.9+Math.cos(yaw)*dist,py=tall?4.6:3.25;
+ const F=[cx-px,ty-py,-1.9-pz],n=Math.hypot(...F).valueOf(),z=F.map(x=>-x/n),xl=Math.hypot(z[2],z[0]),x=[z[2]/xl,0,-z[0]/xl],y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]],P=[px,py,pz],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const vm=[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,P),-dot(y,P),-dot(z,P),1],fo=1/Math.tan((tall?.72:.74)/2*(tall?1.05:1)),shift=tall?-.2:home?-.16:.02,sx=home&&asp>1.2?.2:0;
+ M=mul([fo/asp,0,0,0,0,fo,0,0,-sx,-shift,-1.006,-1,0,0,-.2006,0],vm);if(tall)for(let i=0;i<4;i++)M[i]*=.5}
+const px=(x,y,z)=>{const q=[0,1,3].map(r=>M[r]*x+M[4+r]*y+M[8+r]*z+M[12+r]);return[(q[0]/q[2]*.5+.5)*cv.clientWidth,(.5-q[1]/q[2]*.5)*cv.clientHeight,q[2]]};
+let t=8,lt=0,sum=0,cnt=0,before=0,prev=1,done=false;
+const voice=x=>{const a=Math.sin(x*1.1)+Math.sin(x*.47)*.5;return Math.min(1,Math.max(0,(a+.4)*1.6))*(.4+.6*Math.abs(Math.sin(x*7.3)*Math.sin(x*4.1+1)))};
+function uni({p,u}){gl.useProgram(p);gl.uniformMatrix4fv(u.uM,false,M);if(u.uT)gl.uniform1f(u.uT,t);if(u.uL)gl.uniform1f(u.uL,cur.l);if(u.uG)gl.uniform1f(u.uG,cur.g);if(u.uRes)gl.uniform2f(u.uRes,W,Hh);if(u.uR)gl.uniform4fv(u.uR,R.flatMap(r=>[...r.p,r.h,r.w]));if(u.uK)gl.uniform3fv(u.uK,R.flatMap(r=>r.c));if(u.uA)gl.uniform1fv(u.uA,cur.a);return u}
+function frame(now){requestAnimationFrame(frame);if(document.hidden||!cv.clientWidth||!Q.land)return;const raw=(now-lt)/1000,dt=Math.min(.05,raw||.016);lt=now;t+=dt*(still?.1:1);
+ if(!done&&raw<.4&&++cnt>30){sum+=raw;if(cnt===90){const a=sum/60;if(before&&a>before*.92){qual=prev;done=true}else if(a>.024&&qual>.55){before=a;prev=qual;qual*=.8}else done=true;cnt=sum=0}}
+ const d=ST[s],e=1-Math.exp(-dt*4),sl=1-Math.exp(-dt*2.4),lv=(s==='speak'||s==='listen')?d[1]*voice(t):d[1];cur.l+=(lv-cur.l)*(1-Math.exp(-dt*9));cur.e+=(d[2]-cur.e)*e;cur.k=cur.k.map((x,i)=>x+(d[4][i]-x)*e);cur.g+=((s==='need'?1:0)-cur.g)*e;
+ for(let i=0;i<6;i++){let a=d[3][i];if(s==='think'&&f<0)a*=.5+.8*Math.max(0,Math.sin(t*2.4+i*1.9));if(f>=0)a=i===f?1.05:Math.min(a,.08);cur.a[i]+=(a-cur.a[i])*e}
+ const go=f>=0&&(s==='think'||s==='speak'||s==='work'||s==='need');if(go&&cur.p<.03)cur.to=R[f].p.slice();cur.p+=((go&&f>=0&&cur.to[0]===R[f].p[0]?1:0)-cur.p)*e;
+ if(!hold){cam.vy*=.93;cam.yaw=(cam.yaw+cam.vy)*(1-dt*.25)}cam.yaw=Math.max(-.75,Math.min(.75,cam.yaw));cur.yaw+=(cam.yaw-cur.yaw)*.25;cur.zoom+=(cam.zoom*(f>=0&&v==='hud'?1.12:1)-cur.zoom)*sl;cur.cx+=((f>=0&&v==='hud'?R[f].p[0]*(cv.clientWidth<cv.clientHeight*.85?.2:.24):0)-cur.cx)*sl;
+ size();camera(cv.clientWidth/cv.clientHeight);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,T.s.f);gl.viewport(0,0,W,Hh);gl.depthMask(true);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
+ uni(Q.land);gl.bindVertexArray(Q.landA);gl.drawElements(gl.TRIANGLES,NI,gl.UNSIGNED_INT,0);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);
+ uni(Q.pt);gl.bindVertexArray(Q.ptA);gl.drawArrays(gl.POINTS,0,NP);uni(Q.beam);gl.bindVertexArray(Q.beamA);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,6);
+ if(cur.p>.01){const u=uni(Q.path);gl.uniform2f(u.uTo,...cur.to);gl.uniform1f(u.uP,cur.p);gl.bindVertexArray(Q.pathA);gl.drawArrays(gl.POINTS,0,520)}
+ gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.bindVertexArray(Q.no);gl.useProgram(Q.blur.p);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(Q.blur.u.s,0);const ps=(a,b,x,y)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,b.f);gl.viewport(0,0,b.w,b.h);gl.bindTexture(gl.TEXTURE_2D,a.t);gl.uniform2f(Q.blur.u.d,x/b.w,y/b.h);gl.drawArrays(gl.TRIANGLES,0,3)};
+ ps(T.s,T.a,1.2,0);ps(T.a,T.b,0,1.2);ps(T.b,T.c,1.3,0);ps(T.c,T.d,0,1.3);ps(T.d,T.c,2.2,0);ps(T.c,T.d,0,2.2);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,Hh);const u=Q.comp.u;gl.useProgram(Q.comp.p);[['s',T.s],['b1',T.b],['b2',T.d]].forEach(([n,x],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,x.t);gl.uniform1i(u[n],i)});gl.activeTexture(gl.TEXTURE0);
+ const hz=px(cur.cx-Math.sin(cur.yaw)*8,.35,-10);gl.uniform1f(u.uH,1-hz[1]/cv.clientHeight);gl.uniform1f(u.uE,cur.e);gl.uniform1f(u.uL,cur.l);gl.uniform3f(u.uSky,...cur.k);gl.drawArrays(gl.TRIANGLES,0,3);
+ R.forEach((r,i)=>{const el=L[i],q=px(r.p[0],H(...r.p)+.28,r.p[1]),w=el.offsetWidth,n=i===f?note:'';if(el.lastChild.textContent!==n)el.lastChild.textContent=n;el.classList.toggle('off',f>=0&&f!==i);const hide=(v==='home'&&q[0]<cv.clientWidth*.44)||q[0]<14||q[0]>cv.clientWidth-14;el.style.display=hide?'none':'';el.style.transform=`translate(${Math.min(cv.clientWidth-w-6,Math.max(6,q[0]-w/2))|0}px,${q[1]-el.offsetHeight|0}px)`})}
+const bar=()=>stage.style.setProperty('--bar',$('bar').offsetHeight+'px');new ResizeObserver(bar).observe($('bar'));bar();
+if(gl)setup();else say('This device can’t draw the live map. Try Chrome or your PC.');
+view(innerWidth<=700?'hud':'hud');requestAnimationFrame(frame);tm.push(setTimeout(demo,3000));window.map={q:()=>({qual,done,W,Hh})};
+}
+</script>
+</body>
+</html>
