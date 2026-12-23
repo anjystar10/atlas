@@ -203,8 +203,7 @@ class FocusActivity : Activity() {
         col.addView(end, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         val root = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Palette.NIGHT.glowTop, bg, Palette.NIGHT.glowBottom))
+            background = Backdrop.drawable(bg, true, Palette.NIGHT.pool)
         }
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)

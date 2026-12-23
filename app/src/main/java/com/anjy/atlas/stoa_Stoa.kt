@@ -33,33 +33,36 @@ object Grain {
     }
 }
 
-/** Behind every page: the ground colour, a faint violet light from the top corner, a blue one from below, and grain. */
-class Backdrop(context: Context, private val bg: Int, private val dark: Boolean, private val warm: Int, private val cool: Int = Color.parseColor("#2F7BFF")) : View(context) {
+/** Behind every page: at night a pool of the theme's light in the middle, falling off to near black at the edges; by day the page's own colour with a whiter middle. */
+class Backdrop(context: Context, private val bg: Int, private val dark: Boolean, private val light: Int) : View(context) {
     var scrollRef: android.widget.ScrollView? = null
     var still = false
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
     private val g = Paint().apply { shader = Grain.shader() }
-    private var glow: Shader? = null
-    private var glow2: Shader? = null
     fun pause() {}
     fun resume() {}
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        val c = if (dark) warm else Color.WHITE
-        val a = if (dark) 34 else 70
-        glow = RadialGradient(w * 0.92f, -h * 0.02f, w * 0.95f, Color.argb(a, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(0, Color.red(c), Color.green(c), Color.blue(c)), Shader.TileMode.CLAMP)
-        val k = if (dark) cool else Color.WHITE
-        val a2 = if (dark) 22 else 40
-        glow2 = RadialGradient(w * 0.05f, h * 1.02f, w * 1.0f, Color.argb(a2, Color.red(k), Color.green(k), Color.blue(k)), Color.argb(0, Color.red(k), Color.green(k), Color.blue(k)), Shader.TileMode.CLAMP)
-    }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { p.shader = pool(w.toFloat(), h.toFloat(), bg, dark, light) }
     override fun onDraw(cv: Canvas) {
-        cv.drawColor(bg)
-        p.shader = glow; cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
-        p.shader = glow2; cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+        cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
         // plain see-through grain: a MULTIPLY blend here also multiplied the window's alpha and turned the
         // whole Day page black on real phones
         g.alpha = if (dark) 9 else 6
         g.xfermode = null
         cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), g)
+    }
+
+    companion object {
+        /** The light itself, for a screen of [w] by [h]: the talking screen has the same. */
+        fun pool(w: Float, h: Float, bg: Int, dark: Boolean, light: Int): Shader = RadialGradient(0.5f, 0.4f, 1f,
+            if (dark) intArrayOf(blend(bg, light, 0.23f), blend(bg, light, 0.065f), blend(bg, Color.BLACK, 0.2f)) else intArrayOf(blend(bg, Color.WHITE, 0.5f), blend(bg, Color.WHITE, 0.14f), bg),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(android.graphics.Matrix().apply { setScale(0.8f, 0.9f, 0.5f, 0.4f); postScale(w, h) })
+        }
+        /** The same light as a background, for a screen that has no page under it (talking, an alarm, focus). */
+        fun drawable(bg: Int, dark: Boolean, light: Int): Drawable = android.graphics.drawable.PaintDrawable().apply {
+            shape = android.graphics.drawable.shapes.RectShape()
+            shaderFactory = object : android.graphics.drawable.ShapeDrawable.ShaderFactory() { override fun resize(w: Int, h: Int) = pool(w.toFloat(), h.toFloat(), bg, dark, light) }
+        }
     }
 }
 

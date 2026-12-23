@@ -97,11 +97,7 @@ class AlarmActivity : Activity() {
         col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         val root = FrameLayout(this).apply {
-            // a deep night with a soft violet glow behind the Mind
-            background = android.graphics.drawable.LayerDrawable(arrayOf(
-                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Palette.NIGHT.glowTop, bg, Palette.NIGHT.glowBottom)),
-                GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(320).toFloat(); setGradientCenter(0.5f, 0.36f)
-                    colors = intArrayOf(withAlpha(Palette.NIGHT.accent, 70), withAlpha(Palette.NIGHT.accent, 0)) }))
+            background = Backdrop.drawable(bg, true, Palette.NIGHT.pool)
         }
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)

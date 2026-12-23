@@ -32,10 +32,7 @@ internal class TalkScreen(private val a: MainActivity, /** The round key: done t
 
     init {
         page.isClickable = true
-        page.background = GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT; setGradientCenter(0.5f, 0.38f); gradientRadius = a.resources.displayMetrics.heightPixels * 0.62f
-            colors = if (a.dark) intArrayOf(blend(a.BG, a.ACCENT, 0.2f), blend(a.BG, a.ACCENT, 0.07f), a.BG) else intArrayOf(blend(a.BG, Color.WHITE, 0.6f), a.BG, a.BG)
-        }
+        page.background = Backdrop.drawable(a.BG, a.dark, (if (a.dark) Palette.DARK else Palette.LIGHT).pool)
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(24), dp(12), dp(14), 0) }
         top.addView(a.text("Atlas", 22f, a.FG, a.HEAD), LinearLayout.LayoutParams(0, a.WRAP, 1f))

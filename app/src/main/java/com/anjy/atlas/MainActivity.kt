@@ -740,7 +740,7 @@ class MainActivity : Activity() {
         root.setBackgroundColor(BG)
         val i = root.indexOfChild(aurora)
         root.removeView(aurora)
-        aurora = Backdrop(this, BG, dark, ACCENT, GOLD).apply { still = Prefs.reduceMotion(this@MainActivity); scrollRef = scroll }
+        aurora = Backdrop(this, BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool).apply { still = Prefs.reduceMotion(this@MainActivity); scrollRef = scroll }
         root.addView(aurora, i.coerceAtLeast(0), FrameLayout.LayoutParams(MATCH, MATCH))
         val mi = pageHost.indexOfChild(morph)
         pageHost.removeView(morph)
@@ -846,7 +846,7 @@ class MainActivity : Activity() {
                     child.translationZ = maxOf(child.translationZ, nav.elevation + dp(2))
             }
         }.apply { setBackgroundColor(BG) }
-        aurora = Backdrop(this, BG, dark, ACCENT, GOLD).apply { still = Prefs.reduceMotion(this@MainActivity) }
+        aurora = Backdrop(this, BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool).apply { still = Prefs.reduceMotion(this@MainActivity) }
         root.addView(aurora, FrameLayout.LayoutParams(MATCH, MATCH))
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll = SwipeScrollView(this, object : SwipeScrollView.Listener {
