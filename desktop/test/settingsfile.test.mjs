@@ -59,7 +59,7 @@ test('the stand-ins work: a small order goes out, one over the user\'s limit doe
 
 test('a trading.json that can\'t be read is never written over, and comes back without a restart', async () => {
   const t = start({ accounts: [A] }); const before = bytes();
-  const [l, r, rec] = await held('trading.json', async () => [t.list(), await newAccount(t), t.core.stopRecord()]);
+  const [l, r, rec] = await held('trading.json', async () => [t.list(), await newAccount(t), t.stopRecord()]);
   assert.ok(before.equals(bytes()), 'the file is byte for byte what it was');
   assert.equal(l.accounts.length, 0); assert.match(l.notice || '', /couldn't read/i);
   assert.match(r.error || '', /couldn't read/i, 'saving an account says why it can\'t');
@@ -98,7 +98,7 @@ for (const [what, text] of Object.entries(DAMAGED)) test(`a damaged trading.json
     assert.equal(s.list().killed, true, 'trading stays stopped until the user turns it on: the old limits and stop switch are unknown');
     assert.match(s.list().notice || '', /kept aside/i);
     assert.doesNotMatch((await buy(s)).out, /^Sent/);
-    assert.equal(s.core.stopRecord(), null, 'and it isn\'t passed to the other device as a stop');
+    assert.equal(s.stopRecord(), null, 'and it isn\'t passed to the other device as a stop');
   }
   assert.equal(sent.length, 0);
 });
@@ -119,7 +119,7 @@ for (const [who, stop] of [['pressed here', (t) => t.stopAll('test')], ['from th
       assert.doesNotMatch((await buy(t)).out, /^Sent/); assert.equal(sent.length, 0);
       const d = JSON.parse(bytes());
       assert.equal(d.killed, true); assert.equal(d.accounts[0].limits.maxOrderUsd, 20, 'the limits are still there');
-      assert.ok(t.core.stopRecord().stop, 'the other device hears of it');
+      assert.ok(t.stopRecord().stop, 'the other device hears of it');
       if (r.out) { assert.match(r.out, /STOPPED/); assert.match(r.out, /couldn't be cancelled/i, 'it says so about the open orders'); }
       answer = async () => ({ response: 0 });
       assert.equal(await t.resume(null), true);
@@ -138,4 +138,31 @@ test('turning trading back on is refused while the settings can\'t be read', asy
   const t = start({ accounts: [A], killed: true, killedAt: 1, stopId: 's1' }); const before = bytes(); answer = async () => ({ response: 0 });
   await held('trading.json', async () => { assert.ok(!(await Promise.resolve().then(() => t.resume(null)).catch(() => false))); });
   assert.ok(before.equals(bytes())); assert.equal(t.list().killed, true);
+});
+
+test('a stop that can\'t be saved anywhere still holds in this run, and says so', async () => {
+  const t = start({ accounts: [A] }); fs.mkdirSync(path.join(dir, 'trading-stop.json.tmp'));   // the note can't be written either
+  const r = await held('trading.json', () => t.stopAll('test'));
+  assert.match(r.out, /only holds until Atlas closes/);
+  assert.equal(t.list().killed, true); assert.doesNotMatch((await buy(t)).out, /^Sent/); assert.equal(JSON.parse(bytes()).killed, true);
+});
+
+test('settings made while the file couldn\'t be read never replace it, even when it reads again a moment later', async () => {
+  const t = start({ accounts: [A] }); const before = bytes();
+  answer = async () => { throw new Error('not asked'); };
+  // the read works again between the check and the save: the save must start from what is really there
+  const read = fs.readFileSync; let n = 0;
+  fs.readFileSync = (p, ...a) => { if (path.basename(String(p)) === 'trading.json' && n++ < 2) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return read(p, ...a); };
+  let r; try { r = await newAccount(t); } finally { fs.readFileSync = read; }
+  assert.match(r.error, /couldn't read/i); assert.ok(before.equals(bytes()));
+  assert.equal((await newAccount(t)).error, undefined);
+  assert.deepEqual(JSON.parse(bytes()).accounts.map((a) => a.name), ['Bybit', 'New']);
+});
+
+test('no log line or message holds what the settings say', async () => {
+  const lines = []; const log = console.log; console.log = (...a) => lines.push(a.join(' '));
+  try {
+    const t = start('{"accounts":[{"id":"TEST-CANARY-77e2a9"'); lines.push(t.list().notice, (await buy(t)).out, JSON.stringify(await newAccount(t)));
+  } finally { console.log = log; }
+  assert.ok(lines.length > 3); assert.ok(!lines.join('\n').includes('CANARY') && !lines.join('\n').includes('77e2a9'));
 });

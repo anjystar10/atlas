@@ -42,6 +42,7 @@
       "main.js",
       "secrets.js",
       "sealedfile.js",
+      "settingsfile.js",
       "attach.js",
       "preload.js",
       "pc.js",

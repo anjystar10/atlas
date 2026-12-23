@@ -9,6 +9,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const brokers = require('./brokers');
 const { createSealedFile, mergeByName, namedBook } = require('./sealedfile');
+const { createSettingsFile, checkTrading } = require('./settingsfile');
 const R = require('./traderules');
 const { createTrading } = require('./tradecore');
 
@@ -16,17 +17,65 @@ const FILE = () => path.join(app.getPath('userData'), 'trading.json');
 const SECRETS = () => path.join(app.getPath('userData'), 'trading-keys.bin');
 const LOG_DIR = () => path.join(app.getPath('documents'), 'Atlas Bot', 'Trading');
 
-function writeAtomic(f, text) { const tmp = f + '.tmp'; fs.writeFileSync(tmp, text); fs.renameSync(tmp, f); }
-
+// trading.json (settingsfile.js): what couldn't be read is never written over, and while it can't be, everything here is
+// CLOSED: no accounts, trading stopped, nothing sent. A stop that comes then can't be written into the file, so it's
+// kept in memory and in trading-stop.json, and goes into the settings as soon as they can be read.
+const settings = createSettingsFile({ fs, dir: path.dirname(FILE()), name: path.basename(FILE()), check: checkTrading, log: (l) => console.log('[trading] ' + l) });
+const stopNote = createSettingsFile({ fs, dir: path.dirname(FILE()), name: 'trading-stop.json', check: (s) => { if (!s || typeof s !== 'object') throw new TypeError('stop'); }, log: (l) => console.log('[trading] ' + l) });
+const CLOSED = Symbol('closed');   // marks what get() answers while the settings can't be read (a copy keeps it; JSON doesn't)
+const WHY = {
+  unread: "Atlas couldn't read your trading settings (accounts and limits) just now, so no order goes out and nothing was changed. The file is kept as it is and tried again each time.",
+  damaged: "Your trading settings file (accounts and limits) is damaged, so no order goes out. Atlas keeps the damaged file. To go on, connect your account again in Me → Trading and set its limits.",
+};
 let data = null;
-/** trading.json was there but couldn't be read: then a removed account's parked keys can't be told apart, so all are kept. */
-let storeUnread = false;
+let problem = null;       // why the settings can't be used: null | 'unread' | 'damaged'
+let pendingStop = null;   // a stop that isn't in trading.json yet
+const stopped = (s, stop) => ({ ...s, killed: true, killedAt: stop.killedAt || Date.now(), killReason: stop.killReason || '', plans: {}, standing: {},
+  ...(stop.stopId ? { stopId: stop.stopId, stops: R.addStop(s.stops, stop.stopId) } : {}) });
+/** The stop that couldn't go into trading.json, or null. One that can't be read counts as a stop. */
+function waitingStop() {
+  if (pendingStop) return pendingStop;
+  const r = stopNote.read();
+  return r.problem ? { killReason: "a stop that couldn't be read" } : r.value;
+}
+function forgetStop() { pendingStop = null; try { fs.unlinkSync(path.join(path.dirname(FILE()), stopNote.name)); } catch {} }
 const store = {
   get() {
-    if (!data) { try { data = JSON.parse(fs.readFileSync(FILE(), 'utf8')); } catch (e) { data = { accounts: [] }; if (!e || e.code !== 'ENOENT') storeUnread = true; } }
+    if (data) return data;
+    const r = settings.read(); problem = r.problem;
+    const stop = waitingStop();
+    if (problem) { const s = { accounts: [], killed: true, killReason: 'the trading settings could not be read' }; return { ...(stop ? stopped(s, stop) : s), [CLOSED]: true }; }
+    data = r.value || { accounts: [] };
+    // (one already taken in, whose note couldn't be deleted, doesn't stop trading a second time)
+    if (stop && !(stop.stopId && (data.stops || []).includes(stop.stopId))) { data = stopped(data, stop); try { settings.write(data); } catch { pendingStop = stop; return data; } }
+    if (stop) forgetStop();
     return data;
   },
-  set(d) { data = d; writeAtomic(FILE(), JSON.stringify(d)); },
+  set(d) {
+    // made from what a closed get() answered: it must never replace settings that are there
+    if (d[CLOSED]) throw new Error(WHY[problem] || 'Your trading settings can be read again. Try once more.');
+    data = d; settings.write(d);
+  },
+  /** Why the settings can't be used just now (a sentence), or null. */
+  problem() { this.get(); return problem ? WHY[problem] : null; },
+  /** The stop switch: always takes hold. Returns false when it couldn't be saved anywhere (it then holds until Atlas closes). */
+  stop(stop) {
+    this.get();
+    if (data) { data = stopped(data, stop); try { settings.write(data); return true; } catch {} }
+    pendingStop = stop;
+    try { stopNote.write(stop); return true; } catch { return false; }
+  },
+  /**
+   * The user connects an account while the settings are damaged: the damaged file is kept aside first, and new settings
+   * start with trading STOPPED, because whether the stop switch was on, and his limits, can't be known.
+   */
+  startAgain(accounts) {
+    if (problem !== 'damaged' || settings.read().problem !== 'damaged') throw new Error(WHY[problem] || 'Your trading settings can be read again. Try once more.');
+    const stop = waitingStop(); let aside;
+    try { aside = settings.keepAside(); } catch (e) { throw new Error(`Atlas couldn't keep a copy of the damaged trading settings (${e.constructor.name}), so nothing was changed.`); }
+    const d = { ...stopped({ accounts }, stop || { killReason: 'the trading settings were damaged' }), aside };
+    settings.write(d); data = d; problem = null; forgetStop();
+  },
 };
 // The keys (trading-keys.bin, account id → keys) keep their name and format. Since 0.12.2 a keys file Windows can't
 // decrypt is never written over: it's kept aside and merged back when it opens (sealedfile.js); before, the next account
@@ -34,7 +83,7 @@ const store = {
 let keysBook = null;
 function keys() {
   if (!keysBook) keysBook = namedBook(createSealedFile({ fs, dir: path.dirname(SECRETS()), name: path.basename(SECRETS()), safeStorage,
-    merge: (main, parked) => mergeByName(main, parked, (id) => storeUnread || (store.get().accounts || []).some((a) => a.id === id)), log: (l) => console.log('[trading] ' + l) }));
+    merge: (main, parked) => mergeByName(main, parked, (id) => !!store.problem() || settings.hasAside() || store.get().accounts.some((a) => a.id === id)), log: (l) => console.log('[trading] ' + l) }));
   return keysBook;
 }
 const LOCKED = "Atlas couldn't unlock this account's keys just now (they're kept), so nothing was sent. Try again in a moment.";
@@ -64,14 +113,14 @@ const core = createTrading({ store, secretFor: (id) => { const s = keys().get(id
 function list() {
   const d = store.get();
   if ((d.accounts || []).length) keys().all();   // what the notice below is about (kept in memory once it opens)
-  return { killed: !!d.killed, accounts: (d.accounts || []).map((a) => ({ ...a, limits: R.limitsFor(a), today: (d.days || {})[a.id] || null, plan: (d.plans || {})[a.id] || null })),
-    notice: keys().problem() ? "Atlas couldn't unlock some accounts' keys just now. They're kept and tried again each time; no order goes out without them." : null };
+  return { killed: !!d.killed, unread: !!problem, accounts: (d.accounts || []).map((a) => ({ ...a, limits: R.limitsFor(a), today: (d.days || {})[a.id] || null, plan: (d.plans || {})[a.id] || null })),
+    notice: problem ? WHY[problem] : d.aside ? `Your earlier trading settings were damaged and are kept aside (${d.aside}). Trading is stopped: check each account's limits before you turn it back on.`
+      : keys().problem() ? "Atlas couldn't unlock some accounts' keys just now. They're kept and tried again each time; no order goes out without them." : null };
 }
 /** Add or change an account. A secret is only replaced when a new one is given. Changing mode to LIVE asks on screen. */
 async function save(win, acc, secret) {
-  const d = store.get();
-  const accounts = [...(d.accounts || [])];
-  const was = accounts.find((x) => x.id === acc.id);
+  if (store.problem() && problem === 'unread') return { error: WHY.unread };
+  const was = store.get().accounts.find((x) => x.id === acc.id);
   const a = { id: was ? was.id : 'acct-' + crypto.randomBytes(5).toString('hex'), name: String(acc.name || '').trim().slice(0, 60) || 'Trading account',
     broker: acc.broker === 'projectx' ? 'projectx' : 'bybit', mode: acc.mode === 'live' ? 'live' : 'paper',
     base: acc.broker === 'projectx' ? (String(acc.base || '').trim() || 'https://api.topstepx.com') : undefined,
@@ -88,13 +137,17 @@ async function save(win, acc, secret) {
   }
   if (secret && Object.values(secret).some((v) => v)) { try { keys().put(a.id, secret); } catch (e) { return { error: "The keys couldn't be saved: " + e.message }; } }
   else if (!was) return { error: 'The keys are needed.' };
+  // read again only now: a stop may have come in while the question above was open, and must not be undone here
+  const d = store.get();
+  const accounts = [...d.accounts];
   const i = accounts.findIndex((x) => x.id === a.id); if (i >= 0) accounts[i] = a; else accounts.push(a);
-  store.set({ ...d, accounts });
+  try { if (problem === 'damaged') store.startAgain(accounts); else store.set({ ...d, accounts }); } catch (e) { return { error: e.message }; }
   return { ok: a.id };
 }
 /** An account that becomes LIVE now (new, or PAPER until now). */
 function becomesLive(acc, was) { return acc.mode === 'live' && (!was || was.mode !== 'live'); }
 function remove(id) {
+  if (store.problem()) return { error: WHY[problem] };
   // the keys go first: if they can't be removed now (Windows refused), nothing changes and the user is told
   const k = keys();
   if (k.get(id) || k.problem()) { try { k.remove(id); } catch (e) { return { error: "The account wasn't removed: " + e.message }; } }
@@ -134,9 +187,11 @@ async function test(acc, secret) {
   } catch (e) { return { error: e.message }; }
 }
 async function resume(win) {
+  if (store.problem()) return false;   // it can't be known what would be turned on
   const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Turn Trading Back On', 'Keep It Stopped'], defaultId: 1, cancelId: 1, title: 'Trading', message: 'Turn trading back on?', detail: 'Atlas will be able to place orders again, inside each account\'s limits (LIVE orders still ask you).' });
   if (r.response !== 0) return false;
-  core.resume(); return true;
+  try { core.resume(); } catch { return false; }
+  return true;
 }
 
 /**
@@ -156,4 +211,10 @@ async function setStanding(win, id, lim) {
   return v && v.error ? v : { ok: true, standing: v };
 }
 
-module.exports = { core, list, save, remove, setLimits, setStanding, test, resume, stopRecord: () => core.stopRecord(), stopFromOther: (rec) => core.stopFromOther(rec), stopAll: (reason) => core.run('trade_stop_all', { reason: reason || 'from the tray' }) };
+/**
+ * This PC's stop for the other device, or null. Trading that is closed only because the settings couldn't be read here is
+ * not a stop the user made, so it isn't passed on.
+ */
+function stopRecord() { const d = store.get(); return (d[CLOSED] || d.aside) && !d.stopId ? null : core.stopRecord(); }
+
+module.exports = { core, list, save, remove, setLimits, setStanding, test, resume, stopRecord, stopFromOther: (rec) => core.stopFromOther(rec), stopAll: (reason) => core.run('trade_stop_all', { reason: reason || 'from the tray' }) };
