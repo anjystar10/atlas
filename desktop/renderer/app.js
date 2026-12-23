@@ -7,7 +7,7 @@ import * as keyshare from './keyshare.js';
 import * as botmirror from './botmirror.js';
 import * as voice from './voice.js';
 import { endsTalk } from './speech.js';
-import { Orb } from './orb.js';
+import { Mind, setSource as mindSource, refresh as mindRefresh } from './mind.js';   // >>> the Atlas Mind (it replaced the orb)
 import { renderMarkdown } from './md.js';
 import * as UI from './uishape.js';   // replies: prose plus tidy rows (same rules as the phone)
 import { plainMemory } from './plain.js';
@@ -23,6 +23,7 @@ import { renderLibrary, refreshLibrary } from './library.js';
 import * as fitRules from './fit.js';
 import * as conn from './connect.js';   // >>> connections (MCP servers, web APIs)
 import { renderConnections } from './connui.js';
+import { state as mailState, refresh as mailRefresh } from './mail.js';
 import { renderEmail } from './mailui.js';   // >>> email: Me → Email
 import * as trade from './trade.js';   // >>> trading (Me → Trading; the tools register themselves)
 import * as LW from './linkwire.js';   // >>> device link (control across devices)
@@ -39,7 +40,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 let botView = null, botDraft = '';
-let tab = 'atlas', logFull = false, brainShown = null, attachments = [], listenCtl = null, homeOrb = null;
+let tab = 'atlas', logFull = false, brainShown = null, attachments = [], listenCtl = null, homeMind = null, chatMind = null;
 
 // ------------------------------------------------------------------ small pieces
 
@@ -94,7 +95,7 @@ function render(keepScroll, keepInputs) {
   const kept = keepInputs ? [...page.querySelectorAll('input[id]:not([type=checkbox]),textarea[id]')]
     .map((el) => ({ id: el.id, v: el.value, f: el === document.activeElement, s: el.selectionStart, e: el.selectionEnd })).filter((x) => x.v || x.f) : [];
   document.querySelectorAll('.nav').forEach((n) => n.classList.toggle('on', n.dataset.tab === tab));
-  page.innerHTML = '';
+  page.innerHTML = ''; page.classList.toggle('home', tab === 'atlas' && !db.chat.length);
   if (tab === 'atlas') renderAtlas(page); else if (tab === 'log') renderLog(page); else if (tab === 'bots') renderBots(page); else renderMe(page);
   $('#composer').style.display = tab === 'atlas' ? '' : 'none';
   for (const k of kept) {
@@ -136,26 +137,48 @@ function renderFoot() {
 }
 
 // ---- Atlas: talk ----
+function greeting(d = new Date()) { const t = d.getHours(); return t < 5 ? 'Still up' : t < 12 ? 'Good morning' : t < 18 ? 'Good afternoon' : 'Good evening'; }
+/** What the Mind is made of: only what is really in Atlas (minddata.js). */
+function mindParts() {
+  const peers = LW.peers(), mail = mailState.account;
+  return {
+    memories: db.state.memories, tasks: db.state.tasks.map((t) => ({ title: t.title, status: t.status, startAt: t.startAt, when: whenLabel(t.startAt) })), openStates: store.OPEN,
+    bots: extras.data.specialists, jobs: bots.jobs, waiting: BOT_WAITING, running: BOT.RUNNING, accounts: (trade.seen() || {}).accounts,
+    devices: [{ name: 'This PC', online: true }, ...peers.map((p) => ({ name: p.name || p.platform, online: true }))],
+    apps: [...(mail ? [{ name: `Email · ${mail.email || mail.user || mail.address || ''}`.replace(/ · $/, '') }] : []), ...conn.state.snapshot.servers.map((s) => ({ name: s.name })), ...conn.state.snapshot.apis.map((a) => ({ name: a.name }))],
+  };
+}
+let mindSoon = 0;
+function redrawMind() {
+  clearTimeout(mindSoon); mindSoon = setTimeout(() => {
+    mindRefresh(); const m = mindParts();
+    host.orbState({ mind: { memories: m.memories.length, tasks: m.tasks.filter((t) => store.OPEN.has(t.status)).length, bots: (m.bots || []).length, accounts: (m.accounts || []).length, devices: m.devices.length, apps: m.apps.length,
+      needs: m.jobs.some((j) => !j.parent && BOT_WAITING.has(j.state)), busy: m.jobs.some((j) => !j.parent && j.state === BOT.RUNNING) } });
+  }, 250);
+}
 function renderAtlas(page) {
-  const col = h('<div class="column"></div>'); page.appendChild(col);
   const name = (db.state.settings.name || '').trim().split(' ')[0];
   const msgs = db.chat;
   if (!msgs.length) {
-    const hello = h('<div class="hello"></div>'); col.appendChild(hello);
-    homeOrb = new Orb(hello, { size: 210 }); homeOrb.el.style.cursor = 'pointer'; homeOrb.el.title = 'Talk to Atlas'; homeOrb.el.onclick = () => startListening();
-    hello.appendChild(h(`<h1>Hey ${esc(name || 'there')},<br>What can I help with?</h1>`));
+    // the home page is the Mind itself, with the words under it. It is kept between redraws, so it never restarts
+    if (homeMind && !homeMind.dead) page.appendChild(homeMind.el);
+    else { homeMind = new Mind(page, { kind: 'full', lift: 0.27, onOpen: (p) => { tab = p.tab; botView = null; render(); } }); homeMind.onCore = () => startListening(); }
+    const hello = h('<div class="hello"></div>'); page.appendChild(hello);
+    hello.appendChild(h(`<h1>${esc(greeting())}${name ? ', ' + esc(name) : ''}</h1>`));
     const ideas = h('<div class="ideas"></div>');
     for (const idea of ['Remind me to call mum tomorrow at 6pm', 'Open Spotify and play something chill', 'What can you do on my PC?'])
-      ideas.appendChild(Object.assign(h(`<div class="card idea">${esc(idea)}</div>`), { onclick: () => { const ta = $('#ask'); ta.value = idea; ta.focus(); autosize(); updateSend(); } }));
+      ideas.appendChild(Object.assign(h(`<button class="idea">${esc(idea)}</button>`), { onclick: () => { const ta = $('#ask'); ta.value = idea; ta.focus(); autosize(); updateSend(); } }));
     hello.appendChild(ideas);
     botStrip(hello, true);
     if (!brain.active()) hello.appendChild(h('<p class="muted small" style="margin-top:20px">To think, Atlas needs an AI key (Gemini\'s is free) or a local model: Me → Brain.</p>'));
     return;
   }
+  const col = h('<div class="column"></div>'); page.appendChild(col);
   const head = h(`<div class="chathead"><div class="grow"><div style="font:500 20px var(--serif)">Atlas</div><div class="small muted" id="brainline"></div></div>
     <button class="round" id="newchat" title="New chat" aria-label="New chat">${ICON.compose}</button></div>`);
   const orbSlot = h('<div style="width:56px;height:56px"></div>'); head.prepend(orbSlot); col.appendChild(head);
-  homeOrb = new Orb(orbSlot, { size: 56 }); homeOrb.el.style.cursor = 'pointer'; homeOrb.el.onclick = () => startListening();
+  if (chatMind && !chatMind.dead) orbSlot.appendChild(chatMind.el);
+  else { chatMind = new Mind(orbSlot, { size: 56 }); chatMind.el.style.cursor = 'pointer'; chatMind.el.title = 'Talk to Atlas'; chatMind.el.onclick = () => startListening(); }
   head.querySelector('#newchat').onclick = () => newChat();
   botStrip(col);
   const chat = h('<div class="chat" id="chat"></div>'); col.appendChild(chat);
@@ -170,7 +193,7 @@ function fillChat() {
   // sent on each status change grew slower and slower
   const shown = db.chat.slice(-store.CHAT_SAVED);
   shown.forEach((m, i) => chat.appendChild(messageView(m, i === shown.length - 1)));
-  if (homeOrb) homeOrb.energy = brain.convo.busy || listenCtl ? 1 : 0;
+  if (chatMind) chatMind.energy = brain.convo.busy || listenCtl ? 1 : 0;
 }
 function messageView(m, last) {
   if (m.user) {
@@ -493,11 +516,11 @@ async function classicListening(followUp = false) {
   const o = h(`<div class="overlay"><div class="listening"><div id="lorb"></div><div class="heard">${followUp ? 'Go on…' : 'Listening…'}</div>
     <div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-k="cancel">Cancel</button><button class="btn primary" data-k="done">Done</button></div></div></div>`);
   document.body.appendChild(o);
-  const orb = new Orb(o.querySelector('#lorb'), { size: 220 }); orb.energy = 1;
+  const orb = new Mind(o.querySelector('#lorb'), { size: 300 }); orb.setState('listening');
   host.orbState({ energy: 1, listening: true });
   let cancelled = false;
   aware.listening();
-  listenCtl = voice.listen({ onLevel: (l) => { orb.level = l; host.orbState({ energy: 1, level: l, listening: true }); }, onState: () => { const el = o.querySelector('.heard'); if (el) el.textContent = 'One moment…'; }, onPause: (p) => { const el = o.querySelector('.heard'); if (el && el.textContent !== 'One moment…') el.textContent = p ? 'Still listening…' : 'Listening…'; } });
+  listenCtl = voice.listen({ onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: () => { const el = o.querySelector('.heard'); if (el) el.textContent = 'One moment…'; }, onPause: (p) => { const el = o.querySelector('.heard'); if (el && el.textContent !== 'One moment…') el.textContent = p ? 'Still listening…' : 'Listening…'; } });
   o.querySelector('[data-k=done]').onclick = () => listenCtl && listenCtl.stop();
   o.querySelector('[data-k=cancel]').onclick = () => { cancelled = true; listenCtl && listenCtl.stop(); };
   try {
@@ -886,8 +909,6 @@ function renderMe(page) {
   host.autostart().then((on) => auto.querySelector('.switch').classList.toggle('on', !!on));
   pc.appendChild(settingRow('Light Look', document.documentElement.dataset.theme === 'light', (on) => { setPref('theme', on ? 'light' : 'dark'); applyTheme(); render(true); }));
   pc.appendChild(themePicker());   // >>> themes
-  pc.appendChild(settingRow('HUD Screen', HUD.active(), (on) => { if (on) HUD.enter(); else HUD.exit(); },
-    'Atlas fills the screen: the holographic core, live cards for what it\'s doing, a results wall and a terminal (TEXT). Ctrl+Alt+H switches any time.'));
   const nm = h(`<div class="setting"><div class="grow">Your Name<div class="small muted">${esc(db.state.settings.name || 'Not set')}</div></div><button class="btn">Change</button></div>`);
   nm.querySelector('button').onclick = () => askText('Your Name', 'What Atlas calls you.', db.state.settings.name || '', (v) => { db.state.settings.name = v.trim().slice(0, 40); store.saveState(); });
   pc.appendChild(nm);
@@ -977,7 +998,7 @@ function nextAlarm() {
     <div class="buttons"><button class="btn primary" data-a="now" style="padding:16px;font-size:17px">Doing It Now</button>
     <div class="three"><button class="btn" data-a="done">I'll Do It</button><button class="btn" data-a="snooze">Snooze 10m</button><button class="btn" data-a="skip">Not Doing It</button></div></div></div></div>`);
   document.body.appendChild(alarmEl);
-  const o = new Orb(alarmEl.querySelector('#aorb'), { size: 170 }); o.energy = 1;
+  const o = new Mind(alarmEl.querySelector('#aorb'), { size: 220 }); o.setState('speaking');
   alarmEl.onclick = (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     const id = alarmQueue.shift(); const now = Date.now();
@@ -1014,7 +1035,7 @@ function showFocus() {
     <div class="row" style="margin-top:22px"><button class="btn grow" id="fp">Pause Session</button><button class="btn grow" id="fb">Take a Break</button></div>
     <button class="btn primary end" id="fe">End</button></div></div>`);
   document.body.appendChild(o);
-  const orb = new Orb(o.querySelector('#forb'), { size: 130 }); orb.energy = 0.25;
+  new Mind(o.querySelector('#forb'), { size: 170 });
   let chimed = false;
   const worked = (x, now) => Math.max(0, ((x.pausedAt || now) - x.startedAt - x.pausedTotal));
   const fmt = (ms) => { const t = Math.floor(ms / 1000), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60; return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`; };
@@ -1030,7 +1051,6 @@ function showFocus() {
     if (planned && worked(x, now) >= planned && !chimed) { chimed = true; chime(); }
     o.querySelector('#fp').textContent = onBreak ? 'End Break' : x.pausedAt ? 'Resume' : 'Pause Session';
     o.querySelector('#fb').disabled = !!x.pausedAt; o.querySelector('#fb').style.opacity = x.pausedAt ? 0.5 : 1;
-    orb.energy = x.pausedAt ? 0 : 0.25;
   };
   const resume = () => { const x = pref(F); const now = Date.now(); if (x.pausedAt) { x.pausedTotal += now - x.pausedAt; x.pausedAt = 0; } x.breakUntil = 0; setPref(F, { ...x }); };
   o.querySelector('#fp').onclick = () => { const x = pref(F); if (x.pausedAt) resume(); else setPref(F, { ...x, pausedAt: Date.now() }); tick(); };
@@ -1096,6 +1116,9 @@ async function main() {
   conn.init(); conn.state.listeners.add(() => { if (tab === 'me') render(true, true); });
   // <<< connections
   applyTheme();
+  mindSource(mindParts); redrawMind(); onChange(redrawMind); LW.onChange(redrawMind); conn.state.listeners.add(redrawMind);
+  Promise.allSettled([trade.refresh(), mailRefresh()]).then(redrawMind);
+  $('#hudgo').onclick = () => HUD.enter();
   // >>> smooth: Esc stops Atlas while it's answering (unless a sheet or overlay is open: Esc is theirs)
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && brain.convo.busy && !document.querySelector('.overlay')) { e.preventDefault(); brain.stop(); toast('Stopped.'); } });
   // and a quiet note while the PC is offline: replies and sync wait for the connection
@@ -1148,7 +1171,7 @@ async function main() {
   LW.start({ sheet, toast }); brain.ui.onPhone = (task) => LW.sendTask(task);
   LW.onChange(() => { if (tab === 'me') render(true, true); });
   // <<< device link
-  // >>> HUD mode: on by default on the PC; the classic window is a click (CLASSIC) or Ctrl+Alt+H away
+  // >>> HUD mode: on by default on the PC; the normal window is a click (Exit HUD) or Ctrl+Alt+H away, and its HUD button leads back
   HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
   // <<< HUD mode
 }

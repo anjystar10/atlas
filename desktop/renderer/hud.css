@@ -3,51 +3,44 @@
 
 body.hud-on #app, body.hud-on #latest, body.hud-on #offline { visibility: hidden; }
 .hud {
-  --h-bg: #04060B; --h-fg: #E6F1FF; --h-dim: #93A6C2; --h-ice: #9FE8FF; --h-line: rgba(127, 217, 255, 0.5); --h-line-soft: rgba(127, 217, 255, 0.18);
+  --h-bg: radial-gradient(80% 75% at 50% 44%, #0E1138 0%, #070919 52%, #04050E 100%); --h-fg: #EEF0FF; --h-dim: #A0A7CF; --h-ice: #B4C4FF; --h-line: rgba(160, 172, 255, 0.34); --h-line-soft: rgba(160, 172, 255, 0.16);
   --h-violet: #A98BFF; --h-blue: #7D97FF; --h-alert: var(--accent-ink, #E8B65A); --h-bad: #FF7A86; --h-ok: #63D4A6;
   --h-panel: rgba(7, 13, 25, 0.84);
   position: fixed; inset: 0; z-index: 40; overflow: hidden; color: var(--h-fg); background: var(--h-bg);
   font: 400 14px/1.45 var(--sans); user-select: none; -webkit-app-region: no-drag;
 }
-.hud .mono, .hud-btn, .hud-lbl, .hud-db, .hud-meta, .hud-name, .hud-state, .hud-card, .hud-panel-foot, .hud-kick, .hud-term { font-family: var(--mono); }
-.hud-bg { position: absolute; inset: 0; pointer-events: none;
-  background:
-    radial-gradient(60% 55% at 50% 46%, rgba(70, 90, 200, 0.16), rgba(4, 6, 11, 0) 70%),
-    radial-gradient(40% 40% at 12% 8%, rgba(127, 217, 255, 0.05), rgba(4, 6, 11, 0) 70%),
-    repeating-linear-gradient(0deg, rgba(127, 217, 255, 0.025) 0 1px, transparent 1px 48px),
-    repeating-linear-gradient(90deg, rgba(127, 217, 255, 0.025) 0 1px, transparent 1px 48px),
-    radial-gradient(120% 120% at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.6) 100%);
-}
+.hud .mono, .hud-db, .hud-panel-foot, .hud-kick, .hud-term { font-family: var(--mono); }
+/* the Atlas Mind fills the screen, behind everything; with a results wall up it waits in the corner */
+.hud-mind { position: absolute; inset: 56px 0 52px; }
+.hud.docked .hud-mind { inset: auto auto 74px 24px; width: 340px; height: 200px; pointer-events: none; }
+.hud.docked .mind-labels, .hud.docked .mind-info { display: none; }
+.hud .mind-label { text-shadow: 0 0 10px #04060B, 0 0 3px #04060B; }
 .hud [hidden] { display: none !important; }
 .hud-dim { color: var(--h-dim); } .hud-warn { color: var(--h-alert); } .hud-grow { flex: 1; }
 
 /* ---- top: who and when, and the toolbar (room on the right for the window's own buttons) */
 .hud-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 150px 0 24px; -webkit-app-region: drag; }
 .hud-top button, .hud-top select { -webkit-app-region: no-drag; }
-.hud-name { font-size: 13px; letter-spacing: 0.22em; color: var(--h-fg); }
-.hud-name #hudlink { color: var(--h-ice); }
-.hud-meta { font-size: 11px; letter-spacing: 0.08em; color: var(--h-dim); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-name { font: 500 22px/1.1 var(--serif); color: var(--h-fg); }
+.hud-name #hudlink { font: 400 13px var(--sans); color: var(--h-dim); margin-left: 6px; }
+.hud-meta { font-size: 13px; color: var(--h-dim); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-id { flex: 1 1 auto; min-width: 0; }
 .hud-tools { display: flex; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; justify-content: flex-end; }
-.hud-btn { height: 26px; padding: 0 10px; border-radius: 2px; border: 1px solid var(--h-line); background: rgba(10, 18, 32, 0.7); color: var(--h-fg); font-size: 11px; letter-spacing: 0.12em; cursor: pointer; transition: background 0.15s, border-color 0.15s, box-shadow 0.15s; }
+.hud-btn { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--h-line-soft); background: rgba(16, 19, 44, 0.72); color: var(--h-fg); font: 500 13px var(--sans); cursor: pointer; transition: background 0.15s, border-color 0.15s, box-shadow 0.15s; }
 .hud-btn:hover { background: rgba(127, 217, 255, 0.12); border-color: var(--h-ice); }
 .hud-btn:focus-visible { outline: 1px solid var(--h-ice); outline-offset: 2px; }
 .hud-btn.hud-muted { border-color: #FF5D6C; color: #FFB3BA; }
 .hud-btn.lit { border-color: var(--h-ice); background: rgba(127, 217, 255, 0.16); box-shadow: 0 0 12px rgba(127, 217, 255, 0.35); }
-.hud-btn.hud-alert { border-color: var(--h-alert); color: var(--h-bg); background: var(--h-alert); font-weight: 600; }
+.hud-btn.hud-alert { border-color: var(--h-alert); color: #05060F; background: var(--h-alert); font-weight: 600; }
 .hud-btn.hud-alert:hover { filter: brightness(1.1); }
 .hud-select { appearance: none; padding-right: 22px; background-image: linear-gradient(45deg, transparent 50%, var(--h-ice) 50%), linear-gradient(135deg, var(--h-ice) 50%, transparent 50%); background-position: calc(100% - 12px) 11px, calc(100% - 8px) 11px; background-size: 4px 4px; background-repeat: no-repeat; }
 .hud-select option { background: #0A1120; color: var(--h-fg); }
 
 /* ---- the core and what Atlas says */
-.hud-stage { position: absolute; inset: 64px 0 52px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; transition: opacity 0.4s; }
-.hud-corebtn { pointer-events: auto; width: min(54vh, 46vw, 520px); height: min(54vh, 46vw, 520px); padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; position: relative; }
-.hud-corebtn:focus-visible { outline: 1px dashed var(--h-line); outline-offset: -8%; }
-.hud-core { position: absolute; inset: 0; display: grid; place-items: center; }
-.hud-core canvas { position: absolute; inset: 0; margin: auto; }
-.hud-core-orb { position: relative; display: grid; place-items: center; border-radius: 50%; overflow: hidden; opacity: 0.92; filter: saturate(1.15); }
-.hud-core-orb .orb { border-radius: 50%; }
-.hud-state { font-size: 11px; letter-spacing: 0.24em; color: var(--h-ice); min-height: 16px; text-shadow: 0 0 12px rgba(127, 217, 255, 0.45); }
+.hud-stage { position: absolute; inset: 64px 0 52px 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; padding-bottom: 14px; pointer-events: none; transition: opacity 0.4s; }
+.hud-corebtn { pointer-events: auto; position: absolute; left: 50%; top: 41.5%; translate: -50% -50%; width: min(24vh, 18vw); height: min(24vh, 18vw); padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
+.hud-corebtn:focus-visible { outline: 1px dashed var(--h-line); outline-offset: 6px; }
+.hud-state { font: 500 14px var(--sans) !important; color: var(--h-dim); min-height: 20px; }
 .hud-line { max-width: min(760px, 70vw); text-align: center; font: 400 22px/1.4 var(--serif); color: var(--h-fg); min-height: 31px; text-shadow: 0 0 24px rgba(4, 6, 11, 0.9); }
 .hud-line.in { animation: hudLine 0.6s ease both; }
 @keyframes hudLine { from { opacity: 0; transform: translateY(6px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
@@ -55,7 +48,7 @@ body.hud-on #app, body.hud-on #latest, body.hud-on #offline { visibility: hidden
 /* docked: a results wall is up, the core waits in the corner */
 .hud.docked .hud-stage { inset: auto auto 58px 24px; width: 340px; height: 200px; gap: 2px; animation: hudDock 0.55s cubic-bezier(.2,.8,.2,1) both; }
 .hud.docked .hud-cards { max-height: calc(100% - 74px - 280px); }
-.hud.docked .hud-corebtn { width: 170px; height: 170px; }
+.hud.docked .hud-corebtn { width: 90px; height: 90px; top: 46%; }
 .hud.docked .hud-stage { z-index: 3; }
 .hud.docked .hud-line { display: none; }
 .hud.docked .hud-state { font-size: 9px; letter-spacing: 0.2em; position: absolute; bottom: -10px; }
@@ -63,16 +56,16 @@ body.hud-on #app, body.hud-on #latest, body.hud-on #offline { visibility: hidden
 
 /* ---- cards: work in progress, top left */
 .hud-cards { position: absolute; top: 74px; left: 24px; width: 340px; max-height: calc(100% - 140px); overflow: auto; display: flex; flex-direction: column; gap: 10px; z-index: 3; scrollbar-width: none; }
-.hud-card { position: relative; padding: 10px 12px 10px; background: var(--h-panel); border: 1px solid var(--h-line); box-shadow: 0 0 22px rgba(80, 170, 255, 0.14), inset 0 0 22px rgba(80, 170, 255, 0.05); font-size: 11px; color: var(--h-fg); }
-.hud-card::before, .hud-panel::before { content: ''; position: absolute; inset: -1px; pointer-events: none;
+.hud-card { position: relative; padding: 14px 16px; border-radius: 16px; background: var(--h-panel); border: 1px solid var(--h-line-soft); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35); font-size: 13px; color: var(--h-fg); }
+.hud-panel::before { content: ''; position: absolute; inset: -1px; pointer-events: none;
   background: linear-gradient(var(--h-ice), var(--h-ice)) top left / 10px 1px no-repeat, linear-gradient(var(--h-ice), var(--h-ice)) top left / 1px 10px no-repeat,
     linear-gradient(var(--h-ice), var(--h-ice)) bottom right / 10px 1px no-repeat, linear-gradient(var(--h-ice), var(--h-ice)) bottom right / 1px 10px no-repeat; }
 .hud-card.in { animation: hudCard 0.45s cubic-bezier(.2,.8,.2,1) both; }
 .hud-card.out { animation: hudCard 0.25s reverse both; }
 @keyframes hudCard { from { opacity: 0; transform: translateX(-14px); clip-path: inset(0 100% 0 0); } to { opacity: 1; transform: none; clip-path: inset(0); } }
-.hud-card-top { display: flex; justify-content: space-between; letter-spacing: 0.14em; color: var(--h-ice); font-size: 10px; }
+.hud-card-top { display: flex; justify-content: space-between; color: var(--h-ice); font-size: 12px; }
 .hud-card h3 { margin: 6px 0 2px; font: 700 16px/1.2 var(--sans); letter-spacing: 0.02em; color: var(--h-fg); }
-.hud-card-step { color: var(--h-dim); font-size: 11px; letter-spacing: 0.04em; min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-card-step { color: var(--h-dim); font-size: 13px; min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hud-segs { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; margin: 9px 0 7px; }
 .hud-segs i { height: 7px; background: rgba(127, 217, 255, 0.12); }
 .hud-segs i.on { background: var(--h-ice); box-shadow: 0 0 8px rgba(127, 217, 255, 0.6); }
@@ -186,6 +179,7 @@ body.hud-on #app, body.hud-on #latest, body.hud-on #offline { visibility: hidden
   .hud-wall { left: 24px; top: calc(74px + 34vh); }
   .hud-meta { display: none; }
   .hud.docked .hud-stage { inset: auto 12px 52px auto; width: 140px; height: 150px; }
-  .hud.docked .hud-corebtn { width: 120px; height: 120px; }
+  .hud.docked .hud-mind { inset: auto 12px 62px auto; width: 140px; height: 150px; }
+  .hud.docked .hud-corebtn { width: 70px; height: 70px; }
   .hud.docked .hud-grid { padding-right: 130px; }
 }

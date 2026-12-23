@@ -105,16 +105,33 @@ textarea.field { resize: vertical; min-height: 64px; font: 400 var(--t-read)/1.4
 .setting .grow { flex: 1; }
 .mono { font-family: var(--mono); }
 
-/* ---- the orb ---- */
-.orb { position: relative; margin: 0 auto; }
-.orb canvas, .orb .orb-still { width: 100%; height: 100%; display: block; }
-.orb-still { transition: transform .2s; }
+/* ---- the Atlas Mind (mind.js) ---- */
+.mind { position: relative; margin: 0 auto; }
+.mind canvas { width: 100%; height: 100%; display: block; }
+.mind.full { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
+.mind.full:active { cursor: grabbing; }
+.mind-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.mind-label { position: absolute; left: 0; top: 0; padding: 3px 8px; border: 0; border-radius: 8px; background: none; cursor: pointer; font: 500 14px var(--sans); color: var(--c); opacity: 0; transition: opacity .5s; text-shadow: 0 0 10px var(--bg), 0 0 3px var(--bg); }
+[data-theme="light"] .mind-label { color: var(--ink); }
+.mind-label.on, .mind-label:focus-visible { opacity: 1; pointer-events: auto; }
+.mind-info { position: absolute; right: 24px; top: 16px; width: min(300px, calc(100% - 48px)); max-height: calc(100% - 32px); overflow: auto; padding: 18px 20px; border-radius: var(--r-card); border: 1px solid var(--rim-low); border-top-color: var(--rim); background: color-mix(in srgb, var(--bg2) 86%, transparent); backdrop-filter: blur(18px); box-shadow: var(--shadow); cursor: default; user-select: text; }
+.mind-info[hidden] { display: none; }
+.mind-info h2 { font: 500 var(--t-heading)/1.2 var(--serif); margin: 0 32px 4px 0; }
+.mind-info p { margin: 0; color: var(--muted); } .mind-info .more { font-size: var(--t-label); margin-top: 8px; }
+.mind-info ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.mind-info li { padding: 8px 0; border-top: 1px solid var(--rim-low); overflow-wrap: anywhere; } .mind-info li small { display: block; color: var(--muted); font-size: var(--t-label); } .mind-info li small.warn { color: var(--warm); }
+.mind-info .btn { width: 100%; margin-top: 14px; }
+.mind-x { position: absolute; right: 10px; top: 10px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: var(--muted); } .mind-x:hover { background: var(--glass2); color: var(--fg); }
+#hudgo { position: absolute; z-index: 5; right: 158px; top: 9px; height: 34px; padding: 0 20px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; cursor: pointer; font-weight: 600; color: var(--on-primary, #fff); background: linear-gradient(100deg, var(--primary-a), var(--primary-b)); box-shadow: 0 6px 22px var(--glow); -webkit-app-region: no-drag; }
+#hudgo:hover { filter: brightness(1.12); }
 
 /* ---- Atlas (talk) ---- */
-.hello { text-align: center; padding-top: 6vh; }
-.hello h1 { font: 400 var(--t-display)/var(--lead-display) var(--serif); letter-spacing: -0.01em; margin: 6px 0 28px; }
-.ideas { display: grid; gap: 10px; max-width: 520px; margin: 0 auto; }
-.idea { padding: 13px 18px; border-radius: 18px; text-align: center; cursor: pointer; font-weight: 500; }
+#page.home { position: relative; overflow: hidden; padding: 0; }
+.hello { position: absolute; inset: auto 24px 6px; text-align: center; pointer-events: none; } .hello > * { pointer-events: auto; }
+.hello h1 { font: 400 var(--t-display)/var(--lead-display) var(--serif); letter-spacing: -0.01em; margin: 0 0 18px; pointer-events: none; text-wrap: balance; }
+.ideas { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.idea { padding: 9px 16px; border-radius: 999px; border: 1px solid var(--rim-low); background: var(--glass); cursor: pointer; color: var(--muted); transition: background .15s, color .15s; }
+.idea:hover { background: var(--glass2); color: var(--fg); }
 .chat { display: flex; flex-direction: column; gap: 18px; padding: 8px 0 24px; }
 .msg.you { align-self: flex-end; max-width: 78%; }
 .msg.you .bubble { padding: 11px 16px; border-radius: 20px 20px 6px 20px; background: linear-gradient(180deg, var(--glass2), var(--glass)); border: 1px solid var(--rim-low); border-top-color: var(--rim); white-space: pre-wrap; word-wrap: break-word; font: 400 var(--t-read)/1.45 var(--serif); }

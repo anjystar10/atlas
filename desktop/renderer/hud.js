@@ -10,7 +10,7 @@ import * as aware from './aware.js';
 import { bots } from './botwire.js';
 import { FINAL as BOT_FINAL, summary as botSummary, tokenOf, CHANGED } from './bots.js';
 import { UPDATE_BOTH } from './approvalid.js';
-import { Core } from './hudring.js';
+import { Mind } from './mind.js';
 import * as H from './hudcore.js';
 import { renderMarkdown } from './md.js';
 import { endsTalk } from './speech.js';
@@ -62,23 +62,23 @@ export function enter() {
   prevTheme = document.documentElement.dataset.theme; document.documentElement.dataset.theme = 'dark';
   document.body.classList.add('hud-on');
   root = h(`<div id="hud" class="hud" role="application" aria-label="Atlas HUD">
-    <div class="hud-bg" aria-hidden="true"></div>
+    <div class="hud-mind" id="hudmind"></div>
     <header class="hud-top">
-      <div class="hud-id"><div class="hud-name">ATLAS <span class="hud-dim">//</span> <span id="hudlink">ONLINE</span></div><div class="hud-meta" id="hudmeta"></div></div>
+      <div class="hud-id"><div class="hud-name">Atlas <span id="hudlink">Online</span></div><div class="hud-meta" id="hudmeta"></div></div>
       <nav class="hud-tools" aria-label="HUD controls">
-        <button class="hud-btn" data-k="history" title="Earlier result walls">HISTORY</button>
-        <button class="hud-btn" data-k="text" title="Type to Atlas (Ctrl+\`)">TEXT</button>
-        <button class="hud-btn" data-k="clear" title="Clear the results wall">CLEAR VIEW</button>
-        <button class="hud-btn" data-k="camera" title="Let Atlas see through the webcam">CAMERA</button>
-        <select class="hud-btn hud-select" id="hudcam" aria-label="Which camera"><option value="">DEFAULT CAMERA</option></select>
-        <button class="hud-btn" data-k="screens" title="What each bot is looking at">SCREENS</button>
-        <button class="hud-btn" data-k="classic" title="The classic window (Ctrl+Alt+H)">CLASSIC</button>
+        <button class="hud-btn" data-k="history" title="Earlier result walls">History</button>
+        <button class="hud-btn" data-k="text" title="Type to Atlas (Ctrl+\`)">Type</button>
+        <button class="hud-btn" data-k="clear" title="Clear the results wall">Clear</button>
+        <button class="hud-btn" data-k="camera" title="Let Atlas see through the webcam">Camera</button>
+        <select class="hud-btn hud-select" id="hudcam" aria-label="Which camera"><option value="">Default camera</option></select>
+        <button class="hud-btn" data-k="screens" title="What each bot is looking at">Bots' Screens</button>
+        <button class="hud-btn" data-k="classic" title="Back to the normal window (Ctrl+Alt+H)">Exit HUD</button>
       </nav>
     </header>
     <section class="hud-cards" id="hudcards" aria-label="Work in progress" aria-live="polite"></section>
     <div class="hud-stage" id="hudstage">
       <button class="hud-corebtn" id="hudcore" aria-label="Talk to Atlas (Space)"></button>
-      <div class="hud-state mono" id="hudstate">STANDING BY</div>
+      <div class="hud-state mono" id="hudstate">Ready</div>
       <div class="hud-line" id="hudline"></div>
     </div>
     <section class="hud-wall" id="hudwall" aria-label="Results" hidden></section>
@@ -87,7 +87,7 @@ export function enter() {
       <div class="hud-heard" id="hudheard" aria-live="polite"></div>
       <div class="hud-meter" aria-label="Voice level"><span class="hud-lbl">OUT</span><span class="hud-bars" id="outbars"></span><span class="hud-db" id="outdb">-∞ dB</span></div>
       <button class="hud-btn" data-k="mute" id="hudmute"></button>
-      <button class="hud-btn hud-talk" data-k="talk">TALK <span class="hud-dim">SPACE</span></button>
+      <button class="hud-btn hud-talk" data-k="talk">Talk <span class="hud-dim">Space</span></button>
     </footer>
     <div class="hud-panelbox" id="hudbox" hidden></div>
     <div class="hud-cam" id="hudcamview" hidden><video autoplay playsinline muted></video><div class="hud-rec"><i></i>CAMERA ON</div>
@@ -95,7 +95,7 @@ export function enter() {
     <section class="hud-term" id="hudterm" hidden aria-label="Terminal"></section>
   </div>`);
   document.body.appendChild(root);
-  core = new Core($('#hudcore'), { reduceMotion: reduceMotion() });
+  core = new Mind($('#hudmind'), { kind: 'full', lift: 0.17 }); if (reduceMotion()) core.reduce = true;
   for (const id of ['micbars', 'outbars']) $('#' + id).innerHTML = '<i></i>'.repeat(24);
   root.addEventListener('click', onClick);
   $('#hudcam').onchange = () => { if (camStream) camera(true); };
@@ -194,7 +194,7 @@ function refreshLine() {
   const m = lastAtlas();
   const line = $('#hudline');
   // first run: the one thing to do, where it can be read (the top line is cut short in a normal-sized window)
-  const text = m && m.text ? H.spokenLine(m.text, 220) : !brain.active() ? 'No brain yet: add an AI key in Classic → Me (Ctrl+Alt+H). Gemini\'s is free.' : '';
+  const text = m && m.text ? H.spokenLine(m.text, 220) : !brain.active() ? 'Atlas needs an AI key first. Press Exit HUD, then open Me → Brain. Gemini\'s is free.' : '';
   if (line.dataset.v !== text) { line.dataset.v = text; line.textContent = text; line.classList.remove('in'); void line.offsetWidth; line.classList.add('in'); }
 }
 function stateNow() {
@@ -204,14 +204,14 @@ function stateNow() {
   if (bots.jobs.some((j) => !j.parent && j.state === 'running')) return 'working';
   return 'idle';
 }
-const STATE_WORDS = { idle: 'STANDING BY', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING', working: 'BOTS WORKING' };
+const STATE_WORDS = { idle: 'Ready', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', working: 'Bots working' };
 function tick() {
   if (!root) return;
   const st = stateNow();
   core.setState(st);
   let words = STATE_WORDS[st];
-  if (st === 'thinking' && brain.convo.status) words += ' · ' + String(brain.convo.status).toUpperCase().slice(0, 60);
-  if (st === 'listening' && heard) words = 'HEARD';
+  if (st === 'thinking' && brain.convo.status) words += ' · ' + String(brain.convo.status).slice(0, 60);
+  if (st === 'listening' && heard) words = 'Heard you';
   $('#hudstate').textContent = words;
   // the voice's level: measured when the audio can be tapped, otherwise a speech-like envelope while it talks
   if (voice.state.speaking) {
