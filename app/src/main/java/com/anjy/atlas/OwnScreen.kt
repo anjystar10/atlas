@@ -75,6 +75,37 @@ object OwnScreen {
         }
     }
 
+    // ---------------------------------------------------------------- Android's own screens about Atlas (R18)
+
+    private val MANAGERS = listOf("settings", "packageinstaller", "permissioncontroller", "launcher", "safecenter", "securitycenter", "securitypermission", "phonemanager", "systemmanager", "com.android.vending")
+    /** Whether [pkg] is one of Android's (or the maker's) apps that can uninstall an app or wipe its data. */
+    fun manager(pkg: String?) = pkg != null && (pkg == "android" || MANAGERS.any { it in pkg.lowercase() })
+    private val WIPES_PHONE = Regex("\\b(erase all|factory (data )?reset|reset (the |this )?(phone|device))\\b")
+    private val REMOVES = Regex("\\b(uninstall|(clear|delete|wipe|erase) (all |the |this |user )?(app |app's |app’s )?(data|storage)|manage (space|storage)|force.?stop|disable|archive)\\b")
+    private val ABOUT_REMOVING = Regex("\\b(uninstall|(app|app's|app’s) data|(clear|delete|wipe|erase) (all |user )?(data|storage)|force.?stop|disable)")
+    private val YES = setOf("ok", "yes", "delete", "remove", "continue", "confirm", "clear", "erase", "turn off")
+    private const val WIPE = "that could remove Atlas or wipe its data, so it was NOT touched, whatever was approved. Only the user can do that, by hand."
+    private const val WHICH = "the phone's screen doesn't say which app that is for, and it could be Atlas, so it was NOT touched. Scroll until the app's name shows, then try again."
+
+    /**
+     * Uninstall and Clear Data on Atlas's page in Android's settings delete everything Atlas has: why an element that says
+     * [says] there may not be touched, or null. [pkg]: the app whose screen it is; [page]: all the words on that app's
+     * windows now; [me]: Atlas's name on the phone; [apps]: the other installed apps' names, asked for only when needed.
+     */
+    fun removalRefusal(pkg: String?, says: List<String>, page: List<String>, me: String, apps: () -> Collection<String>): String? {
+        if (!manager(pkg)) return null
+        val s = says.map(::norm).filter { it.isNotEmpty() }; val words = page.map(::norm)
+        fun names(line: String, app: String) = Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(norm(app)) + "(?![\\p{L}\\p{N}])").containsMatchIn(line)
+        if (s.any { WIPES_PHONE.containsMatchIn(it) }) return WIPE
+        // Atlas's row in a list of apps leads to its page, where the buttons (or a permission's switch) are
+        if (!pkg!!.contains("launcher", true) && s.any { it.length <= 60 && it.startsWith(norm(me)) && names(it, me) }) return WIPE
+        val removes = s.any { it.length <= 60 && REMOVES.containsMatchIn(it) } || (s.any { it in YES } && words.any { ABOUT_REMOVING.containsMatchIn(it) })
+        if (!removes) return null
+        if (words.any { names(it, me) }) return WIPE
+        val others = apps().filter { it.length > 1 && norm(it) != norm(me) }
+        return if (words.any { w -> others.any { names(w, it) } }) null else WHICH
+    }
+
     /** Does [touch] only when [why] is null; throws [Refused] otherwise. */
     inline fun <T> guarded(why: String?, touch: () -> T): T { if (why != null) throw Refused(why); return touch() }
 

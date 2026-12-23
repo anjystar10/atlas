@@ -574,7 +574,7 @@ object BotBrowser {
 
     // ---------------------------------------------------------------- downloads
 
-    fun jobDir(ctx: Context, jobId: String): File = File(ctx.applicationContext.filesDir, "bot/${BrowserRules.safeFileName(jobId, "job")}")
+    fun jobDir(ctx: Context, jobId: String): File = OwnFiles.jobDir(ctx.applicationContext.filesDir, jobId)
     fun files(ctx: Context, jobId: String): List<File> = jobDir(ctx, jobId).listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: emptyList()
 
     /** Fetches [url] with the browser's sign-in (cookies) into the job's folder. Returns a sentence for the bot. */
@@ -589,16 +589,17 @@ object BotBrowser {
                 val len = con.contentLengthLong
                 if (len > BrowserRules.MAX_DOWNLOAD_BYTES) return@withContext "Didn't download: the file is ${len / 1_048_576} MB, over the ${BrowserRules.MAX_DOWNLOAD_BYTES / 1_048_576} MB limit on the phone."
                 val fname = BrowserRules.safeFileName(name ?: BrowserRules.nameFromDisposition(con.getHeaderField("Content-Disposition")) ?: url, "download")
-                val dir = jobDir(app, jobId).apply { mkdirs() }
+                val dir = jobDir(app, jobId)
                 var f = File(dir, fname); var k = 1
                 while (f.exists()) { f = File(dir, fname.substringBeforeLast('.', fname) + " ($k)" + (fname.substringAfterLast('.', "").let { if (it.isNotEmpty() && it != fname) ".$it" else "" })); k++ }
-                var total = 0L
-                con.inputStream.use { inp -> f.outputStream().use { out ->
+                var total = 0L; var tooBig = false
+                con.inputStream.use { inp -> OwnFiles.write(app.filesDir, f) { out ->   // the name came from the site: only ever a file in this job's folder
                     val buf = ByteArray(64 * 1024)
                     while (true) { val r = inp.read(buf); if (r < 0) break; total += r
-                        if (total > BrowserRules.MAX_DOWNLOAD_BYTES) { out.close(); f.delete(); return@withContext "Stopped the download: it's over the ${BrowserRules.MAX_DOWNLOAD_BYTES / 1_048_576} MB limit." }
+                        if (total > BrowserRules.MAX_DOWNLOAD_BYTES) { tooBig = true; break }
                         out.write(buf, 0, r) }
                 } }
+                if (tooBig) { OwnFiles.remove(app.filesDir, f); return@withContext "Stopped the download: it's over the ${BrowserRules.MAX_DOWNLOAD_BYTES / 1_048_576} MB limit." }
                 "Downloaded “${f.name}” (${total / 1024} KB${(mime ?: con.contentType)?.let { ", $it" } ?: ""}). It's kept with this job; the user can save it to their Downloads from the job page."
             } finally { con.disconnect() }
         } catch (e: Exception) { "Download failed: ${e.message ?: e.javaClass.simpleName}" }

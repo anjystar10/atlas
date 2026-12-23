@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const sheets = require('./sheets');
 const { safeName } = require('./botbrowser');
+const own = require('./ownfolder');   // the job folder could be a link to somewhere else: every write checks where it really leads
 
 const MAX_READ = 20000;           // characters a bot reads from one file at a time
 const MAX_WRITE = 1024 * 1024;    // a bot writes text files up to 1 MB
@@ -69,25 +70,20 @@ const FONT_DIR = path.join(__dirname, 'renderer', 'fonts');
 const fontUrl = (f) => 'file:///' + path.join(FONT_DIR, f).replace(/\\/g, '/').replace(/^\/+/, '');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** The printed page: Newsreader for reading, Geist for small labels, the Atlas palette on white paper. */
+/** The printed page: Onest, as in the app, the Atlas palette on white paper. */
 function documentHtml(title, bodyHtml, when) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: file:; style-src 'unsafe-inline'; font-src file:">
 <style>
-@font-face{font-family:Newsreader;src:url('${fontUrl('newsreader_regular.ttf')}');font-weight:400}
-@font-face{font-family:Newsreader;src:url('${fontUrl('newsreader_medium.ttf')}');font-weight:500}
-@font-face{font-family:Newsreader;src:url('${fontUrl('newsreader_semibold.ttf')}');font-weight:600 700}
-@font-face{font-family:Newsreader;src:url('${fontUrl('newsreader_italic.ttf')}');font-style:italic}
-@font-face{font-family:Geist;src:url('${fontUrl('geist_regular.ttf')}');font-weight:400}
-@font-face{font-family:Geist;src:url('${fontUrl('geist_semibold.ttf')}');font-weight:600}
+@font-face{font-family:Onest;src:url('${fontUrl('onest.ttf')}');font-weight:100 900}
 @font-face{font-family:GeistMono;src:url('${fontUrl('geist_mono.ttf')}')}
 @page{size:A4;margin:22mm 20mm 22mm 20mm}
 html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-body{font:400 11.5pt/1.55 Newsreader,Georgia,serif;color:#14152E;margin:0}
-.kicker{font:600 8pt Geist,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#4A32C8;margin:0 0 6pt}
-h1.doc{font:500 25pt/1.12 Newsreader,serif;margin:0 0 4pt;color:#0A0B1F}
-.meta{font:400 8.5pt Geist,sans-serif;color:#4B4F7A;margin:0 0 18pt;padding-bottom:10pt;border-bottom:1.2pt solid #4A32C8}
-h1,h2,h3,h4{font-family:Newsreader,serif;font-weight:500;color:#0A0B1F;break-after:avoid;page-break-after:avoid}
+body{font:400 10.5pt/1.55 Onest,'Segoe UI',sans-serif;color:#14152E;margin:0}
+.kicker{font:600 9pt Onest,'Segoe UI',sans-serif;color:#4A32C8;margin:0 0 6pt}
+h1.doc{font:600 25pt/1.12 Onest,'Segoe UI',sans-serif;margin:0 0 4pt;color:#0A0B1F}
+.meta{font:400 8.5pt Onest,'Segoe UI',sans-serif;color:#4B4F7A;margin:0 0 18pt;padding-bottom:10pt;border-bottom:1.2pt solid #4A32C8}
+h1,h2,h3,h4{font-family:Onest,'Segoe UI',sans-serif;font-weight:600;color:#0A0B1F;break-after:avoid;page-break-after:avoid}
 h1{font-size:19pt;margin:18pt 0 6pt} h2{font-size:15.5pt;margin:16pt 0 5pt} h3{font-size:13pt;margin:13pt 0 4pt} h4{font-size:11.5pt;margin:11pt 0 3pt}
 p{margin:0 0 8pt} ul,ol{margin:0 0 8pt 0;padding-left:18pt} li{margin:2pt 0}
 a{color:#4A32C8;text-decoration:none} strong,b{font-weight:600}
@@ -95,12 +91,12 @@ blockquote{margin:8pt 0;padding:2pt 0 2pt 10pt;border-left:2.5pt solid #8B6CFF;c
 code{font:9.5pt GeistMono,monospace;background:#EEF0FB;padding:0 2pt;border-radius:2pt}
 pre{font:9pt/1.45 GeistMono,monospace;background:#F3F4FC;border:0.6pt solid #D3D5F2;border-radius:4pt;padding:8pt;white-space:pre-wrap;break-inside:avoid}
 pre code{background:none;padding:0}
-table{border-collapse:collapse;width:100%;margin:6pt 0 10pt;font:9.5pt/1.4 Geist,sans-serif;break-inside:auto}
+table{border-collapse:collapse;width:100%;margin:6pt 0 10pt;font:9.5pt/1.4 Onest,'Segoe UI',sans-serif;break-inside:auto}
 th{background:#ECEBFB;color:#0A0B1F;font-weight:600;text-align:left}
 th,td{border:0.6pt solid #D3D5F2;padding:4pt 6pt;vertical-align:top} tr{break-inside:avoid}
 hr{border:none;border-top:0.8pt solid #D3D5F2;margin:12pt 0}
 img{max-width:100%}
-</style></head><body>
+*{font-variant-ligatures:none!important;font-feature-settings:'liga' 0,'clig' 0,'calt' 0,'dlig' 0!important}</style></head><body>
 <div class="kicker">Atlas Bot</div><h1 class="doc">${esc(title)}</h1><div class="meta">${esc(when)}</div>
 ${bodyHtml}
 </body></html>`;
@@ -183,7 +179,11 @@ function openPage(file) {
  * makeHtml: the document's body as HTML (the renderer turns the bot's Markdown into HTML with Atlas's own renderer).
  */
 async function run(jobId, goal, name, args = {}) {
+  try { return await runTool(jobId, goal, name, args); } catch (e) { if (e instanceof own.Refused) return { out: 'Error: ' + e.message }; throw e; }
+}
+async function runTool(jobId, goal, name, args) {
   const dir = folderFor(jobId, goal);
+  own.place(dir);
   const when = new Date().toLocaleString(undefined, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   switch (name) {
     case 'workspace_list': {
@@ -197,6 +197,7 @@ async function run(jobId, goal, name, args = {}) {
       if (!fs.existsSync(f)) return { out: `There's no file called "${n}" in this job's folder. Use workspace_list to see what's there.` };
       const ext = path.extname(n).toLowerCase();
       if (!TEXT_EXT.has(ext)) return { out: `"${n}" isn't a text file, so it can't be read here (you can still upload it on a website or mention it in the report).` };
+      const no = own.readRefusal(f); if (no) return { out: 'Error: ' + no };
       const text = fs.readFileSync(f, 'utf8');
       const from = Math.max(0, Number(args.from) || 0);
       const part = text.slice(from, from + MAX_READ);
@@ -209,10 +210,9 @@ async function run(jobId, goal, name, args = {}) {
       if (!TEXT_EXT.has(ext)) return { out: 'Only text files can be written this way (.txt, .md, .csv, .json, .html…). For a PDF use make_document; for Excel use make_spreadsheet.' };
       const text = String(args.text ?? '');
       if (Buffer.byteLength(text) > MAX_WRITE) return { out: 'That is too long for one file (1 MB at most). Split it.' };
-      fs.mkdirSync(dir, { recursive: true });
       const f = path.join(dir, n);
       const existed = fs.existsSync(f);
-      fs.writeFileSync(f, args.append && existed ? fs.readFileSync(f, 'utf8') + text : text, 'utf8');
+      own.write(f, text, { append: !!args.append });
       remember({ file: f, title: n, kind: 'file', job: jobId, goal: String(goal || ''), at: Date.now() });
       // a working file, not a deliverable: it shows in the Library, but the report's file list is for what make_* produced
       return { out: `${existed ? (args.append ? 'Added to' : 'Replaced') : 'Wrote'} ${n} in this job's folder.`, step: 'Wrote ' + n };
@@ -221,12 +221,11 @@ async function run(jobId, goal, name, args = {}) {
       const title = String(args.title || 'Document').slice(0, 160);
       const md = String(args.markdown || args.text || '');
       if (!md.trim()) return { out: 'The document is empty: give it the text in Markdown.' };
-      fs.mkdirSync(dir, { recursive: true });
       const pdf = await printPdf(documentHtml(title, String(args.html || ''), when));
       const pf = freshPath(dir, fileName(title, '.pdf').replace(/\.[^.]+$/, '') + '.pdf');
-      fs.writeFileSync(pf, pdf);
+      own.write(pf, pdf);
       const mf = pf.replace(/\.pdf$/, '.md');
-      fs.writeFileSync(mf, `# ${title}\n\n${md}\n`, 'utf8');
+      own.write(mf, `# ${title}\n\n${md}\n`);
       remember({ file: pf, title, kind: 'document', job: jobId, goal: String(goal || ''), at: Date.now() });
       return { out: `Made the document "${path.basename(pf)}" (PDF, ${fmtSize(pdf.length)}), with the text also saved as ${path.basename(mf)}.`, step: 'Made a document: ' + title.slice(0, 60), made: path.basename(pf) };
     }
@@ -242,11 +241,10 @@ async function run(jobId, goal, name, args = {}) {
         book.push({ name: s.name || title, rows: columns.length ? [columns, ...rows] : rows });
       }
       if (!book.some((s) => s.rows.length)) return { out: 'The spreadsheet is empty: give it columns and rows.' };
-      fs.mkdirSync(dir, { recursive: true });
       const xf = freshPath(dir, fileName(title, '.xlsx').replace(/\.[^.]+$/, '') + '.xlsx');
-      fs.writeFileSync(xf, sheets.xlsx(book));
+      own.write(xf, sheets.xlsx(book));
       const cf = xf.replace(/\.xlsx$/, '.csv');
-      fs.writeFileSync(cf, '﻿' + sheets.toCsv(book[0].rows), 'utf8');
+      own.write(cf, '﻿' + sheets.toCsv(book[0].rows));
       remember({ file: xf, title, kind: 'spreadsheet', job: jobId, goal: String(goal || ''), at: Date.now() });
       const rowsN = book.reduce((n, s) => n + Math.max(0, s.rows.length - 1), 0);
       return { out: `Made the spreadsheet "${path.basename(xf)}" (Excel, ${book.length} sheet${book.length === 1 ? '' : 's'}, ${rowsN} rows), plus ${path.basename(cf)} for the first sheet.`, step: 'Made a spreadsheet: ' + title.slice(0, 60), made: path.basename(xf) };
@@ -262,9 +260,8 @@ async function run(jobId, goal, name, args = {}) {
         if (!spec.intro && !(spec.tables || []).length && !(spec.charts || []).length) return { out: 'The page is empty: give it some text, tables or charts.' };
         html = pageFromSpec(spec);
       }
-      fs.mkdirSync(dir, { recursive: true });
       const f = freshPath(dir, fileName(title, '.html').replace(/\.[^.]+$/, '') + '.html');
-      fs.writeFileSync(f, html, 'utf8');
+      own.write(f, html);
       remember({ file: f, title, kind: 'page', job: jobId, goal: String(goal || ''), at: Date.now() });
       return { out: `Made the page "${path.basename(f)}". It opens in Atlas's viewer from the Library.`, step: 'Made a page: ' + title.slice(0, 60), made: path.basename(f) };
     }
@@ -297,14 +294,14 @@ function library() {
   return out.sort((a, b) => b.at - a.at);
 }
 function open(file) {
-  if (!inside(file) || !fs.existsSync(file)) return false;
+  if (!inside(file) || !fs.existsSync(file) || own.openRefusal(file)) return false;
   if (/\.html?$/i.test(file)) { openPage(file); return true; }
   shell.openPath(file); return true;
 }
-function showInFolder(file) { if (!inside(file) || !fs.existsSync(file)) return false; shell.showItemInFolder(file); return true; }
+function showInFolder(file) { if (!inside(file) || !fs.existsSync(file) || own.refusal(file)) return false; shell.showItemInFolder(file); return true; }
 function remove(file) {
-  if (!inside(file)) return false;
-  try { fs.rmSync(file, { force: true }); } catch { return false; }
+  if (!inside(file) || own.refusal(path.dirname(file))) return false;   // (a link in the folder is removed itself, not what it leads to)
+  try { fs.rmSync(path.join(own.place(path.dirname(file)), path.basename(file)), { force: true }); } catch { return false; }
   writeIndex(readIndex().filter((x) => path.resolve(x.file) !== path.resolve(file)));
   return true;
 }
@@ -315,9 +312,9 @@ function keepUpload(file, title) { remember({ file, title, kind: 'file', job: nu
 // >>> projects (projects.js): a finished project's zip goes in the Library, under Documents/Atlas Bot/Projects
 function saveProjectZip(projectName, buf) {
   const dir = path.join(base(), 'Projects');
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(own.place(dir), { recursive: true });
   const f = freshPath(dir, fileName(projectName, '.zip').replace(/\.[^.]+$/, '') + '.zip');
-  fs.writeFileSync(f, buf);
+  own.write(f, buf);
   remember({ file: f, title: projectName, kind: 'project', job: null, goal: 'Projects', at: Date.now() });
   return { file: f, name: path.basename(f) };
 }

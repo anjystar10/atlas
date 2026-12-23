@@ -68,3 +68,17 @@ test('the old orb and its fonts are gone, and every font the pages name is there
   assert.ok(files.includes('onest-OFL.txt'), "Onest's licence travels with it");
   for (const f of readdirSync(R).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(read(f), /from '\.\/(orb|hudring)\.js'/, f);
 });
+
+test('every font file the app and its printed documents name is there, and the old fonts are gone', () => {
+  const D = join(R, '..'), css = read('style.css') + read('hud.css'), doc = readFileSync(join(D, 'botfiles.js'), 'utf8');
+  const named = [...css.matchAll(/url\(["']?(?:\.\/)?fonts\/([^)"']+)/g), ...doc.matchAll(/fontUrl\('([^']+)'\)/g)].map((m) => m[1]);
+  assert.ok(named.includes('onest.ttf') && named.includes('geist_mono.ttf'));
+  for (const f of named) assert.ok(existsSync(join(R, 'fonts', f)), f);
+  for (const [f, text] of [['style.css', css], ['botfiles.js', doc], ['page.html', read('templates/page.html')]]) assert.doesNotMatch(text, /Newsreader|Geist(?! ?Mono)/, f);
+});
+
+test('a printed document can be searched and copied: Onest\'s joined letters are off for every element', () => {
+  // with them on, Chromium's PDF loses the letters it can't name ("lapops", "shor answer")
+  const doc = readFileSync(join(R, '..', 'botfiles.js'), 'utf8');
+  assert.match(doc, /\*\{[^}]*font-feature-settings:[^}]*'calt' 0[^}]*!important\}/);   // "font:" on an element resets anything inherited
+});
