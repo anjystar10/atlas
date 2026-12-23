@@ -223,8 +223,8 @@ class FocusActivity : Activity() {
     @Deprecated("Deprecated in Java") override fun onBackPressed() { hint() }
     private fun hint() { sub.text = "Press End when you're finished."; h.postDelayed({ update() }, 2500) }
 
-    override fun onResume() { super.onResume(); h.post(tick); AvatarService.cover(this, true) }
-    override fun onPause() { h.removeCallbacks(tick); AvatarService.cover(this, false); super.onPause() }
+    override fun onResume() { super.onResume(); h.post(tick) }
+    override fun onPause() { h.removeCallbacks(tick); super.onPause() }
 
     private fun fmt(ms: Long): String {
         val t = ms / 1000; val hh = t / 3600; val mm = (t % 3600) / 60; val ss = t % 60

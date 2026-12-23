@@ -189,7 +189,5 @@ class AlarmActivity : Activity() {
         try { vibrator?.cancel() } catch (_: Exception) {}
     }
 
-    override fun onResume() { super.onResume(); AvatarService.cover(this, true) }
-    override fun onPause() { AvatarService.cover(this, false); super.onPause() }
     override fun onDestroy() { stopRinging(); super.onDestroy() }
 }

@@ -737,10 +737,16 @@ class AvatarService : Service() {
         @Volatile var running = false; private set
         @Volatile var appInFront = false; private set
         @Volatile private var instance: AvatarService? = null
-        /** A screen of Atlas's with a Mind of its own is up (an alarm, focus): the floating one isn't needed as well. */
+        /** One of Atlas's own screens is up (a bot's page, an alarm, focus): the floating Mind would only be in its way. */
         @Volatile private var covered = false
         private val hidden get() = appInFront || covered
-        fun cover(ctx: Context, on: Boolean) { covered = on; if (running) refresh(ctx) }
+        private val main by lazy { Handler(Looper.getMainLooper()) }
+        private val uncover = Runnable { covered = false; instance?.let { refresh(it) } }
+        /** Told by AtlasApp as Atlas's screens come and go. From one to the next there is a moment with none: it isn't shown for that. */
+        fun cover(ctx: Context, on: Boolean) {
+            main.removeCallbacks(uncover)
+            if (!on) main.postDelayed(uncover, 400) else if (!covered) { covered = true; if (running) refresh(ctx) }
+        }
 
         /** What the wake word listener is doing, for the settings screen. */
         fun hotwordState(ctx: Context): String = if (HotwordService.running(ctx)) "listening" else "off"

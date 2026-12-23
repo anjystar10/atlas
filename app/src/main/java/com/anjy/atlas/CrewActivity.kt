@@ -272,7 +272,7 @@ class CrewActivity : Activity() {
         if (t.messages.isEmpty()) {
             val e = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(40), 0, dp(20)) }
             if (direct) {
-                e.addView(avatar(botId, 72))
+                e.addView(avatar(botId, 72), LinearLayout.LayoutParams(-2, -2))
                 e.addView(text(Threads.nameOf(botId), 24f, FG, titleFace).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
                 val role = if (botId == ThreadRules.ATLAS) "Your chief of staff: takes on anything, hands parts to the right bot" else BotExtras.specialist(botId)?.optString("role").orEmpty()
                 e.addView(text(role, 15f, MUTED).apply { gravity = Gravity.CENTER })

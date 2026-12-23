@@ -40,6 +40,12 @@ class FilesOnDevice : Instrumentation() {
             tool("workspace_write", JSONObject().put("name", "link.txt").put("text", "changed")).let { check("a link out of the folder is refused", secret.readText() == "mine" && it.text.startsWith("Error"), it.text) }
             tool("workspace_write", JSONObject().put("name", "../../device-test-secret.txt").put("text", "changed")).let { check("a path out of the folder changes nothing there", secret.readText() == "mine", it.text) }
             secret.delete()
+            // the look's typeface: three weights that are really three, on this Android (the oldest supported is 13)
+            val faces = listOf(R.font.onest_regular, R.font.onest_medium, R.font.onest_semibold).map { ctx.resources.getFont(it) }
+            val ink = faces.map { f -> val b = android.graphics.Bitmap.createBitmap(600, 120, android.graphics.Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(b).drawText("Three things", 10f, 90f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = f; textSize = 80f })
+                val px = IntArray(600 * 120); b.getPixels(px, 0, 600, 0, 0, 600, 120); px.sumOf { (it ushr 24).toLong() } }
+            check("Onest's weights are drawn as three", ink[0] > 0 && ink[1] > ink[0] * 1.03 && ink[2] > ink[1] * 1.03, "Android ${android.os.Build.VERSION.SDK_INT}, ink $ink, weights ${faces.map { it.weight }}")
         } catch (t: Throwable) { ok = false; out.append("FAIL ").append(t).append('\n').append(t.stackTraceToString().take(1500)) }
         dir.deleteRecursively()
         finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\n$out" + if (ok) "FILES ON DEVICE OK" else "FILES ON DEVICE FAILED") })
