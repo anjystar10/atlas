@@ -195,7 +195,7 @@ adb shell am startservice -n $PKG/.AvatarService -a com.anjy.atlas.WAKE >> "$OUT
 sleep 5; shot orb-after-listening
 adb shell dumpsys activity services $PKG > "$OUT/services.txt"
 # was the orb drawn by the graphics chip, or did it fall back to the processor? (and why)
-adb logcat -d -s AtlasOrb:V > "$OUT/orb-log.txt" 2>&1
+adb logcat -d -s AtlasMind:V > "$OUT/orb-log.txt" 2>&1
 adb shell "ls -la /data/data/$PKG/files/" > "$OUT/files.txt" 2>&1
 if crashed; then log "CRASH in atlas on screen"; fi
 

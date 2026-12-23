@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  * needs the screen to work in another app. Tap above it, swipe it down or press Back to put it away.
  */
 class AssistActivity : Activity() {
-    private lateinit var orb: OrbView
+    private lateinit var mind: MindView
     private lateinit var greet: TextView
     private lateinit var said: TextView
     private lateinit var answer: TextView
@@ -61,10 +61,9 @@ class AssistActivity : Activity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         Conversation.load(applicationContext)
 
-        val display = font(R.font.newsreader_regular, Typeface.create("serif", Typeface.NORMAL))
-        val body = font(R.font.geist_regular, Typeface.DEFAULT)
-        val med = font(R.font.geist_medium, Typeface.DEFAULT)
-        bodyFace = body; semiFace = font(R.font.geist_semibold, Typeface.DEFAULT_BOLD)
+        val body = font(R.font.onest_regular, Typeface.DEFAULT)
+        val med = font(R.font.onest_medium, Typeface.DEFAULT)
+        bodyFace = body; semiFace = font(R.font.onest_semibold, Typeface.DEFAULT_BOLD)
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.argb(70, 0, 0, 0))
@@ -92,20 +91,20 @@ class AssistActivity : Activity() {
             override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec((resources.displayMetrics.heightPixels * 0.42f).toInt(), MeasureSpec.AT_MOST))
         }.apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(22), dp(10), dp(22), dp(8)) }
-        orb = OrbView(this).apply { still = Prefs.reduceMotion(this@AssistActivity) }
+        mind = MindView(this)
         col.addView(View(this).apply { background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(Color.argb(70, 255, 255, 255)) } },
             LinearLayout.LayoutParams(dp(38), dp(4)).apply { bottomMargin = dp(8) })
-        col.addView(orb, LinearLayout.LayoutParams(dp(64), dp(64)))
+        col.addView(mind, LinearLayout.LayoutParams(dp(132), dp(132)))
         val name = Store.read(this) { it.settings.name }.trim().split(" ").firstOrNull().orEmpty()
         greet = TextView(this).apply {
             text = if (name.isNotEmpty()) "Hey $name,\nWhat can I help with?" else "Hey there,\nWhat can I help with?"
-            setTextColor(FG); textSize = 21f; typeface = display; gravity = Gravity.CENTER; letterSpacing = -0.005f
-            setLineSpacing(0f, 1.05f)
+            setTextColor(FG); textSize = 21f; typeface = semiFace; gravity = Gravity.CENTER; letterSpacing = -0.005f
+            setLineSpacing(0f, 0.88f)
         }
         col.addView(greet, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         said = TextView(this).apply { setTextColor(MUTED); textSize = 16f; typeface = med; gravity = Gravity.CENTER; visibility = View.GONE }
         col.addView(said, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
-        answer = TextView(this).apply { setTextColor(FG); textSize = 18f; typeface = body; gravity = Gravity.CENTER; setLineSpacing(0f, 1.25f); visibility = View.GONE; setTextIsSelectable(true) }
+        answer = TextView(this).apply { setTextColor(FG); textSize = 18f; typeface = body; gravity = Gravity.CENTER; setLineSpacing(0f, 1.09f); visibility = View.GONE; setTextIsSelectable(true) }
         col.addView(answer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         steps = TextView(this).apply { setTextColor(MUTED); textSize = 13f; typeface = body; gravity = Gravity.CENTER; visibility = View.GONE }
         col.addView(steps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
@@ -124,7 +123,7 @@ class AssistActivity : Activity() {
         // the full app, only when asked
         val openApp = TextView(this).apply {
             text = "Open Atlas"; setTextColor(Palette.NIGHT.accentInk); textSize = 13f; typeface = med; setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener { startActivity(Intent(this@AssistActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
+            setOnClickListener { startActivity(Intent(this@AssistActivity, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
         }
         sheet.addView(openApp, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { topMargin = dp(12); leftMargin = dp(10) })
 
@@ -186,7 +185,7 @@ class AssistActivity : Activity() {
 
     override fun onPause() {
         Conversation.unlisten(onChat)
-        voice?.cancel(); voice = null; listening = false; orb.level = 0f
+        voice?.cancel(); voice = null; listening = false; mind.level = 0f
         AvatarService.setAppInFront(this, false)
         AvatarService.holdMic(this, false)
         super.onPause()
@@ -202,16 +201,16 @@ class AssistActivity : Activity() {
         greet.visibility = View.VISIBLE
         greet.text = "Listening…"
         said.visibility = View.GONE; answer.visibility = View.GONE; steps.visibility = View.GONE
-        orb.energy = 1f
+        mind.state = MindState.LISTENING
         voice = Hear.open(this, afterWake = afterWake,
             onPartial = { t -> said.visibility = View.VISIBLE; said.setTextColor(FG); said.text = t },
-            onLevel = { l -> orb.level = l },
+            onLevel = { l -> mind.level = l },
             onDone = { t ->
-                listening = false; orb.level = 0f
-                if (t.isNullOrBlank()) { greet.text = "I didn't catch that."; said.visibility = View.GONE; orb.energy = 0f; return@open }
+                listening = false; mind.level = 0f
+                if (t.isNullOrBlank()) { greet.text = "I didn't catch that."; said.visibility = View.GONE; mind.state = MindState.IDLE; return@open }
                 ask(t, spoken = true)
             },
-            onError = { msg -> listening = false; orb.level = 0f; orb.energy = 0f; greet.visibility = View.VISIBLE; greet.text = msg }
+            onError = { msg -> listening = false; mind.level = 0f; mind.state = MindState.IDLE; greet.visibility = View.VISIBLE; greet.text = msg }
         ).also { it.start() }
     }
 
@@ -236,7 +235,7 @@ class AssistActivity : Activity() {
 
     /** Shows the latest exchange; steps aside when Atlas starts working in another app. */
     private fun show() {
-        orb.energy = if (Conversation.busy || listening) 1f else 0f
+        mind.state = Mind.doing(listening)
         if (Conversation.busy && Conversation.usingPhone) { finish(); return }
         if (!asked || listening) return
         val msgs = Conversation.messages

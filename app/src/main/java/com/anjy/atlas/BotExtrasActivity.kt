@@ -40,15 +40,15 @@ class BotExtrasActivity : Activity() {
     private val FG = Palette.NIGHT.fg
     private val MUTED = Palette.NIGHT.muted
     private val ACCENT = Palette.NIGHT.accentInk
-    private val WARN = Palette.NIGHT.warm
     private val SURFACE = Palette.NIGHT.surface2
 
     private lateinit var col: LinearLayout
     private var page = "routines"
-    private val serif by lazy { font(R.font.newsreader_regular, Typeface.SERIF) }
-    private val med by lazy { font(R.font.geist_medium, Typeface.DEFAULT) }
-    private val semi by lazy { font(R.font.geist_semibold, Typeface.DEFAULT_BOLD) }
-    private val body by lazy { font(R.font.geist_regular, Typeface.DEFAULT) }
+    /** Titles. */
+    private val titleFace by lazy { font(R.font.onest_semibold, Typeface.DEFAULT_BOLD) }
+    private val med by lazy { font(R.font.onest_medium, Typeface.DEFAULT) }
+    private val semi by lazy { font(R.font.onest_semibold, Typeface.DEFAULT_BOLD) }
+    private val body by lazy { font(R.font.onest_regular, Typeface.DEFAULT) }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
     private fun font(id: Int, fb: Typeface) = try { resources.getFont(id) } catch (_: Throwable) { fb }
     private val onChange: () -> Unit = { render() }
@@ -57,16 +57,13 @@ class BotExtrasActivity : Activity() {
         super.onCreate(savedInstanceState)
         Bots.init(applicationContext)
         page = intent?.getStringExtra(EXTRA_PAGE) ?: "routines"
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { finish() }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(32)) }
         val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
         val root = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Palette.NIGHT.glowTop, BG, Palette.NIGHT.glowBottom))
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
         }
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins ->
@@ -83,7 +80,7 @@ class BotExtrasActivity : Activity() {
     // ---------------------------------------------------------------- pieces
 
     private fun text(s: CharSequence, size: Float, color: Int = FG, face: Typeface = body) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.25f)
+        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.09f)
     }
     private fun add(v: View, top: Int = 0) = col.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
     private fun card(): LinearLayout = LinearLayout(this).apply {
@@ -92,26 +89,26 @@ class BotExtrasActivity : Activity() {
     }
     private fun button(label: String, primary: Boolean = false, onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = 15f; typeface = if (primary) semi else med; gravity = Gravity.CENTER
-        setTextColor(if (primary) Palette.NIGHT.onPrimary else FG); setPadding(dp(14), dp(12), dp(14), dp(13))
-        background = Finish(if (primary) Palette.NIGHT.primaryBottom else SURFACE, -1f, true, resources.displayMetrics.density, glass = !primary)
+        setTextColor(if (primary) Palette.NIGHT.mainInk else FG); setPadding(dp(14), dp(12), dp(14), dp(13))
+        background = Finish(if (primary) Palette.NIGHT.main else SURFACE, -1f, true, resources.displayMetrics.density, glass = !primary)
         isClickable = true; setOnClickListener { onTap() }; pressFx()
     }
     private fun chip(label: String, on: Boolean, onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = 13f; typeface = if (on) semi else med; gravity = Gravity.CENTER
-        setTextColor(if (on) Palette.NIGHT.onPrimary else FG); setPadding(dp(12), dp(7), dp(12), dp(8))
-        background = Finish(if (on) Palette.NIGHT.primaryBottom else SURFACE, -1f, true, resources.displayMetrics.density, glass = !on)
+        setTextColor(if (on) Palette.NIGHT.mainInk else FG); setPadding(dp(12), dp(7), dp(12), dp(8))
+        background = Finish(if (on) Palette.NIGHT.main else SURFACE, -1f, true, resources.displayMetrics.density, glass = !on)
         isClickable = true; setOnClickListener { onTap() }; contentDescription = label + if (on) ", chosen" else ""
     }
     private fun header(title: String, intro: String) {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("‹", 30f, FG, serif).apply { setPadding(dp(4), 0, dp(14), dp(4)); contentDescription = "Back"; isClickable = true; setOnClickListener { finish() } })
-        top.addView(text(title, 26f, FG, serif), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(text("‹", 30f, FG, titleFace).apply { setPadding(dp(4), 0, dp(14), dp(4)); contentDescription = "Back"; isClickable = true; setOnClickListener { finish() } })
+        top.addView(text(title, 26f, FG, titleFace), LinearLayout.LayoutParams(0, -2, 1f))
         add(top)
         add(text(intro, 15f, MUTED), 4)
     }
     private fun item(title: String, sub: String, onTap: (() -> Unit)?, vararg keys: View): View {
         val c = card()
-        c.addView(text(title, 17f, FG, serif).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
+        c.addView(text(title, 17f, FG, titleFace).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
         if (sub.isNotEmpty()) c.addView(text(sub, 13f, MUTED, med), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         if (keys.isNotEmpty()) c.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -256,7 +253,7 @@ class BotExtrasActivity : Activity() {
         BotExtras.Rules.CATEGORIES.forEach { cat ->
             val m = BotExtras.mode(cat.id)
             val c = card()
-            c.addView(text(cat.label, 16f, FG, serif))
+            c.addView(text(cat.label, 16f, FG, titleFace))
             c.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 listOf("ask" to "Ask", "allow" to "Always", "deny" to "Never").forEachIndexed { i, (k, l) ->
@@ -265,12 +262,12 @@ class BotExtrasActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
             add(c, 10)
         }
-        add(text("STANDING RULES", 12f, MUTED, semi).apply { letterSpacing = 0.14f }, 24)
+        add(text("Standing rules", 14f, MUTED, semi), 24)
         add(text("In your words. Every bot follows them.", 14f, MUTED), 4)
         BotExtras.rules().forEach { r -> add(item(r, "", null, button("Remove") { BotExtras.removeRule(r) }), 10) }
         add(button("Add a Rule", primary = true) {
             form("New Rule", listOf(Triple("e.g. Never book anything on a Sunday", "", 2))) { f -> if (f[0].isEmpty()) "Write the rule." else { BotExtras.addRule(f[0]); null } }
         }, 14)
-        add(text("Bots also ask before anything risky that isn't covered here.", 13f, WARN), 14)
+        add(text("Bots also ask before anything risky that isn't covered here.", 13f, MUTED), 14)
     }
 }

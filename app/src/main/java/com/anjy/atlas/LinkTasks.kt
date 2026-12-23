@@ -83,7 +83,7 @@ object LinkTasks {
         val tid = m.optString("tid"); val o = outbox(); val t = o.optJSONObject(tid) ?: return
         when (m.optString("k")) {
             "task_ack" -> t.put("state", "running").put("title", m.optString("title").ifEmpty { t.optString("text") })
-            "task_update" -> { t.put("state", m.optString("state")).put("line", m.optString("line")); app.getSystemService(NotificationManager::class.java).cancel(tid.hashCode()) }   // answered there: the question here goes
+            "task_update" -> { if (m.optString("state") != t.optString("state")) t.put("askedAt", System.currentTimeMillis()); t.put("state", m.optString("state")).put("line", m.optString("line")); app.getSystemService(NotificationManager::class.java).cancel(tid.hashCode()) }   // answered there: the question here goes
             "task_approval" -> { asked(t, m); notifyApproval(tid, t) }
             "task_done" -> {
                 o.remove(tid); save("link_out", o)
@@ -99,8 +99,25 @@ object LinkTasks {
     /** Stores a request from the laptop as it will be shown: a yes will name it by its number and by the fingerprint of what's shown here. */
     internal fun asked(t: JSONObject, m: JSONObject) {
         val req = m.optString("req")
-        t.put("state", "awaiting_approval").put("approval", m.optString("what")).put("detail", m.optString("detail")).put("from", m.optString("from")).put("req", req)
+        t.put("askedAt", System.currentTimeMillis()).put("state", "awaiting_approval").put("approval", m.optString("what")).put("detail", m.optString("detail")).put("from", m.optString("from")).put("req", req)
             .put("fp", if (req.isEmpty()) "" else ApprovalId.fingerprint(m.optString("what"), m.optString("detail"), m.optString("action")))
+    }
+    /**
+     * Does the user's PC wait for them at this moment, for an OK, an answer or a look? Only while that PC is [online] and the request is one it would still
+     * take a yes for: what an offline PC asked yesterday may be answered there already, or over.
+     */
+    fun waitsNow(t: JSONObject, online: Boolean, now: Long) = t.optString("state") in BotRules.WAITING_ON_USER && online && !AutonomyRules.expired(t.optLong("askedAt", t.optLong("at")), now, "bot")
+    /** What Home says of such a job: the request itself, else the job (the PC doesn't send its question here), and where it is answered. */
+    fun said(t: JSONObject): Pair<String, String> { val job = t.optString("title").ifBlank { t.optString("text") }; return when (t.optString("state")) {
+        BotRules.AWAITING_APPROVAL -> t.optString("approval").ifBlank { job } to "Your PC is waiting for your OK"
+        BotRules.AWAITING_ANSWER -> job to "Your PC has a question. You can only answer it there."
+        else -> job to "Your PC needs you to check this. You can only do that there."
+    } }
+    /** Those requests, by their number. */
+    fun waiting(ctx: Context, now: Long = System.currentTimeMillis()): Map<String, JSONObject> {
+        Link.init(ctx); val o = outbox()
+        return o.keys().asSequence().toList().mapNotNull { tid -> o.optJSONObject(tid)?.let { tid to it } }
+            .filter { (_, t) -> val from = t.optString("from").ifEmpty { t.optString("to") }; waitsNow(t, Link.peers.any { it.device == from && it.online }, now) }.toMap()
     }
     /** What a button here carries for the request in [t]; null when it can't be named (the laptop's Atlas is older), so not allowed from here. */
     fun token(t: JSONObject): String? = if (t.optString("req").isEmpty()) null else t.optString("req") + "." + t.optString("fp")
@@ -217,7 +234,7 @@ object LinkTasks {
     internal fun notify(id: Int, title: String, body: String, actions: List<Pair<String, PendingIntent>>?, ongoing: Boolean = false) {
         if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         channel()
-        val open = PendingIntent.getActivity(app, 7701, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(app, 7701, Intent(app, MainActivity::class.java).putExtra("tab", "me").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val b = android.app.Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
             .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(!ongoing).setOngoing(ongoing)
         actions?.forEach { (label, pi) -> b.addAction(android.app.Notification.Action.Builder(null, label, pi).build()) }
@@ -229,7 +246,8 @@ object LinkTasks {
 class LinkReceiver : BroadcastReceiver() {
     companion object { const val ALLOW = "com.anjy.atlas.LINK_ALLOW"; const val DENY = "com.anjy.atlas.LINK_DENY"; const val CTRL_ALLOW = "com.anjy.atlas.LINK_CTRL_ALLOW"; const val CTRL_DENY = "com.anjy.atlas.LINK_CTRL_DENY"; const val STOP = "com.anjy.atlas.LINK_STOP" }
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action in setOf(ALLOW, CTRL_ALLOW) && OwnScreen.buttonsShut()) return   // only the user's own tap approves
+        val again = AllowTap.again()
+        if (intent.action in setOf(ALLOW, CTRL_ALLOW) && (again || OwnScreen.buttonsShut())) return   // only the user's own tap approves
         Link.init(ctx)
         val pending = goAsync()
         Thread {

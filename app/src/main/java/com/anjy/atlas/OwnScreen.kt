@@ -162,9 +162,9 @@ object OwnScreen {
 
     // ---- what still works while it's shut: Stop, Deny, Undo, Cancel. They only ever make Atlas do less.
 
-    private val less = java.util.WeakHashMap<View, () -> Boolean>()
     /** Marks a control that only makes Atlas do less ([now]: whether it does at this moment): it works at all times. */
-    fun <V : View> always(v: V, now: () -> Boolean = { true }): V { less[v] = now; return v }
+    fun <V : View> always(v: V, now: () -> Boolean = { true }): V { v.setTag(R.id.does_less, now); return v }   // (on the view itself: in a list of ours, a rule that knows its own screen kept that screen in memory for good, R20-R8)
+    @Suppress("UNCHECKED_CAST") private fun lessNow(v: View) = (v.getTag(R.id.does_less) as? () -> Boolean)?.invoke() == true
 
     /** One view under a finger: whether it takes a tap, whether it's marked [always], and what's under the finger inside it. */
     class Spot(val takesTap: Boolean, val less: Boolean, val inside: List<Spot>) {
@@ -177,14 +177,17 @@ object OwnScreen {
         val at = IntArray(2); v.getLocationOnScreen(at)
         if (x < at[0] || y < at[1] || x >= at[0] + v.width || y >= at[1] + v.height) return null
         val kids = (v as? ViewGroup)?.let { g -> (0 until g.childCount).mapNotNull { spot(g.getChildAt(it), x, y) } }.orEmpty()
-        return Spot(v.isClickable || v.isLongClickable, less[v]?.invoke() == true, kids)
+        return Spot(v.isClickable || v.isLongClickable, lessNow(v), kids)
     }
 
     /** One window's touches. Decided as the finger goes down, for the whole touch: one that began before isn't cut off. */
     class Gate {
         private var dropping = false
+        /** A pop-up that says yes to something came up at this time: until it has been there a moment only its Cancel works (R20-R1, AllowTap). */
+        var opened = 0L
+        private fun early(e: MotionEvent) = opened != 0L && e.downTime - opened < AllowTap.SETTLE_MS
         fun drops(root: View?, e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) dropping = (shut() || wasShut(e.downTime)) && !(root?.let { spot(it, e.rawX, e.rawY) }?.let { it.holdsLess() && it.onlyLess() } ?: false)
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) dropping = (shut() || wasShut(e.downTime) || early(e)) && !(root?.let { spot(it, e.rawX, e.rawY) }?.let { it.holdsLess() && it.onlyLess() } ?: false)
             return dropping
         }
     }
@@ -203,11 +206,13 @@ object OwnScreen {
     fun watch(w: Window?) { w?.callback?.let { if (it !is Shut) w.callback = Shut(w, it) } }
 
     /** Shows a pop-up dialog like Atlas's screens: the AI's touches don't reach it, its Cancel always works. (Android gives each its own window.) */
-    fun <D : android.app.AlertDialog> show(d: D): D { d.show(); watch(d.window); d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)?.let { always(it) }; return d }
+    fun <D : android.app.AlertDialog> show(d: D): D { d.show(); watch(d.window)
+        if (!d.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.text.isNullOrEmpty()) (d.window?.callback as? Shut)?.gate?.opened = android.os.SystemClock.uptimeMillis()
+        d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)?.let { always(it) }; return d }
 
     private class Shut(private val w: Window, private val to: Window.Callback) : Window.Callback by to {
-        private val gate = Gate()
-        override fun dispatchTouchEvent(e: MotionEvent?): Boolean = if (e != null && gate.drops(w.peekDecorView(), e)) true else to.dispatchTouchEvent(e)
+        val gate = Gate()
+        override fun dispatchTouchEvent(e: MotionEvent?): Boolean { if (e != null) AllowTap.heard(e); return if (e != null && gate.drops(w.peekDecorView(), e)) true else to.dispatchTouchEvent(e) }
         // ("by" doesn't pass on the methods Java gives a body)
         override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>?, menu: android.view.Menu?, deviceId: Int) = to.onProvideKeyboardShortcuts(data, menu, deviceId)
         override fun onPointerCaptureChanged(on: Boolean) = to.onPointerCaptureChanged(on)

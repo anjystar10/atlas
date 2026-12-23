@@ -56,4 +56,15 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w com.anjy.atlas.test/com.anjy.atlas.FilesOnDevice | tee "$RUNNER_TEMP/files.txt"
+            adb root
+            adb wait-for-device
+            adb pull /data/data/com.anjy.atlas/files/pdf-check pdf-check
             grep -q "FILES ON DEVICE OK" "$RUNNER_TEMP/files.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'pdf-api${{ matrix.api }}', path: pdf-check/, retention-days: 5 }
+      - name: The words of a PDF come out as they went in
+        run: |
+          sudo apt-get install -y -qq poppler-utils > /dev/null
+          pdftotext -layout pdf-check/check.pdf pdf-check/read.txt
+          python3 tools/deep/pdf_words.py pdf-check/said.txt pdf-check/read.txt
