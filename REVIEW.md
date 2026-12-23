@@ -2071,7 +2071,7 @@ The phone half (`ui-mind-phone`) is not part of this. Pass at `f053dc2`, 2026-12
 - **Reproduced** in the real app (hidden window, temporary data, made-up jobs): "Send the reply to Ada" and "Pay 500 pounds to Bob Ltd" waiting, two clicks at one spot 120 ms apart: both `approved`, the payment too (`mustAsk` was set).
 - The same slide happens without a double click when the first request is answered on the phone, or when the local-model question above the list goes away, just as he presses. The HUD's cards are also reordered (as in 0.12.4); there my second click missed the button, because the cards had different heights.
 - Fix: in Home and the HUD, refuse an Allow whose button was drawn or moved under the pointer less than about 700 ms ago, and any click with `event.detail > 1`. Test it by clicking the same spot twice with two requests waiting; today's test only matches the source text.
-- Status: open.
+- Status: fixed in `2f37521` for every button that carries `data-yes`; the ones it missed are R20-R5.
 
 ### R20-R2 (medium): the Mind keeps drawing after Atlas is closed to the tray
 
@@ -2079,14 +2079,14 @@ The phone half (`ui-mind-phone`) is not part of this. Pass at `f053dc2`, 2026-12
 - **Measured**, draws in the same length of time: shown 25, closed to the tray 24. Minimised, or never shown, it drops to about 1 a second. `document.hidden` was `false` every time. A window covered by another wasn't measured; the same flag suggests it draws too.
 - So closing Atlas saves nothing of the roughly 34% of a core the builder measured. The old orb relied on the same check, so this isn't new, but the file says nothing is drawn while it can't be seen.
 - Fix: main tells the page on `show`, `hide`, `minimize` and `restore`, and `frame` stops on that. Keep `backgroundThrottling` as it is: voice and bots need it.
-- Status: open.
+- Status: fixed in `2f37521` for the tray and minimised; it brought R20-R6. A covered window is still drawn, by design of the flag.
 
 ### R20-R3 (medium): the local-model question can be answered Yes by a key meant for something else
 
 - `desktop/renderer/app.js`, `askLocal`: the sheet is opened without `safe: true`, so 30 ms later the focus is on **Use It**. It opens when he sends a message (Enter) and by itself when the HUD starts, where Space means "talk".
 - **Seen** in the real app: the focused button is "Use It" in both cases. By reading, a held Enter or a Space then presses it, and the model is chosen without a real yes.
 - Fix: pass `safe: true` (focus on Not Now, held keys ignored). Also have `useLocal` stop if `brain.active()` is set by then, so a key that arrived while the box was open isn't replaced.
-- Status: open.
+- Status: fixed in `2f37521`.
 
 ### R20-R4 (low): smaller things
 
@@ -2096,7 +2096,7 @@ The phone half (`ui-mind-phone`) is not part of this. Pass at `f053dc2`, 2026-12
 - **A check every minute, for as long as no AI is connected:** `app.js`, end of `main()`, runs `nvidia-smi`, asks both local servers and redraws, also in the tray (R20-R2's cause). Stop while hidden, and redraw only if the answer changed.
 - **Lost graphics:** drawing came back after the graphics context was lost and restored (run here). If it never comes back, the Mind stays empty: there is no fall-back to the 2D picture.
 - **`desktop/test/files.e2e.js:102`** still expects Newsreader in the PDF, so `test:browser` will fail where `pdffonts` is installed. `npm test` and CI don't run it.
-- Status: open.
+- Status: fixed in `2f37521`.
 
 ### What holds, and how it was checked
 
@@ -2112,3 +2112,46 @@ The phone half (`ui-mind-phone`) is not part of this. Pass at `f053dc2`, 2026-12
 
 REVIEWED ui-mind f053dc2: 4 open (R20-R1 high; R20-R2, R20-R3 medium; R20-R4 low)
 Verdict: ship after R20-R1, R20-R2 and R20-R3.
+
+### R20 at `2f37521` (2026-12-23): the four are fixed, three new
+
+The difference from `f053dc2`, read in full. `renderer/steady.js` does what it says where it is used.
+
+### R20-R5 (medium): some yes buttons aren't under the new rule
+
+`grep` for every way of saying yes on this PC finds these without `data-yes` or `safe: true`. They are older than this branch; the rule was meant to cover them.
+
+- **"Approve All"** (`autonomyui.js`, `batchBar`): a bar that appears by itself, at a fixed place near the bottom, when a second request arrives. Run here: pressed the moment it appeared, it counted. It never covers money or the always-ask kinds.
+- **"Always Allow"** (`offerAlways`, same file): appears by itself right after his third yes to a kind, so while he is clicking, and gives a standing permission. Run here: pressed at once, it counted.
+- **"Let your phone control this PC?"** (`linkwire.js:273`): opens by itself without `safe: true`, so the focus starts on Allow. By reading: an Enter he was typing lets that phone see and control the PC, and it is remembered. Only a device with his link code can ask.
+- Smaller: "Use It" and "Open Ollama" on Home (`app.js`, `localRow`) slide in above the requests, so a press meant for Allow can land on them.
+- Fix: `data-yes="all:<the tokens>"`, `data-yes="always:<kind>:<n>"`, `safe: true`, and `data-yes` on the two Home buttons. The test should list every such button, not only the ones already done.
+- Status: open.
+
+### R20-R6 (medium): in full screen, the Mind freezes after Atlas is minimised and brought back
+
+- `desktop/main.js:74` listens for `show`, `hide`, `minimize` and `restore`. In Electron 33.4.11 (`native_window_views_win.cc`, `HandleSizeEvent`, `SIZE_RESTORED`), a full-screen window coming back from minimised sends `enter-full-screen` **instead of** `restore`.
+- So after F11 in the HUD and then Win+D, the page is still told "put away": the Mind stands still, and the minute check for local models stops, until the window is hidden and shown or minimised again out of full screen. A maximised window does send `restore`.
+- From Electron's source, not run: bringing a window back takes the focus, which I may not do here.
+- Fix: add `enter-full-screen`, `leave-full-screen`, `maximize`, `unmaximize` and `focus` to the list. `shown()` works out the real state each time, so extra events do no harm.
+- Status: open.
+
+### R20-R7 (low): "seen for 700 ms" also counts time when nobody could see it
+
+- `steady.js`, `look`: a button counts as seen while the window is in the tray or minimised, and while the HUD or a box covers it. Run here: a request arrived with the window hidden, and one while the HUD covered Home; in both, the first press right after it came into view was allowed.
+- It needs a press at that very spot, on the right request, so it is small. Fix: call `t.look([], now)` when the window is shown or gets the focus, and skip buttons that fail `checkVisibility({ visibilityProperty: true })` or sit under an `.overlay`.
+- Also: with `--hidden`, the first `window-shown` can arrive before the page listens. Run here: a never-shown window still drew 2 times in 2 s. Let the page ask once when it starts.
+- Status: open.
+
+### What I tried against `steady.js`
+
+- **Held, run in the app (made-up requests, clicks inside the page):** two presses 120 ms apart at one spot, on Home and in the HUD with another job changing every 300 ms, allowed only the first. A calm press later allowed the second. A request changed in place under its button: the press was dropped, and the focus went to the page, not to the new Allow.
+- **No lock-out found:** the job page scrolled to its Allow, redrawn every 600 ms, kept the button still and took the first press. A page that really moves all the time would refuse until it rests for 700 ms, and says so; Deny always works.
+- **By reading:** a repeated Enter can't pass from one request to the next, because the focus goes back only to the same request. Scrolling restarts the wait. A box gets a new key each time, so one opening under the pointer waits too. Two buttons with the same key are always the same request, so mixing them up allows nothing else.
+- **The terminal's `/approve`** and yes in the chat go by the request's token, as before.
+- `npm test` without `selfapprove.win.test.mjs`: 352 of 352. The new test can't pass without `steady.js`.
+- [Compile check 51429894078](https://github.com/anjystar10/atlas/actions/runs/51429894078): its Windows job is green; the other job was still running when this was written.
+- Not run by me: the fall-back to 2D, and the shown and hidden draw counts, which are the builder's.
+
+REVIEWED ui-mind 2f37521: 3 open (R20-R5, R20-R6 medium; R20-R7 low)
+Verdict: ship after R20-R5 and R20-R6.
