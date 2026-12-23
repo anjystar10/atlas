@@ -2199,7 +2199,7 @@ Pass at `507e0956`, 2026-12-23, against `origin/main` (0.12.4). Not a `DONE` com
 - **"Turn Trading Back On?"** (`TradingUi.kt:55`) isn't under the 700 ms rule, though deletions are.
 - **The Mind's names start in a pile at the top left** of the talking screen until its first frames are drawn (seen in two pictures). `show()` places them before the page has a size.
 - **After the graphics context is lost a fourth time** (`MindGl.kt`, `rebuilds`), the drawing thread ends and the last picture stays; there is no fall-back to the still one. The old orb did the same.
-- Status: the names are fixed in `eb76f254`; the long press and turning trading back on are in `78c21c25`, not reviewed yet; the lost graphics context is open.
+- Status: the names are fixed in `eb76f254`; the long press and turning trading back on in `78c21c25`; the lost graphics context stays open, for a later version (the old orb did the same).
 
 ### What holds, and how it was checked
 
@@ -2235,4 +2235,23 @@ Read in full. The REVIEWED line waits for the `DONE` commit.
 
 - **The PC's question isn't on Home.** A PC job in `awaiting_answer` is neither counted nor listed (`HomeUi.kt`, `fillHome`), so Home can still say "Nothing needs you." It can only be answered on the PC, so a row saying so is enough.
 - **The gold point by Home can stay a while** on another page if this phone itself loses its connection: only Home is redrawn every 30 s. Fix: call `renderNav()` there on every page.
-- Status: open.
+- Status: fixed in `e9303584`.
+
+### `f375d7e8..e9303584` (2026-12-23), the final pass: clean
+
+Read in full. The `DONE` commit `e224971a` adds only files under `docs/design/phone/`.
+
+- **Long press:** a click now belongs to the moment the finger came down, however long it is held (up to 60 s), so a request that changed under it isn't allowed. A lost "finger up" can only make a screen reader's tap be refused, for at most a minute.
+- **"Turn Trading Back On?"** is under the 700 ms rule. **The button test** reads the real theme file and passes.
+- **A PC's question** counts on Home while that PC is online, names the job and never an older request, and says it can only be answered there. The gold point is redrawn on every page every 30 s.
+- **CI on `e9303584`:** [Compile check 51441680362](https://github.com/anjystar10/atlas/actions/runs/51441680362) and [Files on device 51441702294](https://github.com/anjystar10/atlas/actions/runs/51441702294) are green; on Android 13 and 14 the double-tap checks pass and 0 of 20 closed screens stay in memory.
+- **Pictures** from deep run [51440456047](https://github.com/anjystar10/atlas/actions/runs/51440456047) (`f375d7e8`, Android 14; I looked at 15): "Allow This?" is whole in dark at 1.5 s and at 4 s, and in light at 4 s. The missing card in the older run was the slow emulator.
+
+**The missing status bar in that run.** It goes from `dark-alarm` on, not from `dark-assist`. The alarm is one of two Atlas screens that may show over the lock screen; the assist sheet is the other. When one opens, Android's System UI switches to its lock-screen state and back.
+Its log has the same switches in run 51430467165, where the bar stayed, and System UI didn't crash. Nothing in Atlas asks to hide the bar, and `setShowWhenLocked` is the same in 0.12.4. So it looks like System UI losing its bar on that switch, not something new here.
+I can't rule it out on a real phone: look at the top of the screen after the first alarm.
+
+**Joining the halves:** merging `ui-mind` and `ui-mind-phone` conflicts in `desktop/package.json`, in the test list only. Both list the same tests, so either side is right. Nothing has been built or tested from the two together yet.
+
+REVIEWED ui-mind-phone e9303584: 1 open (R20-R10's lost graphics context, low)
+Verdict: ship. With `ui-mind` at `6a0d4ae`, 0.12.5 can ship once the joined commit is green in CI (compile check and files on device). The "not tested by anyone" lists above still hold: no real phone, no installed app.
