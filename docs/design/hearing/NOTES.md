@@ -32,6 +32,25 @@ Branch `hearing`, from `v125` (0.12.5). Not approved for release. Shared cases: 
 - **A kept recording** is always unsure: a yes said earlier never approves what is asked now.
 - Spoken words that aren't exactly the ones just heard are unsure too, so a future caller that forgets to say fails safe.
 
+## After the first review (R22-R1 to R22-R8)
+
+- **R1:** a sound with under 0.7 s of voice is never better than "no score", so a cough written down as "Okay" approves
+  nothing. The word stays; a short "yes" still counts.
+- **R2:** a piece with under 150 ms of voice isn't sent, and each piece is tidied by its own voiced time.
+- **R3:** Escape and leaving the HUD cancel; Cancel is looked at before every piece, engine and second request.
+- **R4:** Delete on a kept recording must have been seen for 0.7 s, on both devices, and the AI's touches can't press it.
+- **R5:** each guard was removed in turn on the PC, and a test failed each time. On the phone the deciding is in
+  `HearWrite.kt`, without Android, so `HearingTest` really runs it.
+- **R6:** unsure when only the second engine heard a yes, "always", "all" or a level; a no only the first heard is kept.
+- **R7:** a yes with a refusal or a doubt beside it is no yes, typed too ("yes but not that one", "ok abeg no", "okay
+  leave it", "oya leave am", "alright forget it", "yes, maybe"): `crew.js`, `Crew.kt` and the Rust `consent.rs`, held
+  together by `tools/bots2-fixtures.json`. The same words typed to a bot that asks for more budget stop it.
+- **R8:** trying again sends only the pieces still missing. When Atlas opened the microphone itself, a pause of a second
+  ends it after three minutes, and half a second after four. What was said while Atlas worked never pushes out a
+  recording that waits for him. On the phone an alarm deletes after 30 minutes, also while it sleeps.
+
+`pc-bar.png`: the real bar and styles; the page behind it is a stand-in. `phone-sheet.png`: the real sheet, on an emulator.
+
 ## Known limits
 
 - The phone's own recogniser decides for itself when to stop, so long talk needs a speech service's key. It gives no
@@ -39,10 +58,12 @@ Branch `hearing`, from `v125` (0.12.5). Not approved for release. Shared cases: 
 - Leaving the screen or pressing Cancel while words are being written down still drops them.
 - An unsure *request* ("send Tunde fifty") is not blocked by code: the AI is told to check, and whatever always asks
   still asks. Standing permissions he gave earlier still apply to it.
+- A television with no pause of half a second at all can still hold the microphone for ten minutes, as can one that is on
+  while he starts the talk himself.
+- After the phone restarts there is no alarm: an old recording goes when Atlas next starts (it can't be opened before).
 - With an engine that gives no score, "always", "approve all" and a bolder autonomy level need a tap or typing.
 - An unsure OpenAI result doesn't ask a second engine, because step 2 mustn't change which engine is used.
 
 ## Not done / Next
 - Nothing left in steps 1 and 2. Steps 3 to 9 aren't started.
-- No emulator run (0.12.5's release had the runners). To check on his devices: a real microphone, real services, the
-  look of the bar (PC) and the sheet (phone).
+- To check on his devices: a real microphone, real services and their scores, and the look of the bar and the sheet.

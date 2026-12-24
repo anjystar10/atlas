@@ -175,7 +175,7 @@ class HearingTest {
         assertTrue(File("src/main/AndroidManifest.xml").readText().contains(".HearKeptReceiver")); assertTrue(src("HearKept.kt").contains("ELAPSED_REALTIME_WAKEUP"))
     }
     @Test fun refusalsAreRefusals() {
-        for (t in listOf("okay leave it", "no", "alright forget it", "yes but not that much", "stop", "ok abeg no")) assertTrue(t, Crew.refused(t))
+        for (t in listOf("leave it", "forget about it", "okay leave it", "no", "alright forget it", "yes but not that much", "stop", "ok abeg no")) assertTrue(t, Crew.refused(t))
         for (t in listOf("yes", "100 more calls", "no wahala, carry go", "ok")) assertFalse(t, Crew.refused(t))
         assertTrue(src("Bots.kt").contains("if (Crew.refused(text)) { j.budgetStop"))
     }

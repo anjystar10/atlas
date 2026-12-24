@@ -25,12 +25,13 @@ object HearingOnDevice {
         val back = HearKept.open(ctx, k.id)
         check("the Keystore opens it again, with what was written down", back != null && back.pcm.contentEquals(rec.pcm) && back.done[0]?.text == "made up", back?.seconds)
         val a = ins.startActivitySync(Intent(ctx, MainActivity::class.java).putExtra(HearKept.EXTRA, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val v0 = 0f
         try {
             fun delete(): Pair<Float, Float>? = main {
                 var hit: TextView? = null
                 fun go(v: View) { if (v is TextView && v.isShown && v.text.toString() == "Delete") hit = v; if (v is ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }
                 go(a.window.decorView)
-                hit?.let { v -> val at = IntArray(2); v.getLocationOnScreen(at); at[0] + v.width / 2f to at[1] + v.height / 2f }
+                hit?.takeIf { it.isLaidOut && it.width > 0 }?.let { v -> val at = IntArray(2); v.getLocationOnScreen(at); at[0] + v.width / 2f to at[1] + v.height / 2f }?.takeIf { it.first > v0 && it.second > v0 }
             }
             fun tap(at: Pair<Float, Float>) { val t = SystemClock.uptimeMillis(); for (x in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) { val e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), x, at.first, at.second, 0); ins.sendPointerSync(e); e.recycle() } }
             var at: Pair<Float, Float>? = null
