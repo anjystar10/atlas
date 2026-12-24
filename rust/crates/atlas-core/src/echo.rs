@@ -5,8 +5,9 @@
 //! [`crate::scrub`] knows keys by their shape (`sk-…`, `AIza…`), but Mistral's, Cohere's and most custom services'
 //! keys have no telling shape. Here the exact key that was sent is known, so that text is what becomes `[key]`:
 //!
-//! - [`mask`], for an error text: the whole key in any form it may come back in (as it is, URL-encoded, with JSON's
-//!   `\/`, in another case, after `Bearer `), and pieces of it: cut short, `abcd…wxyz`, "ending in wxyz".
+//! - [`mask`], for an error text: the whole key in any form it may come back in (as it is, URL-encoded, with JSON's or
+//!   HTML's escapes, in groups of four, inside base64, after `Bearer `), and pieces of it: cut short, `abcd…wxyz`,
+//!   "ending in wxyz". Capitals never matter. Only the first [`LIMIT`] bytes are kept.
 //! - [`mask_exact`], for an answer that worked, where only a whole, long key is worth looking for.
 //! - [`mask_error`], for the error object some services put inside a 200 answer.
 //!
@@ -16,7 +17,7 @@
 
 use regex::Regex;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
@@ -30,12 +31,17 @@ const PIECES_FROM: usize = 12;
 const PIECE: usize = 8;
 /// In an answer that worked only whole keys this long are replaced: "local" may be a word.
 const LONG: usize = 16;
+/// An error is cut here: nobody reads further, and a hostile answer must not keep the app busy (review R24-R7).
+pub const LIMIT: usize = 64 * 1024;
+/// What stands beside a gap (`abcd…`) is looked at this far; longer pieces are found by themselves.
+const BESIDE: usize = 64;
 
 // ASCII classes and boundaries on purpose: keys are ASCII, and the workspace's regex has no Unicode Perl classes
 static SCHEME: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^(?i:bearer|token|apikey|api-key|key|bot)[ \t]+(.+)$").ok());
 static GAP: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?:\[?(?:\.{2,}|\u{2026})\]?|\*+|\u{2022}+|[xX]{4,}|#{3,})+").ok());
+static BASE64: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/_-]{11,}={0,2}").ok());
 static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)(?-u:\b)(ending|ends|end|last|starting|starts|begins|beginning|prefix|suffix|key|token|secret|password|provided|credentials?)(?-u:\b)",
@@ -74,14 +80,89 @@ fn percent(s: &str) -> String {
     out
 }
 
+/// The ways a service writes the same key: as it is, in a web address, in JSON (three habits), on an HTML page.
 fn forms_of(core: &str) -> Vec<String> {
+    let json = core.replace('\\', "\\\\").replace('"', "\\\"");
+    let careful = json.replace('&', "\\u0026").replace('<', "\\u003c").replace('>', "\\u003e");
+    let html = core
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;");
     let mut out = vec![core.to_owned()];
-    for f in [percent(core), core.replace('/', "\\/")] {
+    for f in [percent(core), core.replace('/', "\\/"), json.replace('/', "\\/"), json, careful, html] {
         if !out.contains(&f) {
             out.push(f);
         }
     }
     out
+}
+
+/// `text` in groups of four characters.
+fn fours(text: &str) -> Vec<String> {
+    text.chars().collect::<Vec<_>>().chunks(4).map(|c| c.iter().collect()).collect()
+}
+
+/// The key in groups of four, as app passwords are shown (`abcd efgh ijkl mnop`), whichever way it was sent.
+fn grouped(text: &str, list: &[String]) -> String {
+    let mut t = text.to_owned();
+    for core in list {
+        let bare: String = core.chars().filter(|c| !matches!(c, ' ' | '\t')).collect();
+        if bare.chars().count() < PIECES_FROM {
+            continue;
+        }
+        let parts: Vec<String> = fours(&bare).iter().map(|p| regex::escape(p)).collect();
+        if let Ok(re) = Regex::new(&format!("(?i){}", parts.join(r"[ \x{a0}\t\r\n-]{0,2}"))) {
+            t = re.replace_all(&t, MASK).into_owned();
+        }
+    }
+    t
+}
+
+/// The bytes a base64 text stands for (either alphabet, no padding); as far as it goes.
+fn unbase64(text: &str) -> Vec<u8> {
+    let (mut out, mut bits, mut have) = (Vec::with_capacity(text.len() * 3 / 4), 0u32, 0u32);
+    for b in text.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => break,
+        };
+        bits = (bits << 6) | u32::from(v);
+        have += 6;
+        if have >= 8 {
+            have -= 8;
+            out.push(u8::try_from((bits >> have) & 0xFF).unwrap_or_default());
+        }
+    }
+    out
+}
+
+/// Base64 that holds the key, alone or among other things: a `Basic …` header, a mail sign-in's `AUTH PLAIN …`.
+fn encoded(text: &str, list: &[String]) -> String {
+    let Some(re) = BASE64.as_ref() else { return text.to_owned() };
+    // one character a byte, so a key keeps its shape whatever stands around it
+    let wide = |b: &[u8]| b.iter().map(|&b| char::from(b)).collect::<String>();
+    let keys: Vec<String> = list.iter().filter(|c| c.len() >= WORDY - 2).map(|c| wide(c.as_bytes())).collect();
+    if keys.is_empty() {
+        return text.to_owned();
+    }
+    re.replace_all(text, |m: &regex::Captures<'_>| {
+        let run = m[0].trim_end_matches('=');
+        // something may stand glued before it
+        let held = (0..4).any(|at| {
+            let plain = wide(&unbase64(&run[at..]));
+            let low = plain.to_ascii_lowercase();
+            keys.iter()
+                .any(|k| low.contains(&k.to_ascii_lowercase()) || (k.len() >= PIECES_FROM && runs(&plain, k) != plain))
+        });
+        if held { MASK.to_owned() } else { m[0].to_owned() }
+    })
+    .into_owned()
 }
 
 fn whole(text: &str, list: &[String], least: usize) -> String {
@@ -107,41 +188,41 @@ fn whole(text: &str, list: &[String], least: usize) -> String {
     t
 }
 
-/// The longest end of `before` (at most the whole key) that is the key's own start, and stands as a word of its own there.
+/// The longest end of `before` (small letters) that is the key's own start, and stands as a word of its own there.
 fn head_len(before: &str, key: &str) -> usize {
-    before
-        .char_indices()
+    (2..=key.len().min(before.len()).min(BESIDE))
         .rev()
-        .map(|(i, _)| &before[i..])
-        .take_while(|s| s.len() <= key.len())
-        .filter(|s| key.starts_with(*s))
-        .filter(|s| !before[..before.len() - s.len()].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric()))
-        .map(str::len)
-        .max()
+        .find(|&n| {
+            let at = before.len() - n;
+            key.is_char_boundary(n)
+                && before.ends_with(&key[..n])
+                && !before[..at].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric())
+        })
         .unwrap_or(0)
 }
 
-/// The longest start of `after` that is the key's own end, and stands as a word of its own there.
+/// The longest start of `after` (small letters) that is the key's own end, and stands as a word of its own there.
 fn tail_len(after: &str, key: &str) -> usize {
-    after
-        .char_indices()
-        .map(|(i, c)| i + c.len_utf8())
-        .take_while(|&n| n <= key.len())
-        .filter(|&n| key.ends_with(&after[..n]))
-        .filter(|&n| !after[n..].chars().next().is_some_and(|c| c.is_ascii_alphanumeric()))
-        .max()
+    (2..=key.len().min(after.len()).min(BESIDE))
+        .rev()
+        .find(|&n| {
+            let from = key.len() - n;
+            key.is_char_boundary(from)
+                && after.starts_with(&key[from..])
+                && !after[n..].chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        })
         .unwrap_or(0)
 }
 
 /// `abcd…wxyz`, `abcd****wxyz`, `...wxyz`: what stands on either side of the gap, when it's the key's own start or end.
 fn gaps(text: &str, key: &str) -> String {
     let Some(re) = GAP.as_ref() else { return text.to_owned() };
+    let (low, key) = (text.to_ascii_lowercase(), key.to_ascii_lowercase());
     let (mut out, mut last, mut from) = (String::with_capacity(text.len()), 0, 0);
     while let Some(m) = re.find_at(text, from) {
         from = m.end();
-        let at_least_two = |n: usize| if n >= 2 { n } else { 0 };
-        let head = at_least_two(head_len(&text[last..m.start()], key));
-        let tail = at_least_two(tail_len(&text[m.end()..], key));
+        let head = head_len(&low[last..m.start()], &key);
+        let tail = tail_len(&low[m.end()..], &key);
         if (head == 0 || tail == 0) && head.max(tail) < 4 {
             continue;
         }
@@ -157,10 +238,12 @@ fn gaps(text: &str, key: &str) -> String {
 /// "ending in wxyz", "the key abcd": a short piece named as one, when it is the key's own start or end.
 fn named(text: &str, key: &str) -> String {
     let Some(re) = NAMED.as_ref() else { return text.to_owned() };
+    let key = key.to_ascii_lowercase();
     let (mut out, mut last, mut from) = (String::with_capacity(text.len()), 0, 0);
     while let Some(c) = re.captures_at(text, from) {
         let (Some(word), Some(piece)) = (c.get(1), c.get(3)) else { break };
-        if !key.starts_with(piece.as_str()) && !key.ends_with(piece.as_str()) {
+        let said = piece.as_str().to_ascii_lowercase();
+        if !key.starts_with(&said) && !key.ends_with(&said) {
             from = word.end();
             continue;
         }
@@ -175,28 +258,72 @@ fn named(text: &str, key: &str) -> String {
 
 /// Any run of `PIECE` or more characters that is part of the key: a key that was cut in part.
 fn runs(text: &str, key: &str) -> String {
-    let k: Vec<char> = key.chars().collect();
-    let t: Vec<char> = text.chars().collect();
+    let small = |s: &str| s.chars().map(|c| c.to_ascii_lowercase()).collect::<Vec<char>>();
+    let (k, t) = (small(key), small(text));
     if k.len() < PIECE || t.len() < PIECE {
         return text.to_owned();
     }
-    let grams: HashSet<&[char]> = k.windows(PIECE).collect();
+    // each PIECE of the key → where it stands in it
+    let mut places: HashMap<&[char], Vec<usize>> = HashMap::new();
+    for (i, g) in k.windows(PIECE).enumerate() {
+        places.entry(g).or_default().push(i);
+    }
     let mut out = String::with_capacity(text.len());
+    let mut rest = text.chars();
     let mut i = 0;
     while i < t.len() {
-        if i + PIECE > t.len() || !grams.contains(&t[i..i + PIECE]) {
-            out.push(t[i]);
+        let Some(at) = t.get(i..i + PIECE).and_then(|g| places.get(g)) else {
+            out.extend(rest.next());
             i += 1;
             continue;
-        }
-        let mut e = i + PIECE;
-        while e < t.len() && k.windows(e + 1 - i).any(|w| w == &t[i..=e]) {
-            e += 1;
-        }
+        };
+        let same = |p: usize| t[i..].iter().zip(&k[p..]).take_while(|(a, b)| a == b).count();
+        let most = at.iter().map(|&p| same(p)).max().unwrap_or(PIECE).max(PIECE);
         out.push_str(MASK);
-        i = e;
+        rest.nth(most - 1);
+        i += most;
     }
     out
+}
+
+/// The last place at or before byte `at` where `text` may be cut.
+fn floor(text: &str, at: usize) -> usize {
+    (0..=at.min(text.len())).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0)
+}
+
+/// The first [`LIMIT`] bytes. The cut may fall inside a key, and what is left of it at the edge can be too short to be
+/// recognised: so whatever stands at the edge and is the start of a key goes too, before anything else is looked at.
+fn shortened(text: &str, list: &[String]) -> String {
+    if text.len() <= LIMIT {
+        return text.to_owned();
+    }
+    let mut t = &text[..floor(text, LIMIT)];
+    // at a word's end when there is one near
+    if let Some(space) = t.rfind(char::is_whitespace)
+        && space + 4096 > LIMIT
+    {
+        t = &t[..space];
+    }
+    let forms: Vec<String> = list
+        .iter()
+        .flat_map(|c| forms_of(c).into_iter().chain([fours(c).join(" ")]))
+        .map(|f| f.to_ascii_lowercase())
+        .collect();
+    loop {
+        let was = t.len();
+        for f in &forms {
+            let end = &t[floor(t, t.len().saturating_sub(4096))..];
+            let cut = (1..f.len().min(end.len() + 1)).rev().find(|&n| {
+                f.is_char_boundary(n)
+                    && end.is_char_boundary(end.len() - n)
+                    && end[end.len() - n..].eq_ignore_ascii_case(&f[..n])
+            });
+            t = &t[..t.len() - cut.unwrap_or(0)];
+        }
+        if t.len() == was || t.len() + 8192 < LIMIT {
+            return format!("{}…", t.trim_end());
+        }
+    }
 }
 
 /// An error text with every trace of `secrets` out of it. Mask first, shorten after: a cut key is harder to recognise.
@@ -205,7 +332,7 @@ pub fn mask(text: &str, secrets: &[&str]) -> String {
     if text.is_empty() || list.is_empty() {
         return text.to_owned();
     }
-    let mut t = whole(text, &list, LEAST);
+    let mut t = encoded(&grouped(&whole(&shortened(text, &list), &list, LEAST), &list), &list);
     for core in list.iter().filter(|c| c.chars().count() >= PIECES_FROM) {
         for f in forms_of(core) {
             t = runs(&named(&gaps(&t, &f), &f), &f);
@@ -263,6 +390,25 @@ mod tests {
             }
         }
         assert!(ran > 30, "only {ran} cases ran");
+    }
+
+    #[test]
+    fn an_error_is_cut_but_never_through_a_key() {
+        let key = "made-up-key-q7Zt4mXvB2nRk9LsWd3F";
+        for text in [key[..31].repeat(20_000), "<p>word... key x</p>".repeat(50_000), "QUJD".repeat(300_000)] {
+            assert!(mask(&text, &[key]).len() <= LIMIT + 3);
+        }
+        for before in ["-".repeat(70_000), "word ".repeat(14_000)] {
+            for k in 0..=key.len() + 1 {
+                let said = mask(&format!("{}{key}{}", &before[..LIMIT - k], " and more".repeat(9000)), &[key]);
+                let end = said[floor(&said, said.len() - 80)..].replace(MASK, "");
+                let left = end.contains("ma")
+                    || end.contains("up-")
+                    || end.contains("q7")
+                    || end.contains(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit());
+                assert!(!left, "{k} before the edge: {end}");
+            }
+        }
     }
 
     #[test]

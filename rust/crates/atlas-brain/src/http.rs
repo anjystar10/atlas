@@ -32,8 +32,9 @@ use crate::types::explain_common;
 
 /// Per-read idle timeout for model calls (matches `Providers.kt:290` and `Gemini.kt:141`).
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
-/// Maximum bytes read from an error response body (64 KiB).
-pub const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
+/// Maximum bytes read from an error response body (64 KiB and a little).
+/// A little more than [`echo::LIMIT`], so the cut that is made is [`echo::mask`]'s own, never through a key.
+pub const MAX_ERROR_BODY_BYTES: usize = echo::LIMIT + 4096;
 /// Maximum bytes read from a successful JSON response body (16 MiB).
 pub const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024 * 1024;
 
