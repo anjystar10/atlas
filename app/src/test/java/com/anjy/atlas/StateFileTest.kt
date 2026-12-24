@@ -150,15 +150,12 @@ class StateFileTest {
         }
     }
 
-    @Test fun afterDamageItIsTheSamePhone() {
-        // the id sync noted
+    /** Not the old id, however well known: with it, sync deletes on the PC what was lost here (SyncAfterDamageTest runs that sync). */
+    @Test fun afterDamageItIsANewPhone() {
+        state.writeText(saved); memories(); restart()
         File(dir, "sync-state.json").writeText("""{"device":"this-phone","cursor":7}"""); state.writeText(broken)
-        assertEquals("this-phone", Store.read(ctx) { it.deviceId })
+        assertFalse("this-phone" == Store.read(ctx) { it.deviceId })
         assertFalse(File(dir, "sync-state.json").exists())
-        // never linked: the id Atlas noted itself
-        state.writeText(saved); restart(); memories()
-        state.writeText(broken); restart()
-        assertEquals("this-phone", Store.read(ctx) { it.deviceId })
     }
 
     @Test fun ifSyncsPlaceCantBeDeletedItBecomesANewPhoneSoNothingReadsAsDeleted() {
@@ -198,6 +195,7 @@ class StateFileTest {
         aside().single().let { it.setReadable(true); assertArrayEquals("kept, byte for byte", before, it.readBytes()) }
         assertNull(Store.notice(ctx)); assertNull(Store.damage(ctx))
         restart(); assertEquals(listOf("Likes coffee"), memories())
+        assertFalse("a new phone to sync", "this-phone" == Store.read(ctx) { it.deviceId })
         assertFalse("what the backup lacks wasn't deleted, so sync starts afresh", File(dir, "sync-state.json").exists())
     }
 }

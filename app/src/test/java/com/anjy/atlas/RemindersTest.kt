@@ -43,6 +43,7 @@ class RemindersTest {
     private fun restart() {
         set(Store, "cached", null); set(Store, "closed", false)
         try { (Reminders::class.java.getDeclaredField("rung").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear() } catch (_: NoSuchFieldException) {}
+        try { set(Reminders, "noteRead", null); set(Reminders, "noteThere", false) } catch (_: NoSuchFieldException) {}
     }
     @Before fun up() {
         dir = Files.createTempDirectory("atlas-reminders").toFile()
@@ -124,5 +125,38 @@ class RemindersTest {
         assertEquals("planned", Store.read(ctx) { it.tasks.single().status })
         full(false); assertNull(Reminders.answer(ctx, id, Reminders.ACTION_DONE, t0, "no"))
         assertEquals("done", Store.read(ctx) { it.tasks.single().status })
+    }
+
+    /** He opens Atlas again after Android closed it: no alarm brings what it carries. */
+    private fun open(at: Long) { restart(); Reminders.round(ctx, phone, at) }
+    private val note get() = File(dir, "reminders-rung.txt")
+
+    @Test fun whatRangIsntRungAgainWhenAtlasIsOpenedAfterAFailedSave() {
+        remind("Medicine", t0, alarm = true); remind("Water", t0); remind("Gym", t0 + 60 * min, alarm = true)
+        Reminders.round(ctx, phone, t0 - 60 * min)
+        restart(); full(true); Reminders.round(ctx, phone, t0, byAlarm = true)
+        for (m in listOf(2, 10, 59)) open(t0 + m * min)
+        assertEquals(listOf("Medicine"), phone.rang); assertEquals(listOf("Water"), phone.pinged)
+        open(t0 + 60 * min); open(t0 + 65 * min)
+        assertEquals("the next one still rings, once", listOf("Medicine", "Gym"), phone.rang)
+        full(false); open(t0 + 70 * min); open(t0 + 71 * min)
+        assertEquals(listOf("Medicine", "Gym"), phone.rang); assertEquals(listOf("Water"), phone.pinged)
+        assertEquals("saved now, so the note is empty", "", note.readText().trim())
+    }
+
+    @Test fun withoutTheNoteOnlyAnAlarmRingsInFullAgain() {
+        remind("Medicine", t0, alarm = true); full(true); assertTrue(note.mkdirs())   // it can't be made
+        Reminders.round(ctx, phone, t0); assertEquals("at its time it rings", listOf("Medicine"), phone.rang)
+        open(t0 + 2 * min)
+        assertEquals("not rung again", listOf("Medicine"), phone.rang); assertEquals("shown quietly", listOf("Medicine"), phone.pinged)
+        restart(); Reminders.round(ctx, phone, t0 + 3 * min, byAlarm = true)
+        assertEquals("the alarm rings", listOf("Medicine", "Medicine"), phone.rang)
+    }
+
+    @Test fun theNoteIsMadeInAdvanceAndNeverGrows() {
+        repeat(150) { remind("Pill $it", t0) }
+        Reminders.round(ctx, phone, t0 - min * 5); assertEquals("made while there's space", 4096L, note.length())
+        full(true); Reminders.round(ctx, phone, t0)
+        assertEquals(150, phone.pinged.size); assertEquals("written in place", 4096L, note.length())
     }
 }

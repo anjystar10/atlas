@@ -1,0 +1,115 @@
+package com.anjy.atlas
+
+import android.content.Context
+import android.content.ContextWrapper
+import com.anjy.atlas.core.Engine
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * What syncing does after this phone lost its data, or went back to a backup (R27-R7): the real [Sync.runOnce] and
+ * [Store] on real files, with only the cloud pretended ([PretendCloud]). Nothing that was lost may ever read as deleted.
+ */
+class SyncAfterDamageTest {
+    private lateinit var dir: File
+    private lateinit var ctx: Context
+    private lateinit var cloud: PretendCloud
+    private val code = Sync.newCode()
+    private val state get() = File(dir, "atlas-state.json")
+
+    private fun set(c: Class<*>, name: String, value: Any?) = c.getDeclaredField(name).apply { isAccessible = true }.set(null, value)
+    /** Atlas starts again: nothing in memory. */
+    private fun restart() { set(Store::class.java, "cached", null); set(Store::class.java, "closed", false) }
+    private fun link(code: String?) {
+        val plainBox = object : SecretStore.Box { override fun seal(plain: ByteArray) = plain; override fun open(sealed: ByteArray) = sealed }
+        val kv = SecretsTest.MapKv("plain"); if (code != null) kv.m["sync_code"] = code
+        set(Secrets::class.java, "store", SecretStore(kv, SecretsTest.MapKv("sealed"), plainBox, Secrets::isSecret, Secrets::obsolete, {}, { it.run() }))
+        assertEquals(code != null, Sync.linked(ctx))
+    }
+
+    @Before fun up() {
+        dir = Files.createTempDirectory("atlas-sync").toFile()
+        ctx = object : ContextWrapper(null) {
+            override fun getFilesDir(): File = dir
+            override fun getApplicationContext(): Context = this
+        }
+        cloud = PretendCloud(); PretendCloud.now = cloud
+        restart(); link(code)
+    }
+    @After fun down() {
+        PretendCloud.now = null; set(Secrets::class.java, "store", null); set(BotExtras::class.java, "loaded", false)
+        state.setReadable(true); restart(); dir.deleteRecursively()
+    }
+
+    private fun remember(what: String) = Store.edit(ctx) { Engine.remember(it, what, System.currentTimeMillis()).id }
+    private fun memories() = Store.read(ctx) { s -> s.memories.map { it.text }.sorted() }
+    private fun sync(times: Int = 1) = repeat(times) { val r = Sync.runOnce(ctx); assertTrue(r, r.startsWith("Synced")) }
+    private fun fromPc(id: String, text: String) = System.currentTimeMillis().let { t ->
+        cloud.put(JSONObject().put("kind", "memory").put("id", id).put("updated_ms", t).put("device", "the-pc")
+            .put("payload", Sync.encrypt(code, JSONObject().put("id", id).put("text", text).put("createdAt", t).toString())))
+    }
+    private fun damage() { restart(); state.writeText(state.readText().dropLast(40)) }
+    private fun nothingLost(vararg expected: String) {
+        assertEquals("deleted in the cloud, so on the PC", emptyList<String>(), cloud.deleted("memory") + cloud.deleted("task"))
+        assertEquals(expected.toList().sorted(), memories())
+    }
+
+    @Test fun theCloudWorksARealDeletionReachesIt() {
+        val id = remember("Likes tea"); remember("Likes chess"); fromPc("p1", "Has a cat"); sync()
+        assertEquals(listOf("Has a cat", "Likes chess", "Likes tea"), memories())
+        Store.edit(ctx) { Engine.forget(it, id, System.currentTimeMillis()) }; sync()
+        assertEquals(listOf(id), cloud.deleted("memory"))
+    }
+
+    @Test fun afterDamageEverythingComesBackAndNothingIsDeleted() {
+        remember("Likes tea"); remember("Likes chess"); fromPc("p1", "Has a cat")
+        Store.edit(ctx) { Engine.create(it, "Gym", System.currentTimeMillis(), System.currentTimeMillis() + 3_600_000) }
+        sync(2); damage(); sync(4)
+        nothingLost("Likes tea", "Likes chess", "Has a cat")
+        assertEquals(listOf("Gym"), Store.read(ctx) { s -> s.tasks.map { it.title } })
+    }
+
+    @Test fun alsoWhenTheFirstPullAfterItStopsHalfWay() {
+        val all = (1..501).map { "Memory $it" }
+        Store.edit(ctx) { s -> all.forEach { Engine.remember(s, it, System.currentTimeMillis()) } }
+        sync(2); damage()
+        cloud.pullsLeft = 1; assertFalse(Sync.runOnce(ctx).startsWith("Synced"))
+        cloud.pullsLeft = Int.MAX_VALUE; restart(); sync(3)
+        nothingLost(*all.toTypedArray())
+    }
+
+    @Test fun aRestoreHeConfirmsDeletesNothingNewerThanTheBackup() {
+        remember("Likes tea"); sync(); val backup = Store.exportJson(ctx)
+        remember("Likes chess"); fromPc("p1", "Has a cat"); sync(2)
+        restart(); assertTrue(state.setReadable(false)); assertFalse("this test needs a file it can't read (is it running as root?)", state.canRead())
+        Store.importJson(ctx, backup, setAside = true); sync(4)
+        nothingLost("Likes tea", "Likes chess", "Has a cat")
+    }
+
+    @Test fun aRestoreAfterDamageAndASyncDeletesNothingEither() {
+        remember("Likes tea"); sync(); val backup = Store.exportJson(ctx)
+        remember("Likes chess"); sync(2); damage(); sync(); fromPc("p1", "Has a cat"); sync(2)
+        Store.importJson(ctx, backup); restart(); sync(4)
+        nothingLost("Likes tea", "Likes chess", "Has a cat")
+    }
+
+    @Test fun anOrdinaryRestoreDeletesNothingNewerThanTheBackup() {
+        remember("Likes tea"); sync(); val backup = Store.exportJson(ctx)
+        remember("Likes chess"); fromPc("p1", "Has a cat"); sync(2)
+        Store.importJson(ctx, backup); assertEquals(listOf("Likes tea"), memories()); sync(4)
+        nothingLost("Likes tea", "Likes chess", "Has a cat")
+    }
+
+    @Test fun aPhoneThatIsntLinkedKeepsTheBackupsId() {
+        link(null)
+        remember("Likes tea"); val me = Store.read(ctx) { it.deviceId }; val backup = Store.exportJson(ctx)
+        Store.importJson(ctx, backup); assertEquals("or its routines would stop", me, Store.read(ctx) { it.deviceId })
+    }
+}
