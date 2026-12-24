@@ -3108,3 +3108,101 @@ One removed at a time, with `voices`, `voicefix`, `atlasvoice` and `newlook` run
 
 REVIEWED voices-pc e8893d918e1c49f920bad03e88c468846d586342: 8 open (R21-R1 to R21-R7 medium; R21-R8 low)
 Verdict: ship after R21-R1 to R21-R7. R21-R6 needs his choice, or the default.
+
+## R28 local hearing
+
+Atlas Hearing, the Qwen3-ASR server on branch `hear-engine`, reviewed at `ba153ffc` against `origin/main` on 2026-12-24. All ten changed files read, plus the parts of `qwen-asr` 0.0.6 it calls. "Run" means on this Windows laptop with a stand-in model: no graphics card, no model download. Some of this is already being fixed on `hear-local`; its server changes at `527a2946` were read too, but the rest of that branch isn't reviewed here.
+
+### R28-R1 (medium): a looping transcript is shortened to a clean "Yes. Yes." before the repeat check sees it, and can approve
+
+- `server.py:196`, then `:120`. `parse_asr_output` calls the package's `detect_and_fix_repetitions`, which shrinks anything repeated 20 times or more. `judge` then measures the shortened text. The existing test passes the raw loop straight to `judge`, which the real path never does.
+- **Run:** the package's own function on "Yes. " 200 times gives `Yes. Yes.`, and the reply is `unsure: false`. "Yes, approve it. " 60 times gives `Yes, approve it. Yes, approve it.`, also not unsure. On `hear-local` (`527a2946`), `mayApprove` accepts that `Yes. Yes.` as approval, and refuses the longer one. Whether the real model loops on a "yes" wasn't measured.
+- Fix: run `repeats()` on the decoded text **before** `parse_asr_output`, and mark it unsure when parsing shortened it. In the fallback path (`:212`) the raw text isn't available, so return `unsure: true` there. Test through `scored`.
+- Status: open.
+
+### R28-R2 (medium): a long recording loses its end, and nothing says so
+
+- `server.py:182`, `:300`: at most 1,024 tokens are written, while 600 s of sound is accepted. That is roughly 5 minutes of English speech (estimate). Nothing checks whether the model finished, so the text just stops, with `unsure: false`.
+- By reading. A caller that cuts at 55 s, as `hearlong.js` does, shouldn't reach it; the server's own limit allows it.
+- Fix: if the last token isn't an end token (151645, 151643), return `"cut": true` and `unsure: true`. Set the token limit from the length (about 10 a second, at least 64), which also stops a loop on a 1 s noise from running for 1,024 steps.
+- Status: open.
+
+### R28-R3 (medium): ten minutes can't fit on his 6 GB card, and one memory failure turns scoring off until restart
+
+- **Memory, worked out from the model's published config and the package's code, not measured on the card.** Weights 4.70 GB. Each second of sound is 13 tokens. Each token costs 115 KB of cache and, on the first pass, 304 KB of logits, because the package computes them for every position. Ten minutes needs about 0.9 + 2.4 GB on top of the weights: 8 GB, on a card with 6.4. `output_scores=True` adds 0.6 MB a token, up to 0.62 GB at 1,024 tokens. 55 s needs about 0.3 GB plus the scores, which should fit.
+- **Scoring:** `server.py:208` treats every exception as "a different build of the package". **Run:** one `CUDA out of memory`, and the next two requests came back `scored: false`; `scoring` stays false for good. It also repeats the whole recording at once without freeing memory.
+- `judge` with no score answers `unsure: false` (`:157` in the tests expects this), although the note at the top says such text should be treated as unsure.
+- Fix: `MAX_SECONDS = 60`. Keep one number per step instead of every step's scores (a `LogitsProcessor` or a streamer that stores the chosen token's log-probability). Turn scoring off only for `AttributeError`, `TypeError` or `ImportError`; on out-of-memory, call `torch.cuda.empty_cache()` and answer 503. No score means `unsure: true`.
+- Status: open.
+
+### R28-R4 (medium): requests nobody is waiting for still run, and hold up the next one
+
+- `server.py:236`: requests wait on the lock without a limit, and the server never notices that a caller gave up.
+- **Run:** five requests abandoned after 0.2 s, with a model taking 1.5 s: the sixth waited 7.9 s, and the model ran six times. With the PC and the phone both asking, and callers that time out, this adds up. Each waiting recording is also held in memory.
+- Fix: one running and one waiting, else 503 `busy` at once. Take a `wait_ms` from the caller; skip the request if it has passed when the lock is free, and stop `generate` with a `StoppingCriteria` when it passes.
+- Status: open.
+
+### R28-R5 (medium): another program can take the same port on Windows
+
+- `server.py:303`: `HTTPServer` sets `allow_reuse_address`, which on Windows lets a second program listen on a port already in use. **Run:** a second server bound the same port with no error. Which one then gets a connection isn't defined, so his speech and the token could go to another program run under his account, or to a leftover Atlas Hearing.
+- Fix: a server class with `allow_reuse_address = False` that sets `SO_EXCLUSIVEADDRUSE` before binding. Better still: bind port 0 and print the port, so nothing has to be guessed.
+- Status: open, also on `hear-local` at `527a2946`.
+
+### R28-R6 (medium): if Atlas dies, the server stays, holding the graphics card
+
+- **Run:** the parent was killed; the server still answered 3 s later. Atlas can't find it again (random port and token), so the next start loads a second 4.7 GB model. It also stays running after a failed load.
+- Fix: stop when standard input closes. `hear-local` has this (`--until-stdin-closes`), but no Python test covers it. Add one that starts the real process, closes its input and waits for it to end. Also exit after a failed load.
+- Status: open on `hear-engine`; written on `hear-local` `527a2946`, read, not run.
+
+### R28-R7 (medium): his recordings can end up in the public repository
+
+- `tools/hearlab/README.md:21` has him record into `my-clips` and write results to `out`, both inside the repo when run as shown. Neither is in `.gitignore`, and the repository is **public**. One `git add -A` publishes his voice. `score.py` also saves every transcript in `out`. The Hear lab workflow publishes every clip it uses to a public branch; those are machine voices today.
+- Fix: keep recordings outside the repo (`hear-fifty`'s unfinished `record.py` uses Documents), change the README, make `score.py` refuse an output folder inside a git repository, and ignore `my-clips/`, `out/` and `*.wav` under `tools/hearlab`. Never put his recordings through this workflow.
+- Status: open.
+
+### R28-R8 (medium): the model and packages aren't pinned, and the test workflow gives them a key that can write to the repo
+
+- `server.py:162` loads `Qwen/Qwen3-ASR-1.7B` by name, so it gets whatever is there that day. `README.md:37` installs `torch` and `torchaudio` with no version; only `qwen-asr` is pinned, and it brings unpinned `gradio`, `flask` and others.
+- `hear-lab.yml:12` gives **every** job `contents: write`, and `actions/checkout` leaves that token on disk while unpinned packages are installed and run. A bad package could write to any unprotected branch, `main` included, or change releases.
+- Fix: `revision="7278e1e70fe206f11671096ffdd38061171dd6e5"` for 1.7B, `5eb144179a02acc5e5ba31e748d22b0cf3e303b0` for 0.6B (current on 2026-12-24), passed to `snapshot_download` and to `from_pretrained`, with `use_safetensors=True`. Ship a requirements file with exact versions and hashes. In the workflow: `contents: read` at the top, `write` only on `publish`, and `persist-credentials: false`.
+- Status: open, also in `atlashear.js:34-36` on `hear-local`.
+
+### R28-R9 (medium): several protections have no test that can fail
+
+- I changed eleven things one at a time and ran the tests. **Caught:** the silence check, the speed check, the token check, the health reply hiding the model.
+- **Not caught:** listening on `0.0.0.0` instead of this laptop only; removing the lock; removing the body size limit; comparing only the first three letters of the token; printing every request; returning 0.0 as every score; scoring the language tag as if it were speech.
+- `scored()` has no test of its own, and the Hear lab workflow doesn't fail when scoring is off.
+- Fix: a small `make_server()` used by `main` and the tests; tests for the address, two requests at once, a large body and a nearly right token; `scored()` with a stand-in model; and `scoring: true` as a condition in the workflow.
+- Status: open.
+
+### R28-R10 (low): hint echo that still gets through
+
+- `server.py:110` needs every word to come from the hint. **Run:** "Atlas, Anjy, Stoa, and Claude." and the full hint with "twins" for "twin" are both sure. One name alone ("Atlas", "Anjy.") is sure too, by design, but noise could produce it. A real "Hugging Face" is unsure, which is safe.
+- Fix: unsure when three or more hint names appear and at least 80% of the words come from the hint. The caller should send sound only when it holds a voice.
+- Status: open.
+
+### R28-R11 (low): smaller things
+
+- **The token:** `!=` isn't a constant-time comparison, and the token shows in the command line (run: visible in the process list). `hear-local` fixes both. There, a token header with odd characters should still give 403: compare bytes, as it does.
+- **Refusals before the body is read** (too large, still loading, wrong token) close the connection. **Run:** with bodies of 1.9 MB and more, Windows reported "connection aborted" instead of 413 or 503, so Atlas can't tell "loading" from "broken" and may rest it. Read and drop the body up to the limit first.
+- **No time limit on a connection.** Run: 20 connections that sent half a request, with no token, held 20 threads for the 12 s I watched. Set `Handler.timeout = 30`.
+- **Silent move to the processor:** with no usable CUDA the 1.7B model loads on the CPU as 32-bit, about 9 GB of memory (estimate). Fail instead, unless `--device cpu` was given.
+- **A number as `language`** gives 500 instead of 400 (run).
+- **`language: auto`:** speech in Yoruba, Hausa or Igbo is never refused, because 422 depends on the code sent, not on what is heard. By reading.
+- **`/health` while the model loads** can fail once, because `state` gains a key while it is being listed. By reading.
+- **Without `HF_HUB_OFFLINE=1`** each start contacts Hugging Face. No speech is sent. `hear-local` sets it.
+- Status: open.
+
+### What holds
+
+- **Who can reach it:** it listens on 127.0.0.1 only. A web page can't call it: the token travels in a custom header, so the browser asks first (OPTIONS), and the server answers 501 with no permission (run). An empty token opens nothing. Host and Origin aren't checked; the token makes that unnecessary.
+- **Privacy, by reading:** the server writes no sound, hint or transcript to disk or logs, and sends none anywhere. Error messages don't carry what he said.
+- **The scoring steps match the package's own** at 0.0.6: same prompt, same inputs, greedy, no gradients. In the second Hear lab run on GitHub the real models passed.
+- **Licence:** not checked beyond the note in the file.
+
+**What I ran:** the branch's tests on Windows, Python 3.12 (37 pass, 1 skipped: resampling needs `librosa`); a hostile script with nine parts; eleven changes to the code. CI on this commit is green: Hear lab 51489308854 and Compile check 51489308853.
+
+**Not tested by anyone, as far as this branch shows:** the graphics card (memory, speed, out-of-memory), King Anjy's voice, resampling on Windows, sleep and wake, a driver reset, hours of use.
+
+REVIEWED hear-engine ba153ffc: 11 open (R28-R1 to R28-R9 medium; R28-R10 and R28-R11 low)
+Verdict: don't ship as it is; ship after R28-R1 to R28-R9.
