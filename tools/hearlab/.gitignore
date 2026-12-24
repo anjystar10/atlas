@@ -1,4 +1,18 @@
-# King Anjy's voice and what was heard in it never go in this public repo
+# This repo is public: no recording, and nothing trained on one, ever goes in it.
 *.wav
-my-clips/
+*.mp3
+*.flac
+*.npy
+*.npz
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.gguf
+*.jsonl
+__pycache__/
+.pytest_cache/
+results/
 out/
+runs/
+checkpoint-*/

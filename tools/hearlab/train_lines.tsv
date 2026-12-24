@@ -1,0 +1,300 @@
+t001	Hey Atlas, what's on my calendar for tomorrow?
+t002	Yeah, that's right.
+t003	Remind me at half past four to charge my earbuds.
+t004	Open Stoa and show me what's left for today.
+t005	Nope, leave it as it is.
+t006	Ask Claude why the last build failed.
+t007	What's the price of gold right now?
+t008	Twin, what's good? Talk to me.
+t009	Set an alarm for five forty five tomorrow morning.
+t010	Sell one contract at twenty thousand nine hundred and fifty on the demo account.
+t011	Send Tobi a message and say the file is ready.
+t012	No, not that one, the other one.
+t013	Anjy, Stoa, Claude, Supabase.
+t014	Anjy is spelled A, N, J, Y.
+t015	Check Supabase and tell me if the sync is working.
+t016	How much is two hundred and forty dollars in naira?
+t017	Yes please, go ahead.
+t018	Move the stop loss to twenty one thousand and fifty, but keep the target where it is.
+t019	Find me a good model on Hugging Face for turning speech into text.
+t020	Hold on a second.
+t021	Call Kemi on speaker.
+t022	Read that back to me before you send it.
+t023	Is the trading bot still running on demo?
+t024	Turn off the lights in ten minutes, sorry, I mean fifteen minutes.
+t025	Atlas, stop talking for a bit.
+t026	Pay attention to the Nasdaq when New York opens at half past two.
+t027	Write this down: the password reset page still has a bug on small screens.
+t028	Bet, do that.
+t029	What did I ask you to do yesterday?
+t030	Text Zainab and ask what time the class starts on Monday.
+t031	Don't send anything yet, I'm still thinking.
+t032	Give me the short version.
+t033	Put twelve thousand naira under food and four thousand five hundred under transport.
+t034	Hey Atlas, take a screenshot and tell me what's wrong with this page.
+t035	Stoa needs a new icon, so remind me to work on it this weekend.
+t036	Close the trade when it's up by eighty dollars.
+t037	Yep, approve that one, but not the second one.
+t038	Can you open Claude and paste in the error message?
+t039	Is Anjy signed in to Supabase and Hugging Face?
+t040	What time is it in London?
+t041	I said Tuesday, not Thursday.
+t042	Buy half a contract of gold on demo, with the stop at two thousand six hundred and forty and the target at two thousand six hundred and ninety.
+t043	Play something calm while I study.
+t044	Tell Ada I'll call her back in twenty minutes.
+t045	Okay, that makes sense, thanks.
+t046	Hey Atlas, did anyone message me while I was asleep?
+t047	Push the changes to GitHub, then tell me when the tests are green.
+t048	No, cancel the second reminder and keep the first one.
+t049	How many contracts can I trade if I only want to lose a hundred dollars?
+t050	Say less, I'll handle it.
+t051	Search my files for the one called final report, version three.
+t052	The meeting is on the fourteenth of March at eleven in the morning.
+t053	Go back to the last thing you said.
+t054	Add eggs, bread, rice and cooking oil to my shopping list.
+t055	What's the difference between a market order and a stop order?
+t056	Hey Atlas, ask Claude if Stoa is ready to ship.
+t057	Delete the draft, but don't touch the original.
+t058	Ask Claude to explain this code like I'm new to it.
+t059	Anjy will be there at quarter to nine.
+t060	What's happening with Nvidia stock today?
+t061	Never do that without asking me first.
+t062	Turn the volume up a little. A bit more. That's perfect.
+t063	Why does the demo balance say forty nine thousand two hundred, and not fifty thousand?
+t064	Lowkey, that was a good idea.
+t065	Check whether the Supabase backup ran last night.
+t066	Remind me every weekday at seven to open Stoa.
+t067	Do you remember what we said about the voice?
+t068	Yeah, send it to Tobi, not to Tunde.
+t069	Put a limit order at one point two six four on the pound.
+t070	Shut down the laptop when the download finishes.
+t071	Tell Anjy it's a quarter to six.
+t072	Hey Atlas, I'm heading out, so read me anything important.
+t073	What's fifteen percent of thirty two thousand?
+t074	Wait, go back, I didn't mean that.
+t075	Open Chrome and search for cheap flights from Lagos to London in July.
+t076	Is my phone battery okay, or should I charge it?
+t077	Hugging Face is down, so try again in an hour.
+t078	Set the risk to one percent per trade.
+t079	Tell me a joke, but make it a good one.
+t080	I'll be late, so tell everybody to start without me.
+t081	No thanks, I'm good.
+t082	Ask Claude for three ideas, pick the best one, and tell me why you picked it.
+t083	How long will it take to get to the airport from here?
+t084	Take profit at nineteen thousand six hundred and twenty five.
+t085	Reply to the last email and say I agree with everything except the date.
+t086	What was that word again?
+t087	Turn on do not disturb until eight.
+t088	Twin, I need you to focus on this one.
+t089	Yo twin, what's the move for tonight?
+t090	Did the London session move the market at all?
+t091	Change it from thirteen to thirty.
+t092	Mute the group chat until tomorrow.
+t093	Atlas, summarise this article in three sentences.
+t094	Yes, both of them.
+t095	Remind me to submit the assignment before eleven fifty nine on Sunday night.
+t096	How many people used Stoa this week?
+t097	Cancel all my alarms except the one for six thirty.
+t098	Nah, twin, that's not it.
+t099	I don't think that's correct, check it again.
+t100	Bro, what are you even talking about?
+t101	Start a new note called ideas for the app.
+t102	The code is eight, two, nine, five, one, six.
+t103	Text Musa that I got the money, and say thank you.
+t104	Lock my screen.
+t105	What are the three most important things I should do today?
+t106	All right, let's get started.
+t107	Hey Atlas, wake me up at quarter past seven.
+t108	Draw a line on the chart at the high from yesterday.
+t109	Not now, ask me again after lunch.
+t110	Show me my open trades on the demo account.
+t111	Copy the link and send it to Chidi.
+t112	What does overfitting mean in machine learning?
+t113	Yup.
+t114	Schedule a call with Ibrahim for Wednesday at two in the afternoon.
+t115	Is Claude done with the review yet?
+t116	I spent three thousand seven hundred naira on data today.
+t117	Reduce the position by one third.
+t118	Can you make that sound more polite?
+t119	Open the camera.
+t120	Remind me about this tomorrow, same time.
+t121	The stop should be under the low, not above it.
+t122	Anjy's laptop is almost out of battery.
+t123	Who won the match last night?
+t124	Sorry, I meant to say the blue one.
+t125	Run the backtest again from January to June, and tell me the win rate and the biggest drawdown.
+t126	Nah, forget it.
+t127	What's my next class?
+t128	Log a five kilometre run in Stoa.
+t129	Email the lecturer and ask if the test is still on Friday.
+t130	Turn on the hotspot.
+t131	Move everything from ten o'clock to eleven thirty.
+t132	Tell me when Bitcoin goes above one hundred thousand dollars.
+t133	That's not what I asked for.
+t134	Hey Atlas, translate good morning, how was your night, into French.
+t135	Download the latest model from Hugging Face and put it in the right folder.
+t136	Send Fatima the address, and tell her to call when she gets there.
+t137	Pause the music.
+t138	Is it cheaper to pay monthly or yearly?
+t139	What's good for the day, Atlas?
+t140	I need two hundred and fifty words on climate change by tonight.
+t141	Close the demo trade now.
+t142	Yes, that's the one.
+t143	Save the contact as Emeka from the gym.
+t144	Why is the internet so slow today?
+t145	Add a new table in Supabase for messages, but show me the plan before you change anything.
+t146	Set a countdown for ninety seconds.
+t147	Nothing for now, thanks.
+t148	Did I take my break already?
+t149	Read the third paragraph again, slowly.
+t150	The London open was choppy, so I stayed out.
+t151	Tell Claude to stop and wait for my answer.
+t152	Bring up the spreadsheet with the monthly budget.
+t153	Hmm, let me think about it.
+t154	Order number four four seven one, two pairs, size forty three.
+t155	How do I say that in Spanish?
+t156	Trail the stop by twenty points once we're in profit.
+t157	Good night, Atlas.
+t158	Make the text bigger, I can't read it.
+t159	Block that number.
+t160	I want to learn how neural networks work, starting from the very beginning, with no maths until I ask for it.
+t161	Go on.
+t162	Who sent the last message in the family group?
+t163	Turn the brightness down to forty percent.
+t164	Put the entry at one hundred and forty nine point three five.
+t165	Tobi said six, but Kemi said seven, so which one is it?
+t166	What's the capital of Australia?
+t167	Archive everything from last month.
+t168	Try again, but quieter this time.
+t169	Hey Atlas, start recording this lecture and give me the notes after.
+t170	Send ten thousand naira, wait, no, just open the bank app.
+t171	Compare this month with last month.
+t172	Three out of the five tests passed.
+t173	I'm not sure, what do you think?
+t174	Restart the bot and check the log for errors.
+t175	Bet, see you at eight.
+t176	Remove the last item from my list.
+t177	How far is the moon from the earth?
+t178	Pull the latest code from the main branch.
+t179	Tell everybody dinner is ready.
+t180	What's the weather like in Abuja this weekend?
+t181	Exactly, that's what I meant.
+t182	Set the demo account to two trades a day, maximum.
+t183	Skip this song.
+t184	Is there anything from Supabase in my inbox?
+t185	Look at my screen and tell me which button to press.
+t186	The interview is on the twenty second at half past ten.
+t187	No no no, go back.
+t188	Find a recipe with chicken, rice and pepper that takes less than forty minutes.
+t189	Ask Aisha if she's coming on Saturday or Sunday.
+t190	Did the update install?
+t191	Give me five practice questions on supply and demand.
+t192	Never mind the first part, just answer the second question.
+t193	Tell me more about that.
+t194	Show the four hour chart, then the fifteen minute chart.
+t195	My flight number is B A seventy five.
+t196	Put my phone on silent.
+t197	You're right, my bad.
+t198	How many hours did I sleep?
+t199	Rename the folder to old projects.
+t200	Hey Atlas, what's the plan for this evening?
+t201	Sell when it breaks below eighteen thousand nine hundred.
+t202	Can you hear me clearly?
+t203	Turn on captions.
+t204	Remind me to thank Zainab for her help.
+t205	What's the square root of one hundred and forty four?
+t206	I already did that one, mark it as done.
+t207	Do it again, same settings.
+t208	Book a table for six people at seven o'clock on Saturday.
+t209	Explain inflation as if I'm ten years old.
+t210	Claude said it was fixed, but I'm still seeing the same problem.
+t211	Don't open it, just tell me who it's from.
+t212	Give Stoa a darker background and make the buttons rounder.
+t213	Yes, but only for today.
+t214	Where did I save the presentation?
+t215	The spread is too wide, so let's wait for the news to pass.
+t216	Swap the first and the second one.
+t217	Read my notes from the last physics class.
+t218	Turn off Bluetooth.
+t219	Tell Chidi I can lend him the charger, but I need it back by Monday.
+t220	What's the meaning of perseverance?
+t221	Make sure nobody else can see that folder.
+t222	Twin, you're a lifesaver.
+t223	How much did I spend last week?
+t224	Up a bit. Down a bit. Right there.
+t225	Write a caption for this photo, something short and funny.
+t226	Take me home.
+t227	Forty five, not fifty four.
+t228	How's Anjy's app doing in the store?
+t229	Hey Atlas, open the last document I was working on.
+t230	Send the invoice for seventy five thousand naira and ask them to pay by the end of the month.
+t231	Is the market open today, or is it a holiday?
+t232	Leave it, it's fine.
+t233	Remind me when I get to school to print the form.
+t234	Which one uses less battery?
+t235	The API key goes in the settings, not in the code.
+t236	Start the timer again.
+t237	What's trending on YouTube?
+t238	I lost two demo trades in a row, so stop me if I try to take another one.
+t239	Say that again, please.
+t240	Count from one to ten.
+t241	Put the phone number in my notes: zero eight zero, one two three, four five six seven.
+t242	Ask Hugging Face support about the download limit.
+t243	Give me a summary of the news, but skip the politics.
+t244	Yeah, yeah, I know.
+t245	Change the language to English.
+t246	Turn on the torch.
+t247	What's the best time to study, morning or night?
+t248	Delete that photo, the blurry one.
+t249	Tell Ngozi happy birthday from me.
+t250	Break this task into small steps and give me only the first one.
+t251	It's the third door on the left.
+t252	How do I fix a merge conflict in Git?
+t253	Hey Atlas, be honest with me, is this a good plan?
+t254	Set the leverage to ten to one on the demo.
+t255	I'm on my way.
+t256	Cut that in half.
+t257	Where's my phone?
+t258	Remind me on the first of every month to check my subscriptions.
+t259	Does Stoa work without the internet?
+t260	No, I didn't approve that.
+t261	Two coffees and one bottle of water, please.
+t262	Stop the download and start it again tonight.
+t263	How old is the universe?
+t264	Tell me what changed since this morning.
+t265	The euro is at one point one seven, and the pound is at one point three four.
+t266	Let me know when Tunde replies.
+t267	Open settings, then go to privacy.
+t268	Could you check the spelling of necessary and definitely?
+t269	That was quick, well done.
+t270	Bring back the old version, I liked it better.
+t271	What time does the sun set today?
+t272	Ask me five questions to find out what I actually need.
+t273	It costs nineteen dollars and ninety nine cents a month.
+t274	Turn it off.
+t275	Hey Atlas, compare these two laptops and tell me which one is better for training models.
+t276	Keep the change log short.
+t277	Don't wait for me.
+t278	Use the microphone on the headset, not the one on the laptop.
+t279	Okay twin, that's enough work for one day.
+t280	What's sixty four times twelve?
+t281	Tell the group I'm bringing the speaker.
+t282	Look up the opening hours for the library.
+t283	Do I have enough storage left for a six gigabyte file?
+t284	Fill in the name, but don't touch anything else on the form.
+t285	Is the kernel update safe to install?
+t286	Maybe later.
+t287	Put the summary at the top and the details at the bottom.
+t288	Send Claude the screenshot, the log file and the exact error, and ask for the smallest fix that works.
+t289	Remember that I prefer short answers.
+t290	Unlock the second account and show me the history.
+t291	Eleven, twelve, thirteen, fourteen, fifteen, sixteen.
+t292	Which of these emails need a reply today?
+t293	Zoom in on the last hour.
+t294	Actually, make it Thursday the ninth at five past four.
+t295	Scroll down. Keep going. Okay, there.
+t296	Was that a yes or a no?
+t297	Switch to the other tab.
+t298	Tell Ibrahim the password is on the paper, not in the chat.
+t299	I think the algorithm needs more data before we trust it.
+t300	Hey Atlas, that's everything, talk to you later.
