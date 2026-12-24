@@ -74,20 +74,22 @@ opens it, his own downloads come first, the rest by name, and the list's `defaul
 | APK, arm64 only, against 0.12.5 | 43.9 MB against 29.2 MB: **14.7 MB more** (13.9 MB is ONNX Runtime, 0.4 MB the samples) | both built the same way in CI |
 | George's download | 102 MB; another voice after him 0.5 MB | the list |
 | Making speech, as a share of its length | 0.16 | ARM server processor, 4 threads |
-| The same | 1.4 | emulator, 2 cores: slower than speech, so it says nothing about his phone |
+| The same | 1.1 to 1.5 | emulator, 2 cores: slower than speech, so it says nothing about his phone |
 | Loading the voice | 0.5 to 0.7 s | ARM server processor |
 | Memory at the peak | about 420 MB | ARM server processor |
-| Memory between pieces | 165 to 190 MB; none once put away | emulator |
+| Memory between pieces | 165 to 206 MB; none once put away | emulator |
 | Going quiet when interrupted | 26 ms, and the engine drops the piece within about 15 ms | emulator |
 | A frozen engine | given up on after 20 s, its process ended, the phone's voice said the same piece | emulator |
 | Put away | 58 s after the last word, or as the screen goes off | emulator |
 
 A speech recogniser (Whisper small) wrote down George's test sentences from the emulator's sound files without a mistake, "Chidinma" and "£1,250.50"
-included, and all twelve voices' line. That shows the words are clear, not that he will like the voice.
+included, and all twelve voices' line. Those files came from an earlier build, with ONNX Runtime 1.22.0; the later ones weren't listened to. It shows the words are clear, not that he will like the voice.
 
 **A smaller engine, later:** a build of the same version with only the operations Kokoro needs, optimised for size, came out at 14.0 MB unpacked
 and 5.1 MB packed against 13.9 MB: the APK would grow by about 6 MB instead of 15. Its speed and sound haven't been measured (optimising for size can
 cost speed), and Atlas would then build the engine itself for each version.
+
+Pictures (emulator, dark and light): `pics/phone-dark.jpg`, `pics/phone-light.jpg`.
 
 ## Proof
 
@@ -96,7 +98,10 @@ cost speed), and Atlas would then build the engine itself for each version.
   as it was: for every set of voices and every choice (192 cases) the answer is the one 0.12.5 gives.
 - `VoicesOnDevice` (Android 13 and 14 emulators, `files-on-device.yml`): the section by real touches, the real download stopped and continued, all
   twelve voices, stopping, a frozen engine, another alphabet, a file that went bad, putting away, Delete.
-- **With the protections taken out the tests fail** (branch `voices-phone-red`, never merged). RED
+- **With the protections taken out the tests fail** (branch `voices-phone-red`, never merged). On the computer, three runs: 17, 9 and
+  8 tests failed. On the emulators: two downloads at once (they ruined each other's file), a frozen engine not ended, a piece called off (it ran on for
+  15 s), not put away when idle or with the screen off, a file that went bad, Delete without asking, a deleted choice remembered, and another voice
+  than his own taking over. Runs: 51483386472, 51490198794, 51594833608, 51629536205, 51637005556.
 
 ## Review R21 (written for the PC), checked here
 

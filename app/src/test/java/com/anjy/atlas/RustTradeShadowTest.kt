@@ -162,7 +162,7 @@ class RustTradeShadowTest {
         said(run("trade_order", """{"account":"b","symbol":"BTCUSDT","side":"buy","qty":"0.001"}"""), "Insufficient balance")
         // unreadable replies: to a read (nothing is sent), and to the order itself (it may have gone out)
         once("bybit.wallet", 502 to "<html>Bad Gateway</html>")
-        said(run("trade_order", """{"account":"b","symbol":"BTCUSDT","side":"buy","qty":"0.001"}"""), "something unreadable (HTTP 502)")
+        said(run("trade_order", """{"account":"b","symbol":"BTCUSDT","side":"buy","qty":"0.001"}"""), "a problem of its own (HTTP 502)")
         once("px.positions", 200 to "")
         said(run("trade_order", """{"account":"p","symbol":"NQ","side":"buy","qty":1}"""), "something unreadable (HTTP 200)")
         once("bybit.create", 504 to "<html>timeout</html>")
