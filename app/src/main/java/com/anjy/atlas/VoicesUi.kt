@@ -18,7 +18,7 @@ private var playing: String? = null
 internal fun MainActivity.voicesCard(): View {
     val c = card(); val list = try { LocalVoice.list(this) } catch (e: Exception) { c.addView(text("The list of voices couldn't be read (${e.message}).", 14f, MISS)); return c }
     val store = LocalVoice.store(this); val used = LocalVoice.used(this)
-    c.addView(text(used?.let { "${it.name} Is Speaking" } ?: "Voices on This Phone", 18f, FG, HEAD))
+    c.addView(text(used?.let { "Atlas Speaks with ${it.name}" } ?: "Voices on This Phone", 18f, FG, HEAD))
     c.add(text("They need no key, and no internet once they're here. Nothing downloads until you press Download.", 14f, MUTED), 4)
     LocalVoice.problem?.takeIf { used != null }?.let { c.add(text("${used!!.name} couldn't speak last time: $it. Your other voices speak for a while, then Atlas tries again.", 14f, MISS), 8) }
         ?: LocalVoice.speed?.takeIf { used != null }?.let { c.add(text("Last time, $it.", 13f, MUTED), 6) }
@@ -82,11 +82,15 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
             row.add((if (v.id == list.default) primary(word) { fetchVoice(v, missing - begun) } else secondary(word) { fetchVoice(v, missing - begun) }).apply { contentDescription = "$word ${v.name}" })
         }
     }
-    if (!mineJob && started(store, v)) row.add(secondary("Delete") { deleteVoice(v, inUse) }.apply { contentDescription = "Delete ${v.name}" })
     val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     row.forEachIndexed { i, b -> keys.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = dp(8) }) }
     col.add(keys, 10)
-    if (showAll || ready) col.add(text("${v.credit} Licence: ${v.licence}.", 12f, MUTED), 8)
+    // who made it, and Delete beside it, smaller and apart from the keys above
+    val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    val delete = !mineJob && started(store, v)
+    if (showAll || delete) foot.addView(text(v.credit + if (v.licence in v.credit) "" else " Licence: ${v.licence}.", 12f, MUTED), LinearLayout.LayoutParams(0, WRAP, 1f))
+    if (delete) foot.addView(secondary("Delete") { deleteVoice(v, inUse) }.apply { contentDescription = "Delete ${v.name}" }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(12) })
+    if (foot.childCount > 0) col.add(foot, 10)
     return col
 }
 
