@@ -11,7 +11,7 @@ object VoiceRules {
     private val CLAUSE = Regex("""[,;:.!?…]["'”’)]*\s""")
     private val JOIN = Regex("""\s(?=(?:and|but|because|so|which|while|when|if|then)\s)""")
     /** The shortest opening worth saying alone (a word or two by itself sounds clipped), and the longest. */
-    private const val FIRST_MIN = 12
+    private const val FIRST_MIN = 16
     private const val FIRST_MAX = 90
     private const val SECOND = 160
     private const val REST = 220
@@ -22,8 +22,8 @@ object VoiceRules {
      */
     fun pieces(text: String): List<String> {
         val t = text.trim(); if (t.isEmpty()) return emptyList()
-        fun cut(r: Regex, min: Int) = r.findAll(t).map { it.range.last + 1 }.firstOrNull { it in min..FIRST_MAX }
-        val at = if (t.length <= FIRST_MAX / 2) null else cut(CLAUSE, FIRST_MIN) ?: cut(JOIN, FIRST_MAX / 3)
+        fun cut(r: Regex, min: Int, max: Int) = r.findAll(t).map { it.range.last + 1 }.firstOrNull { it in min..max }
+        val at = if (t.length <= FIRST_MAX / 2) null else cut(CLAUSE, FIRST_MIN, 60) ?: cut(JOIN, 30, FIRST_MAX) ?: cut(CLAUSE, 60, FIRST_MAX)
         if (at == null || t.length - at < 4) return Speech.chunks(t, SECOND, REST)
         return listOf(t.substring(0, at).trim()) + Speech.chunks(t.substring(at).trim(), SECOND, REST)
     }

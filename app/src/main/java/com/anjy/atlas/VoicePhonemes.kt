@@ -155,7 +155,7 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
         if (l.length > 2 && l.endsWith("s") && !l.endsWith("ss")) {
             (base(l.dropLast(1)) ?: (if (l.endsWith("'s") || l.length > 4 && l.endsWith("es") && !l.endsWith("ies")) base(l.dropLast(2)) else null) ?: (if (l.length > 4 && l.endsWith("ies")) base(l.dropLast(3) + "y") else null))?.let { return s(it) }
         }
-        if (l.length > 3 && l.endsWith("d")) ((if (!l.endsWith("dd")) base(l.dropLast(1)) else null) ?: (if (l.length > 4 && l.endsWith("ed") && !l.endsWith("eed")) base(l.dropLast(2)) else null))?.let { return ed(it) }
+        if (l.length > 3 && l.endsWith("d")) ((if (!l.endsWith("dd")) base(l.dropLast(1)) else null) ?: (if (l.length > 4 && l.endsWith("ed") && !l.endsWith("eed")) base(l.dropLast(2)) else null) ?: (if (l.length > 5 && DOUBLED_ED.containsMatchIn(l)) base(l.dropLast(3)) else null))?.let { return ed(it) }
         if (l.length > 4 && l.endsWith("ing")) ((if (l.length > 5) base(l.dropLast(3)) else null) ?: base(l.dropLast(3) + "e") ?: (if (l.length > 5 && DOUBLED.containsMatchIn(l)) base(l.dropLast(4)) else null))?.let { p ->
             return (if (british && p.last() in "əɔː" && !p.endsWith("iː") && !p.endsWith("uː")) p + "ɹ" else soft(p)) + "ɪŋ" }
         return null
@@ -180,6 +180,7 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
         private val TOKEN = Regex("""(?:\p{L}\.){2,}|[\p{L}\p{M}]+(?:['-][\p{L}\p{M}]+)*'?|\s+|[^\p{L}\s]""")
         private val SPLIT = Regex("""\p{Lu}+(?=\p{Lu}\p{Ll})|\p{Lu}?\p{Ll}+(?:'\p{L}+)?|\p{Lu}+(?:'\p{L}+)?|\p{L}+""")
         private val DOUBLED = Regex("([bcdgklmnprstvxz])\\1ing$|cking$")
+        private val DOUBLED_ED = Regex("([bdgklmnprt])\\1ed$")
         private val HAVE = "have has had having already just never".split(' ').toSet()
         private val BE = "is are was were be been being am get got it's that's very so too quite".split(' ').toSet()
         private val VERB_BEFORE = "to will would can could should must may might shall let's don't doesn't didn't won't can't cannot couldn't wouldn't shouldn't i you we they please i'll you'll we'll they'll he'll she'll it'll".split(' ').toSet()
@@ -208,7 +209,7 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
         }
 
         /** A British name in [NAMES], said the American way. */
-        internal fun american(p: String) = p.replace("əɹQ", "əɹO").replace('Q', 'O').replace('ɒ', 'ɑ').replace('a', 'æ').replace("ː", "")
+        internal fun american(p: String) = p.replace('Q', 'O').replace('ɒ', 'ɑ').replace('a', 'æ').replace("ː", "")
 
         // ---- the voice's own numbers for the sounds (Kokoro's config.json; its tokenizer.json on Hugging Face says the same)
         private val IDS: Map<Char, Int> = run {

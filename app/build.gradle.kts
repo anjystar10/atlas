@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.jetbrains.kotlin.android)
@@ -70,6 +72,8 @@ val copyChangelog by tasks.registering(Copy::class) {
     into(changelogAssets)
 }
 android.sourceSets.getByName("main").assets.srcDir(changelogAssets)
+// the stand-in download server, used by the tests on the computer and on the emulator
+for (set in listOf("test", "androidTest")) android.sourceSets.getByName(set).java.srcDir("src/sharedTest/java")
 tasks.named("preBuild") { dependsOn(copyChangelog) }
 tasks.matching { it.name.endsWith("Assets") && it.name != "copyChangelog" }.configureEach { dependsOn(copyChangelog) }
 
@@ -186,7 +190,7 @@ val checkOnnx by tasks.registering {
     val f = onnxFile; val want = onnxSha256
     inputs.files(f)
     doLast {
-        val got = java.security.MessageDigest.getInstance("SHA-256").digest(f.singleFile.readBytes()).joinToString("") { "%02x".format(it) }
+        val got = MessageDigest.getInstance("SHA-256").digest(f.singleFile.readBytes()).joinToString("") { "%02x".format(it) }
         if (got != want) throw GradleException("onnxruntime-android isn't the expected file: $got instead of $want")
     }
 }

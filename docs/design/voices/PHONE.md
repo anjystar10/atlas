@@ -19,7 +19,8 @@ George (Kokoro `bm_george`) is the suggested one. Nothing here is approved for r
 ## Decisions (2026-12-24)
 
 - **ONNX Runtime 1.22.0 from Maven (MIT), not sherpa-onnx's Android library.** sherpa-onnx's library with speech in it links espeak-ng,
-  which is GPL-3: Atlas would have to be GPL-3 too. It is also bigger (arm64: about 15 MB more unpacked). 1.22.0 is the smallest recent
+  which is GPL-3: Atlas would have to be GPL-3 too. Its two arm64 libraries are also a little bigger (20.3 MB
+  unpacked, by `rewrite-p5`'s measurement, against 18.3 MB). 1.22.0 is the smallest recent
   version (6.6 MB packed; 1.32.0 is 13.7 MB). The build stops if the Maven file's SHA-256 changes (`checkOnnx`).
 - **Sounds without espeak-ng**, the same way as the PC: misaki's dictionaries (Apache-2.0) and, for unknown words, Peter Reid's small
   model (Apache-2.0), whose arithmetic is written out in `VoiceGuess.kt`. Names Atlas must say right are in `VoicePhonemes.NAMES`.
