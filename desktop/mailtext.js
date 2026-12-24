@@ -4,6 +4,8 @@
 // same rules (tools/mail-fixtures.json holds the shared cases).
 'use strict';
 
+const { mask } = require('./keyecho');
+
 // ---------------------------------------------------------------- which servers
 
 /**
@@ -160,8 +162,9 @@ function parseIds(v) { const list = Array.isArray(v) ? v : String(v || '').split
 
 // ---------------------------------------------------------------- what went wrong
 
-function friendlyError(err, preset) {
-  const msg = String((err && (err.responseText || err.response || err.message)) || err || '');
+/** [secrets]: the password it signed in with, which a server's answer may quote back. */
+function friendlyError(err, preset, secrets = []) {
+  const msg = mask((err && (err.responseText || err.response || err.message)) || err || '', secrets);
   const code = err && (err.code || err.serverResponseCode);
   if ((err && err.authenticationFailed) || /AUTHENTICATIONFAILED|Invalid credentials|authentication failed|LOGIN failed|Application-specific password|535|Username and Password not accepted|AUTHENTICATE failed/i.test(msg) || code === 'EAUTH') {
     return `${preset && preset.name ? preset.name : 'The mail server'} turned down the password. ${preset && preset.help ? preset.help : 'Check the address and password.'}`;

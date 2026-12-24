@@ -89,33 +89,33 @@ object ElevenLabs {
         val con = URL(url).openConnection() as HttpURLConnection
         try {
             con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15_000; con.readTimeout = 90_000
-            con.setRequestProperty("xi-api-key", key); con.setRequestProperty("Content-Type", "application/json")
+            KeyEcho.header(con, "xi-api-key", key) { Failure("That ElevenLabs key $it", code = 401) }; con.setRequestProperty("Content-Type", "application/json")
             con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
-            if (code !in 200..299) throw Failure(explain(code, con.errorStream?.use { String(it.readBytes()) } ?: ""), code)
+            if (code !in 200..299) throw Failure(explain(code, con.errorStream?.use { String(it.readBytes()) } ?: "", listOf(key)), code)
             return con.inputStream.use { it.readBytes() }
         } catch (e: Failure) { throw e
         } catch (e: UnknownHostException) { throw Failure("No internet connection.", offline = true)
         } catch (e: SocketTimeoutException) { throw Failure("ElevenLabs took too long to answer.", offline = true)
-        } catch (e: IOException) { throw Failure("Couldn't reach ElevenLabs: ${e.message ?: e.javaClass.simpleName}", offline = true)
+        } catch (e: IOException) { throw Failure("Couldn't reach ElevenLabs: ${KeyEcho.mask(e.message ?: e.javaClass.simpleName, listOf(key))}", offline = true)
         } finally { con.disconnect() }
     }
 
     /** ElevenLabs' errors come as {"detail": {"status": …, "message": …}} (or a list of problems for a bad request). */
-    internal fun explain(code: Int, body: String): String {
-        val msg = try {
+    internal fun explain(code: Int, body: String, secrets: List<String> = emptyList()): String {
+        val msg = KeyEcho.mask(try {   // the key that was sent (review P3-R20)
             val o = JSONObject(body)
             o.optJSONObject("detail")?.optString("message")?.takeIf { it.isNotBlank() }
                 ?: o.optJSONArray("detail")?.optJSONObject(0)?.optString("msg")
                 ?: o.optString("detail")
-        } catch (_: Exception) { "" } ?: ""
+        } catch (_: Exception) { "" } ?: "", secrets)
         return KeyRouter.scrubKeys(when (code) {   // no piece of a key the service quoted (review R12)
             401 -> "ElevenLabs turned the key down: ${msg.ifBlank { "not authorised" }.take(160)}"
             402 -> "ElevenLabs says the account has no credit left: ${msg.take(120)}"
             403 -> "ElevenLabs won't allow that on this plan: ${msg.ifBlank { "forbidden" }.take(160)}"
             429 -> "The ElevenLabs limit is used up for now."
             in 500..599 -> "ElevenLabs is having trouble right now ($code)."
-            else -> "ElevenLabs error $code: ${msg.ifBlank { body }.take(160)}"
+            else -> "ElevenLabs error $code: ${msg.ifBlank { KeyEcho.mask(body, secrets) }.take(160)}"
         })
     }
 }

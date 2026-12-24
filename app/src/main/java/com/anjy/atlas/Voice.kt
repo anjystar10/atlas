@@ -482,7 +482,7 @@ object Voice {
             val q = "language_code=en-GB&gender=male&type=prebuilt&page_size=50"
             val con = java.net.URL("https://generativelanguage.googleapis.com/v1beta/voices?$q").openConnection() as java.net.HttpURLConnection
             try {
-                con.connectTimeout = 10_000; con.readTimeout = 15_000; con.setRequestProperty("x-goog-api-key", key)
+                con.connectTimeout = 10_000; con.readTimeout = 15_000; KeyEcho.header(con, "x-goog-api-key", key)
                 val code = con.responseCode
                 answered = code in 200..499 && code != 429 && code != 408
                 if (code !in 200..299) null else {
@@ -537,9 +537,9 @@ object Voice {
         val con = java.net.URL("https://api.openai.com/v1/audio/speech").openConnection() as java.net.HttpURLConnection
         try {
             con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15_000; con.readTimeout = 60_000
-            con.setRequestProperty("Authorization", "Bearer $key"); con.setRequestProperty("Content-Type", "application/json")
+            KeyEcho.header(con, "Authorization", "Bearer $key"); con.setRequestProperty("Content-Type", "application/json")
             con.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (con.responseCode !in 200..299) throw IllegalStateException(Providers.explain("OpenAI voice", con.responseCode, con.errorStream?.use { String(it.readBytes()) } ?: ""))
+            if (con.responseCode !in 200..299) throw IllegalStateException(Providers.explain("OpenAI voice", con.responseCode, con.errorStream?.use { String(it.readBytes()) } ?: "", listOf(key)))
             return con.inputStream.use { it.readBytes() }
         } finally { con.disconnect() }
     }

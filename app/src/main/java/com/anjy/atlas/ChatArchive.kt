@@ -93,7 +93,7 @@ object ChatArchive {
 
     @Synchronized fun records(ctx: Context, id: String): JSONArray? = try {
         val f = chatFile(ctx, id)
-        if (!f.baseFile.exists()) null else JSONArray(String(f.readFully(), Charsets.UTF_8))
+        if (!f.baseFile.exists()) null else JSONArray(KeyEcho.cleanSaved(ctx, String(f.readFully(), Charsets.UTF_8)))
     } catch (e: Exception) { Log.w(TAG, "chat unreadable", e); null }
 
     @Synchronized fun rename(ctx: Context, id: String, title: String) {

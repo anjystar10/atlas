@@ -3,6 +3,7 @@
 // secrets (tokens, environment values), which are stored encrypted on this PC and are not synced.
 'use strict';
 
+const { mask, maskExact, secretsIn } = require('./keyecho');   // a token a service quotes back
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
 const TRUST = ['ask', 'reads', 'all'];
 const MAX_OUT = 12000;
@@ -113,6 +114,7 @@ function createConnections(deps) {
     const o = opened(s);
     if (!o.ok) { st.status = 'error'; st.error = LOCKED; changed(); return; }
     const sec = o.v;
+    st.secrets = [...secretsIn(s.url, sec.headers), ...secretsIn('', sec.env)];
     const open = async (make) => {
       const client = new sdk.Client({ name: 'atlas', version: '1' }, { capabilities: {} });
       const transport = make();
@@ -138,21 +140,21 @@ function createConnections(deps) {
       }
       if (live.get(name) !== st) { try { await c.client.close(); } catch {} return list(); }   // removed or restarted meanwhile
       st.client = c.client; st.transport = c.transport;
-      c.client.onclose = () => { if (live.get(name) === st && st.status === 'connected') { st.status = 'error'; st.error = 'The connection closed.' + (st.stderr ? ' ' + st.stderr.trim().split('\n').pop() : ''); st.tools = []; changed(); } };
+      c.client.onclose = () => { if (live.get(name) === st && st.status === 'connected') { st.status = 'error'; st.error = 'The connection closed.' + (st.stderr ? ' ' + mask(st.stderr.trim().split('\n').pop(), st.secrets) : ''); st.tools = []; changed(); } };
       st.tools = await readTools(c.client);
       st.status = 'connected';
     } catch (e) {
-      if (live.get(name) === st) { st.status = 'error'; st.error = explain(e, st.stderr); }
+      if (live.get(name) === st) { st.status = 'error'; st.error = explain(e, st.stderr, st.secrets); }
     }
     changed();
     return list();
   }
-  function explain(e, stderr) {
-    const m = String((e && e.message) || e);
+  function explain(e, stderr, secrets) {
+    const m = mask((e && e.message) || e, secrets);
     if (/ENOENT/.test(m)) return "Couldn't start it: that command wasn't found on this PC.";
     if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET/i.test(m + ' ' + ((e && e.cause && e.cause.code) || ''))) return "Couldn't reach it. Check the address, that the server is running, and this PC's internet.";
     if (/401|403|Unauthorized/i.test(m)) return 'The server turned Atlas down (401/403). Check the token.';
-    const tail = stderr && stderr.trim() ? ' — ' + stderr.trim().split('\n').pop().slice(0, 160) : '';
+    const tail = stderr && stderr.trim() ? ' — ' + mask(stderr.trim().split('\n').pop(), secrets).slice(0, 160) : '';
     return m.slice(0, 200) + tail;
   }
   async function readTools(client) {
@@ -192,9 +194,9 @@ function createConnections(deps) {
         else if (c.type === 'resource_link') text += (text ? '\n' : '') + `(link: ${c.uri})`;
       }
       if (!text && r.structuredContent) text = JSON.stringify(r.structuredContent);
-      if (r.isError) return { error: cap(text || 'The tool reported an error.') };
-      return { out: cap(text || (image ? '(a picture)' : 'Done.')), image };
-    } catch (e) { return { error: String((e && e.message) || e).slice(0, 400) }; }
+      if (r.isError) return { error: cap(mask(text, st.secrets) || 'The tool reported an error.') };
+      return { out: cap(maskExact(text, st.secrets) || (image ? '(a picture)' : 'Done.')), image };
+    } catch (e) { return { error: mask((e && e.message) || e, st.secrets).slice(0, 400) }; }
   }
 
   // ---- plain web APIs
@@ -232,13 +234,14 @@ function createConnections(deps) {
     const o = opened(a);
     if (!o.ok) return { error: LOCKED };
     const headers = { Accept: 'application/json, text/plain;q=0.9, */*;q=0.5', ...(o.v.headers || {}) };
+    const secrets = secretsIn(url, o.v.headers);
     const init = { method: m, headers, redirect: 'error' };
     if (body != null && m !== 'GET') { init.body = typeof body === 'string' ? body : JSON.stringify(body); if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json'; }
     try {
       const r = await withTimeout(doFetch(url, init), 60000, 'The API');
-      const text = await r.text();
+      const text = r.ok ? maskExact(await r.text(), secrets) : mask(await r.text(), secrets);
       return { out: cap(`HTTP ${r.status}\n${text}`), status: r.status };
-    } catch (e) { return { error: String((e && e.cause && e.cause.code) || (e && e.message) || e).slice(0, 300) }; }
+    } catch (e) { return { error: mask((e && e.cause && e.cause.code) || (e && e.message) || e, secrets).slice(0, 300) }; }
   }
 
   return { list, saveServer, setServer, removeServer, connect, disconnect, connectAll, close, call, saveApi, removeApi, callApi, apiUrl };
