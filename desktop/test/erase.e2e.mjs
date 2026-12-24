@@ -12,9 +12,13 @@ const put = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.w
 const now = Date.now(), many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
 async function run(theme, { blocked = false, onlyStart = false } = {}) {
+  // dark: linked with a phone that synced an hour ago. light: "Start a New Link Here Instead", so nobody else has the code. No real cloud: erase.main.js
+  const code = 'ATLS-MADE-WPCQ-DEFG-HJKM-NPQR', phone = theme === 'dark', online = !blocked;
+  const says = [phone ? 'If Atlas there is still linked' : 'No other device has synced. Without your link code nobody can open the cloud copy again, you included.', 'only your link code opens it', ...(online ? [] : ['gone up yet'])];
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-erase-e2e-')), data = path.join(out, 'Atlas'), docs = path.join(out, 'Documents'), copy = path.join(out, 'usb', 'Atlas copy.json'); fs.mkdirSync(path.dirname(copy));
-  put(path.join(out, 'plan.json'), { theme, blocked, onlyStart });
-  put(path.join(data, 'prefs.json'), { theme, pcLook: 'classic', onScreen: false, speakReplies: false, keys: { gemini: [{ key: 'AIzaSyMADE-UP-KEY-0001' }, { key: 'AIzaSyMADE-UP-KEY-0002' }] } });
+  put(path.join(out, 'plan.json'), { theme, blocked, onlyStart, code, online, says });
+  put(path.join(data, 'sync-state.json'), { v: 3, cursor: 0, device: 'old-device', skew: 0, base: 0, said: now, lastAt: now - 7e6, sent: {}, dirty: online ? {} : { 'task:t0': { at: now, fp: 'x' } }, devices: phone ? { 'the-phone': { platform: 'android', name: 'Phone', app: '0.12.5', proto: 3, said: now - 36e5 } } : {} });
+  put(path.join(data, 'prefs.json'), { theme, pcLook: 'classic', onScreen: false, speakReplies: false, syncCode: code, keys: { gemini: [{ key: 'AIzaSyMADE-UP-KEY-0001' }, { key: 'AIzaSyMADE-UP-KEY-0002' }] } });
   put(path.join(data, 'state.json'), { schema: 3, deviceId: 'old-device', settings: { name: 'Ada' }, tasks: many(14, (i) => ({ id: 't' + i, title: 'Reminder ' + i, status: 'done', startAt: now - 9e7, createdAt: now, updatedAt: now })), memories: many(23, (i) => ({ id: 'm' + i, text: 'Memory ' + i, createdAt: now })), log: many(212, (i) => ({ id: 'l' + i, at: now, type: 'note', title: 'x', detail: '' })) });
   put(path.join(data, 'chat.json'), many(187, (i) => ({ id: 'c' + i, user: i % 2 === 0, text: i ? 'Message ' + i : 'my key is AIzaSyMADE-UP-KEY-0001', source: i % 2 ? 'Gemini' : 'You', at: now - 1e6 + i, steps: [], media: [] })));
   put(path.join(data, 'bots.json'), blocked ? [{ id: 'j1', goal: 'Check my inbox', state: 'awaiting_answer', question: 'Which inbox?', createdAt: now, updatedAt: now, history: [], plan: [], notes: [], steps: [], sources: [], recent: [], toolCalls: 0, workMs: 0, inbox: [], children: [], depth: 0 }] : []);

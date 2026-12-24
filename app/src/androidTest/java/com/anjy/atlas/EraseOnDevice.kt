@@ -102,7 +102,15 @@ class EraseOnDevice : Instrumentation() {
         main { (texts(a).first().parent.parent as View).scrollTo(0, 100_000) }; SystemClock.sleep(500); picture(a, "5-has-to-wait"); main { Bots.jobs.remove(job); Unit }
         if (!press(a, "Check Again") || !until(a) { it.any { t -> t == "Continue" } }) return "no way on once the bot is gone: ${main { texts(a).map { it.text } }}"
         // the copy, written and read back for real: his words are in it, no key or password is
-        val copy = File(ctx.getExternalFilesDir(null), "copy.json"); kotlinx.coroutines.runBlocking { Erase.saveCopy(ctx, android.net.Uri.fromFile(copy)) }
+        val copy = File(ctx.getExternalFilesDir(null), "copy.json"); kotlinx.coroutines.runBlocking { val (_, shut) = Erase.saveCopy(ctx, android.net.Uri.fromFile(copy), Erase.saved(ctx).map { it.first }.toSet()); check(shut.isEmpty()) { "couldn't open $shut" }
+            // a place that is deleted with the box is refused: by its name, and by Atlas owning the file
+            for ((u, before) in listOf(android.net.Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2FAtlas%2Fx.json") to Erase.saved(ctx).map { it.first }.toSet(), android.net.Uri.fromFile(File(copy.path + "2")) to emptySet())) check(runCatching { Erase.saveCopy(ctx, u, before) }.exceptionOrNull() is Erase.BadPlace) { "a copy in $u" }
+            // while Atlas's own hand is on the screen, it waits
+            OwnScreen.hold { kotlinx.coroutines.runBlocking { check(Erase.waits(ctx).any { it.startsWith("Atlas is using the screen") }) { "its own touch doesn't stop it" } } } }
+        // linked by a made-up code, and no other device ever synced: the page promises nothing, and shows the code
+        if (main { texts(a).none { it.text.startsWith("No other device has synced") } || texts(a).none { it.text.startsWith("This phone has never finished a sync") } || texts(a).any { it.text.contains("keeps everything") } }) return "it promises too much: ${main { texts(a).map { it.text } }}"
+        if (!press(a, "Show the Code") || main { texts(a).none { it.text.toString() == Sync.code(ctx) } }) return "no code"
+        main { val v = a.findViewById<ViewGroup>(android.R.id.content); (texts(a).first { it.text.toString() == "Your link code" }).requestRectangleOnScreen(android.graphics.Rect(0, -200, 10, 300), true); v.invalidate() }; SystemClock.sleep(600); picture(a, "7-link-code")
         copy.readText().let { t -> if (!t.contains("MADE-UP message 100") || !t.contains("MADE-UP memory 23") || t.contains("AIzaSyMADE-UP-0001") || t.contains("MADE-UP-pass") || t.contains(Sync.code(ctx)!!)) return "the copy is wrong" }; copy.delete()
         main { (texts(a).first().parent.parent as View).scrollTo(0, 0) }; SystemClock.sleep(500); picture(a, "1-what-goes")
         main { (texts(a).first().parent.parent as View).scrollTo(0, 100_000) }; SystemClock.sleep(700); picture(a, "2-what-stays")

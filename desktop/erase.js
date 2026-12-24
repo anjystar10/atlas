@@ -24,6 +24,8 @@ const crypto = require('crypto');
 const nodeFs = require('fs');
 const { STORES, MARKER, LOCKS, known } = require('./eraselist');
 
+/** After an error that leaves it open whether the marker is there. */
+const UNSURE = 'Something went wrong while Atlas was starting to erase. It may erase itself the next time it starts.';
 const WORD = 'ERASE ATLAS', COUNT_MS = 10_000, SEEN_MS = 700, BEAT_MS = 2_000, REMOTE_MS = 60_000;
 const WIN = process.platform === 'win32';
 class Stop extends Error { constructor(m) { super(m); this.plain = true; } }   // plain: a sentence to show as it is
@@ -89,6 +91,8 @@ function removeAll({ fs, root, names, until, nap = napSync, now = Date.now }) {
 
 // ------------------------------------------------------------------ the erasing itself, at a start
 
+/** Takes a marker away again. True only when it's certainly gone: then nothing is erased at the next start. */
+function unmark(fs, dir) { try { fs.unlinkSync(path.join(dir, MARKER)); } catch {} try { fs.lstatSync(path.join(dir, MARKER)); return false; } catch (e) { return gone(e); } }
 /** Is an erase under way here? A leftover .erasing.tmp was never confirmed, so it isn't one. */
 const underWay = (fs, dir) => { try { fs.lstatSync(path.join(dir, MARKER)); return true; } catch (e) { return !gone(e); } };
 
@@ -107,6 +111,7 @@ const STEPS = ['unlink', 'keys', 'data', 'browser', 'files', 'windows'];
  * couldn't go (then the marker stays too), filesLeft: true when some of the bots' files couldn't }. onStep: told after each (tests stop there).
  */
 function finish({ fs = nodeFs, root, docs = null, windows = () => {}, waitMs = 20_000, nap = napSync, now = Date.now, onStep = () => {} }) {
+  if (!underWay(fs, root)) throw new Stop('No erase was confirmed here, so nothing was erased.');
   let files = false; try { files = JSON.parse(fs.readFileSync(path.join(root, MARKER), 'utf8')).files === true; } catch {}   // damaged: the bots' files stay
   const until = now() + waitMs, held = [];
   const here = (pick) => fs.readdirSync(root).filter((n) => n !== MARKER && !LOCKS.includes(n) && pick(known(n)));
@@ -152,13 +157,26 @@ function measure(fs, p, most = 60_000) {
   return { files, bytes, more: todo.length > 0 };
 }
 /** The page's numbers, read from what is really saved. prefs: the settings with the secrets in (secrets.js); signins: how many. */
-function look({ fs = nodeFs, root, docs, prefs = {}, signins = 0 }) {
+function look({ fs = nodeFs, root, docs, prefs = {}, signins = 0, codeLocked = false, now = Date.now }) {
   const j = (n) => readJson(fs, path.join(root, n)), st = j('state.json') || {}, bots = j('bots.json'), botx = j('botx.json') || {}, conn = j('connections.json') || {}, trade = j('trading.json') || {};
   const keys = prefs.keys && typeof prefs.keys === 'object' ? Object.values(prefs.keys) : [], voice = ['atlas-voice', 'atlas-hearing', 'voices'].map((n) => measure(fs, path.join(root, n))).reduce((a, m) => a + m.bytes, 0);
   const bf = botFolder(fs, docs);
   return { messages: len(j('chat.json')), reminders: len(st.tasks), memories: len(st.memories), log: len(st.log), bots: len(botx.specialists), jobs: len(Array.isArray(bots) ? bots : bots && bots.jobs),
     keys: keys.reduce((a, k) => a + len(k), 0), signins, email: !!(j('email.json') || {}).email, connections: len(conn.servers) + len(conn.apis), trading: len(trade.accounts),
-    voices: voice, linked: !!prefs.syncCode, files: bf ? measure(fs, bf) : { files: 0, bytes: 0, more: false } };
+    voices: voice, link: linkOf({ fs, root, prefs, codeLocked, now }), files: bf ? measure(fs, bf) : { files: 0, bytes: 0, more: false } };
+}
+
+/**
+ * What this PC really knows about the link, from its last sync: only that is told (renderer/erase.js linkWords). Another
+ * device was there when it last said so, no more: it may have been erased or unlinked since, and nobody would tell this PC.
+ * others: { platform, seen } by this PC's clock, latest first. pending: changes sync noted but hasn't sent. after: something was
+ * saved here after the last sync (the 5 s: sync saves what it took in just after it is done).
+ */
+function linkOf({ fs = nodeFs, root, prefs = {}, codeLocked = false, now = Date.now }) {
+  const st = readJson(fs, path.join(root, 'sync-state.json')) || {}, skew = Number(st.skew) || 0, lastAt = Math.min(Number(st.lastAt) || 0, now());
+  const others = Object.entries(st.devices || {}).filter(([id, d]) => id !== st.device && d && typeof d === 'object').map(([, d]) => ({ platform: String(d.platform || ''), seen: Math.min(now(), Math.max(0, (Number(d.said) || 0) - skew)) })).sort((a, b) => b.seen - a.seen);
+  const after = ['state.json', 'chat.json', 'bots.json', 'botx.json', 'threads.json'].some((n) => { try { return fs.statSync(path.join(root, n)).mtimeMs > lastAt + 5000; } catch { return false; } });
+  return { linked: !!prefs.syncCode, codeLocked: !!codeLocked, others, lastAt, pending: Object.keys(st.dirty || {}).length, after };
 }
 
 // ------------------------------------------------------------------ what has to wait
@@ -197,10 +215,13 @@ const COPIED = ['state.json', 'chat.json', 'threads.json', 'bots.json', 'botx.js
 const PRIVATE = /key|token|secret|passw|code|inbox/i, HIDDEN = '[taken out by Atlas]';
 /** Every string in [v] through [f], and the whole without the settings whose name says they are private. */
 const mapStrings = (v, f) => (typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map((x) => mapStrings(x, f)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [f(k), mapStrings(x, f)])) : v);
-/** The text that finds any of [secrets], however its letters' case is. Short ones would match ordinary words, so 6 characters at least. */
+/**
+ * The text that finds any of [secrets], whatever its letters' case is and wherever it has spaces or dashes: an app password
+ * is shown as "abcd efgh" and used as "abcdefgh". Short ones would match ordinary words, so 6 characters at least (the page says so).
+ */
 function finder(secrets) {
-  const all = [...new Set(secrets.filter((s) => typeof s === 'string' && s.trim().length >= 6).flatMap((s) => [s.trim(), s.trim().replace(/-/g, '')]))].sort((a, b) => b.length - a.length);
-  return all.length ? new RegExp(all.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi') : null;
+  const all = [...new Set(secrets.filter((s) => typeof s === 'string').map((s) => s.replace(/[\s-]/g, '')).filter((s) => s.length >= 6))].sort((a, b) => b.length - a.length);
+  return all.length ? new RegExp(all.map((s) => [...s].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s-]*')).join('|'), 'gi') : null;
 }
 /** The copy's text: what he wrote and made in Atlas, readable, with no key, password or code in it. */
 function copyText({ fs = nodeFs, root, prefs = {}, secrets = [], version = '', now = Date.now }) {
@@ -210,7 +231,7 @@ function copyText({ fs = nodeFs, root, prefs = {}, secrets = [], version = '', n
     data[n.replace('.json', '')] = mapStrings(JSON.parse(t), clean);   // one that can't be read stops the copy: never a copy with a hole in it
   }
   data.settings = mapStrings(Object.fromEntries(Object.entries(prefs).filter(([k]) => !PRIVATE.test(k) && !/^link/.test(k))), clean);
-  return JSON.stringify({ what: 'A copy of what was in Atlas on this PC. No keys, passwords or sync code are in it. Atlas cannot load it back in yet.', format: 'atlas-copy', v: 1, madeAt: new Date(now()).toISOString(), atlas: version, data }, null, 1);
+  return JSON.stringify({ what: 'A copy of what was in Atlas on this PC. Atlas took out the keys, passwords and link code it knows; one shorter than 6 characters, or one Atlas was never given, can still be where he wrote it. Atlas cannot load it back in yet.', format: 'atlas-copy', v: 1, madeAt: new Date(now()).toISOString(), atlas: version, data }, null, 1);
 }
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 /** Reads the saved copy back from disk: exactly what was written, whole, and with none of [secrets] in it. */
@@ -268,11 +289,12 @@ function createFlow(d, { clock = () => Number(process.hrtime.bigint() / 1_000_00
         if (t - me.beat > BEAT_MS || !d.visible()) return drop("Atlas's window was put away, so nothing was erased.");
         if (t < me.end) { me.waiting = later(tick, 100); return; }
         me.step = 'last';
-        const w = await d.inTheWay(); if (f !== me) return;
+        let w; try { w = await d.inTheWay(); } catch { w = ["Atlas couldn't check that nothing is at work, so nothing was erased."]; }
+        if (f !== me) return;
         const c = d.copyOk(); if (w.length || c) return drop(w[0] || c);
         if (!d.visible()) return drop("Atlas's window was put away, so nothing was erased.");
         me.step = 'erasing';
-        try { d.begin(me.files); } catch (e) { f = null; last = e.plain ? e.message : "Atlas couldn't start erasing, so nothing was erased."; }
+        try { d.begin(me.files); } catch (e) { f = null; last = e.plain ? e.message : UNSURE; }   // (begin says "nothing was erased" only when that is certain)
       };
       me.waiting = later(tick, 100);
       return { ok: true, ms: COUNT_MS };
@@ -296,10 +318,11 @@ let remoteAt = -Infinity, flow = null;
 
 /** Goes around every ipcMain.handle made after it (main.js calls it before the first). */
 function guard(ipcMain) {
+  remoteAt = -Infinity; flow = null;
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, (e, ...a) => {
     if (channel === 'remote:input') { remoteAt = Date.now(); if (flow) flow.cancel('Your phone is controlling this PC, so nothing was erased.'); }
-    if (flow && flow.erasing()) throw new Error(BUSY);                                    // nothing is read, written or sent any more
+    if (flow && flow.erasing()) { if (channel === 'erase') return { erasing: true }; throw new Error(BUSY); }   // nothing is read, written or sent any more
     if (flow && flow.active() && HANDS.has(channel) && !(channel === 'conn' && a[0] === 'list')) return { error: BUSY, out: 'Error: ' + BUSY };
     return fn(e, ...a);
   });
@@ -314,38 +337,78 @@ function folderOf(app) {
 /** His Documents; with made-up data, only a made-up Documents (ATLAS_DOCS), never the real one. */
 function docsOf(app) { if (process.env.ATLAS_DATA || !app.isPackaged) return process.env.ATLAS_DATA && process.env.ATLAS_DOCS ? process.env.ATLAS_DOCS : null; try { return app.getPath('documents'); } catch { return null; } }
 
+/** Start With Windows is this copy's only when it's the installed one: a source copy has the same name in Windows. */
+function windowsOff(app) { if (app.isPackaged && !process.env.ATLAS_DATA) { try { app.setLoginItemSettings({ openAtLogin: false, args: ['--hidden'] }); } catch {} } }
+
+/**
+ * Stops what still runs out of Atlas's own data folder and so holds its files: the voice and hearing engines. They stop by
+ * themselves with Atlas, but an environment's python.exe only starts the real one, which can outlive it (seen on his laptop,
+ * 2026-12-24). Only a program whose own file is in [root], or a Python that has files of [root] loaded; nothing else of his.
+ */
+function stopHolders(root, run = require('child_process').execFileSync) {
+  if (!WIN) return;
+  const script = `$ErrorActionPreference = 'SilentlyContinue'; $root = $env:ATLAS_ERASE_ROOT.TrimEnd('\\') + '\\'
+function Mine($f) { $f -and $f.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }
+Get-Process | Where-Object { $_.Id -ne $PID -and ((Mine $_.Path) -or ($_.ProcessName -like 'python*' -and @($_.Modules | Where-Object { Mine $_.FileName }).Count)) } | ForEach-Object { Stop-Process -Id $_.Id -Force }`;
+  try {
+    run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+      { windowsHide: true, stdio: 'ignore', timeout: 20_000, env: { ...process.env, ATLAS_ERASE_ROOT: root } });
+  } catch {}
+}
+
 let done = null;
+/** What he is told when it can't finish: what is in the way, by name, and what helps with that. */
+function stuckWords({ left = [], why = '', dir }) {
+  const end = "\n\nAtlas won't open half-erased.";
+  if (why) return `${why.replace(/, so nothing was erased\.$/, '.')}\n\nAtlas erases only its own folder, ${dir}, and only when it is certain that it is that. Put the folder back as it was, then open Atlas: it finishes by itself.${end}`;
+  if (left.length) return `These can't be deleted yet: ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''}, in ${dir}. Most likely another program has them open.\n\nClose it, or restart the PC, then open Atlas: it finishes by itself.${end}`;
+  return `Something went wrong while Atlas was erasing its folder, ${dir}.\n\nRestart the PC, then open Atlas: it finishes by itself.${end}`;
+}
 /**
  * The first thing main.js does, before the browser inside Atlas has opened a file: finishes an erase that is under way.
  * Returns only when there is none left; else Atlas says why and closes.
  */
-function atStart({ app, dialog }) {
+function atStart({ app, dialog, waits = [8_000, 20_000], holders = stopHolders }) {
   const dir = app.getPath('userData');
   if (!underWay(nodeFs, dir)) { try { nodeFs.unlinkSync(path.join(dir, MARKER + '.tmp')); } catch {} return; }
-  let left = ['?'];
+  let left = [], why = '', ok = false;
   try {
-    const root = folderOf(app);
     // the Atlas that wrote the marker may still be closing: only one at a time may touch the folder
     const until = Date.now() + 20_000; while (!app.requestSingleInstanceLock()) { if (Date.now() > until) { app.exit(0); process.exit(0); } napSync(250); }
-    // Start With Windows is this copy's only when it's the installed one: a source copy has the same name in Windows
-    const windows = () => { if (app.isPackaged && !process.env.ATLAS_DATA) { try { app.setLoginItemSettings({ openAtLogin: false, args: ['--hidden'] }); } catch {} } };
-    const r = finish({ root, docs: docsOf(app), windows });
-    left = r.left; done = { filesLeft: r.filesLeft };
-    if (!left.length) app.whenReady().then(windows);   // and once more when Windows certainly listens
-  } catch (e) { console.log('[erase] stopped: ' + ((e && e.code) || (e && e.constructor && e.constructor.name))); }
-  if (!left.length) { console.log('[erase] done'); return; }
+    // while this one waited, another start may have finished it: what is there now is the new Atlas (R23-R4)
+    if (!underWay(nodeFs, dir)) return;
+    const root = folderOf(app), go = (waitMs) => finish({ root, docs: docsOf(app), windows: () => windowsOff(app), waitMs });
+    let r = go(waits[0]);
+    if (r.left.length) { holders(root); r = go(waits[1]); }
+    left = r.left; done = { filesLeft: r.filesLeft }; ok = !left.length;
+    if (ok) app.whenReady().then(() => windowsOff(app));   // and once more when Windows certainly listens
+  } catch (e) { if (e && e.plain) why = e.message; console.log('[erase] stopped: ' + ((e && e.code) || (e && e.constructor && e.constructor.name))); }
+  if (ok) { console.log('[erase] done'); return; }
   console.log('[erase] not finished');
-  if (!process.env.ATLAS_DATA) dialog.showErrorBox('Atlas is still being erased', "Something on this PC is holding on to Atlas's files, so Atlas couldn't finish erasing itself, and it won't open half-erased.\n\nRestart the PC, then open Atlas: it finishes by itself.");
+  if (app.isPackaged || !process.env.ATLAS_DATA) dialog.showErrorBox('Atlas is still being erased', stuckWords({ left, why, dir }));
   app.exit(1); process.exit(1);
 }
 
+/**
+ * From the end of the countdown to Atlas's last moment. Once the marker is written the erase is certain, so an error after it
+ * is never "nothing was erased" unless the marker is certainly gone again (R23-R2). mark, unmark: the marker; go: starts Atlas again
+ * and closes this one; certain(): it could be neither gone back on nor gone on with: say so, and close.
+ */
+function commit({ mark, unmark, go, certain }) {
+  try { mark(); go(); } catch (e) {
+    if (unmark()) throw e && e.plain ? e : new Stop("Atlas couldn't start erasing, so nothing was erased.");
+    certain();
+  }
+}
+
 /** The page's side: main.js calls it once its own parts are there. */
-function wire({ app, ipcMain, dialog, safeStorage, shield, win, secrets, trade, voice, hear = () => null, stopAll }) {
+function wire({ app, ipcMain, dialog, safeStorage, shield, win, secrets, trade, voice, hear = () => null, stopAll, timing }) {
   let copy = null;   // { file, sha }: the copy saved in this run
   const prefs = () => { try { return JSON.parse(secrets.readPrefs() || '{}') || {}; } catch { return {}; } };
+  const locked = () => { try { return ((secrets.status && secrets.status()) || {}).unreadable || []; } catch { return []; } };
   const hidden = () => privateTexts({ root: folderOf(app), prefs: prefs(), safeStorage });
   flow = createFlow({
-    look: () => { const root = folderOf(app); let signins = 0; try { signins = require('./vault').list().length; } catch {} copy = null; return look({ root, docs: docsOf(app), prefs: prefs(), signins }); },
+    look: () => { const root = folderOf(app); let signins = 0; try { signins = require('./vault').list().length; } catch {} copy = null; return look({ root, docs: docsOf(app), prefs: prefs(), signins, codeLocked: locked().includes('syncCode') }); },
     inTheWay: () => inTheWay({ root: folderOf(app), trade: (id) => trade().core.run('trade_account', { account: id }), voiceInstalling: () => !!(voice() && voice().status().installing), hearInstalling: () => !!(hear() && hear().status().installing), remoteAt: () => remoteAt, shielded: () => shield.active() }),
     can: async () => (fakeHello(app) ? 'Available' : require('./hello').available()),
     hello: () => fakeHello(app) || require('./hello').ask(win(), 'Erase Atlas on this PC'), why: (w) => require('./hello').why(w),
@@ -353,11 +416,19 @@ function wire({ app, ipcMain, dialog, safeStorage, shield, win, secrets, trade, 
     visible: () => { const w = win(); return !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized(); },
     begin: (files) => {
       const root = folderOf(app);
-      writeMarker(nodeFs, root, files);   // from here on it is finished whatever happens
-      try { stopAll(); } catch {}
-      app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); app.exit(0);
+      commit({
+        mark: () => writeMarker(nodeFs, root, files), unmark: () => unmark(nodeFs, root),
+        go: () => {
+          app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') });   // first: it is the step that can fail, and nothing is closed yet
+          // everything that closes itself when Atlas quits (the engines' own programs, connections): app.exit skips those
+          for (const stop of (app.listeners ? app.listeners('will-quit') : [])) { try { stop({ preventDefault() {} }); } catch {} }
+          try { stopAll(); } catch {}
+          app.exit(0);
+        },
+        certain: () => { try { dialog.showErrorBox('Atlas will be erased', "Something went wrong while closing Atlas, but the erase has begun and can't be stopped any more.\n\nAtlas closes now. It erases itself the next time it starts."); } catch {} app.exit(0); process.exit(0); },
+      });
     },
-  });
+  }, timing);
   async function saveCopy(id) {
     if (!id || flow.active()) return { error: 'That was cancelled. Start again.' };
     const day = new Date(), pad = (n) => String(n).padStart(2, '0'), root = folderOf(app);
@@ -367,11 +438,11 @@ function wire({ app, ipcMain, dialog, safeStorage, shield, win, secrets, trade, 
     const file = r.filePath, bots = docsOf(app) && path.join(docsOf(app), 'Atlas Bot'), up = (() => { try { return nodeFs.realpathSync.native(path.dirname(file)); } catch { return path.dirname(file); } })();
     if (within(up, root) || (bots && within(up, bots))) return { error: "That folder can be erased with Atlas, so the copy wouldn't last there. Pick another place." };
     try {
-      const secret = hidden(), text = copyText({ root, prefs: prefs(), secrets: secret, version: app.getVersion() });
+      const { texts: secret, locked: shut } = hidden(), text = copyText({ root, prefs: prefs(), secrets: secret, version: app.getVersion() });
       require('./ownfolder').write(file, text);
       checkCopy(nodeFs, file, sha(Buffer.from(text)), secret);
       copy = { file, sha: sha(Buffer.from(text)) };
-      return { ok: true, file, bytes: Buffer.byteLength(text) };
+      return { ok: true, file, bytes: Buffer.byteLength(text), shut: [...new Set([...shut, ...(locked().length ? ['AI keys or link code'] : [])])] };
     } catch (e) { copy = null; return { error: e && e.plain ? e.message : "The copy couldn't be saved and checked, so don't rely on it. Try another place." }; }
   }
   ipcMain.handle('erase', async (e, op, ...a) => {
@@ -391,19 +462,24 @@ function wire({ app, ipcMain, dialog, safeStorage, shield, win, secrets, trade, 
   });
 }
 
-/** Every key, password and code Atlas can open here, to keep them out of the copy even where he wrote one in a chat. */
+/**
+ * Every key, password and code Atlas can open here, to keep them out of the copy even where he wrote one in a chat:
+ * { texts, locked }. locked: what couldn't be opened, in plain words, so that he is told (R23-R6).
+ */
 function privateTexts({ fs = nodeFs, root, prefs, safeStorage }) {
-  const out = []; const take = (v) => { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') for (const x of Object.values(v)) take(x); };
+  const out = [], locked = new Set(); const take = (v) => { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') for (const x of Object.values(v)) take(x); };
   const named = (v) => { if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (typeof x === 'string' && /^(key|password|secret|apiKey|token|pass)$/i.test(k)) out.push(x); else named(x); } };
   if (prefs.syncCode) out.push(String(prefs.syncCode));
   for (const l of Object.values(prefs.keys || {})) for (const k of Array.isArray(l) ? l : []) out.push(typeof k === 'string' ? k : k && k.key);
   named(prefs.keyshareMeta); named(prefs.keyshareInbox);
   const { createSealedFile, mergeById, mergeByName } = require('./sealedfile');
-  const sealed = (name, merge) => { try { return JSON.parse(createSealedFile({ fs, dir: root, name, safeStorage, merge }).read().text || 'null'); } catch { return null; } };
-  named(sealed('vault.bin', mergeById)); take(sealed('trading-keys.bin', (m, p) => mergeByName(m, p, () => true)));
-  const opened = (v) => { if (typeof v === 'string') { try { const t = v.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(v.slice(4), 'base64')) : v.startsWith('raw:') ? Buffer.from(v.slice(4), 'base64').toString('utf8') : null; if (t != null) { let o = null; try { o = JSON.parse(t); } catch {} if (o && typeof o === 'object') take(o); else out.push(t); } } catch {} } else if (v && typeof v === 'object') for (const x of Object.values(v)) opened(x); };
-  opened(readJson(fs, path.join(root, 'email.json'))); opened(readJson(fs, path.join(root, 'connections.json')));
-  return out.filter((s) => typeof s === 'string' && s);
+  const sealed = (name, merge, what) => { try { const v = createSealedFile({ fs, dir: root, name, safeStorage, merge }).read(); if (v.problem) locked.add(what); return JSON.parse(v.text || 'null'); } catch { locked.add(what); return null; } };
+  named(sealed('vault.bin', mergeById, 'saved sign-ins')); take(sealed('trading-keys.bin', (m, p) => mergeByName(m, p, () => true), 'trading keys'));
+  const opened = (v, what) => { if (typeof v === 'string') { try { const t = v.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(v.slice(4), 'base64')) : v.startsWith('raw:') ? Buffer.from(v.slice(4), 'base64').toString('utf8') : null; if (t != null) { let o = null; try { o = JSON.parse(t); } catch {} if (o && typeof o === 'object') take(o); else out.push(t); } } catch { locked.add(what); } } else if (v && typeof v === 'object') for (const x of Object.values(v)) opened(x, what); };
+  for (const [name, what] of [['email.json', 'email password'], ['connections.json', 'connection tokens']]) {
+    try { opened(JSON.parse(fs.readFileSync(path.join(root, name), 'utf8')), what); } catch (e) { if (!gone(e)) locked.add(what); }
+  }
+  return { texts: out.filter((s) => typeof s === 'string' && s), locked: [...locked] };
 }
 
-module.exports = { WORD, COUNT_MS, STEPS, ownFolder, remove, finish, underWay, writeMarker, look, inTheWay, copyText, checkCopy, sha, createFlow, guard, atStart, wire, privateTexts, HANDS, stores: STORES };
+module.exports = { WORD, COUNT_MS, STEPS, ownFolder, remove, finish, underWay, writeMarker, unmark, commit, windowsOff, stopHolders, stuckWords, look, linkOf, inTheWay, copyText, checkCopy, sha, createFlow, guard, atStart, wire, privateTexts, HANDS, stores: STORES };

@@ -997,7 +997,7 @@ function renderMe(page) {
   const nm = h(`<div class="setting"><div class="grow">Your Name<div class="small muted">${esc(db.state.settings.name || 'Not set')}</div></div><button class="btn">Change</button></div>`);
   nm.querySelector('button').onclick = () => askText('Your Name', 'What Atlas calls you.', db.state.settings.name || '', (v) => { db.state.settings.name = v.trim().slice(0, 40); store.saveState(); });
   pc.appendChild(nm);
-  host.info().then((i) => col.appendChild(h(`<p class="small muted" style="text-align:center;margin-top:24px">Atlas ${esc(i.version)} for Windows</p>`))).catch(() => {}).then(() => eraseCard(col, { ...kit(), busy: () => brain.convo.busy }));   // >>> erase atlas: the very last thing in Me <<<
+  host.info().then((i) => col.appendChild(h(`<p class="small muted" style="text-align:center;margin-top:24px">Atlas ${esc(i.version)} for Windows</p>`))).catch(() => {}).then(() => eraseCard(col, { ...kit(), busy: () => brain.convo.busy, code: sync.code, sync: () => (sync.code() ? Promise.race([sync.runOnce(), new Promise((r) => setTimeout(r, 8000))]) : null) }));   // >>> erase atlas: the very last thing in Me <<<
 }
 // >>> themes
 /** Me → Look: the four colour themes side by side, each a small picture of itself in the current light/dark look. */

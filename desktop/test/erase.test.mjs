@@ -117,11 +117,11 @@ test('a file that is held: Atlas stays closed and unlinked data goes no further;
 });
 
 /** main.js's first lines, with a stand-in for Electron: returns what happened. */
-function start(dir, { packaged = false, env = {}, docs = null } = {}) {
+function start(dir, { packaged = false, env = {}, docs = null, lock = () => true, roaming = path.join(tmp, 'no'), logins = null, boxes = [], waits, holders } = {}) {
   const was = { ...process.env }; Object.assign(process.env, { ATLAS_DATA: dir, ...(docs ? { ATLAS_DOCS: docs } : {}) }, env); for (const k of Object.keys(env)) if (env[k] == null) delete process.env[k];
   const exit = process.exit; let closed = false; process.exit = () => { closed = true; throw new Error('closed'); };
-  const app = { isPackaged: packaged, getPath: (k) => (k === 'userData' ? dir : path.join(tmp, 'no', k)), requestSingleInstanceLock: () => true, exit: () => {}, whenReady: () => new Promise(() => {}), setLoginItemSettings: () => { throw new Error('must not be reached in a test'); } };
-  try { E.atStart({ app, dialog: { showErrorBox() {} } }); } catch (e) { if (e.message !== 'closed') throw e; } finally { process.exit = exit; for (const k of Object.keys(process.env)) if (!(k in was)) delete process.env[k]; Object.assign(process.env, was); }
+  const app = { isPackaged: packaged, getPath: (k) => (k === 'userData' ? dir : k === 'appData' ? roaming : path.join(tmp, 'no', k)), requestSingleInstanceLock: lock, exit: () => {}, whenReady: () => new Promise(() => {}), setLoginItemSettings: (o) => { if (!logins) throw new Error('must not be reached in a test'); logins.push(o); } };
+  try { E.atStart({ app, dialog: { showErrorBox: (a, b) => boxes.push(b) }, ...(waits ? { waits } : {}), ...(holders ? { holders } : {}) }); } catch (e) { if (e.message !== 'closed') throw e; } finally { process.exit = exit; for (const k of Object.keys(process.env)) if (!(k in was)) delete process.env[k]; Object.assign(process.env, was); }
   return closed ? 'closed' : 'opened';
 }
 test('a start: finishes an erase first; without one, touches nothing; one that was never confirmed is not one', () => {
@@ -134,6 +134,54 @@ test('a copy run from source, or a test, never erases the real folder: it stays 
   const dir = full(); E.writeMarker(fs, dir, false); const before = fs.readdirSync(dir).sort();
   assert.equal(start(dir, { env: { ATLAS_DATA: null } }), 'closed'); assert.deepEqual(fs.readdirSync(dir).sort(), before);
   assert.equal(start(dir, { packaged: true, env: { ATLAS_DATA: null } }), 'closed'); assert.deepEqual(fs.readdirSync(dir).sort(), before);
+});
+
+test('a second start that waited never erases the new Atlas the first one opened (R23-R4)', () => {
+  const dir = full(); fs.rmSync(path.join(dir, 'something-from-an-older-atlas.json')); E.writeMarker(fs, dir, false);
+  // while it waits for the lock, the first start finishes, opens as new, and closes
+  assert.equal(start(dir, { lock: () => { E.finish({ root: dir, waitMs: 0 }); put(dir, 'state.json', '{"deviceId":"new"}'); put(dir, 'secrets.json', '{"new":1}'); return true; } }), 'opened');
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['secrets.json', 'state.json']); assert.throws(() => E.finish({ root: dir, waitMs: 0 }), /No erase was confirmed/); assert.deepEqual(fs.readdirSync(dir).sort(), ['secrets.json', 'state.json']);
+});
+test('the installed app, on a made-up folder: it erases, and Start With Windows goes; a source copy never touches that', () => {
+  const up = fresh('Roaming'), dir = path.join(up, 'Atlas'); fs.renameSync(full(), dir); E.writeMarker(fs, dir, false); const logins = [], ctx = process.env.NODE_TEST_CONTEXT;
+  try { assert.equal(start(dir, { packaged: true, roaming: up, logins, env: { ATLAS_DATA: null, NODE_TEST_CONTEXT: null } }), 'opened'); } finally { if (ctx) process.env.NODE_TEST_CONTEXT = ctx; }
+  assert.deepEqual(fs.readdirSync(dir), []); assert.deepEqual(logins, [{ openAtLogin: false, args: ['--hidden'] }]);
+  const other = full(); fs.rmSync(path.join(other, 'something-from-an-older-atlas.json')); E.writeMarker(fs, other, false); logins.length = 0; assert.equal(start(other, { logins }), 'opened'); assert.deepEqual(logins, []); assert.deepEqual(fs.readdirSync(other), []);
+});
+test('and the real Python an environment\'s python.exe starts: it runs from elsewhere, but holds a file of the folder', { skip: process.platform !== 'win32' && 'Windows only' }, async (t) => {
+  const { spawn, spawnSync } = await import('node:child_process'), found = spawnSync('python', ['-c', 'import sys, os; print(os.path.join(sys.base_prefix, "DLLs", "_socket.pyd")); print(os.path.join(sys.base_prefix, "python.exe"))'], { encoding: 'utf8' });
+  if (found.status !== 0) { assert.ok(!process.env.CI, 'CI has a Python'); return t.skip('no Python here'); }
+  const dir = full(), venv = path.join(dir, 'atlas-hearing', 'venv'), held = path.join(venv, 'held.pyd'); fs.rmSync(path.join(dir, 'something-from-an-older-atlas.json'));
+  assert.equal(spawnSync('python', ['-m', 'venv', '--without-pip', venv]).status, 0); const [lib, real] = found.stdout.trim().split(/\r?\n/); fs.copyFileSync(lib, held);
+  // started as the environment's python.exe starts it, but with nothing that ends it when that one is gone
+  const p = spawn(real, ['-u', '-c', 'import ctypes, os, sys, time; ctypes.WinDLL(sys.argv[1]); print(os.getpid(), flush=True); time.sleep(120)', held], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const pid = Number(await new Promise((r) => p.stdout.once('data', (d) => r(String(d)))));
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } }; assert.ok(alive());
+  try { E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); assert.deepEqual(fs.readdirSync(dir), []); assert.equal(alive(), false); } finally { if (alive()) process.kill(pid); }
+});
+test('what he is told when it can\'t finish: what is in the way, by name, and what helps', () => {
+  const boxes = [], held = full(); fs.rmSync(path.join(held, 'something-from-an-older-atlas.json')); E.writeMarker(fs, held, false);
+  const unlink = fs.unlinkSync; fs.unlinkSync = (p) => { if (path.basename(p) === 'vault.bin') throw Object.assign(new Error('held'), { code: 'EBUSY' }); return unlink(p); };
+  const asked = []; try { assert.equal(start(held, { packaged: true, boxes, waits: [0, 0], holders: (r) => asked.push(r) }), 'closed'); } finally { fs.unlinkSync = unlink; }
+  assert.match(boxes[0], /vault\.bin/); assert.ok(boxes[0].includes(held)); assert.match(boxes[0], /another program has them open/); assert.deepEqual(asked, [held], 'first it stops what is still running out of the folder');
+  const l = path.join(tmp, 'link' + ++n); link(held, l); assert.equal(start(l, { packaged: true, boxes }), 'closed'); assert.match(boxes[1], /link to another place/); assert.doesNotMatch(boxes[1], /another program|[Rr]estart the PC|nothing was erased/); assert.match(boxes[1], /Put the folder back/);
+  assert.match(E.stuckWords({ dir: 'X' }), /Something went wrong/);
+});
+test('a drive mounted in the folder: only the mount goes', () => {
+  const dir = full(), other = fresh('drive'), mine = put(other, 'holiday.jpg'), at = path.join(dir, 'atlas-voice', 'mnt'), gone1 = []; fs.mkdirSync(at);
+  // Windows calls it a folder, but it is really somewhere else
+  const real = Object.assign((p) => fs.realpathSync(p), { native: (p) => (p === at ? other : fs.realpathSync.native(p)) });
+  const mounted = Object.assign(Object.create(fs), { realpathSync: real, readdirSync: (p) => { assert.notEqual(p, at, 'its contents are never looked at'); return fs.readdirSync(p); }, rmdirSync: (p) => { gone1.push(p); return fs.rmdirSync(p); } });
+  E.remove(mounted, path.join(dir, 'atlas-voice'), dir); assert.ok(gone1.includes(at)); assert.ok(fs.existsSync(mine));
+});
+test('Atlas\'s laptop hearing: an engine that outlived Atlas is stopped, its Python, model and config go, and nothing else of his is stopped', { skip: process.platform !== 'win32' && 'Windows only: elsewhere an open file can be deleted' }, async () => {
+  const { spawn } = await import('node:child_process'), dir = full(); fs.rmSync(path.join(dir, 'something-from-an-older-atlas.json'));
+  const py = path.join(dir, 'atlas-hearing', 'venv', 'Scripts', 'python.exe'); fs.mkdirSync(path.dirname(py), { recursive: true }); fs.copyFileSync(process.execPath, py); put(dir, 'atlas-hearing/Qwen3-ASR-1.7B/model.safetensors'); put(dir, 'atlas-hearing/config.json', '{"installed":true}');
+  const hold = ['-e', 'setInterval(() => {}, 1000)'], engine = spawn(py, hold, { stdio: 'ignore' }), his = spawn(process.execPath, hold, { stdio: 'ignore' }), ended = new Promise((r) => engine.on('exit', r)); await new Promise((r) => setTimeout(r, 800));
+  try {
+    E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); await ended; assert.deepEqual(fs.readdirSync(dir), []);
+    assert.equal(his.exitCode, null); assert.equal(his.signalCode, null, 'the same program, running from elsewhere');
+  } finally { engine.kill(); his.kill(); }
 });
 
 test('only Atlas\'s own folder: anything unexpected refuses', () => {
@@ -253,7 +301,7 @@ test('the copy: what he wrote is in it, no key, password or code is, and it is r
   put(dir, 'vault.bin', seal([{ id: 'v', name: 'Shop', password: PASS }])); put(dir, 'trading-keys.bin', seal({ a1: { apiKey: 'bybit-api-000', apiSecret: TRADE } }));
   put(dir, 'email.json', JSON.stringify({ email: 'a@example.com', pass: envl(MAIL) })); put(dir, 'connections.json', JSON.stringify({ servers: [{ name: 's', secret: envl(JSON.stringify({ TOKEN })) }], apis: [] })); put(dir, 'trading.json', '{"accounts":[]}');
   const prefs = { syncCode: CODE, keys: { gemini: [{ key: KEY }] }, keyshareMeta: { gemini: { seen: [KEY] } }, linkAllowControl: ['x'], voiceSpeed: 1.1, theme: 'dark' };
-  const secrets = E.privateTexts({ root: dir, prefs, safeStorage: enc }); for (const s of [KEY, CODE, PASS, TRADE, MAIL, TOKEN]) assert.ok(secrets.includes(s), s);
+  const secrets = E.privateTexts({ root: dir, prefs, safeStorage: enc }).texts; for (const s of [KEY, CODE, PASS, TRADE, MAIL, TOKEN]) assert.ok(secrets.includes(s), s);
   const text = E.copyText({ root: dir, prefs, secrets, version: '1' }), o = JSON.parse(text);
   for (const s of [KEY, CODE, CODE.replace(/-/g, ''), PASS, TRADE, MAIL, TOKEN]) assert.ok(!text.toLowerCase().includes(s.toLowerCase()), s);
   assert.equal(o.data.state.tasks[0].title, 'Call mum'); assert.match(o.data.chat[0].text, /"quoted" and fine/); assert.deepEqual(o.data.settings, { voiceSpeed: 1.1, theme: 'dark' }); assert.match(o.what, /cannot load it back/); assert.ok(!('vault' in o.data) && !('email' in o.data) && !('connections' in o.data));
@@ -261,6 +309,35 @@ test('the copy: what he wrote is in it, no key, password or code is, and it is r
   fs.appendFileSync(f, ' '); assert.throws(() => E.checkCopy(fs, f, want, secrets)); fs.writeFileSync(f, text.slice(0, -5)); assert.throws(() => E.checkCopy(fs, f, want, secrets)); assert.throws(() => E.checkCopy(fs, f + 'x', want, secrets));
   const bad = JSON.stringify({ format: 'atlas-copy', data: { x: PASS } }); fs.writeFileSync(f, bad); assert.throws(() => E.checkCopy(fs, f, E.sha(Buffer.from(bad)), secrets), /secret/);
   put(dir, 'threads.json', '{"half'); assert.throws(() => E.copyText({ root: dir, prefs, secrets }), 'never a copy with a hole in it');
+});
+
+test('the copy: a password written with other spaces or dashes goes too, and what Atlas couldn\'t open is said (R23-R6)', () => {
+  const dir = fresh(); put(dir, 'chat.json', JSON.stringify([{ id: 'c', text: 'app password ABCD EFGH IJKL MNOP, or abcd-efgh-ijklmnop; pin 4821' }]));
+  const t = E.copyText({ root: dir, secrets: ['abcdefghijklmnop', 'w x y z 1 2', '4821'] }); assert.doesNotMatch(t, /EFGH|efgh/); assert.match(JSON.parse(t).what, /shorter than 6 characters/); assert.doesNotMatch(JSON.parse(t).what, /No keys/);
+  assert.deepEqual(E.privateTexts({ root: dir, prefs: {}, safeStorage: enc }).locked, [], 'nothing there is nothing locked');
+  put(dir, 'vault.bin', 'broken'); put(dir, 'email.json', JSON.stringify({ email: 'a', pass: 'enc:AAAA' })); put(dir, 'connections.json', '{"half'); assert.deepEqual(E.privateTexts({ root: dir, prefs: {}, safeStorage: enc }).locked, ['saved sign-ins', 'email password', 'connection tokens']);
+});
+
+// ------------------------------------------------------------------ what the page says about the other device (R23-R1)
+
+globalThis.window = globalThis.window || { atlasHost: {} };
+const PAGE = await import('../renderer/erase.js');
+test('the page tells only what this PC knows: no promise about a device that may be gone', () => {
+  const now = new Date(2026, 11, 24, 18, 0).getTime(), H1 = 3600e3, D = 24 * H1, dir = fresh('Atlas'), code = { syncCode: 'ATLS-X' };
+  const say = (st, prefs = code, more = {}) => { if (st) put(dir, 'sync-state.json', JSON.stringify(st)); else fs.rmSync(path.join(dir, 'sync-state.json'), { force: true }); const l = E.linkOf({ root: dir, prefs, now: () => now, ...more }), w = PAGE.linkWords(l, now); return { l, all: [...w.device, ...w.cloud, ...w.warn].join(' | '), warn: w.warn.join(' | ') }; };
+  const st = (said, more = {}) => ({ device: 'me', devices: { me: { platform: 'windows', said: now }, ...(said ? { p: { platform: 'android', said } } : {}) }, dirty: {}, lastAt: now - 60e3, ...more });
+  const cases = { alone: say(st(0)), fresh: say(st(now - H1)), stale: say(st(now - 20 * D)), never: say(null), waiting: say(st(now - H1, { dirty: { 'task:a': {}, 'memory:b': {} } })), off: say(st(now - H1), {}), locked: say(st(now - H1), {}, { codeLocked: true }) };
+  for (const [k, c] of Object.entries(cases)) assert.doesNotMatch(c.all, /keeps everything|brings the synced things back/, k);
+  assert.match(cases.alone.warn, /No other device has synced\. Without your link code nobody can open the cloud copy again, you included/);   // "Start a New Link Here Instead", or the first device was the only one
+  assert.match(cases.fresh.all, /last synced today at .*If Atlas there is still linked.*If you erased or unlinked it since, it doesn't/); assert.equal(cases.fresh.warn, '');
+  assert.match(cases.stale.warn, /Your phone hasn't synced since 4 December/); assert.match(cases.never.warn, /never finished a sync/); assert.match(cases.never.warn, /No other device/); assert.match(cases.waiting.warn, /2 changes haven't gone up yet/);
+  for (const k of ['alone', 'fresh', 'stale', 'never', 'waiting']) assert.match(cases[k].all, /only your link code opens it/, k);
+  assert.match(cases.off.all, /isn't linked/); assert.equal(cases.off.warn, ''); assert.match(cases.locked.warn, /can't open the link code/);
+  // saved here after the last sync: known from the files themselves, also when sync hasn't noted it yet
+  put(dir, 'chat.json', '[]'); fs.utimesSync(path.join(dir, 'chat.json'), now / 1000, now / 1000); assert.match(say(st(now - H1)).warn, /saved here after the last sync and may not have gone up/); fs.utimesSync(path.join(dir, 'chat.json'), (now - 58e3) / 1000, (now - 58e3) / 1000); assert.equal(say(st(now - H1)).warn, '');
+  // the cloud's clock is not this PC's; a time still to come is now
+  assert.equal(say(st(now - H1 + 5 * H1, { skew: 5 * H1 })).l.others[0].seen, now - H1); assert.equal(say(st(now + D)).l.others[0].seen, now);
+  const page = read('renderer/erase.js'), app = read('renderer/app.js'); assert.match(page, /Show the Code/); assert.match(app, /eraseCard\(col, \{[^\n]*code: sync\.code, sync: \(\) => \(sync\.code\(\) \? Promise\.race\(\[sync\.runOnce\(\)/); assert.ok(page.indexOf('await kit.sync()') < page.indexOf("await ask('look')"), 'it syncs first, then says what has gone up');
 });
 
 // ------------------------------------------------------------------ nothing else leads here
@@ -273,30 +350,85 @@ test('no tool, bot, phone, notification or voice command leads to it; only the p
   const page = read('renderer/erase.js');
   for (const m of page.matchAll(/data-k="(\w+)"([^>]*)>/g)) { if (m[1] === 'no') assert.match(m[2], /data-safe/); if (m[1] === 'on' || m[1] === 'go') assert.match(m[2], /data-yes="erase:/); }
   assert.match(page, /data-k="go" data-yes/); assert.equal((page.match(/addEventListener\('click'|\.onclick/g) || []).length, (page.match(/isTrusted/g) || []).length - 1, 'every press asks isTrusted (one mention is the comment)');
-  const main = read('main.js'); assert.ok(main.indexOf('erase.atStart(') < main.indexOf('requestSingleInstanceLock()') && main.indexOf('erase.guard(ipcMain)') < main.indexOf("ipcMain.handle('"), 'before anything of Atlas\'s is opened');
+  // each of the three lines is there, once, and in time: a missing one is -1, which is not "before" (R23-R3)
+  const main = read('main.js'), at = (x) => { assert.equal(main.split(x).length, 2, x + ' is in main.js once'); return main.indexOf(x); };
+  assert.ok(at('erase.atStart({ app, dialog });') < main.indexOf('requestSingleInstanceLock()') && at('erase.atStart({ app, dialog });') < main.indexOf('require(\'./secrets\')'), 'before anything of Atlas\'s is opened');
+  const first = Math.min(...["ipcMain.handle('", 'ipcMain.handle("', 'require(\'./selfhost\')'].map((x) => main.indexOf(x)).filter((x) => x >= 0)); assert.ok(at('erase.guard(ipcMain);') < first, 'before the first thing that can be asked'); assert.ok(at('erase.wire({') > first);
   assert.match(main, /erase\.wire\([^\n]*hear: \(\) => atlasHear,/); for (const x of ['atlasVoice && atlasVoice.stop()', 'voices && voices.close()', 'atlasHear && atlasHear.stop()']) assert.ok(main.slice(main.indexOf('erase.wire(')).includes('() => ' + x), x + ': a program that holds files is closed first');
   assert.ok(!/^[\w-]/.test(L.MARKER), 'the page can\'t write the marker through store:write (main.js okName)');
 });
-test('while an erase is under way, the AI, bots and the phone can do nothing', async () => {
-  const h = new Map(), ipc = { handle: (c, fn) => h.set(c, fn) }; E.guard(ipc);
-  const calls = []; for (const c of [...E.HANDS, 'store:write', 'remote:input']) ipc.handle(c, (_e, ...a) => { calls.push(c); return a; });
-  const dir = full(); fs.rmSync(path.join(dir, 'something-from-an-older-atlas.json')); const wc = {}, win = { isDestroyed: () => false, webContents: wc, isVisible: () => true, isMinimized: () => false };
-  const was = { ...process.env }; Object.assign(process.env, { ATLAS_DATA: dir, ATLAS_HELLO: 'Verified' });
-  const log = []; const app = { isPackaged: false, getVersion: () => '1', getPath: (k) => (k === 'userData' ? dir : path.join(tmp, 'no', k)), relaunch: () => log.push('relaunch'), exit: () => log.push('exit') };
-  try {
-    E.wire({ app, ipcMain: ipc, dialog: {}, safeStorage: enc, shield: { active: () => false }, win: () => win, secrets: { readPrefs: () => '{}' }, trade: () => ({}), voice: () => null, stopAll: () => log.push('stopped') });
-    const erase = (...a) => h.get('erase')({ sender: wc }, ...a), nap = (ms) => new Promise((r) => setTimeout(r, ms));
-    assert.deepEqual(await h.get('erase')({ sender: {} }, 'look'), { error: 'not allowed' }, 'another page');
-    const one = await erase('look'); assert.equal(one.waits.length, 0); await h.get('pc:run')({}, 'x'); assert.equal(calls.pop(), 'pc:run', 'only looking stops nothing');
-    await nap(750); assert.ok((await erase('go', one.id, 'ERASE ATLAS', false)).ok);
-    for (const c of E.HANDS) assert.match((await h.get(c)({}, 'x')).error, /about to be erased/, c); assert.deepEqual(calls, []);
-    await h.get('remote:input')({}, { t: 'tap' }); assert.match((await erase('left', one.id)).why, /phone/, 'a tap from the phone cancels it');
-    assert.match((await erase('look')).waits[0], /phone is controlling/); assert.ok(!fs.existsSync(path.join(dir, '.erasing'))); assert.deepEqual(log, []);
-  } finally { for (const k of Object.keys(process.env)) if (!(k in was)) delete process.env[k]; Object.assign(process.env, was); }
+/** The whole of the main process's side (guard and wire) around a stand-in Electron, on made-up data; the clock is a stand-in too. */
+async function appOf(opts, body) {
+  const { packaged = false, env = {}, on = {} } = opts;
+  const dir = full(); fs.rmSync(path.join(dir, 'something-from-an-older-atlas.json')); if (opts.files) opts.files(dir);
+  const was = { ...process.env }; Object.assign(process.env, { ATLAS_DATA: dir, ATLAS_HELLO: 'Verified' }, env); for (const k of Object.keys(env)) if (env[k] == null) delete process.env[k];
+  const h = new Map(), ipc = { handle: (c, fn) => h.set(c, fn) }, log = [], x = { dir, log, h, shield: false, visible: true, boxes: [], docs: path.join(tmp, 'no', 'documents') };
+  const wc = {}, win = { isDestroyed: () => false, webContents: wc, isVisible: () => x.visible, isMinimized: () => false };
+  const app = { isPackaged: packaged, getVersion: () => '1', getPath: (k) => (k === 'userData' ? dir : k === 'documents' ? x.docs : path.join(tmp, 'no', k)), relaunch: () => { log.push('relaunch'); if (on.relaunch) on.relaunch(x); }, exit: () => log.push('exit'), listeners: (n) => (n === 'will-quit' ? [() => log.push('engine closed'), () => { throw new Error('one that fails'); }, () => log.push('another closed')] : []) };
+  let t = 1000; const jobs = [];
+  const H0 = { ask: H.ask, available: H.available }; H.ask = async () => { log.push('asked Windows'); return x.windows || 'Canceled'; }; H.available = async () => 'Available';
+  E.guard(ipc); x.calls = []; for (const c of [...E.HANDS, 'store:write', 'store:read', 'net:fetch', 'remote:input']) ipc.handle(c, () => { x.calls.push(c); return 'did it'; });
+  E.wire({ app, ipcMain: ipc, dialog: { showErrorBox: (a, b) => x.boxes.push(a + ' ' + b), showSaveDialog: async () => { log.push('dialog'); return x.pick ? { filePath: x.pick } : { canceled: true }; } }, safeStorage: enc, shield: { active: () => x.shield }, win: () => win, secrets: { readPrefs: () => JSON.stringify(opts.prefs || {}), status: () => ({ unreadable: [] }) },
+    trade: () => ({}), voice: () => null, hear: () => ({ status: () => ({ installing: !!x.installing }) }), stopAll: () => log.push('stopped'), timing: { clock: () => t, later: (fn, ms) => { const j = { fn, at: t + ms }; jobs.push(j); return j; } } });
+  x.ask = (c, ...a) => h.get(c)({ sender: wc }, ...a); x.erase = (...a) => x.ask('erase', ...a); x.wait = (ms) => { t += ms; };
+  x.run = async (ms, id, each) => { const end = t + ms; while (t < end) { t += 100; await x.erase('left', id); for (const j of jobs.splice(0)) if (j.at <= t) { if (each) each(t); await j.fn(); } else jobs.push(j); } };
+  x.arm = async () => { const { id } = await x.erase('look'); t += 800; const r = await x.erase('go', id, 'ERASE ATLAS', false); assert.ok(r.ok, r.error); return id; };
+  try { await body(x); } finally { Object.assign(H, H0); E.guard({ handle() {} }); await x.erase('stop', 'x').catch(() => {}); for (const k of Object.keys(process.env)) if (!(k in was)) delete process.env[k]; Object.assign(process.env, was); }
+}
+test('while an erase is under way, the AI, bots and the phone can do nothing', async (t) => {
+  await t.test('only looking stops nothing; from the red button on, their hands are refused; a tap from the phone cancels it', () => appOf({}, async (x) => {
+    assert.deepEqual(await x.h.get('erase')({ sender: {} }, 'look'), { error: 'not allowed' }, 'another page');
+    const one = await x.erase('look'); assert.equal(one.waits.length, 0); assert.equal(await x.ask('pc:run'), 'did it');
+    const id = await x.arm(); x.calls.length = 0; for (const c of E.HANDS) assert.match((await x.ask(c)).error, /about to be erased/, c); assert.deepEqual(x.calls, []); for (const c of ['pc:run', 'conn', 'bot:browser', 'voice:install', 'hear:install', 'hear:start']) assert.ok(E.HANDS.has(c), c);
+    await x.ask('remote:input', { t: 'tap' }); assert.match((await x.erase('left', id)).why, /phone/); assert.match((await x.erase('look')).waits[0], /phone is controlling/); assert.ok(!E.underWay(fs, x.dir)); assert.deepEqual(x.log, []);
+  }));
+  await t.test('once it is certain, nothing at all is read, saved or sent; everything that runs is closed first', () => appOf({}, async (x) => {
+    const id = await x.arm(); await x.run(10_500, id); assert.ok(E.underWay(fs, x.dir)); assert.deepEqual(x.log, ['relaunch', 'engine closed', 'another closed', 'stopped', 'exit']); x.calls.length = 0;
+    for (const c of ['store:write', 'store:read', 'net:fetch', 'pc:run']) assert.throws(() => x.ask(c), /about to be erased/, c); assert.deepEqual(x.calls, []); assert.deepEqual(await x.erase('left', id), { erasing: true });
+  }));
+  await t.test('Atlas\'s own clicks open nothing and press nothing', () => appOf({}, async (x) => {
+    x.shield = true; assert.equal((await x.erase('look')).error, 'Atlas is typing or clicking on this PC.'); x.shield = false; const { id } = await x.erase('look'); x.wait(800); x.shield = true; assert.equal((await x.erase('go', id, 'ERASE ATLAS')).error, 'Atlas is typing or clicking on this PC.'); await x.run(12_000, id); assert.deepEqual(x.log, []);
+  }));
+  await t.test('while Atlas Hearing is being installed it waits', () => appOf({}, async (x) => { x.installing = true; assert.match((await x.erase('look')).waits[0], /Hearing is being installed/); }));
 });
+test('put away or changed in the countdown: each check alone', async (t) => {
+  await t.test('away for one moment, and back', () => appOf({}, async (x) => { const id = await x.arm(); let n = 0; await x.run(12_000, id, () => { n++; x.visible = n !== 30; }); assert.deepEqual(x.log, []); assert.match((await x.erase('left', id)).why, /put away/); }));
+  await t.test('away only during the very last check', async () => { const x = flowOf({ inTheWay: async () => { n++; if (n === 3) seen = false; return []; }, visible: () => seen }); let n = 0, seen = true; const id = await armed(x); await x.go(12_000, () => x.f.left(id)); assert.equal(n, 3); assert.deepEqual(x.did, []); });
+  await t.test('the saved copy goes only then', async () => { let n = 0; const x = flowOf({ copyOk: () => (++n >= 2 ? 'gone' : null) }), id = await armed(x); await x.go(12_000, () => x.f.left(id)); assert.deepEqual(x.did, []); assert.equal(x.f.left(id).why, 'gone'); });
+  await t.test('the last check itself fails', async () => { let n = 0; const x = flowOf({ inTheWay: async () => { if (++n === 3) throw new Error('x'); return []; } }), id = await armed(x); await x.go(12_000, () => x.f.left(id)); assert.deepEqual(x.did, []); assert.ok(x.f.left(id).stopped); });
+});
+test('the stand-ins of the tests work in no installed Atlas: Windows Hello is really asked, the Save dialog too', async () => {
+  await appOf({ packaged: true }, async (x) => {   // ATLAS_DATA and ATLAS_HELLO=Verified are set, as an outsider could
+    const { id } = await x.erase('look'); x.wait(800); assert.match((await x.erase('go', id, 'ERASE ATLAS')).error, /didn't confirm/); assert.deepEqual(x.log, ['asked Windows']); await x.run(12_000, id); assert.ok(!E.underWay(fs, x.dir));
+  });
+  await appOf({ packaged: true, env: { ATLAS_COPY: path.join(tmp, 'never.json') } }, async (x) => { const { id } = await x.erase('look'); assert.deepEqual(await x.erase('copy', id), { canceled: true }); assert.deepEqual(x.log, ['dialog']); assert.ok(!fs.existsSync(path.join(tmp, 'never.json'))); });
+  await appOf({}, async (x) => { await x.arm(); assert.deepEqual(x.log, [], 'only in a source copy with made-up data does the stand-in answer'); });
+});
+test('after the marker is written, "nothing was erased" is said only when that is certain', async (t) => {
+  await t.test('it can\'t start again: the marker goes, and the next start erases nothing', () => appOf({ on: { relaunch: () => { throw new Error('no'); } } }, async (x) => {
+    const before = fs.readdirSync(x.dir).sort(), id = await x.arm(); await x.run(10_500, id); assert.match((await x.erase('left', id)).why, /nothing was erased/); assert.ok(!E.underWay(fs, x.dir)); assert.deepEqual(x.log, ['relaunch'], 'nothing was closed'); assert.deepEqual(fs.readdirSync(x.dir).sort(), before);
+    assert.equal(start(x.dir), 'opened'); assert.deepEqual(fs.readdirSync(x.dir).sort(), before); assert.equal(await x.ask('pc:run'), 'did it', 'and Atlas works on');
+  }));
+  await t.test('the marker can\'t be taken away: he is told it erases at the next start, and Atlas closes', () => {
+    const said = []; E.commit({ mark: () => said.push('mark'), unmark: () => false, go: () => { throw new Error('no'); }, certain: () => said.push('certain') }); assert.deepEqual(said, ['mark', 'certain']);
+    assert.throws(() => E.commit({ mark: () => { throw new Error('full disk'); }, unmark: () => true, go: () => assert.fail('never'), certain: () => assert.fail('never') }), /nothing was erased/);
+    const d = full(); E.writeMarker(fs, d, false); assert.equal(E.unmark(Object.assign(Object.create(fs), { unlinkSync: () => { throw Object.assign(new Error('held'), { code: 'EBUSY' }); } }), d), false); assert.equal(E.unmark(fs, d), true); assert.equal(E.unmark(fs, d), true);
+    assert.match(read('erase.js'), /certain: \(\) => \{ try \{ dialog\.showErrorBox\('Atlas will be erased', "[^"]*the erase has begun and can't be stopped[^"]*the next time it starts/);
+  });
+  await t.test('an error nobody foresaw promises nothing', async () => { const x = flowOf({ begin: () => { throw new Error('?'); } }), id = await armed(x); await x.go(10_500, () => x.f.left(id)); assert.doesNotMatch(x.f.left(id).why, /nothing/i); assert.match(x.f.left(id).why, /next time it starts/); });
+});
+test('a copy is not saved in a folder that can be erased with Atlas', () => appOf({ env: { ATLAS_DOCS: path.join(tmp, 'docs-x') } }, async (x) => {
+  const bots = path.join(tmp, 'docs-x', 'Atlas Bot', 'job'); fs.mkdirSync(bots, { recursive: true }); const l = path.join(tmp, 'link' + ++n); link(bots, l); const good = path.join(fresh(), 'copy.json');
+  const { id } = await x.erase('look');
+  for (const f of [path.join(x.dir, 'copy.json'), path.join(bots, 'copy.json'), path.join(l, 'copy.json')]) { process.env.ATLAS_COPY = f; assert.match((await x.erase('copy', id)).error, /can be erased with Atlas/, f); assert.ok(!fs.existsSync(f)); }
+  process.env.ATLAS_COPY = good; const r = await x.erase('copy', id); assert.equal(r.file, good); assert.deepEqual(r.shut, ['saved sign-ins', 'trading keys'], 'made-up vaults that don\'t open: he is told');
+}));
 
 // ------------------------------------------------------------------ Windows Hello
 
+test('Windows Hello: only an answer that carries the question\'s own number counts', () => {
+  const id = 'a'.repeat(24); assert.equal(H.answer(`${id} Verified\r\n`, id), 'Verified'); for (const o of [`${'b'.repeat(24)} Verified`, 'Verified', `${id} Verified x`, `x ${id} Verified`, '', `${id}`]) assert.equal(H.answer(o, id), 'Error', o);
+});
 test('Windows Hello: the right call, and on Windows it can be reached (nothing is shown)', async (t) => {
   const b = crypto.createHash('sha1').update(Buffer.from('11f47ad57b7342c0abae878b1e16adee', 'hex')).update('pinterface({9fc2b0bb-e446-44e2-aa61-9cab8f636af2};enum(Windows.Security.Credentials.UI.UserConsentVerificationResult;i4))').digest().subarray(0, 16);
   b[6] = (b[6] & 15) | 0x50; b[8] = (b[8] & 0x3f) | 0x80; assert.equal(b.toString('hex'), H.RESULT_IID.replace(/-/g, ''), 'worked out from the type\'s name, as Windows does');

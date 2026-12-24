@@ -49,6 +49,9 @@ $r = Wait-Op ([AtlasHello]::Ask($verifier, [long]$env:ATLAS_HELLO_WINDOW, $messa
 const REACH = script(`${INTEROP}
 $r = if ([AtlasHello]::Factory($verifier)) { 'Reachable' } else { 'Error' }`);
 
+/** The one word of the answer that carries [id], this question's own number; anything else is no answer. */
+function answer(out, id) { const m = /^([0-9a-f]{24}) (\w+)$/.exec(String(out).trim()); return m && m[1] === id ? m[2] : 'Error'; }
+
 /** Runs [text] in Windows' own PowerShell (by its full path, so no other program of that name) and returns its one word. */
 function run(text, env, ms) {
   return new Promise((resolve) => {
@@ -63,7 +66,7 @@ function run(text, env, ms) {
     const t = setTimeout(() => { try { p.kill(); } catch {} resolve('TimedOut'); }, ms);
     p.stdout.on('data', (d) => { if (out.length < 4000) out += d; });
     p.on('error', () => { clearTimeout(t); resolve('Error'); });
-    p.on('close', () => { clearTimeout(t); const m = /^([0-9a-f]{24}) (\w+)$/.exec(out.trim()); resolve(m && m[1] === id ? m[2] : 'Error'); });
+    p.on('close', () => { clearTimeout(t); resolve(answer(out, id)); });
   });
 }
 
@@ -84,4 +87,4 @@ function why(word) {
   return "Windows couldn't check that it's you just now, so nothing was erased.";
 }
 
-module.exports = { available, reachable, ask, why, RESULT_IID };
+module.exports = { available, reachable, ask, why, answer, RESULT_IID };

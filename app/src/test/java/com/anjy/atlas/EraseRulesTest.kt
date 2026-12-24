@@ -82,6 +82,67 @@ class EraseRulesTest {
         }
         val d = full(); EraseRules.mark(d, false); File(d, "${EraseRules.MARKER}.tmp").writeText("half"); File(d, EraseRules.MARKER).delete(); assertFalse("never confirmed", EraseRules.underWay(d)); EraseRules.dropUnconfirmed(d); assertTrue(File(d, "files/chat.json").exists() && !File(d, "${EraseRules.MARKER}.tmp").exists())
     }
+    @Test fun withoutAConfirmedEraseNothingGoes() {
+        val d = full(); val n = d.walkTopDown().count(); assertThrows(IllegalStateException::class.java) { EraseRules.finish(d, emptyList(), {}) }; assertEquals(n, d.walkTopDown().count())
+    }
+    /** R23-R5: Android answers "null" for a folder it can't read. That is not an empty one. */
+    @Test fun aFolderThatCantBeListedIsNotEmpty() {
+        try {
+            for (shut in listOf("", "files", "files/bot", "no_backup", "shared_prefs", "app_newthing")) {
+                val d = full(); EraseRules.mark(d, false); val at = if (shut.isEmpty()) d else File(d, shut); EraseRules.list = { f -> if (f == at) null else f.listFiles() }
+                assertFalse("$shut can't be read", EraseRules.finish(d, emptyList(), {})); assertTrue("so the next start tries again: $shut", EraseRules.underWay(d)); assertTrue(at.exists())
+                EraseRules.list = { it.listFiles() }; assertTrue(EraseRules.finish(d, emptyList(), {})); assertEquals(emptyList<String>(), left(d))
+            }
+            val d = full(); val other = tmp(); put(File(other, "cache/b")); EraseRules.mark(d, false); EraseRules.list = { f -> if (f == other) null else f.listFiles() }; assertFalse(EraseRules.finish(d, listOf(other), {})); assertTrue(EraseRules.underWay(d))
+            assertTrue("one that isn't there is empty", EraseRules.finish(d, listOf(File(other, "never")), {}))
+        } finally { EraseRules.list = { it.listFiles() } }
+    }
+    /** R23-R2: "nothing was erased" is said only when the marker is certainly gone. */
+    @Test fun onceTheMarkerIsWrittenItIsNeverCalledNothing() {
+        val d = full(); val n = d.walkTopDown().count()
+        assertThrows(EraseRules.NotBegun::class.java) { EraseRules.commit({ EraseRules.mark(d, false) }, { EraseRules.unmark(d) }) { throw IllegalStateException("Android refused") } }; assertFalse(EraseRules.underWay(d)); assertEquals(n, d.walkTopDown().count())
+        assertThrows("the marker can't be taken away", EraseRules.Certain::class.java) { EraseRules.commit({ EraseRules.mark(d, false) }, { false }) { throw IllegalStateException("x") } }; assertTrue(EraseRules.underWay(d))
+        assertThrows("coming back from the end is an error too", EraseRules.Certain::class.java) { EraseRules.commit({}, { !EraseRules.underWay(d) }) {} }; assertTrue(EraseRules.unmark(d)); assertTrue(EraseRules.unmark(d))
+        assertThrows(EraseRules.NotBegun::class.java) { EraseRules.commit({ throw java.io.IOException("full") }, { EraseRules.unmark(d) }) { fail("never") } }
+        val page = src.getValue("EraseActivity.kt"); assertTrue(Regex("catch \\(_: EraseRules\\.NotBegun\\) \\{ page\\(\"Nothing was erased\"").containsMatchIn(page)); assertTrue(Regex("catch \\(_: EraseRules\\.Certain\\) \\{ page\\(\"Atlas will be erased\", \"[^\"]*next time it starts").containsMatchIn(page))
+        assertEquals("only one place says it", 1, Regex("page\\(\"Nothing was erased").findAll(page).count()); assertTrue(src.getValue("Erase.kt").contains("EraseRules.commit({ check("))
+    }
+
+    // ---- what the page says about the other device (R23-R1)
+
+    @Test fun thePageTellsOnlyWhatThisPhoneKnows() {
+        val now = 100L * 86_400_000; val h = 3_600_000L; val time = { ms: Long -> "on day ${ms / 86_400_000}" }
+        fun link(others: List<Pair<String, Long>> = listOf("windows" to now - h), linked: Boolean = true, locked: Boolean = false, lastAt: Long = now - 60_000, pending: Int = 0, after: Boolean = false) = EraseRules.linkWords(EraseRules.Link(linked, locked, others, lastAt, pending, after), now, time)
+        fun all(w: EraseRules.LinkWords) = listOf(w.device.first, w.device.second, w.cloud.first, w.cloud.second).plus(w.warn).joinToString(" | ")
+        val alone = link(emptyList()); val fresh = link(); val stale = link(listOf("windows" to now - 20 * 24 * h)); val never = link(lastAt = 0); val off = link(linked = false); val locked = link(locked = true)
+        for (w in listOf(alone, fresh, stale, never, off, locked)) { assertFalse(all(w), all(w).contains("keeps everything")); assertFalse(all(w).contains("brings the synced things back")) }
+        assertTrue(alone.warn.single().contains("No other device has synced. Without your link code nobody can open the cloud copy again, you included")); assertTrue(all(link(listOf("windows" to 0L))).contains("No other device has synced"))
+        assertEquals("Your PC", fresh.device.first); assertTrue(fresh.device.second.contains("If Atlas there is still linked") && fresh.device.second.contains("If you erased or unlinked it since, it doesn't")); assertTrue(fresh.warn.isEmpty())
+        assertTrue(stale.warn.single().startsWith("Your PC hasn't synced since day 80")); assertTrue(never.warn.single().contains("never finished a sync")); assertTrue(off.warn.isEmpty()); assertTrue(locked.warn.single().contains("can't open the link code"))
+        assertTrue(link(pending = 2).warn.single().startsWith("2 changes haven't gone up yet")); assertTrue(link(pending = 1).warn.single().startsWith("1 change hasn't gone up yet")); assertTrue(link(after = true).warn.single().startsWith("Something was saved here after the last sync"))
+        for (w in listOf(alone, fresh, stale, never)) assertTrue(w.cloud.second.contains("only your link code opens it"))
+        val page = src.getValue("EraseActivity.kt"); assertTrue(page.contains("Show the Code")); assertTrue("it syncs first", page.indexOf("Sync.runOnce(applicationContext)") in 0 until page.indexOf("Erase.look(applicationContext)")); assertTrue(page.contains("link.warn.forEach"))
+        // both devices say the same
+        val pc = File("../desktop/renderer/erase.js").readText()
+        for (x in listOf("No other device has synced. Without your link code nobody can open the cloud copy again, you included. Save the code first, or link your", "If Atlas there is still linked, it keeps what it has:", "If you erased or unlinked it since, it doesn't", "It stays, but only your link code opens it. Linking", "Something was saved here after the last sync and may not have gone up", "so what is here is not in the cloud copy. Erasing it loses it.")) { assertTrue("PC: $x", pc.contains(x)); assertTrue("phone: $x", src.getValue("EraseRules.kt").contains(x)) }
+    }
+    @Test fun whatItSaysAfterwardsIsTrue() {
+        assertFalse(Erase.freshWords(false, 0).contains("Everything")); assertTrue(Erase.freshWords(false, 3).contains("are still in Pictures/Atlas and Download/Atlas")); assertTrue(Erase.freshWords(true, 2).contains("2 of the pictures")); assertFalse(Erase.freshWords(true, 0).contains("Pictures"))
+        val d = full(); EraseRules.mark(d, false); val l = EraseRules.leftovers(d); assertEquals(3, l.size); assertTrue(l.none { it.contains(EraseRules.MARKER) })
+        for (u in listOf("content://com.android.externalstorage.documents/document/primary:Download/Atlas/copy.json", "content://com.android.providers.downloads.documents/document/raw:/storage/emulated/0/Download/Atlas/x.json", "content://x/document/primary:pictures/atlas/a.json")) assertTrue(u, EraseRules.savedPlace(u))
+        for (u in listOf("content://com.android.externalstorage.documents/document/primary:Download/Atlas copy.json", "content://x/document/primary:Documents/copy.json", "file:///data/copy.json")) assertFalse(u, EraseRules.savedPlace(u))
+    }
+
+    // ---- each guard's own line, on the Android side, where only an emulator could run it (R23-R3)
+
+    @Test fun noGuardCanGoUnnoticed() {
+        val e = src.getValue("Erase.kt"); val p = src.getValue("EraseActivity.kt")
+        for (x in listOf("EraseRules.botsWait(live)?.let { out.add(it) }", "if (file == null) out.add(", "if (Conversation.busy) out.add(", "if (Remote.controlled()) out.add(", "if (OwnScreen.shut()) out.add(", "?.distinct() ?: listOf(EraseRules.CANT_TRADE)", "if (Application.getProcessName() != base.packageName) return leave()",
+            "check(EraseRules.own(data, base.packageName))", "check(EraseRules.own(app.dataDir, app.packageName))", "stopHelpers(app); leave()", "saved(ctx).any { it.first !in before }", "if (v.problem != null) shut.add(what)")) assertEquals(x, 1, e.split(x).size - 1)
+        for (x in listOf("if (!opened()) { finish(); return }", "SystemClock.uptimeMillis() - asked < 5_000; asked = 0L", "window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)", "filterTouchesWhenObscured = true", "setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)", "id == android.R.id.paste || id == android.R.id.pasteAsPlainText) false", "if (flow?.proving != true && !picking && ::col.isInitialized) finish()",
+            "override fun onDestroy() { flow?.cancel()", "{ inFront && !isFinishing }", "if (stops.isEmpty())", "noLock()?.let { return it }", "if (c.isActive) c.resume(null) }", "Erase.copyThere(applicationContext, at, sha)", "setConfirmationRequired(true)")) assertEquals(x, 1, p.split(x).size - 1)
+        assertEquals("only a success of the phone's own lock is a yes", 1, Regex("onAuthenticationSucceeded\\([^)]*\\) \\{ if \\(c\\.isActive\\) c\\.resume\\(null\\)").findAll(p).count())
+    }
     @Test fun onlyAtlassOwnFolder() {
         val d = full(); assertTrue(EraseRules.own(d, app)); assertFalse(EraseRules.own(d.parentFile!!, app)); assertFalse(EraseRules.own(File(d, "no"), app)); assertFalse(EraseRules.own(d, "com.other"))
         val at = File(tmp(), app); if (link(at, d)) assertFalse("a link to it isn't it", EraseRules.own(at, app))
@@ -120,7 +181,8 @@ class EraseRulesTest {
         val parts = mapOf("chat" to JSONArray().put(JSONObject().put("text", "my key is ${key.lowercase()}, ${code.replace("-", "")}, hunter2-hunter2; \"quoted\" and fine")).toString(), "atlas-state" to JSONObject().put("tasks", JSONArray().put(JSONObject().put("title", "Call mum"))).toString())
         val t = EraseRules.copyText(parts, mapOf("theme2" to "dark", "some_key" to "zzz", "link_allow_control" to "[]", "noHaptics" to true), hidden, "1", "now"); val b = t.toByteArray(); val o = JSONObject(t).getJSONObject("data")
         for (s in listOf(key, code, code.replace("-", ""), "hunter2-hunter2")) assertFalse(s, t.contains(s, ignoreCase = true)); assertTrue(o.getJSONArray("chat").getJSONObject(0).getString("text").endsWith("\"quoted\" and fine")); assertEquals("Call mum", o.getJSONObject("atlas-state").getJSONArray("tasks").getJSONObject(0).getString("title"))
-        assertEquals(setOf("theme2", "noHaptics"), o.getJSONObject("settings").keys().asSequence().toSet()); assertTrue(t.contains("cannot load it back"))
+        assertEquals(setOf("theme2", "noHaptics"), o.getJSONObject("settings").keys().asSequence().toSet()); assertTrue(t.contains("cannot load it back")); assertTrue(t.contains("shorter than 6 characters")); assertFalse(t.contains("No keys"))
+        for (x in listOf("ABCD EFGH IJKL", "abcd-efgh-ijkl", "abcdefghijkl")) assertFalse(x, EraseRules.copyText(mapOf("chat" to JSONArray().put("app: $x").toString()), emptyMap(), listOf("abcdefgh ijkl"), "1", "now").contains("ijkl", ignoreCase = true))
         val sha = EraseRules.sha(b); assertTrue(EraseRules.copyGood(b, sha, hidden)); assertFalse(EraseRules.copyGood(b + 32, sha, hidden)); assertFalse(EraseRules.copyGood(b.copyOf(b.size - 4), sha, hidden)); assertFalse(EraseRules.copyGood(ByteArray(0), sha, hidden))
         val bad = JSONObject().put("format", "atlas-copy").put("data", JSONObject().put("x", key)).toString().toByteArray(); assertFalse("a secret is in it", EraseRules.copyGood(bad, EraseRules.sha(bad), hidden))
         assertThrows(Exception::class.java) { EraseRules.copyText(mapOf("chat" to "[{\"half"), emptyMap(), hidden, "1", "now") }
@@ -135,7 +197,7 @@ class EraseRulesTest {
         val page = src.getValue("EraseActivity.kt"); val m = File("src/main/AndroidManifest.xml").readText().substringAfter("\".EraseActivity\"").substringBefore("/>")
         assertTrue(m.contains("android:exported=\"false\"")); assertFalse(m.contains("intent-filter")); assertTrue(page.contains("if (!opened()) { finish(); return }")); assertTrue(page.contains("FLAG_SECURE") && page.contains("filterTouchesWhenObscured = true") && page.contains("ACCESSIBILITY_DATA_SENSITIVE_YES"))
         assertEquals("Continue and the red button follow the 700 ms rule", 2, Regex("AllowTap\\.guard\\(").findAll(page).count()); assertEquals("one way to begin", 1, src.values.sumOf { Regex("Erase\\.begin\\(").findAll(it).count() }); assertTrue(page.contains("OwnScreen.always(pill(label"))
-        val a = src.getValue("AtlasApp.kt"); assertTrue("before anything of Atlas's is opened", a.contains("super.attachBaseContext(base); Erase.atStart(base)"))
+        val a = src.getValue("AtlasApp.kt"); assertTrue("before anything of Atlas's is opened", a.contains("super.attachBaseContext(base); Erase.atStart(base) }"))
         assertTrue("a phone without a lock erases nothing", page.contains("!= BiometricManager.BIOMETRIC_SUCCESS) \"This phone has no screen lock") && page.contains("noLock()?.let { return it }"))
     }
 }

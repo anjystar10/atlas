@@ -17,3 +17,4 @@
 /* by day the dark veil behind a sheet greys its glass, and the small words with it: here the glass is fuller and the veil lighter */
 :root[data-theme="light"] .overlay.erase { background: rgba(60, 62, 120, .34); }
 :root[data-theme="light"] .card.erase-box { background: linear-gradient(180deg, color-mix(in srgb, var(--bg2) 70%, #fff), color-mix(in srgb, var(--bg2) 94%, transparent)); }
+.erase-opt span.erase-code { font: 600 17px var(--mono); color: var(--fg); user-select: all; letter-spacing: .02em; }
