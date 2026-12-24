@@ -1,0 +1,60 @@
+name: Erase on device
+
+# Erase Atlas on real Android (tools/erase-device.sh), on made-up data in an emulator. Runs only when this file or the
+# script changes, one at a time. Publishes nothing; the APK is signed with a throwaway key.
+on:
+  push:
+    branches: ['erase-atlas']
+    paths: ['.github/workflows/erase-on-device.yml', 'tools/erase-device.sh']
+permissions:
+  contents: read
+concurrency:
+  group: erase-on-device
+  cancel-in-progress: true
+jobs:
+  erase:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LLAMA_CPP_REF: 9e2a04a439edc49f08c5acdafefae19dfa25a658
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: ggml-org/llama.cpp, ref: '${{ env.LLAMA_CPP_REF }}', path: llama.cpp }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: NDK, CMake, Rust targets, cargo-ndk
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
+          cd rust
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: A throwaway signing key (never the user's), and the APK
+        run: |
+          keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass measure-only -keypass measure-only \
+            -dname "CN=measure" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
+          ATLAS_KEYSTORE_PASSWORD=measure-only ./gradlew --no-daemon -q :app:assembleDebug :app:assembleDebugAndroidTest -Patlas.abis=arm64-v8a,x86_64
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/erase-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: erase-pictures-phone, path: erase-out/, retention-days: 14 }
