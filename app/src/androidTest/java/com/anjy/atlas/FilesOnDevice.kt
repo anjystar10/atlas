@@ -53,6 +53,25 @@ class FilesOnDevice : Instrumentation() {
             File(pdfs, "check.pdf").outputStream().use { o -> DocPdf.write(ctx, said[0], said.joinToString("\n\n") { "## $it\n\n$it\n\n- $it" } + "\n\n| ${said[1]} | ${said[3]} |\n|---|---|\n| ${said[2]} | ${said[4]} |", "Today", o) }
             check("a PDF to read back", File(pdfs, "check.pdf").length() > 1000, pdfs.list()?.toList())
             TapsOnDevice.run(this, ::check)
+            // the fade over the tab bar in two passes is the picture it was as one shader made of two (which crashed the emulator)
+            for (dark in listOf(true, false)) for ((h, full) in listOf(330 to 2400, 330 to 900, 60 to 700)) {
+                var worst = -1
+                runOnMainSync {
+                    val bg = if (dark) 0xFF07071A.toInt() else 0xFFE4E3F6.toInt(); val pool = { w: Float, t: Float -> Backdrop.pool(w, t, bg, dark, 0xFF5B4BDB.toInt()) }
+                    val root = android.widget.FrameLayout(ctx); val fade = GroundFade(ctx, pool); root.addView(fade)
+                    root.layout(0, 0, 1080, full); fade.layout(0, full - h, 1080, full)
+                    fun picture(draw: (android.graphics.Canvas) -> Unit) = android.graphics.Bitmap.createBitmap(1080, h, android.graphics.Bitmap.Config.ARGB_8888).also { draw(android.graphics.Canvas(it)) }
+                    val now = picture { fade.draw(it) }
+                    val ground = pool(1080f, full.toFloat()).apply { val m = android.graphics.Matrix(); getLocalMatrix(m); m.postTranslate(0f, -(full - h).toFloat()); setLocalMatrix(m) }
+                    val gone = (1f - 72 * ctx.resources.displayMetrics.density / h).coerceIn(0.1f, 1f)
+                    val mask = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0, 205 shl 24, 255 shl 24, 255 shl 24), floatArrayOf(0f, gone * 0.7f, gone, 1f), android.graphics.Shader.TileMode.CLAMP)
+                    val old = picture { it.drawRect(0f, 0f, 1080f, h.toFloat(), android.graphics.Paint().apply { shader = android.graphics.ComposeShader(ground, mask, android.graphics.PorterDuff.Mode.DST_IN) }) }
+                    fun over(b: android.graphics.Bitmap) = picture { it.drawColor(android.graphics.Color.GRAY); it.drawBitmap(b, 0f, 0f, null) }
+                    val a = IntArray(1080 * h); val b = IntArray(1080 * h); over(now).getPixels(a, 0, 1080, 0, 0, 1080, h); over(old).getPixels(b, 0, 1080, 0, 0, 1080, h)
+                    for (i in a.indices) for (k in listOf(0, 8, 16)) worst = maxOf(worst, kotlin.math.abs((a[i] shr k and 255) - (b[i] shr k and 255)))
+                }
+                check("the fade looks as it did (${if (dark) "dark" else "light"}, $h of $full)", worst in 0..3, "the biggest difference in any colour is $worst of 255")
+            }
         } catch (t: Throwable) { ok = false; out.append("FAIL ").append(t).append('\n').append(t.stackTraceToString().take(1500)) }
         dir.deleteRecursively()
         finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\n$out" + if (ok) "FILES ON DEVICE OK" else "FILES ON DEVICE FAILED") })

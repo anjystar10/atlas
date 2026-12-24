@@ -29,6 +29,9 @@ class LookTest {
         }
     }
 
+    /** A shader made of two took the emulator's graphics software down (GroundFade); two plain passes draw the same. */
+    @Test fun noShaderIsMadeOfTwo() { for ((f, t) in code) assertFalse("$f makes a shader of two", Regex("\\bComposeShader\\(").containsMatchIn(t)) }
+
     @Test fun goldOnlyMeansNeedsYou() {
         assertEquals(0xFFFFC861.toInt(), Palette.NEEDS)
         for ((f, s) in code) if (f != "Design.kt") assertFalse("$f names the gold itself instead of Palette.NEEDS", s.contains("FFC861", ignoreCase = true))

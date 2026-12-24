@@ -43,21 +43,26 @@ object Backdrop {
     }
 }
 
-/** The page fades into its own ground above the tab bar, and is quite gone behind it. [pool]: the ground of a window this size. */
+/**
+ * The page fades into its own ground above the tab bar, and is quite gone behind it. [pool]: the ground of a window this size.
+ * Two plain passes, the ground and then how much of it stays. As one ComposeShader the same picture made the emulator's own
+ * graphics software read outside its memory and crash (4 of 5 smoke tests, 2026-12-24), so no shader here is made of two.
+ */
 class GroundFade(ctx: android.content.Context, private val pool: (Float, Float) -> Shader) : android.view.View(ctx) {
-    private val p = Paint(); private var made = ""
+    private val ground = Paint(); private val stays = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }; private var made = ""
     /** The colours changed. */
     fun renew() { made = ""; invalidate() }
     override fun onDraw(c: Canvas) {
         val root = parent as android.view.View; val now = "$width $height $top ${root.width} ${root.height}"
         if (now != made) {
             made = now
-            val ground = pool(root.width.toFloat(), root.height.toFloat()).apply { val m = android.graphics.Matrix(); getLocalMatrix(m); m.postTranslate(-left.toFloat(), -top.toFloat()); setLocalMatrix(m) }
+            ground.shader = pool(root.width.toFloat(), root.height.toFloat()).apply { val m = android.graphics.Matrix(); getLocalMatrix(m); m.postTranslate(-left.toFloat(), -top.toFloat()); setLocalMatrix(m) }
             val gone = (1f - 72 * resources.displayMetrics.density / height).coerceIn(0.1f, 1f)   // (where the tab bar begins)
-            val mask = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(0, withAlpha(Color.BLACK, 205), Color.BLACK, Color.BLACK), floatArrayOf(0f, gone * 0.7f, gone, 1f), Shader.TileMode.CLAMP)
-            p.shader = android.graphics.ComposeShader(ground, mask, android.graphics.PorterDuff.Mode.DST_IN)
+            stays.shader = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(0, withAlpha(Color.BLACK, 205), Color.BLACK, Color.BLACK), floatArrayOf(0f, gone * 0.7f, gone, 1f), Shader.TileMode.CLAMP)
         }
-        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+        val w = width.toFloat(); val h = height.toFloat(); if (w <= 0f || h <= 0f) return
+        val layer = c.saveLayer(0f, 0f, w, h, null)
+        c.drawRect(0f, 0f, w, h, ground); c.drawRect(0f, 0f, w, h, stays); c.restoreToCount(layer)
     }
 }
 
