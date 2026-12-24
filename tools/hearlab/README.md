@@ -9,6 +9,8 @@ Scores a hearing engine on recorded lines by word error rate, so engines are com
 - `fifty.tsv`: fifty lines for King Anjy's own voice, the twelve above among them.
 - `record.py` (with its page, `record.html`): records those fifty.
 - `score.py`: sends every clip to an engine and reports the errors; `score.py compare` says which of two engines won.
+- `train_lines.tsv`: 300 other lines for him to record, to tune the hearing model on his voice (see the end).
+- `tune/`: the tuning itself. `test_tune.py`: its tests.
 - `test_record.py`: `python -m pytest tools/hearlab` (needs pytest, and the two scoring packages below).
 
 ## The test that matters: King Anjy's own voice
@@ -69,3 +71,55 @@ run with a real key**.
 Several takes of a line are fine if you add them by hand: `reminder.kitchen.wav`, `reminder.quiet.wav`. Times and
 naira are written one way before scoring ("quarter past three" is "3:15"), so scores from before 2026-12-24 can differ
 slightly.
+
+## Tuning the hearing model on his voice
+
+Everything here runs on this laptop. The recordings, and any model tuned on them, are never uploaded and never committed:
+`.gitignore` blocks them, and the scripts refuse to write inside a git repository.
+
+### 1. Record
+
+First the fifty test lines (above): without them nobody can tell whether tuning helped. Then the training lines, into
+their own folder:
+
+```
+python tools/hearlab/record.py --lines tools/hearlab/train_lines.tsv --out "$HOME\Documents\Atlas voice training"
+```
+
+Roughly 20 minutes for the first 100 lines and 55 for all 300 (an estimate). They are ordered so that 100 is already a
+useful set. Say each line exactly as it is written, in your normal voice. Turn "Hey Atlas" off on the phone and the PC
+first: many lines are real commands.
+
+### 2. Go
+
+Close the recorder, turn Atlas Hearing off (both don't fit on the card), then:
+
+```
+C:\Users\MSI\atlas-hear-tune\venv\Scripts\python.exe tools/hearlab/tune/go.py first
+```
+
+`first` is a name for the attempt. It stops by itself if the recorder is opened; the same command carries on. Each step
+can be run alone:
+
+| Step | What it does |
+|---|---|
+| `prepare.py` | Refuses test lines and test recordings, leaves out bad takes (and says which to redo), adds speed and noise copies, a few recordings of nobody speaking, and some lines read by Windows' own voices |
+| `train.py` | Trains a small add-on (LoRA) of about 40 MB. Every eighth line is kept apart to tell when to stop |
+| `merge.py` | Writes a tuned COPY that `server.py --model FOLDER` loads. The base model is only read |
+| `judge.py` | Base against tuned on the fifty lines and on the machine voices, through the real server |
+
+The tuned model wins only if his lines improve by more than luck, and nothing gets worse: general speech, names, amounts,
+yes and no, silence. One amount or yes/no line newly wrong is enough to lose. `judge.py` switches nothing over.
+
+### The Python it uses
+
+`C:\Users\MSI\atlas-hear-tune\venv` borrows torch and qwen-asr from Atlas Hearing's environment (a `.pth` file pointing
+there) and adds peft and bitsandbytes, so it stops working if that one is deleted. To make it again: a Python 3.12 venv,
+`pip install --no-deps peft==0.22.0 bitsandbytes==0.51.0`, and that `.pth` file. `ATLAS_HEAR_BASE` and `ATLAS_HEAR_RUNS`
+change where the base model and the attempts are.
+
+### What it was measured on
+
+RTX 3060 Laptop, 6 GB, Qwen3-ASR-1.7B, one 15-second clip at a time, memory in use on the whole card: 5.1 GB in full
+precision (used), 4.3 GB in 8-bit, 2.9 GB in 4-bit. The 0.6B model was not measured. The proof runs used machine voices: they show that the steps work,
+not that tuning helps him.
