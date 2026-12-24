@@ -3,6 +3,7 @@
 // that he didn't delete, and what he did delete stays deleted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { World, rng } from './fixtures/syncsim/sim.mjs';
 
 const KINDS = ['memory', 'task', 'chat', 'skill', 'routine', 'specialist', 'thread'];
@@ -103,4 +104,18 @@ test('two quiet devices send nothing, and a bots\' conversation deleted on the o
     assert.equal((await same(w)).thread[id], undefined, `try ${i}: it came back`);
   }
   await w.end();
+});
+
+test('the first sync after updating from 0.12.5 sends no conversation again, so what the phone did meanwhile stays (SY-R8)', async () => {
+  const canon = (v) => v === null || v === undefined ? 'null' : Array.isArray(v) ? `[${v.map(canon).join(',')}]` : typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}` : JSON.stringify(v);
+  // 0.12.5 counted an empty `links` in what it noted as sent
+  const as0125 = (f) => { const st = JSON.parse(f.get('sync-state.json')); let n = 0; for (const t of JSON.parse(f.get('threads.json')).threads) { const k = 'thread:' + t.id, fp = (x) => createHash('sha1').update(canon(x)).digest('hex'), { links, ...json } = { ...t, messages: t.messages.slice(-200) };
+    assert.equal(st.sent[k], fp(json), 'the test knows how it is noted'); st.sent[k] = fp({ ...json, links: null }); n++; } f.set('sync-state.json', JSON.stringify(st)); return n; };
+  for (let i = 0; i < 4; i++) {
+    const [w, a, b] = await pair(), gone = await a.do('add', 'thread', 'gone', 'gone'), kept = await a.do('add', 'thread', 'kept', 'kept'); await w.settle(2);
+    assert.ok(await b.do('del', 'thread', gone)); await b.do('flush'); await b.sync(); await w.tick(1500);
+    let n = 0; await a.restart((f) => { n = as0125(f); }); assert.ok(n >= 2); const rev = w.rev;
+    await a.sync(2); assert.deepEqual([...w.rows.values()].filter((r) => r.kind === 'thread' && r.rev > rev), [], 'none sent again');
+    await w.settle(2); const g = await same(w); assert.equal(g.thread[gone], undefined, 'it came back'); assert.equal(g.thread[kept], 'kept'); await w.end();
+  }
 });
