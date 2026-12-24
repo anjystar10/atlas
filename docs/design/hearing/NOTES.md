@@ -49,6 +49,14 @@ Branch `hearing`, from `v125` (0.12.5). Not approved for release. Shared cases: 
   ends it after three minutes, and half a second after four. What was said while Atlas worked never pushes out a
   recording that waits for him. On the phone an alarm deletes after 30 minutes, also while it sleeps.
 
+## After the second review (R22-R9)
+
+A yes that refuses a part is no yes, in the same three copies: any refusing word after "but" or "though" ("yes but skip
+that one"), "except", "apart from" and "later", and a part of the sentence that starts by leaving something out,
+whoever it names ("yes, leave the rest", "yes, forget Bob", "send it and not to Bob"). Atlas asks again; a tap still
+counts. "Not a problem", "leave a message" and "and don't forget to cc John" stay a yes. The cost: "yes, skip the
+intro" or "okay, talk later" is asked again too. Still a yes: "only the first one", which names no refusal.
+
 `pc-bar.png`: the real bar and styles; the page behind it is a stand-in. `phone-sheet.png`: the real sheet, on an emulator.
 
 ## Known limits

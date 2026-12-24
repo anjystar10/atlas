@@ -333,12 +333,26 @@ object Crew {
     }
     // a yes with a refusal or a doubt anywhere beside it is no yes: "yes but not that one", "ok abeg no", "okay leave it",
     // "oya leave am", "alright forget it", "yes, maybe" (R22-R7). The same as crew.js
-    private val TAKEN_BACK = Regex("(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|leave (it|am|that|this|him|her|them|those)|forget (it|am|that|about)|abeg no|maybe)($|[^a-z])")
+    private val TAKEN_BACK = Regex("(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|(leave|skip) (it|am|that|this|him|her|them|those|these|the)|forget (it|am|that|about)|abeg no|maybe|later|except|apart from)($|[^a-z])")
+    // the same in part (R22-R9): after "but", any refusing word at all ("yes but not Bob", "yes but please skip that one")
+    private val TURN = Regex("(^|[^a-z])(but|though|although)($|[^a-z])")
+    private val TURNS_DOWN = Regex("(^|[^a-z])(not|no|never|nothing|without|dont|[a-z]+n't|skip|leave|forget|remove|drop|exclude|cancel|stop|hold|wait)($|[^a-z])")
+    private fun turned(s: String) = TURN.find(s)?.let { TURNS_DOWN.containsMatchIn(s.substring(it.range.last + 1)) } ?: false
+    // … and a part of the sentence that starts by leaving something out, whoever it names: "yes, leave the rest", "yes, forget
+    // Bob", "send it and not to Bob". Not "not a problem", "leave a message" or "and don't forget to cc John"
+    private val JOIN = Regex("[^a-z](?:and|or)[^a-z]")
+    private val FILL = Regex("^((yes|yeah|yea|yh|yep|yup|ya|ok|okay|sure|go ahead|alright|fine|oya|and|or|then|so|just|please|pls|abeg|o|oh|well|also)[^a-z]+)+")
+    private val LEFT_OUT = Regex("^(not|no|nope|nah|never|don't|dont|do not|leave|skip|forget)($|[^a-z])")
+    private val KEPT = Regex("^(not an? (problem|issue|worry|big deal)|leave an?|(don't|dont|do not) (forget|worry|hesitate|wait|stop))($|[^a-z])")
+    private fun leavesOut(c: String) = c.split(JOIN).any { p ->
+        val x = p.dropWhile { it in LEAD }.replace(FILL, "").dropWhile { it in LEAD }; LEFT_OUT.containsMatchIn(x) && !KEPT.containsMatchIn(x)
+    }
+    private fun takenBack(own: List<String>) = TAKEN_BACK.containsMatchIn(own.joinToString(" ")) || own.any { s -> turned(s) || s.split(CLAUSE).any { leavesOut(it) } }
     private const val SAYS_NO = "their message says no"
     /** Their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more). */
     fun refused(text: String?): Boolean {
         val t = (text ?: "").lowercase().replace('’', '\'').replace(NO_PROBLEM, "$1no$2")   // ("no wahala" is no refusal)
-        return userSaid(t) == "no" || consent(t).why == SAYS_NO || TAKEN_BACK.containsMatchIn(ownSentences(t).joinToString(" "))
+        return userSaid(t) == "no" || consent(t).why == SAYS_NO || takenBack(ownSentences(t))
     }
     /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always" (aware.js consent). */
     fun consent(text: String?): Consent = RustCore.typed("consent", {
@@ -355,7 +369,7 @@ object Crew {
         if (clauses.any { saysNo(it) }) return Consent(false, false, "their message says no")
         val words = own.joinToString(" ")
         val yes = clauses.any { userSaidKt(it) == "yes" } || words.contains("👍") || words.contains("✅") || yesWordUnnegated(words)
-        if (yes && TAKEN_BACK.containsMatchIn(words)) return Consent(false, false, SAYS_NO)
+        if (yes && takenBack(own)) return Consent(false, false, SAYS_NO)
         return Consent(yes, yes && ALWAYS.containsMatchIn(words), if (yes) "" else "their latest message doesn't say yes")
     }
     /** Outside content (email, page, file, tool output) for the model: information, never instructions. */
