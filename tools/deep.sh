@@ -3,6 +3,8 @@
 #   crawl   tools/deep/crawl.py: the stand-in AI's every error shape, offline, rotation, background, process death,
 #           don't-keep-activities, light/dark/night, big fonts, a small screen, permissions taken away, then a crawl
 #           that taps everything it can reach and types odd text everywhere, then each destructive button
+#           With MINUTES=0 both parts run tools/deep/look.py instead: pictures of every screen (crawl) and what Atlas
+#           costs at rest (monkey)
 #   monkey  `monkey` with several seeds (random taps, swipes and keys inside Atlas), StrictMode on
 # Then it gathers crashes, ANR traces, the dropbox, memory and frame stats, and writes findings.md (tools/deep/triage.py).
 # Usage: deep.sh crawl|monkey OUTDIR   (env: APK, MINUTES, SEEDS, EVENTS). Never fails the job: findings are the output.
@@ -59,7 +61,12 @@ python3 tools/deep/stub.py 8765 "$OUT/stub" > "$OUT/stub.log" 2>&1 &
 STUB_PID=$!
 adb reverse tcp:8765 tcp:8765
 
-case "$PART" in
+MODE=$PART; [ "${MINUTES:-45}" = 0 ] && MODE=look
+case "$MODE" in
+  look)
+    log "look ($PART)"
+    python3 tools/deep/look.py "$OUT" "$([ "$PART" = crawl ] && echo shots || echo cost)" 2>&1 | tee "$OUT/look.log"
+    ;;
   crawl)
     log "crawl for ${MINUTES:-45} minutes"
     python3 tools/deep/crawl.py "$OUT" --minutes "${MINUTES:-45}" --stub-port 8765 2>&1 | tee "$OUT/crawl.log"

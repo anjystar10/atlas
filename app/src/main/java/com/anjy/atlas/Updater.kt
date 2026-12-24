@@ -172,7 +172,7 @@ object Updater {
         notify(ctx, title, body, PendingIntent.getActivity(ctx, NOTE_ID, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
     private fun openAtlas(ctx: Context) = PendingIntent.getActivity(ctx, NOTE_ID + 1,
-        Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        Intent(ctx, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun notify(ctx: Context, title: String, body: String, pi: PendingIntent) {
         try {

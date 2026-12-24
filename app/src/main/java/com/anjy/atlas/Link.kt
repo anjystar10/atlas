@@ -34,7 +34,11 @@ object Link {
     private const val KEY = "sb_publishable_C03KposFeeF3oZ3z6c554g_91mwmbTj"
 
     class Peer(val device: String, val name: String, val platform: String, val agoMs: Long, val info: JSONObject) {
-        val online get() = agoMs < LinkCore.ONLINE_MS
+        private val heard = System.currentTimeMillis()
+        /** How long ago it was last seen, as of now. */
+        val ago get() = agoMs + (System.currentTimeMillis() - heard).coerceAtLeast(0)
+        /** Judged now: what was true when the cloud last said so goes stale while this phone hears nothing. */
+        val online get() = LinkCore.online(agoMs, System.currentTimeMillis() - heard)
     }
 
     lateinit var app: Context; private set

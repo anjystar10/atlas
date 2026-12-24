@@ -258,6 +258,7 @@ object Tools {
                 }
                 "open_link" -> {
                     val url = a.optString("url").trim()
+                    OwnFiles.linkRefusal(url)?.let { return Result("Error: $it") }
                     try {
                         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         Result(afterAction(ctx, 1800, "Opened the link."), "Opened ${url.take(60)}", phone = true)

@@ -162,7 +162,7 @@ object PhoneControl {
     /** What element [i] of the latest reading says, to check an action before it's taken (Atlas Bot); null if it's gone. */
     fun labelOf(i: Int): String? = try { node(i)?.let { n -> label(n).ifEmpty { innerText(n) } } } catch (_: Exception) { null }
 
-    // ---- the last check before a touch (OwnScreen.kt): never Atlas's own screens, panel, orb or notification buttons
+    // ---- the last check before a touch (OwnScreen.kt): never Atlas's own screens, panel, Mind or notification buttons
 
     /** What [n] is and whose, for the check. */
     private fun target(n: AccessibilityNodeInfo): OwnScreen.Target {
@@ -176,9 +176,28 @@ object PhoneControl {
     private fun act(n: AccessibilityNodeInfo, action: Int, args: Bundle? = null): Boolean {
         val s = svc() ?: return false
         val t = target(n)
+        val press = action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_LONG_CLICK
+        if (press) OwnScreen.guarded(removal(s, n, t)) { }
         return OwnScreen.guarded(OwnScreen.refusal(t, s.packageName, ownButtons(s))) {
             // in the shade the press comes back to Atlas as a button of its notification, if that's what it was: it won't count
             if (t.window == null || t.window == OwnScreen.SYSTEM_UI || t.system) OwnScreen.hold { n.performAction(action, args) } else n.performAction(action, args)
+        }
+    }
+
+    /** Why pressing [n] could uninstall Atlas or wipe its data in Android's own screens (OwnScreen.removalRefusal), or null. */
+    private fun removal(s: AtlasAccess, n: AccessibilityNodeInfo, t: OwnScreen.Target): String? {
+        val pkg = listOfNotNull(t.window, t.owner).firstOrNull { OwnScreen.manager(it) } ?: return null
+        val page = mutableListOf<String>()
+        fun words(x: AccessibilityNodeInfo, depth: Int) {
+            if (page.size > 600 || depth > 40) return
+            x.text?.toString()?.let { page.add(it) }; x.contentDescription?.toString()?.let { page.add(it) }
+            for (i in 0 until x.childCount) x.getChild(i)?.let { words(it, depth + 1) }
+        }
+        // its other windows too: "Delete app data?" doesn't name the app, the page under it does
+        try { s.windows.mapNotNull { it.root }.filter { OwnScreen.manager(it.packageName?.toString()) }.forEach { words(it, 0) } } catch (e: Exception) { Log.w(TAG, "page words", e) }
+        val pm = s.packageManager
+        return OwnScreen.removalRefusal(pkg, t.says, page, s.applicationInfo.loadLabel(pm).toString()) {
+            try { pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER), 0).map { it.loadLabel(pm).toString() } } catch (_: Exception) { emptyList() }
         }
     }
 
@@ -204,7 +223,8 @@ object PhoneControl {
         val n = node(i) ?: return Tools.Result("Error: element $i isn't on the screen any more. Read the screen again and use the new numbers.")
         val what = label(n).ifEmpty { innerText(n) }.ifEmpty { "element $i" }
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
-        OwnScreen.guarded(OwnScreen.refusal(target(n), s.packageName, ownButtons(s))) { }   // the element itself, whatever ends up taking the tap
+        val own = target(n)
+        OwnScreen.guarded(OwnScreen.refusal(own, s.packageName, ownButtons(s)) ?: removal(s, n, own)) { }   // the element itself, whatever ends up taking the tap
         // the element itself, or the nearest container that takes the tap; a real touch at its centre as a last resort
         var t: AccessibilityNodeInfo? = n; var done = false; var hops = 0
         while (t != null && hops < 6 && !done) {

@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   secrets: { status: () => ipcRenderer.invoke('secrets:status') },
   fetch: (url, opts) => ipcRenderer.invoke('net:fetch', url, opts),
   show: () => ipcRenderer.invoke('win:show'),
+  windowShown: () => ipcRenderer.invoke('win:shown'),
   attention: (on) => ipcRenderer.invoke('win:attention', on),
   fullscreen: (on) => ipcRenderer.invoke('win:fullscreen', on),
   notify: (title, body, tag) => ipcRenderer.invoke('notify', title, body, tag),
@@ -41,6 +42,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
     install: (version) => ipcRenderer.invoke('self:install', version),
   },
   device: () => ipcRenderer.invoke('device:profile'),
+  startOllama: () => ipcRenderer.invoke('device:start-ollama'),
   openExternal: (url) => ipcRenderer.invoke('open:external', url),
   pickFiles: () => ipcRenderer.invoke('file:pick'),
   loadFile: (p) => ipcRenderer.invoke('file:load', p),
@@ -135,7 +137,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   conn: (op, ...args) => ipcRenderer.invoke('conn', op, ...args),
   // <<< connections
   on: (channel, fn) => {
-    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local'];
+    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'window-shown'];
     if (!ok.includes(channel)) return;
     ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   }

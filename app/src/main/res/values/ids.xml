@@ -2,4 +2,6 @@
 <resources>
     <!-- marks a text view that already shrinks to fit (from Stoa's UI code) -->
     <item name="widget_art" type="id" />
+    <!-- on a control that only makes Atlas do less: when it does (OwnScreen.always) -->
+    <item name="does_less" type="id" />
 </resources>

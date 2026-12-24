@@ -330,15 +330,16 @@ object Email {
                 val m = f.getMessageByUID(p.uid) as? MimeMessage ?: throw Plain("That email ($id) isn't there any more.")
                 val parts = Parts(); walk(m, parts)
                 val a = parts.atts.getOrNull(index - 1) ?: throw Plain("That email has ${parts.atts.size} attachment${if (parts.atts.size == 1) "" else "s"}; there's no number $index.")
-                val dir = BotBrowser.jobDir(ctx, "email").apply { mkdirs() }
+                val dir = BotBrowser.jobDir(ctx, "email")
                 val name = BrowserRules.safeFileName(nameOf(a) ?: "attachment-$index", "attachment")
                 var out = File(dir, name); val ext = name.substringAfterLast('.', ""); val base = if (ext.isEmpty()) name else name.dropLast(ext.length + 1)
                 var i = 2; while (out.exists() && i < 1000) { out = File(dir, if (ext.isEmpty()) "$base ($i)" else "$base ($i).$ext"); i++ }
-                var total = 0L
-                a.inputStream.use { ins -> out.outputStream().use { os ->
+                var total = 0L; var tooBig = false
+                a.inputStream.use { ins -> OwnFiles.write(ctx.applicationContext.filesDir, out) { os ->   // the name came from the email: only ever a file in this folder
                     val buf = ByteArray(64 * 1024)
-                    while (true) { val r = ins.read(buf); if (r < 0) break; total += r; if (total > ATTACH_MAX) { os.close(); out.delete(); throw Plain("That attachment is too big to save from here (limit 25 MB).") }; os.write(buf, 0, r) }
+                    while (true) { val r = ins.read(buf); if (r < 0) break; total += r; if (total > ATTACH_MAX) { tooBig = true; break }; os.write(buf, 0, r) }
                 } }
+                if (tooBig) { OwnFiles.remove(ctx.applicationContext.filesDir, out); throw Plain("That attachment is too big to save from here (limit 25 MB).") }
                 out
             }
         }
@@ -574,6 +575,7 @@ object Email {
                 else -> Tools.Result("Error: unknown email tool")
             }
         } catch (e: Plain) { Tools.Result("Error: ${e.message}")
+        } catch (e: OwnFiles.Refused) { Tools.Result("Error: ${e.message}")
         } catch (e: Exception) { Log.w(TAG, "${c.name} failed", e); Tools.Result("Error: ${MailText.friendlyError(e, MailText.presetFor(acct.email))}") }
     }
 }

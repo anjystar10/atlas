@@ -54,7 +54,7 @@ object TradingNotify {
         if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val nm = app.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CH) == null) nm.createNotificationChannel(NotificationChannel(CH, "Trading", NotificationManager.IMPORTANCE_HIGH).apply { description = "Orders Atlas placed, and the stop switch" })
-        val open = PendingIntent.getActivity(app, 7801, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(app, 7801, Intent(app, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val b = android.app.Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
             .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(true)
         if (stopButton) b.addAction(android.app.Notification.Action.Builder(null, "Stop All Trading",

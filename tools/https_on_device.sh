@@ -18,13 +18,13 @@ PY
 rm -f "$OUT/requests.txt"; python3 "$OUT/server.py" "$OUT/k.pem" "$OUT/c.pem" "$OUT/requests.txt" 2> "$OUT/server.log" & SRV=$!
 sleep 2
 curl -sk https://127.0.0.1:8443/up > /dev/null; grep -q "GET /up" "$OUT/requests.txt" || { echo "::error::the bad server didn't start"; exit 1; }
-adb shell am instrument -w -e good https://example.com -e bad https://10.0.2.2:8443 $PKG.test/$PKG.HttpsOnDevice | tee "$OUT/https.txt"
+adb shell am instrument -w -e set https -e good https://example.com -e bad https://10.0.2.2:8443 $PKG.test/$PKG.FilesOnDevice | tee "$OUT/https.txt"
 kill $SRV
 echo "the bad server saw: $(tr '\n' ',' < "$OUT/requests.txt")"
 [ "$(wc -l < "$OUT/requests.txt")" = 1 ] || { echo "::error::a request reached a server with a bad certificate"; exit 1; }
 grep -q "HTTPS ON DEVICE OK" "$OUT/https.txt" || { echo "::error::Rust's HTTPS on Android"; adb logcat -d -s AtlasCore:I | tail; exit 1; }
 
-adb shell am instrument -w -e touch yes $PKG.test/$PKG.HttpsOnDevice | tee "$OUT/touch.txt"
+adb shell am instrument -w -e set touch $PKG.test/$PKG.FilesOnDevice | tee "$OUT/touch.txt"
 grep -q "TOUCH ON DEVICE OK" "$OUT/touch.txt" || { echo "::error::two fingers on a swipe page"; exit 1; }
 
 # Me → About, as the user sees it

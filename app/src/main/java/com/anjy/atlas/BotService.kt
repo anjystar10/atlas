@@ -99,7 +99,8 @@ class BotReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val id = intent.getStringExtra(BotActivity.EXTRA_ID) ?: return
         Bots.init(ctx)
-        if (intent.action in setOf(ACTION_APPROVE, ACTION_APPROVE_PLAN, ACTION_APPROVE_TODAY) && OwnScreen.buttonsShut()) return   // only the user's own tap approves
+        val again = AllowTap.again()
+        if (intent.action in setOf(ACTION_APPROVE, ACTION_APPROVE_PLAN, ACTION_APPROVE_TODAY) && (again || OwnScreen.buttonsShut())) return   // only the user's own tap approves
         val shown = intent.getStringExtra(EXTRA_SHOWN)
         when (intent.action) {
             ACTION_APPROVE -> Bots.approve(id, true, shown = shown)

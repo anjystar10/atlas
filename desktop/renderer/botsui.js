@@ -17,13 +17,13 @@ export function approvalCard(col, j, k) {
   const c = k.h(`<div class="card" style="margin-top:14px"><div class="small warn" style="font-weight:600">It wants to:</div><div style="font:400 19px var(--serif);margin-top:4px">${k.esc(j.approval.what)}</div>
     ${j.approval.detail ? `<pre class="small" style="white-space:pre-wrap;max-height:260px;overflow:auto;margin-top:8px">${k.esc(j.approval.detail)}</pre>` : ''}
     ${kind ? `<div class="small muted" style="margin-top:6px">Kind: ${k.esc(kind)}</div>` : ''}
-    <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn grow" id="bdeny" data-safe>Deny</button><button class="btn grow" id="balways" ${kind ? '' : 'hidden'}>Always Allow This Kind</button><button class="btn primary grow" id="bok">Allow Once</button></div></div>`);
+    <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn grow" id="bdeny" data-safe>Deny</button><button class="btn grow" id="balways" data-yes="always:${k.esc(j.id)}:${k.esc(tokenOf(j.approval))}" ${kind ? '' : 'hidden'}>Always Allow This Kind</button><button class="btn primary grow" id="bok" data-yes="once:${k.esc(j.id)}:${k.esc(tokenOf(j.approval))}">Allow Once</button></div></div>`);
   const shown = tokenOf(j.approval);   // exactly what this card shows
   const yes = (always) => { if (!bots.approve(j.id, true, always, null, shown)) k.toast(CHANGED); };
   c.querySelector('#bdeny').onclick = () => bots.approve(j.id, false);
   c.querySelector('#bok').onclick = () => yes(false);
   c.querySelector('#balways').onclick = async () => {
-    if (await k.sheet({ title: 'Always Allow This Kind?', body: `Bots won't ask again before: ${kind.toLowerCase()}. You can change this in Me → Bot Permissions.`, primary: 'Always Allow' })) yes(true);
+    if (await k.sheet({ title: 'Always Allow This Kind?', body: `Bots won't ask again before: ${kind.toLowerCase()}. You can change this in Me → Bot Permissions.`, primary: 'Always Allow', safe: true })) yes(true);
   };
   col.appendChild(c);
 }

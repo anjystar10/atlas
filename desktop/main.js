@@ -33,6 +33,8 @@ guardDialogs(dialog, shield);
 
 function icon() { return nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')); }
 
+const onScreen = () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+ipcMain.handle('win:shown', onScreen);   // asked once by the page when it is ready
 function createMain() {
   win = new BrowserWindow({
     width: 1180, height: 820, minWidth: 760, minHeight: 560, show: false,
@@ -69,6 +71,10 @@ function createMain() {
       quitting = true; app.quit();
     });
   }
+  // the page draws nothing while its window is put away (it can't tell by itself: backgroundThrottling is off for voice and bots)
+  let was = null; const shown = () => { if (!win || win.isDestroyed()) return; const on = onScreen(); if (on !== was) win.webContents.send('window-shown', was = on); };
+  // a full-screen window comes back from minimised with enter-full-screen, not restore; one event too many does no harm
+  for (const ev of ['show', 'hide', 'minimize', 'restore', 'enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize', 'focus']) win.on(ev, shown);
   // closing hides to the tray; Quit (tray menu) really quits
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });
@@ -222,7 +228,9 @@ ipcMain.handle('self:download', (e, url, sha256, version) => (fromMain(e) ? self
 ipcMain.handle('self:install', (e, version) => (fromMain(e) ? selfhost.install({ dialog, app }, DATA(), version) : { error: 'not allowed' }));
 // <<< self-awareness
 // ---- this PC's hardware, measured (device.js): for picking local models that fit and pacing bots ----
-ipcMain.handle('device:profile', async (e) => { if (!fromMain(e)) return null; try { return await require('./device').profile(DATA()); } catch { return null; } });
+ipcMain.handle('device:start-ollama', async (e) => { if (!fromMain(e)) return false; try { return await require('./device').startOllama(); } catch { return false; } });
+ipcMain.handle('device:profile', async (e) => { if (!fromMain(e)) return null; try { if (process.env.ATLAS_DATA && process.env.ATLAS_DEVICE) return JSON.parse(process.env.ATLAS_DEVICE);   // test hook: a made-up PC
+     return await require('./device').profile(DATA()); } catch { return null; } });
 // ---- end hardware ----
 ipcMain.handle('open:external', (e, url) => { if (fromMain(e)) openSafe(url); });
 
@@ -281,6 +289,7 @@ ipcMain.on('pc:stop', (e) => { if (fromMain(e)) pc.stopInput(); });   // the use
 ipcMain.handle('pc:run', async (e, name, args) => {
   if (!fromMain(e)) return { error: 'not allowed' };
   args = args || {};
+  const own = pc.ownRefusal(String(name), args); if (own) return { error: own };   // before asking about something that can't be done
   // opening a program, script or installer runs it: the user says yes first (a web page Atlas read can't make it run things)
   const target = name === 'open_path' ? args.path : name === 'open_app' && /[\\/]|\.\w{2,5}[. ]*$/.test(String(args.name || '').trim()) ? args.name : null;
   if (target && pc.runsSomething(target)) {

@@ -33,8 +33,8 @@ test('every text colour clears AA on every surface, in both looks', () => {
 });
 
 test('the CSS theme block and themes.js match tools/themes.json', () => {
-  assert.equal(DEFAULT, 'midnight');
-  assert.equal(data.default, 'midnight');
+  assert.equal(DEFAULT, 'indigo');
+  assert.equal(data.default, 'indigo');
   for (const t of data.themes) for (const mode of ['dark', 'light']) {
     const sel = `:root[data-palette="${t.id}"]` + (mode === 'light' ? '[data-theme="light"]' : '') + ' {';
     const at = css.indexOf(sel.replace(' {', ''));
@@ -46,8 +46,8 @@ test('the CSS theme block and themes.js match tools/themes.json', () => {
     const m = THEMES.find((x) => x.id === t.id);
     assert.equal(m[mode].accent, p.accent);
   }
-  // the default theme is also the plain :root, so a PC that never chose still opens in Midnight & Gold
-  assert.match(css, /:root, :root\[data-palette="midnight"\] \{/);
+  // the default theme is also the plain :root, so a PC that never chose opens in Atlas Indigo (0.12.5)
+  assert.match(css, /:root, :root\[data-palette="indigo"\] \{/);
 });
 
 test('Atlas finds a theme from how people say it', () => {

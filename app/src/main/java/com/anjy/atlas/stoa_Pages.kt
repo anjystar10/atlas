@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  */
 internal fun MainActivity.fullPage(title: String, onClosed: () -> Unit = {}, build: (col: LinearLayout, close: () -> Unit) -> Unit): () -> Unit {
     val root = confetti.parent as ViewGroup
-    val page = FrameLayout(this).apply { setBackgroundColor(BG); isClickable = true; alpha = 0f }
+    val page = FrameLayout(this).apply { if (covers > 0) setBackgroundColor(BG); isClickable = true; alpha = 0f }   // (alone, it stands on the same light as every page)
     val sc = QuickScroll(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(gutterDp()), dp(16), dp(gutterDp()), dp(48)) }
     sc.addView(col)
@@ -32,7 +32,7 @@ internal fun MainActivity.fullPage(title: String, onClosed: () -> Unit = {}, bui
     close = {
         if (!closed) {
             closed = true
-            backStack.remove(close)
+            backStack.remove(close); pagesShown(true)
             page.animate().alpha(0f).setDuration(170).withEndAction { root.removeView(page); onClosed() }.start()
         }
     }
@@ -49,6 +49,7 @@ internal fun MainActivity.fullPage(title: String, onClosed: () -> Unit = {}, bui
     col.addView(content, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
     build(content, close)
     root.addView(page, root.indexOfChild(confetti), FrameLayout.LayoutParams(MATCH, MATCH))
+    pagesShown(false)   // (nothing under it is drawn: a Mind there would go on costing battery unseen)
     page.animate().alpha(1f).setDuration(190).start()
     return close
 }

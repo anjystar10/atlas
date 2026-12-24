@@ -178,6 +178,7 @@ function createConnections(deps) {
 
   /** Calls one tool. → { out, image? } or { error }. */
   async function call(name, tool, args, timeoutMs = 120000) {
+    const no = require('./ownfolder').argsRefusal(args, String(tool)); if (no) return { error: no };   // a file server the user added could be pointed at Atlas's own folders
     const st = live.get(name);
     if (!st || st.status !== 'connected') return { error: `${name} isn't connected. The user can connect it in Me → Connections.` };
     if (!st.tools.some((t) => t.name === tool)) return { error: `${name} has no tool called ${tool}.` };

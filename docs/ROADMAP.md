@@ -112,6 +112,13 @@ These are not up for trade-offs. A milestone that breaks one of them isn't done.
 7. **Tell you.** Say what shipped and what changed for you. If something needs checking on your device, include a
    short checklist. Then go straight on to the next item.
 
+### Ship as we go (your decision, 2026-12-23)
+
+You don't want all the rewrites and fixes finished before anything new arrives. So each release carries a mix: one thing you can see
+or use, one safety fix or finished piece, and the next step of the rewrite that thing needs. A part moves to Rust when we are
+working on it anyway, not ahead of time. One builder and one reviewer by default, to save compute. Nothing skips its review, and
+you still say yes to each release.
+
 ### When things compete
 
 1. **Something broken or unsafe, or anything touching money**, whether you report it or I find it, is fixed first and
@@ -227,6 +234,9 @@ milestone sits on the store: memory search, the bots' work logs and the shared f
   R12, shipping as 0.12.2 (report: `docs/process/R12-REPORT.md`).
 - [x] **Only you answer Atlas** (0.12.3, 2026-12-22). Its AI can't click, type or touch in Atlas's own windows, and a yes counts only
   for the exact request you were shown (R16 and R17; reports: `docs/process/R16-REPORT.md`, `docs/process/R17-REPORT.md`).
+- [x] **Atlas's own files are out of its AI's reach** (0.12.4, 2026-12-23). Its file tools can't change, delete or open anything in
+  Atlas's own folders, and on the phone it can't press Uninstall or Clear Data for Atlas (R18; report: `docs/process/R18-REPORT.md`).
+  Commands can still reach those folders: that is the R16-R4 decision. Two low findings, R18-R2 and R18-R3, are for a later version.
 - [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.
@@ -368,7 +378,20 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - [ ] **On the phone, the new wake word replaces Vosk only if it wins** on your own recordings.
 - [ ] **Atlas Voice on the laptop without the Python server**: Qwen3-TTS through ONNX Runtime in Rust, if the quality
   holds up in a blind listening test.
-- [ ] **Your final voice pick**: A, B, C or A-Chatterbox.
+- [ ] **The default voice is George** (King Anjy, 2026-12-23: "it could still be improved but for now just use George"): Kokoro's
+  `bm_george`, chosen from samples of its four British men. It replaces the choice between A, B, C and A-Chatterbox for now.
+- [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices:** a list of free voices to hear, download, choose and
+  delete, with one good calm voice as the default. They run on the device, with no key and no internet once downloaded.
+  - **Engine:** sherpa-onnx, already coming for the wake word. First choice Kokoro (Apache-2.0; about 90 MB in its small form,
+    many voices in one download, four of them British men); then Piper voices (about 60 MB each).
+  - **Atlas's own list, not all of Hugging Face:** each voice's own licence is checked, since it can differ from the collection's
+    (Piper's "alan" isn't licensed for commercial use). Downloads have a fixed address and checksum, and he presses Download.
+  - **No voice made to sound like a real person** (§2), which rules out the "movie-accurate" Jarvis ones: they imitate the film's actor.
+    The Jarvis feel comes from a calm British voice, the pace, the wording and the sound treatment.
+  - **Measured on his laptop (2026-12-23, processor only, the 92 MB version):** 21 s of George in 4.4 s, the first sentence after 1.5 s.
+    Shorten that wait by speaking in smaller pieces. The phone's speed, memory and battery are still to be measured, before building.
+  - **Improving George:** teach it his name and other names, tune the pace, try the larger versions of the model, and offer the
+    light "AI system" sound. He compares before and after by ear.
 - [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
   recognition takes over when there's no network.
 - [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
@@ -392,7 +415,7 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 **Needs you:** about 10 minutes of recordings ("Hey Atlas" plus ordinary talk and background noise), and one blind
 listening test.
 
-**Decision:** the voice pick. The default is today's voice until you choose.
+**Decision:** made on 2026-12-23: George, for now. Today's voice stays until the Voices section ships.
 
 ### M5: Shared space and device security (M)
 
@@ -488,8 +511,53 @@ You parked this until the optimization work is done. Its contents are listed her
   - a designed look for each bot.
 - [ ] **The styling of the "Latest" chip.**
 
-It's planned after M7, so the PC is polished once, in its final toolkit. The phone's part doesn't depend on M4–M7 and
-can come sooner if you ask.
+It was planned after M7. **You brought it forward on 2026-12-23:** it now ships gradually, and you see and choose a look before it is
+built.
+
+**Ideas from 2026-12-23, so none is forgotten:**
+
+- [ ] **The new look (approved by you on 2026-12-23, for 0.12.5 on both devices).** The design is `docs/design/ui-pitch/` on branch
+  `ui-mind`: the Atlas Mind is Atlas's face everywhere and the old blob goes; Home shows what needs you first; Chat answers with
+  cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map is not part of it
+  (`docs/design/living-map.html`); see "The living map, later" below. Atlas's own cursor is part of the design and follows in the release after, because it touches
+  the 0.12.3 protections.
+- [ ] **The living map, later (King Anjy, 2026-12-23: "this isn't a bad idea, we'll just find a way to integrate it into Atlas later").**
+  Nobody works on it until he says so. One way in: a view he opens from the Mind to explore everything Atlas keeps, not a replacement
+  for the Mind or Home. Design: `docs/design/living-map.html`.
+- [ ] **Erase Atlas: one button that resets it completely (asked for by King Anjy, 2026-12-23), after 0.12.5, on both devices.** At the
+  very bottom of Me. It erases the chat, memories, reminders, Log, bots, keys, sign-ins, trading setup, voices and settings on that device.
+  - **Only he can do it:** Atlas's AI, bots, web pages, the other device and voice can never start it or press anything in it.
+  - **Guardrails, in order:** a page that lists what goes and what stays, with real numbers; an offer to save a backup first, which is
+    read back to check it (keys and passwords are never in it); refused while a bot is working or a trade is open; he types
+    ERASE ATLAS; Windows Hello or the phone's fingerprint or PIN; then a 10-second countdown with Cancel, starting on Cancel.
+  - **This device only:** it unlinks first, so nothing is recorded as "deleted" and the other device keeps everything. The page says
+    that linking again brings the synced things back.
+  - **Files bots made in Documents stay** unless he ticks a separate box.
+  - **The copy in his Supabase project stays** in the first version. Erasing it changes the live database, so it needs his say-so,
+    its own confirmation, and a warning that the other device can no longer restore from it.
+  - **If it is interrupted** (power cut), Atlas finishes erasing at the next start and never opens half-erased.
+  - **Tests:** on made-up data only, never his real folder: nothing is left behind, the other device loses nothing, every guardrail
+    stops it alone, and the AI's tools are refused.
+- [ ] **Atlas finds local models by itself** (your idea, 2026-12-23) and asks before using one, when no AI is connected. PC: built on
+  `ui-mind` for 0.12.5 (Ollama and LM Studio). Phone: Android doesn't let an app search the whole phone for model files, so there it
+  should offer the models on your linked PC through Device Link, or ask you to pick the file.
+- [ ] **A HUD button** instead of a setting. On `ui-mind`.
+- [ ] **New font: Onest** (approved 2026-12-23), instead of Newsreader and Geist.
+- [ ] **A video** of the HUD being used, sent to you once the Mind is right.
+- [ ] **Watch me once:** you do a task on screen, Atlas lists the steps, then does the next one and leaves the final click to you.
+- [ ] **Reaches you, and is reachable, anywhere:** it calls or messages you when something can't wait, on whichever channel you use.
+- [ ] **Makes calls for you**, and comes back to you before agreeing to anything new. Costs money per minute; always asks.
+- [ ] **Interrupt it mid-sentence** (already in M4).
+- [ ] **Watches long videos and calls** and answers with the time it was said.
+- [ ] **Skydive-level PC control.** OpenAI's Skydive (Mac Dec 14, Windows Dec 18) watches the screen as live video instead of single
+  pictures; OpenAI's own tests say about 2 minutes a task against 11. Atlas takes pictures and types through PowerShell: 449
+  characters took 16 to 18 seconds on your laptop. First step: a fast native helper for the mouse and keyboard, keeping every
+  0.12.3 protection. Then test which services accept live video. Measure before claiming anything.
+- [ ] **Atlas's own cursor**, a second pointer in Atlas's colour that can point at, circle and label things on your screen.
+- [ ] **Answers as cards** that open beside the Mind (pictures, facts, sources), not only text.
+- [ ] **Show it heard you:** the picture reacts the moment you speak, and reply times are measured.
+- [ ] **Modes you can call by voice** that change the whole look for a while.
+- [ ] **Later:** news and live world map, 3D building by voice, hand gestures.
 
 ## 6. The finish line for 1.0: the best on your devices
 
@@ -515,7 +583,6 @@ Each decision has a default, so the work never waits on one.
 | Run the live eval on your keys | M2 | Off (recorded answers only) |
 | Default model for each kind of request (openness) | M2 | As today |
 | A GitHub token so Atlas can open pull requests | M3 | Read-only (no token) |
-| Voice A, B, C or A-Chatterbox | M4 | Today's voice |
 | Live conversation: Gemini free tier (Google may use it) or paid | M4 | Off |
 | Which folders to share | M5 | None until you pick |
 | How long shadow trading runs | M6 | Two weeks of demo |
@@ -704,6 +771,8 @@ release's message.
 ## 11. Changes to this roadmap
 
 - 2026-12-08: first version, written after 0.12.0 shipped.
+- 2026-12-23: ship as we go (§3): rewrite steps, fixes and new ideas travel together in small releases. The UI work was brought
+  forward, and the ideas from your Jarvis research were added to P.
 - 2026-12-13:
   - §8 rewritten from a wish list into a real path (U1–U6), with what each step needs and when it's done.
   - Awareness and model openness were added to M2, live conversation to M4, and the direct link to M5, because

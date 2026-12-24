@@ -10,7 +10,7 @@ import android.view.View
  * Touches a real [SwipeScrollView] with two fingers, on Android itself (the crash is inside Android's ScrollView, so a
  * JVM test can't show it). The random-touch rig found it: the second finger scrolls, the first swipes sideways, then
  * the second lifts: "invalid pointerIndex -1". Run by tools/https_on_device.sh through
- * [HttpsOnDevice] (the Android build keeps only one runner per test APK).
+ * [FilesOnDevice] (the Android build keeps only one runner per test APK), with "-e set touch".
  */
 object TouchOnDevice {
 
