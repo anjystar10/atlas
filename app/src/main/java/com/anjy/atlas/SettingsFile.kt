@@ -6,7 +6,7 @@ import org.json.JSONTokener
 
 /**
  * A plain settings file in the app's files folder, and the rule that what couldn't be read is never written over (board
- * R13): trading.json, connections.json, botx.json, email.json, crew-usage.json. The PC's half is desktop/settingsfile.js;
+ * R13): trading.json, connections.json, botx.json and email.json. The PC's half is desktop/settingsfile.js;
  * the encrypted stores have had the same rule since 0.12.2 (SealedFile.kt).
  *
  * Why: a file that couldn't be read for a moment, or that was damaged, used to read as empty, and the next save wrote
@@ -70,6 +70,12 @@ object SettingsShape {
     private fun isNull(v: Any?) = v == null || v == JSONObject.NULL
     private fun number(v: Any?) = isNull(v) || (v is Number && v.toDouble().isFinite()) || (v is String && v.trim().toDoubleOrNull()?.isFinite() == true)
     private fun flag(v: Any?) = isNull(v) || v is Boolean
+    private val clock = Regex("\\d{1,2}:\\d{2}")
+    /** Hours that can't be read would mean "any time" (TradeRules.inHours), so they mean no order. Written like this by both devices. */
+    private fun hours(v: Any?): Boolean {
+        val h = v as? JSONObject ?: return false; val days = h.opt("days") as? JSONArray ?: return false
+        return listOf("start", "end").all { k -> val t = h.opt(k); t is String && clock.matches(t) } && (0 until days.length()).all { i -> val d = days.opt(i); d is Int && d in 1..7 }
+    }
     private fun need(ok: Boolean, what: String) = require(ok) { what }
     private fun objects(a: JSONArray, what: String) = (0 until a.length()).map { a.opt(it) as? JSONObject ?: throw IllegalArgumentException(what) }
 
@@ -81,7 +87,7 @@ object SettingsShape {
             need(l is JSONObject, "limits"); l as JSONObject
             for (k in listOf("maxOrderUsd", "maxContracts", "maxDailyLossUsd", "maxOpenPositions", "maxOrdersPerDay")) need(number(l.opt(k)), "limit")
             need(isNull(l.opt("symbols")) || l.opt("symbols") is JSONArray, "symbols")
-            need(isNull(l.opt("hours")) || l.opt("hours") is JSONObject, "hours")
+            need(isNull(l.opt("hours")) || hours(l.opt("hours")), "hours")
             need(flag(l.opt("allowDerivatives")), "allowDerivatives")
         }
         need(flag(d.opt("killed")), "killed")

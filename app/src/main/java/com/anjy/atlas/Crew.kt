@@ -80,6 +80,30 @@ object Crew {
         return RustCore.rule("bots.allows", RustCore.args("bot" to bot, "tool" to tool, "access" to access, "legacy" to v1),
             { RustCore.bool(it) }) { allowsKt(bot, tool, legacy, access) }
     }
+    /**
+     * The standing bots a job works for: its own, and those of the jobs it was started by. Plain jobs (the general Atlas Bot)
+     * and their agents name none: Bots.deploy writes the bot's id into the job whenever there is one. null: the job it was
+     * started by is gone, so it can't be told whose it was. Same as the PC's bots.js namedBots.
+     */
+    fun namedBots(j: BotJob, job: (String) -> BotJob?): Set<String>? {
+        val ids = LinkedHashSet<String>(); var r: BotJob = j
+        repeat(50) {
+            for (id in listOf(r.bot, r.specialist)) if (!id.isNullOrEmpty() && id != "atlas") ids.add(id)
+            val up = r.parent ?: return ids
+            r = job(up) ?: return null
+        }
+        return null
+    }
+    /** A job for a bot whose record isn't there (its file can't be read or is damaged, or the bot was removed): what it may do isn't known, so nothing (R13-R1). */
+    fun recordMissing(j: BotJob, job: (String) -> BotJob?, record: (String) -> JSONObject?): Boolean = namedBots(j, job)?.any { record(it) == null } ?: true
+    /** Whether [j] may use [tool]: nothing without its bot's record; else its own access (an agent's), its standing bot's, or the v1 tool groups. */
+    fun mayUse(j: BotJob, tool: String, job: (String) -> BotJob?, record: (String) -> JSONObject?, legacy: (JSONObject?, String) -> Boolean): Boolean {
+        if (recordMissing(j, job, record)) return tool == "finish"
+        var root = j; var n = 0
+        while (n++ < 50) root = root.parent?.let(job) ?: break
+        return allows((j.specialist ?: root.bot)?.let(record), tool, legacy, j.access)
+    }
+
     internal fun allowsKt(bot: JSONObject?, tool: String, legacy: ((JSONObject?, String) -> Boolean)? = null, access: JSONObject? = null): Boolean {
         val u = capabilityOfKt(tool)
         if (u.cap == "core") return true

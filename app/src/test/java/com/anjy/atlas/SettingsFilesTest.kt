@@ -29,15 +29,18 @@ class SettingsFilesTest {
     private lateinit var ctx: Context
     private var placed = 0
     private var asked = 0
+    private var onPlace: (() -> Unit)? = null
+    private var open = listOf<JSONObject>()
+    private val cancelled = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val trading get() = File(dir, "trading.json")
     private val connections get() = File(dir, "connections.json")
 
     private val broker = object : Trading.Broker {
         override fun inst(symbol: String): JSONObject { asked++; return JSONObject("""{"symbol":"BTCUSDT","futures":false,"qtyStep":"0.000001","tickSize":"0.01","minQty":"0.000001","minNotional":"1"}""") }
         override fun quote(symbol: String) = JSONObject("""{"symbol":"BTCUSDT","bid":50000,"ask":50001,"last":50000}""")
-        override fun account() = JSONObject("""{"equity":1000,"positions":[],"orders":[]}""")
-        override fun place(o: JSONObject, tag: String): Pair<String, List<String>> { placed++; return "o1" to emptyList() }
-        override fun cancel(id: String, symbol: String) {}
+        override fun account() = JSONObject("""{"equity":1000,"positions":[]}""").put("orders", JSONArray(open))
+        override fun place(o: JSONObject, tag: String): Pair<String, List<String>> { onPlace?.invoke(); placed++; return "o1" to emptyList() }
+        override fun cancel(id: String, symbol: String) { if (id == "stuck") throw Trading.TradeError("busy."); cancelled.add(id) }
         override fun closeOrder(symbol: String): JSONObject? = null
         override fun history(days: Int): List<String> = emptyList()
     }
@@ -47,7 +50,7 @@ class SettingsFilesTest {
     }
     /** A fresh start of Atlas on the same files: nothing kept in memory. */
     private fun restart() {
-        for (f in listOf("data", "problem", "pendingStop")) set(Trading::class.java, f, null)
+        for (f in listOf("data", "problem", "pendingStop", "lookingFor", "stopResult")) set(Trading::class.java, f, null)
         set(Connections::class.java, "loaded", false); set(Connections::class.java, "problem", null); set(Connections::class.java, "aside", null)
         for (l in listOf("servers", "apis")) (Connections::class.java.getDeclaredField(l).apply { isAccessible = true }.get(null) as MutableList<*>).clear()
         brokers().clear(); brokers()["a:1"] = broker
@@ -67,7 +70,7 @@ class SettingsFilesTest {
         set(Trading::class.java, "book", NamedBook(SealedFile(SealedStoresTest.MemDisk(), "trading-keys.enc", box, { main, parked -> StoreMerge.byName(main, parked) { true } }, {})))
         restart()
     }
-    @After fun stop() { trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
+    @After fun stop() { onPlace = null; open = emptyList(); trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
 
     private val account = """{"id":"a","name":"Demo","broker":"bybit","mode":"paper","updatedAt":1,"limits":{"maxOrderUsd":20,"maxDailyLossUsd":5,"maxOrdersPerDay":3,"symbols":[],"hours":null}}"""
     private fun unreadable(f: File, body: () -> Unit) {
@@ -169,7 +172,7 @@ class SettingsFilesTest {
         trading.writeText("""{"accounts":[$account]}"""); val before = trading.readBytes()
         Trading.accounts(ctx)
         assertTrue(File(dir, "trading.json.new").mkdir())   // the temporary file can't be written
-        try { Trading.setLimits(ctx, "a", JSONObject().put("maxOrderUsd", 5000)); org.junit.Assert.fail("it must say it wasn't saved") } catch (_: java.io.IOException) {}
+        try { Trading.setLimits(ctx, "a", JSONObject().put("maxOrderUsd", 5000)); org.junit.Assert.fail("it must say it wasn't saved") } catch (e: Trading.TradeError) { assertTrue(e.message!!.contains("couldn't save") && !e.message!!.contains(dir.path)) }
         assertArrayEquals(before, trading.readBytes())
         assertEquals("the limit that holds is the one that's saved", 20.0, TradeRules.limitsFor(Trading.accounts(ctx).single()).maxOrderUsd, 0.0)
         assertTrue(File(dir, "trading.json.new").delete())
@@ -178,13 +181,44 @@ class SettingsFilesTest {
         assertEquals(1, Trading.accounts(ctx).size)
     }
 
-    @Test fun anOrderThatWentOutIsReportedAndCountedEvenWhenTheCountCantBeSaved() {
-        trading.writeText("""{"accounts":[$account]}"""); brokers()["a:1"] = object : Trading.Broker by broker {
-            override fun place(o: JSONObject, tag: String): Pair<String, List<String>> { File(dir, "trading.json.new").mkdir(); return broker.place(o, tag) }
+    private fun ordersToday() = JSONObject(trading.readText()).getJSONObject("days").getJSONObject("a").getInt("ordersToday")
+    @Test fun anOrderIsCountedOnDiskBeforeItGoesOut() {
+        trading.writeText("""{"accounts":[$account]}""")   // 3 trades a day
+        val blocked = File(dir, "trading.json.new")
+        repeat(8) { onPlace = { blocked.mkdir() }; buy(); onPlace = null; blocked.delete(); restart() }   // the disk fails as the broker takes the order, then Atlas restarts
+        assertEquals("nothing extra gets through", 3, placed); assertEquals(3, ordersToday())
+        trading.writeText("""{"accounts":[$account]}"""); restart(); placed = 0; assertTrue(blocked.mkdir())
+        val r = buy(); assertEquals("one that can't be counted isn't sent", 0, placed); assertTrue(r, r.contains("couldn't save") && !r.contains(dir.path))
+    }
+
+    @Test fun anOrderTheBrokerRefusedDoesntCountOneThatMayHaveGoneOutDoes() {
+        trading.writeText("""{"accounts":[$account]}""")
+        onPlace = { throw Trading.TradeError("no") }; assertTrue(buy().startsWith("Error")); assertEquals(0, ordersToday())
+        onPlace = { throw Trading.TradeError("no answer", unsure = true) }; assertTrue(buy().startsWith("Not sure")); assertEquals(1, ordersToday())
+        onPlace = { throw Trading.TradeError("filled, then closed", traded = true) }; assertTrue(buy().startsWith("Error")); assertEquals(2, ordersToday())
+    }
+
+    @Test fun damagedTradingHoursMeanNoOrderNotAnyTime() {
+        fun withHours(h: String) = """{"accounts":[${account.replace("\"hours\":null", "\"hours\":$h")}]}"""
+        for (h in listOf("""{"start":"xx","end":"23:59","days":[]}""", "{}", """{"start":9,"end":"23:59","days":[]}""", """{"start":"00:00","end":"23:59"}""", """{"start":"00:00","end":"23:59","days":"all"}""", """{"start":"00:00","end":"23:59","days":[9]}""")) {
+            restart(); trading.writeText(withHours(h)); val r = buy(); assertTrue("$h: $r", r.contains("damaged")); assertEquals(0, placed)
         }
-        val r = runBlocking { Trading.run(ctx, "trade_order", JSONObject("""{"symbol":"BTCUSDT","side":"buy","type":"market","notional":10,"stop_loss":49000}""")) }.out ?: ""
-        assertEquals(1, placed); assertTrue(r, r.startsWith("Sent") && r.contains("couldn't be saved"))
-        assertEquals("it counts against today's trades", 1, Trading.state(ctx).getJSONObject("days").getJSONObject("a").getInt("ordersToday"))
+        restart(); trading.writeText(withHours("""{"start":"00:00","end":"23:59","days":[1,7]}""")); assertEquals(null, Trading.problem(ctx))
+    }
+
+    private fun until(what: String, ok: () -> Boolean) { val t = System.currentTimeMillis(); while (!ok()) { assertTrue(what, System.currentTimeMillis() - t < 5000); Thread.sleep(10) } }
+    @Test fun aStopThatHadToWaitCancelsTheOpenOrdersOnceItGoesIn() {
+        for (again in listOf(false, true)) {
+            restart(); cancelled.clear(); trading.writeText("""{"accounts":[$account]}""")
+            open = listOf("o7", "stuck").map { JSONObject().put("id", it).put("symbol", "BTCUSDT").put("side", "buy").put("type", "limit").put("qty", "1") }
+            unreadable(trading) { val r = Trading.stopAll(ctx, "test"); assertTrue(r.warn ?: "", r.warn!!.contains("couldn't be cancelled yet")); assertTrue(r.out!!.contains(r.warn!!)) }
+            assertEquals(emptyList<String>(), cancelled.toList())
+            if (again) restart()
+            Trading.accounts(ctx); until("it says what came of it") { Trading.stopResult != null }
+            assertEquals(listOf("o7"), cancelled.toList()); assertTrue(Trading.stopResult!!, Trading.stopResult!!.contains("o7 cancelled") && Trading.stopResult!!.contains("stuck was NOT cancelled"))
+            assertTrue(Trading.killed(ctx)); restart(); Trading.accounts(ctx); Thread.sleep(100); assertEquals("only once", listOf("o7"), cancelled.toList())
+        }
+        open = emptyList(); Trading.resume(ctx); assertEquals("nothing wrong, nothing to add", null, Trading.stopAll(ctx, "again").warn)
     }
 
     @Test fun aFolderThatCantBeSearchedDoesntMakeTheFilesLookMissing() {
@@ -209,6 +243,26 @@ class SettingsFilesTest {
     }
 
     // ---------------------------------------------------------------- the rule itself, and the other files that use it
+
+    /** A bot's restrictions live in its record; without it a job may do nothing (R13-R1). */
+    @Test fun aJobWhoseBotHasNoRecordMayUseNothing() {
+        val off = JSONObject().put("id", "sp1").put("access", JSONObject().put("trading", "off").put("web", "write"))
+        val jobs = HashMap<String, BotJob>()
+        fun job(id: String, bot: String? = null, parent: String? = null, access: JSONObject? = null) = BotJob(id, "g", "", 1).apply { this.bot = bot; specialist = bot; this.parent = parent; this.access = access; jobs[id] = this }
+        fun may(j: BotJob, tool: String, there: Boolean) = Crew.mayUse(j, tool, { jobs[it] }, { id -> off.takeIf { there && id == "sp1" } }, { _, _ -> true })
+        val mine = job("j", "sp1"); val agent = job("a", parent = "j", access = JSONObject().put("trading", "write")); val lost = job("l", parent = "gone")
+        assertFalse(may(mine, "trade_order", true)); assertTrue(may(mine, "web_search", true))
+        for (j in listOf(mine, agent, lost)) { for (t in listOf("trade_order", "web_search", "note", "delegate")) assertFalse("${j.id} $t", may(j, t, false)); assertTrue(may(j, "finish", false)) }
+        // plain jobs never had a bot: nothing in them names one, up to the job that started them
+        for (j in listOf(job("p"), job("k", parent = "p"), job("q", bot = "atlas"))) assertTrue(j.id, may(j, "trade_order", false))
+    }
+
+    @Test fun aLooserPolicyIsAnyThatLetsAtlasDoSomethingNew() {
+        val base = AutonomyRules.Policy("careful", modes = mapOf("command" to "deny"), recipients = listOf("a"))
+        assertFalse(AutonomyRules.looser(base, base)); assertFalse(AutonomyRules.looser(base, base.copy(level = "autopilot", modes = emptyMap())))
+        for (p in listOf(base.copy(level = "balanced"), base.copy(level = null), base.copy(modes = emptyMap()), base.copy(recipients = listOf("a", "b")), base.copy(grants = listOf(AutonomyRules.Grant("x", "always"))))) assertTrue("$p", AutonomyRules.looser(p, base))
+        assertTrue(AutonomyRules.looser(base.copy(level = "autopilot"), base.copy(level = "autopilot", botLevels = mapOf("b" to "careful"))))
+    }
 
     @Test fun whatEachFileMustLookLike() {
         fun bad(check: (JSONObject) -> Unit, vararg text: String) { for (t in text) assertTrue(t, try { check(JSONObject(t)); false } catch (_: IllegalArgumentException) { true }) }
@@ -235,15 +289,20 @@ class SettingsFilesTest {
         fresh(); mail.writeText(text)
         unreadable(mail) { assertEquals(null, Email.account(ctx)); assertTrue(Email.notice()!!.contains("couldn't read")) }
         assertEquals("me@example.test", Email.account(ctx)?.email); assertEquals(null, Email.notice()); assertEquals(text, mail.readText())
-        fresh(); mail.writeText(text.dropLast(30)); assertEquals(null, Email.account(ctx)); assertTrue(Email.notice()!!.contains("damaged")); fresh()
+        fresh(); mail.writeText(text.dropLast(30)); assertEquals(null, Email.account(ctx)); assertTrue(Email.notice()!!.contains("damaged"))
+        // Forget: over nothing that couldn't be read
+        assertEquals(null, tryTo { bots2(Email::class.java, "saveAccount", ctx, null) }); assertEquals(listOf(text.dropLast(30)), aside("email.json").map { it.readText() }); assertFalse(mail.exists())
+        fresh(); mail.writeText(text); unreadable(mail) { assertTrue(tryTo { bots2(Email::class.java, "saveAccount", ctx, null) } != null) }; assertEquals(text, mail.readText()); fresh()
     }
 
     /** The real [BotExtras] on [ctx]'s files, without its alarms and its sync: the reading and the saving are called here. */
     private fun bots(name: String, vararg args: Any): Any? =
         BotExtras::class.java.declaredMethods.first { it.name == name && it.parameterCount == args.size }.apply { isAccessible = true }.invoke(BotExtras, *args)
+    private fun bots2(owner: Class<*>, name: String, vararg args: Any?): Any? =
+        owner.declaredMethods.first { it.name == name && it.parameterCount == args.size }.apply { isAccessible = true }.invoke(owner.getDeclaredField("INSTANCE").get(null), *args)
     private fun botsAfresh() {
         for (l in listOf(BotExtras.skills, BotExtras.routines, BotExtras.specialists)) l.clear()
-        set(BotExtras::class.java, "app", ctx); set(BotExtras::class.java, "closed", false); set(BotExtras::class.java, "aside", null); set(BotExtras::class.java, "seeded", false)
+        set(BotExtras::class.java, "app", ctx); set(BotExtras::class.java, "closed", false); set(BotExtras::class.java, "held", null); set(BotExtras::class.java, "seeded", false)
         bots("take"); bots("persist")
     }
 
@@ -268,6 +327,15 @@ class SettingsFilesTest {
             assertEquals("careful", JSONObject(f.readText()).getJSONObject("policy").getString("level")); assertTrue(BotExtras.notice()!!.contains("kept aside"))
             assertFalse("sync starts afresh, so what was lost here isn't deleted on the PC", File(dir, "sync-state.json").exists())
         }
+        // the strict choices hold: an older copy loses, a looser newer one is only offered, also after a restart, until his tap (R13-R4)
+        fun fromPc(level: String, at: Long, more: String = "") = bots("applySynced", "botpolicy", "me", JSONObject("""{"level":"$level","modes":{},"rules":[],"updatedAt":$at$more}"""))
+        fun level() = BotExtras.policySnapshot().optString("level")
+        val now = System.currentTimeMillis()
+        assertEquals("ours is newer and goes back", false, fromPc("autopilot", 5)); assertEquals("careful", level()); assertEquals(null, BotExtras.offered())
+        assertEquals(true, fromPc("autopilot", now + 60_000)); assertEquals("careful", level()); assertEquals("autopilot", BotExtras.offered()!!.getString("level"))
+        assertEquals(true, fromPc("careful", now + 61_000, ""","grants":[{"kind":"send_known","scope":"always"}]""")); assertEquals(0, BotExtras.policySnapshot().optJSONArray("grants")?.length() ?: 0)
+        bots("take"); assertTrue(BotExtras.notice()!!.contains("kept aside")); assertTrue(BotExtras.offered() != null)
+        assertEquals(true, fromPc("careful", now + 62_000)); assertEquals("not looser: simply taken", null, BotExtras.offered())
         f.delete(); botsAfresh()
         assertEquals("no file yet is not an error", "", BotExtras.policySnapshot().optString("level")); assertEquals(null, BotExtras.notice())
     }
@@ -318,6 +386,7 @@ class SettingsFilesTest {
             Connections.saveServer(ctx, "new", "https://new.example", null)
             assertEquals("kept aside, byte for byte", listOf(text), aside("connections.json").map { it.readText() })
             restart(); assertEquals(listOf("new"), names())
+            assertTrue("still told after a restart", Connections.notice()!!.contains("kept aside")); Connections.seen(ctx); restart(); names(); assertEquals("until he has seen it", null, Connections.notice())
         }
     }
 

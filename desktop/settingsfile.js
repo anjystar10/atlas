@@ -48,6 +48,7 @@ function createSettingsFile({ fs, dir, name, check, log = () => {}, now = Date.n
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const need = (ok, what) => { if (!ok) throw new TypeError(what); };
 const flag = (v) => v == null || typeof v === 'boolean';
+const clock = (v) => typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v);
 const text = (v) => v == null || typeof v === 'string';
 const number = (v) => v == null || Number.isFinite(v) || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)));
 
@@ -63,7 +64,8 @@ function checkTrading(d) {
     need(isObject(a.limits), 'limits');
     for (const k of ['maxOrderUsd', 'maxContracts', 'maxDailyLossUsd', 'maxOpenPositions', 'maxOrdersPerDay']) need(number(a.limits[k]), 'limit');
     need(a.limits.symbols == null || Array.isArray(a.limits.symbols), 'symbols');
-    need(a.limits.hours == null || isObject(a.limits.hours), 'hours');
+    // hours that can't be read would mean "any time" (inHours), so they mean no order. Written like this by both devices.
+    const h = a.limits.hours; need(h == null || (isObject(h) && clock(h.start) && clock(h.end) && Array.isArray(h.days) && h.days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)), 'hours');
     need(flag(a.limits.allowDerivatives), 'allowDerivatives');
   }
   need(d.killed == null || typeof d.killed === 'boolean', 'killed');
@@ -99,13 +101,15 @@ function checkEmail(a) {
 /**
  * The files the page keeps in Atlas's data folder (state.json, botx.json, …). The page reads each once when it opens and
  * writes its own copy from then on, so it must never start from "nothing" because of a read error: read() waits for the
- * file (2 seconds, then the user is asked to try again or quit). A damaged one is kept aside first, then reads as none.
+ * file. After 2 seconds the user is asked, and it keeps trying behind the question, which closes once the file reads. A
+ * damaged one is kept aside first, then reads as none.
  *
- * deps: fs, dir, log(line); wait(ms); ask(name): resolves to true to try again, false when Atlas is closing;
- * lost(name, copy): a damaged file was kept aside. checks: name → check(value). fresh: name → the text a damaged file
- * reads as instead of nothing (bots' permissions: ask before everything).
+ * deps: fs, dir, log(line); wait(ms); lost(name, copy): a file was kept aside. checks: name → check(value).
+ * ask(name, { signal, canSetAside, failed }): 'again', 'aside' (his own choice: the file is moved, never deleted, and Atlas
+ * starts without it) or 'quit'; signal aborts when the file reads after all. never: files that may not be set aside.
+ * fresh: name → (copy) => the text a lost file reads as instead of nothing (bots' permissions: ask before everything).
  */
-function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, checks = {}, fresh = {}, now = Date.now }) {
+function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, checks = {}, fresh = {}, never: fixed = [], now = Date.now }) {
   const never = new Promise(() => {});
   const waiting = new Set();
   async function until(name, step) {
@@ -114,24 +118,57 @@ function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, 
         waiting.add(name);
         if (i % 10) { await wait(200); continue; }
         log(`${name}: can't be read (${why(e)}); left as it is`);
-        if (!(await ask(name))) return never;   // closing: the page must not go on without it
+        const r = await asked(name, step);
+        if (r.quit) return never;   // closing: the page must not go on without it
+        waiting.delete(name); return r.value;
       }
     }
   }
+  /** Asks, and keeps trying meanwhile. { value } (of step, or null once it's set aside) or { quit }. */
+  async function asked(name, step) {
+    for (let failed = false; ;) {
+      const ctrl = new AbortController(); let answer = null;
+      const said = ask(name, { signal: ctrl.signal, canSetAside: !fixed.includes(name), failed }).then((a) => { answer = a; }, () => { answer = 'again'; });
+      while (!answer) {
+        await Promise.race([said, wait(1000)]);
+        if (answer) break;
+        try { const value = step(); ctrl.abort(); return { value }; } catch {}
+      }
+      if (answer === 'quit') return { quit: true };
+      try { return { value: step() }; } catch {}
+      failed = false;
+      if (answer === 'aside' && !fixed.includes(name)) {
+        try { const copy = setAside(name); log(`${name}: set aside by the user`); gone.set(name, copy); return { value: null }; } catch (e) { failed = true; log(`${name}: couldn't be set aside (${why(e)})`); }
+      }
+    }
+  }
+  /** Moves the file, whatever it holds, into unopened/. A rename: it works on many files that can't be read. */
+  function setAside(name) {
+    fs.mkdirSync(path.join(dir, 'unopened'), { recursive: true });
+    let t = now(); while (fs.existsSync(path.join(dir, 'unopened', `${name}.${t}`))) t++;
+    fs.renameSync(path.join(dir, name), path.join(dir, 'unopened', `${name}.${t}`)); return `${name}.${t}`;
+  }
+  const gone = new Map();   // set aside just now: name → its new name
+  const lose = (name, copy) => { lost(name, copy); return fresh[name] ? fresh[name](copy) : null; };
   /** Waits until [name] can be read (or isn't there). Its bytes, or null. */
   const bytes = (name) => until(name, () => readRaw(fs, path.join(dir, name)));
   /** Its text, or null when there's none. */
   async function read(name) {
-    const raw = await bytes(name); if (raw == null) return null;
+    const raw = await bytes(name);
+    if (raw == null) { const copy = gone.get(name); gone.delete(name); return copy ? lose(name, copy) : null; }
+    resets.delete(name);
     const t = raw.toString('utf8');
     try { const v = JSON.parse(t); if (checks[name]) checks[name](v); return t; } catch {}
-    const copy = await until(name, () => asideCopies({ fs, dir, name, now }).keep(raw));
-    log(`${name}: damaged; kept aside`); lost(name, copy);
-    return fresh[name] ?? null;
+    const copy = await until(name, () => asideCopies({ fs, dir, name, now }).keep(raw)); if (copy == null) return null;
+    log(`${name}: damaged; kept aside`);
+    return lose(name, copy);
   }
   /** Throws while [name] is waited for: the page doesn't know yet what's in it, so it may not write it. */
   const mayWrite = (name) => { if (waiting.has(name)) throw new Error(`${name} can't be read yet, so it isn't written over`); };
-  return { read, bytes, mayWrite };
+  const resets = new Set();
+  /** Starts [name] afresh as "{}". What the page still writes from before is dropped until it has read this. */
+  function reset(name) { if (fs.existsSync(path.join(dir, name))) { writeAtomic(fs, path.join(dir, name), '{}'); resets.add(name); } }
+  return { read, bytes, mayWrite, reset, stale: (name) => resets.has(name) };
 }
 
 module.exports = { createSettingsFile, createPageFiles, checkTrading, checkConnections, checkBots, checkEmail };
