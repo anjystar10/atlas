@@ -145,8 +145,10 @@ object VoicesOnDevice {
             check("he stops at once", !Voice.speaking && !Voice.busy && quiet < 300, "$quiet ms"); SystemClock.sleep(1500); check("and stays quiet", !Voice.speaking, null); note("stopping took $quiet ms")
             // the running piece is dropped in the engine: the next one doesn't wait for it
             val long = "This sentence is on purpose as long as a sentence can be, with a good many words in it, so that making it takes the engine a while, and then a little while more, before it is done."
-            val thread = Thread { try { LocalVoice.speech(ctx, long, false) } catch (_: Exception) {} }; val t2 = SystemClock.elapsedRealtime(); thread.start(); SystemClock.sleep(300); LocalVoice.hush(); thread.join(30_000)
-            note("a piece called off after 300 ms ended after ${SystemClock.elapsedRealtime() - t2} ms"); check("being stopped isn't a failure", LocalVoice.available(ctx), LocalVoice.problem)
+            val thread = Thread { try { LocalVoice.speech(ctx, long, false) } catch (_: Exception) {} }; val t2 = SystemClock.elapsedRealtime(); thread.start(); SystemClock.sleep(300); LocalVoice.hush(); thread.join(30_000); val ended = SystemClock.elapsedRealtime() - t2
+            note("a piece called off after 300 ms ended after $ended ms"); val t5 = SystemClock.elapsedRealtime(); runCatching { LocalVoice.speech(ctx, "Yes, of course.", true) }; val next = SystemClock.elapsedRealtime() - t5
+            check("a piece called off is dropped in the engine, so the next one doesn't wait for it", ended < 2_000 && next < 6_000, "$ended ms, the next $next ms"); note("the next piece took $next ms")
+            check("being stopped isn't a failure", LocalVoice.available(ctx), LocalVoice.problem)
 
             // R21-R5: another alphabet is refused, so the next voice gets it; it isn't a failure of his
             check("he refuses what he has no sounds for", runCatching { LocalVoice.speech(ctx, "Привет.", true) }.exceptionOrNull() != null, null); LocalVoice.use(ctx, george.id)
