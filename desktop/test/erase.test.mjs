@@ -298,7 +298,7 @@ test('Atlas\'s laptop hearing: an engine that outlived Atlas is stopped, and is 
   const { spawn } = await import('node:child_process'), { dir, stays } = engines({ planted: false }), py = path.join(dir, 'atlas-hearing', 'venv', 'Scripts', 'python.exe'); fs.rmSync(path.join(dir, 'voices'), { recursive: true }); fs.copyFileSync(process.execPath, py); put(dir, 'voices/incoming/wanted.json');
   const hold = ['-e', 'setInterval(() => {}, 1000)'], engine = spawn(py, hold, { windowsHide: true, stdio: 'ignore' }), his = spawn(process.execPath, hold, { windowsHide: true, stdio: 'ignore' }), ended = new Promise((r) => engine.on('exit', r)); await new Promise((r) => setTimeout(r, 800));
   try {
-    E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); await ended; assert.deepEqual(tree(dir), stays.filter((f) => !f.startsWith('voices/')));
+    E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); assert.ok(await Promise.race([ended.then(() => true), new Promise((r) => setTimeout(r, 5000, false))]), 'it was stopped, though nothing it held was in the way'); assert.deepEqual(tree(dir), stays.filter((f) => !f.startsWith('voices/')));
     assert.equal(his.exitCode, null); assert.equal(his.signalCode, null, 'the same program, running from elsewhere');
   } finally { engine.kill(); his.kill(); }
 });

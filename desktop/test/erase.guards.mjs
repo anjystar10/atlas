@@ -36,7 +36,7 @@ const from = path.join(import.meta.dirname, '..'), G = [
 const to = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-erase-guards-')), skip = new Set(['node_modules', 'dist', 'erase-shots']);
 // only these ("5,31"), or one part of them all ("2/6": CI runs the parts side by side)
 const only = process.argv[2], part = /^(\d+)\/(\d+)$/.exec(only || ''); let bad = 0, done = 0;
-const run = (dir, show) => new Promise((r) => { const p = spawn(process.execPath, ['--no-warnings', '--test', 'test/erase.test.mjs'], { cwd: dir, windowsHide: true, stdio: show ? 'inherit' : 'ignore', env: { ...process.env, NODE_TEST_CONTEXT: undefined } }); p.on('close', r); });
+const run = (dir, show) => new Promise((r) => { const p = spawn(process.execPath, ['--no-warnings', '--test', 'test/erase.test.mjs'], { cwd: dir, windowsHide: true, stdio: show ? 'inherit' : 'ignore', env: { ...process.env, NODE_TEST_CONTEXT: undefined } }), t = setTimeout(() => p.kill(), 300_000); p.on('close', (c) => { clearTimeout(t); r(c === 0 ? 0 : 1); }); });   // (tests that never end didn't pass)
 try {
   const work = G.map((g, i) => [i, g]).filter(([i]) => (part ? i % part[2] === part[1] % part[2] : !only || only.split(',').includes(String(i)))), hand = async (k) => {
     const dir = path.join(to, 'w' + k); fs.cpSync(from, dir, { recursive: true, filter: (f) => !skip.has(path.basename(f)) });
