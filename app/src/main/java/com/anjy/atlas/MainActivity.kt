@@ -940,6 +940,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         tabFor(intent.getStringExtra("tab"))?.let { if (it != tab) { tab = it; render() } }
+        if (intent.getBooleanExtra(HearKept.EXTRA, false)) setIntent(intent)   // (onResume opens it)
     }
 
     // >>> device link: Me follows the laptop coming online, tasks and control (not while something's being typed)
@@ -948,6 +949,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         AvatarService.setAppInFront(this, true)
+        if (intent?.getBooleanExtra(HearKept.EXTRA, false) == true) { intent.removeExtra(HearKept.EXTRA); body.postDelayed({ if (!isDestroyed) keptSheet() }, 300) }
         PermissionCenter.atlasInFront = true   // >>> background first: permission asks show here as a sheet
         Conversation.listen(onChat)
         Bots.listen(onBots); Threads.listen(onBots); BotExtras.listen(onBots)
@@ -1982,7 +1984,7 @@ class MainActivity : Activity() {
         val screen = talkScreen ?: return
         val listening = voiceInput != null; val doing = Mind.doing(listening); val last = Conversation.messages.lastOrNull()?.takeIf { talked && !it.fromUser }
         val (words, quiet) = when {
-            listening -> (heard?.takeIf { it.isNotBlank() && it != "…" }?.let { "“$it”" } ?: "Listening…") to heard.isNullOrBlank()
+            listening -> heard.let { h -> if (h.isNullOrBlank()) HearLong.OPENING to true else if (h == HearLong.WRITING) "One moment…" to true else if (HearLong.isCue(h)) h to true else "“$h”" to false }
             last != null && last.text.isNotBlank() -> Plain.reply(last.text) to false
             Conversation.busy -> "${Conversation.status ?: "Thinking"}…" to false
             talkNote != null -> talkNote!! to false
@@ -1990,6 +1992,9 @@ class MainActivity : Activity() {
         }
         screen.update(doing, words, quiet, if (listening) "check" else if (Conversation.busy && !Voice.speaking) "stop" else "mic")
     }
+
+    /** What couldn't be written down, if anything was kept: try again or delete it. */
+    private fun keptSheet() = HearKept.offer(this) { words -> talkTurns = 0; sendMessage(words, spoken = true) }
 
     /** Listens. [followUp]: Atlas has just answered aloud and is listening for more; silence then simply ends the talk. */
     private fun voice(followUp: Boolean = false) {
@@ -2014,7 +2019,7 @@ class MainActivity : Activity() {
                 }
                 talkMoved()
             },
-            onError = { msg -> stopVoice(); talkNote = msg; talkMoved() })
+            onError = { msg -> stopVoice(); talkNote = msg; talkMoved(); if (HearKept.latest(this) != null) { talkScreen?.close(); keptSheet() } })
         voiceInput = vi
         vi.start()
         talkMoved()
@@ -2043,11 +2048,11 @@ class MainActivity : Activity() {
         val mind = MindView(this, day = !dark).apply { state = MindState.LISTENING }
         col.addView(mind, LinearLayout.LayoutParams(dp(150), dp(150)))
         col.add(text("“${phrases[step]}”", 19f, FG, MED).apply { gravity = Gravity.CENTER }, 10)
-        val heard = text("Listening…", 14f, MUTED).apply { gravity = Gravity.CENTER; minLines = 2 }
+        val heard = text(HearLong.OPENING, 14f, MUTED).apply { gravity = Gravity.CENTER; minLines = 2 }
         col.add(heard, 10)
         var over = false
         var close: () -> Unit = {}
-        val vi = Hear.open(this,
+        val vi = Hear.open(this, keep = false,
             onPartial = { t -> heard.text = t },
             onLevel = { l -> mind.level = l },
             onDone = { t ->
@@ -2743,6 +2748,7 @@ class MainActivity : Activity() {
         vc.add(text("Hearing", 16f, FG, MED), 14)
         vc.add(chipGroup(listOf("auto" to "Sharpest", "phone" to "Phone Only"), { it == Hear.mode(this) }) { Hear.setMode(this, it); render(keepScroll = true) }, 8)
         vc.add(text("Now: ${Hear.describe(this)}.", 13f, MUTED), 6)
+        if (HearKept.latest(this) != null) vc.add(text("Atlas kept something you said. Tap to try again or delete it.", 15f, BLUE, MED).apply { isClickable = true; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { keptSheet() } }, 6)
         vc.add(text("Language You Speak", 16f, FG, MED), 14)
         vc.add(chipGroup(Hear.LANGUAGES, { it == (Hear.language(this) ?: "auto") }) { Hear.setLanguage(this, it); render(keepScroll = true) }, 8)
         vc.add(text("Telling Atlas the language makes it hear names and accents better. “Any” lets it work it out (Atlas then answers in the language you speak).", 13f, MUTED), 6)

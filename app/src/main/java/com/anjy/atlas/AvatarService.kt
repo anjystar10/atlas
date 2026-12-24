@@ -347,7 +347,7 @@ class AvatarService : Service() {
         floatingMind = mindFrame?.let { mind }
         mind = p.mind
         mindFrame?.visibility = View.GONE
-        p.status("Listening…")
+        p.status(HearLong.OPENING)
         panelRefresh()
         return true
     }
@@ -384,7 +384,7 @@ class AvatarService : Service() {
     private fun panelSend(t: String) {
         voice?.cancel(); voice = null; alongside = false
         panel?.heard(t)
-        if (Conversation.busy) Conversation.interject(this, t, onSpoken = {}) else Conversation.send(this, t, spoken = false)
+        if (Conversation.busy) Conversation.interject(this, t, onSpoken = {}, typed = true) else Conversation.send(this, t, spoken = false)
         armPanelIdle()
     }
 
@@ -477,6 +477,7 @@ class AvatarService : Service() {
     private var hearFails = 0
     /** Listening while Atlas works (it carries on; what's said is passed on to it), not waiting for an answer. */
     private var alongside = false
+    private var cuedAlong = false
     /** Atlas's own voice paused the listening while it works: listen again once it has finished speaking. */
     private var resumeAfterVoice = false
 
@@ -489,7 +490,12 @@ class AvatarService : Service() {
         if (!talking || !Conversation.busy || Voice.busy || voice != null) return
         alongside = true
         voice = Hear.open(this,
-            onPartial = { t -> if (!Conversation.usingPhone) say(t, who = "You") },
+            onPartial = { t ->
+                // (Atlas is working: that it also listens is said only in a long pause or a long talk)
+                val plain = t == HearLong.LISTENING
+                if (!Conversation.usingPhone && (!plain || cuedAlong)) say(t, who = "You")
+                cuedAlong = !plain && HearLong.isCue(t)
+            },
             onLevel = { l -> mind?.level = l },
             onDone = { t ->
                 voice = null; alongside = false; mind?.level = 0f
@@ -518,7 +524,7 @@ class AvatarService : Service() {
         if (!talking) return
         Conversation.hush()
         alongside = false; resumeAfterVoice = false
-        say("Listening…", who = "You", dim = true)
+        say(HearLong.OPENING, who = "You", dim = true)
         voice?.cancel()
         voice = Hear.open(this, afterWake = afterWake,
             onPartial = { t -> say(t, who = "You") },
@@ -587,7 +593,7 @@ class AvatarService : Service() {
         panel?.let { p ->
             when {
                 who == "You" && text == "Listening…" -> { panelNote = null; p.heard(null) }
-                who == "You" && text == "Still listening…" -> panelNote = text
+                who == "You" && HearLong.isCue(text) -> { panelNote = text; p.heard(null) }
                 who == "You" -> { panelNote = null; p.heard(text) }
                 dim -> panelNote = text                      // "I didn't catch that.", a hiccup
                 else -> { panelNote = null; p.reply(text) }
