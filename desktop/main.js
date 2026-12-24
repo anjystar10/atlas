@@ -145,18 +145,23 @@ const okName = (name) => typeof name === 'string' && /^[\w-][\w.-]*$/.test(name)
 const settingsFiles = require('./settingsfile');
 const PAGE_FILE = { 'state.json': 'your tasks, memories and log', 'chat.json': 'your conversation', 'prefs.json': 'your settings', 'secrets.json': 'your saved keys', 'botx.json': 'your bots and what they may do without asking', 'bots.json': "your bots' jobs", 'threads.json': "your bots' threads" };
 const pageFiles = settingsFiles.createPageFiles({ fs, dir: DATA(), log: (l) => console.log('[files] ' + l), wait: (ms) => new Promise((r) => setTimeout(r, ms)),
-  checks: { 'botx.json': settingsFiles.checkBots }, fresh: { 'botx.json': JSON.stringify({ policy: { level: 'careful' } }) },
-  ask: async (name) => {
-    const r = await dialog.showMessageBox({ type: 'warning', buttons: ['Try Again', 'Quit Atlas'], defaultId: 0, cancelId: 1, title: 'Atlas', message: `Atlas can't read ${PAGE_FILE[name] || 'one of its files'} (${name}).`,
-      detail: 'Another program may be holding the file, such as an antivirus or a backup. Nothing was changed. Atlas needs it to go on, so that it never writes over what is saved.' });
-    if (r.response === 0) return true;
-    quitting = true; app.quit(); return false;
+  checks: { 'botx.json': settingsFiles.checkBots }, never: ['secrets.json'],
+  // no bots, and Atlas asks before everything until he chooses again here. Dated now, so an older copy on the phone doesn't replace it
+  fresh: { 'botx.json': (copy) => JSON.stringify({ policy: { level: 'careful', updatedAt: Date.now() }, local: { held: { aside: copy } } }) },
+  // Atlas's own clicks and keys never answer it (guardDialogs); Esc, or the question closing by itself, only means Try Again
+  ask: async (name, { signal, canSetAside, failed }) => {
+    const buttons = ['Try Again', ...(canSetAside ? ['Set It Aside and Start'] : []), 'Quit Atlas'];
+    const r = await dialog.showMessageBox({ type: 'warning', buttons, defaultId: 0, cancelId: 0, signal, title: 'Atlas', message: `Atlas can't read ${PAGE_FILE[name] || 'one of its files'} (${name}).`,
+      detail: `${failed ? "It couldn't be set aside either. " : ''}Another program may be holding it, such as an antivirus or a backup. Nothing was changed. Atlas keeps trying, and goes on by itself once it can read it.\n\nThe file is in ${DATA()}.${canSetAside ? ' Set It Aside moves it to the "unopened" folder there (it is not deleted), and Atlas starts without what is in it.' : ''}` });
+    const b = buttons[r.response];
+    if (b === 'Quit Atlas') { quitting = true; app.quit(); return 'quit'; }
+    return b === 'Set It Aside and Start' ? 'aside' : 'again';
   },
   lost: (name, copy) => {
     // what's missing here was lost, not deleted: sync starts afresh instead of telling the phone to delete its copies
-    if (['botx.json', 'threads.json', 'chat.json'].includes(name) && fs.existsSync(file('sync-state.json'))) try { writeAtomic('sync-state.json', '{}'); } catch {}
-    if (PAGE_FILE[name]) dialog.showMessageBox({ type: 'warning', buttons: ['OK'], title: 'Atlas', message: `The file with ${PAGE_FILE[name]} was damaged.`,
-      detail: `Atlas kept the damaged file (unopened\\${copy} in its data folder) and started a new one.${name === 'botx.json' ? ' Until you choose again in Me, Atlas asks before everything.' : ''}` }).catch(() => {});
+    if (['botx.json', 'threads.json', 'chat.json'].includes(name)) try { pageFiles.reset('sync-state.json'); } catch {}
+    if (PAGE_FILE[name]) dialog.showMessageBox({ type: 'warning', buttons: ['OK'], title: 'Atlas', message: `Atlas starts without ${PAGE_FILE[name]}.`,
+      detail: `The file was damaged or couldn't be read. Atlas kept it (unopened\\${copy} in its data folder) and started a new one.${name === 'botx.json' ? ' Until you choose again in Me, Atlas asks before everything.' : ''}` }).catch(() => {});
   } });
 ipcMain.handle('store:read', async (e, name) => {
   if (!fromMain(e) || !okName(name)) return null;
@@ -166,6 +171,7 @@ ipcMain.handle('store:read', async (e, name) => {
 ipcMain.handle('store:write', (e, name, text) => {
   if (!fromMain(e) || !okName(name)) throw new Error('bad name');
   pageFiles.mayWrite(name);
+  if (pageFiles.stale(name)) return true;   // sync's place from before a file was lost: it would tell the phone to delete what's missing here
   if (name === 'prefs.json') return secrets.writePrefs(String(text));
   writeAtomic(name, String(text)); return true;
 });
@@ -442,6 +448,7 @@ ipcMain.handle('conn', async (e, op, ...a) => {
       case 'disconnect': await c.disconnect(String(a[0])); return { ok: true };
       case 'call': return await c.call(String(a[0]), String(a[1]), a[2]);
       case 'saveApi': return { ok: true, name: await c.saveApi(a[0] || {}) };
+      case 'seen': c.seen(); return { ok: true };
       case 'removeApi': c.removeApi(String(a[0])); return { ok: true };
       case 'api': return await c.callApi(String(a[0]), a[1], a[2], a[3]);
     }
@@ -480,7 +487,7 @@ ipcMain.handle('trig:list', (e, source, folder) => {
 // >>> trading (see trading.js): accounts, limits and the stop switch; keys stay in this process, encrypted by Windows
 let trading = null;
 const plainly = (f) => { try { return f(); } catch (err) { return { error: err.message }; } };
-const trade = () => (trading = trading || require('./trading'));
+const trade = () => { if (!trading) { trading = require('./trading'); trading.onChange(() => { if (win && !win.isDestroyed()) win.webContents.send('trading-changed'); }); } return trading; };
 ipcMain.handle('trade:run', async (e, name, args, opts) => {
   if (!fromMain(e) || !/^trade_[a-z_]+$/.test(String(name))) return { out: 'Error: not allowed' };
   const o = opts && typeof opts === 'object' ? { ticket: typeof opts.ticket === 'string' ? opts.ticket : undefined, prepare: !!opts.prepare } : {};
@@ -492,7 +499,7 @@ ipcMain.handle('trade:list', (e) => (fromMain(e) ? trade().list() : { accounts: 
 ipcMain.handle('trade:save', (e, acc, secret) => (fromMain(e) && acc && typeof acc === 'object' ? trade().save(BrowserWindow.fromWebContents(e.sender), acc, secret && typeof secret === 'object' ? secret : null).catch((err) => ({ error: err.message })) : { error: 'not allowed' }));
 ipcMain.handle('trade:remove', (e, id) => { if (!fromMain(e) || typeof id !== 'string') return false; try { return trade().remove(id); } catch (err) { return { error: err.message }; } });
 ipcMain.handle('trade:limits', (e, id, limits) => (fromMain(e) && typeof id === 'string' ? plainly(() => trade().setLimits(id, limits || {})) : false));
-ipcMain.handle('trade:standing', (e, id, lim) => (fromMain(e) && typeof id === 'string' ? trade().setStanding(BrowserWindow.fromWebContents(e.sender), id, lim && typeof lim === 'object' ? lim : null) : { error: 'not allowed' }));
+ipcMain.handle('trade:standing', (e, id, lim) => (fromMain(e) && typeof id === 'string' ? trade().setStanding(BrowserWindow.fromWebContents(e.sender), id, lim && typeof lim === 'object' ? lim : null).catch((err) => ({ error: err.message })) : { error: 'not allowed' }));
 ipcMain.handle('trade:standingGet', (e, id) => (fromMain(e) && typeof id === 'string' ? trade().core.standing(id) : null));
 ipcMain.handle('trade:test', (e, acc, secret) => (fromMain(e) && acc ? trade().test(acc, secret) : { error: 'not allowed' }));
 ipcMain.handle('trade:resume', (e) => (fromMain(e) ? trade().resume(BrowserWindow.fromWebContents(e.sender)) : false));

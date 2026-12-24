@@ -63,6 +63,16 @@ export function autonomyCard(col, k, au, names = (id) => id) {
   col.appendChild(k.h('<div class="eyebrow">How Freely Atlas Acts</div>'));
   const c = k.h('<div class="card"></div>'); col.appendChild(c);
   c.appendChild(k.h('<p class="muted small" style="margin:0 0 10px">Money, deleting, messaging someone new and security changes always ask, whatever you pick.</p>'));
+  // botx.json was lost: the strict start holds on this PC until he chooses here (R13-R4)
+  const held = au.held && au.held();
+  if (held) {
+    c.appendChild(k.h(`<p style="margin:0 0 10px;color:var(--miss)">Your bots and permissions file couldn't be used and is kept aside (${esc(held.aside || '')}). Atlas asks before everything on this PC until you choose here.</p>`));
+    if (held.offered) {
+      const o = held.offered, lv = LEVELS.includes(o.level) ? o.level : DEFAULT_LEVEL, n = (o.grants || []).length;
+      const row = k.h(`<div class="row" style="margin:0 0 10px;gap:12px"><p class="small muted" style="margin:0;flex:1">Your other device allows more: ${esc(lv[0].toUpperCase() + lv.slice(1))}${n ? `, and ${n} thing${n === 1 ? '' : 's'} without asking` : ''}. Allow the same here?</p><button class="btn">Allow the Same Here</button></div>`);
+      row.querySelector('button').onclick = () => { au.useOffered(); k.render(true, true); }; c.appendChild(row);
+    }
+  }
   const now = au.level();
   const list = k.h('<div class="list"></div>'); c.appendChild(list);
   for (const lv of LEVELS) {

@@ -356,7 +356,10 @@ function createMail(deps) {
       return { error: e.plain ? e.message : T.friendlyError(e, p) };
     }
   }
-  async function forget() { await close(); account = null; drafts.clear(); parsed.clear(); unread = { n: null, at: 0 }; deps.save('null'); problem = null; return true; }
+  async function forget() {
+    if (problem === 'unread') throw Object.assign(new Error(NOTICE.unread), { plain: true });
+    if (problem === 'damaged' && deps.keepAside) { try { deps.keepAside(); } catch { throw Object.assign(new Error("Atlas couldn't keep a copy of the damaged email account, so nothing was changed."), { plain: true }); } }
+    await close(); account = null; drafts.clear(); parsed.clear(); unread = { n: null, at: 0 }; deps.save('null'); problem = null; return true; }
 
   /** For the app: run an operation, errors turned into plain words. */
   async function op(name, args = {}) {

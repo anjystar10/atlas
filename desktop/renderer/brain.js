@@ -492,6 +492,7 @@ export async function runTool(call, { approved = false } = {}) {
       case 'deploy_bot': {
         const goal = String(a.goal || '').trim(); if (!goal) return { out: 'Error: give the bot a goal.' };
         const j = ui.deployBot(goal, String(a.details || ''), a.specialist ? String(a.specialist) : null); if (!j) return { out: "Error: Atlas Bot isn't available right now." };
+        if (j.error && !j.id) return { out: 'Error: ' + j.error };
         return { out: `Atlas Bot is on it: '${j.goal}'. It works in the background; its report will appear in this chat when it's done, and the user can follow it on the Bots page. Tell them briefly, in your own words.`, step: 'Sent Atlas Bot: ' + j.goal };
       }
       case 'save_skill': {
