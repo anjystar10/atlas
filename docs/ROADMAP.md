@@ -392,6 +392,9 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
     Shorten that wait by speaking in smaller pieces. The phone's speed, memory and battery are still to be measured, before building.
   - **Improving George:** teach it his name and other names, tune the pace, try the larger versions of the model, and offer the
     light "AI system" sound. He compares before and after by ear.
+- [ ] **Hearing you as clearly as the Claude app does (King Anjy, 2026-12-24).** His dictation there comes out without mistakes; Atlas's should
+  too, on both devices. First research and a design (engines, his own words and names, text while he speaks, light clean-up), then a test
+  on his own recordings. Clean-up never changes a yes or no, a name, an amount or a trading instruction without showing him.
 - [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
   recognition takes over when there's no network.
 - [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
