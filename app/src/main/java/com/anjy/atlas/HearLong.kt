@@ -34,8 +34,21 @@ object HearLong {
             } else { out.add(Piece(s, s + PIECE, voiced)); s += PIECE - VOICE_SHARE; voiced = true }
         }
         out.add(Piece(s, loud.size, voiced))
-        return out
+        // a piece with no voice in it (the quiet after a long talk) isn't sent: speech models invent words for silence
+        return out.filter { voicedMs(loud, it) >= MIN_VOICE_MS }.ifEmpty { out }
     }
+    private const val MIN_VOICE_MS = 150
+    /** How much voice there is in a piece. */
+    fun voicedMs(loud: BooleanArray, p: Piece): Int = (p.from until p.to).count { loud[it] } * Speech.FRAME_MS
+
+    /**
+     * When Atlas opened the microphone itself (after an answer, or while it works) nobody may be there, and a
+     * television could hold it open. So after three minutes a pause of a second ends it, and after four, half a second:
+     * always in a pause, never in the middle of a word. When he started it, he has the whole ten minutes and his own
+     * pace.
+     */
+    const val EASY_MS = 3 * 60_000
+    fun easyPause(ms: Int): Int = if (ms < EASY_MS) Int.MAX_VALUE else if (ms < EASY_MS + 60_000) 1000 else 500
 
     /** [doubt]: the shared words weren't the same in both pieces, or couldn't be found. */
     data class Joined(val text: String, val doubt: Boolean)
@@ -77,13 +90,14 @@ object HearLong {
     const val OPENING = "Getting the microphone ready…"
     const val LISTENING = "Listening…"
     const val STILL = "Still listening…"
+    const val SOON = "Still listening… pause and I’ll answer"
     const val LAST_MINUTE = "Still listening… less than a minute left"
     const val FULL = "That's 10 minutes, the most I can hear at once. Writing it down…"
     const val AGAIN = "That didn’t get through. Trying again…"
     const val WRITING = "…"
-    private val CUES = setOf(OPENING, LISTENING, STILL, LAST_MINUTE, FULL, AGAIN)
-    /** What to show while the microphone is open: [ms] since it opened, [pausing]: he has paused mid-sentence. */
-    fun cue(ms: Int, pausing: Boolean): String = if (ms >= LONGEST_MS - 60_000) LAST_MINUTE else if (pausing || ms >= 45_000) STILL else LISTENING
+    private val CUES = setOf(OPENING, LISTENING, STILL, SOON, LAST_MINUTE, FULL, AGAIN)
+    /** What to show while the microphone is open: [ms] since it opened, [pausing]: he has paused mid-sentence, [byItself]: Atlas opened it. */
+    fun cue(ms: Int, pausing: Boolean, byItself: Boolean = false): String = if (ms >= LONGEST_MS - 60_000) LAST_MINUTE else if (byItself && ms >= EASY_MS) SOON else if (pausing || ms >= 45_000) STILL else LISTENING
     /** One of these lines, not words he said. */
     fun isCue(t: String?): Boolean = t in CUES
 }

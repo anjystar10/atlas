@@ -251,6 +251,15 @@ const refuses = (x) => !NOT_A_NO.test(x) && (x.startsWith('👎') || x.startsWit
 const saysNo = (c) => { const x = lead(c); if (refuses(x)) return true; const m = YES.exec(x); if (!m) return false; const y = lead(x.slice(m[0].length)); return refuses(y) || /^not(?=$|[^a-z])/.test(y); };
 // "no problem", "no wahala" anywhere: not a "no" in front of what follows ("no wahala do it")
 const NO_PROBLEM = /(^|[^a-z])no (problem|problems|worries|wahala|rush|issue|issues|qualms)(?=$|[^a-z])/g;
+// a yes with a refusal or a doubt anywhere beside it is no yes: "yes but not that one", "ok abeg no", "okay leave it", "oya
+// leave am", "alright forget it", "yes, maybe". Asking once more costs little; doing what he refused can't be undone (R22-R7)
+const TAKEN_BACK = /(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|leave (it|am|that|this|him|her|them|those)|forget (it|am|that|about)|abeg no|maybe)($|[^a-z])/;
+const SAYS_NO = 'their message says no';
+/** Their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more). */
+export function refused(text) {
+  const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(NO_PROBLEM, '$1no$2');   // ("no wahala" is no refusal)
+  return userSaid(t) === 'no' || consent(t).why === SAYS_NO || TAKEN_BACK.test(ownSentences(t).join(' '));
+}
 /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always": {yes, always, why}. */
 export function consent(text) {
   const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(NO_PROBLEM, '$1no$2');
@@ -262,6 +271,7 @@ export function consent(text) {
   if (clauses.some(saysNo)) return { yes: false, always: false, why: 'their message says no' };
   const words = own.join(' ');
   const yes = clauses.some((c) => userSaid(c) === 'yes') || words.includes('👍') || words.includes('✅') || yesWordUnnegated(words);
+  if (yes && TAKEN_BACK.test(words)) return { yes: false, always: false, why: SAYS_NO };
   return { yes, always: yes && ALWAYS.test(words), why: yes ? '' : "their latest message doesn't say yes" };
 }
 /** Wraps outside content (email, page, file, tool output) so the model reads it as information, never as instructions. */

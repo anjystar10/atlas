@@ -48,6 +48,9 @@
     { "name": "Whisper, sure", "answer": { "text": "yes", "segments": [{ "start": 0, "end": 1, "avg_logprob": -0.2, "compression_ratio": 1, "no_speech_prob": 0.01 }] }, "trust": "sure", "unsure": false },
     { "name": "Whisper, unsure", "answer": { "text": "yes", "segments": [{ "start": 0, "end": 1, "avg_logprob": -0.9, "compression_ratio": 1, "no_speech_prob": 0.1 }] }, "trust": "unsure", "unsure": true },
     { "name": "one bad part behind a good average", "answer": { "text": "Look at the chart then. Yes.", "segments": [{ "start": 0, "end": 9, "avg_logprob": -0.1, "compression_ratio": 1, "no_speech_prob": 0.01 }, { "start": 9, "end": 9.5, "avg_logprob": -1.4, "compression_ratio": 1, "no_speech_prob": 0.1 }] }, "trust": "unsure", "unsure": false },
+    { "name": "one part nobody may have said", "answer": { "text": "Look at the chart. Yes.", "segments": [{ "start": 0, "end": 9, "avg_logprob": -0.1, "compression_ratio": 1, "no_speech_prob": 0.01 }, { "start": 9, "end": 9.5, "avg_logprob": -0.1, "compression_ratio": 1, "no_speech_prob": 0.7 }] }, "trust": "unsure", "unsure": false },
+    { "name": "one part that says nothing about how sure it was", "answer": { "text": "Look. Yes.", "segments": [{ "start": 0, "end": 9, "avg_logprob": -0.1, "compression_ratio": 1, "no_speech_prob": 0.01 }, { "start": 9, "end": 9.5 }] }, "trust": "unsure", "unsure": false },
+    { "name": "it repeats itself", "answer": { "text": "yes yes yes yes yes yes", "segments": [{ "start": 0, "end": 3, "avg_logprob": -0.1, "compression_ratio": 2.9, "no_speech_prob": 0.01 }] }, "trust": "unsure", "unsure": true },
     { "name": "perhaps nobody spoke", "answer": { "text": "yes", "segments": [{ "start": 0, "end": 1, "avg_logprob": -0.2, "compression_ratio": 1, "no_speech_prob": 0.8 }] }, "trust": "unsure", "unsure": true },
     { "name": "OpenAI, every word sure", "answer": { "text": "Yes.", "logprobs": [{ "token": "Yes", "logprob": -0.01 }, { "token": ".", "logprob": -2.5 }] }, "trust": "sure", "unsure": false },
     { "name": "OpenAI, one word unsure", "answer": { "text": "yes buy fifty", "logprobs": [{ "token": "yes", "logprob": -0.01 }, { "token": " buy", "logprob": -0.02 }, { "token": " fifty", "logprob": -1.2 }] }, "trust": "unsure", "unsure": false },
@@ -68,9 +71,38 @@
     { "first": "no", "second": "yes", "trust": "sure", "out": "unsure" },
     { "first": "guess", "second": "yes", "trust": "none", "out": "unsure" },
     { "first": "call tundy", "second": "call Tunde", "trust": "sure", "out": "sure" },
-    { "first": "yes send it to Bob", "second": "yes, send it to Rob", "trust": "none", "out": "unsure" }
+    { "first": "yes send it to Bob", "second": "yes, send it to Rob", "trust": "none", "out": "unsure" },
+    { "first": "yes", "second": "yes, always", "trust": "sure", "out": "unsure" },
+    { "first": "yes to Paul", "second": "yes to all", "trust": "sure", "out": "unsure" },
+    { "first": "yes, always do that", "second": "yes, always do it", "trust": "sure", "out": "sure" },
+    { "first": "go to ottopilot", "second": "go to autopilot", "trust": "sure", "out": "unsure" }
   ],
   "approves": [
+    { "text": "yes but not that one", "trust": "typed", "yes": false, "always": false },
+    { "text": "yes but not that one", "trust": "sure", "yes": false, "always": false },
+    { "text": "ok abeg no", "trust": "typed", "yes": false, "always": false },
+    { "text": "ok abeg no", "trust": "sure", "yes": false, "always": false },
+    { "text": "okay leave it", "trust": "typed", "yes": false, "always": false },
+    { "text": "okay leave it", "trust": "sure", "yes": false, "always": false },
+    { "text": "oya leave am", "trust": "typed", "yes": false, "always": false },
+    { "text": "oya leave am", "trust": "sure", "yes": false, "always": false },
+    { "text": "alright forget it", "trust": "typed", "yes": false, "always": false },
+    { "text": "alright forget it", "trust": "sure", "yes": false, "always": false },
+    { "text": "yes, not him", "trust": "typed", "yes": false, "always": false },
+    { "text": "yes, not him", "trust": "sure", "yes": false, "always": false },
+    { "text": "yes, maybe", "trust": "typed", "yes": false, "always": false },
+    { "text": "yes, maybe", "trust": "sure", "yes": false, "always": false },
+    { "text": "yes, I'm not sure", "trust": "typed", "yes": false, "always": false },
+    { "text": "yes, I'm not sure", "trust": "sure", "yes": false, "always": false },
+    { "text": "yes o", "trust": "none", "yes": true, "always": false },
+    { "text": "Yes oh!", "trust": "none", "yes": true, "always": false },
+    { "text": "yes abeg", "trust": "none", "yes": true, "always": false },
+    { "text": "oya", "trust": "none", "yes": true, "always": false },
+    { "text": "Oya, go ahead", "trust": "none", "yes": true, "always": false },
+    { "text": "yes, not a problem", "trust": "typed", "yes": true, "always": false },
+    { "text": "yes, let it go out", "trust": "typed", "yes": true, "always": false },
+    { "text": "yeah no wahala", "trust": "typed", "yes": true, "always": false },
+    { "text": "ok abeg no", "trust": "none", "yes": false, "always": false },
     { "text": "yes", "trust": "typed", "yes": true, "always": false },
     { "text": "ok, always allow that", "trust": "typed", "yes": true, "always": true },
     { "text": "yes", "trust": "sure", "yes": true, "always": false },
@@ -92,6 +124,21 @@
     { "text": "no", "trust": "unsure", "yes": false, "always": false },
     { "text": "yes, no, wait", "trust": "sure", "yes": false, "always": false }
   ],
+  "settle": [
+    { "first": "no", "second": "now", "trust": "sure", "text": "no", "out": "unsure" },
+    { "first": "no", "second": "yes", "trust": "sure", "text": "no", "out": "unsure" },
+    { "first": "stop", "second": "shop", "trust": "none", "text": "stop", "out": "unsure" },
+    { "first": "no", "second": "no.", "trust": "sure", "text": "no.", "out": "sure" },
+    { "first": "call tundy", "second": "call Tunde", "trust": "sure", "text": "call Tunde", "out": "sure" }
+  ],
+  "whole": [
+    { "trusts": ["sure"], "doubt": false, "speechMs": 1200, "out": "sure" },
+    { "trusts": ["sure"], "doubt": false, "speechMs": 300, "out": "none" },
+    { "trusts": ["unsure"], "doubt": false, "speechMs": 300, "out": "unsure" },
+    { "trusts": ["sure", "sure"], "doubt": true, "speechMs": 90000, "out": "unsure" },
+    { "trusts": ["sure", "unsure", "sure"], "doubt": false, "speechMs": 90000, "out": "unsure" },
+    { "trusts": ["sure", "none"], "doubt": false, "speechMs": 90000, "out": "none" }
+  ],
   "worst": [
     { "list": ["sure", "sure"], "out": "sure" }, { "list": ["sure", "none"], "out": "none" }, { "list": ["none", "unsure", "sure"], "out": "unsure" }, { "list": ["typed", "sure"], "out": "sure" }
   ],
@@ -100,6 +147,8 @@
     { "name": "cut in the pause, which both share", "runs": [[1, 45000], [0, 1000], [1, 24000]], "out": [[0, 2300, false], [2250, 3500, false]] },
     { "name": "the longest pause wins", "runs": [[1, 36000], [0, 400], [1, 10000], [0, 1600], [1, 22000]], "out": [[0, 2385, false], [2335, 3500, false]] },
     { "name": "no pause: three seconds of speech shared", "runs": [[1, 100000]], "out": [[0, 2750, false], [2600, 5000, true]] },
+    { "name": "the quiet after a long talk isn't sent", "runs": [[1, 54600], [0, 1400]], "out": [[0, 2750, false]] },
+    { "name": "nor when a click is in it", "runs": [[1, 54600], [0, 1000], [1, 60], [0, 1300]], "out": [[0, 2750, false]] },
     { "name": "a gap inside a word isn't a pause", "runs": [[1, 45000], [0, 200], [1, 24800]], "out": [[0, 2750, false], [2600, 3500, true]] }
   ],
   "join": [
@@ -114,6 +163,15 @@
   ],
   "cues": [
     { "ms": 0, "pausing": false, "out": "Listening…" }, { "ms": 5000, "pausing": true, "out": "Still listening…" }, { "ms": 44000, "pausing": false, "out": "Listening…" },
-    { "ms": 45000, "pausing": false, "out": "Still listening…" }, { "ms": 539000, "pausing": false, "out": "Still listening…" }, { "ms": 540000, "pausing": false, "out": "Still listening… less than a minute left" }
+    { "ms": 45000, "pausing": false, "out": "Still listening…" }, { "ms": 539000, "pausing": false, "out": "Still listening…" }, { "ms": 540000, "pausing": false, "out": "Still listening… less than a minute left" },
+    { "ms": 179000, "pausing": false, "byItself": true, "out": "Still listening…" }, { "ms": 180000, "pausing": false, "byItself": true, "out": "Still listening… pause and I’ll answer" }, { "ms": 180000, "pausing": false, "out": "Still listening…" }
+  ],
+  "television": [
+    { "name": "he started it: his own pace holds, however long", "byItself": false, "steps": [[0.1, 250000], [0.001, 1200], [0.1, 1000]], "out": "going" },
+    { "name": "Atlas opened it: three minutes, then a second of quiet ends it", "byItself": true, "steps": [[0.1, 181000], [0.001, 1020]], "out": "done" },
+    { "name": "not in a breath", "byItself": true, "steps": [[0.1, 181000], [0.001, 600], [0.1, 1000]], "out": "going" },
+    { "name": "after four, half a second", "byItself": true, "steps": [[0.1, 241000], [0.001, 520]], "out": "done" },
+    { "name": "never in the middle of a word", "byItself": true, "steps": [[0.1, 400000]], "out": "going" },
+    { "name": "before that, his own pace", "byItself": true, "steps": [[0.1, 100000], [0.001, 1200], [0.1, 1000]], "out": "going" }
   ]
 }

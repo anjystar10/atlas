@@ -23,8 +23,21 @@ export function pieces(loud, from = 0, to = loud.length) {
     } else { out.push({ from: s, to: s + PIECE, voiced }); s = s + PIECE - VOICE_SHARE; voiced = true; }
   }
   out.push({ from: s, to, voiced });
-  return out;
+  // a piece with no voice in it (the quiet after a long talk) isn't sent: speech models invent words for silence
+  const said = out.filter((p) => voicedMs(loud, p) >= MIN_VOICE_MS);
+  return said.length ? said : out;
 }
+const MIN_VOICE_MS = 150;
+/** How much voice there is in a piece. */
+export function voicedMs(loud, { from, to }) { let n = 0; for (let i = from; i < to; i++) if (loud[i]) n++; return n * FRAME_MS; }
+
+/**
+ * When Atlas opened the microphone itself (after an answer, or while it works) nobody may be there, and a television
+ * could hold it open. So after three minutes a pause of a second ends it, and after four, half a second: always in a
+ * pause, never in the middle of a word. When he started it, he has the whole ten minutes and his own pace.
+ */
+export const EASY_MS = 3 * 60_000;
+export const easyPause = (ms) => (ms < EASY_MS ? Infinity : ms < EASY_MS + 60_000 ? 1000 : 500);
 
 const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const REACH = 24, EDGE = 3;
@@ -56,9 +69,9 @@ export function joinAll(parts) {
 }
 
 export const OPENING = 'Getting the microphone ready…', LISTENING = 'Listening…', STILL = 'Still listening…',
-  LAST_MINUTE = 'Still listening… less than a minute left', FULL = "That's 10 minutes, the most I can hear at once. Writing it down…", AGAIN = 'That didn’t get through. Trying again…';
-const CUES = [OPENING, LISTENING, STILL, LAST_MINUTE, FULL, AGAIN];
-/** What to show while the microphone is open: [ms] since it opened, [pausing]: he has paused mid-sentence. */
-export const cue = (ms, pausing) => (ms >= LONGEST_MS - 60_000 ? LAST_MINUTE : pausing || ms >= 45_000 ? STILL : LISTENING);
+  SOON = 'Still listening… pause and I’ll answer', LAST_MINUTE = 'Still listening… less than a minute left', FULL = "That's 10 minutes, the most I can hear at once. Writing it down…", AGAIN = 'That didn’t get through. Trying again…';
+const CUES = [OPENING, LISTENING, STILL, SOON, LAST_MINUTE, FULL, AGAIN];
+/** What to show while the microphone is open: [ms] since it opened, [pausing]: he has paused mid-sentence, [byItself]: Atlas opened it. */
+export const cue = (ms, pausing, byItself = false) => (ms >= LONGEST_MS - 60_000 ? LAST_MINUTE : byItself && ms >= EASY_MS ? SOON : pausing || ms >= 45_000 ? STILL : LISTENING);
 /** One of these lines, not words he said. */
 export const isCue = (t) => CUES.includes(t);

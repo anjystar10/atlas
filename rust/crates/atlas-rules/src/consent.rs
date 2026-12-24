@@ -9,6 +9,8 @@
 //!   first line) and questions ("is it ok?") never do. The model's words never reach this function.
 //! - A no anywhere in their own words wins: "ok but don't send it", "sure, wait", "yes… actually no", "ok no".
 //! - After a yes, only a plain refusal turns it into a no: "yes, cancel it" can be what they're approving.
+//! - A yes with a refusal or a doubt beside it is no yes: "yes but not that one", "ok abeg no", "okay leave it",
+//!   "yes, maybe".
 //! - "no problem" and "no wahala" are not a no; "oya", "send am", "do am", "carry go" are a yes; "k", "sharp" and
 //!   "please do" are a yes only as the whole answer ("k8s is down" is not).
 //! - A yes-word right after a "not" doesn't count: "please don't do it", "I don't think it's ok".
@@ -347,6 +349,12 @@ fn says_no(c: &str) -> bool {
     refuses(y) || starts_with_word(y, &[Word("not", false)]).is_some()
 }
 
+/// crew.js `TAKEN_BACK`: a refusal or a doubt anywhere beside the yes (R22-R7).
+static TAKEN_BACK: LazyLock<Regex> = LazyLock::new(|| {
+    re("(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|\
+        leave (it|am|that|this|him|her|them|those)|forget (it|am|that|about)|abeg no|maybe)($|[^a-z])")
+});
+
 /// Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no)
 /// and an "always". crew.js / Crew.kt `consent`.
 pub fn consent(text: &str) -> Consent {
@@ -365,6 +373,9 @@ pub fn consent(text: &str) -> Consent {
         || words.contains('👍')
         || words.contains('✅')
         || yes_word_unnegated(&words);
+    if yes && TAKEN_BACK.is_match(&words) {
+        return Consent::NO;
+    }
     Consent { yes, always: yes && ALWAYS.is_match(&words), why: if yes { "" } else { WHY_NO_YES } }
 }
 
@@ -374,7 +385,7 @@ mod tests {
 
     #[test]
     fn every_pattern_compiles() {
-        for r in [&*YES_ANY, &*ALWAYS, &*NEGATED, &*FENCE, &*SENTENCE] {
+        for r in [&*YES_ANY, &*ALWAYS, &*NEGATED, &*TAKEN_BACK, &*FENCE, &*SENTENCE] {
             assert!(!r.as_str().is_empty());
         }
         assert_eq!(QUOTED.len(), 4);

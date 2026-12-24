@@ -489,7 +489,7 @@ class AvatarService : Service() {
     private fun listenAlongside() {
         if (!talking || !Conversation.busy || Voice.busy || voice != null) return
         alongside = true
-        voice = Hear.open(this,
+        voice = Hear.open(this, byItself = true, aside = true,
             onPartial = { t ->
                 // (Atlas is working: that it also listens is said only in a long pause or a long talk)
                 val plain = t == HearLong.LISTENING
@@ -526,7 +526,7 @@ class AvatarService : Service() {
         alongside = false; resumeAfterVoice = false
         say(HearLong.OPENING, who = "You", dim = true)
         voice?.cancel()
-        voice = Hear.open(this, afterWake = afterWake,
+        voice = Hear.open(this, afterWake = afterWake, byItself = turns > 0,
             onPartial = { t -> say(t, who = "You") },
             onLevel = { l -> mind?.level = l },
             onDone = { t ->

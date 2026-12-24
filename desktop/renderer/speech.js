@@ -1,7 +1,7 @@
 // The parts of hearing and speaking that are plain logic (no microphone, no network), so they can be tested.
 // The phone has the same rules in Speech.kt; keep the two in step.
 import { trustOf, unsureTokens, fixName, UNSURE } from './hearsure.js';
-import { LONGEST_MS } from './hearlong.js';
+import { LONGEST_MS, easyPause } from './hearlong.js';
 
 export const FRAME_MS = 20;
 
@@ -11,13 +11,14 @@ export const FRAME_MS = 20;
  * waits for a real pause before finishing.
  */
 export class Endpointer {
-  constructor({ endSilenceMs = 1300, noSpeechMs = 7000, maxMs = LONGEST_MS, minVoice = 0.012 } = {}) {
-    Object.assign(this, { endSilenceMs, noSpeechMs, maxMs, minVoice, frames: 0, floor: -1, recent: 0, speaking: false, speechMs: 0, startFrame: -1, quietMs: 0,
+  constructor({ endSilenceMs = 1300, noSpeechMs = 7000, maxMs = LONGEST_MS, minVoice = 0.012, byItself = false } = {}) {
+    Object.assign(this, { byItself, endSilenceMs, noSpeechMs, maxMs, minVoice, frames: 0, floor: -1, recent: 0, speaking: false, speechMs: 0, startFrame: -1, quietMs: 0,
       runMs: 0, lastRunMs: 0, pauses: [], voiceLevel: 0, voicedFrames: 0, pausing: false, loud: false, full: false });
   }
   get threshold() { return Math.max((this.floor < 0 ? 0.004 : this.floor) * 3, this.minVoice); }
   /** Longer after a short false start or a stammered fragment, and after very little speech ("um"). */
-  get needMs() { return this.speechMs < 700 || (this.lastRunMs > 0 && this.lastRunMs < 350 && this.speechMs < 2500) ? Math.floor(this.endSilenceMs * 3 / 2) : this.endSilenceMs; }
+  get needMs() { return Math.min(this.usualMs, this.byItself ? easyPause(this.frames * FRAME_MS) : Infinity); }
+  get usualMs() { return this.speechMs < 700 || (this.lastRunMs > 0 && this.lastRunMs < 350 && this.speechMs < 2500) ? Math.floor(this.endSilenceMs * 3 / 2) : this.endSilenceMs; }
   feed(rms) {
     this.frames++;
     if (this.floor < 0) this.floor = Math.min(rms, 0.02);

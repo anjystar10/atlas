@@ -22,16 +22,19 @@ const entry = (key) => [{ key, restUntil: 0, bad: false, fails: 0 }];
 test('fixtures: tidying, trust, approvals', () => {
   for (const c of F.fixHeard) assert.equal(sp.fixHeard(c.text, c.speechMs ?? 10000, c.hint ?? '', c.trust ?? null), c.out, JSON.stringify(c));
   for (const c of F.wakeLeftover) assert.equal(S.dropWakeLeftover(c.text), c.out, c.text);
-  for (const c of F.trust) { const h = sp.heardFrom(c.answer); assert.equal(h.trust, c.trust, c.name); assert.equal(h.unsure, c.unsure, c.name); }
+  for (const c of F.trust) { const h = sp.heardFrom(c.answer); assert.equal(h.trust, c.trust, c.name); assert.equal(S.trustOf(c.answer), c.trust, c.name); assert.equal(h.unsure, c.unsure, c.name); }
   for (const c of F.gemini) assert.equal(S.geminiTrust(c.candidate), c.trust);
   for (const c of F.second) assert.equal(S.secondOpinion(c.first, c.second, c.trust), c.out, JSON.stringify(c));
+  for (const c of F.settle) { const r = S.settle({ text: c.first, trust: S.UNSURE, unsure: true }, { text: c.second, trust: c.trust, unsure: false }); assert.deepEqual([r.text, r.trust], [c.text, c.out], JSON.stringify(c)); }
+  for (const c of F.whole) assert.equal(S.whole(c.trusts, c.doubt, c.speechMs), c.out, JSON.stringify(c));
   for (const c of F.worst) assert.equal(S.worst(c.list), c.out);
   for (const c of F.approves) { aware.heard(c.text, { spoken: c.trust !== 'typed', trust: c.trust }); const k = aware.consent(); assert.deepEqual([k.yes, k.always], [c.yes, c.always], JSON.stringify(c)); }
 });
 test('fixtures: long talk', () => {
   for (const c of F.pieces) assert.deepEqual(L.pieces(c.runs.flatMap(([v, ms]) => Array(ms / 20).fill(!!v))).map((p) => [p.from, p.to, p.voiced]), c.out, c.name);
   for (const c of F.join) assert.deepEqual(L.join(c.a, c.b, c.voiced), { text: c.text, doubt: c.doubt }, c.name);
-  for (const c of F.cues) assert.equal(L.cue(c.ms, c.pausing), c.out);
+  for (const c of F.cues) assert.equal(L.cue(c.ms, c.pausing, c.byItself), c.out);
+  for (const c of F.television) { const ep = new sp.Endpointer({ byItself: c.byItself }); let v = 'going'; for (const [l, ms] of c.steps) for (let i = 0; i < ms / 20 && v === 'going'; i++) v = ep.feed(l); assert.equal(v, c.out, c.name); }
   // ten minutes without a breath: every frame is in a piece, and each piece fits every service (Gemini: 20 MB with base64)
   const ps = L.pieces(Array(L.LONGEST_MS / 20).fill(true));
   ps.forEach((p, i) => { assert.ok((p.to - p.from) * 640 * 4 / 3 < 20e6 / 4); if (i) assert.ok(p.from < ps[i - 1].to); });
@@ -75,6 +78,20 @@ test('an unsure hearing gives no "approve all", no "always", no lower guard, no 
   await say('yes, set yourself to autopilot', S.SURE); await aware.run({ name: 'autonomy', args: { action: 'set_level', level: 'autopilot' } }); assert.equal(level, 'autopilot');
   jobs.length = 0;
 });
+test('more budget needs a yes in his own words, both ways in, and an unsure one makes Atlas ask again by name', async () => {
+  did = []; jobs.length = 0; const j = { id: 'bot33333', goal: 'g', state: 'aq', question: 'More budget for the research?', budgetStop: true, updatedAt: 3 }; jobs.push(j);
+  let more = 0; aware.use({ crew: { bots: () => [{ id: 'std1', name: 'Scout' }], usage: () => ({}), missions: () => [], giveMore: () => more++ } }); aware.src.bots.botIdOf = () => 'std1';
+  await aware.brief(); aware.finishReply('More? [bot:bot33333]');
+  aware.heard('what is it doing'); assert.match((await aware.run({ name: 'bots', args: { action: 'answer', id: 'bot33333', text: 'yes' } })).out, /not allowed/); assert.deepEqual(did, [], 'the AI said yes for him');
+  await aware.brief(); aware.finishReply('More? [bot:bot33333]'); await say('yes', S.UNSURE);
+  assert.match((await aware.run({ name: 'bots', args: { action: 'more_budget', bot: 'Scout' } })).out, /Ask again/); assert.equal(more, 0);
+  assert.match(aware.finishReply('Did you say yes?'), /More budget for the research/, 'it names what the yes is for');
+  await say('yes', S.SURE); await aware.run({ name: 'bots', args: { action: 'more_budget', bot: 'Scout' } }); assert.equal(more, 1);
+  aware.use({ crew: null }); jobs.length = 0;
+  const { refused } = await import('../renderer/crew.js');   // typed straight into the bot's own card (bots.js answer)
+  for (const t of ['okay leave it', 'no', 'alright forget it', 'yes but not that much', 'stop']) assert.ok(refused(t), t);
+  for (const t of ['yes', '100 more calls', 'no wahala, carry go', 'ok']) assert.ok(!refused(t), t);
+});
 
 // ---- the real listen(), with a made-up microphone
 let mic;
@@ -117,6 +134,7 @@ test('an unsure hearing reaches the approval as unsure; typed words and other te
   assert.equal(voice.trustFor('yes'), 'unsure');
   service = () => says('yes', sure); const d = await start(); sound([[quiet, 300], [loudness, 800], [quiet, 2100]]); await d.done;
   assert.equal(voice.trustFor('yes'), 'sure'); assert.equal(voice.trustFor('yes, pay it'), 'unsure');
+  assert.equal(voice.trustFor('yes', Date.now() + 61000), 'unsure', 'a minute later it is nobody\'s yes');
   assert.match(fs.readFileSync(new URL('../renderer/brain.js', import.meta.url), 'utf8'), /spoken && !can \? \{ trust: trustFor\(text\) \}/);
 });
 test('OpenAI is asked how sure it was, and an account that cannot say still gets the words', async () => {
@@ -124,6 +142,68 @@ test('OpenAI is asked how sure it was, and an account that cannot say still gets
   service = (_u, o) => (o.form['include[]'] ? { ok: false, status: 400, text: 'no logprobs' } : says('yes'));
   const c = await start(); sound([[quiet, 300], [loudness, 800], [quiet, 2100]]); assert.equal(await c.done, 'yes');
   assert.deepEqual(calls[0].o.form['include[]'], ['logprobs']); assert.equal(calls[1].o.form.model, 'gpt-transcribe'); assert.equal(voice.trustFor('yes'), 'none');
+});
+const talk = async (steps, o) => { const c = await start(o); sound(steps); return c.done; };
+const oneYes = [[quiet, 300], [loudness, 1000], [quiet, 2100]];
+const seg = (p) => ({ segments: [{ start: 0, end: 1, avg_logprob: -0.1, compression_ratio: 1, no_speech_prob: 0.01, ...p }] });
+const may = (text) => { aware.heard(text, { spoken: true, trust: voice.trustFor(text) }); const c = aware.consent(); return [c.yes, c.always]; };
+test('a cough written down as "Okay" approves nothing, however sure the engine was; a short "yes" still does', async () => {
+  db.prefs.keys = { groq: entry('gsk_test_0123456789') }; const cough = [[quiet, 300], [loudness, 300], [quiet, 2100]];
+  service = () => says('Okay.', seg({ avg_logprob: -0.6, no_speech_prob: 0.5 })); assert.equal(await talk(cough), 'Okay.'); assert.deepEqual(may('Okay.'), [false, false]);
+  service = () => says('yes', sure); await talk(cough); assert.deepEqual(may('yes'), [true, false]);
+  service = () => says('Okay.', sure); await talk(oneYes); assert.deepEqual(may('Okay.'), [true, false], 'a real one');
+});
+test('the quiet after a long talk is not sent, so nothing invented for it is added', async () => {
+  calls.length = 0; service = (_u, _o, n) => says(n === 1 ? 'words he said' : 'Okay.', sure);
+  assert.equal(await talk([[loudness, 54600], [quiet, 2100]]), 'words he said'); assert.equal(calls.length, 1); assert.deepEqual(may('words he said'), [false, false]);
+  // a cough after it is sent, but judged by its own third of a second
+  calls.length = 0; service = (_u, _o, n) => says(n === 1 ? 'words he said' : 'Thank you.', sure);
+  assert.equal(await talk([[loudness, 54600], [quiet, 1000], [loudness, 300], [quiet, 2100]]), 'words he said'); assert.equal(calls.length, 2);
+});
+test('Gemini gives no score: a plain yes counts, "always" and a longer sentence do not', async () => {
+  db.prefs.keys = { gemini: entry('AIza_test_0123456789') };
+  const g = (text, more) => () => ({ ok: true, status: 200, text: JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, ...more }] }) });
+  for (const [t, more, want] of [['yes', {}, [true, false]], ['yes, always allow that', {}, [false, false]], ['okay', { avgLogprobs: -0.01 }, [false, false]], ['yes', { avgLogprobs: -1.5 }, [false, false]]]) {
+    service = g(t, more); assert.equal(await talk(oneYes), t); assert.deepEqual(may(t), want, t);
+  }
+});
+test('two engines: a yes, an "always" or a no that only one of them heard', async () => {
+  db.prefs.keys = { groq: entry('gsk_test_0123456789'), openai: entry('sk-test-0123456789') };
+  const two = (first, second) => (u) => (/groq/.test(u) ? says(first, seg({ avg_logprob: -1.2 })) : says(second));   // (this account gives no scores: the test before)
+  for (const [a, b, text, want] of [['yes', 'yes', 'yes', [true, false]], ['guess', 'yes', 'yes', [false, false]], ['no', 'yes', 'no', [false, false]], ['no', 'now', 'no', [false, false]]]) {
+    calls.length = 0; service = two(a, b); assert.equal(await talk(oneYes), text); assert.equal(calls.length, 2); assert.deepEqual(may(text), want, a + ' / ' + b);
+  }
+  db.prefs.keys = { groq: entry('gsk_test_0123456789') };
+});
+test('one unsure piece, or pieces that do not fit, make the whole recording unsure', async () => {
+  const long = [[loudness, 40000], [quiet, 1000], [loudness, 40000], [quiet, 2100]];
+  service = (_u, _o, n) => says(n === 1 ? 'Go through the list' : 'yes', seg(n === 2 ? { avg_logprob: -0.9 } : {}));
+  calls.length = 0; const a = await talk(long); assert.equal(calls.length, 2); assert.equal(voice.trustFor(a), 'unsure', 'the second piece was unsure');
+  service = (_u, _o, n) => says(n === 1 ? 'yes send that' : 'and tell Ada', sure); calls.length = 0; const b = await talk(long); assert.equal(voice.trustFor(b), 'sure');
+  calls.length = 0; const c = await talk([[loudness, 80000], [quiet, 2100]]); assert.equal(calls.length, 2); assert.equal(c, 'yes send that and tell Ada'); assert.equal(voice.trustFor(c), 'unsure', 'the shared words were not found');
+});
+test('Cancel during a long talk: nothing more is sent, nothing is kept; the HUD cancels too', async () => {
+  calls.length = 0; let c; service = (_u, _o, n) => { if (n === 2) c.cancel(); return says('la la', sure); };
+  c = await start(); sound([[loudness, 300000], [quiet, 2100]]); assert.equal(await c.done, ''); assert.equal(calls.length, 2); assert.equal(c.cancelled, true);
+  db.prefs.keys = { groq: entry('gsk_test_0123456789'), openai: entry('sk-test-0123456789') }; calls.length = 0;
+  service = () => { c.cancel(); return { ok: false, status: 503 }; }; c = await start(); sound(oneYes); assert.equal(await c.done, ''); assert.equal(calls.length, 1, 'the next engine was asked'); assert.equal(K.list().length, 0);
+  db.prefs.keys = { groq: entry('gsk_test_0123456789') };
+  const hud = fs.readFileSync(new URL('../renderer/hud.js', import.meta.url), 'utf8');
+  assert.match(hud.slice(hud.indexOf('export function exit()'), hud.indexOf('export const toggle')), /listenCtl\.cancel\(\)/); assert.match(hud.slice(hud.indexOf("e.key === 'Escape'"), hud.indexOf("e.code === 'Space'")), /listenCtl\.cancel\(\)/);
+});
+test('trying again sends only the pieces that are missing', async () => {
+  globalThis.setTimeout = (f, ms, ...a) => store0(f, ms > 60000 ? ms : 0, ...a);
+  try {
+    let busy = true; calls.length = 0; service = (_u, _o, n) => (n >= 3 && busy ? { ok: false, status: 429 } : says(`part ${n}`, sure));
+    const c = await start(); sound([[loudness, 40000], [quiet, 1000], [loudness, 40000], [quiet, 1000], [loudness, 40000], [quiet, 2100]]);
+    await assert.rejects(c.done); assert.equal(calls.length, 5, 'two pieces, then the third three times');
+    busy = false; assert.equal(await voice.retryKept(K.list().at(-1).id), 'part 1 part 2 part 6'); assert.equal(calls.length, 6);
+  } finally { globalThis.setTimeout = store0; }
+});
+test('the bar: Delete counts only once he has had time to see it', () => {
+  const made = []; const node = () => ({ style: {}, dataset: {}, setAttribute() {}, remove() {}, querySelectorAll: () => [], q: {}, querySelector(s) { return (this.q[s] ||= { dataset: {} }); } });
+  globalThis.document = { createElement: () => { const n = node(); made.push(n); return n; }, body: { appendChild() {} } };
+  try { K.bar({ retry() {}, send() {}, toast() {} }); const id = K.keep({}, 42); assert.equal(made[0].q['[data-k=del]'].dataset.yes, 'kept:' + id); assert.match(made[0].q.span.textContent, /0:42/); K.drop(id); } finally { delete globalThis.document; }
 });
 test('Cancel sends nothing', async () => {
   calls.length = 0; const c = await start(); sound([[quiet, 300], [loudness, 800]]); c.cancel(); assert.equal(await c.done, ''); assert.equal(calls.length, 0);

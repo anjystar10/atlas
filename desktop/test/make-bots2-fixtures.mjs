@@ -57,7 +57,8 @@ const fx = {
     'no wahala do it', 'no problem send it', 'ok no wahala', 'sharp', 'Sharp sharp!', 'oya', 'oya do it', 'ok send am', 'send am', 'do am', 'carry go', 'yes o', 'yes o, go ahead',
     'k', 'kk.', 'yea', 'yh', 'ofc', 'of course', 'absolutely', 'please do',
     'ok no', "ok don't", 'ok wait', 'yes wait', 'sure not now', 'of course not', 'absolutely not', 'oya no', 'no o', 'no abeg', "don't send am", 'make you no do am',
-    'no send am', 'sharp drop in btc, what now', 'k8s is down', 'please do not', 'no no wahala'].map((t) => ({ text: t, out: C.consent(t) })),
+    'no send am', 'sharp drop in btc, what now', 'k8s is down', 'please do not', 'no no wahala',
+    'yes but not that one', 'ok abeg no', 'okay leave it', 'oya leave am', 'alright forget it', 'yes, maybe', 'yes, not him', 'yes o', 'yes abeg', 'oya', 'yes, not a problem', 'abeg no wahala, do it'].map((t) => ({ text: t, out: C.consent(t) })),
   dryRunSkips: [['web_search', false], ['browser_click', true], ['email_send', false], ['email_read', false], ['trade_order', false], ['trade_quote', false], ['make_document', false], ['mcp__x__y', false], ['browser_fill_login', false]]
     .map(([t, n]) => ({ tool: t, needsApproval: n, out: C.dryRunSkips(t, n) })),
   missionDefaults: [

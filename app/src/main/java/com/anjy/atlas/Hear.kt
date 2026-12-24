@@ -103,11 +103,13 @@ object Hear {
     /**
      * Something to listen with, chosen as above. Same callbacks either way; [onPartial] also gets the lines to show
      * ([HearLong.isCue]: "Listening…" only once sound really comes in) and "…" while a speech model writes it down.
-     * [keep]: a recording that can't be written down is kept to try again ([HearKept]).
+     * [byItself]: Atlas opens the microphone, not he ([HearLong.easyPause]). [keep]: a recording that can't be written
+     * down is kept to try again ([HearKept]); [aside]: it was said while Atlas worked, so it never pushes out one that
+     * is waiting for him.
      */
-    fun open(ctx: Context, afterWake: Boolean = false, keep: Boolean = true, onPartial: (String) -> Unit, onLevel: (Float) -> Unit, onDone: (String?) -> Unit, onError: (String) -> Unit): Hearing {
+    fun open(ctx: Context, afterWake: Boolean = false, keep: Boolean = true, byItself: Boolean = false, aside: Boolean = false, onPartial: (String) -> Unit, onLevel: (Float) -> Unit, onDone: (String?) -> Unit, onError: (String) -> Unit): Hearing {
         Situation.listening()   // what they say now answers what has been asked by now
-        return if (usesModel(ctx)) Ears(ctx.applicationContext, afterWake, keep, onPartial, onLevel, onDone, onError) else VoiceInput(ctx, onPartial, onLevel, onDone, onError)
+        return if (usesModel(ctx)) Ears(ctx.applicationContext, afterWake, keep, byItself, aside, onPartial, onLevel, onDone, onError) else VoiceInput(ctx, onPartial, onLevel, onDone, onError)
     }
 
     /** Where the wake listener (its own process) leaves what was said right after "Hey Atlas". */
@@ -175,57 +177,40 @@ object Hear {
         return out
     }
 
-    /**
-     * [wav] written down by the first speech model that manages it. When that model says it's unsure (an accent, a
-     * stammer, a noisy room), the next one there's a key for listens too and the sure one is kept; if both are unsure
-     * the answer is marked so Atlas checks with you. Throws when none can.
-     */
-    fun transcribe(ctx: Context, wav: ByteArray, hint: String): Speech.Transcript {
-        var last: Exception? = null
-        var unsure: Speech.Transcript? = null
-        for ((id, key) in engines(ctx)) {
+    /** [wav] written down by the speech models there are keys for, in order ([HearWrite.piece]). Throws when none can. */
+    private fun transcribe(ctx: Context, wav: ByteArray, hint: String, go: () -> Boolean): Speech.Transcript {
+        val all = engines(ctx)
+        return HearWrite.piece(all.map { it.first }, go) { i ->
+            val (id, key) = all[i]
             try {
-                val t = when (id) {
+                when (id) {
                     // the full large-v3 (Groq: 10.3% word error rate against 12% for turbo), with its scores and the language it heard
                     "groq" -> Speech.heardFrom(whisper("https://api.groq.com/openai/v1/audio/transcriptions", key, "whisper-large-v3", wav, hint, language(ctx), "Groq", verbose = true))
-                    "openai" -> Speech.heardFrom(openAi(key, wav, hint, language(ctx)))
+                    "openai" -> Speech.heardFrom(openAi(key, wav, hint, language(ctx), go))
                     else -> gemini(ctx, key, wav, hint)
-                }
-                Providers.worked(ctx, id, key)
-                val first = unsure
-                if (first != null) return if (t.text.isBlank() || (t.unsure && id != "openai")) first else Speech.Transcript(t.text, t.language, t.unsure, HearSure.secondOpinion(first.text, t.text, t.trust))
-                if (t.text.isBlank() || !t.unsure || id != "groq") return t
-                unsure = t   // a second opinion
+                }.also { Providers.worked(ctx, id, key) }
             } catch (e: Gemini.Failure) {
                 Log.w(TAG, "$id couldn't transcribe: ${e.message}")
                 if (Providers.keyExhausted(e)) Providers.rest(ctx, id, key, e.code, e.message ?: "")
-                if ((last as? Gemini.Failure)?.offline != true) last = e
-            } catch (e: Exception) { Log.w(TAG, "$id couldn't transcribe (${e.javaClass.simpleName})"); if (last == null) last = e }
+                throw e
+            }
         }
-        unsure?.let { return it }
-        throw last ?: IllegalStateException("no speech model has a key")
     }
 
-    /** A recording's words, piece by piece when it's long ([HearLong]). [afterWake]: it may start with what's left of "Hey Atlas". */
-    private fun writeDown(ctx: Context, rec: Recording, afterWake: Boolean = false): Speech.Transcript {
-        val hint = hint(ctx); val step = RATE * Speech.FRAME_MS / 1000 * 2
-        val pieces = HearLong.pieces(rec.loud)
-        val heard = pieces.map { p -> transcribe(ctx, Voice.wav(rec.pcm.copyOfRange((p.from * step).coerceAtMost(rec.pcm.size), (p.to * step).coerceAtMost(rec.pcm.size)), RATE), hint) }
-        val all = HearLong.joinAll(heard.mapIndexed { i, t -> Speech.fixHeard(t.text, hint = hint) to pieces[i].voiced })
-        val trust = HearSure.worst(heard.map { it.trust } + if (all.doubt) listOf(HearSure.Trust.UNSURE) else emptyList())
-        var text = Speech.fixHeard(all.text, rec.speechMs, hint, trust)
-        if (afterWake) text = Speech.dropWakeLeftover(text)
-        return Speech.Transcript(text, heard.firstNotNullOfOrNull { it.language }, all.doubt || heard.any { it.unsure }, trust)
+    /** A recording's words ([HearWrite.down]). */
+    private fun writeDown(ctx: Context, rec: Recording, afterWake: Boolean = false, go: () -> Boolean = { true }): Speech.Transcript {
+        val hint = hint(ctx)
+        return HearWrite.down(rec, hint, afterWake, go) { transcribe(ctx, Voice.wav(it, RATE), hint, go) }
     }
     /** A service that couldn't be reached or was busy is asked again after these waits, before the recording is kept. */
     private val RETRY_MS = longArrayOf(2000, 5000)
 
-    /** A kept recording written down now ("" when it held no words). Its words count as unsure: a "yes" said earlier never approves what's asked now. */
+    /** A kept recording written down now ("" when it held no words); only the pieces still missing are sent. Its words count as unsure ([HearSure.late]). */
     fun retryKept(ctx: Context, id: String): String {
         val rec = HearKept.open(ctx, id) ?: throw IllegalStateException("that recording is gone")
-        val got = writeDown(ctx, rec)
+        val got = try { HearSure.late(writeDown(ctx, rec)) } catch (e: Exception) { HearKept.keepAgain(ctx, id, rec); throw e }
         HearKept.drop(ctx, id); cloudDownUntil = 0L
-        if (got.text.isNotBlank()) note(got.text, got.language ?: iso(language(ctx)), true, HearSure.Trust.UNSURE)
+        if (got.text.isNotBlank()) note(got.text, got.language ?: iso(language(ctx)), got.unsure, got.trust)
         return got.text
     }
 
@@ -236,16 +221,18 @@ object Hear {
     private val OPENAI_MODELS = listOf("gpt-transcribe", "gpt-4o-mini-transcribe", "whisper-1")
     @Volatile private var openAiSkip = 0
     @Volatile private var openAiScores = true
-    private fun openAi(key: String, wav: ByteArray, hint: String, lang: String?): String {
+    private fun openAi(key: String, wav: ByteArray, hint: String, lang: String?, go: () -> Boolean): String {
         var i = openAiSkip.coerceAtMost(OPENAI_MODELS.lastIndex)
         while (true) {
             val model = OPENAI_MODELS[i]
+            if (!go()) throw HearWrite.Stopped()
             fun ask(scores: Boolean) = whisper("https://api.openai.com/v1/audio/transcriptions", key, model, wav, hint, lang, "OpenAI", newer = model == "gpt-transcribe", verbose = model.startsWith("whisper"), scores = scores)
             try {
                 val scores = openAiScores && !model.startsWith("whisper")   // (Whisper's own scores come with verbose_json)
                 return try { ask(scores) } catch (e: Gemini.Failure) {
                     // an account that can't have the scores still gets the words
                     if (!scores || e.code != 400) throw e
+                    if (!go()) throw HearWrite.Stopped()
                     ask(false).also { openAiScores = false }
                 }
             } catch (e: Gemini.Failure) {
@@ -312,6 +299,8 @@ object Hear {
         private val ctx: Context,
         private val afterWake: Boolean,
         private val keep: Boolean,
+        private val byItself: Boolean,
+        private val aside: Boolean,
         private val onPartial: (String) -> Unit,
         private val onLevel: (Float) -> Unit,
         private val onDone: (String?) -> Unit,
@@ -340,7 +329,7 @@ object Hear {
             var ns: NoiseSuppressor? = null; var agc: AutomaticGainControl? = null
             val pcm = ByteArrayOutputStream()
             val loud = ByteArrayOutputStream()   // per frame: 1 for voice
-            val ep = Speech.Endpointer(endSilenceMs = endSilenceMs(ctx), minVoice = Speech.minVoiceFor(voiceLevel(ctx)))
+            val ep = Speech.Endpointer(endSilenceMs = endSilenceMs(ctx), minVoice = Speech.minVoiceFor(voiceLevel(ctx)), byItself = byItself)
             var cued: String? = null
             var verdict = Speech.Heard.GOING
             var usedTail = false
@@ -397,7 +386,7 @@ object Hear {
                     val level = Speech.rms(buf)
                     verdict = ep.feed(level); loud.write(if (ep.loud) 1 else 0)
                     // "Listening…" with the first sound that arrives, never before; "Still listening…" in a long pause or a long talk
-                    val c = HearLong.cue(ep.ms, ep.pausing)
+                    val c = HearLong.cue(ep.ms, ep.pausing, byItself)
                     if (verdict == Speech.Heard.GOING && c != cued) { cued = c; toMain { onPartial(c) } }
                     val l = (level * 9f).coerceIn(0f, 1f); shown += (l - shown) * 0.5f
                     val s = shown; toMain { onLevel(s) }
@@ -423,7 +412,7 @@ object Hear {
             var tries = 0
             while (true) {
                 try {
-                    val heard = writeDown(ctx, said, usedTail)
+                    val heard = writeDown(ctx, said, usedTail) { !cancelled }
                     if (cancelled) return
                     if (heard.text.isNotBlank()) {
                         learnPace(ctx, ep.pauses.toList()); learnLevel(ctx, ep.voiceLevel)
@@ -442,7 +431,7 @@ object Hear {
                         continue
                     }
                     cloudDownUntil = System.currentTimeMillis() + 10 * 60_000L
-                    val kept = keep && HearKept.keep(ctx, said)
+                    val kept = keep && HearKept.keep(ctx, said, aside)
                     val why = if (f?.offline == true) "I couldn't reach the internet to make that out." else "I couldn't make that out just now."
                     toMain { onError(if (kept) "$why I kept the recording: try again from its notification or in Me, Voice." else "$why Say it again and I'll use the phone's own hearing.") }
                     return

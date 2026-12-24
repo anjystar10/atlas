@@ -599,7 +599,7 @@ async function classicListening(followUp = false) {
   host.orbState({ energy: 1, listening: true });
   let cancelled = false;
   aware.listening();
-  listenCtl = voice.listen({ onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: (_s, line) => { const el = o.querySelector('.heard'); if (el) el.textContent = line || 'One moment…'; }, onCue: (c) => { const el = o.querySelector('.heard'); if (el) el.textContent = c === LISTENING && followUp ? 'Go on…' : c; } });
+  listenCtl = voice.listen({ byItself: followUp, onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: (_s, line) => { const el = o.querySelector('.heard'); if (el) el.textContent = line || 'One moment…'; }, onCue: (c) => { const el = o.querySelector('.heard'); if (el) el.textContent = c === LISTENING && followUp ? 'Go on…' : c; } });
   o.querySelector('[data-k=done]').onclick = () => listenCtl && listenCtl.stop();
   o.querySelector('[data-k=cancel]').onclick = () => { cancelled = true; listenCtl && listenCtl.cancel(); };
   try {

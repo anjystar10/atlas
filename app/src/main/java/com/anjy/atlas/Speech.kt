@@ -25,6 +25,8 @@ object Speech {
         private val maxMs: Int = HearLong.LONGEST_MS,
         /** The quietest a voice frame can be (a soft-spoken person's, learned in "Teach Atlas Your Voice", is lower). */
         private val minVoice: Float = 0.012f,
+        /** Atlas opened the microphone, not the user: a long stretch ends sooner in a pause ([HearLong.easyPause]). */
+        private val byItself: Boolean = false,
     ) {
         private var frames = 0
         private var floor = -1f
@@ -58,7 +60,8 @@ object Speech {
          * The silence that ends a turn now. Longer after a short false start or a stammered fragment ("I… I want"),
          * and after very little speech ("um"), so a speaker who needs a moment isn't cut off.
          */
-        val needMs: Int get() = if (speechMs < 700 || (lastRunMs in 1..349 && speechMs < 2500)) endSilenceMs * 3 / 2 else endSilenceMs
+        val needMs: Int get() = minOf(usualMs, if (byItself) HearLong.easyPause(ms) else Int.MAX_VALUE)
+        private val usualMs: Int get() = if (speechMs < 700 || (lastRunMs in 1..349 && speechMs < 2500)) endSilenceMs * 3 / 2 else endSilenceMs
 
         /** [rms]: this frame's loudness, 0..1 (root mean square of the samples, full scale = 1). */
         fun feed(rms: Float): Heard {

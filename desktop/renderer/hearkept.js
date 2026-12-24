@@ -31,7 +31,7 @@ export function bar({ retry, send, toast }) {
     if (!el) {
       el = document.createElement('div'); el.className = 'card'; el.id = 'hearkept'; el.setAttribute('role', 'status');
       el.style.cssText = 'position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:60;display:flex;gap:12px;align-items:center;max-width:560px;padding:12px 16px';
-      el.innerHTML = '<span class="grow"></span><button class="btn" data-k="del">Delete</button><button class="btn primary" data-k="again">Try Again</button>';
+      el.innerHTML = '<span class="grow"></span><button class="btn danger" data-k="del">Delete</button><button class="btn primary" data-k="again">Try Again</button>';
       el.onclick = async (e) => {
         const what = e.target.closest && e.target.closest('[data-k]')?.dataset.k, now = list().at(-1); if (!what || !now || busy) return;
         if (what === 'del') return drop(now.id);
@@ -41,6 +41,8 @@ export function bar({ retry, send, toast }) {
       };
       document.body.appendChild(el);
     }
+    // it opens by itself, so a click meant for something else mustn't delete the only copy (steady.js: seen for 0.7 s first)
+    el.querySelector('[data-k=del]').dataset.yes = 'kept:' + k.id;
     el.querySelector('span').textContent = busy ? 'Writing it down…' : `I kept what you said (${long(k.seconds)}). It's only in this PC's memory, for 30 minutes.`;
     for (const b of el.querySelectorAll('button')) b.disabled = busy;
   };

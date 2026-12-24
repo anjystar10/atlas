@@ -634,7 +634,9 @@ class MainActivity : Activity() {
                       /** Runs once when the sheet closes, however it closes (a button, ✕, a tap outside, Back). */
                       onClose: (() -> Unit)? = null,
                       /** The request the first button says yes to, if it does: a tap must then count as one on Allow (AllowTap). */
-                      asks: String? = null): () -> Unit {
+                      asks: String? = null,
+                      /** What the second button would delete, if it does: its tap must count as one on Allow too. */
+                      secondaryAsks: String? = null): () -> Unit {
         val root = confetti.parent as ViewGroup
         val scrim = FrameLayout(this).apply { background = Shade(root, Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
         val d = resources.displayMetrics.density
@@ -680,6 +682,7 @@ class MainActivity : Activity() {
         if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor, go).also { if (yes != null) AllowTap.guard(it, { yes }, go) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
         if (secondaryLabel != null) panel.addView(OwnScreen.always(text(secondaryLabel, 15f, MUTED, MED)) { secondaryLess }.apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { if (!closed) { close(); onSecondary() } }
+            if (secondaryAsks != null) AllowTap.guard(this, { secondaryAsks }) { if (!closed) { close(); onSecondary() } }
         })
         // a tall card (or one pushed up by the keyboard) scrolls instead of running off the top of the screen
         val holder = QuickScroll(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipChildren = false; clipToPadding = false }
@@ -2007,7 +2010,7 @@ class MainActivity : Activity() {
         Conversation.hush()
         AvatarService.holdMic(this, true)
         heard = null; talkNote = null
-        val vi = Hear.open(this,
+        val vi = Hear.open(this, byItself = followUp,
             onPartial = { t -> heard = t; talkMoved() },
             onLevel = { l -> talkScreen?.level(l) },
             onDone = { t ->

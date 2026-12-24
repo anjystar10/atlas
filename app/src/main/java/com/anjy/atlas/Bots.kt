@@ -240,7 +240,7 @@ object Bots {
         if (j.state != BotRules.AWAITING_ANSWER || text.isBlank()) return
         if (j.budgetStop) {
             // "stop" (any no): it writes the report with what it has; anything else gives it a little more for today
-            if (Crew.userSaid(text) == "no") { j.budgetStop = false; j.question = null; j.wrapUp = true; j.step("You told it to stop and report"); j.move(BotRules.QUEUED, System.currentTimeMillis()); cancelAlert(j); persist(); changed(); pump(); return }
+            if (Crew.refused(text)) { j.budgetStop = false; j.question = null; j.wrapUp = true; j.step("You told it to stop and report"); j.move(BotRules.QUEUED, System.currentTimeMillis()); cancelAlert(j); persist(); changed(); pump(); return }
             giveMore(botIdOf(j)); return
         }
         j.answer = text.trim().take(2000)

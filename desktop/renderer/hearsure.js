@@ -1,4 +1,4 @@
-import { consent } from './crew.js';   // pure too
+import { consent, refused } from './crew.js';   // pure too
 
 // How far something heard can be trusted, and what that lets it do (board item R22). Pure: no app imports, no clock,
 // no microphone. The phone's copy is HearSure.kt; both are held to tools/hearing-fixtures.json.
@@ -10,7 +10,7 @@ import { consent } from './crew.js';   // pure too
 //   none    the engine gives no score (Gemini, the phone's recogniser on some phones): nobody knows how sure it was
 //   unsure  the engine scored some part badly, two engines disagreed, or it's an old recording written down late
 // With "none", only a short, plain yes with nothing else in it counts ("yes", "yes, go ahead"). A lone "okay" doesn't:
-// speech models write "okay" for a cough. Neither does a yes inside a longer sentence, where one wrong word ("now" for
+// speech models write "okay" for a cough. For the same reason a sound of under 0.7 s is never better than "none". Neither does a yes inside a longer sentence, where one wrong word ("now" for
 // "not") turns it round. And "none" never grants "always": that has to be tapped, typed, or heard surely.
 
 export const TYPED = 'typed', SURE = 'sure', NONE = 'none', UNSURE = 'unsure';
@@ -40,8 +40,8 @@ export function unsureTokens(o) {
 /** Gemini sometimes gives an average score. A bad one counts; a good one doesn't make it sure (it's a chat model's score for its own writing, not for its hearing). */
 export const geminiTrust = (candidate) => (candidate && typeof candidate.avgLogprobs === 'number' && candidate.avgLogprobs < LOW ? UNSURE : NONE);
 
-const YES_WORDS = /\b(yes|yeah|yep|yup|go ahead|approved?|confirm(?:ed)?|allow it|do it|send it|proceed|do am|send am|carry go)\b/g;
-const POLITE = /\b(atlas|please|okay|ok|sure|now|thanks|thank you|of course|definitely|absolutely|alright|sir)\b/g;
+const YES_WORDS = /\b(yes|yeah|yep|yup|go ahead|approved?|confirm(?:ed)?|allow it|do it|send it|proceed|do am|send am|carry go|oya)\b/g;
+const POLITE = /\b(atlas|please|okay|ok|sure|now|thanks|thank you|of course|definitely|absolutely|alright|sir|abeg|oh?)\b/g;
 /** The whole message is a short plain yes and nothing else. */
 export function plainYes(text) {
   const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(/[.,!…\s]+/g, ' ').trim();
@@ -60,12 +60,30 @@ const rank = [TYPED, SURE, NONE, UNSURE];
 /** The least trusted of several (messages sent together, pieces of one recording). */
 export const worst = (list) => list.reduce((a, b) => (rank.indexOf(b) > rank.indexOf(a) ? b : a), TYPED);
 
+/** Voice shorter than this may be a cough or a click that a speech model wrote down as a word. */
+export const SHORT_MS = 700;
+/** How far a whole recording can be trusted: as its worst piece, not at all when the pieces didn't fit ([doubt]), and never as "sure" when it was very short. */
+export function whole(trusts, doubt, speechMs) {
+  const t = doubt ? UNSURE : worst(trusts);
+  return t === SURE && speechMs < SHORT_MS ? NONE : t;
+}
+
 const bare = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** The first engine was unsure, so a second listened too: how far the second's words can be trusted. */
 export function secondOpinion(first, second, trust) {
   if (bare(first) === bare(second)) return trust;
-  return trust === SURE && !(consent(second).yes && !consent(first).yes) ? SURE : UNSURE;   // a yes only one of them heard is no yes
+  if (trust !== SURE || (consent(second).yes && !consent(first).yes)) return UNSURE;   // a yes only one of them heard is no yes
+  const had = wide(first);   // nor may only one of them have heard "always", "all" or a level
+  return [...wide(second)].some((w) => !had.has(w)) ? UNSURE : SURE;
 }
+const wide = (t) => new Set(bare(t).match(/\b(always|every time|from now on|all|every(?:thing|one)?|both|them|autopilot|balanced|careful)\b/g) || []);
+/** What to go by after both have listened: the second's words, unless only the first heard a no: a no is never lost. */
+export function settle(first, second) {
+  if (refused(first.text) && !refused(second.text)) return { ...first, unsure: true, trust: UNSURE };
+  return { ...second, trust: secondOpinion(first.text, second.text, second.trust) };
+}
+/** A kept recording written down later: a "yes" said earlier never approves what's asked now. */
+export const late = (got) => ({ ...got, unsure: true, trust: UNSURE });
 
 // ---- "Atlas" misheard, without rewriting real words
 

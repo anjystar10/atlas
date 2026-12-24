@@ -18,7 +18,7 @@ object HearSure {
         /**
          * The engine gives no score (Gemini, some phones' recognisers): nobody knows how sure it was. Only a short,
          * plain yes with nothing else in it counts ("yes", "yes, go ahead"). A lone "okay" doesn't: speech models
-         * write "okay" for a cough. Neither does a yes inside a longer sentence, where one wrong word ("now" for
+         * write "okay" for a cough. For the same reason a sound of under 0.7 s is never better than this. Neither does a yes inside a longer sentence, where one wrong word ("now" for
          * "not") turns it round. And it never grants "always": that has to be tapped, typed, or heard surely.
          */
         NONE,
@@ -60,8 +60,8 @@ object HearSure {
         else -> Trust.NONE
     }
 
-    private val YES_WORDS = Regex("""\b(yes|yeah|yep|yup|go ahead|approved?|confirm(?:ed)?|allow it|do it|send it|proceed|do am|send am|carry go)\b""")
-    private val POLITE = Regex("""\b(atlas|please|okay|ok|sure|now|thanks|thank you|of course|definitely|absolutely|alright|sir)\b""")
+    private val YES_WORDS = Regex("""\b(yes|yeah|yep|yup|go ahead|approved?|confirm(?:ed)?|allow it|do it|send it|proceed|do am|send am|carry go|oya)\b""")
+    private val POLITE = Regex("""\b(atlas|please|okay|ok|sure|now|thanks|thank you|of course|definitely|absolutely|alright|sir|abeg|oh?)\b""")
     /** The whole message is a short plain yes and nothing else. */
     fun plainYes(text: String): Boolean {
         val t = text.lowercase().replace('’', '\'').replace(Regex("""[.,!…\s]+"""), " ").trim()
@@ -78,14 +78,32 @@ object HearSure {
     /** The least trusted of several (messages sent together, pieces of one recording). */
     fun worst(list: List<Trust>): Trust = list.maxByOrNull { it.ordinal } ?: Trust.TYPED
 
+    /** Voice shorter than this may be a cough or a click that a speech model wrote down as a word. */
+    const val SHORT_MS = 700
+    /** How far a whole recording can be trusted: as its worst piece, not at all when the pieces didn't fit ([doubt]), and never as "sure" when it was very short. */
+    fun whole(trusts: List<Trust>, doubt: Boolean, speechMs: Int): Trust {
+        val t = if (doubt) Trust.UNSURE else worst(trusts)
+        return if (t == Trust.SURE && speechMs < SHORT_MS) Trust.NONE else t
+    }
+
     private fun bare(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
     /** The first engine was unsure, so a second listened too: how far the second's words can be trusted. */
     fun secondOpinion(first: String, second: String, trust: Trust): Trust = when {
         bare(first) == bare(second) -> trust
         // a yes only one of them heard is no yes
-        trust == Trust.SURE && !(Crew.consent(second).yes && !Crew.consent(first).yes) -> Trust.SURE
-        else -> Trust.UNSURE
+        trust != Trust.SURE || (Crew.consent(second).yes && !Crew.consent(first).yes) -> Trust.UNSURE
+        // nor may only one of them have heard "always", "all" or a level
+        (wide(second) - wide(first)).isNotEmpty() -> Trust.UNSURE
+        else -> Trust.SURE
     }
+    private val WIDE = Regex("""\b(always|every time|from now on|all|every(?:thing|one)?|both|them|autopilot|balanced|careful)\b""")
+    private fun wide(t: String): Set<String> = WIDE.findAll(bare(t)).map { it.value }.toSet()
+    /** What to go by after both have listened: the second's words, unless only the first heard a no: a no is never lost. */
+    fun settle(first: Speech.Transcript, second: Speech.Transcript): Speech.Transcript =
+        if (Crew.refused(first.text) && !Crew.refused(second.text)) late(first)
+        else Speech.Transcript(second.text, second.language, second.unsure, secondOpinion(first.text, second.text, second.trust))
+    /** Words that count as unsure whatever their scores: a kept recording written down later (a "yes" said earlier never approves what's asked now). */
+    fun late(t: Speech.Transcript) = Speech.Transcript(t.text, t.language, true, Trust.UNSURE)
 
     // ---------------------------------------------------------------- "Atlas" misheard, without rewriting real words
 
