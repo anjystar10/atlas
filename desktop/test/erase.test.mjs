@@ -575,3 +575,10 @@ test('Windows Hello: the right call, and on Windows it can be reached (nothing i
   if (process.platform !== 'win32') return assert.equal(await H.available(), 'NotWindows');
   assert.equal(await H.reachable(), 'Reachable'); const a = await H.available(); assert.match(a, /^(Available|DeviceNotPresent|NotConfiguredForUser|DisabledByPolicy|DeviceBusy)$/); t.diagnostic('Windows Hello here: ' + a);
 });
+
+test('after every answer it waited for, the page looks whether he closed it, and that look is not hidden in a comment', () => {
+  const code = read('renderer/erase.js').split(/\r?\n/).map((l) => l.replace(/\s\/\/ .*$/, ''));
+  const asks = code.filter((l) => /await ask\('/.test(l));
+  assert.ok(asks.length >= 4, 'it still asks the same way');
+  for (const l of asks) assert.match(l, /await ask\(.*\); if \(ended\)/, l.trim().slice(0, 90));
+});

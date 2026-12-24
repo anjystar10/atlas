@@ -135,7 +135,7 @@ async function start(kit) {
       const word = w.value; w.disabled = true; go.disabled = true;
       if (kit.busy()) return second('Atlas is answering you. Wait until it is done, or press Stop.');
       go.textContent = 'Checking…'; const wait = box.querySelector('#ewaits'); wait.innerHTML = '<p class="small muted">Windows asks for your face, your finger or your PIN.</p>';
-      const r = await ask('go', id, word, wide, projects, told);   // (only what the page has named) if (ended) return;
+      const r = await ask('go', id, word, wide, projects, told); if (ended) return;   // (only what the page has named)
       if (r.ok) count(r.ms); else second(r.error);
     });
   }
