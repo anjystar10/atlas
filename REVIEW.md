@@ -3202,7 +3202,7 @@ Run through `forEar`, `plainSpoken` and `toWords`, as a real reply goes:
 - `voice.js` `forEar`: keep `>=` and `>` before any number at the start of a line, not only `>` before money or a percentage. A quote mark followed by a number is rarer in Atlas's answers than a condition.
 - A sign after `/` is "plus" or "minus". An en dash between two sums is always "to"; `-` stays as it is. The menu rule (`Me > Voice`) needs a known first word (Me, Settings, Open …), or it swallows conditions between two capitalised words.
 - Add all ten rows to the file, so the phone gets them too.
-- Status: open.
+- Status: fixed at `99506df4`.
 
 ### R21-R10 (low): smaller things
 
@@ -3210,7 +3210,7 @@ Run through `forEar`, `plainSpoken` and `toWords`, as a real reply goes:
 - If he starts talking in the moment a voice is being deleted, the process starts again and holds the files. Run: "Press Delete again in a moment", and the second press worked. `warm` could refuse while a delete runs.
 - Said oddly: `1 000 000` and `5 000 naira` (digit by digit), `$500USD`, `Oct 5-7` and `5-7 October`, `3m users` (metres), `-$200 - -$100` (minus minus).
 - `$20*3` is said "two hundred and three dollars": `plainSpoken` drops the `*`, and today's voices get the same text. Old, but it's money.
-- Status: open.
+- Status: answered at `99506df4`.
 
 **What I ran:** 7 PC test files (95 tests, all pass), over 200 written sums, ranges, times and conditions, the engine twice, 47 removals. **CI at this exact commit:** `Compile check` 51490425514 is green. The branch merges into `main` at `71d8bccd` without conflicts.
 
@@ -3218,6 +3218,47 @@ Run through `forEar`, `plainSpoken` and `toWords`, as a real reply goes:
 
 REVIEWED voices-pc 687ffc6d96fa935cf151806aa7bd6a04587b5a57: 2 open (R21-R9 medium; R21-R10 low)
 Verdict: ship after R21-R9.
+
+### R21 at `99506df4` (`DONE`), 2026-12-24: R21-R9 and R21-R10 are answered, one new medium
+
+Only the difference from `687ffc6d`, all of it read. The real engine was run twice, with no window and no sound.
+
+- **R21-R9: fixed.** Run through `forEar`, `plainSpoken` and `toWords`: all ten rows are said rightly, and `1.234 €` in `tools/voice-say.json` is now a decimal. I found no wrong case in that file.
+- **R21-R10: answered.** Of the 14 removals nothing caught last time, 12 are caught now. The other two are harmless (freeing an unused clip, the limit on loudness). Real engine: six pieces waiting and a stop after the first, and the other five were never made, with the next words after 0.4 s. A delete while he starts to talk now goes through.
+- **Nothing is recommended over his own voice.** No highlighted button, George isn't put first, and Heart, Bella and Nicole are in the short list. The text says these are extras and that Atlas keeps its voice.
+- `chooseEngine` and the saved settings haven't changed since the last pass, so an update still keeps his voice.
+
+### R21-R11 (medium): Stop Using can leave him with a voice he didn't choose
+
+- `voicesui.js` `use` is the only place that notes the voice he had (`voiceBefore`). The chip "On This PC" under Voice Service (`app.js:869`, `voice.setEngine`) starts a downloaded voice without noting it. Stop Using, and Delete, then go back to nothing or to an older note.
+- **Run:**
+  - Gemini chosen, chip "On This PC", Stop Using: Atlas Voice speaks if it's running, else ElevenLabs. Not Gemini.
+  - George through Use (from Gemini), then ElevenLabs, then the chip, Stop Using: Gemini. Not ElevenLabs.
+- Through the Use button it was right every time, and so was the chip when he had never picked a voice service himself.
+- The section promises "Stop Using goes back to it", and his voice is settled, so this must hold from both ways in.
+- Fix: note the voice in `setEngine` when it changes to `device` from something else, and let `use` call that. Add both rows as a test.
+- Status: open.
+
+### R21-R12 (low): a long, dense text freezes the app while it is cut into pieces
+
+- `say.js` `pieces` runs in the main process and turns the text into words again for every place it might cut. This came with `687ffc6d`; I missed it there.
+- **Run:** an ordinary reply of 400 to 4,000 characters takes 20 to 110 ms. Text full of dates and sums: 0.4 s at 2,000 and 4.5 s at 20,000. Nothing but `>` signs: 1.9 s at 4,000 and 8.8 s at 20,000. Nothing else in Atlas is answered meanwhile, Stop included.
+- Fix: let other work in between pieces (`await` a `setImmediate`), or cut in the voice process.
+- Status: open.
+
+### R21-R13 (low): smaller things
+
+- A dash that ends a thought is taken for a range when a number follows: "Sold 1 BTC at $64,000 – 3 left" is "sixty-four thousand to three dollars left", and "Profit $500 – 2 wins" is "five hundred to two dollars wins". With spaces around the dash, call it a range only when the second number is larger or has its own sign.
+- "5+ people" and "18+" lose the plus.
+- No test fails when `removing` is never cleared after a delete; no downloaded voice could then speak until Atlas restarts.
+- Status: open.
+
+**What I ran:** 7 PC test files (103 tests, all pass), about 120 written sums and conditions, timings, Stop Using from both ways in, the engine twice, 21 removals (18 caught). **CI at this exact commit:** `Compile check` 51596084078 is green. It merges into `main` at `71d8bccd` without conflicts.
+
+**Not tested by anyone:** as at `687ffc6d`: how a downloaded voice sounds to him, the whole first download from the real servers, a full disk, a real crash of the engine, the installed app, battery and heat.
+
+REVIEWED voices-pc 99506df432a1df9b7b122e9e0420a9418af8d96c: 3 open (R21-R11 medium; R21-R12, R21-R13 low)
+Verdict: ship after R21-R11.
 
 ## R28 local hearing
 
