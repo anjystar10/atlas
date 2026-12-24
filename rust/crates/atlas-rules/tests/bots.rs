@@ -35,6 +35,15 @@ fn bots_v2_match_every_case() {
         };
         r.eq(&format!("allows {c}"), &c["out"], &json!(got));
     }
+    // access that can't be read, or isn't there (R13-R14)
+    for c in cases(&fx, "accessOf") {
+        let access = Some(&c["access"]).filter(|a| !a.is_null());
+        let got = b::allows(&c["bot"], c["tool"].as_str().unwrap(), Some(&legacy), access);
+        r.eq(&format!("accessOf {} {} {}", c["what"], c["tool"], c["access"]), &c["out"], &json!(got));
+    }
+    for c in cases(&fx, "startAccess") {
+        r.eq(&format!("startAccess {c}"), &c["out"], &b::start_access(&c["bot"]));
+    }
     let team = cases(&fx, "team");
     for c in cases(&fx, "mayUse") {
         let (chain, v1) = (c["chain"].as_array().unwrap(), c["v1"].as_bool().unwrap());
