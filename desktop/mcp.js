@@ -3,6 +3,8 @@
 // secrets (tokens, environment values), which are stored encrypted on this PC and are not synced.
 'use strict';
 
+const { checkConnections } = require('./settingsfile');
+
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
 const TRUST = ['ask', 'reads', 'all'];
 const MAX_OUT = 12000;
@@ -13,7 +15,8 @@ const kindOf = (cfg) => (cfg && (cfg.kind === 'http' || (!cfg.kind && cfg.url)) 
 const withTimeout = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(what + ' took too long')), ms); })]).finally(() => clearTimeout(t)); };
 
 /**
- * deps: load(): string|null and save(text): the connections file; encrypt(text) → string and decrypt(string) → text
+ * deps: load(): string|null and save(text): the connections file (load throws when it's there but can't be read);
+ * keepAside(): copies a damaged file out of the way before it's replaced; encrypt(text) → string and decrypt(string) → text
  * for the secrets; changed(): called when a status or list changes; fetch (defaults to the global one).
  */
 function createConnections(deps) {
@@ -28,15 +31,36 @@ function createConnections(deps) {
   let data = { servers: [], apis: [] };
   // connections.json also holds every connection's sealed token. If it was there but couldn't be read (a file Windows
   // or an antivirus held for a moment, or damage), this run must not write its empty list over it (0.12.2).
-  let unread = false;
-  try { const t = deps.load(); if (t) { const d = JSON.parse(t); data = { servers: Array.isArray(d.servers) ? d.servers : [], apis: Array.isArray(d.apis) ? d.apis : [] }; } } catch { unread = true; }
+  // It's tried again at each use and every few seconds, and comes back by itself; a damaged one is kept aside before a
+  // new list replaces it (R13).
+  let problem = 'unread';   // null once the list has been read (or replaced)
+  let retry = null;   // (data.aside: the copy a damaged list was kept as, until the user has seen it)
+  const NOTICE = { unread: "Atlas couldn't read your saved connections just now, so nothing was changed. The file is kept as it is and tried again.",
+    damaged: 'Your saved connections are damaged, so none can be used. Atlas keeps the damaged file. To go on, add your connections again.' };
+  function readList() {
+    let t; try { t = deps.load(); } catch { problem = 'unread'; return; }
+    try { const d = t == null ? { servers: [] } : JSON.parse(t); checkConnections(d); data = { servers: d.servers, apis: d.apis || [], ...(typeof d.aside === 'string' ? { aside: d.aside } : {}) }; problem = null; } catch { problem = 'damaged'; }
+  }
+  /** Tries the list again when it couldn't be read before; once it's there, its servers come back on. */
+  function again() {
+    if (!problem) return;
+    readList();
+    if (!problem) { clearTimeout(retry); setImmediate(() => { changed(); connectAll(); }); } else later();
+  }
+  function later() { clearTimeout(retry); if (problem === 'unread') { retry = setTimeout(again, 5000); if (retry.unref) retry.unref(); } }
+  readList(); later();
   const decrypts = (t) => { try { deps.decrypt(t); return true; } catch { return false; } };
+  /** Before anything is changed: throws while the list can't be read. */
+  const mayChange = () => { again(); if (problem === 'unread') throw new Error(NOTICE.unread); };
+  /** Makes a change and saves it; when it can't be saved, the list is as it was. */
+  const change = (f) => { const was = structuredClone(data); try { f(); persist(); } catch (e) { data = was; throw e; } };
   const persist = () => {
-    if (unread) throw new Error("Atlas couldn't read your saved connections when it started, so it won't write over them. Restart Atlas and try again.");
+    if (problem === 'unread') throw new Error(NOTICE.unread);
+    if (problem === 'damaged' && deps.keepAside) { try { data.aside = deps.keepAside(); } catch { throw new Error("Atlas couldn't keep a copy of the damaged list of connections, so nothing was changed."); } }
     // a token kept from before the user replaced it ("held", see sealedFor) goes only once it decrypts again: by then
     // the user's newer one stands, and nothing that couldn't be read is ever deleted
     for (const rec of [...data.servers, ...data.apis]) if (Array.isArray(rec.held)) { rec.held = rec.held.filter((t) => !decrypts(t)); if (!rec.held.length) delete rec.held; }
-    deps.save(JSON.stringify(data, null, 1));
+    deps.save(JSON.stringify(data, null, 1)); problem = null;
   };
   const changed = () => { try { deps.changed && deps.changed(); } catch {} };
   // A record's secret that can't be decrypted now (Windows refusing, or this user's protection changed) is never replaced
@@ -69,7 +93,9 @@ function createConnections(deps) {
 
   /** What the pages may see: everything but the secret values. */
   function list() {
+    again();
     return {
+      notice: problem ? NOTICE[problem] : data.aside ? `Your earlier list of connections was damaged and is kept aside (${data.aside}). Add the ones you still need again.` : null, asideNotice: !problem && !!data.aside,
       servers: data.servers.map((s) => {
         const l = live.get(s.name) || {}; const sec = secret(s);
         return { name: s.name, kind: s.kind, command: s.command || '', args: s.args || [], url: s.url || '', envKeys: Object.keys(sec.env || {}), headerKeys: Object.keys(sec.headers || {}), locked: !opened(s).ok,
@@ -86,26 +112,34 @@ function createConnections(deps) {
     const kind = kindOf(cfg);
     if (kind === 'http' && !/^https?:\/\//i.test(String(cfg.url || ''))) throw new Error('The address must start with https:// (or http://).');
     if (kind === 'stdio' && !String(cfg.command || '').trim()) throw new Error('Give the command that starts the server.');
-    const old = server(name);
+    mayChange();
+    await disconnect(name, true);
+    const old = server(name);   // only now: another save of the same one may have finished meanwhile
     const rec = { name, kind, command: kind === 'stdio' ? String(cfg.command).trim() : '', args: kind === 'stdio' && Array.isArray(cfg.args) ? cfg.args.map(String) : [], cwd: cfg.cwd ? String(cfg.cwd) : '',
       url: kind === 'http' ? String(cfg.url).trim() : '', trust: TRUST.includes(cfg.trust) ? cfg.trust : (old && old.trust) || 'reads',
       chat: cfg.chat ?? (old ? old.chat !== false : true), bots: cfg.bots ?? (old ? old.bots !== false : true), on: cfg.on ?? true,
       ...sealedFor(old, kind, cfg, kind === 'stdio' ? ['env', 'headers'] : ['headers', 'env']) };
-    await disconnect(name, true);
-    if (old) data.servers[data.servers.indexOf(old)] = rec; else data.servers.push(rec);
-    persist(); changed();
+    change(() => { if (old) data.servers[data.servers.indexOf(old)] = rec; else data.servers.push(rec); });
+    changed();
     return name;
   }
   function setServer(name, patch) {
+    mayChange();
     const s = server(name); if (!s) throw new Error('No connection called ' + name);
-    if (TRUST.includes(patch.trust)) s.trust = patch.trust;
-    if (typeof patch.chat === 'boolean') s.chat = patch.chat;
-    if (typeof patch.bots === 'boolean') s.bots = patch.bots;
-    persist(); changed();
+    change(() => {
+      if (TRUST.includes(patch.trust)) s.trust = patch.trust;
+      if (typeof patch.chat === 'boolean') s.chat = patch.chat;
+      if (typeof patch.bots === 'boolean') s.bots = patch.bots;
+    });
+    changed();
   }
-  async function removeServer(name) { await disconnect(name, true); data.servers = data.servers.filter((s) => s.name !== name); persist(); changed(); }
+  async function removeServer(name) {
+    mayChange(); if (problem) throw new Error(NOTICE[problem]);
+    await disconnect(name, true); change(() => { data.servers = data.servers.filter((s) => s.name !== name); }); changed();
+  }
 
   async function connect(name) {
+    again();
     const s = server(name); if (!s) throw new Error('No connection called ' + name);
     await disconnect(name, true);
     const st = { status: 'connecting', error: '', tools: [], client: null, transport: null, stderr: '' };
@@ -174,13 +208,13 @@ function createConnections(deps) {
   }
   /** At start: the servers that were on come back on (one failing doesn't stop the others). */
   async function connectAll() { await Promise.all(data.servers.filter((s) => s.on !== false).map((s) => connect(s.name).catch(() => {}))); }
-  async function close() { await Promise.all([...live.keys()].map((n) => disconnect(n, true))); }
+  async function close() { clearTimeout(retry); await Promise.all([...live.keys()].map((n) => disconnect(n, true))); }
 
   /** Calls one tool. → { out, image? } or { error }. */
   async function call(name, tool, args, timeoutMs = 120000) {
     const no = require('./ownfolder').argsRefusal(args, String(tool)); if (no) return { error: no };   // a file server the user added could be pointed at Atlas's own folders
     const st = live.get(name);
-    if (!st || st.status !== 'connected') return { error: `${name} isn't connected. The user can connect it in Me → Connections.` };
+    if (!st || st.status !== 'connected') return { error: problem ? NOTICE[problem] : `${name} isn't connected. The user can connect it in Me → Connections.` };
     if (!st.tools.some((t) => t.name === tool)) return { error: `${name} has no tool called ${tool}.` };
     try {
       const r = await st.client.callTool({ name: tool, arguments: args && typeof args === 'object' ? args : {} }, undefined, { timeout: timeoutMs });
@@ -203,13 +237,14 @@ function createConnections(deps) {
     const name = String(cfg.name || '').trim();
     if (!NAME.test(name)) throw new Error('Give it a short name: letters, numbers, - or _ (no spaces).');
     if (!/^https?:\/\//i.test(String(cfg.base || ''))) throw new Error('The address must start with https:// (or http://).');
+    mayChange();
     const old = data.apis.find((a) => a.name === name);
     const rec = { name, base: String(cfg.base).trim().replace(/\/+$/, ''), description: String(cfg.description || '').slice(0, 600), chat: cfg.chat ?? true, bots: cfg.bots ?? true,
       ...sealedFor(old, 'http', cfg, ['headers']) };
-    if (old) data.apis[data.apis.indexOf(old)] = rec; else data.apis.push(rec);
-    persist(); changed(); return name;
+    change(() => { if (old) data.apis[data.apis.indexOf(old)] = rec; else data.apis.push(rec); });
+    changed(); return name;
   }
-  function removeApi(name) { data.apis = data.apis.filter((a) => a.name !== name); persist(); changed(); }
+  function removeApi(name) { mayChange(); if (problem) throw new Error(NOTICE[problem]); change(() => { data.apis = data.apis.filter((a) => a.name !== name); }); changed(); }
 
   /** The address a call goes to; throws when [path] would leave the API's own address. */
   function apiUrl(base, path, query) {
@@ -224,8 +259,9 @@ function createConnections(deps) {
     return u.toString();
   }
   async function callApi(name, method, path, body, query) {
+    again();
     const a = data.apis.find((x) => x.name === name);
-    if (!a) return { error: `There's no API connection called ${name}.` };
+    if (!a) return { error: problem ? NOTICE[problem] : `There's no API connection called ${name}.` };
     const m = String(method || 'GET').toUpperCase();
     if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(m)) return { error: 'Method must be GET, POST, PUT, PATCH or DELETE.' };
     let url; try { url = apiUrl(a.base, path, query); } catch (e) { return { error: e.message }; }
@@ -241,7 +277,10 @@ function createConnections(deps) {
     } catch (e) { return { error: String((e && e.cause && e.cause.code) || (e && e.message) || e).slice(0, 300) }; }
   }
 
-  return { list, saveServer, setServer, removeServer, connect, disconnect, connectAll, close, call, saveApi, removeApi, callApi, apiUrl };
+  /** The user has seen that a damaged list was kept aside. */
+  function seen() { if (!problem && data.aside) { change(() => { delete data.aside; }); changed(); } }
+
+  return { list, seen, saveServer, setServer, removeServer, connect, disconnect, connectAll, close, call, saveApi, removeApi, callApi, apiUrl };
 }
 
 module.exports = { createConnections, NAME, kindOf };

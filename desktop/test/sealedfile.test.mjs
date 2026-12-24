@@ -270,10 +270,14 @@ test('connections: a list that couldn\'t be read at start is never written over'
   const before = c.disk.text;
   c.disk.readFails = true;
   const conns = createConnections(c.deps);
+  await assert.rejects(conns.saveServer({ name: 'other', url: 'https://o.example/mcp' }), /couldn't read your saved connections/);
+  assert.throws(() => conns.removeApi('x'), /couldn't read your saved connections/);
+  assert.match(conns.list().notice, /couldn't read/); assert.equal(c.disk.text, before);
+  // since R13 it comes back by itself: what is saved next starts from what was really there
   c.disk.readFails = false;
-  await assert.rejects(conns.saveServer({ name: 'other', url: 'https://o.example/mcp' }), /won't write over them/);
-  assert.throws(() => conns.removeApi('x'), /won't write over them/);
-  assert.equal(c.disk.text, before);
+  await conns.saveServer({ name: 'other', url: 'https://o.example/mcp', on: false });
+  const now = JSON.parse(c.disk.text).servers; await conns.close();
+  assert.deepEqual(now.map((s) => s.name), ['gh', 'other']); assert.equal(now[0].secret, tok); assert.equal(conns.list().notice, null);
 });
 
 // ------------------------------------------------------------------ sealedfile.js itself

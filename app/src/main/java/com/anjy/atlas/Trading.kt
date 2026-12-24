@@ -1,7 +1,6 @@
 package com.anjy.atlas
 
 import android.content.Context
-import android.util.AtomicFile
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,6 +28,11 @@ import java.util.concurrent.ConcurrentHashMap
  * Since 0.12.2 its Keystore key is never made over the old one, and a keys file that can't be opened is never written
  * over: it's kept aside and merged back when it opens (a removed account's keys stay removed). Keys that can't be
  * unlocked mean no order: money fails closed.
+ *
+ * trading.json (accounts, the user's limits, today's counts, the stop switch) is a [SettingsFile]: what couldn't be read
+ * is never written over, and while it can't be, everything here is closed: no accounts, trading stopped, nothing sent. A
+ * stop that comes then can't go into the file, so it's kept in memory and in trading-stop.json, and goes into the
+ * settings as soon as they can be read. Same as desktop/trading.js.
  */
 object Trading {
     private const val TAG = "AtlasTrading"
@@ -38,10 +42,12 @@ object Trading {
     val names = setOf("trade_accounts", "trade_account", "trade_quote", "trade_history", "trade_order", "trade_close", "trade_cancel", "trade_plan", "trade_stop_all")
     private val asking = setOf("trade_order", "trade_close", "trade_plan")
 
-    /** [unsure]: no (readable) answer came back, so a request that was sent may still have been carried out. */
-    class TradeError(msg: String, val unsure: Boolean = false) : Exception(msg)
+    /** [traded]: it went through all the same (it filled, and was closed again), so it counts. [unsure]: no (readable) answer came back, so a request that was sent may still have been carried out. */
+    class TradeError(msg: String, val unsure: Boolean = false, val traded: Boolean = false) : Exception(msg)
     /** A tool's answer: [out], or [need] (the summary the user must approve) with its [ticket]. */
-    class Res(val out: String? = null, val need: String? = null, val ticket: String? = null, val title: String = "Allow This?", val button: String = "Allow")
+    class Res(val out: String? = null, val need: String? = null, val ticket: String? = null, val title: String = "Allow This?", val button: String = "Allow",
+              /** What a stop couldn't do: shown wherever he pressed it. */
+              val warn: String? = null)
 
     /** Set by the screen while Atlas is open: shows the summary and returns true only on the user's tap. */
     @Volatile var asker: (suspend (title: String, detail: String, button: String) -> Boolean)? = null
@@ -50,34 +56,128 @@ object Trading {
 
     private val lock = Any()
     @Volatile private var data: JSONObject? = null
-    /** trading.json was read (or isn't there yet): only then can a removed account's parked keys be told apart. */
-    @Volatile private var stateRead = true
+    /** Why trading.json can't be used, as of the last read (null: it can). */
+    @Volatile private var problem: SettingsFile.Problem? = null
+    /** A stop that isn't in trading.json yet. */
+    private var pendingStop: JSONObject? = null
     @Volatile private var book: NamedBook? = null
 
+    private const val UNREAD = "Atlas couldn't read your trading settings (accounts and limits) just now, so no order goes out and nothing was changed. The file is kept as it is and tried again each time."
+    private const val DAMAGED = "Your trading settings file (accounts and limits) is damaged, so no order goes out. Atlas keeps the damaged file. To go on, connect your account again in Me → Trading and set its limits."
+    private fun why(p: SettingsFile.Problem) = if (p == SettingsFile.Problem.UNREAD) UNREAD else DAMAGED
+    private fun settings(ctx: Context) = SettingsFile(FilesDisk(ctx.filesDir), FILE, SettingsShape::trading)
+    private fun stopNote(ctx: Context) = SettingsFile(FilesDisk(ctx.filesDir), "trading-stop.json", {})
+
+    /** [d] with [stop] in it: stopped, with no plans and no pre-approved limits. */
+    private fun stopped(d: JSONObject, stop: JSONObject): JSONObject = JSONObject(d.toString()).apply {
+        put("killed", true).put("killedAt", stop.optLong("killedAt").takeIf { it > 0 } ?: System.currentTimeMillis()).put("killReason", stop.optString("killReason"))
+        put("plans", JSONObject()).put("standing", JSONObject())
+        if (stop.optBoolean("cancel")) put("cancelOrders", true)
+        stop.optString("stopId").takeIf { it.isNotEmpty() }?.let { put("stopId", it).put("stops", TradeRules.addStop(d.optJSONArray("stops"), it)) }
+    }
+    /** The stop that couldn't go into trading.json, or null. One that can't be read counts as a stop. */
+    private fun waitingStop(ctx: Context): JSONObject? = pendingStop ?: stopNote(ctx).read().let { if (it.problem != null) JSONObject().put("killReason", "a stop that couldn't be read") else it.value }
+    private fun forgetStop(ctx: Context) { pendingStop = null; try { FilesDisk(ctx.filesDir).delete("trading-stop.json") } catch (_: Exception) {} }
+
+    /** The settings; while they can't be read ([problem]), no accounts and trading stopped (never kept, never saved). */
     fun state(ctx: Context): JSONObject = synchronized(lock) {
         data?.let { return it }
-        val f = AtomicFile(File(ctx.filesDir, FILE))
-        val d = try { if (f.baseFile.exists()) JSONObject(String(f.readFully(), Charsets.UTF_8)) else JSONObject() } catch (e: Exception) { stateRead = false; JSONObject() }
-        if (!d.has("accounts")) d.put("accounts", JSONArray())
-        data = d; d
+        val r = settings(ctx).read()
+        if (r.problem != problem) { problem = r.problem; if (r.problem != null) Log.i(TAG, "$FILE: ${r.problem} (${r.why}); left as it is") }
+        val stop = waitingStop(ctx)
+        if (r.problem != null) {
+            val closed = JSONObject().put("accounts", JSONArray()).put("killed", true).put("killReason", "the trading settings could not be read")
+            return if (stop != null) stopped(closed, stop) else closed
+        }
+        var d = r.value ?: JSONObject().put("accounts", JSONArray())
+        // (one already taken in, whose note couldn't be deleted, doesn't stop trading a second time)
+        val id = stop?.optString("stopId") ?: ""; val had = d.optJSONArray("stops")
+        if (stop != null && !(id.isNotEmpty() && had != null && (0 until had.length()).any { had.opt(it) == id })) {
+            d = stopped(d, stop)
+            try { settings(ctx).write(d) } catch (_: Exception) { pendingStop = stop; data = d; if (d.optBoolean("cancelOrders")) finishSoon(ctx); return d }
+        }
+        if (stop != null) forgetStop(ctx)
+        data = d; if (d.optBoolean("cancelOrders")) finishSoon(ctx)
+        d
     }
-    private fun save(ctx: Context, d: JSONObject) = synchronized(lock) {
-        data = d
-        val f = AtomicFile(File(ctx.filesDir, FILE)); val out = f.startWrite()
-        try { out.write(d.toString().toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
+    /** Saves the settings; an error says so in plain words (its own hold paths). */
+    private fun save(ctx: Context, d: JSONObject) {
+        try { settings(ctx).write(d) } catch (e: Exception) { throw TradeError("Atlas couldn't save your trading settings just now (${SecretStore.why(e)}), so nothing was changed or sent. Try again in a moment.") }
     }
-    private fun edit(ctx: Context, f: (JSONObject) -> Unit) = synchronized(lock) { val d = JSONObject(state(ctx).toString()); f(d); save(ctx, d) }
+    /** Changes the settings. Throws, with nothing changed, when they can't be read or saved. */
+    private fun edit(ctx: Context, f: (JSONObject) -> Unit) = synchronized(lock) {
+        val now = state(ctx)
+        // made from what a closed state() answered: it must never replace settings that are there
+        problem?.let { throw TradeError(why(it)) }
+        val d = JSONObject(now.toString()); f(d); save(ctx, d); data = d
+    }
+    /** Counts what was already sent: it holds in this run even when it can't be saved. False: it couldn't be. */
+    private fun count(ctx: Context, f: (JSONObject) -> Unit): Boolean = synchronized(lock) {
+        val d = JSONObject(state(ctx).toString()); if (problem != null) return false
+        f(d); data = d
+        try { settings(ctx).write(d); true } catch (e: Exception) { Log.w(TAG, "$FILE: today's count couldn't be saved (${SecretStore.why(e)})"); false }
+    }
+    /** The stop switch: always takes hold. False: it couldn't be saved anywhere, so it only holds until Atlas closes. */
+    private fun putStop(ctx: Context, stop: JSONObject): Boolean = synchronized(lock) {
+        state(ctx)
+        if (data == null && waitingStop(ctx)?.optBoolean("cancel") == true) stop.put("cancel", true)
+        data?.let { d -> val n = stopped(d, stop); data = n; try { settings(ctx).write(n); return true } catch (_: Exception) {} }
+        pendingStop = stop; lookAgain(ctx.applicationContext)
+        try { stopNote(ctx).write(stop); true } catch (_: Exception) { false }
+    }
+    @Volatile private var lookingFor: Context? = null
+    /** Looks again by itself while a stop waits to go in (its open orders are cancelled then). */
+    private fun lookAgain(app: Context) {
+        if (lookingFor === app) return
+        lookingFor = app
+        kotlin.concurrent.thread(isDaemon = true, name = "atlas-stop") {
+            while (lookingFor === app) { Thread.sleep(5_000); if (lookingFor !== app) break; if (pendingStop == null || data != null) lookingFor = null else state(app) }
+        }
+    }
+    /** What came of the open orders after a stop that had to wait, until trading is turned back on. */
+    @Volatile var stopResult: String? = null; private set
+    private fun finishSoon(ctx: Context) {
+        kotlin.concurrent.thread(isDaemon = true, name = "atlas-stop-orders") { try { finishStop(ctx) } catch (e: Exception) { Log.w(TAG, "the open orders after a stop (${SecretStore.why(e)})") } }
+    }
+    /** A stop that came while the settings couldn't be read has just gone into them: its open orders are cancelled now, once. */
+    private fun finishStop(ctx: Context) {
+        synchronized(lock) {
+            if (problem(ctx) != null || !state(ctx).optBoolean("cancelOrders")) return
+            count(ctx) { it.remove("cancelOrders") }   // first, so it can't run twice
+        }
+        val (notes, warn) = cancelOpen(ctx)
+        audit(ctx, "*", "", "stop_all", null, "stopped", note = (listOf("the settings could be read again") + warn + notes).joinToString("; "))
+        val orders = if (notes.isNotEmpty()) notes.joinToString("; ") + "." else if (warn.isEmpty()) "There were no open orders to cancel." else null
+        val said = (warn + listOfNotNull(orders, "Trading stays stopped until you turn it back on.")).joinToString(" ")
+        stopResult = said
+        TradingNotify.afterStop(ctx, said)
+    }
+    /**
+     * The user connects an account while the settings are damaged: the damaged file is kept aside first, and new settings
+     * start with trading STOPPED, because whether the stop switch was on, and his limits, can't be known. In [lock].
+     */
+    private fun startAgain(ctx: Context, accounts: JSONArray) {
+        val file = settings(ctx)
+        if (file.read().problem != SettingsFile.Problem.DAMAGED) throw TradeError("Your trading settings can be read again. Try once more.")
+        val stop = waitingStop(ctx) ?: JSONObject().put("killReason", "the trading settings were damaged")
+        val aside = try { file.keepAside() } catch (e: Exception) { throw TradeError("Atlas couldn't keep a copy of the damaged trading settings (${SecretStore.why(e)}), so nothing was changed.") }
+        val d = stopped(JSONObject().put("accounts", accounts), stop).put("aside", aside)
+        save(ctx, d); data = d; problem = null; forgetStop(ctx)
+        if (d.optBoolean("cancelOrders")) finishSoon(ctx)
+    }
+    /** Why the accounts and limits can't be used just now (a sentence), or null. */
+    fun problem(ctx: Context): String? { state(ctx); return problem?.let { why(it) } }
 
     // Lock order: the keys file's own lock, then [lock] (stillThere's snapshot needs none). Nothing here calls the keys
     // file while holding [lock].
     private fun book(ctx: Context): NamedBook = book ?: synchronized(lock) {
         book ?: NamedBook(SealedFile(FilesDisk(ctx.applicationContext.filesDir), SECRETS, AndroidKeys.box(StoreKeys.TRADING),
-            { main, parked -> StoreMerge.byName(main, parked, ::stillThere) }, { Log.i(TAG, it) })).also { book = it }
+            { main, parked -> StoreMerge.byName(main, parked) { stillThere(ctx.applicationContext, it) } }, { Log.i(TAG, it) })).also { book = it }
     }
-    /** A parked account's keys come back only if that account still exists (all of them, if trading.json couldn't be read). */
-    private fun stillThere(id: String): Boolean {
+    /** A parked account's keys come back only if that account still exists (all of them, if trading.json couldn't be read or a damaged one is kept). */
+    private fun stillThere(ctx: Context, id: String): Boolean {
         val d = data ?: return true
-        if (!stateRead) return true
+        if (settings(ctx).hasAside()) return true
         val a = d.optJSONArray("accounts") ?: return true
         return (0 until a.length()).any { a.optJSONObject(it)?.optString("id") == id }
     }
@@ -87,16 +187,18 @@ object Trading {
     private fun missingKeys(ctx: Context, name: String) = if (keysLocked(ctx)) "Atlas couldn't unlock the keys for $name just now (they're kept), so nothing was sent. Try again in a moment."
         else "The keys for $name are missing; connect it again in Me → Trading."
 
-    /** Me → Trading: a line when saved keys couldn't be unlocked when last read, else null. Doesn't touch the Keystore. */
-    fun notice(): String? = book?.problem?.let { "Atlas couldn't unlock some accounts' keys just now. They're kept and tried again each time; no order goes out without them." }
+    /** Me → Trading: a line when the settings or saved keys couldn't be opened when last read, else null. Doesn't touch the Keystore. */
+    fun notice(): String? = problem?.let { why(it) }
+        ?: data?.optString("aside")?.takeIf { it.isNotEmpty() }?.let { "Your earlier trading settings were damaged and are kept aside ($it). Trading is stopped: check each account's limits before you turn it back on." }
+        ?: book?.problem?.let { "Atlas couldn't unlock some accounts' keys just now. They're kept and tried again each time; no order goes out without them." }
 
     fun accounts(ctx: Context): List<JSONObject> = state(ctx).optJSONArray("accounts")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
     fun killed(ctx: Context) = state(ctx).optBoolean("killed")
 
     /** Adds or changes an account (from Me → Trading only). A key is only replaced when a new one is given. */
     fun saveAccount(ctx: Context, acc: JSONObject, secret: JSONObject?): String {
-        val list = accounts(ctx).toMutableList()
-        val was = list.firstOrNull { it.optString("id") == acc.optString("id") }
+        problem(ctx)?.let { if (problem == SettingsFile.Problem.UNREAD) throw TradeError(it) }   // before the keys are touched
+        val was = accounts(ctx).firstOrNull { it.optString("id") == acc.optString("id") }
         val id = was?.optString("id") ?: ("acct-" + java.util.UUID.randomUUID().toString().take(10))
         val broker = if (acc.optString("broker") == "projectx") "projectx" else "bybit"
         val a = JSONObject().put("id", id).put("name", acc.optString("name").trim().take(60).ifEmpty { "Trading account" }).put("broker", broker)
@@ -114,12 +216,18 @@ object Trading {
         if (secret != null) {
             try { book(ctx).put(id, secret) } catch (e: SealedFile.Refused) { throw TradeError("The keys couldn't be saved: ${e.message}") }
         } else if (was == null) throw TradeError("The keys are needed.")
-        val i = list.indexOfFirst { it.optString("id") == id }; if (i >= 0) list[i] = a else list.add(a)
-        edit(ctx) { it.put("accounts", JSONArray(list)) }
+        synchronized(lock) {
+            // the list as it is now, not as it was before the keys were saved: another change made meanwhile stays
+            val list = accounts(ctx).toMutableList()
+            val i = list.indexOfFirst { it.optString("id") == id }
+            if (i >= 0) { if (!becomesLive && !acc.has("limits")) list[i].optJSONObject("limits")?.let { a.put("limits", it) }; list[i] = a } else list.add(a)
+            if (problem == SettingsFile.Problem.DAMAGED) startAgain(ctx, JSONArray(list)) else edit(ctx) { it.put("accounts", JSONArray(list)) }
+        }
         brokers.clear()
         return id
     }
     fun removeAccount(ctx: Context, id: String) {
+        problem(ctx)?.let { throw TradeError(it) }
         // the keys go first: if they can't be removed now (the Keystore refused), nothing changes and the user is told
         val b = book(ctx)
         if (b.all().containsKey(id) || b.problem != null) try { b.remove(id) } catch (e: SealedFile.Refused) { throw TradeError("The account wasn't removed: ${e.message}") }
@@ -174,8 +282,10 @@ object Trading {
         } catch (_: Exception) {}
     }
     private fun stopRecords(ctx: Context): Map<String, JSONObject> = try {
-        val me = Store.read(ctx) { s -> s.deviceId }
-        TradeRules.stopRecord(state(ctx))?.takeIf { me.isNotEmpty() }?.let { mapOf(me to it) } ?: emptyMap()
+        val me = Store.read(ctx) { s -> s.deviceId }; val d = state(ctx)
+        // closed only because the settings couldn't be read here: not a stop the user made, so it isn't passed on
+        if ((problem != null || d.has("aside")) && d.optString("stopId").isEmpty()) return emptyMap()
+        TradeRules.stopRecord(d)?.takeIf { me.isNotEmpty() }?.let { mapOf(me to it) } ?: emptyMap()
     } catch (e: Exception) { Log.w(TAG, "stop record", e); emptyMap() }
     /**
      * The other device's stop switch came on: no new orders here either, plans and pre-approved limits off, until the user
@@ -183,21 +293,17 @@ object Trading {
      */
     private fun stopFromOther(ctx: Context, id: String, rec: JSONObject?) {
         if (rec == null || id == Store.read(ctx) { s -> s.deviceId }) return
-        var stopped = false
-        edit(ctx) { d ->
-            val stop = TradeRules.stopFromOther(d, rec) ?: return@edit
-            d.put("stops", TradeRules.addStop(d.optJSONArray("stops"), stop))
-            if (d.optBoolean("killed")) return@edit                    // already stopped here
-            d.put("killed", true).put("killedAt", System.currentTimeMillis()).put("killReason", "stopped on your other device")
-                .put("plans", JSONObject()).put("standing", JSONObject()).put("stopId", stop)
-            stopped = true
+        synchronized(lock) {
+            val d = state(ctx); val stop = TradeRules.stopFromOther(d, rec) ?: return
+            if (d.optBoolean("killed") && problem == null) { edit(ctx) { it.put("stops", TradeRules.addStop(it.optJSONArray("stops"), stop)) }; return }   // already stopped here
+            putStop(ctx, JSONObject().put("killedAt", System.currentTimeMillis()).put("killReason", "stopped on your other device").put("stopId", stop))
         }
-        if (!stopped) return
         audit(ctx, "*", "", "stop_all", null, "stopped", note = "stopped on your other device")
         TradingNotify.stopped(ctx)
     }
 
-    fun resume(ctx: Context) { edit(ctx) { it.put("killed", false).put("resumedAt", System.currentTimeMillis()) }; audit(ctx, "*", "", "resume", result = "resumed", note = "by the user") }
+    /** Throws while the settings can't be read: it can't be known what would be turned on. */
+    fun resume(ctx: Context) { edit(ctx) { it.remove("aside"); it.remove("cancelOrders"); it.put("killed", false).put("resumedAt", System.currentTimeMillis()) }; stopResult = null; audit(ctx, "*", "", "resume", result = "resumed", note = "by the user") }
 
     // ---- the audit log, in the Library (bot/Trading/trading-log.csv)
     private val COLS = listOf("at", "account", "mode", "action", "symbol", "side", "qty", "type", "price", "stopLoss", "takeProfit", "result", "orderId", "note")
@@ -399,7 +505,7 @@ object Trading {
             if (!o.isNull("stopLoss")) {
                 try { call("/api/Order/place", JSONObject().put("accountId", id).put("contractId", c.optString("id")).put("type", 4).put("side", opp).put("size", size).put("limitPrice", JSONObject.NULL).put("stopPrice", o.optString("stopLoss").toDouble()).put("trailPrice", JSONObject.NULL).put("customTag", "$tag-sl")); notes.add("stop placed as its own order") }
                 catch (e: Exception) { try { call("/api/Position/closeContract", JSONObject().put("accountId", id).put("contractId", c.optString("id"))) } catch (_: Exception) {}
-                    throw TradeError("The entry filled but the protective stop was refused (${e.message}), so Atlas closed the position straight away.") }
+                    throw TradeError("The entry filled but the protective stop was refused (${e.message}), so Atlas closed the position straight away.", traded = true) }
             }
             if (!o.isNull("takeProfit")) try { call("/api/Order/place", JSONObject().put("accountId", id).put("contractId", c.optString("id")).put("type", 1).put("side", opp).put("size", size).put("limitPrice", o.optString("takeProfit").toDouble()).put("stopPrice", JSONObject.NULL).put("trailPrice", JSONObject.NULL).put("customTag", "$tag-tp")); notes.add("take profit placed as its own order") } catch (e: Exception) { notes.add("take profit could not be placed: ${e.message}") }
             return entry to notes
@@ -486,25 +592,47 @@ object Trading {
         val quoted = (if (n.optString("side") == "buy") s.market.optDouble("ask") else s.market.optDouble("bid")).takeIf { it > 0 } ?: s.market.optDouble("last")
         val o = JSONObject(n.toString()).put("refPrice", when (n.optString("type")) { "limit" -> n.optString("price").toDouble(); "stop" -> n.optString("stop").toDouble(); else -> quoted })
         val tag = "atlas-" + java.lang.Long.toString(System.currentTimeMillis(), 36) + "-" + (1000..9999).random()
-        fun counted() = edit(ctx) { d ->
-            if (!o.optBoolean("closing")) d.optJSONObject("days")?.optJSONObject(a.optString("id"))?.let { it.put("ordersToday", it.optInt("ordersToday") + 1) }
-            if (v.coveredByPlan) d.optJSONObject("plans")?.optJSONObject(a.optString("id"))?.let { it.put("used", it.optInt("used") + 1) }
-        }
+        // closing only lowers risk, so it never waits for the disk; it doesn't count as a trade, only against its plan
+        val closing = o.optBoolean("closing")
+        fun counted(): Boolean = !closing || !v.coveredByPlan || count(ctx) { d -> d.optJSONObject("plans")?.optJSONObject(a.optString("id"))?.let { it.put("used", it.optInt("used") + 1) } }
+        val takeBack = if (closing) null else reserve(ctx, a, v.coveredByPlan)
         val (id, notes) = try {
             if (o.optBoolean("closing") && closeContract != null) { s.b.closeContract(closeContract); "close" to emptyList<String>() } else s.b.place(o, tag)
         } catch (e: TradeError) {
             // no (readable) answer after the order went out: it may be at the broker. Counted against today's limits (fail
             // closed) and reported as unknown, so it is checked rather than sent a second time
-            if (!e.unsure) throw e
+            if (!e.unsure) { if (!e.traded) takeBack?.invoke(); throw e }   // it certainly didn't go through; anything else stays counted
             counted()
             audit(ctx, a.optString("name"), a.optString("mode"), if (o.optBoolean("closing")) "close" else "order", o, "unknown", tag, e.message ?: "")
             if (a.optString("mode") == "live") TradingNotify.unsure(ctx, v.summary)
             return "Not sure it went through: ${e.message} The order was sent, so it may have been placed. ${v.summary}\nDon't send it again: check trade_account (open orders and positions) first.${if (a.optString("mode") == "live") " This was a LIVE order with real money." else ""}"
         }
-        counted()
+        val saved = counted()
         audit(ctx, a.optString("name"), a.optString("mode"), if (o.optBoolean("closing")) "close" else "order", o, "sent", id, notes.joinToString("; ").ifEmpty { if (v.coveredByPlan) "inside the confirmed plan" else if (v.coveredByLimits) "inside your pre-approved LIVE limits" else "" })
         TradingNotify.sent(ctx, a.optString("mode") == "live", v.summary)
-        return "Sent. ${v.summary}\nOrder id: $id${if (notes.isNotEmpty()) "\n" + notes.joinToString("\n") else ""}\n${if (a.optString("mode") == "live") "This was a LIVE order with real money." else "PAPER: no real money."} Check fills with trade_account."
+        return "Sent. ${v.summary}\nOrder id: $id${if (notes.isNotEmpty()) "\n" + notes.joinToString("\n") else ""}\n${if (a.optString("mode") == "live") "This was a LIVE order with real money." else "PAPER: no real money."} Check fills with trade_account.${if (saved) "" else "\nToday's count couldn't be saved, so it only holds until Atlas closes."}"
+    }
+
+    /**
+     * Before an order goes out: it's counted, on disk, against today's trades and its plan. Throws, with nothing sent, when it
+     * can't be. Returns how to take that back (for an order that certainly didn't go through). (R13-R7)
+     */
+    private fun reserve(ctx: Context, a: JSONObject, byPlan: Boolean): () -> Unit {
+        val id = a.optString("id"); val day = localNow().first
+        fun add(d: JSONObject, n: Int) {
+            val days = d.optJSONObject("days") ?: JSONObject().also { d.put("days", it) }
+            val cur = days.optJSONObject(id)?.takeIf { it.optString("day") == day } ?: JSONObject().put("day", day).put("ordersToday", 0).also { days.put(id, it) }
+            cur.put("ordersToday", maxOf(0, cur.optInt("ordersToday") + n))
+            if (byPlan) d.optJSONObject("plans")?.optJSONObject(id)?.let { it.put("used", maxOf(0, it.optInt("used") + n)) }
+        }
+        edit(ctx) { d ->
+            // the stop switch, or another order, may have come in while the broker was answering
+            if (d.optBoolean("killed")) throw TradeError("Trading is stopped (the stop switch is on). Nothing was sent.")
+            val cur = d.optJSONObject("days")?.optJSONObject(id)
+            if (cur?.optString("day") == day && cur.optInt("ordersToday") >= TradeRules.limitsFor(a).maxOrdersPerDay) throw TradeError("Today's number of trades is used up. Nothing was sent.")
+            add(d, 1)
+        }
+        return { try { if (localNow().first == day) edit(ctx) { add(it, -1) } } catch (_: Exception) {} }   // can't be saved: it stays counted
     }
 
     private class Ticket(val kind: String, val accountId: String, val payload: JSONObject, val expires: Long)
@@ -530,6 +658,7 @@ object Trading {
     suspend fun run(ctx: Context, name: String, args: JSONObject, prepare: Boolean = false, ticket: String? = null): Res = withContext(Dispatchers.IO) {
         try {
             if (prepare && name !in asking) return@withContext Res(out = "ok")
+            if (name != "trade_stop_all") problem(ctx)?.let { throw TradeError(it) }   // limits that can't be read mean no order
             when (name) {
                 "trade_accounts" -> accountsList(ctx)
                 "trade_account" -> accountInfo(ctx, args)
@@ -544,7 +673,7 @@ object Trading {
                 "trade_stop_all" -> stopAll(ctx, args.optString("reason"))
                 else -> Res("Error: no trading tool called $name.")
             }
-        } catch (e: TradeError) { Res("Error: ${e.message}") } catch (e: Exception) { Log.w(TAG, name, e); Res("Error: something went wrong (${e.message})") }
+        } catch (e: TradeError) { Res("Error: ${e.message}") } catch (e: Exception) { Log.w(TAG, "$name (${SecretStore.why(e)})"); Res("Error: something went wrong (${SecretStore.why(e)})") }
     }
 
     private fun order(ctx: Context, args: JSONObject, prepare: Boolean, ticket: String?): Res {
@@ -631,20 +760,30 @@ object Trading {
     fun stopAll(ctx: Context, reason: String): Res {
         // a new stop, with its own id: the other device stops too (sync kind "tradestop", TradeRules.stopFromOther)
         val stopId = "stop-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(8)}"
-        edit(ctx) { it.put("killed", true).put("killedAt", System.currentTimeMillis()).put("killReason", reason.take(200)).put("plans", JSONObject()).put("standing", JSONObject())
-            .put("stopId", stopId).put("stops", TradeRules.addStop(it.optJSONArray("stops"), stopId)) }
+        val blind = problem(ctx) != null   // no accounts to be seen: their open orders are cancelled when the settings read again
+        val saved = putStop(ctx, JSONObject().put("killedAt", System.currentTimeMillis()).put("killReason", reason.take(200)).put("stopId", stopId).also { if (blind) it.put("cancel", true) })
         try { Sync.syncSoon(ctx, 500) } catch (_: Exception) {}   // the other device hears it straight away
-        val notes = mutableListOf<String>()
+        val warn = mutableListOf<String>()
+        if (!saved) warn.add("The stop couldn't be saved, so it only holds until Atlas closes: press it again after a restart.")
+        if (problem(ctx) != null) warn.add("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.")
+        val (notes, left) = cancelOpen(ctx); warn.addAll(left)
+        val w = warn.joinToString(" ").ifEmpty { null }
+        audit(ctx, "*", "", "stop_all", null, "stopped", note = (listOf(reason) + warn + notes).filter { it.isNotBlank() }.joinToString("; "))
+        TradingNotify.stopped(ctx, w)
+        return Res("Trading is STOPPED on every account. ${if (w != null) "$w " else ""}${if (notes.isNotEmpty()) notes.joinToString("; ") + ". " else ""}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.", warn = w)
+    }
+    private fun plainly(e: Exception) = if (e is TradeError) e.message else SecretStore.why(e)
+    /** Cancels every open order that only adds risk. first: what was done; second: what wasn't cancelled. */
+    private fun cancelOpen(ctx: Context): Pair<List<String>, List<String>> {
+        val notes = mutableListOf<String>(); val warn = mutableListOf<String>()
         for (a in accounts(ctx)) try {
             val b = broker(ctx, a); val acct = b.account(); val o = acct.optJSONArray("orders"); val positions = acct.optJSONArray("positions")
             for (i in 0 until (o?.length() ?: 0)) { val x = o!!.getJSONObject(i)
                 // an open position's stop loss and target stay: stopping must never strip a position of its protection
                 if (TradeRules.protectsPosition(x, positions)) { notes.add("${a.optString("name")} #${x.optString("id")} kept (it guards the open ${x.optString("symbol")} position)"); continue }
-                try { b.cancel(x.optString("id"), x.optString("symbol")); notes.add("${a.optString("name")} #${x.optString("id")} cancelled") } catch (e: Exception) { notes.add("${a.optString("name")} #${x.optString("id")} NOT cancelled (${e.message})") } }
-        } catch (e: Exception) { notes.add("${a.optString("name")}: couldn't reach it (${e.message})") }
-        audit(ctx, "*", "", "stop_all", null, "stopped", note = (listOf(reason) + notes).filter { it.isNotBlank() }.joinToString("; "))
-        TradingNotify.stopped(ctx)
-        return Res("Trading is STOPPED on every account. ${if (notes.isNotEmpty()) notes.joinToString("; ") + ". " else ""}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.")
+                try { b.cancel(x.optString("id"), x.optString("symbol")); notes.add("${a.optString("name")} #${x.optString("id")} cancelled") } catch (e: Exception) { warn.add("${a.optString("name")}: order #${x.optString("id")} was NOT cancelled (${plainly(e)}) Cancel it at your broker.") } }
+        } catch (e: Exception) { warn.add("${a.optString("name")}: open orders couldn't be cancelled (${plainly(e)}) Check them at your broker.") }
+        return notes to warn
     }
 
     private fun accountsList(ctx: Context): Res {
@@ -706,6 +845,7 @@ object Trading {
     }
 
     fun brief(ctx: Context): String? {
+        problem(ctx)?.let { return "Trading: $it" }
         val list = accounts(ctx); if (list.isEmpty()) return null
         val days = state(ctx).optJSONObject("days"); val plans = state(ctx).optJSONObject("plans")
         return "Trading${if (killed(ctx)) " (STOPPED: the stop switch is on)" else ""}: " + list.joinToString("; ") { a -> val d = days?.optJSONObject(a.optString("id"))

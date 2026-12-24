@@ -277,20 +277,24 @@ export function rulesPrompt(policy) {
  */
 export function createExtras(deps) {
   const now = deps.now || Date.now;
-  const data = { skills: [], routines: [], specialists: [], policy: emptyPolicy(), seeded: false, local: { counts: {}, recent: [] } };   // local: this PC only (not synced)
+  // until botx.json has been read: no bots, ask before everything, nothing saved and nothing synced (R13)
+  const data = { skills: [], routines: [], specialists: [], policy: { ...emptyPolicy(), level: 'careful' }, seeded: false, local: { counts: {}, recent: [] } };   // local: this PC only (not synced)
   const listeners = new Set();
-  let loaded = false, timer = null, saving = Promise.resolve();
+  let loaded = false, ready = false, timer = null, saving = Promise.resolve();
   const changed = (kind) => { if (kind && deps.changed) { try { deps.changed(kind); } catch (e) { console.error(e); } } for (const f of [...listeners]) { try { f(); } catch (e) { console.error(e); } } };
-  const persist = () => { const text = JSON.stringify(data); saving = saving.then(() => deps.save(text)).catch((e) => console.error('botx: save failed', e)); return saving; };
+  const persist = () => { if (!ready) return saving; const text = JSON.stringify(data); saving = saving.then(() => deps.save(text)).catch((e) => console.error('botx: save failed', e)); return saving; };
 
-  async function init() {
+  /** Reads botx.json. Before the bots' jobs start: what a bot may do must be known first. */
+  async function load() {
     if (loaded) return;
     loaded = true;
-    try { const t = await deps.load(); if (t) { const d = JSON.parse(t); for (const k of ['skills', 'routines', 'specialists']) if (Array.isArray(d[k])) data[k] = d[k]; if (d.policy) data.policy = { ...emptyPolicy(), ...d.policy }; data.seeded = !!d.seeded; if (d.local && typeof d.local === 'object') data.local = { counts: d.local.counts || {}, recent: Array.isArray(d.local.recent) ? d.local.recent : [] }; } } catch (e) { console.error('botx: unreadable', e); }
+    try { const t = await deps.load(); if (!t) data.policy = emptyPolicy(); else { const d = JSON.parse(t); for (const k of ['skills', 'routines', 'specialists']) if (Array.isArray(d[k])) data[k] = d[k]; data.policy = { ...emptyPolicy(), ...(d.policy || {}) }; data.seeded = !!d.seeded; if (d.local && typeof d.local === 'object') data.local = { counts: d.local.counts || {}, recent: Array.isArray(d.local.recent) ? d.local.recent : [], ...(d.local.held && typeof d.local.held === 'object' ? { held: d.local.held } : {}) }; } } catch (e) { console.error('botx: unreadable', e && e.constructor && e.constructor.name); return; }
+    ready = true;
     if (!data.seeded) { data.seeded = true; for (const s of DEFAULT_SPECIALISTS) if (!data.specialists.some((x) => x.id === s.id)) data.specialists.push(cleanSpecialist(s, 0, s.id)); }
     data.specialists = data.specialists.map((s) => normalizeBot(s, s.updatedAt || 0, s.id));
-    await persist(); tick();
+    await persist();
   }
+  async function init() { await load(); await tick(); }
 
   // skills
   function saveSkill(x) {
@@ -348,7 +352,11 @@ export function createExtras(deps) {
     decide: (kind, o = {}) => A.decide(data.policy, { ...o, kind, day: today() }),
     kindFor: (tool, args, category, ctx = {}) => A.kindFor(tool, args || {}, category, { known: data.policy.recipients || [], ...ctx }),
     /** null when done, else why not. byTap: from Me; otherwise consentYes (the user's own latest message) is needed to ask less. */
-    setLevel(level, o = {}) { const r = A.canChangeLevel(A.levelOf(data.policy), level, o); if (!r.ok) return r.why; data.policy.level = level; touchPolicy(); return null; },
+    setLevel(level, o = {}) { const r = A.canChangeLevel(A.levelOf(data.policy), level, o); if (!r.ok) return r.why; data.policy.level = level; delete data.local.held; touchPolicy(); return null; },
+    /** After botx.json was damaged: { aside, offered? } until the user has chosen again on this PC (a level, or the other device's choices). */
+    held: () => data.local.held || null,
+    /** The user's own tap: what the other device allows holds here too. */
+    useOffered() { const h = data.local.held; if (!h || !h.offered) return; data.policy = { ...emptyPolicy(), ...h.offered }; delete data.local.held; touchPolicy(); },
     setBotLevel(botId, level, o = {}) {
       const cur = A.effectiveLevel(data.policy, botId);
       if (level != null && !A.LEVELS.includes(level)) return 'unknown level';
@@ -411,7 +419,7 @@ export function createExtras(deps) {
   const mine = (r) => !r.device || !deps.deviceId || r.device === deps.deviceId();
   /** Fires what's due (once each, however long Atlas was closed) and sets the clock for the next one. */
   async function tick() {
-    if (!loaded) return;
+    if (!ready) return;
     const t = now();
     for (const r of data.routines.filter((x) => x.enabled && x.nextAt && x.nextAt <= t)) {
       const due = r.nextAt;
@@ -430,7 +438,11 @@ export function createExtras(deps) {
    * when this copy is newer and stays: sync then sends it back, so the other device ends with it too.
    */
   function applySynced(kind, id, rec) {
-    if (kind === 'botpolicy') { if (rec && (rec.updatedAt || 0) >= (data.policy.updatedAt || 0)) { data.policy = { ...emptyPolicy(), ...rec }; persist(); changed(null); return undefined; } return rec ? 'kept-mine' : undefined; }
+    if (kind === 'botpolicy') { if (rec && (rec.updatedAt || 0) >= (data.policy.updatedAt || 0)) {
+      // after damage the strict choices here stand until his own tap: what the other device allows beyond them is only offered
+      if (data.local.held && A.looser({ ...emptyPolicy(), ...rec }, data.policy)) { data.local.held.offered = rec; persist(); changed(null); return undefined; }
+      if (data.local.held) delete data.local.held.offered;
+      data.policy = { ...emptyPolicy(), ...rec }; persist(); changed(null); return undefined; } return rec ? 'kept-mine' : undefined; }
     const arr = kind === 'skill' ? data.skills : kind === 'routine' ? data.routines : kind === 'specialist' ? data.specialists : null; if (!arr) return;
     const i = arr.findIndex((x) => x.id === id);
     if (!rec) { if (i >= 0) arr.splice(i, 1); }
@@ -445,6 +457,7 @@ export function createExtras(deps) {
   }
   /** For sync: everything to share, as {kind, id, json}. */
   function synced() {
+    if (!ready) return null;   // not read yet: nothing here may read as deleted (R13-R2)
     const out = [];
     for (const s of data.skills) out.push({ kind: 'skill', id: s.id, json: s });
     for (const s of data.specialists) out.push({ kind: 'specialist', id: s.id, json: s });
@@ -454,7 +467,7 @@ export function createExtras(deps) {
   }
 
   return {
-    data, init, tick, autonomy, saveSkill, removeSkill, saveSpecialist, removeSpecialist, specialistNote, setMode, addRule, removeRule, createBot, updateBot, addBotLog,
+    data, load, init, ready: () => ready, tick, autonomy, saveSkill, removeSkill, saveSpecialist, removeSpecialist, specialistNote, setMode, addRule, removeRule, createBot, updateBot, addBotLog,
     saveRoutine, removeRoutine, enableRoutine, runRoutine, applySynced, synced, mine,
     skill: (name) => findByName(data.skills, name), specialist: (name) => data.specialists.find((s) => s.id === name) || findByName(data.specialists, name),
     mode: (category) => modeFor(data.policy, category),

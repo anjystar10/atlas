@@ -8,6 +8,8 @@
 const R = require('./traderules');
 const { BrokerError } = require('./brokers');
 
+/** What a broker's error says when the order certainly wasn't placed. ('unprotected' was: it filled, and was closed again.) */
+const REFUSED = new Set(['refused', 'auth', 'busy', 'unsupported', 'symbol', 'no_price', 'setup']);
 const TICKET_MS = 3 * 60e3;   // an approval request is good for 3 minutes
 
 function createTrading(deps) {
@@ -44,13 +46,28 @@ function createTrading(deps) {
     store.set({ ...s, days: per });
     return per[a.id];
   }
-  function bumpOrders(a) {
-    const s = store.get(); const per = { ...(s.days || {}) };
-    per[a.id] = { ...(per[a.id] || {}), ordersToday: ((per[a.id] || {}).ordersToday || 0) + 1 };
-    store.set({ ...s, days: per });
+  /**
+   * Before an order goes out: it's counted, on disk, against today's trades and its plan. Throws, with nothing sent, when it
+   * can't be. Returns how to take that back (for an order that certainly didn't go through). (R13-R7)
+   */
+  function reserve(a, byPlan) {
+    const s = store.get(), day = local().day, cur = (s.days || {})[a.id] || {};
+    // the stop switch, or another order, may have come in while the broker was answering
+    if (s.killed) throw new BrokerError('Trading is stopped (the stop switch is on). Nothing was sent.', 'killed');
+    if (cur.day === day && (cur.ordersToday || 0) >= R.limitsFor(a).maxOrdersPerDay) throw new BrokerError("Today's number of trades is used up. Nothing was sent.", 'orders');
+    const add = (n) => {
+      const x = store.get(), d = R.rollDay((x.days || {})[a.id] || {}, day, null), p = (x.plans || {})[a.id];
+      const next = { ...x, days: { ...(x.days || {}), [a.id]: { ...d, ordersToday: Math.max(0, (d.ordersToday || 0) + n) } } };
+      if (byPlan && p) next.plans = { ...x.plans, [a.id]: { ...p, used: Math.max(0, (p.used || 0) + n) } };
+      return next;
+    };
+    store.set(add(1));
+    return () => { if (((store.get().days || {})[a.id] || {}).day === day) { try { store.set(add(-1)); } catch {} } };   // can't be saved: it stays counted
   }
+  /** Saves a count of what was already sent. It must never fail the order's answer: that would read as "not sent". */
+  function count(s) { if (store.count) return store.count(s); store.set(s); return true; }
   function planFor(a) { const p = (store.get().plans || {})[a.id]; return p && (!p.expiresAt || p.expiresAt > now()) ? p : null; }
-  function usePlan(a) { const s = store.get(); const plans = { ...(s.plans || {}) }; if (plans[a.id]) plans[a.id] = { ...plans[a.id], used: (plans[a.id].used || 0) + 1 }; store.set({ ...s, plans }); }
+  function usePlan(a) { const s = store.get(); const plans = { ...(s.plans || {}) }; if (plans[a.id]) plans[a.id] = { ...plans[a.id], used: (plans[a.id].used || 0) + 1 }; return count({ ...s, plans }); }
 
   // ---------------------------------------------------------------- the check, with fresh numbers
 
@@ -72,6 +89,8 @@ function createTrading(deps) {
     // the price it fills at: a stop entry fills at its stop, so its brackets are measured from there (as check() measured the risk)
     const o = { ...verdict.order, refPrice: verdict.order.type === 'limit' ? verdict.order.price : verdict.order.type === 'stop' ? verdict.order.stop : assessed.market[verdict.order.side === 'buy' ? 'ask' : 'bid'] || assessed.market.last };
     const tag = 'atlas-' + now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    // closing only lowers risk, so it never waits for the disk; it doesn't count as a trade
+    const takeBack = o.closing ? null : reserve(a, verdict.coveredByPlan);
     let res;
     try {
       if (o.closing && o.closeContract && assessed.b.closeContract) { await assessed.b.closeContract(o.closeContract); res = { id: 'close', tag }; }
@@ -79,18 +98,20 @@ function createTrading(deps) {
     } catch (e) {
       // no (readable) answer after the order went out: it may be at the broker. Counted against today's limits (fail
       // closed) and reported as unknown, so it is checked rather than sent a second time.
-      if (!(e instanceof BrokerError && (e.code === 'network' || e.code === 'bad_reply'))) throw e;
-      if (!o.closing) bumpOrders(a);
-      if (verdict.coveredByPlan) usePlan(a);
+      if (!(e instanceof BrokerError && (e.code === 'network' || e.code === 'bad_reply'))) {
+        if (takeBack && e instanceof BrokerError && REFUSED.has(e.code)) takeBack();   // it certainly didn't go through; anything else stays counted
+        throw e;
+      }
+      if (o.closing && verdict.coveredByPlan) usePlan(a);
       audit({ at: now(), account: a.name, mode: a.mode, action: o.closing ? 'close' : 'order', symbol: o.symbol, side: o.side, qty: o.qty, type: o.type, price: o.price || '', stopLoss: o.stopLoss || '', takeProfit: o.takeProfit || '', result: 'unknown', orderId: tag, note: e.message });
       if (a.mode === 'live') notify(`${label(a)}: order may have gone through`, verdict.summary);
       return `Not sure it went through: ${e.message} The order was sent, so it may have been placed. ${verdict.summary}\nDon't send it again: check trade_account (open orders and positions) first.${a.mode === 'live' ? ' This was a LIVE order with real money.' : ''}`;
     }
-    if (!o.closing) bumpOrders(a);
-    if (verdict.coveredByPlan) usePlan(a);
+    let saved = true;
+    if (o.closing && verdict.coveredByPlan) saved = usePlan(a);
     audit({ at: now(), account: a.name, mode: a.mode, action: o.closing ? 'close' : 'order', symbol: o.symbol, side: o.side, qty: o.qty, type: o.type, price: o.price || '', stopLoss: o.stopLoss || '', takeProfit: o.takeProfit || '', result: 'sent', orderId: res.id, note: (res.notes || []).join('; ') || (verdict.coveredByPlan ? 'inside the confirmed plan' : verdict.coveredByLimits ? 'inside your pre-approved LIVE limits' : '') });
     if (a.mode === 'live') notify(`${label(a)}: order sent`, verdict.summary);
-    return `Sent. ${verdict.summary}\nOrder id: ${res.id}${res.notes && res.notes.length ? '\n' + res.notes.join('\n') : ''}\n${a.mode === 'live' ? 'This was a LIVE order with real money.' : 'PAPER: no real money.'} Check fills with trade_account.`;
+    return `Sent. ${verdict.summary}\nOrder id: ${res.id}${res.notes && res.notes.length ? '\n' + res.notes.join('\n') : ''}\n${a.mode === 'live' ? 'This was a LIVE order with real money.' : 'PAPER: no real money.'} Check fills with trade_account.${saved ? '' : "\nToday's count couldn't be saved, so it only holds until Atlas closes."}`;
   }
 
   function ticketFor(kind, a, payload, summary) {
@@ -228,22 +249,42 @@ function createTrading(deps) {
   /** The stop switch: no new orders anywhere, open orders cancelled. Only the user can turn trading back on. */
   async function stopAll(args) {
     // a new stop, with its own id: the other device stops too (sync kind "tradestop", traderules.js stopFromOther)
-    const s = store.get(), stopId = `stop-${now()}-${Math.random().toString(36).slice(2, 10)}`;
-    store.set({ ...s, killed: true, killedAt: now(), killReason: String(args.reason || '').slice(0, 200), plans: {}, standing: {}, stopId, stops: R.addStop(s.stops, stopId) });
-    const notes = [];
+    const stopId = `stop-${now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const blind = !!problem();   // no accounts to be seen: their open orders are cancelled when the settings read again
+    const saved = putStop({ killedAt: now(), killReason: String(args.reason || '').slice(0, 200), stopId, ...(blind ? { cancel: true } : {}) });
+    const warn = [];
+    if (!saved) warn.push("The stop couldn't be saved, so it only holds until Atlas closes: press it again after a restart.");
+    if (problem()) warn.push("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.");
+    const done = await cancelOpen(); warn.push(...done.warn);
+    audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: [args.reason, ...warn, ...done.notes].filter(Boolean).join('; ') });
+    notify(warn.length ? 'Trading stopped, but check this' : 'Trading stopped', [...warn, 'No new orders on any account until you turn trading back on in Me → Trading.'].join(' '));
+    return { out: `Trading is STOPPED on every account. ${warn.length ? warn.join(' ') + ' ' : ''}${done.notes.length ? done.notes.join('; ') + '. ' : ''}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.`,
+      ...(warn.length ? { warn: warn.join(' ') } : {}) };
+  }
+  /** A stop that came while the settings couldn't be read has just gone into them: its open orders are cancelled now, once. */
+  async function finishStop() {
+    const s = store.get(); if (problem() || !s.cancelOrders) return null;
+    const { cancelOrders, ...rest } = s; count(rest);   // first, so it can't run twice
+    const done = await cancelOpen();
+    audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: ['the settings could be read again', ...done.warn, ...done.notes].join('; ') });
+    const said = [...done.warn, done.notes.length ? done.notes.join('; ') + '.' : done.warn.length ? '' : 'There were no open orders to cancel.', 'Trading stays stopped until you turn it back on.'].filter(Boolean).join(' ');
+    notify(done.warn.length ? 'Trading stopped, but check this' : 'Trading stopped: open orders checked', said);
+    return { said, warn: done.warn.join(' ') || null };
+  }
+  /** Cancels every open order that only adds risk. { notes, warn: what wasn't cancelled } */
+  async function cancelOpen() {
+    const notes = [], warn = [];
     for (const a of accounts()) {
       try {
         const b = broker(a); const acct = await b.account();
         for (const o of acct.orders) {
           // an open position's stop loss and target stay: stopping must never strip a position of its protection
           if (R.protectsPosition(o, acct.positions)) { notes.push(`${a.name} #${o.id} kept (it guards the open ${o.symbol} position)`); continue; }
-          try { await b.cancel(o.id, o.symbol); notes.push(`${a.name} #${o.id} cancelled`); } catch (e) { notes.push(`${a.name} #${o.id} NOT cancelled (${e.message})`); }
+          try { await b.cancel(o.id, o.symbol); notes.push(`${a.name} #${o.id} cancelled`); } catch (e) { warn.push(`${a.name}: order #${o.id} was NOT cancelled (${e.message}) Cancel it at your broker.`); }
         }
-      } catch (e) { notes.push(`${a.name}: couldn't reach it (${e.message})`); }
+      } catch (e) { warn.push(`${a.name}: open orders couldn't be cancelled (${e.message}) Check them at your broker.`); }
     }
-    audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: [args.reason, ...notes].filter(Boolean).join('; ') });
-    notify('Trading stopped', 'No new orders on any account until you turn trading back on in Me → Trading.');
-    return { out: `Trading is STOPPED on every account. ${notes.length ? notes.join('; ') + '. ' : ''}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.` };
+    return { notes, warn };
   }
 
   function accountsList() {
@@ -252,9 +293,18 @@ function createTrading(deps) {
     return { out: (store.get().killed ? 'TRADING IS STOPPED (stop switch on).\n' : '') + list.map((a) => { const L = R.limitsFor(a); return `- ${a.name}: ${a.mode === 'live' ? 'LIVE (real money; each order asks unless a confirmed plan or the user\'s pre-approved limits cover it)' + (standing(a.id) ? ' [pre-approved limits on]' : '') : 'PAPER (practice; no OK needed)'}, ${a.broker === 'bybit' ? 'Bybit spot' : 'ProjectX futures'}. Limits: ${a.broker === 'bybit' ? R.money(L.maxOrderUsd) + ' per order' : L.maxContracts + ' contract(s) per order'}, ${R.money(L.maxDailyLossUsd)} daily loss, ${L.maxOrdersPerDay} trades a day, ${L.maxOpenPositions} open positions${L.symbols.length ? ', only ' + L.symbols.join('/') : ''}${L.hours ? `, ${L.hours.start}–${L.hours.end}` : ''}.`; }).join('\n') };
   }
 
+  /** Why the accounts and limits can't be used just now (trading.js), or null. Unreadable limits mean no order. */
+  const problem = () => (store.problem ? store.problem() : null);
+  /** Puts a stop in the settings, or, when they can't be written, where it still holds. False: it couldn't be saved. */
+  const putStop = (stop) => {
+    if (store.stop) return store.stop(stop);
+    const s = store.get(); store.set({ ...s, killed: true, ...stop, plans: {}, standing: {}, stops: R.addStop(s.stops, stop.stopId) }); return true;
+  };
+
   async function run(name, args = {}, opts = {}) {
     try {
       if (opts.prepare && !['trade_order', 'trade_close', 'trade_plan'].includes(name)) return { ok: true };   // only these ever ask
+      if (name !== 'trade_stop_all' && problem()) throw new BrokerError(problem(), 'setup');
       switch (name) {
         case 'trade_accounts': return accountsList();
         case 'trade_account': return await account(args);
@@ -268,7 +318,8 @@ function createTrading(deps) {
         default: return { out: `Error: no trading tool called ${name}.` };
       }
     } catch (e) {
-      return { out: `Error: ${e instanceof BrokerError ? e.message : 'something went wrong (' + (e && e.message) + ')'}` };
+      // a file or program error's own words hold paths, and aren't his to read
+      return { out: `Error: ${e instanceof BrokerError || (e && e.plain) ? e.message : 'something went wrong (' + ((e && (e.code || (e.constructor && e.constructor.name))) || 'Error') + ')'}` };
     }
   }
 
@@ -299,17 +350,17 @@ function createTrading(deps) {
    */
   function stopFromOther(rec) {
     const s = store.get(); const id = R.stopFromOther(s, rec); if (!id) return false;
-    if (s.killed) { store.set({ ...s, stops: R.addStop(s.stops, id) }); return false; }   // already stopped here
-    store.set({ ...s, killed: true, killedAt: now(), killReason: 'stopped on your other device', plans: {}, standing: {}, stopId: id, stops: R.addStop(s.stops, id) });
+    if (s.killed && !problem()) { store.set({ ...s, stops: R.addStop(s.stops, id) }); return false; }   // already stopped here
+    putStop({ killedAt: now(), killReason: 'stopped on your other device', stopId: id });
     audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: 'stopped on your other device' });
     notify('Trading stopped', 'The stop switch was turned on on your other device. No new orders here either until you turn trading back on in Me → Trading.');
     return true;
   }
 
   /** The user (never the model) turns trading back on. */
-  function resume() { const s = store.get(); store.set({ ...s, killed: false, resumedAt: now() }); audit({ at: now(), account: '*', mode: '', action: 'resume', result: 'resumed', note: 'by the user' }); }
+  function resume() { const s = store.get(); const { aside, cancelOrders, ...rest } = s; store.set({ ...rest, killed: false, resumedAt: now() }); audit({ at: now(), account: '*', mode: '', action: 'resume', result: 'resumed', note: 'by the user' }); }
 
-  return { run, resume, stopFromOther, stopRecord: () => R.stopRecord(store.get()), pick, tickets, setStanding, standing };
+  return { run, resume, finishStop, stopFromOther, stopRecord: () => R.stopRecord(store.get()), pick, tickets, setStanding, standing };
 }
 
 module.exports = { createTrading, TICKET_MS };

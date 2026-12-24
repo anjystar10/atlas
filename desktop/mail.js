@@ -21,7 +21,8 @@ function timeout(p, ms, what) {
 }
 
 /**
- * deps: { load(): text|null, save(text), encrypt(text): string, decrypt(string): text, attachmentsDir(): path,
+ * deps: { load(): text|null (throws when the file is there but can't be read), keepAside() (a damaged file, before it's
+ *         replaced), save(text), encrypt(text): string, decrypt(string): text, attachmentsDir(): path,
  *         imapOptions?: extra ImapFlow options (tests), smtpOptions?: extra nodemailer options (tests), now?() }
  */
 function createMail(deps) {
@@ -29,10 +30,26 @@ function createMail(deps) {
   const { simpleParser } = require('mailparser');
   const nodemailer = require('nodemailer');
   const fs = require('fs'); const path = require('path');
+  const { checkEmail } = require('./settingsfile');
   const now = deps.now || (() => Date.now());
 
   let account = null;           // { email, name, imap, smtp, user, pass (encrypted), provider, webmail }
-  try { const a = JSON.parse(deps.load() || 'null'); if (a && a.email) account = a; } catch {}
+  // email.json that can't be read is tried again at each use and never written over; a damaged one is kept aside first (R13)
+  let problem = 'unread';       // null once it has been read (or replaced)
+  const NOTICE = { unread: "Atlas couldn't read your saved email account just now, so nothing was changed. The file is kept as it is and tried again each time.",
+    damaged: 'Your saved email account is damaged. Atlas keeps the damaged file. To go on, connect your email again in Me → Email.' };
+  function loadAccount() {
+    if (!problem) return;
+    let t; try { t = deps.load(); } catch { problem = 'unread'; return; }
+    try { const a = t == null ? null : JSON.parse(t); checkEmail(a); account = a; problem = null; } catch { problem = 'damaged'; }
+  }
+  /** Saves the account, once nothing that couldn't be read is in its place. */
+  function saveAccount() {
+    if (problem === 'unread') throw Object.assign(new Error(NOTICE.unread), { plain: true });
+    if (problem === 'damaged' && deps.keepAside) { try { deps.keepAside(); } catch { throw Object.assign(new Error("Atlas couldn't keep a copy of the damaged email account, so nothing was changed."), { plain: true }); } }
+    deps.save(JSON.stringify(account)); problem = null;
+  }
+  loadAccount();
   let client = null, clientReady = null, idleTimer = null, folders = null;
   let chain = Promise.resolve();          // one operation at a time on the connection
   const drafts = new Map(); let draftN = 0;
@@ -314,11 +331,12 @@ function createMail(deps) {
   async function setup({ email, password, name, imapHost, imapPort, smtpHost, smtpPort, user } = {}) {
     const addr = String(email || '').trim();
     if (!T.validEmail(addr)) return { error: "That isn't an email address." };
+    if (problem === 'unread') return { error: NOTICE.unread };
     const p = T.presetFor(addr);
     await close(); drafts.clear(); parsed.clear(); unread = { n: null, at: 0 };
     if (p.webmail) {
-      account = { email: addr, name: String(name || '').trim().slice(0, 60), provider: p.id, providerName: p.name, webmail: p.webmail };
-      deps.save(JSON.stringify(account));
+      const old = account; account = { email: addr, name: String(name || '').trim().slice(0, 60), provider: p.id, providerName: p.name, webmail: p.webmail };
+      try { saveAccount(); } catch (e) { account = old; throw e; }
       return { ok: true, webmail: p.webmail, note: p.help, account: publicAccount() };
     }
     if (!password) return { error: 'Paste the app password.' };
@@ -331,20 +349,25 @@ function createMail(deps) {
     try {
       const n = await withClient(async (c) => { const s = await c.status('INBOX', { unseen: true }); return s.unseen; });
       unread = { n, at: now() };
-      deps.save(JSON.stringify(account));
+      saveAccount();
       return { ok: true, unread: n, account: publicAccount() };
     } catch (e) {
       await close(); account = old;
       return { error: e.plain ? e.message : T.friendlyError(e, p) };
     }
   }
-  async function forget() { await close(); account = null; drafts.clear(); parsed.clear(); unread = { n: null, at: 0 }; deps.save('null'); return true; }
+  async function forget() {
+    if (problem === 'unread') throw Object.assign(new Error(NOTICE.unread), { plain: true });
+    if (problem === 'damaged' && deps.keepAside) { try { deps.keepAside(); } catch { throw Object.assign(new Error("Atlas couldn't keep a copy of the damaged email account, so nothing was changed."), { plain: true }); } }
+    await close(); account = null; drafts.clear(); parsed.clear(); unread = { n: null, at: 0 }; deps.save('null'); problem = null; return true; }
 
   /** For the app: run an operation, errors turned into plain words. */
   async function op(name, args = {}) {
     try {
+      loadAccount();
+      if (problem && !['status', 'setup', 'forget'].includes(name)) return { error: NOTICE[problem] };
       switch (name) {
-        case 'status': return { account: publicAccount(), unread: unread.n };
+        case 'status': return { account: publicAccount(), unread: unread.n, notice: problem ? NOTICE[problem] : null };
         case 'setup': return await setup(args);
         case 'forget': return { ok: await forget() };
         case 'list': return { ok: await list(args) };

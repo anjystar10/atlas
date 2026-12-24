@@ -5,11 +5,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.AtomicFile
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -335,27 +333,68 @@ object BotExtras {
     }
 
     private fun emptyPolicy() = JSONObject().put("modes", JSONObject()).put("rules", JSONArray()).put("updatedAt", 0)
-    private fun file() = AtomicFile(File(app.filesDir, "botx.json"))
+    // botx.json holds what bots may do without asking and their budgets (R13): what couldn't be read is never written
+    // over. Until it can be, there are no bots, skills or routines, everything asks first, and nothing here syncs; a
+    // damaged file is kept aside, and Atlas starts again asking before everything.
+    private fun file() = SettingsFile(FilesDisk(app.filesDir), "botx.json", SettingsShape::bots)
+    /** [at]: when it became the user's policy here (after damage: now, so the PC's older copy doesn't replace it). 0: only while the file can't be read. */
+    private fun strictPolicy(at: Long) = emptyPolicy().put("level", "careful").put("updatedAt", at)
+    /** botx.json can't be read now: nothing may be written. */
+    @Volatile private var closed = false
+    /** After botx.json was damaged: {aside, offered?} until the user has chosen again on this phone (a level, or the PC's choices). Saved with the rest, never synced. */
+    @Volatile private var held: JSONObject? = null
+    /** What the PC allows beyond the strict choices here (R13-R4), or null. Only his own tap ([useOffered]) makes it hold here. */
+    fun offered(): JSONObject? = held?.optJSONObject("offered")
+    fun useOffered() {
+        val o = offered() ?: return
+        editPolicy { p ->
+            p.keys().asSequence().toList().forEach { p.remove(it) }
+            for (src in listOf(emptyPolicy(), o)) for (k in src.keys()) p.put(k, src.get(k))
+        }
+        chosen()
+    }
+    /** The user chose for himself here: the strict start is over. */
+    fun chosen() { if (held == null || closed) return; held = null; persist(); changed(false) }
+    fun isClosed() = closed
+    /** Me → Permissions, and the bots' page: why bots and permissions aren't what the user saved, or null. */
+    fun notice(): String? = if (closed) "Atlas couldn't read your bots and permissions just now. They're kept as they are and tried again; until then Atlas asks before everything, and changes here aren't saved."
+        else held?.optString("aside")?.let { "Your bots and permissions file was damaged and is kept aside ($it). Atlas asks before everything until you choose again here." }
+
+    /** Reads botx.json into memory. In [lock]. */
+    private fun take() {
+        val f = file(); val r = f.read()
+        var unread = r.problem == SettingsFile.Problem.UNREAD
+        if (r.problem == SettingsFile.Problem.DAMAGED) try { held = JSONObject().put("aside", f.keepAside()); Sync.forgetProgress(app) } catch (e: Exception) { unread = true }
+        if (r.problem != null && !(unread && closed)) Log.w(TAG, "botx.json: ${r.problem} (${r.why}); kept as it is")
+        closed = unread
+        policy = if (r.problem != null) strictPolicy(if (unread) 0 else System.currentTimeMillis()) else emptyPolicy()
+        if (unread) return
+        skills.clear(); routines.clear(); specialists.clear()
+        r.value?.let { d ->
+            skills.addAll(d.optJSONArray("skills").objs()); routines.addAll(d.optJSONArray("routines").objs()); specialists.addAll(d.optJSONArray("specialists").objs())
+            policy = emptyPolicy().also { e -> d.optJSONObject("policy")?.let { p -> p.keys().forEach { k -> e.put(k, p.get(k)) } } }
+            seeded = d.optBoolean("seeded"); held = d.optJSONObject("held")
+        }
+        if (!seeded) { seeded = true; Rules.DEFAULT_SPECIALISTS.forEach { s -> if (specialists.none { it.optString("id") == s.optString("id") }) specialists.add(Rules.cleanSpecialist(s, 0, s.optString("id"))) } }
+    }
+    /** Tries the file again when it couldn't be read before. True: it's there now (or always was). */
+    private fun recovered(): Boolean {
+        if (!closed) return true
+        synchronized(lock) { if (closed) take() }
+        if (closed) return false
+        persist(); schedule(); changed(false); return true
+    }
     private fun deviceId() = try { Store.read(app) { it.deviceId } } catch (_: Exception) { "" }
     private fun uid() = UUID.randomUUID().toString()
     private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else List(length()) { optJSONObject(it) }.filterNotNull()
 
     fun init(ctx: Context) {
+        if (loaded) { recovered(); return }
         synchronized(lock) {
             if (loaded) return
             app = ctx.applicationContext
             loaded = true
-            try {
-                val f = file()
-                if (f.baseFile.exists()) {
-                    val d = JSONObject(String(f.readFully(), Charsets.UTF_8))
-                    skills.addAll(d.optJSONArray("skills").objs()); routines.addAll(d.optJSONArray("routines").objs()); specialists.addAll(d.optJSONArray("specialists").objs())
-                    d.optJSONObject("policy")?.let { p -> policy = emptyPolicy().also { e -> p.keys().forEach { k -> e.put(k, p.get(k)) } } }
-                    seeded = d.optBoolean("seeded")
-                }
-            } catch (e: Exception) { Log.w(TAG, "unreadable", e) }
-            if (!seeded) { seeded = true; Rules.DEFAULT_SPECIALISTS.forEach { s -> if (specialists.none { it.optString("id") == s.optString("id") }) specialists.add(Rules.cleanSpecialist(s, 0, s.optString("id"))) } }
-            persist()
+            take(); persist()
         }
         for (kind in listOf("skill", "routine", "specialist", "botpolicy")) {
             Sync.register(kind, Sync.Kind(list = { _ -> synced(kind) }, apply = { _, id, rec -> if (!applySynced(kind, id, rec)) Sync.keptMine("$kind:$id") }))
@@ -364,26 +403,28 @@ object BotExtras {
     }
 
     private fun persist() {
+        if (closed) return   // it couldn't be read: never written over
         val d = synchronized(lock) {
-            JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).toString()
+            JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).also { o -> held?.let { h -> o.put("held", h) } }.toString()
         }
         synchronized(this) {
-            val f = file(); val out = f.startWrite()
-            try { out.write(d.toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); Log.w(TAG, "save failed", e) }
+            try { file().write(JSONObject(d)) } catch (e: Exception) { Log.w(TAG, "save failed (${SecretStore.why(e)})") }
         }
     }
 
     // ---- approvals
     /** A copy of the approval policy (autonomy: level, grants, recipients… live in it too, so they sync; Autonomy.kt). */
-    fun policySnapshot(): JSONObject = synchronized(lock) { JSONObject(policy.toString()) }
+    fun policySnapshot(): JSONObject { recovered(); return snapshot() }
+    private fun snapshot(): JSONObject = synchronized(lock) { JSONObject(policy.toString()) }
     /** Changes the policy (only from the user's own tap or own words; Autonomy.kt checks that) and syncs it. */
     fun editPolicy(f: (JSONObject) -> Unit) {
+        if (!recovered()) return   // what's saved isn't known, so it isn't changed ([notice] says so)
         synchronized(lock) { f(policy); policy.put("updatedAt", System.currentTimeMillis()) }
         if (::app.isInitialized) { persist(); changed(true) }
     }
     fun mode(category: String) = synchronized(lock) { Rules.modeFor(policy, category) }
     fun setMode(category: String, mode: String) {
-        if (category !in Rules.CATEGORY_IDS) return
+        if (category !in Rules.CATEGORY_IDS || !recovered()) return
         synchronized(lock) {
             val modes = policy.optJSONObject("modes") ?: JSONObject().also { policy.put("modes", it) }
             if (mode == "allow" || mode == "deny") modes.put(category, mode) else modes.remove(category)
@@ -393,7 +434,7 @@ object BotExtras {
     }
     fun rules(): List<String> = synchronized(lock) { policy.optJSONArray("rules")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList() }
     fun addRule(text: String) {
-        val t = text.trim().take(200); if (t.isEmpty() || t in rules()) return
+        val t = text.trim().take(200); if (t.isEmpty() || !recovered() || t in rules()) return
         synchronized(lock) {
             val list = rules().toMutableList().apply { add(t); while (size > 20) removeAt(0) }
             policy.put("rules", JSONArray(list)).put("updatedAt", System.currentTimeMillis())
@@ -401,6 +442,7 @@ object BotExtras {
         persist(); changed(true)
     }
     fun removeRule(text: String) {
+        if (!recovered()) return
         synchronized(lock) { policy.put("rules", JSONArray(rules().filter { it != text })).put("updatedAt", System.currentTimeMillis()) }
         persist(); changed(true)
     }
@@ -408,6 +450,7 @@ object BotExtras {
     // ---- skills
     fun skill(name: String?) = synchronized(lock) { Rules.findByName(skills, name) }
     fun saveSkill(x: JSONObject): JSONObject {
+        recovered()
         val s = synchronized(lock) {
             val old = x.optString("id").takeIf { it.isNotEmpty() }?.let { id -> skills.firstOrNull { it.optString("id") == id } }
                 ?: skills.firstOrNull { it.optString("name").equals(x.optString("name").trim().take(60), ignoreCase = true) }
@@ -418,13 +461,25 @@ object BotExtras {
         }
         persist(); changed(true); return s
     }
-    fun removeSkill(id: String) { synchronized(lock) { skills.removeAll { it.optString("id") == id } }; persist(); changed(true) }
+    fun removeSkill(id: String) { recovered(); synchronized(lock) { skills.removeAll { it.optString("id") == id } }; persist(); changed(true) }
+
+    private fun looser(a: JSONObject, b: JSONObject): Boolean {
+        fun rules(p: JSONObject) = p.optJSONArray("rules")?.let { x -> (0 until x.length()).map { x.optString(it) } } ?: emptyList()
+        return AutonomyRules.looser(Autonomy.policyOf(a), Autonomy.policyOf(b)) || (rules(b) - rules(a).toSet()).isNotEmpty()
+    }
 
     // ---- specialists
+    /** The bot [name] means: its id; null for the general one ("" or Atlas, which has no record). second: why there's no such bot. */
+    fun named(name: String): Pair<String?, String?> {
+        val n = name.trim(); if (n.isEmpty() || Regex("atlas( bot)?", RegexOption.IGNORE_CASE).matches(n)) return Pair(null, null)
+        val id = specialist(n)?.optString("id")
+        return if (id != null) Pair(id, null) else Pair(null, if (closed) notice() else "There's no bot called \"$n\", so nothing was started.")
+    }
     fun specialist(name: String?): JSONObject? = synchronized(lock) { specialists.firstOrNull { it.optString("id") == name } ?: Rules.findByName(specialists, name) }
     /** By id only (a job's bot, a budget): no guessing by name, so "atlas" never turns into a bot called "Atlas Scout" or "A". */
     fun specialistById(id: String?): JSONObject? = if (id.isNullOrEmpty()) null else synchronized(lock) { specialists.firstOrNull { it.optString("id") == id } }
     fun saveSpecialist(x: JSONObject): JSONObject {
+        recovered()
         val s = synchronized(lock) {
             val old = x.optString("id").takeIf { it.isNotEmpty() }?.let { id -> specialists.firstOrNull { it.optString("id") == id } }
             val merged = JSONObject(old?.toString() ?: "{}").also { m -> x.keys().forEach { k -> m.put(k, x.get(k)) } }
@@ -434,7 +489,7 @@ object BotExtras {
         }
         persist(); changed(true); schedule(); return s
     }
-    fun removeSpecialist(id: String) { synchronized(lock) { specialists.removeAll { it.optString("id") == id } }; persist(); changed(true) }
+    fun removeSpecialist(id: String) { recovered(); synchronized(lock) { specialists.removeAll { it.optString("id") == id } }; persist(); changed(true) }
     fun specialistNote(id: String, text: String, forget: Boolean): String {
         val t = text.trim().take(400)
         val r = synchronized(lock) {
@@ -456,6 +511,7 @@ object BotExtras {
     fun mine(r: JSONObject) = r.optString("device").let { it.isEmpty() || it == deviceId() }
     /** Returns the routine, or an error sentence. */
     fun saveRoutine(id: String?, goal: String?, scheduleText: String?, name: String?, specialist: String?): Pair<JSONObject?, String?> {
+        if (!recovered()) return null to notice()
         val now = System.currentTimeMillis()
         val res = synchronized(lock) {
             val old = id?.let { i -> routines.firstOrNull { it.optString("id") == i } }
@@ -475,7 +531,7 @@ object BotExtras {
         if (res.first != null) { persist(); changed(true); schedule() }
         return res
     }
-    fun removeRoutine(id: String) { synchronized(lock) { routines.removeAll { it.optString("id") == id } }; persist(); changed(true); schedule() }
+    fun removeRoutine(id: String) { recovered(); synchronized(lock) { routines.removeAll { it.optString("id") == id } }; persist(); changed(true); schedule() }
     fun enableRoutine(id: String, on: Boolean) {
         synchronized(lock) {
             val r = routines.firstOrNull { it.optString("id") == id } ?: return
@@ -529,7 +585,8 @@ object BotExtras {
         val pi = PendingIntent.getBroadcast(app, 77, Intent(app, RoutineReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val routineNext = synchronized(lock) { routines.filter { it.optBoolean("enabled", true) && it.optLong("nextAt") > 0 }.minOfOrNull { it.optLong("nextAt") } }
         val trigNext = try { TrigRun.nextWake(app).takeIf { it > 0 } } catch (_: Exception) { null }
-        val next = listOfNotNull(routineNext, trigNext).minOrNull()
+        // routines that couldn't be read may be due: look again in a minute
+        val next = listOfNotNull(routineNext, trigNext, if (closed) System.currentTimeMillis() + 60_000 else null).minOrNull()
         if (next == null) { am.cancel(pi); return }
         val at = maxOf(next, System.currentTimeMillis() + 1_000)
         try {
@@ -539,7 +596,9 @@ object BotExtras {
     }
 
     // ---- sync
-    private fun synced(kind: String): Map<String, JSONObject> = synchronized(lock) {
+    /** null while the file can't be read: sync then leaves these alone (nothing here reads as deleted). */
+    private fun synced(kind: String): Map<String, JSONObject>? { if (!recovered()) return null; return records(kind) }
+    private fun records(kind: String): Map<String, JSONObject> = synchronized(lock) {
         when (kind) {
             "skill" -> skills.associateBy({ it.optString("id") }, { JSONObject(it.toString()) })
             "specialist" -> specialists.associateBy({ it.optString("id") }, { JSONObject(it.toString()) })
@@ -552,6 +611,12 @@ object BotExtras {
     private fun applySynced(kind: String, id: String, rec: JSONObject?): Boolean {
         var taken = true
         synchronized(lock) {
+            // after damage the strict choices here stand until his own tap: what the PC allows beyond them is only offered
+            val h = held
+            if (kind == "botpolicy" && rec != null && h != null && rec.optLong("updatedAt") >= policy.optLong("updatedAt")) {
+                if (looser(rec, policy)) { h.put("offered", rec); persist(); changed(false); return true }
+                h.remove("offered")
+            }
             if (kind == "botpolicy") { if (rec != null && rec.optLong("updatedAt") >= policy.optLong("updatedAt")) policy = emptyPolicy().also { e -> rec.keys().forEach { k -> e.put(k, rec.get(k)) } } else if (rec != null) taken = false }
             else {
                 val arr = when (kind) { "skill" -> skills; "routine" -> routines; "specialist" -> specialists; else -> return true }

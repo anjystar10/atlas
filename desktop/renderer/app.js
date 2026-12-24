@@ -1183,6 +1183,7 @@ brain.ui.setting = async (name, value) => {
 async function main() {
   await store.load();
   voice.retagCaches().catch(() => {});   // remembered voices named by a key's fingerprint, not its last characters (0.12.1)
+  await extras.load();   // what each bot may do, before any of their jobs carries on (R13-R1)
   await bots.init();
   await extras.init();
   // Atlas Bot v2: the ready-made bots, and the conversations with bots (each bot's own, and group chats)
@@ -1245,7 +1246,7 @@ async function main() {
   host.showOrb(pref('onScreen', true));
   if (pref(F)) showFocus();
   checkDue(); setInterval(checkDue, 15000);
-  keyshare.register(); botmirror.register({ visible: () => bots.visible(), labels: BOT_LABELS });
+  keyshare.register(); botmirror.register({ visible: () => bots.visible(), labels: BOT_LABELS, ready: () => bots.ready() });
   sync.loadStatus(); sync.syncSoon(800); sync.keepFresh();
   selfwire.start().catch(() => {});   // >>> self-awareness: "I've been updated…" once; looks for a newer release
   // >>> device link: the live line to the phone (tasks both ways, remote control)

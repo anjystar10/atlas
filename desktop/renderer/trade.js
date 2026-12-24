@@ -82,6 +82,7 @@ if (host && host.trading) {
     tools: () => TOOLS,
     run: async (call) => (NAMES.has(call.name) ? runChat(call) : null),
     brief: () => {
+      if (last && last.unread) return `Trading: ${last.notice}`;
       if (!last || !last.accounts || !last.accounts.length) return null;
       const parts = last.accounts.map((a) => `${a.name} ${a.mode === 'live' ? 'LIVE' : 'PAPER'}${a.today ? `, ${a.today.ordersToday || 0}/${a.limits.maxOrdersPerDay} trades today` : ''}${a.plan && a.plan.confirmed ? ', plan active' : ''}`);
       return `Trading${last.killed ? ' (STOPPED: the stop switch is on)' : ''}: ${parts.join('; ')}. "Stop all trading" → trade_stop_all.`;
@@ -112,6 +113,7 @@ export function renderTrading(col, ui) {
   const d = last || { accounts: [], killed: false };
   card.appendChild(h(`<div style="font:400 22px var(--serif)">${d.killed ? 'Trading is stopped' : d.accounts.length ? `${d.accounts.length} account${d.accounts.length === 1 ? '' : 's'}` : 'No accounts yet'}</div>`));
   card.appendChild(h('<p class="muted" style="margin:4px 0 12px">Atlas can trade for you through Bybit (spot crypto) or a prop firm on ProjectX (TopstepX and others: futures). Practice (PAPER) accounts go straight through; every LIVE order shows you exactly what it is and its worst case and waits for your tap, unless you confirmed a plan. Your limits are checked in code before anything is sent. Keys stay on this PC, encrypted; they don\'t sync. Trading can lose money.</p>'));
+  if (d.stopResult) card.appendChild(h(`<p class="small warn" style="margin:0 0 12px">${esc('After the stop: ' + d.stopResult)}</p>`));
   if (d.notice) card.appendChild(h(`<p class="small warn" style="margin:0 0 12px">${esc(d.notice)}</p>`));
   const list = h('<div class="list"></div>');
   for (const a of d.accounts) {
@@ -129,8 +131,10 @@ export function renderTrading(col, ui) {
   if (d.accounts.length) card.appendChild(list);
   const actions = h('<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"></div>');
   const add = h('<button class="btn primary">Connect an Account</button>'); add.onclick = () => accountSheet(null, ui); actions.appendChild(add);
-  if (d.killed) { const on = h('<button class="btn">Turn Trading Back On</button>'); on.onclick = async () => { if (await host.trading.resume()) { await refresh(); toast('Trading is back on'); render(true); } }; actions.appendChild(on); }
-  else if (d.accounts.length) { const stop = h('<button class="btn danger" data-safe>Stop All Trading</button>'); stop.onclick = async () => { if (await sheet({ title: 'Stop All Trading?', body: 'Open orders are cancelled and no new orders go out, on every account, until you turn trading back on here. Open positions stay as they are.', primary: 'Stop Trading', danger: true })) { await host.trading.run('trade_stop_all', { reason: 'the user, in Me → Trading' }); await refresh(); toast('Trading stopped'); render(true); } }; actions.appendChild(stop); }
+  if (d.killed && !d.unread) { const on = h('<button class="btn">Turn Trading Back On</button>'); on.onclick = async () => { const r = await host.trading.resume(); if (r && r.error) { toast(r.error, 6000); return; } if (r) { await refresh(); toast('Trading is back on'); render(true); } }; actions.appendChild(on); }
+  else if (d.accounts.length || d.unread) { const stop = h('<button class="btn danger" data-safe>Stop All Trading</button>'); stop.onclick = async () => { if (await sheet({ title: 'Stop All Trading?', body: d.unread ? "No new orders go out until you turn trading back on here. Atlas can't read your trading settings just now, so it can't cancel open orders yet: check them at your broker."
+    : 'Open orders are cancelled and no new orders go out, on every account, until you turn trading back on here. Open positions stay as they are.', primary: 'Stop Trading', danger: true })) { const r = await host.trading.run('trade_stop_all', { reason: 'the user, in Me → Trading' }); await refresh(); render(true);
+    if (r && r.warn) await sheet({ title: 'Trading Is Stopped, but Check This', body: r.warn, primary: 'OK' }); else toast('Trading stopped'); } }; actions.appendChild(stop); }
   card.appendChild(actions);
 }
 
@@ -225,6 +229,6 @@ async function limitsSheet(a, ui) {
       symbols: v('symbols').value.split(',').map((s) => s.trim()).filter(Boolean), hours: start && end ? { start, end, days: [] } : null };
     if (fut) next.maxContracts = Number(v('maxContracts').value); else next.maxOrderUsd = Number(v('maxOrderUsd').value);
     if (v('allowDerivatives').type === 'checkbox') next.allowDerivatives = v('allowDerivatives').checked;
-    await host.trading.limits(a.id, next); return true;
+    const r = await host.trading.limits(a.id, next); if (r && r.error) { toast(r.error); return false; } return true;
   } }) && (await refresh(), toast('Limits saved'), render(true));
 }

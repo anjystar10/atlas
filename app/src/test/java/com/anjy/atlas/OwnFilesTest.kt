@@ -104,8 +104,8 @@ class OwnFilesTest {
     @Test fun everyToolWritesThroughTheCheck() {
         fun count(f: String) = writes.findAll(File(src, f).readText()).count()
         // where a bot, a web page or an email gives the name: only OwnFiles writes. What's left is Atlas's own: the Library's
-        // list (2) and the user's Delete there (1); the email account's file, when the user removes it (1)
-        for ((f, n) in mapOf("BotFiles.kt" to 3, "BotBrowser.kt" to 0, "Email.kt" to 1, "Bots.kt" to 0, "Tools.kt" to 0, "AttachSend.kt" to 0, "Aware.kt" to 0, "Messages.kt" to 0, "PhoneData.kt" to 0)) assertEquals(f, n, count(f))
+        // list (2) and the user's Delete there (1). The email account's own file goes through SettingsFile and FilesDisk, under one fixed name
+        for ((f, n) in mapOf("BotFiles.kt" to 3, "BotBrowser.kt" to 0, "Email.kt" to 0, "Bots.kt" to 0, "Tools.kt" to 0, "AttachSend.kt" to 0, "Aware.kt" to 0, "Messages.kt" to 0, "PhoneData.kt" to 0)) assertEquals(f, n, count(f))
         // everything else that writes files, with names Atlas makes itself. A new file here: does the AI choose the name? Then it goes through OwnFiles
         val own = setOf("Attach.kt", "BotMirror.kt", "Brain.kt", "ChatArchive.kt", "Connections.kt", "Hear.kt", "Hotword.kt", "HotwordFiles.kt", "HotwordService.kt", "ImageGen.kt", "KeystoreKeys.kt",
             "MainActivity.kt", "OwnFiles.kt", "SnapProvider.kt", "Store.kt", "Sync.kt", "Trading.kt", "Updater.kt", "Voice.kt", "BotFiles.kt", "Email.kt")

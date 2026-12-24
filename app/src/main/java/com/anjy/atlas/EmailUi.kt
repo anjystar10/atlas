@@ -16,6 +16,7 @@ internal fun MainActivity.emailCard(): View {
         a == null -> {
             c.addView(text("Not connected", 18f, FG, HEAD))
             c.add(text("Connect your inbox so you can just ask: “what does my email say?”, “reply to Anna that Friday works”. Atlas reads freely; sending and deleting always ask you first. The password stays on this phone, encrypted, and never syncs.", 14f, MUTED), 6)
+            Email.notice()?.let { c.add(text(it, 14f, MISS), 6) }
             c.add(primary("Connect Email") { connectEmail(null) }, 14)
         }
         a.webmail != null -> {
@@ -32,7 +33,7 @@ internal fun MainActivity.emailCard(): View {
         buttons.addView(secondary("Change") { connectEmail(a) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         buttons.addView(secondary("Remove") {
             sheet(null, "Remove this email account?", "Atlas stops reading it. The password is deleted from this phone.", primaryLabel = "Remove", primaryColor = MISS, onPrimary = {
-                scope.launch { Email.forget(applicationContext); showBanner("Email removed"); render(keepScroll = true) }
+                scope.launch { try { Email.forget(applicationContext); showBanner("Email removed") } catch (e: Email.Plain) { showBanner(e.message ?: "", MISS) }; render(keepScroll = true) }
             }, secondaryLabel = "Cancel")
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
         c.add(buttons, 14)

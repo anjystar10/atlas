@@ -6,12 +6,12 @@ import * as sync from './sync.js';
 
 export const KIND = 'botview';
 const host = window.atlasHost;
-let mirror = { others: {}, mine: {} }, loaded = false;
+let mirror = { others: {}, mine: {} }, loading = null, loaded = false;
 
-async function load() {
-  if (loaded) return; loaded = true;
-  try { const m = JSON.parse((await host.read('bot-mirror.json')) || '{}'); mirror = { others: m.others || {}, mine: m.mine || {} }; } catch {}
-}
+/** Read once; everyone waits for that one read (a list made before it would leave out the other device's jobs: deleted). */
+const load = () => loading || (loading = (async () => {
+  try { const m = JSON.parse((await host.read('bot-mirror.json')) || '{}'); mirror = { others: m.others || {}, mine: m.mine || {} }; loaded = true; } catch { loaded = true; }
+})());
 const save = () => host.write('bot-mirror.json', JSON.stringify(mirror));
 
 /** A job as the other device shows it. */
@@ -24,11 +24,12 @@ export function view(j, me, label) {
 /** The other devices' jobs, newest first. */
 export const others = () => Object.values(mirror.others).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-export function register({ visible, labels }) {
+export function register({ visible, labels, ready = () => true }) {
   load();
   sync.registerKind(KIND, {
     list: async () => {
-      await load();
+      load(); await null;
+      if (!ready() || !loaded) return null;   // not read yet (here, or bots.json): these jobs aren't gone
       const me = db.state.deviceId, out = {}, mine = {};
       for (const j of visible()) if (!j.device || j.device === me) { const v = view(j, me, labels[j.state]); out[j.id] = v; mine[j.id] = v; }
       mirror.mine = mine;
