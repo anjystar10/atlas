@@ -4434,7 +4434,7 @@ Windows' simulated graphics chip. **On Windows a made-up click can't approve, so
 
 | Finding | Now |
 |---|---|
-| R10-R1, R10-R11 (high) | **Closed.** They waited only for a steady test: 0 approvals by a bot, with no second tries, in every green run |
+| R10-R1, R10-R11 (high) | **Closed.** They waited only for a steady test: 0 approvals by a bot in the run at the head, on both systems |
 | R10-R15 (medium) | **Open.** The wrong-place fault is fixed and proven; the rest is R25-R1 to R25-R4 |
 | R10-R14, third point (low) | Open, in R25-R6 |
 | P7-R2 (medium) | **Open: needs his laptop.** CI's simulated chip: 165 MB, then 373, 380 after 12 s with the rings; 160 to 164 MB without them. So the rings are the growth there, and without them it is still twice the target. No real chip has been measured since |
@@ -4448,7 +4448,7 @@ Windows' simulated graphics chip. **On Windows a made-up click can't approve, so
 
 - **The Allow buttons reach only stand-ins.** `App::new` builds `MockAtlas`; the Bots, Trade, Link, Projects, Email and Me services are mocks too, and `Cargo.toml` names none of `atlas-agents`, `atlas-trade`, `atlas-core` or `atlas-sync`.
 - **The processor isn't the default.** `Draw::Auto` takes a real graphics chip; "Draw on the Processor" is off until he turns it on.
-- **It leaves today's Atlas alone.** Its only data folder is `%APPDATA%\Atlas Native`. Nothing in it names `%APPDATA%\Atlas`, `.erasing` or any of that app's files, and CI installs, updates and removes it beside a pretend Atlas whose files stay the same.
+- **It leaves today's Atlas alone.** Its only data folder is `%APPDATA%\Atlas Native`. No code in it opens `%APPDATA%\Atlas`, `.erasing` or any of that app's files (`identity.rs` names the folder in a comment), and CI installs, updates and removes it beside a pretend Atlas whose files stay the same.
   For later: Erase Atlas doesn't know the new folder. It holds only looks today; when it holds his data, Erase has to cover it.
 
 **Not checked:** a real mouse, touchpad, touch screen, screen reader or graphics chip; two screens with different scales; Wayland.
