@@ -195,6 +195,9 @@ pub fn start_access(bot: &Value) -> Value {
             }
         }
     }
+    if a["device"] == "off" {
+        a["files"] = json!("off"); // the file tools were in the device group too (R13-R18)
+    }
     a
 }
 
