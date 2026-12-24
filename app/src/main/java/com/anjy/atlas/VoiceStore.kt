@@ -49,7 +49,7 @@ class VoiceList(val default: String, val voices: List<Item>) {
                 val need = v.getJSONArray("needs").let { a -> (0 until a.length()).map { parts.getJSONObject(a.getString(it)) } }
                     .filter { p -> p.getJSONArray("platforms").let { a -> (0 until a.length()).any { a.getString(it) == "android" } } }
                 Item(v.getString("id"), v.getString("name"), v.getString("accent"), v.optString("gender") == "man", v.getString("language") == "en-GB", v.getString("engine"), v.getString("about"),
-                    v.getJSONObject("licence").getString("id"), v.getString("credit"), files(v.getJSONArray("files")) + need.flatMap { files(it.getJSONArray("files")) }, v.optString("sample").ifEmpty { null })
+                    v.getJSONObject("licence").getString("id"), v.getString("credit"), files(v.getJSONArray("files")) + need.flatMap { files(it.getJSONArray("files")) }, v.optJSONObject("sample")?.getString("path")?.let { require(NAME.matches(it)) { "a sample in the list of voices is wrong: $it" }; "voice-samples/$it" })
             }.filter { it.engine == "kokoro" || it.engine == "piper" }
             return VoiceList(o.getString("default"), all)
         }

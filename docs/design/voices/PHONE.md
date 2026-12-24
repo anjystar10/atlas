@@ -29,4 +29,5 @@ George (Kokoro `bm_george`) is the suggested one. Nothing here is approved for r
 
 ## Not done / Next
 
-- Tests, first CI run, samples (waiting for the PC's clips), emulator run with the real voice, pictures, measurements.
+- `tools/voices.json` and `tools/voice-samples/` are the PC side's, copied unchanged from `origin/voices-pc`; copy them again before DONE.
+- First emulator run with the real voices, pictures, measurements, APK growth.

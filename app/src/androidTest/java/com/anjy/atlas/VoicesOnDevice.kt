@@ -51,6 +51,8 @@ object VoicesOnDevice {
             }
             LocalVoice.roomy = true; fresh()
 
+            check("Hear plays his sample, with nothing downloaded", tap("Hear George") && until(5_000) { Voice.speaking } && until(20_000) { !Voice.speaking && !Voice.busy } && LocalVoice.used(ctx) == null && !store.ready(george), Voice.lastProblem)
+
             // ---- the section, against a server on this machine
             check("George is offered, and nothing has been fetched", main { find("Download George") } != null && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, main { views().map { it.text } }.takeLast(60))
             up(); picture("voices-before")

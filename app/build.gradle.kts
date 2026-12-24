@@ -69,6 +69,7 @@ val changelogAssets = layout.buildDirectory.dir("generated/changelog")
 val copyChangelog by tasks.registering(Copy::class) {
     from(rootProject.file("CHANGELOG.json"))
     from(rootProject.file("tools/voices.json"))   // the free voices to download (VoiceStore.kt); the PC app reads the same file
+    from(rootProject.file("tools/voice-samples")) { into("voice-samples") }   // a few seconds of each, to hear before downloading (0.5 MB)
     into(changelogAssets)
 }
 android.sourceSets.getByName("main").assets.srcDir(changelogAssets)

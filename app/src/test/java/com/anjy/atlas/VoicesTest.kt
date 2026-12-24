@@ -29,7 +29,8 @@ class VoicesTest {
 
     // ---------------------------------------------------------------- the list
 
-    private val list = VoiceList.of(File("../tools/voices.json").takeIf { it.exists() }?.readText() ?: File("tools/voices.json").readText())
+    private val tools = File("../tools").takeIf { File(it, "voices.json").exists() } ?: File("tools")
+    private val list = VoiceList.of(File(tools, "voices.json").readText())
 
     @Test fun theListIsWhole() {
         val george = list.voices.first { it.id == list.default }
@@ -38,6 +39,11 @@ class VoicesTest {
         for (v in list.voices) for (end in listOf(".onnx", "_gold.json", "_silver.json", ".safetensors")) assertNotNull("${v.id} $end", v.files.firstOrNull { it.path.endsWith(end) })
         for (p in list.voices.flatMap { it.files }) { assertFalse(p.url, "/main/" in p.url || "/master/" in p.url || "latest" in p.url); assertTrue(p.sha.length == 64) }
         assertTrue("every licence allows it", list.voices.all { it.licence in setOf("Apache-2.0", "MIT", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0") })
+    }
+    @Test fun everyVoiceHasASampleInTheApp() {
+        val said = org.json.JSONObject(File(tools, "voices.json").readText()).getJSONArray("voices").let { a -> (0 until a.length()).map { a.getJSONObject(it).getJSONObject("sample") } }.associate { "voice-samples/" + it.getString("path") to it.getString("sha256") }
+        for (v in list.voices) assertEquals(v.id, said[v.sample], VoiceStore.sha(File(tools, v.sample!!)))
+        assertTrue(File("build.gradle.kts").takeIf { it.exists() }?.readText()?.contains("tools/voice-samples") != false)
     }
     @Test fun aPartForAnotherPlatformIsLeftOut() {
         fun json(platforms: String, path: String = "x.bin", url: String = "https://a.test/x.bin") = """{"format":1,"default":"v","parts":{"p":{"platforms":[$platforms],"files":[{"path":"q.dll","url":"https://a.test/q","size":5,"sha256":"${"a".repeat(64)}"}]}},

@@ -12,23 +12,23 @@
    "files": [
     {
      "path": "onnxruntime.dll",
-     "url": "https://unpkg.com/onnxruntime-node@1.20.1/bin/napi-v3/win32/x64/onnxruntime.dll",
-     "size": 14671872,
-     "sha256": "d6df558b8501e2de6e4aa1532df0dbe2250b5e0b19c7fbeaea328ffd6df883fe"
+     "url": "https://unpkg.com/onnxruntime-node@1.31.1/bin/napi-v6/win32/x64/onnxruntime.dll",
+     "size": 31736672,
+     "sha256": "beb6e1edba0e74c132453fe4df113da2ea2b99ef8ea7dfc25696a872efd11c45"
     },
     {
      "path": "onnxruntime_binding.node",
-     "url": "https://unpkg.com/onnxruntime-node@1.20.1/bin/napi-v3/win32/x64/onnxruntime_binding.node",
-     "size": 232504,
-     "sha256": "258f566365f1ccf035ddfe802cd66d7bf54ea59853095849d781e6cfaea34348"
+     "url": "https://unpkg.com/onnxruntime-node@1.31.1/bin/napi-v6/win32/x64/onnxruntime_binding.node",
+     "size": 358200,
+     "sha256": "8d9f996ff7dcc60c4899aa87aa7abe07d806f9c314882f44a001d0fd8a23d16f"
     }
    ],
    "licence": {
     "id": "MIT",
     "url": "https://opensource.org/license/mit",
-    "source": "https://github.com/microsoft/onnxruntime/blob/v1.20.1/LICENSE"
+    "source": "https://github.com/microsoft/onnxruntime/blob/v1.31.1/LICENSE"
    },
-   "credit": "ONNX Runtime 1.20.1 by Microsoft."
+   "credit": "ONNX Runtime 1.31.1 by Microsoft."
   },
   "kokoro-v1.0-q8": {
    "name": "Kokoro 82M, small version",
@@ -153,7 +153,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-bm_george.webm",
+    "size": 36699,
+    "sha256": "4c1d0782acf48f06d55fe8a1cef7cebf98cb0df8d25fcc49b6b92a34dbee44c7"
+   }
   },
   {
    "id": "kokoro-bm_fable",
@@ -183,7 +188,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-bm_fable.webm",
+    "size": 33480,
+    "sha256": "812162a406f8b41688a64b7be465517b07235b6b0650b7c58d1a609761dcc5a3"
+   }
   },
   {
    "id": "kokoro-bm_lewis",
@@ -213,7 +223,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-bm_lewis.webm",
+    "size": 32911,
+    "sha256": "df96025320021a3f26b37e4a23ffe2785c298cfa82dc845766c27685553be732"
+   }
   },
   {
    "id": "kokoro-bm_daniel",
@@ -243,7 +258,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-bm_daniel.webm",
+    "size": 32971,
+    "sha256": "9131f37c185dca06561d10d35c72ac657dfea925d807f5f5274ac443fd26b29a"
+   }
   },
   {
    "id": "kokoro-bf_emma",
@@ -273,7 +293,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-bf_emma.webm",
+    "size": 31037,
+    "sha256": "50f20a254bcacae1768c843acfe44946a8981e330b9af049f88eaf6f02b05735"
+   }
   },
   {
    "id": "kokoro-bf_isabella",
@@ -303,7 +328,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-bf_isabella.webm",
+    "size": 30685,
+    "sha256": "601dafe25b81c880f4f4b56b18400d92e0b00fcbeb6373226f65c81fe7431a07"
+   }
   },
   {
    "id": "kokoro-af_heart",
@@ -333,7 +363,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-af_heart.webm",
+    "size": 28937,
+    "sha256": "6b2ced419376e344ad82366352ddee8a8361bbae79a50855af24a6e8b6a6777c"
+   }
   },
   {
    "id": "kokoro-af_bella",
@@ -363,7 +398,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-af_bella.webm",
+    "size": 29445,
+    "sha256": "c4587fcebac5bd147f65a95ce255c8dba5ddf4c6392c93276850b028d6be3c75"
+   }
   },
   {
    "id": "kokoro-af_nicole",
@@ -393,7 +433,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-af_nicole.webm",
+    "size": 39864,
+    "sha256": "57dce5367b1a6668c462d820e0047f49cd17d6b662eb6e23412118f0a736bb20"
+   }
   },
   {
    "id": "kokoro-am_michael",
@@ -423,7 +468,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-am_michael.webm",
+    "size": 33189,
+    "sha256": "d9ed6c85eff5b50e61c84c5f84f2d95f20040bbe000948e690a616b97b414799"
+   }
   },
   {
    "id": "kokoro-am_fenrir",
@@ -453,7 +503,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-am_fenrir.webm",
+    "size": 28251,
+    "sha256": "060a8bddcf7ef1a63d96d2d6b31bf01f8bc7bdef4c9eb3b23ce647101714f071"
+   }
   },
   {
    "id": "kokoro-am_puck",
@@ -483,7 +538,12 @@
     "url": "https://www.apache.org/licenses/LICENSE-2.0",
     "source": "https://huggingface.co/hexgrad/Kokoro-82M"
    },
-   "credit": "Kokoro 82M by hexgrad (Apache-2.0)."
+   "credit": "Kokoro 82M by hexgrad (Apache-2.0).",
+   "sample": {
+    "path": "kokoro-am_puck.webm",
+    "size": 27186,
+    "sha256": "03826b7fc57470bff5c847dea3ec445ab332180c503b057c44413bb0fea30f1d"
+   }
   },
   {
    "id": "piper-en_GB-alba-medium",
@@ -519,7 +579,12 @@
     "source": "https://datashare.ed.ac.uk/handle/10283/3270",
     "note": "The speaker keeps her moral rights: no use that is derogatory to her."
    },
-   "credit": "Alba speech corpus, Valentini-Botinhao and Yamagishi, University of Edinburgh (CC BY 4.0). Voice by the Piper project. Built on the Hi-Fi TTS base voice (NVIDIA, CC BY 4.0)."
+   "credit": "Alba speech corpus, Valentini-Botinhao and Yamagishi, University of Edinburgh (CC BY 4.0). Voice by the Piper project. Built on the Hi-Fi TTS base voice (NVIDIA, CC BY 4.0).",
+   "sample": {
+    "path": "piper-en_GB-alba-medium.webm",
+    "size": 31347,
+    "sha256": "ae4a659500a691de8578b650fa9b91edb1b614ec127229d2115ecbd11da2c658"
+   }
   },
   {
    "id": "piper-en_GB-northern_english_male-medium",
@@ -554,7 +619,12 @@
     "url": "https://creativecommons.org/licenses/by-sa/4.0/",
     "source": "https://www.openslr.org/83/"
    },
-   "credit": "Crowdsourced UK and Ireland English dialect speech, Google (OpenSLR 83, CC BY-SA 4.0). Voice by the Piper project. Built on the rdh base voice (CC0)."
+   "credit": "Crowdsourced UK and Ireland English dialect speech, Google (OpenSLR 83, CC BY-SA 4.0). Voice by the Piper project. Built on the rdh base voice (CC0).",
+   "sample": {
+    "path": "piper-en_GB-northern_english_male-medium.webm",
+    "size": 27063,
+    "sha256": "f2696c08cd67514ddef8ee3c0d2f11da95910a1c881b46370a4f840cf313cd40"
+   }
   },
   {
    "id": "piper-en_US-joe-medium",
@@ -589,7 +659,12 @@
     "url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "source": "https://github.com/OHF-Voice/voice-datasets"
    },
-   "credit": "Open Home Foundation voice datasets (CC0). Voice by the Piper project. Built on the rdh base voice (CC0)."
+   "credit": "Open Home Foundation voice datasets (CC0). Voice by the Piper project. Built on the rdh base voice (CC0).",
+   "sample": {
+    "path": "piper-en_US-joe-medium.webm",
+    "size": 28922,
+    "sha256": "0e7f3d45d5e0d59ba39e7f9c91145ee408c8dc783a04221727151f2875813010"
+   }
   },
   {
    "id": "piper-en_US-kathleen-medium",
@@ -624,7 +699,12 @@
     "url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "source": "https://github.com/OHF-Voice/voice-datasets"
    },
-   "credit": "Open Home Foundation voice datasets (CC0). Voice by the Piper project. Built on the Hi-Fi TTS base voice (NVIDIA, CC BY 4.0)."
+   "credit": "Open Home Foundation voice datasets (CC0). Voice by the Piper project. Built on the Hi-Fi TTS base voice (NVIDIA, CC BY 4.0).",
+   "sample": {
+    "path": "piper-en_US-kathleen-medium.webm",
+    "size": 31504,
+    "sha256": "2e3f1b9a0687328a287fd3b245c59f7c68a20dd28bba93da94f9ab49b81964d4"
+   }
   }
  ]
 }
