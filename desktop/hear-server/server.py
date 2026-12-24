@@ -430,8 +430,8 @@ def main():
     if args.until_stdin_closes:
         stop_with_stdin()
     srv = Server(("127.0.0.1", args.port), Handler)   # this laptop only; port 0: Windows picks a free one
+    print("listening", srv.server_address[1], flush=True)   # first, before anything loading can say
     threading.Thread(target=load, args=(args,), daemon=True).start()
-    print("listening", srv.server_address[1], flush=True)
     srv.serve_forever()
 
 
