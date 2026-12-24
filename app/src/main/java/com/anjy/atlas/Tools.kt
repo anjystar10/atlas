@@ -207,7 +207,7 @@ object Tools {
                     when (a.optString("action")) {
                         "done" -> { Store.edit(ctx) { Engine.respond(it, id, "done", now) }; AvatarService.celebrate(ctx) }
                         "cancel" -> Store.edit(ctx) { Engine.cancel(it, id, now) }
-                        "delete" -> { Store.edit(ctx) { Engine.delete(it, id, now) }; Sync.noteDeleted(ctx, "task", listOf(id)) }
+                        "delete" -> Store.edit(ctx) { Engine.delete(it, id, now) }
                         "move" -> {
                             val at = when (val r = com.anjy.atlas.core.When.resolve(a.optString("when"), now, Engine.zone)) {
                                 is com.anjy.atlas.core.When.Result.Bad -> return@withContext Result("Error: ${r.error}")
@@ -244,7 +244,7 @@ object Tools {
                 "forget" -> withContext(Dispatchers.IO) {
                     val id = a.optString("id")
                     val txt = Store.read(ctx) { s -> s.memories.firstOrNull { it.id == id }?.text } ?: return@withContext Result("Error: no memory with id $id.")
-                    Store.edit(ctx) { Engine.forget(it, id, now) }; Sync.noteDeleted(ctx, "memory", listOf(id)); ModelManager.markStale()
+                    Store.edit(ctx) { Engine.forget(it, id, now) }; ModelManager.markStale()
                     Result("Forgotten: '$txt'.", "Forgot “$txt”")
                 }
                 "open_app" -> {

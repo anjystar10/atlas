@@ -98,24 +98,17 @@ object Conversation {
         messages.takeLast(KEEP_MESSAGES).forEach { m -> a.put(record(m)) }
         val keep = messages.takeLast(KEEP_MESSAGES).flatMap { m -> m.media.map { it.path } }.toSet()
         val bytes = a.toString().toByteArray(Charsets.UTF_8)
-        val n = synchronized(this) { latest = bytes; ++made }
         scope.launch(Dispatchers.IO) {
-            try { write(ctx, n, bytes) } catch (e: Exception) { Log.w(TAG, "the chat couldn't be saved (${e.javaClass.simpleName})") }
+            val f = file(ctx)
+            synchronized(this@Conversation) {
+                val out = f.startWrite()
+                try { out.write(bytes); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out) }
+            }
             // the saved chats' pictures stay too
             try { Attach.prune(ctx, keep + ChatArchive.mediaPaths(ctx)) } catch (_: Exception) {}
             if (!busy) try { Sync.syncSoon(ctx) } catch (_: Exception) {}
         }
     }
-
-    private var made = 0L; private var onDisk = 0L; private var latest: ByteArray? = null
-    /** Writes the chat as it was at save [n]: never an older one over a newer. */
-    private fun write(ctx: Context, n: Long, bytes: ByteArray) = synchronized(this) {
-        if (n <= onDisk) return@synchronized
-        val f = file(ctx); val out = f.startWrite()
-        try { out.write(bytes); f.finishWrite(out); onDisk = n } catch (e: Exception) { f.failWrite(out); throw e }
-    }
-    /** The chat as it is now is on the disk when this returns; it throws when it can't be. Sync asks before it notes what it has. */
-    fun saved(ctx: Context) = synchronized(this) { latest?.let { write(ctx.applicationContext, made, it) }; Unit }
 
     // ---------------------------------------------------------------- the same conversation on the PC (see Sync)
 
