@@ -2751,6 +2751,14 @@ class MainActivity : Activity() {
         vc.add(text("Hearing", 16f, FG, MED), 14)
         vc.add(chipGroup(listOf("auto" to "Sharpest", "phone" to "Phone Only"), { it == Hear.mode(this) }) { Hear.setMode(this, it); render(keepScroll = true) }, 8)
         vc.add(text("Now: ${Hear.describe(this)}.", 13f, MUTED), 6)
+        // his laptop hears first (LaptopHear.kt)
+        if (Sync.linked(this)) {
+            vc.add(switchRow(null, "Hearing on My Laptop", LaptopHear.enabled(this)) { on -> LaptopHear.setEnabled(this, on); render(keepScroll = true) }, 10)
+            vc.add(text(if (LaptopHear.available(this)) "Your laptop writes down what you say, on its own graphics card. The sound goes there encrypted. When the laptop isn't sure what it heard, or can't answer, a cloud service listens too."
+                else "When your laptop's hearing is running, it writes down what you say before any cloud service is asked. When it isn't sure what it heard, a cloud service listens too.", 13f, MUTED), 6)
+            vc.add(switchRow(null, "I Also Speak Yoruba, Hausa or Igbo", LaptopHear.alsoSpeaks(this)) { on -> LaptopHear.setAlsoSpeaks(this, on); render(keepScroll = true) }, 10)
+            vc.add(text("The laptop doesn't know these languages. With this on and the language below on “Any”, a cloud service hears you instead, as long as you've added a key for one.", 13f, MUTED), 6)
+        }
         if (HearKept.latest(this) != null) vc.add(text("Atlas kept something you said. Tap to try again or delete it.", 15f, BLUE, MED).apply { isClickable = true; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { keptSheet() } }, 6)
         vc.add(text("Language You Speak", 16f, FG, MED), 14)
         vc.add(chipGroup(Hear.LANGUAGES, { it == (Hear.language(this) ?: "auto") }) { Hear.setLanguage(this, it); render(keepScroll = true) }, 8)

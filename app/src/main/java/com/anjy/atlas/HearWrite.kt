@@ -10,21 +10,31 @@ object HearWrite {
     class Stopped : Exception("cancelled")
 
     /**
-     * One piece, written down by the first of [engines] that manages it ([ask] throws when it can't). When Whisper
-     * (Groq) is unsure, the next engine listens too ([HearSure.settle]). [go]: false once he has pressed Cancel; it's
-     * asked before anything is sent.
+     * One piece, written down by the first of [engines] that manages it ([ask] throws when it can't). When the laptop or
+     * Whisper (Groq) is unsure, the next engine listens too ([HearSure.settle]). After an unsure laptop, a next engine
+     * that hears nothing means nothing was said (the laptop can write noise down as the names it was told to expect),
+     * and an unsure Whisper takes the laptop's place and is checked in its turn; but a no the laptop heard is kept. [go]: false once he has pressed Cancel; it's asked before anything is sent.
      */
     fun piece(engines: List<String>, go: () -> Boolean = { true }, ask: (Int) -> Speech.Transcript): Speech.Transcript {
         var last: Exception? = null
         var unsure: Speech.Transcript? = null
+        var laptops = false   // the unsure words are the laptop's
         for ((i, id) in engines.withIndex()) {
             if (!go()) throw Stopped()
             try {
                 val t = ask(i)
                 val first = unsure
-                if (first != null) return if (t.text.isBlank() || (t.unsure && id != "openai")) first else HearSure.settle(first, t)
-                if (t.text.isBlank() || !t.unsure || id != "groq") return t
-                unsure = t   // a second opinion
+                if (first == null) {
+                    if (t.text.isBlank() || !t.unsure || (id != "groq" && id != LaptopHear.ID)) return t
+                    unsure = t; laptops = id == LaptopHear.ID   // a second opinion
+                    continue
+                }
+                if (laptops && t.text.isBlank()) return if (Crew.refused(first.text)) first else t
+                if (laptops && t.unsure && id == "groq") {
+                    if (!Crew.refused(first.text) || Crew.refused(t.text)) unsure = t
+                    laptops = false; continue
+                }
+                return if (t.text.isBlank() || (t.unsure && id != "openai")) first else HearSure.settle(first, t)
             } catch (e: Stopped) { throw e } catch (e: Exception) { if ((last as? Gemini.Failure)?.offline != true) last = e }
         }
         return unsure ?: throw last ?: IllegalStateException("no speech model has a key")
