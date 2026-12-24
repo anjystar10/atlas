@@ -53,7 +53,7 @@ object Threads {
             try {
                 val f = file()
                 if (f.baseFile.exists()) {
-                    val d = JSONObject(String(f.readFully(), Charsets.UTF_8))
+                    val d = JSONObject(KeyEcho.cleanSaved(app, String(f.readFully(), Charsets.UTF_8)))
                     d.optJSONArray("threads")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { o ->
                         val t = ThreadRules.cleanThread(o); threads.add(t)
                         o.optJSONObject("links")?.let { l -> val m = HashMap<String, Link>(); l.keys().forEach { k -> l.optJSONObject(k)?.let { x ->

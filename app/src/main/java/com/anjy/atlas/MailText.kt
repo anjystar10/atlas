@@ -209,12 +209,13 @@ object MailText {
 
     // ---------------------------------------------------------------- what went wrong
 
-    fun friendlyError(e: Throwable?, preset: Preset?): String {
+    /** [secrets]: the password it signed in with, which a server's answer may quote back. */
+    fun friendlyError(e: Throwable?, preset: Preset?, secrets: List<String?> = emptyList()): String {
         var msg = ""; var t: Throwable? = e; var n = 0
         var names = ""   // every exception in the chain (a mail error often wraps the network one)
         while (t != null && n++ < 5) { msg += " " + (t.message ?: ""); names += " " + t.javaClass.simpleName; t = t.cause }
         val name = names.trim()
-        msg = msg.trim()
+        msg = KeyEcho.mask(msg.trim(), secrets)
         if (name.contains("AuthenticationFailedException") || Regex("AUTHENTICATIONFAILED|Invalid credentials|authentication failed|LOGIN failed|Application-specific password|535|Username and Password not accepted|AUTHENTICATE failed", I).containsMatchIn(msg))
             return "${preset?.name ?: "The mail server"} turned down the password. ${preset?.help ?: "Check the address and password."}"
         if (Regex("UnknownHost|Unable to resolve host|No address associated", I).containsMatchIn(msg + name)) return "Couldn't find the mail server. Check the server name, or your internet connection."

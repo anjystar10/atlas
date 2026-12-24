@@ -4,6 +4,7 @@
 // same "AI system" finish (finish.js), else the best English voice Windows has (which plays as Windows makes it).
 import { keyFor, readyKey, byId, modelOf, keys as poolKeys, scrubKeys } from './brain.js';
 import { applyPcm } from './finish.js';
+import { mask } from './keyecho.js';
 import { pref, setPref, savePrefs, db, secretUnreadable } from './store.js';
 import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote } from './speech.js';
 import { plainSpoken } from './plain.js';
@@ -188,13 +189,14 @@ export function languageName(code) {
 }
 const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 /** ElevenLabs' errors come as {"detail": {"message": …}}. */
-function elevenError(r) {
+function elevenError(r, key) {
   let msg = ''; try { const o = JSON.parse(r.text || '{}'); msg = (o.detail && (o.detail.message || (Array.isArray(o.detail) && o.detail[0] && o.detail[0].msg))) || (typeof o.detail === 'string' ? o.detail : ''); } catch {}
+  msg = mask(msg, [key]);
   const e = new Error(scrubKeys(`ElevenLabs ${r.status || r.error}${msg ? ': ' + String(msg).slice(0, 160) : ''}`)); e.code = r.status || 0; return e;
 }
 async function elevenPost(key, url, body, binary) {
   const r = await host.fetch(url, { method: 'POST', binary, headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body), timeout: 90000 });
-  if (!r.ok) { if (binary && !r.text && r.base64) try { r.text = atob(r.base64); } catch {} throw elevenError(r); }
+  if (!r.ok) { if (binary && !r.text && r.base64) try { r.text = atob(r.base64); } catch {} throw elevenError(r, key); }
   return r;
 }
 /** Atlas's designed voice on this key: made the first time (design → create), then remembered with the key it belongs to. */
@@ -319,7 +321,7 @@ async function geminiSpeechWith(key, text, v) {
   }
   if (!r.ok) {
     let msg = ''; try { msg = (JSON.parse(r.text || '{}').error || {}).message || ''; } catch {}
-    throw Object.assign(new Error(`Gemini voice: ${r.status || r.error}${msg ? ' ' + String(msg).slice(0, 160) : ''}`), { code: r.status || 0 });
+    throw Object.assign(new Error(scrubKeys(`Gemini voice: ${r.status || r.error}${msg ? ' ' + mask(msg, [key]).slice(0, 160) : ''}`)), { code: r.status || 0 });
   }
   let best = null;
   (function walk(x) { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') for (const [k, val] of Object.entries(x)) { if (k === 'data' && typeof val === 'string' && val.length > (best ? best.length : 200)) best = val; else walk(val); } })(JSON.parse(r.text));

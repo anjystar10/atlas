@@ -133,16 +133,20 @@ function writeAtomic(name, text) {
 // >>> secrets (secrets.js): the AI keys and the sync code live in secrets.json, encrypted by Windows for this user
 // (safeStorage / DPAPI). The page still reads and writes one prefs.json: the secrets are put back in when it reads, and
 // split out again when it writes, so prefs.json on disk never holds one. Unlocked once, when the app is ready.
+const { cleanSaved } = require('./keyecho');
 const secrets = require('./secrets').createSecrets({ file, fs, safeStorage, log: (line) => console.log('[secrets] ' + line) });
 ipcMain.handle('secrets:status', (e) => (fromMain(e) ? secrets.status() : null));
 // <<< secrets
 
 // Atlas's own files only: a plain file name inside its data folder (no folders, no ".."); never secrets.json
 const okName = (name) => typeof name === 'string' && /^[\w-][\w.-]*$/.test(name) && !name.includes('..') && !secrets.isOwnFile(name);
+const SAVED_WORDS = ['chat.json', 'bots.json', 'threads.json', 'bot-mirror.json'];
 ipcMain.handle('store:read', (e, name) => {
   if (!fromMain(e) || !okName(name)) return null;
   if (name === 'prefs.json') return secrets.readPrefs();
-  try { return fs.readFileSync(file(name), 'utf8'); } catch { return null; }
+  let text; try { text = fs.readFileSync(file(name), 'utf8'); } catch { return null; }
+  // an older Atlas may have saved a key a service quoted back in an error (review P3-R20)
+  return SAVED_WORDS.includes(name) ? cleanSaved(text, secrets.aiKeys()) : text;
 });
 ipcMain.handle('store:write', (e, name, text) => {
   if (!fromMain(e) || !okName(name)) throw new Error('bad name');
@@ -152,32 +156,12 @@ ipcMain.handle('store:write', (e, name, text) => {
 
 // ------------------------------------------------------------------ network without browser limits (CORS) for AI services
 
+const { netFetch } = require('./netfetch');
 ipcMain.handle('net:fetch', async (e, url, opts = {}) => {
   if (!fromMain(e) || !/^https?:\/\//i.test(String(url))) return { status: 0, ok: false, error: 'not allowed' };
   // test hook (only with ATLAS_LINK_RELAY set): the Device Link and sync talk to a local stand-in for the cloud
   if (process.env.ATLAS_LINK_RELAY && /\/rest\/v1\/rpc\/(link_|sync_claim)/.test(String(url))) url = process.env.ATLAS_LINK_RELAY + String(url).replace(/^.*\/rpc\//, '/rpc/');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.timeout || 120000);
-  try {
-    const init = { method: opts.method || 'GET', headers: opts.headers || {}, signal: ctrl.signal };
-    if (opts.body != null) init.body = opts.bodyBase64 ? Buffer.from(opts.body, 'base64') : opts.body;
-    if (opts.form) {
-      const fd = new FormData();
-      for (const [k, v] of Object.entries(opts.form)) {
-        if (v && typeof v === 'object' && v.base64) fd.append(k, new Blob([Buffer.from(v.base64, 'base64')], { type: v.type }), v.name || 'file');
-        else if (Array.isArray(v)) v.forEach((x) => fd.append(k, String(x)));   // a list: the same field once per item (e.g. keywords[])
-        else fd.append(k, String(v));
-      }
-      init.body = fd;
-    }
-    const r = await fetch(url, init);
-    const buf = Buffer.from(await r.arrayBuffer());
-    const type = r.headers.get('content-type') || '';
-    const binary = opts.binary || /^(audio|image|video)\//.test(type) || type.includes('octet-stream');
-    return { status: r.status, ok: r.ok, type, retryAfter: r.headers.get('retry-after'), text: binary ? null : buf.toString('utf8'), base64: binary ? buf.toString('base64') : null };
-  } catch (err) {
-    return { status: 0, ok: false, error: err.name === 'AbortError' ? 'timed out' : (err.cause && err.cause.code) || err.message };
-  } finally { clearTimeout(timer); }
+  return netFetch(url, opts);
 });
 
 // ------------------------------------------------------------------ the window, notifications, focus

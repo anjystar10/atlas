@@ -263,7 +263,15 @@ function createSecrets({ file, fs, safeStorage, log = () => {}, clock = () => Da
   /** secrets.json and the copies kept beside it: never read or written by the page. */
   const isOwnFile = (name) => typeof name === 'string' && /^secrets(\.|$)/.test(name);
 
-  return { unlock, readPrefs, writePrefs, status, isOwnFile, FILE };
+  /** The AI keys this run holds, for taking them out of saved words (keyecho.js cleanSaved). Never for the page. */
+  function aiKeys() {
+    if (!unlocked) unlock();
+    const out = [];
+    for (const [n, v] of mem) if (n.startsWith(POOL)) try { for (const e of JSON.parse(v)) if (e && typeof e.key === 'string') out.push(e.key); } catch {}
+    return out;
+  }
+
+  return { unlock, readPrefs, writePrefs, status, aiKeys, isOwnFile, FILE };
 }
 
 module.exports = { createSecrets, FIELDS, why };

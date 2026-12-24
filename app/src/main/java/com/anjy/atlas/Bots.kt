@@ -105,7 +105,7 @@ object Bots {
         // <<< rust
         try {
             val f = file()
-            if (f.baseFile.exists()) jobs.addAll(BotJob.parseList(String(f.readFully(), Charsets.UTF_8)))
+            if (f.baseFile.exists()) jobs.addAll(BotJob.parseList(KeyEcho.cleanSaved(app, String(f.readFully(), Charsets.UTF_8))))
         } catch (e: Exception) { Log.w(TAG, "journal unreadable", e) }
         // a request saved by an older Atlas shows what its sentence leaves out too, so it can still be allowed (R16-R11)
         jobs.forEach { j -> j.approval?.takeIf { it.decision == null && it.detail.isEmpty() }?.let { it.detail = detailFor(it) } }

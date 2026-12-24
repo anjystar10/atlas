@@ -71,7 +71,7 @@ object Conversation {
         try {
             val f = file(ctx)
             if (!f.baseFile.exists()) return
-            val a = JSONArray(String(f.readFully(), Charsets.UTF_8))
+            val a = JSONArray(KeyEcho.cleanSaved(ctx, String(f.readFully(), Charsets.UTF_8)))   // a key an older Atlas let through
             for (i in 0 until a.length()) messages.add(fromRecord(a.getJSONObject(i)))
             // the model picks up from the last few exchanges
             rebuildHistory()
@@ -129,7 +129,10 @@ object Conversation {
     fun mergeFromSync(ctx: Context, changes: List<Pair<String, JSONObject?>>) {
         load(ctx.applicationContext)
         var touched = false
-        changes.forEach { (id, o) ->
+        val keys = try { Providers.everyKey(ctx) } catch (_: Exception) { emptyList() }
+        changes.forEach { (id, raw) ->
+            // the other device may still be on an Atlas that lets a quoted key through
+            val o = raw?.let { r -> val was = r.toString(); KeyEcho.cleanSaved(was, keys).let { if (it == was) r else JSONObject(it) } }
             val i = messages.indexOfFirst { it.id == id }
             if (o == null) { if (i >= 0) { messages.removeAt(i); touched = true }; return@forEach }
             val steps = o.optJSONArray("steps")?.let { s -> MutableList(s.length()) { s.getString(it) } } ?: mutableListOf()

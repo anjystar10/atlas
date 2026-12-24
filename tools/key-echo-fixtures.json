@@ -1,0 +1,60 @@
+{
+ "about": "A service that quotes a key back (review P3-R20). Every key here is made up. mask: an error text; exact: an answer that worked; request: what in a request is secret; saved: a JSON file from an older Atlas. KeyEcho.kt, renderer/keyecho.js and the Rust brain must all give these answers.",
+ "mask": [
+  {"name": "whole", "text": "Incorrect API key provided: made-up-key-q7Zt4mXvB2nRk9LsWd3F. Check it.", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Incorrect API key provided: [key]. Check it."},
+  {"name": "in quotes, twice", "text": "'made-up-key-q7Zt4mXvB2nRk9LsWd3F' is not \"made-up-key-q7Zt4mXvB2nRk9LsWd3F\"", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "'[key]' is not \"[key]\""},
+  {"name": "the header form", "text": "Bad header Authorization: Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F", "secrets": ["Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Bad header Authorization: Bearer [key]"},
+  {"name": "sent bare, quoted as a header", "text": "Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F was refused", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Bearer [key] was refused"},
+  {"name": "another case", "text": "unknown key made-up-key-q7zt4mxvb2nrk9lswd3f", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "unknown key [key]"},
+  {"name": "URL-encoded", "text": "GET /v1?key=Ab3%2FxY%2B9kQ%3DmN7pLw2%2FzR5t failed", "secrets": ["Ab3/xY+9kQ=mN7pLw2/zR5t"], "out": "GET /v1?key=[key] failed"},
+  {"name": "URL-encoded, small hex", "text": "GET /v1?key=Ab3%2fxY%2b9kQ%3dmN7pLw2%2fzR5t failed", "secrets": ["Ab3/xY+9kQ=mN7pLw2/zR5t"], "out": "GET /v1?key=[key] failed"},
+  {"name": "JSON's escaped slash", "text": "{\"message\":\"no such key Ab3\\/xY+9kQ=mN7pLw2\\/zR5t\"}", "secrets": ["Ab3/xY+9kQ=mN7pLw2/zR5t"], "out": "{\"message\":\"no such key [key]\"}"},
+  {"name": "cut at the end", "text": "Invalid key made-up-key-q7", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Invalid key [key]"},
+  {"name": "cut at the start", "text": "Invalid key 2nRk9LsWd3F (shortened)", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Invalid key [key] (shortened)"},
+  {"name": "a piece from the middle", "text": "near key-q7Zt4mXv?", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "near [key]?"},
+  {"name": "dots in the middle", "text": "key made...Wd3F is wrong", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "key [key] is wrong"},
+  {"name": "an ellipsis in the middle", "text": "key made-u\u2026d3F is wrong", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "key [key] is wrong"},
+  {"name": "long pieces round a gap", "text": "key made-up-ke...nRk9LsWd3F is wrong", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "key [key] is wrong"},
+  {"name": "stars in the middle", "text": "key ma********Wd3F is wrong", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "key [key] is wrong"},
+  {"name": "only the end", "text": "key ...Wd3F is wrong", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "key [key] is wrong"},
+  {"name": "bullets", "text": "key \u2022\u2022\u2022\u2022Wd3F is wrong", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "key [key] is wrong"},
+  {"name": "x's", "text": "key madexxxxxxxxWd3F is wrong", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "key [key] is wrong"},
+  {"name": "named by its end", "text": "The key ending in Wd3F has expired", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "The key ending in [key] has expired"},
+  {"name": "named by its start", "text": "The API key starting with \"made-\" has expired", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "The API key starting with \"[key]\" has expired"},
+  {"name": "a short cut after the word key", "text": "invalid api key: made-u", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "invalid api key: [key]"},
+  {"name": "a word key, then a cut one", "text": "api key provided made-u", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "api key provided [key]"},
+  {"name": "two keys sent", "text": "made-up-key-q7Zt4mXvB2nRk9LsWd3F and made-up-hearing-key-0042 don't match", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F", "made-up-hearing-key-0042"], "out": "[key] and [key] don't match"},
+  {"name": "one key inside another", "text": "got made-up-key-q7Zt4mXvB2nRk9LsWd3F-extra", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F", "made-up-key-q7Zt4mXvB2nRk9LsWd3F-extra"], "out": "got [key]"},
+  {"name": "basic sign-in", "text": "user atlas password tEst9pass0word1 refused", "secrets": ["Basic YXRsYXM6dEVzdDlwYXNzMHdvcmQx"], "out": "user atlas password [key] refused"},
+  {"name": "basic sign-in, as sent", "text": "header Basic YXRsYXM6dEVzdDlwYXNzMHdvcmQx refused", "secrets": ["Basic YXRsYXM6dEVzdDlwYXNzMHdvcmQx"], "out": "header Basic [key] refused"},
+  {"name": "a short key is only a word of its own", "text": "key abc12 of abc123", "secrets": ["abc12"], "out": "key [key] of abc123"},
+  {"name": "a very short one isn't looked for", "text": "a cat sat", "secrets": ["cat"], "out": "a cat sat"},
+  {"name": "nothing of the key in it", "text": "The model was not found... Try again.", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "The model was not found... Try again."},
+  {"name": "words that only look close", "text": "API key not valid. Please pass a valid API key ending in time.", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "API key not valid. Please pass a valid API key ending in time."},
+  {"name": "pieces too short to tell", "text": "code 7Zt4m", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "code 7Zt4m"},
+  {"name": "characters a pattern would read", "text": "bad token a.b*c+d(e)[f]$1 here", "secrets": ["a.b*c+d(e)[f]$1"], "out": "bad token [key] here"},
+  {"name": "other letters", "text": "Schl\u00fcssel \u201emade-up-key-q7Zt4mXvB2nRk9LsWd3F\u201c ung\u00fcltig \ud83d\udd11", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Schl\u00fcssel \u201e[key]\u201c ung\u00fcltig \ud83d\udd11"},
+  {"name": "no key", "text": "anything", "secrets": [], "out": "anything"},
+  {"name": "an empty one", "text": "anything", "secrets": ["", " "], "out": "anything"},
+  {"name": "no text", "text": "", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": ""}
+ ],
+ "exact": [
+  {"text": "HTTP 200 {\"you sent\":\"Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F\"}", "secrets": ["Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "HTTP 200 {\"you sent\":\"Bearer [key]\"}"},
+  {"text": "part of it, made-up-key-, isn't touched", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "part of it, made-up-key-, isn't touched"},
+  {"text": "a local model", "secrets": ["local"], "out": "a local model"}
+ ],
+ "request": [
+  {"url": "https://api.example.test/v1", "headers": {"Authorization": "Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F", "Content-Type": "application/json"}, "out": ["Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F"]},
+  {"url": "https://api.example.test/v1", "headers": {"x-api-key": "made-up-key-q7Zt4mXvB2nRk9LsWd3F", "anthropic-version": "2023-06-01", "Accept": "application/vnd.example.v3+json"}, "out": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"]},
+  {"url": "https://api.example.test/v1", "headers": {"X-Acme-Id": "made-up-key-q7Zt4mXvB2nRk9LsWd3F", "Notion-Version": "2022-06-28", "X-Title": "Atlas"}, "out": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"]},
+  {"url": "https://api.example.test/v1?key=Ab3%2FxY%2B9kQ%3DmN7pLw2%2FzR5t&page=2", "headers": {}, "out": ["Ab3/xY+9kQ=mN7pLw2/zR5t"]},
+  {"url": "https://atlas:s3cret%21word@api.example.test/v1", "headers": {}, "out": ["s3cret!word"]},
+  {"url": "https://api.example.test/v1", "headers": {"Cookie": "theme=dark; sid=aZ81kPq02mVx"}, "out": ["aZ81kPq02mVx"]},
+  {"url": "https://api.example.test/v1?page=2", "headers": {}, "out": []}
+ ],
+ "saved": [
+  {"name": "a reply and a step", "file": [{"id": "a", "user": false, "text": "The service turned the key down: made-up-key-q7Zt4mXvB2nRk9LsWd3F", "steps": ["tried made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "at": 5}], "keys": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": [{"id": "a", "user": false, "text": "The service turned the key down: [key]", "steps": ["tried [key]"], "at": 5}]},
+  {"name": "his own words stay", "file": [{"id": "b", "user": true, "text": "my key is made-up-key-q7Zt4mXvB2nRk9LsWd3F"}, {"id": "c", "from": "user", "text": "made-up-key-q7Zt4mXvB2nRk9LsWd3F"}, {"id": "d", "from": "atlas", "text": "made-up-key-q7Zt4mXvB2nRk9LsWd3F"}], "keys": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": [{"id": "b", "user": true, "text": "my key is made-up-key-q7Zt4mXvB2nRk9LsWd3F"}, {"id": "c", "from": "user", "text": "made-up-key-q7Zt4mXvB2nRk9LsWd3F"}, {"id": "d", "from": "atlas", "text": "[key]"}]},
+  {"name": "short keys may be words", "file": [{"id": "e", "user": false, "text": "the local model"}], "keys": ["local"], "out": [{"id": "e", "user": false, "text": "the local model"}]}
+ ]
+}

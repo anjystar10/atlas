@@ -163,7 +163,7 @@ object Providers {
         val list = mutableListOf<KeyEntry>()
         if (raw != null) try {
             val a = JSONArray(raw)
-            for (i in 0 until a.length()) a.getJSONObject(i).let { o -> list.add(KeyEntry(o.getString("key"), o.optLong("restUntil"), o.optBoolean("bad"), o.optInt("fails"), o.optString("problem"))) }
+            for (i in 0 until a.length()) a.getJSONObject(i).let { o -> list.add(KeyEntry(o.getString("key"), o.optLong("restUntil"), o.optBoolean("bad"), o.optInt("fails"), KeyEcho.mask(o.optString("problem"), listOf(o.getString("key"))))) }   // an older Atlas may have kept a key quoted in it
         } catch (_: Exception) {}
         if (raw == null && !keysUnreadable(ctx, id)) {
             // the one key saved before the pool existed: folded into the pool, then its own copy goes. (A service with
@@ -184,6 +184,9 @@ object Providers {
         // the user's keys replaced ones that couldn't be unlocked: old single-key copies that couldn't be either go too
         legacyNames(id).forEach { if (Secrets.unreadable(ctx, it)) Secrets.remove(ctx, it) }
     }
+
+    /** Every AI and voice key on this phone, working or not: for taking them out of saved words ([KeyEcho.cleanSaved]). */
+    fun everyKey(ctx: Context): List<String> { load(ctx); return (all.map { it.id } + ElevenLabs.ID).distinct().flatMap { id -> keys(ctx, id).map { it.key } } }
 
     /** The key to use for [id] now: the first one not resting; if all are resting, the one that wakes soonest. */
     fun key(ctx: Context, id: String): String? {
@@ -296,18 +299,19 @@ object Providers {
     // ---- one HTTP call, with errors in plain words ----
 
     fun post(url: String, headers: Map<String, String>, body: JSONObject, service: String, providerId: String? = null, useKotlin: Boolean = false): JSONObject {
-        val con = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { throw Gemini.Failure("The address for $service isn't valid: $url") }
+        val secrets = KeyEcho.secretsIn(url, headers)   // never in what's said about a failure (review P3-R20)
+        val con = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { throw Gemini.Failure("The address for $service isn't valid: ${KeyEcho.mask(url, secrets)}") }
         try {
             con.requestMethod = "POST"
             con.connectTimeout = 15_000; con.readTimeout = 120_000
             con.doOutput = true
             con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            headers.forEach { (k, v) -> con.setRequestProperty(k, v) }
+            headers.forEach { (k, v) -> KeyEcho.header(con, k, v) { Gemini.Failure("That $service key isn't valid: it $it", code = 400) } }
             con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
             val text = (if (code in 200..299) con.inputStream else con.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
             if (code !in 200..299) {
-                val msg = if (useKotlin) explainKt(service, code, text) else explain(service, code, text, providerId)
+                val msg = if (useKotlin) explainKt(service, code, text, secrets) else explain(service, code, text, secrets, providerId)
                 val wait = if (useKotlin) KeyRouter.retryHintKt(text, con.getHeaderField("retry-after")) else KeyRouter.retryHint(text, con.getHeaderField("retry-after"), providerId)
                 throw Gemini.Failure(msg, code = code, retryAfterMs = wait)
             }
@@ -315,7 +319,7 @@ object Providers {
         } catch (e: Gemini.Failure) { throw e
         } catch (e: UnknownHostException) { throw Gemini.Failure("No internet connection.", offline = true)
         } catch (e: SocketTimeoutException) { throw Gemini.Failure("$service took too long to answer.", offline = true)
-        } catch (e: IOException) { throw Gemini.Failure("Couldn't reach $service: ${e.message ?: e.javaClass.simpleName}", offline = true)
+        } catch (e: IOException) { throw Gemini.Failure("Couldn't reach $service: ${KeyEcho.mask(e.message ?: e.javaClass.simpleName, secrets)}", offline = true)
         } finally { con.disconnect() }
     }
 
@@ -325,24 +329,25 @@ object Providers {
      * Read as the HTTP error it stands for (a passing 502 when it doesn't say), so it's retried or moved on from,
      * rather than shown as "an empty answer".
      */
-    fun bodyError(service: String, r: JSONObject, providerId: String? = null): Gemini.Failure? =
-        RustBrain.openAiBodyError(service, r, providerId) { bodyErrorKt(service, r) }
+    fun bodyError(service: String, r: JSONObject, secrets: List<String> = emptyList(), providerId: String? = null): Gemini.Failure? =
+        RustBrain.openAiBodyError(service, if (secrets.isEmpty()) r else JSONObject(KeyEcho.mask(r.toString(), secrets)), providerId) { bodyErrorKt(service, r, secrets) }
 
-    internal fun bodyErrorKt(service: String, r: JSONObject): Gemini.Failure? {
+    internal fun bodyErrorKt(service: String, r: JSONObject, secrets: List<String> = emptyList()): Gemini.Failure? {
         val e = r.optJSONObject("error") ?: r.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("error") ?: return null
         val code = e.optInt("code", 0).takeIf { it in 400..599 } ?: 502
         val body = JSONObject().put("error", e).toString()
-        return Gemini.Failure(explainKt(service, code, body), code = code, retryAfterMs = KeyRouter.retryHintKt(body, null))
+        return Gemini.Failure(explainKt(service, code, body, secrets), code = code, retryAfterMs = KeyRouter.retryHintKt(body, null))
     }
 
-    fun explain(service: String, code: Int, body: String, providerId: String? = null): String =
-        RustBrain.providerExplain(service, code, body, providerId) { explainKt(service, code, body) }
+    /** [secrets]: what the request was sent with, taken out word for word ([KeyEcho]) before anything is cut short. */
+    fun explain(service: String, code: Int, body: String, secrets: List<String> = emptyList(), providerId: String? = null): String =
+        KeyEcho.mask(body, secrets).let { b -> KeyEcho.mask(RustBrain.providerExplain(service, code, b, providerId) { explainKt(service, code, b, secrets) }, secrets) }
 
-    internal fun explainKt(service: String, code: Int, body: String): String {
-        val msg = try {
+    internal fun explainKt(service: String, code: Int, body: String, secrets: List<String> = emptyList()): String {
+        val msg = KeyEcho.mask(try {
             val o = JSONObject(body)
             o.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } ?: o.optString("message")
-        } catch (_: Exception) { "" }
+        } catch (_: Exception) { "" }, secrets)
         return KeyRouter.scrubKeysKt(when (code) {
             401, 403 -> "$service turned the key down: ${msg.ifBlank { "not authorised" }.take(160)}"
             400 -> if (KeyRouter.keyProblemKt(msg) && (msg.contains("invalid", true) || msg.contains("not valid", true))) "That $service key isn't valid. Check it in Me."
@@ -351,7 +356,7 @@ object Providers {
             402 -> "$service says the account has no credit left: ${msg.take(120)}"
             429 -> "The $service limit is used up for now. Wait a minute and try again."
             in 500..599 -> "$service is having trouble right now ($code). Try again shortly."
-            else -> "$service error $code: ${msg.ifBlank { body }.take(160)}"
+            else -> "$service error $code: ${msg.ifBlank { KeyEcho.mask(body, secrets) }.take(160)}"
         })   // no piece of a key the service quoted (review R12)
     }
 
@@ -469,7 +474,7 @@ object Providers {
             val headers = mutableMapOf("Authorization" to "Bearer $key")
             if (p.id == "openrouter") { headers["HTTP-Referer"] = "https://github.com/anjystar10/atlas"; headers["X-Title"] = "Atlas" }
             val r = post("$base/chat/completions", headers, body, p.name, providerId = p.id, useKotlin = true)
-            bodyErrorKt(p.name, r)?.let { throw it }
+            bodyErrorKt(p.name, r, listOf(key))?.let { throw it }
             val choice = r.optJSONArray("choices")?.optJSONObject(0) ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val m = choice.optJSONObject("message") ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val text = if (m.isNull("content")) "" else m.optString("content", "")

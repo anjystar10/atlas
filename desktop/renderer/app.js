@@ -11,6 +11,7 @@ import { Mind, setSource as mindSource, refresh as mindRefresh, awake, setAwake 
 import { renderMarkdown } from './md.js';
 import * as UI from './uishape.js';   // replies: prose plus tidy rows (same rules as the phone)
 import { plainMemory } from './plain.js';
+import { mask } from './keyecho.js';
 import { bots, extras } from './botwire.js';
 import { autonomyCard } from './autonomyui.js';   // >>> autonomy: Me → How Freely Atlas Acts
 import * as BX from './botsui.js';
@@ -818,7 +819,7 @@ function renderMe(page) {
       const l = h('<div class="list"></div>'); const now = Date.now(); const inUse = pool.find((e) => !e.bad && (e.restUntil || 0) <= now);
       for (const e of pool) {
         const masked = e.key.length > 10 ? e.key.slice(0, 4) + '••••' + e.key.slice(-4) : '••••';
-        const st = e.bad ? ['Turned down' + (e.problem ? ': ' + e.problem.slice(0, 70) : ''), 'bad'] : (e.restUntil || 0) > now ? ['Ran out · back at ' + fmtTime(e.restUntil), 'muted'] : [inUse === e && act?.id === shown.id ? 'In use' : 'Ready', 'ok'];
+        const st = e.bad ? ['Turned down' + (e.problem ? ': ' + mask(e.problem, [e.key]).slice(0, 70) : ''), 'bad'] : (e.restUntil || 0) > now ? ['Ran out · back at ' + fmtTime(e.restUntil), 'muted'] : [inUse === e && act?.id === shown.id ? 'In use' : 'Ready', 'ok'];
         const r = h(`<div class="item keyrow"><div class="grow"><div class="mono">${esc(masked)}</div><div class="small ${st[1]}">${esc(st[0])}</div></div><button class="btn">Try Again</button><button class="btn danger">Remove</button></div>`);
         r.querySelectorAll('button')[0].onclick = async () => { brain.wakeKey(shown.id, e.key); const res = await brain.testKey(shown, e.key); toast(res.msg, 4000); render(true); };
         r.querySelectorAll('button')[1].onclick = async () => { if (await sheet({ title: 'Remove This Key?', body: masked, primary: 'Remove', danger: true })) { brain.removeKey(shown.id, e.key); render(true); } };

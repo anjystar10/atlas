@@ -121,11 +121,12 @@ object Gemini {
     }
 
     /** Turns an error body into one plain sentence. */
-    fun explain(code: Int, body: String, now: Long = System.currentTimeMillis()): String =
-        RustBrain.geminiExplain(code, body, now, com.anjy.atlas.core.Engine.zone.id) { explainKt(code, body, now) }
+    fun explain(code: Int, body: String, now: Long = System.currentTimeMillis(), secrets: List<String> = emptyList()): String =
+        KeyEcho.mask(body, secrets).let { b -> KeyEcho.mask(RustBrain.geminiExplain(code, b, now, com.anjy.atlas.core.Engine.zone.id) { explainKt(code, b, now, secrets) }, secrets) }
 
-    internal fun explainKt(code: Int, body: String, now: Long = System.currentTimeMillis()): String {
-        val msg = try { JSONObject(body).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
+    /** [secrets]: the key that was sent, taken out word for word ([KeyEcho], review P3-R20). */
+    internal fun explainKt(code: Int, body: String, now: Long = System.currentTimeMillis(), secrets: List<String> = emptyList()): String {
+        val msg = KeyEcho.mask(try { JSONObject(body).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }, secrets)
         val daily = if (code == 429) KeyRouter.dailyResetMsKt(body, now) else 0L
         if (daily > 0) return "Today's free Gemini limit is used up for this key. It resets at ${com.anjy.atlas.core.When.fmtLong(now + daily, com.anjy.atlas.core.Engine.zone).substringAfter(", ")} your time (midnight Pacific time)."
         return KeyRouter.scrubKeysKt(when (code) {   // no piece of a key the service quoted (review R12)
@@ -134,7 +135,7 @@ object Gemini {
             404 -> "Gemini doesn't know the model name set in Me: ${msg.take(160)}"
             429 -> "The free Gemini limit is used up for now. Wait a minute and try again."
             in 500..599 -> "Gemini is having trouble right now ($code). Try again shortly."
-            else -> "Gemini error $code: ${msg.ifBlank { body }.take(160)}"
+            else -> "Gemini error $code: ${msg.ifBlank { KeyEcho.mask(body, secrets) }.take(160)}"
         })
     }
 
@@ -175,7 +176,7 @@ object Gemini {
             con.connectTimeout = 15_000; con.readTimeout = 120_000
             con.doOutput = true
             con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            con.setRequestProperty("x-goog-api-key", key.trim())
+            KeyEcho.header(con, "x-goog-api-key", key.trim()) { Failure("That Gemini key isn't valid: it $it", code = 400) }
             con.outputStream.use { it.write(req.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
             val stream = if (code in 200..299) con.inputStream else con.errorStream
@@ -183,7 +184,7 @@ object Gemini {
             if (code !in 200..299) {
                 // the daily limit's own wait (until it resets), not the misleading "retryDelay" that comes with it
                 val wait = KeyRouter.dailyResetMsKt(body, System.currentTimeMillis()).takeIf { code == 429 && it > 0 } ?: KeyRouter.retryHintKt(body, con.getHeaderField("retry-after"))
-                throw Failure(explainKt(code, body), code = code, retryAfterMs = wait)
+                throw Failure(explainKt(code, body, secrets = listOf(key)), code = code, retryAfterMs = wait)
             }
             // a page that isn't JSON (a network's sign-in page, a proxy) is said plainly, not shown as a parser error
             val json = try { JSONObject(body) } catch (_: Exception) { throw Failure("Gemini sent back something unreadable.") }
@@ -191,7 +192,7 @@ object Gemini {
         } catch (e: Failure) { throw e
         } catch (e: UnknownHostException) { throw Failure("No internet connection.", offline = true)
         } catch (e: SocketTimeoutException) { throw Failure("Gemini took too long to answer.", offline = true)
-        } catch (e: IOException) { throw Failure("Couldn't reach Gemini: ${e.message ?: e.javaClass.simpleName}", offline = true)
+        } catch (e: IOException) { throw Failure("Couldn't reach Gemini: ${KeyEcho.mask(e.message ?: e.javaClass.simpleName, listOf(key))}", offline = true)
         } finally { con.disconnect() }
     }
 }
