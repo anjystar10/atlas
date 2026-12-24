@@ -6,7 +6,7 @@ name: Rust core
 on:
   push:
     # the rewrite's branches, the release branch it ships on (0.12.0: v120), and main once it's merged there
-    branches: ['rewrite*', 'rewrite/**', 'v120', 'main']
+    branches: ['rewrite*', '!rewrite-review', 'rewrite/**', 'v120', 'main']
   workflow_dispatch:
 
 permissions:
