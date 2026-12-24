@@ -7,8 +7,8 @@ Free voices King Anjy can hear, download, choose and delete. They run on this PC
 - `format`: 1. New fields may be added; the ones below keep their names and meaning.
 - `default`: the voice preselected once it's there (George).
 - `parts`: things several voices share. `platforms` says who needs the part: skip a part that doesn't name your platform.
-- `voices`: `id` (also a safe folder name), `name`, `accent`, `gender`, `language`, `engine` (`kokoro` or `piper`), `about`,
-  `grade` (Kokoro's own grade, null for Piper), `sampleRate`, `needs` (ids in `parts`), `files`, `licence`, `credit`.
+- `voices`: `id` (also a safe folder name), `name`, `accent`, `gender`, `language`, `engine` (`kokoro`), `about`,
+  `grade` (Kokoro's own), `sampleRate`, `needs` (ids in `parts`), `files`, `licence`, `credit`.
 - `files`: `path` (the name to save under), `url` (a fixed revision), `size` in bytes, `sha256`.
 - `sample`: a short clip that comes with the app, in `tools/voice-samples/` (WebM/Opus, mono): `path`, `size`, `sha256`. Made with
   this engine from the voice itself, saying the same line, so he hears a voice before downloading it, with no internet.
