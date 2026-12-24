@@ -43,7 +43,7 @@ export function eraseCard(col, kit) {
 /** Right after an erase, once. */
 export async function afterErase(toast) {
   let d = null; try { d = await host.erase('done'); } catch {}
-  if (d && !d.error) toast(d.filesLeft ? 'Atlas is new again. Some files in Documents → Atlas Bot were open in another program, so they are still there.' : 'Atlas is new again. Everything it kept on this PC is erased.', 9000);
+  if (d && !d.error) toast(d.filesLeft ? 'Atlas is new again. Some files in Documents → Atlas Bot were open in another program, so they are still there.' : 'Atlas is new again. What it kept in its folder on this PC is erased.', 9000);
 }
 
 async function start(kit) {
@@ -81,7 +81,7 @@ async function start(kit) {
       t.className = s.ok ? 'ok' : 'erase-wait'; t.textContent = s.ok ? `Saved and read back: ${s.file} (${size(s.bytes)}). Keep it somewhere safe; Atlas can't load it back in yet.` : s.error;
       if (s.ok) copied = t.textContent;
     });
-    box.querySelector('[data-k=no]').focus();
+    box.querySelector('[data-k=no]').focus({ preventScroll: true }); box.scrollTop = 0;   // what goes is what he sees first
   }
   const keep = () => { const f = box.querySelector('#efiles'); if (f) wide = f.checked; };
 

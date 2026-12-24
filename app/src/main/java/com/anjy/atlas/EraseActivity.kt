@@ -117,7 +117,7 @@ class EraseActivity : Activity() {
         text = label; textSize = 16f; typeface = Type.medium(this@EraseActivity); gravity = Gravity.CENTER; minHeight = dp(54); setPadding(dp(20), dp(14), dp(20), dp(14)); setTextColor(ink); isClickable = true; isFocusable = true
         background = Finish(fill ?: p.surface, -1f, dark, resources.displayMetrics.density, glass = fill == null)
     }
-    private fun cancel(label: String = "Cancel", main: Boolean = false) = OwnScreen.always(pill(label, if (main) p.main else null, if (main) p.mainInk else p.fg)).apply { setOnClickListener { finish() } }
+    private fun away(label: String = "Cancel", main: Boolean = false) = OwnScreen.always(pill(label, if (main) p.main else null, if (main) p.mainInk else p.fg)).apply { setOnClickListener { finish() } }
     private fun page(title: String, note: String) { col.removeAllViews(); col.put(text(title, Type.TITLE, p.fg, Type.semi(this))); col.put(text(note, Type.BODY, p.muted), 8) }
     private fun many(n: Int, one: String, more: String = one + "s") = "%,d %s".format(java.util.Locale.US, n, if (n == 1) one else more)
     private fun size(b: Long) = when { b < 1_000_000 -> "${maxOf(1, b / 1000)} KB"; b < 1_000_000_000 -> "${b / 1_000_000} MB"; else -> "%.1f GB".format(java.util.Locale.US, b / 1e9) }
@@ -126,9 +126,9 @@ class EraseActivity : Activity() {
 
     private fun first() {
         flow?.cancel(); flow = null
-        page("Erase Atlas", "Looking at what is here…"); col.put(cancel(), 24)
+        page("Erase Atlas", "Looking at what is here…"); col.put(away(), 24)
         scope.launch {
-            val f = try { Erase.look(applicationContext) } catch (_: Exception) { page("Erase Atlas", "Atlas couldn't read what is here just now, so nothing can be erased. Try again."); col.put(cancel("Close"), 24); return@launch }
+            val f = try { Erase.look(applicationContext) } catch (_: Exception) { page("Erase Atlas", "Atlas couldn't read what is here just now, so nothing can be erased. Try again."); col.put(away("Close"), 24); return@launch }
             found = f; first(f, try { Erase.waits(applicationContext) } catch (_: Exception) { listOf("Atlas couldn't check that nothing is at work, so it erases nothing. Try again.") })
         }
     }
@@ -161,7 +161,7 @@ class EraseActivity : Activity() {
             text = "Also delete the pictures and downloads Atlas saved on this phone (${many(f.saved.first, "file")}, ${size(f.saved.second)}, in Pictures/Atlas and Download/Atlas). Left alone unless you tick this."
             textSize = Type.LABEL; setTextColor(p.fg); typeface = Type.body(context); buttonTintList = android.content.res.ColorStateList.valueOf(p.accentInk); setPadding(dp(8), 0, 0, 0); isChecked = saved; setOnCheckedChangeListener { _, on -> saved = on } }) }, 12)
         waits.forEach { col.put(text(it, Type.BODY, warm), 14) }
-        val no = cancel()
+        val no = away()
         if (waits.isEmpty()) { val token = "erase:on:" + SystemClock.uptimeMillis(); col.put(AllowTap.guard(pill("Continue", p.main, p.mainInk), { token }) { second(null) }, 18) }
         else col.put(pill("Check Again", null, p.fg).apply { setOnClickListener { first() } }, 18)
         col.put(no, 10)
@@ -200,7 +200,7 @@ class EraseActivity : Activity() {
             val typed = word.text.toString(); go.isEnabled = false; word.isEnabled = false; go.text = "Checking…"
             scope.launch { val no = f.go(typed) { itsHim() }; if (flow === f && !isFinishing) { if (no == null) count(f) else second(no) } }
         }, 20)
-        col.put(cancel(), 10); word.requestFocus()
+        col.put(away(), 10); word.requestFocus()
     }
 
     // ------------------------------------------------------------------ 3. it's him: the phone's own fingerprint, face or PIN
@@ -228,15 +228,15 @@ class EraseActivity : Activity() {
         currentFocus?.let { getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
         page("Erasing in", "Nothing has been erased yet.")
         val ring = Ring(this); col.addView(ring, LinearLayout.LayoutParams(dp(190), dp(190)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(36); bottomMargin = dp(36) })
-        val no = cancel(main = true); col.put(no); no.requestFocus()
+        val no = away(main = true); col.put(no); no.requestFocus()
         scope.launch {
             while (true) {
                 when (val t = f.tick()) {
                     is EraseRules.Tick.Left -> { ring.show(t.ms); delay(150) }
-                    is EraseRules.Tick.Stopped -> { if (!isFinishing) { page("Nothing was erased", t.why); col.put(cancel("Close"), 24) }; return@launch }
+                    is EraseRules.Tick.Stopped -> { if (!isFinishing) { page("Nothing was erased", t.why); col.put(away("Close"), 24) }; return@launch }
                     EraseRules.Tick.Now -> {
                         page("Erasing…", "Atlas closes now and opens again as new. If the phone goes off, it finishes the next time Atlas starts.")
-                        window.decorView.post { try { Erase.begin(this@EraseActivity, saved) } catch (_: Exception) { page("Nothing was erased", "Atlas couldn't start erasing."); col.put(cancel("Close"), 24) } }
+                        window.decorView.post { try { Erase.begin(this@EraseActivity, saved) } catch (_: Exception) { page("Nothing was erased", "Atlas couldn't start erasing."); col.put(away("Close"), 24) } }
                         return@launch
                     }
                 }

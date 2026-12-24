@@ -34,6 +34,7 @@ app.whenReady().then(async () => {
     const waits = await js('document.querySelector("#ewaits").innerText'), on = await js('!!document.querySelector("[data-k=on]")'); await press('[data-k=no]');
     fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ waits, on, unknown })); return app.exit(0);
   }
+  if (await js('document.querySelector(".erase-box").scrollTop')) throw new Error('it opens in the middle');
   await shot('1-what-goes-and-stays');
   await press('[data-k=copy]'); await until('/Saved and read back/.test(document.querySelector("#ecopy").textContent)'); await press('#efiles');
   await js('document.querySelector("#ewaits").scrollIntoView(), 0'); await shot('2-copy-saved');

@@ -35,7 +35,8 @@ for (const theme of ['dark', 'light']) {
   assert.ok(r.names.includes('.erasing') && r.names.includes('chat.json'), 'nothing was deleted before the new start'); assert.deepEqual(r.after.filter((n) => known(n)?.what !== 'lock'), [], 'and nothing was left when Atlas opened');
   assert.ok(!r.left.includes('.erasing') && r.left.every((n) => known(n)), 'a new Atlas: ' + r.left); assert.notEqual(r.state.deviceId, 'old-device'); assert.equal(r.state.tasks.length + r.state.memories.length, 0); assert.match(r.toast, /new again/);
   assert.ok(!fs.existsSync(path.join(docs, 'Atlas Bot')) && fs.existsSync(path.join(docs, 'Atlas Projects', 'app', 'index.html')));
-  const text = fs.readFileSync(copy, 'utf8'); assert.equal(JSON.parse(text).data.chat.length, 187); assert.doesNotMatch(text, /MADE-UP-KEY/);
+  const text = fs.readFileSync(copy, 'utf8'); const ids = new Set(JSON.parse(text).data.chat.map((m) => m.id)); for (let i = 0; i < 187; i++) assert.ok(ids.has('c' + i), 'message ' + i + ' is in the copy');   // (Atlas adds one of its own at its first start)
+  assert.doesNotMatch(text, /MADE-UP-KEY/);
   console.log(`ok: ${theme}`);
 }
 const { r } = await run('dark', { onlyStart: true });   // the PC went off right after the countdown: the next start finishes
