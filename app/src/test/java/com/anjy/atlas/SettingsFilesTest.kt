@@ -238,6 +238,40 @@ class SettingsFilesTest {
         fresh(); mail.writeText(text.dropLast(30)); assertEquals(null, Email.account(ctx)); assertTrue(Email.notice()!!.contains("damaged")); fresh()
     }
 
+    /** The real [BotExtras] on [ctx]'s files, without its alarms and its sync: the reading and the saving are called here. */
+    private fun bots(name: String, vararg args: Any): Any? =
+        BotExtras::class.java.declaredMethods.first { it.name == name && it.parameterCount == args.size }.apply { isAccessible = true }.invoke(BotExtras, *args)
+    private fun botsAfresh() {
+        for (l in listOf(BotExtras.skills, BotExtras.routines, BotExtras.specialists)) l.clear()
+        set(BotExtras::class.java, "app", ctx); set(BotExtras::class.java, "closed", false); set(BotExtras::class.java, "aside", null); set(BotExtras::class.java, "seeded", false)
+        bots("take"); bots("persist")
+    }
+
+    @Test fun whatBotsMayDoIsNeverWrittenOverAndUnknownMeansAskingFirst() {
+        val f = File(dir, "botx.json")
+        val text = """{"skills":[],"routines":[],"specialists":[{"id":"s1","name":"Scout","budget":{"calls":5}}],"policy":{"level":"autopilot","modes":{"send":"deny"},"rules":[],"updatedAt":5},"seeded":true}"""
+        f.writeText(text)
+        unreadable(f) {
+            botsAfresh()
+            assertEquals("careful", BotExtras.policySnapshot().optString("level")); assertTrue(BotExtras.notice()!!.contains("couldn't read"))
+            assertEquals("sync leaves the bots alone: they aren't deleted", null, bots("synced", "specialist"))
+            BotExtras.editPolicy { it.put("level", "autopilot") }; assertEquals("careful", BotExtras.policySnapshot().optString("level"))
+        }
+        assertEquals("byte for byte what it was", text, f.readText())
+        bots("take")
+        assertEquals(null, BotExtras.notice()); assertEquals("deny", BotExtras.mode("send")); assertEquals(1, BotExtras.specialists.size)
+
+        for (damaged in listOf(text.dropLast(40), "", """{"policy":{"modes":[]}}""")) {
+            File(dir, "unopened").deleteRecursively(); f.writeText(damaged); File(dir, "sync-state.json").writeText("""{"cursor":5,"sent":{"specialist:s1":"x"}}""")
+            botsAfresh()
+            assertEquals(listOf(damaged), aside("botx.json").map { it.readText() })
+            assertEquals("careful", JSONObject(f.readText()).getJSONObject("policy").getString("level")); assertTrue(BotExtras.notice()!!.contains("kept aside"))
+            assertFalse("sync starts afresh, so what was lost here isn't deleted on the PC", File(dir, "sync-state.json").exists())
+        }
+        f.delete(); botsAfresh()
+        assertEquals("no file yet is not an error", "", BotExtras.policySnapshot().optString("level")); assertEquals(null, BotExtras.notice())
+    }
+
     // ---------------------------------------------------------------- connections.json
 
     @Test fun twoConnectionsAddedAtOnceBothStay() {
