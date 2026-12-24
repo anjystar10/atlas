@@ -93,3 +93,14 @@ for (let seed = 1; seed <= 16; seed++) test(`a random mix of edits, losses, kill
     if (t.del) { if (has.some((x) => x !== undefined)) bad.push(`${t.k} ${id} came back`); } else if (has.some((x) => x !== t.text)) bad.push(`${t.k} ${id} is ${JSON.stringify(has)}, not ${t.text}`); }
   await w.end(); assert.deepEqual(bad, [], log.join('\n'));
 });
+
+test('two quiet devices send nothing, and a bots\' conversation deleted on the other one stays deleted (SY-R5)', async () => {
+  const [w, a, b] = await pair(); for (const k of KINDS) await a.do('add', k, k + '1', 'one'); await w.settle(2);
+  const rev = w.rev; for (let i = 0; i < 6; i++) { await a.sync(); await w.tick(1500); await b.sync(); await w.tick(1500); } assert.equal(w.rev, rev, 'nothing happened, so nothing is sent');
+  for (let i = 0; i < 6; i++) {
+    const id = await a.do('add', 'thread', 't' + i, 'talk ' + i); await a.sync(); await w.tick(1500); await b.sync(); await w.tick(1500);
+    assert.ok(await b.do('del', 'thread', id), 'it reached the other one'); await b.do('flush'); await w.tick(700); await a.sync(); await w.tick(700); await b.sync(); await w.settle(1);
+    assert.equal((await same(w)).thread[id], undefined, `try ${i}: it came back`);
+  }
+  await w.end();
+});
