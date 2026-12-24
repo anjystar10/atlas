@@ -22,7 +22,7 @@ What the answer's fields mean:
   unsure      the transcript may be wrong: low confidence, text that repeats itself, more words than the time allows,
               or the hint echoed back
 """
-import argparse, base64, io, json, math, sys, threading, time, wave, zlib
+import argparse, base64, hmac, io, json, math, os, sys, threading, time, wave, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -255,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def authorised(self):
-        if not self.token or self.headers.get("X-Atlas-Token", "") != self.token:
+        if not self.token or not hmac.compare_digest(self.headers.get("X-Atlas-Token", "").encode(), self.token.encode()):
             self.send(403, {"error": "not allowed"})
             return False
         return True
@@ -295,11 +295,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)                 # Qwen/Qwen3-ASR-1.7B or Qwen/Qwen3-ASR-0.6B
     ap.add_argument("--port", type=int, required=True)
-    ap.add_argument("--token", required=True)
+    ap.add_argument("--token", default="")                    # better: ATLAS_HEAR_TOKEN (a command line can be read by any program)
+    ap.add_argument("--until-stdin-closes", action="store_true")   # stop when the program that started this is gone
     ap.add_argument("--device", default="auto", choices=["auto", "cpu"])
     ap.add_argument("--max-new-tokens", type=int, default=1024)
     args = ap.parse_args()
-    Handler.token = args.token
+    Handler.token = os.environ.pop("ATLAS_HEAR_TOKEN", "") or args.token
+    if not Handler.token:
+        sys.exit("a token is needed: ATLAS_HEAR_TOKEN or --token")
+    if args.until_stdin_closes:
+        threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)   # this laptop only
     threading.Thread(target=load, args=(args,), daemon=True).start()
     print("listening", args.port, flush=True)

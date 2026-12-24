@@ -40,6 +40,9 @@ export function unsureTokens(o) {
 /** Gemini sometimes gives an average score. A bad one counts; a good one doesn't make it sure (it's a chat model's score for its own writing, not for its hearing). */
 export const geminiTrust = (candidate) => (candidate && typeof candidate.avgLogprobs === 'number' && candidate.avgLogprobs < LOW ? UNSURE : NONE);
 
+/** Qwen3-ASR on the laptop: a bad score counts; a good one doesn't make it sure (measured 2026-12-24: wrong words scored as well as right ones). Anything but a clear "not unsure" is unsure. */
+export const laptopTrust = (r) => (r && r.unsure === false ? NONE : UNSURE);
+
 const YES_WORDS = /\b(yes|yeah|yep|yup|go ahead|approved?|confirm(?:ed)?|allow it|do it|send it|proceed|do am|send am|carry go|oya)\b/g;
 const POLITE = /\b(atlas|please|okay|ok|sure|now|thanks|thank you|of course|definitely|absolutely|alright|sir|abeg|oh?)\b/g;
 /** The whole message is a short plain yes and nothing else. */

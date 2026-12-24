@@ -499,6 +499,19 @@ ipcMain.handle('voice:speak', async (e, text, language) => { if (!fromMain(e)) t
 app.on('will-quit', () => { if (atlasVoice) atlasVoice.stop(); });
 // <<< atlas voice
 
+// >>> atlas hearing: speech written down on this laptop's graphics card (atlashear.js); optional, one click
+let atlasHear = null;
+const hearLocal = () => atlasHear || (atlasHear = require('./atlashear').create({ dataDir: DATA(), appDir: __dirname, onChange: (st) => { if (win && !win.isDestroyed()) win.webContents.send('hear-local', st); } }));
+let hearBegun = false;
+ipcMain.handle('hear:status', (e) => { if (!fromMain(e)) return null; if (!hearBegun) { hearBegun = true; hearLocal().start(); } return hearLocal().status(); });
+ipcMain.handle('hear:detect', async (e) => { if (!fromMain(e)) return null; try { return await hearLocal().detect(); } catch (err) { return { phase: 'failed', error: err.message }; } });
+ipcMain.handle('hear:install', async (e) => { if (!fromMain(e)) return { error: 'not allowed' }; try { return await hearLocal().install(); } catch (err) { return { ...hearLocal().status(), error: err.message }; } });
+ipcMain.handle('hear:start', (e) => (fromMain(e) ? hearLocal().start() : null));
+ipcMain.handle('hear:stop', (e) => { if (fromMain(e)) hearLocal().stop(); return true; });
+ipcMain.handle('hear:hear', (e, wav, hint, language) => (fromMain(e) ? hearLocal().hear(wav, hint, language) : { ok: false, status: 403, error: 'not allowed' }));
+app.on('will-quit', () => { if (atlasHear) atlasHear.stop(); });
+// <<< atlas hearing
+
 // >>> attachments: atlasfile://f/?p=<path> plays an attached video from disk (for taking stills), Atlas Bot folder only
 const { protocol } = require('electron');
 protocol.registerSchemesAsPrivileged([{ scheme: 'atlasfile', privileges: { stream: true, supportFetchAPI: true } }]);

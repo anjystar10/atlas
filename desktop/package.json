@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --no-warnings --test test/packaging.test.mjs test/android-packaging.test.mjs test/logic.test.mjs test/sync.e2e.mjs test/link.test.mjs test/aware.test.mjs test/trade.test.mjs test/accuracy.test.mjs test/themes.test.mjs test/attach.test.mjs test/finish.test.mjs test/atlasvoice.test.mjs test/bots2.e2e.test.mjs test/triggers.test.mjs test/templates.test.mjs test/uishape.test.mjs test/selfaware.test.mjs test/hud.test.mjs test/autonomy.test.mjs test/voicefix.test.mjs test/botsdebug.test.mjs test/pcmain3.test.mjs test/pccore.test.mjs test/secrets.test.mjs test/secrets-renderer.test.mjs test/sealedfile.test.mjs test/selfapprove.test.mjs test/selfapprove.win.test.mjs test/approvals.test.mjs test/ownfolder.test.mjs test/newlook.test.mjs test/localoffer.test.mjs test/hearing.test.mjs",
+    "test": "node --no-warnings --test test/packaging.test.mjs test/android-packaging.test.mjs test/logic.test.mjs test/sync.e2e.mjs test/link.test.mjs test/aware.test.mjs test/trade.test.mjs test/accuracy.test.mjs test/themes.test.mjs test/attach.test.mjs test/finish.test.mjs test/atlasvoice.test.mjs test/bots2.e2e.test.mjs test/triggers.test.mjs test/templates.test.mjs test/uishape.test.mjs test/selfaware.test.mjs test/hud.test.mjs test/autonomy.test.mjs test/voicefix.test.mjs test/botsdebug.test.mjs test/pcmain3.test.mjs test/pccore.test.mjs test/secrets.test.mjs test/secrets-renderer.test.mjs test/sealedfile.test.mjs test/selfapprove.test.mjs test/selfapprove.win.test.mjs test/approvals.test.mjs test/ownfolder.test.mjs test/newlook.test.mjs test/localoffer.test.mjs test/hearing.test.mjs test/atlashear.test.mjs",
     "test:hud": "electron --no-sandbox test/hud.shots.js",
     "test:shortcut": "electron --no-sandbox test/shortcut.e2e.js",
     "test:shield": "electron --no-sandbox test/shield.e2e.js",
@@ -67,6 +67,8 @@
       "selfhost.js",
       "atlasvoice.js",
       "voice-server/**/*",
+      "atlashear.js",
+      "hear-server/server.py",
       "renderer/**/*",
       "build/icon.png",
       "!node_modules/@modelcontextprotocol/sdk/dist/esm/**",
@@ -80,7 +82,8 @@
       }
     ],
     "asarUnpack": [
-      "voice-server/**/*"
+      "voice-server/**/*",
+      "hear-server/server.py"
     ],
     "win": {
       "target": [

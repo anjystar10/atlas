@@ -133,11 +133,21 @@ contextBridge.exposeInMainWorld('atlasHost', {
     speak: (text, language) => ipcRenderer.invoke('voice:speak', text, language),
   },
   // <<< atlas voice
+  // >>> atlas hearing
+  atlasHear: {
+    status: () => ipcRenderer.invoke('hear:status'),
+    detect: () => ipcRenderer.invoke('hear:detect'),
+    install: () => ipcRenderer.invoke('hear:install'),
+    start: () => ipcRenderer.invoke('hear:start'),
+    stop: () => ipcRenderer.invoke('hear:stop'),
+    hear: (wav, hint, language) => ipcRenderer.invoke('hear:hear', wav, hint, language),
+  },
+  // <<< atlas hearing
   // >>> connections
   conn: (op, ...args) => ipcRenderer.invoke('conn', op, ...args),
   // <<< connections
   on: (channel, fn) => {
-    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'window-shown'];
+    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'hear-local', 'window-shown'];
     if (!ok.includes(channel)) return;
     ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   }

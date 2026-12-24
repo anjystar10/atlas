@@ -861,6 +861,7 @@ function renderMe(page) {
   vc.appendChild(vt);
   // <<< voice check
   atlasVoiceCard(vc);   // >>> atlas voice
+  atlasHearCard(vc);    // >>> atlas hearing
   const engs = voice.engines();
   if (engs.length > 1) {
     vc.appendChild(h('<div style="margin-top:16px">Voice Service</div>'));
@@ -1295,3 +1296,36 @@ function atlasVoiceCard(vc) {
   host.atlasVoice.detect().then(show).catch(() => {});
 }
 // <<< atlas voice
+
+// >>> atlas hearing: Me → Voice: speech written down on this laptop's graphics card (desktop/atlashear.js), set up in one click
+let atlasHearHooked = false, atlasHearShow = null;
+function atlasHearCard(vc) {
+  if (!host.atlasHear) return;
+  const box = h('<div style="margin-top:14px"><div>Hearing on This Laptop</div><p class="small muted" style="margin-top:4px">Checking this laptop…</p><div class="row" style="margin-top:8px"></div></div>');
+  vc.appendChild(box);
+  const note = box.children[1], row = box.children[2];
+  const show = (st) => {
+    if (!st) return;
+    const card = st.gpu ? `${st.gpu.name}, ${(st.gpu.vramMb / 1024).toFixed(1)} GB` : 'your graphics card', on = voice.localEarsOn();
+    const cloud = 'If it can\'t, the cloud speech services do, as before. Hausa, Yoruba and Igbo always go to them.';
+    note.textContent = st.installing ? `Installing: ${st.step}… (this takes a while; you can keep using Atlas)`
+      : st.phase === 'installed' ? (!on ? 'Installed, and switched off: the cloud speech services hear you.' : st.ready ? `Running (${String(st.installedModel || '').split('/').pop()}). What you say is written down here first and doesn't leave this laptop. ${cloud}`
+        : st.error ? `It couldn't start: ${st.error}` : st.running ? 'Loading the model into the graphics card…' : 'Installed, not running.')
+      : st.phase === 'can-install' ? `Atlas can write down what you say right here, free, on ${card}: ${st.model ? st.model.why : ''}. One click installs it (about 7 GB to download, once). ${cloud}`
+      : st.phase === 'no-python' ? 'This needs Python 3.10–3.12 (python.org, 3.12 recommended). Install it, then come back here.'
+      : st.phase === 'no-gpu' ? 'This needs an NVIDIA graphics card, and this PC doesn\'t show one. The cloud speech services hear you.'
+      : st.phase === 'gpu-too-small' ? `${card} has too little graphics memory for this (3 GB or more needed).`
+      : st.phase === 'failed' ? `Setting up didn't finish: ${st.error || 'unknown problem'}.` : 'Checking this laptop…';
+    row.innerHTML = '';
+    if (st.installing) return;
+    const btn = (label, primary, fn) => { const b = h(`<button class="btn ${primary ? 'primary' : ''}">${esc(label)}</button>`); b.onclick = fn; row.appendChild(b); };
+    if (st.phase === 'can-install' || st.phase === 'failed') btn(st.phase === 'failed' ? 'Try Again' : 'Set Up Hearing', true, async () => { note.textContent = 'Starting the install…'; row.innerHTML = ''; show(await host.atlasHear.install()); voice.refreshEars(); });
+    if (st.phase === 'no-python') btn('Get Python', false, () => host.openExternal('https://www.python.org/downloads/'));
+    if (st.phase === 'installed' && on && !st.running) btn('Start', true, async () => show(await host.atlasHear.start()));
+    if (st.phase === 'installed') btn(on ? 'Turn Off' : 'Turn On', !on, async () => { voice.setLocalEars(!on); if (on) { await host.atlasHear.stop(); show(await host.atlasHear.detect()); } else show(await host.atlasHear.start()); voice.refreshEars(); });
+  };
+  atlasHearShow = show;
+  if (!atlasHearHooked) { atlasHearHooked = true; host.on('hear-local', (st) => { if (atlasHearShow) atlasHearShow(st); }); }
+  host.atlasHear.detect().then(show).catch(() => {});
+}
+// <<< atlas hearing

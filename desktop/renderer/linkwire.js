@@ -14,7 +14,8 @@ import { bots } from './botwire.js';
 import { S as BOT, FINAL as BOT_FINAL } from './bots.js';
 import { plainReply } from './plain.js';
 import * as aware from './aware.js';
-import { local as voiceLocal } from './voice.js';   // >>> atlas voice
+import { local as voiceLocal, localEars, localEarsOn } from './voice.js';   // >>> atlas voice, atlas hearing
+import { createParts } from './hearparts.js';
 const host = window.atlasHost;
 const URL_BASE = 'https://ggekbmptlgpjxaaejkns.supabase.co/rest/v1/rpc';
 const KEY = 'sb_publishable_C03KposFeeF3oZ3z6c554g_91mwmbTj';
@@ -48,7 +49,7 @@ export function start(kit) {
     if (!c) { fire(); return; }
     link = createLink({ rpc, owner: await sync.owner(c), me: db.state.deviceId,
       encrypt: (t) => sync.encrypt(c, t), decrypt: (t) => sync.decrypt(c, t),
-      info: () => ({ name: pref('deviceName', '') || 'Laptop', platform: 'windows', caps: ['tasks', 'screen', 'control', ...(voiceLocal.ready ? ['voice'] : [])], reachable: true }),
+      info: () => ({ name: pref('deviceName', '') || 'Laptop', platform: 'windows', caps: ['tasks', 'screen', 'control', ...(voiceLocal.ready ? ['voice'] : []), ...(localEars.ready && localEarsOn() ? ['hear'] : [])], reachable: true }),
       onMessage, onPeers: () => { sendQueued(); fire(); },
       alwaysLongPoll: true,   // a PC is plugged in: it hears the phone within a moment
       log: (...a) => console.warn('[link]', ...a) });
@@ -81,6 +82,7 @@ async function onMessage(m) {
     case 'screen_reply': return;   // picked up by waitFor
     case 'input': return inputIn(m);
     case 'voice_req': return voiceReq(m);   // >>> atlas voice: the phone wants a reply spoken in Atlas Voice
+    case 'hear_req': return hearReq(m);   // >>> atlas hearing: the phone wants a recording written down here
     // >>> sync: the phone just sent changes to the cloud: fetch them now instead of at the next look
     case 'sync': return sync.syncSoon(300);
     // <<< sync
@@ -104,6 +106,21 @@ async function voiceReq(m) {
   } catch (e) { await link.send(m.from, 'voice_reply', { tid: m.tid, error: e.message || String(e) }).catch(() => {}); }
 }
 // <<< atlas voice
+
+// >>> atlas hearing: a recording from the phone, written down on this laptop's graphics card. It comes and its words go
+// back over the encrypted link; nothing of it is kept or logged here.
+const hearParts = createParts();
+async function hearReq(m) {
+  if (!m.tid) return;
+  const back = (o) => link.send(m.from, 'hear_reply', { tid: m.tid, ...o }).catch(() => {});
+  try {
+    const rec = hearParts.add(m); if (!rec) return;
+    if (!localEars.ready || !localEarsOn()) throw new Error('Atlas Hearing is not running on the laptop');
+    const r = await window.atlasHost.atlasHear.hear(rec.wav, rec.hint, rec.language);
+    await back(r.ok ? { text: r.text, language: r.language, unsure: r.unsure } : { error: r.error, unsupported: !!r.unsupported });
+  } catch (e) { await back({ error: e.message || String(e), unsupported: false }); }
+}
+// <<< atlas hearing
 
 // ------------------------------------------------------------------ tasks from the phone (run here)
 
