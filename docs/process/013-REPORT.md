@@ -58,6 +58,8 @@ that from deleting anything on the PC.
 - A record this phone sent that is missing here is taken back in, never deleted, also when the first sync stops between two pages.
 - Deletions that wait survive a reset of sync's place, and one that was sent without an answer still counts.
 - What a page is about to bring in is noted first. If Atlas is killed there, it isn't sent back as his own edit.
+- A bots' conversation goes without its `links`, and one that 0.12.5's PC noted with an empty `links` isn't an edit (SY-R5, SY-R8).
+  The phone never needed this; the Rust desktop app will, when it takes over a PC's notes. Shared cases: `threadNotes`.
 - His own edits go by the cloud's clock. Records that couldn't be taken in are kept until they are in.
 - Both engines read and save sync's place through the same two functions on the phone, after the chat, the bots' files and the
   store are on the disk. If something is found damaged halfway, the sync stops and starts over.

@@ -37,6 +37,36 @@
    "sha1": "eda2fecda95fbb2f97bb2a0eb40874b0a40674dd"
   }
  ],
+ "threadNotes": [
+  {
+   "name": "0.12.5's note of the same conversation, with an empty links",
+   "json": "{\"id\":\"direct:sp1\",\"title\":\"Scout — notes\",\"updatedAt\":1797000000000,\"messages\":[{\"id\":\"x1\",\"from\":\"user\",\"text\":\"hello 😀\",\"at\":1797000000000}]}",
+   "fp": "769482590bac62a73f9cc571e8b4f983370fb317",
+   "sent": "5b2412cec08ffe94329149e99fa1f3520e1d6a58",
+   "same": true
+  },
+  {
+   "name": "already noted without links",
+   "json": "{\"id\":\"direct:sp1\",\"title\":\"Scout — notes\",\"updatedAt\":1797000000000,\"messages\":[{\"id\":\"x1\",\"from\":\"user\",\"text\":\"hello 😀\",\"at\":1797000000000}]}",
+   "fp": "769482590bac62a73f9cc571e8b4f983370fb317",
+   "sent": "769482590bac62a73f9cc571e8b4f983370fb317",
+   "same": false
+  },
+  {
+   "name": "really edited since that note",
+   "json": "{\"id\":\"direct:sp1\",\"title\":\"Scout\",\"updatedAt\":1797000000000,\"messages\":[{\"id\":\"x1\",\"from\":\"user\",\"text\":\"hello 😀\",\"at\":1797000000000}]}",
+   "fp": "aa6f9e949c91e2a0a62306d1fcc39553e92af6e7",
+   "sent": "5b2412cec08ffe94329149e99fa1f3520e1d6a58",
+   "same": false
+  },
+  {
+   "name": "a note of something else",
+   "json": "{\"id\":\"direct:sp1\",\"title\":\"Scout — notes\",\"updatedAt\":1797000000000,\"messages\":[{\"id\":\"x1\",\"from\":\"user\",\"text\":\"hello 😀\",\"at\":1797000000000}]}",
+   "fp": "769482590bac62a73f9cc571e8b4f983370fb317",
+   "sent": "0000000000000000000000000000000000000000",
+   "same": false
+  }
+ ],
  "stamp": [
   {
    "name": "unchanged record: nothing to send",

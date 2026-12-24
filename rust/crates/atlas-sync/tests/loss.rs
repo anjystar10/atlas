@@ -185,7 +185,7 @@ impl Device {
         self.began.set(self.resets.get());
         let mut presence = Map::new();
         presence.insert("name".into(), json!(self.name));
-        let registered = vec!["skill".to_owned(), "tradestop".to_owned()];
+        let registered = vec!["skill".to_owned(), "tradestop".to_owned(), "thread".to_owned()];
         engine::run_once(
             line,
             self,
@@ -194,7 +194,7 @@ impl Device {
                 me: self.name.to_owned(),
                 presence,
                 registered,
-                implicit: vec!["skill".to_owned()],
+                implicit: vec!["skill".to_owned(), "thread".to_owned()],
                 boot_base_ms: 1_000,
             },
         )
@@ -505,6 +505,35 @@ fn a_parked_record_is_kept_until_it_is_in() {
         if !killed {
             break;
         }
+    }
+}
+
+/// SY-R5 and SY-R8: a PC that comes from 0.12.5 has its conversations noted with an empty `links`, and a page may still give
+/// them with one. Neither is an edit: nothing is sent again, and one the phone deleted meanwhile stays deleted.
+#[test]
+fn a_bots_conversation_isnt_sent_again_because_of_its_links() {
+    for given in [None, Some(Value::Null), Some(json!({"x1": {"bot": "sp1"}}))] {
+        let (line, phone, pc) = both(&["thread:t1", "thread:t2"]);
+        pc.syncs(&line, 1);
+        let mut st: Value = serde_json::from_str(&pc.place()).unwrap();
+        for (k, v) in pc.recs.borrow_mut().iter_mut() {
+            let mut old = v.clone();
+            old["links"] = Value::Null;
+            st["sent"][k.as_str()] = json!(engine::fp(&old));
+            if let Some(links) = &given {
+                v["links"] = links.clone();
+            }
+        }
+        *pc.place.borrow_mut() = st.to_string();
+        tick();
+        phone.delete("thread:t1");
+        phone.syncs(&line, 1);
+        let r = pc.sync(&line);
+        assert_eq!((r.problem, r.got, r.put), (None, 1, 0), "{given:?}: the deletion comes in, nothing goes out");
+        phone.syncs(&line, 1);
+        assert_eq!(line.deleted(), set(&["thread:t1"]), "{given:?}");
+        assert_eq!(pc.keys(), set(&["thread:t2"]), "{given:?}");
+        assert_eq!(phone.keys(), set(&["thread:t2"]), "{given:?}");
     }
 }
 

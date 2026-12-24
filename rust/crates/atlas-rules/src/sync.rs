@@ -381,6 +381,16 @@ pub fn canonical_text(json_text: &str) -> Option<String> {
     Some(out)
 }
 
+/// Whether `sent` is the note of this very bots' conversation as 0.12.5's PC made it: with an empty `links`, which is no
+/// part of the record (SY-R5). It isn't an edit made now: sent as one, it would undo what the other device did to the
+/// conversation meanwhile (SY-R8).
+pub fn noted_with_links(sent: &str, thread: &Value) -> bool {
+    let Value::Object(o) = thread else { return false };
+    let mut old = o.clone();
+    old.insert("links".into(), Value::Null);
+    sent != fingerprint(&canonical(thread)) && sent == fingerprint(&canonical(&Value::Object(old)))
+}
+
 /// The SHA-1 fingerprint (hex) of a record's canonical text, as both 0.11 apps compute it.
 pub fn fingerprint(canonical: &str) -> String {
     hex(&Sha1::digest(canonical.as_bytes()))

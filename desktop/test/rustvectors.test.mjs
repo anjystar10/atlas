@@ -20,3 +20,18 @@ test('a payload sealed by the PC now opens with the same key the Rust vectors us
   const p = await sync.encrypt(fx.code, fx.cases[0].plain);
   assert.equal(await sync.decrypt(fx.code, p), fx.cases[0].plain);
 });
+
+// The Rust sync knows a bots' conversation that 0.12.5's PC noted with an empty `links` (SY-R5, SY-R8). The same shared cases,
+// worked out with this app's own canonical form, and the line in sync.js that does it here.
+test("a conversation noted by 0.12.5 is known again, on the same cases as the Rust core", async () => {
+  const { createHash } = await import('node:crypto');
+  const fp = (o) => createHash('sha1').update(sync.canonical(o), 'utf8').digest('hex');
+  const cases = JSON.parse(readFileSync(new URL('../../tools/sync-fixtures.json', import.meta.url), 'utf8')).threadNotes;
+  assert.ok(cases.some((c) => c.same) && cases.some((c) => !c.same));
+  for (const c of cases) {
+    const t = JSON.parse(c.json);
+    assert.equal(fp(t), c.fp, c.name);
+    assert.equal(c.sent !== fp(t) && c.sent === fp({ ...t, links: null }), c.same, c.name);
+  }
+  assert.match(readFileSync(new URL('../renderer/sync.js', import.meta.url), 'utf8'), /sent\[k\] === await fp\(\{ \.\.\.byKey\[k\]\.json, links: null \}\)/);
+});

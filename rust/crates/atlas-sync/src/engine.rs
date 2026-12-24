@@ -418,6 +418,13 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
 
     let snapshot = |host: &dyn Host| -> Result<(Vec<Record>, Vec<String>), Stop> {
         let mut s = host.records().map_err(Stop::Other)?;
+        // a bots' conversation goes without its `links`, which are this device's own; an empty one would count as a
+        // change, and send every conversation again as a new edit (SY-R5)
+        for r in s.records.iter_mut().filter(|r| r.kind == "thread") {
+            if let Some(o) = r.json.as_object_mut() {
+                o.shift_remove("links");
+            }
+        }
         s.records.push(Record { kind: "device".into(), id: me.to_owned(), json: presence.clone() });
         Ok((s.records, s.skip))
     };
@@ -426,6 +433,12 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
     let mut by_key: HashMap<String, &Record> = HashMap::new();
     for r in &recs {
         by_key.insert(key(&r.kind, &r.id), r); // a later duplicate wins, as associateBy
+    }
+    // a conversation noted by 0.12.5's PC is the same one, not an edit made now (SY-R8)
+    for (k, r) in by_key.iter().filter(|(_, r)| r.kind == "thread") {
+        if rules::noted_with_links(&str_of(st.sent.get(k)), &r.json) {
+            st.sent.insert(k.clone(), json!(fp(&r.json)));
+        }
     }
     // the last sync stopped between bringing these in and noting it
     for (k, came) in std::mem::take(&mut st.taking) {
