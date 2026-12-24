@@ -54,14 +54,27 @@ jobs:
           pip install -q librosa soundfile jiwer faster-whisper resemblyzer
       - uses: actions/download-artifact@v4
         with: { pattern: 'd-*', path: out, merge-multiple: true }
-      - name: Score, master and report
-        run: ls -la out && python tools/voicelab/lab.py score out
-      - name: Publish to the voice-lab-d-results branch
+      # the clips are published before scoring, so a broken scoring tool never costs the takes themselves
+      - name: Publish the takes to the voice-lab-d-results branch
         run: |
-          cd out
-          for f in finished/*-finished.wav; do ffmpeg -loglevel error -y -i "$f" -b:a 160k "${f%.wav}.mp3"; done
-          for f in *.wav; do ffmpeg -loglevel error -y -i "$f" -b:a 160k "${f%.wav}.mp3"; done
-          git init -q && git checkout -q -b voice-lab-d-results
-          git config user.name atlas-ci && git config user.email atlas-ci@users.noreply.github.com
-          git add -A && git commit -q -m "Voice lab D results from ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" voice-lab-d-results
+          ls -la out
+          publish() {
+            rm -rf pub && mkdir pub && cp -r out/. pub/ && cd pub
+            git init -q && git checkout -q -b voice-lab-d-results
+            git config user.name atlas-ci && git config user.email atlas-ci@users.noreply.github.com
+            git add -A && git commit -q -m "Voice lab D results from ${GITHUB_SHA::7} ($1)"
+            git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" voice-lab-d-results
+            cd ..
+          }
+          declare -f publish > publish.sh
+          for f in out/*.wav; do ffmpeg -loglevel error -y -i "$f" -b:a 160k "${f%.wav}.mp3"; done
+          publish "takes"
+      - name: Score and master (its log is published too)
+        run: |
+          set +e
+          python tools/voicelab/lab.py score out > score.log 2>&1
+          echo "score exit code: $?" >> score.log
+          tail -n 60 score.log
+          cp score.log out/score.log
+          for f in out/finished/*-finished.wav; do [ -f "$f" ] && ffmpeg -loglevel error -y -i "$f" -b:a 160k "${f%.wav}.mp3"; done
+          source publish.sh && publish "takes and scores"
