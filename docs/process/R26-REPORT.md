@@ -1,6 +1,6 @@
 # Report: R26, absurd numbers from a broker or the AI
 
-Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its work up to `2574648f` (R13-R9 to R13-R16) merged in. It
+Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its work up to `4c65d70e` (R13-R9 to R13-R16) merged in. It
 ships with or after R13. Nothing here is approved
 for release. No order was placed, not even a demo one: every broker in the tests is a stand-in on this machine.
 
@@ -110,7 +110,8 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
 | `f1b7ab9` (red branch) | the new tests on the phone's old rules | [51626220480](https://github.com/anjystar10/atlas/actions/runs/51626220480) | **red as intended:** 513 tests, 9 failed |
 | `32307b7` (red branch) | the new tests on Rust's old rules | [51627118138](https://github.com/anjystar10/atlas/actions/runs/51627118138) | **red as intended** |
 | `762ceb5` | R26 with R13 up to `d6b0acf2` | [51625882209](https://github.com/anjystar10/atlas/actions/runs/51625882209), Rust [51625884081](https://github.com/anjystar10/atlas/actions/runs/51625884081) | green, every job |
-| `760c8d4` | with R13-R14 to R13-R16, Rust's half included (last code commit) | COMPILE, Rust [51628038034](https://github.com/anjystar10/atlas/actions/runs/51628038034) | RESULT |
+| `760c8d4` | with R13-R14 to R13-R16, Rust's half included (last code commit) | [51628035876](https://github.com/anjystar10/atlas/actions/runs/51628035876), Rust [51628038034](https://github.com/anjystar10/atlas/actions/runs/51628038034) | Rust green, every job. PC green. The phone's tests didn't compile: a syntax slip in one merged R13 test |
+| `344774b` | that test fixed (R13's own fix, merged) | [51629030700](https://github.com/anjystar10/atlas/actions/runs/51629030700) | green, both jobs |
 
 `rust.yml` doesn't start by itself on this branch's name, so it was started by hand. The `DONE` commit changes only this report.
 
