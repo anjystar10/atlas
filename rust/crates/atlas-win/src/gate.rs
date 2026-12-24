@@ -43,6 +43,12 @@ impl Gate {
         Self { locked: Arc::new(crate::hooks::locked), stop: Arc::new(crate::hooks::stop_screen_control), hub }
     }
 
+    /// A gate that is shut, or open, whatever the platform says (tests in the screens' own files).
+    #[cfg(test)]
+    pub(crate) fn fixed(shut: bool) -> Self {
+        Self { locked: Arc::new(move || shut), stop: Arc::new(|| {}), hub: Hub::new() }
+    }
+
     /// Call first in anything that approves, turns something risky on, widens what Atlas may do, or sends words as
     /// yours. `false`: do nothing (you have been told why). Never call it for Stop, Deny or Cancel.
     #[must_use]

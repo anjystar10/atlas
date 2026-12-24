@@ -47,7 +47,12 @@ tries, then the same with each press held for 150 ms. Before each click the poin
 | | ALLOW, quick | DENY, quick | ALLOW, held | DENY, held |
 |---|---|---|---|---|
 | Before, Linux (`1a8ec85`, run 51479877248) | 0 wrong, 0 lost | 0 wrong, 0 lost | **49 lost** | **41 lost** |
-| Before, Windows (same run) | – | – | – | – |
+| Before, Windows (same run) | **297 wrong**, 0 lost | **298 wrong**, 2 lost | **296 lost** | **299 lost** |
+
+On Windows the old app went by the pointer's last known place nearly every time a program had moved it: a click on DENY
+counted for ALLOW, and the other way round. (Held presses are lost instead: pressed on one button, released on the
+other.) With a real mouse Windows sends the move first, so this needs a pointer moved by software: remote desktop, a shared
+mouse, "snap to the default button".
 
 ## Measuring on the laptop (P7-R2), later, not while he works
 
@@ -59,7 +64,7 @@ Six runs of 60 s with Atlas's window in view. It says which runs don't count.
 
 ## Not done / Next
 
-1. First CI run of all this; numbers above.
+1. First CI run of all this; the numbers "after".
 2. The shell's kit, ui-a's (`screens/chat/kit.slint`) and ui-b's (`screens/bots/kit.slint`) still have doubles (Sheet, Tag,
    SecretField); only the yes button is shared.
 3. The Mind's drawing, the HUD on the Mind, the small Mind, the other pages in the new style (the review's steps 5 to 8).

@@ -821,13 +821,11 @@ mod tests {
         assert_eq!(m.view().secondary, "Cancel");
     }
 
-    /// Runs where the real gate is closed: see `CLOSED` in bots/guard.rs.
-    #[cfg(not(debug_assertions))]
     #[test]
     fn while_locked_nothing_is_saved_or_confirmed_but_no_and_stop_work() {
         let d = Arc::new(MockDesk::demo());
         let guarded: Arc<dyn TradeDesk> =
-            crate::gate::Gate::new(crate::services::Hub::new()).wrap(d.clone() as Arc<dyn TradeDesk>);
+            crate::gate::Gate::fixed(true).wrap(d.clone() as Arc<dyn TradeDesk>);
         let mut m = TradeModel::new(d.clone());
         let f = m.connect().fill.unwrap_or_default();
         let typed = Fields { key: Hidden("k".into()), secret: Hidden("s".into()), ..f };

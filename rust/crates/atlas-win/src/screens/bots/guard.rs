@@ -135,7 +135,6 @@ mod tests {
     use crate::screens::link::mock::MockDevices;
     use crate::screens::projects::mock::MockWorkshop;
     use crate::screens::trade::mock::MockDesk;
-    use crate::services::Hub;
 
     struct World {
         crew: Arc<MockCrew>,
@@ -146,14 +145,15 @@ mod tests {
         gate: Gate,
     }
 
-    fn world() -> World {
+    /// The five services behind a gate that is shut, or open.
+    fn world(shut: bool) -> World {
         World {
             crew: Arc::new(MockCrew::demo()),
             desk: Arc::new(MockDesk::demo()),
             dev: Arc::new(MockDevices::linked()),
             shop: Arc::new(MockWorkshop::demo()),
             mail: Arc::new(MockMail::connected()),
-            gate: Gate::new(Hub::new()),
+            gate: Gate::fixed(shut),
         }
     }
 
@@ -252,25 +252,21 @@ mod tests {
         TradeDesk::desk TradeDesk::standing TradeDesk::stop_all Devices::state Devices::sync_now \
         Workshop::projects Workshop::tools Mail::inbox Mail::check";
 
-    /// Until the platform's own gate is merged, the shell's stand-in decides by the kind of build: open in a
-    /// developer's, always closed in a release (`no_hooks.rs`). So the closed half of these tests runs in a build
-    /// without debug assertions:
-    /// `cargo test -p atlas-win --lib --config 'profile.dev.package.atlas-win.debug-assertions=false'`.
-    const CLOSED: bool = !cfg!(debug_assertions);
-
     #[test]
     fn what_gives_something_away_gets_through_only_an_open_gate() {
-        let w = world();
-        let before = w.all();
-        for (name, call) in asks() {
-            assert_eq!(call(&w), CLOSED, "{name} says it's locked exactly when it is");
-            assert!(!CLOSED || w.all() == before, "{name} reached the service");
+        for shut in [true, false] {
+            let w = world(shut);
+            let before = w.all();
+            for (name, call) in asks() {
+                assert_eq!(call(&w), shut, "{name} says it's locked exactly when it is");
+                assert!(!shut || w.all() == before, "{name} reached the service");
+            }
         }
     }
 
     #[test]
     fn no_and_stop_work_whatever_the_gate_says() {
-        let w = world();
+        let w = world(true);
         assert_eq!(w.crew().approve("m-mail", "a-1", false, ""), Ok(()));
         assert_eq!(w.crew().set_trigger("research", "tr-1", false), Ok(()));
         assert_eq!(w.crew().set_paused("research", true), Ok(()));

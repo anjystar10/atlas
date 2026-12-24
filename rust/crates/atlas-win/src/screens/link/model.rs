@@ -393,13 +393,11 @@ mod tests {
         assert!(d.calls().iter().all(|c| !c.contains("AAAA") && !c.contains("aaaa")));
     }
 
-    /// Runs where the real gate is closed: see `CLOSED` in bots/guard.rs.
-    #[cfg(not(debug_assertions))]
     #[test]
     fn while_locked_no_device_is_let_in_but_turning_off_works() {
         let d = Arc::new(MockDevices::linked());
         let guarded: Arc<dyn Devices> =
-            crate::gate::Gate::new(crate::services::Hub::new()).wrap(d.clone() as Arc<dyn Devices>);
+            crate::gate::Gate::fixed(true).wrap(d.clone() as Arc<dyn Devices>);
         let mut m = LinkModel::new(guarded.clone());
         assert_eq!(m.allow("phone-1", true), Effect::default(), "quiet");
         assert!(!m.view().peers[0].may_control, "the switch shows what is true");
