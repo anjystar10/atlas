@@ -4532,6 +4532,11 @@ Read: everything since `0c6ed01f` (`f371bff1`, and one line in `bots.rs` in `ce7
 REVIEWED fix-trade-numbers ce7782ff: 2 open (R26-R14, R26-R15 low)
 Verdict: **ship, once both workflows are green on `ce7782ff`** or on a later commit that changes only the report.
 
+**`8e1a3ce4`:** exactly the automatic merge of `ce7782ff` and R13's final `63c3211f`. It touches 14 sync, bot, thread and chat files, and no trading or Rust file, so the verdict carries over. R13's part has its own review above; the sync change isn't covered by either verdict. CI had not started when I wrote this (Compile check [51680564349](https://github.com/anjystar10/atlas/actions/runs/51680564349), Rust [51680565289](https://github.com/anjystar10/atlas/actions/runs/51680565289)).
+
+REVIEWED fix-trade-numbers 8e1a3ce4: 2 open (R26-R14, R26-R15 low)
+Verdict: **ship, once both workflows are green on `8e1a3ce4`.** A `DONE` commit after it that changes only the report needs no new review.
+
 ## R29: every notification and every button has its own number (`fix-notification-ids`)
 
 Pass at `164cd8dd` on `v126-trial`, 2026-12-24: `be0d97d3` with the two fixes of `8539b32a`. Read: `Notices.kt`, the whole change, and every receiver behind a button with an answer. Nothing was run here; the phone's tests ran in CI.
