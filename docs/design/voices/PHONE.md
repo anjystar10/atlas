@@ -66,7 +66,51 @@ Use, and Stop Using gives the old one back. Kokoro's Heart, Bella and Nicole sta
 5. A day with it on: Android's battery page for Atlas, against a day before.
 6. How George says his name and the names he uses. "Teach It Names" fixes one: `Anjy = AN-jee`.
 
+## Measurements (2026-12-24)
+
+| What | Result | Where |
+|---|---|---|
+| APK, arm64 only, against 0.12.5 | 43.9 MB against 29.2 MB: **14.7 MB more** (13.9 MB is ONNX Runtime, 0.4 MB the samples) | both built the same way in CI |
+| George's download | 102 MB; another voice after him 0.5 MB | the list |
+| Making speech, as a share of its length | 0.16 | ARM server processor, 4 threads |
+| The same | 1.4 | emulator, 2 cores: slower than speech, so it says nothing about his phone |
+| Loading the voice | 0.5 to 0.7 s | ARM server processor |
+| Memory at the peak | about 420 MB | ARM server processor |
+| Memory between pieces | 165 to 190 MB; none once put away | emulator |
+| Going quiet when interrupted | 26 ms, and the engine drops the piece within about 15 ms | emulator |
+| A frozen engine | given up on after 20 s, its process ended, the phone's voice said the same piece | emulator |
+| Put away | 58 s after the last word, or as the screen goes off | emulator |
+
+A speech recogniser (Whisper small) wrote down George's test sentences from the emulator's sound files without a mistake, "Chidinma" and "£1,250.50"
+included, and all twelve voices' line. That shows the words are clear, not that he will like the voice.
+
+**A smaller engine, later:** TRIMMED
+
+## Proof
+
+- `VoicesTest` (on the computer, every push): the list, downloads against a server of its own (whole, cut, stopped, damaged, too long, 503, 404, full
+  phone, http refused, links), deleting, leftovers, the rules, every row of `tools/voice-say.json`, the sounds, and that an update leaves his voice
+  as it was: for every set of voices and every choice (192 cases) the answer is the one 0.12.5 gives.
+- `VoicesOnDevice` (Android 13 and 14 emulators, `files-on-device.yml`): the section by real touches, the real download stopped and continued, all
+  twelve voices, stopping, a frozen engine, another alphabet, a file that went bad, putting away, Delete.
+- **With the protections taken out the tests fail** (branch `voices-phone-red`, never merged). RED
+
+## Review R21 (written for the PC), checked here
+
+| Finding | On the phone |
+|---|---|
+| R1 delete after speaking | The process ends first; shared parts go before the voice's own file, so Delete stays if anything is left. Leftovers of a damaged voice get a button |
+| R2 "Stopped" on voices he never pressed | Only a voice's own file counts. No Delete while anything downloads |
+| R3 hung engine | 20 s to load, 8 s for the first piece, 20 s for later ones; then it's killed and the next voice says the same piece |
+| R4, R9 sums, ranges, conditions | The PC's rules, step by step, held to the same file |
+| R5 other alphabets | One word of another alphabet sends the piece to another voice; the section says "English only" |
+| R6 Piper | Gone, with its code |
+| R7 a test for each protection | See Proof |
+| R8 licences and credits | Apache-2.0 and MIT texts in the app; "Who Made These Voices" names everyone with a licence address. Stop Using and Delete put Natural Voice back as it was |
+
 ## Not done / Next
 
-- `tools/voices.json` and `tools/voice-samples/` are the PC side's, copied unchanged from `origin/voices-pc`; copy them again before DONE.
-- First emulator run with the real voices, pictures, measurements, APK growth.
+- Nothing has run on a real phone: speed, heat, battery, gaps, calls, headphones, the alarm, and how it sounds to him (see the list above).
+- A download goes on only while Atlas is running; if Android closes it, Continue picks it up. It has no notification.
+- He may want to hear Kokoro's larger version; it hasn't been tried.
+- Temporary branches to delete after review: `voices-phone-red`, `voices-phone-arm`.
