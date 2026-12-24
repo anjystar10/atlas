@@ -31,7 +31,7 @@ object EraseRules {
      * Everything Atlas keeps on this phone. EraseRulesTest reads the app's source for every file and settings file it names
      * and fails when one isn't here. (What isn't here is erased too, in REST: the folder is Atlas's alone.)
      */
-    val STORES: List<Store> = listOf("shared_prefs/atlas_secrets.xml", "shared_prefs/atlas_ui.xml", "files/sync-state.json", "files/sync-gone.json", "files/bot-mirror.json").map { Store(it, Step.UNLINK) } +
+    val STORES: List<Store> = listOf("shared_prefs/atlas_secrets.xml", "shared_prefs/atlas_ui.xml", "files/sync-state.json", "files/sync-state.reset", "files/sync-gone.json", "files/bot-mirror.json").map { Store(it, Step.UNLINK) } +
         listOf("files/vault.enc", "files/trading-keys.enc", "files/connections.enc", "files/email.json", "files/unopened").map { Store(it, Step.KEYS) } +
         listOf("files/atlas-state.json", "files/atlas-state.unreadable-*", "files/chat.json", "files/chats", "files/attachments", "files/bot", "files/bots.json", "files/botx.json", "files/threads.json",
             "files/crew-usage.json", "files/triggers-state.json", "files/trading.json", "files/trading-stop.json", "files/connections.json", "files/models", "files/vosk-*", "files/wake-tail.pcm", "files/hotword-sensitivity.txt", "files/hotword-off.txt",
