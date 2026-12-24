@@ -73,4 +73,4 @@ pub mod uishape;
 pub mod updates;
 pub mod when;
 
-pub use consent::{Consent, Said, consent, user_said};
+pub use consent::{Consent, Said, consent, refused, user_said};

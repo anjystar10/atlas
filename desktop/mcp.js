@@ -3,9 +3,8 @@
 // secrets (tokens, environment values), which are stored encrypted on this PC and are not synced.
 'use strict';
 
-const { mask, maskExact, secretsIn, programSecrets } = require('./keyecho');   // a token a service quotes back
 const { checkConnections } = require('./settingsfile');
-
+const { mask, maskExact, secretsIn, programSecrets, OWN_FROM } = require('./keyecho');   // a token a service quotes back
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
 const TRUST = ['ask', 'reads', 'all'];
 const MAX_OUT = 12000;
@@ -35,12 +34,12 @@ function createConnections(deps) {
   // It's tried again at each use and every few seconds, and comes back by itself; a damaged one is kept aside before a
   // new list replaces it (R13).
   let problem = 'unread';   // null once the list has been read (or replaced)
-  let aside = null, retry = null;
+  let retry = null;   // (data.aside: the copy a damaged list was kept as, until the user has seen it)
   const NOTICE = { unread: "Atlas couldn't read your saved connections just now, so nothing was changed. The file is kept as it is and tried again.",
     damaged: 'Your saved connections are damaged, so none can be used. Atlas keeps the damaged file. To go on, add your connections again.' };
   function readList() {
     let t; try { t = deps.load(); } catch { problem = 'unread'; return; }
-    try { const d = t == null ? { servers: [] } : JSON.parse(t); checkConnections(d); data = { servers: d.servers, apis: d.apis || [] }; problem = null; } catch { problem = 'damaged'; }
+    try { const d = t == null ? { servers: [] } : JSON.parse(t); checkConnections(d); data = { servers: d.servers, apis: d.apis || [], ...(typeof d.aside === 'string' ? { aside: d.aside } : {}) }; problem = null; } catch { problem = 'damaged'; }
   }
   /** Tries the list again when it couldn't be read before; once it's there, its servers come back on. */
   function again() {
@@ -57,7 +56,7 @@ function createConnections(deps) {
   const change = (f) => { const was = structuredClone(data); try { f(); persist(); } catch (e) { data = was; throw e; } };
   const persist = () => {
     if (problem === 'unread') throw new Error(NOTICE.unread);
-    if (problem === 'damaged' && deps.keepAside) { try { aside = deps.keepAside(); } catch { throw new Error("Atlas couldn't keep a copy of the damaged list of connections, so nothing was changed."); } }
+    if (problem === 'damaged' && deps.keepAside) { try { data.aside = deps.keepAside(); } catch { throw new Error("Atlas couldn't keep a copy of the damaged list of connections, so nothing was changed."); } }
     // a token kept from before the user replaced it ("held", see sealedFor) goes only once it decrypts again: by then
     // the user's newer one stands, and nothing that couldn't be read is ever deleted
     for (const rec of [...data.servers, ...data.apis]) if (Array.isArray(rec.held)) { rec.held = rec.held.filter((t) => !decrypts(t)); if (!rec.held.length) delete rec.held; }
@@ -96,7 +95,7 @@ function createConnections(deps) {
   function list() {
     again();
     return {
-      notice: problem ? NOTICE[problem] : aside ? `Your earlier list of connections was damaged and is kept aside (${aside}). Add the ones you still need again.` : null,
+      notice: problem ? NOTICE[problem] : data.aside ? `Your earlier list of connections was damaged and is kept aside (${data.aside}). Add the ones you still need again.` : null, asideNotice: !problem && !!data.aside,
       servers: data.servers.map((s) => {
         const l = live.get(s.name) || {}; const sec = secret(s);
         return { name: s.name, kind: s.kind, command: s.command || '', args: s.args || [], url: s.url || '', envKeys: Object.keys(sec.env || {}), headerKeys: Object.keys(sec.headers || {}), locked: !opened(s).ok,
@@ -150,7 +149,7 @@ function createConnections(deps) {
     const sec = o.v;
     // taken out of everything it says; [doubtful]: out of its errors only (see programSecrets)
     const own = programSecrets(sec.env, s.args);
-    st.secrets = [...secretsIn(s.url, sec.headers), ...own.sure]; st.doubtful = [...st.secrets, ...own.maybe];
+    st.own = own.sure; st.secrets = [...secretsIn(s.url, sec.headers), ...own.sure]; st.doubtful = [...st.secrets, ...own.maybe];
     const open = async (make) => {
       const client = new sdk.Client({ name: 'atlas', version: '1' }, { capabilities: {} });
       const transport = make();
@@ -231,7 +230,7 @@ function createConnections(deps) {
       }
       if (!text && r.structuredContent) text = JSON.stringify(r.structuredContent);
       if (r.isError) return { error: cap(mask(text, st.doubtful) || 'The tool reported an error.') };
-      return { out: cap(maskExact(text, st.secrets) || (image ? '(a picture)' : 'Done.')), image };
+      return { out: cap(maskExact(maskExact(text, st.own, OWN_FROM), st.secrets) || (image ? '(a picture)' : 'Done.')), image };
     } catch (e) { return { error: mask((e && e.message) || e, st.doubtful).slice(0, 400) }; }
   }
 
@@ -272,7 +271,7 @@ function createConnections(deps) {
     const o = opened(a);
     if (!o.ok) return { error: LOCKED };
     const headers = { Accept: 'application/json, text/plain;q=0.9, */*;q=0.5', ...(o.v.headers || {}) };
-    const secrets = secretsIn(url, o.v.headers);
+    const secrets = secretsIn(url, o.v.headers, true);
     const init = { method: m, headers, redirect: 'error' };
     if (body != null && m !== 'GET') { init.body = typeof body === 'string' ? body : JSON.stringify(body); if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json'; }
     try {
@@ -282,7 +281,10 @@ function createConnections(deps) {
     } catch (e) { return { error: mask((e && e.cause && e.cause.code) || (e && e.message) || e, secrets).slice(0, 300) }; }
   }
 
-  return { list, saveServer, setServer, removeServer, connect, disconnect, connectAll, close, call, saveApi, removeApi, callApi, apiUrl };
+  /** The user has seen that a damaged list was kept aside. */
+  function seen() { if (!problem && data.aside) { change(() => { delete data.aside; }); changed(); } }
+
+  return { list, seen, saveServer, setServer, removeServer, connect, disconnect, connectAll, close, call, saveApi, removeApi, callApi, apiUrl };
 }
 
 module.exports = { createConnections, NAME, kindOf };

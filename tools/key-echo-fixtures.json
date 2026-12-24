@@ -1,5 +1,5 @@
 {
- "about": "A service that quotes a key back (review P3-R20). Every key here is made up. mask: an error text; exact: an answer that worked; request: what in a request is secret; saved: a JSON file from an older Atlas. KeyEcho.kt, renderer/keyecho.js and the Rust brain must all give these answers.",
+ "about": "A service that quotes a key back (review P3-R20). Every key here is made up. mask: an error text; exact: an answer that worked; request: what in a request is secret (asked: the AI wrote the address); saved: a JSON file from an older Atlas. KeyEcho.kt, renderer/keyecho.js and the Rust brain must all give these answers.",
  "mask": [
   {"name": "whole", "text": "Incorrect API key provided: made-up-key-q7Zt4mXvB2nRk9LsWd3F. Check it.", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Incorrect API key provided: [key]. Check it."},
   {"name": "in quotes, twice", "text": "'made-up-key-q7Zt4mXvB2nRk9LsWd3F' is not \"made-up-key-q7Zt4mXvB2nRk9LsWd3F\"", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "'[key]' is not \"[key]\""},
@@ -59,6 +59,10 @@
   {"text": "<h1>Results for wireless-headphones-2026</h1>", "secrets": [], "out": "<h1>Results for wireless-headphones-2026</h1>"}
  ],
  "request": [
+  {"asked": true, "url": "https://docs.example.test/search?key=environment-variables&searchKey=mechanical-keyboards&sort_key=publication_date_desc&token=top-10-keyboards-2026&order_key=publishedAt", "headers": {}, "out": []},
+  {"asked": true, "url": "https://api.example.test/v1?key=aZ81kPq02mVx77Qr&access_token=0f3c-9b21-77de", "headers": {"X-Api-Key": "only-letters-here"}, "out": ["only-letters-here", "aZ81kPq02mVx77Qr", "0f3c-9b21-77de"]},
+  {"url": "https://api.example.test/v1?key=only-letters-here", "headers": {}, "out": ["only-letters-here"]},
+  {"url": "https://api.example.test/v1?pgpassword=horse7battery&OPENAI_KEY1=aZ81kPq02mVx77Qr&page2=wireless7", "headers": {}, "out": ["horse7battery", "aZ81kPq02mVx77Qr"]},
   {"url": "https://api.example.test/v1", "headers": {"Authorization": "Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F", "Content-Type": "application/json"}, "out": ["Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F"]},
   {"url": "https://api.example.test/v1", "headers": {"x-api-key": "made-up-key-q7Zt4mXvB2nRk9LsWd3F", "anthropic-version": "2023-06-01", "Accept": "application/vnd.example.v3+json"}, "out": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"]},
   {"url": "https://api.example.test/v1", "headers": {"X-Acme-Id": "made-up-key-q7Zt4mXvB2nRk9LsWd3F", "Notion-Version": "2022-06-28", "X-Title": "Atlas"}, "out": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"]},

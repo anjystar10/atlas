@@ -270,9 +270,13 @@ pub trait SyncHost: Send + Sync {
     fn gone(&self) -> Vec<SyncGone>;
     /// Forgets recorded deletions the cloud now has.
     fn drop_gone(&self, keys: Vec<String>);
-    /// Called right before every write of `sync-state.json`: the records it describes must be on the disk, in the store
-    /// and in `atlas-state.json`. An error stops the sync before the state is written.
-    fn settle(&self) -> Result<(), StoreError>;
+    /// `kind:id` of every chat message and Log entry here, also those too old for the synced part.
+    fn older(&self) -> Result<Vec<String>, StoreError>;
+    /// `sync-state.json`'s text, or empty when there's none or it was reset.
+    fn place(&self) -> String;
+    /// Saves `sync-state.json`, after the records it describes are on the disk, in the store and in `atlas-state.json`.
+    /// An error stops the sync, with nothing saved.
+    fn save_place(&self, text: String) -> Result<(), StoreError>;
 }
 
 /// What one sync needs besides the records and the link code (which is its own argument, never in a record: a record
@@ -285,8 +289,6 @@ pub struct SyncConfig {
     pub api_key: String,
     /// This device's id.
     pub me: String,
-    /// Where `sync-state.json` is.
-    pub state_path: String,
     /// "android".
     pub platform: String,
     /// The device's name ("OPPO CPH2…").
@@ -349,8 +351,16 @@ fn parse_obj(text: &str) -> Result<Value, String> {
 }
 
 impl atlas_sync::engine::Host for HostBridge {
-    fn settle(&self) -> Result<(), String> {
-        self.0.settle().map_err(|e| e.to_string())
+    fn older(&self) -> Result<std::collections::HashSet<String>, String> {
+        self.0.older().map(|v| v.into_iter().collect()).map_err(|e| e.to_string())
+    }
+
+    fn place(&self) -> String {
+        self.0.place()
+    }
+
+    fn save_place(&self, text: &str) -> Result<(), String> {
+        self.0.save_place(text.to_owned()).map_err(|e| e.to_string())
     }
 
     fn records(&self) -> Result<atlas_sync::engine::Snapshot, String> {
@@ -397,7 +407,6 @@ pub fn sync_run_once(host: Arc<dyn SyncHost>, code: String, config: SyncConfig) 
     let cfg = atlas_sync::engine::RunConfig {
         code: Secret::from(code),
         me: config.me,
-        state_path: PathBuf::from(config.state_path),
         presence,
         registered: config.registered,
         implicit: config.implicit,

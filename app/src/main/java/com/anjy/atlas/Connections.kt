@@ -61,7 +61,7 @@ object Connections {
     @Volatile private var loaded = false
     /** Why connections.json can't be used, as of the last read (null: it can). */
     @Volatile private var problem: SettingsFile.Problem? = null
-    /** The copy a damaged list was kept as, in this run. */
+    /** The copy a damaged list was kept as, until the user has seen it ([seen]). Saved with the list. */
     @Volatile private var aside: String? = null
     private val servers = mutableListOf<Server>()
     private val apis = mutableListOf<Api>()
@@ -109,15 +109,24 @@ object Connections {
             if (r.problem != null) return
             r.value?.optJSONArray("servers")?.let { a -> for (i in 0 until a.length()) servers.add(Server.from(a.getJSONObject(i))) }
             r.value?.optJSONArray("apis")?.let { a -> for (i in 0 until a.length()) apis.add(Api.from(a.getJSONObject(i))) }
+            aside = r.value?.optString("aside")?.takeIf { it.isNotEmpty() }
             loaded = true
         }
+    }
+    /** Whether the notice only says that a damaged list was kept aside: then "Got It" ([seen]) ends it. */
+    fun asideOnly() = problem == null && aside != null
+    fun seen(ctx: Context) {
+        load(ctx); if (!asideOnly()) return
+        val was = aside; aside = null
+        try { save(ctx) } catch (e: Exception) { aside = was; throw e }
+        changed()
     }
     /** Before anything is changed: throws while the list can't be read. */
     private fun mayChange(ctx: Context) { load(ctx); if (problem == SettingsFile.Problem.UNREAD) throw IllegalStateException(UNREAD) }
 
     /** Writes the list (names, addresses, settings, tools): never a token. */
     private fun save(ctx: Context) = synchronized(lock) {
-        config(ctx).write(JSONObject().put("servers", JSONArray().apply { servers.forEach { put(it.toJson()) } }).put("apis", JSONArray().apply { apis.forEach { put(it.toJson()) } }))
+        config(ctx).write(JSONObject().put("servers", JSONArray().apply { servers.forEach { put(it.toJson()) } }).put("apis", JSONArray().apply { apis.forEach { put(it.toJson()) } }).also { o -> aside?.let { a -> o.put("aside", a) } })
     }
     /** Changes the list and saves it, in one go; when it can't be saved, the list is as it was. A damaged file is kept aside first. */
     private fun <T> change(ctx: Context, f: () -> T): T = synchronized(lock) {
@@ -191,7 +200,7 @@ object Connections {
 
     internal class Reply(val code: Int, val type: String?, val body: String, val session: String?)
 
-    internal fun http(url: String, method: String, headers: Map<String, String>, body: String?, timeoutMs: Int = 60_000): Reply {
+    internal fun http(url: String, method: String, headers: Map<String, String>, body: String?, timeoutMs: Int = 60_000, asked: Boolean = false): Reply {
         val con = URL(url).openConnection() as HttpURLConnection
         try {
             con.requestMethod = method; con.instanceFollowRedirects = false
@@ -206,7 +215,7 @@ object Connections {
                 String(buf.toByteArray(), Charsets.UTF_8)
             } ?: ""
             // a service that shows the token it was sent: never into the chat, whether the call worked or not (review P3-R20)
-            val secrets = KeyEcho.secretsIn(url, headers)
+            val secrets = KeyEcho.secretsIn(url, headers, asked)
             return Reply(code, con.contentType, if (code in 200..299) KeyEcho.maskExact(text, secrets) else KeyEcho.mask(text, secrets), con.getHeaderField("Mcp-Session-Id"))
         } finally { con.disconnect() }
     }
@@ -301,10 +310,10 @@ object Connections {
         headers.putAll(headersOf(ctx, name))
         if (body != null && m != "GET" && headers.keys.none { it.equals("content-type", true) }) headers["Content-Type"] = "application/json"
         return try {
-            val r = http(url, m, headers, if (m == "GET") null else body)
+            val r = http(url, m, headers, if (m == "GET") null else body, asked = true)
             val text = "HTTP ${r.code}\n${r.body}"
             if (text.length > McpWire.MAX_OUT) text.take(McpWire.MAX_OUT) + "\n(cut short: the answer was longer)" else text
-        } catch (e: IOException) { "Error: couldn't reach ${a.name}: ${KeyEcho.mask(e.message ?: e.javaClass.simpleName, KeyEcho.secretsIn(url, headers))}" }
+        } catch (e: IOException) { "Error: couldn't reach ${a.name}: ${KeyEcho.mask(e.message ?: e.javaClass.simpleName, KeyEcho.secretsIn(url, headers, asked = true))}" }
     }
 
     // ---------------------------------------------------------------- what the AI gets

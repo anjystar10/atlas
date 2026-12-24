@@ -12,7 +12,6 @@ import com.anjy.atlas.rust.SyncRecord
 import com.anjy.atlas.rust.SyncSnapshot
 import com.anjy.atlas.rust.syncRunOnce
 import org.json.JSONObject
-import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -31,6 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger
 object RustSync {
     private const val TAG = "AtlasCore"
     @Volatile var forceKotlin = false
+    /** For tests: the stand-in cloud's address. */
+    @Volatile internal var testBase: String? = null
     /** Times the Kotlin body synced because the core couldn't. */
     val fallbacks = AtomicInteger()
     private fun countFallback() { fallbacks.incrementAndGet(); RustParts.fellBack("sync") }
@@ -40,8 +41,13 @@ object RustSync {
 
     /** The phone's side of a sync, for the core. */
     internal class Host(val ctx: Context) : SyncHost {
-        override fun settle() {
-            try { Store.settle(ctx) } catch (e: Exception) { throw StoreException.Failed(e.message ?: e.javaClass.simpleName) }
+        private val began = Sync.begin()
+        override fun place(): String = Sync.place(ctx).toString()
+        override fun older(): List<String> = try { Sync.olderToo(ctx).toList() } catch (e: Exception) { throw StoreException.Failed("the records couldn't be read") }
+        override fun savePlace(text: String) {
+            try { Sync.saveAll(ctx, began) { text } } catch (e: Exception) { throw StoreException.Failed(e.message ?: e.javaClass.simpleName) }
+            // something was lost here since this sync began: what's missing wasn't deleted, so its place wasn't saved
+            if (Sync.begin() != began) throw StoreException.Failed("something here was damaged and set aside; Atlas syncs again from the start")
         }
 
         override fun records(): SyncSnapshot {
@@ -73,6 +79,8 @@ object RustSync {
 
     /** One sync in Rust; null: run the Kotlin body instead (off, or the core couldn't run it: counted). */
     fun runOnce(ctx: Context, code: String): SyncOutcome? {
+        // never the real cloud from a unit test: only an address the test gave ([RustParts.inApp])
+        val base = testBase ?: if (ctx.applicationContext is AtlasApp) Sync.URL_BASE else return null
         if (forceKotlin || !RustParts.on(ctx, "rust_sync")) return null
         if (!RustCore.enabled) { RustParts.notLoaded("sync"); return null }
         if (handover.kotlinsTurn()) return null
@@ -80,8 +88,7 @@ object RustSync {
             val me = Store.read(ctx) { it.deviceId }
             val app = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
             val cfg = SyncConfig(
-                baseUrl = Sync.URL_BASE, apiKey = Sync.KEY, me = me,
-                statePath = File(ctx.filesDir, "sync-state.json").path,
+                baseUrl = base, apiKey = Sync.KEY, me = me,
                 platform = "android", name = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(), app = app,
                 registered = Sync.kinds.keys.toList(),
                 implicit = Sync.kinds.filterValues { it.absentMeansDeleted }.keys.toList(),

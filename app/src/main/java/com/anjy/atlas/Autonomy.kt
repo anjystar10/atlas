@@ -32,11 +32,9 @@ object Autonomy {
     const val ACTION_ALWAYS = "com.anjy.atlas.autonomy.ALWAYS"
     const val ACTION_KEEP_ASKING = "com.anjy.atlas.autonomy.KEEP_ASKING"
     const val ACTION_APPROVE_ALL = "com.anjy.atlas.autonomy.APPROVE_ALL"
-    const val EXTRA_NOTIF = "notif"; const val EXTRA_KIND = "kind"; const val EXTRA_REFS = "refs"
-    private const val BATCH_ID = 5099
-    private val undone = ConcurrentHashMap<Int, Boolean>()
+    const val EXTRA_KEY = "key"; const val EXTRA_KIND = "kind"; const val EXTRA_REFS = "refs"
+    private val undone = ConcurrentHashMap<String, Boolean>()
     @Volatile private var channelReady = false
-    private var nextId = 0
 
     // ---------------------------------------------------------------- the policy
 
@@ -61,7 +59,7 @@ object Autonomy {
         val (ok, why) = AutonomyRules.canChangeLevel(level(ctx), level, byTap, consentYes = !byTap && Situation.wantsLevel())
         if (!ok) return why
         BotExtras.notice()?.takeIf { BotExtras.isClosed() }?.let { return it }
-        BotExtras.editPolicy { it.put("level", level) }
+        BotExtras.editPolicy { it.put("level", level) }; BotExtras.chosen()
         return null
     }
     /** A bot's own level (null: same as Atlas). It can only make that bot more careful than Atlas. */
@@ -131,14 +129,13 @@ object Autonomy {
 
     internal fun offerAlways(ctx: Context, kind: String, n: Int) {
         if (!notificationsOn(ctx)) return
-        val id = 5000 + (kind.hashCode() and 0x3F)
         val b = Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("Stop asking about this?")
             .setContentText("You've said yes to “${AutonomyRules.kindLabel(kind)}” $n times. Always allow it?")
             .setStyle(Notification.BigTextStyle().bigText("You've said yes to “${AutonomyRules.kindLabel(kind)}” $n times. Always allow it? It'll still give you 10 seconds to Undo, and you can change this in Me → Permissions."))
             .setAutoCancel(true)
-            .addAction(Notification.Action.Builder(null, "Always Allow", act(ctx, ACTION_ALWAYS, id, kind)).build())
-            .addAction(Notification.Action.Builder(null, "Keep Asking", act(ctx, ACTION_KEEP_ASKING, id, kind)).build())
-        post(ctx, id, b)
+            .addAction(Notification.Action.Builder(null, "Always Allow", act(ctx, ACTION_ALWAYS, kind, kind)).build())
+            .addAction(Notification.Action.Builder(null, "Keep Asking", act(ctx, ACTION_KEEP_ASKING, kind, kind)).build())
+        post(ctx, b) { Notices.show(ctx, Notices.Each.OFFER, kind, it) }
     }
 
     // ---------------------------------------------------------------- doing it, with Undo
@@ -154,14 +151,14 @@ object Autonomy {
         ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CH, "Atlas acting on its own", NotificationManager.IMPORTANCE_HIGH).apply { description = "A few seconds to Undo before Atlas does something, and offers to stop asking" })
     }
-    private fun post(ctx: Context, id: Int, b: Notification.Builder) {
+    private fun post(ctx: Context, b: Notification.Builder, show: (Notification) -> Unit) {
         channel(ctx)
-        try { ctx.getSystemService(NotificationManager::class.java).notify(id, b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
+        try { show(b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
     }
-    private fun act(ctx: Context, action: String, id: Int, kind: String? = null, refs: List<String>? = null): PendingIntent =
-        PendingIntent.getBroadcast(ctx, id * 4 + (action.hashCode() and 3), Intent(ctx, AutonomyReceiver::class.java).setAction(action).putExtra(EXTRA_NOTIF, id).putExtra(EXTRA_KIND, kind)
-            .apply { if (refs != null) { putExtra(EXTRA_REFS, refs.toTypedArray()); setIdentifier(refs.joinToString()) } },   // a card's button keeps the requests it was shown with
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    /** [key]: the kind, the countdown or the requests this button is for. A card's button keeps what it was shown with. */
+    private fun act(ctx: Context, action: String, key: String, kind: String? = null, refs: List<String>? = null): PendingIntent =
+        Notices.button(ctx, Notices.TapEach.AUTONOMY, key, Intent(ctx, AutonomyReceiver::class.java).setAction(action).putExtra(EXTRA_KEY, key).putExtra(EXTRA_KIND, kind)
+            .apply { if (refs != null) putExtra(EXTRA_REFS, refs.toTypedArray()) })
 
     /**
      * Shows "Doing it in 10 seconds: [what] · Undo" and waits. true: go ahead; false: the user tapped Undo.
@@ -169,23 +166,22 @@ object Autonomy {
      */
     suspend fun countdown(ctx: Context, what: String): Boolean? {
         if (!notificationsOn(ctx)) return null
-        val id = 5200 + (nextId++ and 0x3F)
-        undone.remove(id)
+        val id = java.util.UUID.randomUUID().toString()   // never used again: an old card's Undo is for that one only
         val b = Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("Atlas is about to do this")
             .setContentText(Plain.reply(what).take(200)).setStyle(Notification.BigTextStyle().bigText(Plain.reply(what).take(600) + "\n\nIn 10 seconds. Tap Undo to stop it."))
             .setUsesChronometer(true).setChronometerCountDown(true).setWhen(System.currentTimeMillis() + AutonomyRules.UNDO_MS).setTimeoutAfter(AutonomyRules.UNDO_MS + 500)
             .addAction(Notification.Action.Builder(null, "Undo", act(ctx, ACTION_UNDO, id)).build())
-        post(ctx, id, b)
+        post(ctx, b) { Notices.show(ctx, Notices.Each.UNDO, id, it) }
         var waited = 0L
         try {
             while (waited < AutonomyRules.UNDO_MS) { if (undone[id] == true) break; delay(250); waited += 250 }
         } finally {
             // also when the bot is stopped mid-countdown: "about to do this" mustn't stay up for something that won't happen
-            try { ctx.getSystemService(NotificationManager::class.java).cancel(id) } catch (_: Exception) {}
+            try { Notices.cancel(ctx, Notices.Each.UNDO, id) } catch (_: Exception) {}
         }
         return undone.remove(id) != true
     }
-    fun undo(id: Int) { undone[id] = true }
+    fun undo(id: String) { undone[id] = true }
 
     /** "Done without asking": the last few things Atlas did on its own (Me → Permissions shows them). */
     fun noteDone(ctx: Context, what: String, kind: String) {
@@ -219,18 +215,18 @@ object Autonomy {
 
     /** Several approvals waiting: one notification with "Approve All" (never money, high kinds or questions). */
     fun batchNotify(ctx: Context, pending: List<AutonomyRules.Pending>, tokens: Map<String, String>) {
-        if (pending.size < 2 || !notificationsOn(ctx)) { if (pending.size < 2) try { ctx.getSystemService(NotificationManager::class.java).cancel(BATCH_ID) } catch (_: Exception) {}; return }
+        if (pending.size < 2 || !notificationsOn(ctx)) { if (pending.size < 2) try { Notices.cancel(ctx, Notices.One.APPROVE_ALL) } catch (_: Exception) {}; return }
         val b = AutonomyRules.batch(pending)
         val shown = pending.take(6)
         val text = shown.joinToString("\n") { "• " + Plain.reply(it.what).take(90) + if (it in b.single) " (needs its own tap)" else "" } +
             (if (pending.size > shown.size) "\n+ ${pending.size - shown.size} more in Atlas" else "")
         val n = Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(b.title).setContentText(text.lineSequence().first())
             .setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
-            .setContentIntent(Bots.openIntent(ctx, null, BATCH_ID))
+            .setContentIntent(Bots.openIntent(ctx, null))
         // Approve All covers exactly the ones listed on the card (not ones that arrived later or didn't fit)
         val bulk = b.bulk.filter { it in shown }
-        if (bulk.size >= 2) n.addAction(Notification.Action.Builder(null, "Approve All ${bulk.size}", act(ctx, ACTION_APPROVE_ALL, BATCH_ID, refs = bulk.mapNotNull { tokens[it.ref] })).build())
-        post(ctx, BATCH_ID, n)
+        if (bulk.size >= 2) n.addAction(Notification.Action.Builder(null, "Approve All ${bulk.size}", bulk.mapNotNull { tokens[it.ref] }.let { act(ctx, ACTION_APPROVE_ALL, it.joinToString(), refs = it) }).build())
+        post(ctx, n) { Notices.show(ctx, Notices.One.APPROVE_ALL, it) }
     }
 
     /** One line for the brief. */
@@ -240,15 +236,14 @@ object Autonomy {
 /** Taps on Autonomy's notifications: Undo, Always Allow / Keep Asking, Approve All. Each is the user's own tap. */
 class AutonomyReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        val id = intent.getIntExtra(Autonomy.EXTRA_NOTIF, 0)
-        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val key = intent.getStringExtra(Autonomy.EXTRA_KEY) ?: ""   // (a card from 0.12.5 has none)
         val again = AllowTap.again()
         if (intent.action in setOf(Autonomy.ACTION_ALWAYS, Autonomy.ACTION_APPROVE_ALL) && (again || OwnScreen.buttonsShut())) return   // only the user's own tap approves
         when (intent.action) {
-            Autonomy.ACTION_UNDO -> { Autonomy.undo(id); nm.cancel(id) }
-            Autonomy.ACTION_ALWAYS -> { intent.getStringExtra(Autonomy.EXTRA_KIND)?.let { Autonomy.grant(ctx, it, "always") }; nm.cancel(id) }
-            Autonomy.ACTION_KEEP_ASKING -> nm.cancel(id)
-            Autonomy.ACTION_APPROVE_ALL -> { Bots.init(ctx); Bots.approveAll(intent.getStringArrayExtra(Autonomy.EXTRA_REFS)?.toSet() ?: emptySet()); nm.cancel(id) }
+            Autonomy.ACTION_UNDO -> { Autonomy.undo(key); Notices.cancel(ctx, Notices.Each.UNDO, key) }
+            Autonomy.ACTION_ALWAYS -> { intent.getStringExtra(Autonomy.EXTRA_KIND)?.let { Autonomy.grant(ctx, it, "always") }; Notices.cancel(ctx, Notices.Each.OFFER, key) }
+            Autonomy.ACTION_KEEP_ASKING -> Notices.cancel(ctx, Notices.Each.OFFER, key)
+            Autonomy.ACTION_APPROVE_ALL -> { Notices.cancel(ctx, Notices.One.APPROVE_ALL); Bots.init(ctx); Bots.approveAll(intent.getStringArrayExtra(Autonomy.EXTRA_REFS)?.toSet() ?: emptySet()) }   // cancelled first: approving may put up a new card for what is left
         }
     }
 }

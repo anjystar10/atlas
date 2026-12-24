@@ -23,18 +23,22 @@ import { allowShown } from './allow.js';
 import { watch } from './steady.js';
 import { choose, worthAsking, seenKey, offerText } from './localoffer.js';
 import * as aware from './aware.js';
+import { OPENING, LISTENING } from './hearlong.js';
+import * as KEPT from './hearkept.js';
 import { renderLibrary, refreshLibrary } from './library.js';
 import * as fitRules from './fit.js';
 import * as conn from './connect.js';   // >>> connections (MCP servers, web APIs)
 import { renderConnections } from './connui.js';
 import { state as mailState, refresh as mailRefresh } from './mail.js';
-import { renderEmail } from './mailui.js';   // >>> email: Me → Email
+import { renderEmail } from './mailui.js';
+import { renderVoices } from './voicesui.js';   // >>> voices: Me → Voices
 import * as trade from './trade.js';   // >>> trading (Me → Trading; the tools register themselves)
 import * as LW from './linkwire.js';   // >>> device link (control across devices)
 import { THEMES, DEFAULT as THEME_DEFAULT, findTheme } from './themes.js';   // >>> themes (Me → Look)
 import * as AR from './attachrules.js';   // >>> attachments: what a file is, how Atlas reads it
 import { progressTo } from './attachsend.js';
 import { renderDevices } from './linkui.js';
+import { eraseCard, afterErase } from './erase.js';   // >>> erase atlas
 import * as selfwire from './selfwire.js';   // >>> self-awareness (version, changelog, updates, what's around)
 import * as HUD from './hud.js';   // >>> HUD mode: the PC's cinematic voice-first screen (hud.js) <<<
 import { S as BOT, LABELS as BOT_LABELS, FINAL as BOT_FINAL, WAITING_ON_USER as BOT_WAITING, summary as botSummary } from './bots.js';
@@ -578,6 +582,7 @@ async function submit(spoken = false, textOverride, given, can = null) {
   if (!textOverride) { ta.value = ''; autosize(); }
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
   host.orbState({ energy: 1 });
+  if ((spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.warmUp();
   const reply = await brain.send(text, { spoken, attachments: att, can });
   host.orbState({ energy: 0 });
   if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && (spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.speak(reply.text, () => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); });
@@ -590,18 +595,17 @@ async function classicListening(followUp = false) {
   if (listenCtl) { listenCtl.stop(); return; }
   voice.hush(); host.show();
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
-  const o = h(`<div class="overlay"><div class="listening"><div id="lorb"></div><div class="heard">${followUp ? 'Go on…' : 'Listening…'}</div>
+  const o = h(`<div class="overlay"><div class="listening"><div id="lorb"></div><div class="heard">${OPENING}</div>
     <div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-k="cancel">Cancel</button><button class="btn primary" data-k="done">Done</button></div></div></div>`);
   document.body.appendChild(o);
   const orb = new Mind(o.querySelector('#lorb'), { size: 300 }); orb.setState('listening');
   host.orbState({ energy: 1, listening: true });
   let cancelled = false;
   aware.listening();
-  listenCtl = voice.listen({ onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: () => { const el = o.querySelector('.heard'); if (el) el.textContent = 'One moment…'; }, onPause: (p) => { const el = o.querySelector('.heard'); if (el && el.textContent !== 'One moment…') el.textContent = p ? 'Still listening…' : 'Listening…'; } });
+  listenCtl = voice.listen({ byItself: followUp, onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: (_s, line) => { const el = o.querySelector('.heard'); if (el) el.textContent = line || 'One moment…'; }, onCue: (c) => { const el = o.querySelector('.heard'); if (el) el.textContent = c === LISTENING && followUp ? 'Go on…' : c; } });
   o.querySelector('[data-k=done]').onclick = () => listenCtl && listenCtl.stop();
-  o.querySelector('[data-k=cancel]').onclick = () => { cancelled = true; listenCtl && listenCtl.stop(); };
+  o.querySelector('[data-k=cancel]').onclick = () => { cancelled = true; listenCtl && listenCtl.cancel(); };
   try {
-    o.querySelector('.heard').textContent = 'Listening…';
     const p = listenCtl.done;
     const words = await p.then((w) => w, (e) => { throw e; });
     o.querySelector('.heard').textContent = words ? words : '';
@@ -849,9 +853,9 @@ function renderMe(page) {
   col.appendChild(h('<div class="eyebrow">Voice</div>'));
   const vc = h('<div class="card"></div>'); col.appendChild(vc);
   vc.appendChild(settingRow('Speak Replies', pref('speakReplies', false), (on) => setPref('speakReplies', on), 'Spoken questions always get a spoken answer.'));
-  vc.appendChild(settingRow('Natural Voice', pref('voiceNatural', true), (on) => { setPref('voiceNatural', on); render(true); }));
+  vc.appendChild(settingRow('Natural Voice', voice.naturalOn(), (on) => { voice.setNatural(on); render(true); }));
   const eng = voice.engine();
-  vc.appendChild(h(`<p class="small muted">${!pref('voiceNatural', true) ? "Using Windows' own voice." : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then, the best Windows voice.'}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
+  vc.appendChild(h(`<p class="small muted">${!voice.naturalOn() ? "Using Windows' own voice." : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : eng === 'device' ? `${voice.current('device').label}, a voice you downloaded, speaking on this PC.` : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then, the best Windows voice.'}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
   // >>> voice check: which voice really speaks, and exactly why another one can't (voice.testAll)
   const vst = Object.entries(voice.state.engines || {}).filter(([k]) => voice.ENGINES.includes(k));
   if (vst.length) vc.appendChild(h(`<p class="small muted" style="white-space:pre-line">${esc(vst.map(([k, v]) => voice.engineName(k) + ': ' + v).join('\n'))}</p>`));
@@ -860,7 +864,8 @@ function renderMe(page) {
   vc.appendChild(vt);
   // <<< voice check
   atlasVoiceCard(vc);   // >>> atlas voice
-  const engs = voice.engines();
+  atlasHearCard(vc);    // >>> atlas hearing
+  const engs = voice.choices();
   if (engs.length > 1) {
     vc.appendChild(h('<div style="margin-top:16px">Voice Service</div>'));
     const cs = h('<div class="chips" style="margin-top:8px"></div>');
@@ -868,7 +873,7 @@ function renderMe(page) {
     vc.appendChild(cs);
     vc.appendChild(h('<p class="small muted" style="margin-top:6px">If it fails, the next one says the reply, so a reply is never lost.</p>'));
   }
-  if (eng) {
+  if (eng && eng !== 'device') {   // (downloaded voices have a section of their own below)
     const l = h('<div class="list"></div>'); const cur = voice.current(eng).id;
     for (const v of voice.voices(eng)) {
       const r = h(`<div class="item" style="cursor:pointer"><div class="grow"><div class="t">${esc(v.label)}</div><div class="m">${esc(v.about)}</div></div><span class="tag ${v.id === cur ? 'accent' : ''}">${v.id === cur ? 'Chosen · Hear It' : 'Hear It'}</span></div>`);
@@ -897,11 +902,14 @@ function renderMe(page) {
   chipRow('Speaking Speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], voice.speed(), (k) => voice.setSpeed(k));
   vc.appendChild(settingRow('Keep Listening', pref('keepTalking', true), (on) => setPref('keepTalking', on), "After Atlas answers a spoken question it listens again, so you can just keep talking. Say “that's all” or stay quiet to stop."));
   chipRow('Language You Speak', voice.LANGUAGES, voice.language() || 'auto', (k) => voice.setLanguage(k), 'Telling Atlas the language makes it hear names and accents better. “Any” lets it work it out (Atlas then answers in the language you speak).');
-  vc.appendChild(settingRow('Give Me Time to Finish', voice.patient(), (on) => { voice.setPatient(on); render(true); }, `Atlas waits much longer through pauses before it takes it you've finished: for a stammer, a slow or careful way of speaking, or thinking mid-sentence. It also learns your pace by itself (now ${(voice.endSilenceMs() / 1000).toFixed(1)} s).`));
+  if (voice.localEars.status && voice.localEars.status.phase === 'installed') vc.appendChild(settingRow('I Also Speak Yoruba, Hausa or Igbo', voice.alsoSpeaks(), (on) => { voice.setAlsoSpeaks(on); render(true); }, 'This laptop\'s hearing doesn\'t know them. With the language on “Any”, the cloud speech services hear you instead.'));
+  vc.appendChild(settingRow('Give Me Time to Finish', voice.patient(), (on) => { voice.setPatient(on); render(true); }, `Atlas waits much longer through pauses before it takes it you've finished: for a stammer, a slow or careful way of speaking, or thinking mid-sentence. You can talk for up to 10 minutes at once. It also learns your pace by itself (now ${(voice.endSilenceMs() / 1000).toFixed(1)} s).`));
   { const wr = h(`<div style="margin-top:14px">Words Atlas Should Know</div>`); vc.appendChild(wr);
     const ta = h(`<textarea class="field" rows="3" style="width:100%;margin-top:8px" placeholder="One per line: names, places, words from your work"></textarea>`); ta.value = voice.taughtWords().join('\n');
     ta.onchange = () => voice.setTaughtWords(ta.value.split('\n')); vc.appendChild(ta);
     vc.appendChild(h('<p class="small muted" style="margin-top:6px">The speech model is told to expect them, so they\'re written down right. They stay on this PC.</p>')); }
+
+  renderVoices(col, { h, esc, sheet, toast, render });   // >>> voices <<< (voicesui.js)
 
   // >>> vault: sign-ins Atlas Bot may use in its browser (desktop/vault.js; passwords never reach this page unless shown)
   if (host.vault) {
@@ -989,7 +997,7 @@ function renderMe(page) {
   const nm = h(`<div class="setting"><div class="grow">Your Name<div class="small muted">${esc(db.state.settings.name || 'Not set')}</div></div><button class="btn">Change</button></div>`);
   nm.querySelector('button').onclick = () => askText('Your Name', 'What Atlas calls you.', db.state.settings.name || '', (v) => { db.state.settings.name = v.trim().slice(0, 40); store.saveState(); });
   pc.appendChild(nm);
-  host.info().then((i) => col.appendChild(h(`<p class="small muted" style="text-align:center;margin-top:24px">Atlas ${esc(i.version)} for Windows</p>`)));
+  host.info().then((i) => col.appendChild(h(`<p class="small muted" style="text-align:center;margin-top:24px">Atlas ${esc(i.version)} for Windows</p>`))).catch(() => {}).then(() => eraseCard(col, { ...kit(), busy: () => brain.convo.busy, code: sync.code, sync: () => (sync.code() ? Promise.race([sync.runOnce(), new Promise((r) => setTimeout(r, 8000))]) : null) }));   // >>> erase atlas: the very last thing in Me <<<
 }
 // >>> themes
 /** Me → Look: the four colour themes side by side, each a small picture of itself in the current light/dark look. */
@@ -1162,7 +1170,7 @@ brain.ui.setting = async (name, value) => {
   try {
     switch (name) {
       case 'speak_replies': setPref('speakReplies', need()); return `Replies will ${flag ? '' : 'no longer '}be read aloud.`;
-      case 'voice': { const eng = voice.engine(); if (!eng) return 'Natural voices need an ElevenLabs, Gemini or OpenAI key (Me).'; const n = value.toLowerCase(); const v = voice.voices(eng).find((x) => x.id === n || x.label.toLowerCase() === n || n.includes(x.id)) || voice.voices(eng).find((x) => x.about.split(/[ ,]+/).some((w) => w.length > 3 && n.includes(w))); if (!v) return `Error: no voice called "${value}".`; setPref('voice_' + eng, v.id); return `Voice set to ${v.label} (${v.about}).`; }
+      case 'voice': { const eng = voice.engine(); if (eng === 'device') return 'Error: a downloaded voice is speaking, and only the user chooses those, by pressing Use or Stop Using in Me, under Voices.'; if (!eng) return 'Natural voices need an ElevenLabs, Gemini or OpenAI key (Me).'; const n = value.toLowerCase(); const v = voice.voices(eng).find((x) => x.id === n || x.label.toLowerCase() === n || n.includes(x.id)) || voice.voices(eng).find((x) => x.about.split(/[ ,]+/).some((w) => w.length > 3 && n.includes(w))); if (!v) return `Error: no voice called "${value}".`; setPref('voice_' + eng, v.id); return `Voice set to ${v.label} (${v.about}).`; }
       case 'color_theme': { const t = findTheme(value); if (!t) return `Error: the colour themes are ${THEMES.map((x) => x.name).join(', ')}.`; setPref('palette', t.id); applyTheme(); render(true); return `Switched to ${t.name}.`; }
       case 'theme': { if (!/light|dark/i.test(value)) { const ct = findTheme(String(value).replace(/theme|the /gi, '').trim()); if (ct) { setPref('palette', ct.id); applyTheme(); render(true); return `Switched to ${ct.name}.`; } } const t = /light/i.test(value) ? 'light' : /dark/i.test(value) ? 'dark' : null; if (!t) return 'Error: theme is dark or light.'; setPref('theme', t); applyTheme(); return `Switched to ${t} mode.`; }
       case 'on_screen': setPref('onScreen', need()); host.showOrb(flag); return flag ? "I'm in the corner of your screen now." : "I'm off your screen.";
@@ -1182,7 +1190,9 @@ brain.ui.setting = async (name, value) => {
 
 async function main() {
   await store.load();
+  voice.startEars();   // the laptop's own hearing, if it's set up and not switched off
   voice.retagCaches().catch(() => {});   // remembered voices named by a key's fingerprint, not its last characters (0.12.1)
+  await extras.load();   // what each bot may do, before any of their jobs carries on (R13-R1)
   await bots.init();
   await extras.init();
   // Atlas Bot v2: the ready-made bots, and the conversations with bots (each bot's own, and group chats)
@@ -1245,14 +1255,16 @@ async function main() {
   host.showOrb(pref('onScreen', true));
   if (pref(F)) showFocus();
   checkDue(); setInterval(checkDue, 15000);
-  keyshare.register(); botmirror.register({ visible: () => bots.visible(), labels: BOT_LABELS });
+  keyshare.register(); botmirror.register({ visible: () => bots.visible(), labels: BOT_LABELS, ready: () => bots.ready() });
   sync.loadStatus(); sync.syncSoon(800); sync.keepFresh();
+  afterErase(toast);   // >>> erase atlas <<<
   selfwire.start().catch(() => {});   // >>> self-awareness: "I've been updated…" once; looks for a newer release
   // >>> device link: the live line to the phone (tasks both ways, remote control)
   LW.start({ sheet, toast }); brain.ui.onPhone = (task) => LW.sendTask(task);
   LW.onChange(() => { if (tab === 'me') render(true, true); });
   // <<< device link
   // >>> HUD mode: on by default on the PC; the normal window is a click (Exit HUD) or Ctrl+Alt+H away, and its HUD button leads back
+  KEPT.bar({ retry: voice.retryKept, send: (words) => submit(true, words), toast });   // a recording that couldn't be written down waits here
   HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
   // <<< HUD mode
   lookForLocal(true).then(() => { if (HUD.isOn() && !local.asked) { local.asked = true; askLocal(false); } }).catch(() => {});
@@ -1293,3 +1305,36 @@ function atlasVoiceCard(vc) {
   host.atlasVoice.detect().then(show).catch(() => {});
 }
 // <<< atlas voice
+
+// >>> atlas hearing: Me → Voice: speech written down on this laptop's graphics card (desktop/atlashear.js), set up in one click
+let atlasHearHooked = false, atlasHearShow = null;
+function atlasHearCard(vc) {
+  if (!host.atlasHear) return;
+  const box = h('<div style="margin-top:14px"><div>Hearing on This Laptop</div><p class="small muted" style="margin-top:4px">Checking this laptop…</p><div class="row" style="margin-top:8px"></div></div>');
+  vc.appendChild(box);
+  const note = box.children[1], row = box.children[2];
+  const show = (st) => {
+    if (!st) return;
+    const card = st.gpu ? `${st.gpu.name}, ${(st.gpu.vramMb / 1024).toFixed(1)} GB` : 'your graphics card', on = voice.localEarsOn();
+    const cloud = 'If it can\'t, or isn\'t sure, a cloud speech service listens too. It doesn\'t know Hausa, Yoruba or Igbo: choose that language below, or turn on the switch for them.';
+    note.textContent = st.installing ? `Installing: ${st.step}… (this takes a while; you can keep using Atlas)`
+      : st.phase === 'installed' ? (!on ? 'Installed, and switched off: the cloud speech services hear you.' : st.ready ? `Running (${String(st.installedModel || '').split('/').pop()}). What you say is written down here first. ${cloud}`
+        : st.error ? `It couldn't start: ${st.error}` : st.running ? 'Loading the model into the graphics card…' : 'Installed, not running.')
+      : st.phase === 'can-install' ? `Atlas can write down what you say right here, free, on ${card}: ${st.model ? st.model.why : ''}. One click installs it (about 7 GB to download, once). ${cloud}`
+      : st.phase === 'no-python' ? 'This needs Python 3.12 (python.org). Install it, then come back here.'
+      : st.phase === 'no-gpu' ? 'This needs an NVIDIA graphics card, and this PC doesn\'t show one. The cloud speech services hear you.'
+      : st.phase === 'gpu-too-small' ? `${card} has too little graphics memory for this (3 GB or more needed).`
+      : st.phase === 'failed' ? `Setting up didn't finish: ${st.error || 'unknown problem'}.` : 'Checking this laptop…';
+    row.innerHTML = '';
+    if (st.installing) return;
+    const btn = (label, primary, fn) => { const b = h(`<button class="btn ${primary ? 'primary' : ''}">${esc(label)}</button>`); b.onclick = fn; row.appendChild(b); };
+    if (st.phase === 'can-install' || st.phase === 'failed') btn(st.phase === 'failed' ? 'Try Again' : 'Set Up Hearing', true, async () => { note.textContent = 'Starting the install…'; row.innerHTML = ''; show(await host.atlasHear.install()); voice.refreshEars(); });
+    if (st.phase === 'no-python') btn('Get Python', false, () => host.openExternal('https://www.python.org/downloads/'));
+    if (st.phase === 'installed' && on && !st.running) btn('Start', true, async () => show(await host.atlasHear.start()));
+    if (st.phase === 'installed') btn(on ? 'Turn Off' : 'Turn On', !on, async () => { voice.setLocalEars(!on); if (on) { await host.atlasHear.stop(); show(await host.atlasHear.detect()); } else show(await host.atlasHear.start()); voice.refreshEars(); });
+  };
+  atlasHearShow = show;
+  if (!atlasHearHooked) { atlasHearHooked = true; host.on('hear-local', (st) => { if (atlasHearShow) atlasHearShow(st); }); }
+  host.atlasHear.detect().then(show).catch(() => {});
+}
+// <<< atlas hearing

@@ -278,7 +278,7 @@ object BotExtras {
             val notes = x.optJSONArray("notes")?.let { a -> List(a.length()) { clip(a.optString(it), 400) } }?.filter { it.isNotEmpty() }?.takeLast(40) ?: emptyList()
             // the v2 standing-bot shape (Crew.normalizeBot), like the PC's botx.cleanSpecialist: triggers, access, budget, icon,
             // home and state survive a save on the phone (they used to be dropped, which lost what the PC had set)
-            val src = JSONObject(x.toString()).put("groups", JSONArray(groups)).put("updatedAt", now)
+            val src = JSONObject(x.toString()).put("access", Crew.accessOf(x) ?: JSONObject.NULL).put("groups", JSONArray(groups)).put("updatedAt", now)
             val b = Crew.normalizeBot(src, now, x.optString("id").ifEmpty { id })
             return b.put("notes", JSONArray(notes))
         }
@@ -292,11 +292,24 @@ object BotExtras {
             JSONObject().put("id", "sp-finance").put("name", "Finance Bot").put("role", "Numbers, budgets, prices and comparisons")
                 .put("instructions", "Show the figures and where each came from. Recheck every sum. Never move money or buy anything; lay out the options and let the user decide.").put("groups", JSONArray(listOf("web", "log"))),
         )
+        /**
+         * A built-in bot made again after botx.json was lost: what he had turned off for it, and its budget, can't be known, so
+         * everything is off and its jobs wait (Crew.recordMissing) until he chooses what it may do, or its real settings come
+         * from the PC. Undated, so those win. (R13-R9)
+         */
+        fun remadeBot(s: JSONObject): JSONObject = cleanSpecialist(JSONObject(s.toString()).put("v", 2).put("access", Crew.cleanAccess(JSONObject())), 0, s.optString("id")).put("remade", true).put("updatedAt", 0)
+        /** [b], saved over [old]: a remade bot stays one until its access is changed. */
+        fun stillRemade(old: JSONObject?, b: JSONObject): JSONObject {
+            fun access(x: JSONObject) = Crew.cleanAccess(x.optJSONObject("access"))?.let { a -> (Crew.CAP_IDS + "other").map { a.optString(it) } }
+            if (old != null && old.optBoolean("remade") && access(old) == access(b)) b.put("remade", true).put("updatedAt", 0) else b.remove("remade")
+            return b
+        }
         fun specialistPrompt(sp: JSONObject?): String {
             if (sp == null) return ""
             val role = sp.optString("role")
             var s = "\n\nYou are working as ${sp.optString("name")}${if (role.isNotEmpty()) " ($role)" else ""}, one of the user's specialist bots."
             sp.optString("instructions").takeIf { it.isNotEmpty() }?.let { s += "\nYour standing instructions: $it" }
+            if (!Crew.allows(sp, "trade_order")) s += "\nYou can't place, change or cancel trading orders. If the job asks for one, don't look for another way and don't hand it to another bot: say in your report, in these words, \"${Crew.TRADING_OFF}\""
             val notes = sp.optJSONArray("notes")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList()
             if (notes.isNotEmpty()) s += "\nYour own notes from earlier jobs (keep what's still true in mind; fix them with bot_remember / bot_forget):\n" + notes.joinToString("\n") { "- $it" }
             return s
@@ -337,32 +350,56 @@ object BotExtras {
     // over. Until it can be, there are no bots, skills or routines, everything asks first, and nothing here syncs; a
     // damaged file is kept aside, and Atlas starts again asking before everything.
     private fun file() = SettingsFile(FilesDisk(app.filesDir), "botx.json", SettingsShape::bots)
-    private fun strictPolicy() = emptyPolicy().put("level", "careful")
+    /** [at]: when it became the user's policy here (after damage: now, so the PC's older copy doesn't replace it). 0: only while the file can't be read. */
+    private fun strictPolicy(at: Long) = emptyPolicy().put("level", "careful").put("updatedAt", at)
     /** botx.json can't be read now: nothing may be written. */
     @Volatile private var closed = false
-    /** The copy a damaged botx.json was kept as, in this run. */
-    @Volatile private var aside: String? = null
+    /** After botx.json was damaged: {aside, offered?} until the user has chosen again on this phone (a level, or the PC's choices). Saved with the rest, never synced. */
+    @Volatile private var held: JSONObject? = null
+    /** What the PC allows beyond the strict choices here (R13-R4), or null. Only his own tap ([useOffered]) makes it hold here. */
+    fun offered(): JSONObject? = held?.optJSONObject("offered")
+    /** That, to be shown as it is: one plain line for each thing it would allow. [key] names this offer and no other. */
+    class Offer(val key: String, val lines: List<String>)
+    fun offer(): Offer? = synchronized(lock) {
+        val o = offered() ?: return null
+        val lines = AutonomyRules.allowsMore(Autonomy.policyOf(o), Autonomy.policyOf(policy), rulesOf(o), rulesOf(policy),
+            { id -> if (id in Rules.CATEGORY_IDS || id !in AutonomyRules.KINDS) Rules.label(id) else AutonomyRules.kindLabel(id) }, { id -> specialistById(id)?.optString("name") ?: "A bot" })
+        if (lines.isEmpty()) null else Offer("$o|$lines", lines)
+    }
+    /** The user's own tap on the offer he was shown ([key]): it holds here too. False, with nothing changed, when it's another one by now. */
+    fun useOffered(key: String): Boolean = synchronized(lock) {
+        if (closed || offer()?.key != key) return false
+        val o = offered() ?: return false
+        editPolicy { p ->
+            p.keys().asSequence().toList().forEach { p.remove(it) }
+            for (src in listOf(emptyPolicy(), o)) for (k in src.keys()) p.put(k, src.get(k))
+        }
+        chosen(); true
+    }
+    /** The user chose for himself here: the strict start is over. */
+    fun chosen() { if (held == null || closed) return; held = null; persist(); changed(false) }
     fun isClosed() = closed
     /** Me → Permissions, and the bots' page: why bots and permissions aren't what the user saved, or null. */
     fun notice(): String? = if (closed) "Atlas couldn't read your bots and permissions just now. They're kept as they are and tried again; until then Atlas asks before everything, and changes here aren't saved."
-        else aside?.let { "Your bots and permissions file was damaged and is kept aside ($it). Atlas asks before everything until you choose again here." }
+        else held?.optString("aside")?.let { "Your bots and permissions file was damaged and is kept aside ($it). Atlas asks before everything until you choose again here, and the built-in bots wait until you choose on each one's page what they may do." }
 
     /** Reads botx.json into memory. In [lock]. */
     private fun take() {
         val f = file(); val r = f.read()
         var unread = r.problem == SettingsFile.Problem.UNREAD
-        if (r.problem == SettingsFile.Problem.DAMAGED) try { aside = f.keepAside(); Sync.forgetProgress(app) } catch (e: Exception) { unread = true }
+        if (r.problem == SettingsFile.Problem.DAMAGED) try { held = JSONObject().put("aside", f.keepAside()); Sync.forgetProgress(app) } catch (e: Exception) { unread = true }
         if (r.problem != null && !(unread && closed)) Log.w(TAG, "botx.json: ${r.problem} (${r.why}); kept as it is")
         closed = unread
-        policy = if (r.problem != null) strictPolicy() else emptyPolicy()
+        policy = if (r.problem != null) strictPolicy(if (unread) 0 else System.currentTimeMillis()) else emptyPolicy()
         if (unread) return
         skills.clear(); routines.clear(); specialists.clear()
-        r.value?.let { KeyEcho.cleanSaved(app, it, only = "log") }?.let { d ->   // a key an older Atlas let through
+        r.value?.let { raw ->
+            val d = JSONObject(KeyEcho.cleanSaved(app, raw.toString(), only = "log"))   // a key an older Atlas let through
             skills.addAll(d.optJSONArray("skills").objs()); routines.addAll(d.optJSONArray("routines").objs()); specialists.addAll(d.optJSONArray("specialists").objs())
             policy = emptyPolicy().also { e -> d.optJSONObject("policy")?.let { p -> p.keys().forEach { k -> e.put(k, p.get(k)) } } }
-            seeded = d.optBoolean("seeded")
+            seeded = d.optBoolean("seeded"); held = d.optJSONObject("held")
         }
-        if (!seeded) { seeded = true; Rules.DEFAULT_SPECIALISTS.forEach { s -> if (specialists.none { it.optString("id") == s.optString("id") }) specialists.add(Rules.cleanSpecialist(s, 0, s.optString("id"))) } }
+        if (!seeded) { seeded = true; Rules.DEFAULT_SPECIALISTS.forEach { s -> if (specialists.none { it.optString("id") == s.optString("id") }) specialists.add(if (held != null) Rules.remadeBot(s) else Rules.cleanSpecialist(s, 0, s.optString("id"))) } }
     }
     /** Tries the file again when it couldn't be read before. True: it's there now (or always was). */
     private fun recovered(): Boolean {
@@ -392,7 +429,7 @@ object BotExtras {
     private fun persist() {
         if (closed) return   // it couldn't be read: never written over
         val d = synchronized(lock) {
-            JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).toString()
+            JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).also { o -> held?.let { h -> o.put("held", h) } }.toString()
         }
         synchronized(this) {
             try { file().write(JSONObject(d)) } catch (e: Exception) { Log.w(TAG, "save failed (${SecretStore.why(e)})") }
@@ -456,20 +493,32 @@ object BotExtras {
     }
     fun removeSkill(id: String) { recovered(); synchronized(lock) { skills.removeAll { it.optString("id") == id } }; persist(); changed(true) }
 
+    private fun looser(a: JSONObject, b: JSONObject): Boolean {
+        return AutonomyRules.looser(Autonomy.policyOf(a), Autonomy.policyOf(b)) || (rulesOf(b) - rulesOf(a).toSet()).isNotEmpty()
+    }
+    private fun rulesOf(p: JSONObject) = p.optJSONArray("rules")?.let { x -> (0 until x.length()).map { x.optString(it) } } ?: emptyList()
+
     // ---- specialists
+    /** The bot [name] means: its id; null for the general one ("" or Atlas, which has no record). second: why there's no such bot. */
+    fun named(name: String): Pair<String?, String?> {
+        val n = name.trim(); if (n.isEmpty() || Regex("atlas( bot)?", RegexOption.IGNORE_CASE).matches(n)) return Pair(null, null)
+        val id = specialist(n)?.optString("id")
+        return if (id != null) Pair(id, null) else Pair(null, if (closed) notice() else "There's no bot called \"$n\", so nothing was started.")
+    }
     fun specialist(name: String?): JSONObject? = synchronized(lock) { specialists.firstOrNull { it.optString("id") == name } ?: Rules.findByName(specialists, name) }
     /** By id only (a job's bot, a budget): no guessing by name, so "atlas" never turns into a bot called "Atlas Scout" or "A". */
     fun specialistById(id: String?): JSONObject? = if (id.isNullOrEmpty()) null else synchronized(lock) { specialists.firstOrNull { it.optString("id") == id } }
     fun saveSpecialist(x: JSONObject): JSONObject {
         recovered()
-        val s = synchronized(lock) {
-            val old = x.optString("id").takeIf { it.isNotEmpty() }?.let { id -> specialists.firstOrNull { it.optString("id") == id } }
-            val merged = JSONObject(old?.toString() ?: "{}").also { m -> x.keys().forEach { k -> m.put(k, x.get(k)) } }
-            val s = Rules.cleanSpecialist(merged, System.currentTimeMillis(), uid())
-            if (old != null) specialists[specialists.indexOf(old)] = s else specialists.add(s)
-            s
-        }
+        val s = keep(x)
         persist(); changed(true); schedule(); return s
+    }
+    private fun keep(x: JSONObject): JSONObject = synchronized(lock) {
+        val old = x.optString("id").takeIf { it.isNotEmpty() }?.let { id -> specialists.firstOrNull { it.optString("id") == id } }
+        val merged = JSONObject(old?.toString() ?: "{}").also { m -> x.keys().forEach { k -> m.put(k, x.get(k)) } }
+        val s = Rules.stillRemade(old, Rules.cleanSpecialist(merged, System.currentTimeMillis(), uid()))
+        if (old != null) specialists[specialists.indexOf(old)] = s else specialists.add(s)
+        s
     }
     fun removeSpecialist(id: String) { recovered(); synchronized(lock) { specialists.removeAll { it.optString("id") == id } }; persist(); changed(true) }
     fun specialistNote(id: String, text: String, forget: Boolean): String {
@@ -591,8 +640,16 @@ object BotExtras {
     }
     /** Takes one item in from sync; false when this copy is newer and stays (Sync then sends it back, so both devices end with it). */
     private fun applySynced(kind: String, id: String, rec: JSONObject?): Boolean {
+        // an older Atlas keeps a mark it doesn't know: a bot with anything turned on has been chosen for (R13-R15)
+        if (kind == "specialist" && rec != null && rec.optBoolean("remade") && Crew.cleanAccess(rec.optJSONObject("access"))?.let { a -> a.keys().asSequence().any { a.optString(it) != "off" } } == true) rec.remove("remade")
         var taken = true
         synchronized(lock) {
+            // after damage the strict choices here stand until his own tap: what the PC allows beyond them is only offered
+            val h = held
+            if (kind == "botpolicy" && rec != null && h != null && rec.optLong("updatedAt") >= policy.optLong("updatedAt")) {
+                if (looser(rec, policy)) { h.put("offered", rec); persist(); changed(false); return true }
+                h.remove("offered")
+            }
             if (kind == "botpolicy") { if (rec != null && rec.optLong("updatedAt") >= policy.optLong("updatedAt")) policy = emptyPolicy().also { e -> rec.keys().forEach { k -> e.put(k, rec.get(k)) } } else if (rec != null) taken = false }
             else {
                 val arr = when (kind) { "skill" -> skills; "routine" -> routines; "specialist" -> specialists; else -> return true }
@@ -600,6 +657,11 @@ object BotExtras {
                 when {
                     rec == null -> if (i >= 0) arr.removeAt(i)
                     i < 0 -> arr.add(rec)
+                    // a remade built-in bot (its settings were lost) gives way to real ones, whichever is newer, and never to ones never edited
+                    kind == "specialist" && rec.optBoolean("remade") != arr[i].optBoolean("remade") -> {
+                        val edited = (if (rec.optBoolean("remade")) arr[i] else rec).optLong("updatedAt") > 0
+                        if (edited != rec.optBoolean("remade")) arr[i] = rec else taken = false
+                    }
                     rec.optLong("updatedAt") >= arr[i].optLong("updatedAt") -> {
                         if (kind == "routine" && mine(arr[i])) {
                             // a routine's run times belong to the device that runs it

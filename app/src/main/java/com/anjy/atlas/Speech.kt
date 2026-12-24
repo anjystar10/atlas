@@ -22,9 +22,11 @@ object Speech {
     class Endpointer(
         private val endSilenceMs: Int = 1300,
         private val noSpeechMs: Int = 7000,
-        private val maxMs: Int = 60_000,
+        private val maxMs: Int = HearLong.LONGEST_MS,
         /** The quietest a voice frame can be (a soft-spoken person's, learned in "Teach Atlas Your Voice", is lower). */
         private val minVoice: Float = 0.012f,
+        /** Atlas opened the microphone, not the user: a long stretch ends sooner in a pause ([HearLong.easyPause]). */
+        private val byItself: Boolean = false,
     ) {
         private var frames = 0
         private var floor = -1f
@@ -44,6 +46,12 @@ object Speech {
         private var voicedFrames = 0
         /** True while the speaker has paused long enough that a cue ("still listening") helps, but not long enough to end. */
         var pausing = false; private set
+        /** The last frame was voice. */
+        var loud = false; private set
+        /** The most that can be said at once was reached ([HearLong.LONGEST_MS]). */
+        var full = false; private set
+        /** How long it has been listening. */
+        val ms: Int get() = frames * FRAME_MS
 
         /** The loudness above which a frame counts as voice. */
         val threshold: Float get() = maxOf((if (floor < 0f) 0.004f else floor) * 3f, minVoice)
@@ -52,14 +60,15 @@ object Speech {
          * The silence that ends a turn now. Longer after a short false start or a stammered fragment ("I… I want"),
          * and after very little speech ("um"), so a speaker who needs a moment isn't cut off.
          */
-        val needMs: Int get() = if (speechMs < 700 || (lastRunMs in 1..349 && speechMs < 2500)) endSilenceMs * 3 / 2 else endSilenceMs
+        val needMs: Int get() = minOf(usualMs, if (byItself) HearLong.easyPause(ms) else Int.MAX_VALUE)
+        private val usualMs: Int get() = if (speechMs < 700 || (lastRunMs in 1..349 && speechMs < 2500)) endSilenceMs * 3 / 2 else endSilenceMs
 
         /** [rms]: this frame's loudness, 0..1 (root mean square of the samples, full scale = 1). */
         fun feed(rms: Float): Heard {
             frames++
             // the room's own loudness: start from the first frames, then follow it slowly, and only between words
             if (floor < 0f) floor = rms.coerceAtMost(0.02f)
-            val loud = rms > threshold
+            loud = rms > threshold
             if (!loud) floor += (rms - floor) * (if (rms < floor) 0.2f else 0.02f)
             else if (!speaking && frames > 150 && speechMs == 0) floor += (rms.coerceAtMost(0.05f) - floor) * 0.01f   // a steady drone that never became speech is the room
             recent = ((recent shl 1) or (if (loud) 1 else 0)) and 0xFF
@@ -72,9 +81,9 @@ object Speech {
             if (!speaking && steady) { speaking = true; if (startFrame < 0) startFrame = (frames - 8).coerceAtLeast(0) }
             if (speaking && loud) { speechMs += FRAME_MS; voicedFrames++; voiceLevel += (rms - voiceLevel) / voicedFrames }
             pausing = speaking && speechMs >= 200 && quietMs >= 700 && quietMs < needMs
-            val ms = frames * FRAME_MS
+            full = ms >= maxMs
             return when {
-                ms >= maxMs -> if (speechMs > 0) Heard.DONE else Heard.NOTHING
+                full -> if (speechMs > 0) Heard.DONE else Heard.NOTHING
                 speaking && speechMs >= 200 && quietMs >= needMs -> Heard.DONE
                 speaking && speechMs < 200 && quietMs >= endSilenceMs -> { speaking = false; speechMs = 0; startFrame = -1; pauses.clear(); Heard.GOING }   // a click, not a voice
                 !speaking && speechMs == 0 && ms >= noSpeechMs -> Heard.NOTHING
@@ -116,8 +125,9 @@ object Speech {
      * What a speech model wrote down, with how sure it was. [language]: the language it heard (ISO 639-1) if it said.
      * [unsure]: the model's own scores say it may have misheard (Whisper's average log-probability is low, its
      * text repeats itself, or it thinks there was no speech), so Atlas checks before acting rather than guessing.
+     * [trust]: whether a yes in it may approve anything ([HearSure]).
      */
-    class Transcript(val text: String, val language: String? = null, val unsure: Boolean = false)
+    class Transcript(val text: String, val language: String? = null, val unsure: Boolean = false, val trust: HearSure.Trust = if (unsure) HearSure.Trust.UNSURE else HearSure.Trust.NONE)
 
     /** Reads Whisper's verbose_json (Groq) or gpt-transcribe's json (OpenAI: "languages": [{"code": …}]). */
     fun heardFrom(json: String): Transcript = RustVoice.heardFrom(json) { heardFromKt(json) }
@@ -127,7 +137,7 @@ object Speech {
         var lang: String? = o.optString("language").trim().takeIf { it.isNotEmpty() }
         if (lang == null) lang = o.optJSONArray("languages")?.optJSONObject(0)?.optString("code")?.trim()?.takeIf { it.isNotEmpty() }
         val segs = o.optJSONArray("segments")
-        var unsure = false
+        var unsure = HearSure.unsureTokens(o)
         if (segs != null && segs.length() > 0) {
             var weight = 0.0; var lp = 0.0; var rep = false; var silent = true
             for (i in 0 until segs.length()) {
@@ -139,7 +149,7 @@ object Speech {
             }
             unsure = (weight > 0 && lp / weight < -0.7) || rep || silent
         }
-        return Transcript(text, isoName(lang), unsure)
+        return Transcript(text, isoName(lang), unsure, if (unsure) HearSure.Trust.UNSURE else HearSure.trustOf(o))
     }
 
     /** "english" / "en" / "en-GB" → "en"; unknown → null. Whisper names the language in words, gpt-transcribe by code. */
@@ -278,25 +288,23 @@ object Speech {
     /** Things speech models write when there was really only silence or noise. */
     private val GHOSTS = setOf("thank you", "thanks for watching", "thank you for watching", "you", "bye", "okay", "thanks", "so", "the", "uh", "um", "hmm",
         "subtitles by the amara.org community", "please subscribe")
-    private val HEY = Regex("""^(hey|hi|ok|okay|yo)[ ,]+(at last|atlus|atlass|alas|atlis|atless|at las|outlast|atlas's)\b[,.!]?""", RegexOption.IGNORE_CASE)
-    private val NAME = Regex("""\b(atlus|atlass|atlis)\b""", RegexOption.IGNORE_CASE)
 
     /**
      * What was heard, tidied: nothing at all when it's only what a speech model invents for silence ([speechMs] is
      * how much voice the microphone really picked up; pass a large number when unknown) or the hint echoed back;
-     * and "Hey at last" put right to "Hey Atlas".
+     * and "Hey at last what's the time" put right to "Hey Atlas, …" ([HearSure.fixName]). A short "Okay" is a real
+     * answer, so it's dropped only when the engine itself was unsure of it ([trust]).
      */
-    fun fixHeard(text: String?, speechMs: Int = 10_000, hint: String = ""): String =
-        RustVoice.fixHeard(text, speechMs, hint) { fixHeardKt(text, speechMs, hint) }
-    internal fun fixHeardKt(text: String?, speechMs: Int = 10_000, hint: String = ""): String {
+    fun fixHeard(text: String?, speechMs: Int = 10_000, hint: String = "", trust: HearSure.Trust? = null): String =
+        RustVoice.fixHeard(text, speechMs, hint, trust) { fixHeardKt(text, speechMs, hint, trust) }
+    internal fun fixHeardKt(text: String?, speechMs: Int = 10_000, hint: String = "", trust: HearSure.Trust? = null): String {
         var t = (text ?: "").trim().trim('"').trim()
         if (t.isEmpty()) return ""
         val bare = t.lowercase().trim('.', '!', '?', ',', ' ', '…')
         if (bare.isEmpty()) return ""
-        if (speechMs < 700 && bare in GHOSTS) return ""
+        if (speechMs < 700 && bare in GHOSTS && (bare != "okay" || trust == HearSure.Trust.UNSURE)) return ""
         if (hint.isNotBlank() && bare == hint.lowercase().trim('.', '!', '?', ',', ' ')) return ""
-        t = HEY.replace(t) { m -> m.groupValues[1].replaceFirstChar { it.uppercase() } + " Atlas," }
-        t = NAME.replace(t, "Atlas")
+        t = HearSure.fixName(t)
         return t.replace(Regex("""\s+"""), " ").replace(",,", ",").trim().trimEnd(',')
     }
 
@@ -368,15 +376,9 @@ object Speech {
         }
     } catch (_: Exception) { null }
 
-    private val LEFTOVER = Regex("""^\s*(hey[ ,]+)?(atlas|at las|las|lass|les|less|lis)\b[,.!]?\s*""", RegexOption.IGNORE_CASE)
-
-    /** What's left of "Hey Atlas" at the start of the words after it ("las, set a reminder…" → "set a reminder…"). */
-    fun dropWakeLeftover(text: String): String =
-        RustVoice.dropWakeLeftover(text) { dropWakeLeftoverKt(text) }
-    internal fun dropWakeLeftoverKt(text: String): String {
-        val t = LEFTOVER.replace(text, "").trim()
-        return if (t.isEmpty()) text.trim() else t.replaceFirstChar { it.uppercase() }
-    }
+    /** What's left of "Hey Atlas" at the start of the words after it ("las, set a reminder…" → "Set a reminder…"); real words stay ([HearSure]). */
+    fun dropWakeLeftover(text: String): String = RustVoice.dropWakeLeftover(text) { dropWakeLeftoverKt(text) }
+    internal fun dropWakeLeftoverKt(text: String): String = HearSure.dropWakeLeftover(text)
 
     /** A recording the wake listener kept is used only if it's fresh: the wake was moments ago. */
     fun tailFresh(writtenAt: Long, now: Long): Boolean = now - writtenAt in 0..8_000

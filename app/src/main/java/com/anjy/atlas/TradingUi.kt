@@ -38,6 +38,7 @@ internal fun MainActivity.tradingCard(): View {
     c.addView(text(if (killed) "Stopped" else if (list.isEmpty()) "No accounts yet" else "${list.size} account${if (list.size == 1) "" else "s"}", 18f, if (killed) MISS else FG, HEAD))
     c.add(text(if (closed) "Atlas won't place any order until it can read your trading settings." else if (killed) "The stop switch is on: Atlas won't place any order on any account until you turn trading back on."
         else "Atlas can trade for you on Bybit (spot crypto) or a prop firm on ProjectX (TopstepX futures). PAPER accounts are practice and go ahead; every LIVE order shows you what it is and its worst case and waits for your tap. Your limits are enforced in code. Losses are possible; nothing is guaranteed. Keys stay on this phone, encrypted.", 14f, MUTED), 6)
+    Trading.stopResult?.let { c.add(text("After the stop: $it", 14f, MISS), 6) }
     Trading.notice()?.let { c.add(text(it, 14f, MISS), 6) }
     for (a in list) {
         val live = a.optString("mode") == "live"; val l = TradeRules.limitsFor(a)
@@ -57,7 +58,9 @@ internal fun MainActivity.tradingCard(): View {
             onPrimary = { tbg({ Trading.resume(applicationContext); null }) { showBanner("Trading is back on", DONE) } }, secondaryLabel = "Keep It Stopped")
     }, 8)
     else if (list.isNotEmpty() || closed) c.add(OwnScreen.always(secondary("Stop All Trading") {
-        tbg({ Trading.stopAll(applicationContext, "from Me → Trading").out }) { showBanner("Trading stopped", DONE) }
+        tbg({ Trading.stopAll(applicationContext, "from Me → Trading").warn }) { warn ->
+            if (warn == null) showBanner("Trading stopped", DONE) else sheet(null, "Trading Is Stopped, but Check This", warn)
+        }
     }), 8)
     return c
 }
@@ -119,8 +122,8 @@ private fun MainActivity.tradeAccountOptions(a: JSONObject) {
     // <<< autonomy
     closeIt = sheet(null, "${if (a.optString("mode") == "live") "LIVE" else "PAPER"} · ${a.optString("name")}", null, content = col, primaryLabel = "Save Limits", onPrimary = {
         val lim = JSONObject()
-        order.toDoubleOrNull()?.let { lim.put("maxOrderUsd", it) }; contracts.toDoubleOrNull()?.let { lim.put("maxContracts", it) }; loss.toDoubleOrNull()?.let { lim.put("maxDailyLossUsd", it) }
-        perDay.toDoubleOrNull()?.let { lim.put("maxOrdersPerDay", it) }; open.toDoubleOrNull()?.let { lim.put("maxOpenPositions", it) }
+        // (as he typed them: setLimits says which one isn't a number)
+        for ((k, v) in listOf("maxOrderUsd" to order, "maxContracts" to contracts, "maxDailyLossUsd" to loss, "maxOrdersPerDay" to perDay, "maxOpenPositions" to open)) lim.put(k, v.trim())
         lim.put("symbols", JSONArray(symbols.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }))
         if (start.isNotBlank() && end.isNotBlank()) lim.put("hours", JSONObject().put("start", start.trim()).put("end", end.trim()))
         lim.put("allowDerivatives", deriv)

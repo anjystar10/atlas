@@ -26,6 +26,7 @@
 // v = verdict, s = assessed, n = normalised order) so a reviewer can hold the two side by side.
 #![allow(clippy::many_single_char_names)]
 
+pub mod answer;
 pub mod bybit;
 pub mod engine;
 pub mod jvm;

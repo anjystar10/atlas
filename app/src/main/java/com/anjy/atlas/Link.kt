@@ -75,7 +75,7 @@ object Link {
     /** Atlas came on screen (or left it). */
     fun setForeground(ctx: Context, on: Boolean) { init(ctx); foreground = on; if (on) { lastBeat = 0; ensure() } }
     /** Something live is going on: listen continuously until it's over. */
-    fun setActive(on: Boolean) { if (on) active.incrementAndGet() else if (active.decrementAndGet() < 0) active.set(0); if (on) ensure() }
+    fun setActive(on: Boolean) { if (on) active.incrementAndGet() else if (active.decrementAndGet() < 0) active.set(0); if (on) { synchronized(napping) { napping.notifyAll() }; ensure() } }
     private fun wanted() = Sync.linked(app) && (foreground || active.get() > 0 || reachable(app) || Remote.controlled())
 
     /** Starts the listening loop if it should run and isn't. */
@@ -96,7 +96,7 @@ object Link {
                 val live = foreground || active.get() > 0 || Remote.controlled()
                 if (System.currentTimeMillis() - lastBeat > if (live) 20_000 else 45_000) beat()
                 if (live) pull(2000)
-                else { pull(0); Thread.sleep(if (screenOn()) 5_000 else 30_000) }
+                else { pull(0); nap(if (screenOn()) 5_000 else 30_000) }
                 failures = 0; lastError = null
             } catch (_: InterruptedException) { break
             } catch (e: Exception) {
@@ -106,6 +106,9 @@ object Link {
         }
         synchronized(this) { thread = null }
     }
+    private val napping = Object()
+    /** The pause between two looks, cut short when something live starts (an answer from the laptop is waited for). */
+    private fun nap(ms: Long) { synchronized(napping) { if (active.get() == 0) napping.wait(ms) } }
     private fun screenOn() = try { app.getSystemService(android.os.PowerManager::class.java).isInteractive } catch (_: Exception) { true }
 
     // ---------------------------------------------------------------- the relay
@@ -169,7 +172,7 @@ object Link {
         }
     }
 
-    private fun handle(m: JSONObject) {
+    internal fun handle(m: JSONObject) {
         val k = m.optString("k")
         if (k == "ping") { sendAsync(m.optString("from"), "pong", JSONObject().put("n", m.opt("n")).put("t", m.opt("t"))); return }
         for (key in listOf(k + ":" + (m.optString("tid").ifEmpty { m.optString("sid").ifEmpty { m.opt("n")?.toString().orEmpty() } }), k))
@@ -209,14 +212,18 @@ object Link {
     fun sendAsync(to: String, k: String, fields: JSONObject = JSONObject()) { sender.execute { try { send(to, k, fields) } catch (e: Exception) { Log.w(TAG, "send $k", e) } } }
 
     /** Waits (blocking: a background thread) for a message of kind [k] with this tid/sid/n, up to [ms]; null if none. */
-    fun waitFor(k: String, key: String?, ms: Long): JSONObject? {
-        val name = if (key == null) k else "$k:$key"
-        val latch = CountDownLatch(1); var got: JSONObject? = null
-        waiters[name] = { m -> got = m; latch.countDown() }
-        latch.await(ms, TimeUnit.MILLISECONDS)
-        waiters.remove(name)
-        return got
+    fun waitFor(k: String, key: String?, ms: Long): JSONObject? = expect(k, key).let { a -> try { a.await(ms) } finally { a.close() } }
+
+    /** An answer that is on its way, caught from the moment this is made: make it before sending what asks for it. */
+    class Answer internal constructor(private val name: String) : AutoCloseable {
+        private val latch = CountDownLatch(1)
+        @Volatile private var got: JSONObject? = null
+        init { waiters[name] = { m -> got = m; latch.countDown() } }
+        /** The answer, waiting up to [ms] for it; null if it hasn't come. It can be asked again. */
+        fun await(ms: Long): JSONObject? { latch.await(ms, TimeUnit.MILLISECONDS); return got }
+        override fun close() { waiters.remove(name) }
     }
+    fun expect(k: String, key: String?) = Answer(if (key == null) k else "$k:$key")
 
     /** Round trip to [to] in ms, or null. Blocking. */
     fun ping(to: String): Long? {
@@ -255,7 +262,7 @@ object Link {
 
     /** The Rust relay client for a code, or none (then the Kotlin calls), decided once per code: see [LinkPath]. */
     private val path = LinkPath<com.anjy.atlas.rust.LinkRelay>({ op -> countFallback(); Log.i("AtlasCore", "Rust link $op couldn't run, the Kotlin call did") }) { code ->
-        if (forceKotlin || !::app.isInitialized || !RustParts.on(app, "rust_link")) null
+        if (forceKotlin || !::app.isInitialized || app.applicationContext !is AtlasApp || !RustParts.on(app, "rust_link")) null
         else if (!RustCore.enabled) { RustParts.notLoaded("link"); null }
         else try { com.anjy.atlas.rust.LinkRelay(URL_BASE, KEY, code, me()) } catch (t: Throwable) { countFallback(); null }
     }

@@ -64,13 +64,13 @@ class RustPartsTest {
             override fun getApplicationContext(): Context = this
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = prefs.getOrPut(name) { Prefs() }
         }
-        RustCore.forceKotlin = false; RustStore.forceKotlin = false
+        RustCore.forceKotlin = false; RustStore.forceKotlin = false; RustParts.forTests = true
         assertTrue("the Rust core must load for this test: ${RustCore.failure}", RustCore.enabled)
         file().writeText(JSONObject().put("schema", 1).put("deviceId", "phone").put("settings", JSONObject().put("name", "A"))
             .put("tasks", JSONArray()).put("log", JSONArray()).put("memories", JSONArray().put(memory("m0"))).toString())
         restart()
     }
-    @After fun down() { restart(); RustParts.restartForTests(); RustStore.fallbacks.set(0); dir.deleteRecursively() }
+    @After fun down() { restart(); RustParts.restartForTests(); RustParts.forTests = false; RustStore.fallbacks.set(0); dir.deleteRecursively() }
 
     /** Atlas starts again: nothing in memory. */
     private fun restart() {
@@ -90,16 +90,25 @@ class RustPartsTest {
     @Test fun whatSyncNotesIsAlreadyInTheFileTheOldCodeReads() {
         val state = File(dir, "sync-state.json")
         fromPc("m1")
-        RustSync.Host(ctx).settle()                                 // the Rust sync, before each note
+        RustSync.Host(ctx).savePlace("{}")                          // the Rust sync, before each note
         assertEquals(listOf("m0", "m1"), oldCodeSees())
         fromPc("m2")
-        Sync.writeState(ctx, JSONObject().put("v", 3))              // the Kotlin sync
+        Sync.saveAll(ctx, Sync.begin()) { """{"v":3}""" }           // the Kotlin sync
         assertEquals(listOf("m0", "m1", "m2"), oldCodeSees())
         assertTrue(state.delete())
         blockTheFile(); fromPc("m3")
-        assertThrows(StoreException::class.java) { RustSync.Host(ctx).settle() }
-        assertThrows(IllegalStateException::class.java) { Sync.writeState(ctx, JSONObject().put("v", 3)) }
+        assertThrows(StoreException::class.java) { RustSync.Host(ctx).savePlace("{}") }
+        assertThrows(IllegalStateException::class.java) { Sync.saveAll(ctx, Sync.begin()) { "{}" } }
         assertFalse("nothing was noted", state.exists())
+    }
+
+    /** R13-R8 on the Rust sync: a file that turns out damaged in the middle of a sync stops it before anything is noted or sent. */
+    @Test fun aFileFoundDamagedDuringASyncStopsIt() {
+        val host = RustSync.Host(ctx)
+        host.savePlace("""{"cursor":7}""")
+        Sync.forgetProgress(ctx)
+        assertThrows(StoreException::class.java) { host.savePlace("""{"cursor":8}""") }
+        assertEquals("the next one starts afresh", "{}", RustSync.Host(ctx).place())
     }
 
     @Test fun aFileSomeoneElseWroteDoesntReplaceWhatAtlasShows() {
@@ -123,7 +132,7 @@ class RustPartsTest {
                 assertThrows(Store.Unread::class.java) { fromPc("m2") }
                 assertThrows(Store.Unread::class.java) { Store.settle(ctx) }
                 assertThrows(Store.Unread::class.java) { Sync.records(ctx) }
-                assertThrows(IllegalStateException::class.java) { Sync.writeState(ctx, JSONObject()) }
+                assertThrows(IllegalStateException::class.java) { Sync.saveAll(ctx, Sync.begin()) { "{}" } }
                 RustStore.flush(ctx)
                 assertNotNull("no way back to the old code either", RustParts.setWanted(ctx, false))
             } finally { file().setReadable(true) }

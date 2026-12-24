@@ -196,35 +196,42 @@ object KeyEcho {
     // "author" and "monkey" are ordinary words, and addresses are full of them (review R24-R1)
     private val SECRET_PARTS = setOf("key", "token", "secret", "password", "passwd", "passphrase", "pass", "pwd", "pw", "pat", "auth", "authorization", "authentication", "jwt", "bearer",
         "credential", "credentials", "cookie", "sig", "signature", "apikey", "appkey", "authkey", "accesskey", "secretkey", "privatekey", "sessionkey", "accesstoken", "authtoken",
-        "apitoken", "idtoken", "refreshtoken", "sessiontoken", "clientsecret", "apisecret", "appsecret", "apipassword")
+        "apitoken", "idtoken", "refreshtoken", "sessiontoken", "clientsecret", "apisecret", "appsecret", "apipassword", "pgpassword", "dbpassword")
     private val PLAIN_NAME = Regex("(accept.*|content-.*|user-agent|referer|origin|host|http-referer|x-title)", RegexOption.IGNORE_CASE)
     private val NOT_A_TOKEN = Regex("\\s|\\\\|://|^/")
     private val USERINFO = Regex("^[a-z][a-z0-9+.-]*://([^/?#]*)@", RegexOption.IGNORE_CASE)
     private fun nameParts(name: String) = name.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }.map { lower(it) }
-    private fun secretName(name: String) = nameParts(name).any { it in SECRET_PARTS }
+    private fun secretName(name: String) = nameParts(name).any { it.trimEnd { c -> c in '0'..'9' } in SECRET_PARTS }   // OPENAI_KEY1 too
 
-    /** What is secret in a web address: its password, and a query value under a secret's name (words with a space aren't one). */
-    private fun inAddress(url: String?): List<String> {
+    private val WORDS_AND_NUMBERS = Regex("(?:[A-Z]?[a-z]+|[0-9]{1,4})(?:[-_.+,][A-Z]?[a-z]+|[-_.+,][0-9]{1,4})+")
+    /** Words rather than a key: no digit at all ("environment-variables"), or plain words and short numbers ("top-10-keyboards"). */
+    private fun words(v: String) = v.none { it in '0'..'9' } || WORDS_AND_NUMBERS.matches(v)
+    /**
+     * What is secret in a web address: its password, and a query value under a secret's name (words with a space aren't one).
+     * [asked]: the AI wrote this address, to call an API. There "key=" is often what it sorts or searches by, so a value
+     * that reads as words is left alone (review R24-R10).
+     */
+    private fun inAddress(url: String?, asked: Boolean): List<String> {
         val out = mutableListOf<String>(); val u = url ?: ""
         USERINFO.find(u)?.let { val who = it.groupValues[1]; if (':' in who) out.add(unpct(who.substringAfter(':'))) else if (who.length >= LONG) out.add(unpct(who)) }
         if ('?' in u) for (part in u.substringAfter('?').substringBefore('#').split('&')) {
             val at = part.indexOf('='); if (at <= 0 || !secretName(unpct(part.substring(0, at)))) continue
-            unpct(part.substring(at + 1)).let { v -> if (v.none { it.isWhitespace() }) out.add(v) }
+            unpct(part.substring(at + 1)).let { v -> if (v.none { it.isWhitespace() } && !(asked && words(v))) out.add(v) }
         }
         return out
     }
     /**
      * What is secret in a request: headers named like one (or holding a long mixed value, for a service's own header name),
-     * and in the address a password or a key in the query.
+     * and in the address a password or a key in the query ([asked]: see [inAddress]).
      */
-    fun secretsIn(url: String?, headers: Map<String, String>): List<String> {
+    fun secretsIn(url: String?, headers: Map<String, String>, asked: Boolean = false): List<String> {
         val out = mutableListOf<String>()
         for ((k, v) in headers) {
             if (PLAIN_NAME.matches(k)) continue
             if (k.contains("cookie", true)) v.split(';').map { it.substring(it.indexOf('=') + 1).trim() }.filter { it.length >= PIECE }.forEach { out.add(it) }
             else if (secretName(k) || nameParts(k).any { it == "sign" || it == "session" } || (v.length >= 20 && !NOT_A_TOKEN.containsMatchIn(v) && v.any { it in '0'..'9' } && v.any { it in 'a'..'z' || it in 'A'..'Z' })) out.add(v)
         }
-        return (out + inAddress(url)).filter { it.isNotBlank() }
+        return (out + inAddress(url, asked)).filter { it.isNotBlank() }
     }
 
     /**

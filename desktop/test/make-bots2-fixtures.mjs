@@ -57,7 +57,18 @@ const fx = {
     'no wahala do it', 'no problem send it', 'ok no wahala', 'sharp', 'Sharp sharp!', 'oya', 'oya do it', 'ok send am', 'send am', 'do am', 'carry go', 'yes o', 'yes o, go ahead',
     'k', 'kk.', 'yea', 'yh', 'ofc', 'of course', 'absolutely', 'please do',
     'ok no', "ok don't", 'ok wait', 'yes wait', 'sure not now', 'of course not', 'absolutely not', 'oya no', 'no o', 'no abeg', "don't send am", 'make you no do am',
-    'no send am', 'sharp drop in btc, what now', 'k8s is down', 'please do not', 'no no wahala'].map((t) => ({ text: t, out: C.consent(t) })),
+    'no send am', 'sharp drop in btc, what now', 'k8s is down', 'please do not', 'no no wahala',
+    'yes but not that one', 'ok abeg no', 'okay leave it', 'oya leave am', 'alright forget it', 'yes, maybe', 'yes, not him', 'yes o', 'yes abeg', 'oya', 'yes, not a problem', 'abeg no wahala, do it',
+    // a yes that refuses a part (R22-R9), and what only looks like one
+    'yes but not Bob', 'yes but skip that one', 'yes, leave the rest', 'okay later', 'yes, forget Bob', 'Yes, but please don’t include Bob', 'yes to Anna, not Bob', 'ok, send it and not to Bob',
+    "yes and don't send Bob's", 'yes, except Bob', 'yes please skip Bob', 'yes, everyone apart from Bob', 'sure, do it later', 'yes but without the attachment', 'oya, forget Tunde', 'yes and no', 'ok though leave Bob', 'send it and🙏forget Bob',
+    'yes, leave a message', 'sure, not a problem', "ok and don't worry", 'yes but hurry', 'yes but use the blue one', 'ok, translate it', 'yes, send Bob the notes', 'go ahead and send it', 'yes, I forgot, go ahead',
+    // a no on a later line (R22-R11), but not in what he quoted there; a yes there still doesn't count
+    'Yes!\n\nActually no', 'yes\nnot Bob', 'Yes\nStop', 'ok, send it\nthanks.\nWait', 'yes\n> no, never', 'yes\n"don\'t send it" is what he wrote', 'yes\n```\nno\n```', 'yes, send it\nThanks a lot', 'yes\nno wahala', 'what is this\nyes',
+    // more partial refusals (R22-R10), and what isn't one
+    'send it to everyone but Bob', 'yes to all but Bob', 'yes, anything but the invoice', 'send it to all of them but Bob', 'send it to Anna not Bob', 'yes, without Bob', 'yes, excluding Bob', 'yes, instead of Bob use Anna', 'yes, you can skip Bob',
+    "ok, I won't include Bob", 'yes, make you no send Bob', 'yes but comot Bob', 'okay, in a bit', 'yes, tomorrow', 'yes, leave Bob out', 'yes, unless it is Bob', "yes, Bob shouldn't get it", "ok, you can't send it to Bob",
+    'sure, why not', "yes, I don't see why not", 'yes and do not forget to cc John', "yes, I can't wait", "it's not urgent, but yes", 'yes, book it for tomorrow', "yes, it hasn't gone yet", 'yes, and don\'t forget to cc John', 'oya send am', 'yes but quickly', "yes, that's not a problem", "ok, it doesn't matter", 'yes, that is not a problem👍not a problem'].map((t) => ({ text: t, out: C.consent(t) })),
   dryRunSkips: [['web_search', false], ['browser_click', true], ['email_send', false], ['email_read', false], ['trade_order', false], ['trade_quote', false], ['make_document', false], ['mcp__x__y', false], ['browser_fill_login', false]]
     .map(([t, n]) => ({ tool: t, needsApproval: n, out: C.dryRunSkips(t, n) })),
   missionDefaults: [

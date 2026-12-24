@@ -7,8 +7,8 @@
 // This file has no imports from the app: createBots() takes everything it needs (the model, the tools, saving,
 // notifications), so the whole loop can be tested in Node with a fake model. botwire.js connects it to the app.
 
-import { parsePlanTree, planText, planProgress, missionDefaults, mayUse as crewMayUse, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
-  dryRunSkips, userSaid, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
+import { parsePlanTree, planText, planProgress, missionDefaults, mayUse as crewMayUse, recordMissing as crewRecordMissing, accessOf, TRADING_OFF, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
+  dryRunSkips, refused, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
 import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired } from './autonomy.js';   // >>> autonomy
 
 import { detailOf, actionHash, fingerprint } from './approvalid.js';   // which request a yes answers
@@ -212,7 +212,7 @@ export function createBots(deps) {
   const jobs = [];
   const workers = new Map();   // job id → token of the loop running it
   const listeners = new Set();
-  let loaded = false, timer = null, saving = Promise.resolve();
+  let loaded = false, ready = false, timer = null, saving = Promise.resolve();   // ready: bots.json was read (or isn't there yet)
   const extra = deps.extraTools || [];
   // deps.tools may be a function: connections (MCP servers) come and go while the app runs
   const baseTools = () => (typeof deps.tools === 'function' ? deps.tools() : deps.tools).filter((t) => !NOT_FOR_BOTS.has(t.name));
@@ -227,11 +227,14 @@ export function createBots(deps) {
   const botIdOf = (j) => { const r = rootOf(j); return r.bot || r.specialist || 'atlas'; };
   /** The job, the job that started it, and so on up (crew.js namedBots). */
   const chainOf = (j) => { const c = []; for (let r = j; r && c.length < 50; r = r.parent ? job(r.parent) : null) c.push(r); return c; };
+  /** A job for a bot whose record isn't there: what it may do isn't known, so nothing (R13-R1). */
+  const recordMissing = (j) => !!ex && crewRecordMissing(chainOf(j), ex.data.specialists);
   /** May this job use [tool]? Its standing bot's access (v1 bots: their tool groups), narrowed for an agent by its own. */
   const mayUse = (j, name) => (ex ? crewMayUse(chainOf(j), ex.data.specialists, name, (b, t) => ex.allows(b, t)) : crewMayUse([{ access: j.access }], [], name));
   const treeSize = (j) => { const r = rootOf(j); const seen = new Set(); const walk = (x) => { for (const id of x.children || []) { const k = job(id); if (k && !seen.has(id)) { seen.add(id); walk(k); } } }; walk(r); return seen.size; };
   /** The tools this job's bot gets: only what its access allows; helpers and agents only at the allowed depth. */
   function toolsFor(j) {
+    if (recordMissing(j)) return [FINISH];
     const sp = specialistOf(j);
     const list = myTools().filter((t) => t.name === 'finish' || mayUse(j, t.name));
     const more = [];
@@ -280,12 +283,13 @@ export function createBots(deps) {
     return JSON.stringify(jobs);
   }
   /** Saves; the promise resolves once it's on disk (writes go one after another, newest last). */
-  function persist() { const text = snapshot(); saving = saving.then(() => deps.save(text)).catch((e) => console.error('bots: save failed', e)); return saving; }
+  function persist() { if (!ready) return saving; const text = snapshot(); saving = saving.then(() => deps.save(text)).catch((e) => console.error('bots: save failed', e)); return saving; }
 
   async function init() {
     if (loaded) return;
     loaded = true;
-    try { const t = await deps.load(); if (t) for (const j of JSON.parse(t)) if (j && j.id && ALL.includes(j.state)) jobs.push(j); } catch (e) { console.error('bots: journal unreadable', e); }
+    try { const t = await deps.load(); if (t) for (const j of JSON.parse(t)) if (j && j.id && ALL.includes(j.state)) jobs.push(j); } catch (e) { console.error('bots: journal unreadable', e && e.constructor && e.constructor.name); }
+    ready = true;
     // jobs saved by an older Atlas don't have the newer fields yet
     for (const j of jobs) { j.inbox = j.inbox || []; j.children = j.children || []; j.depth = j.depth || 0; j.wrapUp = !!j.wrapUp; missionDefaults(j); j.intended = j.intended || []; }
     // a request saved by an older Atlas has no number yet: it gets one, so it can still be answered (R16-R11)
@@ -403,7 +407,7 @@ export function createBots(deps) {
     const j = job(id); if (!j || j.state !== S.AWAITING_ANSWER || !String(text || '').trim()) return;
     if (j.budgetStop) {
       // "Stop" (or any no): it writes the report with what it has; anything else gives it a little more for today
-      if (userSaid(text) === 'no') { j.budgetStop = false; j.question = null; j.wrapUp = true; step(j, 'You told it to stop and report'); move(j, S.QUEUED, now()); persist(); changed(); touch(j); pump(); return; }
+      if (refused(text)) { j.budgetStop = false; j.question = null; j.wrapUp = true; step(j, 'You told it to stop and report'); move(j, S.QUEUED, now()); persist(); changed(); touch(j); pump(); return; }
       return giveMore(botIdOf(j));
     }
     j.answer = String(text).trim().slice(0, 2000); j.handover = false; move(j, S.QUEUED, now()); persist(); changed(); touch(j); pump();
@@ -441,8 +445,16 @@ export function createBots(deps) {
     }
   }
 
+  const NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself once they're back, or once you choose on the bot's page what it may do; otherwise stop it.";
+  /** Waits, without a tool or an AI call, until its bot's record is there. */
+  function holdJob(j) {
+    j.retryAt = now() + 60000; j.current = null;
+    if (j.error !== NO_RECORD) { j.error = NO_RECORD; step(j, 'Waiting: ' + NO_RECORD); deps.notify('A bot is waiting', NO_RECORD, 'bot:' + j.id); }
+    move(j, S.WAITING_RETRY, now()); persist(); changed();
+  }
   function pump() {
-    if (!loaded) return;
+    if (!ready) return;
+    for (const j of jobs) if (j.state === S.WAITING_RETRY && j.error === NO_RECORD) { if (recordMissing(j)) { if (j.retryAt <= now()) j.retryAt = now() + 60000; } else { j.error = null; j.retryAt = 0; } }
     wakeParents();
     const t = now();
     expireOldApprovals(t);   // >>> autonomy
@@ -666,6 +678,7 @@ export function createBots(deps) {
       const mine = j.maxCalls ? ` Your own share: ${Math.max(0, j.maxCalls - j.toolCalls)} more tool steps.` : '';
       return `(Today's budget for this bot: about ${c.callsLeft} AI calls and ${Math.floor(c.msLeft / 60000)} min left.${mine} Your plan can be as long as the job needs: the budget is the only limit. Steps used so far: ${j.toolCalls}.)`;
     };
+    if (recordMissing(j)) return holdJob(j);   // before anything he approved is done, too
     await takeDecisions(j);
     if (!mine()) return;
     const tried = new Set([p.id]);
@@ -679,6 +692,7 @@ export function createBots(deps) {
     };
     while (mine()) {
       tick();
+      if (recordMissing(j)) return holdJob(j);
       inbox();
       const ob = overBudget(j);
       if (ob && !j.wrapUp) return budgetStop(j, ob);
@@ -762,7 +776,7 @@ export function createBots(deps) {
             let access = null;
             if (a.access) {
               const want = {}; for (const part of String(a.access).split(/[,\s]+/).filter(Boolean)) { const [cap, m] = part.split(':'); want[cap] = m === 'read' ? 'read' : 'write'; }
-              access = narrowAccess(j.access || (specialistOf(rootOf(j)) || {}).access || null, want);
+              access = narrowAccess(j.access || accessOf(specialistOf(rootOf(j)) || { access: null }), want);
             } else if (j.access) access = j.access;
             const slice = deps.usage ? (() => { const c2 = budgetCheck(botBudget(j), usageOf(botIdOf(j))); const sl = agentSlice(c2.callsLeft, c2.msLeft); return { maxCalls: Math.min(sl.maxCalls, 400), maxMs: Math.min(sl.maxMs, 2 * 3600000) }; })() : childBudget(j);
             const k = deploy(task.split('\n')[0].slice(0, 300), task, { parent: j.id, role, access, ...slice, ...(j.specialist ? { specialist: j.specialist } : {}) });
@@ -809,6 +823,7 @@ export function createBots(deps) {
           if (c.name === 'request_approval') { await askApproval(j, { what: (deps.plainReply(String(a.action || '')) || 'Go ahead with the next step').slice(0, 300), tool: null, args: null, decision: null }); return; }
           if (!toolNames.has(c.name)) { results.push({ call: c, out: `Error: there's no tool called ${c.name}.` }); continue; }
           // access is enforced here too: a tool that wasn't offered can't be used by naming it
+          if (!mayUse(j, c.name) && !recordMissing(j) && capabilityOf(c.name).cap === 'trading' && capabilityOf(c.name).write) { step(j, TRADING_OFF); results.push({ call: c, out: `Error: ${TRADING_OFF} Say exactly that in your report; don't look for another way.` }); continue; }
           if (!mayUse(j, c.name)) { results.push({ call: c, out: `Error: this bot's access doesn't include ${c.name} (${capabilityOf(c.name).cap}). Do it another way, or say in your report that the user would need to allow it.` }); continue; }
           const raw = await needFor(c.name, a, j, c);
           if (!mine()) return;
@@ -834,7 +849,7 @@ export function createBots(deps) {
   }
 
   return {
-    jobs, init, deploy, pause, resume, stop, approve, approveAll, answer, handBack, carryOn, remove, pump, job, active, steer, wrapUp, giveMore,
+    jobs, init, ready: () => ready, deploy, pause, resume, stop, approve, approveAll, answer, handBack, carryOn, remove, pump, job, active, steer, wrapUp, giveMore,
     on: (ev, fn) => em.on(ev, fn),
     /** A mission and its agent tree, for the job page and Atlas: {job, agents: [{job, agents}]} */
     tree: (id) => { const walk = (j, d = 0) => ({ job: j, agents: d > 6 ? [] : (j.children || []).map(job).filter(Boolean).map((k) => walk(k, d + 1)) }); const j = job(id); return j ? walk(j) : null; },

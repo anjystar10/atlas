@@ -9,6 +9,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::hearsure::{Trust, fix_hey, trust_of, unsure_tokens};
+use crate::text::{is_word_char, strip_ascii_ci_prefix};
+
 /// Natural voices: shorter first chunk so audio starts fast, longer subsequent chunks to reduce requests.
 pub const NATURAL_FIRST: usize = 220;
 /// Maximum size of subsequent natural-voice chunks.
@@ -29,6 +32,8 @@ pub struct Transcript {
     pub language: Option<String>,
     /// True when confidence/repetition/no-speech metrics suggest the model may have misheard.
     pub unsure: bool,
+    /// How far the words can be trusted: whether a yes in them may approve anything.
+    pub trust: Trust,
 }
 
 /// Parses Groq Whisper `verbose_json` or OpenAI `gpt-transcribe` JSON (`Speech.heardFrom`).
@@ -46,7 +51,7 @@ pub fn heard_from(json: &str) -> Result<Transcript, String> {
             .map(str::trim)
             .filter(|s| !s.is_empty());
     }
-    let mut unsure = false;
+    let mut unsure = unsure_tokens(&o);
     if let Some(segs) = o.get("segments").and_then(Value::as_array).filter(|a| !a.is_empty()) {
         let mut weight = 0.0_f64;
         let mut lp = 0.0_f64;
@@ -67,7 +72,8 @@ pub fn heard_from(json: &str) -> Result<Transcript, String> {
         }
         unsure = (weight > 0.0 && lp / weight < -0.7) || rep || silent;
     }
-    Ok(Transcript { text, language: iso_name(lang), unsure })
+    let trust = if unsure { Trust::Unsure } else { trust_of(&o) };
+    Ok(Transcript { text, language: iso_name(lang), unsure, trust })
 }
 
 /// Normalizes a language name or BCP-47 code to ISO 639-1 (`"english"` / `"en-GB"` -> `"en"`).
@@ -189,18 +195,6 @@ fn utf16_slice_end(s: &str, max_units: usize) -> usize {
 /// Returns the UTF-16 offset corresponding to UTF-8 byte index `byte_idx` inside `s`.
 fn utf16_index_of(s: &str, byte_idx: usize) -> usize {
     s[..byte_idx].encode_utf16().count()
-}
-
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-fn strip_ascii_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<(&'a str, &'a str)> {
-    let plen = prefix.len();
-    if s.len() < plen || !s.is_char_boundary(plen) {
-        return None;
-    }
-    if s[..plen].eq_ignore_ascii_case(prefix) { Some((&s[..plen], &s[plen..])) } else { None }
 }
 
 /// Joins word groups into a deduplicated speech-model hint string (`Speech.hintOf`).
@@ -387,44 +381,6 @@ const GHOSTS: &[&str] = &[
     "please subscribe",
 ];
 
-/// Replaces a leading `^(hey|hi|ok|okay|yo)[ ,]+(at last|atlus|...)\b[,.!]?` without consuming trailing characters
-/// and treating Unicode letters/digits as word characters (`P5-R6`).
-fn replace_leading_hey_atlas(s: &str) -> String {
-    const GREETINGS: &[&str] = &["okay", "hey", "ok", "hi", "yo"];
-    const MISHEARD: &[&str] =
-        &["atlas's", "outlast", "at last", "atless", "atlass", "at las", "atlus", "atlis", "alas"];
-    for g in GREETINGS {
-        let Some((matched_g, after_g)) = strip_ascii_ci_prefix(s, g) else {
-            continue;
-        };
-        let sep_len = after_g.bytes().take_while(|&b| b == b' ' || b == b',').count();
-        if sep_len == 0 {
-            continue;
-        }
-        let after_sep = &after_g[sep_len..];
-        for name in MISHEARD {
-            let Some((_m, mut rest)) = strip_ascii_ci_prefix(after_sep, name) else {
-                continue;
-            };
-            if rest.chars().next().is_some_and(is_word_char) {
-                continue;
-            }
-            if let Some(ch) = rest.chars().next()
-                && matches!(ch, ',' | '.' | '!')
-            {
-                rest = &rest[ch.len_utf8()..];
-            }
-            let mut chs = matched_g.chars();
-            let cap = match chs.next() {
-                Some(c) => format!("{}{}", c.to_uppercase(), chs.as_str()),
-                None => String::new(),
-            };
-            return format!("{cap} Atlas,{rest}");
-        }
-    }
-    s.to_owned()
-}
-
 /// Replaces every whole-word occurrence of `atlus`/`atlass`/`atlis` (case-insensitive) without consuming adjacent
 /// characters (`P5-R6`).
 fn replace_misheard_names(s: &str) -> String {
@@ -455,8 +411,9 @@ fn replace_misheard_names(s: &str) -> String {
     out
 }
 
-/// Tidies what a speech model heard (`Speech.fixHeard`).
-pub fn fix_heard(text: Option<&str>, speech_ms: i32, hint: &str) -> String {
+/// Tidies what a speech model heard (`Speech.fixHeard`). A short "Okay" is a real answer, so it's dropped only when the
+/// engine itself was unsure of it (`trust`).
+pub fn fix_heard(text: Option<&str>, speech_ms: i32, hint: &str, trust: Option<Trust>) -> String {
     let mut t = text.unwrap_or("").trim().trim_matches('"').trim().to_owned();
     if t.is_empty() {
         return String::new();
@@ -465,14 +422,14 @@ pub fn fix_heard(text: Option<&str>, speech_ms: i32, hint: &str) -> String {
     if bare.is_empty() {
         return String::new();
     }
-    if speech_ms < 700 && GHOSTS.contains(&bare.as_str()) {
+    if speech_ms < 700 && GHOSTS.contains(&bare.as_str()) && (bare != "okay" || trust == Some(Trust::Unsure)) {
         return String::new();
     }
     if !hint.trim().is_empty() && bare == hint.to_lowercase().trim_matches(|c| matches!(c, '.' | '!' | '?' | ',' | ' '))
     {
         return String::new();
     }
-    t = replace_leading_hey_atlas(&t);
+    t = fix_hey(&t);
     t = replace_misheard_names(&t);
     let collapsed = t.split_whitespace().collect::<Vec<_>>().join(" ").replace(",,", ",");
     collapsed.trim().trim_end_matches(',').to_owned()
@@ -572,42 +529,6 @@ pub fn request_start(vosk_json: Option<&str>) -> Option<f64> {
     let next = arr.get(idx + 1).and_then(|x| x.get("start")).and_then(Value::as_f64);
     let edge = next.map_or(end, |n| end.min(n));
     Some(start.max(edge - 0.25))
-}
-
-/// Removes leftover wake-word fragments at the start of a request (`Speech.dropWakeLeftover`).
-/// Checks a Unicode word boundary without consuming the following character (`P5-R6`).
-pub fn drop_wake_leftover(text: &str) -> String {
-    const LEFTOVERS: &[&str] = &["atlas", "at las", "lass", "less", "las", "les", "lis"];
-    let mut s = text.trim_start_matches([' ', '\t']);
-    if let Some((_, after_hey)) = strip_ascii_ci_prefix(s, "hey") {
-        let sep_len = after_hey.bytes().take_while(|&b| b == b' ' || b == b',').count();
-        if sep_len > 0 {
-            s = &after_hey[sep_len..];
-        }
-    }
-    let mut stripped = text;
-    for tok in LEFTOVERS {
-        if let Some((_, mut rest)) = strip_ascii_ci_prefix(s, tok)
-            && !rest.chars().next().is_some_and(is_word_char)
-        {
-            if let Some(ch) = rest.chars().next()
-                && matches!(ch, ',' | '.' | '!')
-            {
-                rest = &rest[ch.len_utf8()..];
-            }
-            stripped = rest.trim_start_matches([' ', '\t']);
-            break;
-        }
-    }
-    let cleaned = stripped.trim();
-    if cleaned.is_empty() {
-        return text.trim().to_owned();
-    }
-    let mut ch = cleaned.chars();
-    match ch.next() {
-        Some(c) => format!("{}{}", c.to_uppercase(), ch.as_str()),
-        None => cleaned.to_owned(),
-    }
 }
 
 /// True if a wake tail recording was written within the last 8 seconds (`Speech.tailFresh`).

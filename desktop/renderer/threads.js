@@ -11,10 +11,11 @@ import { changed, uid } from './store.js';
 const host = window.atlasHost;
 const data = { threads: [] };
 const local = { since: 0, seen: {} };   // this PC only: missions older than [since] aren't pulled in; when each conversation was last read
-let loaded = false, saving = Promise.resolve();
+let loaded = false, ready = false, saving = Promise.resolve();
 const listeners = new Set();
 const now = () => Date.now();
 const persist = () => {
+  if (!ready) return saving;
   const text = JSON.stringify({ v: 2, threads: data.threads, local });
   saving = saving.then(() => host.write('threads.json', text)).catch((e) => console.error('threads: save failed', e));
   return saving;
@@ -30,7 +31,8 @@ export async function init() {
   try {
     const t = await host.read('threads.json');
     if (t) { const d = JSON.parse(t); data.threads = (d.threads || []).map((x) => ({ ...cleanThread(x), links: x.links || {} })); Object.assign(local, d.local || {}); }
-  } catch (e) { console.error('threads: unreadable', e); }
+    ready = true;
+  } catch (e) { console.error('threads: unreadable', e && e.constructor && e.constructor.name); }
   if (!local.since) { local.since = now(); persist(); }   // missions from before this version stay on their job pages
   crew.on('*', () => watch());
   watch();
@@ -207,7 +209,7 @@ export function briefLines(max = 6) {
 
 // ------------------------------------------------------------------ sync (kind "thread", last 200 messages)
 sync.registerKind('thread', {
-  list: () => (loaded ? Object.fromEntries(data.threads.map((t) => [t.id, { ...t, links: undefined, messages: t.messages.slice(-200) }])) : null),
+  list: () => (ready ? Object.fromEntries(data.threads.map((t) => [t.id, { ...t, links: undefined, messages: t.messages.slice(-200) }])) : null),
   apply: (id, rec) => {
     const i = data.threads.findIndex((t) => t.id === id);
     if (!rec) { if (i >= 0) { data.threads.splice(i, 1); persist(); emit(null, null); } return; }

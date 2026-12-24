@@ -344,7 +344,7 @@ pub fn mask(text: &str, secrets: &[&str]) -> String {
 
 /// A name's parts that make it a secret's (`SECRET_PARTS` in `KeyEcho.kt`); whole parts only: "keywords" and "monkey" are
 /// ordinary words.
-const SECRET_PARTS: [&str; 37] = [
+const SECRET_PARTS: [&str; 39] = [
     "key",
     "token",
     "secret",
@@ -382,6 +382,8 @@ const SECRET_PARTS: [&str; 37] = [
     "apisecret",
     "appsecret",
     "apipassword",
+    "pgpassword",
+    "dbpassword",
 ];
 
 /// "X-Api-Key", "access_token", "clientSecret": whether one of its parts names a secret.
@@ -395,7 +397,9 @@ fn secret_name(name: &str) -> bool {
         spaced.push(c.to_ascii_lowercase());
         before = c;
     }
-    spaced.split(|c: char| !c.is_ascii_alphanumeric()).any(|p| SECRET_PARTS.contains(&p))
+    spaced
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|p| SECRET_PARTS.contains(&p.trim_end_matches(|c: char| c.is_ascii_digit()))) // OPENAI_KEY1 too
 }
 
 /// A piece of a web address as it was before it was encoded; as it stands when it isn't properly encoded.
@@ -502,7 +506,8 @@ mod tests {
         let f: Value = serde_json::from_str(include_str!("../../../../tools/key-echo-fixtures.json")).unwrap();
         let mut ran = 0;
         for c in f["request"].as_array().unwrap() {
-            if c["headers"].as_object().unwrap().is_empty() {
+            // (asked: the AI wrote the address, which no address here is)
+            if c["headers"].as_object().unwrap().is_empty() && c["asked"].is_null() {
                 assert_eq!(serde_json::json!(in_address(c["url"].as_str().unwrap())), c["out"], "{}", c["url"]);
                 ran += 1;
             }

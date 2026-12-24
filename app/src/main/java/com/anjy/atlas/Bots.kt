@@ -277,7 +277,7 @@ object Bots {
         if (j.state != BotRules.AWAITING_ANSWER || text.isBlank()) return
         if (j.budgetStop) {
             // "stop" (any no): it writes the report with what it has; anything else gives it a little more for today
-            if (Crew.userSaid(text) == "no") { j.budgetStop = false; j.question = null; j.wrapUp = true; j.step("You told it to stop and report"); j.move(BotRules.QUEUED, System.currentTimeMillis()); cancelAlert(j); persist(); changed(); pump(); return }
+            if (Crew.refused(text)) { j.budgetStop = false; j.question = null; j.wrapUp = true; j.step("You told it to stop and report"); j.move(BotRules.QUEUED, System.currentTimeMillis()); cancelAlert(j); persist(); changed(); pump(); return }
             giveMore(botIdOf(j)); return
         }
         j.answer = text.trim().take(2000)
@@ -356,6 +356,14 @@ object Bots {
     }
     /** Whether this job may use [tool]: its own access (an agent's), else its standing bot's, else the v1 tool groups (Crew.allows). */
     private fun allowed(j: BotJob, tool: String): Boolean = Crew.mayUse(j, tool, { job(it) }, { BotExtras.specialistById(it) }) { b, t -> BotExtras.Rules.toolAllowed(b, t) }
+    private fun recordMissing(j: BotJob) = Crew.recordMissing(j, { job(it) }) { BotExtras.specialistById(it) }
+    private const val NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself once they're back, or once you choose on the bot's page what it may do; otherwise stop it."
+    /** Waits, without a tool or an AI call, until its bot's record is there. */
+    private fun hold(j: BotJob) {
+        j.retryAt = System.currentTimeMillis() + 60_000; j.current = null
+        if (j.error != NO_RECORD) { j.error = NO_RECORD; j.step("Waiting: $NO_RECORD"); notifyAlert(j, "A bot is waiting", NO_RECORD) }
+        j.move(BotRules.WAITING_RETRY, System.currentTimeMillis()); persist(); changed()
+    }
     /** A dry run on the phone only writes down anything that changes something outside the job's own folder. */
     private fun dryRunSkips(tool: String, needsApproval: Boolean): Boolean {
         val u = Crew.capabilityOf(tool)
@@ -388,6 +396,9 @@ object Bots {
         if (!loaded || rust("pump") { it.pump() }) return
         wakeParents()
         val now = System.currentTimeMillis()
+        jobs.filter { it.state == BotRules.WAITING_RETRY && it.error == NO_RECORD }.forEach { j ->
+            if (recordMissing(j)) { if (j.retryAt <= now) j.retryAt = now + 60_000 } else { j.error = null; j.retryAt = 0 }
+        }
         if (expireOldApprovals(now)) batchNotify()   // >>> autonomy
         // how many may work at once depends on the phone right now: one when it's hot, short of memory or saving battery
         val slots = try { minOf(BotRules.MAX_RUNNING, ModelDirector.botSlots(DeviceProfiler.read(app))) } catch (_: Exception) { 1 }
@@ -433,6 +444,7 @@ object Bots {
         fun tick() { val n = System.currentTimeMillis(); j.workMs += n - last; unspent += n - last; last = n }
         fun stillMine() = j.state == BotRules.RUNNING
 
+        if (recordMissing(j)) return hold(j)   // before anything he approved is done, too
         takeDecisions(j)
         if (!stillMine()) return
         val tried = mutableSetOf(p.id)
@@ -446,6 +458,7 @@ object Bots {
         }
         while (stillMine()) {
             tick()
+            if (recordMissing(j)) return hold(j)
             inbox()
             // the bot's daily budget (docs/BOTS_V2.md §4) is the only limit on a mission; an agent also has its share
             overBudget(j)?.let { if (!j.wrapUp) { spend(botIdOf(j), ms = unspent); unspent = 0; budgetStop(j, it); return } }
@@ -489,6 +502,7 @@ object Bots {
                 for (c in turn.calls) {
                     if (!stillMine()) break
                     // access is enforced here too: a tool that wasn't offered can't be used by naming it
+                    if (Crew.placesOrders(c.name) && !allowed(j, c.name) && !recordMissing(j)) { j.step(Crew.TRADING_OFF); results.add(c to "Error: ${Crew.TRADING_OFF} Say exactly that in your report; don't look for another way."); continue }
                     if (!allowed(j, c.name)) { results.add(c to "Error: this bot's access doesn't include ${c.name} (${Crew.capabilityOf(c.name).cap}). Do it another way, or say in your report that the user would need to allow it."); continue }
                     if (j.dryRun && c.name != "request_approval" && Crew.capabilityOf(c.name).cap != "core" && dryRunSkips(c.name, false)) {
                         val w2 = label(c).let { if (it == "Working") c.name else it }
@@ -537,7 +551,7 @@ object Bots {
                                 else -> {
                                     // narrower access only: "web, browser:read" → {web: write, browser: read}; never wider than this bot's own
                                     val want = c.args.optString("access").trim()
-                                    val mine = j.access ?: (j.specialist ?: rootOf(j).bot)?.let { BotExtras.specialistById(it) }?.optJSONObject("access")
+                                    val mine = j.access ?: (j.specialist ?: rootOf(j).bot)?.let { BotExtras.specialistById(it) }?.let { Crew.accessOf(it) }
                                     val acc = if (want.isNotEmpty()) Crew.narrowAccess(mine, JSONObject().also { o -> want.split(Regex("[,\\s]+")).filter { it.isNotBlank() }.forEach { part -> val bits = part.split(":"); o.put(bits[0], if (bits.getOrNull(1) == "read") "read" else "write") } }) else mine
                                     val left = Crew.budgetCheck(botBudget(j), usageOf(botIdOf(j)))
                                     val slice = Crew.agentSlice(left.optLong("callsLeft"), left.optLong("msLeft"))
@@ -1056,6 +1070,7 @@ object Bots {
     }
     /** The tools this job's bot gets: a specialist only its own kinds; helpers only at the allowed depth; skills when there are any. */
     private fun toolsFor(j: BotJob): JSONArray {
+        if (recordMissing(j)) return JSONArray(finishOnly.toString())
         val sp = j.specialist?.let { BotExtras.specialistById(it) }
         val out = JSONArray()
         for (i in 0 until declarations.length()) {
@@ -1219,17 +1234,15 @@ ${Tools.logContext(ctx)}
         nm.createNotificationChannel(NotificationChannel(CH_BOT_ALERT, "Atlas Bot", NotificationManager.IMPORTANCE_HIGH).apply { description = "When a bot finishes, has a question or needs your OK" })
     }
 
-    fun notifId(j: BotJob) = 5100 + (j.id.hashCode() and 0xFFF)
-
-    fun openIntent(ctx: Context, j: BotJob?, code: Int): PendingIntent =
-        PendingIntent.getActivity(ctx, code, Intent(ctx, BotActivity::class.java).putExtra(BotActivity.EXTRA_ID, j?.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    fun openIntent(ctx: Context, j: BotJob?): PendingIntent =
+        Notices.screen(ctx, Notices.TapEach.BOT_OPEN, j?.id ?: "", Intent(ctx, BotActivity::class.java).putExtra(BotActivity.EXTRA_ID, j?.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
     /** A notification's button. It carries the request it was shown with, and is an intent of its own, so a newer request can't change an old button. */
     fun actionIntent(ctx: Context, j: BotJob, action: String): PendingIntent =
-        PendingIntent.getBroadcast(ctx, notifId(j) * 8 + action.hashCode() % 7, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id)
-            .apply { j.approval?.let { val t = ApprovalId.token(it); setIdentifier(t); putExtra(BotReceiver.EXTRA_SHOWN, t) } },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        (j.approval?.let { ApprovalId.token(it) } ?: "").let { shown ->
+            Notices.button(ctx, Notices.TapEach.BOT_ANSWER, j.id + " " + shown, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id)
+                .apply { if (shown.isNotEmpty()) putExtra(BotReceiver.EXTRA_SHOWN, shown) })
+        }
 
     internal fun notifyAlert(j: BotJob, title: String, text: String, approval: Boolean = false, browser: Boolean = false) {
         if (!::app.isInitialized) return
@@ -1240,7 +1253,7 @@ ${Tools.logContext(ctx)}
         val more = if (whole) "" else "…\nOpen it to read all of it and answer."
         val b = Notification.Builder(app, CH_BOT_ALERT).setSmallIcon(R.drawable.ic_stat).setContentTitle(title)
             .setContentText(Plain.reply(text).take(200)).setStyle(Notification.BigTextStyle().bigText(Plain.reply(text).take(600) + more))
-            .setContentIntent(if (browser && BotBrowser.live(j.id)) BotBrowserActivity.openIntent(app, j.id, notifId(j)) else openIntent(app, j, notifId(j))).setAutoCancel(true)
+            .setContentIntent(if (browser && BotBrowser.live(j.id)) BotBrowserActivity.openIntent(app, j.id) else openIntent(app, j)).setAutoCancel(true)
         if (approval) {
             if (whole) b.addAction(Notification.Action.Builder(null, "Approve", actionIntent(app, j, BotReceiver.ACTION_APPROVE)).build())
             b.addAction(Notification.Action.Builder(null, "Deny", actionIntent(app, j, BotReceiver.ACTION_DENY)).build())
@@ -1251,8 +1264,8 @@ ${Tools.logContext(ctx)}
                 else b.addAction(Notification.Action.Builder(null, "Allow Today", actionIntent(app, j, BotReceiver.ACTION_APPROVE_TODAY)).build())
             }
         }
-        try { app.getSystemService(NotificationManager::class.java).notify(notifId(j), b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
+        try { Notices.show(app, Notices.Each.BOT, j.id, b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
     }
 
-    internal fun cancelAlert(j: BotJob) { if (::app.isInitialized) app.getSystemService(NotificationManager::class.java).cancel(notifId(j)) }
+    internal fun cancelAlert(j: BotJob) { if (::app.isInitialized) Notices.cancel(app, Notices.Each.BOT, j.id) }
 }

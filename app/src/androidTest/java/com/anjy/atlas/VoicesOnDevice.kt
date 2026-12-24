@@ -1,0 +1,199 @@
+package com.anjy.atlas
+
+import android.app.ActivityManager
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import java.io.File
+
+/**
+ * Voices on real Android: the section worked by real touches against a stand-in server, then George himself, downloaded as the user would
+ * and made to speak. Sound files, times and pictures go to [out], which the workflow keeps. An emulator's speed says little about a phone's.
+ */
+object VoicesOnDevice {
+    private const val SAMPLE = "Good day. I'm Atlas. This is how I sound. What can I do for you?"
+
+    fun run(ins: Instrumentation, out: File, check: (String, Boolean, Any?) -> Unit) {
+        val ctx = ins.targetContext; out.mkdirs()
+        fun <T> main(f: () -> T): T { var r: Result<T>? = null; ins.runOnMainSync { r = runCatching(f) }; return r!!.getOrThrow() }
+        fun until(ms: Long, f: () -> Boolean): Boolean { val end = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < end) { if (f()) return true; SystemClock.sleep(100) }; return f() }
+        fun memory(): Int { val am = ctx.getSystemService(ActivityManager::class.java); val p = am.runningAppProcesses?.firstOrNull { it.processName.endsWith(":voice") } ?: return 0; return am.getProcessMemoryInfo(intArrayOf(p.pid))[0].totalPss / 1024 }
+        val list = LocalVoice.list(ctx); val george = list.voices.first { it.id == list.default }; val store = LocalVoice.store(ctx); val server = StandInServer()
+        val notes = StringBuilder(); fun note(s: String) { notes.append(s).append('\n'); File(out, "voices.txt").writeText(notes.toString()) }
+        note("Android ${android.os.Build.VERSION.SDK_INT}, ${android.os.Build.SUPPORTED_ABIS[0]}, ${Runtime.getRuntime().availableProcessors()} cores, ${DeviceProfiler.read(ctx).totalRamMb} MB")
+
+        val home = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        try {
+            main { home.tab = 2; home.render() }
+            fun views(): List<TextView> { val l = mutableListOf<TextView>(); fun go(v: View) { if (v is TextView && v.isShown) l.add(v); if (v is ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }; go(home.window.decorView); return l }
+            fun find(what: String) = views().lastOrNull { it.contentDescription?.toString() == what } ?: views().lastOrNull { it.text.toString() == what }
+            fun shows(what: String) = main { views().any { it.text.toString().contains(what) } }
+            /** A real touch on [what] ("Download George"), brought up first. False: it isn't there. */
+            fun tap(what: String): Boolean {
+                fun at() = main { find(what)?.let { v -> v.requestRectangleOnScreen(android.graphics.Rect(0, -v.height * 2, v.width, v.height * 4), true); val p = IntArray(2); v.getLocationOnScreen(p); p[0] + v.width / 2f to p[1] + v.height / 2f } }
+                at() ?: return false; SystemClock.sleep(900); val (x, y) = at() ?: return false
+                val t = SystemClock.uptimeMillis()
+                for (a in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) { val e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), a, x, y, 0); ins.sendPointerSync(e); e.recycle() }
+                SystemClock.sleep(500); return true
+            }
+            fun picture(name: String) { SystemClock.sleep(700); ins.uiAutomation.takeScreenshot()?.let { b -> File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
+            fun up() { main { find(george.name)?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, -it.height * 8, it.width, it.height * 14), true) } } }
+            fun fresh() = main { home.render(keepScroll = true) }
+
+            check("no voice is put forward: a closed list, and his own voice speaks", main { list.voices.none { find(it.name) != null } } && LocalVoice.used(ctx) == null, main { views().map { it.text } }.takeLast(60)); picture("voices-closed")
+            check("the list opens", tap("See the Voices (${list.voices.size})") && main { list.voices.all { find("Hear ${it.name}") != null } }, null)
+
+            // ---- a phone with too little memory (this emulator is one) is told so, and can't download
+            if (LocalVoice.unfit(ctx) != null) {
+                check("too little memory: it says why and offers no download", shows("needs a phone with 4 GB") && main { find("Download George") } == null, LocalVoice.unfit(ctx)); up(); picture("voices-small-phone")
+            }
+            LocalVoice.roomy = true; fresh()
+
+            check("Hear plays his sample, with nothing downloaded", tap("Hear George") && until(5_000) { Voice.speaking } && until(20_000) { !Voice.speaking && !Voice.busy } && LocalVoice.used(ctx) == null && !store.ready(george), Voice.lastProblem)
+
+            // ---- the section, against a server on this machine
+            check("George is offered, and nothing has been fetched", main { find("Download George") } != null && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, main { views().map { it.text } }.takeLast(60))
+            up(); picture("voices-before")
+            LocalVoice.fetcher = { server.fetch(it) }
+            tap("Download George"); until(20_000) { LocalVoice.job == null }
+            check("a server without the file: nothing is there, and it says so", !store.ready(george) && LocalVoice.said[george.id]?.contains("404") == true && shows("404"), LocalVoice.said)
+            // his own small file is right, the big one is damaged
+            server.files["bm_george.bin"] = ByteArray(george.files[0].size.toInt()); fresh()
+            tap("Download George"); until(30_000) { LocalVoice.job == null }
+            check("a damaged file is thrown away", !store.has(george.files[0]) && !store.part(george.files[0]).exists() && shows("damaged"), LocalVoice.said)
+            // while the AI's own touch is on its way, the same press does nothing (OwnScreen)
+            server.asked.clear(); val n = OwnScreen.enter(); try { tap("Download George") } finally { OwnScreen.leave(n) }
+            check("the AI's touch starts no download", server.asked.isEmpty() && LocalVoice.job == null, server.asked); SystemClock.sleep(1000)
+            LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.said.clear(); fresh()
+
+            // ---- George himself, stopped once on the way
+            tap("Download George"); check("the download runs", until(30_000) { (LocalVoice.job?.here ?: 0) > 8_000_000 }, LocalVoice.said); up(); picture("voices-downloading")
+            LocalVoice.download(ctx, list.voices[1]) {}; check("one download at a time", LocalVoice.job?.id == george.id && !store.started(list.voices[1]), LocalVoice.job?.id)
+            check("no Delete while one runs, and pressing it anyway does nothing", main { find("Delete George") } == null && run { LocalVoice.delete(ctx, george); store.started(george) && LocalVoice.job != null }, null)
+            tap("Cancel"); until(10_000) { LocalVoice.job == null }; val kept = store.begun(george)
+            check("Cancel stops it; what came is kept but is no voice", kept > 0 && !store.ready(george) && LocalVoice.used(ctx) == null, kept); fresh(); up(); picture("voices-stopped")
+            check("Continue is offered", tap("Continue George"), main { views().map { it.text } }.takeLast(60))
+            until(600_000) { LocalVoice.job == null }
+            check("George is here", store.ready(george), LocalVoice.said[george.id]); if (!store.ready(george)) return
+            check("he isn't used until Use is pressed", LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, Voice.engine(ctx)); fresh(); up(); picture("voices-ready")
+
+            // his voice stays his voice: with a key and a choice made as in 0.12.5, and George fully here, the same voice is the one that speaks
+            // (the key is made up, and nothing is said while it's there)
+            Providers.addKey(ctx, "gemini", "AIza-made-up-for-the-test-0000000000000"); Store.putString(ctx, "voice_engine", "gemini")
+            check("after the update his voice is the one he had", Voice.engine(ctx) == "gemini" && Voice.current(ctx).id == "atlas" && Voice.currentLabel(ctx) == "Atlas", "${Voice.engine(ctx)} ${Voice.currentLabel(ctx)}")
+            LocalVoice.use(ctx, george.id); val on = Voice.engine(ctx); LocalVoice.use(ctx, null)
+            check("Use changes it, Stop Using gives it back", on == LocalVoice.ID && Voice.engine(ctx) == "gemini" && Voice.currentLabel(ctx) == "Atlas", "$on, then ${Voice.engine(ctx)}")
+            // R21-R11: from every way in, the voice he had is the one that comes back, and the first to take over
+            Providers.addKey(ctx, ElevenLabs.ID, "sk-made-up-for-the-test-00000000000000"); LocalVoice.use(ctx, george.id); Voice.setEngine(ctx, ElevenLabs.ID); LocalVoice.use(ctx, george.id); LocalVoice.use(ctx, george.id); LocalVoice.use(ctx, null)
+            check("George, then ElevenLabs, then George twice, Stop Using: ElevenLabs", Voice.engine(ctx) == ElevenLabs.ID, Voice.engine(ctx))
+            LocalVoice.use(ctx, george.id); LocalVoice.patience = 0.0; runCatching { LocalVoice.speech(ctx, "Hello.", true) }; LocalVoice.patience = 1.0
+            check("he fails: the voice he had takes over, not the first on the list", LocalVoice.problem != null && Voice.engine(ctx) == ElevenLabs.ID && Voice.engines(ctx).none { it == LocalVoice.ID }, "${LocalVoice.problem} ${Voice.engine(ctx)}")
+            Voice.setEngine(ctx, "gemini"); LocalVoice.use(ctx, george.id); LocalVoice.patience = 0.0; runCatching { LocalVoice.speech(ctx, "Hello.", true) }; LocalVoice.patience = 1.0
+            check("and Gemini, when that was his, though ElevenLabs comes first on the list", Voice.engine(ctx) == "gemini", Voice.engine(ctx))
+            Voice.setEngine(ctx, "gemini"); LocalVoice.use(ctx, list.voices[2].id)
+            check("a chosen voice that isn't here: his own speaks, not George", Voice.engine(ctx) == "gemini" && store.ready(george), Voice.engine(ctx)); LocalVoice.use(ctx, null)
+            Voice.setNatural(ctx, false); LocalVoice.use(ctx, george.id); val all = Voice.engines(ctx)
+            check("he had the phone's own voice: nothing comes between it and George", all == listOf(LocalVoice.ID), all)
+            LocalVoice.use(ctx, null); check("and it comes back", !Voice.natural(ctx) && Voice.engine(ctx) == null, Voice.engine(ctx))
+            Voice.setNatural(ctx, true); LocalVoice.use(ctx, george.id); Voice.setNatural(ctx, false); check("Natural Voice turned off: the phone's own voice, at once, and it stays off", Voice.engine(ctx) == null && !Voice.natural(ctx) && LocalVoice.chosen(ctx) == null, Voice.engine(ctx))
+            Voice.setNatural(ctx, true); check("turned on again, his own voice speaks, not George", Voice.engine(ctx) == "gemini", Voice.engine(ctx))
+            Voice.setNatural(ctx, true); Providers.removeKey(ctx, ElevenLabs.ID, "sk-made-up-for-the-test-00000000000000")
+            Providers.removeKey(ctx, "gemini", "AIza-made-up-for-the-test-0000000000000"); Store.putString(ctx, "voice_engine", "")
+
+            // ---- speaking
+            LocalVoice.patience = 20.0   // the emulator is no phone: slow is fine here, and measured
+            Store.setFlag(ctx, "voice_natural", false); LocalVoice.use(ctx, george.id); check("Use works with Natural Voice off, and leaves that as it is", Voice.engine(ctx) == LocalVoice.ID && !Voice.natural(ctx), Voice.engine(ctx))
+            LocalVoice.use(ctx, null); check("and going back leaves it as it was", !Voice.natural(ctx) && Voice.engine(ctx) == null, null); Store.setFlag(ctx, "voice_natural", true)
+            LocalVoice.use(ctx, george.id)
+            val lines = listOf("Good evening, Anjy.", "I've cleared your inbox and moved the meeting to Thursday at 21:30.", "The laptop costs £1,250.50, which Chidinma says is a fair price for sixteen gigabytes.")
+            var best = Double.MAX_VALUE
+            for ((i, line) in lines.withIndex()) {
+                val t0 = SystemClock.elapsedRealtime(); val (rate, pcm) = LocalVoice.speech(ctx, line, i == 0); val ms = SystemClock.elapsedRealtime() - t0
+                val x = ShortArray(pcm.size / 2) { ((pcm[2 * it].toInt() and 255) or (pcm[2 * it + 1].toInt() shl 8)).toShort() }
+                val rms = Math.sqrt(x.sumOf { (it / 32768.0) * (it / 32768.0) } / x.size); val peak = x.maxOf { Math.abs(it.toInt()) }; val s = x.size / rate.toDouble()
+                val flat = (2 until x.size).count { Math.abs(x[it].toInt()) > 31_000 && x[it] == x[it - 1] && x[it] == x[it - 2] }
+                File(out, "george-${i + 1}.wav").writeBytes(Voice.wav(pcm, rate)); File(out, "george-${i + 1}-finish.wav").writeBytes(Voice.wav(AudioFinish.apply(pcm, rate), rate))
+                note("\"$line\": ${"%.2f".format(s)} s of speech in $ms ms${if (i == 0) " (with loading)" else ""}, loudness ${"%.3f".format(rms)}, peak $peak; ${memory()} MB")
+                check("George says line ${i + 1}: not silent, not clipped, a sensible length", rms in 0.02..0.4 && peak in 3_000..32_000 && flat == 0 && s in line.length * 0.035..line.length * 0.15, "rms $rms, peak $peak, flat $flat, $s s")
+                if (i > 0) best = minOf(best, ms / 1000.0 / s)
+            }
+            note("the engine's most memory so far: ${memory()} MB")
+            note("making speech takes ${"%.2f".format(best)} of its length here")
+
+            // every other voice on the list: fetched, made to speak (these are the clips behind Hear), and deleted. On one Android only: one fetch each
+            if (android.os.Build.VERSION.SDK_INT >= 34) for (v in list.voices) {
+                val r = runCatching {
+                    VoiceFetch(store).run(v, { false }) {}; LocalVoice.use(ctx, v.id)
+                    val (rate, pcm) = LocalVoice.speech(ctx, SAMPLE, true); File(out, "sample-${v.id}.wav").writeBytes(Voice.wav(pcm, rate)); pcm.size / 2 / rate.toDouble()
+                }
+                check("${v.name} speaks", (r.getOrNull() ?: 0.0) in 1.5..8.0, r); note("${v.name}: ${LocalVoice.speed}, ${memory()} MB")
+                if (v.id != george.id) LocalVoice.delete(ctx, v)
+            }
+            LocalVoice.use(ctx, george.id); check("George is still whole after the others went", store.ready(george), null)
+
+            // through Voice, as a reply is: he speaks, and stops at once
+            val speech = "Good evening, Anjy. Here is something longer, so that there is time to interrupt me while I am still talking. And here is one more sentence for good measure."
+            main { Voice.speak(ctx, speech) }
+            check("a reply is spoken by George", until(60_000) { Voice.speaking } && Voice.lastSpoke?.startsWith("George") == true, "${Voice.lastSpoke} ${Voice.lastProblem}")
+            fresh(); up(); picture("voices-in-use")
+            val t1 = SystemClock.elapsedRealtime(); main { Voice.hush() }; val quiet = SystemClock.elapsedRealtime() - t1
+            check("he stops at once", !Voice.speaking && !Voice.busy && quiet < 300, "$quiet ms"); SystemClock.sleep(1500); check("and stays quiet", !Voice.speaking, null); note("stopping took $quiet ms")
+            // the running piece is dropped in the engine: the next one doesn't wait for it
+            val long = "This sentence is on purpose as long as a sentence can be, with a good many words in it, so that making it takes the engine a while, and then a little while more, before it is done."
+            val thread = Thread { try { LocalVoice.speech(ctx, long, false) } catch (_: Exception) {} }; val t2 = SystemClock.elapsedRealtime(); thread.start(); SystemClock.sleep(300); LocalVoice.hush(); thread.join(30_000); val ended = SystemClock.elapsedRealtime() - t2
+            note("a piece called off after 300 ms ended after $ended ms"); val t5 = SystemClock.elapsedRealtime(); runCatching { LocalVoice.speech(ctx, "Yes, of course.", true) }; val next = SystemClock.elapsedRealtime() - t5
+            check("a piece called off is dropped in the engine, so the next one doesn't wait for it", ended < 2_000 && next < 6_000, "$ended ms, the next $next ms"); note("the next piece took $next ms")
+            check("being stopped isn't a failure", LocalVoice.available(ctx), LocalVoice.problem)
+
+            // R21-R5: another alphabet is refused, so the next voice gets it; it isn't a failure of his
+            check("he refuses what he has no sounds for", runCatching { LocalVoice.speech(ctx, "Привет.", true) }.exceptionOrNull() != null, null); LocalVoice.use(ctx, george.id)
+            // R21-R3: the engine hangs (its process is frozen): it's given up on within its limit, ended, and the next voice says the same piece
+            LocalVoice.patience = 1.0; LocalVoice.speech(ctx, "Good evening.", true)
+            fun pid() = ctx.getSystemService(ActivityManager::class.java).runningAppProcesses?.firstOrNull { it.processName.endsWith(":voice") }?.pid
+            val frozen = pid(); android.os.Process.sendSignal(frozen!!, 19); LocalVoice.use(ctx, george.id); val t3 = SystemClock.elapsedRealtime(); var over = false
+            main { Voice.speak(ctx, "Good evening again, Anjy.") { over = true } }
+            check("a hung voice is given up on, and its process ended", until(25_000) { !LocalVoice.available(ctx) } && until(3_000) { pid() != frozen }, "${LocalVoice.problem}, ${pid()}"); val gave = SystemClock.elapsedRealtime() - t3
+            check("and Atlas doesn't stay silent for good", until(30_000) { over } && Voice.lastSpoke?.startsWith("George") == false, "${Voice.lastSpoke}"); note("a frozen engine was given up on after $gave ms; then ${Voice.lastSpoke} spoke")
+            LocalVoice.use(ctx, george.id); LocalVoice.patience = 20.0; check("and he speaks again afterwards", runCatching { LocalVoice.speech(ctx, "Good evening.", true) }.isSuccess, LocalVoice.problem)
+
+            // too slow: another voice takes over, it's said, and he rests
+            LocalVoice.patience = 0.0001
+            check("a voice that takes too long is given up", runCatching { LocalVoice.speech(ctx, lines[1], true) }.isFailure && !LocalVoice.available(ctx) && Voice.engine(ctx) != LocalVoice.ID && LocalVoice.problem != null, LocalVoice.problem)
+            fresh(); up(); picture("voices-problem"); LocalVoice.patience = 20.0
+            // put away: by itself a minute after the last word, and at once when the screen goes off; the process ends and its memory is back
+            LocalVoice.use(ctx, george.id); LocalVoice.speech(ctx, "Good evening.", true); val t4 = SystemClock.elapsedRealtime()
+            check("a minute after the last word its process is gone", memory() > 0 && until(75_000) { memory() == 0 }, "${memory()} MB"); note("put away ${SystemClock.elapsedRealtime() - t4} ms after the last word")
+            fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { i -> i.readBytes() } } }
+            LocalVoice.getReady(ctx); val up = until(30_000) { memory() > 0 }; shell("input keyevent 223")
+            check("listening gets him ready, and the screen going off puts him away", up && until(8_000) { memory() == 0 }, "$up, ${memory()} MB"); shell("input keyevent 224"); shell("wm dismiss-keyguard"); SystemClock.sleep(2000)
+
+            // a file that went bad since the download is never used: it's removed, and Download is offered again
+            LocalVoice.use(ctx, george.id); val his = store.file(george.files[0]); val good = his.readBytes(); his.writeBytes(good.copyOf().also { it[1000] = (it[1000] + 1).toByte() })
+            check("a file that went bad is not used", runCatching { LocalVoice.speech(ctx, "Hello.", true) }.isFailure && !store.ready(george) && LocalVoice.used(ctx) == null, LocalVoice.problem)
+            fresh(); check("and it says so", shows("damaged") && main { find("Download George") ?: find("Continue George") } != null, main { views().map { it.text } }.takeLast(60)); his.writeBytes(good); LocalVoice.said.clear(); LocalVoice.release()
+
+            // ---- light, more voices, deleting
+            val look = Store.getString(ctx, "theme2") ?: ""
+            fun wear(mode: String) { main { Store.putString(ctx, "theme2", mode); home.relook(); home.render() }; SystemClock.sleep(1500) }
+            LocalVoice.use(ctx, george.id)
+            wear("light"); up(); picture("light-voices-in-use")
+            tap("More Voices (${list.voices.size - 1})"); up(); picture("light-voices-more")
+            check("every other voice can be heard and downloaded", main { list.voices.drop(1).all { find("Hear ${it.name}") != null && find("Download ${it.name}") != null } }, main { views().mapNotNull { it.contentDescription } })
+            wear("dark"); up(); picture("voices-more"); tap("Fewer Voices")
+            check("Delete asks first", tap("Delete George") && shows("Delete George?") && store.ready(george), null); picture("voices-delete")
+            tap("Delete"); SystemClock.sleep(500)
+            check("nothing is left over", LocalVoice.leftover(ctx) == 0L, null)
+            // deleting the chosen voice with Natural Voice off forgets the choice: fetched again, it doesn't speak by itself
+            VoiceFetch(store).run(list.voices[1], { false }) {}; Voice.setNatural(ctx, false); LocalVoice.use(ctx, list.voices[1].id); LocalVoice.delete(ctx, list.voices[1])
+            val off = !Voice.natural(ctx); Voice.setNatural(ctx, true); VoiceFetch(store).run(list.voices[1], { false }) {}
+            check("a deleted choice is forgotten, even with Natural Voice off", off && store.ready(list.voices[1]) && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, "$off ${Voice.engine(ctx)}"); LocalVoice.delete(ctx, list.voices[1])
+            check("deleted: nothing of him is left, and the voices from before speak", !store.ready(george) && File(ctx.noBackupFilesDir, "voices").list().isNullOrEmpty() && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, File(ctx.noBackupFilesDir, "voices").list()?.toList())
+            wear(look)
+        } finally { main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.roomy = false; LocalVoice.release() }
+    }
+}

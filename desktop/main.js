@@ -3,7 +3,7 @@
 // This process only does what a web page can't: files on disk, the network without browser limits, notifications,
 // the floating orb, and controlling the PC (see pc.js).
 'use strict';
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');
@@ -17,6 +17,11 @@ let win = null, orbWin = null, tray = null, quitting = false;
 // only one Atlas: a second start just brings the first one forward (and this copy stops before making any windows)
 // test hook (only with ATLAS_DATA set): keep this run's data in its own folder
 if (process.env.ATLAS_DATA) app.setPath('userData', process.env.ATLAS_DATA);
+// >>> erase atlas (erase.js): an erase that was interrupted is finished here, before anything of Atlas's is opened
+const erase = require('./erase');
+erase.atStart({ app, dialog });
+erase.guard(ipcMain);
+// <<< erase atlas
 const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) app.exit(0);
 app.on('second-instance', () => showMain());
@@ -141,37 +146,43 @@ ipcMain.handle('secrets:status', (e) => (fromMain(e) ? secrets.status() : null))
 
 // Atlas's own files only: a plain file name inside its data folder (no folders, no ".."); never secrets.json
 const okName = (name) => typeof name === 'string' && /^[\w-][\w.-]*$/.test(name) && !name.includes('..') && !secrets.isOwnFile(name);
-// words an older Atlas may have saved with a key in them, quoted back by a service in an error (review P3-R20)
 const SAVED_WORDS = { 'chat.json': null, 'bots.json': null, 'threads.json': null, 'bot-mirror.json': null, 'botx.json': 'log' };   // of botx.json only the bots' logs: the rest is what he set up himself
 // The page starts from what it reads here and writes its own copy from then on: a file that's there but can't be read is
 // waited for, never taken for "nothing saved" (settingsfile.js, R13). Among them botx.json: what bots may do without asking.
 const settingsFiles = require('./settingsfile');
 const PAGE_FILE = { 'state.json': 'your tasks, memories and log', 'chat.json': 'your conversation', 'prefs.json': 'your settings', 'secrets.json': 'your saved keys', 'botx.json': 'your bots and what they may do without asking', 'bots.json': "your bots' jobs", 'threads.json': "your bots' threads" };
 const pageFiles = settingsFiles.createPageFiles({ fs, dir: DATA(), log: (l) => console.log('[files] ' + l), wait: (ms) => new Promise((r) => setTimeout(r, ms)),
-  checks: { 'botx.json': settingsFiles.checkBots }, fresh: { 'botx.json': JSON.stringify({ policy: { level: 'careful' } }) },
-  ask: async (name) => {
-    const r = await dialog.showMessageBox({ type: 'warning', buttons: ['Try Again', 'Quit Atlas'], defaultId: 0, cancelId: 1, title: 'Atlas', message: `Atlas can't read ${PAGE_FILE[name] || 'one of its files'} (${name}).`,
-      detail: 'Another program may be holding the file, such as an antivirus or a backup. Nothing was changed. Atlas needs it to go on, so that it never writes over what is saved.' });
-    if (r.response === 0) return true;
-    quitting = true; app.quit(); return false;
+  checks: { 'botx.json': settingsFiles.checkBots }, never: ['secrets.json'],
+  // no bots, and Atlas asks before everything until he chooses again here. Dated now, so an older copy on the phone doesn't replace it
+  fresh: { 'botx.json': (copy) => JSON.stringify({ policy: { level: 'careful', updatedAt: Date.now() }, local: { held: { aside: copy } } }) },
+  // Atlas's own clicks and keys never answer it (guardDialogs); Esc, or the question closing by itself, only means Try Again
+  ask: async (name, { signal, canSetAside, failed }) => {
+    const buttons = ['Try Again', ...(canSetAside ? ['Set It Aside and Start'] : []), 'Quit Atlas'];
+    const r = await dialog.showMessageBox({ type: 'warning', buttons, defaultId: 0, cancelId: 0, signal, title: 'Atlas', message: `Atlas can't read ${PAGE_FILE[name] || 'one of its files'} (${name}).`,
+      detail: `${failed ? "It couldn't be set aside either. " : ''}Another program may be holding it, such as an antivirus or a backup. Nothing was changed. Atlas keeps trying, and goes on by itself once it can read it.\n\nThe file is in ${DATA()}.${canSetAside ? ' Set It Aside moves it to the "unopened" folder there (it is not deleted), and Atlas starts without what is in it.' : ''}` });
+    const b = buttons[r.response];
+    if (b === 'Quit Atlas') { quitting = true; app.quit(); return 'quit'; }
+    return b === 'Set It Aside and Start' ? 'aside' : 'again';
   },
   lost: (name, copy) => {
     // what's missing here was lost, not deleted: sync starts afresh instead of telling the phone to delete its copies
-    if (['botx.json', 'threads.json', 'chat.json'].includes(name) && fs.existsSync(file('sync-state.json'))) try { writeAtomic('sync-state.json', '{}'); } catch {}
-    if (PAGE_FILE[name]) dialog.showMessageBox({ type: 'warning', buttons: ['OK'], title: 'Atlas', message: `The file with ${PAGE_FILE[name]} was damaged.`,
-      detail: `Atlas kept the damaged file (unopened\\${copy} in its data folder) and started a new one.${name === 'botx.json' ? ' Until you choose again in Me, Atlas asks before everything.' : ''}` }).catch(() => {});
+    if (['botx.json', 'threads.json', 'chat.json'].includes(name)) pageFiles.reset('sync-state.json');
+    if (PAGE_FILE[name]) dialog.showMessageBox({ type: 'warning', buttons: ['OK'], title: 'Atlas', message: `Atlas starts without ${PAGE_FILE[name]}.`,
+      detail: `The file was damaged or couldn't be read. Atlas kept it (unopened\\${copy} in its data folder) and started a new one.${name === 'botx.json' ? ' Until you choose again in Me, Atlas asks before everything.' : ''}` }).catch(() => {});
   } });
 ipcMain.handle('store:read', async (e, name) => {
   if (!fromMain(e) || !okName(name)) return null;
   if (name === 'prefs.json') { await pageFiles.bytes(name); return secrets.readPrefs(); }
   const text = await pageFiles.read(name);
+  // an older Atlas may have saved a key a service quoted back in an error (review P3-R20)
   return name in SAVED_WORDS ? cleanSaved(text, secrets.aiKeys(), SAVED_WORDS[name]) : text;
 });
 ipcMain.handle('store:write', (e, name, text) => {
   if (!fromMain(e) || !okName(name)) throw new Error('bad name');
   pageFiles.mayWrite(name);
+  if (pageFiles.stale(name)) return true;   // sync's place from before a file was lost: it would tell the phone to delete what's missing here
   if (name === 'prefs.json') return secrets.writePrefs(String(text));
-  writeAtomic(name, String(text)); return true;
+  writeAtomic(name, String(text)); pageFiles.written(name); return true;
 });
 
 // ------------------------------------------------------------------ network without browser limits (CORS) for AI services
@@ -426,6 +437,7 @@ ipcMain.handle('conn', async (e, op, ...a) => {
       case 'disconnect': await c.disconnect(String(a[0])); return { ok: true };
       case 'call': return await c.call(String(a[0]), String(a[1]), a[2]);
       case 'saveApi': return { ok: true, name: await c.saveApi(a[0] || {}) };
+      case 'seen': c.seen(); return { ok: true };
       case 'removeApi': c.removeApi(String(a[0])); return { ok: true };
       case 'api': return await c.callApi(String(a[0]), a[1], a[2], a[3]);
     }
@@ -464,7 +476,7 @@ ipcMain.handle('trig:list', (e, source, folder) => {
 // >>> trading (see trading.js): accounts, limits and the stop switch; keys stay in this process, encrypted by Windows
 let trading = null;
 const plainly = (f) => { try { return f(); } catch (err) { return { error: err.message }; } };
-const trade = () => (trading = trading || require('./trading'));
+const trade = () => { if (!trading) { trading = require('./trading'); trading.onChange(() => { if (win && !win.isDestroyed()) win.webContents.send('trading-changed'); }); } return trading; };
 ipcMain.handle('trade:run', async (e, name, args, opts) => {
   if (!fromMain(e) || !/^trade_[a-z_]+$/.test(String(name))) return { out: 'Error: not allowed' };
   const o = opts && typeof opts === 'object' ? { ticket: typeof opts.ticket === 'string' ? opts.ticket : undefined, prepare: !!opts.prepare } : {};
@@ -476,7 +488,7 @@ ipcMain.handle('trade:list', (e) => (fromMain(e) ? trade().list() : { accounts: 
 ipcMain.handle('trade:save', (e, acc, secret) => (fromMain(e) && acc && typeof acc === 'object' ? trade().save(BrowserWindow.fromWebContents(e.sender), acc, secret && typeof secret === 'object' ? secret : null).catch((err) => ({ error: err.message })) : { error: 'not allowed' }));
 ipcMain.handle('trade:remove', (e, id) => { if (!fromMain(e) || typeof id !== 'string') return false; try { return trade().remove(id); } catch (err) { return { error: err.message }; } });
 ipcMain.handle('trade:limits', (e, id, limits) => (fromMain(e) && typeof id === 'string' ? plainly(() => trade().setLimits(id, limits || {})) : false));
-ipcMain.handle('trade:standing', (e, id, lim) => (fromMain(e) && typeof id === 'string' ? trade().setStanding(BrowserWindow.fromWebContents(e.sender), id, lim && typeof lim === 'object' ? lim : null) : { error: 'not allowed' }));
+ipcMain.handle('trade:standing', (e, id, lim) => (fromMain(e) && typeof id === 'string' ? trade().setStanding(BrowserWindow.fromWebContents(e.sender), id, lim && typeof lim === 'object' ? lim : null).catch((err) => ({ error: err.message })) : { error: 'not allowed' }));
 ipcMain.handle('trade:standingGet', (e, id) => (fromMain(e) && typeof id === 'string' ? trade().core.standing(id) : null));
 ipcMain.handle('trade:test', (e, acc, secret) => (fromMain(e) && acc ? trade().test(acc, secret) : { error: 'not allowed' }));
 ipcMain.handle('trade:resume', (e) => (fromMain(e) ? trade().resume(BrowserWindow.fromWebContents(e.sender)) : false));
@@ -506,6 +518,38 @@ ipcMain.handle('voice:stop', (e) => { if (fromMain(e)) voiceLocal().stop(); retu
 ipcMain.handle('voice:speak', async (e, text, language) => { if (!fromMain(e)) throw new Error('not allowed'); return voiceLocal().speak(String(text || ''), String(language || '')); });
 app.on('will-quit', () => { if (atlasVoice) atlasVoice.stop(); });
 // <<< atlas voice
+
+// >>> voices: free voices he downloads and Atlas speaks with on this PC (voices/): asked only by Atlas's own window
+let voices = null;
+const beside = (...p) => (app.isPackaged ? path.join(process.resourcesPath, ...p) : path.join(__dirname, '..', 'tools', ...p));
+const voiceShelf = () => voices || (voices = require('./voices').create({
+  dataDir: DATA(), listFile: beside('voices.json'), samplesDir: beside('voice-samples'), programDirs: [__dirname, path.dirname(process.execPath)],
+  spawn: () => utilityProcess.fork(path.join(__dirname, 'voices', 'worker.js'), [], { serviceName: 'Atlas Voice', stdio: 'ignore' }),
+  onChange: () => { if (win && !win.isDestroyed()) win.webContents.send('voices-changed'); },
+}));
+ipcMain.handle('voices', (e, op, ...args) => (fromMain(e) ? require('./voices').answer(voiceShelf, op, args) : { error: 'not allowed' }));
+app.on('will-quit', () => { if (voices) voices.close(); });
+// <<< voices
+
+// >>> atlas hearing: speech written down on this laptop's graphics card (atlashear.js); optional, one click
+let atlasHear = null;
+const hearLocal = () => atlasHear || (atlasHear = require('./atlashear').create({ dataDir: DATA(), appDir: __dirname, onChange: (st) => { if (win && !win.isDestroyed()) win.webContents.send('hear-local', st); } }));
+ipcMain.handle('hear:status', (e) => { if (!fromMain(e)) return null; return hearLocal().status(); });
+ipcMain.handle('hear:detect', async (e) => { if (!fromMain(e)) return null; try { return await hearLocal().detect(); } catch (err) { return { phase: 'failed', error: err.message }; } });
+ipcMain.handle('hear:install', async (e) => { if (!fromMain(e)) return { error: 'not allowed' }; try { return await hearLocal().install(); } catch (err) { return { ...hearLocal().status(), error: err.message }; } });
+ipcMain.handle('hear:start', (e) => (fromMain(e) ? hearLocal().start() : null));
+ipcMain.handle('hear:stop', (e) => { if (fromMain(e)) hearLocal().stop(); return true; });
+ipcMain.handle('hear:hear', (e, wav, hint, language) => (fromMain(e) ? hearLocal().hear(wav, hint, language) : { ok: false, status: 403, error: 'not allowed' }));
+app.on('will-quit', () => { if (atlasHear) atlasHear.stop(); });
+// <<< atlas hearing
+
+// >>> erase atlas: Me's last button (erase.js); only the main window's page may ask, and no tool leads here
+erase.wire({ app, ipcMain, dialog, safeStorage, shield, win: () => win, secrets, trade, voice: () => atlasVoice, hear: () => atlasHear, stopAll: () => {
+  quitting = true;
+  for (const stop of [() => atlasVoice && atlasVoice.stop(), () => voices && voices.close(), () => atlasHear && atlasHear.stop(), () => connections && connections.close(), () => mailbox && mailbox.close(), () => remote.stopInput(), () => tray && tray.destroy()]) { try { stop(); } catch {} }
+  for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch {} }
+} });
+// <<< erase atlas
 
 // >>> attachments: atlasfile://f/?p=<path> plays an attached video from disk (for taking stills), Atlas Bot folder only
 const { protocol } = require('electron');

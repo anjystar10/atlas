@@ -4,7 +4,7 @@ import { db, pref, setPref, saveChat, changed, OPEN, findTask, createTask, updat
 import { plainReply, plainMemory } from './plain.js';
 import { mask, secretsIn } from './keyecho.js';   // a key a service quotes back
 import { manner, heardNote } from './speech.js';
-import { lastHeard } from './voice.js';
+import { lastHeard, trustFor } from './voice.js';
 import * as fitRules from './fit.js';
 import * as conn from './connect.js';   // connections: MCP servers and web APIs
 import { PROJECTS_PROMPT, projectLabel } from './projects.js';   // >>> projects (the tools come through the capability registry) <<<
@@ -435,7 +435,7 @@ async function webSearch(q) {
 function strip(s) { return String(s).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/[ \t ]+/g, ' ').trim(); }
 async function readPage(url) {
   const u = /^https?:\/\//.test(url) ? url : 'https://' + url;
-  const r = await host.fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atlas', Accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' }, timeout: 25000 });
+  const r = await host.fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atlas', Accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' }, timeout: 25000, page: true });
   if (!r.ok) return `Couldn't read that page (${r.status || r.error}).`;
   if (r.text == null) return `That link is a ${r.type} file, not a page.`;
   const doc = new DOMParser().parseFromString(r.text, 'text/html');
@@ -498,6 +498,7 @@ export async function runTool(call, { approved = false } = {}) {
       case 'deploy_bot': {
         const goal = String(a.goal || '').trim(); if (!goal) return { out: 'Error: give the bot a goal.' };
         const j = ui.deployBot(goal, String(a.details || ''), a.specialist ? String(a.specialist) : null); if (!j) return { out: "Error: Atlas Bot isn't available right now." };
+        if (j.error && !j.id) return { out: 'Error: ' + j.error };
         return { out: `Atlas Bot is on it: '${j.goal}'. It works in the background; its report will appear in this chat when it's done, and the user can follow it on the Bots page. Tell them briefly, in your own words.`, step: 'Sent Atlas Bot: ' + j.goal };
       }
       case 'save_skill': {
@@ -611,7 +612,7 @@ ${brief ? `\nWhat's going on right now (for you; don't read it out):\n${brief}\n
 export async function send(text, { spoken = false, attachments = [], can = null } = {}) {
   const q = (text || '').trim() || (attachments.length ? (attachments.some((x) => x.kind === 'video') ? "What's in this video?" : attachments.some((x) => x.kind === 'image') ? "What's in this picture?" : 'Have a look at this.') : '');
   if (!q) return null;
-  aware.heard((text || '').trim(), { spoken, can });   // only what the user actually typed or said can approve things (aware.consent)
+  aware.heard((text || '').trim(), { spoken, can, ...(spoken && !can ? { trust: trustFor(text) } : {}) });   // only what the user actually typed or said can approve things (aware.consent)
   const hist = history();
   const user = { id: crypto.randomUUID(), user: true, text: q, source: 'You', at: Date.now(), steps: [], media: attachments.map((x) => ({ kind: x.kind, name: x.name, thumb: x.thumb || null })) };
   const reply = { id: crypto.randomUUID(), user: false, text: '', source: 'Atlas', at: Date.now() + 1, steps: [], pending: true };

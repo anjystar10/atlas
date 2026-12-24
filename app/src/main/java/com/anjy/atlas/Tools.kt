@@ -124,7 +124,8 @@ object Tools {
 
     /** Context for the model: what's in the Log right now. */
     fun logContext(ctx: Context): String = Store.read(ctx) { s ->
-        val sb = StringBuilder(Store.notice(ctx)?.let { "Not known right now: tell the user this if it matters: $it\n" } ?: "")
+        val sb = StringBuilder(Store.notice(ctx)?.let { "Not known right now: tell the user this if it matters: $it\n" }
+            ?: Store.damage(ctx)?.let { "What's listed here is right, but older entries may be missing: tell the user this if it matters: $it\n" } ?: "")
         val open = s.tasks.filter { it.status in Engine.OPEN }.sortedWith(compareBy({ it.startAt == null }, { it.startAt }))
         sb.append("Open reminders:")
         if (open.isEmpty()) sb.append(" none")
@@ -164,7 +165,8 @@ object Tools {
         val q = query?.trim()?.lowercase().orEmpty()
         val hits = lines.filter { q.isEmpty() || q.split(' ').filter { w -> w.length > 1 }.all { w -> w in it.text.lowercase() } }
             .sortedByDescending { it.time }.take(limit)
-        if (hits.isEmpty()) Store.notice(ctx) ?: (if (q.isEmpty()) "The Log is empty." else "Nothing in the Log matches \"$query\".")
+        if (hits.isEmpty()) Store.notice(ctx) ?: ((if (q.isEmpty()) "The Log is empty." else "Nothing in the Log matches \"$query\".") +
+            (Store.damage(ctx)?.let { " Older entries may be missing: $it" } ?: ""))
         else "Log (${hits.size} of ${lines.size} entries, newest first):\n" + hits.joinToString("\n") { it.text }
     }
 
@@ -305,7 +307,8 @@ object Tools {
                 "deploy_bot" -> withContext(Dispatchers.Main) {
                     val goal = a.optString("goal").trim()
                     if (goal.isEmpty()) return@withContext Result("Error: give the bot a goal.")
-                    val sp = a.optString("specialist").takeIf { it.isNotBlank() }?.let { BotExtras.specialist(it)?.optString("id") }
+                    BotExtras.init(ctx)
+                    val (sp, noBot) = BotExtras.named(a.optString("specialist")); if (noBot != null) return@withContext Result("Error: $noBot")   // never a job without that bot's limits
                     val j = Bots.deploy(ctx, goal, a.optString("details"), specialist = sp, memo = a.optBoolean("voice_memo", false))
                     Result("Atlas Bot is on it: '${j.goal}'. It works in the background; its report will appear in this chat when it's done, and the user can follow it from the Atlas Bot strip at the top of the chat. Tell them briefly, in your own words.",
                         "Sent Atlas Bot: ${j.goal}")
@@ -322,7 +325,7 @@ object Tools {
                 }
                 "set_routine" -> withContext(Dispatchers.Main) {
                     BotExtras.init(ctx)
-                    val sp = a.optString("specialist").takeIf { it.isNotBlank() }?.let { BotExtras.specialist(it)?.optString("id") }
+                    val (sp, noBot) = BotExtras.named(a.optString("specialist")); if (noBot != null) return@withContext Result("Error: $noBot")
                     val (r, err) = BotExtras.saveRoutine(null, a.optString("goal"), a.optString("schedule"), a.optString("name").takeIf { it.isNotBlank() }, sp)
                     if (r == null) Result("Error: $err")
                     else Result("Routine set: \"${r.optString("name")}\", next run ${android.text.format.DateUtils.formatDateTime(ctx, r.optLong("nextAt"), android.text.format.DateUtils.FORMAT_SHOW_WEEKDAY or android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME)}. The user can pause, test or delete it on the Bots tab.", "Set a routine: ${r.optString("name")}")

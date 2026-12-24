@@ -112,21 +112,19 @@ object PermissionCenter {
             "tell them in one line and carry on with what you can, or try again after they allow it (Me → Permissions)."
     }
 
-    private fun nid(id: String) = 7400 + (ALL.indexOfFirst { it.id == id }.coerceAtLeast(0))
-
     private fun notifyAsk(ctx: Context, id: String) {
         val pm = perm(id) ?: return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Permission requests", NotificationManager.IMPORTANCE_DEFAULT))
-        val pi = PendingIntent.getActivity(ctx, nid(id), settingsIntent(ctx, id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = Notices.screen(ctx, Notices.TapEach.PERMISSION, id, settingsIntent(ctx, id))
         val n = android.app.Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Atlas needs your OK: ${pm.title}")
             .setContentText("Tap to allow it ${pm.why}.")
             .setStyle(android.app.Notification.BigTextStyle().bigText("Tap to allow it ${pm.why}. What Atlas was doing waits and carries on as soon as it's allowed."))
             .setContentIntent(pi).setAutoCancel(true).build()
-        try { nm.notify(nid(id), n) } catch (_: SecurityException) {}
+        try { Notices.show(ctx, Notices.Each.PERMISSION, id, n) } catch (_: SecurityException) {}
     }
-    private fun cancelAsk(ctx: Context, id: String) = try { ctx.getSystemService(NotificationManager::class.java).cancel(nid(id)) } catch (_: Exception) {}
+    private fun cancelAsk(ctx: Context, id: String) = try { Notices.cancel(ctx, Notices.Each.PERMISSION, id) } catch (_: Exception) {}
 }
 
 /** The in-app sheet: why Atlas needs a permission, with one button to the page that turns it on. */
@@ -216,6 +214,17 @@ object AutonomyUi {
             textSize = 15f; setTextColor(P.muted); setPadding(0, dp(6), 0, dp(12)); typeface = Type.body(a) })
         val now = Autonomy.level(a)
         BotExtras.notice()?.let { n -> list.addView(TextView(a).apply { text = n; textSize = 15f; setTextColor(P.fg); typeface = Type.semi(a); setPadding(0, 0, 0, dp(12)) }) }
+        // exactly what he'd be allowing; the tap takes this offer and no other, once it has been there a moment (R13-R11)
+        BotExtras.offer()?.let { o ->
+            val c = card()
+            c.addView(TextView(a).apply { text = "Your PC allows more than this phone. If you allow the same here:"; textSize = 15f; setTextColor(P.fg); typeface = Type.semi(a) })
+            for (l in o.lines) c.addView(TextView(a).apply { text = "· $l"; textSize = 14f; setTextColor(P.muted); setPadding(0, dp(6), 0, 0) })
+            c.addView(AllowTap.guard(TextView(a).apply { text = "Allow the Same Here"; textSize = 17f; setTextColor(P.accentInk); typeface = Type.semi(a); minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }, { o.key }) {
+                if (!BotExtras.useOffered(o.key)) android.widget.Toast.makeText(a, "Your PC changed that just now, so nothing was allowed. Look again.", android.widget.Toast.LENGTH_LONG).show()
+                again()
+            })
+            list.addView(c, lp())
+        }
         for (lv in AutonomyRules.LEVELS) {
             val c = card()
             val on = lv == now

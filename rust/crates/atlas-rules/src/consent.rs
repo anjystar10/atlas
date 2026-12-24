@@ -5,10 +5,12 @@
 //! too (`tests/fixtures.rs`).
 //!
 //! The rule, in the user's terms:
-//! - Only the user's own words count: what they pasted or quoted (code, "quoted text", `>` lines, anything after the
-//!   first line) and questions ("is it ok?") never do. The model's words never reach this function.
+//! - Only the user's own words count: what they pasted or quoted (code, "quoted text", `>` lines, a yes after the first
+//!   line; a no counts on any line) and questions ("is it ok?") never do. The model's words never reach this function.
 //! - A no anywhere in their own words wins: "ok but don't send it", "sure, wait", "yes… actually no", "ok no".
 //! - After a yes, only a plain refusal turns it into a no: "yes, cancel it" can be what they're approving.
+//! - A yes with a refusal or a doubt beside it is no yes: "yes but not that one", "ok abeg no", "okay leave it",
+//!   "yes, maybe"; also when it refuses only a part: "yes but not Bob", "yes, leave the rest", "okay later".
 //! - "no problem" and "no wahala" are not a no; "oya", "send am", "do am", "carry go" are a yes; "k", "sharp" and
 //!   "please do" are a yes only as the whole answer ("k8s is down" is not).
 //! - A yes-word right after a "not" doesn't count: "please don't do it", "I don't think it's ok".
@@ -256,25 +258,27 @@ fn yes_word_unnegated(t: &str) -> bool {
     false
 }
 
-/// The user's own words in a message: the first line that isn't a `>` quote, without code or quoted text, cut into
-/// sentences, minus questions (crew.js `ownSentences`).
-fn own_sentences(t: &str) -> Vec<String> {
+/// The user's own words in a message: each line that isn't a `>` quote, without code or quoted text, cut into sentences,
+/// minus questions (crew.js `ownLines`).
+fn own_lines(t: &str) -> Vec<Vec<String>> {
     let unfenced = FENCE.replace_all(t, " ");
-    let first = unfenced
+    unfenced
         .split('\n')
-        .find(|l| !js::trim(l).is_empty() && !l.trim_start_matches(js::is_space).starts_with('>'))
-        .unwrap_or("");
-    let mut first = first.to_owned();
-    for q in QUOTED.iter() {
-        first = q.replace_all(&first, " ").into_owned();
-    }
-    SENTENCE
-        .find_iter(&first)
-        .map(|m| m.as_str())
-        .filter(|s| !s.contains('?'))
-        .map(js::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+        .filter(|l| !js::trim(l).is_empty() && !l.trim_start_matches(js::is_space).starts_with('>'))
+        .map(|line| {
+            let mut own = line.to_owned();
+            for q in QUOTED.iter() {
+                own = q.replace_all(&own, " ").into_owned();
+            }
+            SENTENCE
+                .find_iter(&own)
+                .map(|m| m.as_str())
+                .filter(|s| !s.contains('?'))
+                .map(js::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
         .collect()
 }
 
@@ -347,6 +351,93 @@ fn says_no(c: &str) -> bool {
     refuses(y) || starts_with_word(y, &[Word("not", false)]).is_some()
 }
 
+/// crew.js `TAKEN_BACK`: a refusal or a doubt anywhere beside the yes (R22-R7).
+static TAKEN_BACK: LazyLock<Regex> = LazyLock::new(|| {
+    re("(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|\
+        (leave|skip) (it|am|that|this|him|her|them|those|these|the)|forget (it|am|that|about)|abeg no|maybe|later|except|\
+        apart from)($|[^a-z])")
+});
+/// crew.js `TURN`: where the message turns.
+static TURN: LazyLock<Regex> = LazyLock::new(|| re("(^|[^a-z])(but|though|although)($|[^a-z])"));
+/// crew.js `TURNS_DOWN`: after the turn, any refusing word at all: "yes but not Bob" (R22-R9).
+static TURNS_DOWN: LazyLock<Regex> = LazyLock::new(|| {
+    re("(^|[^a-z])(not|no|never|nothing|without|dont|[a-z]+n't|skip|leave|forget|remove|drop|exclude|cancel|stop|hold|\
+        wait)($|[^a-z])")
+});
+/// crew.js `JOIN`: what joins two parts of a clause.
+static JOIN: LazyLock<Regex> = LazyLock::new(|| re("[^a-z](?:and|or)[^a-z]"));
+/// crew.js `FILL`: what may come before the word that leaves something out.
+static FILL: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        "^((yes|yeah|yea|yh|yep|yup|ya|ok|okay|sure|go ahead|alright|fine|oya|and|or|then|so|just|please|pls|abeg|o|oh|well|\
+        also)[^a-z]+)+",
+    )
+});
+/// crew.js `LEFT_OUT`: a part that starts by leaving something out, whoever it names: "leave the rest", "forget Bob".
+static LEFT_OUT: LazyLock<Regex> =
+    LazyLock::new(|| re("^(not|no|nope|nah|never|don't|dont|do not|leave|skip|forget)($|[^a-z])"));
+/// crew.js `KEPT`: starts like that and leaves nothing out: "not a problem", "leave a message", "don't forget to cc John".
+static KEPT: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        "^(not an? (problem|issue|worry|big deal)|leave an?|(don't|dont|do not) (forget|worry|hesitate|wait|stop))($|[^a-z])",
+    )
+});
+
+/// Whether a part of the clause, from its first telling word on, passes `test` (crew.js `heads`).
+fn any_head(clause: &str, test: impl Fn(&str) -> bool) -> bool {
+    JOIN.split(clause).any(|part| test(lead(&FILL.replace(lead(part), ""))))
+}
+
+/// crew.js `leavesOut`.
+fn leaves_out(clause: &str) -> bool {
+    any_head(clause, |x| LEFT_OUT.is_match(x) && !KEPT.is_match(x))
+}
+
+/// crew.js `turned`.
+fn turned(s: &str) -> bool {
+    TURN.find(s).is_some_and(|m| TURNS_DOWN.is_match(&s[m.end()..]))
+}
+
+/// crew.js `takenBack`: the yes is taken back, wholly or in part.
+fn taken_back(own: &[String]) -> bool {
+    TAKEN_BACK.is_match(&own.join(" ")) || own.iter().any(|s| turned(s) || clauses(s).into_iter().any(leaves_out))
+}
+
+/// crew.js `PART`: only a part, or not now: "everyone but Bob", "without Bob", "in a bit" (R22-R10).
+static PART: LazyLock<Regex> = LazyLock::new(|| {
+    re("(^|[^a-z])(skip|without|excluding|exclude|aside from|other than|instead|rather than|unless|\
+        comot|leave ([a-z']+ ){0,3}out|in a (bit|while|minute|moment)|make (you|una) no|no (send|\
+        include|add|put|do|call|tell|give|buy|sell|pay|reply|forward|delete)|((all|every[a-z]*|\
+        any[a-z]*)( [a-z']+){0,3}|them) but)($|[^a-z])")
+});
+/// crew.js `SOON`: "yes, tomorrow", when that is all there is.
+static SOON: LazyLock<Regex> = LazyLock::new(|| re("^(tomorrow|another time|some other time|next time)[^a-z]*$"));
+/// crew.js `NOT_DOING`: a "not" about doing it.
+static NOT_DOING: LazyLock<Regex> = LazyLock::new(|| {
+    re("(^|[^a-z])(not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t)($|\
+        [^a-z])")
+});
+/// crew.js `FINE`: a "not" that refuses nothing: "why not", "not a problem", "don't forget to cc John".
+static FINE: LazyLock<Regex> = LazyLock::new(|| {
+    re("(^|[^a-z])((?:don't|dont|can't) see why not|why not|(?:not|cannot|wont|dont|(?:won|wouldn|\
+        shouldn|mustn|needn|can|don|doesn)'t) (?:forget|worry|hesitate|wait|stop|mind|matter|care|\
+        an? (?:problem|issue|worry|big deal)))($|[^a-z])")
+});
+
+/// crew.js `notAfterYes`: a "not" once they have said yes: "send it to Anna not Bob".
+fn not_after_yes(words: &str) -> bool {
+    let rest = YES_ANY.find(words).map_or(words, |m| &words[m.end()..]);
+    NOT_DOING.is_match(&FINE.replace_all(rest, "${1} ${3}"))
+}
+
+/// crew.js `onlyPart`: the yes is for a part only, or for another time.
+fn only_part(own: &[String]) -> bool {
+    let words = own.join(" ");
+    PART.is_match(&words)
+        || not_after_yes(&words)
+        || own.iter().any(|s| clauses(s).into_iter().any(|c| any_head(c, |x| SOON.is_match(x))))
+}
+
 /// Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no)
 /// and an "always". crew.js / Crew.kt `consent`.
 pub fn consent(text: &str) -> Consent {
@@ -354,10 +445,17 @@ pub fn consent(text: &str) -> Consent {
     if user_said(&t) == Some(Said::No) && !not_a_no(lead(js::trim(&t))) {
         return Consent::NO;
     }
-    let own = own_sentences(&t);
+    // the yes comes from the first line only, as the rest may be pasted; a no counts on any line: "Yes!" and then
+    // "Actually no" (R22-R11)
+    let lines = own_lines(&t);
+    if lines.iter().skip(1).flatten().any(|s| user_said(s) == Some(Said::No)) {
+        return Consent::NO;
+    }
+    let own = lines.first().cloned().unwrap_or_default();
+    let every: Vec<String> = lines.into_iter().flatten().collect();
     let parts: Vec<&str> = own.iter().flat_map(|s| clauses(s)).collect();
     // "ok but don't send it", "sure, wait", "yes… actually no": a no anywhere in their own words wins
-    if parts.iter().any(|c| says_no(c)) {
+    if every.iter().any(|s| clauses(s).into_iter().any(says_no)) {
         return Consent::NO;
     }
     let words = own.join(" ");
@@ -365,7 +463,18 @@ pub fn consent(text: &str) -> Consent {
         || words.contains('👍')
         || words.contains('✅')
         || yes_word_unnegated(&words);
+    if yes && (taken_back(&every) || only_part(&every)) {
+        return Consent::NO;
+    }
     Consent { yes, always: yes && ALWAYS.is_match(&words), why: if yes { "" } else { WHY_NO_YES } }
+}
+
+/// Whether their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more).
+/// crew.js / Crew.kt `refused`.
+pub fn refused(text: &str) -> bool {
+    let t = join_no_trouble(&fold(text)); // ("no wahala" is no refusal)
+    let every: Vec<String> = own_lines(&t).into_iter().flatten().collect();
+    user_said(&t) == Some(Said::No) || consent(&t).why == WHY_SAYS_NO || taken_back(&every)
 }
 
 #[cfg(test)]
@@ -373,8 +482,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_no_in_part_is_a_refusal_as_in_javascript() {
+        // the answers of crew.js `refused`
+        for (text, no) in [
+            ("no", true),
+            ("No, stop there", true),
+            ("stop", true),
+            ("yes", false),
+            ("ok but don't go over", true),
+            ("yes... actually no", true),
+            ("give it 30 more minutes", false),
+            ("no wahala, go on", false),
+            ("yes to all but Bob", true),
+            ("Yes!\nActually no", true),
+            ("more please, not now", true),
+            ("that's enough", false),
+            ("", false),
+            ("sure, tomorrow", true),
+            ("skip it", true),
+        ] {
+            assert_eq!(refused(text), no, "{text}");
+        }
+    }
+
+    #[test]
     fn every_pattern_compiles() {
-        for r in [&*YES_ANY, &*ALWAYS, &*NEGATED, &*FENCE, &*SENTENCE] {
+        for r in [
+            &*YES_ANY,
+            &*ALWAYS,
+            &*NEGATED,
+            &*TAKEN_BACK,
+            &*TURN,
+            &*TURNS_DOWN,
+            &*JOIN,
+            &*FILL,
+            &*LEFT_OUT,
+            &*KEPT,
+            &*PART,
+            &*SOON,
+            &*NOT_DOING,
+            &*FINE,
+            &*FENCE,
+            &*SENTENCE,
+        ] {
             assert!(!r.as_str().is_empty());
         }
         assert_eq!(QUOTED.len(), 4);
@@ -396,6 +546,28 @@ mod tests {
         assert_eq!(clauses("yes, - sure"), vec!["yes", "", "sure"]);
         assert_eq!(clauses("butter is fine"), vec!["butter is fine"]);
         assert_eq!(clauses("a\u{A0}-\u{3000}b"), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn a_yes_with_a_part_refused_is_no_yes() {
+        for t in [
+            "yes but not Bob",
+            "yes but skip that one",
+            "yes, leave the rest",
+            "okay later",
+            "yes, forget Bob",
+            "send it to everyone but Bob",
+            "send it to Anna not Bob",
+            "yes, without Bob",
+            "ok, I won't include Bob",
+            "Yes!\nActually no",
+            "yes\nnot Bob",
+        ] {
+            assert_eq!(consent(t), Consent::NO, "{t}");
+        }
+        for t in ["yes, not a problem", "yes, leave a message", "yes, and don't forget to cc john", "yes, cancel it"] {
+            assert!(consent(t).yes, "{t}");
+        }
     }
 
     #[test]

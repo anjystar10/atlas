@@ -44,6 +44,7 @@ class VoiceInput(
     // the recogniser didn't start, or took the sound and never answered
     private val notReady = Runnable { if (!finished && !ready) again("The microphone didn't start. Try again.") }
     private val noAnswer = Runnable { if (!finished) deliver(lastPartial.ifBlank { null }) }
+    /** Ten minutes, as with a speech model ([HearLong]); the phone's own recogniser may stop sooner, at a pause it picks. */
     private val tooLong = Runnable { if (!finished) finish() }
 
     private fun clearTimers() { main.removeCallbacks(notReady); main.removeCallbacks(noAnswer); main.removeCallbacks(tooLong) }
@@ -52,10 +53,13 @@ class VoiceInput(
         try { sr?.destroy() } catch (_: Exception) {}
         sr = null
     }
-    private fun deliver(text: String?) {
+    /** [trust]: how sure the recogniser was; words it never finished with (a cut-off, an error) are unsure. */
+    private fun deliver(text: String?, trust: HearSure.Trust = HearSure.Trust.UNSURE) {
         if (finished) return
         finished = true; clearTimers(); onLevel(0f)
-        onDone(Speech.fixHeard(text).ifBlank { null })
+        val t = Speech.fixHeard(text)
+        if (t.isNotBlank()) Hear.note(t, Hear.lastLanguage, trust == HearSure.Trust.UNSURE, trust)
+        onDone(t.ifBlank { null })
         main.post { drop() }
     }
     private fun fail(msg: String) {
@@ -86,7 +90,7 @@ class VoiceInput(
         sr = r
         r.setRecognitionListener(object : RecognitionListener {
             private fun mine() = sr === r && !finished
-            override fun onReadyForSpeech(params: Bundle?) { if (mine()) { ready = true; main.removeCallbacks(notReady) } }
+            override fun onReadyForSpeech(params: Bundle?) { if (mine()) { ready = true; main.removeCallbacks(notReady); onPartial(HearLong.LISTENING) } }
             override fun onBeginningOfSpeech() { if (mine()) { ready = true; main.removeCallbacks(notReady) } }
             override fun onRmsChanged(rmsdB: Float) { if (mine()) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -110,7 +114,8 @@ class VoiceInput(
             }
             override fun onResults(results: Bundle?) {
                 if (!mine()) return
-                deliver(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() } ?: lastPartial)
+                val best = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
+                if (best == null) deliver(lastPartial) else deliver(best, HearSure.phoneTrust(results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()))
             }
             override fun onPartialResults(partial: Bundle?) {
                 if (!mine()) return
@@ -131,7 +136,7 @@ class VoiceInput(
         try {
             r.startListening(i)
             main.postDelayed(notReady, 5000)
-            main.removeCallbacks(tooLong); main.postDelayed(tooLong, 60_000)
+            main.removeCallbacks(tooLong); main.postDelayed(tooLong, HearLong.LONGEST_MS.toLong())
         } catch (e: Exception) { fail("Couldn't start listening: ${e.message}") }
     }
 

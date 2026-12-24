@@ -781,7 +781,14 @@ fn list_kind(conn: &Connection, kind: &str) -> Result<Vec<(String, Value)>, Fail
 
 /// The bytes parse as an Atlas state document (as Kotlin's `Store.fromJson` requires: an object with a tasks list).
 fn parse_state(bytes: &[u8]) -> Option<Value> {
-    serde_json::from_slice::<Value>(bytes).ok().filter(is_state)
+    serde_json::from_slice::<Value>(bytes).ok().filter(is_whole)
+}
+
+/// Atlas always writes all four parts, so a file with one missing or of another kind is damaged (R27-R4): importing it
+/// would drop what that part held.
+fn is_whole(v: &Value) -> bool {
+    v.get("settings").is_some_and(Value::is_object)
+        && ["tasks", "log", "memories"].iter().all(|k| v.get(k).is_some_and(Value::is_array))
 }
 
 fn is_state(v: &Value) -> bool {
@@ -1258,6 +1265,22 @@ mod tests {
         assert_eq!(s.list_records("task").unwrap().len(), 3, "and the store lost nothing");
     }
 
+    /// R27-R4: a file with a part missing is damaged. Importing it would drop his memories from the store as well.
+    #[test]
+    fn a_file_with_a_part_missing_is_damage_and_never_imported() {
+        let dir = tmp("part");
+        let file = dir.join("atlas-state.json");
+        let mut d = with_tasks(2);
+        d["memories"] = json!([{"id": "m1", "text": "tea"}]);
+        std::fs::write(&file, d.to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        std::fs::write(&file, d.to_string().replace("\"memories\"", "\"memoriez\"")).unwrap();
+        assert_eq!(s.attach_legacy(&file, 2).unwrap().action, Attach::KeptStoreFileUnreadable);
+        assert_eq!(s.list_records("memory").unwrap().len(), 1);
+        assert!(dir.join("atlas-state.unreadable-2.json").exists());
+    }
+
     /// R19-R2: once the phone's old code writes the file itself, no mirror may land on top of it.
     #[test]
     fn a_stopped_mirror_never_writes_over_the_old_codes_file() {
@@ -1332,7 +1355,7 @@ mod tests {
         // 0.12's `memories.takeLast(25)` (the brain's brief) read effectively random ones after a rollback
         let dir = tmp("order");
         let path = dir.join("atlas-state.json");
-        let d = json!({"schema": 1, "deviceId": "d", "tasks": [], "log": [], "memories": [
+        let d = json!({"schema": 1, "deviceId": "d", "settings": {}, "tasks": [], "log": [], "memories": [
             {"id": "e3b0c442", "text": "oldest"}, {"id": "9f86d081", "text": "middle"}, {"id": "1b4f0e98", "text": "newest"}]});
         std::fs::write(&path, d.to_string()).unwrap();
         let s = store_in(&dir);
@@ -1351,10 +1374,10 @@ mod tests {
         // the old value, the value check then refused the import, and every later start would have failed the same way
         let dir = tmp("folded");
         let path = dir.join("atlas-state.json");
-        std::fs::write(&path, r#"{"settings":{"g":1},"tasks":[{"id":"a","n":1}]}"#).unwrap();
+        std::fs::write(&path, r#"{"settings":{"g":1},"tasks":[{"id":"a","n":1}],"log":[],"memories":[]}"#).unwrap();
         let s = store_in(&dir);
         s.attach_legacy(&path, 1).unwrap();
-        std::fs::write(&path, r#"{"settings":{"g":1.0},"tasks":[{"id":"a","n":1.0}]}"#).unwrap();
+        std::fs::write(&path, r#"{"settings":{"g":1.0},"tasks":[{"id":"a","n":1.0}],"log":[],"memories":[]}"#).unwrap();
         assert_eq!(s.attach_legacy(&path, 2).unwrap().action, Attach::Reimported);
         let back = s.export_legacy_atlas_state().unwrap();
         assert!(back["tasks"][0]["n"].is_f64() && back["settings"]["g"].is_f64());
@@ -1378,7 +1401,7 @@ mod tests {
         // non-object element was skipped; the import "verified" because both sides collapsed the same way
         let dir = tmp("dups");
         let path = dir.join("atlas-state.json");
-        let odd = json!({"schema": 1, "deviceId": "d", "tasks": [
+        let odd = json!({"schema": 1, "deviceId": "d", "settings": {}, "tasks": [
             {"id": "a", "title": "first"}, {"id": "a", "title": "second, same id"}, {"title": "no id"},
             {"id": "", "title": "empty id"}, {"id": "~0", "title": "tilde id"}, "not an object", null, 42,
             {"id": "task_3", "title": "looks like a made-up id"}], "log": [], "memories": []});

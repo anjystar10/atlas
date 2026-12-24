@@ -71,7 +71,7 @@ object RustStore {
     }
 
     /** Whether the store switch is on (Me → About, read once per process: [RustParts]) and not forced off. */
-    fun storeOn(ctx: Context): Boolean = !forceKotlin && RustParts.on(ctx, "rust_store")
+    fun storeOn(ctx: Context): Boolean = !forceKotlin && RustParts.inApp(ctx) && RustParts.on(ctx, "rust_store")
 
     /** The store for this app's files, opened and attached once per process. */
     private fun store(ctx: Context): AtlasStore? = synchronized(lock) {

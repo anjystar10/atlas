@@ -237,33 +237,35 @@ object Conversation {
     /** What the user said (by voice) while Atlas was working: read at its next step, newest last. */
     private val live = java.util.concurrent.ConcurrentLinkedQueue<Said>()
     /** [can]: the requests it could answer when it was said (Situation.heard). */
-    private class Said(val text: String, val can: List<String>)
+    private class Said(val text: String, val can: List<String>, val trust: HearSure.Trust)
 
     /**
      * Something said while Atlas is working. It doesn't stop the work: it shows in the chat and Atlas reads it at its
      * next step (a question gets a quick spoken answer through `say`; a change of plan is taken into account). When
      * Atlas isn't working, it's an ordinary message.
      */
-    fun interject(ctx: Context, text: String, onSpoken: (() -> Unit)? = null) {
+    fun interject(ctx: Context, text: String, onSpoken: (() -> Unit)? = null, /** Written in the panel, not said. */ typed: Boolean = false) {
         val t = text.trim()
         if (t.isEmpty()) return
-        if (!busy) { send(ctx, t, spoken = true, onSpoken = onSpoken); return }
+        if (!busy) { send(ctx, t, spoken = !typed, onSpoken = onSpoken); return }
         // what the user says while Atlas is still working is theirs too: a spoken "yes, go ahead" can approve (Situation.consent)
-        val can = Situation.heard(t, spoken = true)
+        val can = Situation.heard(t, spoken = true, trust = if (typed) HearSure.Trust.TYPED else null)
         messages.add(Msg(true, t, "You", System.currentTimeMillis()))
-        live.add(Said(t, can))
+        live.add(Said(t, can, Situation.heardTrust))
         changed()
     }
 
     /** Send [text] as the user. [spoken]: it came by voice, so the answer is read out too. */
     fun send(ctx: Context, text: String, spoken: Boolean = false, onSpoken: (() -> Unit)? = null, media: List<Attach.Item> = emptyList(),
              /** The only requests this message can answer (a button that showed one; something said earlier). null: what Atlas last asked. */
-             can: List<String>? = null) {
+             can: List<String>? = null,
+             /** How far the words can be trusted; null: as they were just heard, or fully when typed (Situation.heard). */
+             trust: HearSure.Trust? = null) {
         val app = ctx.applicationContext
         load(app)
         val q = text.trim().ifEmpty { when { media.isEmpty() -> ""; media.any { it.video } -> "What's in this video?"; media.any { it.isFile } -> "Have a look at this."; else -> "What's in this picture?" } }
         if (q.isEmpty()) return
-        Situation.heard(text.trim(), spoken, can)   // only what the user actually typed or said can approve things (Situation.consent)
+        Situation.heard(text.trim(), spoken, can, trust)   // only what the user actually typed or said can approve things (Situation.consent)
         ScreenGate.stops.cleared("chat")   // a new request: a Stop on the screen was for the last one
         if (busy) stop()
         live.clear()
@@ -298,7 +300,7 @@ object Conversation {
             if (late.isNotEmpty() && mine == gen) {
                 messages.removeAll { m -> m.fromUser && late.any { it.text == m.text } && m.at > reply.at }
                 val next = { send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = onSpoken,
-                    can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }) }
+                    can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust })) }
                 if (spoken || Store.read(app) { it.settings.speakReplies }) speak(app, reply.text) { next() } else next()
                 return@launch
             }

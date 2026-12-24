@@ -124,6 +124,34 @@ export function kindFor(tool, args = {}, category = null, ctx = {}) {
 }
 
 const rank = (lv) => Math.max(0, LEVELS.indexOf(lv));
+/** Whether policy [a] lets Atlas do anything [b] doesn't: a bolder level, a kind allowed (or no longer forbidden), a permission, a dropped rule, a known person. */
+export function looser(a, b) {
+  if (rank(levelOf(a)) > rank(levelOf(b))) return true;
+  const bots = new Set([...Object.keys(a.botLevels || {}), ...Object.keys(b.botLevels || {})]);
+  if ([...bots].some((id) => rank(effectiveLevel(a, id)) > rank(effectiveLevel(b, id)))) return true;
+  const m = { deny: 0, ask: 1, allow: 2 }, mode = (p, k) => m[(p.modes || {})[k]] ?? 1;
+  if ([...new Set([...Object.keys(a.modes || {}), ...Object.keys(b.modes || {})])].some((k) => mode(a, k) > mode(b, k))) return true;
+  const g = (x) => [x.kind, x.scope, x.botId || '', x.missionId || '', x.day || ''].join('|');
+  const have = new Set((b.grants || []).map(g)); if ((a.grants || []).some((x) => !have.has(g(x)))) return true;
+  return (b.rules || []).some((r) => !(a.rules || []).includes(r)) || (a.recipients || []).some((r) => !(b.recipients || []).includes(r));
+}
+/**
+ * What policy [a] allows that [b] doesn't, one plain line each: the same things [looser] looks at, so it's empty exactly when
+ * a isn't looser. [cat](category) and [bot](id) give their names. Same lines on the phone (tools/offer-fixtures.json).
+ */
+export function allowsMore(a, b, cat = (id) => id, bot = (id) => id) {
+  const out = [], cap = (lv) => lv[0].toUpperCase() + lv.slice(1), keys = (k) => [...new Set([...Object.keys(a[k] || {}), ...Object.keys(b[k] || {})])].sort();
+  if (rank(levelOf(a)) > rank(levelOf(b))) out.push(`Atlas acts more freely. ${LEVEL_LABELS[levelOf(a)]}`);
+  for (const id of keys('botLevels')) if (rank(effectiveLevel(a, id)) > rank(effectiveLevel(b, id))) out.push(`${bot(id)} acts more freely: ${cap(effectiveLevel(a, id))}, not ${cap(effectiveLevel(b, id))}`);
+  const mode = (p, k) => ({ deny: 0, allow: 2 })[(p.modes || {})[k]] ?? 1;
+  for (const k of keys('modes')) if (mode(a, k) > mode(b, k)) out.push(mode(a, k) === 2 ? `Without asking you: ${cat(k)}` : `No longer never, Atlas may ask you for it: ${cat(k)}`);
+  const g = (x) => [x.kind, x.scope, x.botId || '', x.missionId || '', x.day || ''].join('|'), have = new Set((b.grants || []).map(g));
+  for (const x of a.grants || []) if (!have.has(g(x))) out.push(`Without asking you: ${grantText(x, bot)}`);
+  for (const r of b.rules || []) if (!(a.rules || []).includes(r)) out.push(`Your rule no longer holds: “${r}”`);
+  const people = (a.recipients || []).filter((r) => !(b.recipients || []).includes(r));
+  if (people.length) out.push(`Counts as people you have messaged before: ${people.join(', ')}`);
+  return out;
+}
 export const levelOf = (policy) => (LEVELS.includes(policy && policy.level) ? policy.level : DEFAULT_LEVEL);
 /** The level a bot works at: its own choice, but never bolder than the global level. */
 export function effectiveLevel(policy, botId) {

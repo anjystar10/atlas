@@ -67,7 +67,7 @@
    }
   },
   {
-   "name": "bybit: an HTML error page is unreadable (unsure)",
+   "name": "bybit: a fault of its own (HTTP 502) is unsure",
    "broker": "bybit",
    "call": "inst",
    "args": {
@@ -81,7 +81,7 @@
     }
    ],
    "expect": {
-    "error": "Bybit sent back something unreadable (HTTP 502).",
+    "error": "Bybit had a problem of its own (HTTP 502).",
     "unsure": true
    }
   },
@@ -184,7 +184,7 @@
    }
   },
   {
-   "name": "bybit: a quote with no bids (empty price) crashes before anything is sized",
+   "name": "bybit: a quote with no bids leaves the bid out",
    "broker": "bybit",
    "call": "quote",
    "args": {
@@ -198,11 +198,15 @@
     }
    ],
    "expect": {
-    "crash": true
+    "value": {
+     "symbol": "BTCUSDT",
+     "ask": 67000.1,
+     "last": 67000
+    }
    }
   },
   {
-   "name": "bybit: a quote of NaN crashes (NaN can't go in a JSONObject)",
+   "name": "bybit: a price that can't be read stays as its text, which the rules refuse",
    "broker": "bybit",
    "call": "quote",
    "args": {
@@ -216,7 +220,12 @@
     }
    ],
    "expect": {
-    "crash": true
+    "value": {
+     "symbol": "BTCUSDT",
+     "bid": 66999.9,
+     "ask": "NaN",
+     "last": 67000
+    }
    }
   },
   {
@@ -239,7 +248,7 @@
    }
   },
   {
-   "name": "bybit: the account (partly filled open order, dust and an unreadable value left out)",
+   "name": "bybit: the account (partly filled open order, dust left out; a holding with an unreadable value is still held)",
    "broker": "bybit",
    "call": "account",
    "args": {},
@@ -264,6 +273,11 @@
        "size": "0.002",
        "free": 0.0015,
        "usd": 134.2
+      },
+      {
+       "symbol": "ETHUSDT",
+       "size": "0.1",
+       "free": 0.1
       }
      ],
      "orders": [
@@ -281,7 +295,7 @@
    }
   },
   {
-   "name": "bybit: an unreadable equity is left out, never 0",
+   "name": "bybit: a missing equity is left out, never 0",
    "broker": "bybit",
    "call": "account",
    "args": {},
@@ -306,6 +320,11 @@
        "size": "0.002",
        "free": 0.0015,
        "usd": 134.2
+      },
+      {
+       "symbol": "ETHUSDT",
+       "size": "0.1",
+       "free": 0.1
       }
      ],
      "orders": []
@@ -313,7 +332,7 @@
    }
   },
   {
-   "name": "bybit: a stablecoin value of NaN crashes after both reads",
+   "name": "bybit: a stablecoin value that can't be read isn't counted as cash",
    "broker": "bybit",
    "call": "account",
    "args": {},
@@ -330,7 +349,33 @@
     }
    ],
    "expect": {
-    "crash": true
+    "value": {
+     "cash": 0,
+     "positions": [
+      {
+       "symbol": "BTCUSDT",
+       "size": "0.002",
+       "free": 0.0015,
+       "usd": 134.2
+      },
+      {
+       "symbol": "ETHUSDT",
+       "size": "0.1",
+       "free": 0.1
+      }
+     ],
+     "orders": [
+      {
+       "id": "1611",
+       "symbol": "BTCUSDT",
+       "side": "buy",
+       "type": "limit",
+       "qty": "0.002",
+       "price": "60000"
+      }
+     ],
+     "equity": 634.21
+    }
    }
   },
   {
@@ -684,7 +729,7 @@
    ],
    "expect": {
     "error": "Bybit said: Order does not exist. (code 170213).",
-    "unsure": false
+    "unsure": true
    },
    "requests": [
     {
@@ -709,11 +754,6 @@
      "op": "bybit.wallet",
      "code": 200,
      "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"0.0005\",\"usdValue\":\"134.2\"},{\"coin\":\"USDT\",\"walletBalance\":\"500\",\"locked\":\"0\",\"usdValue\":\"500.01\"},{\"coin\":\"DOGE\",\"walletBalance\":\"3\",\"locked\":\"0\",\"usdValue\":\"0.6\"},{\"coin\":\"ETH\",\"walletBalance\":\"0.1\",\"locked\":\"\",\"usdValue\":\"abc\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
-    },
-    {
-     "op": "bybit.orders",
-     "code": 200,
-     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"orderId\":\"1611\",\"orderLinkId\":\"atlas-x\",\"symbol\":\"BTCUSDT\",\"side\":\"Buy\",\"orderType\":\"Limit\",\"price\":\"60000\",\"qty\":\"0.002\",\"leavesQty\":\"0.001\",\"cumExecQty\":\"0.001\",\"orderStatus\":\"PartiallyFilled\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
     }
    ],
    "expect": {
@@ -731,22 +771,113 @@
    "broker": "bybit",
    "call": "closeOrder",
    "args": {
-    "symbol": "ETHUSDT"
+    "symbol": "XRPUSDT"
    },
    "replies": [
     {
      "op": "bybit.wallet",
      "code": 200,
      "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"0.0005\",\"usdValue\":\"134.2\"},{\"coin\":\"USDT\",\"walletBalance\":\"500\",\"locked\":\"0\",\"usdValue\":\"500.01\"},{\"coin\":\"DOGE\",\"walletBalance\":\"3\",\"locked\":\"0\",\"usdValue\":\"0.6\"},{\"coin\":\"ETH\",\"walletBalance\":\"0.1\",\"locked\":\"\",\"usdValue\":\"abc\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
-    },
-    {
-     "op": "bybit.orders",
-     "code": 200,
-     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"orderId\":\"1611\",\"orderLinkId\":\"atlas-x\",\"symbol\":\"BTCUSDT\",\"side\":\"Buy\",\"orderType\":\"Limit\",\"price\":\"60000\",\"qty\":\"0.002\",\"leavesQty\":\"0.001\",\"cumExecQty\":\"0.001\",\"orderStatus\":\"PartiallyFilled\"}]},\"retExtInfo\":{},\"time\":1766311200000}"
     }
    ],
    "expect": {
     "value": null
+   }
+  },
+  {
+   "name": "bybit: closing a holding whose locked part can't be read has no size (never 0, never everything)",
+   "broker": "bybit",
+   "call": "closeOrder",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"x\",\"usdValue\":\"134.2\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "BTCUSDT",
+     "side": "sell",
+     "qty": null,
+     "type": "market",
+     "closing": true
+    }
+   }
+  },
+  {
+   "name": "bybit: a locked part below 0 isn't added to what is free",
+   "broker": "bybit",
+   "call": "closeOrder",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"0.002\",\"locked\":\"-5\",\"usdValue\":\"134.2\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "BTCUSDT",
+     "side": "sell",
+     "qty": null,
+     "type": "market",
+     "closing": true
+    }
+   }
+  },
+  {
+   "name": "bybit: a holding its broker values at 0 can still be closed",
+   "broker": "bybit",
+   "call": "closeOrder",
+   "args": {
+    "symbol": "ETHUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"ETH\",\"walletBalance\":\"0.1\",\"locked\":\"0\",\"usdValue\":\"0\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "ETHUSDT",
+     "side": "sell",
+     "qty": 0.1,
+     "type": "market",
+     "closing": true
+    }
+   }
+  },
+  {
+   "name": "bybit: a balance that can't be read has no size",
+   "broker": "bybit",
+   "call": "closeOrder",
+   "args": {
+    "symbol": "BTCUSDT"
+   },
+   "replies": [
+    {
+     "op": "bybit.wallet",
+     "code": 200,
+     "body": "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[{\"accountType\":\"UNIFIED\",\"totalEquity\":\"634.21\",\"coin\":[{\"coin\":\"BTC\",\"walletBalance\":\"abc\",\"locked\":\"0\",\"usdValue\":\"134.2\"}]}]},\"retExtInfo\":{},\"time\":1766311200000}"
+    }
+   ],
+   "expect": {
+    "value": {
+     "symbol": "BTCUSDT",
+     "side": "sell",
+     "qty": null,
+     "type": "market",
+     "closing": true
+    }
    }
   },
   {
@@ -841,7 +972,7 @@
    "account": 465
   },
   {
-   "name": "projectx: a contract with no tick value crashes",
+   "name": "projectx: a contract with no tick value has none (the rules refuse it)",
    "broker": "projectx",
    "call": "inst",
    "args": {
@@ -860,7 +991,16 @@
     }
    ],
    "expect": {
-    "crash": true
+    "value": {
+     "id": "CON.F.US.ENQ.Z26",
+     "symbol": "NQZ6",
+     "tickSize": "0.25",
+     "tickValue": "unreadable",
+     "pointValue": "unreadable",
+     "futures": true,
+     "qtyStep": "1",
+     "minQty": "1"
+    }
    },
    "account": 465
   },
@@ -998,7 +1138,7 @@
    "account": 465
   },
   {
-   "name": "projectx: an HTML 500 is unreadable (unsure)",
+   "name": "projectx: a fault of its own (HTTP 500) is unsure",
    "broker": "projectx",
    "call": "inst",
    "args": {
@@ -1017,7 +1157,7 @@
     }
    ],
    "expect": {
-    "error": "The prop firm sent back something unreadable (HTTP 500).",
+    "error": "The prop firm had a problem of its own (HTTP 500).",
     "unsure": true
    },
    "account": 465
@@ -1173,7 +1313,7 @@
    "account": 465
   },
   {
-   "name": "projectx: a position with no average price crashes before the orders are read",
+   "name": "projectx: a position with no average price, and one whose size can't be read, are still there",
    "broker": "projectx",
    "call": "account",
    "args": {},
@@ -1191,11 +1331,43 @@
     {
      "op": "px.positions",
      "code": 200,
-     "body": "{\"positions\":[{\"contractId\":\"CON.F.US.ENQ.Z26\",\"type\":1,\"size\":1}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+     "body": "{\"positions\":[{\"contractId\":\"CON.F.US.ENQ.Z26\",\"type\":1,\"size\":1},{\"contractId\":\"CON.F.US.ENQ.Z26\",\"type\":1,\"size\":\"x\"}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
+    },
+    {
+     "op": "px.orders",
+     "code": 200,
+     "body": "{\"orders\":[{\"id\":31,\"contractId\":\"CON.F.US.ENQ.Z26\",\"type\":4,\"side\":7,\"size\":1,\"stopPrice\":20950}],\"success\":true,\"errorCode\":0,\"errorMessage\":null}"
     }
    ],
    "expect": {
-    "crash": true
+    "value": {
+     "positions": [
+      {
+       "symbol": "CON.F.US.ENQ.Z26",
+       "contractId": "CON.F.US.ENQ.Z26",
+       "size": 1,
+       "type": 1
+      },
+      {
+       "symbol": "CON.F.US.ENQ.Z26",
+       "contractId": "CON.F.US.ENQ.Z26",
+       "size": "x",
+       "type": 1
+      }
+     ],
+     "orders": [
+      {
+       "id": "31",
+       "symbol": "CON.F.US.ENQ.Z26",
+       "side": "",
+       "type": "stop",
+       "qty": "1",
+       "price": 20950
+      }
+     ],
+     "equity": 50000.5,
+     "cash": 50000.5
+    }
    },
    "account": 465
   },
@@ -1368,7 +1540,7 @@
       "limitPrice": null,
       "stopPrice": null,
       "trailPrice": null,
-      "customTag": "atlas-t2"
+      "customTag": "atlas-t2-2"
      }
     },
     {
@@ -1450,7 +1622,7 @@
     }
    ],
    "expect": {
-    "error": "The entry filled but the protective stop was refused (The prop firm said: Stop price invalid (code 5).), so Atlas closed the position straight away.",
+    "error": "The entry filled but the protective stop wasn't confirmed (The prop firm said: Stop price invalid (code 5).), so Atlas closed the position straight away. Check that no stop order is left open.",
     "unsure": false
    },
    "account": 465,
@@ -1488,7 +1660,7 @@
       "limitPrice": null,
       "stopPrice": null,
       "trailPrice": null,
-      "customTag": "atlas-t2"
+      "customTag": "atlas-t2-2"
      }
     },
     {
@@ -1606,7 +1778,7 @@
       "limitPrice": null,
       "stopPrice": null,
       "trailPrice": null,
-      "customTag": "atlas-t2"
+      "customTag": "atlas-t2-2"
      }
     },
     {
@@ -1700,7 +1872,7 @@
    ]
   },
   {
-   "name": "projectx: an order refused for another reason",
+   "name": "projectx: an order with a code that isn't a clear no is unsure",
    "broker": "projectx",
    "call": "place",
    "args": {
@@ -1734,7 +1906,7 @@
    ],
    "expect": {
     "error": "The prop firm said: Account is not allowed to trade (code 7).",
-    "unsure": false
+    "unsure": true
    },
    "account": 465,
    "requests": [
@@ -1796,7 +1968,7 @@
     }
    ],
    "expect": {
-    "error": "The prop firm sent back something unreadable (HTTP 504).",
+    "error": "The prop firm had a problem of its own (HTTP 504).",
     "unsure": true
    },
    "account": 465,

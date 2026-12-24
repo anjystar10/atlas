@@ -36,7 +36,6 @@ import java.util.concurrent.TimeUnit
  */
 object Remote {
     private const val TAG = "AtlasRemote"
-    const val NOTIF = 77_001
 
     class Session(val sid: String, val from: String, val who: String, val maxW: Int, val q: Int) {
         @Volatile var lastKeep = System.currentTimeMillis()
@@ -74,19 +73,19 @@ object Remote {
             asking[sid] = m
             Link.sendAsync(from, "screen_reply", JSONObject().put("sid", sid).put("ok", false).put("why", "asking"))
             val who = Link.peers.firstOrNull { it.device == from }?.name ?: "Your laptop"
-            fun act(a: String) = PendingIntent.getBroadcast(app, (sid + a).hashCode(), Intent(app, LinkReceiver::class.java).setAction(a).putExtra("sid", sid),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            LinkTasks.notify(sid.hashCode(), "$who wants to control this phone", "It will see your screen and can tap and type. A notification shows while it does, with Stop.",
+            fun act(a: String) = Notices.button(app, Notices.TapEach.CONTROL_ANSWER, "$sid $from", Intent(app, LinkReceiver::class.java).setAction(a).putExtra("sid", sid).putExtra("from", from))
+            LinkTasks.notify(Notices.Each.CONTROL, sid, "$who wants to control this phone", "It will see your screen and can tap and type. A notification shows while it does, with Stop.",
                 listOf("Allow" to act(LinkReceiver.CTRL_ALLOW), "Don't Allow" to act(LinkReceiver.CTRL_DENY)))
             return
         }
         begin(m)
     }
 
-    /** Your answer to "wants to control this phone". */
-    fun consent(sid: String, yes: Boolean) {
-        val m = asking.remove(sid) ?: return
-        app.getSystemService(android.app.NotificationManager::class.java).cancel(sid.hashCode())
+    /** Your answer to "wants to control this phone". [from]: the device the card named; an answer about another one doesn't count. */
+    fun consent(sid: String, yes: Boolean, from: String?) {
+        val m = asking[sid]?.takeIf { it.optString("from") == from } ?: return
+        if (!asking.remove(sid, m)) return   // in one step: a newer question under this number isn't answered by the older card
+        Notices.cancel(app, Notices.Each.CONTROL, sid)
         if (!yes) { Link.sendAsync(m.optString("from"), "screen_reply", JSONObject().put("sid", sid).put("ok", false).put("why", "denied")); return }
         setAllowed(m.optString("from"), true)
         begin(m)

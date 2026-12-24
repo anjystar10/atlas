@@ -38,6 +38,13 @@ object RustParts {
     fun setBrainWanted(ctx: Context, on: Boolean) =
         ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE).edit().putString(BRAIN, if (on) "on" else "off").apply()
 
+    /**
+     * Inside the real app. A unit test runs in a plain Java process, where the Rust engine has its own way to the internet that no
+     * stand-in for Java's covers: there it stays off unless the test names its own address or folder ([forTests]).
+     */
+    fun inApp(ctx: Context): Boolean = forTests || ctx.applicationContext is AtlasApp
+    @Volatile internal var forTests = false
+
     /** Whether the part behind [name] uses Rust in this process: the switch as it was when first asked. */
     fun on(ctx: Context, name: String): Boolean = decided.getOrPut(name) { saved(ctx, name) }
 

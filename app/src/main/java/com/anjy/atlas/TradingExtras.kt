@@ -49,22 +49,28 @@ object TradeTools {
 /** Trading notifications, each with a Stop All Trading button. */
 object TradingNotify {
     private const val CH = "atlas_trading"
-    private fun post(ctx: Context, id: Int, title: String, body: String, stopButton: Boolean) {
+    private fun post(ctx: Context, title: String, body: String, stopButton: Boolean, show: (android.app.Notification) -> Unit) {
         val app = ctx.applicationContext
         if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val nm = app.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CH) == null) nm.createNotificationChannel(NotificationChannel(CH, "Trading", NotificationManager.IMPORTANCE_HIGH).apply { description = "Orders Atlas placed, and the stop switch" })
-        val open = PendingIntent.getActivity(app, 7801, Intent(app, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val open = Notices.screen(app, Notices.Tap.TRADING_OPEN, Intent(app, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         val b = android.app.Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
             .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(true)
         if (stopButton) b.addAction(android.app.Notification.Action.Builder(null, "Stop All Trading",
-            PendingIntent.getBroadcast(app, 7802, Intent(app, TradingReceiver::class.java).setAction(TradingReceiver.STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build())
-        nm.notify(id, b.build())
+            Notices.button(app, Notices.Tap.TRADING_STOP, Intent(app, TradingReceiver::class.java).setAction(TradingReceiver.STOP))).build())
+        show(b.build())
     }
-    fun sent(ctx: Context, live: Boolean, summary: String) = post(ctx, 7810 + (System.currentTimeMillis() % 50).toInt(), if (live) "LIVE order sent" else "PAPER order sent", summary, true)
+    private val count = java.util.concurrent.atomic.AtomicInteger()
+    /** The last ten stay up, no more: Android shows at most 50 notifications of an app, and a question must always find room. */
+    fun sent(ctx: Context, live: Boolean, summary: String) = post(ctx, if (live) "LIVE order sent" else "PAPER order sent", summary, true) { Notices.show(ctx, Notices.Each.ORDER, "${count.getAndIncrement() % 10}", it) }
     /** A LIVE order got no answer after it was sent: it may have gone through (check before trying again). */
-    fun unsure(ctx: Context, summary: String) = post(ctx, 7810 + (System.currentTimeMillis() % 50).toInt(), "LIVE order: no answer from the broker", "It may have gone through. Check before trying again. $summary", true)
-    fun stopped(ctx: Context) = post(ctx, 7800, "Trading stopped", "No new orders on any account. Turn trading back on in Me → Trading.", false)
+    fun unsure(ctx: Context, summary: String) = post(ctx, "LIVE order: no answer from the broker", "It may have gone through. Check before trying again. $summary", true) { Notices.show(ctx, Notices.Each.ORDER_UNSURE, java.util.UUID.randomUUID().toString(), it) }   // never replaced by another order
+    /** [warn]: what the stop couldn't do (open orders not cancelled, or only until Atlas closes). */
+    fun stopped(ctx: Context, warn: String? = null) = post(ctx, if (warn == null) "Trading stopped" else "Trading stopped, but check this",
+        listOfNotNull(warn, "No new orders on any account. Turn trading back on in Me → Trading.").joinToString(" "), false) { Notices.show(ctx, Notices.One.TRADING_STOPPED, it) }
+    /** What came of the open orders once a stop that had to wait went in. */
+    fun afterStop(ctx: Context, said: String) = post(ctx, "Trading stopped: open orders", said, false) { Notices.show(ctx, Notices.One.TRADING_STOPPED, it) }
 }
 
 class TradingReceiver : BroadcastReceiver() {

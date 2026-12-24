@@ -502,7 +502,7 @@ async fn one_call(
     // the phone checks access first, for every tool: a tool that wasn't offered can't be used by naming it. The PC does the
     // same for the mission's own tools (its others below), so nothing is started for a bot whose record just went away
     if (phone || cap == "core") && !me.may_use(&j, &c.name) {
-        return Flow::Result(access_error(&c.name), None);
+        return not_allowed(me, id, &c.name);
     }
     // a dry run on the phone only writes down anything that changes something outside the job's own folder
     if phone
@@ -681,7 +681,7 @@ async fn one_call(
             return Flow::Result(format!("Error: there's no tool called {}.", c.name), None);
         }
         if !me.may_use(&j, &c.name) {
-            return Flow::Result(access_error(&c.name), None);
+            return not_allowed(me, id, &c.name);
         }
     } else if !known {
         return Flow::Result(format!("Error: there's no tool called {}.", c.name), None);
@@ -816,6 +816,21 @@ async fn detail_for(me: &Arc<Inner>, a: &Approval) -> String {
         None => String::new(),
     };
     askid::detail_of(a.tool.as_deref(), a.args.as_ref(), &a.what, &extra)
+}
+
+/// A tool its access doesn't include. For an order the user is told where to turn it on (R13-R14), unless nothing is known
+/// about the bot at all.
+fn not_allowed(me: &Arc<Inner>, id: &str, tool: &str) -> Flow {
+    const TRADING_OFF: &str = "Trading is off for this bot. Turn it on in Bots.";
+    let order = bots::capability_of(tool) == ("trading", true);
+    if !order || me.bots_ready(id).is_err() {
+        return Flow::Result(access_error(tool), None);
+    }
+    me.with_job(id, |j| j.step(TRADING_OFF));
+    Flow::Result(
+        format!("Error: {TRADING_OFF} Say exactly that in your report; don't look for another way to place the order."),
+        None,
+    )
 }
 
 fn access_error(tool: &str) -> String {

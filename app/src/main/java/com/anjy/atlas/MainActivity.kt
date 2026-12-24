@@ -634,7 +634,9 @@ class MainActivity : Activity() {
                       /** Runs once when the sheet closes, however it closes (a button, ✕, a tap outside, Back). */
                       onClose: (() -> Unit)? = null,
                       /** The request the first button says yes to, if it does: a tap must then count as one on Allow (AllowTap). */
-                      asks: String? = null): () -> Unit {
+                      asks: String? = null,
+                      /** What the second button would delete, if it does: its tap must count as one on Allow too. */
+                      secondaryAsks: String? = null): () -> Unit {
         val root = confetti.parent as ViewGroup
         val scrim = FrameLayout(this).apply { background = Shade(root, Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
         val d = resources.displayMetrics.density
@@ -680,6 +682,7 @@ class MainActivity : Activity() {
         if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor, go).also { if (yes != null) AllowTap.guard(it, { yes }, go) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
         if (secondaryLabel != null) panel.addView(OwnScreen.always(text(secondaryLabel, 15f, MUTED, MED)) { secondaryLess }.apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { if (!closed) { close(); onSecondary() } }
+            if (secondaryAsks != null) AllowTap.guard(this, { secondaryAsks }) { if (!closed) { close(); onSecondary() } }
         })
         // a tall card (or one pushed up by the keyboard) scrolls instead of running off the top of the screen
         val holder = QuickScroll(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipChildren = false; clipToPadding = false }
@@ -940,6 +943,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         tabFor(intent.getStringExtra("tab"))?.let { if (it != tab) { tab = it; render() } }
+        if (intent.getBooleanExtra(HearKept.EXTRA, false)) setIntent(intent)   // (onResume opens it)
     }
 
     // >>> device link: Me follows the laptop coming online, tasks and control (not while something's being typed)
@@ -948,6 +952,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         AvatarService.setAppInFront(this, true)
+        if (intent?.getBooleanExtra(HearKept.EXTRA, false) == true) { intent.removeExtra(HearKept.EXTRA); body.postDelayed({ if (!isDestroyed) keptSheet() }, 300) }
         PermissionCenter.atlasInFront = true   // >>> background first: permission asks show here as a sheet
         Conversation.listen(onChat)
         Bots.listen(onBots); Threads.listen(onBots); BotExtras.listen(onBots)
@@ -1982,7 +1987,7 @@ class MainActivity : Activity() {
         val screen = talkScreen ?: return
         val listening = voiceInput != null; val doing = Mind.doing(listening); val last = Conversation.messages.lastOrNull()?.takeIf { talked && !it.fromUser }
         val (words, quiet) = when {
-            listening -> (heard?.takeIf { it.isNotBlank() && it != "…" }?.let { "“$it”" } ?: "Listening…") to heard.isNullOrBlank()
+            listening -> heard.let { h -> if (h.isNullOrBlank()) HearLong.OPENING to true else if (h == HearLong.WRITING) "One moment…" to true else if (HearLong.isCue(h)) h to true else "“$h”" to false }
             last != null && last.text.isNotBlank() -> Plain.reply(last.text) to false
             Conversation.busy -> "${Conversation.status ?: "Thinking"}…" to false
             talkNote != null -> talkNote!! to false
@@ -1990,6 +1995,9 @@ class MainActivity : Activity() {
         }
         screen.update(doing, words, quiet, if (listening) "check" else if (Conversation.busy && !Voice.speaking) "stop" else "mic")
     }
+
+    /** What couldn't be written down, if anything was kept: try again or delete it. */
+    private fun keptSheet() = HearKept.offer(this) { words -> talkTurns = 0; sendMessage(words, spoken = true) }
 
     /** Listens. [followUp]: Atlas has just answered aloud and is listening for more; silence then simply ends the talk. */
     private fun voice(followUp: Boolean = false) {
@@ -2002,7 +2010,7 @@ class MainActivity : Activity() {
         Conversation.hush()
         AvatarService.holdMic(this, true)
         heard = null; talkNote = null
-        val vi = Hear.open(this,
+        val vi = Hear.open(this, byItself = followUp,
             onPartial = { t -> heard = t; talkMoved() },
             onLevel = { l -> talkScreen?.level(l) },
             onDone = { t ->
@@ -2014,7 +2022,7 @@ class MainActivity : Activity() {
                 }
                 talkMoved()
             },
-            onError = { msg -> stopVoice(); talkNote = msg; talkMoved() })
+            onError = { msg -> stopVoice(); talkNote = msg; talkMoved(); if (HearKept.latest(this) != null) { talkScreen?.close(); keptSheet() } })
         voiceInput = vi
         vi.start()
         talkMoved()
@@ -2043,11 +2051,11 @@ class MainActivity : Activity() {
         val mind = MindView(this, day = !dark).apply { state = MindState.LISTENING }
         col.addView(mind, LinearLayout.LayoutParams(dp(150), dp(150)))
         col.add(text("“${phrases[step]}”", 19f, FG, MED).apply { gravity = Gravity.CENTER }, 10)
-        val heard = text("Listening…", 14f, MUTED).apply { gravity = Gravity.CENTER; minLines = 2 }
+        val heard = text(HearLong.OPENING, 14f, MUTED).apply { gravity = Gravity.CENTER; minLines = 2 }
         col.add(heard, 10)
         var over = false
         var close: () -> Unit = {}
-        val vi = Hear.open(this,
+        val vi = Hear.open(this, keep = false,
             onPartial = { t -> heard.text = t },
             onLevel = { l -> mind.level = l },
             onDone = { t ->
@@ -2619,6 +2627,11 @@ class MainActivity : Activity() {
         } else pc.add(secondary("Accessibility Settings") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, 12)
         body.add(pc, 8)
 
+        // >>> voices that run on this phone: hear, download, use, delete (VoicesUi.kt)
+        body.add(eyebrow("Voices"), 16)
+        body.add(voicesCard(), 8)
+        // <<< voices
+
         // Voice
         body.add(eyebrow("Voice"), 16)
         val vc = card()
@@ -2651,9 +2664,10 @@ class MainActivity : Activity() {
         }
         vc.add(switchRow(null, "Speak Replies", st.speakReplies) { on -> if (!change { it.settings.speakReplies = on }) render(keepScroll = true) }, 8)
         vc.add(text("Spoken questions always get a spoken answer.", 13f, MUTED), 6)
-        vc.add(switchRow(null, "Natural Voice", Voice.natural(this)) { on -> Store.setFlag(this, "voice_natural", on); render(keepScroll = true) }, 10)
+        vc.add(switchRow(null, "Natural Voice", Voice.natural(this)) { on -> Voice.setNatural(this, on); render(keepScroll = true) }, 10)
         val eng = Voice.engine(this)
         vc.add(text(when {
+            eng == LocalVoice.ID -> "${Voice.currentLabel(this)}, on this phone: no key, no internet (choose it under Voices above)."
             !Voice.natural(this) -> "Using the phone's own voice."
             eng == LaptopVoice.ID -> "Atlas Voice: Atlas's own designed voice, made on your laptop's graphics card and sent here while they're linked."
             eng == ElevenLabs.ID -> "Atlas's own voice, designed for it on ElevenLabs from a description (uses your ElevenLabs key; made once, then kept)."
@@ -2686,10 +2700,10 @@ class MainActivity : Activity() {
         val engs = Voice.engines(this)
         if (engs.size > 1) {
             vc.add(text("Voice Service", 16f, FG, MED), 12)
-            vc.add(chipGroup(engs.map { it to Voice.engineName(it) }, { it == eng }) { Voice.setEngine(this, it); render(keepScroll = true) }, 8)
+            vc.add(chipGroup(engs.map { it to Voice.engineName(it).replaceFirstChar { c -> c.uppercase() } }, { it == eng }) { Voice.setEngine(this, it); render(keepScroll = true) }, 8)
             vc.add(text("If it fails, the next one says the reply, so a reply is never lost.", 13f, MUTED), 6)
         }
-        if (eng != null) {
+        if (eng != null && eng != LocalVoice.ID) {
             // each voice in its own row: who it is, what it's like; tap to choose and hear it
             val list = when (eng) { LaptopVoice.ID -> Voice.laptopChoices; "gemini" -> Voice.geminiChoices; ElevenLabs.ID -> Voice.elevenChoices; else -> Voice.openAiChoices }
             val chosen = Voice.current(this, eng).id
@@ -2744,6 +2758,15 @@ class MainActivity : Activity() {
         vc.add(text("Hearing", 16f, FG, MED), 14)
         vc.add(chipGroup(listOf("auto" to "Sharpest", "phone" to "Phone Only"), { it == Hear.mode(this) }) { Hear.setMode(this, it); render(keepScroll = true) }, 8)
         vc.add(text("Now: ${Hear.describe(this)}.", 13f, MUTED), 6)
+        // his laptop hears first (LaptopHear.kt)
+        if (Sync.linked(this)) {
+            vc.add(switchRow(null, "Hearing on My Laptop", LaptopHear.enabled(this)) { on -> LaptopHear.setEnabled(this, on); render(keepScroll = true) }, 10)
+            vc.add(text(if (LaptopHear.available(this)) "Your laptop writes down what you say, on its own graphics card. The sound goes there encrypted. When the laptop isn't sure what it heard, or can't answer, a cloud service listens too."
+                else "When your laptop's hearing is running, it writes down what you say before any cloud service is asked. When it isn't sure what it heard, a cloud service listens too.", 13f, MUTED), 6)
+            vc.add(switchRow(null, "I Also Speak Yoruba, Hausa or Igbo", LaptopHear.alsoSpeaks(this)) { on -> LaptopHear.setAlsoSpeaks(this, on); render(keepScroll = true) }, 10)
+            vc.add(text("The laptop doesn't know these languages. With this on and the language below on “Any”, a cloud service hears you instead, as long as you've added a key for one.", 13f, MUTED), 6)
+        }
+        if (HearKept.latest(this) != null) vc.add(text("Atlas kept something you said. Tap to try again or delete it.", 15f, BLUE, MED).apply { isClickable = true; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { keptSheet() } }, 6)
         vc.add(text("Language You Speak", 16f, FG, MED), 14)
         vc.add(chipGroup(Hear.LANGUAGES, { it == (Hear.language(this) ?: "auto") }) { Hear.setLanguage(this, it); render(keepScroll = true) }, 8)
         vc.add(text("Telling Atlas the language makes it hear names and accents better. “Any” lets it work it out (Atlas then answers in the language you speak).", 13f, MUTED), 6)
@@ -2950,7 +2973,7 @@ class MainActivity : Activity() {
         // linked, the Log is on the PC too (Your Devices says they share it): don't say it lives only here
         bk.addView(text((if (Sync.linked(this)) "Your Log is on this phone and, through the encrypted sync, on your PC." else "Your Log lives only on this phone.") +
             " The backup doesn't include your keys.", 15f, MUTED))
-        Store.notice(this)?.let { bk.add(text(it, 15f, WARM), 10) }
+        (Store.notice(this) ?: Store.damage(this))?.let { bk.add(text(it, 15f, WARM), 10) }
         val bkr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         bkr.addView(secondary("Copy Backup") {
             val all = try { Store.exportJson(this) } catch (e: Exception) { showBanner(Store.words(e), MISS); return@secondary }
@@ -2976,6 +2999,7 @@ class MainActivity : Activity() {
         }
         body.add(ab, 8)
         body.add(text("Atlas ${packageManager.getPackageInfo(packageName, 0).versionName}", 13f, MUTED).apply { gravity = Gravity.CENTER }, 16)
+        eraseCard()   // >>> erase atlas: the very last thing in Me (EraseActivity.kt) <<<
     }
 
     /** Why "Use the New Engine" couldn't be switched off, shown under it (RustParts.setWanted). */
@@ -3029,6 +3053,18 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Asks before a restore, always, and says what it will and won't bring back. Only his tap on the sheet restores. */
+    private suspend fun askRestore(text: String) {
+        val q = withContext(Dispatchers.IO) { Store.askRestore(applicationContext, text) }
+        sheet(null, q.title, q.words, primaryLabel = q.button, primaryColor = MISS, secondaryLabel = "Not Now", onPrimary = { scope.launch {
+            try {
+                val n = withContext(Dispatchers.IO) { Store.importJson(applicationContext, text, q.setAside).also { Reminders.tickAndSchedule(applicationContext) } }
+                showBanner("Restored $n reminders", DONE)
+            } catch (e: Exception) { showBanner("Restore failed: ${Store.words(e).take(160)}", MISS) }
+            render(keepScroll = true)
+        } })
+    }
+
     /** Changes what Atlas keeps (reminders, memories, settings). False when it couldn't be saved, and the user is told why. */
     private fun change(block: (AtlasState) -> Unit): Boolean =
         try { Store.edit(this, block); true } catch (e: Exception) { showBanner(Store.words(e), MISS); false }
@@ -3080,13 +3116,11 @@ class MainActivity : Activity() {
                 val uri = data.data ?: return
                 scope.launch {
                     try {
-                        val n = withContext(Dispatchers.IO) {
-                            // a backup is small; a wrong pick (a video, say) must not be read whole into memory
-                            val txt = contentResolver.openInputStream(uri)?.use { String(Attach.readCapped(it, 50L * 1024 * 1024) { "That file is too big to be an Atlas backup." }, Charsets.UTF_8) } ?: throw IllegalStateException("Couldn't open that file.")
-                            Store.importJson(applicationContext, txt)
+                        // a backup is small; a wrong pick (a video, say) must not be read whole into memory
+                        val txt = withContext(Dispatchers.IO) {
+                            contentResolver.openInputStream(uri)?.use { String(Attach.readCapped(it, 50L * 1024 * 1024) { "That file is too big to be an Atlas backup." }, Charsets.UTF_8) } ?: throw IllegalStateException("Couldn't open that file.")
                         }
-                        withContext(Dispatchers.IO) { Reminders.tickAndSchedule(applicationContext) }
-                        showBanner("Restored $n reminders", DONE)
+                        askRestore(txt)
                     } catch (e: org.json.JSONException) {
                         // the parser's message quotes the whole file (a wrong pick: a PDF, a photo's text) — never shown raw
                         showBanner("Restore failed: that file isn't an Atlas backup.", MISS)

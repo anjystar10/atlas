@@ -40,7 +40,7 @@ class KeyEchoTest {
     @Test fun whatInARequestIsSecret() {
         for (c in cases("request")) {
             val h = c.getJSONObject("headers"); val headers = h.keys().asSequence().associateWith { h.getString(it) }
-            assertEquals(c.getString("url"), strings(c.getJSONArray("out")), KeyEcho.secretsIn(c.getString("url"), headers))
+            assertEquals(c.getString("url"), strings(c.getJSONArray("out")), KeyEcho.secretsIn(c.getString("url"), headers, c.optBoolean("asked")))
         }
     }
 
@@ -79,6 +79,7 @@ class KeyEchoTest {
                         "/plain" in path -> 418 to "refused $sent"
                         "/cut" in path -> 401 to err("Incorrect API key provided: ${bare.take(15)}")
                         "/inside" in path -> 200 to JSONObject().put("error", JSONObject().put("code", 401).put("message", "no such key $bare")).toString()
+                        "/find" in path -> 200 to "Results for ${path.substringAfter("key=").substringBefore(' ')}"
                         "/ok" in path -> 200 to JSONObject().put("you sent", sent).toString()
                         path.endsWith("/loginKey") && "/late" in path -> 200 to JSONObject().put("success", true).put("token", token).toString()
                         "/v5/" in path -> 200 to JSONObject().put("retCode", 10003).put("retMsg", "API key $bare is invalid").toString()
@@ -147,6 +148,13 @@ class KeyEchoTest {
     private val header = mapOf("Authorization" to "Bearer $key")
     private val secrets = listOf("Bearer $key")
     @Test fun aConnectionsAnswer() { clean("it worked", Connections.http("$at/ok", "GET", header, null).body) }
+    /** What the AI looks up through a connection stays in the answer; a key in the address, or the connection's own token, doesn't (R24-R10). */
+    @Test fun whatTheAiAskedFor() {
+        assertEquals("Results for environment-variables", Connections.http("$at/find?key=environment-variables", "GET", header, null, asked = true).body)
+        clean("a key in the address", Connections.http("$at/find?key=$key", "GET", emptyMap(), null, asked = true).body)
+        clean("the token", Connections.http("$at/ok", "GET", header, null, asked = true).body)
+        assertTrue(File("src/main/java/com/anjy/atlas/Connections.kt").readText().contains("if (m == \"GET\") null else body, asked = true)"))
+    }
     @Test fun aConnectionsRefusal() { for (path in listOf("/plain", "/cut", "/")) clean("connection $path", Connections.http(at + path, "GET", header, null).body) }
     @Test fun aConnectionsTokenThatCantBeSent() { clean("the header", failure { Connections.http(at, "GET", mapOf("Authorization" to "Bearer ${key.take(16)}\n${key.drop(16)}"), null) }.stackTraceToString()) }
     @Test fun aConnectionsOwnError() {
@@ -178,7 +186,7 @@ class KeyEchoTest {
         val missing = listOf(
             "Conversation.kt" to "JSONArray(KeyEcho.cleanSaved(ctx, String(f.readFully()", "ChatArchive.kt" to "JSONArray(KeyEcho.cleanSaved(ctx, String(f.readFully()",
             "Bots.kt" to "parseList(KeyEcho.cleanSaved(app, ", "Threads.kt" to "JSONObject(KeyEcho.cleanSaved(app, ", "BotMirror.kt" to "JSONObject(KeyEcho.cleanSaved(ctx, ",
-            "BotExtras.kt" to "KeyEcho.cleanSaved(app, it, only = \"log\")", "Sync.kt" to "KeyEcho.cleanIncoming(kind, rec, keys)",
+            "BotExtras.kt" to "JSONObject(KeyEcho.cleanSaved(app, raw.toString(), only = \"log\"))", "Sync.kt" to "KeyEcho.cleanIncoming(kind, rec, keys)",
             "Providers.kt" to "list.add(entry(o))", "Email.kt" to "MailText.friendlyError(e, p, listOf(sent))", "Email.kt" to "sent = null",
             "Connections.kt" to "return resultOf(r, id, KeyEcho.secretsIn(s.url, headersOf(ctx, s.name)))", "Connections.kt" to "val words = wordsOf(out, KeyEcho.secretsIn(s.url, headersOf(ctx, s.name)))",
             "Voice.kt" to "?: \"\", listOf(key)))",

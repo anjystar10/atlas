@@ -3,7 +3,7 @@
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use atlas_core::Secret;
@@ -16,11 +16,25 @@ use serde_json::{Map, Value, json};
 struct CliHost {
     store: Store,
     now_override: Option<i64>,
+    place: PathBuf,
 }
 
 impl Host for CliHost {
-    fn settle(&self) -> Result<(), String> {
-        self.store.flush_mirror().map(|_| ()).map_err(|e| e.words())
+    fn older(&self) -> Result<HashSet<String>, String> {
+        let mut keys = HashSet::new();
+        for (id, _) in self.store.list_records("log").map_err(|e| e.words())? {
+            keys.insert(format!("log:{id}"));
+        }
+        Ok(keys)
+    }
+
+    fn place(&self) -> String {
+        std::fs::read_to_string(&self.place).unwrap_or_default()
+    }
+
+    fn save_place(&self, text: &str) -> Result<(), String> {
+        self.store.flush_mirror().map_err(|e| e.words())?;
+        engine::write_atomic(&self.place, text).map_err(|e| e.to_string())
     }
 
     fn records(&self) -> Result<Snapshot, String> {
@@ -181,14 +195,14 @@ fn run() -> Result<(), String> {
         store.delete_record(&kind, &id).map_err(|e| e.words())?;
     }
 
-    let host = CliHost { store, now_override };
+    let place = state_path.unwrap_or_else(|| db.with_file_name("sync-state.json"));
+    let host = CliHost { store, now_override, place };
     let mut sync_json = Value::Null;
 
     if do_sync {
         let base_url = url.ok_or("--url is required for --sync")?;
         let raw_code = code.ok_or("--code is required for --sync")?;
         let norm = atlas_sync::normalize(&raw_code).ok_or("invalid sync code")?;
-        let st_path = state_path.unwrap_or_else(|| db.with_file_name("sync-state.json"));
         let cloud = HttpCloud::new(&base_url, "local-test-key");
         let mut presence = Map::new();
         presence.insert("platform".into(), json!("android"));
@@ -197,7 +211,6 @@ fn run() -> Result<(), String> {
         let cfg = RunConfig {
             code: Secret::from(norm),
             me: device,
-            state_path: st_path,
             presence,
             registered: vec![],
             implicit: vec![],

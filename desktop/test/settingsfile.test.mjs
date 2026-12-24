@@ -20,24 +20,27 @@ require.cache[electronPath] = { id: electronPath, filename: electronPath, loaded
   safeStorage: { isEncryptionAvailable: () => true, encryptString: (t) => Buffer.from('x' + t), decryptString: (b) => b.toString().slice(1) },
   dialog: { showMessageBox: (...a) => answer(...a) }, Notification: { isSupported: () => false }, BrowserWindow: {},
 } };
-const sent = []; let made = 0;
+const sent = [], cancelled = []; let made = 0, open = [], onPlace = null, onCancel = null;
 const brokersPath = require.resolve('../brokers.js');
 const real = require('../brokers.js');
 require.cache[brokersPath].exports = { ...real, make: () => { made++; return {
   inst: async () => ({ symbol: 'BTCUSDT', futures: false, qtyStep: '0.000001', tickSize: '0.01', minQty: '0.000001', minNotional: '1' }),
   quote: async () => ({ symbol: 'BTCUSDT', bid: 50000, ask: 50001, last: 50000 }),
-  account: async () => ({ equity: 1000, positions: [], orders: [] }), place: async (o) => { sent.push(o); return { id: 'o1', notes: [] }; }, cancel: async () => {},
+  account: async () => ({ equity: 1000, positions: [], orders: open }), place: async (o) => { if (onPlace) onPlace(o); sent.push(o); return { id: 'o1', notes: [] }; }, cancel: async (id) => { if (onCancel) await onCancel(id); if (id === 'stuck') throw new real.BrokerError('busy', 'busy'); cancelled.push(id); },
 }; } };
 
 const F = () => path.join(dir, 'trading.json');
 const bytes = () => fs.readFileSync(F());
 const parked = () => { try { return fs.readdirSync(path.join(dir, 'unopened')).filter((n) => n.startsWith('trading.json.')); } catch { return []; } };
-/** A fresh start of Atlas on the same data folder. */
-function restart() { for (const m of ['../trading.js', '../tradecore.js', '../sealedfile.js', '../settingsfile.js']) { try { delete require.cache[require.resolve(m)]; } catch {} } return require('../trading.js'); }
+/** A fresh start of Atlas on the same data folder. The Atlas before it is closed: its timers and what it still had to do are gone. */
+const every = globalThis.setInterval; let timers = [], life = 0;
+globalThis.setInterval = (f, ...a) => { const mine = life; const t = every(() => { if (mine === life) f(); }, ...a); timers.push(t); return t; };
+const next = globalThis.setImmediate; globalThis.setImmediate = (f, ...a) => { const mine = life; return next(() => { if (mine === life) f(...a); }); };
+function restart() { life++; timers.forEach(clearInterval); timers = []; for (const m of ['../trading.js', '../tradecore.js', '../sealedfile.js', '../settingsfile.js']) { try { delete require.cache[require.resolve(m)]; } catch {} } return require('../trading.js'); }
 const A = { id: 'acct-1', name: 'Bybit', broker: 'bybit', mode: 'paper', limits: { maxOrderUsd: 20, maxDailyLossUsd: 5, maxOrdersPerDay: 3, symbols: [], hours: null }, updatedAt: 1 };
 /** A new data folder holding [settings] (an object, or the file's exact text), and a fresh start. */
 function start(settings) {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-settings-')); sent.length = 0; made = 0; answer = async () => ({ response: 1 });
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-settings-')); sent.length = 0; cancelled.length = 0; open = []; onPlace = onCancel = null; made = 0; answer = async () => ({ response: 1 });
   fs.writeFileSync(F(), typeof settings === 'string' ? settings : JSON.stringify(settings));
   fs.writeFileSync(path.join(dir, 'trading-keys.bin'), 'x' + JSON.stringify({ 'acct-1': { key: 'k', secret: 's' } }));
   return restart();
@@ -136,7 +139,7 @@ test('a stop that comes while the LIVE question is open isn\'t undone by the sav
 
 test('turning trading back on is refused while the settings can\'t be read', async () => {
   const t = start({ accounts: [A], killed: true, killedAt: 1, stopId: 's1' }); const before = bytes(); answer = async () => ({ response: 0 });
-  await held('trading.json', async () => { assert.ok(!(await Promise.resolve().then(() => t.resume(null)).catch(() => false))); });
+  await held('trading.json', async () => { assert.match((await t.resume(null)).error, /couldn't read/); });
   assert.ok(before.equals(bytes())); assert.equal(t.list().killed, true);
 });
 
@@ -173,7 +176,7 @@ test('limits, pre-approvals, removing and turning trading back on can\'t write o
     assert.throws(() => t.setLimits('acct-1', { maxOrderUsd: 5000 }), /couldn't read/);
     await assert.rejects(t.setStanding(null, 'acct-1', null), /couldn't read/);
     assert.match(t.remove('acct-1').error, /couldn't read/);
-    assert.equal(await t.resume(null), false);
+    assert.match((await t.resume(null)).error, /couldn't read/);
   });
   assert.ok(before.equals(bytes())); assert.ok(fs.existsSync(path.join(dir, 'trading-keys.bin')));
 });
@@ -187,19 +190,108 @@ async function full(fn) {
 
 test('a write that stops halfway leaves the old settings, and the change that wasn\'t saved doesn\'t hold', async () => {
   const t = start({ accounts: [A], killed: true, killedAt: 1, stopId: 's1' }); const before = bytes(); answer = async () => ({ response: 0 }); t.list();
-  await full(async () => { assert.throws(() => t.setLimits('acct-1', { maxOrderUsd: 5000 })); assert.equal(await t.resume(null), false); });
+  await full(async () => { assert.throws(() => t.setLimits('acct-1', { maxOrderUsd: 5000 }), (e) => /couldn't save/.test(e.message) && !e.message.includes(dir)); assert.match((await t.resume(null)).error, /still stopped/); });
   assert.ok(before.equals(bytes()));
   for (const s of [t, restart()]) { assert.equal(s.list().accounts[0].limits.maxOrderUsd, 20); assert.equal(s.list().killed, true); }
 });
 
-test('an order that went out is reported as sent and counted, even when the count can\'t be saved', async () => {
-  const t = start({ accounts: [A] }); await buy(t); const n = sent.length;
-  const push = sent.push; let r;
-  // the disk fills up at the moment the broker takes the order
-  const write = fs.writeFileSync; sent.push = (o) => { fs.writeFileSync = () => { throw new Error('ENOSPC'); }; return push.call(sent, o); };
-  try { r = await buy(t); } finally { fs.writeFileSync = write; sent.push = push; }
-  assert.equal(sent.length, n + 1); assert.match(r.out, /^Sent/); assert.match(r.out, /couldn't be saved/);
-  assert.equal(t.list().accounts[0].today.ordersToday, 2);
+test('an order is counted on disk before it goes out: failing the save and restarting gets nothing extra through', async () => {
+  let t = start({ accounts: [A] });   // 3 trades a day
+  for (let i = 0; i < 8; i++) {
+    // the disk fills up at the moment the broker takes the order
+    const write = fs.writeFileSync; onPlace = () => { fs.writeFileSync = () => { throw new Error('ENOSPC'); }; };
+    try { await buy(t); } finally { fs.writeFileSync = write; onPlace = null; }
+    t = restart();
+  }
+  assert.equal(sent.length, 3); assert.equal(t.list().accounts[0].today.ordersToday, 3);
+  // and one that can't be counted isn't sent, in plain words
+  t = start({ accounts: [A] }); const r = await full(() => buy(t));
+  assert.equal(sent.length, 0); assert.match(r.out, /couldn't save your trading settings/); assert.ok(!r.out.includes(dir) && !/rename|\.tmp/.test(r.out));
+});
+
+test('an order the broker refused doesn\'t count; one that may have gone out does', async () => {
+  const t = start({ accounts: [A] }); const count = () => t.list().accounts[0].today.ordersToday;
+  const fail = (code) => { onPlace = () => { throw new real.BrokerError('no', code); }; };
+  for (const code of ['refused', 'auth', 'busy']) { fail(code); assert.match((await buy(t)).out, /^Error/); assert.equal(count(), 0, code); }
+  fail('network'); assert.match((await buy(t)).out, /Not sure/); assert.equal(count(), 1);
+  fail('unprotected'); assert.match((await buy(t)).out, /^Error/); assert.equal(count(), 2, 'it filled and was closed again');
+  assert.equal(JSON.parse(bytes()).days['acct-1'].ordersToday, 2);
+});
+
+test('a stop, or the last trade of the day, that comes in while the broker answers stops the order', async () => {
+  const t = start({ accounts: [{ ...A, limits: { ...A.limits, maxOrdersPerDay: 1 } }] });
+  const [a, b] = await Promise.all([buy(t), buy(t)]);
+  assert.equal(sent.length, 1); assert.ok([a, b].some((r) => /used up|Not done/.test(r.out)));
+});
+
+test('damaged trading hours mean no order, not "any time"', async () => {
+  const day = { start: '00:00', end: '23:59', days: [] };
+  for (const hours of [{ ...day, start: 'xx' }, {}, { ...day, start: 9 }, { ...day, end: null }, { ...day, days: 'all' }, { ...day, days: [9] }, { start: '00:00', end: '23:59' }]) {
+    const t = start({ accounts: [{ ...A, limits: { ...A.limits, hours } }] });
+    assert.match((await buy(t)).out, /damaged/, JSON.stringify(hours)); assert.equal(sent.length, 0);
+  }
+  const t = start({ accounts: [{ ...A, limits: { ...A.limits, hours: day } }] }); assert.equal(t.list().accounts.length, 1);
+});
+
+const soon = () => new Promise((r) => setTimeout(r, 20));
+test('a stop while the settings can\'t be read says what it couldn\'t do, then cancels the open orders once they can, once', async () => {
+  for (const again of [false, true]) {
+    let t = start({ accounts: [A] }); open = [{ id: 'o7', symbol: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1' }, { id: 'stuck', symbol: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1' }];
+    const r = await held('trading.json', async () => { const x = await t.stopAll('test'); await t.stopFromOther({ killed: true, stop: 'stop-phone-2', updatedAt: 5 }); return x; });
+    assert.match(r.warn, /couldn't be cancelled yet/); assert.deepEqual(cancelled, []);
+    if (again) t = restart();
+    let told = 0; t.onChange(() => told++);
+    t.list(); await soon(); t.list(); await soon();
+    assert.deepEqual(cancelled, ['o7']); assert.equal(told, 1);
+    assert.match(t.list().stopResult, /o7 cancelled/); assert.match(t.list().stopResult, /stuck was NOT cancelled/);
+    t = restart(); t.list(); await soon(); assert.deepEqual(cancelled, ['o7'], 'only once');
+  }
+  // the other device's stop leaves this device's open orders, as it always did; an ordinary stop with nothing wrong has nothing to add
+  const t = start({ accounts: [A] }); open = [{ id: 'o8', symbol: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1' }];
+  await held('trading.json', () => t.stopFromOther({ killed: true, stop: 'stop-phone-3', updatedAt: 5 })); t.list(); await soon(); assert.deepEqual(cancelled, []);
+  assert.equal((await t.stopAll('again')).warn, undefined); assert.deepEqual(cancelled, ['o8']);
+});
+
+/** Runs the page's 5-second clocks once. */
+let clocks = [];
+{ const set = globalThis.setInterval; globalThis.setInterval = (f, ms, ...a) => { if (ms === 5000) { const mine = life; clocks.push(() => { if (mine === life) f(); }); } return set(f, ms, ...a); }; }
+const limit = (id, at) => ({ id, symbol: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', at });
+
+test('a stop still waiting after a restart looks again by itself, though nobody uses trading (R13-R12)', async () => {
+  let t = start({ accounts: [A] }); open = [limit('o1', 5)]; await held('trading.json', async () => { await t.stopAll('test'); clocks = []; t = restart(); t.list(); });
+  assert.equal(clocks.length, 1, 'one clock'); clocks[0](); await soon(); assert.deepEqual(cancelled, ['o1']); assert.equal(JSON.parse(bytes()).killed, true);
+});
+
+test('a stop that had to wait never cancels an order placed after it, and says it is there', async () => {
+  let t = start({ accounts: [A] }); const at = Date.now(); open = [limit('before', at - 5000), limit('byhand', at + 60000)];
+  await held('trading.json', async () => { await t.stopAll('test'); await soon(); await t.stopFromOther({ killed: true, stop: 'stop-phone-9', updatedAt: 5 }); });
+  t.list(); await soon(); assert.deepEqual(cancelled, ['before']); assert.match(t.list().stopResult, /byhand was placed after the stop, so Atlas left it open/);
+  // an order between his stop and the other device's later one is his own too
+  t = start({ accounts: [A] }); await held('trading.json', async () => { await t.stopAll('test'); await soon(); open = [limit('between', Date.now())]; await soon(); await t.stopFromOther({ killed: true, stop: 'stop-phone-8', updatedAt: 5 }); });
+  t.list(); await soon(); assert.deepEqual(cancelled, []);
+});
+
+test('closing Atlas halfway through, or a disk that takes no save, cancels nothing twice and loses nothing', async () => {
+  // closed in the middle: the next start finishes, and he is told
+  let t = start({ accounts: [A] }); const old = Date.now() - 5000; open = [limit('a', old), limit('b', old)];
+  await held('trading.json', () => t.stopAll('test')); let begun = 0; onCancel = () => { begun++; return new Promise(() => {}); };   // Atlas is closed while the broker is being asked
+  t.list(); await soon(); assert.equal(begun, 1);
+  assert.ok(JSON.parse(bytes()).cancelOrders, 'the mark is still there'); t = restart(); onCancel = null;
+  t.list(); await soon(); assert.deepEqual(cancelled, ['a', 'b']); assert.match(t.list().stopResult, /a cancelled/); assert.equal(JSON.parse(bytes()).cancelOrders, undefined);
+  // begun before, not known to be finished: an order the broker gives no time for may be his own new one
+  t = start({ accounts: [A], killed: true, killedAt: 50, stopId: 's', cancelOrders: 50, cancelTried: true }); open = [limit('undated', null), limit('old', 40), limit('new', 60)];
+  t.list(); await soon(); assert.deepEqual(cancelled, ['old']); assert.match(t.list().stopResult, /undated is still open/); t = restart(); t.list(); await soon(); assert.deepEqual(cancelled, ['old']);
+  // nothing can be saved: the same care, now and after a restart
+  t = start({ accounts: [A] }); open = [limit('undated', null), limit('new', Date.now() + 60000)]; await held('trading.json', () => t.stopAll('test'));
+  await full(async () => { for (let i = 0; i < 3; i++) { t.list(); await soon(); t = restart(); } }); assert.deepEqual(cancelled, []);
+});
+
+test('an order that couldn\'t be counted isn\'t sent, also when only that one save fails', async () => {
+  const t = start({ accounts: [A] }); const write = fs.writeFileSync; let n = 0;
+  fs.writeFileSync = (p, ...a) => { if (path.basename(String(p)) === 'trading.json.tmp' && ++n === 2) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); return write(p, ...a); };
+  let r; try { r = await buy(t); } finally { fs.writeFileSync = write; }
+  assert.equal(n, 2, 'the day\'s numbers, then the count'); assert.equal(sent.length, 0); assert.match(r.out, /couldn't save your trading settings/);
+  assert.match((await buy(t)).out, /^Sent/); assert.equal(JSON.parse(bytes()).days['acct-1'].ordersToday, 1);
 });
 
 test('two changes at once both stay', async () => {
@@ -262,10 +354,11 @@ test('email: an account that can\'t be read comes back by itself; a damaged one 
 const BOTS = JSON.stringify({ policy: { level: 'careful', modes: { send: 'deny' } }, specialists: [{ id: 's', budget: { calls: 5 } }] });
 function pages(files) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-page-')); for (const [n, t] of Object.entries(files)) fs.writeFileSync(path.join(d, n), t);
-  const p = { d, fails: 0, waits: 0, asks: 0, lost: [], again: true };
+  const p = { d, fails: 0, waits: 0, asks: 0, lost: [], answer: 'again', signals: [] };
   const f = { ...fs, readFileSync: (...a) => { if (p.fails > 0) { p.fails--; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return fs.readFileSync(...a); } };
-  p.files = createPageFiles({ fs: f, dir: d, wait: async () => { p.waits++; p.during?.(); }, ask: async () => { p.asks++; return p.again; }, lost: (n, c) => p.lost.push([n, c]),
-    checks: { 'botx.json': checkBots }, fresh: { 'botx.json': '{"policy":{"level":"careful"}}' } });
+  p.files = createPageFiles({ fs: f, dir: d, wait: async () => { p.waits++; p.during?.(); }, lost: (n, c) => p.lost.push([n, c]), never: ['secrets.json'],
+    ask: (n, o) => { p.asks++; p.signals.push(o); return p.answer ? Promise.resolve(p.answer) : new Promise(() => {}); },
+    checks: { 'botx.json': checkBots }, fresh: { 'botx.json': (c) => JSON.stringify({ policy: { level: 'careful' }, local: { held: { aside: c } } }) } });
   return p;
 }
 
@@ -275,8 +368,8 @@ test('the page\'s files: one that can\'t be read is waited for, never read as no
   p.fails = 3; let refused = 0; p.during = () => { try { p.files.mayWrite('botx.json'); } catch { refused++; } p.files.mayWrite('chat.json'); };
   assert.equal(await p.files.read('botx.json'), BOTS); assert.equal(p.waits, 3); assert.equal(refused, 3); assert.equal(p.asks, 0);
   p.files.mayWrite('botx.json');
-  p.fails = 25; assert.equal(await p.files.read('botx.json'), BOTS); assert.equal(p.asks, 2, 'the user is asked every 2 seconds'); assert.deepEqual(p.lost, []);
-  p.fails = 1e9; p.again = false;
+  p.fails = 13; assert.equal(await p.files.read('botx.json'), BOTS); assert.ok(p.asks >= 1, 'the user is asked after 2 seconds'); assert.deepEqual(p.lost, []);
+  p.fails = 1e9; p.answer = 'quit';
   assert.equal(await Promise.race([p.files.read('botx.json'), new Promise((r) => setTimeout(() => r('still waiting'), 30))]), 'still waiting', 'quitting: the page never goes on with nothing');
 });
 
@@ -288,4 +381,55 @@ test('the page\'s files: a damaged one is kept aside, and damaged permissions me
     assert.equal(fs.readFileSync(path.join(p.d, 'unopened', p.lost[0][1]), 'utf8'), text);
     assert.equal(fs.readFileSync(path.join(p.d, 'botx.json'), 'utf8'), text, 'reading changes nothing');
   }
+});
+
+test('the page\'s files: it keeps trying behind the question, which closes by itself', async () => {
+  const p = pages({ 'botx.json': BOTS }); p.answer = null; p.fails = 15;
+  assert.equal(await p.files.read('botx.json'), BOTS); assert.equal(p.asks, 1); assert.equal(p.signals[0].signal.aborted, true); p.files.mayWrite('botx.json');
+});
+
+test('the page\'s files: one that never reads can be set aside, by a rename; the saved keys can\'t', async () => {
+  const p = pages({ 'botx.json': BOTS, 'secrets.json': '{}', 'sync-state.json': '{"cursor":9,"sent":{"specialist:s":"x"}}' }); p.answer = 'aside'; p.fails = 1e9;
+  const t = JSON.parse(await p.files.read('botx.json')); const [name, copy] = p.lost[0];
+  assert.equal(name, 'botx.json'); assert.equal(t.policy.level, 'careful'); assert.equal(t.local.held.aside, copy); assert.equal(p.signals[0].canSetAside, true);
+  assert.ok(!fs.existsSync(path.join(p.d, 'botx.json'))); assert.equal(fs.readFileSync(path.join(p.d, 'unopened', copy), 'utf8'), BOTS);
+  p.fails = 12; assert.equal((await p.files.bytes('secrets.json')).toString(), '{}'); assert.equal(p.signals.at(-1).canSetAside, false);
+  assert.ok(fs.existsSync(path.join(p.d, 'secrets.json')));
+  // a sync that began before the file was lost can't put its old place back
+  p.files.reset('sync-state.json'); assert.equal(p.files.stale('sync-state.json'), true);
+  assert.equal(await p.files.read('sync-state.json'), '{}'); assert.equal(p.files.stale('sync-state.json'), false);
+});
+
+test('a sync place that can\'t be reset is never used again: not now, not after a restart (R13-R13)', async () => {
+  const OLD = '{"cursor":9,"sent":{"specialist:s":"x"}}', p = pages({ 'sync-state.json': OLD, 'botx.json': '{"policy":7}' }), f = path.join(p.d, 'sync-state.json');
+  fs.mkdirSync(f + '.tmp');   // it can't be written
+  p.files.reset('sync-state.json'); assert.equal(p.files.stale('sync-state.json'), true, 'nor may a sync under way put it back'); assert.equal(fs.readFileSync(f, 'utf8'), OLD);
+  for (let i = 0; i < 2; i++) assert.equal(await p.files.read('sync-state.json'), '{}');
+  assert.equal(p.files.stale('sync-state.json'), false);
+  const after = () => createPageFiles({ fs, dir: p.d, wait: async () => {}, ask: async () => 'again' });
+  assert.equal(await after().read('sync-state.json'), '{}', 'after a restart'); assert.equal(fs.readFileSync(f, 'utf8'), OLD);
+  // it can be written again
+  fs.rmdirSync(f + '.tmp'); assert.equal(await after().read('sync-state.json'), '{}'); assert.equal(fs.readFileSync(f, 'utf8'), '{}');
+  fs.writeFileSync(f, '{"cursor":10}'); assert.equal(await after().read('sync-state.json'), '{"cursor":10}', 'a new place is kept');
+  // the page saves its new place itself first
+  fs.mkdirSync(f + '.tmp'); p.files.reset('sync-state.json'); await p.files.read('sync-state.json'); fs.rmdirSync(f + '.tmp'); fs.writeFileSync(f, '{"cursor":11}'); p.files.written('sync-state.json');
+  assert.equal(await p.files.read('sync-state.json'), '{"cursor":11}'); assert.equal(await after().read('sync-state.json'), '{"cursor":11}');
+});
+
+test('email: Forget writes over nothing it couldn\'t read', async () => {
+  const { createMail } = require('../mail.js'); const text = JSON.stringify({ email: 'me@outlook.com', webmail: 'https://x.example' });
+  const f = filed('email.json', text); f.deps.busy = true; const m = createMail(f.deps); assert.match((await m.op('forget')).error, /couldn't read/); assert.equal(f.text(), text);
+  const g = filed('email.json', text.slice(0, 9)); assert.equal((await createMail(g.deps).op('forget')).ok, true); assert.deepEqual(g.kept(), [text.slice(0, 9)]);
+});
+
+test('connections: that a damaged list was kept aside is still told after a restart, until he has seen it', async () => {
+  const f = filed('connections.json', '{"servers":'); await createConnections(f.deps).saveApi({ name: 'new', base: 'https://new.example' });
+  const c = createConnections(f.deps); assert.match(c.list().notice, /kept aside/); c.seen();
+  assert.equal(c.list().notice, null); assert.equal(createConnections(f.deps).list().notice, null); assert.equal(createConnections(f.deps).list().apis.length, 1);
+});
+
+test('what is saved is on the disk before it gets its name', () => {
+  const { writeAtomic } = require('../sealedfile.js'); const calls = [];
+  writeAtomic({ writeFileSync: (p, d, o) => calls.push(['write', p, o && o.flush]), renameSync: (a, b) => calls.push(['rename', a, b]) }, 'x.json', '{}');
+  assert.deepEqual(calls, [['write', 'x.json.tmp', true], ['rename', 'x.json.tmp', 'x.json']]);
 });

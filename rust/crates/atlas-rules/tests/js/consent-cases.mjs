@@ -15,7 +15,12 @@ const words = ['yes', 'Yes', 'YES', 'yeah', 'yea', 'yh', 'yep', 'yup', 'ya', 'ok
   'no', 'No', 'nope', 'nah', "don't", 'don’t', 'dont', 'do not', 'stop', 'cancel', 'deny', 'denied', 'reject', 'never', 'hold on', 'hold off',
   'wait', 'not now', 'not yet', 'not', "isn't", "can't", "won't", 'nicht', 'pas', 'no problem', 'no problems', 'no wahala', 'no worries',
   'no rush', 'no issue', 'always', 'every time', 'from now on', 'but', 'actually', 'except', 'though', 'although', 'butter', 'okra', 'kite',
-  'gone', 'finest', 'sharpen', 'k8s', 'abeg', 'o', 'make you', 'i think', 'please', 'the', 'money', 'email', 'bot', 'it', 'that', 'send'];
+  'gone', 'finest', 'sharpen', 'k8s', 'abeg', 'o', 'make you', 'i think', 'please', 'the', 'money', 'email', 'bot', 'it', 'that', 'send',
+  'not that', 'not him', 'not sure', 'leave it', 'leave am', 'forget it', 'forget about', 'abeg no', 'maybe', 'maybelline', 'leave items',
+  'and', 'or', 'then', 'just', 'Bob', 'not Bob', 'skip', 'skip that one', 'skip Bob', 'leave the rest', 'leave a', 'leave', 'forget Bob', 'forget', 'later', 'translate', 'apart from',
+  'without', 'remove', 'not a problem', "don't forget", 'don’t worry', "couldn't", 'stopped',
+  'everyone but', 'all of them but', 'anything', 'everyone', 'instead of', 'other than', 'unless', 'excluding', 'comot', 'make you no', 'no send', 'tomorrow', 'in a bit', 'leave Bob out',
+  "won't", "shouldn't", "doesn't matter", 'why not', 'mind', '\n', '\nActually no', '\nnot Bob', '\nyes', '\n> no', '\nthanks'];
 const marks = [' ', ' ', ' ', ' ', ', ', '. ', '! ', '? ', '…', '...', ' - ', ' – ', '—', ';', ':', '*', '_', '~', '"', "'", '“', '”', '«', '»',
   '`', '```', '\n', '\n> ', '(', ')', '👍', '👍🏾', '👎', '✅', '❌', '🙏', ' ', '　', '﻿', '\t', 'İ', 'Σ', 'Ẹ káàbọ̀', '😂'];
 

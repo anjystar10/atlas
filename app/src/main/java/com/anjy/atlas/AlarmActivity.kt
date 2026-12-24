@@ -31,7 +31,8 @@ class AlarmActivity : Activity() {
     companion object {
         const val EXTRA_IDS = "ids"
         const val EXTRA_QUIET = "quiet"
-        const val NOTIF_ID = 4242
+        /** The reminders' own words, sent when they couldn't be saved: they may not be found in what's saved. */
+        const val EXTRA_TITLES = "titles"
         private const val RING_MS = 2 * 60 * 1000L
     }
 
@@ -39,6 +40,9 @@ class AlarmActivity : Activity() {
     private var vibrator: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<String>()
+    private val titles = HashMap<String, String>()
+    /** An answer is being saved. */
+    private var busy = false
     private lateinit var mind: MindView
     private lateinit var titleView: TextView
     private lateinit var whenView: TextView
@@ -50,7 +54,7 @@ class AlarmActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true); setTurnScreenOn(true)
-        queue.addAll(intent?.getStringArrayExtra(EXTRA_IDS)?.toList() ?: emptyList())
+        queue.addAll(intent?.getStringArrayExtra(EXTRA_IDS)?.toList() ?: emptyList()); noteTitles(intent)
 
         val body = font(R.font.onest_regular, Typeface.DEFAULT)
         val med = font(R.font.onest_medium, Typeface.DEFAULT)
@@ -111,16 +115,22 @@ class AlarmActivity : Activity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        noteTitles(intent)
         intent.getStringArrayExtra(EXTRA_IDS)?.forEach { if (it !in queue) queue.addLast(it) }
         if (titleView.text.isNullOrEmpty()) showNext()
         if (!intent.getBooleanExtra(EXTRA_QUIET, false)) startRinging()
+    }
+
+    private fun noteTitles(intent: android.content.Intent?) {
+        val ids = intent?.getStringArrayExtra(EXTRA_IDS) ?: return
+        intent.getStringArrayExtra(EXTRA_TITLES)?.forEachIndexed { i, t -> ids.getOrNull(i)?.let { titles[it] = t } }
     }
 
     /** Shows the next reminder still waiting; false when there's none. */
     private fun showNext(): Boolean {
         while (queue.isNotEmpty()) {
             val id = queue.first()
-            val t = Store.read(this) { s -> s.tasks.firstOrNull { it.id == id }?.let { Triple(it.title, it.startAt, it.status) } }
+            val t = Store.read(this) { s -> s.tasks.firstOrNull { it.id == id }?.let { Triple(it.title, it.startAt, it.status) } } ?: titles[id]?.let { Triple(it, null, "planned") }
             if (t == null || t.third != "planned") { queue.removeFirst(); continue }
             titleView.text = Plain.memory(t.first)
             whenView.text = t.second?.let { "${Brain.dayLabel(it).replaceFirstChar { c -> c.uppercase() }} · ${Reminders.fmt(it)}" } ?: ""
@@ -132,29 +142,30 @@ class AlarmActivity : Activity() {
     }
 
     private fun answer(kind: String) {
-        val id = queue.removeFirstOrNull() ?: return finish()
-        val now = System.currentTimeMillis()
+        if (busy) return
+        val id = queue.firstOrNull() ?: return finish()
         if (kind == "now") {
             // a focus session for it; it's marked done when the session ends
             stopRinging()
+            queue.removeFirst()
             Focus.start(this, titleView.text.toString(), null, id)
             if (!showNext()) finish()
             return
         }
+        busy = true
+        val action = when (kind) { "done" -> Reminders.ACTION_DONE; "snooze" -> Reminders.ACTION_SNOOZE; else -> Reminders.ACTION_SKIP }
         Thread {
-            try {
-                Store.edit(applicationContext) { s ->
-                    when (kind) {
-                        "done" -> { Engine.respond(s, id, "done", now); Unit }
-                        "snooze" -> { Engine.respond(s, id, "delay", now, startAt = now + 10 * Engine.MIN); Unit }
-                        else -> { Engine.respond(s, id, "skipped", now, reason = "Said not doing it"); Unit }
-                    }
-                }
-                Reminders.tickAndSchedule(applicationContext)
-            } catch (e: Exception) { android.util.Log.w("AtlasAlarms", "answer", e) }
+            val why = Reminders.answer(applicationContext, id, action, System.currentTimeMillis(), "Said not doing it")
+            Reminders.tickAndSchedule(applicationContext)
+            runOnUiThread {
+                busy = false
+                // not saved: he's told, and the question stays so he can answer again (Back closes it)
+                if (why != null) { stopRinging(); android.widget.Toast.makeText(applicationContext, "That wasn't saved. $why", android.widget.Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                queue.remove(id)
+                if (kind == "done") AvatarService.celebrate(this)
+                if (!isDestroyed && !showNext()) { stopRinging(); finish() }
+            }
         }.start()
-        if (kind == "done") AvatarService.celebrate(this)
-        if (!showNext()) { stopRinging(); finish() }
     }
 
     private fun startRinging() {
@@ -173,7 +184,7 @@ class AlarmActivity : Activity() {
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
         } catch (_: Exception) {}
         handler.postDelayed({ stopRinging() }, RING_MS)
-        getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+        Notices.cancel(this, Notices.One.ALARM)
         if (!Store.read(this) { it.settings.sound }) try { player?.setVolume(0f, 0f) } catch (_: Exception) {}
     }
 

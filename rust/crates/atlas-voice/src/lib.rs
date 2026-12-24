@@ -11,7 +11,9 @@
 pub mod clients;
 pub mod dsp;
 pub mod endpointer;
+pub mod hearsure;
 pub mod speech;
+mod text;
 pub mod wake;
 
 pub use clients::{
@@ -25,12 +27,13 @@ pub use dsp::{
     process_f64, resample_f32, rms_f32, rms_i16, wav_data, wav_pcm16_mono,
 };
 pub use endpointer::{Endpointer, EndpointerConfig, FRAME_MS, Heard, Pace, VadEndpointer, min_voice_for};
+pub use hearsure::{LaptopFail, Trust, drop_wake_leftover, laptop_reply, trust_of};
 pub use speech::{
     NATURAL_FIRST, NATURAL_REST, Transcript, VOICE_CACHE_RETRY_MS, VOICE_CACHE_REV, VoiceCacheHit, WAKE_PHRASE,
-    WhileWorking, british_male, chunks, drop_wake_leftover, ends_talk, fallback_note, fix_heard, heard_from,
-    heard_note, hint_of, hotword_check_passes, hotword_listener_heard, hotword_partial_heard, iso_name,
-    laptop_can_speak, laptop_choose_voice, laptop_language_name, manner, memo_text, missed_names, missed_words, pace,
-    rate, request_start, sentences, speed, tail_fresh, teach_phrases, tts_key_problem, tts_rest_ms, voice_cache_entry,
+    WhileWorking, british_male, chunks, ends_talk, fallback_note, fix_heard, heard_from, heard_note, hint_of,
+    hotword_check_passes, hotword_listener_heard, hotword_partial_heard, iso_name, laptop_can_speak,
+    laptop_choose_voice, laptop_language_name, manner, memo_text, missed_names, missed_words, pace, rate,
+    request_start, sentences, speed, tail_fresh, teach_phrases, tts_key_problem, tts_rest_ms, voice_cache_entry,
     voice_cache_read, voice_cache_rev, voice_id, while_working,
 };
 pub use wake::{WakeBackendChoice, WakeConfig, WakeCoordinator, WakeEvent};

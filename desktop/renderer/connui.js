@@ -35,6 +35,7 @@ export function renderConnections(col, ui) {
     list.appendChild(row);
   }
   if (snap.notice) card.appendChild(h(`<p style="margin:0 0 12px;color:var(--miss)">${esc(snap.notice)}</p>`));
+  if (snap.asideNotice) { const ok = h('<button class="btn" style="margin:0 0 12px">Got It</button>'); ok.onclick = async () => { await host.conn('seen'); await conn.refresh(); render(true); }; card.appendChild(ok); }
   if (n) card.appendChild(list);
 
   const add = h('<div class="row" style="margin-top:12px"><button class="btn primary">Add an MCP Server</button><button class="btn">Paste a Setup</button><button class="btn">Add a Web API</button></div>');

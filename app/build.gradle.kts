@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.jetbrains.kotlin.android)
@@ -68,9 +70,13 @@ kotlin {
 val changelogAssets = layout.buildDirectory.dir("generated/changelog")
 val copyChangelog by tasks.registering(Copy::class) {
     from(rootProject.file("CHANGELOG.json"))
+    from(rootProject.file("tools/voices.json"))   // the free voices to download (VoiceStore.kt); the PC app reads the same file
+    from(rootProject.file("tools/voice-samples")) { into("voice-samples") }   // a few seconds of each, to hear before downloading (0.5 MB)
     into(changelogAssets)
 }
 android.sourceSets.getByName("main").assets.srcDir(changelogAssets)
+// the stand-in download server, used by the tests on the computer and on the emulator
+for (set in listOf("test", "androidTest")) android.sourceSets.getByName(set).java.srcDir("src/sharedTest/java")
 tasks.named("preBuild") { dependsOn(copyChangelog) }
 tasks.matching { it.name.endsWith("Assets") && it.name != "copyChangelog" }.configureEach { dependsOn(copyChangelog) }
 
@@ -177,6 +183,22 @@ tasks.withType<Test>().configureEach {
     systemProperty("uniffi.component.atlas_ffi.libraryOverride", rustHostLib.path)
 }
 
+val onnxVersion = "1.31.1"
+val onnxSha256 = "d4d50660300ed2c4f38ffdfd5ab5bfa3a22f995f282dda24f42ea3ea55467b49"
+val onnxFile by configurations.creating { isTransitive = false }
+dependencies { onnxFile("com.microsoft.onnxruntime:onnxruntime-android:$onnxVersion@aar") }
+val checkOnnx by tasks.registering {
+    group = "verification"
+    description = "The speech engine from Maven is exactly the one that was looked at."
+    val f = onnxFile; val want = onnxSha256
+    inputs.files(f)
+    doLast {
+        val got = MessageDigest.getInstance("SHA-256").digest(f.singleFile.readBytes()).joinToString("") { "%02x".format(it) }
+        if (got != want) throw GradleException("onnxruntime-android isn't the expected file: $got instead of $want")
+    }
+}
+tasks.named("preBuild") { dependsOn(checkOnnx) }
+
 dependencies {
     implementation(project(":lib"))
     implementation(libs.kotlinx.coroutines.android)
@@ -186,6 +208,9 @@ dependencies {
     // >>> email (Email.kt): IMAP and SMTP. JavaMail's Android build (EPL 2.0 / GPL-2.0 with Classpath Exception), about 0.7 MB
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
+    // >>> voices on the phone (VoiceService.kt): ONNX Runtime, Microsoft's engine for models like George's (MIT). The same version
+    // as on the PC: on ARM it makes George four to five times faster than 1.22 to 1.27 did (PHONE.md). Its Maven file is checked against the fingerprint below before anything is built with it.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:$onnxVersion")
     testImplementation(libs.junit)
     // the real org.json for JVM unit tests (Android's copy is only a stub off the phone)
     testImplementation("org.json:json:20240303")

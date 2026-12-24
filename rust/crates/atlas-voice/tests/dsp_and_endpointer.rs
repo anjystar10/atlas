@@ -281,11 +281,11 @@ fn speech_hotword_voice_fix_and_laptop_voice_rules() {
     assert!(cs[0].len() <= NATURAL_FIRST);
     assert_eq!(cs.join(" "), reply);
 
-    assert_eq!(fix_heard(Some("Thank you."), 300, ""), "");
-    assert_eq!(fix_heard(Some("Thank you."), 1500, ""), "Thank you.");
-    assert_eq!(fix_heard(Some("Atlas, Anjy"), 10_000, "Atlas, Anjy"), "");
-    assert_eq!(fix_heard(Some("hey at last what's the time"), 10_000, ""), "Hey Atlas, what's the time");
-    assert_eq!(fix_heard(Some("Ask Atlus to wait"), 10_000, ""), "Ask Atlas to wait");
+    assert_eq!(fix_heard(Some("Thank you."), 300, "", None), "");
+    assert_eq!(fix_heard(Some("Thank you."), 1500, "", None), "Thank you.");
+    assert_eq!(fix_heard(Some("Atlas, Anjy"), 10_000, "Atlas, Anjy", None), "");
+    assert_eq!(fix_heard(Some("hey at last what's the time"), 10_000, "", None), "Hey Atlas, what's the time");
+    assert_eq!(fix_heard(Some("Ask Atlus to wait"), 10_000, "", None), "Ask Atlas to wait");
 
     assert!(ends_talk("That's all, thanks."));
     assert!(!ends_talk("That's all I know about it, what else?"));
@@ -365,6 +365,6 @@ fn speech_hotword_voice_fix_and_laptop_voice_rules() {
     // P5-R6: non-consuming Unicode word boundaries
     assert_eq!(drop_wake_leftover("Lisää muistutus"), "Lisää muistutus");
     assert_eq!(drop_wake_leftover("atlas's birthday"), "'s birthday");
-    assert_eq!(fix_heard(Some("atlus atlus stop"), 10_000, ""), "Atlas Atlas stop");
-    assert_eq!(fix_heard(Some("atlus's timer"), 10_000, ""), "Atlas's timer");
+    assert_eq!(fix_heard(Some("atlus atlus stop"), 10_000, "", None), "Atlas Atlas stop");
+    assert_eq!(fix_heard(Some("atlus's timer"), 10_000, "", None), "Atlas's timer");
 }

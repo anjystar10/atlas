@@ -17,7 +17,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use crate::bybit::{finite, get_object, obj};
+use atlas_rules::trade as rules;
+
+use crate::answer;
+use crate::bybit::{code_of, code_text, finite, get_object, obj, put_money};
 use crate::jvm::{self, Obj, opt_array, opt_int, opt_object, opt_string};
 use crate::wire::{MutOp, Mutation, Read, ReadOp, Reads, Reply, Stop, order_reply};
 
@@ -120,14 +123,30 @@ impl ProjectX {
             if code == 429 {
                 return Err(Stop::trade("The prop firm says too many requests; wait a little and try again.").into());
             }
+            if code == 401 {
+                return Err(Stop::trade("The prop firm turned down the sign-in.").into());
+            }
+            if answer::fault(code) {
+                return Err(Stop::unsure(format!("The prop firm had a problem of its own (HTTP {code}).")).into());
+            }
             let j = jvm::parse_object(&text)
                 .ok_or_else(|| Stop::unsure(format!("The prop firm sent back something unreadable (HTTP {code}).")))?;
-            if !jvm::opt_bool_or(&j, "success", true) || jvm::opt_int_or(&j, "errorCode", 0) != 0 {
+            // a call that trades must say it succeeded; and what isn't a clear no may have gone through (R13-R10)
+            let place = matches!(target, Target::Order(MutOp::PxPlace));
+            let close = matches!(target, Target::Order(MutOp::PxCloseContract));
+            let code = code_of(&j, "errorCode");
+            if !jvm::opt_bool_or(&j, "success", !(place || close)) || code.unwrap_or(0) != 0 {
                 let m = opt_string(&j, "errorMessage");
-                let code = opt_int(&j, "errorCode");
-                return Err(PxErr::Firm {
-                    msg: format!("The prop firm said: {} (code {code}).", if m.is_empty() { "error" } else { &m }),
-                    code,
+                let msg = format!(
+                    "The prop firm said: {} (code {}).",
+                    if m.is_empty() { "error" } else { &m },
+                    code_text(code)
+                );
+                let refused = if place { answer::px_place_refused(code) } else { !close };
+                return Err(if refused {
+                    PxErr::Firm { msg, code: code.unwrap_or(0) }
+                } else {
+                    Stop::unsure(msg).into()
                 });
             }
             return Ok(j);
@@ -175,15 +194,14 @@ impl ProjectX {
                 "No contract called {sym} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6)."
             ))
         })?;
-        let tick = jvm::opt_double(&c, "tickSize");
-        let tv = jvm::opt_double(&c, "tickValue");
+        let tick = rules::number_of(c.get("tickSize"));
+        let tv = rules::number_of(c.get("tickValue"));
         let name = opt_string(&c, "name").to_uppercase();
-        // in Kotlin's order: BigStr(tick) throws on NaN, put(tickValue) and put(pointValue) on NaN or infinity
-        let tick_s = jvm::big_str(tick)?;
-        let tv = finite(tv)?;
-        let pv = finite(tv / tick)?;
+        // a step or point value that can't be right stays as text, which the rules refuse
+        let tick_s = if tick.is_nan() { "unreadable".to_owned() } else { jvm::big_str(tick)? };
+        let real = |x: f64| if x.is_finite() { json!(x) } else { json!("unreadable") };
         let out = obj(json!({
-            "id": opt_string(&c, "id"), "symbol": name, "tickSize": tick_s, "tickValue": tv, "pointValue": pv,
+            "id": opt_string(&c, "id"), "symbol": name, "tickSize": tick_s, "tickValue": real(tv), "pointValue": real(tv / tick),
             "futures": true, "qtyStep": "1", "minQty": "1",
         }));
         self.contracts.insert(sym, out.clone());
@@ -212,8 +230,12 @@ impl ProjectX {
         }
         let sym = opt_string(&c, "symbol");
         let b = best.ok_or_else(|| Stop::trade(format!("No recent price for {sym} (the market may be closed).")))?;
-        let px = finite(jvm::opt_double(b, "c"))?;
-        Ok(obj(json!({ "symbol": sym, "bid": px, "ask": px, "last": px, "note": "last 1-minute close" })))
+        let mut out = obj(json!({ "symbol": sym }));
+        for k in ["bid", "ask", "last"] {
+            put_money(&mut out, k, b.get("c"));
+        }
+        out.insert("note".into(), json!("last 1-minute close"));
+        Ok(out)
     }
 
     /// The firm's active accounts (`remoteAccounts`).
@@ -242,8 +264,18 @@ impl ProjectX {
         for (i, x) in opt_array(&r, "positions").into_iter().flatten().enumerate() {
             let x = get_object(x, i)?;
             let cid = opt_string(x, "contractId");
-            positions.push(json!({ "symbol": sym_of(&cid), "contractId": cid, "size": opt_int(x, "size"),
-                "type": opt_int(x, "type"), "avgPrice": finite(jvm::opt_double(x, "averagePrice"))? }));
+            // a size that can't be read stays as its text, never 0: the position is there, and its stop loss stays
+            let size = rules::number_of(x.get("size"));
+            #[allow(clippy::cast_possible_truncation, clippy::float_cmp)] // a whole number below 10^9
+            let size = if size == size.round_ties_even() && size.abs() < 1e9 {
+                json!(size as i32)
+            } else {
+                json!(opt_string(x, "size"))
+            };
+            let mut p = obj(json!({ "symbol": sym_of(&cid), "contractId": cid, "size": size,
+                "type": x.get("type").cloned().unwrap_or(Value::Null) }));
+            put_money(&mut p, "avgPrice", x.get("averagePrice"));
+            positions.push(Value::Object(p));
         }
         let mut orders = Vec::new();
         let r = Self::safe(io, &Target::Read(ReadOp::PxOrders), json!({ "accountId": id }))?;
@@ -256,7 +288,7 @@ impl ProjectX {
                 .find(|(_, c)| *c == i64::from(t))
                 .map_or_else(|| opt_string(x, "type"), |(n, _)| (*n).to_owned());
             let mut o = obj(json!({ "id": opt_string(x, "id"), "symbol": sym_of(&cid),
-                "side": if opt_int(x, "side") == 0 { "buy" } else { "sell" }, "type": ty, "qty": opt_string(x, "size") }));
+                "side": side_of(x), "type": ty, "qty": opt_string(x, "size") }));
             // opt("limitPrice") unless null, else opt("stopPrice"); put(name, null) leaves the key out
             if let Some(v) = x.get("limitPrice").filter(|v| !v.is_null()).or_else(|| x.get("stopPrice")) {
                 o.insert("price".into(), v.clone());
@@ -264,11 +296,8 @@ impl ProjectX {
             orders.push(Value::Object(o));
         }
         let mut out = obj(json!({ "positions": positions, "orders": orders }));
-        let bal = jvm::opt_double(&a, "balance");
-        if bal.is_finite() {
-            out.insert("equity".into(), json!(bal));
-            out.insert("cash".into(), json!(bal));
-        }
+        put_money(&mut out, "equity", a.get("balance"));
+        put_money(&mut out, "cash", a.get("balance"));
         Ok(out)
     }
 
@@ -321,7 +350,16 @@ impl ProjectX {
                 "This prop firm account doesn't take a stop loss or target attached to an order (it's in Position Brackets mode), so a limit or stop entry can't carry its protection. Nothing was placed. Use a market order, or turn on Auto OCO Brackets in the platform's Risk Settings.",
             ));
         }
-        let entry = opt_string(&Self::safe(io, &Target::Order(MutOp::PxPlace), body()?)?, "orderId");
+        // with a tag of its own: tags must be unique across the account, the refused order's perhaps included
+        let mut again = body()?;
+        again["customTag"] = json!(format!("{tag}-2"));
+        let entry = match Self::safe(io, &Target::Order(MutOp::PxPlace), again) {
+            Ok(r) => opt_string(&r, "orderId"),
+            Err(Stop::Trade { text, unsure: true, .. }) if has_sl => {
+                return Err(Stop::unsure(format!("{text} If it did go through, its stop loss is NOT in place.")));
+            }
+            Err(e) => return Err(e),
+        };
         let mut notes = Vec::new();
         let opp = 1 - side;
         if has_sl {
@@ -335,17 +373,21 @@ impl ProjectX {
                 Ok(()) => notes.push("stop placed as its own order".to_owned()),
                 Err(e) => {
                     let why = caught_px(e)?;
-                    // close the position at once; a failure to close is swallowed, as in Kotlin
+                    // close the position at once; when that can't be confirmed, he is told it may be open
                     let close = Self::call(
                         io,
                         &Target::Order(MutOp::PxCloseContract),
                         json!({ "accountId": id, "contractId": cid }),
                     );
-                    if let Err(e) = close {
-                        caught_px(e)?;
-                    }
-                    return Err(Stop::trade(format!(
-                        "The entry filled but the protective stop was refused ({why}), so Atlas closed the position straight away."
+                    let then = match close {
+                        Ok(_) => "so Atlas closed the position straight away. Check that no stop order is left open.",
+                        Err(e) => {
+                            caught_px(e)?;
+                            "and Atlas couldn't confirm closing the position either. It may be open with no stop loss: check it at your broker now."
+                        }
+                    };
+                    return Err(Stop::traded(format!(
+                        "The entry filled but the protective stop wasn't confirmed ({why}), {then}"
                     )));
                 }
             }
@@ -389,11 +431,21 @@ impl ProjectX {
             if opt_string(p, "contractId") == cid {
                 return Ok(Some(obj(json!({
                     "symbol": opt_string(&c, "symbol"), "side": if opt_int(p, "type") == 2 { "buy" } else { "sell" },
-                    "qty": opt_int(p, "size"), "type": "market", "closing": true, "closeContract": cid,
+                    "qty": p.get("size").cloned().unwrap_or(Value::Null), "type": "market", "closing": true, "closeContract": cid,
                 }))));
             }
         }
         Ok(None)
+    }
+}
+
+/// An order's side; empty when it can't be read (it then counts as one that may guard a position).
+fn side_of(x: &Obj) -> &'static str {
+    #[allow(clippy::float_cmp)] // exactly 0 or 1
+    match rules::number_of(x.get("side")) {
+        0.0 => "buy",
+        1.0 => "sell",
+        _ => "",
     }
 }
 

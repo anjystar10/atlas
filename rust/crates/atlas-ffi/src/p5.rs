@@ -5,10 +5,10 @@
 //! exceptions do not clash with `Throwable.message`.
 
 use atlas_voice::{
-    Endpointer, EndpointerConfig, FinishAmount, Heard, Pace, WhileWorking, apply_pcm16_le, chunks, drop_wake_leftover,
-    ends_talk, explain_elevenlabs, fix_heard, heard_from, hotword_check_passes, hotword_listener_heard,
-    hotword_partial_heard, iso_name, min_voice_for, request_start, rms_i16, sentences, tts_rest_ms, wav_data,
-    wav_pcm16_mono, while_working,
+    Endpointer, EndpointerConfig, FinishAmount, Heard, LaptopFail, Pace, Trust, WhileWorking, apply_pcm16_le, chunks,
+    drop_wake_leftover, ends_talk, explain_elevenlabs, fix_heard, heard_from, hotword_check_passes,
+    hotword_listener_heard, hotword_partial_heard, iso_name, laptop_reply, min_voice_for, request_start, rms_i16,
+    sentences, tts_rest_ms, wav_data, wav_pcm16_mono, while_working,
 };
 
 /// Error returned across UniFFI for voice calls. Field is named `why` (never `message`) for Kotlin compatibility.
@@ -38,6 +38,23 @@ pub struct VoiceTranscript {
     pub language: Option<String>,
     /// True when the model's scores indicate low confidence / repetition / silence.
     pub unsure: bool,
+    /// Whether a yes in it may approve anything: `typed`, `sure`, `none` or `unsure` (`HearSure.Trust`).
+    pub trust: String,
+}
+
+impl From<atlas_voice::Transcript> for VoiceTranscript {
+    fn from(t: atlas_voice::Transcript) -> Self {
+        VoiceTranscript { text: t.text, language: t.language, unsure: t.unsure, trust: t.trust.as_str().to_owned() }
+    }
+}
+
+/// The laptop's answer to a recording (`LaptopHear.decode`): its words, or why there are none.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct VoiceLaptopReply {
+    /// What it heard, when it wrote something down.
+    pub heard: Option<VoiceTranscript>,
+    /// Else why not: `unsupported`, `busy`, `broke` or `no_words`.
+    pub fails: Option<String>,
 }
 
 /// Result of running `Endpointer` over a sequence of 20 ms frame RMS values.
@@ -169,8 +186,21 @@ pub fn voice_min_voice_for(level: Option<f32>) -> f32 {
 /// Parses Whisper `verbose_json` or OpenAI `gpt-transcribe` JSON (`Speech.heardFrom`).
 #[uniffi::export]
 pub fn voice_heard_from(json: &str) -> Result<VoiceTranscript, VoiceError> {
-    let tx = heard_from(json).map_err(|why| VoiceError::InvalidInput { why })?;
-    Ok(VoiceTranscript { text: tx.text, language: tx.language, unsure: tx.unsure })
+    Ok(heard_from(json).map_err(|why| VoiceError::InvalidInput { why })?.into())
+}
+
+/// Reads the laptop's answer (`LaptopHear.decode`): never trusted further than a short, plain yes.
+#[uniffi::export]
+pub fn voice_laptop_reply(json: &str) -> Result<VoiceLaptopReply, VoiceError> {
+    let reply = serde_json::from_str(json).map_err(|_| VoiceError::InvalidInput { why: "not JSON".into() })?;
+    let fails = |why: &str| VoiceLaptopReply { heard: None, fails: Some(why.to_owned()) };
+    Ok(match laptop_reply(&reply) {
+        Ok(t) => VoiceLaptopReply { heard: Some(t.into()), fails: None },
+        Err(LaptopFail::Unsupported) => fails("unsupported"),
+        Err(LaptopFail::Busy) => fails("busy"),
+        Err(LaptopFail::Broke) => fails("broke"),
+        Err(LaptopFail::NoWords) => fails("no_words"),
+    })
 }
 
 /// Normalizes a language name or BCP-47 tag to ISO 639-1 (`Speech.isoName`).
@@ -195,8 +225,8 @@ pub fn voice_chunks(text: &str, first: u32, rest: u32) -> Vec<String> {
 /// Tidies recognized speech text (`Speech.fixHeard`).
 #[uniffi::export]
 #[allow(clippy::needless_pass_by_value)] // UniFFI requires owned Option<String>
-pub fn voice_fix_heard(text: Option<String>, speech_ms: i32, hint: &str) -> String {
-    fix_heard(text.as_deref(), speech_ms, hint)
+pub fn voice_fix_heard(text: Option<String>, speech_ms: i32, hint: &str, trust: Option<String>) -> String {
+    fix_heard(text.as_deref(), speech_ms, hint, trust.as_deref().map(Trust::named))
 }
 
 /// Returns true when the phrase ends a spoken conversation (`Speech.endsTalk`).

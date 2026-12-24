@@ -117,7 +117,7 @@ class RustCoreTest {
     fun tradeMatchesTheFixturesAndTradeRulesKt() {
         val tf = fixture("trade-fixtures.json")
         val diffs = mutableListOf<String>()
-        val cases = list(tf, "cases")
+        val cases = list(tf, "cases") + list(fixture("trade-number-fixtures.json"), "cases")   // and the absurd numbers (R26)
         for (c in cases) {
             val plan = c.optJSONObject("plan")
             val r = TradeRules.check(c.getJSONObject("order"), c.getJSONObject("inst"), c.getJSONObject("market"), c.getJSONObject("account"), c.getJSONObject("state"), plan)

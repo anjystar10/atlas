@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use atlas_rules::trade as rules;
 
 use crate::bybit::{Bybit, get_object, obj};
-use crate::jvm::{self, Obj, opt_array, opt_bool, opt_double, opt_int, opt_object, opt_string};
+use crate::jvm::{self, Obj, opt_array, opt_bool, opt_int, opt_object, opt_string};
 use crate::projectx::{ProjectX, caught};
 use crate::wire::{Mutation, Reads, Stop};
 
@@ -232,17 +232,36 @@ pub fn run(f: &Facts, b: &mut dyn Brokers) -> Decision {
         Ok(r) => (r, Ended::Normally),
         Err(Stop::Trade { text, .. }) => {
             e.notes.insert("error".into(), json!({ "crash": false }));
-            (Res::out(format!("Error: {text}")), Ended::Normally)
+            (Res::out(failed(&f.tool, format!("Error: {text}"))), Ended::Normally)
         }
         Err(Stop::Crash(why)) => {
             e.notes.insert("error".into(), json!({ "crash": true }));
             e.comparable = false;
-            (Res::out(format!("Error: something went wrong ({why})")), Ended::Normally)
+            (Res::out(failed(&f.tool, format!("Error: something went wrong ({why})."))), Ended::Normally)
         }
         Err(Stop::Diverged(d)) => (Res::out(""), Ended::Diverged(d)),
         Err(Stop::NotSent(m)) => (Res::out(""), Ended::NotSent(m)),
     };
     Decision { res, res_comparable: e.comparable, notes: e.notes, ended }
+}
+
+/// What every answer to a close that didn't go through ends with (R26-R5).
+fn still_open(said: String) -> String {
+    if said.contains("still open") {
+        return said;
+    }
+    format!("{said} The position is still open: try again in a moment, or close it in your broker's own app.")
+}
+
+fn failed(tool: &str, said: String) -> String {
+    if tool == "trade_close" { still_open(said) } else { said }
+}
+
+/// An order that may guard a position that can't be read.
+fn unsure_guard(symbol: &str) -> String {
+    format!(
+        "Atlas couldn't read your {symbol} position, so it can't be sure this order isn't its stop loss or target. Check it at your broker."
+    )
 }
 
 /// What `assess` found.
@@ -327,26 +346,11 @@ impl Engine<'_> {
         Ok((t, a))
     }
 
-    /// `dayState`: today's record for the account (a new day starts at 0 orders, at this equity).
-    fn day_state(&self, a: &Obj, equity: f64) -> Obj {
-        let day = &self.f.clock.day;
+    /// `dayState`: today's record for the account (`TradeRules.rollDay`: a new day starts at 0 orders, at this equity).
+    fn day_state(&self, a: &Obj, equity: &Value) -> Obj {
         let cur = opt_object(&self.f.pre, "days").and_then(|d| opt_object(d, &opt_string(a, "id")));
-        match cur {
-            Some(c) if opt_string(c, "day") == *day => {
-                let mut c = c.clone();
-                if !opt_double(&c, "dayStartEquity").is_finite() && equity.is_finite() {
-                    c.insert("dayStartEquity".into(), json!(equity));
-                }
-                c
-            }
-            _ => {
-                let mut c = obj(json!({ "day": day, "ordersToday": 0 }));
-                if equity.is_finite() {
-                    c.insert("dayStartEquity".into(), json!(equity));
-                }
-                c
-            }
-        }
+        let cur = cur.map_or(Value::Null, |c| Value::Object(c.clone()));
+        obj(rules::roll_day(&cur, &self.f.clock.day, equity))
     }
 
     /// `planFor`: the account's plan unless it has expired.
@@ -366,10 +370,17 @@ impl Engine<'_> {
         let now = self.f.clock.now;
         let (client, io) = self.b.open(a)?;
         let inst = client.inst(io, &opt_string(order, "symbol"))?;
-        let market = client.quote(io, &opt_string(&inst, "symbol"), now)?;
-        let acct = client.account(io)?;
-        let equity = opt_double(&acct, "equity");
-        let d = self.day_state(a, equity);
+        // closing needs neither a price nor the account's numbers: without them its value isn't shown, and a LIVE one
+        // asks (R26-R5)
+        let closing = opt_bool(order, "closing");
+        let or_none = |r: Result<Obj, Stop>| match r {
+            Err(Stop::Trade { .. } | Stop::Crash(_)) if closing => Ok(Obj::new()),
+            r => r,
+        };
+        let market = or_none(client.quote(io, &opt_string(&inst, "symbol"), now))?;
+        let acct = or_none(client.account(io))?;
+        let equity = acct.get("equity").cloned().unwrap_or(Value::Null);
+        let d = self.day_state(a, &equity);
         let open: Vec<Value> = opt_array(&acct, "positions")
             .into_iter()
             .flatten()
@@ -380,7 +391,7 @@ impl Engine<'_> {
             .map_or(Value::Null, |s| Value::Object(s.clone()));
         let st = json!({
             "killed": opt_bool(&self.f.pre, "killed"), "day": opt_string(&d, "day"),
-            "dayStartEquity": finite_or_null(opt_double(&d, "dayStartEquity")), "equity": finite_or_null(equity),
+            "dayStartEquity": d.get("dayStartEquity").cloned().unwrap_or(Value::Null), "equity": equity,
             "ordersToday": opt_int(&d, "ordersToday"), "openSymbols": open, "minuteOfDay": self.f.clock.minute_of_day,
             "isoDay": self.f.clock.iso_day, "now": now, "standing": standing,
         });
@@ -400,10 +411,11 @@ impl Engine<'_> {
         Ok(Assessed { verdict, market })
     }
 
-    /// `refused`: "Not done (LIVE · Name): <reasons>".
-    fn refused(a: &Obj, reasons: &[rules::Reason]) -> Res {
+    /// `refused`: "Not done (LIVE · Name): <reasons>"; for a close, that the position is still open.
+    fn refused(a: &Obj, order: &Obj, reasons: &[rules::Reason]) -> Res {
         let texts: Vec<&str> = reasons.iter().map(|r| r.text.as_str()).collect();
-        Res::out(format!("Not done ({}): {}", label(a), texts.join(" ")))
+        let said = format!("Not done ({}): {}", label(a), texts.join(" "));
+        Res::out(if opt_bool(order, "closing") { still_open(said) } else { said })
     }
 
     /// `send`: the one place an order leaves Atlas. In this build it leaves only as a recording of what Kotlin sent.
@@ -418,17 +430,29 @@ impl Engine<'_> {
         let side = opt_string(&n, "side");
         // the price it fills at; a stop entry fills at its stop, so its brackets are measured from there
         let quoted = {
-            let q = opt_double(&s.market, if side == "buy" { "ask" } else { "bid" });
-            if q > 0.0 { q } else { opt_double(&s.market, "last") }
+            let q = rules::number_of(s.market.get(if side == "buy" { "ask" } else { "bid" }));
+            if q > 0.0 { q } else { rules::number_of(s.market.get("last")) }
         };
         let reference = match opt_string(&n, "type").as_str() {
-            "limit" => jvm::parse_double(&opt_string(&n, "price"))?,
-            "stop" => jvm::parse_double(&opt_string(&n, "stop"))?,
+            "limit" => rules::number_of(n.get("price")),
+            "stop" => rules::number_of(n.get("stop")),
             _ => quoted,
         };
         let mut o = n.clone();
-        o.insert("refPrice".into(), json!(crate::bybit::finite(reference)?));
+        let reference = if reference.is_nan() { Value::Null } else { json!(crate::bybit::finite(reference)?) };
+        o.insert("refPrice".into(), reference);
         let closing = opt_bool(&o, "closing");
+        // the last look, on the order as it would be sent
+        if !rules::sendable(&Value::Object(o.clone())) {
+            return Err(Stop::trade(format!(
+                "A number in this order can't be right, so nothing was sent.{}",
+                if closing {
+                    " The position is still open: close it in your broker's own app if you need to."
+                } else {
+                    ""
+                }
+            )));
+        }
         let tag = self.f.tag.clone();
         let (client, io) = self.b.open(a)?;
         let sent = match (closing, close_contract) {
@@ -440,7 +464,7 @@ impl Engine<'_> {
         match sent {
             // no readable answer after it went out: it may be at the broker. Counted against today's limits (fail
             // closed) and reported as unknown, so it is checked rather than sent a second time
-            Err(Stop::Trade { text, unsure: true }) => {
+            Err(Stop::Trade { text, unsure: true, .. }) => {
                 self.notes.insert("counted".into(), counted);
                 Ok(format!(
                     "Not sure it went through: {text} The order was sent, so it may have been placed. {}\nDon't send it again: check trade_account (open orders and positions) first.{}",
@@ -448,7 +472,15 @@ impl Engine<'_> {
                     if lv { " This was a LIVE order with real money." } else { "" }
                 ))
             }
-            Err(e) => Err(e),
+            Err(e) => {
+                // an opening order is counted before it goes out, and taken back only when it certainly didn't go
+                // through (R13-R7); an order that filled and was closed again was a trade
+                let stays = matches!(e, Stop::Trade { traded: true, .. } | Stop::Crash(_));
+                if !closing && stays {
+                    self.notes.insert("counted".into(), counted);
+                }
+                Err(e)
+            }
             Ok((id, notes)) => {
                 self.notes.insert("counted".into(), counted);
                 let extra = if notes.is_empty() { String::new() } else { format!("\n{}", notes.join("\n")) };
@@ -474,35 +506,15 @@ impl Engine<'_> {
             let (t, a) = self.take_ticket("order")?;
             let s = self.assess(&a, &t.payload)?;
             return match &s.verdict {
-                Err(reasons) => Ok(Self::refused(&a, reasons)),
+                Err(reasons) => Ok(Self::refused(&a, &t.payload, reasons)),
                 Ok(v) => Ok(Res::out(self.send(&a, v, &s, None)?)),
             };
         }
-        let args = &self.f.args;
-        let a = self.pick(&opt_string(args, "account"))?;
-        let ty = {
-            let t = opt_string(args, "type");
-            if !t.is_empty() {
-                t
-            } else if args.contains_key("limit") {
-                "limit".into()
-            } else {
-                "market".into()
-            }
+        let a = self.pick(&opt_string(&self.f.args, "account"))?;
+        let o = match rules::asked_order(&Value::Object(self.f.args.clone())) {
+            Ok(o) => obj(o),
+            Err(why) => return Ok(Res::out(format!("Error: {why}"))),
         };
-        let mut o = obj(json!({ "symbol": opt_string(args, "symbol"), "side": opt_string(args, "side"), "type": ty }));
-        for (from, to) in [
-            ("qty", "qty"),
-            ("notional", "notional"),
-            ("limit", "limit"),
-            ("stop", "stop"),
-            ("stop_loss", "stopLoss"),
-            ("take_profit", "takeProfit"),
-        ] {
-            if let Some(v) = args.get(from).filter(|v| !v.is_null()) {
-                o.insert(to.into(), v.clone());
-            }
-        }
         let s = self.assess(&a, &o)?;
         let prepare = self.f.prepare;
         match &s.verdict {
@@ -516,7 +528,7 @@ impl Engine<'_> {
                 Ok(Res::need(v.summary.clone(), "Place This LIVE Order?", "Place Order"))
             }
             _ if prepare => Ok(Res::out("ok")),
-            Err(reasons) => Ok(Self::refused(&a, reasons)),
+            Err(reasons) => Ok(Self::refused(&a, &o, reasons)),
             Ok(v) => Ok(Res::out(self.send(&a, v, &s, None)?)),
         }
     }
@@ -528,11 +540,14 @@ impl Engine<'_> {
             let s = self.assess(&a, &t.payload)?;
             let cc = Some(opt_string(&t.payload, "closeContract")).filter(|c| !c.is_empty());
             return match &s.verdict {
-                Err(reasons) => Ok(Self::refused(&a, reasons)),
+                Err(reasons) => Ok(Self::refused(&a, &t.payload, reasons)),
                 Ok(v) => Ok(Res::out(self.send(&a, v, &s, cc.as_deref())?)),
             };
         }
         let a = self.pick(&opt_string(&self.f.args, "account"))?;
+        if let Some(why) = rules::unknown_args("trade_close", &Value::Object(self.f.args.clone())) {
+            return Ok(Res::out(still_open(format!("Error: {why}"))));
+        }
         let symbol = opt_string(&self.f.args, "symbol");
         let co = {
             let (client, io) = self.b.open(&a)?;
@@ -553,7 +568,7 @@ impl Engine<'_> {
                 Ok(Res::need(v.summary.clone(), "Close This LIVE Position?", "Close It"))
             }
             _ if self.f.prepare => Ok(Res::out("ok")),
-            Err(reasons) => Ok(Self::refused(&a, reasons)),
+            Err(reasons) => Ok(Self::refused(&a, &co, reasons)),
             Ok(v) => Ok(Res::out(self.send(&a, v, &s, cc.as_deref())?)),
         }
     }
@@ -586,7 +601,14 @@ impl Engine<'_> {
         let mut cancels = Vec::new();
         for o in &which {
             let (id, sym) = (opt_string(o, "id"), opt_string(o, "symbol"));
-            if live(&a) && rules::protects_position(&Value::Object(o.clone()), &positions) {
+            let guard =
+                if live(&a) { rules::guard_of(&Value::Object(o.clone()), &positions) } else { rules::Guard::No };
+            if guard == rules::Guard::Unsure {
+                done.push(format!("#{id} (not cancelled: {})", unsure_guard(&sym)));
+                cancels.push(json!({ "id": id, "result": "unsure" }));
+                continue;
+            }
+            if guard == rules::Guard::Yes {
                 done.push(format!("#{id} (not cancelled: it guards your open {sym} position; close the position with trade_close instead)"));
                 cancels.push(json!({ "id": id, "result": "kept" }));
                 continue;
@@ -617,7 +639,8 @@ impl Engine<'_> {
 
     /// `trade_stop_all`: no new orders anywhere, and every open order cancelled except those guarding a position.
     fn stop_all(&mut self) -> Result<Res, Stop> {
-        let mut parts: Vec<String> = Vec::new();
+        // what was done, and what wasn't cancelled (said first)
+        let (mut parts, mut warn): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
         let mut stops = Vec::new();
         for a in self.accounts()? {
             let name = opt_string(&a, "name");
@@ -631,7 +654,13 @@ impl Engine<'_> {
                     let x = get_object(x, i)?;
                     let (id, sym) = (opt_string(x, "id"), opt_string(x, "symbol"));
                     // an open position's stop loss and target stay: stopping never strips a position of protection
-                    if rules::protects_position(&Value::Object(x.clone()), &positions) {
+                    let guard = rules::guard_of(&Value::Object(x.clone()), &positions);
+                    if guard == rules::Guard::Unsure {
+                        warn.push(format!("{name}: order #{id} was left open. {}", unsure_guard(&sym)));
+                        orders_note.push(json!({ "id": id, "result": "unsure" }));
+                        continue;
+                    }
+                    if guard == rules::Guard::Yes {
                         parts.push(format!("{name} #{id} kept (it guards the open {sym} position)"));
                         orders_note.push(json!({ "id": id, "result": "kept" }));
                         continue;
@@ -644,7 +673,9 @@ impl Engine<'_> {
                         Err(e) => {
                             let crash = matches!(e, Stop::Crash(_));
                             let why = caught(e)?;
-                            parts.push(format!("{name} #{id} NOT cancelled ({why})"));
+                            warn.push(format!(
+                                "{name}: order #{id} was NOT cancelled ({why}) Cancel it at your broker."
+                            ));
                             orders_note.push(json!({ "id": id, "result": "failed", "crash": crash }));
                         }
                     }
@@ -655,7 +686,7 @@ impl Engine<'_> {
             if let Err(e) = leg {
                 let crash = matches!(e, Stop::Crash(_));
                 let why = caught(e)?;
-                parts.push(format!("{name}: couldn't reach it ({why})"));
+                warn.push(format!("{name}: open orders couldn't be cancelled ({why}) Check them at your broker."));
                 note["unreachable"] = json!(true);
                 note["crash"] = json!(crash);
             }
@@ -668,7 +699,8 @@ impl Engine<'_> {
         }
         self.notes.insert("stops".into(), Value::Array(stops));
         Ok(Res::out(format!(
-            "Trading is STOPPED on every account. {}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.",
+            "Trading is STOPPED on every account. {}{}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.",
+            if warn.is_empty() { String::new() } else { format!("{} ", warn.join(" ")) },
             if parts.is_empty() { String::new() } else { format!("{}. ", parts.join("; ")) }
         )))
     }
@@ -682,52 +714,14 @@ impl Engine<'_> {
             self.comparable = false;
             return Ok(Res::out(String::new()));
         }
-        let args = &self.f.args;
-        let a = self.pick(&opt_string(args, "account"))?;
-        let l = KtLimits::of(&a);
-        let list = |k: &str| -> Vec<String> {
-            opt_array(args, k).map(|x| x.iter().map(array_opt_string).collect()).unwrap_or_default()
+        let a = self.pick(&opt_string(&self.f.args, "account"))?;
+        #[allow(clippy::cast_precision_loss)] // a time in ms
+        let now = self.f.clock.now as f64;
+        let p = match rules::plan_of(&Value::Object(self.f.args.clone()), &Value::Object(a.clone()), now) {
+            Ok(p) => p,
+            Err(why) => return Ok(Res::out(format!("Error: {why}"))),
         };
-        let summary = jvm::kt_take(&opt_string(args, "summary"), 1200);
-        if jvm::kt_is_blank(&summary) {
-            return Ok(Res::out("Error: describe the plan (strategy, entries and exits, risk per trade) in summary."));
-        }
-        let hours = {
-            let h = jvm::opt_double_or(args, "hours", 24.0);
-            (if h.is_finite() { h } else { 24.0 }).clamp(1.0, 24.0 * 7.0)
-        };
-        if l.max_orders_per_day < 1 {
-            // coerceIn(1, max) with max < 1: Kotlin throws IllegalArgumentException
-            return Err(Stop::Crash(format!(
-                "Cannot coerce value to an empty range: maximum {} is less than minimum 1.",
-                l.max_orders_per_day
-            )));
-        }
-        let max_orders = jvm::opt_int_or(args, "max_orders", 1).clamp(1, l.max_orders_per_day);
-        let capped = |k: &str, cap: f64| -> f64 {
-            let x = jvm::opt_double_or(args, k, cap);
-            java_min(if x.is_finite() && x > 0.0 { x } else { cap }, cap)
-        };
-        let max_order_usd = crate::bybit::finite(capped("max_order_usd", l.max_order_usd))?;
-        let max_contracts = crate::bybit::finite(capped("max_contracts", l.max_contracts))?;
-        let syms: Vec<String> = list("symbols").iter().map(|s| s.to_uppercase()).collect();
-        let sides = list("sides");
-        #[allow(clippy::cast_possible_truncation)]
-        let expires = self.f.clock.now + (hours * 3_600_000.0) as i64;
-        let p = json!({
-            "accountId": opt_string(&a, "id"), "summary": summary, "symbols": syms.iter().take(10).collect::<Vec<_>>(),
-            "sides": sides.iter().filter(|s| *s == "buy" || *s == "sell").collect::<Vec<_>>(), "maxOrders": max_orders,
-            "maxOrderUsd": max_order_usd, "maxContracts": max_contracts, "expiresAt": expires, "used": 0, "confirmed": false,
-        });
-        #[allow(clippy::cast_possible_truncation)]
-        let (contracts_i, hours_i) = (max_contracts as i32, hours as i32);
-        let usd = rules::money(max_order_usd);
-        let text = format!(
-            "Covers up to {max_orders} LIVE order(s), each up to {usd} (spot) or {contracts_i} contract(s) (futures).\n\n{}\n{summary}\n\nUp to {max_orders} order(s){}{}, each at most {usd} (spot) or {contracts_i} contract(s) (futures), for {hours_i} hours. Every account limit still applies. Losses are possible; nothing is guaranteed.",
-            label(&a),
-            if syms.is_empty() { String::new() } else { format!(" in {}", syms.join(", ")) },
-            if sides.is_empty() { String::new() } else { format!(" ({} only)", sides.join("/")) },
-        );
+        let text = rules::plan_text(&p, &label(&a), now); // from what would be saved, never from what was asked
         self.notes.insert("plan".into(), p.clone());
         if !live(&a) {
             if self.f.prepare {
@@ -740,16 +734,6 @@ impl Engine<'_> {
     }
 }
 
-/// `JSONArray.optString(i)` (Android): as `optString` on an object.
-fn array_opt_string(v: &Value) -> String {
-    jvm::java_string(v)
-}
-
-/// Kotlin's `minOf(a, b)` on doubles (`Math.min`): NaN if either is NaN.
-fn java_min(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
-}
-
 /// The verdict as the phone records it.
 fn verdict_note(v: &Result<rules::Checked, Vec<rules::Reason>>) -> Value {
     match v {
@@ -759,37 +743,6 @@ fn verdict_note(v: &Result<rules::Checked, Vec<rules::Reason>>) -> Value {
             json!({ "ok": true, "order": c.order, "needsApproval": c.needs_approval, "coveredByPlan": c.covered_by_plan,
             "coveredByLimits": c.covered_by_limits, "estUsd": finite_or_null(c.est_usd),
             "worstCaseUsd": c.worst_case_usd.map_or(Value::Null, finite_or_null), "summary": c.summary })
-        }
-    }
-}
-
-/// `TradeRules.limitsFor` in Kotlin (the plan tool reads these three through it, not through the core's rule).
-#[allow(clippy::struct_field_names)] // named as TradeRules.Limits names them
-struct KtLimits {
-    max_order_usd: f64,
-    max_contracts: f64,
-    max_orders_per_day: i32,
-}
-
-impl KtLimits {
-    fn of(account: &Obj) -> KtLimits {
-        let (usd, contracts, per_day) = if live(account) { (50.0, 1.0, 2) } else { (1000.0, 2.0, 20) };
-        let Some(l) = opt_object(account, "limits") else {
-            return KtLimits { max_order_usd: usd, max_contracts: contracts, max_orders_per_day: per_day };
-        };
-        let set = |k: &str| l.contains_key(k) && !jvm::is_null(l, k);
-        KtLimits {
-            max_order_usd: if set("maxOrderUsd") { jvm::opt_double_or(l, "maxOrderUsd", usd) } else { usd },
-            max_contracts: if set("maxContracts") {
-                jvm::opt_double_or(l, "maxContracts", contracts)
-            } else {
-                contracts
-            },
-            max_orders_per_day: if set("maxOrdersPerDay") {
-                jvm::opt_int_or(l, "maxOrdersPerDay", per_day)
-            } else {
-                per_day
-            },
         }
     }
 }

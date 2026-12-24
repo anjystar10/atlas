@@ -141,6 +141,9 @@ object RustTrade {
             .put("coveredByLimits", v.coveredByLimits).put("estUsd", v.estUsd.takeIf { it.isFinite() } ?: JSONObject.NULL)
             .put("worstCaseUsd", v.worstCaseUsd?.takeIf { it.isFinite() } ?: JSONObject.NULL).put("summary", v.summary)) }
 
+    /** This run isn't recorded after all: the phone itself stopped it (a count that couldn't be saved, a stop pressed meanwhile). */
+    fun skip() = current.set(null)
+
     /** The run ended with [res] ([hadTicket]: it came with an approval id). Everything after this is off the run's thread. */
     fun end(res: Trading.Res, hadTicket: Boolean) {
         val s = current.get() ?: return

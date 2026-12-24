@@ -12,6 +12,7 @@ import com.anjy.atlas.rust.voiceFixHeard
 import com.anjy.atlas.rust.voiceHeardFrom
 import com.anjy.atlas.rust.voiceHotwordCheck
 import com.anjy.atlas.rust.voiceIsoName
+import com.anjy.atlas.rust.voiceLaptopReply
 import com.anjy.atlas.rust.voiceMinVoiceFor
 import com.anjy.atlas.rust.voiceRequestStart
 import com.anjy.atlas.rust.voiceSentences
@@ -84,8 +85,7 @@ object RustVoice {
     fun heardFrom(json: String, kotlin: () -> Speech.Transcript): Speech.Transcript {
         if (off()) return kotlin()
         return try {
-            val t = voiceHeardFrom(json)
-            Speech.Transcript(t.text, t.language, t.unsure)
+            said(voiceHeardFrom(json))
         } catch (e: VoiceException.InvalidInput) {
             throw IllegalArgumentException(e.why, e)
         } catch (t: Throwable) {
@@ -93,6 +93,12 @@ object RustVoice {
             kotlin()
         }
     }
+
+    private fun said(t: com.anjy.atlas.rust.VoiceTranscript) = Speech.Transcript(t.text, t.language, t.unsure, HearSure.Trust.valueOf(t.trust.uppercase()))
+
+    /** The laptop's answer: its words, or why it has none ("unsupported", "busy", "broke", "no_words"). null: ask the Kotlin copy. */
+    fun laptopReply(json: String): Pair<Speech.Transcript?, String?>? =
+        run<Pair<Speech.Transcript?, String?>?>("laptopReply", { voiceLaptopReply(json).let { r -> r.heard?.let { said(it) } to r.fails } }) { null }
 
     fun isoName(lang: String?, kotlin: () -> String?): String? =
         run("isoName", { voiceIsoName(lang) }, kotlin)
@@ -103,8 +109,8 @@ object RustVoice {
     fun chunks(text: String, first: Int, rest: Int, kotlin: () -> List<String>): List<String> =
         run("chunks", { voiceChunks(text, first.coerceAtLeast(1).toUInt(), rest.coerceAtLeast(1).toUInt()) }, kotlin)
 
-    fun fixHeard(text: String?, speechMs: Int, hint: String, kotlin: () -> String): String =
-        run("fixHeard", { voiceFixHeard(text, speechMs, hint) }, kotlin)
+    fun fixHeard(text: String?, speechMs: Int, hint: String, trust: HearSure.Trust?, kotlin: () -> String): String =
+        run("fixHeard", { voiceFixHeard(text, speechMs, hint, trust?.name?.lowercase()) }, kotlin)
 
     fun endsTalk(text: String, kotlin: () -> Boolean): Boolean =
         run("endsTalk", { voiceEndsTalk(text) }, kotlin)

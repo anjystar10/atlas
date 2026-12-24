@@ -4,9 +4,9 @@ Branch `rewrite-013`: 0.12.5 (`v125` `9e0219b`, the new look and 0.12.4), phase 
 (`rewrite-p6` `0d4fd00`), plus the changes in §1 and the answers to the review of `1e10912` in §1b. Nothing was pushed to `main` or `v08`, no release build was started, the live database wasn't
 touched, and no version or `CHANGELOG.json` was changed.
 
-> **Not ready for release as it stands.** Through `fix-state-file`, this branch holds the **older R13 code**
-> (`fix-settings-files` at `f16f1ca`). Its review found 1 high and 4 medium problems (R13-R1 to R5 in `REVIEW.md`); the high
-> one lets a bot trade that isn't allowed to. **Merge the final `fix-settings-files` here before any release**, then run CI again.
+> **Not ready for release.** Through `fix-state-file`, this branch holds R13 at `300ed5b` (`fix-settings-files`). Its second review
+> left 5 findings open (R13-R9 to R11 medium, R12 and R13 low), and its builder is fixing them. Merge the final
+> `fix-settings-files` here first (the trading shadow may have to follow it again). This branch also needs its own new review.
 
 **In one line:** the phone's storage, sync and Device Link now run on the new Rust engine, with the old code ready behind
 each of them; trading is checked by the new engine, but the old code still does all of it.
@@ -43,9 +43,13 @@ Found by the R13 builder in 0.12.5's `Store.kt`: if `atlas-state.json` couldn't 
 the next change wrote that emptiness over everything. The new engine alone didn't close it: when it couldn't use the file, the
 old code took over and did the same.
 
-- **For 0.12.5's code alone:** branch `fix-state-file`, built on `fix-settings-files` (`f16f1ca`, R13), because it already has the
+- **For 0.12.5's code alone:** branch `fix-state-file`, built on `fix-settings-files` (now `300ed5b`, R13), because it already has the
   rule and its `SettingsFile`. It can ship before 0.13.0, but only with or after R13.
-- **Here:** that branch is merged, so this candidate now also contains R13, in the version its review sent back (see the top).
+- **Here:** that branch is merged, so this candidate now also contains R13 (see the top).
+- **R13 changed trading, so the shadow follows it:** an order is counted before it goes out and taken back only if it certainly
+  didn't go through (one that filled and was closed again counts), and the stop says first what it couldn't cancel. A run the
+  phone itself stops (a count that couldn't be saved, a stop pressed meanwhile) isn't recorded. The Rust sync also stops when a
+  file turns out damaged halfway, as the Kotlin one does.
 
 | The file | What happens now |
 |---|---|
@@ -126,8 +130,6 @@ it are still on the phone.
   since phase 1: both copies give the same answer.
 - **A Wi-Fi network that needs a proxy:** the new engine can't use it, so the old code does sync and Device Link there.
   Those times count.
-- **Trading, unchanged:** when a prop firm refuses the stop and Atlas closes the position at once, that order isn't counted
-  against today's limit (`docs/rewrite/phase-6.md`). Whether it should be is King Anjy's decision.
 - **An old sync quirk, unchanged:** if the cloud refuses an edit because the other device's is newer, the refused edit is
   stamped again at the next sync and wins.
 - **One crash in the random-touch test on Android 15**, at `b5a3818`: Android's own long-screenshot code
@@ -136,8 +138,27 @@ it are still on the phone.
 
 ## 5. Proof (from the logs, 2026-12-23 and 24)
 
-**What forcing each save to the disk costs** (Android 14 emulator, 3 runs of 200 saves each way): 0.62 to 0.74 ms for a usual
-save instead of 0.03 to 0.04, and up to 3.9 ms for the slowest 1 in 20. The app's files on Android do allow a folder to be synced.
+**On `b0fbbc0`** (0.12.5, the state file and the older R13; the final code is below):
+
+- [Compile check](https://github.com/anjystar10/atlas/actions/runs/51484114960): green on its second attempt. The first failed in one
+  Windows test, "another app coming to the front ends it": its second window never came to the front, so the test stopped
+  before checking anything. Nothing was changed between the two. It can fail by chance.
+- [Rust core](https://github.com/anjystar10/atlas/actions/runs/51484115000): green.
+- [Emulators](https://github.com/anjystar10/atlas/actions/runs/51484114908), Android 13 and 14: import, second start, an edit after a
+  rollback, HTTPS and the two-finger swipe pass on both.
+- [Files and taps](https://github.com/anjystar10/atlas/actions/runs/51488054180), Android 13 and 14: pass.
+
+**On `6b9d3dc`**, the final code (`DONE` changes only this report): [Compile check](https://github.com/anjystar10/atlas/actions/runs/51583763281),
+[Rust core](https://github.com/anjystar10/atlas/actions/runs/51583763168) and
+[files and taps](https://github.com/anjystar10/atlas/actions/runs/51583816782) on Android 13 and 14: green. Storage, HTTPS and touch run on the
+`DONE` commit itself.
+
+**The state file.** With 0.12.5's own reading and writing, 4 of `StateFileTest`'s 5 tests fail
+([51483667976](https://github.com/anjystar10/atlas/actions/runs/51483667976), red as it should be); on `fix-state-file` they pass
+([51484052114](https://github.com/anjystar10/atlas/actions/runs/51484052114)). The fifth, "no file is just empty", passes on both.
+
+**What forcing each save to the disk costs** (Android 14 emulator, two CI runs, 3 times 200 saves each way): 0.24 to 0.74 ms for a usual
+save instead of 0.02 to 0.04, and up to 3.9 ms for the slowest 1 in 20. The app's files on Android do allow a folder to be synced.
 
 **The findings.** Branch `rewrite-013-proof` is this code with the fixes taken out and their tests left in (never merge it).
 
@@ -178,7 +199,7 @@ test found none on 14 and the one in §4 on 15.
 
 ## 6. Not done / Next
 
-- Merge the final `fix-settings-files` (first into `fix-state-file`, then here) when its review has passed, and run CI again.
+- Merge R13's final fixes (R13-R9 to R13; first into `fix-state-file`, then here) and run CI again.
 - A new review of this branch.
 - The "Infinity" rule in §4, as its own item.
 - §3, on his own devices.

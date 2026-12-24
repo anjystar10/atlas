@@ -11,7 +11,7 @@ const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const main = path.join(repo, 'app', 'src', 'main');
 const javaDir = path.join(main, 'java');
 // assets made at build time (app/build.gradle.kts copies them in), not kept in src/main/assets
-const GENERATED = { 'CHANGELOG.json': path.join(repo, 'CHANGELOG.json') };
+const GENERATED = { 'CHANGELOG.json': path.join(repo, 'CHANGELOG.json'), 'voices.json': path.join(repo, 'tools', 'voices.json') };
 
 function kotlinFiles(dir, out = []) {
   for (const d of fs.readdirSync(dir, { withFileTypes: true })) {

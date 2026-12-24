@@ -30,31 +30,42 @@ const WHY = {
 let data = null;
 let problem = null;       // why the settings can't be used: null | 'unread' | 'damaged'
 let pendingStop = null;   // a stop that isn't in trading.json yet
+let looking = null;       // looks again by itself while a stop waits to go in
+/** Saves the settings; an error says so in plain words (its own hold paths). */
+function save1(d) { try { settings.write(d); } catch (e) { throw Object.assign(new Error(`Atlas couldn't save your trading settings just now (${e.code || e.constructor.name}), so nothing was changed or sent. Try again in a moment.`), { plain: true }); } }
 const stopped = (s, stop) => ({ ...s, killed: true, killedAt: stop.killedAt || Date.now(), killReason: stop.killReason || '', plans: {}, standing: {},
-  ...(stop.stopId ? { stopId: stop.stopId, stops: R.addStop(s.stops, stop.stopId) } : {}) });
+  ...(stop.cancel ? { cancelOrders: stop.cancel, cancelTried: false } : {}), ...(stop.stopId ? { stopId: stop.stopId, stops: R.addStop(s.stops, stop.stopId) } : {}) });
 /** The stop that couldn't go into trading.json, or null. One that can't be read counts as a stop. */
 function waitingStop() {
   if (pendingStop) return pendingStop;
   const r = stopNote.read();
   return r.problem ? { killReason: "a stop that couldn't be read" } : r.value;
 }
-function forgetStop() { pendingStop = null; try { fs.unlinkSync(path.join(path.dirname(FILE()), stopNote.name)); } catch {} }
+/** Cancels the open orders a waiting stop couldn't, now that the accounts can be seen; what came of it is shown. */
+const finish = () => setImmediate(() => core.finishStop().then((r) => { if (r) { said = r; tell(); } }).catch(() => {}));
+/** Looks again by itself while a stop waits to go in: from when it's pressed, and from when one is found after a restart (R13-R12). */
+function lookAgain() {
+  if (looking) return;
+  looking = setInterval(() => { try { store.get(); } catch {} if (data) { clearInterval(looking); looking = null; } }, 5000); if (looking.unref) looking.unref();
+}
+function forgetStop() { pendingStop = null; clearInterval(looking); looking = null; try { fs.unlinkSync(path.join(path.dirname(FILE()), stopNote.name)); } catch {} }
 const store = {
   get() {
     if (data) return data;
     const r = settings.read(); problem = r.problem;
     const stop = waitingStop();
-    if (problem) { const s = { accounts: [], killed: true, killReason: 'the trading settings could not be read' }; return { ...(stop ? stopped(s, stop) : s), [CLOSED]: true }; }
+    if (problem) { const s = { accounts: [], killed: true, killReason: 'the trading settings could not be read' }; if (stop) lookAgain(); return { ...(stop ? stopped(s, stop) : s), [CLOSED]: true }; }
     data = r.value || { accounts: [] };
     // (one already taken in, whose note couldn't be deleted, doesn't stop trading a second time)
-    if (stop && !(stop.stopId && (data.stops || []).includes(stop.stopId))) { data = stopped(data, stop); try { settings.write(data); } catch { pendingStop = stop; return data; } }
+    if (stop && !(stop.stopId && (data.stops || []).includes(stop.stopId))) { data = stopped(data, stop); try { settings.write(data); } catch { pendingStop = stop; if (data.cancelOrders) finish(); return data; } }
     if (stop) forgetStop();
+    if (data.cancelOrders) finish();
     return data;
   },
   set(d) {
     // made from what a closed get() answered: it must never replace settings that are there
     if (d[CLOSED]) throw new Error(WHY[problem] || 'Your trading settings can be read again. Try once more.');
-    settings.write(d); data = d;   // saved first: a change that couldn't be saved doesn't hold (a higher limit, or trading turned back on)
+    save1(d); data = d;   // saved first: a change that couldn't be saved doesn't hold (a higher limit, or trading turned back on)
   },
   /** Counts what was already sent: it holds in this run even when it can't be saved. Returns false when it couldn't be. */
   count(d) {
@@ -66,8 +77,10 @@ const store = {
   /** The stop switch: always takes hold. Returns false when it couldn't be saved anywhere (it then holds until Atlas closes). */
   stop(stop) {
     this.get();
+    const before = data ? null : waitingStop(); if (before && before.cancel) stop = { ...stop, cancel: stop.cancel || before.cancel };
     if (data) { data = stopped(data, stop); try { settings.write(data); return true; } catch {} }
     pendingStop = stop;
+    lookAgain();
     try { stopNote.write(stop); return true; } catch { return false; }
   },
   /**
@@ -79,7 +92,8 @@ const store = {
     const stop = waitingStop(); let aside;
     try { aside = settings.keepAside(); } catch (e) { throw new Error(`Atlas couldn't keep a copy of the damaged trading settings (${e.constructor.name}), so nothing was changed.`); }
     const d = { ...stopped({ accounts }, stop || { killReason: 'the trading settings were damaged' }), aside };
-    settings.write(d); data = d; problem = null; forgetStop();
+    save1(d); data = d; problem = null; forgetStop();
+    if (d.cancelOrders) finish();
   },
 };
 // The keys (trading-keys.bin, account id → keys) keep their name and format. Since 0.12.2 a keys file Windows can't
@@ -108,7 +122,9 @@ function local() {
   const pad = (n) => String(n).padStart(2, '0');
   return { day: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, minuteOfDay: d.getHours() * 60 + d.getMinutes(), isoDay: d.getDay() === 0 ? 7 : d.getDay() };
 }
-function notify(title, body) { try { if (Notification.isSupported()) new Notification({ title, body: String(body || '').slice(0, 240) }).show(); } catch {} }
+let said = null;                 // what came of the open orders after a waiting stop, until he has seen it
+let tell = () => {};             // main.js: redraw the page
+function notify(title, body) { try { if (Notification.isSupported()) new Notification({ title, body: String(body || '').slice(0, 400) }).show(); } catch {} }
 
 const core = createTrading({ store, secretFor: (id) => { const s = keys().get(id); if (!s && keys().problem()) throw new brokers.BrokerError(LOCKED, 'setup'); return s || null; }, makeBroker: (a, s) => brokers.make(a, s), audit, local, notify });
 
@@ -119,6 +135,7 @@ function list() {
   const d = store.get();
   if ((d.accounts || []).length) keys().all();   // what the notice below is about (kept in memory once it opens)
   return { killed: !!d.killed, unread: !!problem, accounts: (d.accounts || []).map((a) => ({ ...a, limits: R.limitsFor(a), today: (d.days || {})[a.id] || null, plan: (d.plans || {})[a.id] || null })),
+    stopResult: said ? said.said : null,
     notice: problem ? WHY[problem] : d.aside ? `Your earlier trading settings were damaged and are kept aside (${d.aside}). Trading is stopped: check each account's limits before you turn it back on.`
       : keys().problem() ? "Atlas couldn't unlock some accounts' keys just now. They're kept and tried again each time; no order goes out without them." : null };
 }
@@ -192,10 +209,11 @@ async function test(acc, secret) {
   } catch (e) { return { error: e.message }; }
 }
 async function resume(win) {
-  if (store.problem()) return false;   // it can't be known what would be turned on
+  if (store.problem()) return { error: WHY[problem] };   // it can't be known what would be turned on
   const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Turn Trading Back On', 'Keep It Stopped'], defaultId: 1, cancelId: 1, title: 'Trading', message: 'Turn trading back on?', detail: 'Atlas will be able to place orders again, inside each account\'s limits (LIVE orders still ask you).' });
   if (r.response !== 0) return false;
-  try { core.resume(); } catch { return false; }
+  try { core.resume(); } catch (e) { return { error: `Trading is still stopped. ${e.message}` }; }
+  said = null;
   return true;
 }
 
@@ -222,4 +240,4 @@ async function setStanding(win, id, lim) {
  */
 function stopRecord() { const d = store.get(); return (d[CLOSED] || d.aside) && !d.stopId ? null : core.stopRecord(); }
 
-module.exports = { core, list, save, remove, setLimits, setStanding, test, resume, stopRecord, stopFromOther: (rec) => core.stopFromOther(rec), stopAll: (reason) => core.run('trade_stop_all', { reason: reason || 'from the tray' }) };
+module.exports = { core, onChange: (f) => { tell = f; },  list, save, remove, setLimits, setStanding, test, resume, stopRecord, stopFromOther: (rec) => core.stopFromOther(rec), stopAll: (reason) => core.run('trade_stop_all', { reason: reason || 'from the tray' }) };

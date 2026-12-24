@@ -1,0 +1,24 @@
+{
+  "about": "What a broker's answer to an order means (R13-R10): unsure = the order may exist (counted, 'Not sure it went through'); else a clear no. Sources, read 2026-12-24: bybit-exchange.github.io/docs/v5/error and gateway.docs.projectx.com (Place an Order). Checked by desktop/test/orderanswer.test.mjs and TradingBrokersTest.kt.",
+  "bybitUnsure": [10000, 10014, 10016, 110030, 110072, 110079, 170001, 170007, 170032, 170035, 170139, 170141, 170146, 170234, -1, 40004, 180000, 500000, 790000, 3400214, 999999, 170999],
+  "bybitRefused": [429, 10001, 10003, 10004, 10005, 10006, 10010, 10024, 10027, 110004, 110007, 110012, 110029, 110031, 110094, 170005, 170031, 170033, 170124, 170130, 170131, 170132, 170136, 170140, 170149, 170193, 170204, 170210, 170217, 170222, 170348, 170810, 176015],
+  "projectxUnsure": [6, 7, 11, 99],
+  "projectxRefused": [1, 2, 3, 4, 5, 8, 9, 10],
+  "answers": [
+    { "broker": "bybit", "http": 500, "body": "{\"retCode\":10001,\"retMsg\":\"x\"}", "unsure": true },
+    { "broker": "bybit", "http": 502, "body": "<html>Bad Gateway</html>", "unsure": true },
+    { "broker": "bybit", "http": 504, "body": "", "unsure": true },
+    { "broker": "bybit", "http": 408, "body": "{}", "unsure": true },
+    { "broker": "bybit", "http": 200, "body": "null", "unsure": true },
+    { "broker": "bybit", "http": 200, "body": "{}", "unsure": true },
+    { "broker": "bybit", "http": 200, "body": "{\"retCode\":0,", "unsure": true },
+    { "broker": "bybit", "http": 403, "body": "{}", "unsure": false },
+    { "broker": "projectx", "http": 500, "body": "{\"success\":false,\"errorCode\":3}", "unsure": true },
+    { "broker": "projectx", "http": 503, "body": "", "unsure": true },
+    { "broker": "projectx", "http": 200, "body": "{}", "unsure": true },
+    { "broker": "projectx", "http": 200, "body": "{\"orderId\":null,\"errorCode\":0}", "unsure": true },
+    { "broker": "projectx", "http": 200, "body": "{\"success\":false}", "unsure": true },
+    { "broker": "projectx", "http": 429, "body": "", "unsure": false },
+    { "broker": "projectx", "http": 401, "body": "{}", "unsure": false }
+  ]
+}

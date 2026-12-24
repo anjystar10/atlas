@@ -33,6 +33,27 @@ class RustVoiceTest {
         assertEquals("Unexpected RustCore fallbacks", 0, RustCore.fallbacks.get())
     }
 
+    /** What `hearing` and the laptop brought: one rule in Rust, and the Kotlin copy behind it gives the same answers. */
+    @Test
+    fun whatWasHeardReadsTheSameInBoth() {
+        val fx = org.json.JSONObject(java.io.File(generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "tools/hearing-fixtures.json").exists() }, "tools/hearing-fixtures.json").readText())
+        fun each(key: String, f: (org.json.JSONObject) -> Unit) { val a = fx.getJSONArray(key); for (i in 0 until a.length()) f(a.getJSONObject(i)) }
+        val more = listOf("hey at last.", "Hey, at last", "OKAY AT LAS set it", "hey atlas's what's up", "hey alas whatever happens", "yo outlast! send it", "hi atlassian is down",
+            "hey atlas, less. what's up", "Less.", "hey las call Ada", "hey, lis, call Ada")
+        fun texts(key: String) = mutableListOf<String>().also { l -> each(key) { l.add(it.getString("text")) } }
+        for (t in texts("fixHeard") + texts("wakeLeftover") + more) {
+            for (trust in listOf(null) + HearSure.Trust.entries) for (ms in listOf(300, 10_000)) assertEquals("$t $trust $ms", Speech.fixHeardKt(t, ms, "Atlas, Anjy", trust), Speech.fixHeard(t, ms, "Atlas, Anjy", trust))
+            assertEquals(t, Speech.dropWakeLeftoverKt(t), Speech.dropWakeLeftover(t))
+        }
+        fun same(name: String, a: Speech.Transcript, b: Speech.Transcript) = assertEquals(name, listOf(a.text, a.language, a.unsure, a.trust), listOf(b.text, b.language, b.unsure, b.trust))
+        each("trust") { val j = it.getJSONObject("answer").toString(); same(it.getString("name"), Speech.heardFromKt(j), Speech.heardFrom(j)) }
+        fun read(f: () -> Speech.Transcript): Any = try { f() } catch (e: Exception) { e.javaClass.simpleName + ": " + e.message }
+        each("laptopReply") {
+            val r = it.getJSONObject("reply"); val a = read { LaptopHear.decodeKt(r) }; val b = read { LaptopHear.decode(r) }
+            if (a is Speech.Transcript && b is Speech.Transcript) same(it.getString("name"), a, b) else assertEquals(it.getString("name"), a, b)
+        }
+    }
+
     @Test
     fun engineInfoReportsVoskRemainsDefault() {
         val info = RustVoice.engineInfo()
