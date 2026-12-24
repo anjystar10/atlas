@@ -3915,6 +3915,30 @@ What is left in sync itself is in the next section (SY-R1 to SY-R4). The phone's
 REVIEWED fix-state-file 2f333d59: 2 open (R27-R9 medium, R27-R10 low)
 Verdict: **ship after R27-R9** (a question before the restore), together with sync's fixes for SY-R1 and SY-R2.
 
+### R27 at `b6f52c3d` (2026-12-24): R27-R9 fixed, only lows left
+
+Range: `2f333d59..b6f52c3d`, all of it read; `35d67e80` adds only notes. `Compile check` 51637067082 is green. The later merges on this branch (`6e6d6966`,
+`74fdfd3f`) bring R13's SY-R1 to SY-R3 and aren't covered here.
+
+- **R27-R9: fixed.** Both kinds of restore ask first, and the sheet says that what he deleted stays deleted, on the phone and the PC. No other code restores.
+- **R27-R10, the unlinked phone's routines: fixed.** It keeps its id after damage. The note's size and the old phone in the PC's list stay open, low.
+
+**Can the kept id lead back to R27-R7 when he links later? No, as long as sync's half is in.** Linking always resets sync's place, and `takesBack` then takes in the phone's own
+records that are missing. **Run** (CI 51677723438): 150 random mixes of unlinking, damage, restoring, broken syncs and linking again, with 737 damages. The id was kept 284 times, nothing was deleted
+that nobody deleted, and nothing was lost. **Control:** with `takesBack` taken out, 38 of the 150 fail. So this commit must never ship, or be merged anywhere, without R13's `3914095a` or later; it contains that already.
+A saved link code that can't be unlocked counts as linked, so a passing Keystore error doesn't keep the id by mistake.
+
+### R27-R11 (low): two things the sheet promises that aren't always true
+
+- **The file reads again while the sheet is open**, on a phone that isn't linked. He is told that newer things are "only in the file that is moved aside", but `importJson` moves nothing when the file reads, so they are written over. **Run:** no copy is left. Fix: when `setAside` was asked and the file reads now, refuse and ask again.
+- **Added since the last sync, then restored**, on a linked phone. He is told "anything newer than the backup comes back at the next sync". What never reached the cloud doesn't. **Run:** a memory added offline is gone. It matters most when the sync cloud has been asleep for days. Fix: copy what a restore replaces to `unopened/` first, which cures both cases, or sync first and say when that fails.
+- Status: open.
+
+**Not tested by anyone:** the sheet on a real phone, including whether all its text fits on a small screen.
+
+REVIEWED fix-state-file b6f52c3d: 2 open, both low (R27-R10 in part, R27-R11)
+Verdict: **ship** R27's own part, with sync's fixes for SY-R1 and SY-R2 once those are reviewed. For later: R27-R10 and R27-R11.
+
 ## Sync after a loss: the root fix for R27-R7 (`fix-settings-files` at `3914095a`, the sync part only)
 
 Reviewed 2026-12-24: all changes to `Sync.kt`, `sync.js`, `synclost.test.mjs`, `SyncLostTest` and `PretendCloud`. Not the bots' access or the
