@@ -1,6 +1,6 @@
 # Report: the 0.14.0 candidate
 
-Branch `rewrite-014`: 0.13.0's candidate (`rewrite-013` `4b7fc5df`), phase 3 (`rewrite-p3` `2e69431`, the brain), phase 5
+Branch `rewrite-014`: 0.13.0's candidate (`rewrite-013` `b0fbbc0c`), phase 3 (`rewrite-p3` `2e69431`, the brain), phase 5
 (`rewrite-p5` `8fa3941`, the voice helpers), phase 4 (`rewrite-p4` `7c1ec12`, the bots runtime), the faster `glob_match`
 (`9ac979a`) and `fix-key-echo` (P3-R20 in the shipped apps). Nothing was pushed to `main` or `v08`, no release build was
 started, the live database wasn't touched, and no version or `CHANGELOG.json` was changed.
@@ -49,6 +49,13 @@ Every Rust test above fails with its fix undone (tried, all at once).
 - How spoken replies sound on his phone: one listen.
 - The bots runtime on a device. Its switch stays off.
 - With no internet at all, both ways are tried, so a connection that hangs (rather than being refused) takes up to twice as long to be called offline.
+
+## 4b. Before the hearing work (`hearing`) comes in on top of this
+
+`hearing` changes rules in `Speech.kt` that this branch answers in Rust: what a transcript says about how sure it was
+(`heardFrom`, which there also decides whether a spoken yes may approve anything), `fixHeard`, and `dropWakeLeftover`. Rust has
+the old rules. A merge that compiles would quietly keep them. Until Rust has the new ones, those three must be answered by
+Kotlin (take the `RustVoice` call out of them in `Speech.kt`), and `RustVoiceTest` needs `hearing`'s own cases.
 
 ## 5. Not done / Next
 

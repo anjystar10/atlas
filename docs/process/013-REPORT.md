@@ -4,6 +4,10 @@ Branch `rewrite-013`: 0.12.5 (`v125` `9e0219b`, the new look and 0.12.4), phase 
 (`rewrite-p6` `0d4fd00`), plus the changes in §1 and the answers to the review of `1e10912` in §1b. Nothing was pushed to `main` or `v08`, no release build was started, the live database wasn't
 touched, and no version or `CHANGELOG.json` was changed.
 
+> **Not ready for release as it stands.** Through `fix-state-file`, this branch holds the **older R13 code**
+> (`fix-settings-files` at `f16f1ca`). Its review found 1 high and 4 medium problems (R13-R1 to R5 in `REVIEW.md`); the high
+> one lets a bot trade that isn't allowed to. **Merge the final `fix-settings-files` here before any release**, then run CI again.
+
 **In one line:** the phone's storage, sync and Device Link now run on the new Rust engine, with the old code ready behind
 each of them; trading is checked by the new engine, but the old code still does all of it.
 
@@ -33,6 +37,25 @@ starts next, because the old file may be two seconds behind.
 **Cost:** a sync that changed something writes the old file at once instead of within two seconds. Each saved change also
 waits for the disk (§5 has the time).
 
+## 1c. His reminders, memories and settings are never written over after a read error
+
+Found by the R13 builder in 0.12.5's `Store.kt`: if `atlas-state.json` couldn't be read for a moment, Atlas started empty, and
+the next change wrote that emptiness over everything. The new engine alone didn't close it: when it couldn't use the file, the
+old code took over and did the same.
+
+- **For 0.12.5's code alone:** branch `fix-state-file`, built on `fix-settings-files` (`f16f1ca`, R13), because it already has the
+  rule and its `SettingsFile`. It can ship before 0.13.0, but only with or after R13.
+- **Here:** that branch is merged, so this candidate now also contains R13, in the version its review sent back (see the top).
+
+| The file | What happens now |
+|---|---|
+| isn't there | Nothing saved yet |
+| can't be read | Everything looks empty but nothing is written: every change, restore, backup and sync is refused in plain words. Home, Me and the AI say so. Reminders are looked at again every minute. It comes back by itself, from the new engine first, which may hold an edit the file never got |
+| is damaged | Copied aside first; if that fails, nothing is written. He is told for a week, also after a restart. With the new engine on, its own copy of the data is used and nothing is lost |
+
+One gap is left: if the database can't be opened **and** the old file is missing, Atlas starts empty. The sync's own check keeps
+that from deleting anything on the PC.
+
 ## 2. Changelog notes (for the main session)
 
 **For King Anjy:**
@@ -45,6 +68,9 @@ waits for the disk (§5 has the time).
 - Trading has a second pair of eyes. Everything Atlas does in trading is also worked out by the new engine, which counts
   any difference. It can't place orders.
 - Fixed: Atlas could crash if you touched the screen with a second finger while swiping between pages.
+
+- If Atlas can't read your reminders and memories for a moment, it now says so and leaves them alone, instead of starting
+  empty and saving over them.
 
 **Abilities (for Atlas):**
 
@@ -110,6 +136,9 @@ it are still on the phone.
 
 ## 5. Proof (from the logs, 2026-12-23 and 24)
 
+**What forcing each save to the disk costs** (Android 14 emulator, 3 runs of 200 saves each way): 0.62 to 0.74 ms for a usual
+save instead of 0.03 to 0.04, and up to 3.9 ms for the slowest 1 in 20. The app's files on Android do allow a folder to be synced.
+
 **The findings.** Branch `rewrite-013-proof` is this code with the fixes taken out and their tests left in (never merge it).
 
 | Finding | Fails without the fix | Passes with it |
@@ -149,5 +178,7 @@ test found none on 14 and the one in §4 on 15.
 
 ## 6. Not done / Next
 
-- The emulator runs of this commit (storage, HTTPS, touch, bots' files and taps on Android 13 and 14).
-- Then `DONE`, and a new review.
+- Merge the final `fix-settings-files` (first into `fix-state-file`, then here) when its review has passed, and run CI again.
+- A new review of this branch.
+- The "Infinity" rule in §4, as its own item.
+- §3, on his own devices.

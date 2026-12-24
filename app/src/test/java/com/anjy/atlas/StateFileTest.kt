@@ -29,7 +29,7 @@ class StateFileTest {
 
     private fun set(name: String, value: Any?) { try { Store::class.java.getDeclaredField(name).apply { isAccessible = true }.set(null, value) } catch (_: NoSuchFieldException) {} }
     /** Atlas starts again: nothing in memory. */
-    private fun restart() { RustStore.closeForTests(); set("cached", null); set("closed", false); set("aside", null) }
+    private fun restart() { RustStore.closeForTests(); set("cached", null); set("closed", false) }
     @Before fun up() {
         dir = Files.createTempDirectory("atlas-state").toFile()
         ctx = object : ContextWrapper(null) {
@@ -59,8 +59,8 @@ class StateFileTest {
             assertThrows(Store.Unread::class.java) { remember("x") }
             assertThrows(Store.Unread::class.java) { Store.merge(ctx, listOf(Triple("memory", "m2", JSONObject("""{"id":"m2","text":"from the PC","createdAt":6}""")))) }
             assertThrows(Store.Unread::class.java) { Store.importJson(ctx, saved.replace("tea", "coffee")) }
-            // sync gets no records at all rather than none: "none" would read as all deleted, on the PC too
-            assertThrows(Store.Unread::class.java) { Sync.records(ctx) }
+            // sync reads this: it gets no records at all rather than none: "none" would read as all deleted, on the PC too
+            assertThrows(Store.Unread::class.java) { Store.exportJson(ctx) }
         }
         assertArrayEquals("the file is byte for byte what it was", before, state.readBytes())
         assertEquals(emptyList<File>(), aside())
@@ -83,6 +83,7 @@ class StateFileTest {
             assertArrayEquals(what, before, aside().single().readBytes())
             assertFalse("$what: what's missing here wasn't deleted, so sync starts afresh", File(dir, "sync-state.json").exists())
             restart(); assertEquals(what, listOf("new"), memories())
+            assertTrue("$what: he is told after a restart too", Store.notice(ctx)!!.contains("damaged"))
         }
     }
 
