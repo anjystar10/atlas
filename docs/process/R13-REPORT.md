@@ -70,7 +70,9 @@ They hold no limits, accounts, permissions or connections.
   `packaging`, `uishape`, `pccore`, `pcmain3`, and the local end-to-end checks `mcp.e2e.js` 21/21 and `mail.e2e.js` 43/43.
 - **Phone** (JVM, in the Compile check): `SettingsFilesTest`, the real `Trading`, `Connections`, `Email` and `BotExtras` on real
   files. A read error is a file the process may not read. The broker is a stand-in: no exchange is contacted.
-- Red on purpose: branch `fix-settings-files-red` (never merge), the same tests on 0.12.5's own code. Runs in §7.
+- Red on purpose: branch `fix-settings-files-red` (never merge), the same tests on 0.12.5's own code: 15 of 20 fail (§7). The 5 that
+  pass on both are the stand-ins check, "nothing saved yet", two on the new file itself, and two connections added at once. Three of
+  the 15 (the folder, email, limits while unread) fail there because the old code says nothing at all.
 
 Two existing tests were changed:
 - `sealedfile.test.mjs`: the list that couldn't be read now comes back without a restart, so the test expects that.
@@ -88,7 +90,16 @@ Two existing tests were changed:
 
 ## 7. CI
 
-RUNS
+Compile check (compiles the app, runs every phone unit test; its `pc-input` job runs the PC's own-window input tests):
+
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `179b019` | the first tests, on 0.12.3's code | [51221690267](https://github.com/anjystar10/atlas/actions/runs/51221690267) | red as intended |
+| `fa6be15` (branch `fix-settings-files-red`) | all the tests, on 0.12.5's own code | [51479441649](https://github.com/anjystar10/atlas/actions/runs/51479441649) | **red as intended:** 493 tests, 16 failed: 15 of `SettingsFilesTest`'s 20, and `OwnFilesTest`'s changed count |
+| `5a38ca8` | the fix | [51478871590](https://github.com/anjystar10/atlas/actions/runs/51478871590) | red: one test found a real slip in `botx.json`'s defaults |
+| `031539a` | that slip fixed (last code commit) | [51479760942](https://github.com/anjystar10/atlas/actions/runs/51479760942) | green, both jobs |
+
+The `DONE` commit after it changes only this report and merges v125's roadmap. Its own run is the one to check.
 
 ## 8. For the changelog
 
