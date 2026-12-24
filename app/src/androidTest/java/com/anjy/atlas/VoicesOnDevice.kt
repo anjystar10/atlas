@@ -137,8 +137,12 @@ object VoicesOnDevice {
             LocalVoice.patience = 0.0001
             check("a voice that takes too long is given up", runCatching { LocalVoice.speech(ctx, lines[1], true) }.isFailure && !LocalVoice.available(ctx) && Voice.engine(ctx) != LocalVoice.ID && LocalVoice.problem != null, LocalVoice.problem)
             fresh(); up(); picture("voices-problem"); LocalVoice.patience = 20.0
-            // put away: the process ends, and the memory is back
-            LocalVoice.release(); check("put away, its process is gone", until(8_000) { memory() == 0 }, "${memory()} MB")
+            // put away: by itself a minute after the last word, and at once when the screen goes off; the process ends and its memory is back
+            LocalVoice.use(ctx, george.id); LocalVoice.speech(ctx, "Good evening.", true); val t4 = SystemClock.elapsedRealtime()
+            check("a minute after the last word its process is gone", memory() > 0 && until(75_000) { memory() == 0 }, "${memory()} MB"); note("put away ${SystemClock.elapsedRealtime() - t4} ms after the last word")
+            fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { i -> i.readBytes() } } }
+            LocalVoice.getReady(ctx); val up = until(30_000) { memory() > 0 }; shell("input keyevent 223")
+            check("listening gets him ready, and the screen going off puts him away", up && until(8_000) { memory() == 0 }, "$up, ${memory()} MB"); shell("input keyevent 224"); shell("wm dismiss-keyguard"); SystemClock.sleep(2000)
 
             // a file that went bad since the download is never used: it's removed, and Download is offered again
             LocalVoice.use(ctx, george.id); val his = store.file(george.files[0]); val good = his.readBytes(); his.writeBytes(good.copyOf().also { it[1000] = (it[1000] + 1).toByte() })
