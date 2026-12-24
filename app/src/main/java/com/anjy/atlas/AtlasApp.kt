@@ -11,9 +11,12 @@ import android.app.Application
  * ":brain" processes never touch secrets.) Keep it this small: everything else starts where it always has.
  */
 class AtlasApp : Application() {
+    /** >>> erase atlas: an erase that was interrupted is finished here, before anything of Atlas's is opened (Erase.kt) <<< */
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(base); Erase.atStart(base) }
     override fun onCreate() {
         super.onCreate()
         try { Themes.load(this) } catch (_: Throwable) { }
+        Erase.afterErase(this)   // >>> erase atlas <<<
         OwnScreen.watch(this)   // Atlas's screens ignore touches Atlas's own AI makes
         if (Application.getProcessName().endsWith(":voice")) return   // (it only speaks: no rules, no secrets)
         Thread({ RustCore.warmUp() }, "atlas-core-load").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }.start()

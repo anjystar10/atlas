@@ -99,7 +99,7 @@ class KeptFiles(private val dir: File, private val box: () -> SecretStore.Box, p
 object HearKept {
     private const val TAG = "AtlasHear"
     private const val CH = "hearing_kept"
-    private const val NOTE = 7322
+    internal const val NOTE = 7322
     private const val PREFIX = "atlas_hearing_k"
     /** In MainActivity's intent: open the choice. */
     const val EXTRA = "kept"

@@ -1,0 +1,19 @@
+/* Erase Atlas (erase.js): glass and indigo like the rest; red only on the button that erases, gold only for what waits on him. */
+.erase-end { margin: 44px 0 26px; text-align: center; } .erase-end p { margin: 10px auto 0; max-width: 420px; }
+.erase-box { width: min(760px, 94vw); max-height: 92vh; } .erase-box h2 { margin-bottom: 6px; } .erase-box > p { margin: 0 0 16px; }
+.erase-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 720px) { .erase-cols { grid-template-columns: 1fr; } }
+.erase-col { background: var(--field); border: 1px solid var(--rim-low); border-radius: 18px; padding: 14px 16px; }
+.erase-col h3 { font: 600 var(--t-label) var(--sans); margin: 0 0 6px; color: var(--accent-ink); } .erase-col.goes h3 { color: var(--fg); }
+.erase-row { padding: 6px 0; } .erase-row b, .erase-opt b { display: block; font-weight: 600; font-size: 14px; } .erase-row span, .erase-opt span { font-size: var(--t-label); color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.erase-opt { display: flex; align-items: center; gap: 14px; margin-top: 12px; padding: 12px 16px; border: 1px solid var(--rim-low); border-radius: 18px; } .erase-opt .grow { flex: 1; min-width: 0; } .erase-opt .btn { flex: none; }
+.erase-opt input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; } .erase-opt span.ok { color: var(--done); }
+.erase-wait, .erase-opt span.erase-wait { color: var(--warm); font-size: 14px; margin: 12px 4px 0; }
+.erase-word { width: 100%; text-align: center; font: 600 22px var(--sans); letter-spacing: .06em; }
+.btn.erase-red { background: linear-gradient(180deg, #D93A4C, #B3243A); border-color: rgba(255, 255, 255, .25); color: #fff; font-weight: 600; box-shadow: 0 8px 24px rgba(200, 40, 65, .35), inset 0 1px 0 rgba(255, 255, 255, .3); } .btn.erase-red:disabled { opacity: .4; box-shadow: none; cursor: default; }
+.erase-ring { position: relative; width: 168px; height: 168px; margin: 14px auto 18px; filter: drop-shadow(0 0 26px var(--glow)); }
+.erase-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); } .erase-ring circle { fill: var(--glass); stroke: var(--rim-low); stroke-width: 6; }
+.erase-ring .run { fill: none; stroke: var(--accent-ink); stroke-linecap: round; stroke-dasharray: 1; transition: stroke-dashoffset .2s linear; } .erase-ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 600 58px var(--sans); }
+.erase-ring ~ p { text-align: center; }
+/* by day the dark veil behind a sheet greys its glass, and the small words with it: here the glass is fuller and the veil lighter */
+:root[data-theme="light"] .overlay.erase { background: rgba(60, 62, 120, .34); }
+:root[data-theme="light"] .card.erase-box { background: linear-gradient(180deg, color-mix(in srgb, var(--bg2) 70%, #fff), color-mix(in srgb, var(--bg2) 94%, transparent)); }

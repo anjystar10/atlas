@@ -38,6 +38,7 @@ import { THEMES, DEFAULT as THEME_DEFAULT, findTheme } from './themes.js';   // 
 import * as AR from './attachrules.js';   // >>> attachments: what a file is, how Atlas reads it
 import { progressTo } from './attachsend.js';
 import { renderDevices } from './linkui.js';
+import { eraseCard, afterErase } from './erase.js';   // >>> erase atlas
 import * as selfwire from './selfwire.js';   // >>> self-awareness (version, changelog, updates, what's around)
 import * as HUD from './hud.js';   // >>> HUD mode: the PC's cinematic voice-first screen (hud.js) <<<
 import { S as BOT, LABELS as BOT_LABELS, FINAL as BOT_FINAL, WAITING_ON_USER as BOT_WAITING, summary as botSummary } from './bots.js';
@@ -994,7 +995,7 @@ function renderMe(page) {
   const nm = h(`<div class="setting"><div class="grow">Your Name<div class="small muted">${esc(db.state.settings.name || 'Not set')}</div></div><button class="btn">Change</button></div>`);
   nm.querySelector('button').onclick = () => askText('Your Name', 'What Atlas calls you.', db.state.settings.name || '', (v) => { db.state.settings.name = v.trim().slice(0, 40); store.saveState(); });
   pc.appendChild(nm);
-  host.info().then((i) => col.appendChild(h(`<p class="small muted" style="text-align:center;margin-top:24px">Atlas ${esc(i.version)} for Windows</p>`)));
+  host.info().then((i) => col.appendChild(h(`<p class="small muted" style="text-align:center;margin-top:24px">Atlas ${esc(i.version)} for Windows</p>`))).catch(() => {}).then(() => eraseCard(col, { ...kit(), busy: () => brain.convo.busy }));   // >>> erase atlas: the very last thing in Me <<<
 }
 // >>> themes
 /** Me → Look: the four colour themes side by side, each a small picture of itself in the current light/dark look. */
@@ -1253,6 +1254,7 @@ async function main() {
   checkDue(); setInterval(checkDue, 15000);
   keyshare.register(); botmirror.register({ visible: () => bots.visible(), labels: BOT_LABELS, ready: () => bots.ready() });
   sync.loadStatus(); sync.syncSoon(800); sync.keepFresh();
+  afterErase(toast);   // >>> erase atlas <<<
   selfwire.start().catch(() => {});   // >>> self-awareness: "I've been updated…" once; looks for a newer release
   // >>> device link: the live line to the phone (tasks both ways, remote control)
   LW.start({ sheet, toast }); brain.ui.onPhone = (task) => LW.sendTask(task);

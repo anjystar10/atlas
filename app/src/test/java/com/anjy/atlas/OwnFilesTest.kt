@@ -110,7 +110,8 @@ class OwnFilesTest {
         val own = setOf("Attach.kt", "BotMirror.kt", "Brain.kt", "ChatArchive.kt", "Connections.kt", "Hear.kt", "HearKept.kt", "Hotword.kt", "HotwordFiles.kt", "HotwordService.kt", "ImageGen.kt", "KeystoreKeys.kt",
             "MainActivity.kt", "OwnFiles.kt", "SnapProvider.kt", "Store.kt", "Sync.kt", "Trading.kt", "Updater.kt", "Voice.kt", "BotFiles.kt", "Email.kt",
             // the voices to download: every name comes from the list packed into the app (VoiceStore.place), or from the clock
-            "VoiceStore.kt", "LocalVoice.kt", "VoiceService.kt")
+            "VoiceStore.kt", "LocalVoice.kt", "VoiceService.kt",
+            "EraseRules.kt")   // (one file, always .erasing: only the last step of Me's Erase Atlas writes it)
         assertEquals(emptyList<String>(), src.walk().filter { it.extension == "kt" && writes.containsMatchIn(it.readText()) && it.name !in own }.map { it.name }.toList())
     }
 
