@@ -1,0 +1,50 @@
+reminder	Hey Atlas, set a reminder for six thirty tomorrow morning.
+stoa	Open Stoa and log today's workout.
+stop	Stop.
+remind_call	Remind me to call Tobi at five fifteen this evening.
+twin	What's good, twin? Did the trading bot place the demo order?
+weather	Is it going to rain in Lagos this afternoon?
+yes	Yes, go ahead and approve it.
+fix_friday	Remind me on Thursday, no wait, make it Friday.
+anjy	Tell Anjy the build finished and every test passed.
+demo_sell	On the demo account, sell four contracts at eighteen thousand two hundred and seventy five.
+yes_short	Yes.
+msg_tobi	Message Tobi and say I'll be there in ten minutes.
+music	Open Spotify and turn the volume down to thirty percent.
+no	No, don't send it yet.
+alarm	Wake me up at six o'clock, and again at ten past six.
+claude	Ask Claude to review the Rust rewrite, then push it to the hearing branch.
+long_evening	Hey Atlas, when I get home, remind me to charge the laptop, reply to Kemi about Saturday, and finish the last two pages of my assignment before I go to sleep.
+wait	Wait.
+fix_amount	Buy three contracts on the demo account, no, make it one.
+file_find	Find the PDF I downloaded yesterday and open it.
+meeting	Move the meeting from Thursday to Friday at quarter past three.
+dont	Don't place that order.
+slang_miss	Yo Atlas, what's good, twin? What did I miss?
+trade	Buy two contracts at twenty one thousand four hundred and fifty, with a stop at twenty one thousand four hundred.
+msg_zainab	Tell Zainab thanks for the notes, I'll send mine tonight.
+no_short	No.
+timer	Set a timer for twenty five minutes.
+hardword	Prestidigitation is a surprisingly difficult word to say.
+demo_close	Close half of my demo position and leave the rest.
+ask_profit	How much is my demo account up this week?
+archive	No, don't delete it, just archive it.
+emails	Read me the last three emails from Supabase and Hugging Face.
+fix_time	Set it for seven, sorry, I mean eight thirty in the morning.
+long_demo	On the demo account, buy two contracts at nineteen thousand eight hundred, put the stop at nineteen thousand seven hundred and forty, and tell me before you place anything, because I want to check it first.
+cancel	Cancel that.
+naira	Split eighteen thousand five hundred naira between four people.
+supabase	Open Claude and ask why the Supabase tables aren't syncing.
+send_yes	Yes, send it.
+demo_risk	Risk one hundred and fifty dollars on this demo trade, and not a dollar more.
+ask_error	What does this error on my screen mean?
+hard_auth	Remind me to check the algorithm's asynchronous authentication on Wednesday.
+fix_message	Text Ada that I'm outside. Actually no, say I'm five minutes away.
+demo_stop	Move my demo stop to twenty one thousand three hundred and eighty.
+hold_all	Do not approve anything until I say so.
+file_save	Save this as version two point three in my Documents folder.
+room	The room number is four zero seven, on the third floor.
+demo_target	Set the demo take profit at one point zero eight five.
+long_claude	Ask Claude to look at the hearing branch, run every test again, and write down what failed and why, then send me a short summary, but don't push anything until I've read it.
+ask_limit	Explain how a limit order works, in simple words.
+done	Never mind, that's all for now.
