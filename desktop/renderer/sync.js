@@ -338,6 +338,8 @@ async function runInner() {
     const me = db.state.deviceId, own = await owner(c);
     // this PC's data was started afresh since the last sync: what's missing wasn't deleted, it was lost. Take it back from the cloud.
     if (freshStart(st.device, me)) { cursor = 0; sent = {}; dirty = {}; first = true; recent = []; seen = {}; parked = {}; }
+    // catching up from nothing, until one pull has reached the end: also when it stops between two pages
+    let fresh = first || !!st.fresh;
     // how far this PC's clock is from the cloud's: edit times are kept in cloud time, so a clock that runs fast can't
     // win every disagreement. Learnt from each send, and asked afresh when the clock was changed (or the PC slept).
     let skew = Number(st.skew) || 0;
@@ -348,7 +350,7 @@ async function runInner() {
     }
     status.skew = skew;
     let said = Number(st.said) || 0;
-    const save = () => host.write('sync-state.json', JSON.stringify({ v: 3, cursor, recent, seen, parked, sent, dirty, device: me, skew, base, said, devices, tooBig, lastAt: status.at }));
+    const save = () => host.write('sync-state.json', JSON.stringify({ v: 3, cursor, recent, seen, parked, sent, dirty, device: me, skew, base, said, devices, tooBig, fresh, lastAt: status.at }));
 
     // 1. note what changed here, with the time it changed, before anything from the cloud is taken in
     const now = Date.now() + skew;
@@ -363,13 +365,31 @@ async function runInner() {
     await goneQueue; const gone = await readGone();
     // deletions were noted by this PC's clock: in cloud time, like every other edit (a slow clock's New Chat must not lose to the message)
     const goneAt = Object.fromEntries(Object.entries(gone).map(([k, at]) => [k, Math.min(now, (Number(at) || 0) + skew)]));
-    stamp(sent, dirty, local, goneAt, now, first, skip, [...kinds].filter(([, k]) => k.absentMeansDeleted).map(([n]) => n));
+    const deletes = [...IMPLICIT_DELETES, ...[...kinds].filter(([, k]) => k.absentMeansDeleted).map(([n]) => n)];
+    // sent, but no answer came: the cloud may have it, so if it's gone from here since, that is a deletion
+    const tried = Object.keys(dirty).filter((k) => dirty[k].up);
+    for (const k of tried) if (!(k in local) && !(k in sent) && deletes.includes(kindOf(k)) && !skip.includes(kindOf(k))) sent[k] = '?';
+    stamp(sent, dirty, local, goneAt, now, first, skip, deletes);
+    for (const k of tried) if (dirty[k] && !dirty[k].del) dirty[k].up = true;
     devices[me] = presence;
     if (!first) await save();        // an edit made offline keeps the time it was noticed, however long sending takes
     status.pendingOut = Object.keys(dirty).length > 0;
 
     // 2. take in what the phone changed, unless this PC's own unsent edit is newer
     let got = 0, blocked = false; const touched = new Set();
+    /**
+     * Whether a record this PC sent itself has to be taken in like anyone's (R27-R7). One that isn't here, with no deletion
+     * waiting, was lost here, not deleted: noted as sent, the next sync would delete it everywhere. While catching up from
+     * nothing, one that is here is compared by time too: a restored backup must not replace a newer copy.
+     */
+    const takesBack = (k, rec, r, replay) => {
+      const d = dirty[k], kind = kindOf(k), id = k.slice(kind.length + 1);
+      if (kinds.has(kind) && !deletes.includes(kind)) return false;
+      // (a chat message or Log entry here is whole; the cloud's may be cut short)
+      if (d) return (fresh || replay) && !d.del && !(k in sent) && kind !== 'chat' && kind !== 'log' && r.updated_ms > d.at;
+      const older = kind === 'chat' ? db.chat : kind === 'log' ? db.state.log : [];   // here, but too old for the synced part
+      return !!rec && !(k in local) && !older.some((x) => x.id === id);
+    };
     const takeIn = async (rows, replay) => {
       const applied = [], recOf = {};
       for (const r of rows) {
@@ -388,7 +408,9 @@ async function runInner() {
         const d = dirty[k];
         // the cloud already holds exactly what's here (a re-link, or our own record coming back): nothing to send or take
         if (rec && d && !d.del && d.fp === await fp(rec)) { sent[k] = d.fp; delete dirty[k]; continue; }
-        if (r.device === me) { if (!d) { if (r.deleted) delete sent[k]; else sent[k] = await fp(rec); } continue; }   // our own, coming back
+        // deleted here on purpose, and the cloud hasn't heard yet
+        if (rec && !d && !(k in local) && goneAt[k] !== undefined && mineWins(goneAt[k], me, r.updated_ms, r.device)) { dirty[k] = { at: goneAt[k], del: true }; continue; }
+        if (r.device === me && !takesBack(k, rec, r, replay)) { if (!d) { if (r.deleted) delete sent[k]; else sent[k] = await fp(rec); } continue; }   // our own, coming back
         if (d && mineWins(d.at, me, r.updated_ms, r.device)) continue;        // ours is newer: it goes up below
         delete dirty[k];
         try {
@@ -410,7 +432,7 @@ async function runInner() {
         for (const k of applied) {
           // the other device has no name set and this one has: that's news for it, not a way of writing the record (it goes up)
           if (kindOf(k) === 'profile' && mine[k] && mine[k].name && !recOf[k].name) continue;
-          if (mine[k]) sent[k] = await fp(mine[k]);
+          if (mine[k]) sent[k] = await fp(mine[k]); else delete sent[k];   // it didn't stay here: that is no deletion
         }
       }
     };
@@ -435,6 +457,7 @@ async function runInner() {
     }
     // where to pull from next time: a little behind the newest position, in case two sends were numbered out of order
     if (!blocked) {
+      fresh = false;
       [cursor, recent] = advance(cursor, [...recent, [Date.now(), top]], Date.now());
       for (const k of Object.keys(seen)) if (seen[k] <= cursor) delete seen[k];
     }
@@ -461,6 +484,8 @@ async function runInner() {
     }
     let put = 0, again = false;
     for (const batch of batches(items.map(([, x]) => x.payload.length + 200))) {
+      for (const i of batch) { const d = dirty[items[i][0]]; if (d && !d.del) d.up = true; }
+      await save();
       const res = await rpc('sync_push2', { p_owner: own, p_items: batch.map((i) => items[i][1]) });
       if (res && res.now > 0) { skew = res.now - Date.now(); status.skew = skew; }
       const rejected = new Set(((res && res.rejected) || []).map((x) => x.kind + ':' + x.id));
