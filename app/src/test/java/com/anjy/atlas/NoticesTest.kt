@@ -58,7 +58,7 @@ class NoticesTest {
         val n = src.getValue("Notices.kt"); assertEquals(2, Regex("tap: TapEach, key: String, i: Intent\\): PendingIntent = PendingIntent\\.get\\w+\\(ctx, tap\\.code, Intent\\(i\\)\\.setIdentifier\\(key\\), FLAGS\\)").findAll(n).count())
         for ((f, line) in listOf(
             "Bots.kt" to "Notices.TapEach.BOT_ANSWER, j.id + \" \" + shown,", "LinkTasks.kt" to "Notices.TapEach.LAPTOP_ANSWER, \"\$tid \${shown ?: \"\"}\",", "Remote.kt" to "Notices.TapEach.CONTROL_ANSWER, \"\$sid \$from\",",
-            "Remote.kt" to "if (asking[sid]?.optString(\"from\") != from) return", "Autonomy.kt" to "act(ctx, ACTION_APPROVE_ALL, it.joinToString(), refs = it)", "Autonomy.kt" to "act(ctx, ACTION_ALWAYS, kind, kind)",
+            "Remote.kt" to "asking[sid]?.takeIf { it.optString(\"from\") == from } ?: return", "Remote.kt" to "if (!asking.remove(sid, m)) return", "Autonomy.kt" to "act(ctx, ACTION_APPROVE_ALL, it.joinToString(), refs = it)", "Autonomy.kt" to "act(ctx, ACTION_ALWAYS, kind, kind)",
             "ScreenGate.kt" to "Notices.TapEach.SCREEN_ANSWER, ask,", "ScreenGate.kt" to "if (of == ask) { d.complete(ok); answer = null }",
         )) assertTrue("$f: $line", src.getValue(f).contains(line))
     }

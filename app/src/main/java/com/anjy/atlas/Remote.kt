@@ -83,8 +83,8 @@ object Remote {
 
     /** Your answer to "wants to control this phone". [from]: the device the card named; an answer about another one doesn't count. */
     fun consent(sid: String, yes: Boolean, from: String?) {
-        if (asking[sid]?.optString("from") != from) return
-        val m = asking.remove(sid) ?: return
+        val m = asking[sid]?.takeIf { it.optString("from") == from } ?: return
+        if (!asking.remove(sid, m)) return   // in one step: a newer question under this number isn't answered by the older card
         Notices.cancel(app, Notices.Each.CONTROL, sid)
         if (!yes) { Link.sendAsync(m.optString("from"), "screen_reply", JSONObject().put("sid", sid).put("ok", false).put("why", "denied")); return }
         setAllowed(m.optString("from"), true)

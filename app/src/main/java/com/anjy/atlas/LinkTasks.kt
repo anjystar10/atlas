@@ -173,7 +173,7 @@ object LinkTasks {
             ApprovalId.Say.DENY -> Bots.approve(id, false)
             ApprovalId.Say.CHANGED -> Link.sendAsync(from, "task_approval", ApprovalId.message(tid, a!!))   // show what it asks now
             ApprovalId.Say.UNNAMED -> {   // the laptop's Atlas is older: it says so there too, where it shows the request
-                notify((tid + "old").hashCode(), "Update Atlas on both devices", "${ApprovalId.UPDATE_BOTH} It still waits for: ${a!!.what}", null)
+                notify(Notices.Each.LAPTOP, "$tid old", "Update Atlas on both devices", "${ApprovalId.UPDATE_BOTH} It still waits for: ${a!!.what}", null)
                 Link.sendAsync(from, "task_approval", ApprovalId.message(tid, a, "${ApprovalId.UPDATE_BOTH} Or allow it on the phone: ${a.what}"))
             }
             ApprovalId.Say.NONE -> {}
