@@ -12,7 +12,9 @@
 //! pre-approved limits, never with an uncapped worst case or a value that isn't a finite positive number. The
 //! property tests in `tests/properties.rs` (`trade_safety`) state these over arbitrary JSON in every field.
 //!
-//! Orders, instruments, accounts and state are JSON as the apps keep them, read with JavaScript's coercions.
+//! Orders, instruments, accounts and state are JSON as the apps keep them. Every number in them that sizes, prices,
+//! counts or limits an order is read by [`number_of`], and must be sensible too ([`usable`]): "1e309", "0x10", "1,000"
+//! or 10^306 coins refuse the order. Closing a real position goes through whatever else can't be read (R26).
 
 use crate::js::{self, Obj, js_re};
 use serde_json::{Value, json};
@@ -51,29 +53,83 @@ fn num(v: Option<&Value>) -> f64 {
     js::to_num(v)
 }
 
-/// The decimals a step is written with ("0.001" → 3).
+js_re!(NUMBER, r"^ *[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)? *$");
+
+/// A JSON number, or a plain decimal as text ("0.5", "-3", "1e-8"). Anything else is NaN: "1,000", "0x10", "1e309",
+/// "NaN", true, a list. (`numberOf` in `traderules.js`; cases: `tools/trade-number-fixtures.json`.)
+pub fn number_of(v: Option<&Value>) -> f64 {
+    let x = match v {
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
+        Some(Value::String(s)) if js::test(&NUMBER, s) => js::str_to_num(s),
+        _ => f64::NAN,
+    };
+    if x.is_finite() { x } else { f64::NAN }
+}
+
+/// Something is there: not missing, null or "".
+fn given(v: Option<&Value>) -> bool {
+    v.is_some_and(|v| !v.is_null() && v.as_str() != Some(""))
+}
+
+/// Above this a price, a size or an amount of money can't be real (and cents are no longer exact); nor below the least.
+const NUMBER_MAX: f64 = 1e15;
+const NUMBER_MIN: f64 = 1e-12;
+
+/// An amount that may be 0 or a debt, but not absurd (NaN: false).
+pub fn sane(x: f64) -> bool {
+    x.abs() <= NUMBER_MAX
+}
+
+/// A price, size, step, point value or limit (NaN: false).
+pub fn usable(x: f64) -> bool {
+    (NUMBER_MIN..=NUMBER_MAX).contains(&x)
+}
+
+/// A limit inside a plan or pre-approval: NaN (which nothing is ever inside) unless it's a real one.
+fn limit_of(v: Option<&Value>) -> f64 {
+    let x = number_of(v);
+    if usable(x) { x } else { f64::NAN }
+}
+
+/// The most steps a size or price may be: up to here (steps × step) is exact to its last decimal, on every device.
+const STEPS_MAX: f64 = 1e13;
+
+js_re!(STEP, r"^ *\+?[0-9]*\.?([0-9]*)(?:[eE]([+-]?[0-9]+))? *$");
+
+/// The decimals a step is written with ("0.001" → 3, "5e-7" → 7).
 pub fn decimals_of(step: &Value) -> usize {
     let s = js::to_str(Some(step));
-    s.find('.').map_or(0, |i| js::len(&s[i + 1..]))
+    let Some(m) = js::exec(&STEP, &s) else { return 0 };
+    let exp = m[2].map_or(0.0, js::str_to_num);
+    // (an exponent past any real step: more decimals than round_to allows)
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let d = (js::len(m[1].unwrap_or("")) as f64 - exp).clamp(0.0, 1e6) as usize;
+    d
 }
 
 /// `value` rounded DOWN to a multiple of `step` (sizes: never more than asked), as a plain decimal string.
 pub fn floor_to(value: &Value, step: &Value) -> Option<String> {
-    let (d, st, v) = (decimals_of(step), num(Some(step)), num(Some(value)));
-    if !(st > 0.0) || !v.is_finite() {
+    let (d, st, v) = (decimals_of(step), number_of(Some(step)), number_of(Some(value)));
+    if !usable(st) || !sane(v) || d > 100 {
         return None;
     }
     let n = (v / st + 1e-9).floor();
+    if n.abs() > STEPS_MAX {
+        return None;
+    }
     Some(js::to_fixed(n * st, d))
 }
 
 /// `value` rounded to the NEAREST multiple of `step` (prices), as a plain decimal string.
 pub fn round_to(value: &Value, step: &Value) -> Option<String> {
-    let (d, st, v) = (decimals_of(step), num(Some(step)), num(Some(value)));
-    if !(st > 0.0) || !v.is_finite() {
+    let (d, st, v) = (decimals_of(step), number_of(Some(step)), number_of(Some(value)));
+    if !usable(st) || !sane(v) || d > 100 {
         return None;
     }
     let n = js::round(v / st);
+    if n.abs() > STEPS_MAX {
+        return None;
+    }
     Some(js::to_fixed(n * st, d))
 }
 
@@ -128,13 +184,9 @@ pub fn in_hours(hours: &Value, minute_of_day: f64, iso_day: &Value) -> bool {
     if s <= e { minute_of_day >= s && minute_of_day < e } else { minute_of_day >= s || minute_of_day < e }
 }
 
-/// `x != null && x !== '' && Number.isFinite(Number(x))`.
+/// An amount of money that was read and can be right.
 fn known(x: Option<&Value>) -> bool {
-    match x {
-        None | Some(Value::Null) => false,
-        Some(Value::String(s)) if s.is_empty() => false,
-        _ => num(x).is_finite(),
-    }
+    sane(number_of(x))
 }
 
 /// A new day: start equity is now, order count back to 0 (`day`: the user's local date). With no equity when the
@@ -146,12 +198,12 @@ pub fn roll_day(state: &Value, day: &str, equity: &Value) -> Value {
     };
     if state.get("day").and_then(Value::as_str) == Some(day) {
         if !known(state.get("dayStartEquity")) && known(Some(equity)) {
-            s.insert("dayStartEquity".into(), js::num(num(Some(equity))));
+            s.insert("dayStartEquity".into(), js::num(number_of(Some(equity))));
         }
         return Value::Object(s);
     }
     s.insert("day".into(), json!(day));
-    s.insert("dayStartEquity".into(), if known(Some(equity)) { js::num(num(Some(equity))) } else { Value::Null });
+    s.insert("dayStartEquity".into(), if known(Some(equity)) { js::num(number_of(Some(equity))) } else { Value::Null });
     s.insert("ordersToday".into(), json!(0));
     Value::Object(s)
 }
@@ -163,7 +215,7 @@ pub fn loss_today(state: &Value, equity: Option<&Value>) -> f64 {
         return 0.0;
     }
     // Math.max(0, x): NaN stays NaN (f64::max would drop it)
-    let lost = num(start) - num(equity);
+    let lost = number_of(start) - number_of(equity);
     if lost.is_nan() { f64::NAN } else { lost.max(0.0) }
 }
 
@@ -202,7 +254,7 @@ fn s(v: Option<&Value>) -> String {
 /// A point value or account limit the check relies on: a JSON number, finite and above 0 (`positive` in
 /// `traderules.js`). Anything else (a string, null, 0, a negative) refuses the order.
 fn positive(v: Option<&Value>) -> Option<f64> {
-    v.and_then(Value::as_f64).filter(|f| f.is_finite() && *f > 0.0)
+    v.and_then(Value::as_f64).filter(|f| usable(*f))
 }
 
 /// The account limits an opening order is checked against that aren't readable numbers (`badLimits`).
@@ -213,9 +265,8 @@ fn bad_limits(l: &Value, futures: bool) -> Vec<&'static str> {
         .collect()
 }
 
-fn finite_pos(x: f64) -> bool {
-    x.is_finite() && x > 0.0
-}
+/// What he sees when a position can't be closed from here, and what he can do: he must never be left thinking it's closed.
+const CLOSE_YOURSELF: &str = "Nothing was sent, so the position is still open. Try again in a moment; if it stays like this, close it in your broker's own app.";
 
 /// Checks one order against the account's limits, the user's plan and today's state.
 /// `order`: `{symbol, side, qty?, notional?, type, limit?, stop?, stopLoss?, takeProfit?, closing?}`;
@@ -291,21 +342,23 @@ pub fn check(
 
     // the price this order will (roughly) fill at
     let mk = |k: &str| market.get(k);
-    let reference = match ty.as_str() {
-        "limit" => num(order.get("limit")),
-        "stop" => num(order.get("stop")),
+    let mut reference = match ty.as_str() {
+        "limit" => number_of(order.get("limit")),
+        "stop" => number_of(order.get("stop")),
         _ => {
-            let primary = if side == "buy" { mk("ask") } else { mk("bid") };
-            num(if js::truthy(primary) { primary } else { mk("last") })
+            // none (or 0): the last price; one that can't be read is never replaced
+            let first = if side == "buy" { mk("ask") } else { mk("bid") };
+            number_of(if given(first) && number_of(first) != 0.0 { first } else { mk("last") })
         }
     };
-    if ty == "limit" && !finite_pos(num(order.get("limit"))) {
+    if ty == "limit" && !usable(reference) {
         no("price_needed", "A limit order needs a limit price.".into());
     }
-    if ty == "stop" && !finite_pos(num(order.get("stop"))) {
+    if ty == "stop" && !usable(reference) {
         no("price_needed", "A stop order needs a stop price.".into());
     }
-    if !reasons.iter().any(|r| r.code == "price_needed") && !finite_pos(reference) {
+    // (closing at market needs no price: it goes through without a value shown, and a LIVE one still asks)
+    if !reasons.iter().any(|r| r.code == "price_needed") && !usable(reference) && !(closing && ty == "market") {
         reasons.push(Reason {
             code: "no_price",
             text: "There's no current price for this symbol, so the order can't be sized or checked.".into(),
@@ -314,18 +367,41 @@ pub fn check(
     if !reasons.is_empty() {
         return Err(reasons);
     }
-    let mut no = |code: &'static str, text: String| reasons.push(Reason { code, text });
+    if !usable(reference) {
+        reference = f64::NAN; // (closing at market: its value is shown as unknown)
+    }
+    let mut no = |code: &'static str, text: String| {
+        // one unreadable price step can be behind several prices: said once
+        if code != "bad_instrument" || !reasons.iter().any(|r| r.code == code) {
+            reasons.push(Reason { code, text });
+        }
+    };
 
     // size
-    let given = |k: &str| order.get(k).is_some_and(|v| !v.is_null() && v.as_str() != Some(""));
-    let qty = if given("qty") {
-        num(order.get("qty"))
-    } else if given("notional") {
-        if futures { f64::NAN } else { num(order.get("notional")) / reference }
+    let qty = if given(order.get("qty")) {
+        number_of(order.get("qty"))
+    } else if given(order.get("notional")) && !futures {
+        number_of(order.get("notional")) / reference
     } else {
         f64::NAN
     };
-    if !finite_pos(qty) {
+    if closing && (0.0..NUMBER_MIN).contains(&qty) {
+        no(
+            "nothing_free",
+            format!(
+                "There's nothing of {sym} free to close: it may all be held by your open orders. Cancel those first, then close it."
+            ),
+        );
+        return Err(reasons);
+    }
+    if closing && !usable(qty) {
+        no(
+            "bad_holding",
+            format!("The size of your {sym} position can't be read, or can't be right. {CLOSE_YOURSELF}"),
+        );
+        return Err(reasons);
+    }
+    if !usable(qty) {
         no(
             "size",
             if futures {
@@ -341,29 +417,66 @@ pub fn check(
     } else {
         inst.get("qtyStep").cloned().unwrap_or(Value::Null)
     };
-    let q = floor_to(&js::num(qty), &step);
-    let qn = q.as_deref().map_or(0.0, js::str_to_num);
+    let Some(q) = floor_to(&js::num(qty), &step) else {
+        // the lot size can't be read, or the size is more lots than can be counted exactly
+        if closing {
+            no(
+                "bad_holding",
+                format!("The size of your {sym} position, or its lot size, can't be right. {CLOSE_YOURSELF}"),
+            );
+        } else if usable(number_of(Some(&step))) {
+            no("size", "That size can't be right, so nothing was sent.".into());
+        } else {
+            no(
+                "bad_instrument",
+                "This instrument's lot size isn't a readable number, so the order can't be sized.".into(),
+            );
+        }
+        return Err(reasons);
+    };
+    let qn = js::str_to_num(&q);
     let est_usd = qn * reference * pv;
-    let min_qty = inst.get("minQty");
-    if !(qn > 0.0) || (js::truthy(min_qty) && qn < num(min_qty) - 1e-12) {
-        let shown = if js::truthy(min_qty) { s(min_qty) } else { s(Some(&step)) };
-        no("too_small", format!("That's below the smallest order for {sym} ({shown})."));
-    } else if !futures && js::truthy(inst.get("minNotional")) && est_usd < num(inst.get("minNotional")) - 1e-9 {
+    let least = |k: &str| if given(inst.get(k)) { number_of(inst.get(k)) } else { 0.0 };
+    let (min_qty, min_notional) = (least("minQty"), if futures { 0.0 } else { least("minNotional") });
+    // (closing: a smallest size that can't be read is left to the broker, so it never keeps him in a position)
+    if !closing && !(min_qty >= 0.0 && min_notional >= 0.0) {
         no(
-            "too_small",
-            format!("That's below the smallest order value for {sym} ({}).", money_of(inst.get("minNotional"))),
+            "bad_instrument",
+            "This instrument's smallest order isn't a readable number, so the order can't be checked.".into(),
         );
-    } else if !closing && !finite_pos(est_usd) {
+    } else if !(qn > 0.0) || qn < min_qty - 1e-12 {
+        let shown = if js::truthy(inst.get("minQty")) { s(inst.get("minQty")) } else { s(Some(&step)) };
+        no("too_small", format!("That's below the smallest order for {sym} ({shown})."));
+    } else if est_usd < min_notional - 1e-9 {
+        no("too_small", format!("That's below the smallest order value for {sym} ({}).", money(min_notional)));
+    } else if !closing && !usable(est_usd) {
         no(
             "unknown_size",
             "The order's value can't be worked out, so it can't be checked against this account's limits.".into(),
         );
     }
     let tick = inst.get("tickSize").cloned().unwrap_or(Value::Null);
-    let price = if ty == "limit" { round_to(order.get("limit").unwrap_or(&Value::Null), &tick) } else { None };
-    let stop_px = if ty == "stop" { round_to(order.get("stop").unwrap_or(&Value::Null), &tick) } else { None };
-    let sl = if given("stopLoss") { round_to(&order["stopLoss"], &tick) } else { None };
-    let tp = if given("takeProfit") { round_to(&order["takeProfit"], &tick) } else { None };
+    // a price that was asked for and can't be read refuses the order: it must never go out without its stop loss or its limit
+    let mut px = |wanted: bool, k: &str, what: &str| -> Option<String> {
+        let v = order.get(k).filter(|_| wanted)?;
+        let readable = usable(number_of(Some(v)));
+        let p = if readable { round_to(v, &tick).filter(|p| usable(js::str_to_num(p))) } else { None };
+        if p.is_none() {
+            if readable && !usable(number_of(Some(&tick))) {
+                no(
+                    "bad_instrument",
+                    "This instrument's price step isn't a readable number, so the order's prices can't be set.".into(),
+                );
+            } else {
+                no("bad_price", format!("The {what} isn't a price that can be used, so nothing was sent."));
+            }
+        }
+        p
+    };
+    let price = px(ty == "limit", "limit", "limit price");
+    let stop_px = px(ty == "stop", "stop", "stop price");
+    let sl = px(given(order.get("stopLoss")), "stopLoss", "stop loss");
+    let tp = px(given(order.get("takeProfit")), "takeProfit", "take profit");
     let ref_s = js::num_str(reference);
     if let Some(sl) = &sl {
         let v = js::str_to_num(sl);
@@ -441,7 +554,9 @@ pub fn check(
                 ),
             );
         }
-        if js::num_or0(state.get("ordersToday")) >= lim("maxOrdersPerDay") {
+        let today = state.get("ordersToday");
+        let today = if given(today) { number_of(today) } else { 0.0 };
+        if !(today >= 0.0 && today < lim("maxOrdersPerDay")) {
             no(
                 "orders_today",
                 format!(
@@ -452,7 +567,9 @@ pub fn check(
         }
         // LIVE: an equity that couldn't be read would make today's loss look like 0, so the loss limit would never stop it
         let lost = loss_today(state, state.get("equity"));
-        if live && !(known(state.get("dayStartEquity")) && known(state.get("equity"))) {
+        // (PAPER may go without one, but not with one that can't be right)
+        let unread = |k: &str| (live || given(state.get(k))) && !known(state.get(k));
+        if unread("dayStartEquity") || unread("equity") {
             no("no_equity", "Couldn't read this account's equity, so today's loss can't be checked against the daily limit. Try again in a moment.".into());
         } else if lost >= lim("maxDailyLossUsd") - 1e-9 {
             no(
@@ -481,7 +598,7 @@ pub fn check(
     }
     let opt = |x: &Option<String>| x.as_ref().map_or(Value::Null, |v| json!(v));
     let norm = json!({
-        "symbol": sym, "side": side, "type": ty, "qty": opt(&q), "price": opt(&price), "stop": opt(&stop_px),
+        "symbol": sym, "side": side, "type": ty, "qty": q, "price": opt(&price), "stop": opt(&stop_px),
         "stopLoss": opt(&sl), "takeProfit": opt(&tp), "closing": closing,
     });
     let by_plan = live && plan_covers(plan, account, &norm, est_usd, futures, state);
@@ -523,12 +640,11 @@ pub fn standing_covers(
     {
         return false;
     }
-    if !finite_pos(est_usd) {
+    if !usable(est_usd) {
         return false; // a value that can't be worked out is never pre-approved
     }
-    let expires = num(st.get("expiresAt"));
-    let now = state.get("now").filter(|v| !v.is_null());
-    if !(expires > 0.0) || now.is_none() || num(now) > expires {
+    let expires = number_of(st.get("expiresAt"));
+    if !(expires > 0.0) || !(number_of(state.get("now")) <= expires) {
         return false;
     }
     let syms: Vec<String> = match st.get("symbols") {
@@ -542,7 +658,7 @@ pub fn standing_covers(
     if js::truthy(o.get("closing")) {
         return true; // closing or reducing a position on an allowed instrument only lowers the risk
     }
-    let lim = |k: &str| if js::truthy(st.get(k)) { num(st.get(k)) } else { 0.0 };
+    let lim = |k: &str| limit_of(st.get(k));
     let fits = if futures { num(o.get("qty")) <= lim("maxContracts") } else { est_usd <= lim("maxOrderUsd") + 1e-9 };
     if !fits {
         return false;
@@ -556,17 +672,21 @@ pub fn plan_covers(plan: &Value, account: &Value, o: &Value, est_usd: f64, futur
     if !js::truthy(Some(plan))
         || !js::strict_eq(plan.get("accountId"), account.get("id"))
         || !js::truthy(plan.get("confirmed"))
-        || !finite_pos(est_usd)
+        || !usable(est_usd)
     {
         return false;
     }
-    if state.get("now").is_some_and(|v| !v.is_null())
-        && js::truthy(plan.get("expiresAt"))
-        && num(state.get("now")) > num(plan.get("expiresAt"))
+    // (what can't be read in a plan never covers anything: each test asks "is it inside?", which NaN never is)
+    let expires = number_of(plan.get("expiresAt"));
+    if given(state.get("now"))
+        && given(plan.get("expiresAt"))
+        && expires != 0.0
+        && !(number_of(state.get("now")) <= expires)
     {
         return false;
     }
-    if js::num_or0(plan.get("used")) >= js::num_or0(plan.get("maxOrders")) {
+    let used = if given(plan.get("used")) { number_of(plan.get("used")) } else { 0.0 };
+    if !(used >= 0.0 && used < limit_of(plan.get("maxOrders"))) {
         return false;
     }
     let symbol = js::to_str(o.get("symbol"));
@@ -578,9 +698,28 @@ pub fn plan_covers(plan: &Value, account: &Value, o: &Value, est_usd: f64, futur
     if !sides.is_empty() && !sides.iter().any(|x| js::strict_eq(Some(x), o.get("side"))) {
         return false;
     }
-    let lim = |k: &str| if js::truthy(plan.get(k)) { num(plan.get(k)) } else { 0.0 };
-    let over = if futures { num(o.get("qty")) > lim("maxContracts") } else { est_usd > lim("maxOrderUsd") + 1e-9 };
-    !over
+    let lim = |k: &str| limit_of(plan.get(k));
+    if futures { num(o.get("qty")) <= lim("maxContracts") } else { est_usd <= lim("maxOrderUsd") + 1e-9 }
+}
+
+js_re!(PLAIN, r"^[0-9]+(\.[0-9]+)?$");
+
+/// The last look before a checked order goes to a broker: every number in it is a plain decimal above 0. Whoever sends an
+/// order calls this last, on the order as it will be sent (with `refPrice`, which its brackets are measured from).
+pub fn sendable(o: &Value) -> bool {
+    let ok = |v: &Value| v.as_str().is_some_and(|s| js::test(&PLAIN, s) && usable(js::str_to_num(s)));
+    let part = |k: &str, must: bool| match o.get(k) {
+        None | Some(Value::Null) => !must,
+        Some(v) => ok(v),
+    };
+    let ty = o.get("type").and_then(Value::as_str);
+    let none = |k: &str| o.get(k).is_none_or(Value::is_null);
+    part("qty", true)
+        && part("price", ty == Some("limit"))
+        && part("stop", ty == Some("stop"))
+        && part("stopLoss", false)
+        && part("takeProfit", false)
+        && ((none("stopLoss") && none("takeProfit")) || usable(number_of(o.get("refPrice"))))
 }
 
 /// The order in one line for the user (and the approval card).

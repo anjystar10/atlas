@@ -43,10 +43,24 @@ class CrewTest {
     @Test fun access() {
         val bots = cases("normalizeBot").map { it.getJSONObject("out") }
         for (c in cases("allows")) {
-            val got = Crew.allows(bots[c.getInt("botIndex")], c.getString("tool"), { _, _ -> true }, obj(c, "access"))
-            assertEquals("${c.getInt("botIndex")} ${c.getString("tool")}", c.getBoolean("out"), got)
+            val got = Crew.allows(if (c.isNull("botIndex")) null else bots[c.getInt("botIndex")], c.getString("tool"), { _, _ -> true }, obj(c, "access"))
+            assertEquals("${c.opt("botIndex")} ${c.getString("tool")}", c.getBoolean("out"), got)
         }
         for (c in cases("narrowAccess")) same(c.getJSONObject("out"), Crew.narrowAccess(obj(c, "parent"), obj(c, "child")), c.toString())
+    }
+
+    /** What a job may use, worked out from the jobs that started it; without its bot's record, nothing (R13-R1, R26). */
+    @Test fun aJobWithoutItsBotsRecordMayUseNothing() {
+        val team = cases("team").associateBy { it.getString("id") }
+        for (c in cases("mayUse")) {
+            val chain = c.getJSONArray("chain").let { a -> List(a.length()) { a.getJSONObject(it) } }
+            if (chain.isEmpty()) continue   // (always a job here)
+            // the chain's jobs, each started by the next; a last one that names a parent is an orphan
+            val jobs = chain.mapIndexed { i, o -> BotJob("j$i", "g", "", 1).apply { bot = o.optString("bot").ifEmpty { null }; specialist = o.optString("specialist").ifEmpty { null }; parent = if (o.has("parent")) "j${i + 1}" else null; access = obj(o, "access") } }
+            val byId = jobs.associateBy { it.id }; val v1 = c.getBoolean("v1")
+            assertEquals("${c.getString("name")} ${c.getString("tool")} $v1", c.getBoolean("out"), Crew.mayUse(jobs[0], c.getString("tool"), { byId[it] }, { team[it] }, { _, _ -> v1 }))
+            assertEquals(c.getString("name"), c.getBoolean("missing"), Crew.recordMissing(jobs[0], { byId[it] }, { team[it] }))
+        }
     }
 
     @Test fun budgets() {

@@ -65,14 +65,35 @@ export function narrowAccess(parent, child) {
 /**
  * Whether [bot] may use [tool]. [legacy](bot, tool): the v1 rule for bots without an access map (tool groups).
  * Bots v2 always have a map; agents carry their own (job.access) which wins when given.
+ * No record ([bot] null): what it may do isn't known, so only the job's own tools. (A plain job isn't that: see mayUse.)
  */
 export function allows(bot, tool, legacy = null, access = null) {
   const { cap, write } = capabilityOf(tool);
   if (cap === 'core') return true;
-  const a = access || (bot && bot.access);
+  if (!bot) return false;
+  const a = access || bot.access;
   if (!a) return legacy ? !!legacy(bot, tool) : true;
   const m = a[cap] || 'off';
   return write ? m === 'write' : m === 'read' || m === 'write';
+}
+
+/**
+ * The standing bots a job works for: its own, and those of the jobs it was started by. [chain]: the job, the job that
+ * started it, and so on up. Plain jobs (the general Atlas Bot) and their agents name none: the bot's id is written into the
+ * job (specialist, bot) whenever there is one. null: a job in the chain is gone, so it can't be told whose it was.
+ */
+export function namedBots(chain) {
+  const ids = new Set();
+  for (const j of chain) for (const id of [j.bot, j.specialist]) if (id && id !== 'atlas') ids.add(id);
+  return !chain.length || chain[chain.length - 1].parent ? null : ids;
+}
+/** A job for a bot whose record isn't in [team] (its file is damaged, or the bot was removed): what it may do isn't known (R13-R1). */
+export function recordMissing(chain, team) { const ids = namedBots(chain); return !ids || [...ids].some((id) => !team.some((b) => b.id === id)); }
+/** Whether a job may use [tool]: nothing but finish without its bot's record; else its own access (an agent's), its bot's, or the v1 rule. */
+export function mayUse(chain, team, tool, legacy = null) {
+  if (recordMissing(chain, team)) return tool === 'finish';
+  const j = chain[0], root = chain[chain.length - 1], id = j.specialist || root.bot || root.specialist;
+  return allows(team.find((b) => b.id === id) || {}, tool, legacy, j.access || null);   // {}: a plain job, which has no record
 }
 
 // ------------------------------------------------------------------ the standing bot record

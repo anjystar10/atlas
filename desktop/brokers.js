@@ -5,7 +5,7 @@
 // The network is passed in (fetch), so tests run against a local copy of each API.
 'use strict';
 const crypto = require('crypto');
-const { bybitPayload } = require('./traderules');
+const { bybitPayload, numberOf, sane } = require('./traderules');
 const { mask } = require('./keyecho');   // a broker's words reach the chat, the trading log and a notification: never with a key in them
 
 class BrokerError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
@@ -14,6 +14,11 @@ async function readJson(r) {
   const text = await r.text();
   try { return JSON.parse(text); } catch { throw new BrokerError(`The broker sent back something unreadable (HTTP ${r.status}).`, 'bad_reply'); }
 }
+
+/** A price as a number; one that is there but can't be read stays as it came (the rules refuse it), never NaN, which reads as "none". */
+const priceOf = (v) => (v != null && v !== '' && !Number.isFinite(numberOf(v)) ? String(v) : numberOf(v));
+/** An account's equity as a number; one that is there but can't be right stays as it came, so the rules refuse it instead of taking it for missing. */
+const equityOf = (v) => (v != null && v !== '' && !sane(numberOf(v)) ? String(v) : numberOf(v));
 
 // ================================================================ Bybit (spot)
 
@@ -65,18 +70,19 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
       const res = await call('GET', '/v5/market/tickers', { category: 'spot', symbol: String(symbol).toUpperCase() });
       const t = (res.list || [])[0];
       if (!t) throw new BrokerError(`No price for ${symbol} on Bybit.`, 'symbol');
-      return { symbol: t.symbol, bid: Number(t.bid1Price), ask: Number(t.ask1Price), last: Number(t.lastPrice), change24h: Number(t.price24hPcnt) };
+      return { symbol: t.symbol, bid: priceOf(t.bid1Price), ask: priceOf(t.ask1Price), last: priceOf(t.lastPrice), change24h: Number(t.price24hPcnt) };
     },
     /** equity in USD, the coins held (as positions: anything worth more than $1 other than dollars) and open orders. */
     async account() {
       const w = await call('GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }, true);
       const acct = (w.list || [])[0] || {};
-      const coins = (acct.coin || []).map((c) => ({ coin: c.coin, amount: Number(c.walletBalance), free: Number(c.walletBalance) - Number(c.locked || 0), usd: Number(c.usdValue), pnl: Number(c.unrealisedPnl || 0) }));
+      const coins = (acct.coin || []).map((c) => ({ coin: c.coin, amount: numberOf(c.walletBalance), free: numberOf(c.walletBalance) - (c.locked ? numberOf(c.locked) : 0), usd: numberOf(c.usdValue), pnl: Number(c.unrealisedPnl || 0) }));
       const stable = new Set(['USDT', 'USDC', 'USD', 'DAI', 'FDUSD']);
-      const positions = coins.filter((c) => !stable.has(c.coin) && c.usd > 1).map((c) => ({ symbol: c.coin + 'USDT', size: c.amount, free: c.free, usd: c.usd }));
+      const positions = coins.filter((c) => !stable.has(c.coin) && (c.usd > 1 || (Number.isNaN(c.usd) && c.amount !== 0)))   // (one whose value can't be read is still held)
+       .map((c) => ({ symbol: c.coin + 'USDT', size: c.amount, free: c.free, usd: c.usd }));
       const o = await call('GET', '/v5/order/realtime', { category: 'spot' }, true);
       const orders = (o.list || []).map((x) => ({ id: x.orderId, symbol: x.symbol, side: String(x.side).toLowerCase(), type: String(x.orderType).toLowerCase(), qty: x.qty, price: x.price, status: x.orderStatus }));
-      return { equity: Number(acct.totalEquity), cash: coins.filter((c) => stable.has(c.coin)).reduce((a, c) => a + c.usd, 0), coins, positions, orders };
+      return { equity: equityOf(acct.totalEquity), cash: coins.filter((c) => stable.has(c.coin)).reduce((a, c) => a + c.usd, 0), coins, positions, orders };
     },
     async place(o, tag) {
       if (o.type === 'stop') throw new BrokerError('Stop entry orders aren\'t supported on Bybit spot here. Use a market or limit order with a stop loss.', 'unsupported');
@@ -144,7 +150,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       c = list.find((x) => String(x.name).toUpperCase() === s) || list.find((x) => x.activeContract && String(x.name).toUpperCase().startsWith(s)) || list.find((x) => x.activeContract);
     }
     if (!c) throw new BrokerError(`No contract called ${s} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).`, 'symbol');
-    const out = { id: c.id, name: String(c.name).toUpperCase(), description: c.description, tickSize: String(c.tickSize), tickValue: Number(c.tickValue), pointValue: Number(c.tickValue) / Number(c.tickSize), futures: true, qtyStep: '1', minQty: '1' };
+    const out = { id: c.id, name: String(c.name).toUpperCase(), description: c.description, tickSize: String(c.tickSize), tickValue: numberOf(c.tickValue), pointValue: numberOf(c.tickValue) / numberOf(c.tickSize), futures: true, qtyStep: '1', minQty: '1' };
     contracts.set(s, out); contracts.set(out.name, out); return out;
   }
   return {
@@ -158,7 +164,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       const bars = j.bars || [];
       const b = bars.reduce((a, x) => (!a || String(x.t) > String(a.t) ? x : a), null);
       if (!b) throw new BrokerError(`No recent price for ${c.name} (the market may be closed).`, 'no_price');
-      return { symbol: c.name, bid: Number(b.c), ask: Number(b.c), last: Number(b.c), at: b.t, note: 'last 1-minute close' };
+      return { symbol: c.name, bid: priceOf(b.c), ask: priceOf(b.c), last: priceOf(b.c), at: b.t, note: 'last 1-minute close' };
     },
     async account() {
       const id = acct();
@@ -170,7 +176,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       const byId = new Map(); for (const c of contracts.values()) byId.set(c.id, c.name);
       const nameOf = (cid) => byId.get(cid) || String(cid);
       return {
-        equity: Number(a.balance), cash: Number(a.balance), canTrade: a.canTrade,
+        equity: equityOf(a.balance), cash: numberOf(a.balance), canTrade: a.canTrade,
         positions: (pos.positions || []).map((p) => ({ symbol: nameOf(p.contractId), contractId: p.contractId, size: p.size, avgPrice: p.averagePrice, type: p.type })),
         orders: (ord.orders || []).map((o) => ({ id: o.id, symbol: nameOf(o.contractId), contractId: o.contractId, side: o.side === 0 ? 'buy' : 'sell', type: Object.keys(PX_TYPE).find((k) => PX_TYPE[k] === o.type) || String(o.type), qty: o.size, price: o.limitPrice ?? o.stopPrice, status: o.status })),
       };
@@ -180,7 +186,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
     async place(o, tag) {
       const id = acct(), c = await contract(o.symbol), tick = Number(c.tickSize);
       const body = { accountId: id, contractId: c.id, type: PX_TYPE[o.type], side: PX_SIDE[o.side], size: Number(o.qty), limitPrice: o.type === 'limit' ? Number(o.price) : null, stopPrice: o.type === 'stop' ? Number(o.stop) : null, trailPrice: null, customTag: tag };
-      const ref = Number(o.refPrice);
+      const ref = numberOf(o.refPrice);
       const ticks = (p) => Math.max(1, Math.round(Math.abs(ref - Number(p)) / tick));
       if (o.stopLoss) body.stopLossBracket = { ticks: ticks(o.stopLoss), type: PX_TYPE.stop };
       if (o.takeProfit) body.takeProfitBracket = { ticks: ticks(o.takeProfit), type: PX_TYPE.limit };

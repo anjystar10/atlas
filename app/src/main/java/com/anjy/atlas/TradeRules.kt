@@ -52,24 +52,55 @@ object TradeRules {
         )
     }
 
+    // ---------------------------------------------------------------- numbers from a broker or the AI
+    //
+    // Every number that sizes, prices, counts or limits an order is read here, the same way on the PC and in the Rust core
+    // (tools/trade-number-fixtures.json), and must be finite and sensible; otherwise the order is refused in plain words (R26).
+
+    private val NUMBER = Regex(" *[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)? *")
+    /** A JSON number, or a plain decimal as text ("0.5", "-3", "1e-8"). Anything else is NaN: "1,000", "0x10", "1e309", "NaN", true, a list. */
+    fun numberOf(v: Any?): Double {
+        val x = when (v) { is Number -> v.toDouble(); is String -> if (NUMBER.matches(v)) v.trim(' ').toDouble() else Double.NaN; else -> Double.NaN }
+        return if (x.isFinite()) x else Double.NaN
+    }
+    private fun numberOf(o: JSONObject, k: String) = numberOf(o.opt(k))
+    /** Something is there: not missing, null or "". */
+    fun given(v: Any?) = v != null && v != JSONObject.NULL && v != ""
+    private const val NUMBER_MAX = 1e15
+    private const val NUMBER_MIN = 1e-12
+    /** An amount that may be 0 or a debt, but not absurd (NaN: false). */
+    fun sane(x: Double) = abs(x) <= NUMBER_MAX
+    /** A price, size, step, point value or limit (NaN: false). */
+    fun usable(x: Double) = x >= NUMBER_MIN && x <= NUMBER_MAX
+    /** A limit inside a plan or pre-approval: NaN (which nothing is ever inside) unless it's a real one. */
+    private fun limitOf(o: JSONObject, k: String) = numberOf(o, k).let { if (usable(it)) it else Double.NaN }
+    /** The most steps a size or price may be: up to here (steps × step) is exact to its last decimal, on every device. */
+    private const val STEPS_MAX = 1e13
+
     // ---------------------------------------------------------------- exact decimals (prices and sizes as strings)
 
-    fun decimalsOf(step: String): Int = step.indexOf('.').let { if (it < 0) 0 else step.length - it - 1 }
+    /** The decimals a step is written with ("0.001" → 3, "5e-7" → 7). */
+    fun decimalsOf(step: String): Int {
+        val m = STEP.matchEntire(step) ?: return 0
+        val exp = m.groupValues[2].let { if (it.isEmpty()) 0.0 else it.toDouble() }
+        return (m.groupValues[1].length - exp).coerceIn(0.0, 1e6).toInt()
+    }
+    private val STEP = Regex(" *\\+?[0-9]*\\.?([0-9]*)(?:[eE]([+-]?[0-9]+))? *")
     private fun stepStr(step: Any?): String = when (step) { is String -> step; is Number -> BigDecimal(step.toString()).stripTrailingZeros().toPlainString(); else -> step.toString() }
 
     /** value rounded DOWN to a multiple of step (sizes: never more than asked), as a plain decimal string. Same as the PC. */
     fun floorTo(value: Double, step: Any?): String? {
-        val s = stepStr(step); val st = s.toDoubleOrNull() ?: return null
-        if (st <= 0 || !value.isFinite()) return null
-        val n = floor(value / st + 1e-9).toLong()
-        return BigDecimal(s).multiply(BigDecimal(n)).setScale(decimalsOf(s), RoundingMode.HALF_UP).toPlainString()
+        val s = stepStr(step); val st = numberOf(s)
+        if (!usable(st) || !sane(value) || decimalsOf(s) > 100) return null
+        val n = floor(value / st + 1e-9).also { if (abs(it) > STEPS_MAX) return null }.toLong()
+        return BigDecimal(s.trim(' ')).multiply(BigDecimal(n)).setScale(decimalsOf(s), RoundingMode.HALF_UP).toPlainString()
     }
     /** value rounded to the NEAREST multiple of step (prices), as a plain decimal string. Same as the PC (Math.round). */
     fun roundTo(value: Double, step: Any?): String? {
-        val s = stepStr(step); val st = s.toDoubleOrNull() ?: return null
-        if (st <= 0 || !value.isFinite()) return null
-        val n = Math.floor(value / st + 0.5).toLong()   // Math.round in JS: halves go up
-        return BigDecimal(s).multiply(BigDecimal(n)).setScale(decimalsOf(s), RoundingMode.HALF_UP).toPlainString()
+        val s = stepStr(step); val st = numberOf(s)
+        if (!usable(st) || !sane(value) || decimalsOf(s) > 100) return null
+        val n = Math.floor(value / st + 0.5).also { if (abs(it) > STEPS_MAX) return null }.toLong()   // Math.round in JS: halves go up
+        return BigDecimal(s.trim(' ')).multiply(BigDecimal(n)).setScale(decimalsOf(s), RoundingMode.HALF_UP).toPlainString()
     }
     fun money(x: Double): String = RustCore.rule("trade.money", RustCore.args("x" to x), { RustCore.str(it)!! }) { moneyKt(x) }
     internal fun moneyKt(x: Double): String = if (!x.isFinite()) "an unknown amount" else "$" + String.format(Locale.US, "%,.2f", (x * 100).roundToLong() / 100.0)
@@ -110,7 +141,8 @@ object TradeRules {
                   /** Inside the user's pre-approved LIVE limits (Me → Trading), so no tap is needed. */
                   val coveredByLimits: Boolean = false)
 
-    private fun num(o: JSONObject, k: String): Double? = if (!o.has(k) || o.isNull(k) || o.optString(k).isEmpty()) null else o.optDouble(k).takeIf { it.isFinite() }
+    /** An amount of money that was read and can be right, or null. */
+    private fun money(o: JSONObject, k: String): Double? = numberOf(o, k).takeIf { sane(it) }
 
     /**
      * order:   { symbol, side, qty?, notional?, type, limit?, stop?, stopLoss?, takeProfit?, closing? }
@@ -138,8 +170,9 @@ object TradeRules {
     /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
     // What the risk engine relies on must be a real number, finite and above 0: a point value or an account limit that
     // isn't one refuses the order instead of switching that check off (traderules.js and the core: the same rule)
-    private fun positive(v: Any?): Double? = (v as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0 }
-    private fun finitePos(x: Double) = x.isFinite() && x > 0
+    private fun positive(v: Any?): Double? = (v as? Number)?.toDouble()?.takeIf { usable(it) }
+    /** What he sees when a position can't be closed from here, and what he can do: he must never be left thinking it's closed. */
+    private const val CLOSE_YOURSELF = "Nothing was sent, so the position is still open. Try again in a moment; if it stays like this, close it in your broker's own app."
     /** The account limits an opening order is checked against that aren't readable numbers (their names). */
     private fun badLimits(account: JSONObject, futures: Boolean): List<String> {
         val raw = account.optJSONObject("limits") ?: return emptyList()   // a limit not set is the default
@@ -166,32 +199,56 @@ object TradeRules {
         if (!closing && !inHours(l.hours, state.optInt("minuteOfDay"), state.optInt("isoDay"))) no("hours", "It's outside the trading hours set for this account (${l.hours?.start}–${l.hours?.end}).")
         if (!closing && !(pv > 0)) no("bad_instrument", "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.")
 
-        val ref = when (type) {
-            "limit" -> num(order, "limit") ?: Double.NaN
-            "stop" -> num(order, "stop") ?: Double.NaN
-            else -> (if (side == "buy") num(market, "ask") else num(market, "bid"))?.takeIf { it > 0 } ?: num(market, "last") ?: Double.NaN
+        val first = if (side == "buy") market.opt("ask") else market.opt("bid")   // none (or 0): the last price; one that can't be read is never replaced
+        var ref = when (type) {
+            "limit" -> numberOf(order, "limit")
+            "stop" -> numberOf(order, "stop")
+            else -> if (given(first) && numberOf(first) != 0.0) numberOf(first) else numberOf(market, "last")
         }
-        if (type == "limit" && !finitePos(num(order, "limit") ?: 0.0)) no("price_needed", "A limit order needs a limit price.")
-        if (type == "stop" && !finitePos(num(order, "stop") ?: 0.0)) no("price_needed", "A stop order needs a stop price.")
-        if (reasons.none { it.code == "price_needed" } && !finitePos(ref)) no("no_price", "There's no current price for this symbol, so the order can't be sized or checked.")
+        if (type == "limit" && !usable(ref)) no("price_needed", "A limit order needs a limit price.")
+        if (type == "stop" && !usable(ref)) no("price_needed", "A stop order needs a stop price.")
+        // (closing at market needs no price: it goes through without a value shown, and a LIVE one still asks)
+        if (reasons.none { it.code == "price_needed" } && !usable(ref) && !(closing && type == "market")) no("no_price", "There's no current price for this symbol, so the order can't be sized or checked.")
         if (reasons.isNotEmpty()) return Verdict(false, reasons)
 
-        val qty = num(order, "qty") ?: num(order, "notional")?.let { if (futures) Double.NaN else it / ref } ?: Double.NaN
-        if (!finitePos(qty)) { no("size", if (futures) "Say how many contracts." else "Say how much: a quantity, or an amount in dollars."); return Verdict(false, reasons) }
-        val step: Any = if (futures || inst.optBoolean("integerQty")) "1" else inst.opt("qtyStep") ?: "1"
-        val q = floorTo(qty, step) ?: "0"
+        if (!usable(ref)) ref = Double.NaN   // (closing at market: its value is shown as unknown)
+        val qty = if (given(order.opt("qty"))) numberOf(order, "qty") else if (given(order.opt("notional")) && !futures) numberOf(order, "notional") / ref else Double.NaN
+        if (closing && qty >= 0 && qty < NUMBER_MIN) { no("nothing_free", "There's nothing of $sym free to close: it may all be held by your open orders. Cancel those first, then close it."); return Verdict(false, reasons) }
+        if (closing && !usable(qty)) { no("bad_holding", "The size of your $sym position can't be read, or can't be right. $CLOSE_YOURSELF"); return Verdict(false, reasons) }
+        if (!usable(qty)) { no("size", if (futures) "Say how many contracts." else "Say how much: a quantity, or an amount in dollars."); return Verdict(false, reasons) }
+        val step: Any = if (futures || inst.optBoolean("integerQty")) "1" else inst.opt("qtyStep") ?: ""
+        val q = floorTo(qty, step)
+        if (q == null) {   // the lot size can't be read, or the size is more lots than can be counted exactly
+            if (closing) no("bad_holding", "The size of your $sym position, or its lot size, can't be right. $CLOSE_YOURSELF")
+            else if (!usable(numberOf(step))) no("bad_instrument", "This instrument's lot size isn't a readable number, so the order can't be sized.")
+            else no("size", "That size can't be right, so nothing was sent.")
+            return Verdict(false, reasons)
+        }
         val qn = q.toDouble()
         val estUsd = qn * ref * pv
-        val minQty = num(inst, "minQty"); val minNotional = num(inst, "minNotional")
-        if (!(qn > 0) || (minQty != null && qn < minQty - 1e-12)) no("too_small", "That's below the smallest order for $sym (${inst.optString("minQty").ifEmpty { step.toString() }}).")
-        else if (!futures && minNotional != null && estUsd < minNotional - 1e-9) no("too_small", "That's below the smallest order value for $sym (${money(minNotional)}).")
-        else if (!closing && !finitePos(estUsd)) no("unknown_size", "The order's value can't be worked out, so it can't be checked against this account's limits.")
+        val minQty = if (given(inst.opt("minQty"))) numberOf(inst, "minQty") else 0.0
+        val minNotional = if (!futures && given(inst.opt("minNotional"))) numberOf(inst, "minNotional") else 0.0
+        // (closing: a smallest size that can't be read is left to the broker, so it never keeps him in a position)
+        if (!closing && !(minQty >= 0 && minNotional >= 0)) no("bad_instrument", "This instrument's smallest order isn't a readable number, so the order can't be checked.")
+        else if (!(qn > 0) || qn < minQty - 1e-12) no("too_small", "That's below the smallest order for $sym (${inst.optString("minQty").ifEmpty { step.toString() }}).")
+        else if (estUsd < minNotional - 1e-9) no("too_small", "That's below the smallest order value for $sym (${money(minNotional)}).")
+        else if (!closing && !usable(estUsd)) no("unknown_size", "The order's value can't be worked out, so it can't be checked against this account's limits.")
         val tick = inst.opt("tickSize")
-        val price = if (type == "limit") roundTo(num(order, "limit")!!, tick) else null
-        val stopPx = if (type == "stop") roundTo(num(order, "stop")!!, tick) else null
-        val sl = num(order, "stopLoss")?.let { roundTo(it, tick) }
-        val tp = num(order, "takeProfit")?.let { roundTo(it, tick) }
-        val refShown = BigDecimal(ref.toString()).stripTrailingZeros().toPlainString()
+        // a price that was asked for and can't be read refuses the order: it must never go out without its stop loss or its limit
+        fun px(wanted: Boolean, k: String, what: String): String? {
+            if (!wanted) return null
+            val x = numberOf(order, k)
+            val p = if (usable(x)) roundTo(x, tick)?.takeIf { usable(it.toDouble()) } else null
+            if (p != null) return p
+            if (usable(x) && !usable(numberOf(tick))) { if (reasons.none { it.code == "bad_instrument" }) no("bad_instrument", "This instrument's price step isn't a readable number, so the order's prices can't be set.") }
+            else no("bad_price", "The $what isn't a price that can be used, so nothing was sent.")
+            return null
+        }
+        val price = px(type == "limit", "limit", "limit price")
+        val stopPx = px(type == "stop", "stop", "stop price")
+        val sl = px(given(order.opt("stopLoss")), "stopLoss", "stop loss")
+        val tp = px(given(order.opt("takeProfit")), "takeProfit", "take profit")
+        val refShown = if (ref.isNaN()) "unknown" else BigDecimal(ref.toString()).stripTrailingZeros().toPlainString()
         if (sl != null && ((side == "buy" && sl.toDouble() >= ref) || (side == "sell" && sl.toDouble() <= ref))) no("stop_side", "The stop loss ($sl) is on the wrong side of the price ($refShown).")
         if (tp != null && ((side == "buy" && tp.toDouble() <= ref) || (side == "sell" && tp.toDouble() >= ref))) no("tp_side", "The take profit ($tp) is on the wrong side of the price ($refShown).")
         // Bybit spot takes a stop loss / take profit only with a limit order (its docs): on a market order it would not protect anything
@@ -210,10 +267,13 @@ object TradeRules {
             if (live && futures && sl == null) no("needs_stop", "A LIVE futures order needs a stop loss, so the most it can lose is known.")
             val open = state.optJSONArray("openSymbols")?.let { a -> (0 until a.length()).map { a.getString(it).uppercase() } } ?: emptyList()
             if (sym !in open && open.size >= l.maxOpenPositions) no("positions", "There are already ${open.size} open positions; this account allows ${l.maxOpenPositions}.")
-            if (state.optInt("ordersToday") >= l.maxOrdersPerDay) no("orders_today", "That would be more than ${l.maxOrdersPerDay} trades today, the daily limit for this account.")
+            val today = if (given(state.opt("ordersToday"))) numberOf(state, "ordersToday") else 0.0
+            if (!(today >= 0 && today < l.maxOrdersPerDay)) no("orders_today", "That would be more than ${l.maxOrdersPerDay} trades today, the daily limit for this account.")
             // LIVE: an equity that couldn't be read would make today's loss look like 0, so the loss limit would never stop it
-            val lost = lossToday(num(state, "dayStartEquity"), num(state, "equity"))
-            if (live && (num(state, "dayStartEquity") == null || num(state, "equity") == null)) no("no_equity", "Couldn't read this account's equity, so today's loss can't be checked against the daily limit. Try again in a moment.")
+            // (PAPER may go without one, but not with one that can't be right)
+            val lost = lossToday(money(state, "dayStartEquity"), money(state, "equity"))
+            fun unread(k: String) = (live || given(state.opt(k))) && money(state, k) == null
+            if (unread("dayStartEquity") || unread("equity")) no("no_equity", "Couldn't read this account's equity, so today's loss can't be checked against the daily limit. Try again in a moment.")
             else if (lost >= l.maxDailyLossUsd - 1e-9) no("daily_loss", "Today's loss is ${money(lost)}, at the daily limit of ${money(l.maxDailyLossUsd)}. No new trades until tomorrow.")
             else if (stopRisk != null && lost + stopRisk > l.maxDailyLossUsd + 1e-9) no("risk_exceeds", "If this goes wrong it could lose ${money(stopRisk)}; with ${money(lost)} lost today that passes the daily limit of ${money(l.maxDailyLossUsd)}. Use a smaller size or a tighter stop.")
         }
@@ -233,17 +293,17 @@ object TradeRules {
      */
     fun standingCovers(s: JSONObject?, account: JSONObject, o: JSONObject, estUsd: Double, worst: Double?, futures: Boolean, state: JSONObject): Boolean {
         if (s == null || !s.optBoolean("enabled") || s.optString("accountId") != account.optString("id")) return false
-        if (!finitePos(estUsd)) return false   // a value that can't be worked out is never pre-approved
-        val exp = num(s, "expiresAt") ?: return false; val now = num(state, "now") ?: return false
-        if (exp <= 0 || now > exp) return false
+        if (!usable(estUsd)) return false   // a value that can't be worked out is never pre-approved
+        val exp = numberOf(s, "expiresAt")
+        if (!(exp > 0) || !(numberOf(state, "now") <= exp)) return false
         val syms = s.optJSONArray("symbols")?.let { a -> (0 until a.length()).map { a.optString(it).uppercase() }.filter { it.isNotBlank() } } ?: emptyList()
         val sym = o.optString("symbol")
         if (syms.isEmpty() || syms.none { symbolAllowedKt(sym, it) }) return false
         if (o.optBoolean("closing")) return true   // closing or reducing on an allowed instrument only lowers the risk
-        val sizeOk = if (futures) (o.optString("qty").toDoubleOrNull() ?: Double.MAX_VALUE) <= s.optDouble("maxContracts", 0.0) else estUsd <= s.optDouble("maxOrderUsd", 0.0) + 1e-9
+        val sizeOk = if (futures) numberOf(o, "qty") <= limitOf(s, "maxContracts") else estUsd <= limitOf(s, "maxOrderUsd") + 1e-9
         if (!sizeOk || worst == null) return false   // a loss with no cap is never pre-approved
-        val lost = lossToday(num(state, "dayStartEquity"), num(state, "equity"))
-        return lost + worst <= s.optDouble("maxDailyLossUsd", 0.0) + 1e-9
+        val lost = lossToday(money(state, "dayStartEquity"), money(state, "equity"))
+        return lost + worst <= limitOf(s, "maxDailyLossUsd") + 1e-9
     }
 
     private fun fmt(x: Double): String = BigDecimal(x.toString()).stripTrailingZeros().toPlainString()
@@ -251,14 +311,26 @@ object TradeRules {
     /** The user confirmed a plan: LIVE orders inside it don't ask again (they still pass every account limit). */
     fun planCovers(plan: JSONObject?, account: JSONObject, o: JSONObject, estUsd: Double, futures: Boolean, state: JSONObject): Boolean {
         if (plan == null || plan.optString("accountId") != account.optString("id") || !plan.optBoolean("confirmed")) return false
-        if (!finitePos(estUsd)) return false   // nor covered by a plan
-        val now = num(state, "now"); val exp = num(plan, "expiresAt")
-        if (now != null && exp != null && exp > 0 && now > exp) return false
-        if (plan.optInt("used") >= plan.optInt("maxOrders")) return false
+        if (!usable(estUsd)) return false   // nor covered by a plan
+        // (what can't be read in a plan never covers anything: each test asks "is it inside?", which NaN never is)
+        val exp = numberOf(plan, "expiresAt")
+        if (given(state.opt("now")) && given(plan.opt("expiresAt")) && exp != 0.0 && !(numberOf(state, "now") <= exp)) return false
+        val used = if (given(plan.opt("used"))) numberOf(plan, "used") else 0.0
+        if (!(used >= 0 && used < limitOf(plan, "maxOrders"))) return false
         val sym = o.optString("symbol")
         plan.optJSONArray("symbols")?.let { a -> val list = (0 until a.length()).map { a.getString(it).uppercase() }; if (list.isNotEmpty() && list.none { symbolAllowedKt(sym, it) }) return false }
         plan.optJSONArray("sides")?.let { a -> val list = (0 until a.length()).map { a.getString(it) }; if (list.isNotEmpty() && o.optString("side") !in list) return false }
-        return if (futures) o.optString("qty").toDouble() <= plan.optDouble("maxContracts", 0.0) else estUsd <= plan.optDouble("maxOrderUsd", 0.0) + 1e-9
+        return if (futures) numberOf(o, "qty") <= limitOf(plan, "maxContracts") else estUsd <= limitOf(plan, "maxOrderUsd") + 1e-9
+    }
+
+    private val PLAIN = Regex("[0-9]+(\\.[0-9]+)?")
+    /** The last look before a checked order goes to a broker: every number in it is a plain decimal above 0. */
+    fun sendable(o: JSONObject): Boolean {
+        fun ok(v: Any?) = v is String && PLAIN.matches(v) && usable(v.toDouble())
+        fun part(k: String, must: Boolean) = if (!o.has(k) || o.isNull(k)) !must else ok(o.opt(k))
+        val type = o.optString("type")
+        return part("qty", true) && part("price", type == "limit") && part("stop", type == "stop") && part("stopLoss", false) && part("takeProfit", false) &&
+            ((o.isNull("stopLoss") && o.isNull("takeProfit")) || usable(numberOf(o, "refPrice")))
     }
 
     fun summary(account: JSONObject, o: JSONObject, estUsd: Double, worst: Double?, futures: Boolean): String {
