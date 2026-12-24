@@ -864,6 +864,7 @@ function renderMe(page) {
   vc.appendChild(vt);
   // <<< voice check
   atlasVoiceCard(vc);   // >>> atlas voice
+  atlasHearCard(vc);    // >>> atlas hearing
   const engs = voice.engines();
   if (engs.length > 1) {
     vc.appendChild(h('<div style="margin-top:16px">Voice Service</div>'));
@@ -901,6 +902,7 @@ function renderMe(page) {
   chipRow('Speaking Speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], voice.speed(), (k) => voice.setSpeed(k));
   vc.appendChild(settingRow('Keep Listening', pref('keepTalking', true), (on) => setPref('keepTalking', on), "After Atlas answers a spoken question it listens again, so you can just keep talking. Say “that's all” or stay quiet to stop."));
   chipRow('Language You Speak', voice.LANGUAGES, voice.language() || 'auto', (k) => voice.setLanguage(k), 'Telling Atlas the language makes it hear names and accents better. “Any” lets it work it out (Atlas then answers in the language you speak).');
+  if (voice.localEars.status && voice.localEars.status.phase === 'installed') vc.appendChild(settingRow('I Also Speak Yoruba, Hausa or Igbo', voice.alsoSpeaks(), (on) => { voice.setAlsoSpeaks(on); render(true); }, 'This laptop\'s hearing doesn\'t know them. With the language on “Any”, the cloud speech services hear you instead.'));
   vc.appendChild(settingRow('Give Me Time to Finish', voice.patient(), (on) => { voice.setPatient(on); render(true); }, `Atlas waits much longer through pauses before it takes it you've finished: for a stammer, a slow or careful way of speaking, or thinking mid-sentence. You can talk for up to 10 minutes at once. It also learns your pace by itself (now ${(voice.endSilenceMs() / 1000).toFixed(1)} s).`));
   { const wr = h(`<div style="margin-top:14px">Words Atlas Should Know</div>`); vc.appendChild(wr);
     const ta = h(`<textarea class="field" rows="3" style="width:100%;margin-top:8px" placeholder="One per line: names, places, words from your work"></textarea>`); ta.value = voice.taughtWords().join('\n');
@@ -1188,6 +1190,7 @@ brain.ui.setting = async (name, value) => {
 
 async function main() {
   await store.load();
+  voice.startEars();   // the laptop's own hearing, if it's set up and not switched off
   voice.retagCaches().catch(() => {});   // remembered voices named by a key's fingerprint, not its last characters (0.12.1)
   await extras.load();   // what each bot may do, before any of their jobs carries on (R13-R1)
   await bots.init();
@@ -1302,3 +1305,36 @@ function atlasVoiceCard(vc) {
   host.atlasVoice.detect().then(show).catch(() => {});
 }
 // <<< atlas voice
+
+// >>> atlas hearing: Me → Voice: speech written down on this laptop's graphics card (desktop/atlashear.js), set up in one click
+let atlasHearHooked = false, atlasHearShow = null;
+function atlasHearCard(vc) {
+  if (!host.atlasHear) return;
+  const box = h('<div style="margin-top:14px"><div>Hearing on This Laptop</div><p class="small muted" style="margin-top:4px">Checking this laptop…</p><div class="row" style="margin-top:8px"></div></div>');
+  vc.appendChild(box);
+  const note = box.children[1], row = box.children[2];
+  const show = (st) => {
+    if (!st) return;
+    const card = st.gpu ? `${st.gpu.name}, ${(st.gpu.vramMb / 1024).toFixed(1)} GB` : 'your graphics card', on = voice.localEarsOn();
+    const cloud = 'If it can\'t, or isn\'t sure, a cloud speech service listens too. It doesn\'t know Hausa, Yoruba or Igbo: choose that language below, or turn on the switch for them.';
+    note.textContent = st.installing ? `Installing: ${st.step}… (this takes a while; you can keep using Atlas)`
+      : st.phase === 'installed' ? (!on ? 'Installed, and switched off: the cloud speech services hear you.' : st.ready ? `Running (${String(st.installedModel || '').split('/').pop()}). What you say is written down here first. ${cloud}`
+        : st.error ? `It couldn't start: ${st.error}` : st.running ? 'Loading the model into the graphics card…' : 'Installed, not running.')
+      : st.phase === 'can-install' ? `Atlas can write down what you say right here, free, on ${card}: ${st.model ? st.model.why : ''}. One click installs it (about 7 GB to download, once). ${cloud}`
+      : st.phase === 'no-python' ? 'This needs Python 3.12 (python.org). Install it, then come back here.'
+      : st.phase === 'no-gpu' ? 'This needs an NVIDIA graphics card, and this PC doesn\'t show one. The cloud speech services hear you.'
+      : st.phase === 'gpu-too-small' ? `${card} has too little graphics memory for this (3 GB or more needed).`
+      : st.phase === 'failed' ? `Setting up didn't finish: ${st.error || 'unknown problem'}.` : 'Checking this laptop…';
+    row.innerHTML = '';
+    if (st.installing) return;
+    const btn = (label, primary, fn) => { const b = h(`<button class="btn ${primary ? 'primary' : ''}">${esc(label)}</button>`); b.onclick = fn; row.appendChild(b); };
+    if (st.phase === 'can-install' || st.phase === 'failed') btn(st.phase === 'failed' ? 'Try Again' : 'Set Up Hearing', true, async () => { note.textContent = 'Starting the install…'; row.innerHTML = ''; show(await host.atlasHear.install()); voice.refreshEars(); });
+    if (st.phase === 'no-python') btn('Get Python', false, () => host.openExternal('https://www.python.org/downloads/'));
+    if (st.phase === 'installed' && on && !st.running) btn('Start', true, async () => show(await host.atlasHear.start()));
+    if (st.phase === 'installed') btn(on ? 'Turn Off' : 'Turn On', !on, async () => { voice.setLocalEars(!on); if (on) { await host.atlasHear.stop(); show(await host.atlasHear.detect()); } else show(await host.atlasHear.start()); voice.refreshEars(); });
+  };
+  atlasHearShow = show;
+  if (!atlasHearHooked) { atlasHearHooked = true; host.on('hear-local', (st) => { if (atlasHearShow) atlasHearShow(st); }); }
+  host.atlasHear.detect().then(show).catch(() => {});
+}
+// <<< atlas hearing

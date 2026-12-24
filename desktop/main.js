@@ -531,10 +531,22 @@ ipcMain.handle('voices', (e, op, ...args) => (fromMain(e) ? require('./voices').
 app.on('will-quit', () => { if (voices) voices.close(); });
 // <<< voices
 
+// >>> atlas hearing: speech written down on this laptop's graphics card (atlashear.js); optional, one click
+let atlasHear = null;
+const hearLocal = () => atlasHear || (atlasHear = require('./atlashear').create({ dataDir: DATA(), appDir: __dirname, onChange: (st) => { if (win && !win.isDestroyed()) win.webContents.send('hear-local', st); } }));
+ipcMain.handle('hear:status', (e) => { if (!fromMain(e)) return null; return hearLocal().status(); });
+ipcMain.handle('hear:detect', async (e) => { if (!fromMain(e)) return null; try { return await hearLocal().detect(); } catch (err) { return { phase: 'failed', error: err.message }; } });
+ipcMain.handle('hear:install', async (e) => { if (!fromMain(e)) return { error: 'not allowed' }; try { return await hearLocal().install(); } catch (err) { return { ...hearLocal().status(), error: err.message }; } });
+ipcMain.handle('hear:start', (e) => (fromMain(e) ? hearLocal().start() : null));
+ipcMain.handle('hear:stop', (e) => { if (fromMain(e)) hearLocal().stop(); return true; });
+ipcMain.handle('hear:hear', (e, wav, hint, language) => (fromMain(e) ? hearLocal().hear(wav, hint, language) : { ok: false, status: 403, error: 'not allowed' }));
+app.on('will-quit', () => { if (atlasHear) atlasHear.stop(); });
+// <<< atlas hearing
+
 // >>> erase atlas: Me's last button (erase.js); only the main window's page may ask, and no tool leads here
-erase.wire({ app, ipcMain, dialog, safeStorage, shield, win: () => win, secrets, trade, voice: () => atlasVoice, stopAll: () => {
+erase.wire({ app, ipcMain, dialog, safeStorage, shield, win: () => win, secrets, trade, voice: () => atlasVoice, hear: () => atlasHear, stopAll: () => {
   quitting = true;
-  for (const stop of [() => atlasVoice && atlasVoice.stop(), () => voices && voices.close(), () => connections && connections.close(), () => mailbox && mailbox.close(), () => remote.stopInput(), () => tray && tray.destroy()]) { try { stop(); } catch {} }
+  for (const stop of [() => atlasVoice && atlasVoice.stop(), () => voices && voices.close(), () => atlasHear && atlasHear.stop(), () => connections && connections.close(), () => mailbox && mailbox.close(), () => remote.stopInput(), () => tray && tray.destroy()]) { try { stop(); } catch {} }
   for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch {} }
 } });
 // <<< erase atlas

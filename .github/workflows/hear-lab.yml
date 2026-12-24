@@ -6,11 +6,12 @@ name: Hear lab
 # King Anjy needs his own recordings (tools/hearlab/README.md).
 on:
   push:
-    branches: [hear-engine]
+    branches: [hear-engine, hear-local]
   workflow_dispatch:
 
+# only the publish job may write to the repo: the others install packages
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   unit:
@@ -18,6 +19,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install -q numpy pytest librosa
@@ -29,6 +31,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - name: Voices to read the test lines
@@ -57,6 +60,7 @@ jobs:
         size: ['0.6B', '1.7B']
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - name: Make room for the model
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/setup-python@v5
@@ -72,7 +76,7 @@ jobs:
       - name: Start Atlas Hearing with the real model
         run: |
           mkdir -p out
-          nohup python desktop/hear-server/server.py --model Qwen/Qwen3-ASR-${{ matrix.size }} --port 47900 --token lab-token > out/server.log 2>&1 &
+          nohup python desktop/hear-server/server.py --device cpu --model Qwen/Qwen3-ASR-${{ matrix.size }} --port 47900 --token lab-token > out/server.log 2>&1 &
           for i in $(seq 1 180); do
             h=$(curl -s -H "X-Atlas-Token: lab-token" http://127.0.0.1:47900/health || true)
             echo "$h" | grep -q '"ready": true' && break
@@ -104,6 +108,7 @@ jobs:
               print(tag, json.dumps(s))
               if s["failed_requests"]: bad.append(f"{tag}: {s['failed_requests']} failed requests")
               if s["clips"] < 12: bad.append(f"{tag}: only {s['clips']} spoken clips")
+              if any(r["kind"] == "speech" and not r["scored"] for r in json.load(open(f"out/{tag}.json"))["rows"]): bad.append(f"{tag}: the score is gone")
               if s["wer"] > 0.25: bad.append(f"{tag}: word error rate {s['wer']}")
           silence = [r for r in json.load(open(f"out/{size}-hint.json"))["rows"] if r["clip"] == "_silence"]
           if not silence or silence[0]["heard"].strip(): bad.append(f"silence was heard as {silence and silence[0]['heard']!r}")
@@ -118,6 +123,7 @@ jobs:
 
   publish:
     needs: [unit, clips, model]
+    permissions: { contents: write }
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15

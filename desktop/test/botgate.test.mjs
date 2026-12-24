@@ -158,6 +158,6 @@ test('his tap takes the offer he was shown and no other, on a button that a doub
 test('app.js reads botx.json before any job starts', async () => {
   const src = fs.readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8'); const body = src.slice(src.indexOf('async function main() {') + 23); const upTo = body.slice(0, body.indexOf('await extras.init();'));
   const order = [], say = (n, ms = 0) => async () => { if (ms) await new Promise((r) => setTimeout(r, ms)); order.push(n); };
-  await new (Object.getPrototypeOf(async () => {}).constructor)('store', 'voice', 'extras', 'bots', upTo)({ load: say('store') }, { retagCaches: async () => {} }, { load: say('botx.json', 10) }, { init: say('jobs') });
+  await new (Object.getPrototypeOf(async () => {}).constructor)('store', 'voice', 'extras', 'bots', upTo)({ load: say('store') }, { startEars: async () => {}, retagCaches: async () => {} }, { load: say('botx.json', 10) }, { init: say('jobs') });
   assert.deepEqual(order, ['store', 'botx.json', 'jobs']);
 });

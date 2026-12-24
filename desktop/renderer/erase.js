@@ -19,7 +19,7 @@ export function lists(r) {
     ['Your bots', `${many(r.bots, 'bot')}, ${many(r.jobs, 'job')}, and the websites they are signed in to`],
     ['Keys and sign-ins', `${many(r.keys, 'AI key')}, ${many(r.signins, 'saved sign-in')}${r.email ? ', your email account' : ''}${r.connections ? ', ' + many(r.connections, 'connection') : ''}`],
     ['Trading setup', r.trading ? many(r.trading, 'account') + ' and their limits. Nothing changes at the broker' : 'none set up'],
-    ['Voices and settings', r.voices ? `${size(r.voices)} of voice files, and how Atlas looks and sounds` : 'how Atlas looks and sounds'],
+    ['Voices and settings', r.voices ? `${size(r.voices)} of voice and hearing files, and how Atlas looks and sounds` : 'how Atlas looks and sounds'],
   ];
   const stays = [
     r.linked ? ['Your other device', 'It keeps everything. This PC unlinks first, so nothing counts as deleted there'] : ['Your phone', "It isn't linked to this PC, so nothing there changes"],

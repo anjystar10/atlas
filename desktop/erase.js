@@ -154,7 +154,7 @@ function measure(fs, p, most = 60_000) {
 /** The page's numbers, read from what is really saved. prefs: the settings with the secrets in (secrets.js); signins: how many. */
 function look({ fs = nodeFs, root, docs, prefs = {}, signins = 0 }) {
   const j = (n) => readJson(fs, path.join(root, n)), st = j('state.json') || {}, bots = j('bots.json'), botx = j('botx.json') || {}, conn = j('connections.json') || {}, trade = j('trading.json') || {};
-  const keys = prefs.keys && typeof prefs.keys === 'object' ? Object.values(prefs.keys) : [], voice = ['atlas-voice', 'voices'].map((n) => measure(fs, path.join(root, n))).reduce((a, m) => a + m.bytes, 0);
+  const keys = prefs.keys && typeof prefs.keys === 'object' ? Object.values(prefs.keys) : [], voice = ['atlas-voice', 'atlas-hearing', 'voices'].map((n) => measure(fs, path.join(root, n))).reduce((a, m) => a + m.bytes, 0);
   const bf = botFolder(fs, docs);
   return { messages: len(j('chat.json')), reminders: len(st.tasks), memories: len(st.memories), log: len(st.log), bots: len(botx.specialists), jobs: len(Array.isArray(bots) ? bots : bots && bots.jobs),
     keys: keys.reduce((a, k) => a + len(k), 0), signins, email: !!(j('email.json') || {}).email, connections: len(conn.servers) + len(conn.apis), trading: len(trade.accounts),
@@ -164,7 +164,7 @@ function look({ fs = nodeFs, root, docs, prefs = {}, signins = 0 }) {
 // ------------------------------------------------------------------ what has to wait
 
 /** Why nothing may be erased now, in plain words ([] = nothing in the way). Whatever can't be checked is in the way. */
-async function inTheWay({ fs = nodeFs, root, trade, voiceInstalling = () => false, remoteAt = () => 0, shielded = () => false, now = Date.now }) {
+async function inTheWay({ fs = nodeFs, root, trade, voiceInstalling = () => false, hearInstalling = () => false, remoteAt = () => 0, shielded = () => false, now = Date.now }) {
   const out = [];
   const f = path.join(root, 'bots.json');
   let bots = []; try { const t = fs.readFileSync(f, 'utf8'), v = JSON.parse(t); bots = Array.isArray(v) ? v : v.jobs; if (!Array.isArray(bots)) throw new TypeError(); } catch (e) { bots = []; if (!gone(e)) out.push("Atlas can't check whether a bot is working."); }
@@ -172,6 +172,7 @@ async function inTheWay({ fs = nodeFs, root, trade, voiceInstalling = () => fals
   if (busy.length) out.push(`${busy.length === 1 ? 'A bot is' : busy.length + ' bots are'} still at work or waiting for your answer. Finish or stop ${busy.length === 1 ? 'it' : 'them'} on the Bots page first.`);
   out.push(...await tradesInTheWay({ fs, root, trade }));
   if (voiceInstalling()) out.push('Atlas Voice is being installed. Wait until that is done.');
+  if (hearInstalling()) out.push('Atlas Hearing is being installed. Wait until that is done.');   // its installer is a program of its own: it would go on writing after the erase
   if (now() - remoteAt() < REMOTE_MS) out.push('Your phone is controlling this PC. Only you, at this PC, can erase Atlas here.');
   if (shielded()) out.push('Atlas is typing or clicking on this PC. Wait until it is done.');
   return out;
@@ -289,7 +290,7 @@ function createFlow(d, { clock = () => Number(process.hrtime.bigint() / 1_000_00
 // ------------------------------------------------------------------ in the app (main.js)
 
 /** What the AI, bots, connections and the phone act through: refused while an erase is under way. The word is the shape each answers in. */
-const HANDS = new Set(['pc:run', 'bot:browser', 'bot:files', 'projects:run', 'conn', 'mail', 'trade:run', 'self:install', 'file:load', 'attach:take', 'device:start-ollama', 'voice:install']);
+const HANDS = new Set(['pc:run', 'bot:browser', 'bot:files', 'projects:run', 'conn', 'mail', 'trade:run', 'self:install', 'file:load', 'attach:take', 'device:start-ollama', 'voice:install', 'hear:install', 'hear:start']);
 const BUSY = 'Atlas is about to be erased, so it does nothing else now.';
 let remoteAt = -Infinity, flow = null;
 
@@ -339,13 +340,13 @@ function atStart({ app, dialog }) {
 }
 
 /** The page's side: main.js calls it once its own parts are there. */
-function wire({ app, ipcMain, dialog, safeStorage, shield, win, secrets, trade, voice, stopAll }) {
+function wire({ app, ipcMain, dialog, safeStorage, shield, win, secrets, trade, voice, hear = () => null, stopAll }) {
   let copy = null;   // { file, sha }: the copy saved in this run
   const prefs = () => { try { return JSON.parse(secrets.readPrefs() || '{}') || {}; } catch { return {}; } };
   const hidden = () => privateTexts({ root: folderOf(app), prefs: prefs(), safeStorage });
   flow = createFlow({
     look: () => { const root = folderOf(app); let signins = 0; try { signins = require('./vault').list().length; } catch {} copy = null; return look({ root, docs: docsOf(app), prefs: prefs(), signins }); },
-    inTheWay: () => inTheWay({ root: folderOf(app), trade: (id) => trade().core.run('trade_account', { account: id }), voiceInstalling: () => !!(voice() && voice().status().installing), remoteAt: () => remoteAt, shielded: () => shield.active() }),
+    inTheWay: () => inTheWay({ root: folderOf(app), trade: (id) => trade().core.run('trade_account', { account: id }), voiceInstalling: () => !!(voice() && voice().status().installing), hearInstalling: () => !!(hear() && hear().status().installing), remoteAt: () => remoteAt, shielded: () => shield.active() }),
     can: async () => (fakeHello(app) ? 'Available' : require('./hello').available()),
     hello: () => fakeHello(app) || require('./hello').ask(win(), 'Erase Atlas on this PC'), why: (w) => require('./hello').why(w),
     copyOk: () => { if (!copy) return null; try { checkCopy(nodeFs, copy.file, copy.sha, []); return null; } catch { copy = null; return "The copy you saved isn't there any more, so nothing was erased. Save it again, or go on without it."; } },

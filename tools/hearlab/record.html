@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atlas voice test</title>
+<style nonce="NONCE">
+@font-face { font-family: Onest; src: url(onest.ttf); font-weight: 100 900; }
+:root { color-scheme: dark; --fg: #EEF0FF; --muted: #9BA1C9; --accent: #A594FF; --warm: #F2B866; --done: #5FD3A4; --miss: #FF7A86; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; color: var(--fg);
+  font: 16px/1.5 Onest, 'Segoe UI', system-ui, sans-serif;
+  background: radial-gradient(900px 600px at 50% -10%, rgba(91,75,240,.32), transparent 70%), #05050F; }
+main { width: min(860px, 100%); }
+[hidden] { display: none !important; }
+.top { display: flex; justify-content: space-between; color: var(--muted); }
+#count { color: var(--fg); font-weight: 600; }
+.bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); margin: 10px 0 20px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, #5C6CF0, #A594FF); }
+.card { border: 1px solid rgba(255,255,255,.14); border-radius: 24px; padding: 32px; background: rgba(255,255,255,.055);
+  box-shadow: 0 18px 60px rgba(0,0,0,.45), 0 0 80px rgba(91,75,240,.16); }
+.tip { color: var(--muted); margin: 0 0 20px; }
+#line { font-size: clamp(26px, 4.6vw, 42px); line-height: 1.3; font-weight: 600; margin: 0; min-height: 3.9em; display: flex; align-items: center; }
+#line.long { font-size: clamp(22px, 3.4vw, 31px); }
+#status { min-height: 1.6em; margin: 18px 0 8px; font-weight: 500; }
+#status.live { color: var(--miss); } #status.ok { color: var(--done); }
+.meter { height: 12px; border-radius: 6px; background: rgba(255,255,255,.07); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, #5C6CF0, #A594FF); }
+#warn { color: var(--warm); margin: 14px 0 0; min-height: 3em; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+button { font: inherit; font-weight: 600; color: var(--fg); border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 12px 20px; background: rgba(255,255,255,.07); cursor: pointer; }
+button:hover:not(:disabled) { background: rgba(255,255,255,.13); } button:disabled { opacity: .4; cursor: default; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#rec { background: linear-gradient(180deg, #5C6CF0, #4B3BD6); box-shadow: 0 0 30px rgba(91,75,240,.45); min-width: 170px; }
+#rec.live { background: #B3283C; box-shadow: 0 0 30px rgba(255,90,110,.35); }
+kbd { font: inherit; font-size: 13px; opacity: .75; margin-left: 6px; }
+.foot { color: var(--muted); font-size: 14px; margin-top: 18px; overflow-wrap: anywhere; }
+#redo button { display: block; width: 100%; text-align: left; margin-top: 8px; font-weight: 500; }
+</style></head><body><main>
+<div class="top"><span id="count">Loading</span><span id="total"></span></div>
+<div class="bar"><i id="prog"></i></div>
+<section class="card" id="work">
+  <p class="tip">Talk the way you'd talk to Atlas. Don't read it out like a newsreader. If you stumble, just redo it.</p>
+  <p id="line" aria-live="polite"></p>
+  <p id="status" role="status"></p>
+  <div class="meter" aria-hidden="true"><i id="level"></i></div>
+  <p id="warn" role="alert"></p>
+  <div class="row">
+    <button id="rec" disabled>Record<kbd>Space</kbd></button>
+    <button id="play" disabled>Play<kbd>P</kbd></button>
+    <button id="back" disabled>Back<kbd>←</kbd></button>
+    <button id="next" disabled>Next<kbd>Enter</kbd></button>
+  </div>
+  <div class="row"><button id="auto" aria-pressed="true">Play each one back: on</button><button id="again" hidden>Try saving again</button></div>
+</section>
+<section class="card" id="end" hidden>
+  <h1>All recorded. Thank you.</h1>
+  <p>You can close this page, then press Ctrl+C in the black window. Tell Claude you're done and it will score them.</p>
+  <div id="redo"></div>
+  <div class="row"><button id="look">Go back through them</button></div>
+</section>
+<p class="foot">Everything stays on this laptop, in <span id="folder"></span>. You can stop any time and carry on later. Esc throws away a take while it's recording.</p>
+</main>
+<script nonce="NONCE">
+'use strict';
+const $ = (id) => document.getElementById(id), RATE = 16000;
+let lines = [], at = 0, longest = 60, mode = 'idle', live = null, unsaved = null, auto = true, version = Date.now(), problem = '';
+const audio = new Audio();
+const say = (text, cls = '') => { $('status').textContent = text; $('status').className = cls; };
+const level = (v) => { $('level').style.transform = `scaleX(${v})`; };
+
+function button(id, text, key) { $(id).textContent = text; const k = document.createElement('kbd'); k.textContent = key; $(id).append(k); }
+
+function draw() {
+  const l = lines[at], n = lines.filter((x) => x.done).length, busy = mode !== 'idle';
+  $('count').textContent = `${at + 1} of ${lines.length}`;
+  $('total').textContent = `${n} recorded`;
+  $('prog').style.width = `${100 * n / lines.length}%`;
+  if ($('line').textContent !== l.text) $('line').textContent = l.text;
+  $('line').className = l.text.length > 110 ? 'long' : '';
+  $('warn').textContent = busy ? '' : (problem || l.warnings.join(' '));
+  button('rec', mode === 'live' ? 'Stop' : l.done ? 'Redo' : 'Record', 'Space');
+  $('rec').className = mode === 'live' ? 'live' : '';
+  $('rec').disabled = mode === 'opening' || mode === 'saving';
+  $('play').disabled = busy || !l.done; $('back').disabled = busy || at === 0; $('next').disabled = busy || !l.done;
+  $('again').hidden = busy || !unsaved;
+}
+
+function go(i) {
+  audio.pause(); problem = ''; unsaved = null;
+  if (i >= lines.length) {
+    const left = lines.findIndex((l) => !l.done);
+    if (left < 0) return finish();
+    i = left;
+  }
+  $('end').hidden = true; $('work').hidden = false;
+  at = Math.max(0, i); mode = 'idle'; level(0);
+  say(lines[at].done ? 'Recorded. Press Enter for the next line, or Space to redo it.' : 'Press Space, then say the line.', lines[at].done ? 'ok' : '');
+  draw();
+}
+
+function finish() {
+  $('work').hidden = true; $('end').hidden = false; $('count').textContent = 'Finished';
+  $('total').textContent = `${lines.length} recorded`; $('prog').style.width = '100%';
+  const bad = lines.map((l, i) => [l, i]).filter(([l]) => l.warnings.length), box = $('redo'); box.replaceChildren();
+  if (bad.length) {
+    const p = document.createElement('p'); p.textContent = 'These may be worth redoing:'; box.append(p);
+    for (const [l, i] of bad) { const b = document.createElement('button'); b.textContent = l.text; b.onclick = () => go(i); box.append(b); }
+  }
+}
+
+function micError(e) {
+  const n = e && e.name;
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No microphone was found. Plug one in or turn it on, then try again.';
+  if (n === 'NotReadableError' || n === 'AbortError') return 'The microphone is busy. Close the other app that is using it, then try again.';
+  if (n === 'NotAllowedError') return 'The browser blocked the microphone. Click the icon beside the address, allow the microphone, then try again. If it is allowed there, check Windows Settings, Privacy, Microphone.';
+  return `The microphone didn't start (${n || 'unknown'}). Try opening this page in Chrome or Edge.`;
+}
+
+async function start() {
+  if (mode !== 'idle') return;
+  audio.pause(); problem = ''; unsaved = null; mode = 'opening'; say('Opening the microphone. Wait for "Speak now".'); draw();
+  let stream = null, ctx = null;
+  try {
+    // the same request, rate and tap as listen() in desktop/renderer/voice.js, so the test hears what Atlas hears
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    ctx = new AudioContext({ sampleRate: RATE });
+    if (ctx.sampleRate !== RATE) throw new Error('rate');
+    const src = ctx.createMediaStreamSource(stream), tap = ctx.createScriptProcessor(1024, 1, 1), mute = ctx.createGain();
+    mute.gain.value = 0; src.connect(tap); tap.connect(mute); mute.connect(ctx.destination);
+    const take = live = { stream, ctx, tap, pcm: [], samples: 0, shown: 0, ending: false };
+    tap.onaudioprocess = (e) => {
+      if (live !== take) return;
+      const f = e.inputBuffer.getChannelData(0), out = new Int16Array(f.length); let sum = 0;
+      for (let i = 0; i < f.length; i++) { out[i] = Math.max(-1, Math.min(1, f[i])) * 32767; sum += f[i] * f[i]; }
+      if (mode === 'opening') { mode = 'live'; say('Speak now. Press Space when you finish.', 'live'); draw(); }
+      take.pcm.push(out); take.samples += out.length;
+      take.shown += (Math.min(1, Math.sqrt(sum / f.length) * 9) - take.shown) * 0.5; level(take.shown);
+      if (take.samples > (longest - 1) * RATE) stop();
+    };
+    stream.getTracks()[0].onended = () => { if (live === take) { discard(); problem = 'The microphone was unplugged or turned off. Record that line again.'; draw(); } };
+    setTimeout(() => { if (live === take && !take.samples) { discard(); problem = 'No sound arrived from the microphone. Try again.'; draw(); } }, 5000);
+  } catch (e) {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    if (ctx) ctx.close().catch(() => {});
+    live = null; mode = 'idle'; problem = micError(e); say(''); draw();
+  }
+}
+
+function release() {
+  const t = live; live = null; level(0);
+  if (t) { t.stream.getTracks().forEach((x) => { x.onended = null; x.stop(); }); t.ctx.close().catch(() => {}); }
+  return t;
+}
+function discard() { release(); mode = 'idle'; say(lines[at].done ? 'Thrown away. Your earlier take is still saved.' : 'Thrown away. Press Space to record the line.'); draw(); }
+
+function stop() {
+  if (mode !== 'live' || live.ending) return;
+  live.ending = true; const take = live;
+  setTimeout(() => { if (live === take) { release(); save(wav(take)); } }, 250);   // the sound still on its way in
+}
+
+function wav(t) {
+  const b = new ArrayBuffer(44 + t.samples * 2), v = new DataView(b), s = (o, x) => { for (let i = 0; i < x.length; i++) v.setUint8(o + i, x.charCodeAt(i)); };
+  s(0, 'RIFF'); v.setUint32(4, 36 + t.samples * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, t.samples * 2, true);
+  let o = 44; for (const p of t.pcm) for (const x of p) { v.setInt16(o, x, true); o += 2; }
+  return b;
+}
+
+async function save(body) {
+  const l = lines[at]; mode = 'saving'; problem = ''; say('Saving.'); draw();
+  try {
+    const r = await fetch(`take/${l.id}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body });
+    const o = await r.json(); if (!r.ok) throw new Error(o.error);
+    l.done = true; l.warnings = o.warnings; unsaved = null; mode = 'idle'; version++;
+    say(o.warnings.length ? 'Saved, but have a listen.' : 'Saved. Press Enter for the next line, or Space to redo it.', o.warnings.length ? '' : 'ok');
+    draw(); if (auto) play();
+  } catch (e) {
+    unsaved = body; mode = 'idle'; say('Not saved yet.');
+    problem = e instanceof TypeError ? 'The recorder in the black window has stopped. If you closed it, run the command again: only this line is lost.' : `It wasn't saved: ${e.message}.`;
+    draw();
+  }
+}
+
+function play() { if (mode === 'idle' && lines[at].done) { audio.src = `take/${lines[at].id}?v=${version}`; audio.play().catch(() => {}); } }
+const record = () => (mode === 'live' ? stop() : start());
+const next = () => { if (mode === 'idle' && lines[at].done) go(at + 1); };
+const back = () => { if (mode === 'idle' && at > 0) go(at - 1); };
+
+$('rec').onclick = record; $('play').onclick = play; $('next').onclick = next; $('back').onclick = back;
+$('again').onclick = () => { if (unsaved && mode === 'idle') save(unsaved); };
+$('look').onclick = () => go(0);
+$('auto').onclick = () => { auto = !auto; $('auto').textContent = `Play each one back: ${auto ? 'on' : 'off'}`; $('auto').setAttribute('aria-pressed', auto); if (!auto) audio.pause(); };
+// a mouse click must not leave a button holding the keyboard, or Enter would press it again
+document.addEventListener('click', (e) => { if (e.detail && document.activeElement) document.activeElement.blur(); });
+document.addEventListener('keydown', (e) => {
+  if (!lines.length || $('work').hidden || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) record(); }
+  else if (e.repeat) return;
+  else if (e.key === 'Escape') { if (mode === 'live') discard(); }
+  else if (e.key === 'Enter' && document.activeElement.tagName !== 'BUTTON') next();
+  else if (e.key === 'ArrowRight') next();
+  else if (e.key === 'ArrowLeft') back();
+  else if (e.key.toLowerCase() === 'p') play();
+});
+document.addEventListener('keyup', (e) => { if (e.code === 'Space' && !$('work').hidden) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (mode !== 'idle' || unsaved) e.preventDefault(); });
+
+fetch('state').then((r) => r.json()).then((s) => {
+  lines = s.lines; longest = s.longest; $('folder').textContent = s.folder;
+  const first = lines.findIndex((l) => !l.done);
+  if (first < 0) finish(); else go(first);
+}).catch(() => { $('count').textContent = 'The recorder has stopped. Run the command again.'; });
+</script></body></html>

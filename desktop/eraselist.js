@@ -22,6 +22,7 @@ const STORES = [
   { name: 'hudwalls.json', step: 'data', what: 'settings' }, { name: 'orb-pos.json', step: 'data', what: 'settings' },
   { name: 'attach-text', step: 'data', what: 'chat', dir: true },  // the text of attached documents (attach.js)
   { name: 'atlas-voice', step: 'data', what: 'voices', dir: true },// the voice program and its Python (atlasvoice.js)
+  { name: 'atlas-hearing', step: 'data', what: 'voices', dir: true }, // the laptop's hearing: its Python, the model and config.json (atlashear.js)
   { name: 'voices', step: 'data', what: 'voices', dir: true },     // the voices he downloaded (the Voices section, branch voices-pc)
   { name: 'updates', step: 'data', what: 'settings', dir: true },  // a downloaded installer (selfhost.js)
 ];

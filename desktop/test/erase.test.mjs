@@ -53,7 +53,7 @@ test('the list knows every file Atlas keeps on this PC: a store added without te
 });
 test('and every other place it could keep something: only known code gets at the data folder, and at Windows folders', () => {
   const users = SRC.filter((f) => /getPath\('userData'\)|\bDATA\(\)|\bdataDir\b/.test(read(f))).sort();
-  assert.deepEqual(users, ['atlasvoice.js', 'attach.js', 'botfiles.js', 'device.js', 'erase.js', 'main.js', 'selfhost.js', 'trading.js', 'vault.js'], 'a new file works in the data folder: check that eraselist.js knows what it keeps, then add it here');
+  assert.deepEqual(users, ['atlashear.js', 'atlasvoice.js', 'attach.js', 'botfiles.js', 'device.js', 'erase.js', 'main.js', 'selfhost.js', 'trading.js', 'vault.js'], 'a new file works in the data folder: check that eraselist.js knows what it keeps, then add it here');
   const asked = new Set(SRC.flatMap((f) => [...read(f).matchAll(/getPath\('(\w+)'\)/g)].map((m) => m[1])));
   for (const x of asked) assert.ok(['userData', 'documents', 'home', 'downloads', 'pictures', 'appData', 'desktop', 'videos', 'music'].includes(x), `getPath('${x}') is new: does Atlas keep something there?`);
   // the page itself keeps nothing in the browser's own stores
@@ -240,7 +240,7 @@ test('it waits for bots and trades, and for whatever can\'t be checked', async (
   assert.match((await say({ 'bots.json': '{"half' }))[0], /can't check whether a bot/);
   assert.match((await say(acc, { acct: { positions: [{ symbol: 'BTCUSDT', size: 1 }] } }))[0], /Demo has an open trade/); assert.match((await say(acc, { acct: { orders: [{ id: 9, side: 'buy', qty: 1, symbol: 'X', type: 'limit' }] } }))[0], /open trade or order/);
   assert.match((await say(acc, { fail: true }))[0], /can't check your trading/); assert.match((await say({ 'trading.json': '{"acc' }))[0], /can't check your trading/); assert.match((await say({ 'trading.json': { accounts: 'x' } }))[0], /can't check your trading/);
-  assert.match((await say({}, { voiceInstalling: () => true }))[0], /being installed/); assert.match((await say({}, { remoteAt: () => 1e6 - 30000 }))[0], /phone is controlling/); assert.match((await say({}, { shielded: () => true }))[0], /typing or clicking/);
+  assert.match((await say({}, { voiceInstalling: () => true }))[0], /being installed/); assert.match((await say({}, { hearInstalling: () => true }))[0], /Hearing is being installed/); assert.match((await say({}, { remoteAt: () => 1e6 - 30000 }))[0], /phone is controlling/); assert.match((await say({}, { shielded: () => true }))[0], /typing or clicking/);
 });
 
 // ------------------------------------------------------------------ the copy
@@ -274,6 +274,7 @@ test('no tool, bot, phone, notification or voice command leads to it; only the p
   for (const m of page.matchAll(/data-k="(\w+)"([^>]*)>/g)) { if (m[1] === 'no') assert.match(m[2], /data-safe/); if (m[1] === 'on' || m[1] === 'go') assert.match(m[2], /data-yes="erase:/); }
   assert.match(page, /data-k="go" data-yes/); assert.equal((page.match(/addEventListener\('click'|\.onclick/g) || []).length, (page.match(/isTrusted/g) || []).length - 1, 'every press asks isTrusted (one mention is the comment)');
   const main = read('main.js'); assert.ok(main.indexOf('erase.atStart(') < main.indexOf('requestSingleInstanceLock()') && main.indexOf('erase.guard(ipcMain)') < main.indexOf("ipcMain.handle('"), 'before anything of Atlas\'s is opened');
+  assert.match(main, /erase\.wire\([^\n]*hear: \(\) => atlasHear,/); for (const x of ['atlasVoice && atlasVoice.stop()', 'voices && voices.close()', 'atlasHear && atlasHear.stop()']) assert.ok(main.slice(main.indexOf('erase.wire(')).includes('() => ' + x), x + ': a program that holds files is closed first');
   assert.ok(!/^[\w-]/.test(L.MARKER), 'the page can\'t write the marker through store:write (main.js okName)');
 });
 test('while an erase is under way, the AI, bots and the phone can do nothing', async () => {

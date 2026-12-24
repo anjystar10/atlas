@@ -139,11 +139,21 @@ contextBridge.exposeInMainWorld('atlasHost', {
   // >>> voices: downloaded voices on this PC (voices/). An answer is { ok } or { error }.
   voices: (op, ...args) => ipcRenderer.invoke('voices', op, ...args),
   // <<< voices
+  // >>> atlas hearing
+  atlasHear: {
+    status: () => ipcRenderer.invoke('hear:status'),
+    detect: () => ipcRenderer.invoke('hear:detect'),
+    install: () => ipcRenderer.invoke('hear:install'),
+    start: () => ipcRenderer.invoke('hear:start'),
+    stop: () => ipcRenderer.invoke('hear:stop'),
+    hear: (wav, hint, language) => ipcRenderer.invoke('hear:hear', wav, hint, language),
+  },
+  // <<< atlas hearing
   // >>> connections
   conn: (op, ...args) => ipcRenderer.invoke('conn', op, ...args),
   // <<< connections
   on: (channel, fn) => {
-    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'voices-changed', 'window-shown'];
+    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'voices-changed', 'hear-local', 'window-shown'];
     if (!ok.includes(channel)) return;
     ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   }

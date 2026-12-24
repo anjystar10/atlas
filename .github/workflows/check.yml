@@ -73,3 +73,8 @@ jobs:
       # and everything else that needs no screen
       - run: npm test
         working-directory: desktop
+      - name: The laptop's hearing server
+        working-directory: desktop/hear-server
+        run: |
+          python -m pip install -q numpy pytest
+          python -m pytest test_server.py -q
