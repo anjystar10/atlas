@@ -3724,3 +3724,76 @@ it must let Kotlin answer `heardFrom`, `fixHeard` and `dropWakeLeftover`, with `
 
 REVIEWED rewrite-014 d821189d: 8 open (014-R1 high; 014-R2 to 014-R4 medium; 014-R5 to 014-R8 low)
 Verdict: **don't ship as it is. Ship after 014-R1.** 014-R2 to 014-R4 must be closed before the bots switch is ever turned on, and 014-R4 in the same merge that brings R26 in.
+
+## R23: Erase Atlas (`erase-atlas`)
+
+First and full pass over `9e0219ba..5b6a0732`, 2026-12-24. All changed code and tests read; of the 23 pictures I looked at two. The PC's tests and my own hostile ones ran only on made-up folders in the temporary folder. Nothing was erased for real, and the live cloud wasn't touched.
+
+### R23-R1 (medium): the page promises another device keeps everything, when all it knows is that this one has a sync code
+
+- `desktop/erase.js:230` (`linked: !!prefs.syncCode`), `desktop/renderer/erase.js:33-34`; phone `Erase.kt` `look` (`Sync.linked(ctx)`), `EraseActivity.kt` "What stays".
+- "Start a New Link Here Instead" makes a code before any other device exists. The page then says "Your other device: It keeps everything" and "Linking this PC again brings the synced things back".
+- The same happens after the first device was erased and he goes on to the second. The only code goes with it, the cloud copy can't be opened by anyone any more, and the page has told him the opposite.
+- The page also doesn't say that linking again needs the link code, nor that changes still waiting to go up (`ss.pending`, shown in Me → Your Devices) are lost.
+- Fix: say it only when sync knows another device (`status.others`), and when it was last seen. Otherwise: "No other device has synced. Without your link code nobody can open the cloud copy again, you included." Always say the code is needed and where it is shown, and say when changes haven't gone up.
+- Status: open.
+
+### R23-R2 (medium): "nothing was erased" can be shown after the erase is already certain
+
+- `desktop/erase.js`, `begin` in `wire()` writes the marker, then calls `app.relaunch`; the `catch` in `createFlow` says "Atlas couldn't start erasing, so nothing was erased" for any error. Phone: `Erase.begin` calls `mark`, then `stopHelpers` and `startActivity`; the `catch` in `EraseActivity.count` says "Nothing was erased".
+- Reproduced on the PC's real `createFlow` and `writeMarker` with an error thrown after the marker: the page says nothing was erased, `.erasing` is there, and the next start erases everything without asking. Such an error is unlikely; the result can't be undone.
+- Fix: after an error, take the marker away and check that it is gone; if it can't be taken away, close Atlas and say that it erases at the next start. A test for each.
+- Status: open.
+
+### R23-R3 (medium): the lines that keep the AI's hands off can be deleted and every test stays green
+
+I broke 28 protections of the PC one at a time in a copy and ran `erase.test.mjs`. 12 were caught. Of the rest, these matter:
+
+- **`erase.guard(ipcMain)` in `main.js`.** Without it nothing refuses the AI, bots or the phone during an erase, and a phone's tap no longer cancels it. The check is `main.indexOf('erase.guard(ipcMain)') < main.indexOf(…)`, and a missing line gives -1, which passes. `erase.atStart(` has the same hole; there `erase.e2e.mjs` would notice, but it never tries the guard.
+- **The stand-in for Windows Hello** (`fakeHello`): with its conditions removed, so that `ATLAS_HELLO=Verified` works in the installed app too, all pass.
+- Also not noticed: Atlas's own clicks at `look` and at `go`; the window put away in the countdown (two checks cover each other); the copy checked again at the end; a copy saved inside a folder that is erased; every channel refused once it is erasing; Hello's answer checked by its number; a mounted drive; Start With Windows; paste into the word.
+- Fix: require both lines to be there (`>= 0`), and add a test for each of the first two and for the cheap ones. No fault in the code itself was found here.
+- Status: open.
+
+### R23-R4 (low): a second start that was waiting erases the new Atlas
+
+- `desktop/erase.js` `atStart`: a second start sees the marker, then waits up to 20 s for the first one to let go, and doesn't look again. If the first finishes, opens as new, and is closed within those 20 s, the second runs `finish()` on the new Atlas. Reproduced with a stand-in for Electron: the new `state.json` and `secrets.json` were gone, and it then said "not finished".
+- Fix: `if (!underWay(…)) return` again once the lock is held, and `finish()` should refuse without a marker.
+- Status: open.
+
+### R23-R5 (low): on the phone, a folder that can't be listed counts as empty
+
+- `EraseRules.kt` `empty` (`listFiles()?.forEach`) and `gone` (`listFiles().orEmpty()`): Android answers null when a folder can't be read. The step then counts as done, the marker goes, and Atlas opens with the data still there and says it is erased. By reading; not run. The PC stops instead.
+- Fix: null for a folder that exists means something is left.
+- Status: open.
+
+### R23-R6 (low): "No keys, passwords or sync code are in it" isn't certain for the copy
+
+- Anything shorter than 6 characters is left in on purpose (`finder`), and a password written with other spaces isn't found: "ABCD EFGH IJKL" stays when "ABCDEFGHIJKL" is saved. Both reproduced on the PC; the phone has the same rule.
+- When the vault or another sealed file can't be opened, `privateTexts` skips it without a word on both devices, so a password from it that he wrote in a chat stays in the copy.
+- Fix: stop the copy, or say so, when a sealed file can't be opened; ignore spaces as dashes are ignored; and say "Atlas takes out the keys and passwords it knows".
+- Status: open.
+
+### R23-R7 (low): words that aren't quite true
+
+- Phone, afterwards: "Everything it kept on this phone is erased", also when he left the box for Pictures/Atlas and Download/Atlas unticked (`Erase.kt` `afterErase`).
+- PC, when it can't finish: "Something on this PC is holding on to Atlas's files" is said for every cause, also when the folder isn't what Atlas expects. Restarting doesn't help then, and Atlas never opens again. Say which it was, and name the file or folder.
+- Phone: if he saves the copy in Download/Atlas and ticks the box, is the copy deleted too? Only files Android lists as Atlas's go, and I couldn't check whose a file made through the picker is. The PC refuses such a place; the phone should too, or skip that file.
+- Status: open.
+
+### What holds, and how it was checked
+
+- **Only his hands.** The page opens from one button. No tool, link, notification or Device Link message leads to it. On the PC a press must be real, 700 ms old and not a double click; the word can't be pasted; Windows Hello asks in Windows' own window. On the phone the screen is closed to other apps, opens only within 5 s of the press, and asks for the phone's own lock. The marker can't be written by the page's file call or by the AI's file tools (0.12.4's rule).
+  A separate program on the PC that runs as him could write it, but it could delete the folder just as well.
+- **What it erases.** Junctions, junctions back to the folder itself, read-only files and folders, hidden and system files, very long paths, names Windows normally drops, and a file with a second name outside: all handled, and nothing outside was touched. A linked folder, a whole drive, his own folders and an `ATLAS_DATA` with other things in it are refused.
+- **Cut off halfway.** PC: at every single file, by its test. Phone: after each of the six steps on Android 14 ([run 51594475264](https://github.com/anjystar10/atlas/actions/runs/51594475264)); I read the log.
+- **Bots and trades.** Checked when the page opens, at the red button and after the ten seconds. What can't be checked counts as in the way.
+- **Keys.** On both devices the files with the keys go in the first two steps; on the phone the Keystore's keys go too. Not claimed: that a disk's old blocks can't be recovered. What would be found there is still encrypted.
+- **The other device.** Nothing is recorded as deleted, by its test with the real sync code of the PC and a stand-in cloud. Nothing comes back until he links again.
+- **CI on `5b6a0732`:** [Compile check 51597799025](https://github.com/anjystar10/atlas/actions/runs/51597799025) is green, with the whole erase pressed through in the real PC app in dark and light. All 40 results of `erase.test.mjs` pass here too.
+- **Merging:** no conflicts with `v126-trial` (`d9c3406f`), and the PC's list test passes on the two together. `rewrite-014` conflicts in `OwnFilesTest.kt` and `desktop/package.json`. The new desktop app doesn't know the marker; it must before it ever uses the same folder.
+
+**Not tested by anyone:** a real yes from Windows Hello; the installed PC app (Start With Windows, the Save dialog, starting again by itself, Atlas Voice's programs still running); a fingerprint, a real phone, any Android but 14, the phone's file picker; two real devices through the real cloud; a real trading account; the phone's unit tests with a guard removed (I ran no Gradle).
+
+REVIEWED erase-atlas 5b6a0732: 7 open (R23-R1 to R23-R3 medium; R23-R4 to R23-R7 low)
+Verdict: **ship after R23-R1, R23-R2 and R23-R3.** R23-R4 is one line and should go in with them.
