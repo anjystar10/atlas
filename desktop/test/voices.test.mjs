@@ -302,6 +302,15 @@ test('a voice being deleted cannot be started again meanwhile; one given up on i
   const late = await ready(() => {}, { limit: 60 }); await assert.rejects(late.v.say('one', 'a'), /too long/); late.procs[0].emit('message', { ready: true }); late.procs[0].emit('message', { failed: 'load', error: 'x', damaged: 'engine-x' }); assert.equal(late.v.status().voices[0].installed, true, 'its late words change nothing'); late.s.close();
   let n = 0; const m = await ready((p, x) => { if (x.say && ++n === 2) m.v.stop(); talker(p, x); }); await assert.rejects(m.v.say('one', 'One two three four five six seven eight nine ten. '.repeat(20)), /stopped/); assert.equal(m.procs[0].sent.filter((x) => x.say).length, 2); m.v.close(); m.s.close();
 });
+test('a stop while the voice is still loading holds: nothing is made once it is ready', async () => {
+  let start; const m = await ready((p, x) => { if (x.load) start = () => p.emit('message', { ready: true }); else talker(p, x); });
+  const said = m.v.say('one', 'hello'); said.catch(() => {}); while (!start) await new Promise((r) => setTimeout(r, 5)); m.v.stop(); start(); await assert.rejects(said, /stopped/); assert.ok(!m.procs[0].sent.some((x) => x.say)); m.v.close(); m.s.close();
+});
+test('downloading a voice again first ends the process that has it open; a sample is only ever read from its own folder', async () => {
+  const m = await ready(talker); await m.v.say('one', 'hello'); fs.rmSync(path.join(m.dir, 'voices', 'one'), { recursive: true }); assert.equal(m.procs[0].killed, false); await m.v.download('one'); assert.equal(m.procs[0].killed, true); m.s.close();
+  const dir = tmp(), list = JSON.parse(fs.readFileSync(listFile, 'utf8')); fs.mkdirSync(path.join(dir, 's')); fs.writeFileSync(path.join(dir, 'secret'), 'x'); list.voices[0].sample.path = '../secret'; fs.writeFileSync(path.join(dir, 'l.json'), JSON.stringify(list));
+  const v2 = voices.create({ dataDir: dir, listFile: path.join(dir, 'l.json'), samplesDir: path.join(dir, 's'), programDirs: [], spawn: () => {} }); assert.throws(() => v2.sample(list.voices[0].id), /No sample/);
+});
 test('the process ends when Atlas quits', () => { assert.match(src('main.js'), /app\.on\('will-quit', \(\) => \{ if \(voices\) voices\.close\(\); \}\)/); });
 
 // ---------------------------------------------------------------- which voice speaks, and who may ask
