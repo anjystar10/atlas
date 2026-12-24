@@ -24,7 +24,7 @@ app.whenReady().then(async () => {
     const [x, y] = await js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()`);
     wc.sendInputEvent({ type: 'mouseMove', x, y }); for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); await sleep(150);
   };
-  if (second) { await shot('8-new-again'); return say({ names, after: names.after, toast: await js('document.querySelector(".toast")?.textContent || ""'), left: fs.readdirSync(data), state: JSON.parse(fs.readFileSync(path.join(data, 'state.json'), 'utf8') || '{}') }), app.exit(0); }
+  if (second) { await shot('8-new-again'); return say({ names, after: names.after, toast: await js('document.querySelector(".toast")?.textContent || ""'), left: fs.readdirSync(data), state: await js("import('./store.js').then((m) => JSON.parse(JSON.stringify(m.db.state)))") }), app.exit(0); }
   const unknown = fs.readdirSync(data).filter((n) => !require('../eraselist').known(n));
   await press('.nav[data-tab=me]', 100); await until('!!document.querySelector("#erase-atlas")'); await sleep(1200);
   await js('document.querySelector("#erase-atlas").click(), 0'); await sleep(400); if (await js('!!document.querySelector(".erase")')) throw new Error("the page's own code opened it");

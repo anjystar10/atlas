@@ -2960,6 +2960,7 @@ class MainActivity : Activity() {
         bk.add(bkr, 14)
         body.add(bk, 8)
         body.add(text("Atlas ${packageManager.getPackageInfo(packageName, 0).versionName}", 13f, MUTED).apply { gravity = Gravity.CENTER }, 16)
+        eraseCard()   // >>> erase atlas: the very last thing in Me (EraseActivity.kt) <<<
     }
 
     /** Switch "Hey Atlas" on: fetch its model first if this phone doesn't have it yet. */

@@ -177,6 +177,14 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+        <!-- Me, the last button: Erase Atlas. Only the button on that page opens it (EraseActivity.open). -->
+        <activity
+            android:name=".EraseActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
         <!-- The Bots tab's pages: a bot's own conversation or a group chat, a bot's details, New Bot, New Group -->
         <activity
             android:name=".CrewActivity"
