@@ -1,6 +1,6 @@
 # Report: R26, absurd numbers from a broker or the AI
 
-Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its DONE `5f800900` merged in. It
+Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its final DONE `63c3211f` merged in. It
 ships with or after R13. Nothing here is approved
 for release. No order was placed, not even a demo one: every broker in the tests is a stand-in on this machine.
 
@@ -174,7 +174,10 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
 
 ## 6. Not verified
 
-- No real broker, phone or emulator.
+- No real broker (not even a demo account), phone or emulator.
+- Where the prop firm's platform keeps "Auto OCO Brackets" comes from its documentation; nobody opened the screen.
+- What ProjectX does with a refused order, beyond that sentence in its documentation.
+- A new, empty Bybit account might answer without a wallet, and would then fail the connection check (R26-R15).
 
 ## 7. CI
 
@@ -192,10 +195,15 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
 
 On the PC, 9 of the 18 tests in `tradenumbers.test.mjs` fail on `fd0b679`'s code. The test of the last look passes there: that
 protection was in place, only untested.
+| `e596145` (red branch) | R26-R11 to R13: the new tests on `0c6ed01`'s own code | [51678532366](https://github.com/anjystar10/atlas/actions/runs/51678532366), Rust [51678532836](https://github.com/anjystar10/atlas/actions/runs/51678532836) | **red as intended:** phone 5 tests; Rust 84 of 1,191 cases |
+| `f371bff` | R26-R11 to R13 | Rust [51678480421](https://github.com/anjystar10/atlas/actions/runs/51678480421) | Rust red: a shared case merged from R13-R18 (Files off without the device group) wasn't in `bots.rs` yet. Fixed in `ce7782f` |
+| `8e1a3ce` | everything, with `fix-settings-files` at `63c3211` (last code commit) | [51680564349](https://github.com/anjystar10/atlas/actions/runs/51680564349), Rust [51680565289](https://github.com/anjystar10/atlas/actions/runs/51680565289) | **green, every job** |
+
+For R26-R11 to R13, 6 PC tests fail on `0c6ed01`'s code. The reviewer's verdict on `8e1a3ce`: 2 low findings open (R26-R14, R26-R15).
 
 On the PC, 3 of the 9 tests in `tradenumbers.test.mjs` fail on `657bf45`'s code, the whole stop among them.
 
-`rust.yml` doesn't start by itself on this branch's name, so it was started by hand. The `DONE` commit changes only this report.
+`rust.yml` doesn't start by itself on this branch's name, so it was started by hand. The last `DONE` commit changes only this report.
 
 ## 8. For the changelog
 
@@ -208,3 +216,6 @@ On the PC, 3 of the 9 tests in `tradenumbers.test.mjs` fail on `657bf45`'s code,
   and tells you to check it at your broker."
 - "Closing a position works even when your broker's prices can't be read. If Atlas can't close it, it says the position is still
   open and what to do."
+- "Prop firm accounts: orders with a stop loss now need Auto OCO Brackets turned on in your trading platform (Settings, then Risk
+  Settings). Without it, Atlas sends nothing and tells you."
+- "You can close a position by the name you use, like BTC or NQ. If you hold two that fit, Atlas asks which one."
