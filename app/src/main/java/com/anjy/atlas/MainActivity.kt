@@ -3039,7 +3039,8 @@ class MainActivity : Activity() {
 
     private suspend fun restore(text: String, setAside: Boolean = false) {
         val n = withContext(Dispatchers.IO) { Store.importJson(applicationContext, text, setAside).also { Reminders.tickAndSchedule(applicationContext) } }
-        showBanner("Restored $n reminders", DONE)
+        // linked, the backup is joined with what the cloud has, where the newest edit of each thing wins
+        showBanner("Restored $n reminders" + if (Sync.linked(this)) ". Syncing now brings back anything newer, and what you deleted since the backup stays deleted" else "", DONE)
     }
 
     /** Changes what Atlas keeps (reminders, memories, settings). False when it couldn't be saved, and the user is told why. */

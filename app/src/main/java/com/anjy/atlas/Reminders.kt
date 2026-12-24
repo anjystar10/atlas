@@ -80,7 +80,7 @@ object Reminders {
     }
 
     /** A reminder that rings now. It carries its own words: what's saved may not be readable at that moment. */
-    internal class Due(val id: String, val title: String, val important: Boolean)
+    internal class Due(val id: String, val title: String, val important: Boolean, val at: Long = 0, val maybeRung: Boolean = false)
 
     /** What a round does to the phone, apart from it so the JVM tests (RemindersTest) can watch every step. */
     internal interface Phone {
@@ -101,9 +101,14 @@ object Reminders {
 
     /**
      * What rang but couldn't be noted as rung in what's saved: "its time:its id" to when it rang. The alarms carry it too
-     * ("when it rang:its time:its id"), since Android may close Atlas between two looks.
+     * ("when it rang:its time:its id"), since Android may close Atlas between two looks, and so does [RungNote], since a
+     * round can also start another way: he opens Atlas, the phone restarts, a sync.
      */
     private val rung = HashMap<String, Long>()
+    /** The folder whose [RungNote] is in [rung]: it's read once each time Atlas starts. */
+    private var noteRead: String? = null
+    /** That note was there. Without it, something that rang before Atlas was closed may be due again unknown. */
+    private var noteThere = false
     private val roundLock = Any()
     private fun key(t: com.anjy.atlas.core.Task) = "${t.startAt}:${t.id}"
 
@@ -111,14 +116,35 @@ object Reminders {
      * Ring anything that's due now, then set the system alarm for the next one. Safe to call any time, off the main
      * thread; it never throws. [looked]: how many looks in a row have failed ([LOOKS]); any other call starts them again.
      */
-    fun tickAndSchedule(ctx: Context, looked: Int = 0, rungBefore: List<String> = emptyList()) = round(ctx, AndroidPhone(ctx), System.currentTimeMillis(), looked, rungBefore)
+    fun tickAndSchedule(ctx: Context, looked: Int = 0, rungBefore: List<String> = emptyList(), byAlarm: Boolean = false) =
+        round(ctx, AndroidPhone(ctx), System.currentTimeMillis(), looked, rungBefore, byAlarm)
+
+    /**
+     * What rang but couldn't be saved, in a small file of a fixed size that is made while there is still space and then
+     * written in place, so it works on a phone whose storage is full. Spaces fill the rest; the newest come first.
+     */
+    internal class RungNote(ctx: Context) {
+        private val f = java.io.File(ctx.filesDir, "reminders-rung.txt")
+        /** Null when there's no note, or it can't be read. */
+        fun read(): List<String>? = try { if (f.length() == SIZE.toLong()) f.readText().split('\n').filter { it.count { c -> c == ':' } >= 2 } else null } catch (_: Exception) { null }
+        fun write(rung: List<String>): Boolean = try {
+            val text = StringBuilder()
+            for (r in rung.sortedByDescending { it.substringBefore(':').toLongOrNull() ?: 0 }) { if ((text.toString() + r).toByteArray().size + 1 > SIZE) break; text.append(r).append('\n') }
+            val bytes = text.toString().toByteArray()
+            java.io.RandomAccessFile(f, "rw").use { it.write(bytes + ByteArray(SIZE - bytes.size) { ' '.code.toByte() }); it.fd.sync() }
+            true
+        } catch (e: Exception) { Log.w(TAG, "what rang couldn't be noted (${e.javaClass.simpleName})"); false }
+        private companion object { const val SIZE = 4096 }
+    }
 
     /**
      * One round. Whatever fails, the rest still happens: a reminder that can't be saved rings all the same (once), the
      * alarm for the next one is set, and Atlas looks again. When nothing could be read, the alarm already set stays.
      */
-    internal fun round(ctx: Context, phone: Phone, now: Long, looked: Int = 0, rungBefore: List<String> = emptyList()): Unit = synchronized(roundLock) {
-        rungBefore.forEach { r -> r.substringBefore(':').toLongOrNull()?.let { rung[r.substringAfter(':')] = it } }
+    internal fun round(ctx: Context, phone: Phone, now: Long, looked: Int = 0, rungBefore: List<String> = emptyList(), byAlarm: Boolean = false): Unit = synchronized(roundLock) {
+        val note = RungNote(ctx); val dir = ctx.filesDir.path
+        val noted = if (noteRead == dir) emptyList() else note.read().also { noteThere = it != null; noteRead = dir } ?: emptyList()
+        (noted + rungBefore).forEach { r -> r.substringBefore(':').toLongOrNull()?.let { rung[r.substringAfter(':')] = it } }
         val due = mutableListOf<Due>(); val rings = mutableListOf<String>()
         var next: Long? = null; var known = false
         val saved = try {
@@ -130,7 +156,7 @@ object Reminders {
                     val before = rung[key(t)]
                     t.remindedAt = now
                     if (before == null) {
-                        if (now - t.startAt!! <= STALE_MS) { due.add(Due(t.id, t.title, t.priority == "high")); rings.add(key(t)) }
+                        if (now - t.startAt!! <= STALE_MS) { due.add(Due(t.id, t.title, t.priority == "high", t.startAt!!)); rings.add(key(t)) }
                         else s.log.add(com.anjy.atlas.core.LogEntry(java.util.UUID.randomUUID().toString(), now, "note", t.id, t.title, "missed: the phone was off at its time"))
                     }
                     // a repeating one comes round again even if this one is never answered (before, only Done or Skip made the next);
@@ -140,18 +166,26 @@ object Reminders {
                 next = s.tasks.filter { it.status == "planned" && it.remindedAt == null && it.startAt != null && it.startAt!! > now }.minOfOrNull { it.startAt!! }
                 known = true
             }
+            // the note is made now, while there's space for it, and emptied once everything in it is saved
+            if (rung.isNotEmpty() || !noteThere) noteThere = note.write(emptyList())
             rung.clear(); true
         } catch (e: Exception) {
             Log.w(TAG, "the reminders couldn't be ${if (known) "saved" else "read"} (${e.javaClass.simpleName}); looking again")
             rings.forEach { rung[it] = now }; false
         }
+        val before = noteThere   // could something that rang earlier have been known?
         fun step(what: String, f: () -> Unit) = try { f() } catch (e: Exception) { Log.e(TAG, what, e); Unit }
         val carry = rung.map { (k, at) -> "$at:$k" }
         if (known) step("alarm") { phone.alarm(next, carry) }
         step("look again") { phone.lookAgain(if (saved) null else now + LOOKS[looked.coerceIn(0, LOOKS.size - 1)] * 60_000, looked + 1, carry) }
-        val (important, light) = due.partition { it.important }
+        if (!saved && rings.isNotEmpty()) step("note") { noteThere = note.write(carry) }
+        // Not saved, no note, and not at its time: it may well have rung already, before Atlas was closed. So it's shown
+        // like a lighter one; only an alarm rings in full then.
+        val sure = saved || before || byAlarm
+        val (unsure, certain) = due.partition { !sure && now - it.at >= 2 * 60_000 }
+        val (important, light) = certain.partition { it.important }
         if (important.isNotEmpty()) step("ring") { phone.ring(important, saved) }
-        light.forEach { step("ping") { phone.ping(it) } }
+        (light + unsure.map { Due(it.id, it.title, it.important, it.at, maybeRung = true) }).forEach { step("ping") { phone.ping(it) } }
     }
 
     private class AndroidPhone(private val ctx: Context) : Phone {
@@ -218,7 +252,7 @@ object Reminders {
             .setContentText(note ?: "It's time. Will you do it?")
             .setStyle(note?.let { Notification.BigTextStyle().bigText(it) })
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setContentIntent(open).setAutoCancel(true)
+            .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(due.maybeRung)   // no second sound while the first is still showing
             .addAction(Notification.Action.Builder(null, "Doing it now", now).build())
             .addAction(Notification.Action.Builder(null, "Snooze 10 min", act(ACTION_SNOOZE)).build())
             .addAction(Notification.Action.Builder(null, "Skip", act(ACTION_SKIP)).build())
@@ -274,7 +308,7 @@ class AlarmReceiver : BroadcastReceiver() {
         Thread {
             // an alarm for a reminder starts the looks again: that reminder may be due now
             val looked = if (intent.action == Reminders.ACTION_LOOK) intent.getIntExtra(Reminders.EXTRA_LOOKED, 0) else 0
-            try { Reminders.tickAndSchedule(context.applicationContext, looked, intent.getStringArrayExtra(Reminders.EXTRA_RUNG)?.toList() ?: emptyList()) } catch (e: Exception) { Log.e("AtlasAlarms", "tick failed", e) }
+            try { Reminders.tickAndSchedule(context.applicationContext, looked, intent.getStringArrayExtra(Reminders.EXTRA_RUNG)?.toList() ?: emptyList(), byAlarm = true) } catch (e: Exception) { Log.e("AtlasAlarms", "tick failed", e) }
             finally { pending.finish() }
         }.start()
     }

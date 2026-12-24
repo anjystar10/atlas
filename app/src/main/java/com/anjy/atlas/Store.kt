@@ -114,20 +114,14 @@ object Store {
         cached?.let { return it }
         val f = file(ctx); val r = f.read()
         var why = if (r.problem == SettingsFile.Problem.UNREAD) UNREAD else null
-        var id: String? = null
-        if (r.problem == SettingsFile.Problem.DAMAGED) try {
-            f.keepAside()
-            // The new state goes on as the same phone, but only once sync's place is certainly gone: with both, sync would
-            // take what's missing here for deleted, and delete it on the PC. A new id makes it start over in any case.
-            val known = knownId(ctx)
-            Sync.forgetProgress(ctx)
-            if (placeGone(ctx)) id = known
-        } catch (e: Exception) { why = NO_COPY }   // no copy, no write
+        if (r.problem == SettingsFile.Problem.DAMAGED) try { f.keepAside(); Sync.forgetProgress(ctx) } catch (e: Exception) { why = NO_COPY }   // no copy, no write
         if (r.problem != null && !(why != null && closed)) Log.w(TAG, "$NAME: ${r.problem} (${r.why}); kept as it is")
         val back = closed && why == null
         closed = why != null
         if (why != null) { closedWhy = why; return standIn(ctx) }   // not kept: the next use reads the file again
-        val s = r.value?.let { fromJson(it) } ?: AtlasState(id ?: java.util.UUID.randomUUID().toString()).apply { if (r.problem != null) lastSettings(ctx)?.let { settings = it } }
+        // After damage it starts as a new device, on purpose (R27-R7): sync takes a record that carries this phone's own id for
+        // one it has, so with the old id everything last changed here would read as deleted, and be deleted on the PC too.
+        val s = r.value?.let { fromJson(it) } ?: AtlasState().apply { if (r.problem != null) lastSettings(ctx)?.let { settings = it } }
         cached = s
         if (r.value != null) Notes.keep(ctx, s)
         if (back) whenBack(ctx)
@@ -138,12 +132,10 @@ object Store {
     private fun standIn(ctx: Context) = AtlasState(knownId(ctx) ?: noId).apply { settings = lastSettings(ctx) ?: Settings(avatarOn = false) }
     private fun lastSettings(ctx: Context): Settings? = try { Notes.read(ctx).optJSONObject("settings")?.let { settingsOf(it) } } catch (_: Exception) { null }
 
-    /** This phone's id as last noted here or by sync, so the other device doesn't see a new phone when the file can't be used. */
+    /** This phone's id as last noted here or by sync, so the other device doesn't see a new phone while the file can't be read. */
     private fun knownId(ctx: Context): String? = Notes.read(ctx).optString("device").ifEmpty { null } ?: try {
-        FilesDisk(ctx.filesDir).read(SYNC_PLACE)?.let { JSONObject(String(it, Charsets.UTF_8)).optString("device") }?.ifEmpty { null }
+        FilesDisk(ctx.filesDir).read("sync-state.json")?.let { JSONObject(String(it, Charsets.UTF_8)).optString("device") }?.ifEmpty { null }
     } catch (_: Exception) { null }
-    private const val SYNC_PLACE = "sync-state.json"
-    private fun placeGone(ctx: Context) = try { FilesDisk(ctx.filesDir).read(SYNC_PLACE) == null } catch (_: Exception) { false }
 
     private fun save(ctx: Context, s: AtlasState) {
         // a change that couldn't be saved doesn't stay in memory either: the next use reads what is really there
@@ -215,23 +207,30 @@ object Store {
     /**
      * A restore: replaces what's saved. While that can't be read it's refused ([Unread]), unless the user has said to go on
      * all the same ([setAside]): the file then goes to unopened/ by its name only, which needs neither reading nor space.
+     *
+     * What the backup lacks wasn't deleted, it is only not in there. So a linked phone goes on as a new device whose sync
+     * starts over: it takes back what is newer, instead of telling the PC to delete it (R27-R7). A phone that isn't linked
+     * keeps the backup's id, or its routines would count as another device's and never run.
      */
     fun importJson(ctx: Context, text: String, setAside: Boolean = false): Int = synchronized(lock) {
-        val s = fromJson(JSONObject(text))
+        val s = fromJson(JSONObject(text).also { if (maybeLinked(ctx)) it.put("deviceId", java.util.UUID.randomUUID().toString()) })
         load(ctx)
         val back = closed
         val moved = if (!closed) null else if (setAside) moveAside(ctx) else throw Unread(closedWhy)
         try { save(ctx, s) } catch (e: Exception) { moved?.renameTo(java.io.File(ctx.filesDir, NAME)); throw e }
         cached = s; closed = false
+        // after the save: if Atlas stops in between, the new id makes sync start over by itself (Sync.freshStart)
+        try { Sync.forgetProgress(ctx) } catch (e: Exception) { Log.w(TAG, "sync's place", e) }
+        try { Sync.syncSoon(ctx) } catch (_: Exception) {}
         dismissDamage(ctx)
         if (back) whenBack(ctx)
         s.tasks.size
     }
 
+    /** Also when that can't be told just now. */
+    private fun maybeLinked(ctx: Context) = try { Sync.linked(ctx) || Secrets.codeUnreadable(ctx) } catch (_: Exception) { true }
+
     private fun moveAside(ctx: Context): java.io.File {
-        // what the backup doesn't have wasn't deleted: sync must start over, or the PC would delete it too
-        Sync.forgetProgress(ctx)
-        check(placeGone(ctx)) { "Atlas couldn't set syncing back just now, so nothing was changed. Try again in a moment." }
         val dir = java.io.File(ctx.filesDir, SealedFile.PARKED_DIR).apply { mkdirs() }
         var t = System.currentTimeMillis(); while (java.io.File(dir, "$NAME.$t").exists()) t++
         val to = java.io.File(dir, "$NAME.$t")
