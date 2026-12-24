@@ -4038,14 +4038,14 @@ First and full pass over `9e0219ba..5b6a0732`, 2026-12-24. All changed code and 
 - The same happens after the first device was erased and he goes on to the second. The only code goes with it, the cloud copy can't be opened by anyone any more, and the page has told him the opposite.
 - The page also doesn't say that linking again needs the link code, nor that changes still waiting to go up (`ss.pending`, shown in Me → Your Devices) are lost.
 - Fix: say it only when sync knows another device (`status.others`), and when it was last seen. Otherwise: "No other device has synced. Without your link code nobody can open the cloud copy again, you included." Always say the code is needed and where it is shown, and say when changes haven't gone up.
-- Status: open.
+- Status: fixed in `860a8003`.
 
 ### R23-R2 (medium): "nothing was erased" can be shown after the erase is already certain
 
 - `desktop/erase.js`, `begin` in `wire()` writes the marker, then calls `app.relaunch`; the `catch` in `createFlow` says "Atlas couldn't start erasing, so nothing was erased" for any error. Phone: `Erase.begin` calls `mark`, then `stopHelpers` and `startActivity`; the `catch` in `EraseActivity.count` says "Nothing was erased".
 - Reproduced on the PC's real `createFlow` and `writeMarker` with an error thrown after the marker: the page says nothing was erased, `.erasing` is there, and the next start erases everything without asking. Such an error is unlikely; the result can't be undone.
 - Fix: after an error, take the marker away and check that it is gone; if it can't be taken away, close Atlas and say that it erases at the next start. A test for each.
-- Status: open.
+- Status: fixed in `860a8003`.
 
 ### R23-R3 (medium): the lines that keep the AI's hands off can be deleted and every test stays green
 
@@ -4055,33 +4055,33 @@ I broke 28 protections of the PC one at a time in a copy and ran `erase.test.mjs
 - **The stand-in for Windows Hello** (`fakeHello`): with its conditions removed, so that `ATLAS_HELLO=Verified` works in the installed app too, all pass.
 - Also not noticed: Atlas's own clicks at `look` and at `go`; the window put away in the countdown (two checks cover each other); the copy checked again at the end; a copy saved inside a folder that is erased; every channel refused once it is erasing; Hello's answer checked by its number; a mounted drive; Start With Windows; paste into the word.
 - Fix: require both lines to be there (`>= 0`), and add a test for each of the first two and for the cheap ones. No fault in the code itself was found here.
-- Status: open.
+- Status: fixed in `860a8003`.
 
 ### R23-R4 (low): a second start that was waiting erases the new Atlas
 
 - `desktop/erase.js` `atStart`: a second start sees the marker, then waits up to 20 s for the first one to let go, and doesn't look again. If the first finishes, opens as new, and is closed within those 20 s, the second runs `finish()` on the new Atlas. Reproduced with a stand-in for Electron: the new `state.json` and `secrets.json` were gone, and it then said "not finished".
 - Fix: `if (!underWay(…)) return` again once the lock is held, and `finish()` should refuse without a marker.
-- Status: open.
+- Status: fixed in `860a8003`.
 
 ### R23-R5 (low): on the phone, a folder that can't be listed counts as empty
 
 - `EraseRules.kt` `empty` (`listFiles()?.forEach`) and `gone` (`listFiles().orEmpty()`): Android answers null when a folder can't be read. The step then counts as done, the marker goes, and Atlas opens with the data still there and says it is erased. By reading; not run. The PC stops instead.
 - Fix: null for a folder that exists means something is left.
-- Status: open.
+- Status: fixed in `860a8003`.
 
 ### R23-R6 (low): "No keys, passwords or sync code are in it" isn't certain for the copy
 
 - Anything shorter than 6 characters is left in on purpose (`finder`), and a password written with other spaces isn't found: "ABCD EFGH IJKL" stays when "ABCDEFGHIJKL" is saved. Both reproduced on the PC; the phone has the same rule.
 - When the vault or another sealed file can't be opened, `privateTexts` skips it without a word on both devices, so a password from it that he wrote in a chat stays in the copy.
 - Fix: stop the copy, or say so, when a sealed file can't be opened; ignore spaces as dashes are ignored; and say "Atlas takes out the keys and passwords it knows".
-- Status: open.
+- Status: fixed in `860a8003`.
 
 ### R23-R7 (low): words that aren't quite true
 
 - Phone, afterwards: "Everything it kept on this phone is erased", also when he left the box for Pictures/Atlas and Download/Atlas unticked (`Erase.kt` `afterErase`).
 - PC, when it can't finish: "Something on this PC is holding on to Atlas's files" is said for every cause, also when the folder isn't what Atlas expects. Restarting doesn't help then, and Atlas never opens again. Say which it was, and name the file or folder.
 - Phone: if he saves the copy in Download/Atlas and ticks the box, is the copy deleted too? Only files Android lists as Atlas's go, and I couldn't check whose a file made through the picker is. The PC refuses such a place; the phone should too, or skip that file.
-- Status: open.
+- Status: fixed in `860a8003`.
 
 ### What holds, and how it was checked
 
@@ -4099,6 +4099,64 @@ I broke 28 protections of the PC one at a time in a copy and ran `erase.test.mjs
 
 REVIEWED erase-atlas 5b6a0732: 7 open (R23-R1 to R23-R3 medium; R23-R4 to R23-R7 low)
 Verdict: **ship after R23-R1, R23-R2 and R23-R3.** R23-R4 is one line and should go in with them.
+
+### `5b6a0732..aae1c111` (2026-12-24): the seven are fixed, two new, and a serious fault in the PC's sync that isn't this branch's
+
+All the changed code and tests read. King Anjy decided during this pass that downloaded models, engines and voices stay unless they are tuned on him, and that coins simply held on Bybit no longer block an erase. **What goes and what stays is being rebuilt, so it isn't judged here;** the commit that does it needs its own pass.
+
+### R23-R8 (medium): after one erase, the page takes this PC's own old self for another device
+
+- `desktop/erase.js` `linkOf`, `EraseRules.linkWords` with `Sync.status(…).others`. An erased device links again under a new device id. Its old id stays in the cloud as a device, and nothing ever takes it away.
+- Reproduced with the real `sync.js`, a stand-in cloud, and only one PC ever: link, erase, link again with the same code. Before the erase the page rightly says "No other device has synced. Without your link code nobody can open the cloud copy again". After it: "Your other PC. It last synced today at 18:26", and **no warning at all**.
+- It also hides a phone that hasn't synced for weeks, because the newest device is the one looked at. The phone does the same, by reading: "Your other phone". A device whose data was lost gets a new id too.
+- Fix: count another device only when it has said it is there after this device began its present link (keep that time with sync's place; an old self never speaks again). For an older one, say "it may be this PC from before". Test: link, erase, link again, look.
+- Status: open.
+
+### R23-R9 (high, older than this branch, in 0.12.5 too): the PC can delete his reminders and memories on every device if it closes while taking them in
+
+- `desktop/renderer/sync.js`, the pull loop: after each page it calls `saveState(true)`, which writes `state.json` 250 ms later, and then at once writes `sync-state.json`, where those records are already noted as present here. While pages come faster than that, `state.json` isn't written at all until the last one.
+- If Atlas is closed, crashes or loses power in between, the next start finds them noted but missing, reads that as deleted, and sends the deletions to the cloud and to the other device.
+- Reproduced with the real files, a stand-in cloud, and each closed Atlas really dead:
+
+| Case | Rules of this branch | With `3bf1efcf` merged |
+|---|---|---|
+| 3,000 records, erased, linked again, closed after the second page | 1,000 reminders gone everywhere | the same |
+| The same on a PC that was never erased, linked for the first time | 1,000 gone | 1,000 gone in 1 of 2 runs |
+| 40 records, closed 100 ms after they came in | all 40 gone | all 40 gone |
+| Closed once `state.json` had been written | nothing lost | nothing lost |
+
+- So `fix-state-file` and `fix-settings-files` don't close it. It isn't caused by Erase, but Erase sends him straight into the longest window: "Linking this PC again brings back what was synced".
+- Fix: write `state.json` and `chat.json` and wait for both before the place is saved. With only that changed, in a copy, all 6 of the runs that close early lost nothing. Also check records of registered kinds (bots' jobs), which I didn't.
+- The phone writes his data first (`Store.merge`, then `savePlace`), by reading. Its chat I didn't follow; missing chat is never taken as deleted.
+- Belongs to `fix-state-file`; it should be in the same release as Erase, or before it. Status: open.
+
+### R23-R10 (low): smaller things
+
+- Records too big for the cloud (`tooBig` in `sync-state.json`; Me → Your Devices names them) exist only here, and the page doesn't say so.
+- A date more than a year old is shown without its year.
+- With `3bf1efcf` the PC can keep `sync-state.json.reset`. It isn't in `eraselist.js`, and the list test doesn't notice (all 64 results pass on the two together). It is erased all the same, but with `ATLAS_DATA` set the folder is refused. The phone's `sync-state.reset` should be listed as well, under UNLINK.
+- Status: open.
+
+### The seven of the first pass
+
+- **R1:** fixed for what it named, in every state I tried: never linked, linked alone, never synced, synced long ago, offline, changes waiting, the code locked, the other device perhaps erased. What is left is R23-R8.
+- **R2:** fixed on both devices. "Nothing was erased" is said only when the marker is certainly gone; the same broken restart now leaves no marker and all the data.
+- **R3:** fixed. The branch's own list of 49 guards, taken away one at a time, was still running here when this was written: 36 noticed, 0 not. On the phone many of the new checks only compare the source's text, which shows a line is there, not that it works.
+- **R4, R5, R6, R7:** fixed, each with a test.
+
+### The three questions of this pass
+
+- **Can stopping an engine stop a program that isn't Atlas's?** Only one that runs from Atlas's data folder, or a Python that has loaded a program library from it. I ran eight programs: the two like that were stopped. Left alone: one in `Atlas Native` next door, two that worked in the folder, one with a file of it open, one with the folder in its arguments, and a plain Python. It is tried only after 8 s, when something is really held.
+- **Between the marker and the first deletion:** every call from the page is refused, engines and connections are closed, then Atlas ends. If it never starts again, everything, keys too, stays until he opens Atlas; the page says that it finishes then. A second start looks for the marker again.
+- **Can an erased device be refilled, or delete anything elsewhere?** Not refilled: without the code it sent and took in nothing. After linking again it got everything back and deleted nothing, also after a broken connection halfway, and after a second erase halfway. The exception is R23-R9.
+
+**CI:** [Compile check 51632859548](https://github.com/anjystar10/atlas/actions/runs/51632859548) on `aae1c111` and [Erase on device 51628576292](https://github.com/anjystar10/atlas/actions/runs/51628576292) on `860a8003` are green; the app's code is the same in both, apart from one line of the PC's styles. `erase.test.mjs`: 64 of 64 here too.
+**Merging `3bf1efcf`:** conflicts in `OwnFilesTest.kt` and `desktop/package.json` only.
+
+**Still not tested by anyone:** a real yes from Windows Hello, a fingerprint, the installed PC app, the real hearing engine being stopped, a real phone, any Android but 14, two real devices through the real cloud, a real trading account.
+
+REVIEWED erase-atlas aae1c111: 3 open (R23-R9 high, in the PC's sync, not this branch; R23-R8 medium; R23-R10 low)
+Verdict: **not yet. Ship after R23-R8, after the new list of what goes and stays is reviewed, and not before the release that has R23-R9's fix.**
 
 ## R26: numbers from brokers, the AI, files and him (`fix-trade-numbers`)
 
