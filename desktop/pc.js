@@ -7,18 +7,22 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const zlib = require('zlib');
+const guard = require('./pcguard');
+const own = require('./ownfolder');
 
 const WIN = process.platform === 'win32';
+/** Atlas itself, whose windows its own clicks and typing never reach (pcguard.js). All its windows belong to this process. */
+const OWN = { pid: process.pid, exe: process.execPath };
 let lastShot = null;   // size of the last screenshot, to turn its coordinates into real screen pixels
 
 /** Runs a PowerShell script (passed encoded, so quotes in it can't break anything). */
-function ps(script, timeoutMs = 60000) {
+function ps(script, timeoutMs = 60000, onLine = null, cwd = undefined) {
   return new Promise((resolve) => {
     if (!WIN) return resolve({ code: -1, out: '', err: 'This only works on Windows.' });
     // no progress bars (PowerShell sends them as noise on the error stream when run like this)
     // output as UTF-8 (piped, Windows PowerShell otherwise writes the OEM code page: "Résumé" came back garbled)
     const enc = Buffer.from("$ProgressPreference = 'SilentlyContinue'\ntry { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}\n" + script, 'utf16le').toString('base64');
-    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true });
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, cwd });
     let out = '', err = '', done = false, code = null;
     const finish = (r) => { if (done) return; done = true; clearTimeout(t); clearTimeout(late); resolve(r); };
     // a program the script started (a GUI app, "ping -t", a dev server) keeps the output pipes open after PowerShell
@@ -31,12 +35,48 @@ function ps(script, timeoutMs = 60000) {
       late = setTimeout(() => finish({ code, out: out.trim(), err: cleanErr(err) }), 3000);
     }, timeoutMs);
     p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
-    p.stdout.on('data', (d) => { if (out.length < 200000) out += d; });
+    // [onLine]: for a script that talks back; it's given each whole line, and a way to answer
+    let seen = 0; const say = (line) => { if (!done) { try { p.stdin.write(line + '\n'); } catch {} } };
+    if (onLine) p.stdin.on('error', () => {});
+    p.stdout.on('data', (d) => {
+      if (out.length < 200000) out += d;
+      if (onLine) for (let i; (i = out.indexOf('\n', seen)) >= 0; seen = i + 1) onLine(out.slice(seen, i).trim(), say);
+    });
     p.stderr.on('data', (d) => { if (err.length < 50000) err += d; });
     p.on('exit', (c) => { code = c; clearTimeout(late); late = setTimeout(() => finish({ code, out: out.trim(), err: cleanErr(err) }), 1500); });
     p.on('close', (c) => finish({ code: c ?? code, out: out.trim(), err: cleanErr(err) }));
     p.on('error', (e) => finish({ code: -1, out: '', err: e.message }));
   });
+}
+let stops = 0;
+/** The user pressed Stop: whatever is being typed stops before its next piece (within about a second). */
+function stopInput() { stops++; }
+const OPEN_MS = 120;   // how long Atlas's windows are fully open between two pieces of a long text
+/**
+ * Sends one of pcguard.js's scripts' clicks or keys, a short piece at a time, with Atlas's own windows shielded from
+ * just before each piece until it has drained (inputshield.js). null when all of it was sent, else the error.
+ * No shield, no input.
+ */
+async function send(e, script, limitMs) {
+  if (!e || !e.shield) return 'Atlas can\'t shield its own windows right now, so nothing was sent.';
+  const mine = stops; let over = false, release = null, why = null, sent = 0;
+  const open = () => { if (release) release(); release = null; };
+  const end = Date.now() + limitMs + 25000;   // 25 s for PowerShell to start
+  try {
+    const r = await ps(script, limitMs + 25000, async (line, say) => {
+      const more = line.startsWith(guard.MORE);
+      if (more) sent = Number(line.split(' ').pop()) || sent; else if (line !== guard.READY) return;
+      try {
+        if (more) { open(); await e.shield.whenDown(); await new Promise((r2) => setTimeout(r2, OPEN_MS)); }
+        if (stops !== mine) why = `The user pressed Stop. ${sent ? `It stopped after ${sent} keys (the rest was not sent).` : 'Nothing was sent.'}`;
+        else if (Date.now() > end - 8000) why = `It took too long, so it stopped after ${sent} keys (the rest was not sent). Look at the screen before going on.`;
+        if (why || over) return say('stop');
+        const down = await e.shield.up();
+        if (over) down(); else { release = down; say('go'); }
+      } catch (err) { why = `Atlas couldn't shield its own windows (${err.message}), so ${sent ? `it stopped after ${sent} keys` : 'nothing was sent'}.`; say('stop'); }
+    });
+    return why || guard.refusal(r);
+  } finally { over = true; open(); }
 }
 // a PowerShell single-quoted string (nothing inside it runs); PowerShell also ends these at the curly quotes ‘ ’ ‚ ‛
 const q = (s) => "'" + String(s).replace(/['\u2018\u2019\u201A\u201B]/g, "''") + "'";
@@ -48,18 +88,6 @@ function cleanErr(e) {
   if (!t.startsWith('#< CLIXML')) return t;
   return [...t.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)].map((m) => m[1].replace(/_x000D__x000A_/g, '\n').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')).join('').trim();
 }
-
-const INPUT = `
-Add-Type -TypeDefinition @"
-using System; using System.Runtime.InteropServices;
-public static class AtlasInput {
-  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr extra);
-}
-"@
-[void][AtlasInput]::SetProcessDPIAware()
-`;
 
 /** SendKeys spelling: special characters wrapped in braces so they're typed as themselves. */
 function sendKeysText(t) { return String(t).replace(/[+^%~(){}\[\]]/g, (c) => '{' + c + '}').replace(/\r?\n/g, '{ENTER}'); }
@@ -160,14 +188,31 @@ function expand(p, folder = knownFolder) {
 
 // ------------------------------------------------------------------ the tools
 
+/** Why [name] may not touch the path it was given: Atlas's own folders are off limits to the AI (ownfolder.js). null: go ahead. */
+function ownRefusal(name, a) {
+  switch (name) {
+    case 'open_path': return own.openRefusal(expand(a.path));
+    case 'write_file': return own.refusal(expand(a.path));
+    case 'read_file': return own.readRefusal(expand(a.path));
+    case 'open_app': {
+      const n = String(a.name || '').trim();
+      if (/^["'\s]*(shell|file):/i.test(n)) return 'That opens a folder or a file, not an app: use open_path with its path.';
+      // Windows drops dots and spaces at the end of a name when it starts something
+      return /[\\/]|^[a-z]:/i.test(n) || !n.includes(':') ? own.openRefusal(expand(n).split(path.sep).map((s, i) => (i ? s.replace(/[. ]+$/, '') : s)).join(path.sep)) : null;
+    }
+    default: return null;
+  }
+}
+
 async function run(name, a, e) {
+  const no = ownRefusal(name, a); if (no) return { error: no };
   switch (name) {
     case 'open_app': {
       const n = String(a.name || '').trim();
       if (!n) return { error: 'Say which app.' };
       const r = await ps(`$a = Get-StartApps | Where-Object { $_.Name -like ${q('*' + n + '*')} } | Sort-Object { $_.Name.Length } | Select-Object -First 1
 if ($a) { Start-Process ("shell:AppsFolder\\" + $a.AppID); "Opened " + $a.Name }
-else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catch { "NOTFOUND" } }`, 20000);
+else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catch { "NOTFOUND" } }`, 20000, null, os.homedir());   // from the user's folder: a bare or relative name never means a file in Atlas's own (its uninstaller), and it's the folder ownRefusal judged
       if (r.code === -1) return { error: r.err };
       if (r.out.includes('NOTFOUND') || !r.out) return { error: `No app called “${n}” was found on this PC.` };
       return { out: r.out, step: r.out };
@@ -194,8 +239,7 @@ else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catc
     }
     case 'write_file': {
       const p = expand(a.path);
-      fs.mkdirSync(path.dirname(p), { recursive: true });
-      fs.writeFileSync(p, String(a.text ?? ''), 'utf8');
+      own.write(p, String(a.text ?? ''));   // checked again as it's written
       return { out: 'Saved ' + p, step: 'Saved ' + path.basename(p) };
     }
     case 'run_command': {
@@ -222,26 +266,27 @@ else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catc
       const ax = num(a.x, NaN), ay = num(a.y, NaN);
       if (!Number.isFinite(ax) || !Number.isFinite(ay) || ax < 0 || ay < 0 || ax > lastShot.w || ay > lastShot.h) return { error: `Give x and y inside the screenshot (0-${lastShot.w}, 0-${lastShot.h}).` };
       const x = Math.round(ax * lastShot.realW / lastShot.w), y = Math.round(ay * lastShot.realH / lastShot.h);
-      const [down, up] = a.button === 'right' ? [8, 16] : [2, 4];
-      const times = a.double ? 2 : 1;
-      const r = await ps(INPUT + `[void][AtlasInput]::SetCursorPos(${x}, ${y}); Start-Sleep -Milliseconds 60
-for ($i = 0; $i -lt ${times}; $i++) { [AtlasInput]::mouse_event(${down}, 0, 0, 0, [UIntPtr]::Zero); [AtlasInput]::mouse_event(${up}, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
-"clicked"`, 15000);
-      return r.code === -1 ? { error: r.err } : { out: `Clicked at ${a.x},${a.y}. Look at the screen again to see what happened.`, step: 'Clicked' };
+      const no = await send(e, guard.click(OWN, x, y, { right: a.button === 'right', double: !!a.double }), 10000);
+      return no ? { error: no } : { out: `Clicked at ${a.x},${a.y}. Look at the screen again to see what happened.`, step: 'Clicked' };
     }
     case 'type_text': {
-      const r = await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${q(sendKeysText(a.text || ''))}); "typed"`, 30000);
-      return r.code === -1 ? { error: r.err } : { out: 'Typed it.', step: 'Typed' };
+      const text = String(a.text || '');
+      if (!text) return { error: 'Say what to type.' };
+      // each key is checked on its own and Atlas's windows open between pieces, so a long text gets longer to finish
+      const no = await send(e, guard.keys(OWN, sendKeysText(text)), Math.min(300000, 15000 + text.length * 60));
+      return no ? { error: no } : { out: 'Typed it.', step: 'Typed' };
     }
     case 'press_keys': {
       let k; try { k = sendKeysCombo(a.keys || ''); } catch (err) { return { error: err.message }; }
-      const r = await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${q(k)}); "pressed"`, 15000);
-      return r.code === -1 ? { error: r.err } : { out: 'Pressed ' + a.keys + '.', step: 'Pressed ' + a.keys };
+      if (guard.isOwnHotkey(a.keys)) return { error: guard.HOTKEY_REFUSAL };
+      if (!guard.keyPresses(k).length) return { error: 'Say which keys.' };
+      const no = await send(e, guard.keys(OWN, k), 10000);
+      return no ? { error: no } : { out: 'Pressed ' + a.keys + '.', step: 'Pressed ' + a.keys };
     }
     case 'scroll': {
       const amount = (a.direction === 'up' ? 1 : -1) * 120 * Math.min(20, Math.max(1, num(a.amount, 5)));
-      const r = await ps(INPUT + `[AtlasInput]::mouse_event(0x0800, 0, 0, ${amount}, [UIntPtr]::Zero); "scrolled"`, 15000);
-      return r.code === -1 ? { error: r.err } : { out: 'Scrolled ' + (a.direction || 'down') + '.', step: 'Scrolled' };
+      const no = await send(e, guard.wheel(OWN, amount), 10000);
+      return no ? { error: no } : { out: 'Scrolled ' + (a.direction || 'down') + '.', step: 'Scrolled' };
     }
     default: return { error: 'Unknown PC action ' + name };
   }
@@ -257,4 +302,4 @@ function runsSomething(p) {
   return RUNS.has(path.extname(s).slice(1).toLowerCase());
 }
 
-module.exports = { run, loadAttachment, docxText, sendKeysText, sendKeysCombo, expand, q, runsSomething };
+module.exports = { run, ownRefusal, stopInput, loadAttachment, docxText, sendKeysText, sendKeysCombo, expand, q, runsSomething };

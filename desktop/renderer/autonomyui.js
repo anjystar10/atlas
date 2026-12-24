@@ -32,7 +32,7 @@ function bar(cls, html) {
 export function countdown(what) {
   if (typeof document === 'undefined' || document.visibilityState !== 'visible') return Promise.resolve(null);
   return new Promise((resolve) => {
-    const el = bar('undo', `<span class="t">About to: ${esc(String(what).slice(0, 140))}</span><span class="n">10</span><button class="p" aria-label="Undo">Undo</button>`);
+    const el = bar('undo', `<span class="t">About to: ${esc(String(what).slice(0, 140))}</span><span class="n">10</span><button class="p" data-safe aria-label="Undo">Undo</button>`);
     const n = el.querySelector('.n'); const start = Date.now();
     const tick = setInterval(() => { const left = Math.max(0, Math.ceil((UNDO_MS - (Date.now() - start)) / 1000)); n.textContent = String(left); }, 250);
     const done = (v) => { clearInterval(tick); clearTimeout(timer); el.remove(); resolve(v); };
@@ -46,14 +46,14 @@ export function batchBar(b, approveAll, open) {
   if (typeof document === 'undefined') return;
   if (!b || b.bulk.length + b.single.length < 2) { document.querySelectorAll('.auto-bar.batch').forEach((x) => x.remove()); return; }
   const el = bar('batch', `<span class="t">${esc(b.title)}${b.single.length ? ` · ${b.single.length} need their own OK` : ''}</span>
-    <button data-k="open">Look</button>${b.bulk.length >= 2 ? `<button class="p" data-k="all">Approve All ${b.bulk.length}</button>` : ''}`);
+    <button data-k="open">Look</button>${b.bulk.length >= 2 ? `<button class="p" data-k="all" data-yes="batch:${esc(b.bulk.map((p) => p.token).join('+'))}">Approve All ${b.bulk.length}</button>` : ''}`);
   el.onclick = (e) => { const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'all') { el.remove(); approveAll(); } if (k === 'open') { el.remove(); open && open(); } };
 }
 
 /** After the third yes to the same kind: offer to stop asking, once. */
 export function offerAlways(kind, n, grant) {
   if (typeof document === 'undefined') return;
-  const el = bar('offer', `<span class="t">You've said yes to “${esc(kindLabel(kind))}” ${n} times. Always allow it?</span><button data-k="no">Keep Asking</button><button class="p" data-k="yes">Always Allow</button>`);
+  const el = bar('offer', `<span class="t">You've said yes to “${esc(kindLabel(kind))}” ${n} times. Always allow it?</span><button data-k="no">Keep Asking</button><button class="p" data-k="yes" data-yes="offer:${esc(kind)}">Always Allow</button>`);
   el.onclick = (e) => { const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'yes') { grant(kind); el.remove(); } if (k === 'no') el.remove(); };
   setTimeout(() => el.remove(), 30000);
 }

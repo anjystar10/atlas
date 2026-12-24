@@ -5,6 +5,57 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2026-12-22 · A yes names the request it answers (for 0.12.3, R17)
+- **Decision:** every request for your OK has a number and a fingerprint of what was shown; a yes must carry both, from
+  every button, the other device and the chat. **Why:** a late yes could approve the bot's next request, even a payment.
+  **Alternative:** only the time it was asked, which two requests can share, and which doesn't notice changed arguments.
+  **Cost:** both devices must be updated to allow things for each other, and Atlas sometimes asks once more in the chat.
+  Code: `approvalid.js`, `ApprovalId.kt`. Report: `docs/process/R17-REPORT.md`.
+
+### 2026-12-22 · The AI's hands can't touch Atlas itself (for 0.12.3)
+- **Decision:** the AI's clicks, keys and touches are refused when they'd land on Atlas's own windows, orb, dialogs or
+  notification buttons, checked in the lowest layer right before each one; and Atlas's windows take no input while the
+  AI is sending any. If the owner can't be told, it's refused. **Why:** only you approve things, and a misled bot could
+  have pressed Approve. **Alternative:** a rule in the bot's instructions, which is what a hostile page attacks.
+  **Cost:** a click of yours in Atlas in that same moment is dropped. **Not covered:** commands
+  (`docs/process/R16-REPORT.md` §4). Code: `desktop/pcguard.js`, `desktop/inputshield.js`, `OwnScreen.kt`.
+
+### 2026-12-21 · The other secure stores never replace their key nor write over what they can't open (0.12.2, R12)
+
+- **The flaw** (0.12.1 review R1, fixed then only for the AI keys and the link code): on the phone, Email, Connections,
+  Vault and Trading each looked their Keystore key up with `getEntry` and made a new one under the same alias whenever
+  that said "none". On Android 12+ (keystore2) `getEntry` says "none" during any passing Keystore error, and making a
+  key under an alias that exists replaces the old key. One bad moment, even a plain read, lost the saved email
+  password, every connection token, every vault entry or every exchange key for good. A second flaw sat on top, on both
+  devices: a store that couldn't open its file read it as empty, and its next save replaced the file.
+- **Decision:**
+  - Keys: each store's keys are a `KeyRing`, the rule Secrets.kt proved in 0.12.1 (`StoreKeys` in `SealedFile.kt`, one
+    Keystore glue in `KeystoreKeys.kt` that Secrets.kt now shares). The store's old alias is asked for by name with
+    `getKey`, never made; a new key gets a new alias (`<store>_v2_k<time>_<random>`) and is made only when no key exists
+    at all; opening tries every key.
+  - Files: never written over while they won't open (`SealedFile` on the phone, `sealedfile.js` on the PC). A write
+    first copies the unreadable file aside byte for byte (`unopened/<name>.<time>`); every read tries those copies and
+    merges back what opens, the main file winning; a copy is deleted only after its merge is on disk.
+  - PC `mcp.js`, whose tokens are sealed one record at a time inside `connections.json`: an edit that gives no new
+    token keeps the sealed one exactly as it is; a new token replaces it, but the old sealed text stays in the record
+    (`held`) until it decrypts again; a list that couldn't be read at start is never written over.
+- **Why keep the old alias instead of moving everything to a new key:** the files stay byte-for-byte what they were,
+  with the same key, so nothing has to be migrated (nothing to crash halfway) and an earlier Atlas still opens them.
+  Moving each store into `atlas_secrets.xml` was considered and rejected: the brief asked for the stores' formats to stay
+  as they are, and a move is a crash-safety problem of its own (0.12.1 needed R2, R3 and R8 for its one move).
+- **Why keep aside and merge instead of refusing to save:** refusing is simpler and loses nothing either, but when the
+  file never opens again (the key truly gone, a phone transferred from another one) the user could never save a sign-in
+  again. With a kept copy, saving works at once and nothing is lost if the error passes. Cost: a merge rule per store
+  (by id for the vault, by name for tokens and keys: the main file wins, and a connection or account removed meanwhile
+  stays removed), one extra write when a kept copy comes back, and a notice in Me while something stays locked.
+- **Why a removed connection's or account's kept token is dropped at the merge:** the user removed it. It needs the
+  list (connections.json, trading.json) to be readable; if it isn't, everything is kept.
+- **Alternatives not taken:** one shared key for all stores (separate families keep each store's data tied to its own
+  alias); trusting `getKey`'s "none" enough to make a key under the old alias (that is the R1 reviewer's minimum, but
+  the new-alias rule is what 0.12.1 shipped and tested); deleting a copy that never opens after some time (never: a
+  passing error must not destroy anything).
+- **Detail:** `docs/process/R12-REPORT.md`.
+
 ### 2026-12-08 · AI keys and the sync code encrypted at rest on both devices (0.12.1, roadmap M1's first patch)
 
 - **Decision:** every secret Atlas keeps on disk is encrypted. On the phone each one is its own AES-256-GCM envelope

@@ -48,9 +48,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Atlas's main screen. How it looks and moves is Stoa's own UI code (type, glass surfaces, the floating tab bar
- * with its liquid drop, page turns, pop-ups), in Atlas's blues and violets. What's on the pages is Atlas:
- * talk to it, the Log of what it keeps for you, and Me.
+ * Atlas's main screen: Home (what needs you, HomeUi.kt), Chat, Bots and Me, with the Log a tap away from Home, and the
+ * talking screen over them (TalkUi.kt). How it looks and moves is Stoa's own UI code (glass surfaces, page turns, pop-ups),
+ * in Atlas's blues and violets.
  */
 class MainActivity : Activity() {
 
@@ -71,7 +71,7 @@ class MainActivity : Activity() {
     internal var BLUE = Color.parseColor("#EEF0FF")      // ink: actions, links, selection
     internal var ACCENT = Color.parseColor("#8B6CFF")    // Atlas's violet: highlights, check-ins, warnings
     internal var GOLD = Color.parseColor("#6FA8FF")      // the second light: sky blue
-    /** The one warm colour (amber): only for what needs your eye. */
+    /** Gold, only for what needs you. As words by day it is a deep amber (gold itself can't be read on a light page). */
     internal var WARM = Color.parseColor("#F2B866")
     /** The accent for small text and links (a lighter tint at night, so it reads on dark glass). */
     internal var ACCENT_INK = Color.parseColor("#A594FF")
@@ -79,8 +79,10 @@ class MainActivity : Activity() {
     internal var FAINT = Color.parseColor("#7C81AD")
     internal var STEEL = Color.parseColor("#17193A")     // neutral tag fill
     internal var NAVBG = Color.parseColor("#15162E")
-    /** By day, the fill of the quieter buttons: dark glass, like the main ones. (At night they're clear glass.) */
-    internal var BTN2 = Color.parseColor("#0E0F22")
+
+    /** The main button and the chosen one of a few, and the words on them (Palette.main). */
+    internal val MAIN get() = (if (dark) Palette.DARK else Palette.LIGHT).main
+    internal val MAIN_INK get() = (if (dark) Palette.DARK else Palette.LIGHT).mainInk
 
     internal fun applyPalette() {
         val mode = Store.getString(this, "theme2") ?: Store.read(this) { it.settings.theme }.takeIf { it in setOf("dark", "light", "system") } ?: "dark"
@@ -95,13 +97,13 @@ class MainActivity : Activity() {
         Themes.load(this); shownTheme = Themes.current.id
         val p = if (dark) Palette.DARK else Palette.LIGHT
         BG = p.bg; SURFACE = p.surface; SURFACE2 = p.surface2; LINE = p.line; FG = p.fg; MUTED = p.muted; FAINT = p.faint
-        DONE = p.done; MISS = p.danger; ACCENT = p.accent; ACCENT_INK = p.accentInk; GOLD = p.blue; WARM = p.warm
+        DONE = p.done; MISS = p.danger; ACCENT = p.accent; ACCENT_INK = p.accentInk; GOLD = p.blue; WARM = if (dark) Palette.NEEDS else p.warm
         ON = p.bg; BLUE = p.fg   // ON is the ink on BLUE (= fg) pills, so the page colour reads on it at full contrast
         if (!dark) {
             // by day: frosted glass panels on the theme's page colour, dark ink, dark glass buttons
-            STEEL = p.surface2; NAVBG = p.fg; BTN2 = p.fg
+            STEEL = p.surface2; NAVBG = p.fg
         } else {
-            STEEL = p.surface2; NAVBG = p.nav; BTN2 = p.surface
+            STEEL = p.surface2; NAVBG = p.nav
         }
         LIGHT_GLASS = hex(Palette.LIGHT.surface); LIGHT_FIELD = hex(Palette.LIGHT.surface2)
         // <<< themes
@@ -115,36 +117,27 @@ class MainActivity : Activity() {
     /** Light mode's text fields: clearer glass, a shade brighter than the panels they sit on. */
     internal var LIGHT_FIELD = "#E9EAF9"
 
-    /** A quieter button's background: glass at night, black glass by day. [radius] < 0 means a pill. */
-    internal fun quietBg(radius: Float = -1f): android.graphics.drawable.Drawable = if (dark) finished(SURFACE, radius, glass = true) else finished(BTN2, radius)
+    /** A quieter button's background: a pane of glass, clear at night and frosted by day. [radius] < 0 means a pill. */
+    internal fun quietBg(radius: Float = -1f): android.graphics.drawable.Drawable = finished(SURFACE, radius, glass = true)
     /** Words and icons on a quieter button. */
-    internal fun quietInk() = if (dark) FG else Color.WHITE
-    internal fun quietMuted() = if (dark) MUTED else Color.argb(210, 255, 255, 255)
+    internal fun quietInk() = FG
+    internal fun quietMuted() = MUTED
 
     internal val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
     internal val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
-    private fun font(id: Int, fallback: Typeface) = try { resources.getFont(id) } catch (e: Throwable) { fallback }
-    // Type (see Design.kt): Newsreader, a serif made for reading, for titles, the greeting, numbers, Atlas's
-    // replies and what you write; Geist for the small working parts (buttons, labels, tags).
-    internal val THIN by lazy { Type.serifLight(this) }
-    internal val NUM by lazy { Type.serifLight(this) }
-    internal val DISPLAY by lazy { Type.serif(this) }
-    internal val WORDMARK by lazy { Type.serifMedium(this) }
-    /** Reading text: Atlas's replies, your messages, what you type. */
-    internal val READ by lazy { Type.serif(this) }
-    internal val READ_BOLD by lazy { Type.serifSemi(this) }
-    internal val READ_ITALIC by lazy { Type.serifItalic(this) }
-    /** Titles. Small "headings" (under 18sp) are set in Geist SemiBold (see text()). */
-    internal val HEAD get() = DISPLAY
-    internal val SEMI by lazy { Type.sansSemi(this) }
-    internal val MED by lazy { Type.sansMedium(this) }
-    internal val BODY by lazy { Type.sans(this) }
+    // Type (see Design.kt): Onest everywhere, at three weights; Geist Mono for code.
+    /** Titles, the greeting and big words. */
+    internal val HEAD by lazy { Type.semi(this) }
+    internal val SEMI get() = HEAD
+    /** Buttons, labels, names in a list. */
+    internal val MED by lazy { Type.medium(this) }
+    /** Big numbers. */
+    internal val NUM get() = MED
+    internal val BODY by lazy { Type.body(this) }
     internal val MONO by lazy { Type.mono(this) }
-    internal val PIX get() = NUM
 
     internal lateinit var scroll: ScrollView
-    internal lateinit var aurora: Backdrop
     internal lateinit var morph: MorphView
     internal lateinit var body: LinearLayout
     internal lateinit var pageHost: FrameLayout
@@ -153,11 +146,8 @@ class MainActivity : Activity() {
     internal lateinit var nav: LinearLayout
     internal lateinit var confetti: ConfettiView
     internal lateinit var banner: TextView
-    internal var tab = 0
+    internal var tab = HOME
 
-    // Today screen handles for the celebration
-    internal var heroFlame: FlameView? = null
-    internal var heroNum: TextView? = null
     // ---------------------------------------------------------------- helpers
 
     internal fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
@@ -169,19 +159,10 @@ class MainActivity : Activity() {
 
     internal fun dialogTheme() = if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
 
-    /** Page background: one soft blue glow from the top and a faint warm hint, like the icon, kept low. */
-    internal fun wash(): android.graphics.drawable.Drawable {
-        val w = resources.displayMetrics.widthPixels.toFloat()
-        fun glow(col: Int, a: Int, cx: Float, cy: Float, r: Float) = GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT; setGradientCenter(cx, cy); gradientRadius = r
-            colors = intArrayOf(Color.argb(a, Color.red(col), Color.green(col), Color.blue(col)), Color.argb(0, Color.red(col), Color.green(col), Color.blue(col)))
-        }
-        return android.graphics.drawable.LayerDrawable(arrayOf(
-            android.graphics.drawable.ColorDrawable(BG),
-            glow(ACCENT, if (dark) 0x18 else 0x10, 1.0f, 0.0f, w * 0.9f)
-        ))
-    }
-    internal fun washTop() = BG
+    /** Behind every page and behind the phone's own bars: one pool of light (Backdrop). */
+    private fun ground() = Backdrop.drawable(BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool)
+    private fun ground0(w: Float, h: Float) = Backdrop.pool(w, h, BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool)
+    private fun clearBars() { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT; window.isNavigationBarContrastEnforced = false }
 
     /** A soft panel: rounded, no outline in dark mode, a whisper of light across the top. [c] is the corner radius. */
     internal fun cut(color: Int, c: Int = 20, stroke: Int? = LINE, colors: IntArray? = null, all: Boolean = false, topLine: Int? = null): GradientDrawable =
@@ -219,27 +200,21 @@ class MainActivity : Activity() {
         "+" to "Add", "＋" to "Add", "✓" to "Selected", "⇄" to "Swap", "🌙" to "Low Day", "📏" to "Measure", "🔒" to "Locked")
 
     internal fun text(s: String, size: Float = 15f, color: Int = FG, face: Typeface? = null, keepEmoji: Boolean = false) = LText(this).apply {
-        val asked = face ?: BODY
-        // the wide display face is for titles and numbers; small "headings" read better in Geist SemiBold
-        val f = when {
-            asked === HEAD && size < 18f -> SEMI
-            asked === NUM && size >= 44f -> THIN
-            else -> asked
-        }
+        val f = face ?: BODY
         // The app speaks in words: emoji ("🎯 Quests", "Lock In 🔥") are dropped, now and whenever the words change. What
         // people type themselves (a question, a chat message, a food's name) is shown as typed ([keepEmoji]).
         plain = !keepEmoji
         text = L.t(s)
         textSize = size; setTextColor(color); typeface = f
-        if (f === HEAD || f === NUM || f === THIN) letterSpacing = if (size >= 30f) -0.015f else -0.005f
+        if (f !== MONO) letterSpacing = if (size >= 26f) -0.02f else if (size >= 18f) -0.01f else 0f
         // a lone symbol means nothing to a screen reader: give it its word (a caller can still set its own)
         symbolWords[s.trim()]?.let { contentDescription = L.t(it) }
-        setLineSpacing(0f, if (size <= 16f) 1.3f else 1.1f)
+        setLineSpacing(0f, if (size <= 18f) 1.12f else 0.92f)
         // one-word titles and big numbers never break mid-word: they shrink to fit a narrow phone or large text
-        if (!s.trim().contains(' ') && ((f === HEAD && size >= 22f) || ((f === NUM || f === THIN || f === DISPLAY) && size >= 26f))) fitLine(minOf(16f, size))
+        if (s.isNotBlank() && !s.trim().contains(' ') && ((f === HEAD && size >= 22f) || (f === NUM && size >= 26f))) fitLine(minOf(16f, size))
     }
 
-    internal fun eyebrow(s: String) = text(noEmoji(L.t(s)), 13f, MUTED, SEMI).apply { letterSpacing = 0.02f; plain = true }
+    internal fun eyebrow(s: String) = text(noEmoji(L.t(s)), 15f, MUTED, SEMI).apply { plain = true }
 
     /** A chart's name on the left and its latest value on the right. */
     internal fun chartHead(title: String, value: String): View = LinearLayout(this).apply {
@@ -318,14 +293,15 @@ class MainActivity : Activity() {
         addState(intArrayOf(android.R.attr.state_pressed), metal(radius, pressed = true)); addState(intArrayOf(), metal(radius))
     }
 
-    /** The main action: a pill in ink (or a status colour), text in the opposite tone. */
+    /** The main action: a pill in the main button's colour (or a status colour), words that read on it. */
     internal fun primary(label: String, colorAsked: Int = BLUE, onClick: () -> Unit) = LText(this).apply {
-        // green buttons don't fit the look: a "done"-coloured button is drawn in ink like every other main action
-        val color = if (colorAsked == DONE) BLUE else colorAsked
+        val gold = colorAsked == Palette.NEEDS
+        // green buttons don't fit the look: a "done"-coloured button is drawn like every other main action
+        val color = if (colorAsked == DONE || colorAsked == BLUE) MAIN else colorAsked
         plain = true
         text = L.t(label); textSize = 16f; typeface = MED; gravity = Gravity.CENTER
         val plain = color == SURFACE2 || color == SURFACE || color == STEEL
-        setTextColor(when { plain -> quietInk(); color == BLUE -> ON; else -> inkOn(color) })
+        setTextColor(when { gold -> Palette.NEEDS_INK; plain -> quietInk(); color == MAIN -> MAIN_INK; else -> inkOn(color) })
         background = if (plain) quietBg() else finished(color)
         minHeight = dp(56)
         setPadding(dp(20), dp(15), dp(20), dp(15))
@@ -333,7 +309,7 @@ class MainActivity : Activity() {
         setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onClick() }
     }
 
-    /** A quieter action: a glass pill at night, black glass by day. */
+    /** A quieter action: a glass pill. */
     internal fun secondary(label: String, onClick: () -> Unit) = LText(this).apply {
         plain = true
         text = L.t(label); textSize = 15f; typeface = MED; gravity = Gravity.CENTER
@@ -372,8 +348,8 @@ class MainActivity : Activity() {
     internal fun chip(label: String, selected: Boolean, color: Int = BLUE) = LText(this).apply {
         plain = true
         text = L.t(label); textSize = 14f; typeface = MED; gravity = Gravity.CENTER
-        setTextColor(if (selected) (if (color == BLUE) ON else Color.WHITE) else FG)
-        background = if (selected) Finish(color, -1f, dark, resources.displayMetrics.density) else Finish(SURFACE, -1f, dark, resources.displayMetrics.density, glass = true)
+        setTextColor(if (selected) (if (color == BLUE) MAIN_INK else Color.WHITE) else FG)
+        background = if (selected) Finish(if (color == BLUE) MAIN else color, -1f, dark, resources.displayMetrics.density) else Finish(SURFACE, -1f, dark, resources.displayMetrics.density, glass = true)
         setPadding(dp(15), dp(10), dp(15), dp(10))
     }
 
@@ -447,7 +423,7 @@ class MainActivity : Activity() {
         }
         bar.addView(text(noEmoji(L.t(msg)), 14f, if (dark) FG else BG, MED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP, 1f))
         val gone = Runnable { bar.animate().alpha(0f).setDuration(200).withEndAction { root.removeView(bar) }.start() }
-        bar.addView(text("Undo", 14f, if (dark) ACCENT_INK else Palette.DARK.accentInk, SEMI).apply {
+        bar.addView(OwnScreen.always(text("Undo", 14f, if (dark) ACCENT_INK else Palette.DARK.accentInk, SEMI)).apply {
             setPadding(dp(14), dp(6), dp(14), dp(6))
             setOnClickListener { bar.removeCallbacks(gone); root.removeView(bar); undo() }
         })
@@ -475,18 +451,12 @@ class MainActivity : Activity() {
 
     /** A short message in the app's own pill (not the phone's grey toast). */
     internal fun toast(s: String) = showBanner(s, BLUE)
-    /** Tabs in the order they appear (and swipe): Atlas, Log, Me. */
-    internal val order: List<Int> get() = listOf(0, 1, 3, 2)   // Atlas, Log, Bots, Me (ids stay: 2 is Me)
+    /** Tabs in the order they appear (and swipe): Home, Chat, Bots, Me. (The Log, 1, is a page off Home.) */
+    internal val order: List<Int> get() = listOf(HOME, 0, 3, 2)
     internal fun pos(id: Int) = order.indexOf(id)
 
-    /** The nav: a floating pill of five icons; the current page sits in a light circle. */
-    internal var navKey = ""
-    internal var navPill: LinearLayout? = null
-    internal var navGo: View? = null
-    internal var navBlob: LiquidBlob? = null
-    internal var navShown = -1
-    internal val navItems = mutableListOf<NavCell>()
-    internal fun renderNav() = renderNavBar()
+    private val navBar by lazy { NavBar(this).also { it.attach(nav) } }
+    internal fun renderNav() = navBar.show()
 
     /**
      * Page changes, tapped or swiped, turn the page over like a card: the page you're leaving turns away on its
@@ -531,6 +501,10 @@ class MainActivity : Activity() {
         val cv = android.graphics.Canvas(bmp)
         cv.translate(0f, -scroll.scrollY.toFloat())
         body.draw(cv)
+        // the Mind is drawn by the graphics chip, so a picture of the page has a hole where it is
+        page?.takeIf { it.list.isAttachedToWindow }?.mind?.let { m -> m.snapshot()?.let { b ->
+            val at = android.graphics.Rect(0, 0, m.width, m.height); body.offsetDescendantRectToMyCoords(m, at); cv.drawBitmap(b, null, at, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)); b.recycle()
+        } }
         return bmp
     }
 
@@ -538,7 +512,7 @@ class MainActivity : Activity() {
     private fun cameraFor(v: View) { v.cameraDistance = 9000f * resources.displayMetrics.density }
 
     internal fun dragPage(dx: Float, y: Float = 0f) {
-        if (switching) return
+        if (switching || tab !in order) return
         val w = pageHost.width.toFloat()
         if (swipeFrom == -1) {
             if (!pageHost.isAttachedToWindow || w == 0f) return
@@ -565,9 +539,6 @@ class MainActivity : Activity() {
             slideTo(to, dir)
         } else {
             settleBack()
-            // on the Atlas tab, a swipe to the right (there's no page that way) opens the Chats list
-            val from = order.getOrNull(target - dir)
-            if (from == 0 && dir < 0 && (dx > w * 0.22f || flung)) chatsSheet()
         }
     }
 
@@ -585,6 +556,9 @@ class MainActivity : Activity() {
         if (to !in order || to == tab || switching || swipeFrom != -1) return
         slideTo(to, if (dir == 0) (if (pos(to) > pos(tab)) 1 else -1) else dir)
     }
+
+    /** The Log, a page of its own: Back returns to Home. */
+    internal fun openLog() { if (tab != 1 && !switching && swipeFrom == -1) slideTo(1, 1) }
 
     internal fun morphTo(to: Int, dir: Int, @Suppress("UNUSED_PARAMETER") ox: Float, @Suppress("UNUSED_PARAMETER") oy: Float) = slideTo(to, dir)
 
@@ -656,11 +630,13 @@ class MainActivity : Activity() {
      */
     internal fun sheet(icon: String?, title: String, message: String?, content: View? = null,
                       primaryLabel: String? = "OK", primaryColor: Int = BLUE, onPrimary: () -> Unit = {},
-                      secondaryLabel: String? = null, onSecondary: () -> Unit = {}, locked: Boolean = false,
+                      secondaryLabel: String? = null, onSecondary: () -> Unit = {}, secondaryLess: Boolean = true, locked: Boolean = false,
                       /** Runs once when the sheet closes, however it closes (a button, ✕, a tap outside, Back). */
-                      onClose: (() -> Unit)? = null): () -> Unit {
+                      onClose: (() -> Unit)? = null,
+                      /** The request the first button says yes to, if it does: a tap must then count as one on Allow (AllowTap). */
+                      asks: String? = null): () -> Unit {
         val root = confetti.parent as ViewGroup
-        val scrim = FrameLayout(this).apply { setBackgroundColor(Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
+        val scrim = FrameLayout(this).apply { background = Shade(root, Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
         val d = resources.displayMetrics.density
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -699,8 +675,10 @@ class MainActivity : Activity() {
         if (message != null) panel.addView(text(noEmoji(L.t(message)), 15f, MUTED), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         if (content != null) panel.addView(content, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
         // a second tap while the card is going away does nothing (a quick double tap on Add made two reminders)
-        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor) { if (!closed) { keepSheet = false; onPrimary(); if (!keepSheet) close() } }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
-        if (secondaryLabel != null) panel.addView(text(secondaryLabel, 15f, MUTED, MED).apply {
+        val yes = asks ?: title.takeIf { primaryColor == MISS }   // (deleting something, too)
+        val go: () -> Unit = { if (!closed) { keepSheet = false; onPrimary(); if (!keepSheet) close() } }
+        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor, go).also { if (yes != null) AllowTap.guard(it, { yes }, go) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
+        if (secondaryLabel != null) panel.addView(OwnScreen.always(text(secondaryLabel, 15f, MUTED, MED)) { secondaryLess }.apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { if (!closed) { close(); onSecondary() } }
         })
         // a tall card (or one pushed up by the keyboard) scrolls instead of running off the top of the screen
@@ -746,7 +724,7 @@ class MainActivity : Activity() {
     internal fun relook() {
         latestChip?.let { (it.parent as? ViewGroup)?.removeView(it) }; latestChip = null   // re-made in the new colours
         applyPalette()
-        window.statusBarColor = washTop(); window.navigationBarColor = BG
+        clearBars()
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -755,17 +733,12 @@ class MainActivity : Activity() {
             window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
         }
         val root = confetti.parent as ViewGroup
-        root.setBackgroundColor(BG)
-        val i = root.indexOfChild(aurora)
-        root.removeView(aurora)
-        aurora = Backdrop(this, BG, dark, ACCENT, GOLD).apply { still = Prefs.reduceMotion(this@MainActivity); scrollRef = scroll }
-        root.addView(aurora, i.coerceAtLeast(0), FrameLayout.LayoutParams(MATCH, MATCH))
+        root.background = ground()
         val mi = pageHost.indexOfChild(morph)
         pageHost.removeView(morph)
         morph = MorphView(this, BG).apply { visibility = View.GONE; ring = BLUE; warm = ACCENT }
         pageHost.addView(morph, mi.coerceAtLeast(0), FrameLayout.LayoutParams(MATCH, MATCH))
         banner.setTextColor(ON); banner.background = rounded(BLUE, 999)
-        navKey = ""
         restyleComposer()
         render(keepScroll = true)
     }
@@ -782,7 +755,7 @@ class MainActivity : Activity() {
     )
 
     // ================================================================ Atlas
-    // Tabs: 0 Atlas (talk to it), 1 Log (what it keeps for you), 2 Me (same order as the bar).
+    // Pages by number: HOME, 0 Chat, 3 Bots, 2 Me, and 1 the Log.
 
     internal val backStack = mutableListOf<() -> Unit>()
     /** Set inside a sheet's primary action to keep the sheet open (e.g. input didn't validate). */
@@ -793,17 +766,16 @@ class MainActivity : Activity() {
     internal val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var imeOpen = false
     private lateinit var composer: LinearLayout
-    /** The Atlas tab's header: stays put above the chat (orb, status, Chats, New chat), so nothing lives only at the top of the scroll. */
+    /** Chat's header: stays put above the messages (status, the Mind, Chats, New chat), so nothing lives only at the top of the scroll. */
     private lateinit var chatHead: LinearLayout
     private lateinit var composerField: EditText
     private var sendIcon: LineIcon? = null
-    private lateinit var fade: View
+    private lateinit var fade: GroundFade
     private var lastLogSig = ""
     private var returnedFromSystem = false
     private var modelProgressView: TextView? = null
     /** Atlas tab handles, updated in place as the conversation moves. */
     private var chatList: LinearLayout? = null
-    private var homeOrb: OrbView? = null
     private var statusLine: TextView? = null
     private var shownCount = -1
     private var voiceInput: Hearing? = null
@@ -811,6 +783,7 @@ class MainActivity : Activity() {
     private var brainShown: String? = null
 
     companion object {
+        const val HOME = 4
         /** The Notifications and Microphone rows in Me (apart from the asks at start and on first use). */
         private const val REQ_NOTIF_ROW = 114; private const val REQ_MIC_ROW = 116
         private const val REQ_MODEL = 11; private const val REQ_IMPORT = 13; private const val REQ_NOTIF = 14; private const val REQ_MIC = 15; private const val REQ_MIC_WAKE = 16; private const val REQ_MEDIA = 17; private const val REQ_SNAP = 18
@@ -819,15 +792,15 @@ class MainActivity : Activity() {
 
     private val density get() = resources.displayMetrics.density
     private fun tabFor(name: String?) = when (name) {
-        "atlas", "chat", "today", "home" -> 0; "log", "memory" -> 1; "settings", "me" -> 2; "bots", "bot" -> 3; else -> null
+        "home", "today" -> HOME; "atlas", "chat" -> 0; "log", "memory" -> 1; "settings", "me" -> 2; "bots", "bot" -> 3; else -> null
     }
 
-    /** Back closes the topmost overlay first, then returns to Atlas, then leaves the app. */
+    /** Back closes the topmost overlay first, then returns to Home, then leaves the app. */
     internal fun handleBack() {
         when {
             backStack.isNotEmpty() -> backStack.removeAt(backStack.size - 1)()
             tab == 1 && logFull -> { logFull = false; render() }
-            tab != 0 -> switchTab(0, -1)
+            tab != HOME -> if (!switching) slideTo(HOME, -1)
             else -> finish()
         }
     }
@@ -851,10 +824,9 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { handleBack() }
         applyPalette()
         L.init(this)
-        tab = savedInstanceState?.getInt("tab") ?: tabFor(intent?.getStringExtra("tab")) ?: 0
+        tab = savedInstanceState?.getInt("tab") ?: tabFor(intent?.getStringExtra("tab")) ?: HOME
         savedInstanceState?.getString("snap")?.let { snapFile = java.io.File(it) }   // a snap taken while Atlas was closed
-        window.statusBarColor = washTop()
-        window.navigationBarColor = BG
+        clearBars()
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
 
         // Anything laid over the page after the nav (sheets, banners) must sit above the nav. (Stoa)
@@ -864,16 +836,13 @@ class MainActivity : Activity() {
                 if (::nav.isInitialized && child !== nav && indexOfChild(child) > indexOfChild(nav) && indexOfChild(nav) >= 0)
                     child.translationZ = maxOf(child.translationZ, nav.elevation + dp(2))
             }
-        }.apply { setBackgroundColor(BG) }
-        aurora = Backdrop(this, BG, dark, ACCENT, GOLD).apply { still = Prefs.reduceMotion(this@MainActivity) }
-        root.addView(aurora, FrameLayout.LayoutParams(MATCH, MATCH))
+        }.apply { background = ground() }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll = SwipeScrollView(this, object : SwipeScrollView.Listener {
             override fun onDrag(dx: Float, y: Float) = dragPage(dx, y)
             override fun onRelease(dx: Float, velocityX: Float, x: Float, y: Float) = releasePage(dx, velocityX, x, y)
         }).apply { isVerticalScrollBarEnabled = false; background = null }
-        aurora.scrollRef = scroll
-        scroll.setOnScrollChangeListener { _, _, _, _, _ -> if (aurora.still) aurora.invalidate(); updateLatestChip() }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateLatestChip() }
         scroll.setOnTouchListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) followUntil = 0L; false }
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -900,13 +869,13 @@ class MainActivity : Activity() {
         column.addView(pageHost, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         // the page fades out under the ask bar and the tab bar, so words never run into them
-        fade = View(this).apply { isClickable = false; background = fadeDrawable() }
+        fade = GroundFade(this, ::ground0).apply { isClickable = false }
         root.addView(fade, FrameLayout.LayoutParams(MATCH, dp(190), Gravity.BOTTOM))
         // Atlas: the ask bar floats over the page above the tab bar, on the Atlas tab
         composer = buildComposer()
         root.addView(composer, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { val g = dp(gutterDp()); leftMargin = g; rightMargin = g; bottomMargin = dp(86) })
         savedInstanceState?.let { b -> restoreDraft(b) }
-        root.addView(nav, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(16) })
+        root.addView(nav, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { val g = dp((gutterDp() - 2).coerceAtLeast(12)); leftMargin = g; rightMargin = g; bottomMargin = dp(14) })
 
         confetti = ConfettiView(this).apply { isClickable = false }
         root.addView(confetti, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -916,6 +885,7 @@ class MainActivity : Activity() {
             background = rounded(BLUE, 999)
         }
         root.addView(banner, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(60) })
+        root.clipToPadding = false; root.clipChildren = false   // (the ask bar's soft shadow was cut off square)
         setContentView(root)
         if (Build.VERSION.SDK_INT >= 29) { root.isForceDarkAllowed = false; window.decorView.isForceDarkAllowed = false }
         // Edge-to-edge: draw behind the system bars, then pad the content by their size, and by the keyboard's when it's open.
@@ -954,9 +924,6 @@ class MainActivity : Activity() {
         showTray(); updateSend()
     }
 
-    private fun fadeDrawable() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.argb(0, Color.red(BG), Color.green(BG), Color.blue(BG)), Color.argb(235, Color.red(BG), Color.green(BG), Color.blue(BG)), BG))
-
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
         // the camera is in front during a snap, and Android often closes Atlas meanwhile: the photo's file is kept here
@@ -976,7 +943,7 @@ class MainActivity : Activity() {
     }
 
     // >>> device link: Me follows the laptop coming online, tasks and control (not while something's being typed)
-    private val onLink: () -> Unit = { if (tab == 2 && currentFocus !is android.widget.EditText) render(keepScroll = true) }
+    private val onLink: () -> Unit = { if (tab == 2 && currentFocus !is android.widget.EditText) render(keepScroll = true) else refreshPage() }   // (Home says when the PC waits)
 
     override fun onResume() {
         super.onResume()
@@ -992,10 +959,10 @@ class MainActivity : Activity() {
         if (tab == 0 && Conversation.messages.isNotEmpty() && (pausedAt == 0L || System.currentTimeMillis() - pausedAt > 20_000)) toLatest()
         Connections.asker = connectionsAsker(); refreshConnections()   // >>> connections: chat asks here; tools checked again
         Trading.asker = tradingAsker()   // >>> trading: a LIVE order from chat waits for a tap here
+        talkScreen?.watch(true)
         if (!Prefs.reduceMotion(this)) Tilt.start(this)
-        if (::aurora.isInitialized) aurora.resume()
         if (returnedFromSystem && tab != 0) render(keepScroll = true)
-        else if (tab == 0) chatChanged()
+        else chatChanged()
         returnedFromSystem = false
         ticker.removeCallbacks(tick); ticker.post(tick)
     }
@@ -1007,11 +974,12 @@ class MainActivity : Activity() {
         PermissionCenter.atlasInFront = false   // >>> background first
         Connections.asker = null   // >>> connections: nothing on screen to ask with
         Trading.asker = null   // >>> trading
+        talkScreen?.watch(false)
         Conversation.unlisten(onChat); Bots.unlisten(onBots); Threads.unlisten(onBots); BotExtras.unlisten(onBots); Sync.unlisten(onSync); Sync.setForeground(this, false)
         Link.unlisten(onLink); Link.setForeground(this, false)   // >>> device link
         stopVoice()
         AvatarService.setAppInFront(this, false)
-        Tilt.stop(); if (::aurora.isInitialized) aurora.pause()
+        Tilt.stop()
         super.onPause()
     }
 
@@ -1027,6 +995,7 @@ class MainActivity : Activity() {
                     lastLogSig = sig
                     if (tab == 1) render(keepScroll = true)
                 }
+                if (tab == HOME && !switching) refreshPage() else renderNav()   // something may have become due; and on every page the gold point by Home goes once nothing waits
             }
             ticker.postDelayed(this, 30_000)
         }
@@ -1129,43 +1098,58 @@ class MainActivity : Activity() {
         else if (!far && chip.visibility == View.VISIBLE) chip.animate().alpha(0f).setDuration(120).withEndAction { if (chip.alpha == 0f) chip.visibility = View.GONE }.start()
     }
 
+    /** Home or Bots, while it is on screen: its Mind stays put when the words are drawn again. */
+    private var page: MindPage? = null
+    private fun pageLook() = "${Themes.current.id}|$dark|${resources.configuration.screenWidthDp}x${resources.configuration.screenHeightDp}|${resources.configuration.fontScale}"
+    private fun fillPage(p: MindPage) { if (p.tab == HOME) fillHome(p) else fillBots(p); if (!Prefs.haptics(this)) quietTouch(p.list) }
+    /** The pages, the ask bar and the tab bar, away while the talking screen is up (and not drawn: Home's Mind stops). */
+    /** How many full screens are over the pages (talking, a page of its own). */
+    internal var covers = 0; private set
+    internal fun pagesShown(on: Boolean) {
+        covers = maxOf(0, covers + if (on) -1 else 1); if (on && covers > 0) return
+        (pageHost.parent as View).visibility = if (on) View.VISIBLE else View.INVISIBLE
+        if (on) placeComposer() else listOf(composer, fade, nav).forEach { it.visibility = View.INVISIBLE }
+        if (!on) latestChip?.visibility = View.GONE
+    }
+    /** The words of Home or Bots again; nothing on another page. */
+    internal fun refreshPage() { page?.takeIf { it.fits(tab, pageLook()) }?.let { fillPage(it) }; renderNav() }
+    private fun quietTouch(v: View) { v.isHapticFeedbackEnabled = false; if (v is ViewGroup) for (i in 0 until v.childCount) quietTouch(v.getChildAt(i)) }
+
     internal fun render(keepScroll: Boolean = false) {
+        if (keepScroll && page?.fits(tab, pageLook()) == true) { refreshPage(); return }
         liveAnims.forEach { it.cancel() }; liveAnims.clear()
         val y = scroll.scrollY
         renderNav()
         body.removeAllViews()
         body.clipToPadding = true
-        heroFlame = null; heroNum = null
-        chatList = null; homeOrb = null; statusLine = null; shownCount = -1
-        window.statusBarColor = washTop()
+        body.clipChildren = true; page = null
+        chatList = null; statusLine = null; shownCount = -1
         placeComposer()
         fillChatHead()
         shownW = resources.configuration.screenWidthDp; shownH = resources.configuration.screenHeightDp
-        body.setPadding(dp(gutterDp()), dp(if (tab == 0) 6 else 24), dp(gutterDp()), dp(if (tab == 0) 200 else 120))
+        body.setPadding(dp(gutterDp()), dp(if (tab == 0) 6 else if (tab == HOME || tab == 3) 28 else 24), dp(gutterDp()), dp(if (tab == 0) 160 else 104))
         when (tab) {
-            0 -> renderAtlas()
+            0 -> renderChat()
             1 -> renderLog()
-            3 -> renderBots()
+            // (a short or sideways screen gives the Mind less, so what needs you is still in view)
+            HOME, 3 -> page = mindPage(tab, pageLook(), (resources.configuration.screenHeightDp * if (tab == HOME) 0.32f else 0.28f).toInt().coerceIn(150, 260)).also { fillPage(it) }
             else -> renderMe()
         }
         lastLogSig = logSignature()
         if (!keepScroll && !switching) enterPage()
-        if (!Prefs.haptics(this)) { fun off(v: View) { v.isHapticFeedbackEnabled = false; if (v is ViewGroup) for (i in 0 until v.childCount) off(v.getChildAt(i)) }; off(body); off(nav) }
+        if (!Prefs.haptics(this)) { quietTouch(body); quietTouch(nav) }
         if (tab == 0 && !keepScroll && Conversation.messages.isNotEmpty()) toLatest() else scroll.post { scroll.scrollTo(0, if (keepScroll) y else 0) }
         scroll.post { updateLatestChip() }
     }
 
-    /** The round button beside the bar: talk to Atlas. */
-    internal fun talk() {
-        if (tab != 0) switchTab(0, -1)
-        voice()
-    }
+    /** A tap on the Mind: talk to Atlas. */
+    internal fun talk() = voice()
 
     // ---------------------------------------------------------------- shared pieces
 
     private fun pageTitle(title: String, extra: View? = null) {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text(title, 26f, FG, HEAD), LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(text(title, Type.DISPLAY, FG, HEAD).apply { letterSpacing = -0.025f }, LinearLayout.LayoutParams(0, WRAP, 1f))
         if (extra != null) top.addView(extra)
         body.add(top)
     }
@@ -1238,57 +1222,30 @@ class MainActivity : Activity() {
         root.removeView(composer)
         composer = buildComposer(); composerField.setText(draft)
         root.addView(composer, i, lp)
-        fade.background = fadeDrawable()
+        fade.renew()
         placeComposer()
     }
 
     // ================================================================ ATLAS (talk)
 
     private fun brainLine(): String {
-        val phone = if (PhoneControl.on()) "phone control on" else "phone control off"
         return when {
-            Conversation.online(this) -> "${Conversation.provider(this)?.name} · $phone"
+            Conversation.online(this) -> Conversation.provider(this)?.name + if (PhoneControl.on()) " · phone control on" else ""
             ModelManager.ready -> "Offline model · ${ModelManager.modelName(this) ?: ""}".trimEnd(' ', '·')
             else -> "No brain set up yet · add an API key in Me"
         }
     }
 
-    private fun renderAtlas() {
-        val s = snapshot()
-        val msgs = Conversation.messages
-
-        if (msgs.isEmpty()) {
-            val name = s.settings.name.trim().split(" ").firstOrNull().orEmpty()
-            val orb = OrbView(this).apply { still = Prefs.reduceMotion(this@MainActivity); isClickable = true; contentDescription = "Talk to Atlas"; setOnClickListener { voice() } }
-            homeOrb = orb
-            val hDp = resources.displayMetrics.heightPixels / density
-            val short = hDp < 720
-            val orbDp = (hDp * 0.24f).coerceIn(124f, 184f).toInt()
-            body.add(orb, if (short) 6 else 18, dp(orbDp), dp(orbDp))
-            (orb.layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
-            body.add(text(if (name.isNotEmpty()) "Hey $name,\nWhat can I help with?" else "Hey there,\nWhat can I help with?", 29f, FG, DISPLAY).apply {
-                gravity = Gravity.CENTER; setLineSpacing(0f, 1.05f)
-            }, 6)
-            // a live line: what's next, what's waiting, what the bots are doing (real, never filler)
-            val now = System.currentTimeMillis()
-            val line = UiShape.homeLine(s.tasks.map { UiShape.Upcoming(Plain.memory(it.title), it.startAt, it.status, it.remindedAt != null) }, now, Engine.zone, botLine())
-            body.add(text(line, 14f, MUTED, MED, keepEmoji = true).apply {
-                gravity = Gravity.CENTER; setLineSpacing(0f, 1.25f); setPadding(dp(12), 0, dp(12), 0)
-                isClickable = true; contentDescription = line
-                setOnClickListener { if (botLine().isNotEmpty() && !line.startsWith("Next") && line.contains("bot")) switchTab(3, 1) else switchTab(1, 1) }
-            }, 10)
-            val ideas = listOf("Remind me to call mum tomorrow at 6pm", "Open ChatGPT and ask it how to find diamonds in Minecraft", "What can you do?")
-                .let { if (short) listOf(it[0], it[2]) else it }
-            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            ideas.forEachIndexed { i, idea ->
-                col.add(text(idea, 14f, FG, MED, keepEmoji = true).apply {
-                    background = finished(SURFACE, -1f, glass = true); setPadding(dp(16), dp(12), dp(16), dp(13)); gravity = Gravity.CENTER
-                    minHeight = dp(44)
+    private fun renderChat() {
+        if (Conversation.messages.isEmpty()) {
+            body.add(text("What can I help with?", 26f, FG, HEAD), 26)
+            listOf("Remind me to call mum tomorrow at 6pm", "Compare three phones under $300", "What can you do?").forEachIndexed { i, idea ->
+                body.addView(text(idea, 15.5f, FG, MED, keepEmoji = true).apply {
+                    background = finished(SURFACE, -1f, glass = true); setPadding(dp(18), dp(11), dp(18), dp(12)); minHeight = dp(46); gravity = Gravity.CENTER_VERTICAL; pressFx()
                     isClickable = true; setOnClickListener { composerField.setText(idea); composerField.setSelection(idea.length); composerField.requestFocus() }
-                }, if (i == 0) 0 else 8)
+                }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(if (i == 0) 18 else 9) })
             }
-            body.add(col, 22)
-            if (!Conversation.online(this)) body.add(text("To think properly Atlas needs an API key (Gemini's is free): Me → Brain.", 13f, MUTED).apply { gravity = Gravity.CENTER }, 18)
+            if (!Conversation.online(this) && !ModelManager.ready) body.add(text("To think properly Atlas needs an AI key (Gemini's is free): Me → Brain.", 14f, MUTED), 18)
             return
         }
 
@@ -1298,47 +1255,45 @@ class MainActivity : Activity() {
         fillChat(list)
     }
 
-    // ---------------------------------------------------------------- the Atlas tab's header (always in view)
+    // ---------------------------------------------------------------- Chat's header (always in view)
 
-    private var headOrb: OrbView? = null
+    private var chatMind: MindView? = null
 
     /**
-     * The header above the chat: the orb (tap to talk, hold to swap light and dark), Atlas and what it thinks with,
-     * then Chats and New chat. A glass strip under it while bots are working. It never scrolls away.
+     * The header above the messages: Chat and what Atlas thinks with, then Chats, New chat and the Mind (tap to talk,
+     * hold to swap light and dark). A strip under it while bots are working. It never scrolls away.
      */
     private fun fillChatHead() {
         if (!::chatHead.isInitialized) return
-        chatHead.removeAllViews(); botChip = null; headOrb = null
+        val kept = chatMind?.takeIf { it.day == !dark }
+        (kept?.parent as? ViewGroup)?.removeView(kept)
+        chatHead.removeAllViews(); botChip = null; chatMind = null
         if (tab != 0) { chatHead.visibility = View.GONE; return }
         chatHead.visibility = View.VISIBLE
         val g = dp(gutterDp())
-        chatHead.setPadding(g, dp(12), g, dp(8))
-        // the page fades in under the header, so words never run into it
-        chatHead.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(if (dark) 120 else 90, Color.red(BG), Color.green(BG), Color.blue(BG)), Color.argb(0, Color.red(BG), Color.green(BG), Color.blue(BG))))
+        chatHead.setPadding(g + dp(6), dp(6), g - dp(8), dp(4)); chatHead.background = null
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val orb = OrbView(this).apply {
-            still = Prefs.reduceMotion(this@MainActivity); energy = if (Conversation.busy || voiceInput != null) 1f else 0f
+        val mind = kept ?: MindView(this, day = !dark).apply {
             isClickable = true; contentDescription = "Talk to Atlas. Hold to switch between light and dark."
             setOnClickListener { voice() }
             setOnLongClickListener { haptic(); Store.putString(this@MainActivity, "theme2", if (dark) "light" else "dark"); relook(); true }
         }
-        headOrb = orb
-        row.addView(orb, LinearLayout.LayoutParams(dp(44), dp(44)))
-        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(8), 0) }
-        names.addView(text("Atlas", 18f, FG, DISPLAY).apply { letterSpacing = -0.01f })
+        mind.state = Mind.doing(voiceInput != null); chatMind = mind
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(8), 0) }
+        names.addView(text("Chat", 24f, FG, HEAD))
         val st = text(brainLine(), 13f, MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         statusLine = st
-        names.addView(st, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(1) })
+        names.addView(st, LinearLayout.LayoutParams(WRAP, WRAP))
         row.addView(names, LinearLayout.LayoutParams(0, WRAP, 1f))
         row.addView(roundIcon("chats", "Chats") { chatsSheet() }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(8) })
         row.addView(roundIcon("compose", "New chat") { newChat() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        row.addView(mind, LinearLayout.LayoutParams(dp(84), dp(84)).apply { leftMargin = dp(2) })
         chatHead.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
         val line = botLine()
         if (line.isNotEmpty()) {
-            val chip = text("Atlas Bot  ·  $line  ›", 13f, FG, MED, keepEmoji = true).apply {
+            val chip = text("Bots: $line  ›", 13f, FG, MED, keepEmoji = true).apply {
                 background = finished(SURFACE, -1f, glass = true); setPadding(dp(14), dp(9), dp(14), dp(10)); maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END; isClickable = true; contentDescription = "Atlas Bot: $line"
+                ellipsize = android.text.TextUtils.TruncateAt.END; isClickable = true; contentDescription = "Bots: $line"; maxWidth = resources.displayMetrics.widthPixels - 2 * dp(gutterDp() + 6)
                 setOnClickListener { switchTab(3, 1) }
                 pressFx()
             }
@@ -1431,6 +1386,7 @@ class MainActivity : Activity() {
 
     private var botChip: TextView? = null
     private fun botLine(): String = BotRules.summary(Bots.jobs, System.currentTimeMillis())
+        .let { val room = resources.configuration.run { screenWidthDp / fontScale }; it.split(" · ").take(if (room < 330) 2 else if (room < 400) 3 else 4).joinToString(" · ") }   // (whole words, never cut in the middle)
 
     /** A bot moved on: the header's strip follows (redrawn: it's small), and the Bots tab too. */
     private val onBots: () -> Unit = {
@@ -1438,10 +1394,10 @@ class MainActivity : Activity() {
             val line = botLine()
             val chip = botChip
             if ((chip == null) != line.isEmpty()) fillChatHead()
-            else chip?.let { it.text = "Atlas Bot  ·  $line  ›"; it.contentDescription = "Atlas Bot: $line" }
+            else chip?.let { it.text = "Bots: $line  ›"; it.contentDescription = "Bots: $line" }
         }
-        // the Bots tab follows along, unless you're in the middle of typing a job
-        if (tab == 3 && botDraft.isBlank()) render(keepScroll = true)
+        refreshPage()   // Home and Bots follow along, and the bar's gold point
+        talkMoved()
     }
 
     /** Draws the conversation into [list]. */
@@ -1475,11 +1431,11 @@ class MainActivity : Activity() {
         // Atlas may have switched the theme itself (change_setting): follow it
         Store.getString(this, "theme2")?.let { want -> if ((want == "dark" && !dark) || (want == "light" && dark)) { relook(); return } }
         if ((Store.getString(this, Themes.KEY) ?: ThemeData.DEFAULT) != shownTheme) { relook(); return }   // >>> themes: or the colour theme
-        updateSend()
+        updateSend(); talkMoved()
+        if (tab == HOME) page?.mind?.state = Mind.doing(voiceInput != null)
         if (tab != 0) return
         statusLine?.text = brainLine()
-        homeOrb?.energy = if (Conversation.busy || voiceInput != null) 1f else 0f
-        headOrb?.energy = if (Conversation.busy || voiceInput != null) 1f else 0f
+        chatMind?.state = Mind.doing(voiceInput != null)
         val list = chatList
         if (list == null) { if (Conversation.messages.isNotEmpty() || shownCount > 0) render(keepScroll = true).also { toLatest() }; return }
         if (Conversation.messages.isEmpty()) { render(); return }
@@ -1489,9 +1445,9 @@ class MainActivity : Activity() {
         if (!Conversation.busy && Conversation.messages.lastOrNull()?.steps?.any { it.startsWith("Marked") } == true) celebrate()
     }
 
-    /** How replies are set: Geist for reading, the serif for big headings, the violet for list markers and links. */
-    private fun mdStyle() = Markdown.Style(READ, READ_BOLD, WORDMARK, MONO, FG, MUTED, ACCENT_INK,
-        if (dark) Color.argb(40, 255, 255, 255) else Color.argb(26, 10, 11, 31), density, Type.READ, italic = READ_ITALIC)
+    /** How replies are set: Onest, heavier for headings, the violet for list markers and links. */
+    private fun mdStyle() = Markdown.Style(BODY, SEMI, SEMI, MONO, FG, MUTED, ACCENT_INK,
+        if (dark) Color.argb(40, 255, 255, 255) else Color.argb(26, 10, 11, 31), density, Type.READ)
 
     /**
      * One message. Yours: a compact glass bubble on the right. Atlas's: neat full-width text (no box, so long
@@ -1504,11 +1460,8 @@ class MainActivity : Activity() {
         val copy = { _: View -> messageMenu(m); true }
         if (m.fromUser) {
             if (m.media.isNotEmpty()) wrap.addView(mediaStrip(m.media, dp(84)), LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(6) })
-            wrap.addView(text(m.text, Type.READ, FG, READ, keepEmoji = true).apply {
-                // READ and HEAD are the same Newsreader typeface (DISPLAY), so text() took this 17sp message for a small
-                // heading and set it in Geist SemiBold: your messages looked bold and sans next to Atlas's serif replies
-                typeface = READ
-                setLineSpacing(0f, 1.3f)
+            wrap.addView(text(m.text, Type.READ, FG, BODY, keepEmoji = true).apply {
+                setLineSpacing(0f, 1.13f)
                 background = Finish(SURFACE, dp(20).toFloat(), dark, density, glass = true)
                 setPadding(dp(15), dp(10), dp(15), dp(11))
                 maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
@@ -1528,7 +1481,7 @@ class MainActivity : Activity() {
                     is UiShape.Seg.Text -> Markdown.parse(seg.text, st).forEach { block ->
                         val v: View = when (block) {
                             is Markdown.Prose -> TextView(this).apply {
-                                text = linkified(block.text); setTextColor(if (m.source == "error") MISS else FG); textSize = Type.READ; typeface = READ
+                                text = linkified(block.text); setTextColor(if (m.source == "error") MISS else FG); textSize = Type.READ; typeface = BODY
                                 setLineSpacing(0f, Type.LEAD_READ); linksClickable = true; movementMethod = android.text.method.LinkMovementMethod.getInstance()
                                 setOnLongClickListener(copy)
                             }
@@ -1571,13 +1524,13 @@ class MainActivity : Activity() {
                 UiShape.Tone.DONE -> DONE; UiShape.Tone.PLAIN -> MUTED
             }
             val key = if (r.tone == UiShape.Tone.TIME) text(r.key, 14f, keyColor, MONO)
-                else text(r.key.uppercase(Locale.getDefault()), 11.5f, keyColor, SEMI).apply { letterSpacing = 0.05f; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
+                else text(r.key, 13f, keyColor, SEMI).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
             if (r.tone == UiShape.Tone.ALERT) line.addView(View(this).apply { background = rounded(ACCENT, 99) }, LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(8) })
             line.addView(key, LinearLayout.LayoutParams(dp(keyW.toInt()) - if (r.tone == UiShape.Tone.ALERT) dp(14) else 0, WRAP))
             // the value's own bold, code and links are drawn (they showed as ** and [text](address), and nothing was tappable)
             val value = linkified(Markdown.inlineText(r.value, rowStyle))
             line.addView(text("", 15f, FG, keepEmoji = true).apply {
-                text = value; setLineSpacing(0f, 1.2f); setTextIsSelectable(false)
+                text = value; setLineSpacing(0f, 1.04f); setTextIsSelectable(false)
                 if (value is android.text.Spanned && value.getSpans(0, value.length, android.text.style.URLSpan::class.java).isNotEmpty()) {
                     movementMethod = android.text.method.LinkMovementMethod.getInstance(); setOnLongClickListener(onHold)
                 }
@@ -1682,7 +1635,7 @@ class MainActivity : Activity() {
             setOnClickListener { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", c.text)); showBanner("Copied") } })
         box.addView(head)
         val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        hs.addView(TextView(this).apply { text = c.text; typeface = MONO; textSize = 13.5f; setTextColor(FG); setLineSpacing(0f, 1.25f); setTextIsSelectable(true) })
+        hs.addView(TextView(this).apply { text = c.text; typeface = MONO; textSize = 13.5f; setTextColor(FG); setLineSpacing(0f, 1.09f); setTextIsSelectable(true) })
         box.addView(hs, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
         return box
     }
@@ -1727,7 +1680,7 @@ class MainActivity : Activity() {
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(dp(4), 0, 0, dp(8)) }
         tray = t
         outer.addView(t, LinearLayout.LayoutParams(MATCH, WRAP))
-        // one roomy glass capsule: + (snap, photos, files) · the words · send. Talking is the round key in the tab bar.
+        // one roomy glass capsule: + (snap, photos, files), the words, and the round key (talk, send or stop)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
             // frosted: a nearly solid base under the glass, so the page never shows through the words
@@ -1748,7 +1701,7 @@ class MainActivity : Activity() {
         }
         snapKey = null
         composerField = EditText(this).apply {
-            hint = "Ask Atlas anything"; setTextColor(FG); setHintTextColor(MUTED); textSize = Type.READ; typeface = READ
+            hint = "Ask Atlas"; setTextColor(FG); setHintTextColor(MUTED); textSize = Type.READ; typeface = BODY
             background = null
             setPadding(dp(6), dp(12), dp(10), dp(12)); maxLines = 6; minHeight = dp(48)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -1779,10 +1732,10 @@ class MainActivity : Activity() {
         val icon = LineIcon(this@MainActivity, "mic").apply { color = Palette.DARK.onPrimary; tag = "mic" }
         sendIcon = icon
         val send = FrameLayout(this).apply {
-            // Atlas's key: a glowing drop of blue and violet. Nothing typed: talk. Something to send: send. Working: stop.
+            // Atlas's key, blue into violet. Nothing typed: talk. Something to send: send. Working: stop.
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(34).toFloat()
-                colors = intArrayOf(Palette.DARK.primaryTop, Palette.DARK.primaryBottom)
+                shape = GradientDrawable.OVAL; orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(Palette.DARK.primaryTop, blend(Palette.DARK.primaryBottom, Palette.DARK.accent, 0.55f))
             }
             elevation = dp(8).toFloat(); outlineSpotShadowColor = Palette.DARK.accent; outlineAmbientShadowColor = Palette.DARK.accent
             isClickable = true; contentDescription = "Speak"
@@ -1793,7 +1746,6 @@ class MainActivity : Activity() {
         bar.addView(attach, LinearLayout.LayoutParams(dp(48), dp(48)))
         bar.addView(composerField, LinearLayout.LayoutParams(0, WRAP, 1f))
         bar.addView(send, LinearLayout.LayoutParams(dp(48), dp(48)))
-        send.visibility = View.GONE
         outer.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
         showTray()
         return outer
@@ -1960,13 +1912,8 @@ class MainActivity : Activity() {
         val old = sendIcon ?: return
         val parent = old.parent as? FrameLayout ?: return
         val typed = ::composerField.isInitialized && composerField.text.isNotBlank()
+        OwnScreen.always(parent) { sendIcon?.tag == "stop" }   // Stop works at all times; Send and Speak don't
         val want = when { Conversation.busy -> "stop"; typed || pending.isNotEmpty() -> "arrow"; else -> "mic" }
-        // nothing to send and nothing to stop: the key steps aside (talking is the round key in the tab bar)
-        val show = want != "mic"
-        if ((parent.visibility == View.VISIBLE) != show) {
-            parent.visibility = if (show) View.VISIBLE else View.GONE
-            if (show && !Prefs.reduceMotion(this)) { parent.scaleX = 0.6f; parent.scaleY = 0.6f; parent.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }
-        }
         if (old.tag == want) return
         parent.removeView(old)
         val icon = LineIcon(this, want).apply { color = Palette.DARK.onPrimary; rotation = if (want == "arrow") -90f else 0f; tag = want }
@@ -1977,9 +1924,10 @@ class MainActivity : Activity() {
 
     /** The ask bar sits above the tab bar; with the keyboard open the tab bar steps aside and the bar rests on the keyboard. */
     private fun placeComposer() {
-        if (!::composer.isInitialized) return
+        if (!::composer.isInitialized || talkScreen != null || covers > 0) return
         composer.visibility = if (tab == 0) View.VISIBLE else View.GONE
-        fade.visibility = if (tab == 0) View.VISIBLE else View.GONE
+        fade.visibility = if (imeOpen && tab != 0) View.GONE else View.VISIBLE
+        fade.layoutParams = fade.layoutParams.apply { height = dp(if (tab == 0) 190 else 116) }
         // with the keyboard open the tab bar steps aside on every page: a field scrolled up to the keyboard's edge sat under it
         nav.visibility = if (imeOpen) View.GONE else View.VISIBLE
         (composer.layoutParams as? FrameLayout.LayoutParams)?.let {
@@ -1998,22 +1946,50 @@ class MainActivity : Activity() {
     }
 
     private fun sendMessage(q: String, spoken: Boolean = false, media: List<Attach.Item> = emptyList()) {
-        if (tab != 0) { tab = 0; render() }
+        if (tab != 0 && talkScreen == null) { tab = 0; render() }
         // a spoken question keeps the conversation going: once Atlas has finished answering aloud, it listens again
         // (not if you cut the answer off, left the app, or switched Keep Listening off)
         val again: (() -> Unit)? = if (spoken && Hear.handsFree(this)) ({
-            body.postDelayed({ if (resumedNow && tab == 0 && voiceInput == null && !Conversation.busy && !Voice.busy && talkTurns < 30) voice(followUp = true) }, 450)
+            body.postDelayed({ if (resumedNow && talkScreen != null && voiceInput == null && !Conversation.busy && !Voice.busy && talkTurns < 30) voice(followUp = true) }, 450)
         }) else null
         Conversation.send(this, q, spoken, onSpoken = again, media = media)
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        if (tab == 0) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     // ---------------------------------------------------------------- listening (Atlas's own, no Google pop-up)
 
-    private var closeVoiceSheet: (() -> Unit)? = null
-
     private var talkTurns = 0
     private var resumedNow = false
+    /** What is being heard now, and a word about how listening went ("I didn't catch that."). */
+    private var heard: String? = null
+    private var talkNote: String? = null
+    /** Something was said since the talking screen opened, so closing it shows the conversation. */
+    private var talked = false
+
+    /** The talking screen, while it is up. */
+    private var talkScreen: TalkScreen? = null
+    private fun openTalk() {
+        if (talkScreen != null) return
+        talked = false
+        talkScreen = TalkScreen(this,
+            onKey = { when { voiceInput != null -> { voiceInput?.finish(); talkMoved() }; Voice.speaking -> voice(); Conversation.busy -> Conversation.stop(); else -> voice() } },
+            onWrite = { talked = true; talkScreen?.close(); composerField.requestFocus(); getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(composerField, 0) },
+            onClosed = { talkScreen = null; stopVoice(); if (talked && tab != 0) { tab = 0; render() } else refreshPage() }).also { it.show() }
+    }
+
+    /** The talking screen shows how things stand. */
+    internal fun talkMoved() {
+        val screen = talkScreen ?: return
+        val listening = voiceInput != null; val doing = Mind.doing(listening); val last = Conversation.messages.lastOrNull()?.takeIf { talked && !it.fromUser }
+        val (words, quiet) = when {
+            listening -> (heard?.takeIf { it.isNotBlank() && it != "…" }?.let { "“$it”" } ?: "Listening…") to heard.isNullOrBlank()
+            last != null && last.text.isNotBlank() -> Plain.reply(last.text) to false
+            Conversation.busy -> "${Conversation.status ?: "Thinking"}…" to false
+            talkNote != null -> talkNote!! to false
+            else -> "Tap the star and talk." to true
+        }
+        screen.update(doing, words, quiet, if (listening) "check" else if (Conversation.busy && !Voice.speaking) "stop" else "mic")
+    }
 
     /** Listens. [followUp]: Atlas has just answered aloud and is listening for more; silence then simply ends the talk. */
     private fun voice(followUp: Boolean = false) {
@@ -2022,34 +1998,26 @@ class MainActivity : Activity() {
         }
         if (voiceInput != null) { voiceInput?.finish(); return }
         if (!followUp) talkTurns = 0
+        openTalk()
         Conversation.hush()
         AvatarService.holdMic(this, true)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        val orb = OrbView(this).apply { energy = 1f; still = Prefs.reduceMotion(this@MainActivity) }
-        col.addView(orb, LinearLayout.LayoutParams(dp(170), dp(170)))
-        val heard = text(if (followUp) "Listening… say “that's all” when you're done" else "Listening…", 18f, MUTED, MED, keepEmoji = true).apply { gravity = Gravity.CENTER; minLines = 2 }
-        col.add(heard, 8)
-        var got: String? = null
+        heard = null; talkNote = null
         val vi = Hear.open(this,
-            onPartial = { t -> heard.text = t; heard.setTextColor(FG); got = t },
-            onLevel = { l -> orb.level = l },
+            onPartial = { t -> heard = t; talkMoved() },
+            onLevel = { l -> talkScreen?.level(l) },
             onDone = { t ->
                 stopVoice()
                 when {
-                    t.isNullOrBlank() -> if (!followUp) showBanner("I didn't catch that.", MUTED)   // quiet after an answer: the talk is over
-                    followUp && Speech.endsTalk(t) -> Unit                                          // "that's all": nothing is sent
-                    else -> { talkTurns++; sendMessage(t, spoken = true) }
+                    t.isNullOrBlank() -> if (!followUp) talkNote = "I didn't catch that."   // quiet after an answer: the talk is over
+                    followUp && Speech.endsTalk(t) -> Unit                                 // "that's all": nothing is sent
+                    else -> { talkTurns++; talked = true; sendMessage(t, spoken = true) }
                 }
+                talkMoved()
             },
-            onError = { msg -> stopVoice(); showBanner(msg, MUTED) })
+            onError = { msg -> stopVoice(); talkNote = msg; talkMoved() })
         voiceInput = vi
-        homeOrb?.energy = 1f; headOrb?.energy = 1f
-        closeVoiceSheet = sheet(null, "Talk to Atlas", null, content = col, primaryLabel = "Done", onPrimary = {
-            keepSheet = true; heard.text = got ?: "One moment…"; vi.finish()
-        }, secondaryLabel = "Cancel", onSecondary = { stopVoice() },
-            // ✕, a tap outside or Back cancels too: before, the microphone kept listening and sent what it heard
-            onClose = { stopVoice() })
         vi.start()
+        talkMoved()
     }
 
     /**
@@ -2072,8 +2040,8 @@ class MainActivity : Activity() {
         Conversation.hush(); Voice.hush()
         AvatarService.holdMic(this, true)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        val orb = OrbView(this).apply { energy = 1f; still = Prefs.reduceMotion(this@MainActivity) }
-        col.addView(orb, LinearLayout.LayoutParams(dp(120), dp(120)))
+        val mind = MindView(this, day = !dark).apply { state = MindState.LISTENING }
+        col.addView(mind, LinearLayout.LayoutParams(dp(150), dp(150)))
         col.add(text("“${phrases[step]}”", 19f, FG, MED).apply { gravity = Gravity.CENTER }, 10)
         val heard = text("Listening…", 14f, MUTED).apply { gravity = Gravity.CENTER; minLines = 2 }
         col.add(heard, 10)
@@ -2081,7 +2049,7 @@ class MainActivity : Activity() {
         var close: () -> Unit = {}
         val vi = Hear.open(this,
             onPartial = { t -> heard.text = t },
-            onLevel = { l -> orb.level = l },
+            onLevel = { l -> mind.level = l },
             onDone = { t ->
                 if (over) return@open
                 over = true; AvatarService.holdMic(this, false); close()
@@ -2100,9 +2068,8 @@ class MainActivity : Activity() {
 
     private fun stopVoice() {
         voiceInput?.cancel(); voiceInput = null
-        closeVoiceSheet?.invoke(); closeVoiceSheet = null
         AvatarService.holdMic(this, false)
-        homeOrb?.energy = if (Conversation.busy) 1f else 0f; headOrb?.energy = if (Conversation.busy) 1f else 0f
+        talkScreen?.level(0f)
     }
 
     // ================================================================ LOG
@@ -2133,7 +2100,7 @@ class MainActivity : Activity() {
         if (t != null) {
             mid.addView(text(Plain.memory(t.title), 16f, if (t.status in setOf("done", "skipped", "cancelled")) MUTED else FG, MED, keepEmoji = true))
             val meta = mutableListOf<String>()
-            t.startAt?.let { meta.add("⏰ ${whenLabel(it)}") }
+            t.startAt?.let { meta.add(whenLabel(it)) }
             if (t.recurrence != "none") meta.add(t.recurrence.replaceFirstChar { it.uppercase() })
             if (t.notes.isNotBlank()) meta.add(Plain.memory(t.notes))
             meta.add("Logged ${logged(t.createdAt)}")
@@ -2327,7 +2294,7 @@ class MainActivity : Activity() {
             "Battery: " + (if (d.batteryPct < 0) "unknown" else "${d.batteryPct}%") + (if (d.charging) ", charging" else "") + (if (d.powerSave) ", Battery Saver on" else ""),
             if (d.freeStorageMb >= 0) "Storage: ${gb(d.freeStorageMb)} free" else null)
         c.add(text(lines.joinToString("\n"), 14f, MUTED), 6)
-        ModelDirector.holdingBack(d)?.let { c.add(text(it, 14f, WARM, MED), 10) }
+        ModelDirector.holdingBack(d)?.let { c.add(text(it, 14f, FG, MED), 10) }
 
         val name = ModelManager.modelName(this)
         if (name == null) c.add(text("No offline model yet. When you add one, Atlas checks it fits this phone's free memory before every load.", 14f, MUTED), 10)
@@ -2342,7 +2309,7 @@ class MainActivity : Activity() {
                 val rec = DeviceGuard.record(this, spec)
                 val v = ModelDirector.decide(d, spec, rec, DeviceGuard.force(this))
                 c.add(text("Offline model", 15f, FG, MED), 12)
-                c.add(text((if (v.allowed) "Will run here. " else "Held back. ") + v.reason, 14f, if (v.allowed) MUTED else WARM, keepEmoji = true), 4)
+                c.add(text((if (v.allowed) "Will run here. " else "Held back. ") + v.reason, 14f, if (v.allowed) MUTED else FG, keepEmoji = true), 4)
                 c.add(text("Needs about ${gb(v.peakMb)} at its peak (the file, plus memory for an 8,192-token conversation, plus working space)." +
                     (if (!spec.known) " The file didn't state its layout, so this is an estimate." else ""), 13f, MUTED), 4)
                 if (rec != null && rec.tokensPerSec > 0) c.add(text("Last ran here at about ${"%.0f".format(rec.tokensPerSec)} tokens a second" +
@@ -2359,27 +2326,19 @@ class MainActivity : Activity() {
 
     // ================================================================ BOTS
 
-    private var botDraft = ""
     /**
-     * The Bots tab, built like Grok Bot's: a list of conversations. Atlas (the chief of staff) is starred at the top,
-     * then the standing bots (most recent first), then group chats. Each row shows the bot's job, where it stands (a live
-     * dot), its last message and a badge for what's unread or waiting for your OK. A row opens that bot's own
-     * conversation (CrewActivity); its details, triggers, budget and work are a tap away from there.
+     * Under the team on the Bots page: a new bot, group chats, the Library, and the older routines and skills. The team
+     * itself is a list of conversations like Grok Bot's (HomeUi.kt): a row opens that bot's own (CrewActivity).
      */
-    private fun renderBots() {
+    /** Everything [fillMoreBots] is drawn from. */
+    internal fun moreBotsSay(): Any = listOf(BotExtras.specialists.size, try { BotMirror.others(this).joinToString { it.toString() } } catch (_: Exception) { "" },
+        Threads.groups().map { t -> listOf(t.id, t.title, t.participants, ThreadRules.preview(t)?.text, t.updatedAt / 60_000, Threads.unread(t.id), Threads.approvalsWaiting(t.id), t.participants.any { CrewActivity.statusOf(it).second == "live" }) })
+    internal fun fillMoreBots(body: LinearLayout) {
         val newKeys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        newKeys.addView(secondary("New Group") { startActivity(CrewActivity.newGroup(this)) }, LinearLayout.LayoutParams(WRAP, WRAP))
-        newKeys.addView(primary("New Bot") { startActivity(CrewActivity.newBot(this)) }.apply { minHeight = dp(50); setPadding(dp(18), dp(12), dp(18), dp(12)) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
-        pageTitle("Bots")
-        body.add(text("Your team. Each bot has its own conversation: tell it what you need, and it works in the background and reports back there.", 15f, MUTED), 6)
-        body.add(newKeys, 14, WRAP)
-
-        val list = card().apply { setPadding(dp(6), dp(6), dp(6), dp(6)) }
-        list.addView(crewRow(ThreadRules.ATLAS, true))
-        val bots = BotExtras.specialists.toList().sortedByDescending { b -> maxOf(Threads.directOf(b.optString("id"))?.updatedAt ?: 0L, b.optLong("updatedAt")) }
-        bots.forEach { list.addView(crewRow(it.optString("id"), false)) }
-        body.add(list, 18)
-        if (bots.isEmpty()) body.add(text("No other bots yet. New Bot makes one in a tap: a trader, an inbox checker, a reel poster, a researcher… or describe your own.", 13f, MUTED), 8)
+        newKeys.addView(pill("New bot") { startActivity(CrewActivity.newBot(this)) })
+        newKeys.addView(pill("New group") { startActivity(CrewActivity.newGroup(this)) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
+        body.add(newKeys, 12, WRAP)
+        if (BotExtras.specialists.isEmpty()) body.add(text("New bot makes one in a tap: a trader, an inbox checker, a reel poster, a researcher… or describe your own.", 14f, MUTED), 10)
 
         body.add(eyebrow("Group Chats"), 22)
         val gs = Threads.groups()
@@ -2394,38 +2353,14 @@ class MainActivity : Activity() {
             add(text("Documents, spreadsheets, pages and downloads your bots made", 13f, MUTED, MED), 4)
         }, 12)
         // <<< library
-        // the older routines and skills (the team is the list above now)
+        // the older routines and skills
         val ex = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("Routines" to "routines", "Skills" to "skills").forEachIndexed { i, (l, pg) ->
             ex.addView(secondary(l) { startActivity(BotExtrasActivity.intent(this, pg)) }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) leftMargin = dp(8) })
         }
         body.add(ex, 12)
         val elsewhere = try { BotMirror.others(this) } catch (_: Exception) { emptyList() }
-        renderBotsElsewhere(elsewhere)
-    }
-
-    /** A bot's face for the list: the orb for Atlas, its icon on glass for the others, and a live dot. */
-    private fun crewFace(botId: String?, tone: String?): View {
-        val f = FrameLayout(this)
-        val face: View = if (botId == null || botId == ThreadRules.ATLAS) View(this).apply {
-            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = dp(46) * 0.75f; setGradientCenter(0.34f, 0.28f); colors = intArrayOf(Color.parseColor("#DDE6FF"), Palette.NIGHT.blue, Palette.NIGHT.accent, BG) }
-        } else TextView(this).apply {
-            val b = BotExtras.specialist(botId)
-            // the name's first letter as a whole character: take(1) split an emoji or a non-Latin letter in half (a box)
-            val n = b?.optString("name")?.trim().orEmpty()
-            text = b?.optString("icon")?.ifBlank { null } ?: (if (n.isEmpty()) "•" else n.substring(0, n.offsetByCodePoints(0, 1)).uppercase())
-            textSize = 19f; gravity = Gravity.CENTER; setTextColor(FG); typeface = SEMI
-            background = quietBg()
-        }
-        face.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        f.addView(face, FrameLayout.LayoutParams(dp(46), dp(46)))
-        if (tone != null) {
-            val c = when (tone) { "live" -> DONE; "warn" -> WARM; "off" -> Color.TRANSPARENT; else -> FAINT }
-            f.addView(View(this).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(c); setStroke(dp(2), if (tone == "off") FAINT else BG) } },
-                FrameLayout.LayoutParams(dp(13), dp(13), Gravity.END or Gravity.BOTTOM))
-        }
-        return f
+        renderBotsElsewhere(elsewhere, body)
     }
 
     private fun crewAgo(ms: Long): String {
@@ -2441,19 +2376,18 @@ class MainActivity : Activity() {
         return TextView(this).apply {
             text = if (ap > 0) "$ap" else if (un > 99) "99+" else "$un"
             textSize = 12f; typeface = SEMI; gravity = Gravity.CENTER; minWidth = dp(22); setPadding(dp(7), dp(2), dp(7), dp(3))
-            setTextColor(if (ap > 0) inkOn(WARM) else ON)
-            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(if (ap > 0) WARM else BLUE) }
+            setTextColor(if (ap > 0) Palette.NEEDS_INK else ON)
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(if (ap > 0) Palette.NEEDS else BLUE) }
             contentDescription = if (ap > 0) "$ap waiting for your OK" else "$un unread"
         }
     }
 
-    private fun crewRowShell(face: View, title: String, line1: CharSequence, line2: String, at: Long, badge: View?, onTap: () -> Unit): View {
+    private fun crewRowShell(title: String, line1: CharSequence, line2: String, at: Long, badge: View?, onTap: () -> Unit): View {
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10)); minimumHeight = dp(64)
             isClickable = true; isFocusable = true; pressFx()
             setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }
         }
-        r.addView(face, LinearLayout.LayoutParams(WRAP, WRAP))
         val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(text(title, 16f, FG, MED, keepEmoji = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -2467,37 +2401,18 @@ class MainActivity : Activity() {
         return r
     }
 
-    private fun crewRow(botId: String, starred: Boolean): View {
-        val atlas = botId == ThreadRules.ATLAS
-        val b = if (atlas) null else BotExtras.specialist(botId)
-        val t = Threads.directOf(botId)
-        val (label, tone) = if (atlas) (if (Threads.missionsOf(botId).any { !it.final && it.state !in BotRules.WAITING_ON_USER && it.state != BotRules.PAUSED }) "Working" to "live"
-            else if (Threads.missionsOf(botId).any { it.state in BotRules.WAITING_ON_USER }) "Waiting on you" to "warn" else "Idle" to "idle") else CrewActivity.statusOf(botId)
-        val role = if (atlas) "Your chief of staff" else b?.optString("role")?.ifBlank { null } ?: "A bot of yours"
-        val line1 = android.text.SpannableStringBuilder("$role · ").apply {
-            val s = length; append(label)
-            if (tone == "live" || tone == "warn") setSpan(android.text.style.ForegroundColorSpan(if (tone == "live") DONE else WARM), s, length, 0)
-        }
-        val p = ThreadRules.preview(t)
-        val last = if (p == null) "No messages yet. Say what you need." else (if (p.from == ThreadRules.USER) "You: " else "") + p.text.replace(Regex("\\s+"), " ").take(140)
-        val waitingElsewhere = if (t == null) Threads.missionsOf(botId).count { it.state in BotRules.WAITING_ON_USER } else 0
-        return crewRowShell(crewFace(botId, tone), (if (atlas) "Atlas" else b?.optString("name") ?: "Bot") + if (starred) "  ★" else "", line1, last, p?.at ?: 0L, crewBadge(t?.id, waitingElsewhere)) {
-            startActivity(CrewActivity.bot(this, botId))
-        }
-    }
-
     private fun groupRow(t: ThreadRules.Thread): View {
         val who = t.participants.filter { it != ThreadRules.USER }
         val working = who.any { CrewActivity.statusOf(it).second == "live" }
         val p = ThreadRules.preview(t)
         val last = if (p == null) "No messages yet." else "${Threads.nameOf(p.from)}: ${p.text.replace(Regex("\\s+"), " ").take(140)}"
-        return crewRowShell(crewFace(who.firstOrNull(), if (working) "live" else null), t.title, who.joinToString(", ") { Threads.nameOf(it) } + " + Atlas", last, p?.at ?: t.updatedAt, crewBadge(t.id, 0)) {
+        return crewRowShell(t.title, (if (working) "Working: " else "") + who.joinToString(", ") { Threads.nameOf(it) } + " and Atlas", last, p?.at ?: t.updatedAt, crewBadge(t.id, 0)) {
             startActivity(CrewActivity.thread(this, t.id))
         }
     }
 
     /** Bots working on the other device (read-only here: each job runs where it was started). Tap one for its report. */
-    private fun renderBotsElsewhere(list: List<org.json.JSONObject>) {
+    private fun renderBotsElsewhere(list: List<org.json.JSONObject>, body: LinearLayout) {
         if (list.isEmpty()) return
         val where = if (list.any { it.optString("platform") == "windows" }) "On Your PC" else "On Your Other Device"
         body.add(eyebrow(where), 22)
@@ -2575,7 +2490,7 @@ class MainActivity : Activity() {
         Secrets.keysNotice(this)?.let { brain.add(text(it, 13f, WARM), 6) }
         var keyDraft = ""
         val kf = field("Paste an API key (${shown.keyHint})", "") { keyDraft = it }.apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; typeface = BODY; setSingleLine(true)   // (a password box brings its own typewriter face)
         }
         brain.add(kf, 14)
         brain.add(eyebrow("Service"), 12)
@@ -2754,7 +2669,7 @@ class MainActivity : Activity() {
             showBanner("Testing each voice in turn…")
             Voice.testAll(this) { report ->
                 if (isFinishing || isDestroyed) return@testAll   // the screen was rebuilt meanwhile (font size, language): its dialog would crash
-                android.app.AlertDialog.Builder(this).setTitle("Atlas's voices").setMessage(report).setPositiveButton("OK", null).show()
+                OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Atlas's voices").setMessage(report).setPositiveButton("OK", null).create())
                 if (tab == 2) render(keepScroll = true)
             }
         }, 10)
@@ -2970,14 +2885,14 @@ class MainActivity : Activity() {
             }, secondaryLabel = "Cancel")
         })
         you.add(switchRow(null, "Reduce Motion", Prefs.reduceMotion(this)) { on ->
-            Store.setFlag(this, "reduceMotion", on); aurora.still = on; render(keepScroll = true)
+            Store.setFlag(this, "reduceMotion", on); Mind.hold(on); render(keepScroll = true)
         }, 8)
         body.add(you, 8)
 
         // >>> themes: Look — the colour theme, per device (Atlas can switch it too: "switch to the gold theme")
         body.add(eyebrow("Appearance"), 16)
         val look = card()
-        // Light / Dark: the glass switch lives here now (and holding the orb at the top of the Atlas tab swaps it too)
+        // Light / Dark: the glass switch lives here now (and holding the Mind at the top of Chat swaps it too)
         val ld = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val ldText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         ldText.addView(text(Themes.current.name, 20f, FG, HEAD))
@@ -2985,7 +2900,7 @@ class MainActivity : Activity() {
         ld.addView(ldText, LinearLayout.LayoutParams(0, WRAP, 1f))
         ld.addView(ThemeSwitch(this, dark, MED).apply { onChange = { d -> swapTheme(d, this) }; k = 0.82f })
         look.addView(ld, LinearLayout.LayoutParams(MATCH, WRAP))
-        look.add(text(L.t("Colours for this device. Tip: hold the orb at the top of the Atlas tab to swap light and dark."), 14f, MUTED), 10)
+        look.add(text(L.t("Colours for this device. Tip: hold the Atlas Mind at the top of Chat to swap light and dark."), 14f, MUTED), 10)
         look.add(themeSwatches(), 14)
         body.add(look, 8)
         // <<< themes

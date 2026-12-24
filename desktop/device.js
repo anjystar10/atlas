@@ -75,13 +75,27 @@ async function runtimes() {
     const inMem = new Map(((loaded && loaded.models) || []).map((m) => [m.name, m]));
     found.push({ name: 'Ollama', base: 'http://localhost:11434/v1', models: (tags.models || []).map((m) => ({
       id: m.name, sizeMb: m.size > 0 ? Math.round(m.size / MB) : -1,
-      params: (m.details && m.details.parameter_size) || '', quant: (m.details && m.details.quantization_level) || '',
+      params: (m.details && m.details.parameter_size) || '', quant: (m.details && m.details.quantization_level) || '', can: Array.isArray(m.capabilities) ? m.capabilities : [],
       loaded: inMem.has(m.name), vramMb: inMem.has(m.name) && inMem.get(m.name).size_vram > 0 ? Math.round(inMem.get(m.name).size_vram / MB) : 0,
     })) });
   }
   const lms = await getJson('http://localhost:1234/v1/models');
   if (lms) found.push({ name: 'LM Studio', base: 'http://localhost:1234/v1', models: (lms.data || []).map((m) => ({ id: m.id, sizeMb: -1, params: '', quant: '', loaded: false, vramMb: 0 })) });
   return found;
+}
+
+/** Where Ollama's own app is on this PC, or null. Only this known place is looked at, and only it can be started. */
+function ollamaApp() {
+  if (process.platform !== 'win32' || !process.env.LOCALAPPDATA) return null;
+  const f = require('path').join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama app.exe');
+  try { return fs.statSync(f).isFile() ? f : null; } catch { return null; }
+}
+/** Opens Ollama (the user pressed Open Ollama) and waits up to 20 s for its server. True when it answers. */
+async function startOllama() {
+  const f = ollamaApp(); if (!f) return false;
+  const p = require('child_process').spawn(f, [], { detached: true, stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref();
+  for (let i = 0; i < 20; i++) { if (await getJson('http://localhost:11434/api/version', 900)) return true; await new Promise((r) => setTimeout(r, 1000)); }
+  return false;
 }
 
 let slow = null, slowAt = 0;
@@ -107,8 +121,9 @@ async function profile(dataDir) {
     gpus, nvidiaDriver: !!nv,
     diskFreeMb: diskFreeMb(dataDir || os.homedir()),
     runtimes: await runtimes(),
+    ollamaInstalled: !!ollamaApp(),
     at: now,
   };
 }
 
-module.exports = { profile };
+module.exports = { startOllama, profile };

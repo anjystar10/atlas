@@ -75,18 +75,18 @@ const job = (over) => ({ id: 'j1', goal: 'Research the state of VR in 2026', sta
 
 test('a running job becomes a card: kind and status, plan progress, counts and time', () => {
   const c = H.cardFor(job(), 2000 + 83000, 2);
-  assert.equal(c.label, 'RESEARCH // ACTIVE');
-  assert.equal(c.title, 'RESEARCH THE STATE OF VR IN 2026');
+  assert.equal(c.label, 'Research · Active');
+  assert.equal(c.title, 'Research the state of VR in 2026');
   assert.equal(c.step, 'Searched the web: Quest 3S sales');
   assert.equal(c.lit, Math.round((2 / 4) * H.SEGMENTS));   // the top-level plan only
-  assert.deepEqual(c.counts, ['2/4 STEPS', '3 SOURCES', '2 AGENTS']);
+  assert.deepEqual(c.counts, ['2 of 4 steps', '3 sources', '2 agents']);
   assert.equal(c.time, '01:23');
   assert.equal(c.waiting, false);
 });
 
 test('cards: waiting for you shows what it wants; no plan creeps but never fills; done fills', () => {
-  const w = H.cardFor(job({ state: 'awaiting_approval', approval: { what: 'Send the email to Ada' } }), 9000);
-  assert.equal(w.label, 'RESEARCH // NEEDS YOU'); assert.ok(w.waiting); assert.equal(w.step, 'Wants to: Send the email to Ada'); assert.deepEqual(w.approval, { what: 'Send the email to Ada' });
+  const w = H.cardFor(job({ state: 'awaiting_approval', approval: { req: 'r1', what: 'Send the email to Ada' } }), 9000);
+  assert.equal(w.label, 'Research · Needs you'); assert.ok(w.waiting); assert.equal(w.step, 'Wants to: Send the email to Ada'); assert.equal(w.approval.what, 'Send the email to Ada'); assert.match(w.approval.token, /^r1\.[0-9a-f]{64}$/, 'its Allow names this request');
   const q = H.cardFor(job({ state: 'awaiting_answer', question: 'Which account?' }), 9000);
   assert.equal(q.question, 'Which account?');
   const np = H.cardFor(job({ plan: [], toolCalls: 400 }), 9000);

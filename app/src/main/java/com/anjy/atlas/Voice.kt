@@ -32,7 +32,7 @@ object Voice {
     @Volatile var lastProblem: String? = null; private set
     /** Who actually spoke last, for Me → Voice ("Atlas (Gemini)", "the phone's voice"). */
     @Volatile var lastSpoke: String? = null; private set
-    /** True while Atlas's voice is actually playing (the floating orb pulses with it). */
+    /** True while Atlas's voice is actually playing (the Atlas Mind moves with it). */
     @Volatile var speaking = false; private set
     /** What each voice did last time it was asked ("worked 14:02" / "failed 14:02: …"), for Me → Voice. */
     val engineState = java.util.concurrent.ConcurrentHashMap<String, String>()

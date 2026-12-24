@@ -2,6 +2,7 @@
 // how it's cleaned), how a running job becomes a HUD card, the terminal's commands, and small number formats.
 // No DOM and no imports, so the tests run it in plain Node (test/hud.test.mjs).
 
+import { tokenOf } from './bots.js';   // which request a card's Allow answers
 export const PANEL_TYPES = ['text', 'image', 'video', 'chart', 'stat', 'link', 'table'];
 export const MAX_PANELS = 12, MAX_WALLS = 20;
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -171,7 +172,7 @@ export const SHOW_PANELS = {
 
 // ------------------------------------------------------------------ HUD cards for running work
 
-export const CARD_KINDS = { research: 'RESEARCH', trade: 'TRADING', mail: 'INBOX', post: 'POSTING', code: 'BUILD', browse: 'BROWSING', task: 'TASK' };
+export const CARD_KINDS = { research: 'Research', trade: 'Trading', mail: 'Inbox', post: 'Posting', code: 'Build', browse: 'Browsing', task: 'Task' };
 /** What kind of work a goal is, for the card's label. */
 export function kindOf(goal, specialist) {
   const t = `${goal || ''} ${specialist || ''}`.toLowerCase();
@@ -184,8 +185,8 @@ export function kindOf(goal, specialist) {
   return 'task';
 }
 const STATUS = {
-  queued: 'QUEUED', running: 'ACTIVE', waiting_retry: 'RETRYING', awaiting_approval: 'NEEDS YOU', awaiting_answer: 'QUESTION',
-  paused: 'PAUSED', needs_review: 'CHECK', completed: 'DONE', failed: 'FAILED', cancelled: 'STOPPED', waiting_helpers: 'WAITING ON AGENTS',
+  queued: 'Queued', running: 'Active', waiting_retry: 'Retrying', awaiting_approval: 'Needs you', awaiting_answer: 'Question',
+  paused: 'Paused', needs_review: 'Check', completed: 'Done', failed: 'Failed', cancelled: 'Stopped', waiting_helpers: 'Waiting on agents',
 };
 export const SEGMENTS = 16;
 export function elapsed(ms) {
@@ -214,14 +215,14 @@ export function cardFor(j, now, agents = 0) {
   const end = ['completed', 'failed', 'cancelled'].includes(j.state) ? j.updatedAt || now : now;
   return {
     id: j.id,
-    label: `${CARD_KINDS[kind]} // ${STATUS[j.state] || String(j.state || '').toUpperCase()}`,
+    label: `${CARD_KINDS[kind]} · ${STATUS[j.state] || String(j.state || '')}`,
     kind, state: j.state, waiting,
-    title: clip(j.goal, 70).toUpperCase(),
+    title: clip(j.goal, 70),
     step: clip(waiting ? (j.state === 'awaiting_approval' && j.approval ? 'Wants to: ' + j.approval.what : j.question || 'Needs a check') : lastStep || (nextOpen && nextOpen.text) || 'Starting', 110),
     lit: Math.round(frac * SEGMENTS), frac,
-    counts: [total ? `${done}/${total} STEPS` : `${j.toolCalls || 0} STEPS`, `${(j.sources || []).length} SOURCES`, agents ? `${agents} AGENT${agents === 1 ? '' : 'S'}` : null].filter(Boolean),
+    counts: [total ? `${done} of ${total} steps` : `${j.toolCalls || 0} steps`, `${(j.sources || []).length} sources`, agents ? `${agents} agent${agents === 1 ? '' : 's'}` : null].filter(Boolean),
     time: elapsed(end - start),
-    approval: j.state === 'awaiting_approval' && j.approval ? { what: clip(j.approval.what, 160) } : null,
+    approval: j.state === 'awaiting_approval' && j.approval ? { what: clip(j.approval.what, 160), token: tokenOf(j.approval) } : null,
     question: j.state === 'awaiting_answer' ? clip(j.question, 200) : null,
   };
 }

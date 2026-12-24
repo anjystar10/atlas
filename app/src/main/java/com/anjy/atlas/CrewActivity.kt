@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
  *    usage, what it remembers (read here; changed by telling it), its work (missions and their agents) and settings.
  *  - NEW BOT ([MODE_NEW_BOT]): one tap from a ready-made bot (BotTemplates), or describe your own.
  *  - NEW GROUP ([MODE_NEW_GROUP]): you and 2–6 bots in one conversation.
- * Always the night look (like the bot's job page): glass panels, the orb, Newsreader for what bots say, Geist for the rest.
+ * Always the night look (like the bot's job page): glass panels and the Atlas Mind.
  */
 class CrewActivity : Activity() {
     companion object {
@@ -69,15 +69,17 @@ class CrewActivity : Activity() {
     private val MUTED get() = P.muted
     private val FAINT get() = P.faint
     private val ACCENT get() = P.accentInk
-    private val WARN get() = P.warm
+    /** Gold: it needs the user. */
+    private val WARN = Palette.NEEDS
     private val GOOD get() = P.done
     private val BAD get() = P.danger
     private val SURFACE get() = P.surface2
 
-    private val serif by lazy { font(R.font.newsreader_regular, Typeface.SERIF) }
-    private val med by lazy { font(R.font.geist_medium, Typeface.DEFAULT) }
-    private val semi by lazy { font(R.font.geist_semibold, Typeface.DEFAULT_BOLD) }
-    private val body by lazy { font(R.font.geist_regular, Typeface.DEFAULT) }
+    /** Titles. */
+    private val titleFace by lazy { font(R.font.onest_semibold, Typeface.DEFAULT_BOLD) }
+    private val med by lazy { font(R.font.onest_medium, Typeface.DEFAULT) }
+    private val semi by lazy { font(R.font.onest_semibold, Typeface.DEFAULT_BOLD) }
+    private val body by lazy { font(R.font.onest_regular, Typeface.DEFAULT) }
     private val mono by lazy { font(R.font.geist_mono, Typeface.MONOSPACE) }
     private fun font(id: Int, fb: Typeface) = try { resources.getFont(id) } catch (_: Throwable) { fb }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
@@ -106,8 +108,6 @@ class CrewActivity : Activity() {
         Bots.init(applicationContext); Threads.init(applicationContext)
         mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_CHAT
         id = intent?.getStringExtra(EXTRA_ID)
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { finish() }
         header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(24)) }
@@ -115,11 +115,11 @@ class CrewActivity : Activity() {
         footer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(10)) }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(P.glowTop, BG, P.glowBottom))
             addView(header, LinearLayout.LayoutParams(-1, -2))
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(footer, LinearLayout.LayoutParams(-1, -2))
         }
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins ->
@@ -137,25 +137,25 @@ class CrewActivity : Activity() {
     // ---------------------------------------------------------------- pieces
 
     private fun text(s: CharSequence, size: Float, color: Int = FG, face: Typeface = body) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.25f)
+        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.09f)
     }
     private fun add(v: View, top: Int = 0) = col.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
-    private fun eyebrow(s: String) = text(s.uppercase(), 12f, MUTED, semi).apply { letterSpacing = 0.12f }
+    private fun eyebrow(s: String) = text(s, 14f, MUTED, semi)
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(16))
         background = Finish(SURFACE, dp(22).toFloat(), true, density, glass = true)
     }
     private fun button(label: String, kind: String = "quiet", onTap: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 15f; typeface = if (kind == "primary") semi else med; gravity = Gravity.CENTER
-        setTextColor(when (kind) { "primary" -> P.onPrimary; "danger" -> BAD; else -> FG })
+        text = label; textSize = 15f; typeface = if (kind == "primary" || kind == "needs") semi else med; gravity = Gravity.CENTER
+        setTextColor(when (kind) { "needs" -> Palette.NEEDS_INK; "primary" -> P.mainInk; "danger" -> BAD; else -> FG })
         setPadding(dp(16), dp(11), dp(16), dp(12)); minHeight = dp(44)
-        background = Finish(if (kind == "primary") P.primaryBottom else SURFACE, -1f, true, density, glass = kind != "primary")
+        background = Finish(when (kind) { "needs" -> Palette.NEEDS; "primary" -> P.main; else -> SURFACE }, -1f, true, density, glass = kind != "primary" && kind != "needs")
         isClickable = true; setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }; pressFx()
     }
     private fun chip(label: String, on: Boolean, onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = 14f; typeface = med; gravity = Gravity.CENTER
-        setTextColor(if (on) P.onPrimary else FG); setPadding(dp(14), dp(8), dp(14), dp(9)); minHeight = dp(40)
-        background = Finish(if (on) P.primaryBottom else SURFACE, -1f, true, density, glass = !on)
+        setTextColor(if (on) P.mainInk else FG); setPadding(dp(14), dp(8), dp(14), dp(9)); minHeight = dp(40)
+        background = Finish(if (on) P.main else SURFACE, -1f, true, density, glass = !on)
         isClickable = true; setOnClickListener { onTap() }; pressFx()
         contentDescription = label + if (on) ", selected" else ""
     }
@@ -187,17 +187,17 @@ class CrewActivity : Activity() {
     }
     private fun toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
 
-    /** A bot's face: the orb for Atlas, its icon on glass for the others, with a status dot. */
+    /** Whose words these are: a small tile (BotFace), with a dot that says how the bot is doing. */
     private fun avatar(botId: String?, sizeDp: Int, tone: String? = null): View {
         val f = FrameLayout(this)
-        val face: View = if (botId == null || botId == ThreadRules.ATLAS) View(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(sizeDp).toFloat() * 0.75f
-                setGradientCenter(0.34f, 0.28f); colors = intArrayOf(Color.parseColor("#DDE6FF"), P.blue, P.accent, BG) }
-        } else TextView(this).apply {
-            val b = BotExtras.specialist(botId)
-            val icon = b?.optString("icon")?.ifBlank { null } ?: b?.optString("name")?.trim()?.take(1)?.uppercase() ?: "•"
-            text = icon; textSize = sizeDp * 0.42f; gravity = Gravity.CENTER; setTextColor(FG); typeface = semi
-            background = Finish(SURFACE, -1f, true, density, glass = true)
+        val atlas = botId == null || botId == ThreadRules.ATLAS
+        val face = TextView(this).apply {
+            val b = if (atlas) null else BotExtras.specialist(botId)
+            // the name's first letter as a whole character: taking one char split an emoji or a non-Latin letter in half (a box)
+            val n = b?.optString("name")?.trim().orEmpty()
+            text = if (atlas) "" else b?.optString("icon")?.ifBlank { null } ?: if (n.isEmpty()) "•" else n.substring(0, n.offsetByCodePoints(0, 1)).uppercase()
+            textSize = sizeDp * 0.42f; gravity = Gravity.CENTER; setTextColor(FG); typeface = semi; includeFontPadding = false
+            background = BotFace(atlas, if (atlas) P.accent else P.blue)
         }
         face.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         f.addView(face, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
@@ -212,10 +212,10 @@ class CrewActivity : Activity() {
     private fun hdr(title: String, sub: String? = null, left: View? = null, vararg right: View) {
         header.removeAllViews()
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(text("‹", 30f, FG, serif).apply { setPadding(dp(6), 0, dp(10), dp(4)); contentDescription = "Back"; isClickable = true; minWidth = dp(44); minHeight = dp(44); gravity = Gravity.CENTER; setOnClickListener { finish() } })
+        row.addView(text("‹", 30f, FG, titleFace).apply { setPadding(dp(6), 0, dp(10), dp(4)); contentDescription = "Back"; isClickable = true; minWidth = dp(44); minHeight = dp(44); gravity = Gravity.CENTER; setOnClickListener { finish() } })
         if (left != null) row.addView(left, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        t.addView(text(title, 20f, FG, serif).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        t.addView(text(title, 20f, FG, titleFace).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         if (sub != null) t.addView(text(sub, 13f, MUTED, med).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         right.forEach { row.addView(it, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) }) }
@@ -256,7 +256,7 @@ class CrewActivity : Activity() {
         val busy = Threads.activeMission(t.id)
         val inIt = t.participants.filter { it != ThreadRules.USER }
         val right = mutableListOf<View>()
-        if (busy != null) right.add(button("Stop", "danger") { Bots.stop(busy.id); toast("Stopped. What's already done stays done.") }.apply { contentDescription = "Stop what it's doing now" })
+        if (busy != null) right.add(OwnScreen.always(button("Stop", "danger") { Bots.stop(busy.id); toast("Stopped. What's already done stays done.") }).apply { contentDescription = "Stop what it's doing now" })
         if (direct) right.add(button("Details") { go(info(this, botId!!)) })
         else right.add(button("⋯") { groupSettings(t) }.apply { contentDescription = "Group chat settings" })
         if (direct) {
@@ -270,8 +270,8 @@ class CrewActivity : Activity() {
         if (t.messages.isEmpty()) {
             val e = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(40), 0, dp(20)) }
             if (direct) {
-                e.addView(avatar(botId, 72))
-                e.addView(text(Threads.nameOf(botId), 24f, FG, serif).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
+                e.addView(avatar(botId, 72), LinearLayout.LayoutParams(-2, -2))
+                e.addView(text(Threads.nameOf(botId), 24f, FG, titleFace).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
                 val role = if (botId == ThreadRules.ATLAS) "Your chief of staff: takes on anything, hands parts to the right bot" else BotExtras.specialist(botId)?.optString("role").orEmpty()
                 e.addView(text(role, 15f, MUTED).apply { gravity = Gravity.CENTER })
                 e.addView(text("Tell it what you need. It works in the background and reports back here.", 13f, FAINT).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) })
@@ -314,7 +314,7 @@ class CrewActivity : Activity() {
     private fun message(m: ThreadRules.Msg): View {
         if (m.from == ThreadRules.USER) {
             val w = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-            w.addView(text(m.text, Type.READ, FG, serif).apply {
+            w.addView(text(m.text, Type.READ, FG, body).apply {
                 setPadding(dp(14), dp(10), dp(14), dp(11)); setTextIsSelectable(true)
                 background = Finish(SURFACE, dp(20).toFloat(), true, density, glass = true); maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
             }, LinearLayout.LayoutParams(-2, -2))
@@ -332,18 +332,21 @@ class CrewActivity : Activity() {
         if (m.kind == "approval") {
             val open = j != null && j.state == BotRules.AWAITING_APPROVAL && j.approval?.what == m.text
             val ac = card()
-            ac.addView(text(m.text, Type.READ, FG, serif))
+            ac.addView(text(m.text, Type.READ, FG, body))
             if (open) {
+                val shown = ApprovalId.token(j!!.approval!!)   // exactly what this card shows
+                j.approval!!.detail.takeIf { it.isNotEmpty() }?.let { ac.addView(text(it, 14f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }) }
+                fun allow(scope: String?) { if (!Bots.approve(j.id, true, scope = scope, shown = shown)) toast(ApprovalId.CHANGED) }
                 val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                keys.addView(button("Deny") { Bots.approve(j!!.id, false) }, LinearLayout.LayoutParams(0, -2, 1f))
-                keys.addView(button("Allow Once", "primary") { Bots.approve(j!!.id, true) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+                keys.addView(OwnScreen.always(button("Deny") { Bots.approve(j.id, false) }), LinearLayout.LayoutParams(0, -2, 1f))
+                keys.addView(AllowTap.guard(button("Allow Once", "needs") {}, { shown }) { allow(null) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
                 ac.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                 // >>> autonomy: wider OKs (never money or the always-ask kinds; AutonomyRules decides)
-                val wide = wider(j!!)
+                val wide = wider(j)
                 if (wide.isNotEmpty()) {
                     val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     wide.forEachIndexed { i, (scope, label) ->
-                        more.addView(button(label) { Bots.approve(j.id, true, scope = scope) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
+                        more.addView(AllowTap.guard(button(label) {}, { shown }) { allow(scope) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
                     }
                     ac.addView(more, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }
@@ -351,10 +354,10 @@ class CrewActivity : Activity() {
             } else ac.addView(text(closedApproval(m, j), 13f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             c.addView(ac, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         } else {
-            val st = Markdown.Style(serif, Type.serifSemi(this), Type.serifMedium(this), mono, FG, MUTED, ACCENT, Color.argb(40, 255, 255, 255), density, Type.READ, italic = Type.serifItalic(this))
+            val st = Markdown.Style(body, Type.semi(this), Type.semi(this), mono, FG, MUTED, ACCENT, Color.argb(40, 255, 255, 255), density, Type.READ)
             Markdown.parse(m.text, st).forEach { b ->
                 when (b) {
-                    is Markdown.Prose -> c.addView(text(b.text, Type.READ, FG, serif).apply { setLineSpacing(0f, Type.LEAD_READ); setTextIsSelectable(true)
+                    is Markdown.Prose -> c.addView(text(b.text, Type.READ, FG, body).apply { setLineSpacing(0f, Type.LEAD_READ); setTextIsSelectable(true)
                         movementMethod = android.text.method.LinkMovementMethod.getInstance() },
                         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
                     is Markdown.Code -> c.addView(text(b.text, 13.5f, FG, mono).apply { setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -414,8 +417,8 @@ class CrewActivity : Activity() {
         keys.addView(button("Save", "primary") { Threads.rename(t.id, title); Threads.setParticipants(t.id, picked.toList()); groupEdit = false; render() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         add(keys, 18)
         add(button("Delete This Group Chat", "danger") {
-            android.app.AlertDialog.Builder(this).setTitle("Delete this group chat?").setMessage("On both your devices. Missions it started carry on.")
-                .setPositiveButton("Delete") { _, _ -> Threads.remove(t.id); finish() }.setNegativeButton("Cancel", null).show()
+            OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Delete this group chat?").setMessage("On both your devices. Missions it started carry on.")
+                .setPositiveButton("Delete") { _, _ -> Threads.remove(t.id); finish() }.setNegativeButton("Cancel", null).create())
         }, 12)
     }
     private fun groupSettingsRedraw(t: ThreadRules.Thread, title: String, picked: Set<String>) {
@@ -511,7 +514,7 @@ class CrewActivity : Activity() {
             add(eyebrow("Settings"), 22)
             val st = card()
             st.addView(text("Its job", 13f, MUTED, semi))
-            st.addView(text(b.optString("instructions").ifBlank { b.optString("role") }, Type.READ, FG, serif).apply { setLineSpacing(0f, 1.4f) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            st.addView(text(b.optString("instructions").ifBlank { b.optString("role") }, Type.READ, FG, body).apply { setLineSpacing(0f, 1.22f) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             st.addView(text("To change its job, tell it in its conversation, or ask Atlas.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             st.addView(text("What it may do", 13f, MUTED, semi), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
             val acc = b.optJSONObject("access") ?: Crew.defaultAccess()
@@ -540,8 +543,8 @@ class CrewActivity : Activity() {
             keys.addView(button("Duplicate") { duplicate(b) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
             add(keys, 14)
             add(button("Delete This Bot", "danger") {
-                android.app.AlertDialog.Builder(this).setTitle("Delete ${b.optString("name")}?").setMessage("Its memory, triggers and work log go too. Missions it already finished stay in its conversation.")
-                    .setPositiveButton("Delete") { _, _ -> BotExtras.removeSpecialist(botId); finish() }.setNegativeButton("Cancel", null).show()
+                OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Delete ${b.optString("name")}?").setMessage("Its memory, triggers and work log go too. Missions it already finished stay in its conversation.")
+                    .setPositiveButton("Delete") { _, _ -> BotExtras.removeSpecialist(botId); finish() }.setNegativeButton("Cancel", null).create())
             }, 10)
         }
     }
@@ -668,13 +671,13 @@ class CrewActivity : Activity() {
     }
 
     private fun confirmTemplate(t: JSONObject) {
-        android.app.AlertDialog.Builder(this).setTitle("Make ${t.optString("name")}?").setMessage(t.optString("role") + "\n\n" + BotTemplates.summary(t))
+        OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Make ${t.optString("name")}?").setMessage(t.optString("role") + "\n\n" + BotTemplates.summary(t))
             .setPositiveButton("Make It") { _, _ ->
                 val b = BotTemplates.instantiate(t, null, System.currentTimeMillis(), "")
                 val saved = BotExtras.saveSpecialist(b)
                 toast("${saved.optString("name")} is ready. Tell it what you need.")
                 startActivity(bot(this, saved.optString("id"))); finish()
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).create())
     }
 
     // ================================================================ new group

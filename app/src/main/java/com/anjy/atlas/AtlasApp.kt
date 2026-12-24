@@ -14,8 +14,18 @@ class AtlasApp : Application() {
     override fun onCreate() {
         super.onCreate()
         try { Themes.load(this) } catch (_: Throwable) { }
+        OwnScreen.watch(this)   // Atlas's screens ignore touches Atlas's own AI makes
         Thread({ RustCore.warmUp() }, "atlas-core-load").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }.start()
         if (Application.getProcessName() == packageName) {
+            registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+                override fun onActivityResumed(a: android.app.Activity) = AvatarService.cover(a, true)
+                override fun onActivityPaused(a: android.app.Activity) = AvatarService.cover(a, false)
+                override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+                override fun onActivityStarted(a: android.app.Activity) {}
+                override fun onActivityStopped(a: android.app.Activity) {}
+                override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+                override fun onActivityDestroyed(a: android.app.Activity) {}
+            })
             Thread({
                 try { Secrets.warmUp(this) } catch (_: Throwable) { }
                 try { Voice.retagCaches(this) } catch (_: Throwable) { }   // remembered voices named by a key's fingerprint, not its last characters

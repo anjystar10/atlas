@@ -2,10 +2,91 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+    "version": "0.12.5",
+    "versionCode": 34,
+    "date": "2026-12-24",
+    "released": true,
+    "notes": [
+      "**A new look on your phone and PC.** The old orb is gone. The Atlas Mind takes its place: every named point on it is something real in your Atlas, such as a memory, a reminder, a bot or a device. Gold means something needs you.",
+      "**Home is now the first page.** It shows what needs you at the top: requests waiting for your OK, reminders for the next day and jobs that finished today. Chat has its own page.",
+      "On your PC, the HUD is a button at the top now, not a setting.",
+      "On your phone, talking to Atlas opens a full screen, and the Log opens from Home.",
+      "A new font, Onest, everywhere, also in the PDFs and pages your bots make. A colour theme you picked yourself stays.",
+      "**An Allow counts only when you've had time to see it.** If it had only just appeared or moved, nothing is allowed and Atlas asks you to press again. A double press can't allow two requests.",
+      "**No AI connected? On your PC, Atlas looks for models already on it** (Ollama and LM Studio) and asks before using one. If you say Not Now, it asks again only when there's a new model.",
+      "On your PC, Atlas uses less of the processor while you're not talking to it, and draws nothing while it's closed to the tray or minimised."
+    ],
+    "abilities": [
+      "My home page shows what needs the user first, and I look like a mind made of what is really in their Atlas; gold means something needs them.",
+      "On the PC, when no AI is connected, I can offer a model that is already on it (Ollama or LM Studio). I use it only after the user presses Use It.",
+      "The user opens my HUD on the PC with the HUD button at the top of the window."
+    ]
+  },
+  {
+    "version": "0.12.4",
+    "versionCode": 33,
+    "date": "2026-12-23",
+    "released": true,
+    "notes": [
+      "Atlas's AI can no longer change, move, delete or open anything in Atlas's own settings, data or program folders with its file tools, even if you let it save files without asking. Before, a web page or email that tricked it could have used that to change what Atlas may do on its own.",
+      "That holds however the folder is spelled or linked to. If Atlas can't tell where something leads, it leaves it alone and says so.",
+      "On your PC, Atlas's AI can't start Atlas's own uninstaller when it opens an app, a file or a shortcut.",
+      "Atlas's AI opens a web shortcut only if it clearly leads to a web page, an email or a game. You can still open any shortcut yourself.",
+      "On your phone, Atlas's AI won't press Uninstall or Clear Data for Atlas. This knows English screens only for now.",
+      "On your phone, files that bots make, download or save from an email can only land in that job's own folder.",
+      "Commands you approve on your PC can still change any file, so read them before you say yes."
+    ],
+    "abilities": [
+      "I can save and change files for you, but never in my own settings, data or program folders: only you change those, in the app."
+    ]
+  },
+  {
+   "version": "0.12.3",
+   "versionCode": 32,
+   "date": "2026-12-22",
+   "released": true,
+   "notes": [
+    "**Update Atlas on both your phone and your PC.** Until both have 0.12.3, you can't allow a job on one from the other. You can still say no, and you can always allow it on the device doing the job.",
+    "Your yes now counts only for the exact thing you were shown. Before, a yes that arrived late could approve the bot's next request instead, even a payment.",
+    "Atlas can't press its own approvals: its AI can no longer click, type or scroll in Atlas's windows on your PC, or touch its screens, floating orb or notification buttons on your phone. Before, a web page or email that tricked a bot could have used that to approve something for you.",
+    "Atlas can't press its own Ctrl+Shift+Space shortcut. You still can.",
+    "Press Stop and Atlas stops typing on your PC within about a second.",
+    "If Atlas can't tell whose window it's about to click or type in, it stops and says so.",
+    "Atlas now tells its AI the truth when a click or some typing on the PC didn't go through.",
+    "Controlling one device from the other works as before.",
+    "Approvals now show all of it: the whole command, message or email.",
+    "When you say \"yes\" in the chat, it's for what Atlas just asked you about. If that isn't clear, it asks again by name.",
+    "If something changes between your yes and Atlas doing it, it isn't done."
+   ],
+   "abilities": [
+    "I can click, type and scroll in your apps, but never in my own windows: only you answer my questions.",
+    "When I ask for your OK, I show you exactly what I'll do, and your yes counts only for that."
+   ]
+  },
+  {
+   "version": "0.12.2",
+   "versionCode": 31,
+   "date": "2026-12-22",
+   "released": true,
+   "notes": [
+    "Your saved email password, connection tokens, vault sign-ins and exchange keys can no longer be lost to a passing hiccup in the phone's secure storage. Before, one bad moment could make Atlas replace the key they were locked with, and they were gone for good. It's the same fix 0.12.1 made for your AI keys and link code.",
+    "If Atlas can't unlock one of them just now, nothing is thrown away. What it couldn't open is kept aside, untouched, and comes back by itself once it opens. Me → Vault, Connections or Trading tells you while that's the case, and you can keep saving meanwhile. The same goes on the PC for the vault, the trading keys and your connections: if Windows can't decrypt them for a moment, a save no longer replaces them, and editing a connection no longer drops its token.",
+    "No order goes out on an account whose keys Atlas can't unlock; it now tells you that, instead of saying the keys are missing.",
+    "Nothing to do: everything you saved opens exactly as before, from the same files.",
+    "Android's phone-to-phone transfer no longer copies your connection tokens and trading keys (they're locked to this phone, so the copies could never be opened). On a new phone, add them again."
+   ],
+   "abilities": [
+    "The user's email password, connection tokens, vault sign-ins and exchange keys are locked with Keystore keys that are never replaced, and on both devices nothing you can't unlock is ever written over: it's kept aside and comes back when it opens. If the user asks whether a glitch could wipe them, say no, plainly.",
+    "If Me → Vault, Connections or Trading says something couldn't be unlocked, it's kept, and you try again each time; the user can keep saving meanwhile. If it never comes back (say the phone's secure storage was reset), they add those sign-ins, tokens or keys again. The locked copies stay on the device, encrypted, and are never sent anywhere.",
+    "While an account's keys can't be unlocked, no trade goes out on it. Tell the user that's why, and that trying again in a moment usually works.",
+    "On a new phone set up by phone-to-phone transfer, connection tokens and trading keys don't come along (they're locked to the old phone): the user adds them again."
+   ]
+  },
+  {
    "version": "0.12.1",
    "versionCode": 30,
-   "date": "2026-12-08",
-   "released": false,
+   "date": "2026-12-21",
+   "released": true,
    "notes": [
     "Your AI keys and your sync code are now encrypted on both devices. On the phone they're locked with a key kept in Android's secure Keystore; on the PC, Windows encrypts them for your account (the way it already did for email and trading). Nothing secret is left in plain text in Atlas's files any more, unless the phone's secure storage or Windows refuses to encrypt: then Me → Brain tells you, and Atlas tries again the next time it starts",
     "The move happens by itself the first time Atlas starts, and the plain copies are deleted only after each encrypted copy has been checked. Your keys, your link to the other device and Share My AI Keys keep working exactly as before",

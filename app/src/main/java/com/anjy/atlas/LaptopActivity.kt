@@ -39,8 +39,9 @@ class LaptopActivity : Activity() {
     private val SURFACE = Palette.NIGHT.surface2
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
     private fun font(id: Int, fb: Typeface) = try { resources.getFont(id) } catch (_: Throwable) { fb }
-    private val med by lazy { font(R.font.geist_medium, Typeface.DEFAULT) }
-    private val serif by lazy { font(R.font.newsreader_regular, Typeface.SERIF) }
+    private val med by lazy { font(R.font.onest_medium, Typeface.DEFAULT) }
+    /** Titles. */
+    private val titleFace by lazy { font(R.font.onest_semibold, Typeface.DEFAULT_BOLD) }
 
     private lateinit var img: ImageView
     private lateinit var status: TextView
@@ -53,10 +54,9 @@ class LaptopActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Link.init(applicationContext)
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(10), dp(12), dp(8)) }
-        top.addView(TextView(this).apply { text = "Your Laptop"; textSize = 22f; typeface = serif; setTextColor(FG) })
+        top.addView(TextView(this).apply { text = "Your Laptop"; textSize = 22f; typeface = titleFace; setTextColor(FG) })
         status = TextView(this).apply { text = "  Connecting…"; textSize = 13f; typeface = med; setTextColor(MUTED) }
         top.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(key("Done") { finish() })
@@ -82,6 +82,7 @@ class LaptopActivity : Activity() {
         typeRow.addView(box, LinearLayout.LayoutParams(0, -2, 1f))
         typeRow.addView(key("Type") { sendText() }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
         root.addView(typeRow)
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins -> val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime()); v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsets.CONSUMED }

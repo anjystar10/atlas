@@ -39,6 +39,7 @@ class AlarmActivity : Activity() {
     private var vibrator: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<String>()
+    private lateinit var mind: MindView
     private lateinit var titleView: TextView
     private lateinit var whenView: TextView
     private lateinit var moreView: TextView
@@ -49,19 +50,16 @@ class AlarmActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true); setTurnScreenOn(true)
-        val bg = Palette.NIGHT.bg
-        window.statusBarColor = bg; window.navigationBarColor = bg
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
         queue.addAll(intent?.getStringArrayExtra(EXTRA_IDS)?.toList() ?: emptyList())
 
-        val display = font(R.font.newsreader_regular, Typeface.create("serif", Typeface.NORMAL))
-        val body = font(R.font.geist_regular, Typeface.DEFAULT)
-        val med = font(R.font.geist_medium, Typeface.DEFAULT)
-        val semi = font(R.font.geist_semibold, Typeface.DEFAULT_BOLD)
+        val body = font(R.font.onest_regular, Typeface.DEFAULT)
+        val med = font(R.font.onest_medium, Typeface.DEFAULT)
+        val semi = font(R.font.onest_semibold, Typeface.DEFAULT_BOLD)
         val d = resources.displayMetrics.density
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(22), dp(32), dp(22), dp(26)) }
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        col.addView(OrbView(this).apply { energy = 1f; still = Prefs.reduceMotion(this@AlarmActivity) }, LinearLayout.LayoutParams(dp(176), dp(176)))
+        mind = MindView(this)
+        col.addView(mind, (resources.configuration.screenHeightDp * 0.3f).toInt().coerceIn(120, 240).let { LinearLayout.LayoutParams(dp(it), dp(it)) })
 
         // the question, on a pane of glass
         val pane = LinearLayout(this).apply {
@@ -69,11 +67,11 @@ class AlarmActivity : Activity() {
             setPadding(dp(22), dp(20), dp(22), dp(22))
             background = Finish(Palette.NIGHT.surface2, dp(28).toFloat(), true, d, glass = true)
         }
-        whenView = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 12f; typeface = semi; gravity = Gravity.CENTER; letterSpacing = 0.16f; isAllCaps = true }
+        whenView = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 15f; typeface = med; gravity = Gravity.CENTER }
         pane.addView(whenView, LinearLayout.LayoutParams(-1, -2))
-        titleView = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 30f; typeface = display; gravity = Gravity.CENTER; setLineSpacing(0f, 1.04f) }
+        titleView = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 28f; typeface = semi; gravity = Gravity.CENTER; setLineSpacing(0f, 0.88f) }
         pane.addView(titleView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        pane.addView(TextView(this).apply { text = "Will you do it?"; setTextColor(Palette.NIGHT.muted); textSize = Type.READ; typeface = display; gravity = Gravity.CENTER },
+        pane.addView(TextView(this).apply { text = "Will you do it?"; setTextColor(Palette.NIGHT.muted); textSize = Type.READ; typeface = body; gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         moreView = TextView(this).apply { setTextColor(Palette.NIGHT.faint); textSize = 13f; typeface = body; gravity = Gravity.CENTER }
         pane.addView(moreView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
@@ -82,9 +80,9 @@ class AlarmActivity : Activity() {
 
         fun button(label: String, primary: Boolean, onTap: () -> Unit) = TextView(this).apply {
             text = label; textSize = if (primary) 17f else 15f; typeface = if (primary) semi else med; gravity = Gravity.CENTER
-            setTextColor(if (primary) Palette.NIGHT.onPrimary else Palette.NIGHT.fg)
+            setTextColor(if (primary) Palette.NIGHT.mainInk else Palette.NIGHT.fg)
             setPadding(dp(14), dp(if (primary) 17 else 14), dp(14), dp(if (primary) 18 else 15))
-            background = if (primary) Finish(Palette.NIGHT.primaryBottom, -1f, true, d) else Finish(Palette.NIGHT.surface2, -1f, true, d, glass = true)
+            background = if (primary) Finish(Palette.NIGHT.main, -1f, true, d) else Finish(Palette.NIGHT.surface2, -1f, true, d, glass = true)
             if (primary) { elevation = dp(10).toFloat(); outlineSpotShadowColor = Palette.NIGHT.accent; outlineAmbientShadowColor = Palette.NIGHT.accent }
             isClickable = true; setOnClickListener { onTap() }; pressFx()
         }
@@ -95,14 +93,10 @@ class AlarmActivity : Activity() {
         row.addView(button("Not Doing It", false) { answer("skip") }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
-        val root = FrameLayout(this).apply {
-            // a deep night with a soft violet glow behind the orb
-            background = android.graphics.drawable.LayerDrawable(arrayOf(
-                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Palette.NIGHT.glowTop, bg, Palette.NIGHT.glowBottom)),
-                GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(320).toFloat(); setGradientCenter(0.5f, 0.36f)
-                    colors = intArrayOf(withAlpha(Palette.NIGHT.accent, 70), withAlpha(Palette.NIGHT.accent, 0)) }))
-        }
+        col.clipToPadding = false   // (the big button's glow was cut off square)
+        val root = FrameLayout(this)
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins ->
@@ -131,6 +125,7 @@ class AlarmActivity : Activity() {
             titleView.text = Plain.memory(t.first)
             whenView.text = t.second?.let { "${Brain.dayLabel(it).replaceFirstChar { c -> c.uppercase() }} · ${Reminders.fmt(it)}" } ?: ""
             moreView.text = if (queue.size > 1) "${queue.size - 1} more after this" else ""
+            moreView.visibility = if (queue.size > 1) View.VISIBLE else View.GONE
             return true
         }
         return false
@@ -172,6 +167,7 @@ class AlarmActivity : Activity() {
             }
         } catch (e: Exception) { android.util.Log.w("AtlasAlarms", "no alarm sound", e) }
         try {
+            mind.state = MindState.SPEAKING   // it calls while it rings, then rests
             vibrator = getSystemService(Vibrator::class.java)
             vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0),
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
@@ -186,6 +182,7 @@ class AlarmActivity : Activity() {
         try { player?.stop() } catch (_: Exception) {}
         try { player?.release() } catch (_: Exception) {}
         player = null
+        if (::mind.isInitialized) mind.state = MindState.IDLE
         try { vibrator?.cancel() } catch (_: Exception) {}
     }
 

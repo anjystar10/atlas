@@ -137,7 +137,7 @@ test('a risky command waits for the OK, then runs once approved', async () => {
   assert.equal(j.state, B.S.AWAITING_APPROVAL);
   assert.deepEqual(w.ran, [], 'nothing ran before the OK');
   assert.ok(w.notes.some((x) => Array.isArray(x) && x[1] === 'Atlas Bot needs your OK'));
-  w.bots.approve(j.id, true);
+  w.bots.approve(j.id, true, false, null, B.tokenOf(j.approval));
   await settle(w);
   assert.deepEqual(w.ran, [['run_command', true]]);
   assert.equal(j.state, B.S.COMPLETED);
@@ -543,7 +543,7 @@ test('approvals: "always allow" runs that kind without asking; "never" refuses i
   assert.equal(j.state, B.S.AWAITING_APPROVAL, 'an email still asks');
   assert.equal(j.approval.category, 'message');
   assert.ok(!w.notes.some((x) => Array.isArray(x) && x[1] === 'Atlas Bot needs your OK' && /Stop-Process|Buy/.test(x[2] || '')), 'no OK asked for the allowed or never kinds');
-  w.bots.approve(j.id, true, true);   // Always allow this kind
+  w.bots.approve(j.id, true, true, null, B.tokenOf(j.approval));   // Always allow this kind
   // autonomy: "always" is a grant for this exact kind (a message to someone known), not the whole category: a new person still asks
   assert.deepEqual(e.ex.autonomy.grants().map((g) => [g.kind, g.scope]), [['message_send', 'always']], 'Always allow saves a standing grant');
   assert.equal(e.ex.autonomy.decide('message_new').act, 'ask', 'messaging someone new still asks');
@@ -577,10 +577,10 @@ test('autonomy: approving a plan covers the kinds its steps name for that missio
   ], { extras: e.ex, countdown: async () => true });
   await w.bots.init(); const j = w.bots.deploy('Wrap up the month', ''); await settle(w);
   assert.equal(j.state, B.S.AWAITING_APPROVAL); assert.equal(j.approval.kind, 'command');
-  w.bots.approve(j.id, true, false, 'plan'); await settle(w);
+  w.bots.approve(j.id, true, false, 'plan', B.tokenOf(j.approval)); await settle(w);
   assert.ok(j.steps.some((t) => /Did it on its own .*Post the summary/.test(t)), 'the plan approval covered posting');
   assert.equal(j.state, B.S.AWAITING_APPROVAL, 'paying still asks'); assert.equal(j.approval.kind, 'purchase');
-  const b = w.bots.approveAll();
+  const b = w.bots.approveAll([B.tokenOf(j.approval)]);
   assert.equal(b.bulk.length, 0, 'Approve All never covers money'); assert.equal(j.state, B.S.AWAITING_APPROVAL);
   // (expiry itself: autonomy.test.mjs, 'approvals raised while the user is away expire'; the test clock here never reaches 12 hours)
 });
@@ -886,7 +886,7 @@ test('connections in a bot: tools appear while the bot runs; read-only ones go a
   assert.ok(w.tools[0].includes('mcp__notes__add') && w.tools[0].includes('mcp__notes__save_note'), 'the bot was offered the connection tools');
   assert.deepEqual(w.ran, [['mcp__notes__add', false]], 'the read-only tool ran; the change did not');
   assert.equal(j.state, B.S.AWAITING_APPROVAL);
-  w.bots.approve(j.id, true); await settle(w);
+  w.bots.approve(j.id, true, false, null, B.tokenOf(j.approval)); await settle(w);
   assert.deepEqual(w.ran, [['mcp__notes__add', false], ['mcp__notes__save_note', true]]);
   assert.equal(j.state, B.S.COMPLETED);
 });
@@ -1065,7 +1065,7 @@ test('Always Allow never auto-runs a money action: it waits for a tap', async ()
   assert.equal(j.state, B.S.AWAITING_APPROVAL, 'it waits for a tap despite Always Allow');
   assert.equal(j.approval.category, 'purchase', 'its kind is the strongest risk: money, not "message"');
   assert.deepEqual(w.ran, [], 'nothing clicked yet');
-  w.bots.approve(j.id, true); await settle(w);
+  w.bots.approve(j.id, true, false, null, B.tokenOf(j.approval)); await settle(w);
   assert.deepEqual(w.ran, [['browser_click', true]], 'clicked once, after the tap');
   assert.equal(j.state, B.S.COMPLETED);
 });
@@ -1083,6 +1083,7 @@ test('projects in the chat: through the capability registry, a risky step waits 
   const r = await aware.run({ name: 'project_run', args: { project: 'X', command: 'git push' } });
   const ref = (r.out.match(/\[(chat\d+)\]/) || [])[1];
   assert.ok(ref, r.out); assert.deepEqual(calls.at(-1), ['project_run', 'git push', false]);
+  await aware.brief(); aware.finishReply('Shall I push it?');   // Atlas put it to them; then
   aware.heard('yes, push it');   // the user's own words (aware.consent)
   const yes = await aware.run({ name: 'answer_approval', args: { ref, yes: true } });
   assert.equal(yes.out, 'ran git push'); assert.deepEqual(calls.at(-1), ['project_run', 'git push', true]);

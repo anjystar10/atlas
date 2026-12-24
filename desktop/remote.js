@@ -4,6 +4,11 @@
 //
 // Input goes through one long-lived PowerShell process (started on the first remote input, ended with the session),
 // so a tap from the phone lands in tens of milliseconds instead of starting PowerShell each time.
+//
+// This is the user's own hand, so it may work every window, Atlas's too (answering an approval from the phone's view of
+// this screen is the user answering). It never takes input from the AI: the AI's tools go through pc.js, which refuses
+// Atlas's windows (pcguard.js); this only gets what a linked device the user allowed sent in an open session
+// (renderer/linkwire.js inputIn, its only caller).
 'use strict';
 const { spawn } = require('child_process');
 const path = require('path');

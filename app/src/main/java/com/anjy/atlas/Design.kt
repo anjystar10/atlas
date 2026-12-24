@@ -28,11 +28,20 @@ class Palette(
     /** The floating nav bar's fill. */
     val nav: Int = surface
 ) {
-    /** The top and bottom of an always-dark screen's backdrop: the page colour with a breath of the accent above, a shade deeper below. */
-    val glowTop: Int get() = blend(bg, accent, 0.07f)
-    val glowBottom: Int get() = blend(bg, 0xFF000000.toInt(), 0.18f)
+    /** The light behind every page at night (stoa_Stoa.kt, Backdrop): the main button's blue where the theme has one, else its accent. */
+    val pool: Int get() = if ((primaryTop and 255) > (primaryTop shr 16 and 255)) primaryTop else accent
+
+    private val golden: Boolean get() { val r = primaryBottom shr 16 and 255; val g = primaryBottom shr 8 and 255; val b = primaryBottom and 255; return r >= g && r > b + 60 && g > b + 40 }
+    /** The main button, the same on every page: the theme's own colour (indigo in the first theme). A theme whose own is gold uses ink instead: gold only ever means [NEEDS]. */
+    val main: Int get() = if (golden) fg else primaryBottom
+    /** Words on [main]. */
+    val mainInk: Int get() = if (golden) bg else onPrimary
 
     companion object {
+        /** Gold, and only ever for one thing: Atlas needs the user (Allow, a request, the Mind when something waits). */
+        const val NEEDS = 0xFFFFC861.toInt()
+        /** Words on [NEEDS]. */
+        const val NEEDS_INK = 0xFF231700.toInt()
         /** The current theme's dark look. */
         val DARK get() = Themes.current.dark
         /** The current theme's light look. */
@@ -69,7 +78,7 @@ class Theme(val id: String, val name: String, val aliases: List<String>, val dar
 
 /**
  * The colour themes you can pick in Me → Look (or ask Atlas: "switch to the gold theme"). The choice is per device:
- * it is kept in this device's settings and never synced. Midnight & Gold is the default.
+ * it is kept in this device's settings and never synced. Atlas Indigo is the default.
  */
 object Themes {
     const val KEY = "look_theme"
@@ -94,40 +103,32 @@ object Themes {
 }
 
 /**
- * The type scale. Newsreader (a serif made for reading) carries everything you read: titles, the greeting,
- * Atlas's replies, what you write. Geist (a quiet sans) is for the small working parts: buttons, labels, tags.
- * Geist Mono is for code only.
+ * The type scale. Onest (a warm, round sans; SIL Open Font License, assets/licenses) carries everything: 600 for titles,
+ * 500 for buttons and names, 400 for reading. Geist Mono is for code only.
+ *
+ * Three files with fixed weights, made from the PC's variable font (desktop/renderer/fonts/onest.ttf) with fontTools: a
+ * weight that is a file of its own is the same on every Android version, and in the PDFs Atlas writes (DocPdf).
  */
 object Type {
-    // sizes in sp, one step apart by about 1.2
-    const val DISPLAY = 34f
+    // sizes in sp
+    const val DISPLAY = 31f
     const val TITLE = 28f
-    const val HEADING = 22f
-    const val SUBHEAD = 19f
-    /** Reading text (serif). A serif looks smaller than a sans at the same size, so it sits one point up. */
-    const val READ = 17f
+    const val HEADING = 21f
+    const val SUBHEAD = 18f
+    /** Reading text: Atlas's replies, your messages, what you type. */
+    const val READ = 16.5f
     const val BODY = 15f
     const val LABEL = 13f
     const val CAPTION = 12f
-    /** Line heights (multipliers): tight for big titles, open for reading. */
-    const val LEAD_DISPLAY = 1.08f
-    const val LEAD_READ = 1.42f
-    const val LEAD_BODY = 1.3f
-    /** Letter spacing (em): big serif tightens a touch; small capsule labels open a touch. */
-    const val TRACK_DISPLAY = -0.015f
-    const val TRACK_LABEL = 0.02f
+    /** Line distance for reading, as a share of Onest's own (which is 1.275 times its size): about one and a half. */
+    const val LEAD_READ = 1.16f
 
     private val cache = HashMap<Int, Typeface>()
     private fun font(ctx: Context, id: Int, fallback: Typeface): Typeface =
         cache[id] ?: (try { ctx.resources.getFont(id) } catch (_: Throwable) { fallback }).also { cache[id] = it }
 
-    fun serif(ctx: Context) = font(ctx, R.font.newsreader_regular, Typeface.SERIF)
-    fun serifLight(ctx: Context) = font(ctx, R.font.newsreader_light, Typeface.SERIF)
-    fun serifMedium(ctx: Context) = font(ctx, R.font.newsreader_medium, Typeface.create(Typeface.SERIF, Typeface.BOLD))
-    fun serifSemi(ctx: Context) = font(ctx, R.font.newsreader_semibold, Typeface.create(Typeface.SERIF, Typeface.BOLD))
-    fun serifItalic(ctx: Context) = font(ctx, R.font.newsreader_italic, Typeface.create(Typeface.SERIF, Typeface.ITALIC))
-    fun sans(ctx: Context) = font(ctx, R.font.geist_regular, Typeface.DEFAULT)
-    fun sansMedium(ctx: Context) = font(ctx, R.font.geist_medium, Typeface.create("sans-serif-medium", Typeface.NORMAL))
-    fun sansSemi(ctx: Context) = font(ctx, R.font.geist_semibold, Typeface.DEFAULT_BOLD)
+    fun body(ctx: Context) = font(ctx, R.font.onest_regular, Typeface.DEFAULT)
+    fun medium(ctx: Context) = font(ctx, R.font.onest_medium, Typeface.create("sans-serif-medium", Typeface.NORMAL))
+    fun semi(ctx: Context) = font(ctx, R.font.onest_semibold, Typeface.DEFAULT_BOLD)
     fun mono(ctx: Context) = font(ctx, R.font.geist_mono, Typeface.MONOSPACE)
 }

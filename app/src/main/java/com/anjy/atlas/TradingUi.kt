@@ -19,7 +19,7 @@ import org.json.JSONObject
 internal fun MainActivity.tradingAsker(): suspend (String, String, String) -> Boolean = { title, detail, button ->
     withContext(Dispatchers.Main) {
         val answer = CompletableDeferred<Boolean>()
-        sheet(null, title, detail, primaryLabel = button, primaryColor = MISS, onPrimary = { answer.complete(true) }, secondaryLabel = "Don't", onSecondary = { answer.complete(false) }, locked = true)
+        sheet(null, title, detail, primaryLabel = button, primaryColor = MISS, onPrimary = { answer.complete(true) }, secondaryLabel = "Don't", onSecondary = { answer.complete(false) }, locked = true, asks = "$title $detail")
         answer.await()
     }
 }
@@ -37,6 +37,7 @@ internal fun MainActivity.tradingCard(): View {
     c.addView(text(if (killed) "Stopped" else if (list.isEmpty()) "No accounts yet" else "${list.size} account${if (list.size == 1) "" else "s"}", 18f, if (killed) MISS else FG, HEAD))
     c.add(text(if (killed) "The stop switch is on: Atlas won't place any order on any account until you turn trading back on."
         else "Atlas can trade for you on Bybit (spot crypto) or a prop firm on ProjectX (TopstepX futures). PAPER accounts are practice and go ahead; every LIVE order shows you what it is and its worst case and waits for your tap. Your limits are enforced in code. Losses are possible; nothing is guaranteed. Keys stay on this phone, encrypted.", 14f, MUTED), 6)
+    Trading.notice()?.let { c.add(text(it, 14f, MISS), 6) }
     for (a in list) {
         val live = a.optString("mode") == "live"; val l = TradeRules.limitsFor(a)
         val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; setPadding(0, dp(12), 0, dp(4)); setOnClickListener { tradeAccountOptions(a) } }
@@ -48,15 +49,15 @@ internal fun MainActivity.tradingCard(): View {
     }
     c.add(secondary("Connect an Account") {
         sheet(null, "Which Broker?", "Bybit: spot crypto (BTCUSDT…), PAPER on Bybit Demo Trading. Prop firm: futures (NQ, ES, GC…) on ProjectX, such as TopstepX.",
-            primaryLabel = "Bybit", onPrimary = { tradeConnect(null, "bybit") }, secondaryLabel = "Prop Firm", onSecondary = { tradeConnect(null, "projectx") })
+            primaryLabel = "Bybit", onPrimary = { tradeConnect(null, "bybit") }, secondaryLabel = "Prop Firm", secondaryLess = false, onSecondary = { tradeConnect(null, "projectx") })
     }, 14)
     if (killed) c.add(primary("Turn Trading Back On") {
-        sheet(null, "Turn Trading Back On?", "Atlas will be able to place orders again, inside each account's limits (LIVE orders still ask you).", primaryLabel = "Turn It On",
+        sheet(null, "Turn Trading Back On?", "Atlas will be able to place orders again, inside each account's limits (LIVE orders still ask you).", primaryLabel = "Turn It On", asks = "trading on",
             onPrimary = { Trading.resume(applicationContext); showBanner("Trading is back on", DONE); render(keepScroll = true) }, secondaryLabel = "Keep It Stopped")
     }, 8)
-    else if (list.isNotEmpty()) c.add(secondary("Stop All Trading") {
+    else if (list.isNotEmpty()) c.add(OwnScreen.always(secondary("Stop All Trading") {
         tbg({ Trading.stopAll(applicationContext, "from Me → Trading").out }) { showBanner("Trading stopped", DONE) }
-    }, 8)
+    }), 8)
     return c
 }
 

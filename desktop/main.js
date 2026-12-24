@@ -7,6 +7,8 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, gl
 const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');
+const { HOTKEY } = require('./pcguard');
+const { createShield, guardDialogs } = require('./inputshield');
 
 const DATA = () => app.getPath('userData');
 const file = (name) => path.join(DATA(), name);
@@ -20,8 +22,19 @@ if (!firstInstance) app.exit(0);
 app.on('second-instance', () => showMain());
 app.setAppUserModelId('com.anjy.atlas.desktop');
 
+// while Atlas's AI is sending clicks or keys to this PC, Atlas's own windows, shortcut and dialogs take none (inputshield.js)
+const shield = createShield({
+  pages: () => [win, orbWin].filter((w) => w && !w.isDestroyed() && !w.webContents.isCrashed()).map((w) => w.webContents),
+  send: (page, on, id) => page.send('input-shield', on, id),
+});
+ipcMain.on('input-shield:state', (e) => { e.returnValue = shield.active(); });   // a page that opens while it's up
+ipcMain.on('input-shield:ack', (e, id) => shield.ack(e.sender.id, id));
+guardDialogs(dialog, shield);
+
 function icon() { return nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')); }
 
+const onScreen = () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+ipcMain.handle('win:shown', onScreen);   // asked once by the page when it is ready
 function createMain() {
   win = new BrowserWindow({
     width: 1180, height: 820, minWidth: 760, minHeight: 560, show: false,
@@ -50,7 +63,7 @@ function createMain() {
       if (process.env.ATLAS_PCTEST) {
         // on a real Windows machine: do the PC tools work?
         for (const [name, args] of [['list_apps', {}], ['run_command', { command: 'Get-Date -Format yyyy-MM-dd; $PSVersionTable.PSVersion.ToString()' }], ['list_files', { path: '~' }], ['look_at_screen', {}], ['press_keys', { keys: 'ctrl+shift+t' }]]) {
-          const r = await pc.run(name, args, { desktopCapturer, screen, shell }).catch((err) => ({ error: err.message }));
+          const r = await pc.run(name, args, { desktopCapturer, screen, shell, shield }).catch((err) => ({ error: err.message }));
           const line = `[pc] ${name}: ${r.error ? 'ERROR ' + r.error : String(r.out).slice(0, 160).replace(/\n/g, ' | ')}${r.image ? ` (+ screenshot ${r.image.base64.length} chars)` : ''}`;
           console.log(line); fs.appendFileSync(path.join(path.dirname(process.env.ATLAS_SHOT), 'pctest.txt'), line + '\n');
         }
@@ -58,6 +71,10 @@ function createMain() {
       quitting = true; app.quit();
     });
   }
+  // the page draws nothing while its window is put away (it can't tell by itself: backgroundThrottling is off for voice and bots)
+  let was = null; const shown = () => { if (!win || win.isDestroyed()) return; const on = onScreen(); if (on !== was) win.webContents.send('window-shown', was = on); };
+  // a full-screen window comes back from minimised with enter-full-screen, not restore; one event too many does no harm
+  for (const ev of ['show', 'hide', 'minimize', 'restore', 'enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize', 'focus']) win.on(ev, shown);
   // closing hides to the tray; Quit (tray menu) really quits
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });
@@ -186,7 +203,7 @@ ipcMain.handle('notify', (e, title, body, tag) => {
   n.show(); return true;
 });
 ipcMain.handle('orb:show', (e, on) => { if (!fromMain(e)) return false; if (on) createOrb(); else destroyOrb(); return true; });
-ipcMain.on('orb:clicked', () => { showMain(); if (win) win.webContents.send('orb-clicked'); });
+ipcMain.on('orb:clicked', () => { if (shield.active()) return; showMain(); if (win) win.webContents.send('orb-clicked'); });
 let orbSaveTimer = 0;
 ipcMain.on('orb:moveBy', (_e, dx, dy) => {
   if (!orbWin || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
@@ -211,7 +228,9 @@ ipcMain.handle('self:download', (e, url, sha256, version) => (fromMain(e) ? self
 ipcMain.handle('self:install', (e, version) => (fromMain(e) ? selfhost.install({ dialog, app }, DATA(), version) : { error: 'not allowed' }));
 // <<< self-awareness
 // ---- this PC's hardware, measured (device.js): for picking local models that fit and pacing bots ----
-ipcMain.handle('device:profile', async (e) => { if (!fromMain(e)) return null; try { return await require('./device').profile(DATA()); } catch { return null; } });
+ipcMain.handle('device:start-ollama', async (e) => { if (!fromMain(e)) return false; try { return await require('./device').startOllama(); } catch { return false; } });
+ipcMain.handle('device:profile', async (e) => { if (!fromMain(e)) return null; try { if (process.env.ATLAS_DATA && process.env.ATLAS_DEVICE) return JSON.parse(process.env.ATLAS_DEVICE);   // test hook: a made-up PC
+     return await require('./device').profile(DATA()); } catch { return null; } });
 // ---- end hardware ----
 ipcMain.handle('open:external', (e, url) => { if (fromMain(e)) openSafe(url); });
 
@@ -266,9 +285,11 @@ ipcMain.handle('file:load', (e, p) => { if (!fromMain(e)) throw new Error('not a
 
 // ------------------------------------------------------------------ controlling the PC
 
+ipcMain.on('pc:stop', (e) => { if (fromMain(e)) pc.stopInput(); });   // the user pressed Stop: it only ever stops
 ipcMain.handle('pc:run', async (e, name, args) => {
   if (!fromMain(e)) return { error: 'not allowed' };
   args = args || {};
+  const own = pc.ownRefusal(String(name), args); if (own) return { error: own };   // before asking about something that can't be done
   // opening a program, script or installer runs it: the user says yes first (a web page Atlas read can't make it run things)
   const target = name === 'open_path' ? args.path : name === 'open_app' && /[\\/]|\.\w{2,5}[. ]*$/.test(String(args.name || '').trim()) ? args.name : null;
   if (target && pc.runsSomething(target)) {
@@ -276,7 +297,7 @@ ipcMain.handle('pc:run', async (e, name, args) => {
       message: 'Open this program?', detail: `Atlas wants to open:\n${String(target).slice(0, 300)}\n\nThis runs it. Only say yes if you asked for it.` });
     if (r.response !== 0) return { error: 'The user said no to opening that program.' };
   }
-  try { return await pc.run(name, args, { desktopCapturer, screen, shell }); }
+  try { return await pc.run(name, args, { desktopCapturer, screen, shell, shield }); }
   catch (err) { return { error: err.message || String(err) }; }
 });
 
@@ -322,7 +343,8 @@ const vault = require('./vault');
 ipcMain.handle('vault:list', (e) => (fromMain(e) ? vault.list() : []));
 ipcMain.handle('vault:model', (e) => (fromMain(e) ? vault.forModelNow() : ''));
 ipcMain.handle('vault:save', (e, entry) => { if (!fromMain(e) || !entry || typeof entry !== 'object') return { error: 'not allowed' }; try { return { ok: vault.save(entry) }; } catch (err) { return { error: err.message } } });
-ipcMain.handle('vault:remove', (e, id) => (fromMain(e) && typeof id === 'string' ? vault.remove(id) : false));
+ipcMain.handle('vault:notice', (e) => (fromMain(e) ? vault.notice() : null));
+ipcMain.handle('vault:remove', (e, id) => { if (!fromMain(e) || typeof id !== 'string') return false; try { return vault.remove(id); } catch (err) { return { error: err.message }; } });
 ipcMain.handle('vault:reveal', (e, id) => (fromMain(e) && typeof id === 'string' ? vault.reveal(id, BrowserWindow.fromWebContents(e.sender)) : null));
 // <<< vault
 
@@ -365,7 +387,8 @@ function conns() {
   // secrets (tokens, environment values) are encrypted with Windows' own protection for this user; they never sync
   const can = () => { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } };
   connections = require('./mcp').createConnections({
-    load: () => { try { return fs.readFileSync(file('connections.json'), 'utf8'); } catch { return null; } },
+    // null only when there's no file yet: any other error is passed on, so mcp.js never writes over a list it couldn't read
+    load: () => { try { return fs.readFileSync(file('connections.json'), 'utf8'); } catch (e) { if (e && e.code === 'ENOENT') return null; throw e; } },
     save: (text) => writeAtomic('connections.json', text),
     encrypt: (t) => (can() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : 'raw:' + Buffer.from(t, 'utf8').toString('base64')),
     decrypt: (v) => (String(v).startsWith('enc:') ? safeStorage.decryptString(Buffer.from(String(v).slice(4), 'base64')) : Buffer.from(String(v).slice(4), 'base64').toString('utf8')),
@@ -443,7 +466,7 @@ ipcMain.handle('trade:run', async (e, name, args, opts) => {
 });
 ipcMain.handle('trade:list', (e) => (fromMain(e) ? trade().list() : { accounts: [] }));
 ipcMain.handle('trade:save', (e, acc, secret) => (fromMain(e) && acc && typeof acc === 'object' ? trade().save(BrowserWindow.fromWebContents(e.sender), acc, secret && typeof secret === 'object' ? secret : null).catch((err) => ({ error: err.message })) : { error: 'not allowed' }));
-ipcMain.handle('trade:remove', (e, id) => (fromMain(e) && typeof id === 'string' ? trade().remove(id) : false));
+ipcMain.handle('trade:remove', (e, id) => { if (!fromMain(e) || typeof id !== 'string') return false; try { return trade().remove(id); } catch (err) { return { error: err.message }; } });
 ipcMain.handle('trade:limits', (e, id, limits) => (fromMain(e) && typeof id === 'string' ? trade().setLimits(id, limits || {}) : false));
 ipcMain.handle('trade:standing', (e, id, lim) => (fromMain(e) && typeof id === 'string' ? trade().setStanding(BrowserWindow.fromWebContents(e.sender), id, lim && typeof lim === 'object' ? lim : null) : { error: 'not allowed' }));
 ipcMain.handle('trade:standingGet', (e, id) => (fromMain(e) && typeof id === 'string' ? trade().core.standing(id) : null));
@@ -506,15 +529,15 @@ app.whenReady().then(() => {
   tray.setToolTip('Atlas');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Atlas', click: showMain },
-    { label: 'Talk to Atlas', click: () => { showMain(); win.webContents.send('orb-clicked'); } },
+    { label: 'Talk to Atlas', click: () => { if (shield.active()) return; showMain(); win.webContents.send('orb-clicked'); } },
     { type: 'separator' },
     { label: 'Stop All Trading', click: () => { trade().stopAll('from the tray').then((r) => { if (win) win.webContents.send('trading-changed'); }).catch(() => {}); } },   // trading: the stop switch
     { type: 'separator' },
     { label: 'Quit Atlas', click: () => { quitting = true; app.quit(); } }
   ]));
   tray.on('click', showMain);
-  // Ctrl+Shift+Space from anywhere: Atlas listens
-  try { globalShortcut.register('CommandOrControl+Shift+Space', () => { showMain(); win.webContents.send('orb-clicked'); }); } catch {}
+  // Ctrl+Shift+Space from anywhere: Atlas listens (only the user's own press: pc.js refuses to send it)
+  try { globalShortcut.register(HOTKEY, () => { if (shield.active()) return; showMain(); win.webContents.send('orb-clicked'); }); } catch {}
   conns().connectAll();   // connections that were on come back on
   // a screen unplugged or rearranged: bring the orb back where it can be seen
   screen.on('display-removed', keepOrbOnScreen); screen.on('display-metrics-changed', keepOrbOnScreen);

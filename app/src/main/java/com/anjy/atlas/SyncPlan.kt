@@ -158,7 +158,7 @@ object SyncPlan {
 
     /**
      * What is the same on both devices: your name and how reminders behave. The look, speaking aloud, the floating
-     * orb and Hey Atlas stay each device's own. A name that isn't set is left out, so it can never blank the other's.
+     * Mind and Hey Atlas stay each device's own. A name that isn't set is left out, so it can never blank the other's.
      */
     fun profileOf(settings: JSONObject): JSONObject =
         RustCore.rule("sync.profile", RustCore.args("s" to settings), { JSONObject(it).getJSONObject("of") }) { profileOfKt(settings) }

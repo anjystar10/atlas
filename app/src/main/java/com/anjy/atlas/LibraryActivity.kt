@@ -35,26 +35,24 @@ class LibraryActivity : Activity() {
     private val SURFACE = Palette.NIGHT.surface2
     private lateinit var col: LinearLayout
     private var filter = "all"
-    private val serif by lazy { Type.serif(this) }
-    private val med by lazy { Type.sansMedium(this) }
-    private val semi by lazy { Type.sansSemi(this) }
-    private val body by lazy { Type.sans(this) }
+    /** Titles. */
+    private val titleFace by lazy { Type.semi(this) }
+    private val med by lazy { Type.medium(this) }
+    private val semi by lazy { Type.semi(this) }
+    private val body by lazy { Type.body(this) }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
     private val whenFmt = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Bots.init(applicationContext)
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { finish() }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(32)) }
         val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
         val root = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Palette.NIGHT.glowTop, BG, Palette.NIGHT.glowBottom))
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
         }
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins -> val b = ins.getInsets(WindowInsets.Type.systemBars()); v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsets.CONSUMED }
@@ -63,7 +61,7 @@ class LibraryActivity : Activity() {
     override fun onResume() { super.onResume(); render() }
 
     private fun text(s: CharSequence, size: Float, color: Int = FG, face: Typeface = body) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.25f)
+        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.09f)
     }
     private fun add(v: View, top: Int = 0) = col.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
     private fun card(): LinearLayout = LinearLayout(this).apply {
@@ -72,14 +70,14 @@ class LibraryActivity : Activity() {
     }
     private fun button(label: String, primary: Boolean = false, danger: Boolean = false, onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = 14f; typeface = if (primary) semi else med; gravity = Gravity.CENTER
-        setTextColor(if (primary) Palette.NIGHT.onPrimary else if (danger) Palette.NIGHT.danger else FG); setPadding(dp(10), dp(10), dp(10), dp(11))
-        background = Finish(if (primary) Palette.NIGHT.primaryBottom else SURFACE, -1f, true, resources.displayMetrics.density, glass = !primary)
+        setTextColor(if (primary) Palette.NIGHT.mainInk else if (danger) Palette.NIGHT.danger else FG); setPadding(dp(10), dp(10), dp(10), dp(11))
+        background = Finish(if (primary) Palette.NIGHT.main else SURFACE, -1f, true, resources.displayMetrics.density, glass = !primary)
         isClickable = true; setOnClickListener { onTap() }; pressFx()
     }
     private fun chip(label: String, on: Boolean, onTap: () -> Unit) = TextView(this).apply {
         text = label; textSize = 13f; typeface = if (on) semi else med; gravity = Gravity.CENTER
-        setTextColor(if (on) Palette.NIGHT.onPrimary else FG); setPadding(dp(12), dp(7), dp(12), dp(8))
-        background = Finish(if (on) Palette.NIGHT.primaryBottom else SURFACE, -1f, true, resources.displayMetrics.density, glass = !on)
+        setTextColor(if (on) Palette.NIGHT.mainInk else FG); setPadding(dp(12), dp(7), dp(12), dp(8))
+        background = Finish(if (on) Palette.NIGHT.main else SURFACE, -1f, true, resources.displayMetrics.density, glass = !on)
         isClickable = true; setOnClickListener { onTap() }; contentDescription = label + if (on) ", chosen" else ""
     }
     private val KIND = mapOf("document" to "Document", "spreadsheet" to "Spreadsheet", "page" to "Page", "file" to "File", "download" to "Download")
@@ -87,8 +85,8 @@ class LibraryActivity : Activity() {
     private fun render() {
         col.removeAllViews()
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("‹", 30f, FG, serif).apply { setPadding(dp(4), 0, dp(14), dp(4)); contentDescription = "Back"; isClickable = true; setOnClickListener { finish() } })
-        top.addView(text("Library", 26f, FG, serif), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(text("‹", 30f, FG, titleFace).apply { setPadding(dp(4), 0, dp(14), dp(4)); contentDescription = "Back"; isClickable = true; setOnClickListener { finish() } })
+        top.addView(text("Library", 26f, FG, titleFace), LinearLayout.LayoutParams(0, -2, 1f))
         add(top)
         add(text("Documents, spreadsheets, pages and downloads your bots made. They stay on this phone and don’t sync to your PC.", 15f, MUTED), 4)
         val all = try { BotFiles.library(this) } catch (_: Exception) { emptyList() }
@@ -102,7 +100,7 @@ class LibraryActivity : Activity() {
         val shown = all.filter { filter == "all" || it.kind == filter }
         if (shown.isEmpty()) {
             add(card().apply {
-                addView(text("Nothing here yet", 18f, FG, serif))
+                addView(text("Nothing here yet", 18f, FG, titleFace))
                 addView(text("Ask a bot for a report, a spreadsheet or a page, like “compare the five best budget phones and make me a spreadsheet”.", 14f, MUTED),
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             }, 18)
@@ -114,7 +112,7 @@ class LibraryActivity : Activity() {
     private fun itemCard(it: BotFiles.Item): View {
         val f = it.file
         val c = card()
-        c.addView(text(it.title, 17f, FG, serif).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+        c.addView(text(it.title, 17f, FG, titleFace).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
         val meta = listOfNotNull(KIND[it.kind] ?: "File", if (f.name != it.title) f.name else null, BotFileRules.size(f.length()),
             whenFmt.format(Instant.ofEpochMilli(it.at).atZone(com.anjy.atlas.core.Engine.zone))).joinToString(" · ")
         c.addView(text(meta, 12.5f, MUTED, med).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
@@ -123,9 +121,9 @@ class LibraryActivity : Activity() {
         keys.addView(button("Open", primary = true) { open(f) }, LinearLayout.LayoutParams(0, -2, 1f))
         keys.addView(button("Share") { if (!BotFileProvider.share(this, f)) toast("Couldn’t share it") }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         keys.addView(button("Delete", danger = true) {
-            AlertDialog.Builder(this).setTitle("Delete This File?").setMessage("“${f.name}” will be deleted from this phone.")
+            OwnScreen.show(AlertDialog.Builder(this).setTitle("Delete This File?").setMessage("“${f.name}” will be deleted from this phone.")
                 .setPositiveButton("Delete") { _, _ -> if (BotFiles.remove(this, f)) { toast("Deleted"); render() } else toast("Couldn’t delete it") }
-                .setNegativeButton("Cancel", null).show()
+                .setNegativeButton("Cancel", null).create())
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         c.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         return c

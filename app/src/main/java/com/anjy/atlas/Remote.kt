@@ -30,6 +30,9 @@ import java.util.concurrent.TimeUnit
  * may control this phone only after you allow it here (once per device, revocable in Me); while it does, a
  * notification says so, with Stop; it ends by itself when the laptop goes quiet for 20 s. Apps that block screenshots
  * (banking, some video apps) show black, by their own choice.
+ *
+ * This is the user's own hand, so it may touch every app, Atlas too. The AI's touches go through PhoneControl, which
+ * refuses Atlas's screens (OwnScreen.kt); nothing the AI can call reaches this object's input.
  */
 object Remote {
     private const val TAG = "AtlasRemote"

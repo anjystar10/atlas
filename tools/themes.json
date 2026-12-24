@@ -1,6 +1,6 @@
 {
   "_doc": "Atlas's colour themes: the one source for the phone (Themes.kt, generated) and the PC (style.css theme block, generated). Run python3 tools/gen_themes.py after editing; it checks every text/background pair against WCAG AA and refuses to write if one fails.",
-  "default": "midnight",
+  "default": "indigo",
   "themes": [
     {
       "id": "midnight",

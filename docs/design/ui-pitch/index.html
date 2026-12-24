@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Atlas new UI pitch</title>
+<meta name="claude:search" content="Interactive UI pitch for the Atlas personal assistant: HUD, home, chat, Atlas working on your PC with its own cursor, and bots, for PC and phone. A glowing Mind is Atlas's face, answers open as cards. Dark indigo with violet and one gold accent. Sample data only.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#f1f2ff;--dim:#a9aed4;--line:#ffffff20;--soft:#ffffff10;--gold:#ffc861;--vio:#8d7bff}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:#04050f;color:var(--ink);font:16px/1.45 Onest,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+h1,h2,h3,p{margin:0}
+#stage{position:fixed;inset:0 0 var(--bar,64px);display:grid;place-items:center;overflow:hidden;background:#0a0b16}
+#app{position:relative;width:1240px;height:760px;flex:none;overflow:hidden;background:radial-gradient(80% 90% at 50% 40%,#171a50 0,#0b0d2b 50%,#05061a 100%);border-radius:16px;transform-origin:50% 50%}
+.ph #app{width:372px;height:776px;border-radius:42px;box-shadow:0 0 0 1px #ffffff40}
+.full.ph #app{width:100%;height:100%;border-radius:0;box-shadow:none}
+#mind{position:absolute;inset:0;transition:opacity .4s}
+.mind{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}.mind canvas{width:100%;height:100%;display:block}
+.mind.mini canvas{-webkit-mask:radial-gradient(closest-side,#000 62%,transparent);mask:radial-gradient(closest-side,#000 62%,transparent)}.ph .mind.full canvas{-webkit-mask:linear-gradient(transparent,#000 14% 84%,transparent);mask:linear-gradient(transparent,#000 14% 84%,transparent)}
+.mind-labels{position:absolute;inset:0;pointer-events:none}.mind-label{position:absolute;left:0;top:0;border:0;background:none;padding:2px 8px;font:600 14px Onest,sans-serif;color:var(--c);opacity:0;transition:opacity .5s;white-space:nowrap;text-shadow:0 0 8px #05061a}.mind-label.on{opacity:1;pointer-events:auto}.mind-info{display:none}
+#ui{position:absolute;inset:0;pointer-events:none}#ui button,#ui .hit{pointer-events:auto}
+.a{position:absolute}.dim{color:var(--dim)}.sm{font-size:14px}
+.btn{border:1px solid var(--line);background:var(--soft);border-radius:22px;min-height:40px;padding:0 18px;font-weight:600;font-size:15px}.btn:hover{background:#ffffff22}
+.gold{background:var(--gold);border-color:var(--gold);color:#231700}.gold:hover{background:#ffd98f}.vio{background:linear-gradient(100deg,#5b5cf5,#9560ff);border:0}
+.ask{border:1px solid var(--line);background:#0d1030d9;border-radius:30px;height:56px;display:flex;align-items:center;gap:12px;padding:0 8px 0 24px;color:var(--dim)}
+.ask i{margin-left:auto;width:40px;height:40px;border-radius:50%;background:linear-gradient(100deg,#5b5cf5,#9560ff);display:grid;place-items:center}
+.ask svg{width:19px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+.say{font-size:31px;line-height:1.18;font-weight:500;text-align:center;text-wrap:balance;text-shadow:0 0 24px #05061a,0 0 8px #05061a}
+.card{background:#10133aeb;border:1px solid var(--line);border-radius:22px;padding:18px 20px;box-shadow:0 24px 60px #0007}
+.in{animation:in .5s cubic-bezier(.2,.8,.2,1) both}@keyframes in{from{opacity:0;transform:translateX(-26px) scale(.96)}}
+.rw{padding:13px 0;border-top:1px solid var(--line)}.rw b{font-weight:600}.rw span{display:block}
+.side{left:0;top:0;bottom:0;width:206px;padding:26px 14px;display:grid;gap:4px;align-content:start;border-right:1px solid var(--line);background:#07081c80}
+.side b{font-size:24px;padding:0 14px 18px}.side span{padding:11px 14px;border-radius:13px;color:var(--dim);display:block}.side .on{background:#ffffff17;color:var(--ink)}
+.pic{height:104px;border-radius:14px;margin-bottom:12px;background:linear-gradient(160deg,#2b2f7a,#6a4ad6);display:grid;place-items:center}
+.laptop{width:110px;height:64px;border-radius:8px 8px 0 0;background:#dfe3ff;position:relative;box-shadow:inset 0 0 0 6px #14163a}.laptop::after{content:'';position:absolute;left:-13px;right:-13px;bottom:-8px;height:8px;border-radius:0 0 9px 9px;background:#a9aee0}
+.bub{max-width:75%;margin-left:auto;background:#ffffff18;border-radius:22px 22px 6px 22px;padding:11px 17px;width:fit-content}
+.bar2{height:5px;border-radius:3px;background:var(--line);margin-top:9px;overflow:hidden}.bar2 i{display:block;height:100%;background:#4fd9f5;border-radius:3px}
+/* the desktop, with Atlas at work */
+.desk{inset:0;background:linear-gradient(135deg,#31465f,#59456e)}
+.win{background:#f6f7fb;color:#191c2e;border-radius:13px;box-shadow:0 26px 70px #0006;overflow:hidden}.win .tt{background:#e4e7f1;padding:10px 16px;font-size:14px;font-weight:600}
+.f{display:flex;justify-content:space-between;padding:12px 0;border-top:1px solid #d9dcea}.f em{font-style:normal;font-weight:600;min-width:170px;border-radius:7px;padding:2px 8px;text-align:right}
+.f .z{outline:2.5px solid var(--vio);background:#ece9ff}
+#cur{left:0;top:0;width:34px;height:34px;transition:transform .85s cubic-bezier(.5,0,.15,1);z-index:5;filter:drop-shadow(0 3px 12px #6a4dff)}
+#tag{left:26px;top:28px;background:var(--vio);color:#0b0630;font-weight:600;font-size:14px;padding:5px 12px;border-radius:4px 14px 14px 14px;white-space:nowrap}
+.dock{width:150px;height:150px;border-radius:50%;background:radial-gradient(#181c58,#05061a 74%);box-shadow:0 14px 44px #0009,0 0 0 1px #ffffff30}
+#nav{position:fixed;inset:auto 0 0;background:#0e1020;border-top:1px solid var(--line);padding:9px 12px;display:flex;gap:18px;justify-content:center}
+.g{display:flex;flex:none;gap:4px;overflow-x:auto;scrollbar-width:none}.g::-webkit-scrollbar{display:none}.g button{flex:none;border:0;background:none;min-height:44px;padding:0 15px;border-radius:12px;color:var(--dim)}.g [aria-pressed=true]{background:#f1f2ff;color:#0e1020;font-weight:600}
+@media(max-width:720px){#nav{justify-content:flex-start;gap:8px;overflow-x:auto;scrollbar-width:none}.g{overflow:visible}.g button{padding:0 12px}}
+</style>
+</head>
+<body>
+<main id="stage"><div id="app"><div id="mind"></div><div id="ui"></div></div></main>
+<nav id="nav"><div class="g" id="dev" aria-label="Device"><button data-k="pc">PC</button><button data-k="ph">Phone</button></div><div class="g" id="scr" aria-label="Screen"></div></nav>
+<script type="module">
+import { Mind, setSource, refresh } from './mind.js';
+const $=i=>document.getElementById(i),many=(n,k)=>Array.from({length:n},()=>({[k]:'x',status:'o'}));
+let needs=false,busy=false;
+setSource(()=>({memories:many(78,'text'),tasks:many(32,'title'),openStates:new Set(['o']),bots:many(42,'name'),accounts:many(22,'name'),devices:many(14,'name'),apps:many(38,'name'),jobs:[...(needs?[{state:'n'}]:[]),...(busy?[{state:'b'}]:[])],waiting:new Set(['n']),running:'b'}));
+const mic='<i><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></i>';
+const ask=(s,t='Ask Atlas')=>`<div class="a ask" style="${s}">${t}${mic}</div>`;
+const side=n=>`<div class="a side"><b>Atlas</b>${['Home','Chat','Bots','Log','Me'].map(x=>`<span class="${x===n?'on':''}">${x}</span>`).join('')}</div><button class="a btn vio" data-go="hud" style="right:22px;top:20px">HUD</button>`;
+const tabs=n=>`<div class="a" style="left:14px;right:14px;bottom:14px;height:58px;border-radius:29px;background:#0d1030f2;border:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;font-size:14px">${['Home','Chat','Bots','Me'].map(x=>`<span style="${x===n?'font-weight:600':'color:var(--dim)'}">${x}</span>`).join('')}</div>`;
+const lap='<div class="pic"><div class="laptop"></div></div>';
+const need=`<div class="rw"><b>Send the reply to Ada?</b><span class="dim sm">Inbox bot wrote it</span><div style="display:flex;gap:8px;margin-top:10px"><button class="btn">Deny</button><button class="btn gold">Allow</button></div></div>`;
+const rows=need+`<div class="rw"><b>Electricity bill</b><span class="dim sm">Due tomorrow</span></div><div class="rw"><b>Six laptops compared</b><span class="dim sm">Research bot finished</span></div>`;
+const bots=[['Research bot','Comparing six laptops','4 of 6 done',66],['Inbox bot','Needs your OK','Reply to Ada',100,1],['Price watcher','Watching two prices','Next check in 20 minutes',30]].map(b=>`<div class="rw"><b style="${b[4]?'color:var(--gold)':''}">${b[0]}</b><span>${b[1]}</span><span class="dim sm">${b[2]}</span><div class="bar2"><i style="width:${b[3]}%;${b[4]?'background:var(--gold)':''}"></i></div></div>`).join('');
+/* every screen: where the Mind sits, how it behaves, and what is drawn over it */
+const S={
+hud:{n:'HUD',steps:[['idle','Good evening.'],['listening','“Which laptop should I buy?”'],['thinking','Comparing six laptops'],['speaking','The Swift 16. Best battery, and it’s under your budget.','card'],['needs','Atlas needs you','ok']],
+ pc:(s)=>[`inset:0 0 40px`,.12,`<div class="a" style="left:30px;top:24px;font-size:24px;font-weight:600">Atlas</div><button class="a btn" data-go="home" style="right:24px;top:22px">Exit HUD</button>${s[2]==='card'?`<div class="a card in" style="right:46px;top:120px;width:312px">${lap}<h3 style="font-size:20px">Swift 16</h3><p class="dim">18 hours of battery, 1.4 kg</p><div class="rw" style="margin-top:12px"><b>$949</b><span class="dim sm">$51 under your budget</span></div><div class="rw" style="padding-bottom:0"><span class="dim sm">From three reviews</span></div></div>`:''}${s[2]==='ok'?`<div class="a card in" style="left:445px;width:350px;bottom:112px;border-color:#ffc86199"><b style="color:var(--gold)">Atlas needs you</b><p style="margin:3px 0 13px">Order the Swift 16 for $949?</p><button class="btn">Deny</button> <button class="btn gold">Allow</button></div>`:`<div class="a say" style="left:${s[2]?150:200}px;right:${s[2]?400:200}px;bottom:106px">${s[1]}</div>`}${ask('left:350px;width:540px;bottom:28px')}`],
+ ph:(s)=>[`inset:40px 0 ${s[2]?300:150}px`,.02,`<div class="a" style="left:24px;top:22px;font-size:22px;font-weight:600">Atlas</div>${s[2]==='card'?`<div class="a card in" style="left:16px;right:16px;bottom:88px;padding:14px 18px"><div class="pic" style="height:74px"><div class="laptop" style="scale:.7"></div></div><h3>Swift 16, $949</h3><p class="dim sm">18 hours of battery. Under your budget.</p></div>`:s[2]==='ok'?`<div class="a card in" style="left:16px;right:16px;bottom:92px;border-color:#ffc86199"><b style="color:var(--gold)">Atlas needs you</b><p style="margin:3px 0 13px">Order the Swift 16 for $949?</p><button class="btn">Deny</button> <button class="btn gold">Allow</button></div>`:`<div class="a say" style="left:20px;right:20px;bottom:98px;font-size:24px">${s[1]}</div>`}${ask('left:16px;right:16px;bottom:20px')}`]},
+home:{n:'Home',steps:[['idle','']],
+ pc:()=>[`left:560px;top:30px;right:50px;bottom:60px`,.02,`${side('Home')}<div class="a" style="left:256px;top:74px;width:380px"><h1 style="font-size:46px;line-height:1.05;font-weight:600;letter-spacing:-.02em;margin-bottom:24px">Good evening. Three things.</h1>${rows}</div>${ask('left:256px;right:40px;bottom:30px')}`],
+ ph:()=>[`left:0;right:0;top:92px;height:250px`,0,`<div class="a" style="left:24px;right:24px;top:28px"><h1 style="font-size:31px;line-height:1.08;font-weight:600;letter-spacing:-.02em">Good evening.<br>Three things.</h1></div><div class="a" style="left:24px;right:24px;top:346px">${rows}</div>${tabs('Home')}`]},
+chat:{n:'Chat',steps:[['speaking','']],
+ pc:()=>[`right:26px;top:88px;width:250px;height:250px`,0,`${side('Chat')}<div class="a" style="left:256px;top:70px;width:640px;display:grid;gap:22px;font-size:17px"><div class="bub">Which laptop should I buy? Budget is $1,000.</div><p style="font-size:19px;line-height:1.5">Get the <b>Swift 16</b>. It has the longest battery of the six, and it’s $51 under your budget. The Zen 14 is lighter, but its screen is smaller than you like.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div class="card">${lap}<b>Swift 16</b><p class="dim sm">$949, 18 hours</p></div><div class="card">${lap}<b>Zen 14</b><p class="dim sm">$899, 13 hours</p></div></div><div style="display:flex;gap:8px"><button class="btn">Compare all six</button><button class="btn">Watch the price</button></div></div>${ask('left:256px;right:40px;bottom:30px')}`],
+ ph:()=>[`right:14px;top:10px;width:92px;height:92px`,0,`<div class="a" style="left:24px;top:36px;font-size:24px;font-weight:600">Chat</div><div class="a" style="left:20px;right:20px;top:112px;display:grid;gap:16px"><div class="bub">Which laptop should I buy?</div><p style="font-size:17px;line-height:1.5">Get the <b>Swift 16</b>. It has the longest battery of the six, and it’s $51 under your budget.</p><div class="card" style="padding:14px 16px">${lap}<b>Swift 16</b><p class="dim sm">$949, 18 hours</p></div><button class="btn" style="justify-self:start">Watch the price</button></div>${ask('left:16px;right:16px;bottom:84px;height:52px')}${tabs('Chat')}`]},
+work:{n:'Working on your PC',steps:[['working','Opening the invoice',0],['working','Filling in the client',1],['working','Setting the amount',2],['working','Checking the total',3],['needs','Ready. You press Send.',4]],
+ pc:(s)=>[`right:34px;bottom:34px;width:150px;height:150px`,0,`<div class="a win" style="left:120px;top:70px;width:650px;height:560px"><div class="tt">Invoice 124</div><div style="padding:26px 32px"><h2 style="font-size:30px;margin-bottom:20px">Invoice</h2>${[['Client',s[2]>0?'Northside Dental':'',1],['Service','Website care',0],['Amount',s[2]>1?'$300.00':'',2],['Due','29 December',0],['Total',s[2]>1?'$300.00':'$0.00',3]].map(f=>`<div class="f"><span>${f[0]}</span><em class="${f[2]&&f[2]===s[2]?'z':''}">${f[1]||'&nbsp;'}</em></div>`).join('')}<div style="text-align:right;margin-top:26px"><span style="display:inline-block;background:#1f8a5b;color:#fff;border-radius:9px;padding:11px 26px;font-weight:600;${s[2]===4?'outline:3px solid #e39a12;outline-offset:4px':''}">Send</span></div></div></div><div class="a card" style="right:34px;bottom:200px;width:266px;padding:14px 18px"><b style="${s[2]===4?'color:var(--gold)':''}">${s[1]}</b><div class="bar2"><i style="width:${[12,38,62,84,100][s[2]]}%;${s[2]===4?'background:var(--gold)':''}"></i></div><button class="btn" style="margin-top:12px;width:100%">${s[2]===4?'Done':'Stop'}</button></div>`],
+ ph:(s)=>[`left:86px;top:70px;width:200px;height:200px`,0,`<div class="a" style="left:24px;right:24px;top:286px;text-align:center"><p class="dim">On your PC</p><h1 style="font-size:28px;line-height:1.12;font-weight:600;margin:4px 0 22px;text-wrap:balance">${s[1]}</h1></div><div class="a card" style="left:20px;right:20px;top:400px"><b>Invoice 124</b><p class="dim sm">Northside Dental, $300.00</p><div class="bar2"><i style="width:${[12,38,62,84,100][s[2]]}%;${s[2]===4?'background:var(--gold)':''}"></i></div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn" style="flex:1">See the screen</button><button class="btn" style="flex:1">Stop</button></div></div>${tabs('')}`]},
+bots:{n:'Bots',steps:[['working','']],
+ pc:()=>[`left:570px;top:40px;right:50px;bottom:70px`,.02,`${side('Bots')}<div class="a" style="left:256px;top:74px;width:400px"><h1 style="font-size:46px;line-height:1.05;font-weight:600;letter-spacing:-.02em;margin-bottom:24px">Three bots at work</h1>${bots}<button class="btn" style="margin-top:14px">New bot</button></div>${ask('left:256px;right:40px;bottom:30px','Give a bot a job')}`],
+ ph:()=>[`left:0;right:0;top:70px;height:220px`,0,`<div class="a" style="left:24px;top:30px"><h1 style="font-size:31px;line-height:1.08;font-weight:600">Three bots at work</h1></div><div class="a" style="left:24px;right:24px;top:300px">${bots}</div>${tabs('Bots')}`]}
+};
+let scr='hud',dev=innerWidth<720?'ph':'pc',i=0,mind=null,box='',tm=0;
+const AT=[[1040,650],[640,200],[640,306],[640,414],[672,494]];
+function show(fresh){const d=S[scr],st=d.steps[i%d.steps.length],[pos,lift,html]=d[dev](st),st0=st[0];
+ $('stage').className=dev+(innerWidth<720&&dev==='ph'?' full':'');const key=scr+dev+pos;
+ $('app').style.background=scr==='work'&&dev==='pc'?'linear-gradient(135deg,#31465f,#59456e)':'';
+ if(key!==box||fresh){box=key;$('mind').style.cssText='position:absolute;inset:auto;'+pos+(scr==='work'&&dev==='pc'?';border-radius:50%;overflow:hidden;background:radial-gradient(#181c58,#05061a 74%);box-shadow:0 14px 44px #0009,0 0 0 1px #ffffff30;z-index:3':'');
+  const small=/width:(9|1|2)\d+px|width:92/.test(pos);if(mind)mind.destroy();mind=new Mind($('mind'),{kind:small?'mini':'full',lift});if(!small)mind.open=()=>{mind.hint=6};mind.hint=small?0:scr==='hud'?7:dev==='ph'?0:7}
+ let c=$('cur');const keep=scr==='work'&&dev==='pc';$('ui').innerHTML=html;
+ if(keep){const from=AT[Math.max(0,st[2]-1)],to=AT[st[2]];$('ui').insertAdjacentHTML('beforeend',`<div class="a" id="cur" style="transform:translate(${from[0]}px,${from[1]}px)"><svg viewBox="0 0 34 34"><path d="M5 3l24 12-11 3-5 11z" fill="#8d7bff" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg><div class="a" id="tag">Atlas</div></div>`);c=$('cur');c.getBoundingClientRect();c.style.transform=`translate(${to[0]}px,${to[1]}px)`}
+ needs=st0==='needs'||(scr==='home');busy=st0==='working';refresh();mind.setState(['needs','working'].includes(st0)?'idle':st0);
+ for(const[id,v]of[['dev',dev],['scr',scr]])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.k===v);fit();
+ clearTimeout(tm);if(d.steps.length>1)tm=setTimeout(()=>{i++;show()},scr==='work'?2300:st[2]?5600:3300)}
+function fit(){const b=$('stage').getBoundingClientRect(),full=$('stage').classList.contains('full');const w=dev==='pc'?1240:372,h=dev==='pc'?760:776;$('app').style.transform=full?'':`scale(${Math.min(1.4,(b.width-(b.width<720?0:24))/w,(b.height-20)/h)})`}
+$('scr').innerHTML=Object.entries(S).map(([k,s])=>`<button data-k="${k}">${s.n}</button>`).join('');
+const go=k=>{scr=k;i=0;show(1)};$('scr').onclick=e=>e.target.dataset.k&&go(e.target.dataset.k);$('dev').onclick=e=>{if(e.target.dataset.k){dev=e.target.dataset.k;i=0;show(1)}};
+$('ui').onclick=e=>{const k=e.target.dataset.go;if(k)go(k)};
+const bar=()=>{$('stage').style.setProperty('--bar',$('nav').offsetHeight+'px');fit()};new ResizeObserver(bar).observe($('nav'));addEventListener('resize',bar);
+show(1);bar();
+setInterval(()=>{const s=S[scr].steps[i%S[scr].steps.length][0],t=performance.now()/1000;mind.setLevel(s==='speaking'||s==='listening'?.25+.75*Math.abs(Math.sin(t*7.3)*Math.sin(t*4.1)):0)},60);
+window.ui={go:(s,d,n)=>{scr=s;dev=d;i=n||0;show(1);clearTimeout(tm)}};
+</script>
+</body>
+</html>

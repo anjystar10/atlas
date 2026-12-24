@@ -58,7 +58,7 @@ object Autonomy {
 
     /** null when done; otherwise why not. [byTap]: from Me; otherwise the user's own latest message must say yes to ask less. */
     fun setLevel(ctx: Context, level: String, byTap: Boolean): String? {
-        val (ok, why) = AutonomyRules.canChangeLevel(level(ctx), level, byTap, consentYes = !byTap && Situation.consent().yes)
+        val (ok, why) = AutonomyRules.canChangeLevel(level(ctx), level, byTap, consentYes = !byTap && Situation.wantsLevel())
         if (!ok) return why
         BotExtras.editPolicy { it.put("level", level) }
         return null
@@ -67,7 +67,7 @@ object Autonomy {
     fun setBotLevel(ctx: Context, botId: String, level: String?, byTap: Boolean): String? {
         val now = AutonomyRules.effectiveLevel(policy(ctx), botId)
         if (level != null && level !in AutonomyRules.LEVELS) return "unknown level"
-        if (!byTap && (level == null || AutonomyRules.LEVELS.indexOf(level) > AutonomyRules.LEVELS.indexOf(now)) && !Situation.consent().yes) return "only the user's own words can make a bot ask less"
+        if (!byTap && (level == null || AutonomyRules.LEVELS.indexOf(level) > AutonomyRules.LEVELS.indexOf(now)) && !Situation.wantsLevel()) return "only the user's own words can make a bot ask less"
         BotExtras.editPolicy { p -> val m = p.optJSONObject("botLevels") ?: JSONObject().also { p.put("botLevels", it) }; if (level == null) m.remove(botId) else m.put(botId, level) }
         return null
     }
@@ -158,7 +158,7 @@ object Autonomy {
     }
     private fun act(ctx: Context, action: String, id: Int, kind: String? = null, refs: List<String>? = null): PendingIntent =
         PendingIntent.getBroadcast(ctx, id * 4 + (action.hashCode() and 3), Intent(ctx, AutonomyReceiver::class.java).setAction(action).putExtra(EXTRA_NOTIF, id).putExtra(EXTRA_KIND, kind)
-            .apply { if (refs != null) putExtra(EXTRA_REFS, refs.toTypedArray()) },
+            .apply { if (refs != null) { putExtra(EXTRA_REFS, refs.toTypedArray()); setIdentifier(refs.joinToString()) } },   // a card's button keeps the requests it was shown with
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /**
@@ -216,7 +216,7 @@ object Autonomy {
     // ---------------------------------------------------------------- several things waiting: one card
 
     /** Several approvals waiting: one notification with "Approve All" (never money, high kinds or questions). */
-    fun batchNotify(ctx: Context, pending: List<AutonomyRules.Pending>) {
+    fun batchNotify(ctx: Context, pending: List<AutonomyRules.Pending>, tokens: Map<String, String>) {
         if (pending.size < 2 || !notificationsOn(ctx)) { if (pending.size < 2) try { ctx.getSystemService(NotificationManager::class.java).cancel(BATCH_ID) } catch (_: Exception) {}; return }
         val b = AutonomyRules.batch(pending)
         val shown = pending.take(6)
@@ -227,7 +227,7 @@ object Autonomy {
             .setContentIntent(Bots.openIntent(ctx, null, BATCH_ID))
         // Approve All covers exactly the ones listed on the card (not ones that arrived later or didn't fit)
         val bulk = b.bulk.filter { it in shown }
-        if (bulk.size >= 2) n.addAction(Notification.Action.Builder(null, "Approve All ${bulk.size}", act(ctx, ACTION_APPROVE_ALL, BATCH_ID, refs = bulk.map { it.ref })).build())
+        if (bulk.size >= 2) n.addAction(Notification.Action.Builder(null, "Approve All ${bulk.size}", act(ctx, ACTION_APPROVE_ALL, BATCH_ID, refs = bulk.mapNotNull { tokens[it.ref] })).build())
         post(ctx, BATCH_ID, n)
     }
 
@@ -240,6 +240,8 @@ class AutonomyReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val id = intent.getIntExtra(Autonomy.EXTRA_NOTIF, 0)
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        val again = AllowTap.again()
+        if (intent.action in setOf(Autonomy.ACTION_ALWAYS, Autonomy.ACTION_APPROVE_ALL) && (again || OwnScreen.buttonsShut())) return   // only the user's own tap approves
         when (intent.action) {
             Autonomy.ACTION_UNDO -> { Autonomy.undo(id); nm.cancel(id) }
             Autonomy.ACTION_ALWAYS -> { intent.getStringExtra(Autonomy.EXTRA_KIND)?.let { Autonomy.grant(ctx, it, "always") }; nm.cancel(id) }

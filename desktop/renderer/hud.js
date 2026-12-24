@@ -8,8 +8,10 @@ import * as voice from './voice.js';
 import * as sync from './sync.js';
 import * as aware from './aware.js';
 import { bots } from './botwire.js';
-import { FINAL as BOT_FINAL, summary as botSummary } from './bots.js';
-import { Core } from './hudring.js';
+import { FINAL as BOT_FINAL, summary as botSummary, tokenOf, CHANGED } from './bots.js';
+import { UPDATE_BOTH } from './approvalid.js';
+import { Mind } from './mind.js';
+import { allowShown } from './allow.js';
 import * as H from './hudcore.js';
 import { renderMarkdown } from './md.js';
 import { endsTalk } from './speech.js';
@@ -61,40 +63,40 @@ export function enter() {
   prevTheme = document.documentElement.dataset.theme; document.documentElement.dataset.theme = 'dark';
   document.body.classList.add('hud-on');
   root = h(`<div id="hud" class="hud" role="application" aria-label="Atlas HUD">
-    <div class="hud-bg" aria-hidden="true"></div>
+    <div class="hud-mind" id="hudmind"></div>
     <header class="hud-top">
-      <div class="hud-id"><div class="hud-name">ATLAS <span class="hud-dim">//</span> <span id="hudlink">ONLINE</span></div><div class="hud-meta" id="hudmeta"></div></div>
+      <div class="hud-id"><div class="hud-name">Atlas <span id="hudlink">Online</span></div><div class="hud-meta" id="hudmeta"></div></div>
       <nav class="hud-tools" aria-label="HUD controls">
-        <button class="hud-btn" data-k="history" title="Earlier result walls">HISTORY</button>
-        <button class="hud-btn" data-k="text" title="Type to Atlas (Ctrl+\`)">TEXT</button>
-        <button class="hud-btn" data-k="clear" title="Clear the results wall">CLEAR VIEW</button>
-        <button class="hud-btn" data-k="camera" title="Let Atlas see through the webcam">CAMERA</button>
-        <select class="hud-btn hud-select" id="hudcam" aria-label="Which camera"><option value="">DEFAULT CAMERA</option></select>
-        <button class="hud-btn" data-k="screens" title="What each bot is looking at">SCREENS</button>
-        <button class="hud-btn" data-k="classic" title="The classic window (Ctrl+Alt+H)">CLASSIC</button>
+        <button class="hud-btn" data-k="history" title="Earlier result walls">History</button>
+        <button class="hud-btn" data-k="text" title="Type to Atlas (Ctrl+\`)">Type</button>
+        <button class="hud-btn" data-k="clear" title="Clear the results wall">Clear</button>
+        <button class="hud-btn" data-k="camera" title="Let Atlas see through the webcam">Camera</button>
+        <select class="hud-btn hud-select" id="hudcam" aria-label="Which camera"><option value="">Default camera</option></select>
+        <button class="hud-btn" data-k="screens" title="What each bot is looking at">Bots' Screens</button>
+        <button class="hud-btn" data-k="classic" title="Back to the normal window (Ctrl+Alt+H)">Exit HUD</button>
       </nav>
     </header>
     <section class="hud-cards" id="hudcards" aria-label="Work in progress" aria-live="polite"></section>
     <div class="hud-stage" id="hudstage">
       <button class="hud-corebtn" id="hudcore" aria-label="Talk to Atlas (Space)"></button>
-      <div class="hud-state mono" id="hudstate">STANDING BY</div>
+      <div class="hud-state mono" id="hudstate">Ready</div>
       <div class="hud-line" id="hudline"></div>
     </div>
     <section class="hud-wall" id="hudwall" aria-label="Results" hidden></section>
     <footer class="hud-bottom">
-      <div class="hud-meter" aria-label="Microphone level"><span class="hud-lbl">MIC</span><span class="hud-bars" id="micbars"></span><span class="hud-db" id="micdb">STANDBY</span></div>
+      <div class="hud-meter" aria-label="Microphone level"><span class="hud-lbl">Mic</span><span class="hud-bars" id="micbars"></span><span class="hud-db" id="micdb">Off</span></div>
       <div class="hud-heard" id="hudheard" aria-live="polite"></div>
-      <div class="hud-meter" aria-label="Voice level"><span class="hud-lbl">OUT</span><span class="hud-bars" id="outbars"></span><span class="hud-db" id="outdb">-∞ dB</span></div>
+      <div class="hud-meter" aria-label="Voice level"><span class="hud-lbl">Voice</span><span class="hud-bars" id="outbars"></span><span class="hud-db" id="outdb">-∞ dB</span></div>
       <button class="hud-btn" data-k="mute" id="hudmute"></button>
-      <button class="hud-btn hud-talk" data-k="talk">TALK <span class="hud-dim">SPACE</span></button>
+      <button class="hud-btn hud-talk" data-k="talk">Talk <span class="hud-dim">Space</span></button>
     </footer>
     <div class="hud-panelbox" id="hudbox" hidden></div>
-    <div class="hud-cam" id="hudcamview" hidden><video autoplay playsinline muted></video><div class="hud-rec"><i></i>CAMERA ON</div>
-      <div class="hud-camacts"><button class="hud-btn" data-k="look">ASK ABOUT THIS</button><button class="hud-btn" data-k="camoff">TURN OFF</button></div></div>
+    <div class="hud-cam" id="hudcamview" hidden><video autoplay playsinline muted></video><div class="hud-rec"><i></i>Camera on</div>
+      <div class="hud-camacts"><button class="hud-btn" data-k="look">Ask about this</button><button class="hud-btn" data-k="camoff">Turn off</button></div></div>
     <section class="hud-term" id="hudterm" hidden aria-label="Terminal"></section>
   </div>`);
   document.body.appendChild(root);
-  core = new Core($('#hudcore'), { reduceMotion: reduceMotion() });
+  core = new Mind($('#hudmind'), { kind: 'full', lift: 0.17 }); if (reduceMotion()) core.reduce = true;
   for (const id of ['micbars', 'outbars']) $('#' + id).innerHTML = '<i></i>'.repeat(24);
   root.addEventListener('click', onClick);
   $('#hudcam').onchange = () => { if (camStream) camera(true); };
@@ -111,7 +113,7 @@ export function enter() {
   });
   ticker = setInterval(tick, 100);
   slowTicker = setInterval(() => { refreshMeta(); refreshCards(); }, 1000);
-  setTimeout(() => $('#hudcore')?.focus(), 50);
+  setTimeout(() => $('#hudcore')?.focus({ focusVisible: false }), 50);
 }
 let offChange = null, ticker = null, slowTicker = null;
 
@@ -162,7 +164,7 @@ function onClick(e) {
   else if (k === 'look') lookNow();
   else if (k === 'classic') exit();
   else if (k === 'mute') toggleMute();
-  else if (k === 'allow' || k === 'deny') { const id = b.closest('[data-job]')?.dataset.job; if (id) bots.approve(id, k === 'allow'); }
+  else if (k === 'allow' || k === 'deny') { const id = b.closest('[data-job]')?.dataset.job; if (id && k === 'deny') bots.approve(id, false); else if (id) allow(id, b.dataset.token); }
   else if (k === 'answer') { const card = b.closest('[data-job]'); const inp = card && card.querySelector('input'); const t = inp && inp.value.trim(); if (t) { bots.answer(card.dataset.job, t); inp.value = ''; } }
   else if (k === 'boxclose') closeBox();
   else if (k === 'wallclose') clearWall();
@@ -176,16 +178,16 @@ function refreshMeta() {
   const p = brain.active();
   const now = new Date();
   const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const day = now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase();
-  const parts = [`${day} · ${time}`, p ? `${p.name} · ${brain.modelOf(p)}`.toUpperCase() : 'NO BRAIN: ADD A KEY IN CLASSIC → ME'];
-  const bs = botSummary(bots.jobs, Date.now()); if (bs) parts.push(bs.toUpperCase());
-  parts.push(sync.code() ? 'PHONE LINKED' : 'PHONE NOT LINKED');
+  const day = now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  const parts = [`${day} · ${time}`, p ? `${p.name} · ${brain.modelOf(p)}` : 'No AI key yet'];
+  const bs = botSummary(bots.jobs, Date.now()); if (bs) parts.push(bs);
+  parts.push(sync.code() ? 'Phone linked' : 'Phone not linked');
   $('#hudmeta').textContent = parts.join('  ·  ');
-  $('#hudlink').textContent = navigator.onLine ? 'ONLINE' : 'OFFLINE';
+  $('#hudlink').textContent = navigator.onLine ? 'Online' : 'Offline';
   $('#hudlink').className = navigator.onLine ? '' : 'hud-warn';
 }
 /** MUTE: Atlas stops talking (replies still appear); the classic window's Speak Replies decides the rest. */
-function refreshMute() { if (root) { const m = pref('voiceMuted', false); const b = $('#hudmute'); b.textContent = m ? 'MUTED' : 'MUTE'; b.setAttribute('aria-pressed', String(m)); b.classList.toggle('hud-muted', m); b.title = m ? 'Atlas is silent: replies only appear. Click to hear it again.' : 'Silence Atlas (replies still appear)'; } }
+function refreshMute() { if (root) { const m = pref('voiceMuted', false); const b = $('#hudmute'); b.textContent = m ? 'Muted' : 'Mute'; b.setAttribute('aria-pressed', String(m)); b.classList.toggle('hud-muted', m); b.title = m ? 'Atlas is silent: replies only appear. Click to hear it again.' : 'Silence Atlas (replies still appear)'; } }
 function toggleMute() { const m = !pref('voiceMuted', false); setPref('voiceMuted', m); if (m) voice.hush(); refreshMute(); return m; }
 function lastAtlas() { for (let i = db.chat.length - 1; i >= 0; i--) if (!db.chat[i].user) return db.chat[i]; return null; }
 function refreshLine() {
@@ -193,7 +195,7 @@ function refreshLine() {
   const m = lastAtlas();
   const line = $('#hudline');
   // first run: the one thing to do, where it can be read (the top line is cut short in a normal-sized window)
-  const text = m && m.text ? H.spokenLine(m.text, 220) : !brain.active() ? 'No brain yet: add an AI key in Classic → Me (Ctrl+Alt+H). Gemini\'s is free.' : '';
+  const text = m && m.text ? H.spokenLine(m.text, 220) : !brain.active() ? 'Atlas needs an AI key first. Press Exit HUD, then open Me → Brain. Gemini\'s is free.' : '';
   if (line.dataset.v !== text) { line.dataset.v = text; line.textContent = text; line.classList.remove('in'); void line.offsetWidth; line.classList.add('in'); }
 }
 function stateNow() {
@@ -203,14 +205,15 @@ function stateNow() {
   if (bots.jobs.some((j) => !j.parent && j.state === 'running')) return 'working';
   return 'idle';
 }
-const STATE_WORDS = { idle: 'STANDING BY', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING', working: 'BOTS WORKING' };
+const STATE_WORDS = { idle: 'Ready', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', working: 'Bots working' };
 function tick() {
   if (!root) return;
   const st = stateNow();
   core.setState(st);
   let words = STATE_WORDS[st];
-  if (st === 'thinking' && brain.convo.status) words += ' · ' + String(brain.convo.status).toUpperCase().slice(0, 60);
-  if (st === 'listening' && heard) words = 'HEARD';
+  if ((st === 'idle' || st === 'working') && core.showing() === 'needs') words = 'Needs you';
+  if (st === 'thinking' && brain.convo.status) words += ' · ' + String(brain.convo.status).slice(0, 60);
+  if (st === 'listening' && heard) words = 'Heard you';
   $('#hudstate').textContent = words;
   // the voice's level: measured when the audio can be tapped, otherwise a speech-like envelope while it talks
   if (voice.state.speaking) {
@@ -219,14 +222,14 @@ function tick() {
   } else outLevel *= 0.6;
   if (!listenCtl) micLevel *= 0.6;
   core.setLevel(listenCtl ? Math.min(1, micLevel * 4) : voice.state.speaking ? Math.min(1, outLevel * 2.5) : 0);
-  meter('micbars', 'micdb', micLevel, listenCtl ? null : 'STANDBY');
+  meter('micbars', 'micdb', micLevel, listenCtl ? null : 'Off');
   meter('outbars', 'outdb', outLevel);
 }
 function meter(barsId, dbId, level, word) {
   const lit = H.meterLit(level, 24);
   const bars = $('#' + barsId).children;
   for (let i = 0; i < bars.length; i++) bars[i].className = i < lit ? (i > 20 ? 'hot' : 'on') : '';
-  $('#' + dbId).textContent = word || H.dbOf(level);
+  const db = $('#' + dbId); db.textContent = word || H.dbOf(level); db.toggleAttribute('data-off', lit === 0);
 }
 
 // ---- the voice's level: the spoken replies play through <audio>; while the HUD is on, a quiet tap measures them
@@ -257,13 +260,14 @@ export async function listen(followUp = false) {
   if (!root) return deps.classicListen(followUp);
   if (listenCtl) { listenCtl.stop(); return; }
   voice.hush(); host.show();
-  heard = ''; $('#hudheard').textContent = followUp ? 'GO ON…' : 'LISTENING…';
+  heard = ''; $('#hudheard').textContent = followUp ? 'Go on…' : 'Listening…';
   let ctl;
   try {
+    aware.listening();
     ctl = voice.listen({
       onLevel: (l) => { micLevel = l; },
-      onState: () => { $('#hudheard').textContent = 'ONE MOMENT…'; },
-      onPause: (p) => { if (!heard) $('#hudheard').textContent = p ? 'STILL LISTENING…' : 'LISTENING…'; },
+      onState: () => { $('#hudheard').textContent = 'One moment…'; },
+      onPause: (p) => { if (!heard) $('#hudheard').textContent = p ? 'Still listening…' : 'Listening…'; },
     });
   } catch (e) { deps.toast(e.message || String(e), 4000); return; }
   listenCtl = ctl; host.orbState({ energy: 1, listening: true });
@@ -275,7 +279,7 @@ export async function listen(followUp = false) {
     if (ctl.cancelled) { $('#hudheard').textContent = ''; return; }
     if (heard && followUp && endsTalk(heard)) { $('#hudheard').textContent = ''; return; }
     if (heard) { termEcho('you', heard, true); await deps.submit(true, heard); return; }
-    if (!followUp) { $('#hudheard').textContent = "I DIDN'T CATCH THAT."; setTimeout(() => { if (!listenCtl && root) $('#hudheard').textContent = ''; }, 1600); }
+    if (!followUp) { $('#hudheard').textContent = "I didn't catch that."; setTimeout(() => { if (!listenCtl && root) $('#hudheard').textContent = ''; }, 1600); }
   } catch (e) { listenCtl = null; host.orbState({ energy: 0 }); $('#hudheard').textContent = ''; deps.toast(e.message || String(e), 4000); }
 }
 
@@ -286,12 +290,12 @@ function refreshCards() {
   const box = $('#hudcards'); const now = Date.now();
   const cards = H.cardsFor(bots.jobs, now).map((j) => H.cardFor(j, now, bots.helpers(j.id).filter((k) => !BOT_FINAL.has(k.state)).length));
   // the chat's own work shows as a card too while it's busy
-  if (brain.convo.busy) cards.unshift({ id: 'chat', label: 'ATLAS // ACTIVE', title: (H.spokenLine((db.chat.filter((m) => m.user).pop() || {}).text || '', 60) || 'YOUR REQUEST').toUpperCase(), step: brain.convo.status || 'Thinking', lit: (Math.floor(now / 180) % H.SEGMENTS), frac: 0, counts: [`${(lastAtlas() || { steps: [] }).steps.length} STEPS`], time: H.elapsed(now - ((lastAtlas() || {}).at || now)), chat: true });
+  if (brain.convo.busy) cards.unshift({ id: 'chat', label: 'Atlas · Working', title: (H.spokenLine((db.chat.filter((m) => m.user).pop() || {}).text || '', 60) || 'Your request'), step: brain.convo.status || 'Thinking', lit: (Math.floor(now / 180) % H.SEGMENTS), frac: 0, counts: [`${(lastAtlas() || { steps: [] }).steps.length} STEPS`], time: H.elapsed(now - ((lastAtlas() || {}).at || now)), chat: true });
   const keep = new Set(cards.map((c) => c.id));
   for (const el of [...box.children]) if (!keep.has(el.dataset.job)) { el.classList.add('out'); setTimeout(() => el.remove(), 260); }
   cards.forEach((c, i) => {
     let el = box.querySelector(`[data-job="${CSS.escape(c.id)}"]`);
-    const sig = JSON.stringify([c.label, c.title, c.step, c.lit, c.counts, c.time, !!c.approval, c.question]);
+    const sig = JSON.stringify([c.label, c.title, c.step, c.lit, c.counts, c.time, c.approval && c.approval.token, c.question]);
     if (el && el.dataset.sig === sig) return;
     const html = cardHtml(c);
     if (!el) { el = h(html); el.classList.add('in'); box.appendChild(el); }
@@ -307,8 +311,8 @@ function cardHtml(c) {
     <div class="hud-card-step">${esc(c.step)}</div>
     <div class="hud-segs" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((c.frac || 0) * 100)}">${segs}</div>
     <div class="hud-card-foot">${c.counts.map((x) => `<span>${esc(x)}</span>`).join('')}</div>
-    ${c.approval ? `<div class="hud-card-acts"><button class="hud-btn" data-k="deny">DENY</button><button class="hud-btn hud-alert" data-k="allow">ALLOW</button></div>` : ''}
-    ${c.question ? `<div class="hud-card-ask"><div>${esc(c.question)}</div><div class="hud-card-acts"><input class="hud-input" aria-label="Your answer" placeholder="Your answer"><button class="hud-btn hud-alert" data-k="answer">SEND</button></div></div>` : ''}
+    ${c.approval ? `<div class="hud-card-acts"><button class="hud-btn" data-k="deny" data-safe>Deny</button><button class="hud-btn hud-alert" data-k="allow" data-token="${esc(c.approval.token)}" data-yes="hud:${esc(c.id)}:${esc(c.approval.token)}">Allow</button></div>` : ''}
+    ${c.question ? `<div class="hud-card-ask"><div>${esc(c.question)}</div><div class="hud-card-acts"><input class="hud-input" aria-label="Your answer" placeholder="Your answer"><button class="hud-btn hud-alert" data-k="answer">Send</button></div></div>` : ''}
   </article>`;
 }
 
@@ -341,9 +345,9 @@ async function picture(url) {
 function drawWall(w, animate) {
   const el = $('#hudwall');
   el.hidden = false; root.classList.add('docked');
-  el.innerHTML = `<div class="hud-wall-head"><span class="hud-lbl">RESULTS //</span> <span class="hud-wall-title">${esc(w.title.toUpperCase())}</span>
-    <span class="hud-dim mono">${w.panels.length} PANELS · ${new Date(w.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-    <button class="hud-btn" data-k="wallclose" aria-label="Clear the results wall">CLOSE</button></div><div class="hud-grid"></div>`;
+  el.innerHTML = `<div class="hud-wall-head"><span class="hud-lbl">Results</span> <span class="hud-wall-title">${esc(w.title)}</span>
+    <span class="hud-dim">${w.panels.length} panels · ${new Date(w.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+    <button class="hud-btn" data-k="wallclose" aria-label="Clear the results wall">Close</button></div><div class="hud-grid"></div>`;
   const grid = el.querySelector('.hud-grid');
   const places = H.layout(w.panels);
   w.panels.forEach((p, i) => {
@@ -357,10 +361,10 @@ function drawWall(w, animate) {
 }
 function srcFoot(p, i) {
   const s = p.source || (p.type === 'link' ? p.url : null);
-  return `<div class="hud-panel-foot"><span>${String(i + 1).padStart(2, '0')} // ${esc(p.type.toUpperCase())}</span>${s ? `<a href="#" data-open="${esc(s)}">${esc(H.hostOf(s))} ↗</a>` : '<span>ATLAS</span>'}</div>`;
+  return `<div class="hud-panel-foot"><span>${esc(p.type[0].toUpperCase() + p.type.slice(1))}</span>${s ? `<a href="#" data-open="${esc(s)}">${esc(H.hostOf(s))} ↗</a>` : '<span>Atlas</span>'}</div>`;
 }
 function panelHtml(p, i) {
-  const head = `<div class="hud-panel-head">${p.kicker ? `<span class="hud-kick">${esc(p.kicker.toUpperCase())}</span>` : ''}${p.title ? `<h4>${esc(p.title)}</h4>` : ''}</div>`;
+  const head = `<div class="hud-panel-head">${p.kicker ? `<span class="hud-kick">${esc(p.kicker)}</span>` : ''}${p.title ? `<h4>${esc(p.title)}</h4>` : ''}</div>`;
   if (p.type === 'text') return `${head}<div class="hud-panel-body md">${renderMarkdown(p.body)}</div>${srcFoot(p, i)}`;
   if (p.type === 'stat') return `${head}<div class="hud-stat">${esc(p.value)}</div><div class="hud-stat-label">${esc(p.label)}</div>${p.body ? `<p class="hud-panel-body">${esc(p.body)}</p>` : ''}${srcFoot(p, i)}`;
   if (p.type === 'image') return `<div class="hud-media"><img src="${esc(p.blob)}" alt="${esc(p.caption || p.title || 'Picture found by Atlas')}"></div>${p.title || p.caption ? `<div class="hud-cap">${esc(p.title || p.caption)}</div>` : ''}${srcFoot({ ...p, source: p.source || p.url }, i)}`;
@@ -396,20 +400,20 @@ function saveWalls() { host.write('hudwalls.json', JSON.stringify(walls)).catch(
 
 function box(title, inner) {
   const b = $('#hudbox'); b.hidden = false;
-  b.innerHTML = `<div class="hud-box" role="dialog" aria-label="${esc(title)}"><div class="hud-wall-head"><span class="hud-lbl">${esc(title)}</span><span class="hud-grow"></span><button class="hud-btn" data-k="boxclose">CLOSE</button></div>${inner}</div>`;
+  b.innerHTML = `<div class="hud-box" role="dialog" aria-label="${esc(title)}"><div class="hud-wall-head"><span class="hud-lbl">${esc(title)}</span><span class="hud-grow"></span><button class="hud-btn" data-k="boxclose">Close</button></div>${inner}</div>`;
   setTimeout(() => b.querySelector('button')?.focus(), 30);
   return b;
 }
 function closeBox() { const b = $('#hudbox'); b.hidden = true; b.innerHTML = ''; }
 function historyBox() {
-  const b = box('HISTORY // RESULT WALLS', walls.length ? `<div class="hud-list">${walls.map((w, i) => `<button class="hud-row" data-wall="${i}"><span>${esc(w.title.toUpperCase())}</span><span class="hud-dim">${w.panels.length} PANELS · ${esc(new Date(w.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}</span></button>`).join('')}</div>` : '<p class="hud-empty">No result walls yet. Ask Atlas to research something.</p>');
+  const b = box('Earlier results', walls.length ? `<div class="hud-list">${walls.map((w, i) => `<button class="hud-row" data-wall="${i}"><span>${esc(w.title)}</span><span class="hud-dim">${w.panels.length} panels · ${esc(new Date(w.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}</span></button>`).join('')}</div>` : '<p class="hud-empty">No result walls yet. Ask Atlas to research something.</p>');
   b.querySelectorAll('[data-wall]').forEach((r) => (r.onclick = () => { closeBox(); openWall(Number(r.dataset.wall)); }));
 }
 async function screensBox() {
   const list = bots.jobs.filter((j) => !BOT_FINAL.has(j.state));
   const infos = await Promise.all(list.map(async (j) => ({ j, info: host.botBrowser ? await host.botBrowser.info(j.id).catch(() => ({ open: false })) : { open: false } })));
   const open = infos.filter((x) => x.info && x.info.open);
-  const b = box('SCREENS // WHAT THE BOTS SEE', open.length ? `<div class="hud-list">${open.map(({ j, info }) => `<button class="hud-row" data-show="${esc(j.id)}"><span>${esc(j.goal.slice(0, 70).toUpperCase())}</span><span class="hud-dim">${esc(info.url ? H.hostOf(info.url) : 'BROWSER')} · WATCH ↗</span></button>`).join('')}</div>`
+  const b = box('What the bots see', open.length ? `<div class="hud-list">${open.map(({ j, info }) => `<button class="hud-row" data-show="${esc(j.id)}"><span>${esc(j.goal.slice(0, 70))}</span><span class="hud-dim">${esc(info.url ? H.hostOf(info.url) : 'BROWSER')} · WATCH ↗</span></button>`).join('')}</div>`
     : `<p class="hud-empty">${list.length ? 'No bot has a browser open right now.' : 'No bots are working right now.'}</p>`);
   b.querySelectorAll('[data-show]').forEach((r) => (r.onclick = () => { const j = bots.job(r.dataset.show); host.botBrowser.show(r.dataset.show, j ? j.goal : ''); }));
 }
@@ -430,7 +434,7 @@ async function camera(on) {
   try {
     const sel = $('#hudcam'); const cur = sel.value;
     const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-    sel.innerHTML = '<option value="">DEFAULT CAMERA</option>' + cams.map((c, i) => `<option value="${esc(c.deviceId)}">${esc((c.label || 'Camera ' + (i + 1)).toUpperCase().slice(0, 30))}</option>`).join('');
+    sel.innerHTML = '<option value="">Default camera</option>' + cams.map((c, i) => `<option value="${esc(c.deviceId)}">${esc((c.label || 'Camera ' + (i + 1)).slice(0, 30))}</option>`).join('');
     sel.value = cur;
   } catch {}
 }
@@ -452,10 +456,10 @@ let termShown = 0;   // how many chat messages the terminal has printed
 function buildTerm() {
   const t = $('#hudterm');
   t.innerHTML = `<div class="hud-term-head"><span class="hud-lbl">TERMINAL // ATLAS</span><span class="hud-dim">/help for commands · Esc to close</span><span class="hud-grow"></span>
-    <button class="hud-btn" id="termsize" aria-label="Full or half screen">FULL</button><button class="hud-btn" data-k="text">CLOSE</button></div>
+    <button class="hud-btn" id="termsize" aria-label="Full or half screen">Full</button><button class="hud-btn" data-k="text">Close</button></div>
     <div class="hud-term-out" id="termout" role="log" aria-live="polite"></div>
     <form class="hud-term-in" id="termform"><label for="termin" class="hud-prompt">atlas ▸</label><input id="termin" autocomplete="off" spellcheck="false" aria-label="Type to Atlas"></form>`;
-  t.querySelector('#termsize').onclick = () => { termFull = !termFull; t.classList.toggle('full', termFull); t.querySelector('#termsize').textContent = termFull ? 'HALF' : 'FULL'; };
+  t.querySelector('#termsize').onclick = () => { termFull = !termFull; t.classList.toggle('full', termFull); t.querySelector('#termsize').textContent = termFull ? 'Half' : 'Full'; };
   t.querySelector('#termform').onsubmit = (e) => { e.preventDefault(); const inp = $('#termin'); const v = inp.value; inp.value = ''; termInput(v); };
   const hist = []; let hi = 0;
   t.querySelector('#termin').addEventListener('keydown', (e) => {
@@ -541,19 +545,24 @@ const COMMANDS_RUN = {
   classic: () => exit(),
   mute: () => termPrint('sys', toggleMute() ? 'Muted: replies only appear.' : 'Unmuted: spoken questions get spoken answers again.'),
 };
+/** Allow on a card (allow.js): the yes is for what was shown. */
+const allow = (id, token) => allowShown(id, token, deps.toast);
+const told = new Set();   // requests the terminal has shown in full: only those can be answered with /approve
 /** /approve and /deny: the user's own command, so it counts like tapping Allow or Deny. Bots' asks are answered here; others are named. */
 function decide(arg, yes) {
   const list = aware.pending().filter((p) => !p.question);
   const p = aware.pick(list, arg);
   if (!p) return termPrint('err', list.length ? `More than one thing is waiting; say which:\n${list.map((x) => `  ${x.ref}  ${x.what} (${x.from})`).join('\n')}` : 'Nothing is waiting for you.');
+  if (yes && !p.token) return termPrint('err', UPDATE_BOTH);
+  if (yes && !told.has(p.token)) { told.add(p.token); return termPrint('sys', `It wants to: ${p.what}${p.detail ? '\n' + p.detail : ''}\nType /approve${arg ? ' ' + arg : ''} again to allow exactly this.`); }
   const [kind, id] = p.ref.includes(':') ? p.ref.split(':') : [p.ref, ''];
-  if (kind === 'bot') { bots.approve(id, yes); return termPrint('sys', `${yes ? 'Allowed' : 'Denied'}: ${p.what}`); }
+  if (kind === 'bot') { if (!bots.approve(id, yes, false, null, p.token)) return termPrint('err', CHANGED); return termPrint('sys', `${yes ? 'Allowed' : 'Denied'}: ${p.what}`); }
   if (kind === 'phone' && aware.src.link) {
-    Promise.resolve(aware.src.link.answerTask(id, yes)).then((ok) => termPrint('sys', ok ? `${yes ? 'Allowed' : 'Denied'} on your phone: ${p.what}` : 'It was already answered on the phone.')).catch((e) => termPrint('err', e.message));
+    Promise.resolve(aware.src.link.answerTask(id, yes, p.token)).then((ok) => termPrint('sys', ok ? `${yes ? 'Allowed' : 'Denied'} on your phone: ${p.what}` : 'It was already answered on the phone.')).catch((e) => termPrint('err', e.message));
     return;
   }
   // something Atlas asked in the chat: answer it in the chat, in your own words, so it goes through the usual check
   // what's waiting goes in quotes so its own words ("Cancel the order", "reply no to Bob") aren't read as the user's yes or no
   const what = '“' + String(p.what).replace(/[“”"\n]/g, ' ') + '”';
-  deps.submit(false, yes ? `Yes, go ahead: ${what}` : `No, don't: ${what}`);
+  deps.submit(false, yes ? `Yes, go ahead: ${what}` : `No, don't: ${what}`, undefined, p.token ? [p.token] : []);   // it answers only the one that was shown
 }

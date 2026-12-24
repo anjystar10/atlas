@@ -33,6 +33,7 @@ export const label = (c) => (NAMES.has(c.name) ? (c.name === 'trade_order' && c.
 
 let confirm = async () => false;   // the app's tap-to-confirm sheet (set by the app)
 let last = null;                   // the latest account list, for the brief
+export const seen = () => last;    // …and for the Mind's Trading cluster (names only)
 export function setConfirm(fn) { confirm = fn; }
 export async function refresh() { try { last = await host.trading.list(); } catch {} return last; }
 
@@ -111,6 +112,7 @@ export function renderTrading(col, ui) {
   const d = last || { accounts: [], killed: false };
   card.appendChild(h(`<div style="font:400 22px var(--serif)">${d.killed ? 'Trading is stopped' : d.accounts.length ? `${d.accounts.length} account${d.accounts.length === 1 ? '' : 's'}` : 'No accounts yet'}</div>`));
   card.appendChild(h('<p class="muted" style="margin:4px 0 12px">Atlas can trade for you through Bybit (spot crypto) or a prop firm on ProjectX (TopstepX and others: futures). Practice (PAPER) accounts go straight through; every LIVE order shows you exactly what it is and its worst case and waits for your tap, unless you confirmed a plan. Your limits are checked in code before anything is sent. Keys stay on this PC, encrypted; they don\'t sync. Trading can lose money.</p>'));
+  if (d.notice) card.appendChild(h(`<p class="small warn" style="margin:0 0 12px">${esc(d.notice)}</p>`));
   const list = h('<div class="list"></div>');
   for (const a of d.accounts) {
     const L = a.limits;
@@ -128,7 +130,7 @@ export function renderTrading(col, ui) {
   const actions = h('<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"></div>');
   const add = h('<button class="btn primary">Connect an Account</button>'); add.onclick = () => accountSheet(null, ui); actions.appendChild(add);
   if (d.killed) { const on = h('<button class="btn">Turn Trading Back On</button>'); on.onclick = async () => { if (await host.trading.resume()) { await refresh(); toast('Trading is back on'); render(true); } }; actions.appendChild(on); }
-  else if (d.accounts.length) { const stop = h('<button class="btn danger">Stop All Trading</button>'); stop.onclick = async () => { if (await sheet({ title: 'Stop All Trading?', body: 'Open orders are cancelled and no new orders go out, on every account, until you turn trading back on here. Open positions stay as they are.', primary: 'Stop Trading', danger: true })) { await host.trading.run('trade_stop_all', { reason: 'the user, in Me → Trading' }); await refresh(); toast('Trading stopped'); render(true); } }; actions.appendChild(stop); }
+  else if (d.accounts.length) { const stop = h('<button class="btn danger" data-safe>Stop All Trading</button>'); stop.onclick = async () => { if (await sheet({ title: 'Stop All Trading?', body: 'Open orders are cancelled and no new orders go out, on every account, until you turn trading back on here. Open positions stay as they are.', primary: 'Stop Trading', danger: true })) { await host.trading.run('trade_stop_all', { reason: 'the user, in Me → Trading' }); await refresh(); toast('Trading stopped'); render(true); } }; actions.appendChild(stop); }
   card.appendChild(actions);
 }
 

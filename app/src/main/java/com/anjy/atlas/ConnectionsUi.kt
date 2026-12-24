@@ -30,6 +30,7 @@ internal fun MainActivity.connectionsCard(): View {
     val n = servers.size + apis.size
     c.addView(text(if (n == 0) "None yet" else "$n connection${if (n == 1) "" else "s"}", 18f, FG, HEAD))
     c.add(text("Connect outside services so Atlas and Atlas Bot can use them: MCP servers on the internet (the standard many apps offer) and plain web APIs. Anything that changes something asks you first. Tokens stay on this phone, encrypted; they don't sync. (Servers that run as a program on a computer work in Atlas on your PC.)", 14f, MUTED), 6)
+    Connections.notice()?.let { c.add(text(it, 14f, MISS), 6) }
     for (s in servers) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; setPadding(0, dp(12), 0, dp(4)); setOnClickListener { serverOptions(s) } }
         val word = when (s.status) { "connected" -> "Connected"; "connecting" -> "Connecting…"; "error" -> "Problem"; else -> if (s.tools.isNotEmpty()) "Ready" else "Not checked yet" }
@@ -137,7 +138,7 @@ private fun MainActivity.apiOptions(a: Connections.Api) {
 internal fun MainActivity.connectionsAsker(): suspend (String) -> Boolean = { need ->
     withContext(Dispatchers.Main) {
         val answer = CompletableDeferred<Boolean>()
-        sheet(null, "Allow This?", need, primaryLabel = "Allow", onPrimary = { answer.complete(true) }, secondaryLabel = "Don't", onSecondary = { answer.complete(false) }, locked = true)
+        sheet(null, "Allow This?", need, primaryLabel = "Allow", onPrimary = { answer.complete(true) }, secondaryLabel = "Don't", onSecondary = { answer.complete(false) }, locked = true, asks = need)
         answer.await()
     }
 }
