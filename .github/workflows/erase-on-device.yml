@@ -41,7 +41,9 @@ jobs:
         run: |
           keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass measure-only -keypass measure-only \
             -dname "CN=measure" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
-          ATLAS_KEYSTORE_PASSWORD=measure-only ./gradlew --no-daemon -q :app:assembleDebug :app:assembleDebugAndroidTest -Patlas.abis=arm64-v8a,x86_64
+          # the test APK names one check; here it is this one (in this copy only)
+          sed -i 's/"com.anjy.atlas.FilesOnDevice"/"com.anjy.atlas.EraseOnDevice"/' app/build.gradle.kts && grep -q '"com.anjy.atlas.EraseOnDevice"' app/build.gradle.kts
+          ATLAS_KEYSTORE_PASSWORD=measure-only ./gradlew --no-daemon -q :app:assembleDebug :app:assembleDebugAndroidTest -Patlas.abis=x86_64
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

@@ -11,7 +11,7 @@ for s in window_animation_scale transition_animation_scale animator_duration_sca
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk && adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 2
 adb shell locksettings set-pin 1234; adb shell svc power stayon true
 run() { adb shell am instrument -w "$@" $PKG.test/$PKG.EraseOnDevice 2>&1 | tr -d '\r'; }
-fill() { run -e step fill | tee -a $OUT/log.txt | grep -q "ERASE STEP OK" || { echo "FAIL fill"; bad=1; }; }
+fill() { run -e step fill | tee -a $OUT/log.txt | grep -q "ERASE STEP OK" || { echo "FAIL fill: nothing else can be judged"; tail -5 $OUT/log.txt; adb logcat -d | tail -300 > $OUT/logcat.txt; exit 1; }; }
 D=/data/data/$PKG
 # made-up words, the old files, or a key of Atlas's in the Keystore; everything Atlas makes again by itself is new and empty
 clean() {

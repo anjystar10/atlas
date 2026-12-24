@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- A second check on the emulator besides FilesOnDevice (build.gradle.kts names that one): Erase Atlas, in its own steps. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <instrumentation android:name="com.anjy.atlas.EraseOnDevice" android:targetPackage="com.anjy.atlas" />
-</manifest>
