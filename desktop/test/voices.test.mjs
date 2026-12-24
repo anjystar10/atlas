@@ -433,6 +433,7 @@ test('when it fails, HIS voice is asked first, not the first in the list; if his
   brain.addKey('gemini', 'g'.repeat(39)); brain.addKey('elevenlabs', 'e'.repeat(39)); const asked = []; host.fetch = async (u) => { asked.push(/elevenlabs/.test(u) ? 'elevenlabs' : /google/.test(u) ? 'gemini' : u); return { status: 500, text: '{}' }; };
   const run = async (engine, natural) => { const s = speaker(() => 'the voice stopped working'); start(engine, true, natural); here('one'); voice.setEngine('device', 'one'); asked.length = 0; windows.length = 0; await s.speak('Done.'); return asked[0]; };
   assert.equal(await run('gemini', true), 'gemini'); assert.equal(await run('elevenlabs', true), 'elevenlabs'); assert.equal(await run('gemini', false), undefined); assert.deepEqual(windows, ['Done.']);
+  start('gemini', true); voice.setEngine('device', 'george'); here('emma'); assert.equal(voice.engine(), 'gemini', 'and when the downloaded one is gone, his speaks from the start');
   for (const k of ['gemini', 'elevenlabs']) for (const e of brain.keys(k)) brain.removeKey(k, e.key);
 });
 test('an answer in another language goes, as written, to a voice that can say it, and this one stays ready for the next', async () => {
