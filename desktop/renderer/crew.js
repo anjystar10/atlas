@@ -259,7 +259,8 @@ const TURN = /(^|[^a-z])(but|though|although)($|[^a-z])/, TURNS_DOWN = /(^|[^a-z
 const turned = (s) => { const m = TURN.exec(s); return !!m && TURNS_DOWN.test(s.slice(m.index + m[0].length)); };
 // … and a part of the sentence that starts by leaving something out, whoever it names: "yes, leave the rest", "yes, forget Bob",
 // "send it and not to Bob". Not "not a problem", "leave a message" or "and don't forget to cc John"
-const JOIN = /[^a-z](?:and|or)[^a-z]/, FILL = /^((yes|yeah|yea|yh|yep|yup|ya|ok|okay|sure|go ahead|alright|fine|oya|and|or|then|so|just|please|pls|abeg|o|oh|well|also)[^a-z]+)+/;
+// (JOIN has the u: without it half an emoji stays behind and hides the next word, "send it and🙏forget Bob")
+const JOIN = /[^a-z](?:and|or)[^a-z]/u, FILL = /^((yes|yeah|yea|yh|yep|yup|ya|ok|okay|sure|go ahead|alright|fine|oya|and|or|then|so|just|please|pls|abeg|o|oh|well|also)[^a-z]+)+/;
 const LEFT_OUT = /^(not|no|nope|nah|never|don't|dont|do not|leave|skip|forget)($|[^a-z])/, KEPT = /^(not an? (problem|issue|worry|big deal)|leave an?|(don't|dont|do not) (forget|worry|hesitate|wait|stop))($|[^a-z])/;
 const leavesOut = (c) => c.split(JOIN).some((p) => { const x = lead(lead(p).replace(FILL, '')); return LEFT_OUT.test(x) && !KEPT.test(x); });
 const takenBack = (own) => TAKEN_BACK.test(own.join(' ')) || own.some((s) => turned(s) || s.split(CLAUSE).some(leavesOut));

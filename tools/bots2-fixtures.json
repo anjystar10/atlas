@@ -2970,6 +2970,14 @@
    }
   },
   {
+   "text": "send it and🙏forget Bob",
+   "out": {
+    "yes": false,
+    "always": false,
+    "why": "their message says no"
+   }
+  },
+  {
    "text": "yes, leave a message",
    "out": {
     "yes": true,
