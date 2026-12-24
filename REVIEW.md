@@ -686,7 +686,7 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
   counted only when Kotlin gets through (as `SyncHandover` does). A cleartext or invalid address must stay `CallFailed`. Tests: the broken
   handshake above gives one Kotlin call; a failure after sending gives none. On the emulator: one HTTPS call through `brainCallTurn`.
 - Until then the way back exists but is hidden: "brain_kotlin = all" through chat, which needs a working brain. It belongs beside 013's switch in Me.
-- Status: open.
+- Status: **fixed in `9e49d51c`** (`rewrite-014`), checked at `d821189d`: see "0.14.0: the candidate".
 
 ### P3-R20 (low): a key with no telling shape is shown whole when a service quotes it back
 
@@ -696,7 +696,7 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
 - **Today's apps do the same** (`KeyRouter.scrubKeys`, `brain.js` `scrubKeys`; read, same pattern), so it isn't new in Rust. I don't know of a service that
   quotes a full key back; most mask it.
 - Fix: `handle_http_error` and `body_error`'s caller know the key that was sent: replace that exact text with `[key]` first. The same line in both shipped apps.
-- Status: open.
+- Status: **fixed**: the apps in `fix-key-echo` (R24), Rust in `9e49d51c` and `ce865cf7`. A key inside the address is left: 014-R6.
 
 ### P3-R21 (low while nothing streams; medium for whoever wires it): three faults in `call_stream`
 
@@ -707,7 +707,7 @@ Nothing calls it yet: it isn't exported to the phone. Run here against a stand-i
   cancelled, return no calls; when arguments don't parse, return an error.
 - *A retry repeats the text.* A stream cut after "The meeting is" and tried again gives the listener "The meeting isThe meeting is at five.",
   which would be read aloud. Fix: tell the listener to start over, or don't retry once text has been shown.
-- Status: open.
+- Status: **fixed in `9e49d51c`**. A call cut off before its first argument is left: 014-R5.
 
 ### P3-R22 (low): a line break inside a tool's text empties the whole call
 
@@ -716,7 +716,7 @@ Nothing calls it yet: it isn't exported to the phone. Run here against a stand-i
   arrives. The phone's unit tests can't show this: they use a different `org.json`. Phase-3.md records strictness about quotes, not this.
 - Who sends it: small models on the user's own server, or weaker OpenAI-style services; the big ones send valid JSON. An emptied call normally fails safely.
 - Fix: if strict parsing fails, escape raw control characters inside strings and parse once more; otherwise give the model an error it can act on, not `{}`.
-- Status: open.
+- Status: **fixed in `9e49d51c`**.
 
 ## p5: voice engines (`rewrite-p5`, board R6)
 
@@ -867,14 +867,14 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   haven't checked whether they do.
 - Fix: write both runs down as "3 of 10, varies per run". Before any decision: the same recordings of real voices, his included, through both
   engines, with false alarms per hour (`tools/hotword_eval`), and the model's tokenizer.
-- Status: open.
+- Status: **fixed** on `rewrite-014`: `phase-5.md` says 3 of 10 over two runs. The comparison on real voices is still to do.
 
 ### P5-R10 (low): the way back to the Kotlin voice helpers can't be reached
 
 - `RustVoice.forceKotlin` is only ever set by tests, and isn't saved. If a Rust helper gives a wrong answer without failing, nothing falls back and he
   can't switch it off. The same as P2-R16, which 013 answered with `RustParts`' switches and Me → About.
 - Fix, at the merge: add "voice" (and p3's "brain") to `RustParts.SWITCHES` and its lines.
-- Status: open.
+- Status: **fixed in `9e49d51c`**: both are in `RustParts`, with a test. Their counts: 014-R7.
 
 ## ui-a: desktop screens A (`rewrite-ui-a`, board R7)
 
@@ -3441,3 +3441,101 @@ same there (only R13's files and `Sync.forgetProgress` differ). Line numbers are
 
 REVIEWED fix-state-file f5e89795: 6 open (R27-R1 to R27-R3 medium; R27-R4 to R27-R6 low). The same six are open at `9d584f9f`.
 Verdict: **ship after R27-R1 to R27-R3**, and only with an R13 whose own open findings (R13-R9 to R13-R11) are closed.
+
+## 0.14.0: the candidate (`rewrite-014`)
+
+Reviewed at `d821189d`, 2026-12-24. **Read in full:** every hand-made merge change (each merge compared with git's own automatic one), everything
+written on this branch (`atlas-brain`, `echo.rs`, `p3.rs`, `RustBrain.kt`, the switches in `RustParts.kt`, `clients.rs`), all Kotlin that differs from `rewrite-013`,
+and the access, budget and approval paths of `atlas-agents`. **Not read again:** the rest of p3, p4 and p5, `atlas-engines`, the PC half of R24 and R13, which have their own reviews.
+"Run" means my own CI runs [51594523693](https://github.com/anjystar10/atlas/actions/runs/51594523693) and
+[51595391290](https://github.com/anjystar10/atlas/actions/runs/51595391290), on a throwaway branch (`review-014-hostile`, never merge, deleted after this review).
+
+**P3-R19 to P3-R22 are fixed.** What is left over is 014-R5 and 014-R6. **The join lost nothing I could find.**
+
+### 014-R1 (high): the candidate still has the first round of R13, so a held or damaged bots file gives a bot every tool
+
+- `git merge-base --is-ancestor 300ed5b8 d821189d` is false: this branch holds `f16f1caf`, whose review left R13-R1 (high) and R13-R2 to R13-R5 open. `Bots.kt:358-360` and the PC's `bots.js` are
+  the unfixed versions, and those are the runtimes that work today. 0.12.5 has the same gap.
+- It also holds `f5e89795` (R27), with R27-R1 to R27-R3 (medium) open.
+- Fix: merge `rewrite-013` again once R13-R9 to R13-R11 and R27-R1 to R27-R3 are closed there. Tried with git: at `3124ab29` only `desktop/package.json` conflicts (the list of tests; keep both sides).
+- Status: open.
+
+### 014-R2 (medium; high the day the bots switch is on): the Rust bots runtime follows R13-R1's rule only in part
+
+`atlas-agents/src/work.rs:90-128` and `engine.rs:711-730`. Run on the real engine; the bot's model asks for `email_list` and `trade_order`:
+
+| The bot's record | What happened |
+|---|---|
+| Not there, or the app can't answer | Nothing runs. Right |
+| `access` is text, a number or an empty list | Nothing runs. Right |
+| **There, but `access` is missing or null (also with `"v": 2`), or only an `id` is left** | **Both tools ran** |
+| **An agent whose mission is gone from the journal, with no bot of its own** | **Both tools ran**, on the general bot's budget |
+| `budget` damaged | The default 300 calls and 120 minutes, not a strict limit |
+
+- The test's stand-in for the old tool groups says yes to everything. The phone's real one does too for trade and email tools: they are in no group (`BotExtras.kt:271-275`).
+- No access list is also how a real v1 bot looks, so the third row needs a decision: a record that says `v: 2` without a list is damaged, and should get nothing. `allowsKt` and `crew.js` have the same gap.
+- An agent of a standing bot carries that bot's id, so the fourth row is about agents of the general bot, and old journals.
+- Fix: use R26's `bots::may_use` and `record_missing` in `work.rs` (see 014-R4), and treat v2 without a list, and a damaged budget, as the strictest.
+- Status: open.
+
+### 014-R3 (medium, behind the bots switch): while `botx.json` is held, the Rust runtime ends his bots' jobs for good
+
+- `RustBots.kt` `bots()` answers with `BotExtras.specialists`, which is empty while the file can't be read. Its own comment says it must answer null then. The runtime takes "no bots" as "the bot was removed".
+- **Run** with an empty list: `failed`, "Its bot isn't there any more.", nothing ran. With null it waits and carries on, which the branch's own test shows. The phone half is from reading.
+- So it fails closed, but a file held for a moment at start throws away every job of a standing bot. Kotlin's R13 fix waits.
+- Fix: answer null while `BotExtras.isClosed()`, after trying the file again. After damage, wait as Kotlin does, don't fail. Test it through `RustBots`.
+- Status: open.
+
+### 014-R4 (medium, for the merge): R26's new `bots.rs` takes every tool from the general Atlas Bot in the Rust runtime
+
+- R26 (`fix-trade-numbers` `294cf5cf`) makes `bots::allows` say no when there is no record. `work.rs:98` passes no record for a plain job, which means "the general bot" there.
+- **Run** with R26's `bots.rs` in this branch: 21 of `atlas-agents`' tests fail. Git merges the two files without a conflict, so only the tests say so.
+- **Does this branch still need R26? Yes:** its `bots.rs` is the old one. And R26 alone isn't enough: `atlas-agents` isn't on R26's branch, so nothing there calls the new rule.
+- Fix, in the merge commit: `may_use` and `bots_ready` in `work.rs` call `bots::may_use` and `bots::record_missing` with the job's chain.
+- Status: open.
+
+### 014-R5 (low while nothing streams): a tool call cut off before its first argument still runs empty
+
+- `session.rs` `finish_with_cancel`: a cut call is refused when its arguments don't parse, but no arguments at all reads as "none needed".
+- **Run,** the length limit right after the name: `send_message {}` comes back as a call to run, for OpenAI (`length`) and Anthropic (`max_tokens`).
+- Fix: when the answer ended at the length limit, refuse the last call if its arguments are empty.
+- Two protections here have no test that can fail: stopping at the end marker (without it he waits out the idle limit, 120 s) and `clean_error_event`.
+- Status: open.
+
+### 014-R6 (low): a key inside a custom service's address is still shown by the Rust brain
+
+- `http.rs` `sent_keys` looks only at three headers. Kotlin's `secretsIn` also takes a password or `?token=` out of the address.
+- **Run:** address `…/v1?token=<made-up>`, and a 401 that quotes it: "OpenAI turned the key down: bad token <the whole token>". Behind the brain's switch, which is off.
+- Fix: add the address's secrets to `keys`, by the same rule as `KeyEcho.secretsIn`.
+- Status: open.
+
+### 014-R7 (low): the counts that decide when the old code may go aren't right for the brain and the voice
+
+- **Brain, too many:** after one failed connection Kotlin goes first for ten minutes, but each answer starts the ten minutes again (`RustBrain.kt` `throughKotlin`), and each counts as a fallback. While he keeps chatting, Rust is never tried again, and one bad moment reads as dozens.
+- **Voice, too few:** if the Rust library doesn't load, nothing counts it for the voice (`RustParts.notLoaded` is never called with "voice"). In the Hey Atlas process no count is kept at all, because `RustParts.init` runs only in the main one, and that is where the wake word checks run.
+- Fix: set the ten minutes only when Rust itself failed, and count that once; count a failed load for the voice; say in Me → About that Hey Atlas isn't counted, or pass its count over.
+- Status: open.
+
+### 014-R8 (low): the app's size isn't measured
+
+- 0.13.0 was already 2.4 MB bigger, over the 2 MB budget. This branch adds the brain, the voice helpers and the bots runtime, and the report gives no size. Measure it (`rewrite-apk.yml`) before the release.
+- Status: open.
+
+### What holds, and how it was checked
+
+- **P3-R19.** No connection goes to Kotlin once; a request that may have arrived never does; a refused address never does. Both directions of the rule removed: the test fails each time. On Android 13 and 14 (run 51486590086, at `37c8af8c`, before the second round of R24 came in)
+  the brain reached a public server, and a bad certificate sent Kotlin exactly once.
+- **P3-R20, R21, R22.** I removed eight more protections one at a time; six make a test fail: masking in refusals and in errors inside a 200, dropping calls after Stop, refusing a cut call, not repeating shown words, reading raw line breaks. The other two are in 014-R5. An 11th mutation, in the "client didn't build" path, also left everything green.
+- **The join.** `atlas-core` is 013's plus `echo.rs`; `http.rs` keeps the cleartext rule p3 added. `glob_match` and `atlas-trade` are byte for byte the reviewed ones. `atlas-agents` differs in one constructor call. Both sides' tests are in the PC's list.
+- **Money.** No order path runs in Rust. `Trading.kt` differs from 013 only in the words of errors and in refusing a key that can't be sent, before anything goes out. The shadow's masking changes only its own records.
+- **Approvals.** Nothing new can say yes. In both runtimes a yes needs the exact request's token.
+- **Switches.** The brain is off until he turns it on, and nothing in the app sets the bots switch.
+- **CI on `d821189d`:** [Rust core 51490708418](https://github.com/anjystar10/atlas/actions/runs/51490708418) and [Compile check 51490708371](https://github.com/anjystar10/atlas/actions/runs/51490708371) are green, 409 PC tests among them.
+
+**A condition for the merge with `hearing`,** which the report names itself (§4b): `heardFrom` there decides whether a spoken yes may approve, and here Rust answers it with the old rules. `Speech.kt` conflicts, so it won't slip by unseen, but whoever solves
+it must let Kotlin answer `heardFrom`, `fixHeard` and `dropWakeLeftover`, with `hearing`'s own cases run against it.
+
+**Not tested by anyone:** a real key and service through the Rust brain, a Wi-Fi with a proxy, how speech sounds with the Rust helpers, the bots runtime on a device, this exact commit on an emulator, an upgrade with his real data.
+
+REVIEWED rewrite-014 d821189d: 8 open (014-R1 high; 014-R2 to 014-R4 medium; 014-R5 to 014-R8 low)
+Verdict: **don't ship as it is. Ship after 014-R1.** 014-R2 to 014-R4 must be closed before the bots switch is ever turned on, and 014-R4 in the same merge that brings R26 in.
