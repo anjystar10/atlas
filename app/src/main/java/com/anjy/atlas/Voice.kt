@@ -119,7 +119,9 @@ object Voice {
      * Which natural voice speaks: the one on this phone if the user pressed Use on it; else Atlas Voice from the laptop whenever it can (unless another voice was picked while it
      * was there), else the one chosen in Me → Voice if it can speak, else the best that can; null: the phone's voice.
      */
-    fun engine(ctx: Context): String? = engines(ctx).let { if (LocalVoice.ID in it) LocalVoice.ID else other(ctx) }
+    fun engine(ctx: Context): String? = pick(engines(ctx), Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
+    /** Pure. [have] names the voice on this phone only after the user pressed Use on it: until then the choice is exactly what it was before there were any. */
+    internal fun pick(have: List<String>, chosen: String?, laptopOff: Boolean) = if (LocalVoice.ID in have) LocalVoice.ID else LaptopVoice.choose(have, chosen, laptopOff)
     /** The same without the voice on this phone: who speaks for it when it can't. */
     private fun other(ctx: Context): String? = LaptopVoice.choose(engines(ctx) - LocalVoice.ID, Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
     fun setEngine(ctx: Context, eng: String) {
@@ -670,7 +672,7 @@ object Voice {
             play(app, r, mine, onEnd = { playing = false; got[next] = null; next++; if (next >= parts.size) { speaking = false; if (mine == gen) onDone?.invoke() } else pump() },
                 fallback = { playing = false; rest() })
         }
-        if (lastSpoke == null || engine(ctx) != null) lastSpoke = "the phone's voice"
+        if (lastSpoke?.startsWith("the phone's voice") != true) lastSpoke = "the phone's voice"
         Log.i(TAG, "speaking with the phone's voice (natural voice: ${lastProblem ?: if (engine(ctx) == null) "none available" else "failed"})")
         synth(0)
     }
@@ -703,7 +705,7 @@ object Voice {
                 if (i == parts.lastIndex && onDone != null) doneFor[id] = { if (mine == gen) onDone() }
                 if (t.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) { doneFor.remove(id); fail(); return }
             }
-            if (lastSpoke == null || engine(ctx) != null) lastSpoke = "the phone's voice"
+            if (lastSpoke?.startsWith("the phone's voice") != true) lastSpoke = "the phone's voice"
         } catch (e: Exception) { Log.w(TAG, "phone voice", e); fail() }
     }
 

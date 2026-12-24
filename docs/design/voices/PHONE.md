@@ -1,7 +1,8 @@
 # Voices on the phone (branch `voices-phone`)
 
 Free voices King Anjy can hear, download, choose and delete, speaking on the phone itself: no key, and no internet once downloaded.
-George (Kokoro `bm_george`) is the suggested one. Nothing here is approved for release.
+**Atlas's present voice stays the main one** (King Anjy, 2026-12-24): an update never switches it. A voice here speaks only after he presses
+Use, and Stop Using gives the old one back. Kokoro's Heart, Bella and Nicole stay in the list. Nothing here is approved for release.
 
 ## How it's made
 

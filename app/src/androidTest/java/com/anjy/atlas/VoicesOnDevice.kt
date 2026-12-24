@@ -77,7 +77,15 @@ object VoicesOnDevice {
             check("Continue is offered", tap("Continue George"), main { views().map { it.text } }.takeLast(60))
             until(600_000) { LocalVoice.job == null }
             check("George is here", store.ready(george), LocalVoice.said[george.id]); if (!store.ready(george)) return
-            check("he isn't used until Use is pressed", LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID && shows("Suggested"), Voice.engine(ctx)); fresh(); up(); picture("voices-ready")
+            check("he isn't used until Use is pressed", LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, Voice.engine(ctx)); fresh(); up(); picture("voices-ready")
+
+            // his voice stays his voice: with a key and a choice made as in 0.12.5, and George fully here, the same voice is the one that speaks
+            // (the key is made up, and nothing is said while it's there)
+            Providers.addKey(ctx, "gemini", "AIza-made-up-for-the-test-0000000000000"); Store.putString(ctx, "voice_engine", "gemini")
+            check("after the update his voice is the one he had", Voice.engine(ctx) == "gemini" && Voice.current(ctx).id == "atlas" && Voice.currentLabel(ctx) == "Atlas", "${Voice.engine(ctx)} ${Voice.currentLabel(ctx)}")
+            LocalVoice.use(ctx, george.id); val on = Voice.engine(ctx); LocalVoice.use(ctx, null)
+            check("Use changes it, Stop Using gives it back", on == LocalVoice.ID && Voice.engine(ctx) == "gemini" && Voice.currentLabel(ctx) == "Atlas", "$on, then ${Voice.engine(ctx)}")
+            Providers.removeKey(ctx, "gemini", "AIza-made-up-for-the-test-0000000000000"); Store.putString(ctx, "voice_engine", "")
 
             // ---- speaking
             LocalVoice.patience = 20.0   // the emulator is no phone: slow is fine here, and measured

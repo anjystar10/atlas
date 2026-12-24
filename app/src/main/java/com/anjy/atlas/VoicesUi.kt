@@ -19,7 +19,7 @@ internal fun MainActivity.voicesCard(): View {
     val c = card(); val list = try { LocalVoice.list(this) } catch (e: Exception) { c.addView(text("The list of voices couldn't be read (${e.message}).", 14f, MISS)); return c }
     val store = LocalVoice.store(this); val used = LocalVoice.used(this)
     c.addView(text(used?.let { "Atlas Speaks with ${it.name}" } ?: "Voices on This Phone", 18f, FG, HEAD))
-    c.add(text("They need no key, and no internet once they're here. English only: other languages go to your other voices. Nothing downloads until you press Download.", 14f, MUTED), 4)
+    c.add(text("They need no key, and no internet once they're here. English only: other languages go to your other voices. Atlas keeps the voice it has until you press Use, and nothing downloads until you press Download.", 14f, MUTED), 4)
     LocalVoice.problem?.takeIf { used != null }?.let { c.add(text("${used!!.name} couldn't speak last time: $it. Your other voices speak for a while, then Atlas tries again.", 14f, MISS), 8) }
         ?: LocalVoice.speed?.takeIf { used != null }?.let { c.add(text("Last time, $it.", 13f, MUTED), 6) }
     if (used != null) {
@@ -51,7 +51,6 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
     words.addView(text("${v.accent} ${if (v.man) "man" else "woman"}. ${v.about}.", 13f, MUTED))
     top.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
     if (inUse) top.addView(text("In Use", 13f, ACCENT, SEMI))
-    else if (ready && v.id == list.default) top.addView(text("Suggested", 13f, ACCENT, SEMI))
     col.addView(top)
 
     val unfit = if (ready) null else tooSmall
@@ -80,9 +79,9 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
     when {
         mineJob -> row.add(secondary("Cancel") { LocalVoice.cancel() })
         inUse -> row.add(secondary("Stop Using") { LocalVoice.use(this, null); showBanner("Atlas's other voices speak again."); render(keepScroll = true) })
-        ready -> row.add((if (v.id == list.default && used == null) primary("Use") { useVoice(v) } else secondary("Use") { useVoice(v) }).apply { contentDescription = "Use ${v.name}" })
+        ready -> row.add(secondary("Use") { useVoice(v) }.apply { contentDescription = "Use ${v.name}" })
         unfit == null && job == null -> (if (begun > 0 && store.started(v)) "Continue" else "Download").let { word ->
-            row.add((if (v.id == list.default) primary(word) { fetchVoice(v, missing - begun) } else secondary(word) { fetchVoice(v, missing - begun) }).apply { contentDescription = "$word ${v.name}" })
+            row.add(secondary(word) { fetchVoice(v, missing - begun) }.apply { contentDescription = "$word ${v.name}" })
         }
     }
     val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

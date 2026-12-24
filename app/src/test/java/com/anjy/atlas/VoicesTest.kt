@@ -48,6 +48,25 @@ class VoicesTest {
         for (v in list.voices) assertEquals(v.id, said[v.sample], VoiceStore.sha(File(tools, v.sample!!)))
         assertTrue(File("build.gradle.kts").takeIf { it.exists() }?.readText()?.contains("tools/voice-samples") != false)
     }
+    /**
+     * King Anjy, 2026-12-24: the voice is settled. An update must not switch it: whatever voices he has keys for, whichever he picked, the
+     * answer is the one 0.12.5 gave (LaptopVoice.choose, its whole rule), until he presses Use on a voice here.
+     */
+    @Test fun hisVoiceIsUnchangedAfterTheUpdate() {
+        val before = listOf("laptop", "elevenlabs", "gemini", "openai"); var n = 0
+        assertEquals("the old voices, in the old order, after the new one", before, Voice.ENGINES - LocalVoice.ID)
+        for (mask in 0..15) for (chosen in listOf(null, "") + before) for (off in listOf(false, true)) {
+            val have = before.filterIndexed { i, _ -> mask shr i and 1 == 1 }; n++
+            assertEquals("$have, picked $chosen", LaptopVoice.choose(have, chosen, off), Voice.pick(have, chosen, off))
+            assertEquals("after Use", LocalVoice.ID, Voice.pick(listOf(LocalVoice.ID) + have, chosen, off))
+        }
+        assertEquals(192, n)
+        // and only his press on Use names a voice here: one place writes the setting, and VoicesUi.kt alone calls it with a voice (theAiCannotReachThem)
+        val src = listOf("src/main/java/com/anjy/atlas", "app/src/main/java/com/anjy/atlas").map(::File).first { it.isDirectory }
+        val writes = src.walkTopDown().filter { it.name.endsWith(".kt") }.flatMap { f -> Regex("(putString|setFlag)\\([^\\n]*\"voice_local\"").findAll(f.readText()).map { f.name } }.toList()
+        assertEquals(listOf("LocalVoice.kt"), writes)
+        for (name in listOf("Heart", "Bella", "Nicole")) assertTrue("$name stays on the list", list.voices.any { it.name == name })
+    }
     @Test fun aPartForAnotherPlatformIsLeftOut() {
         fun json(platforms: String, path: String = "x.bin", url: String = "https://a.test/x.bin") = """{"format":1,"default":"v","parts":{"p":{"licence":{"id":"MIT","url":"https://a.test/l"},"credit":"","platforms":[$platforms],"files":[{"path":"q.dll","url":"https://a.test/q","size":5,"sha256":"${"a".repeat(64)}"}]}},
             "voices":[{"id":"v","name":"V","accent":"British","gender":"man","language":"en-GB","engine":"kokoro","about":"","needs":["p"],"files":[{"path":"$path","url":"$url","size":5,"sha256":"${"b".repeat(64)}"}],"licence":{"id":"MIT","url":"https://a.test/l"},"credit":""}]}"""
