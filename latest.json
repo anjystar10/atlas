@@ -1,0 +1,18 @@
+{
+ "version": "0.12.5",
+ "versionCode": 34,
+ "url": "https://raw.githubusercontent.com/anjystar10/atlas/releases/Atlas.apk",
+ "sha256": "b0021b42af88e2596eb6b32a890968081e8f3ad4bd88a26cd0fe3a6a984c0a2d",
+ "size": 29152353,
+ "notes": [
+  "**A new look on your phone and PC.** The old orb is gone. The Atlas Mind takes its place: every named point on it is something real in your Atlas, such as a memory, a reminder, a bot or a device. Gold means something needs you.",
+  "**Home is now the first page.** It shows what needs you at the top: requests waiting for your OK, reminders for the next day and jobs that finished today. Chat has its own page.",
+  "On your PC, the HUD is a button at the top now, not a setting.",
+  "On your phone, talking to Atlas opens a full screen, and the Log opens from Home.",
+  "A new font, Onest, everywhere, also in the PDFs and pages your bots make. A colour theme you picked yourself stays.",
+  "**An Allow counts only when you've had time to see it.** If it had only just appeared or moved, nothing is allowed and Atlas asks you to press again. A double press can't allow two requests.",
+  "**No AI connected? On your PC, Atlas looks for models already on it** (Ollama and LM Studio) and asks before using one. If you say Not Now, it asks again only when there's a new model.",
+  "On your PC, Atlas uses less of the processor while you're not talking to it, and draws nothing while it's closed to the tray or minimised."
+ ],
+ "builtFrom": "9e0219ba279e6a115bb311f5f5e15afc35cf795a"
+}
