@@ -8,7 +8,9 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
-const { parseGpus, pythonVersion, pythonOk } = require('./atlasvoice');
+const { parseGpus, pythonVersion } = require('./atlasvoice');
+/** Only 3.12: the pinned packages (hear-server/constraints.txt) have no build for the others. */
+const pythonOk = (v) => !!v && v[0] === 3 && v[1] === 12;
 
 const MODELS = { large: 'Qwen/Qwen3-ASR-1.7B', small: 'Qwen/Qwen3-ASR-0.6B' };
 const TORCH_INDEX = 'https://download.pytorch.org/whl/cu124';
@@ -68,7 +70,7 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
     const smi = await run('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], 15_000);
     const gpu = (smi.ok ? parseGpus(smi.out) : []).sort((a, b) => b.vramMb - a.vramMb)[0] || null;
     let python = null;
-    for (const c of process.platform === 'win32' ? [['py', ['-3.12']], ['py', ['-3.11']], ['py', ['-3.10']], ['python', []]] : [['python3.12', []], ['python3', []]]) {
+    for (const c of process.platform === 'win32' ? [['py', ['-3.12']], ['python', []]] : [['python3.12', []], ['python3', []]]) {
       const r = await run(c[0], [...c[1], '--version'], 15_000), v = pythonVersion(r.out);
       if (r.ok && pythonOk(v)) { python = { cmd: c[0], args: c[1] }; break; }
     }
@@ -80,7 +82,7 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
   async function install() {
     if (st.installing) return status();
     const d = await detect();
-    if (!d.python) throw new Error('Atlas Hearing needs Python 3.10–3.12 on this laptop (python.org, 3.12 recommended).');
+    if (!d.python) throw new Error('Atlas Hearing needs Python 3.12 on this laptop (python.org).');
     if (!st.model) throw new Error('Atlas Hearing needs an NVIDIA graphics card with 3 GB of memory or more.');
     st.installing = true; st.error = null; fs.mkdirSync(home, { recursive: true });
     try {
@@ -159,4 +161,4 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
   return { detect, install, start, stop, hear, status, health };
 }
 
-module.exports = { create, pickModel, installPlan, waitMs, reading, MODELS, REVISIONS, PACKAGE, MAX_WAV_B64 };
+module.exports = { create, pythonOk, pickModel, installPlan, waitMs, reading, MODELS, REVISIONS, PACKAGE, MAX_WAV_B64 };

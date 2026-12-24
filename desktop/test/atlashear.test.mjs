@@ -129,3 +129,14 @@ test('the server is a real file outside the packed app, with its pins', () => {
   const a = H.create({ dataDir: dir, appDir: path.join('R', 'app.asar'), launch: (_c, args) => { cmd = args; const p = new EventEmitter(); p.stdout = new EventEmitter(); p.stdin = { end() {} }; p.kill = () => {}; return p; } }); a.start(); a.stop();
   assert.match(cmd[0], /app\.asar\.unpacked.hear-server.server\.py$/); assert.equal(cmd[cmd.indexOf('--port') + 1], '0');
 });
+
+test('it is started with Atlas, and set up only with the Python its pins are for', () => {
+  assert.match(fs.readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8'), /^ {2}voice\.startEars\(\);/m);
+  assert.ok(H.pythonOk([3, 12])); for (const v of [[3, 11], [3, 13], [3, 10], null]) assert.ok(!H.pythonOk(v));
+});
+test('a model that loads but dies on every recording is not started for ever', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { a, runs } = world(async (u) => { if (u.endsWith('/hear')) throw new Error('gone'); return { status: 200, json: async () => ({ ready: true, languages: ['en'] }) }; });
+  a.start(); for (let i = 0; i < 8; i++) { await null; await a.health(); if (a.status().ready) await a.hear('AAAA', '', 'en'); runs.at(-1).p.emit('exit', 1); t.mock.timers.tick(60_000); }
+  assert.equal(runs.length, 4, 'the first start and three more'); assert.match(a.status().error, /several times/); a.stop();
+});

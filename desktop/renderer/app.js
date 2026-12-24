@@ -1314,7 +1314,7 @@ function atlasHearCard(vc) {
       : st.phase === 'installed' ? (!on ? 'Installed, and switched off: the cloud speech services hear you.' : st.ready ? `Running (${String(st.installedModel || '').split('/').pop()}). What you say is written down here first. ${cloud}`
         : st.error ? `It couldn't start: ${st.error}` : st.running ? 'Loading the model into the graphics card…' : 'Installed, not running.')
       : st.phase === 'can-install' ? `Atlas can write down what you say right here, free, on ${card}: ${st.model ? st.model.why : ''}. One click installs it (about 7 GB to download, once). ${cloud}`
-      : st.phase === 'no-python' ? 'This needs Python 3.10–3.12 (python.org, 3.12 recommended). Install it, then come back here.'
+      : st.phase === 'no-python' ? 'This needs Python 3.12 (python.org). Install it, then come back here.'
       : st.phase === 'no-gpu' ? 'This needs an NVIDIA graphics card, and this PC doesn\'t show one. The cloud speech services hear you.'
       : st.phase === 'gpu-too-small' ? `${card} has too little graphics memory for this (3 GB or more needed).`
       : st.phase === 'failed' ? `Setting up didn't finish: ${st.error || 'unknown problem'}.` : 'Checking this laptop…';
