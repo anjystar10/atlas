@@ -493,27 +493,6 @@ object TradeRules {
         return JSONArray(list.takeLast(STOPS_KEPT))
     }
 
-    // ---------------------------------------------------------------- which position he means (R26-R13)
-
-    /**
-     * The position asked for, among those held ({symbol, contractId?}): {at} (its place), {many: [symbols]} when more than one
-     * fits, or {none: true}. A coin goes by its own name or its dollar pair ("BTC", "BTC/USDT"), a future by its root in any
-     * month held ("NQ" finds NQH6, never MNQH6) or by its contract id. Same as the PC.
-     */
-    fun heldMatch(asked: String?, held: JSONArray): JSONObject {
-        fun plain(s: String) = s.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
-        val id = asked.orEmpty().trim().uppercase(); val key = plain(id); val none = JSONObject().put("none", true)
-        if (key.isEmpty()) return none
-        val list = (0 until held.length()).map { held.getJSONObject(it) }
-        val exact = list.indexOfFirst { plain(it.optString("symbol")) == key || (given(it.opt("contractId")) && it.optString("contractId").uppercase() == id) }
-        if (exact >= 0) return JSONObject().put("at", exact)
-        val fits = list.indices.filter { i ->
-            val sym = plain(list[i].optString("symbol"))
-            if (given(list[i].opt("contractId"))) sym.startsWith(key) && MONTH.matches(sym.substring(key.length)) else sym == key + "USDT" || (key.endsWith("USD") && sym == key + "T")
-        }
-        return when (fits.size) { 0 -> none; 1 -> JSONObject().put("at", fits[0]); else -> JSONObject().put("many", JSONArray(fits.map { list[it].optString("symbol") })) }
-    }
-
     // ---------------------------------------------------------------- orders that guard an open position
 
     /**
@@ -525,6 +504,7 @@ object TradeRules {
      * can't be read, so the order may be its protection. It's kept then too, and he's told (R26): an order left open can be
      * cancelled later, a position that lost its stop loss can't be helped.
      */
+    fun heldMatch(asked: String?, held: JSONArray): JSONObject = TODO()   // red branch: only so the tests compile
     fun guardOf(order: JSONObject?, positions: JSONArray?): String {
         val sym = order?.optString("symbol").orEmpty().trim().uppercase(); val side = order?.optString("side").orEmpty().lowercase()
         if (sym.isEmpty() || positions == null) return "no"

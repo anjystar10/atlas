@@ -368,21 +368,14 @@ object Trading {
         fun quote(symbol: String): JSONObject
         /** { equity, cash, positions:[{symbol,size,...}], orders:[{id,symbol,side,type,qty,price}] } */
         fun account(): JSONObject
+        /** [still] throws when trading was stopped, or the account changed, meanwhile: asked again before a second try. */
         fun place(o: JSONObject, tag: String): Pair<String, List<String>>
         fun cancel(id: String, symbol: String)
-        /** The order that closes what he holds of [symbol]; or, without "closing", {many: [symbols]} or {none, held: [symbols]}: which one he means isn't clear, or there is none. */
         fun closeOrder(symbol: String): JSONObject
         fun closeContract(contractId: String) { throw TradeError("Not supported.") }
         fun history(days: Int): List<String>
         fun remoteAccounts(): JSONArray = JSONArray()
     }
-
-    /** What he is told when a prop firm account doesn't take an attached stop loss, and what he can do. Same as the PC. */
-    private const val BRACKETS_OFF = "This prop firm account doesn't take a stop loss or target with an order yet, so nothing was sent. Turn on \"Auto OCO Brackets\" on the prop firm's trading platform (Settings, then Risk Settings), then try again."
-    private val STABLE = setOf("USDT", "USDC", "USD", "DAI", "FDUSD")
-    /** A list that must be in a broker's answer: one that is missing isn't an empty one, or "you hold nothing" could be said while he holds something (R26-R13). */
-    private fun whole(o: JSONObject, k: String, who: String, what: String): JSONArray = o.optJSONArray(k) ?: throw TradeError("$who sent an incomplete answer (no $what), so Atlas can't tell what is open. Try again in a moment.")
-    private fun symbols(a: JSONArray) = JSONArray((0 until a.length()).map { a.getJSONObject(it).optString("symbol") })
 
     /** Bybit V5, spot only (no margin): bybit-exchange.github.io/docs/v5 . PAPER = Demo Trading. */
     internal class Bybit(val key: String, val secret: String, val base: String) : Broker {
@@ -425,19 +418,20 @@ object Trading {
             val t = call("GET", "/v5/market/tickers", mapOf("category" to "spot", "symbol" to symbol.uppercase()), false).optJSONArray("list")?.optJSONObject(0) ?: throw TradeError("No price for $symbol on Bybit.")
             return JSONObject().put("symbol", t.optString("symbol")).putMoney("bid", t.opt("bid1Price")).putMoney("ask", t.opt("ask1Price")).putMoney("last", t.opt("lastPrice"))
         }
-        private fun wallet() = call("GET", "/v5/account/wallet-balance", mapOf("accountType" to "UNIFIED"), true).let { whole(it, "list", "Bybit", "wallet").optJSONObject(0) ?: JSONObject() }
+        private fun wallet() = call("GET", "/v5/account/wallet-balance", mapOf("accountType" to "UNIFIED"), true).optJSONArray("list")?.optJSONObject(0) ?: JSONObject()
         /** What can be sold of a coin: never more than is held. NaN when what is locked can't be read, or is below 0. */
         private fun freeOf(c: JSONObject): Double { val locked = if (TradeRules.given(c.opt("locked"))) TradeRules.numberOf(c.opt("locked")) else 0.0; return if (locked >= 0) TradeRules.numberOf(c.opt("walletBalance")) - locked else Double.NaN }
         override fun account(): JSONObject {
             val w = wallet()
+            val stable = setOf("USDT", "USDC", "USD", "DAI", "FDUSD")
             val positions = JSONArray(); var cash = 0.0
-            whole(w, "coin", "Bybit", "list of coins").let { a -> for (i in 0 until a.length()) { val c = a.getJSONObject(i); val usd = TradeRules.numberOf(c.opt("usdValue"))
+            w.optJSONArray("coin")?.let { a -> for (i in 0 until a.length()) { val c = a.getJSONObject(i); val usd = TradeRules.numberOf(c.opt("usdValue"))
                 val held = TradeRules.numberOf(c.opt("walletBalance")); val free = freeOf(c)
-                if (c.optString("coin") in STABLE) { if (!usd.isNaN()) cash += usd }
+                if (c.optString("coin") in stable) { if (!usd.isNaN()) cash += usd }
                 // (one whose value can't be read is still held; a size that can't be read is left out, and closing it says so)
                 else if (usd > 1 || (usd.isNaN() && held != 0.0)) positions.put(JSONObject().put("symbol", c.optString("coin") + "USDT").put("size", c.optString("walletBalance")).also { p -> if (!free.isNaN()) p.put("free", free); if (!usd.isNaN()) p.put("usd", usd) }) } }
             val orders = JSONArray()
-            call("GET", "/v5/order/realtime", mapOf("category" to "spot"), true).let { whole(it, "list", "Bybit", "list of open orders") }.let { a -> for (i in 0 until a.length()) { val o = a.getJSONObject(i)
+            call("GET", "/v5/order/realtime", mapOf("category" to "spot"), true).optJSONArray("list")?.let { a -> for (i in 0 until a.length()) { val o = a.getJSONObject(i)
                 orders.put(JSONObject().put("id", o.optString("orderId")).put("symbol", o.optString("symbol")).put("side", o.optString("side").lowercase()).put("type", o.optString("orderType").lowercase()).put("qty", o.optString("qty")).put("price", o.optString("price"))
                     .also { x -> o.optString("createdTime").toLongOrNull()?.takeIf { it > 0 }?.let { x.put("at", it - ahead) } }) } }   // at: by this phone's clock
             // an equity that couldn't be read is left out (optDouble: NaN, as on the PC): read as 0 it started the day at $0,
@@ -457,12 +451,12 @@ object Trading {
         }
         override fun cancel(id: String, symbol: String) { call("POST", "/v5/order/cancel", mapOf("category" to "spot", "symbol" to symbol.uppercase(), "orderId" to id), true) }
         override fun closeOrder(symbol: String): JSONObject {
-            val acct = account(); val coins = whole(wallet(), "coin", "Bybit", "list of coins"); val held = JSONArray()
             // (from the wallet itself: a holding its broker values at 0 is left out of the positions, and is still held)
-            for (i in 0 until coins.length()) { val c = coins.getJSONObject(i); if (c.optString("coin") in STABLE || TradeRules.numberOf(c.opt("walletBalance")) == 0.0) continue
-                held.put(JSONObject().put("symbol", c.optString("coin") + "USDT").put("free", freeOf(c).let { if (it.isNaN()) JSONObject.NULL else it })) }
-            val m = TradeRules.heldMatch(symbol, held); if (!m.has("at")) return m.put("held", symbols(acct.getJSONArray("positions")))
-            return held.getJSONObject(m.getInt("at")).let { JSONObject().put("symbol", it.optString("symbol")).put("side", "sell").put("qty", it.get("free")).put("type", "market").put("closing", true) }
+            val s = symbol.uppercase(); val coins = wallet().optJSONArray("coin")
+            val c = (0 until (coins?.length() ?: 0)).map { coins!!.getJSONObject(it) }.firstOrNull { it.optString("coin") + "USDT" == s } ?: return JSONObject()
+            if (TradeRules.numberOf(c.opt("walletBalance")) == 0.0) return JSONObject()
+            val free = freeOf(c)
+            return JSONObject().put("symbol", s).put("side", "sell").put("qty", if (free.isNaN()) JSONObject.NULL else free).put("type", "market").put("closing", true)
         }
         override fun history(days: Int): List<String> {
             val l = call("GET", "/v5/execution/list", mapOf("category" to "spot", "limit" to 50, "startTime" to System.currentTimeMillis() - minOf(days, 7) * 86_400_000L), true).optJSONArray("list") ?: return emptyList()
@@ -525,9 +519,9 @@ object Trading {
             val id = acct()
             val a = remoteAccounts().let { l -> (0 until l.length()).map { l.getJSONObject(it) }.firstOrNull { it.optLong("id") == id } } ?: throw TradeError("Account $id isn't active at the prop firm any more.")
             val byId = contracts.values.associate { it.optString("id") to it.optString("symbol") }
-            val positions = JSONArray(); safe("/api/Position/searchOpen", JSONObject().put("accountId", id)).let { whole(it, "positions", "The prop firm", "list of positions") }.let { p -> for (i in 0 until p.length()) { val x = p.getJSONObject(i)
+            val positions = JSONArray(); safe("/api/Position/searchOpen", JSONObject().put("accountId", id)).optJSONArray("positions")?.let { p -> for (i in 0 until p.length()) { val x = p.getJSONObject(i)
                 positions.put(JSONObject().put("symbol", byId[x.optString("contractId")] ?: x.optString("contractId")).put("contractId", x.optString("contractId")).put("size", TradeRules.numberOf(x.opt("size")).let { if (it == Math.rint(it) && kotlin.math.abs(it) < 1e9) it.toInt() else x.optString("size") }).put("type", x.opt("type") ?: JSONObject.NULL).putMoney("avgPrice", x.opt("averagePrice"))) } }
-            val orders = JSONArray(); safe("/api/Order/searchOpen", JSONObject().put("accountId", id)).let { whole(it, "orders", "The prop firm", "list of open orders") }.let { o -> for (i in 0 until o.length()) { val x = o.getJSONObject(i)
+            val orders = JSONArray(); safe("/api/Order/searchOpen", JSONObject().put("accountId", id)).optJSONArray("orders")?.let { o -> for (i in 0 until o.length()) { val x = o.getJSONObject(i)
                 orders.put(JSONObject().put("id", x.optString("id")).put("symbol", byId[x.optString("contractId")] ?: x.optString("contractId")).put("side", when (TradeRules.numberOf(x.opt("side"))) { 0.0 -> "buy"; 1.0 -> "sell"; else -> "" })
                     .put("type", TYPE.entries.firstOrNull { it.value == x.optInt("type") }?.key ?: x.optString("type")).put("qty", x.optString("size")).put("price", x.opt("limitPrice")?.takeIf { it != JSONObject.NULL } ?: x.opt("stopPrice"))
                     .also { r -> try { r.put("at", java.time.OffsetDateTime.parse(x.optString("creationTimestamp")).toInstant().toEpochMilli()) } catch (_: Exception) {} }) } }
@@ -547,18 +541,32 @@ object Trading {
                 if (!o.isNull("stopLoss")) put("stopLossBracket", JSONObject().put("ticks", ticks(o.optString("stopLoss"))).put("type", 4))
                 if (!o.isNull("takeProfit")) put("takeProfitBracket", JSONObject().put("ticks", ticks(o.optString("takeProfit"))).put("type", 1))
             }
-            // The stop and target never go as orders of their own: nothing would cancel them once the position is gone, and one
-            // that fills then opens a new position with no stop. An account that doesn't take them attached gets nothing (R26-R11).
             try { return call("/api/Order/place", withBrackets).optString("orderId") to emptyList<String>() }
-            catch (e: PxError) { throw TradeError(if (e.pxCode == 2 && (!o.isNull("stopLoss") || !o.isNull("takeProfit")) && e.message.orEmpty().contains("bracket", ignoreCase = true)) BRACKETS_OFF else e.message ?: "error") }
+            catch (e: PxError) { if (e.pxCode != 2 || (o.isNull("stopLoss") && o.isNull("takeProfit"))) throw TradeError(e.message ?: "error") }
+            // the stop and target can only go as their own orders. That is safe once a market entry has filled; a limit or stop
+            // entry may not fill for a while, and a stop or target resting without its position would open one the other way
+            if (o.optString("type") != "market") throw TradeError("This prop firm account doesn't take a stop loss or target attached to an order (it's in Position Brackets mode), so a limit or stop entry can't carry its protection. Nothing was placed. Use a market order, or turn on Auto OCO Brackets in the platform's Risk Settings.")
+            // brackets refused (Position Brackets mode): the entry, then a protective stop as its own order
+            // (with a tag of its own: they must be unique across the account, and whether the refused order's still counts isn't documented)
+            val entry = try { safe("/api/Order/place", body().put("customTag", "$tag-2")).optString("orderId") }
+                catch (e: TradeError) { throw if (e.unsure && !o.isNull("stopLoss")) TradeError("${e.message} If it did go through, its stop loss is NOT in place.", unsure = true) else e }
+            val notes = mutableListOf<String>()
+            val opp = 1 - side; val size = o.optString("qty").toDouble().toInt()
+            if (!o.isNull("stopLoss")) {
+                try { call("/api/Order/place", JSONObject().put("accountId", id).put("contractId", c.optString("id")).put("type", 4).put("side", opp).put("size", size).put("limitPrice", JSONObject.NULL).put("stopPrice", o.optString("stopLoss").toDouble()).put("trailPrice", JSONObject.NULL).put("customTag", "$tag-sl")); notes.add("stop placed as its own order") }
+                catch (e: Exception) { val closed = try { call("/api/Position/closeContract", JSONObject().put("accountId", id).put("contractId", c.optString("id"))); true } catch (_: Exception) { false }
+                    val then = if (closed) "so Atlas closed the position straight away. Check that no stop order is left open."
+                        else "and Atlas couldn't confirm closing the position either. It may be open with no stop loss: check it at your broker now."
+                    throw TradeError("The entry filled but the protective stop wasn't confirmed (${e.message}), $then", traded = true) }
+            }
+            if (!o.isNull("takeProfit")) try { call("/api/Order/place", JSONObject().put("accountId", id).put("contractId", c.optString("id")).put("type", 1).put("side", opp).put("size", size).put("limitPrice", o.optString("takeProfit").toDouble()).put("stopPrice", JSONObject.NULL).put("trailPrice", JSONObject.NULL).put("customTag", "$tag-tp")); notes.add("take profit placed as its own order") } catch (e: Exception) { notes.add("take profit could not be placed: ${e.message}") }
+            return entry to notes
         }
         override fun cancel(id: String, symbol: String) { safe("/api/Order/cancel", JSONObject().put("accountId", acct()).put("orderId", id.toLong())) }
         override fun closeOrder(symbol: String): JSONObject {
-            val pos = account().getJSONArray("positions"); val held = JSONArray()
-            // each by its own name: a month he still holds may not be the active one any more
-            for (i in 0 until pos.length()) { val p = pos.getJSONObject(i); if (TradeRules.numberOf(p.opt("size")) != 0.0) held.put(p.put("symbol", contract(p.optString("contractId")).optString("symbol"))) }
-            val m = TradeRules.heldMatch(symbol, held); if (!m.has("at")) return m.put("held", symbols(held))
-            return held.getJSONObject(m.getInt("at")).let { p -> JSONObject().put("symbol", p.optString("symbol")).put("side", if (TradeRules.numberOf(p.opt("type")) == 2.0) "buy" else "sell").put("qty", p.opt("size") ?: JSONObject.NULL).put("type", "market").put("closing", true).put("closeContract", p.optString("contractId")) }
+            val c = contract(symbol); val pos = account().optJSONArray("positions")
+            for (i in 0 until (pos?.length() ?: 0)) { val p = pos!!.getJSONObject(i); if (p.optString("contractId") == c.optString("id")) return JSONObject().put("symbol", c.optString("symbol")).put("side", if (p.optInt("type") == 2) "buy" else "sell").put("qty", p.opt("size") ?: JSONObject.NULL).put("type", "market").put("closing", true).put("closeContract", c.optString("id")) }
+            return JSONObject()
         }
         override fun closeContract(contractId: String) { safe("/api/Position/closeContract", JSONObject().put("accountId", acct()).put("contractId", contractId)) }
         override fun history(days: Int): List<String> {
@@ -757,14 +765,7 @@ object Trading {
         }
         val a = pick(ctx, args.optString("account"))
         TradeRules.unknownArgs("trade_close", args)?.let { return Res(stillOpen("Error: $it")) }
-        if ((args.opt("symbol") as? String).isNullOrBlank()) return Res(stillOpen("Error: Nothing was sent: say which symbol to close."))
-        val co = broker(ctx, a).closeOrder(args.optString("symbol"))
-        if (!co.optBoolean("closing")) {
-            fun names(k: String) = co.optJSONArray(k)?.let { l -> (0 until l.length()).map { l.getString(it) } } ?: emptyList()
-            return if (prepare) Res(out = "ok")
-            else if (co.has("many")) Res("${label(a)}: which one do you mean, ${names("many").joinToString(" or ")}? Nothing was closed. Say its full name.")
-            else Res("${label(a)}: there's no open position in ${args.optString("symbol").trim().uppercase()}. ${names("held").let { if (it.isEmpty()) "Nothing is open." else "Open: ${it.joinToString(", ")}." }}")
-        }
+        val co = broker(ctx, a).closeOrder(args.optString("symbol")).takeIf { it.has("side") } ?: return if (prepare) Res(out = "ok") else Res("${label(a)}: there's no open position in ${args.optString("symbol").uppercase()}.")
         val s = assess(ctx, a, co)
         if (prepare && !(s.v.ok && s.v.needsApproval)) return Res(out = "ok")
         if (!s.v.ok) return refused(ctx, a, co, s.v)
