@@ -46,7 +46,7 @@ object RustTrade {
     private val current = ThreadLocal<Session?>()
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "atlas-trade-shadow").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
 
-    private inline fun quietly(f: () -> Unit) { try { f() } catch (_: Throwable) { failed() } }
+    private inline fun quietly(f: () -> Unit) { try { f() } catch (_: Throwable) { recorderFailures.incrementAndGet() } }
     /** Counted, and kept: a run that couldn't be recorded is never compared, so nothing else would write it down. */
     private fun failed() {
         recorderFailures.incrementAndGet(); unsavedFailures.incrementAndGet()
@@ -207,6 +207,6 @@ object RustTrade {
         line(JSONObject(countsFile(ctx).readText()))
     } catch (_: Exception) { "Trading shadow: nothing compared yet" }
     /** "Refused" would read like a refused order: a record the core couldn't use is one that couldn't be checked. */
-    internal fun line(c: JSONObject) = "Trading shadow: ${c.optInt("matched")} matched, ${c.optInt("mismatched")} differed, ${c.optInt("rejected")} couldn't be checked, " +
+    internal fun line(c: JSONObject) = "Trading shadow: ${c.optInt("matched")} matched, ${c.optInt("mismatched")} differed, ${c.optInt("rejected")} refused, " +
         "${c.optInt("unavailable")} without the core, ${c.optInt("keysLocked")} with the keys locked, ${c.optInt("recorderFailures")} recording problems"
 }

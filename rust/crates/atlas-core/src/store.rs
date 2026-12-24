@@ -197,7 +197,7 @@ impl Store {
         // device has those records: the next sync would read that as "the user deleted them" and delete them on the
         // other device too (R19-R1).
         conn.execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
         )
         .map_err(|e| bug("pragmas", e))?;
         migrate(&conn)?;

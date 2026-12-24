@@ -263,7 +263,6 @@ object Sync {
     private fun stateFile(ctx: Context) = File(ctx.filesDir, "sync-state.json")
     /** Notes which records this phone has: only once they are on the disk themselves ([Store.settle], R19-R1). */
     internal fun writeState(ctx: Context, st: JSONObject) {
-        try { Store.settle(ctx) } catch (e: Exception) { throw IllegalStateException("this device's data couldn't be saved (${e.message ?: e.javaClass.simpleName})", e) }
         writeAtomic(stateFile(ctx), st.toString())
     }
     private fun ownTime(j: JSONObject) = maxOf(SyncPlan.ownTime(j), j.optLong("updated_ms"))

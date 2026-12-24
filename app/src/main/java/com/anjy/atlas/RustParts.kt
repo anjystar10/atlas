@@ -32,7 +32,7 @@ object RustParts {
      * missing there for deleted (R19-R4).
      */
     fun setWanted(ctx: Context, on: Boolean): String? {
-        if (!on) try { Store.settle(ctx) } catch (_: Exception) {
+        if (!on) try { RustStore.flush(ctx) } catch (_: Exception) {
             return "The new engine stays on: Atlas couldn't save your data where the old code reads it. Free up some space on your phone, then try again."
         }
         val e = ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE).edit()
@@ -50,14 +50,14 @@ object RustParts {
     fun init(ctx: Context) {
         if (kept != null) return
         val file = ctx.applicationContext.getSharedPreferences("rust_counts", Context.MODE_PRIVATE)
-        kept = FallbackCounts({ file.getString(it, null) }, { m -> file.edit().apply { m.forEach { (k, v) -> putString(k, v) } }.apply() }, System::currentTimeMillis).also { it.started(wanted(ctx)) }
+        kept = FallbackCounts({ file.getString(it, null) }, { m -> file.edit().apply { m.forEach { (k, v) -> putString(k, v) } }.apply() }, System::currentTimeMillis).also { it.since() }
     }
     /** For tests: a new start of Atlas. */
     internal fun restartForTests() { kept = null; decided.clear(); missing.clear() }
 
     private val missing = ConcurrentHashMap.newKeySet<String>()
     /** The core didn't load, so the old code does [part]'s work until Atlas starts again: counted once per start. */
-    fun notLoaded(part: String) { if (missing.add(part)) fellBack(part) }
+    fun notLoaded(part: String) { missing.add(part) }
     /** The old code stepped in for [part] ("store", "sync", "link", "rules"). */
     fun fellBack(part: String) { try { counts()?.add(part) } catch (_: Throwable) {} }
 

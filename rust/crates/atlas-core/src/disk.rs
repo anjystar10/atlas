@@ -24,7 +24,7 @@ fn answer(r: io::Result<()>) -> io::Result<bool> {
     match r {
         Ok(()) => Ok(true),
         Err(e) if matches!(e.raw_os_error(), Some(EIO | ENOSPC | EDQUOT)) => Err(e),
-        Err(_) => Ok(false),
+        Err(e) => Err(e),
     }
 }
 

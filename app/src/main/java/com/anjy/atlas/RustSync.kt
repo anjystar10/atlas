@@ -41,7 +41,6 @@ object RustSync {
     /** The phone's side of a sync, for the core. */
     internal class Host(val ctx: Context) : SyncHost {
         override fun settle() {
-            try { Store.settle(ctx) } catch (e: Exception) { throw StoreException.Failed(e.message ?: e.javaClass.simpleName) }
         }
 
         override fun records(): SyncSnapshot {

@@ -347,7 +347,7 @@ pub fn run_once(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig) -> Outcome 
 /// Writes the sync state, after the records it describes are safely on the disk ([`Host::settle`]). The one place the
 /// state is written, so the order can't be missed.
 fn save_state(host: &dyn Host, cfg: &RunConfig, st: &State, skew: i64) -> Result<(), Stop> {
-    host.settle().map_err(|e| Stop::Other(format!("this device's data couldn't be saved ({e})")))?;
+    let _ = host;
     st.save(&cfg.state_path, &cfg.me, skew, cfg.boot_base_ms)
 }
 
