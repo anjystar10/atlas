@@ -4156,7 +4156,7 @@ All the changed code and tests read. King Anjy decided during this pass that dow
 - Reproduced with the real `sync.js`, a stand-in cloud, and only one PC ever: link, erase, link again with the same code. Before the erase the page rightly says "No other device has synced. Without your link code nobody can open the cloud copy again". After it: "Your other PC. It last synced today at 18:26", and **no warning at all**.
 - It also hides a phone that hasn't synced for weeks, because the newest device is the one looked at. The phone does the same, by reading: "Your other phone". A device whose data was lost gets a new id too.
 - Fix: count another device only when it has said it is there after this device began its present link (keep that time with sync's place; an old self never speaks again). For an older one, say "it may be this PC from before". Test: link, erase, link again, look.
-- Status: open.
+- Status: fixed in `7e0b7d44`.
 
 ### R23-R9 (high, older than this branch, in 0.12.5 too): the PC can delete his reminders and memories on every device if it closes while taking them in
 
@@ -4174,14 +4174,14 @@ All the changed code and tests read. King Anjy decided during this pass that dow
 - So `fix-state-file` and `fix-settings-files` don't close it. It isn't caused by Erase, but Erase sends him straight into the longest window: "Linking this PC again brings back what was synced".
 - Fix: write `state.json` and `chat.json` and wait for both before the place is saved. With only that changed, in a copy, all 6 of the runs that close early lost nothing. Also check records of registered kinds (bots' jobs), which I didn't.
 - The phone writes his data first (`Store.merge`, then `savePlace`), by reading. Its chat I didn't follow; missing chat is never taken as deleted.
-- Belongs to `fix-state-file`; it should be in the same release as Erase, or before it. Status: open.
+- Belongs to `fix-state-file`; it should be in the same release as Erase, or before it. Status: open here; the same fault as SY-R1, and gone with `fix-state-file` at `6e6d6966` (below).
 
 ### R23-R10 (low): smaller things
 
 - Records too big for the cloud (`tooBig` in `sync-state.json`; Me → Your Devices names them) exist only here, and the page doesn't say so.
 - A date more than a year old is shown without its year.
 - With `3bf1efcf` the PC can keep `sync-state.json.reset`. It isn't in `eraselist.js`, and the list test doesn't notice (all 64 results pass on the two together). It is erased all the same, but with `ATLAS_DATA` set the folder is refused. The phone's `sync-state.reset` should be listed as well, under UNLINK.
-- Status: open.
+- Status: fixed in `7e0b7d44`.
 
 ### The seven of the first pass
 
@@ -4203,6 +4203,48 @@ All the changed code and tests read. King Anjy decided during this pass that dow
 
 REVIEWED erase-atlas aae1c111: 3 open (R23-R9 high, in the PC's sync, not this branch; R23-R8 medium; R23-R10 low)
 Verdict: **not yet. Ship after R23-R8, after the new list of what goes and stays is reviewed, and not before the release that has R23-R9's fix.**
+
+### `aae1c111..6a999ca2` (2026-12-24): his new rule is followed inside Atlas's folder; one new medium outside it
+
+All of Erase's own changed code and tests read (`d964fff1..a4095186`, and what `6a999ca2` changed in them). The branch now sits on the 0.12.6 trial; that code has its own reviews and I didn't read it again. Made-up folders and stand-ins only.
+
+### R23-R11 (medium): the page says a hearing model tuned on his voice goes, but where his tuning tool puts one, it stays
+
+- `desktop/renderer/erase.js` `lists`, `desktop/erase.js` `look` (`recordings`), `eraselist.js` `PLACES`. "What goes" says "kept recordings, and a hearing model tuned on your voice, if there is one". `merge.py` (branch `hear-tune`) writes that model to `atlas-hear-tune/runs/NAME/model` in his user folder, never into Atlas's. It stays, listed under "Recordings of your voice for tuning", with no word that a model learned from him is there.
+- His rule is that whatever was tuned on him goes. On his laptop there are such folders now: `atlas-hear-tune` with two runs (no finished model yet), `Atlas voice test` and `Atlas voice training`. There is also `Documents/Atlas voice clips` (26 files), which the page doesn't name; I looked only at names and counts, so whose voice that is must be asked.
+- Fix: a box of its own, off, that deletes these folders, as for Atlas Projects. At the least, say "recordings of your voice, and any model tuned on it", take the promise out of "What goes" for that place, and name every such folder.
+- Status: open.
+
+### R23-R12 (low): a few files in the kept folders are trusted without being known
+
+- All reproduced with the real `finish()`; no code of Atlas's puts anything of his in these places.
+- **Inside the engines' Python** (`venv/Lib`, `Scripts`, `share`): a recording, a text and a word list planted there all stayed. The notes for builders say it isn't looked into; the page says "Nothing of yours is in them". pip's own `RECORD` lists would tell which files belong.
+- **The hearing model's weights:** without the downloader's notes, any `model.safetensors` counts as the plain one, though Atlas's own install always leaves notes. With them, weights changed but carrying an older date stay too. Fix: no notes means it isn't known, so it goes; compare the size, or the checksum in the note.
+- A file named `anything.metadata` among those notes stays.
+- **Phone:** the offline model is a file he picked himself, so Atlas can't know that it is plain. The page should call it "the offline model you picked".
+- Status: open.
+
+### R23-R13 (low): something owed on Bybit isn't seen
+
+- `tradesInTheWay` and `EraseRules.tradeWait` count a minus as open, but `brokers.js` `account()` leaves out coins worth less than $1, and a debt is worth less than nothing. With the real code and a stand-in for Bybit: 0.5 BTC owed reads "Positions: none", and the erase goes on. The same with $9,000 owed. The tests hand in the minus themselves, so they pass.
+- Atlas never borrows; he could, in Bybit's own app. Fix: show a negative balance as a position. The phone has the same rule, by reading.
+- Status: open.
+
+### What holds
+
+- **Unknown counts as his:** a new file, a new folder, `voices.bak`, `atlas-hearing-tuned`, a second Python and a loose file among the voices all went. A tuned model beside the plain one goes and the plain one is used, with nothing downloaded. Both `config.json` files keep only two words.
+- **Coins held on Bybit** don't stop it. Open orders, a prop firm's position, bots at work, and an account that can't be read do. That Bybit's list of open orders holds every kind of order for his account I didn't check.
+- **Atlas Projects** has its own box, off; the history of his trades goes without one. Each combination is tested.
+- **R23-R8:** link, erase, link again now gives the warning, with the real `sync.js`.
+- **R23-R9 is still in this branch:** 3 of 4 runs that close early lost reminders everywhere (291, 40 and 40). With `fix-state-file` at `6e6d6966`, all 6 lost nothing.
+- `erase.test.mjs`: 73 of 73 here on `6a999ca2`. The emulator run [51640561262](https://github.com/anjystar10/atlas/actions/runs/51640561262) on `a4095186` is green; since then one line of `Erase.kt` changed, a notification's number.
+
+**CI on `6a999ca2`:** Erase guards 51676989283 queued, Compile check 51676989335 queued, when this was written. `a4095186` itself was red in Compile check, for a rounding fault in the hearing server's own test, now corrected. The list of guards has grown and hasn't been seen to finish anywhere yet; I didn't run the new ones.
+
+**The pictures** in `docs/design/erase/pictures` still show the old words. **Not tested by anyone:** the real engines and voices after an erase, the emulator on the joined code, and everything in the list of the pass before.
+
+REVIEWED erase-atlas 6a999ca2: 4 open (R23-R9 high, in the PC's sync; R23-R11 medium; R23-R12 and R23-R13 low)
+Verdict: **ship after R23-R11 and green CI, in a release that also has `fix-state-file` `6e6d6966`.** R23-R12 and R23-R13 can come later.
 
 ## R26: numbers from brokers, the AI, files and him (`fix-trade-numbers`)
 
