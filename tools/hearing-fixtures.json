@@ -186,6 +186,7 @@
     { "name": "nobody spoke", "reply": { "tid": "t", "text": "", "language": null, "unsure": false }, "text": "", "language": null, "trust": "none", "approves": false, "always": false },
     { "name": "a language it doesn't know", "reply": { "tid": "t", "error": "language not supported", "unsupported": true }, "fails": "unsupported" },
     { "name": "it broke", "reply": { "tid": "t", "error": "out of memory", "unsupported": false }, "fails": "error" },
+    { "name": "still loading", "reply": { "tid": "t", "error": "still loading", "unsupported": false, "busy": true }, "fails": "error" },
     { "name": "no words and no error", "reply": { "tid": "t" }, "fails": "error" }
   ],
   "laptopParts": [

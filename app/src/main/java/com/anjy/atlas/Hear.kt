@@ -86,9 +86,14 @@ object Hear {
     @Volatile private var laptopDownUntil = 0L
 
     private val ORDER = listOf(LaptopHear.ID, "groq", "openai", "gemini")   // his laptop, then the cloud, fastest first
-    /** Pure: who is asked, in order, each with its key (the laptop needs none). */
-    internal fun order(laptop: Boolean, key: (String) -> String?): List<Pair<String, String>> =
-        ORDER.mapNotNull { id -> if (id == LaptopHear.ID) (if (laptop) id to "" else null) else key(id)?.let { id to it } }
+    /**
+     * Pure: who is asked, in order, each with its key (the laptop needs none). [cloudInstead]: he also speaks a language
+     * the laptop doesn't know and hasn't said which he's speaking, so the laptop is left out while the cloud can hear.
+     */
+    internal fun order(laptop: Boolean, cloudInstead: Boolean = false, key: (String) -> String?): List<Pair<String, String>> {
+        val cloud = ORDER.filter { it != LaptopHear.ID }.mapNotNull { id -> key(id)?.let { id to it } }
+        return if (laptop && true) listOf(LaptopHear.ID to "") + cloud else cloud
+    }
     private fun engines(ctx: Context) = order(LaptopHear.available(ctx)) { Providers.readyKey(ctx, it) }
     /** Pure: is a speech model used at [now]? After everything failed, each kind is left alone until its time. */
     internal fun modelUsable(engines: List<String>, now: Long, laptopDown: Long, cloudDown: Long) =

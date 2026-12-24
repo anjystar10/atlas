@@ -108,6 +108,31 @@ class LaptopHearTest {
         assertTrue("a relay that can't be reached isn't waited for", (System.nanoTime() - t0) / 1_000_000 < 5000); assertTrue(LaptopHear.resting())
     }
 
+    /** Loading or busy (R28-R16): this recording goes to the cloud, the next one to the laptop again. */
+    @Test fun aBusyLaptopIsNotRested() {
+        val busy = JSONObject().put("error", "still loading").put("unsupported", false).put("busy", true)
+        val rec = Recording(ByteArray(640 * 50), BooleanArray(50) { true }, 1000)
+        val t = HearWrite.down(rec, "") { wav -> HearWrite.piece(listOf("laptop", "groq")) { if (it == 0) LaptopHear.ask(Fake({ busy }), LaptopHear.messages(wav, "", null, "t"), 3000) { true } else said("book a table", sure) } }
+        assertEquals("book a table", t.text); assertFalse(LaptopHear.resting())
+        try { LaptopHear.ask(Fake({ busy }), three(), 3000) { true }; fail() } catch (e: Exception) { assertEquals("with no cloud it's asked again in a moment", 503, (e as? Gemini.Failure)?.code) }
+    }
+
+    /** R28-R14: with the language on "Any" the laptop would write Yoruba down as something else. */
+    @Test fun whoAlsoSpeaksYorubaIsHeardByTheCloud() {
+        assertEquals(listOf("groq", "openai", "gemini"), Hear.order(true, true) { keys[it] }.map { it.first })
+        assertEquals("no cloud key: the laptop is better than nothing", listOf("laptop"), Hear.order(true, true) { null }.map { it.first })
+        assertEquals("laptop", Hear.order(true, false) { keys[it] }.first().first)
+        assertTrue("only when the language is on Any", src("Hear.kt").contains("LaptopHear.alsoSpeaks(ctx) && language(ctx) == null"))
+        assertTrue("off by default", src("LaptopHear.kt").contains("Store.getFlag(ctx, \"hear_also_ng\", false)"))
+        assertTrue(src("MainActivity.kt").contains("\"I Also Speak Yoruba, Hausa or Igbo\""))
+    }
+
+    @Test fun heIsToldThatTheCloudMayListenToo() {
+        val m = src("MainActivity.kt"); val row = m.substring(m.indexOf("\"Hearing on My Laptop\""), m.indexOf("\"Language You Speak\""))
+        assertEquals("both lines say it", 2, Regex("isn't sure what it heard[^\"]*a cloud service listens too").findAll(row).count())
+        for (f in listOf("MainActivity.kt", "Self.kt", "Hear.kt")) for (l in src(f).lines()) if (Regex("(leaves?|stays on) (your|the|this) laptop").containsMatchIn(l)) assertTrue(l, l.contains("a cloud service listens too"))
+    }
+
     @Test fun anEarlyAnswerStopsTheRest() {
         val f = Fake({ if (it == 1) JSONObject().put("error", "no").put("unsupported", true) else null }, { if (it > 0) Thread.sleep(400) })
         try { LaptopHear.ask(f, three(), 5000) { true }; fail() } catch (_: LaptopHear.Unsupported) {}
@@ -176,7 +201,14 @@ class LaptopHearTest {
         // Groq unsure as well: OpenAI is asked, as it was before there was a laptop
         of(said("book a cable", unsure), said("look a table", unsure), said("book a table", sure)).let { (r, n) -> assertEquals(3, n); assertEquals("book a table", r.text) }
         of(said("no", unsure), said("now", unsure), said("now", sure)).let { (r, _) -> assertEquals("no", r.text) }
-        of(said("guess", unsure), said("yes", unsure), said("yes", sure)).let { (r, _) -> assertFalse(yes(r).yes) }
+        of(said("guess", unsure), said("yes", unsure), said("yes", sure)).let { (r, _) -> assertTrue("two others heard it, as without a laptop", yes(r).yes) }
+        of(said("guess", unsure), said("guess", unsure), said("yes", sure)).let { (r, _) -> assertFalse(yes(r).yes) }
+        of(said("look a table", unsure), said("book a table", unsure)).let { (r, _) -> assertEquals("Groq's words", "book a table", r.text); assertEquals(unsure, r.trust) }
+        // noise written down as the names it was told to expect: the next one hears nothing, so nothing was said
+        of(said("Atlas, Anjy, Stoa.", unsure), said("", none), said("x", sure)).let { (r, n) -> assertEquals("", r.text); assertEquals(2, n) }
+        of(said("no", unsure), said("", none)).let { (r, _) -> assertEquals("a no is never lost", "no", r.text); assertEquals(unsure, r.trust) }
+        // Groq first: as it always was
+        assertEquals("hm", HearWrite.piece(listOf("groq", "openai")) { if (it == 0) said("hm", unsure) else said("", none) }.text)
         of(said("know", unsure), said("no", unsure), said("", none)).let { (r, _) -> assertEquals("no", r.text) }
     }
 
