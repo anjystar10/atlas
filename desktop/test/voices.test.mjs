@@ -40,7 +40,7 @@ test('a list with a bad entry is refused: a path that climbs out, plain http, a 
   const dir = tmp(), l = JSON.parse(fs.readFileSync(listFile, 'utf8'));
   const refuses = (change) => { const c = structuredClone(l); change(c); const f = path.join(dir, 'l.json'); fs.writeFileSync(f, JSON.stringify(c)); assert.throws(() => shelves.readList(f)); };
   refuses((c) => { c.voices[0].files[0].path = '../../main.js'; }); refuses((c) => { c.voices[0].files[0].url = 'http://x/y'; });
-  refuses((c) => { delete c.voices[0].files[0].sha256; }); refuses((c) => { c.voices[0].id = '..'; }); refuses((c) => { c.format = 2; });
+  refuses((c) => { delete c.voices[0].files[0].sha256; }); refuses((c) => { c.voices[0].id = '..'; }); refuses((c) => { c.parts['../x'] = c.parts['say-en-gb']; }); refuses((c) => { c.format = 2; });
 });
 
 // ---------------------------------------------------------------- reading text aloud
@@ -130,7 +130,7 @@ test('a voice downloads whole, with progress, and shared parts are fetched once'
   const s = await shop(), h = s.shelf(), seen = [];
   assert.equal(h.installed('one'), false); assert.deepEqual(h.need('one'), { total: 550_000, got: 0 });
   await h.download('one', never, (p) => seen.push(p.got));
-  assert.equal(h.installed('one'), true); assert.equal(seen.at(-1), 550_000); assert.ok(seen.every((g, i) => !i || g >= seen[i - 1]), 'the bar never goes back');
+  assert.equal(h.installed('one'), true); assert.deepEqual(h.wanted(), [], 'and is no longer "stopped"'); assert.equal(seen.at(-1), 550_000); assert.ok(seen.every((g, i) => !i || g >= seen[i - 1]), 'the bar never goes back');
   s.asked.length = 0; assert.deepEqual(h.need('two'), { total: 50_000, got: 0 }); await h.download('two', never); assert.deepEqual(s.asked.map((x) => x[0]), ['d']);
   assert.ok(!s.asked.some((x) => x[0] === 'z'), "the phone's parts are not fetched");
   await h.remove('one'); assert.equal(h.installed('one'), false); assert.equal(h.installed('two'), true, 'a part another voice needs stays'); assert.ok(!fs.existsSync(h.dirOf('model')));
@@ -145,7 +145,7 @@ test('stopping keeps what came; carrying on asks only for the rest', async () =>
   assert.equal(s.asked[0][1], 'bytes=60000-'); assert.equal(h.installed('one'), true); s.close();
 });
 test('a dropped connection carries on by itself, also from a server that cannot resume', async () => {
-  for (const noRange of [false, true]) { const s = await shop(), h = s.shelf(); s.cut = 2; s.noRange = noRange; await h.download('one', never); assert.equal(sha(fs.readFileSync(path.join(h.dirOf('engine'), 'a.bin'))), sha(A)); s.close(); }
+  for (const noRange of [false, true]) { const s = await shop(), h = s.shelf(); s.cut = 2; s.noRange = noRange; await h.download('one', never); assert.equal(s.asked.filter(([f]) => f === 'a').length, 3, 'started again once per cut, never glued to what was there'); assert.equal(sha(fs.readFileSync(path.join(h.dirOf('engine'), 'a.bin'))), sha(A)); s.close(); }
 });
 test('a damaged file is thrown away and never used', async () => {
   const s = await shop(), h = s.shelf(); s.bad = 'b';
@@ -164,6 +164,8 @@ test('a server that stops answering is given up on; a file that grows too large,
   const s = await shop(); s.slow = true; const t = Date.now(); await assert.rejects(s.shelf({ stall: 60 }).download('two', never), /no answer/); assert.ok(Date.now() - t < 3000);
   const silent = (_u, o) => new Promise((_r, no) => o.signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
   await assert.rejects(s.shelf({ stall: 60, get: silent }).download('two', never), /no answer/, 'also one that never answers at all');
+  const short = async function* () { yield Buffer.alloc(10); };
+  await assert.rejects(s.shelf({ get: async () => ({ ok: true, status: 200, body: short() }) }).download('two', never), /connection dropped/);
   const body = async function* () { yield Buffer.alloc(400_000); };
   await assert.rejects(s.shelf({ get: async () => ({ ok: true, status: 200, body: body() }) }).download('two', never), /larger than it should be/);
   const full = async function* () { throw Object.assign(new Error('x'), { code: 'ENOSPC' }); };
@@ -251,7 +253,7 @@ test('a long text for this voice is made in pieces and joined, not cut short', a
   const long = m.v.parts('Word after word. '.repeat(3000)); assert.equal(long.at(-1), 'The rest is on your screen.'); m.v.close(); m.s.close();
 });
 test('the waiting line: a stop drops what was asked for before it, and nothing after', () => {
-  const made = [], later = []; const line = createLine((m) => { made.push(m.id); return m; }, () => {}, (fn) => later.push(fn));
+  const made = [], later = []; const wait = (fn) => later.push(fn), line = createLine((m) => { made.push(m.id); return m; }, () => {}, { soon: wait, breath: wait });
   line.add({ id: 1, run: 1 }); line.add({ id: 2, run: 1 }); line.add({ id: 3, run: 2 }); later.shift()(); line.stop(1); while (later.length) later.shift()();
   assert.deepEqual(made, [1, 3]);
 });
@@ -270,6 +272,38 @@ test('the voice process itself refuses files that don\'t match the list, before 
   p.kill(); assert.equal(said.failed, 'load'); assert.equal(said.damaged, 'engine-x');
 });
 
+/** The real worker.js in a process of its own, with a stand-in for the runtime: 40 ms of work and half a second of sound a piece. */
+async function standIn() {
+  const { fork } = await import('node:child_process'), dir = tmp(), put = (n, b) => { fs.writeFileSync(path.join(dir, n), b); return { item: 'x', file: path.join(dir, n), sha256: sha(fs.readFileSync(path.join(dir, n))) }; };
+  const stub = path.join(dir, 'stub.js'); fs.writeFileSync(stub, `require('module')._extensions['.node'] = (m) => { m.exports = { initOrtOnce() {}, InferenceSession: class { loadModel() {} run() { const t = Date.now() + 40; while (Date.now() < t); return { waveform: { data: new Float32Array(12000).fill(0.5) } }; } } }; };`);
+  const head = Buffer.alloc(8); head.writeBigUInt64LE(2n); const vocab = Object.fromEntries([...new Set(Object.values(gold).flatMap((x) => (typeof x === 'string' ? [...x] : Object.values(x).flatMap((y) => [...y]))))].concat([' ', '.', ',']).map((c, i) => [c, i + 1]));
+  const files = [put('onnxruntime_binding.node', 'x'), put('model_quantized.onnx', 'x'), put('tokenizer.json', JSON.stringify({ model: { vocab } })), put('v.bin', Buffer.alloc(510 * 256 * 4)), put('gb_gold.json', JSON.stringify(gold)), put('gb_silver.json', '{}'), put('oov_gb.safetensors', Buffer.concat([head, Buffer.from('{}')]))];
+  const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore', execArgv: ['--require', stub] }), got = []; let wake = () => {}; p.on('message', (m) => { got.push(m); wake(); });
+  const until = async (fn) => { while (!fn()) await new Promise((r) => { wake = r; }); };
+  p.send({ load: { files, threads: 1, engineDir: dir, modelDir: dir, voiceFile: path.join(dir, 'v.bin'), say: 'gb', sayDir: dir } }); await until(() => got.length); assert.equal(got[0].ready, true, JSON.stringify(got[0])); got.length = 0;
+  return { got, until, send: (m) => p.send(m), say: (id, run, text) => p.send({ say: { id, run, text, names: {}, speed: 1, last: true } }), kill: () => p.kill() };
+}
+test('the voice process, really running: it speaks, refuses words it has no sounds for, and obeys a stop', async () => {
+  const w = await standIn();
+  w.say(1, 1, 'Good evening.'); await w.until(() => w.got.length === 1); assert.equal(w.got[0].piece, 1); assert.ok(w.got[0].pcm.length || Object.keys(w.got[0].pcm).length);
+  w.say(2, 1, 'Good evening, 世界.'); w.say(3, 1, 'Привет.'); await w.until(() => w.got.length === 3); for (const m of w.got.slice(1)) assert.match(m.error, /only speaks English/);
+  w.got.length = 0; for (let i = 10; i < 20; i++) w.say(i, 2, 'Good evening.'); await w.until(() => w.got.length >= 1); w.send({ stop: 2 }); w.say(99, 3, 'Good evening.'); await w.until(() => w.got.some((m) => m.piece === 99));
+  assert.ok(w.got.length < 8, `only what was already being made still comes: ${w.got.length}`); w.kill();
+});
+test('the engine never cuts a piece short in silence', async () => {
+  const dir = tmp(); fs.writeFileSync(path.join(dir, 'tokenizer.json'), JSON.stringify({ model: { vocab: { a: 1 } } })); fs.writeFileSync(path.join(dir, 'v.bin'), Buffer.alloc(510 * 256 * 4));
+  const Module = require('node:module'), was = Module._extensions['.node']; fs.writeFileSync(path.join(dir, 'onnxruntime_binding.node'), 'x');
+  Module._extensions['.node'] = (m) => { m.exports = { initOrtOnce() {}, InferenceSession: class { loadModel() {} run(f) { return { waveform: { data: new Float32Array(f.input_ids.data.length) } }; } } }; };
+  try { const k = engine.kokoro({ engineDir: dir, modelDir: dir, voiceFile: path.join(dir, 'v.bin'), threads: 1 }); assert.equal(k.run('a'.repeat(508), 1).length, 510); assert.throws(() => k.run('a'.repeat(509), 1), /too long/); assert.equal(k.run('世', 1).length, 0); } finally { Module._extensions['.node'] = was; }
+});
+test('a voice being deleted cannot be started again meanwhile; one given up on is not listened to; a stop holds between pieces', async () => {
+  let let_go; const slow = await ready((p, x) => { if (x.load) p.stuck = true; talker(p, x); }); await slow.v.say('one', 'hello'); const p0 = slow.procs[0]; let_go = () => p0.emit('exit', 0);
+  const del = slow.v.remove('one'); await assert.rejects(slow.v.say('one', 'hello'), /being deleted/); assert.equal(slow.procs.length, 1); let_go(); await del; assert.equal(slow.v.status().voices[0].frees, 0); slow.s.close();
+  const late = await ready(() => {}, { limit: 60 }); await assert.rejects(late.v.say('one', 'a'), /too long/); late.procs[0].emit('message', { ready: true }); late.procs[0].emit('message', { failed: 'load', error: 'x', damaged: 'engine-x' }); assert.equal(late.v.status().voices[0].installed, true, 'its late words change nothing'); late.s.close();
+  let n = 0; const m = await ready((p, x) => { if (x.say && ++n === 2) m.v.stop(); talker(p, x); }); await assert.rejects(m.v.say('one', 'One two three four five six seven eight nine ten. '.repeat(20)), /stopped/); assert.equal(m.procs[0].sent.filter((x) => x.say).length, 2); m.v.close(); m.s.close();
+});
+test('the process ends when Atlas quits', () => { assert.match(src('main.js'), /app\.on\('will-quit', \(\) => \{ if \(voices\) voices\.close\(\); \}\)/); });
+
 // ---------------------------------------------------------------- which voice speaks, and who may ask
 test("today's voice stays until he presses Use; then the downloaded one speaks, and the others stand behind it", () => {
   const have = ['atlas', 'gemini', 'device'];
@@ -278,9 +312,15 @@ test("today's voice stays until he presses Use; then the downloaded one speaks, 
   assert.equal(voice.chooseEngine(have, 'device', false), 'device'); assert.equal(voice.chooseEngine(['gemini'], 'device', false), 'gemini');
   assert.equal(voice.ENGINES.at(-1), 'device');
 });
-test('the section shows George first, what is here or on its way, and says plainly how each one stands', () => {
-  const l = ui.shortList([v('george', { grade: 'C' }), v('b', { grade: 'A' }), v('c'), v('d'), v('e'), v('f', { stopped: true }), v('g', { installed: true })], 'george').map((x) => x.id);
-  assert.equal(l[0], 'george'); for (const x of ['b', 'f', 'g']) assert.ok(l.includes(x)); assert.ok(l.length <= 5);
+test('no voice is recommended over his own: none highlighted, George not put first, Heart, Bella and Nicole shown', () => {
+  const real = shelves.readList(listFile).voices.map((x) => v(x.id, { name: x.name, grade: x.grade })), first = ui.shortList(real).map((x) => x.name);
+  assert.deepEqual(first.slice(0, 2), ['Heart', 'Bella']); assert.ok(first.includes('Nicole')); assert.ok(!first.includes('George'));
+  for (const x of [v('kokoro-bm_george'), v('kokoro-bm_george', { installed: true, frees: 1 }), v('kokoro-bm_george', { stopped: true })]) for (const b of Object.values(buttons(ui.row(x, page(), false, false)))) assert.ok(!/primary/.test(b.html), b.html);
+  assert.ok(!shelves.readList(listFile).voices.some((x) => /best|recommend/i.test(x.about))); assert.ok(!/primary(?!:)/.test(src('renderer/voicesui.js').replace(/primary: '|--primary-[ab]/g, '')));
+});
+test('the section shows what is here or on its way first, and says plainly how each one stands', () => {
+  const l = ui.shortList([v('george', { grade: 'C' }), v('b', { grade: 'A' }), v('c'), v('d'), v('e'), v('f', { stopped: true }), v('g', { installed: true })]).map((x) => x.id);
+  assert.equal(l[0], 'g'); for (const x of ['b', 'f', 'g']) assert.ok(l.includes(x)); assert.ok(l.length <= 5);
   assert.equal(ui.standing(v('x')), '140 MB to download'); assert.equal(ui.standing(v('x', { stopped: true, waiting: 43e6 })), 'Stopped at 43 MB of 140 MB'); assert.equal(ui.standing(v('x', { busy: true, got: 7e6 })), 'Downloading: 7 MB of 140 MB');
   assert.equal(ui.standing(v('x', { got: 43e6 })), '140 MB to download', "another voice's download isn't this one's");
 });
@@ -291,14 +331,14 @@ const buttons = (voiceRow) => Object.fromEntries(voiceRow.parts['.acts'].kids.ma
 const page = (answer = true) => { const o = { asked: [], sheets: [], h: element, esc: (x) => String(x), toast() {}, render() {}, sheet: async (x) => { o.sheets.push(x); return answer; } }; host.voices = async (op, ...a) => { o.asked.push([op, ...a]); return { ok: true }; }; return o; };
 const press = (b) => b.onclick({ isTrusted: true }), settle = () => new Promise((r) => setTimeout(r, 20));
 test('Delete asks first, as a deletion (its yes counts only once seen), and No deletes nothing', async () => {
-  const no = page(false); press(buttons(ui.row(v('one', { installed: true, frees: 134e6 }), no, false, 'x', false)).Delete); await settle();
+  const no = page(false); press(buttons(ui.row(v('one', { installed: true, frees: 134e6 }), no, false, false)).Delete); await settle();
   assert.equal(no.sheets.length, 1); assert.equal(no.sheets[0].danger, true); assert.match(no.sheets[0].body, /134 MB/); assert.deepEqual(no.asked, []);
-  const yes = page(true); press(buttons(ui.row(v('one', { installed: true, frees: 134e6 }), yes, false, 'x', false)).Delete); await settle(); assert.deepEqual(yes.asked, [['remove', 'one']]);
+  const yes = page(true); press(buttons(ui.row(v('one', { installed: true, frees: 134e6 }), yes, false, false)).Delete); await settle(); assert.deepEqual(yes.asked, [['remove', 'one']]);
   const app = src('renderer/app.js'); assert.match(app, /const yes = safe \|\| danger \? ` data-yes=/);
-  const fake = page(true); buttons(ui.row(v('one', { installed: true, frees: 1 }), fake, false, 'x', false)).Delete.onclick({ isTrusted: false }); await settle(); assert.equal(fake.sheets.length, 0);
+  const fake = page(true); buttons(ui.row(v('one', { installed: true, frees: 1 }), fake, false, false)).Delete.onclick({ isTrusted: false }); await settle(); assert.equal(fake.sheets.length, 0);
 });
 test('while a voice downloads, no other row offers Discard or Delete; a half-deleted voice still offers Delete', () => {
-  const b = (x, d) => Object.keys(buttons(ui.row(x, page(), false, 'x', d)));
+  const b = (x, d) => Object.keys(buttons(ui.row(x, page(), false, d)));
   assert.deepEqual(b(v('one', { stopped: true, waiting: 5e6 }), true), ['Carry On']); assert.deepEqual(b(v('one', { stopped: true, waiting: 5e6 }), false), ['Carry On', 'Discard']);
   assert.deepEqual(b(v('one', { got: 24e6 }), true), ['Download']); assert.deepEqual(b(v('one', { frees: 9e6 }), false), ['Download', 'Delete']); assert.deepEqual(b(v('one', { installed: true, frees: 9e6 }), true), ['Use']); assert.deepEqual(b(v('one', { busy: true }), true), ['Stop']);
 });
@@ -307,9 +347,14 @@ test('Use, then Delete, gives back exactly the voice he had, also when Natural V
   for (const before of [['gemini', true, true], ['', false, false]]) {
     setPref('voiceEngine', before[0]); setPref('voiceLocalOff', before[1]); setPref('voiceNatural', before[2]); const o = page(); voice.device.status = { voices: [v('one', { installed: true, frees: 1 })] };
     ui.use(v('one'), o); assert.equal(pref('voiceEngine'), 'device'); assert.equal(pref('voiceNatural'), true); voice.hush();
-    press(buttons(ui.row(v('one', { installed: true, frees: 1 }), o, true, 'x', false)).Delete); await settle();
+    press(buttons(ui.row(v('one', { installed: true, frees: 1 }), o, true, false)).Delete); await settle();
     assert.deepEqual([pref('voiceEngine'), pref('voiceLocalOff'), pref('voiceNatural')], before);
   }
+});
+test('Stop Using goes back to his own voice and deletes nothing', async () => {
+  setPref('voiceEngine', 'gemini'); setPref('voiceLocalOff', false); setPref('voiceNatural', true); const o = page(); voice.device.status = { voices: [v('one', { installed: true, frees: 1 })] };
+  ui.use(v('one'), o); voice.hush(); o.asked.length = 0; press(buttons(ui.row(v('one', { installed: true, frees: 1 }), o, true, false))['Stop Using']); await settle();
+  assert.equal(pref('voiceEngine'), 'gemini'); assert.ok(!o.asked.some(([op]) => op === 'remove'));
 });
 
 // ---------------------------------------------------------------- speaking, with stand-ins for sound
@@ -317,7 +362,7 @@ const windows = []; let sounds = 0;
 globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
 globalThis.speechSynthesis = { getVoices: () => [], cancel() {}, speak(u) { windows.push(u.text); setTimeout(() => u.onend(), 1); } };
 globalThis.Audio = class { play() { sounds++; setTimeout(() => this.onended && this.onended(), 2); return Promise.resolve(); } pause() { if (this.onpause) this.onpause(); } };
-URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = () => {};
+URL.createObjectURL = () => 'blob:x'; let freed = 0; URL.revokeObjectURL = () => { freed++; };
 const REPLY = 'Good evening, Anjy. You have three reminders tonight: call Tunde at seven, and pay the water bill. The price is $60,000-$62,000 now, and it was lower this morning. Shall I read you the news?';
 function speaker(fail) {
   const said = [], ops = []; setPref('voiceNatural', true); setPref('voiceEngine', 'device'); setPref('voiceFinish', false); voice.wakeDevice(); voice.device.status = { voices: [v('one', { installed: true })] }; windows.length = 0;
@@ -344,14 +389,15 @@ test('an answer in another language goes, as written, to a voice that can say it
 });
 test('hush stops the voice process too, at once', async () => {
   let open; const s = speaker(() => new Promise((r) => { open = r; })); voice.speak(REPLY); await settle(); const before = sounds; voice.hush();
-  assert.equal(voice.state.busy, false); assert.ok(s.ops.includes('stop')); open(null); await settle(); assert.equal(sounds, before, 'what was being made is never played'); assert.deepEqual(windows, []);
+  assert.equal(voice.state.busy, false); assert.ok(s.ops.includes('stop')); freed = 0; open(null); await settle(); assert.equal(sounds, before, 'what was being made is never played'); assert.equal(freed, 1, 'and its memory is given back'); assert.deepEqual(windows, []);
 });
 test('signs the reading rules would drop reach the voice as meant', () => {
   const heard = (t) => say.toWords(plainSpoken(voice.forEar(t))).replace(/\.$/, '');
   assert.equal(heard('$60,000–$62,000'), 'sixty thousand dollars to sixty-two thousand dollars'); assert.equal(heard('5%-6% or 5–10'), 'five percent to six percent or five to ten');
   assert.equal(heard('~$450'), 'about four hundred and fifty dollars'); assert.equal(heard('> $64,000: sell'), 'more than sixty-four thousand dollars: sell'); assert.equal(heard('$5 — good'), 'five dollars, good');
   const same = (x) => x.replace(/[^\p{L}]+/gu, ' ').trim();
-  for (const [w, said] of pairs) if (!/[*<>]b>|\*|https|→/.test(w)) assert.equal(same(heard(w)), same(said), w);
+  assert.equal(heard('> 70: sell'), 'more than seventy: sell'); assert.equal(heard('- >= target: sell'), 'at least target: sell'); assert.equal(heard('$20*3'), 'twenty dollars times three');
+  for (const [w, said] of pairs) if (!/<b>|\*\*|https/.test(w)) assert.equal(same(heard(w)), same(said), w);
 });
 test("Atlas's AI has no way to start or delete a download: only the section's own buttons ask, and only for a real press", () => {
   const asks = /deviceAsk|atlasHost\.voices|host\.voices/;
