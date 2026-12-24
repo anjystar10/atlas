@@ -369,7 +369,7 @@ export function createExtras(deps) {
     /** What the other device allows beyond this PC, to be shown as it is: { key, lines } (one plain line each), or null. */
     offer() {
       const o = data.local.held && data.local.held.offered; if (!o) return null;
-      const lines = A.allowsMore(o, data.policy, categoryLabel, (id) => (data.specialists.find((s) => s.id === id) || {}).name || 'A bot');
+      const lines = A.allowsMore(o, data.policy, (id) => (CATEGORY_IDS.includes(id) || !A.KINDS[id] ? categoryLabel(id) : A.kindLabel(id)), (id) => (data.specialists.find((s) => s.id === id) || {}).name || 'A bot');
       return lines.length ? { key: JSON.stringify([o, lines]), lines } : null;
     },
     /** The user's own tap on the offer he was shown ([key]): it holds here too. False, with nothing changed, when it's another one by now. */

@@ -30,6 +30,7 @@ class SettingsFilesTest {
     private var placed = 0
     private var asked = 0
     private var onPlace: (() -> Unit)? = null
+    @Volatile private var onCancel: (() -> Unit)? = null
     private var open = listOf<JSONObject>()
     private val cancelled = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val trading get() = File(dir, "trading.json")
@@ -40,7 +41,7 @@ class SettingsFilesTest {
         override fun quote(symbol: String) = JSONObject("""{"symbol":"BTCUSDT","bid":50000,"ask":50001,"last":50000}""")
         override fun account() = JSONObject("""{"equity":1000,"positions":[]}""").put("orders", JSONArray(open))
         override fun place(o: JSONObject, tag: String): Pair<String, List<String>> { onPlace?.invoke(); placed++; return "o1" to emptyList() }
-        override fun cancel(id: String, symbol: String) { if (id == "stuck") throw Trading.TradeError("busy."); cancelled.add(id) }
+        override fun cancel(id: String, symbol: String) { onCancel?.invoke(); if (id == "stuck") throw Trading.TradeError("busy."); cancelled.add(id) }
         override fun closeOrder(symbol: String): JSONObject? = null
         override fun history(days: Int): List<String> = emptyList()
     }
@@ -51,6 +52,7 @@ class SettingsFilesTest {
     /** A fresh start of Atlas on the same files: nothing kept in memory. */
     private fun restart() {
         for (f in listOf("data", "problem", "pendingStop", "lookingFor", "stopResult")) set(Trading::class.java, f, null)
+        set(Trading::class.java, "finishing", false); set(Trading::class.java, "lookMs", 5_000L)
         set(Connections::class.java, "loaded", false); set(Connections::class.java, "problem", null); set(Connections::class.java, "aside", null)
         for (l in listOf("servers", "apis")) (Connections::class.java.getDeclaredField(l).apply { isAccessible = true }.get(null) as MutableList<*>).clear()
         brokers().clear(); brokers()["a:1"] = broker
@@ -70,7 +72,7 @@ class SettingsFilesTest {
         set(Trading::class.java, "book", NamedBook(SealedFile(SealedStoresTest.MemDisk(), "trading-keys.enc", box, { main, parked -> StoreMerge.byName(main, parked) { true } }, {})))
         restart()
     }
-    @After fun stop() { onPlace = null; open = emptyList(); trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
+    @After fun stop() { onPlace = null; onCancel = null; open = emptyList(); trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
 
     private val account = """{"id":"a","name":"Demo","broker":"bybit","mode":"paper","updatedAt":1,"limits":{"maxOrderUsd":20,"maxDailyLossUsd":5,"maxOrdersPerDay":3,"symbols":[],"hours":null}}"""
     private fun unreadable(f: File, body: () -> Unit) {
@@ -221,6 +223,39 @@ class SettingsFilesTest {
         open = emptyList(); Trading.resume(ctx); assertEquals("nothing wrong, nothing to add", null, Trading.stopAll(ctx, "again").warn)
     }
 
+    private fun limit(id: String, at: Long?) = JSONObject().put("id", id).put("symbol", "BTCUSDT").put("side", "buy").put("type", "limit").put("qty", "1").also { if (at != null) it.put("at", at) }
+    /** A stop pressed while the settings can't be read; [then] runs before they can. */
+    private fun blindStop(then: () -> Unit = {}) { restart(); cancelled.clear(); trading.writeText("""{"accounts":[$account]}"""); unreadable(trading) { Trading.stopAll(ctx, "test"); then() } }
+
+    @Test fun aStopStillWaitingAfterARestartLooksAgainByItself() {
+        open = listOf(limit("o1", 5)); blindStop { restart(); set(Trading::class.java, "lookMs", 50L); Trading.killed(ctx) }   // seen once as Atlas starts, and nobody uses trading after that
+        until("it goes in by itself") { cancelled.isNotEmpty() }; assertEquals(listOf("o1"), cancelled.toList()); assertTrue(JSONObject(trading.readText()).getBoolean("killed"))
+    }
+
+    @Test fun aStopThatHadToWaitNeverCancelsAnOrderPlacedAfterIt() {
+        val now = System.currentTimeMillis(); open = listOf(limit("before", now - 5000), limit("byhand", now + 60_000))
+        blindStop(); Trading.accounts(ctx); until("it says so") { Trading.stopResult != null }
+        assertEquals(listOf("before"), cancelled.toList()); assertTrue(Trading.stopResult!!, Trading.stopResult!!.contains("byhand was placed after the stop, so Atlas left it open"))
+    }
+
+    @Test fun closingAtlasHalfwayOrADiskThatTakesNoSaveCancelsNothingTwiceAndLosesNothing() {
+        // closed while the broker is being asked: the next start finishes, and he is told
+        val old = System.currentTimeMillis() - 5000; val begun = java.util.concurrent.CountDownLatch(1); val never = java.util.concurrent.CountDownLatch(1)
+        open = listOf(limit("a", old), limit("b", old)); onCancel = { begun.countDown(); never.await(); throw Error("closed") }
+        blindStop(); Trading.accounts(ctx); assertTrue(begun.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue("the mark is still there", JSONObject(trading.readText()).has("cancelOrders")); onCancel = null; restart(); cancelled.clear()
+        Trading.accounts(ctx); until("the next start finishes") { Trading.stopResult != null }; assertEquals(listOf("a", "b"), cancelled.toList()); assertFalse(JSONObject(trading.readText()).has("cancelOrders"))
+        // begun before, not known to be finished: an order the broker gives no time for may be his own new one
+        restart(); cancelled.clear(); open = listOf(limit("undated", null), limit("old", 40), limit("new", 60))
+        trading.writeText("""{"accounts":[$account],"killed":true,"killedAt":50,"stopId":"s","cancelOrders":50,"cancelTried":true}""")
+        Trading.accounts(ctx); until("done") { Trading.stopResult != null }; assertEquals(listOf("old"), cancelled.toList()); assertTrue(Trading.stopResult!!, Trading.stopResult!!.contains("undated is still open"))
+        // nothing can be saved: the same care, now and after a restart
+        open = listOf(limit("undated", null), limit("new", System.currentTimeMillis() + 60_000)); blindStop()
+        val blocked = File(dir, "trading.json.new"); assertTrue(blocked.mkdir())
+        repeat(2) { Trading.accounts(ctx); until("done") { Trading.stopResult != null }; restart() }
+        assertEquals(emptyList<String>(), cancelled.toList()); assertTrue(blocked.delete())
+    }
+
     @Test fun aFolderThatCantBeSearchedDoesntMakeTheFilesLookMissing() {
         trading.writeText("""{"accounts":[$account]}"""); connections.writeText(listed)
         assertTrue(dir.setExecutable(false))   // the names can be listed, the files can't be opened: exists() says no
@@ -338,6 +373,52 @@ class SettingsFilesTest {
         assertEquals(true, fromPc("careful", now + 62_000)); assertEquals("not looser: simply taken", null, BotExtras.offered())
         f.delete(); botsAfresh()
         assertEquals("no file yet is not an error", "", BotExtras.policySnapshot().optString("level")); assertEquals(null, BotExtras.notice())
+    }
+
+    /** After damage nobody knows what he had turned off for the built-in bots, so they wait (R13-R9). */
+    @Test fun aBuiltInBotMadeAgainAfterDamageDoesNothingUntilHeChooses() {
+        val f = File(dir, "botx.json"); f.writeText("""{"specialists":[{"id":"sp-finance","access":{"trading":"off"}}],"seeded":tr"""); botsAfresh()
+        fun missing(id: String) = Crew.recordMissing(BotJob("j", "g", "", 1).apply { bot = id; specialist = id }, { null }) { BotExtras.specialistById(it) }
+        fun may(id: String, tool: String) = Crew.mayUse(BotJob("j", "g", "", 1).apply { bot = id; specialist = id }, tool, { null }, { BotExtras.specialistById(it) }) { b, t -> BotExtras.Rules.toolAllowed(b, t) }
+        val ids = BotExtras.Rules.DEFAULT_SPECIALISTS.map { it.getString("id") }; assertEquals(4, ids.size)
+        for (again in listOf(false, true)) { if (again) bots("take"); for (id in ids) { assertTrue(id, missing(id)); assertFalse(id, may(id, "trade_order")); assertFalse(id, may(id, "web_search")) } }
+        fun save(more: JSONObject) = bots("keep", JSONObject(BotExtras.specialistById("sp-finance").toString()).also { b -> more.keys().forEach { k -> b.put(k, more.get(k)) } })
+        // a budget, a name or a pause doesn't say what it may do
+        save(JSONObject("""{"budget":{"callsPerDay":5},"role":"x"}""")); assertTrue(missing("sp-finance")); assertEquals(0L, BotExtras.specialistById("sp-finance")!!.getLong("updatedAt"))
+        // its real settings come from the PC, whichever is newer; ones never edited there say nothing; and it never replaces real ones
+        val real = JSONObject("""{"id":"sp-finance","name":"Finance Bot","v":2,"access":{"web":"write","trading":"off"},"updatedAt":3}"""); val remade = JSONObject(BotExtras.specialistById("sp-finance").toString()).put("updatedAt", 99)
+        assertEquals(false, bots("applySynced", "specialist", "sp-finance", JSONObject(real.toString()).put("updatedAt", 0))); assertTrue(missing("sp-finance"))
+        assertEquals(true, bots("applySynced", "specialist", "sp-finance", real)); assertTrue(may("sp-finance", "web_search")); assertFalse(may("sp-finance", "trade_order"))
+        assertEquals(false, bots("applySynced", "specialist", "sp-finance", remade)); assertFalse(missing("sp-finance"))
+        // his own choice for another
+        val b = BotExtras.specialistById("sp-research")!!; bots("keep", JSONObject(b.toString()).put("access", JSONObject(b.getJSONObject("access").toString()).put("web", "read")))
+        assertFalse(missing("sp-research")); assertTrue(may("sp-research", "web_search")); assertFalse(may("sp-research", "trade_order"))
+        f.delete(); botsAfresh(); for (id in ids) assertFalse("a first start is as it always was", missing(id))
+    }
+
+    /** "Allow the Same Here" takes the offer that was on screen, and no other (R13-R11). */
+    @Test fun theOfferTakenIsTheOneThatWasShown() {
+        val f = File(dir, "botx.json"); f.writeText("{"); botsAfresh(); val at = System.currentTimeMillis() + 60_000
+        fun fromPc(modes: String, t: Long) = bots("applySynced", "botpolicy", "me", JSONObject("""{"level":"careful","modes":$modes,"rules":[],"updatedAt":$t}"""))
+        fromPc("""{"command":"allow"}""", at); val shown = BotExtras.offer()!!
+        assertEquals(listOf("Without asking you: Run a command that changes things"), shown.lines)
+        fromPc("""{"command":"allow","delete":"allow"}""", at + 1)
+        assertFalse(BotExtras.useOffered(shown.key)); assertEquals("ask", BotExtras.mode("command")); assertEquals("ask", BotExtras.mode("delete"))
+        assertEquals(2, BotExtras.offer()!!.lines.size)
+        val ui = File(generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }.first { File(it, "tools/offer-fixtures.json").exists() }, "app/src/main/java/com/anjy/atlas/PermissionCenter.kt").readText()
+        assertTrue("an Allow that a double tap can't press", ui.contains("AllowTap.guard(TextView(a).apply { text = \"Allow the Same Here\"") && ui.contains("{ o.key })"))
+    }
+
+    /** Sync's old place is never used once it should have been reset, even when the file can't be deleted (R13-R13). */
+    @Test fun aSyncPlaceThatCantBeResetIsNeverUsedAgain() {
+        val f = File(dir, "sync-state.json"); val old = """{"cursor":5,"sent":{"specialist:s1":"x"}}"""; f.writeText(old); set(Sync::class.java, "owed", false)
+        assertEquals(5, Sync.place(ctx).optInt("cursor"))
+        assertTrue(dir.setWritable(false))
+        try { Sync.forgetProgress(ctx); assertTrue(f.exists()); repeat(2) { assertEquals("nothing to call deleted", 0, Sync.place(ctx).length()) } } finally { dir.setWritable(true) }
+        assertEquals(0, Sync.place(ctx).length()); assertFalse(f.exists())
+        f.writeText(old); assertEquals("a new place is kept", 5, Sync.place(ctx).optInt("cursor"))
+        // noted beside it, so it also holds after a restart
+        File(dir, "sync-state.reset").writeText(""); assertEquals(0, Sync.place(ctx).length()); assertFalse(f.exists())
     }
 
     // ---------------------------------------------------------------- connections.json

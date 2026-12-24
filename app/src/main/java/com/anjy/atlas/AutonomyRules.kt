@@ -136,6 +136,8 @@ object AutonomyRules {
         val have = b.grants.map { g(it) }.toSet()
         return a.grants.any { g(it) !in have } || a.recipients.any { it !in b.recipients }
     }
+    /** Not built yet: the tests come first. */
+    fun allowsMore(a: Policy, b: Policy, rulesA: List<String>, rulesB: List<String>, cat: (String) -> String, bot: (String?) -> String): List<String> = emptyList()
     fun levelOf(p: Policy?): String = p?.level?.takeIf { it in LEVELS } ?: DEFAULT_LEVEL
     /** The level a bot works at: its own choice, but never bolder than the global level. */
     fun effectiveLevel(p: Policy?, botId: String?): String = RustCore.rule("autonomy.effectiveLevel",

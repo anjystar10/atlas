@@ -345,6 +345,10 @@ object BotExtras {
     @Volatile private var held: JSONObject? = null
     /** What the PC allows beyond the strict choices here (R13-R4), or null. Only his own tap ([useOffered]) makes it hold here. */
     fun offered(): JSONObject? = held?.optJSONObject("offered")
+    /** As it is until R13-R11 is built: one line, and any offer is taken. */
+    class Offer(val key: String, val lines: List<String>)
+    fun offer(): Offer? = offered()?.let { Offer("", listOf("more: " + it.optString("level"))) }
+    fun useOffered(@Suppress("UNUSED_PARAMETER") key: String): Boolean { useOffered(); return true }
     fun useOffered() {
         val o = offered() ?: return
         editPolicy { p ->

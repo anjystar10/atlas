@@ -252,6 +252,8 @@ object Sync {
         return out to skip
     }
 
+    /** As runOnce reads it today. */
+    internal fun place(ctx: Context): JSONObject = try { JSONObject(stateFile(ctx).readText()) } catch (_: Exception) { JSONObject() }
     private fun stateFile(ctx: Context) = File(ctx.filesDir, "sync-state.json")
     private fun ownTime(j: JSONObject) = maxOf(SyncPlan.ownTime(j), j.optLong("updated_ms"))
 
