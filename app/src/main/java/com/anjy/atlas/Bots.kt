@@ -315,14 +315,9 @@ object Bots {
         persist(); changed(); pump()
     }
     /** Whether this job may use [tool]: its own access (an agent's), else its standing bot's, else the v1 tool groups (Crew.allows). */
-    private fun allowed(j: BotJob, tool: String): Boolean = Crew.mayUse(j, tool, { job(it) }, { BotExtras.specialistById(it) }) { b, t -> BotExtras.Rules.toolAllowed(b, t) }
-    private fun recordMissing(j: BotJob) = Crew.recordMissing(j, { job(it) }) { BotExtras.specialistById(it) }
-    private const val NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself if they come back; otherwise stop it."
-    /** Waits, without a tool or an AI call, until its bot's record is there. */
-    private fun hold(j: BotJob) {
-        j.retryAt = System.currentTimeMillis() + 60_000; j.current = null
-        if (j.error != NO_RECORD) { j.error = NO_RECORD; j.step("Waiting: $NO_RECORD"); notifyAlert(j, "A bot is waiting", NO_RECORD) }
-        j.move(BotRules.WAITING_RETRY, System.currentTimeMillis()); persist(); changed()
+    private fun allowed(j: BotJob, tool: String): Boolean {
+        val sp = (j.specialist ?: rootOf(j).bot)?.let { BotExtras.specialistById(it) }
+        return Crew.allows(sp, tool, { b, t -> BotExtras.Rules.toolAllowed(b, t) }, j.access)
     }
     /** A dry run on the phone only writes down anything that changes something outside the job's own folder. */
     private fun dryRunSkips(tool: String, needsApproval: Boolean): Boolean {
@@ -356,9 +351,6 @@ object Bots {
         if (!loaded) return
         wakeParents()
         val now = System.currentTimeMillis()
-        jobs.filter { it.state == BotRules.WAITING_RETRY && it.error == NO_RECORD }.forEach { j ->
-            if (recordMissing(j)) { if (j.retryAt <= now) j.retryAt = now + 60_000 } else { j.error = null; j.retryAt = 0 }
-        }
         if (expireOldApprovals(now)) batchNotify()   // >>> autonomy
         // how many may work at once depends on the phone right now: one when it's hot, short of memory or saving battery
         val slots = try { minOf(BotRules.MAX_RUNNING, ModelDirector.botSlots(DeviceProfiler.read(app))) } catch (_: Exception) { 1 }
@@ -404,7 +396,6 @@ object Bots {
         fun tick() { val n = System.currentTimeMillis(); j.workMs += n - last; unspent += n - last; last = n }
         fun stillMine() = j.state == BotRules.RUNNING
 
-        if (recordMissing(j)) return hold(j)   // before anything he approved is done, too
         takeDecisions(j)
         if (!stillMine()) return
         val tried = mutableSetOf(p.id)
@@ -418,7 +409,6 @@ object Bots {
         }
         while (stillMine()) {
             tick()
-            if (recordMissing(j)) return hold(j)
             inbox()
             // the bot's daily budget (docs/BOTS_V2.md §4) is the only limit on a mission; an agent also has its share
             overBudget(j)?.let { if (!j.wrapUp) { spend(botIdOf(j), ms = unspent); unspent = 0; budgetStop(j, it); return } }
@@ -1020,7 +1010,6 @@ object Bots {
     }
     /** The tools this job's bot gets: a specialist only its own kinds; helpers only at the allowed depth; skills when there are any. */
     private fun toolsFor(j: BotJob): JSONArray {
-        if (recordMissing(j)) return JSONArray(finishOnly.toString())
         val sp = j.specialist?.let { BotExtras.specialistById(it) }
         val out = JSONArray()
         for (i in 0 until declarations.length()) {

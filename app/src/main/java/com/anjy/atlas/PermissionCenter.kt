@@ -216,14 +216,6 @@ object AutonomyUi {
             textSize = 15f; setTextColor(P.muted); setPadding(0, dp(6), 0, dp(12)); typeface = Type.body(a) })
         val now = Autonomy.level(a)
         BotExtras.notice()?.let { n -> list.addView(TextView(a).apply { text = n; textSize = 15f; setTextColor(P.fg); typeface = Type.semi(a); setPadding(0, 0, 0, dp(12)) }) }
-        BotExtras.offered()?.let { o ->
-            val p = Autonomy.policyOf(o); val c = card(); val n = p.grants.size
-            c.addView(TextView(a).apply { text = "Allow the Same Here"; textSize = 17f; setTextColor(P.accentInk); typeface = Type.semi(a) })
-            c.addView(TextView(a).apply { text = "Your PC allows more: ${AutonomyRules.levelOf(p).replaceFirstChar { it.uppercase() }}${if (n > 0) ", and $n thing${if (n == 1) "" else "s"} without asking" else ""}. Tap to allow that on this phone too."
-                textSize = 14f; setTextColor(P.muted); setPadding(0, dp(4), 0, 0) })
-            c.minimumHeight = dp(44); c.setOnClickListener { BotExtras.useOffered(); again() }
-            list.addView(c, lp())
-        }
         for (lv in AutonomyRules.LEVELS) {
             val c = card()
             val on = lv == now

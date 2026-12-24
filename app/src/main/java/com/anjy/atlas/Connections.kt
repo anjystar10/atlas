@@ -61,7 +61,7 @@ object Connections {
     @Volatile private var loaded = false
     /** Why connections.json can't be used, as of the last read (null: it can). */
     @Volatile private var problem: SettingsFile.Problem? = null
-    /** The copy a damaged list was kept as, until the user has seen it ([seen]). Saved with the list. */
+    /** The copy a damaged list was kept as, in this run. */
     @Volatile private var aside: String? = null
     private val servers = mutableListOf<Server>()
     private val apis = mutableListOf<Api>()
@@ -109,24 +109,15 @@ object Connections {
             if (r.problem != null) return
             r.value?.optJSONArray("servers")?.let { a -> for (i in 0 until a.length()) servers.add(Server.from(a.getJSONObject(i))) }
             r.value?.optJSONArray("apis")?.let { a -> for (i in 0 until a.length()) apis.add(Api.from(a.getJSONObject(i))) }
-            aside = r.value?.optString("aside")?.takeIf { it.isNotEmpty() }
             loaded = true
         }
-    }
-    /** Whether the notice only says that a damaged list was kept aside: then "Got It" ([seen]) ends it. */
-    fun asideOnly() = problem == null && aside != null
-    fun seen(ctx: Context) {
-        load(ctx); if (!asideOnly()) return
-        val was = aside; aside = null
-        try { save(ctx) } catch (e: Exception) { aside = was; throw e }
-        changed()
     }
     /** Before anything is changed: throws while the list can't be read. */
     private fun mayChange(ctx: Context) { load(ctx); if (problem == SettingsFile.Problem.UNREAD) throw IllegalStateException(UNREAD) }
 
     /** Writes the list (names, addresses, settings, tools): never a token. */
     private fun save(ctx: Context) = synchronized(lock) {
-        config(ctx).write(JSONObject().put("servers", JSONArray().apply { servers.forEach { put(it.toJson()) } }).put("apis", JSONArray().apply { apis.forEach { put(it.toJson()) } }).also { o -> aside?.let { a -> o.put("aside", a) } })
+        config(ctx).write(JSONObject().put("servers", JSONArray().apply { servers.forEach { put(it.toJson()) } }).put("apis", JSONArray().apply { apis.forEach { put(it.toJson()) } }))
     }
     /** Changes the list and saves it, in one go; when it can't be saved, the list is as it was. A damaged file is kept aside first. */
     private fun <T> change(ctx: Context, f: () -> T): T = synchronized(lock) {
@@ -144,6 +135,7 @@ object Connections {
     private fun saveHeaders(ctx: Context, name: String, headers: Map<String, String>) =
         book(ctx).put(name, JSONObject(headers.filterKeys { it.isNotBlank() }))
 
+    fun seen(ctx: Context) { load(ctx) }   // red branch: only so the tests compile
     fun servers(ctx: Context): List<Server> { load(ctx); return synchronized(lock) { servers.toList() } }
     fun apis(ctx: Context): List<Api> { load(ctx); return synchronized(lock) { apis.toList() } }
     /** The names of the stored headers (never their values), for the Options sheet. */

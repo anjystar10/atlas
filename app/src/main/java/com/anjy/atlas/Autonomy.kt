@@ -61,7 +61,7 @@ object Autonomy {
         val (ok, why) = AutonomyRules.canChangeLevel(level(ctx), level, byTap, consentYes = !byTap && Situation.wantsLevel())
         if (!ok) return why
         BotExtras.notice()?.takeIf { BotExtras.isClosed() }?.let { return it }
-        BotExtras.editPolicy { it.put("level", level) }; BotExtras.chosen()
+        BotExtras.editPolicy { it.put("level", level) }
         return null
     }
     /** A bot's own level (null: same as Atlas). It can only make that bot more careful than Atlas. */

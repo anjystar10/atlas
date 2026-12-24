@@ -129,14 +129,6 @@ object Email {
         return account
     }
     private fun saveAccount(ctx: Context, a: Account?) {
-        if (a == null) {   // Forget: like any other change, over nothing that couldn't be read
-            account(ctx)
-            when (problem) {
-                SettingsFile.Problem.UNREAD -> throw Plain(UNREAD)
-                SettingsFile.Problem.DAMAGED -> try { file(ctx).keepAside() } catch (e: Exception) { throw Plain("Atlas couldn't keep a copy of the damaged email account (${SecretStore.why(e)}), so nothing was changed.") }
-                null -> {}
-            }
-        }
         if (a == null) { FilesDisk(ctx.applicationContext.filesDir).delete(FILE); account = null; loaded = true; problem = null; return }
         val f = file(ctx)
         when (f.read().problem) {
