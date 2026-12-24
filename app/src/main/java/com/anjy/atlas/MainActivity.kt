@@ -2965,7 +2965,7 @@ class MainActivity : Activity() {
         // linked, the Log is on the PC too (Your Devices says they share it): don't say it lives only here
         bk.addView(text((if (Sync.linked(this)) "Your Log is on this phone and, through the encrypted sync, on your PC." else "Your Log lives only on this phone.") +
             " The backup doesn't include your keys.", 15f, MUTED))
-        Store.notice(this)?.let { bk.add(text(it, 15f, WARM), 10) }
+        (Store.notice(this) ?: Store.damage(this))?.let { bk.add(text(it, 15f, WARM), 10) }
         val bkr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         bkr.addView(secondary("Copy Backup") {
             val all = try { Store.exportJson(this) } catch (e: Exception) { showBanner(Store.words(e), MISS); return@secondary }
@@ -3029,6 +3029,11 @@ class MainActivity : Activity() {
         }
     }
 
+    private suspend fun restore(text: String, setAside: Boolean = false) {
+        val n = withContext(Dispatchers.IO) { Store.importJson(applicationContext, text, setAside).also { Reminders.tickAndSchedule(applicationContext) } }
+        showBanner("Restored $n reminders", DONE)
+    }
+
     /** Changes what Atlas keeps (reminders, memories, settings). False when it couldn't be saved, and the user is told why. */
     private fun change(block: (AtlasState) -> Unit): Boolean =
         try { Store.edit(this, block); true } catch (e: Exception) { showBanner(Store.words(e), MISS); false }
@@ -3080,13 +3085,20 @@ class MainActivity : Activity() {
                 val uri = data.data ?: return
                 scope.launch {
                     try {
-                        val n = withContext(Dispatchers.IO) {
-                            // a backup is small; a wrong pick (a video, say) must not be read whole into memory
-                            val txt = contentResolver.openInputStream(uri)?.use { String(Attach.readCapped(it, 50L * 1024 * 1024) { "That file is too big to be an Atlas backup." }, Charsets.UTF_8) } ?: throw IllegalStateException("Couldn't open that file.")
-                            Store.importJson(applicationContext, txt)
+                        // a backup is small; a wrong pick (a video, say) must not be read whole into memory
+                        val txt = withContext(Dispatchers.IO) {
+                            contentResolver.openInputStream(uri)?.use { String(Attach.readCapped(it, 50L * 1024 * 1024) { "That file is too big to be an Atlas backup." }, Charsets.UTF_8) } ?: throw IllegalStateException("Couldn't open that file.")
                         }
-                        withContext(Dispatchers.IO) { Reminders.tickAndSchedule(applicationContext) }
-                        showBanner("Restored $n reminders", DONE)
+                        try { restore(txt) } catch (e: Store.Unread) {
+                            // otherwise a file that never reads again would leave no way on but clearing Atlas's data, the chat with it
+                            sheet(null, "Restore Anyway?", "${e.message} If it stays like this, you can restore this backup: the file Atlas can't use is moved aside and kept, and anything newer than the backup is only in there (and on your PC, if it's linked).",
+                                primaryLabel = "Move It Aside and Restore", primaryColor = MISS, secondaryLabel = "Not Now",
+                                onPrimary = { scope.launch {
+                                    try { restore(txt, setAside = true) } catch (e: Exception) { showBanner("Restore failed: ${Store.words(e).take(160)}", MISS) }
+                                    render(keepScroll = true)
+                                } })
+                            return@launch
+                        }
                     } catch (e: org.json.JSONException) {
                         // the parser's message quotes the whole file (a wrong pick: a PDF, a photo's text) — never shown raw
                         showBanner("Restore failed: that file isn't an Atlas backup.", MISS)

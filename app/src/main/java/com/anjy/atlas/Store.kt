@@ -16,37 +16,85 @@ import org.json.JSONObject
  * What couldn't be read is never written over (R13's rule, SettingsFile.kt): no file means nothing saved yet; a file that
  * is there but can't be read closes the store: it looks empty, every change is refused ([Unread]), the user is told
  * ([notice]), and it's read again at each use until it works. A damaged file is first kept aside, byte for byte.
+ * What a new or closed store needs all the same (this phone's id, the last settings) is noted beside it ([Notes]).
  */
 object Store {
     private const val TAG = "AtlasStore"
     private const val SCHEMA = 1
+    private const val NAME = "atlas-state.json"
     private val lock = Any()
     @Volatile private var cached: AtlasState? = null
 
     /** atlas-state.json can't be read now: nothing may be written. */
     @Volatile private var closed = false
+    /** Why it's closed, for the user. */
+    @Volatile private var closedWhy = UNREAD
     /** A stand-in for this phone's id while it can't be read, the same all through this run. */
     private val noId = java.util.UUID.randomUUID().toString()
 
     /** What's saved couldn't be read, so nothing is changed. The message is for the user. */
-    class Unread : IllegalStateException(UNREAD)
+    class Unread(why: String = UNREAD) : IllegalStateException(why)
     private const val UNREAD = "Atlas couldn't read your reminders, memories and settings just now. They're kept as they are and tried again; until then changes to them aren't saved."
+    private const val NO_COPY = "Your reminders, memories and settings file is damaged, and Atlas couldn't keep a copy of it, so it's left as it is. Your phone's storage may be full: free some space and Atlas goes on by itself. Until then changes aren't saved."
 
-    /** Why reminders, memories and settings look empty, for Home, Me and the AI; null when all is well. Looks again first. */
+    /** What Atlas does once a store that was closed can be read again: rings what's due, and brings the orb and Hey Atlas in line. */
+    @Volatile internal var whenBack: (Context) -> Unit = { c ->
+        val app = c.applicationContext
+        if (app is AtlasApp) Thread {   // (a unit test's context isn't)
+            Reminders.tickAndSchedule(app)
+            try { AvatarService.refresh(app) } catch (e: Exception) { Log.w(TAG, "refresh", e) }
+        }.start()
+    }
+
+    /** Why reminders, memories and settings aren't known right now; null when they are. Looks again first. */
     fun notice(ctx: Context): String? {
         if (closed) synchronized(lock) { load(ctx) }
-        return if (closed) UNREAD else damagedCopy(ctx)?.let { "Your reminders, memories and settings file was damaged. It's kept aside ($it), and Atlas started a new one. If your PC is linked, syncing brings them back; a backup does too (Me → Restore)." }
+        return if (closed) closedWhy else null
     }
+    /**
+     * That the file was damaged and a new one started: for a week, until he has read it ([dismissDamage]) or the records
+     * came back (a restore, or a sync that took some in). What's here now is known; something older may be missing.
+     */
+    fun damage(ctx: Context): String? = damagedCopy(ctx)?.takeIf { it != Notes.told(ctx) }?.let {
+        "Your reminders, memories and settings file was damaged. It's kept aside ($it), and Atlas started a new one. If your PC is linked, syncing brings them back; a backup does too (Me → Restore)." }
+    fun dismissDamage(ctx: Context) { damagedCopy(ctx)?.let { Notes.told(ctx, it) } }
+
     /** The copy of a damaged file, for a week after it was made: also after a restart, since it may have happened while Atlas was closed. */
     private fun damagedCopy(ctx: Context): String? {
         val week = System.currentTimeMillis() - 7 * 86_400_000L
-        return FilesDisk(ctx.filesDir).list(SealedFile.PARKED_DIR).filter { it.startsWith("atlas-state.json.") }
+        return FilesDisk(ctx.filesDir).list(SealedFile.PARKED_DIR).filter { it.startsWith("$NAME.") }
             .maxByOrNull { it.substringAfterLast('.').toLongOrNull() ?: 0 }?.takeIf { (it.substringAfterLast('.').toLongOrNull() ?: 0) > week }
     }
+
+    /**
+     * state-notes.json: this phone's id, the last settings, and the damage he was told about. Only a help for when
+     * atlas-state.json itself can't be used, so failing to read or write it is never an error.
+     */
+    private object Notes {
+        private const val FILE = "state-notes.json"
+        @Volatile private var last = ""   // what was noted last, and where: most saves change neither
+        fun read(ctx: Context): JSONObject = try { FilesDisk(ctx.filesDir).read(FILE)?.let { JSONObject(String(it, Charsets.UTF_8)) } } catch (_: Exception) { null } ?: JSONObject()
+        private fun write(ctx: Context, o: JSONObject) { FilesDisk(ctx.filesDir).write(FILE, o.toString().toByteArray(Charsets.UTF_8)) }
+        fun told(ctx: Context): String = read(ctx).optString("told")
+        fun told(ctx: Context, copy: String) { try { write(ctx, read(ctx).put("told", copy)) } catch (e: Exception) { Log.w(TAG, "$FILE: ${e.javaClass.simpleName}") } }
+        fun keep(ctx: Context, s: AtlasState) {
+            val st = settingsJson(s.settings); val now = "${ctx.filesDir.path} ${s.deviceId} $st"
+            if (now == last) return
+            try { write(ctx, read(ctx).put("device", s.deviceId).put("settings", st)); last = now } catch (e: Exception) { Log.w(TAG, "$FILE: ${e.javaClass.simpleName}") }
+        }
+    }
+
     /** Why [e] stopped a change, in words for the user. */
     fun words(e: Exception): String = if (e is java.io.IOException) "Atlas couldn't save that. Your phone's storage may be full." else e.message ?: "Atlas couldn't save that."
 
-    private fun file(ctx: Context) = SettingsFile(FilesDisk(ctx.filesDir), "atlas-state.json", { fromJson(it) })
+    private fun file(ctx: Context) = SettingsFile(FilesDisk(ctx.filesDir), NAME, ::ours)
+
+    /** Atlas always writes all four parts, so one that's missing or of another kind is damage. (A backup may be older, or the web build's.) */
+    private fun ours(o: JSONObject) {
+        require(o.opt("settings") is JSONObject) { "settings" }
+        for (k in listOf("tasks", "log", "memories")) require(o.opt(k) is JSONArray) { k }
+        fromJson(o)
+    }
 
     /** Run [block] with exclusive access to the state, then save it. Throws [Unread] while what's saved can't be read. */
     fun <T> edit(ctx: Context, block: (AtlasState) -> T): T = synchronized(lock) {
@@ -60,27 +108,47 @@ object Store {
     fun <T> read(ctx: Context, block: (AtlasState) -> T): T = synchronized(lock) { block(load(ctx)) }
 
     /** The state, to change or send: never the empty stand-in. */
-    private fun open(ctx: Context): AtlasState = load(ctx).also { if (closed) throw Unread() }
+    private fun open(ctx: Context): AtlasState = load(ctx).also { if (closed) throw Unread(closedWhy) }
 
     private fun load(ctx: Context): AtlasState {
         cached?.let { return it }
         val f = file(ctx); val r = f.read()
-        var unread = r.problem == SettingsFile.Problem.UNREAD
-        if (r.problem == SettingsFile.Problem.DAMAGED) try { f.keepAside(); Sync.forgetProgress(ctx) } catch (e: Exception) { unread = true }   // no copy, no write
-        if (r.problem != null && !(unread && closed)) Log.w(TAG, "atlas-state.json: ${r.problem} (${r.why}); kept as it is")
-        closed = unread
-        if (unread) return AtlasState(lastId(ctx))   // not kept: the next use reads the file again
-        return (r.value?.let { fromJson(it) } ?: AtlasState()).also { cached = it }
+        var why = if (r.problem == SettingsFile.Problem.UNREAD) UNREAD else null
+        var id: String? = null
+        if (r.problem == SettingsFile.Problem.DAMAGED) try {
+            f.keepAside()
+            // The new state goes on as the same phone, but only once sync's place is certainly gone: with both, sync would
+            // take what's missing here for deleted, and delete it on the PC. A new id makes it start over in any case.
+            val known = knownId(ctx)
+            Sync.forgetProgress(ctx)
+            if (placeGone(ctx)) id = known
+        } catch (e: Exception) { why = NO_COPY }   // no copy, no write
+        if (r.problem != null && !(why != null && closed)) Log.w(TAG, "$NAME: ${r.problem} (${r.why}); kept as it is")
+        val back = closed && why == null
+        closed = why != null
+        if (why != null) { closedWhy = why; return standIn(ctx) }   // not kept: the next use reads the file again
+        val s = r.value?.let { fromJson(it) } ?: AtlasState(id ?: java.util.UUID.randomUUID().toString()).apply { if (r.problem != null) lastSettings(ctx)?.let { settings = it } }
+        cached = s
+        if (r.value != null) Notes.keep(ctx, s)
+        if (back) whenBack(ctx)
+        return s
     }
 
-    /** This phone's id as the last sync noted it, so the other device doesn't see a new phone while the file can't be read. */
-    private fun lastId(ctx: Context): String = try {
-        FilesDisk(ctx.filesDir).read("sync-state.json")?.let { JSONObject(String(it, Charsets.UTF_8)).optString("device") }?.ifEmpty { null } ?: noId
-    } catch (_: Exception) { noId }
+    /** What's shown while the file can't be read: nothing, with the last settings known. Without any, nothing appears or listens by itself. */
+    private fun standIn(ctx: Context) = AtlasState(knownId(ctx) ?: noId).apply { settings = lastSettings(ctx) ?: Settings(avatarOn = false) }
+    private fun lastSettings(ctx: Context): Settings? = try { Notes.read(ctx).optJSONObject("settings")?.let { settingsOf(it) } } catch (_: Exception) { null }
+
+    /** This phone's id as last noted here or by sync, so the other device doesn't see a new phone when the file can't be used. */
+    private fun knownId(ctx: Context): String? = Notes.read(ctx).optString("device").ifEmpty { null } ?: try {
+        FilesDisk(ctx.filesDir).read(SYNC_PLACE)?.let { JSONObject(String(it, Charsets.UTF_8)).optString("device") }?.ifEmpty { null }
+    } catch (_: Exception) { null }
+    private const val SYNC_PLACE = "sync-state.json"
+    private fun placeGone(ctx: Context) = try { FilesDisk(ctx.filesDir).read(SYNC_PLACE) == null } catch (_: Exception) { false }
 
     private fun save(ctx: Context, s: AtlasState) {
         // a change that couldn't be saved doesn't stay in memory either: the next use reads what is really there
         try { file(ctx).write(toJson(s)) } catch (e: Exception) { cached = null; throw e }
+        Notes.keep(ctx, s)
     }
 
     // ---- small settings, the way Stoa's UI code reads and writes them ----
@@ -141,31 +209,61 @@ object Store {
         val s = fromJson(o)
         save(ctx, s)
         cached = s
+        if (changes.any { (kind, _, rec) -> rec != null && kind != "profile" }) dismissDamage(ctx)   // they're coming back
     }
 
-    fun importJson(ctx: Context, text: String): Int = synchronized(lock) {
+    /**
+     * A restore: replaces what's saved. While that can't be read it's refused ([Unread]), unless the user has said to go on
+     * all the same ([setAside]): the file then goes to unopened/ by its name only, which needs neither reading nor space.
+     */
+    fun importJson(ctx: Context, text: String, setAside: Boolean = false): Int = synchronized(lock) {
         val s = fromJson(JSONObject(text))
-        open(ctx)   // a restore replaces what's saved, but never a file that only can't be read now
-        save(ctx, s)
-        cached = s
+        load(ctx)
+        val back = closed
+        val moved = if (!closed) null else if (setAside) moveAside(ctx) else throw Unread(closedWhy)
+        try { save(ctx, s) } catch (e: Exception) { moved?.renameTo(java.io.File(ctx.filesDir, NAME)); throw e }
+        cached = s; closed = false
+        dismissDamage(ctx)
+        if (back) whenBack(ctx)
         s.tasks.size
+    }
+
+    private fun moveAside(ctx: Context): java.io.File {
+        // what the backup doesn't have wasn't deleted: sync must start over, or the PC would delete it too
+        Sync.forgetProgress(ctx)
+        check(placeGone(ctx)) { "Atlas couldn't set syncing back just now, so nothing was changed. Try again in a moment." }
+        val dir = java.io.File(ctx.filesDir, SealedFile.PARKED_DIR).apply { mkdirs() }
+        var t = System.currentTimeMillis(); while (java.io.File(dir, "$NAME.$t").exists()) t++
+        val to = java.io.File(dir, "$NAME.$t")
+        check(java.io.File(ctx.filesDir, NAME).renameTo(to)) { "Atlas couldn't move the old file aside, so nothing was changed." }
+        return to
     }
 
     // ---- JSON mapping ----
     private fun JSONObject.optLongOrNull(k: String): Long? = if (has(k) && !isNull(k)) getLong(k) else null
     private fun JSONObject.optStringOrNull(k: String): String? = if (has(k) && !isNull(k)) getString(k) else null
 
+    private fun settingsJson(st: Settings) = JSONObject().apply {
+        put("name", st.name); put("tone", st.tone); put("quietStart", st.quietStart); put("quietEnd", st.quietEnd)
+        put("graceMin", st.graceMin); put("followUps", st.followUps); put("sound", st.sound)
+        put("avatarOn", st.avatarOn); put("speakReplies", st.speakReplies); put("theme", st.theme)
+        put("wakeWord", st.wakeWord)
+    }
+    private fun settingsOf(j: JSONObject) = Settings(
+        name = j.optString("name", ""), tone = j.optString("tone", "firm"),
+        quietStart = j.optString("quietStart", "22:30"), quietEnd = j.optString("quietEnd", "06:30"),
+        graceMin = j.optInt("graceMin", 15), followUps = j.optInt("followUps", 1),
+        sound = j.optBoolean("sound", true), avatarOn = j.optBoolean("avatarOn", true),
+        speakReplies = j.optBoolean("speakReplies", false),
+        theme = j.optString("theme", "dark"),
+        wakeWord = j.optBoolean("wakeWord", false)
+    )
+
     private fun toJson(s: AtlasState): JSONObject {
         val o = JSONObject()
         o.put("schema", SCHEMA)
         o.put("deviceId", s.deviceId)
-        val st = s.settings
-        o.put("settings", JSONObject().apply {
-            put("name", st.name); put("tone", st.tone); put("quietStart", st.quietStart); put("quietEnd", st.quietEnd)
-            put("graceMin", st.graceMin); put("followUps", st.followUps); put("sound", st.sound)
-            put("avatarOn", st.avatarOn); put("speakReplies", st.speakReplies); put("theme", st.theme)
-            put("wakeWord", st.wakeWord)
-        })
+        o.put("settings", settingsJson(s.settings))
         o.put("tasks", JSONArray().apply {
             s.tasks.forEach { t ->
                 put(JSONObject().apply {
@@ -197,17 +295,7 @@ object Store {
     private fun fromJson(o: JSONObject): AtlasState {
         if (!o.has("tasks")) throw IllegalArgumentException("This is not an Atlas backup.")
         val s = AtlasState(o.optString("deviceId").ifEmpty { java.util.UUID.randomUUID().toString() })
-        o.optJSONObject("settings")?.let { j ->
-            s.settings = Settings(
-                name = j.optString("name", ""), tone = j.optString("tone", "firm"),
-                quietStart = j.optString("quietStart", "22:30"), quietEnd = j.optString("quietEnd", "06:30"),
-                graceMin = j.optInt("graceMin", 15), followUps = j.optInt("followUps", 1),
-                sound = j.optBoolean("sound", true), avatarOn = j.optBoolean("avatarOn", true),
-                speakReplies = j.optBoolean("speakReplies", false),
-                theme = j.optString("theme", "dark"),
-                wakeWord = j.optBoolean("wakeWord", false)
-            )
-        }
+        o.optJSONObject("settings")?.let { s.settings = settingsOf(it) }
         val ts = o.getJSONArray("tasks")
         for (i in 0 until ts.length()) {
             val j = ts.getJSONObject(i)
