@@ -566,7 +566,7 @@ function showTray() {
 }
 async function newChat() {
   if (!(await sheet({ title: 'Start a New Chat?', body: 'This clears the conversation here' + (sync.code() ? ' and on your phone' : '') + '. Your Log stays as it is.', primary: 'New Chat' }))) return false;
-  sync.noteDeleted('chat', db.chat.map((m) => m.id)); db.chat = []; store.saveChat(); render(); return true;
+  store.clearChat(); render(); return true;
 }
 /** [given]: files sent with this message instead of the tray's (the HUD's camera); the tray is left as it is. */
 async function submit(spoken = false, textOverride, given, can = null) {

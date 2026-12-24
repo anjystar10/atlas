@@ -294,11 +294,11 @@ export function createExtras(deps) {
   const listeners = new Set();
   let loaded = false, ready = false, timer = null, saving = Promise.resolve();
   const changed = (kind) => { if (kind && deps.changed) { try { deps.changed(kind); } catch (e) { console.error(e); } } for (const f of [...listeners]) { try { f(); } catch (e) { console.error(e); } } };
-  let unsaved = false;   // the last save failed
-  const persist = () => { if (!ready) return saving; const text = JSON.stringify(data); saving = saving.then(() => deps.save(text)).then(() => { unsaved = false; }, (e) => { unsaved = true; console.error('botx: save failed', e && e.constructor && e.constructor.name); }); return saving; };
+  let unsaved = false, then = [];   // the last save failed; what to do once what is here now is on the disk
+  const persist = () => { if (!ready) return saving; const text = JSON.stringify(data), run = then; then = []; saving = saving.then(() => deps.save(text)).then(() => { unsaved = false; for (const f of run) f(); }, (e) => { unsaved = true; then = [...run, ...then]; console.error('botx: save failed', e && e.constructor && e.constructor.name); }); return saving; };
   /** Everything here is on the disk when this answers (a save that failed is tried again); it throws when it isn't. */
   async function saved() { await saving; if (unsaved) await persist(); if (unsaved) throw new Error("Atlas couldn't save your bots just now."); }
-  const gone = (kind, id) => { if (deps.deleted) { try { deps.deleted(kind, id); } catch (e) { console.error(e && e.constructor && e.constructor.name); } } };   // he deleted it here
+  const gone = (kind, id) => then.push(() => { if (deps.deleted) { try { deps.deleted(kind, id); } catch (e) { console.error(e && e.constructor && e.constructor.name); } } });   // he deleted it here: said once that is saved, or it would be back here and gone there
 
   /** Reads botx.json. Before the bots' jobs start: what a bot may do must be known first. */
   async function load() {
@@ -319,7 +319,7 @@ export function createExtras(deps) {
     if (old) Object.assign(old, s); else data.skills.push(s);
     persist(); changed('skill'); return old || s;
   }
-  function removeSkill(id) { const i = data.skills.findIndex((s) => s.id === id); if (i >= 0) { data.skills.splice(i, 1); persist(); gone('skill', id); changed('skill'); } }
+  function removeSkill(id) { const i = data.skills.findIndex((s) => s.id === id); if (i >= 0) { data.skills.splice(i, 1); gone('skill', id); persist(); changed('skill'); } }
 
   // specialists
   function saveSpecialist(x) {
@@ -328,7 +328,7 @@ export function createExtras(deps) {
     if (old) { delete old.remade; Object.assign(old, s); } else data.specialists.push(s);
     persist(); changed('specialist'); return old || s;
   }
-  function removeSpecialist(id) { const i = data.specialists.findIndex((s) => s.id === id); if (i >= 0) { data.specialists.splice(i, 1); persist(); gone('specialist', id); changed('specialist'); } }
+  function removeSpecialist(id) { const i = data.specialists.findIndex((s) => s.id === id); if (i >= 0) { data.specialists.splice(i, 1); gone('specialist', id); persist(); changed('specialist'); } }
   // ---- standing bots (v2): the same records, made and changed through these
   /** A new standing bot (v2: it gets an access map; default everything but trading writes). [by]: 'user' | 'atlas'. */
   function createBot(def, by = 'user') {
@@ -428,7 +428,7 @@ export function createExtras(deps) {
     if (!old) data.routines.push(r);
     persist(); changed('routine'); tick(); return { routine: r };
   }
-  function removeRoutine(id) { const i = data.routines.findIndex((r) => r.id === id); if (i >= 0) { data.routines.splice(i, 1); persist(); gone('routine', id); changed('routine'); tick(); } }
+  function removeRoutine(id) { const i = data.routines.findIndex((r) => r.id === id); if (i >= 0) { data.routines.splice(i, 1); gone('routine', id); persist(); changed('routine'); tick(); } }
   function enableRoutine(id, on) { const r = data.routines.find((x) => x.id === id); if (!r) return; r.enabled = !!on; if (on) r.nextAt = nextRun(r.schedule, now()); r.updatedAt = now(); persist(); changed('routine'); tick(); }
   /** Runs it now (a test run, or because it's due). */
   function runRoutine(id, test = false) {

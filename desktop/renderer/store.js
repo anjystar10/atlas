@@ -26,10 +26,15 @@ function freshState() {
  * waiting at once and answers when it's on the disk; it throws when it couldn't be written. That is tried again by itself.
  */
 export function saver(name, text, ms) {
-  let timer = 0, due = false, going = Promise.resolve();
+  let timer = 0, due = false, going = Promise.resolve(), then = [];
   const later = (wait) => { due = true; clearTimeout(timer); timer = setTimeout(() => { write().catch(() => {}); }, wait); };
-  const write = () => { clearTimeout(timer); due = false; going = Promise.resolve().then(() => host.write(name, text())).catch((e) => { if (!due) later(5000); throw e; }); going.catch(() => {}); return going; };
-  return { soon: () => later(ms), owe: () => { due = true; }, now: async () => { if (!due) { try { await going; } catch {} } while (due) await write(); } };
+  const write = () => {
+    clearTimeout(timer); due = false; const run = then, now = text(); then = [];
+    going = Promise.resolve().then(() => host.write(name, now)).then(() => { for (const f of run) f(); }, (e) => { then = [...run, ...then]; if (!due) later(5000); throw e; });
+    going.catch(() => {}); return going;
+  };
+  // after(f): called once what is here now is on the disk; not before, however long that takes
+  return { soon: () => later(ms), after: (f) => then.push(f), owe: () => { due = true; }, now: async () => { if (!due) { try { await going; } catch {} } while (due) await write(); } };
 }
 
 export async function load() {
@@ -91,9 +96,9 @@ export function savePrefs() { prefsFile.soon(); changed('prefs'); }
 export async function saveNow() { await stateFile.now(); await chatFile.now(); try { await prefsFile.now(); } catch {} }   // (this PC's own settings: nothing there reads as deleted)
 
 const deletedHooks = new Set();
-/** Called as (kind, id) when he deletes a reminder or a memory here. */
+/** Called as (kind, ids) once something he deleted here is off the disk too. A deletion that couldn't be saved must not be sent: it would be back here after a restart, and gone from the phone. */
 export function onDeleted(fn) { deletedHooks.add(fn); return () => deletedHooks.delete(fn); }
-const deleted = (kind, id) => { for (const fn of [...deletedHooks]) { try { fn(kind, id); } catch (e) { console.error(e && e.constructor && e.constructor.name); } } };
+const deleted = (kind, ids) => { for (const fn of [...deletedHooks]) { try { fn(kind, ids); } catch (e) { console.error(e && e.constructor && e.constructor.name); } } };
 export const pref = (k, d) => (db.prefs[k] === undefined ? d : db.prefs[k]);
 export function setPref(k, v) { db.prefs[k] = v; savePrefs(); }
 
@@ -170,7 +175,9 @@ export function respond(id, kind, { startAt = null, reason = '' } = {}, now = Da
   return t;
 }
 export function cancelTask(id, now = Date.now()) { const t = findTask(id); if (!t) return; t.status = 'cancelled'; touch(t, now); log('cancelled', t, '', now); saveState(); }
-export function deleteTask(id, now = Date.now()) { const i = db.state.tasks.findIndex((t) => t.id === id); if (i < 0) return; const [t] = db.state.tasks.splice(i, 1); log('deleted', t, '', now); saveState(); deleted('task', id); }
+export function deleteTask(id, now = Date.now()) { const i = db.state.tasks.findIndex((t) => t.id === id); if (i < 0) return; const [t] = db.state.tasks.splice(i, 1); log('deleted', t, '', now); stateFile.after(() => deleted('task', [id])); saveState(); }
+/** New Chat: an empty conversation, here and on the phone. */
+export function clearChat() { const ids = db.chat.map((m) => m.id); db.chat = []; chatFile.after(() => deleted('chat', ids)); saveChat(); }
 
 export function remember(text, now = Date.now()) {
   const clean = String(text || '').trim(); if (!clean) throw new Error('Nothing to save.');
@@ -179,7 +186,7 @@ export function remember(text, now = Date.now()) {
 }
 export function forget(id, now = Date.now()) {
   const i = db.state.memories.findIndex((m) => m.id === id); if (i < 0) throw new Error('Memory not found.');
-  const [m] = db.state.memories.splice(i, 1); log('forgot', null, m.text, now); saveState(); deleted('memory', id);
+  const [m] = db.state.memories.splice(i, 1); log('forgot', null, m.text, now); stateFile.after(() => deleted('memory', [id])); saveState();
 }
 export function logFocus(title, taskId, mins, now = Date.now()) {
   db.state.log.push({ id: uid(), at: now, type: 'focus', taskId: taskId || null, title, detail: `focused for ${mins} min` }); saveState();
