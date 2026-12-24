@@ -342,10 +342,10 @@ fn home_asks_and_answers() {
     w.pass(100);
     assert!(w.find("Allow This?").is_some() && w.notes.answers().is_empty(), "it has to be seen whole first");
     w.pass(900);
-    // the sheet's own yes lies over the page's
-    let yes: Vec<_> = ElementHandle::find_by_accessible_label(&w.app.ui, "Allow").collect();
-    assert_eq!(yes.len(), 2);
-    let (p, s) = (yes[1].absolute_position(), yes[1].size());
+    // the sheet's own yes comes last: it lies over the page's (a button's words carry its label too)
+    let yes = ElementHandle::find_by_accessible_label(&w.app.ui, "Allow").last().unwrap();
+    assert_ne!(yes.absolute_position(), w.find("Allow").unwrap().absolute_position());
+    let (p, s) = (yes.absolute_position(), yes.size());
     w.click(LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0));
     assert_eq!(w.notes.answers(), [("p-1".to_owned(), true)]);
     w.pass(100);

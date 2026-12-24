@@ -218,14 +218,13 @@ the HUD redraws its core 30 times a second.
 (WARP) the HUD took 361 MB after 9 s, 638 MB from 27 s on, and stayed there, hidden included. So it isn't a leak that
 grows for ever: it's a cache that fills once (Skia keeps shapes it has drawn, up to a fixed budget, and the rings are
 new shapes every frame), and Slint 1.19 offers no way to shrink it. How much of that a real chip keeps in the
-laptop's own RAM is unknown. **Before the switch-over**, run on the laptop, plugged in and on battery:
+laptop's own RAM is unknown. The CPU renderer keeps to a tenth of that memory but may take about a whole core while the
+HUD moves (REVIEW.md R14-R1). So both stay: Me → Look has "Draw on the Processor", and the default is unchanged until this
+has been run on the laptop (both renderers, three cases, 60 s each; `win-next.md`):
 
 ```
-ci\measure-windows.ps1 atlas.exe out\gpu --hud
-$env:SLINT_BACKEND = 'winit-skia-software'; ci\measure-windows.ps1 atlas.exe out\cpu --hud
+powershell -ExecutionPolicy Bypass -File rust\crates\atlas-win\ci\measure-laptop.ps1 <path to atlas.exe>
 ```
-
-If the first is over 80 MB, make the CPU renderer the default (`src/renderer.rs`, one line): it meets every target.
 
 ## Decisions (dated)
 

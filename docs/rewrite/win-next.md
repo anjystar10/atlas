@@ -48,7 +48,8 @@ tries, then the same with each press held for 150 ms. Before each click the poin
 |---|---|---|---|---|
 | Before, Linux (`1a8ec85`, run 51479877248) | 0 wrong, 0 lost | 0 wrong, 0 lost | **49 lost** | **41 lost** |
 | Before, Windows (same run) | **297 wrong**, 0 lost | **298 wrong**, 2 lost | **296 lost** | **299 lost** |
-| After, Windows (`fe441d45`, job 159116074816) | 0 wrong, 0 lost | 0 wrong, 0 lost | 0 lost | 0 lost |
+| After, Linux (`2c89a979`, run 51489602324) | 0 wrong, 0 lost | 0 wrong, 0 lost | 0 lost | 0 lost |
+| After, Windows (same run) | 0 wrong, 0 lost | 0 wrong, 0 lost | 0 lost | 0 lost |
 
 On Windows the old app went by the pointer's last known place nearly every time a program had moved it: a click on DENY
 counted for ALLOW, and the other way round. (Held presses are lost instead: pressed on one button, released on the
@@ -65,7 +66,7 @@ Six runs of 60 s with Atlas's window in view. It says which runs don't count.
 
 ## Not done / Next
 
-1. First CI run of all this; the numbers "after".
-2. The shell's kit, ui-a's (`screens/chat/kit.slint`) and ui-b's (`screens/bots/kit.slint`) still have doubles (Sheet, Tag,
-   SecretField); only the yes button is shared.
+1. A second reviewer has to confirm R10-R15 before any real approval goes near this app.
+2. Sheet, Tag, SecretField and the yes button are shared now; the two screens' kits still have doubles of smaller parts (a
+   text area, choice chips, full-width buttons).
 3. The Mind's drawing, the HUD on the Mind, the small Mind, the other pages in the new style (the review's steps 5 to 8).
