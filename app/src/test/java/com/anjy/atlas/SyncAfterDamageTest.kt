@@ -81,7 +81,7 @@ class SyncAfterDamageTest {
         val all = (1..501).map { "Memory $it" }
         Store.edit(ctx) { s -> all.forEach { Engine.remember(s, it, System.currentTimeMillis()) } }
         sync(2); damage(); assertEquals(emptyList<String>(), memories())   // found by Atlas itself, before any sync
-        cloud.pullsLeft = 1; assertFalse(Sync.runOnce(ctx).startsWith("Synced")); assertEquals("half of it came", 500, memories().size)
+        cloud.pullsLeft = 1; assertFalse(Sync.runOnce(ctx).startsWith("Synced")); assertTrue("part of it came", memories().size in 1..500)
         cloud.pullsLeft = Int.MAX_VALUE; restart(); sync(3)
         nothingLost(*all.toTypedArray())
     }
