@@ -3,6 +3,8 @@
 // and gentle compression. Subtle on purpose: words first. Pure logic on 16-bit mono PCM, so it can be tested.
 
 export const DEFAULT = { presenceDb: 2.5, airDb: 1.5, boxDb: -1.5, exciter: 0.07, chorus: 0.10, room: 0.085, ratio: 2.5, thresholdDb: -20 };
+/** Half of it: for voices that are already clear and close, where the full finish would blur the words. */
+export const LIGHT = { ...DEFAULT, presenceDb: 1.5, airDb: 1, exciter: 0.035, chorus: 0.05, room: 0.0425 };
 export const TAIL_S = 0.22;
 
 class Biquad {

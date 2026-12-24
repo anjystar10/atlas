@@ -447,3 +447,10 @@ ul.tight { margin: 6px 0 0; padding-left: 18px; } ul.tight li { margin: 3px 0; c
 .receipt .tick svg { width: 13px; height: 13px; }
 .receipts .more { align-self: flex-start; background: none; border: none; cursor: pointer; padding: 6px 4px; color: var(--accent-ink); font: 600 13px var(--sans); }
 .receipt:focus-visible, .receipts .more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Me → Voices (voicesui.js) */
+.voices-foot a { color: var(--accent-ink); }
+.item.voice .acts { flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.item.voice .stand.accent { color: var(--accent-ink); } .item.voice .stand.bad { color: var(--miss); }
+.vbar { height: 6px; margin-top: 8px; border-radius: 99px; background: var(--rim-low); overflow: hidden; }
+.vbar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--primary-a), var(--primary-b)); box-shadow: 0 0 12px var(--glow); transition: width .3s; }
