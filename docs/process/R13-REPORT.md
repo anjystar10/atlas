@@ -289,7 +289,7 @@ Fifth round, R13-R17 to R13-R19, the stop, and SY-R1 to SY-R3:
 ## 15. `atlas-state.json` (branch `fix-state-file`)
 
 Reminders, memories, the Log and settings, the first line of §4's list. Built on this branch, now at
-`5f800900` (R13-R1 to R13-R19 and SY-R1 to SY-R3 answered; its re-review is still to come).
+`11c144fe` (R13-R1 to R13-R19 and SY-R1 to SY-R3 answered; its re-review is still to come).
 
 - **While the file can't be read** nothing is written: a change, a restore, a backup and sync are refused in plain words (an
   empty list would read as "all deleted" on the PC). Home, Me and the AI say so. It comes back by itself. The settings last
