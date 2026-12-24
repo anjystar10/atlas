@@ -2963,13 +2963,13 @@ None is new; the AI must also read them as a yes. Run:
 - **"not" in the middle:** "send it to Anna not Bob".
 - **Other words:** "yes, without Bob", "yes, excluding Bob", "yes, instead of Bob use Anna", "yes, you can skip Bob", "ok, I won't include Bob", "yes, make you no send Bob", "yes but comot Bob", "okay, in a bit", "yes, tomorrow".
 - Fix: refuse on "(all|everyone|everything|anything|any|them) but", on "not" anywhere after the yes except the `KEPT` phrases, and add "without", "excluding", "other than", "instead of", "unless", "won't", "no send" and "comot".
-- Status: open.
+- Status: fixed in `78cb99a0` and `109003e5`.
 
 #### R22-R11 (low): a no on the second line isn't seen
 
 - `ownSentences` keeps only the first line, since the rest may be pasted. **Run:** "Yes!⏎⏎Actually no" and "yes⏎not Bob" count as a yes. The same in 0.12.5, in all three copies, and only when typed. The AI sees the whole message and must also misread it.
 - Fix: take the yes from the first line only, but let a refusal on any line that isn't quoted or code turn it down.
-- Status: open.
+- Status: fixed in `78cb99a0` and `109003e5`.
 
 **Ran:** `hearing`, `bots2.e2e`, `approvals`, `aware`, `voicefix`, `autonomy`, `botsdebug` and `logic` pass. On this exact commit [Compile check 51597262544](https://github.com/anjystar10/atlas/actions/runs/51597262544) (381 PC tests, the phone's unit tests) and [Rust core 51597264878](https://github.com/anjystar10/atlas/actions/runs/51597264878) are green.
 
@@ -2977,6 +2977,44 @@ None is new; the AI must also read them as a yes. Run:
 
 REVIEWED consent-partial 0c39a65b18ccfb64a70f4210417e2df6c95c7562: 2 open (R22-R10, R22-R11 low)
 Verdict: ship, together with `hearing`, whose own condition above still holds.
+
+### R22-R10 and R22-R11, second pass: `consent-partial` at `109003e5`, 2026-12-24
+
+Only the change since `0c39a65b`, read in full in `crew.js`, `Crew.kt` and `consent.rs`. "Run" means the real PC code, with the commit before and 0.12.5 beside it.
+
+**Both fixed.**
+
+- **Nothing became a yes.** Run on 120,000 made-up messages: no new yes, no new "always", no refusal lost.
+- **A no on any typed line is seen (run):** "Yes!⏎⏎Actually no", "yes⏎- no", "yes⏎not Bob", "yes⏎later", "yes⏎👎", "ok⏎hmm⏎actually don't", and with Windows line ends. Not seen: "yes⏎hmm 👎", "yes⏎I said no", "yes⏎scrap that", and a no that is quoted, in code or a question, as intended.
+- **All three agree.** Rust and `crew.js`: CI compared 150,000 messages, now with line breaks. Kotlin: a Java copy built from `Crew.kt`'s own patterns gave the same answers as `crew.js` on 109,000 (texts with U+FEFF left out, as last time).
+- **Ordinary yeses still count (run):** 123 of 163 sentences I wrote to break it, among them "yes o", "oya send am", "ok send it as it is", "yes, book it for tomorrow", "yes, tomorrow at 5", "sure, why not", "yes, I don't mind", "yes, stop asking me", and a yes with thanks or a signature under it. Of the other 40, 9 were already refused in 0.12.5, 4 since the last commit, and 27 are new here: R22-R13.
+
+**"Yes, only the first one" with several requests waiting: it doesn't matter there.** Run through `aware.js` with two requests shown: a plain yes can't be tied to either, so nothing ran, and "approve all" refused because he didn't say all. It does matter in two places, R22-R12.
+
+#### R22-R12 (low): "only" and "just" still approve the whole
+
+- **One request with several parts:** "yes, only Anna" to an email for Bob and Anna, or "yes, just 50", approves it as it was shown. The AI must also pass it on as a yes.
+- **"Approve all":** the check for "all" also accepts "them" (`aware.js:372`, `Aware.kt` `saidAll`). Run: "yes, only the first of them" passes it. `approveAll` then allows every bot request that was shown and may be allowed in bulk (by reading), if the AI asks for all. Never money or deleting.
+- Also still a yes: "yes, minus Bob", "yes, take Bob out", "yes, nobody else", "yes, tonight", "yes in an hour".
+- None is new.
+- Fix: refuse on "only" beside a yes, and on "just" before a name, a number or "the"; keep "just do it" and "just send it". Refuse "approve all" when he says "only", "just" or "first".
+- Status: open, for a later release.
+
+#### R22-R13 (low): a reason with "not" or "don't" after a clear yes is asked again
+
+- **Run:** "yes, delete it, I don't need it", "yes cancel it, I don't want it", "yes, tell Bob I won't be there", "yes, reply that I can't make it", "yes, use the new one instead", "yes, it's not too late", "yes⏎cancel my 5pm". All a yes before. He is asked once more, and a plain yes or a tap then counts, so it is the safe side.
+- **A bot that asks for more budget is stopped instead of asked again:** "yes, give it more, I'm not in a hurry" now counts as `refused` (run); before it gave more.
+- Fix: add "don't need", "don't want it", "not too", "not in a hurry" and "I'm not" to `FINE`; let what follows "tell … " or "reply that" alone. For the budget, use only the plain refusals (`takenBack`), as the builder's notes intend for words without a yes.
+- Status: open, for a later release.
+
+**Tests:** I removed eight parts of the change one at a time; six make a test fail. Two don't: a no in the middle of a later line ("yes⏎hmm, no"), and `refused` reading later lines.
+
+**Ran:** `hearing`, `bots2.e2e`, `approvals`, `aware`, `voicefix`, `autonomy`, `botsdebug` and `logic` pass. On this exact commit [Compile check 51630456621](https://github.com/anjystar10/atlas/actions/runs/51630456621) (381 PC tests, the phone's unit tests) and [Rust core 51630457710](https://github.com/anjystar10/atlas/actions/runs/51630457710) are green.
+
+**Not tested by anyone:** the rule on a phone, with Android's own pattern engine; how the AI itself reads these sentences; how often he is really asked twice.
+
+REVIEWED consent-partial 109003e55188e5e3abc06979da4cd1dca29f4243: 2 open (R22-R12, R22-R13 low)
+Verdict: ship, together with `hearing`.
 
 ## R24: a key a service quotes back is never shown or saved (`fix-key-echo`)
 
