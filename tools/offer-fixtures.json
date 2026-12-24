@@ -1,0 +1,16 @@
+{
+  "about": "What the other device's choices would newly allow, one plain line each (R13-R11): autonomy.js and AutonomyRules.kt allowsMore. Checked by desktop/test/botgate.test.mjs and AutonomyTest.kt.",
+  "bots": { "b1": "Scout" },
+  "cases": [
+    { "what": "nothing more", "offered": { "level": "careful", "modes": { "command": "deny" }, "rules": ["x"] }, "here": { "level": "careful", "modes": { "command": "deny" }, "rules": ["x"] }, "lines": [] },
+    { "what": "stricter", "offered": { "level": "careful", "modes": { "command": "deny" }, "rules": ["a", "b"] }, "here": { "level": "balanced", "rules": ["a"] }, "lines": [] },
+    { "what": "commands always, the level the same", "offered": { "level": "careful", "modes": { "command": "allow" } }, "here": { "level": "careful" }, "lines": ["Without asking you: Run a command that changes things"] },
+    { "what": "everything at once",
+      "offered": { "level": "autopilot", "modes": { "publish": "allow" }, "rules": [], "grants": [{ "kind": "message_send", "scope": "always" }, { "kind": "publish", "scope": "bot", "botId": "b1" }], "recipients": ["a@x.example", "b@x.example"] },
+      "here": { "level": "careful", "modes": { "purchase": "deny", "publish": "deny" }, "rules": ["never call"], "recipients": ["a@x.example"], "botLevels": {} },
+      "lines": ["Atlas acts more freely. Autopilot: only asks for money, deleting, new people and security", "Without asking you: Publish or post something", "No longer never, Atlas may ask you for it: Buy or pay",
+        "Without asking you: Send a message or email to someone you have messaged before: always allowed", "Without asking you: Post or publish something: allowed for Scout", "Your rule no longer holds: “never call”", "Counts as people you have messaged before: b@x.example"] },
+    { "what": "a bot let loose", "offered": { "level": "autopilot" }, "here": { "level": "autopilot", "botLevels": { "b1": "careful" } }, "lines": ["Scout acts more freely: Autopilot, not Careful"] },
+    { "what": "no level means Balanced", "offered": {}, "here": { "level": "careful" }, "lines": ["Atlas acts more freely. Balanced: small things just happen (with Undo); asks once per kind of bigger thing; always asks for money, deleting, new people and security"] }
+  ]
+}

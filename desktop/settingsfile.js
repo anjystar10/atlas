@@ -154,9 +154,10 @@ function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, 
   const bytes = (name) => until(name, () => readRaw(fs, path.join(dir, name)));
   /** Its text, or null when there's none. */
   async function read(name) {
+    resets.delete(name);
+    if (unwritten(name)) { reset(name); resets.delete(name); return '{}'; }   // its reset hasn't reached the disk: what's there is out of date (R13-R13)
     const raw = await bytes(name);
     if (raw == null) { const copy = gone.get(name); gone.delete(name); return copy ? lose(name, copy) : null; }
-    resets.delete(name);
     const t = raw.toString('utf8');
     try { const v = JSON.parse(t); if (checks[name]) checks[name](v); return t; } catch {}
     const copy = await until(name, () => asideCopies({ fs, dir, name, now }).keep(raw)); if (copy == null) return null;
@@ -166,9 +167,22 @@ function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, 
   /** Throws while [name] is waited for: the page doesn't know yet what's in it, so it may not write it. */
   const mayWrite = (name) => { if (waiting.has(name)) throw new Error(`${name} can't be read yet, so it isn't written over`); };
   const resets = new Set();
-  /** Starts [name] afresh as "{}". What the page still writes from before is dropped until it has read this. */
-  function reset(name) { if (fs.existsSync(path.join(dir, name))) { writeAtomic(fs, path.join(dir, name), '{}'); resets.add(name); } }
-  return { read, bytes, mayWrite, reset, stale: (name) => resets.has(name) };
+  // resets that couldn't be written yet, here and as <name>.reset beside it, so they also hold after a restart
+  const owed = new Set();
+  const markOf = (name) => path.join(dir, name + '.reset');
+  const unwritten = (name) => owed.has(name) || fs.existsSync(markOf(name));
+  /** The page saved [name] itself since: nothing is owed any more. */
+  function written(name) { if (!unwritten(name)) return; owed.delete(name); try { fs.unlinkSync(markOf(name)); } catch {} }
+  /**
+   * Starts [name] afresh as "{}". What the page still writes from before is dropped until it has read this. When it can't be
+   * written now (another program holds it), it reads as "{}" all the same, and is tried again at each read. Never throws.
+   */
+  function reset(name) {
+    resets.add(name); owed.add(name);   // first: from here on the old one is never used
+    try { writeAtomic(fs, path.join(dir, name), '{}'); written(name); }
+    catch (e) { log(`${name}: couldn't be reset (${why(e)}); what it holds isn't used`); try { fs.writeFileSync(markOf(name), '{}'); } catch {} }
+  }
+  return { read, bytes, mayWrite, reset, written, stale: (name) => resets.has(name) };
 }
 
 module.exports = { createSettingsFile, createPageFiles, checkTrading, checkConnections, checkBots, checkEmail };

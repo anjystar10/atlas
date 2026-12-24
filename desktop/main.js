@@ -166,7 +166,7 @@ const pageFiles = settingsFiles.createPageFiles({ fs, dir: DATA(), log: (l) => c
   },
   lost: (name, copy) => {
     // what's missing here was lost, not deleted: sync starts afresh instead of telling the phone to delete its copies
-    if (['botx.json', 'threads.json', 'chat.json'].includes(name)) try { pageFiles.reset('sync-state.json'); } catch {}
+    if (['botx.json', 'threads.json', 'chat.json'].includes(name)) pageFiles.reset('sync-state.json');
     if (PAGE_FILE[name]) dialog.showMessageBox({ type: 'warning', buttons: ['OK'], title: 'Atlas', message: `Atlas starts without ${PAGE_FILE[name]}.`,
       detail: `The file was damaged or couldn't be read. Atlas kept it (unopened\\${copy} in its data folder) and started a new one.${name === 'botx.json' ? ' Until you choose again in Me, Atlas asks before everything.' : ''}` }).catch(() => {});
   } });
@@ -182,7 +182,7 @@ ipcMain.handle('store:write', (e, name, text) => {
   pageFiles.mayWrite(name);
   if (pageFiles.stale(name)) return true;   // sync's place from before a file was lost: it would tell the phone to delete what's missing here
   if (name === 'prefs.json') return secrets.writePrefs(String(text));
-  writeAtomic(name, String(text)); return true;
+  writeAtomic(name, String(text)); pageFiles.written(name); return true;
 });
 
 // ------------------------------------------------------------------ network without browser limits (CORS) for AI services

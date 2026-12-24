@@ -445,7 +445,7 @@ export function createBots(deps) {
     }
   }
 
-  const NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself if they come back; otherwise stop it.";
+  const NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself once they're back, or once you choose on the bot's page what it may do; otherwise stop it.";
   /** Waits, without a tool or an AI call, until its bot's record is there. */
   function holdJob(j) {
     j.retryAt = now() + 60000; j.current = null;

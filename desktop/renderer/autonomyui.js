@@ -58,6 +58,9 @@ export function offerAlways(kind, n, grant) {
   setTimeout(() => el.remove(), 30000);
 }
 
+/** A short mark of [text], to tell one offer's button from another's. */
+const mark = (text) => { let n = 5381; for (const ch of text) n = (n * 33 + ch.codePointAt(0)) >>> 0; return n.toString(36); };
+
 /** Me: how freely Atlas acts. k: { h, esc, render }; au: extras.autonomy; names(id) → a bot's name. */
 export function autonomyCard(col, k, au, names = (id) => id) {
   col.appendChild(k.h('<div class="eyebrow">How Freely Atlas Acts</div>'));
@@ -66,11 +69,13 @@ export function autonomyCard(col, k, au, names = (id) => id) {
   // botx.json was lost: the strict start holds on this PC until he chooses here (R13-R4)
   const held = au.held && au.held();
   if (held) {
-    c.appendChild(k.h(`<p style="margin:0 0 10px;color:var(--miss)">Your bots and permissions file couldn't be used and is kept aside (${esc(held.aside || '')}). Atlas asks before everything on this PC until you choose here.</p>`));
-    if (held.offered) {
-      const o = held.offered, lv = LEVELS.includes(o.level) ? o.level : DEFAULT_LEVEL, n = (o.grants || []).length;
-      const row = k.h(`<div class="row" style="margin:0 0 10px;gap:12px"><p class="small muted" style="margin:0;flex:1">Your other device allows more: ${esc(lv[0].toUpperCase() + lv.slice(1))}${n ? `, and ${n} thing${n === 1 ? '' : 's'} without asking` : ''}. Allow the same here?</p><button class="btn">Allow the Same Here</button></div>`);
-      row.querySelector('button').onclick = () => { au.useOffered(); k.render(true, true); }; c.appendChild(row);
+    c.appendChild(k.h(`<p style="margin:0 0 10px;color:var(--miss)">Your bots and permissions file couldn't be used and is kept aside (${esc(held.aside || '')}). Atlas asks before everything on this PC until you choose here, and the built-in bots wait until you choose on each one's page what it may do.</p>`));
+    const o = au.offer();
+    if (o) {
+      // exactly what he'd be allowing; the click takes this offer and no other, once it has been there a moment (steady.js) (R13-R11)
+      const row = k.h(`<div style="margin:0 0 14px"><p class="small" style="margin:0 0 6px">Your other device allows more than this PC. If you allow the same here:</p>
+        <ul class="tight small" style="margin:0 0 10px;overflow-wrap:anywhere">${o.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul><button class="btn" data-yes="same:${mark(o.key)}">Allow the Same Here</button></div>`);
+      row.querySelector('button').onclick = () => { if (!au.useOffered(o.key) && k.toast) k.toast('Your other device changed that just now, so nothing was allowed. Look again.'); k.render(true, true); }; c.appendChild(row);
     }
   }
   const now = au.level();

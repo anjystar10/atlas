@@ -361,6 +361,8 @@ async function runInner() {
     let version = ''; try { version = (await host.info()).version || ''; } catch {}
     const presence = { platform: 'windows', name: 'PC', app: version, proto: PROTOCOL, said };
     const { recs, skip } = await records(presence);
+    // a file turned out lost while this list was made, so what's missing wasn't deleted: start over from the new place (R13-R13)
+    if (!first) { let again = {}; try { again = JSON.parse((await host.read('sync-state.json')) || '{}'); } catch {} if (again.cursor === undefined) { syncSoon(1000); return status.last; } }
     const byKey = {}, local = {};
     for (const r of recs) { const k = r.kind + ':' + r.id; byKey[k] = r; local[k] = { fp: await fp(r.json), ownTime: ownTime(r.json) }; }
     await goneQueue; const gone = await readGone();

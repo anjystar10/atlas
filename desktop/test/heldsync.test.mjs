@@ -48,3 +48,11 @@ test('a sync while botx.json, threads.json and bots.json are held deletes nothin
   // really removed: that the phone does hear
   extras.removeSpecialist('sp1'); await sync.runOnce(); assert.deepEqual(deleted(), ['specialist:sp1']);
 });
+
+test('a file that turns out lost while a sync is under way: what is missing isn\'t sent as deleted (R13-R13)', async () => {
+  extras.data.specialists.push({ id: 'sp2', name: 'Two', updatedAt: 6 }); await sync.runOnce(); sent.length = 0;
+  const read = window.atlasHost.read; let n = 0;
+  window.atlasHost.read = async (f) => { const t = await read(f); if (f === 'sync-state.json' && ++n === 1) { files.set(f, '{}'); extras.data.specialists.length = 0; } return t; };   // lost and reset just after the sync read its place
+  try { await sync.runOnce(); assert.deepEqual(deleted(), []); await sync.runOnce(); } finally { window.atlasHost.read = read; }
+  assert.deepEqual(deleted(), []);
+});

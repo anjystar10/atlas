@@ -87,8 +87,8 @@ export function namedBots(chain) {
   for (const j of chain) for (const id of [j.bot, j.specialist]) if (id && id !== 'atlas') ids.add(id);
   return !chain.length || chain[chain.length - 1].parent ? null : ids;
 }
-/** A job for a bot whose record isn't in [team] (its file is damaged, or the bot was removed): what it may do isn't known (R13-R1). */
-export function recordMissing(chain, team) { const ids = namedBots(chain); return !ids || [...ids].some((id) => !team.some((b) => b.id === id)); }
+/** A job for a bot whose record isn't in [team] (its file is damaged, or the bot was removed): what it may do isn't known (R13-R1). remade: a built-in bot whose settings were lost (botx.js, R13-R9). */
+export function recordMissing(chain, team) { const ids = namedBots(chain); return !ids || [...ids].some((id) => !team.some((b) => b.id === id && !b.remade)); }
 /** Whether a job may use [tool]: nothing but finish without its bot's record; else its own access (an agent's), its bot's, or the v1 rule. */
 export function mayUse(chain, team, tool, legacy = null) {
   if (recordMissing(chain, team)) return tool === 'finish';
