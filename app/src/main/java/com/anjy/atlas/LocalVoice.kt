@@ -110,7 +110,7 @@ object LocalVoice {
     }
     /** Puts the voice away: its process ends and all its memory is free again. */
     @Synchronized fun release() {
-        main.removeCallbacks(idle); asked.drop(InterruptedException("stopped"))   // (Android says nothing more about a process we let go of, so nor will it)
+        main.removeCallbacks(idle);    // (Android says nothing more about a process we let go of, so nor will it)
         binding?.completeExceptionally(InterruptedException("stopped"))
         val a = app ?: return
         app = null; remote = null; binding = null
@@ -216,7 +216,7 @@ object LocalVoice {
             try {
                 unfit(a)?.let { throw VoiceFetch.Failed(it) }
                 val st = store(a); st.tidy(list(a))
-                fetcher(st).run(v, { if (!agreed && !left && onMobile(a)) left = true; j.stop || left }) { j.here = it }
+                fetcher(st).run(v, { j.stop || left }) { j.here = it }
             } catch (_: VoiceFetch.Stopped) { if (left && !j.stop) said[v.id] = "Wi-Fi went away, so the download stopped before using mobile data. What's here is kept; press Continue to go on." }
             catch (e: Exception) { Log.w(TAG, "download", e); said[v.id] = (e as? VoiceFetch.Failed)?.message ?: "The download didn't work: ${e.message ?: e.javaClass.simpleName}." }
             finally { job = null; main.post(done) }

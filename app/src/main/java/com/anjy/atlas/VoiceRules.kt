@@ -22,7 +22,7 @@ object VoiceRules {
         /** Asks with [send]; if that fails, nothing stays open. */
         fun ask(id: Int, send: () -> Unit): java.util.concurrent.CompletableFuture<T> {
             val f = java.util.concurrent.CompletableFuture<T>(); open[id] = f
-            try { send() } catch (e: Exception) { open.remove(id); throw e }
+            try { send() } catch (e: Exception) { throw e }
             return f
         }
         fun answer(id: Int, with: T) { open.remove(id)?.complete(with) }
