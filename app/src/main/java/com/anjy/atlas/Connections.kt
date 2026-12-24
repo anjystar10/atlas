@@ -1,7 +1,6 @@
 package com.anjy.atlas
 
 import android.content.Context
-import android.util.AtomicFile
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +26,9 @@ import java.util.UUID
  * is never made over the old one, and a file that can't be opened is never written over: it's kept aside and merged
  * back when it opens (a connection removed meanwhile stays removed). It's only written when tokens change, not when a
  * connection's settings or tools do.
+ *
+ * connections.json is a [SettingsFile]: a list that couldn't be read is never written over and is tried again at each
+ * use; a damaged one is kept aside before a new one replaces it (R13).
  */
 object Connections {
     private const val TAG = "AtlasConnections"
@@ -57,8 +59,10 @@ object Connections {
 
     private val lock = Any()
     @Volatile private var loaded = false
-    /** connections.json was read (or isn't there yet): only then can a removed connection's parked token be told apart. */
-    @Volatile private var configRead = true
+    /** Why connections.json can't be used, as of the last read (null: it can). */
+    @Volatile private var problem: SettingsFile.Problem? = null
+    /** The copy a damaged list was kept as, in this run. */
+    @Volatile private var aside: String? = null
     private val servers = mutableListOf<Server>()
     private val apis = mutableListOf<Api>()
     /** name → headers (tokens): only in memory and in the encrypted file. */
@@ -74,10 +78,10 @@ object Connections {
 
     private fun book(ctx: Context): NamedBook = book ?: synchronized(lock) {
         book ?: NamedBook(SealedFile(FilesDisk(ctx.applicationContext.filesDir), SECRETS, AndroidKeys.box(StoreKeys.CONNECTIONS),
-            { main, parked -> StoreMerge.byName(main, parked, ::stillThere) }, { Log.i(TAG, it) })).also { book = it }
+            { main, parked -> StoreMerge.byName(main, parked) { stillThere(ctx, it) } }, { Log.i(TAG, it) })).also { book = it }
     }
-    /** A parked token comes back only for a connection that still exists (all of them, if the list couldn't be read). */
-    private fun stillThere(name: String): Boolean = synchronized(lock) { !configRead || servers.any { it.name == name } || apis.any { it.name == name } }
+    /** A parked token comes back only for a connection that still exists (all of them, if the list couldn't be read or a damaged one is kept). */
+    private fun stillThere(ctx: Context, name: String): Boolean = synchronized(lock) { !loaded || config(ctx).hasAside() || servers.any { it.name == name } || apis.any { it.name == name } }
 
     /** The stored headers of [name] (empty when none, or when they can't be unlocked just now: [tokensLocked]). */
     private fun headersOf(ctx: Context, name: String): Map<String, String> =
@@ -85,34 +89,46 @@ object Connections {
     /** True when some saved tokens couldn't be unlocked as of the last read (they're kept, and tried again). */
     private fun tokensLocked(ctx: Context): Boolean = book(ctx).problem != null
 
-    /** Me → Connections: a line when saved tokens couldn't be unlocked when last read, else null. Doesn't touch the Keystore. */
-    fun notice(): String? = book?.problem?.let { "Some saved tokens couldn't be unlocked just now. They're kept, and Atlas tries again each time." }
+    /** Me → Connections: a line when the list or saved tokens couldn't be opened when last read, else null. Doesn't touch the Keystore. */
+    fun notice(): String? = problem?.let { why(it) }
+        ?: aside?.let { "Your earlier list of connections was damaged and is kept aside ($it). Add the ones you still need again." }
+        ?: book?.problem?.let { "Some saved tokens couldn't be unlocked just now. They're kept, and Atlas tries again each time." }
 
-    /** Reads the list once per run (small: quick). The tokens are read when first needed. */
+    private const val UNREAD = "Atlas couldn't read your list of connections just now, so nothing was changed. The file is kept as it is and tried again each time."
+    private const val DAMAGED = "Your list of connections is damaged, so none can be used. Atlas keeps the damaged file. To go on, add your connections again."
+    private fun why(p: SettingsFile.Problem) = if (p == SettingsFile.Problem.UNREAD) UNREAD else DAMAGED
+    private fun config(ctx: Context) = SettingsFile(FilesDisk(ctx.applicationContext.filesDir), FILE, SettingsShape::connections)
+
+    /** Reads the list until it reads cleanly, then not again in this run (small: quick). The tokens are read when first needed. */
     fun load(ctx: Context) {
         if (loaded) return
         synchronized(lock) {
             if (loaded) return
-            try {
-                val f = AtomicFile(File(ctx.applicationContext.filesDir, FILE))
-                if (f.baseFile.exists()) {
-                    val o = JSONObject(String(f.readFully(), Charsets.UTF_8))
-                    o.optJSONArray("servers")?.let { a -> for (i in 0 until a.length()) servers.add(Server.from(a.getJSONObject(i))) }
-                    o.optJSONArray("apis")?.let { a -> for (i in 0 until a.length()) apis.add(Api.from(a.getJSONObject(i))) }
-                }
-            } catch (e: Exception) { configRead = false; Log.w(TAG, "connections list unreadable (${SecretStore.why(e)})") }
+            val r = config(ctx).read()
+            if (r.problem != problem) { problem = r.problem; if (r.problem != null) Log.w(TAG, "$FILE: ${r.problem} (${r.why}); left as it is") }
+            if (r.problem != null) return
+            r.value?.optJSONArray("servers")?.let { a -> for (i in 0 until a.length()) servers.add(Server.from(a.getJSONObject(i))) }
+            r.value?.optJSONArray("apis")?.let { a -> for (i in 0 until a.length()) apis.add(Api.from(a.getJSONObject(i))) }
             loaded = true
         }
     }
+    /** Before anything is changed: throws while the list can't be read. */
+    private fun mayChange(ctx: Context) { load(ctx); if (problem == SettingsFile.Problem.UNREAD) throw IllegalStateException(UNREAD) }
 
     /** Writes the list (names, addresses, settings, tools): never a token. */
     private fun save(ctx: Context) = synchronized(lock) {
-        val f = AtomicFile(File(ctx.applicationContext.filesDir, FILE))
-        val out = f.startWrite()
+        config(ctx).write(JSONObject().put("servers", JSONArray().apply { servers.forEach { put(it.toJson()) } }).put("apis", JSONArray().apply { apis.forEach { put(it.toJson()) } }))
+    }
+    /** Changes the list and saves it, in one go; when it can't be saved, the list is as it was. A damaged file is kept aside first. */
+    private fun <T> change(ctx: Context, f: () -> T): T = synchronized(lock) {
+        mayChange(ctx)
+        val s = servers.toList(); val a = apis.toList()
         try {
-            out.write(JSONObject().put("servers", JSONArray().apply { servers.forEach { put(it.toJson()) } }).put("apis", JSONArray().apply { apis.forEach { put(it.toJson()) } })
-                .toString().toByteArray(Charsets.UTF_8)); f.finishWrite(out)
-        } catch (e: Exception) { f.failWrite(out); throw e }
+            val r = f()
+            if (problem != null) aside = try { config(ctx).keepAside() } catch (e: Exception) { throw IllegalStateException("Atlas couldn't keep a copy of the damaged list of connections (${SecretStore.why(e)}), so nothing was changed.") }
+            save(ctx); loaded = true; problem = null
+            r
+        } catch (e: Exception) { servers.clear(); servers.addAll(s); apis.clear(); apis.addAll(a); throw e }
     }
 
     /** Saves [headers] as [name]'s tokens (sealed), before the list changes: if they can't be sealed, nothing changes. */
@@ -126,46 +142,49 @@ object Connections {
 
     /** Adds or changes a server. [headers] null keeps what's stored. Blocking (call off the main thread). */
     fun saveServer(ctx: Context, name: String, url: String, headers: Map<String, String>?): Server {
-        load(ctx)
+        mayChange(ctx)
         val n = name.trim()
         require(McpWire.NAME.matches(n)) { "Give it a short name: letters, numbers, - or _ (no spaces)." }
         require(Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())) { "The address must start with https:// (or http://)." }
         require(apis.none { it.name == n }) { "There's already a web API called $n." }
         if (headers != null) saveHeaders(ctx, n, headers)
-        val s = synchronized(lock) {
+        val s = change(ctx) {
             val old = servers.firstOrNull { it.name == n }
             val rec = Server(n, url.trim(), old?.trust ?: "reads", old?.chat ?: true, old?.bots ?: true)
             if (old != null) servers[servers.indexOf(old)] = rec else servers.add(rec)
             rec
         }
-        save(ctx); changed(); return s
+        changed(); return s
     }
     fun setServer(ctx: Context, name: String, trust: String? = null, chat: Boolean? = null, bots: Boolean? = null) {
-        load(ctx)
-        synchronized(lock) { servers.firstOrNull { it.name == name }?.let { s -> trust?.takeIf { it in McpWire.TRUST }?.let { s.trust = it }; chat?.let { s.chat = it }; bots?.let { s.bots = it } } }
-        save(ctx); changed()
+        mayChange(ctx)
+        val s = synchronized(lock) { servers.firstOrNull { it.name == name } } ?: return
+        val (t, c, b) = Triple(s.trust, s.chat, s.bots)
+        try { change(ctx) { trust?.takeIf { it in McpWire.TRUST }?.let { s.trust = it }; chat?.let { s.chat = it }; bots?.let { s.bots = it } } }
+        catch (e: Exception) { s.trust = t; s.chat = c; s.bots = b; throw e }
+        changed()
     }
     fun remove(ctx: Context, name: String) {
-        load(ctx)
+        mayChange(ctx); problem?.let { throw IllegalStateException(why(it)) }
         // the token goes first: if it can't be removed now (the Keystore refused), nothing changes and the user is told
         val b = book(ctx)
         if (b.all().containsKey(name) || b.problem != null) b.remove(name)
-        synchronized(lock) { servers.removeAll { it.name == name }; apis.removeAll { it.name == name } }
-        save(ctx); changed()
+        change(ctx) { servers.removeAll { it.name == name }; apis.removeAll { it.name == name } }
+        changed()
     }
     fun saveApi(ctx: Context, name: String, base: String, description: String, headers: Map<String, String>?) {
-        load(ctx)
+        mayChange(ctx)
         val n = name.trim()
         require(McpWire.NAME.matches(n)) { "Give it a short name: letters, numbers, - or _ (no spaces)." }
         require(Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(base.trim())) { "The address must start with https:// (or http://)." }
         require(servers.none { it.name == n }) { "There's already an MCP server called $n." }
         if (headers != null) saveHeaders(ctx, n, headers)
-        synchronized(lock) {
+        change(ctx) {
             val old = apis.firstOrNull { it.name == n }
             val rec = Api(n, base.trim().trimEnd('/'), description.trim().take(600), old?.chat ?: true, old?.bots ?: true)
             if (old != null) apis[apis.indexOf(old)] = rec else apis.add(rec)
         }
-        save(ctx); changed()
+        changed()
     }
 
     // ---------------------------------------------------------------- MCP over HTTP
@@ -341,6 +360,7 @@ object Connections {
      */
     suspend fun run(ctx: Context, c: Gemini.Call, approved: Boolean, who: String = "chat"): Tools.Result {
         load(ctx)
+        problem?.let { return Tools.Result("Error: ${why(it)}") }
         val a = c.args
         // only what [who] may use: a server or API the user kept from the chat (or from bots) is refused here too,
         // not just left out of the list (a model can still name a tool it saw in the instructions)

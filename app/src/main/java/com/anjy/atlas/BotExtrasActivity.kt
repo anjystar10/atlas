@@ -250,6 +250,7 @@ class BotExtrasActivity : Activity() {
 
     private fun permissions() {
         header("Bot Permissions", "What bots must ask you before doing. “Always” lets them go ahead; “Never” stops them trying.")
+        BotExtras.notice()?.let { add(text(it, 14f, FG), 10) }
         BotExtras.Rules.CATEGORIES.forEach { cat ->
             val m = BotExtras.mode(cat.id)
             val c = card()
