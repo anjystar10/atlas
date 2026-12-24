@@ -322,8 +322,6 @@ object Sync {
             // how far this phone's clock is from the cloud's: edit times are kept in cloud time, so a phone whose clock
             // runs fast can't win every disagreement. Learnt from each send, and asked afresh when the clock was changed.
             var skew = st.optLong("skew", 0)
-            // catching up from nothing, until one pull has reached the end: also when it stops between two pages
-            var fresh = first || st.optBoolean("fresh")
             val base = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
             if (!st.has("skew") || Math.abs(base - st.optLong("base", base)) > 5_000) {
                 skew = post("sync_time", JSONObject()).trim().toLong() - System.currentTimeMillis()
@@ -334,7 +332,7 @@ object Sync {
                 val rec = JSONArray(); recent.forEach { (t, r) -> rec.put(JSONArray().put(t).put(r)) }
                 JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
                     .put("sent", sent).put("dirty", dirty).put("device", me).put("skew", skew).put("base", base).put("said", said)
-                    .put("devices", devices).put("tooBig", tooBig).put("fresh", fresh).put("lastAt", lastAt).toString()
+                    .put("devices", devices).put("tooBig", tooBig).put("lastAt", lastAt).toString()
             }
 
             // 1. note what changed here, with the time it changed, before anything from the cloud is taken in
@@ -349,12 +347,8 @@ object Sync {
             val gone = readGone(ctx)
             // deletions were noted by this phone's clock: in cloud time, like every other edit (a slow clock's New Chat must not lose to the message)
             val goneAt = gone.mapValues { minOf(now, it.value + skew) }
-            val deletes = kinds.filterValues { it.absentMeansDeleted }.keys
-            // sent, but no answer came: the cloud may have it, so if it's gone from here since, that is a deletion
-            val tried = dirty.keys().asSequence().toList().filter { dirty.optJSONObject(it)?.optBoolean("up") == true }
-            for (k in tried) { val kind = k.substringBefore(':'); if (k !in byKey && !sent.has(k) && kind !in skip && (kind in deletes || kind in SyncPlan.IMPLICIT_DELETES)) sent.put(k, "?") }
-            SyncPlan.stamp(sent, dirty, byKey.mapValues { SyncPlan.Local(fp(it.value.json), ownTime(it.value.json)) }, goneAt, now, first, skip, deletes)
-            for (k in tried) dirty.optJSONObject(k)?.takeIf { !it.optBoolean("del") }?.put("up", true)
+            SyncPlan.stamp(sent, dirty, byKey.mapValues { SyncPlan.Local(fp(it.value.json), ownTime(it.value.json)) }, goneAt, now, first, skip,
+                kinds.filterValues { it.absentMeansDeleted }.keys)
             devices.put(me, presence)
             if (!first) saveState()           // an edit made offline keeps the time it was noticed, however long sending takes
             pendingOut = dirty.length() > 0
@@ -362,23 +356,6 @@ object Sync {
             // 2. take in what the other device changed, unless this device's own unsent edit is newer
             var got = 0
             var blocked = false
-            /** Every chat message and Log entry here, the ones too old for the synced part included. */
-            val older by lazy {
-                val log = JSONObject(Store.exportJson(ctx)).optJSONArray("log")
-                ((0 until (log?.length() ?: 0)).map { "log:" + log!!.getJSONObject(it).optString("id") } + (Conversation.exportForSync(ctx) ?: emptyList()).map { "chat:" + it.optString("id") }).toSet()
-            }
-            /**
-             * Whether a record this phone sent itself has to be taken in like anyone's (R27-R7). One that isn't here, with no
-             * deletion waiting, was lost here, not deleted: noted as sent, the next sync would delete it everywhere. While
-             * catching up from nothing, one that is here is compared by time too: a restored backup must not replace a newer copy.
-             */
-            fun takesBack(k: String, del: Boolean, r: JSONObject, replay: Boolean): Boolean {
-                val d = dirty.optJSONObject(k); val kind = k.substringBefore(':')
-                if (kind in kinds.keys && kind !in deletes) return false
-                // (a chat message or Log entry here is whole; the cloud's may be cut short)
-                if (d != null) return (fresh || replay) && !d.optBoolean("del") && !sent.has(k) && kind !in SyncPlan.WINDOWED && r.optLong("updated_ms") > d.optLong("at")
-                return !del && k !in byKey && !(kind in SyncPlan.WINDOWED && k in older)
-            }
             /** Takes in rows from the cloud (pulled, or parked earlier). [replay]: parked rows, already counted as seen. */
             fun takeIn(rows: List<JSONObject>, replay: Boolean) {
                 val changes = mutableListOf<Triple<String, String, JSONObject?>>()
@@ -401,10 +378,7 @@ object Sync {
                     val d0 = dirty.optJSONObject(k)
                     // the cloud already holds exactly what's here (a re-link, or our own record coming back): nothing to send or take
                     if (!del && d0 != null && !d0.optBoolean("del") && d0.optString("fp") == fp(plain!!)) { sent.put(k, d0.optString("fp")); dirty.remove(k); continue }
-                    // deleted here on purpose, and the cloud hasn't heard yet
-                    val wiped = goneAt[k]
-                    if (!del && d0 == null && k !in byKey && wiped != null && SyncPlan.mineWins(wiped, me, r.optLong("updated_ms"), from)) { dirty.put(k, JSONObject().put("at", wiped).put("del", true)); continue }
-                    if (from == me && !takesBack(k, del, r, replay)) { if (d0 == null) { if (del) sent.remove(k) else sent.put(k, fp(plain!!)) }; continue }   // our own, coming back
+                    if (from == me) { if (d0 == null) { if (del) sent.remove(k) else sent.put(k, fp(plain!!)) }; continue }   // our own, coming back
                     val d = dirty.optJSONObject(k)
                     if (d != null && SyncPlan.mineWins(d.optLong("at"), me, r.optLong("updated_ms"), from)) continue   // ours is newer: it goes up below
                     dirty.remove(k)
@@ -422,7 +396,6 @@ object Sync {
                     got += changes.size - failed.size
                     // this device may write a record its own way (field order, defaults): that is not an edit to send back
                     val mine = records(ctx, presence).first.associateBy { "${it.kind}:${it.id}" }
-                    changes.forEach { (kind, id, rec) -> if (rec != null && "$kind:$id" !in mine) sent.remove("$kind:$id") }   // it didn't stay here: that is no deletion
                     changes.forEach { (kind, id, rec) -> val k = "$kind:$id"; if (rec != null && k !in failed && k !in kept) mine[k]?.let {
                         // the other device has no name set and this one has: that's news for it, not a way of writing the record (it goes up)
                         if (kind == "profile" && it.json.has("name") && !rec.has("name")) return@let
@@ -452,7 +425,7 @@ object Sync {
             if (!blocked) {
                 val wall = System.currentTimeMillis()
                 val (c, rest) = SyncPlan.advance(cursor, recent + (wall to top), wall)
-                cursor = c; recent = rest; fresh = false
+                cursor = c; recent = rest
                 for (k in seen.keys().asSequence().toList()) if (seen.optLong(k) <= cursor) seen.remove(k)
             }
             // never keep more than a few thousand parked records (the oldest go)
@@ -481,8 +454,6 @@ object Sync {
             var again = false
             for (batch in SyncPlan.batches(items.map { it.second.optString("payload").length + 200 })) {
                 val arr = JSONArray(); batch.forEach { arr.put(items[it].second) }
-                batch.forEach { i -> dirty.optJSONObject(items[i].first)?.takeIf { !it.optBoolean("del") }?.put("up", true) }
-                saveState()
                 val res = JSONObject(post("sync_push2", JSONObject().put("p_owner", ownerId).put("p_items", arr)))
                 res.optLong("now").takeIf { it > 0 }?.let { skew = it - System.currentTimeMillis(); cloudSkew = skew }
                 val rejected = HashSet<String>()
