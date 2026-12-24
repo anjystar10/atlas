@@ -54,7 +54,12 @@ const store = {
   set(d) {
     // made from what a closed get() answered: it must never replace settings that are there
     if (d[CLOSED]) throw new Error(WHY[problem] || 'Your trading settings can be read again. Try once more.');
-    data = d; settings.write(d);
+    settings.write(d); data = d;   // saved first: a change that couldn't be saved doesn't hold (a higher limit, or trading turned back on)
+  },
+  /** Counts what was already sent: it holds in this run even when it can't be saved. Returns false when it couldn't be. */
+  count(d) {
+    if (d[CLOSED]) return false;
+    data = d; try { settings.write(d); return true; } catch { return false; }
   },
   /** Why the settings can't be used just now (a sentence), or null. */
   problem() { this.get(); return problem ? WHY[problem] : null; },

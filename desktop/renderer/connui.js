@@ -34,6 +34,7 @@ export function renderConnections(col, ui) {
     row.querySelector('button').onclick = async () => { if (await sheet({ title: `Remove ${a.name}?`, body: 'Atlas stops using this API. Its token is deleted from this PC.', primary: 'Remove', danger: true })) { await host.conn('removeApi', a.name); await conn.refresh(); render(true); } };
     list.appendChild(row);
   }
+  if (snap.notice) card.appendChild(h(`<p style="margin:0 0 12px;color:var(--miss)">${esc(snap.notice)}</p>`));
   if (n) card.appendChild(list);
 
   const add = h('<div class="row" style="margin-top:12px"><button class="btn primary">Add an MCP Server</button><button class="btn">Paste a Setup</button><button class="btn">Add a Web API</button></div>');

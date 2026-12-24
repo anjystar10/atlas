@@ -166,3 +166,126 @@ test('no log line or message holds what the settings say', async () => {
   } finally { console.log = log; }
   assert.ok(lines.length > 3); assert.ok(!lines.join('\n').includes('CANARY') && !lines.join('\n').includes('77e2a9'));
 });
+
+test('limits, pre-approvals, removing and turning trading back on can\'t write over settings that can\'t be read', async () => {
+  const t = start({ accounts: [A], killed: true, killedAt: 1, stopId: 's1' }); const before = bytes(); answer = async () => ({ response: 0 });
+  await held('trading.json', async () => {
+    assert.throws(() => t.setLimits('acct-1', { maxOrderUsd: 5000 }), /couldn't read/);
+    await assert.rejects(t.setStanding(null, 'acct-1', null), /couldn't read/);
+    assert.match(t.remove('acct-1').error, /couldn't read/);
+    assert.equal(await t.resume(null), false);
+  });
+  assert.ok(before.equals(bytes())); assert.ok(fs.existsSync(path.join(dir, 'trading-keys.bin')));
+});
+
+/** Runs [fn] while nothing can be saved: a write stops halfway, as when the disk is full. */
+async function full(fn) {
+  const write = fs.writeFileSync;
+  fs.writeFileSync = (p, data, o) => { if (!String(p).endsWith('.tmp')) return write(p, data, o); write(p, String(data).slice(0, 20), o); throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); };
+  try { return await fn(); } finally { fs.writeFileSync = write; }
+}
+
+test('a write that stops halfway leaves the old settings, and the change that wasn\'t saved doesn\'t hold', async () => {
+  const t = start({ accounts: [A], killed: true, killedAt: 1, stopId: 's1' }); const before = bytes(); answer = async () => ({ response: 0 }); t.list();
+  await full(async () => { assert.throws(() => t.setLimits('acct-1', { maxOrderUsd: 5000 })); assert.equal(await t.resume(null), false); });
+  assert.ok(before.equals(bytes()));
+  for (const s of [t, restart()]) { assert.equal(s.list().accounts[0].limits.maxOrderUsd, 20); assert.equal(s.list().killed, true); }
+});
+
+test('an order that went out is reported as sent and counted, even when the count can\'t be saved', async () => {
+  const t = start({ accounts: [A] }); await buy(t); const n = sent.length;
+  const push = sent.push; let r;
+  // the disk fills up at the moment the broker takes the order
+  const write = fs.writeFileSync; sent.push = (o) => { fs.writeFileSync = () => { throw new Error('ENOSPC'); }; return push.call(sent, o); };
+  try { r = await buy(t); } finally { fs.writeFileSync = write; sent.push = push; }
+  assert.equal(sent.length, n + 1); assert.match(r.out, /^Sent/); assert.match(r.out, /couldn't be saved/);
+  assert.equal(t.list().accounts[0].today.ordersToday, 2);
+});
+
+test('two changes at once both stay', async () => {
+  const t = start({ accounts: [A] }); answer = () => new Promise((r) => setTimeout(() => r({ response: 0 }), 5));
+  await Promise.all([newAccount(t, { name: 'One', mode: 'live' }), newAccount(t, { name: 'Two' }), newAccount(t, { name: 'Three', mode: 'live' }), Promise.resolve().then(() => t.setLimits('acct-1', { maxOrderUsd: 7 }))]);
+  const d = JSON.parse(bytes());
+  assert.deepEqual(d.accounts.map((a) => a.name).sort(), ['Bybit', 'One', 'Three', 'Two']);
+  assert.equal(d.accounts.find((a) => a.id === 'acct-1').limits.maxOrderUsd, 7);
+});
+
+// ------------------------------------------------------------------ connections.json and email.json
+
+const { createConnections } = require('../mcp.js');
+const { asideCopies } = require('../sealedfile.js');
+const { createPageFiles, checkBots } = require('../settingsfile.js');
+/** main.js's load, save and keepAside for [name] on real files, with a sealing that only marks the text. */
+function filed(name, text) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-conns-')); const f = path.join(d, name); if (text != null) fs.writeFileSync(f, text);
+  const deps = { busy: false, load: () => { if (deps.busy) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); try { return fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } },
+    save: (t) => { if (deps.full) throw new Error('ENOSPC'); fs.writeFileSync(f, t); }, keepAside: () => asideCopies({ fs, dir: d, name, now: Date.now }).keep(fs.readFileSync(f)),
+    encrypt: (t) => 'enc:' + t, decrypt: (t) => t.slice(4), attachmentsDir: () => d };
+  return { deps, text: () => fs.readFileSync(f, 'utf8'), kept: () => { try { return fs.readdirSync(path.join(d, 'unopened')).map((n) => fs.readFileSync(path.join(d, 'unopened', n), 'utf8')); } catch { return []; } } };
+}
+const LISTED = JSON.stringify({ servers: [{ name: 'notes', kind: 'http', url: 'https://notes.example', trust: 'ask', on: false }], apis: [{ name: 'weather', base: 'https://weather.example' }] });
+
+test('connections: a damaged list is used by nobody, and kept aside before a new one replaces it', async () => {
+  for (const text of [LISTED.slice(0, -20), '', '\0'.repeat(40), 'null', '[]', '{"servers":{}}', '{"servers":[{"url":"x"}]}', '{"servers":[{"name":"n","chat":"no"}]}']) {
+    const f = filed('connections.json', text); const c = createConnections(f.deps);
+    assert.equal(c.list().servers.length, 0, text); assert.match(c.list().notice, /damaged/);
+    assert.throws(() => c.setServer('notes', { trust: 'all' })); await assert.rejects(c.removeServer('notes'), /damaged/);
+    assert.equal(f.text(), text, 'nothing written yet'); assert.deepEqual(f.kept(), []);
+    await c.saveApi({ name: 'new', base: 'https://new.example' });
+    assert.deepEqual(f.kept(), [text]); assert.deepEqual(JSON.parse(f.text()).apis.map((a) => a.name), ['new']); assert.match(c.list().notice, /kept aside/);
+  }
+});
+
+test('connections: two saves at once both stay, and one that couldn\'t be saved isn\'t there', async () => {
+  const f = filed('connections.json', LISTED); const c = createConnections(f.deps);
+  await Promise.all([c.saveServer({ name: 'a', url: 'https://a.example', on: false }), c.saveServer({ name: 'b', url: 'https://b.example', on: false }), c.saveServer({ name: 'a', url: 'https://a2.example', on: false }), c.saveServer({ name: 'notes', url: 'https://n1.example', on: false }), c.saveServer({ name: 'notes', url: 'https://n2.example', on: false })]);
+  assert.deepEqual(JSON.parse(f.text()).servers.map((s) => s.name).sort(), ['a', 'b', 'notes']);
+  const before = f.text(); f.deps.full = true;
+  assert.throws(() => c.setServer('notes', { trust: 'all' })); await assert.rejects(c.saveServer({ name: 'x', url: 'https://x.example' }));
+  assert.equal(f.text(), before); assert.equal(c.list().servers.find((s) => s.name === 'notes').trust, 'ask'); assert.equal(c.list().servers.length, 3);
+});
+
+test('email: an account that can\'t be read comes back by itself; a damaged one is kept aside before a new one', async () => {
+  const { createMail } = require('../mail.js');
+  const saved = JSON.stringify({ email: 'me@outlook.com', name: '', provider: 'outlook', providerName: 'Outlook', webmail: 'https://outlook.live.com' });
+  const f = filed('email.json', saved); f.deps.busy = true; const m = createMail(f.deps);
+  assert.match((await m.op('status')).notice, /couldn't read/); assert.match((await m.op('list')).error, /couldn't read/);
+  assert.match((await m.op('setup', { email: 'new@outlook.com' })).error, /couldn't read/); assert.equal(f.text(), saved);
+  f.deps.busy = false; const s = await m.op('status'); assert.equal(s.account.email, 'me@outlook.com'); assert.equal(s.notice, null);
+  const g = filed('email.json', saved.slice(0, 30)); const n = createMail(g.deps);
+  assert.match((await n.op('status')).notice, /damaged/); assert.equal((await n.op('setup', { email: 'new@outlook.com' })).ok, true);
+  assert.deepEqual(g.kept(), [saved.slice(0, 30)]); assert.equal(JSON.parse(g.text()).email, 'new@outlook.com'); assert.equal((await n.op('status')).notice, null);
+});
+
+// ------------------------------------------------------------------ the page's own files (main.js store:read)
+
+const BOTS = JSON.stringify({ policy: { level: 'careful', modes: { send: 'deny' } }, specialists: [{ id: 's', budget: { calls: 5 } }] });
+function pages(files) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-page-')); for (const [n, t] of Object.entries(files)) fs.writeFileSync(path.join(d, n), t);
+  const p = { d, fails: 0, waits: 0, asks: 0, lost: [], again: true };
+  const f = { ...fs, readFileSync: (...a) => { if (p.fails > 0) { p.fails--; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return fs.readFileSync(...a); } };
+  p.files = createPageFiles({ fs: f, dir: d, wait: async () => { p.waits++; p.during?.(); }, ask: async () => { p.asks++; return p.again; }, lost: (n, c) => p.lost.push([n, c]),
+    checks: { 'botx.json': checkBots }, fresh: { 'botx.json': '{"policy":{"level":"careful"}}' } });
+  return p;
+}
+
+test('the page\'s files: one that can\'t be read is waited for, never read as nothing, and not written meanwhile', async () => {
+  const p = pages({ 'botx.json': BOTS });
+  assert.equal(await p.files.read('state.json'), null, 'no file yet');
+  p.fails = 3; let refused = 0; p.during = () => { try { p.files.mayWrite('botx.json'); } catch { refused++; } p.files.mayWrite('chat.json'); };
+  assert.equal(await p.files.read('botx.json'), BOTS); assert.equal(p.waits, 3); assert.equal(refused, 3); assert.equal(p.asks, 0);
+  p.files.mayWrite('botx.json');
+  p.fails = 25; assert.equal(await p.files.read('botx.json'), BOTS); assert.equal(p.asks, 2, 'the user is asked every 2 seconds'); assert.deepEqual(p.lost, []);
+  p.fails = 1e9; p.again = false;
+  assert.equal(await Promise.race([p.files.read('botx.json'), new Promise((r) => setTimeout(() => r('still waiting'), 30))]), 'still waiting', 'quitting: the page never goes on with nothing');
+});
+
+test('the page\'s files: a damaged one is kept aside, and damaged permissions mean Atlas asks before everything', async () => {
+  for (const text of [BOTS.slice(0, -9), '', '{"policy":7}', '{"policy":{"modes":[]}}']) {
+    const p = pages({ 'botx.json': text, 'chat.json': '[{' });
+    assert.equal(JSON.parse(await p.files.read('botx.json')).policy.level, 'careful'); assert.equal(await p.files.read('chat.json'), null);
+    assert.deepEqual(p.lost.map((x) => x[0]), ['botx.json', 'chat.json']);
+    assert.equal(fs.readFileSync(path.join(p.d, 'unopened', p.lost[0][1]), 'utf8'), text);
+    assert.equal(fs.readFileSync(path.join(p.d, 'botx.json'), 'utf8'), text, 'reading changes nothing');
+  }
+});

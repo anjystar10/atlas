@@ -47,10 +47,12 @@ function createTrading(deps) {
   function bumpOrders(a) {
     const s = store.get(); const per = { ...(s.days || {}) };
     per[a.id] = { ...(per[a.id] || {}), ordersToday: ((per[a.id] || {}).ordersToday || 0) + 1 };
-    store.set({ ...s, days: per });
+    return count({ ...s, days: per });
   }
+  /** Saves a count of what was already sent. It must never fail the order's answer: that would read as "not sent". */
+  function count(s) { if (store.count) return store.count(s); store.set(s); return true; }
   function planFor(a) { const p = (store.get().plans || {})[a.id]; return p && (!p.expiresAt || p.expiresAt > now()) ? p : null; }
-  function usePlan(a) { const s = store.get(); const plans = { ...(s.plans || {}) }; if (plans[a.id]) plans[a.id] = { ...plans[a.id], used: (plans[a.id].used || 0) + 1 }; store.set({ ...s, plans }); }
+  function usePlan(a) { const s = store.get(); const plans = { ...(s.plans || {}) }; if (plans[a.id]) plans[a.id] = { ...plans[a.id], used: (plans[a.id].used || 0) + 1 }; return count({ ...s, plans }); }
 
   // ---------------------------------------------------------------- the check, with fresh numbers
 
@@ -86,11 +88,12 @@ function createTrading(deps) {
       if (a.mode === 'live') notify(`${label(a)}: order may have gone through`, verdict.summary);
       return `Not sure it went through: ${e.message} The order was sent, so it may have been placed. ${verdict.summary}\nDon't send it again: check trade_account (open orders and positions) first.${a.mode === 'live' ? ' This was a LIVE order with real money.' : ''}`;
     }
-    if (!o.closing) bumpOrders(a);
-    if (verdict.coveredByPlan) usePlan(a);
+    let saved = true;
+    if (!o.closing) saved = bumpOrders(a);
+    if (verdict.coveredByPlan) saved = usePlan(a) && saved;
     audit({ at: now(), account: a.name, mode: a.mode, action: o.closing ? 'close' : 'order', symbol: o.symbol, side: o.side, qty: o.qty, type: o.type, price: o.price || '', stopLoss: o.stopLoss || '', takeProfit: o.takeProfit || '', result: 'sent', orderId: res.id, note: (res.notes || []).join('; ') || (verdict.coveredByPlan ? 'inside the confirmed plan' : verdict.coveredByLimits ? 'inside your pre-approved LIVE limits' : '') });
     if (a.mode === 'live') notify(`${label(a)}: order sent`, verdict.summary);
-    return `Sent. ${verdict.summary}\nOrder id: ${res.id}${res.notes && res.notes.length ? '\n' + res.notes.join('\n') : ''}\n${a.mode === 'live' ? 'This was a LIVE order with real money.' : 'PAPER: no real money.'} Check fills with trade_account.`;
+    return `Sent. ${verdict.summary}\nOrder id: ${res.id}${res.notes && res.notes.length ? '\n' + res.notes.join('\n') : ''}\n${a.mode === 'live' ? 'This was a LIVE order with real money.' : 'PAPER: no real money.'} Check fills with trade_account.${saved ? '' : "\nToday's count couldn't be saved, so it only holds until Atlas closes."}`;
   }
 
   function ticketFor(kind, a, payload, summary) {

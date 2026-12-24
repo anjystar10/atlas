@@ -226,6 +226,6 @@ async function limitsSheet(a, ui) {
       symbols: v('symbols').value.split(',').map((s) => s.trim()).filter(Boolean), hours: start && end ? { start, end, days: [] } : null };
     if (fut) next.maxContracts = Number(v('maxContracts').value); else next.maxOrderUsd = Number(v('maxOrderUsd').value);
     if (v('allowDerivatives').type === 'checkbox') next.allowDerivatives = v('allowDerivatives').checked;
-    await host.trading.limits(a.id, next); return true;
+    const r = await host.trading.limits(a.id, next); if (r && r.error) { toast(r.error); return false; } return true;
   } }) && (await refresh(), toast('Limits saved'), render(true));
 }

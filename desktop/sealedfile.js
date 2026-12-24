@@ -32,7 +32,8 @@ const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /** The bytes, or null when there's no such file; throws when it's there but can't be read. */
 const readRaw = (fs, p) => { try { return fs.readFileSync(p); } catch (e) { if (e && e.code === 'ENOENT') return null; throw e; } };
-const writeAtomic = (fs, p, data) => { const tmp = p + '.tmp'; fs.writeFileSync(tmp, data); fs.renameSync(tmp, p); };
+/** A temporary file, on the disk for real before it's renamed into place (or a power cut could leave the new name on empty bytes). */
+const writeAtomic = (fs, p, data) => { const tmp = p + '.tmp'; fs.writeFileSync(tmp, data, { flush: true }); fs.renameSync(tmp, p); };
 /** Copies kept aside in unopened/<name>.<time>, byte for byte (also used by settingsfile.js). */
 function asideCopies({ fs, dir, name, now }) {
   const folder = path.join(dir, 'unopened');

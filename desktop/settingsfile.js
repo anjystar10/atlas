@@ -1,6 +1,6 @@
 // A plain settings file of the PC's main process, and the rule that what couldn't be read is never written over (board
-// R13). Used by trading.js for trading.json: the accounts, the user's limits, today's counts and the stop switch. The
-// phone's half is SettingsFile.kt; the encrypted stores have had the same rule since 0.12.2 (sealedfile.js).
+// R13). Used by trading.js for trading.json (the accounts, the user's limits, today's counts and the stop switch), by
+// main.js for connections.json and email.json, and for every file the page keeps (createPageFiles). The phone's half is SettingsFile.kt; the encrypted stores have had the same rule since 0.12.2 (sealedfile.js).
 //
 // Why: a file that Windows or an antivirus held for a moment, or that was damaged, used to read as empty, and the next
 // save wrote that emptiness over it: accounts, limits and the stop switch were gone.
@@ -47,6 +47,8 @@ function createSettingsFile({ fs, dir, name, check, log = () => {}, now = Date.n
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const need = (ok, what) => { if (!ok) throw new TypeError(what); };
+const flag = (v) => v == null || typeof v === 'boolean';
+const text = (v) => v == null || typeof v === 'string';
 const number = (v) => v == null || Number.isFinite(v) || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)));
 
 /**
@@ -62,10 +64,74 @@ function checkTrading(d) {
     for (const k of ['maxOrderUsd', 'maxContracts', 'maxDailyLossUsd', 'maxOpenPositions', 'maxOrdersPerDay']) need(number(a.limits[k]), 'limit');
     need(a.limits.symbols == null || Array.isArray(a.limits.symbols), 'symbols');
     need(a.limits.hours == null || isObject(a.limits.hours), 'hours');
+    need(flag(a.limits.allowDerivatives), 'allowDerivatives');
   }
   need(d.killed == null || typeof d.killed === 'boolean', 'killed');
   for (const k of ['days', 'plans', 'standing']) if (d[k] != null) { need(isObject(d[k]), k); for (const v of Object.values(d[k])) need(v == null || isObject(v), k); }
-  for (const v of Object.values(d.days || {})) need(!v || number(v.ordersToday), 'ordersToday');
+  for (const v of Object.values(d.days || {})) need(!v || (number(v.ordersToday) && number(v.dayStartEquity)), 'days');
+  for (const k of ['plans', 'standing']) for (const v of Object.values(d[k] || {})) need(!v || ['maxOrders', 'used', 'maxOrderUsd', 'maxContracts', 'maxDailyLossUsd', 'expiresAt'].every((n) => number(v[n])), k);
 }
 
-module.exports = { createSettingsFile, checkTrading };
+/** connections.json: the servers and web APIs, what each may do, and their sealed tokens. */
+function checkConnections(d) {
+  need(isObject(d) && Array.isArray(d.servers) && (d.apis == null || Array.isArray(d.apis)), 'connections');
+  for (const c of [...d.servers, ...(d.apis || [])]) {
+    need(isObject(c) && typeof c.name === 'string' && c.name !== '', 'name');
+    for (const k of ['url', 'base', 'trust', 'description', 'command', 'secret']) need(text(c[k]), k);
+    for (const k of ['chat', 'bots', 'on']) need(flag(c[k]), k);
+  }
+}
+/** botx.json: what bots may do without asking (policy), the bots with their budgets, skills and routines. */
+function checkBots(d) {
+  need(isObject(d), 'bots');
+  for (const k of ['skills', 'routines', 'specialists']) need(d[k] == null || Array.isArray(d[k]), k);
+  const p = d.policy; if (p == null) return;
+  need(isObject(p) && text(p.level), 'policy');
+  for (const k of ['modes', 'botLevels']) need(p[k] == null || isObject(p[k]), k);
+  for (const k of ['rules', 'grants', 'recipients']) need(p[k] == null || Array.isArray(p[k]), k);
+}
+/** email.json: the account (or null, after Forget). */
+function checkEmail(a) {
+  need(a === null || (isObject(a) && typeof a.email === 'string' && a.email !== ''), 'email');
+  if (a) for (const k of ['imap', 'smtp']) need(a[k] == null || (isObject(a[k]) && typeof a[k].host === 'string'), k);
+}
+
+/**
+ * The files the page keeps in Atlas's data folder (state.json, botx.json, …). The page reads each once when it opens and
+ * writes its own copy from then on, so it must never start from "nothing" because of a read error: read() waits for the
+ * file (2 seconds, then the user is asked to try again or quit). A damaged one is kept aside first, then reads as none.
+ *
+ * deps: fs, dir, log(line); wait(ms); ask(name): resolves to true to try again, false when Atlas is closing;
+ * lost(name, copy): a damaged file was kept aside. checks: name → check(value). fresh: name → the text a damaged file
+ * reads as instead of nothing (bots' permissions: ask before everything).
+ */
+function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, checks = {}, fresh = {}, now = Date.now }) {
+  const never = new Promise(() => {});
+  const waiting = new Set();
+  async function until(name, step) {
+    for (let i = 1; ; i++) {
+      try { const r = step(); waiting.delete(name); return r; } catch (e) {
+        waiting.add(name);
+        if (i % 10) { await wait(200); continue; }
+        log(`${name}: can't be read (${why(e)}); left as it is`);
+        if (!(await ask(name))) return never;   // closing: the page must not go on without it
+      }
+    }
+  }
+  /** Waits until [name] can be read (or isn't there). Its bytes, or null. */
+  const bytes = (name) => until(name, () => readRaw(fs, path.join(dir, name)));
+  /** Its text, or null when there's none. */
+  async function read(name) {
+    const raw = await bytes(name); if (raw == null) return null;
+    const t = raw.toString('utf8');
+    try { const v = JSON.parse(t); if (checks[name]) checks[name](v); return t; } catch {}
+    const copy = await until(name, () => asideCopies({ fs, dir, name, now }).keep(raw));
+    log(`${name}: damaged; kept aside`); lost(name, copy);
+    return fresh[name] ?? null;
+  }
+  /** Throws while [name] is waited for: the page doesn't know yet what's in it, so it may not write it. */
+  const mayWrite = (name) => { if (waiting.has(name)) throw new Error(`${name} can't be read yet, so it isn't written over`); };
+  return { read, bytes, mayWrite };
+}
+
+module.exports = { createSettingsFile, createPageFiles, checkTrading, checkConnections, checkBots, checkEmail };
