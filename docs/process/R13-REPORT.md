@@ -115,6 +115,8 @@ Two existing tests were changed:
 | **R13-R16** (low) | 110030 counts as "not sure", on both devices and in the fixtures |
 | sync's place (found by R27's builder) | On the phone, damage found between the check and the write of `sync-state.json` could bring the old place back. Both now happen under one lock, and the check is made again after the write |
 | **R27-R7** (high), sync's half | §12 |
+| **R13-R17** (high) | An unescaped apostrophe in `crewui.js` kept the PC page from loading. Fixed in `9a10d20`. `npm test` now checks that every script parses and that every import exists (`parses.test.mjs`), and CI opens the real page in the real Electron until Home is drawn (`page.e2e.js`) |
+| **R13-R18, R13-R19** (low) | Files start at off without the old device group; the changelog and §11 name bots made with New Specialist too |
 | the two missing tests | `botgate.test.mjs` runs the first lines of `app.js`'s own `main()`; `settingsfile.test.mjs` fails only the save that counts the order. Each fails when its protection is removed |
 
 **How plain jobs are told apart from a bot's:** by the job itself. Atlas writes the bot's id into a job when it starts it. A job counts
@@ -152,8 +154,9 @@ Read on 2026-12-24: Bybit's error list (`bybit-exchange.github.io/docs/v5/error`
   **Rust's `bots.rs` needs them too** (`fix-trade-numbers`). Until then the phone decides before it asks the Rust core.
 - An empty **access** list means no tools. Nothing in either app writes one. An empty list of tool **groups** still means "everything": the page
   says so ("none ticked: everything"), and Developer Bot is made that way.
-- Changing one kind on an old-style bot's page used to give it every other kind as well. It now starts from the groups it had.
-- **He may notice:** the four built-in bots no longer place PAPER orders until he sets Trading to Act for them.
+- Changing one kind on an old-style bot's page used to give it every other kind as well. It now starts from the groups it had; a bot
+  without the device group starts without Files too, because the file tools were in that group (R13-R18).
+- **He may notice:** the four built-in bots, and any bot he made with New Specialist, no longer place PAPER orders until he sets Trading to Act for them.
 - By design (R13-R9): after damage on one device, built-in bots he never edited turn off on the other one too, until he chooses.
 
 ## 12. Data lost here is never deleted elsewhere (R27-R7)
@@ -175,6 +178,19 @@ The restore side (`Store.kt`) is on `fix-state-file`.
   memory or bot was then deleted everywhere. That can't be told from a loss.
 - A change with no edit time of its own (a setting such as quiet hours), made here and not yet synced when the place is lost, gives way to the cloud's copy.
 - The rewrite's sync (`rust/crates/atlas-sync`) isn't written yet. When it is, it needs these rules and these tests.
+
+## 13. Is a stop ever lost while the settings come back?
+
+A test of the stop switch failed once in CI, on R27's branch: the answer to Stop didn't say "couldn't be cancelled". The switch itself had held.
+- **Why the test failed:** its pretend restart only cleared memory. A thread of the "Atlas before it" could still be running (it finishes
+  the open orders after a waiting stop) and load the settings back a moment later. A real restart ends the process, so this can't happen on his phone.
+  The test now ends those threads first.
+- **Can a stop be lost or undone?** No. Every read and write of the switch is under one lock, and settings that were read stay in memory. Tried
+  for every point at which the file can become readable while he presses Stop (PC 12, phone 14): it holds each time, also after a restart.
+- **What did go wrong in that window,** on both devices: each open order could be cancelled twice, with "NOT cancelled" for the second try. And if he
+  turned trading back on while the orders were still being cancelled, Atlas said "Trading stays stopped" afterwards. Both are fixed: who cancels
+  is decided in the same step that puts the stop in.
+- Not covered: an order already on its way to the broker at the moment he presses Stop.
 
 ## 7. CI
 
@@ -232,7 +248,7 @@ Fourth round, R13-R14 to R13-R16, sync's place and R27-R7:
 - "If a broker's answer to an order isn't clear, Atlas says it isn't sure and tells you not to send it again. Before, some of these read as a
   plain error."
 - "Allow the Same Here now lists exactly what you'd be allowing."
-- "Research, Planner, Developer and Finance Bot place no orders, practice ones included, until you turn Trading on for them in Bots."
+- "Research, Planner, Developer and Finance Bot, and any bot you made with New Specialist, place no orders, practice ones included, until you turn Trading on for them in Bots."
 - "If one device loses its data, everything it had synced comes back from the cloud. Before, the next sync could delete it on your other device too."
 - "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits, and goes on by
   itself once the file is free. If it never is, you can set the file aside and start."

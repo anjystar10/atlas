@@ -71,6 +71,7 @@ export function startAccess(bot) {
   const own = accessOf(bot); if (own) return cleanAccess(own);
   const a = defaultAccess(), groups = Array.isArray(bot.groups) ? bot.groups : [];
   if (groups.length) for (const g of ['web', 'device', 'log']) if (!groups.includes(g)) a[g] = 'off';
+  if (a.device === 'off') a.files = 'off';   // the file tools were in the device group too (R13-R18)
   return a;
 }
 const rank = (m) => MODES.indexOf(m);
