@@ -4073,7 +4073,7 @@ deletions. All of it read. The trading stop and the bots' access aren't in this 
 
 **What I ran**
 - **PC**, the builder's simulator (made from mine; I read it) with a harder mix of my own: all seven kinds, the Log and settings, no saves made for it, kills at any half-step, up to five files held at once including sync's place, losses, broken
-  connections, two or three devices. On `63c3211f`: 245 runs, **no record deleted that nobody deleted**, none lost; 5 runs showed SY-R5 and 1 SY-R7. With SY-R5's line fixed, about 600 more runs, the last 180 all clean. The few flagged on the way were two mistakes in my model (the change was never on the disk; checked) and SY-R6.
+  connections, two or three devices. On `63c3211f`: 245 runs, **no record deleted that nobody deleted**, none lost; 5 runs showed SY-R5 and 1 SY-R7. With SY-R5's line fixed, 545 more runs, the last 180 all clean. The few flagged on the way were two mistakes in my model (the change was never on the disk; checked) and SY-R6.
 - **Phone**, `74fdfd3f` with `63c3211f` merged in, the real Kotlin code (CI 51680098035 and 51681642019): 200 runs with 845 losses and 950 kills at any use of a file: nothing deleted that nobody deleted. One deletion came back, rightly: the reminder was made and deleted between two syncs, so the cloud never knew it, and then an older backup was restored. My tests that failed for SY-R1 and SY-R2 now pass.
 - The builder's 26 simulator tests pass here too.
 
