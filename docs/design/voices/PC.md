@@ -36,11 +36,13 @@ Extra, free voices King Anjy can hear, download, choose and delete. **His own vo
 - **The memory arena stays on:** twice as fast for about 250 MB more, and the process is closed when quiet.
 - **Nothing in the section looks better than his own voice** (2026-12-24): no highlighted button, George isn't first, and the text says these
   are extras. The short list is what's here, then the best by Kokoro's own grades. Stop Using goes back without deleting.
-- **His own voice always comes back** (R21-R11). `setEngine` in `renderer/voice.js` is the only place that changes the voice service, and it
-  notes the one he had when it changes to a downloaded voice. Stop Using and Delete give back exactly that one. If the downloaded voice
-  fails or is gone, that one speaks first, and no other downloaded voice takes its place. Natural Voice turned off meanwhile stays off.
+- **His own voice always comes back** (R21-R11, R21-R14). The downloaded voice in use has a setting of its own (`voiceDevice`), and nothing
+  about downloaded voices ever changes his settings (`voiceEngine`, `voiceLocalOff`, `voiceNatural`). Stop Using, Delete, another service, or
+  turning Natural Voice off just empty that one. So going back is right by itself, also after returning to 0.12.5.
+- **One rule for every range of sums** (`pair` in `say.js`), tested on a grid of dashes, spaces, scales, signs and currencies (R21-R15).
 - **Long texts are cut up gently:** other work runs between two pieces (at most about 35 ms without a break, measured).
-- **Downloading isn't choosing.** Until he presses Use, a downloaded voice speaks only if every cloud voice fails, before Windows' voice.
+- **Downloading isn't choosing.** A downloaded voice never speaks unless he pressed Use on it, not even when all his own voices fail: then
+  Windows' voice does, as in 0.12.5. Atlas's AI can't choose one either. The chip "On This PC" shows once he has used one.
 - **"Anjy" is said AN-jee** (like Angie), in the list he can edit. The unknown-word network guessed the same.
 - **No Piper voices for now** (R21-R6): every one was trained on a real person's recordings, two on a base built from a named reader.
   This is the default unless King Anjy says otherwise. Their engine code came out too; it worked, and is in this branch's history
