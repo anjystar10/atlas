@@ -25,8 +25,6 @@ object Store {
 
     /** atlas-state.json can't be read now: nothing may be written. */
     @Volatile private var closed = false
-    /** The copy a damaged atlas-state.json was kept as, in this run. */
-    @Volatile private var aside: String? = null
     /** A stand-in for this phone's id while it can't be read, the same all through this run. */
     private val noId = java.util.UUID.randomUUID().toString()
 
@@ -37,7 +35,13 @@ object Store {
     /** Why reminders, memories and settings look empty, for Home, Me and the AI; null when all is well. Looks again first. */
     fun notice(ctx: Context): String? {
         if (closed) synchronized(lock) { load(ctx) }
-        return if (closed) UNREAD else aside?.let { "Your reminders, memories and settings file was damaged. It's kept aside ($it), and Atlas started a new one. If your PC is linked, syncing brings them back; a backup does too (Me → Restore)." }
+        return if (closed) UNREAD else damagedCopy(ctx)?.let { "Your reminders, memories and settings file was damaged. It's kept aside ($it), and Atlas started a new one. If your PC is linked, syncing brings them back; a backup does too (Me → Restore)." }
+    }
+    /** The copy of a damaged file, for a week after it was made: also after a restart, since it may have happened while Atlas was closed. */
+    private fun damagedCopy(ctx: Context): String? {
+        val week = System.currentTimeMillis() - 7 * 86_400_000L
+        return FilesDisk(ctx.filesDir).list(SealedFile.PARKED_DIR).filter { it.startsWith("atlas-state.json.") }
+            .maxByOrNull { it.substringAfterLast('.').toLongOrNull() ?: 0 }?.takeIf { (it.substringAfterLast('.').toLongOrNull() ?: 0) > week }
     }
     /** Why [e] stopped a change, in words for the user. */
     fun words(e: Exception): String = if (e is java.io.IOException) "Atlas couldn't save that. Your phone's storage may be full." else e.message ?: "Atlas couldn't save that."
@@ -62,7 +66,7 @@ object Store {
         cached?.let { return it }
         val f = file(ctx); val r = f.read()
         var unread = r.problem == SettingsFile.Problem.UNREAD
-        if (r.problem == SettingsFile.Problem.DAMAGED) try { aside = f.keepAside(); Sync.forgetProgress(ctx) } catch (e: Exception) { unread = true }   // no copy, no write
+        if (r.problem == SettingsFile.Problem.DAMAGED) try { f.keepAside(); Sync.forgetProgress(ctx) } catch (e: Exception) { unread = true }   // no copy, no write
         if (r.problem != null && !(unread && closed)) Log.w(TAG, "atlas-state.json: ${r.problem} (${r.why}); kept as it is")
         closed = unread
         if (unread) return AtlasState(lastId(ctx))   // not kept: the next use reads the file again
@@ -143,7 +147,7 @@ object Store {
         val s = fromJson(JSONObject(text))
         open(ctx)   // a restore replaces what's saved, but never a file that only can't be read now
         save(ctx, s)
-        cached = s; aside = null
+        cached = s
         s.tasks.size
     }
 
