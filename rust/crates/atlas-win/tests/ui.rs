@@ -247,6 +247,7 @@ fn a_message_to_a_bot_is_typed_and_sent() {
     let field = w.at("Message Research Bot");
     w.click(field);
     w.typed("hello");
+    w.pass(700); // two quick clicks would be a double click, which selects the word
     w.click(field);
     w.typed(" you");
     let words = d.get_composer();
@@ -364,16 +365,22 @@ fn the_same_words_go_out_once() {
     assert_eq!(*w.notes.sent.lock().unwrap(), ["yes"]);
 }
 
-/// One test, one thread: the window's state belongs to the thread it was made on.
+/// One test, one thread: the window's state belongs to the thread it was made on. Every case runs, whatever the ones
+/// before it did.
 #[test]
 fn clicks_and_keys() {
     init_no_event_loop();
-    a_press_survives_a_new_reading_of_the_jobs();
-    holding_space_listens_once();
-    a_message_to_a_bot_is_typed_and_sent();
-    a_press_on_a_bots_card_survives_too();
-    a_sheet_closes_at_the_first_click_outside_and_on_escape();
-    the_new_chat_sheet_closes_on_escape_and_its_yes_waits();
-    home_asks_and_answers();
-    the_same_words_go_out_once();
+    let cases: [(&str, fn()); 8] = [
+        ("a press survives a new reading of the jobs", a_press_survives_a_new_reading_of_the_jobs),
+        ("holding Space listens once", holding_space_listens_once),
+        ("a message to a bot is typed and sent", a_message_to_a_bot_is_typed_and_sent),
+        ("a press on a bot's card survives too", a_press_on_a_bots_card_survives_too),
+        ("a sheet closes outside and on Escape", a_sheet_closes_at_the_first_click_outside_and_on_escape),
+        ("the new chat's sheet", the_new_chat_sheet_closes_on_escape_and_its_yes_waits),
+        ("Home asks and answers", home_asks_and_answers),
+        ("the same words go out once", the_same_words_go_out_once),
+    ];
+    let failed: Vec<&str> =
+        cases.into_iter().filter(|(_, case)| std::panic::catch_unwind(case).is_err()).map(|(name, _)| name).collect();
+    assert!(failed.is_empty(), "{failed:?}");
 }

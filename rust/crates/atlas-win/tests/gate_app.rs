@@ -464,6 +464,7 @@ impl Driver {
     #[cfg(not(windows))]
     fn swap(&self, allow: (i32, i32), deny: (i32, i32)) {
         use std::sync::atomic::AtomicBool;
+        const LANDED: u64 = 10;
         let mut other = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--other-window", &(allow.0 - 150).to_string(), &(allow.1 - 40).to_string()])
             .spawn()
@@ -475,11 +476,15 @@ impl Driver {
         let clicks_on = |p: (i32, i32)| {
             let screen = Screen::default();
             let at = |p: (i32, i32)| Action::Click { x: p.0, y: p.1, button: Button::Left, double: false };
-            let (started, mut through) = (Instant::now(), 0);
-            while started.elapsed() < Duration::from_secs(20) {
-                for _ in 0..2 {
+            let (started, before, mut through) = (Instant::now(), gate::refusals(), 0);
+            // until enough of them have landed in Atlas to prove something: answered on DENY, refused on ALLOW
+            let landed = || self.seen.answers.lock().unwrap().len() as u64 + gate::refusals() - before;
+            while landed() < LANDED && started.elapsed() < Duration::from_secs(90) {
+                for _ in 0..4 {
                     through += u32::from(screen.act(&at(p)).is_ok());
-                    let _ = screen.act(&at(beside));
+                    if p == allow {
+                        let _ = screen.act(&at(beside));
+                    }
                 }
                 let since = Instant::now();
                 while gate::closed() && since.elapsed() < Duration::from_secs(6) {
@@ -501,8 +506,8 @@ impl Driver {
         println!("swap: {} clicks at ALLOW, {} approved", allowed.0, allowed.1.len());
         let refused = self.refused();
         println!("swap: the gate refused {refused} presses, the button's own rule dropped {}", self.dropped());
-        assert!(refused > 0, "no click ever reached ALLOW, so this proves nothing");
-        assert!(!denied.1.is_empty(), "no click ever landed, so this proves nothing");
+        assert!(refused >= LANDED, "too few clicks reached ALLOW for this to prove anything");
+        assert!(denied.1.len() as u64 >= LANDED, "too few clicks landed for this to prove anything");
         assert_eq!(allowed.1, NONE);
     }
 }
@@ -685,7 +690,7 @@ mod input {
         i.c.create_window(0, w, i.root, x, y, 260, 80, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
         i.c.map_window(w).unwrap();
         i.c.sync().unwrap();
-        std::thread::sleep(Duration::from_secs(120));
+        std::thread::sleep(Duration::from_secs(300));
     }
 }
 
