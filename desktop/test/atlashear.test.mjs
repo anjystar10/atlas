@@ -82,7 +82,7 @@ test('the model that fits his card, and an install that stays in its own folder'
 const world = (get, port = 50123) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlashear-')), home = path.join(dir, 'atlas-hearing'), exe = path.join(home, 'venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, ''); fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ installed: true, model: H.MODELS.large }));
-  const runs = []; const a = H.create({ dataDir: dir, appDir: dir, get, launch: (cmd, args, o) => { const p = new EventEmitter(); p.stdout = new EventEmitter(); if (port) queueMicrotask(() => p.stdout.emit('data', Buffer.from(`listening ${port}\r\n`))); p.kill = () => { p.killed = true; }; runs.push({ cmd, args, o, p }); return p; } }); return { a, runs };
+  const runs = []; const a = H.create({ dataDir: dir, appDir: dir, get, launch: (cmd, args, o) => { const p = new EventEmitter(); p.stdout = new EventEmitter(); if (port) queueMicrotask(() => p.stdout.emit('data', Buffer.from(`listening ${port}\r\n`))); p.stdin = { end: () => { p.closed = true; } }; p.kill = () => { p.killed = true; }; runs.push({ cmd, args, o, p }); return p; } }); return { a, runs };
 };
 test('its token is never on the command line, it dies with Atlas, and it is asked only once it is ready', async () => {
   const seen = []; let ready = false;
@@ -91,7 +91,7 @@ test('its token is never on the command line, it dies with Atlas, and it is aske
   assert.ok(token.length >= 40); assert.ok(!args.join(' ').includes(token)); assert.ok(args.includes('--until-stdin-closes')); assert.match(args[args.indexOf('--model') + 1], /atlas-hearing.Qwen3-ASR-1\.7B$/); assert.equal(o.stdio[0], 'pipe');
   assert.equal((await a.hear('AAAA', '', 'en')).loading, true); await a.health(); assert.equal(a.status().ready, false);
   ready = true; await a.health(); assert.equal((await a.hear('AAAA', 'Atlas', 'en')).text, 'hi'); assert.match(seen.at(-1)[0], /^http:\/\/127\.0\.0\.1:50123\/hear$/); assert.ok(JSON.parse(seen.at(-1)[1].body).wait_ms > 5000); assert.equal(seen.at(-1)[1].headers['X-Atlas-Token'], token);
-  assert.equal((await a.hear('x'.repeat(H.MAX_WAV_B64 + 1), '', 'en')).ok, false); a.stop(); assert.ok(runs[0].p.killed); assert.equal(a.status().ready, false); assert.equal((await a.hear('AAAA', '', 'en')).ok, false);
+  assert.equal((await a.hear('x'.repeat(H.MAX_WAV_B64 + 1), '', 'en')).ok, false); a.stop(); assert.ok(runs[0].p.closed, 'killing it would leave the real program holding the card'); assert.equal(a.status().ready, false); assert.equal((await a.hear('AAAA', '', 'en')).ok, false);
 });
 test('if it dies it is no longer called ready', async () => {
   const { a, runs } = world(async () => ({ status: 200, json: async () => ({ ready: true, languages: [] }) })); a.start(); await null; await a.health(); assert.equal(a.status().ready, true);

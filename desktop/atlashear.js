@@ -105,6 +105,12 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
     } catch {}
   }
 
+  /**
+   * Closing its input is what stops it. On Windows an environment's python.exe only starts the real one, so kill() alone
+   * would leave that running, holding the graphics card (seen on his laptop, 2026-12-24).
+   */
+  const close = (p) => { try { p.stdin.end(); } catch {} const t = setTimeout(() => { try { p.kill(); } catch {} }, 4000); t.unref?.(); p.on('exit', () => clearTimeout(t)); };
+
   /** Starts it if it's installed and not already running. The first words are heard once the model has loaded. */
   function start() {
     wanted = true;
@@ -130,7 +136,7 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
     poll = setInterval(health, 1500); poll.unref?.();
     return status();
   }
-  function stop() { wanted = false; crashes = 0; clearInterval(poll); poll = null; const p = proc; proc = null; if (p) try { p.kill(); } catch {} st.ready = false; st.port = 0; }
+  function stop() { wanted = false; crashes = 0; clearInterval(poll); poll = null; const p = proc; proc = null; if (p) close(p); st.ready = false; st.port = 0; }
 
   /** One recording's words: { ok: true, text, language, unsure } or { ok: false, unsupported, error }. Never throws. */
   async function hear(wav, hint, language) {
