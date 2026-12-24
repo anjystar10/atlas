@@ -429,16 +429,18 @@ object BotExtras {
     @Volatile private var unsaved = false
     /** Everything here is on the disk when this returns (a save that failed is tried again); it throws when it isn't. */
     private fun saved() { if (unsaved) persist(); check(!unsaved) { "Atlas couldn't save your bots just now." } }
-    /** He deleted it here: noted at once, so it stays deleted even if sync's place is lost before the next sync (SY-R2). */
-    private fun gone(kind: String, id: String) { if (::app.isInitialized) try { Sync.noteDeleted(app, kind, listOf(id)) } catch (e: Exception) { Log.w(TAG, "noting a deletion (${SecretStore.why(e)})") } }
+    private val then = AfterSave()
+    /** He deleted it here: noted once that is saved, so it stays deleted even if sync's place is lost before the next sync (SY-R2). Call before [persist]. */
+    private fun gone(kind: String, id: String) = then.add { if (::app.isInitialized) try { Sync.noteDeleted(app, kind, listOf(id)) } catch (e: Exception) { Log.w(TAG, "noting a deletion (${SecretStore.why(e)})") } }
     private fun persist() {
         if (closed) return   // it couldn't be read: never written over
-        val d = synchronized(lock) {
-            JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).also { o -> held?.let { h -> o.put("held", h) } }.toString()
+        val (taken, d) = synchronized(lock) {
+            then.take() to JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).also { o -> held?.let { h -> o.put("held", h) } }.toString()
         }
-        synchronized(this) {
-            try { file().write(JSONObject(d)); unsaved = false } catch (e: Exception) { unsaved = true; Log.w(TAG, "save failed (${SecretStore.why(e)})") }
+        val done = synchronized(this) {
+            try { file().write(JSONObject(d)); unsaved = false; true } catch (e: Exception) { unsaved = true; then.back(taken); Log.w(TAG, "save failed (${SecretStore.why(e)})"); false }
         }
+        if (done) then.run(taken)
     }
 
     // ---- approvals
@@ -490,7 +492,7 @@ object BotExtras {
         }
         persist(); changed(true); return s
     }
-    fun removeSkill(id: String) { recovered(); synchronized(lock) { skills.removeAll { it.optString("id") == id } }; persist(); gone("skill", id); changed(true) }
+    fun removeSkill(id: String) { recovered(); synchronized(lock) { skills.removeAll { it.optString("id") == id } }; gone("skill", id); persist(); changed(true) }
 
     private fun looser(a: JSONObject, b: JSONObject): Boolean {
         return AutonomyRules.looser(Autonomy.policyOf(a), Autonomy.policyOf(b)) || (rulesOf(b) - rulesOf(a).toSet()).isNotEmpty()
@@ -519,7 +521,7 @@ object BotExtras {
         if (old != null) specialists[specialists.indexOf(old)] = s else specialists.add(s)
         s
     }
-    fun removeSpecialist(id: String) { recovered(); synchronized(lock) { specialists.removeAll { it.optString("id") == id } }; persist(); gone("specialist", id); changed(true) }
+    fun removeSpecialist(id: String) { recovered(); synchronized(lock) { specialists.removeAll { it.optString("id") == id } }; gone("specialist", id); persist(); changed(true) }
     fun specialistNote(id: String, text: String, forget: Boolean): String {
         val t = text.trim().take(400)
         val r = synchronized(lock) {
@@ -561,7 +563,7 @@ object BotExtras {
         if (res.first != null) { persist(); changed(true); schedule() }
         return res
     }
-    fun removeRoutine(id: String) { recovered(); synchronized(lock) { routines.removeAll { it.optString("id") == id } }; persist(); gone("routine", id); changed(true); schedule() }
+    fun removeRoutine(id: String) { recovered(); synchronized(lock) { routines.removeAll { it.optString("id") == id } }; gone("routine", id); persist(); changed(true); schedule() }
     fun enableRoutine(id: String, on: Boolean) {
         synchronized(lock) {
             val r = routines.firstOrNull { it.optString("id") == id } ?: return
