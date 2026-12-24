@@ -132,16 +132,15 @@ object HearKept {
     @Synchronized fun sweep(ctx: Context) {
         val left = files(ctx).list()
         if (left.isNotEmpty()) later(ctx.applicationContext, (left.first().at + KeptFiles.KEEP_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1000)
-        else try { ctx.getSystemService(NotificationManager::class.java).cancel(NOTE) } catch (_: Exception) {}
+        else try { Notices.cancel(ctx, Notices.One.KEPT) } catch (_: Exception) {}
     }
 
     private fun note(app: Context) {
         val nm = app.getSystemService(NotificationManager::class.java)
         try {
             nm.createNotificationChannel(NotificationChannel(CH, "What You Said, Kept", NotificationManager.IMPORTANCE_LOW).apply { description = "When Atlas couldn't write down what you said and kept the recording for 30 minutes" })
-            val open = PendingIntent.getActivity(app, NOTE, Intent(app, MainActivity::class.java).putExtra(EXTRA, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            nm.notify(NOTE, Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("I kept what you said")
+            val open = Notices.screen(app, Notices.Tap.KEPT_OPEN, Intent(app, MainActivity::class.java).putExtra(EXTRA, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            Notices.show(app, Notices.One.KEPT, Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("I kept what you said")
                 .setContentText("Tap to try again or delete it. It goes by itself in 30 minutes.").setContentIntent(open).setAutoCancel(false).setTimeoutAfter(KeptFiles.KEEP_MS).build())
         } catch (e: Exception) { Log.w(TAG, "notify", e) }
     }

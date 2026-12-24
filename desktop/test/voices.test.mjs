@@ -298,7 +298,7 @@ test('only the operations on the list are answered', async () => {
 test('the voice process itself refuses files that don\'t match the list, before any of them is run', async (t) => {
   const dir = tmp(), code = path.join(dir, 'onnxruntime_binding.node');
   fs.writeFileSync(code, 'not the file on the list');
-  const { fork } = await import('node:child_process'); const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore' }); t.after(() => p.kill());
+  const { fork } = await import('node:child_process'); const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore', windowsHide: true }); t.after(() => p.kill());
   const said = await new Promise((ok) => { p.on('message', ok); p.send({ load: { files: [{ item: 'engine-x', file: code, sha256: sha('the real one') }], kind: 'kokoro', engineDir: dir, modelDir: dir } }); });
   p.kill(); assert.equal(said.failed, 'load'); assert.equal(said.damaged, 'engine-x');
 });
@@ -309,7 +309,7 @@ async function standIn(t) {
   const stub = path.join(dir, 'stub.js'); fs.writeFileSync(stub, `require('module')._extensions['.node'] = (m) => { m.exports = { initOrtOnce() {}, InferenceSession: class { loadModel() {} run() { const t = Date.now() + 40; while (Date.now() < t); return { waveform: { data: new Float32Array(12000).fill(0.5) } }; } } }; };`);
   const head = Buffer.alloc(8); head.writeBigUInt64LE(2n); const vocab = Object.fromEntries([...new Set(Object.values(gold).flatMap((x) => (typeof x === 'string' ? [...x] : Object.values(x).flatMap((y) => [...y]))))].concat([' ', '.', ',']).map((c, i) => [c, i + 1]));
   const files = [put('onnxruntime_binding.node', 'x'), put('model_quantized.onnx', 'x'), put('tokenizer.json', JSON.stringify({ model: { vocab } })), put('v.bin', Buffer.alloc(510 * 256 * 4)), put('gb_gold.json', JSON.stringify(gold)), put('gb_silver.json', '{}'), put('oov_gb.safetensors', Buffer.concat([head, Buffer.from('{}')]))];
-  const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore', execArgv: ['--require', stub] }), got = []; let wake = () => {}; t.after(() => p.kill()); p.on('message', (m) => { got.push(m); wake(); });
+  const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore', windowsHide: true, execArgv: ['--require', stub] }), got = []; let wake = () => {}; t.after(() => p.kill()); p.on('message', (m) => { got.push(m); wake(); });
   const until = async (fn) => { while (!fn()) await new Promise((r) => { wake = r; }); };
   p.send({ load: { files, threads: 1, engineDir: dir, modelDir: dir, voiceFile: path.join(dir, 'v.bin'), say: 'gb', sayDir: dir } }); await until(() => got.length); assert.equal(got[0].ready, true, JSON.stringify(got[0])); got.length = 0;
   return { got, until, send: (m) => p.send(m), say: (id, run, text) => p.send({ say: { id, run, text, names: {}, speed: 1, last: true } }), kill: () => p.kill() };

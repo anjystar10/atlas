@@ -168,6 +168,19 @@ class TradeRulesTest {
         }
     }
 
+    /** What the AI put in an order, a close or a plan, what a plan says to him, and what a day starts from (R26-R1, R2, R10). */
+    @Test fun whatWasAskedForIsReadLikeOnThePc() {
+        fun plain(o: Any?): Any? = when (o) { is JSONObject -> o.keys().asSequence().associateWith { plain(o.get(it)) }; is org.json.JSONArray -> List(o.length()) { plain(o.get(it)) }; is Number -> o.toDouble(); else -> o }
+        fun error(c: JSONObject) = if (c.isNull("error")) null else c.getString("error")
+        for (c in all("asked")) TradeRules.askedOrder(c.getJSONObject("args")).let { assertEquals("$c", error(c), it.error); assertEquals("$c", plain(c.optJSONObject("order")), plain(it.value)) }
+        for (c in all("closes")) assertEquals("$c", error(c), TradeRules.unknownArgs("trade_close", c.getJSONObject("args")))
+        for (c in all("plans")) TradeRules.planOf(c.getJSONObject("args"), c.getJSONObject("account"), 1000).let {
+            assertEquals("$c", error(c), it.error); assertEquals("$c", plain(c.optJSONObject("plan")), plain(it.value))
+            it.value?.let { p -> assertEquals(c.getString("text"), TradeRules.planText(p, "LIVE · Bybit", 1000)) }
+        }
+        for (c in all("days")) assertEquals("$c", plain(c.getJSONObject("out")), plain(TradeRules.rollDay(c.getJSONObject("state"), "d", c.opt("equity"))))
+    }
+
     @Test fun ordersWithAbsurdNumbersMatchThePc() {
         for (c in all("cases")) {
             val name = c.getString("name"); val e = c.getJSONObject("expect")

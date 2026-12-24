@@ -128,7 +128,7 @@ object Crew {
         if (recordMissing(j, job, record)) return tool == "finish"
         var root = j; var n = 0
         while (n++ < 50) root = root.parent?.let(job) ?: break
-        val bot = (j.specialist ?: root.bot ?: root.specialist)?.let(record)
+        val bot = listOf(j.specialist, root.bot, root.specialist).firstOrNull { !it.isNullOrEmpty() && it != "atlas" }?.let(record)   // (a job Atlas gave out under a bot is that bot's)
         if (bot != null) return allows(bot, tool, legacy, j.access)
         // a plain job, which never had a bot: every tool, or an agent's own access
         val u = capabilityOf(tool)

@@ -33,17 +33,21 @@ class SettingsFilesTest {
     @Volatile private var onCancel: (() -> Unit)? = null
     private var open = listOf<JSONObject>()
     private var positions = "[]"
+    private var price: () -> String = { """{"symbol":"BTCUSDT","bid":50000,"ask":50001,"last":50000}""" }
+    private var equity: Any = 1000
+    private var toClose: JSONObject? = null
+    private var onRead: (() -> Unit)? = null
     private val cancelled = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val trading get() = File(dir, "trading.json")
     private val connections get() = File(dir, "connections.json")
 
     private val broker = object : Trading.Broker {
         override fun inst(symbol: String): JSONObject { asked++; return JSONObject("""{"symbol":"BTCUSDT","futures":false,"qtyStep":"0.000001","tickSize":"0.01","minQty":"0.000001","minNotional":"1"}""") }
-        override fun quote(symbol: String) = JSONObject("""{"symbol":"BTCUSDT","bid":50000,"ask":50001,"last":50000}""")
-        override fun account() = JSONObject().put("equity", 1000).put("positions", JSONArray(positions)).put("orders", JSONArray(open))
-        override fun place(o: JSONObject, tag: String): Pair<String, List<String>> { onPlace?.invoke(); placed++; return "o1" to emptyList() }
+        override fun quote(symbol: String): JSONObject { onRead?.invoke(); return JSONObject(price()) }
+        override fun account() = JSONObject().put("equity", equity).put("positions", JSONArray(positions)).put("orders", JSONArray(open))
+        override fun place(o: JSONObject, tag: String, still: () -> Unit): Pair<String, List<String>> { onPlace?.invoke(); placed++; return "o1" to emptyList() }
         override fun cancel(id: String, symbol: String) { onCancel?.invoke(); if (id == "stuck") throw Trading.TradeError("busy."); cancelled.add(id) }
-        override fun closeOrder(symbol: String): JSONObject? = null
+        override fun closeOrder(symbol: String): JSONObject? = toClose
         override fun history(days: Int): List<String> = emptyList()
     }
 
@@ -245,6 +249,80 @@ class SettingsFilesTest {
         }
         r = stop("""{"symbol":"NQZ6","contractId":"c","size":1,"type":0}"""); assertEquals(emptyList<String>(), cancelled.toList()); assertTrue(r.warn!!.contains("#entry"))
         stop("""{"symbol":"NQZ6","contractId":"c","size":0,"type":1}"""); assertEquals(listOf("stoploss", "entry"), cancelled.toList())
+    }
+
+    // ---------------------------------------------------------------- the review of R26: the real tools, with the stand-in broker
+
+    private val live = account.replace("\"paper\"", "\"live\"")
+    private fun plan(more: String = "") = """{"accounts":[$live],"plans":{"a":{"accountId":"a","confirmed":true,"maxOrders":9,"used":0,"maxOrderUsd":20,"maxContracts":1,"symbols":[],"sides":[]$more}}}"""
+    private fun order(more: String) = run("trade_order", """{"symbol":"BTCUSDT","side":"buy",$more}""")
+
+    /** R26-R1: he approves what is kept, and a plan that can't be read is refused. */
+    @Test fun aPlanHoldsToWhatTheSheetSaid() {
+        trading.writeText("""{"accounts":[$live]}"""); Trading.accounts(ctx); standIns()
+        val r = runBlocking { Trading.run(ctx, "trade_plan", JSONObject("""{"summary":"Buy dips.","sides":["Buy"],"symbols":["btcusdt"],"max_orders":3}""")) }
+        assertTrue(r.need!!, r.need!!.contains("only in BTCUSDT (buy only)"))
+        runBlocking { Trading.run(ctx, "trade_plan", JSONObject(), ticket = r.ticket) }
+        assertEquals("[\"buy\"]", JSONObject(trading.readText()).getJSONObject("plans").getJSONObject("a").getJSONArray("sides").toString())
+        val sell = run("trade_order", """{"symbol":"BTCUSDT","side":"sell","qty":0.0002}"""); assertEquals("a sell still asks: $sell", 0, placed); assertTrue(sell, sell.startsWith("LIVE"))
+        order(""""notional":10""").let { assertTrue(it, it.startsWith("Sent")) }; assertEquals(1, placed)
+        for (more in listOf("\"sides\":\"buy\"", "\"sides\":[\"long\"]", "\"side\":\"buy\"", "\"symbols\":\"BTC\"", "\"symbols\":[5]")) run("trade_plan", """{"summary":"s",$more}""").let { assertTrue("$more: $it", it.startsWith("Error")) }
+    }
+
+    /** R26-R2 and R26-R3: named and refused; and a wrong price never makes an order that is too big, or one he isn't asked about. */
+    @Test fun aPriceInTheWrongFieldSendsNothingAndAWrongPriceAsks() {
+        trading.writeText(plan())
+        for ((more, says) in listOf("\"stop\":49000" to "stop_loss", "\"type\":\"limit\",\"limit\":49900,\"stop\":49000" to "stop_loss", "\"type\":\"market\",\"limit\":40000" to "type limit", "\"stopLoss\":49000" to "no field called stopLoss", "\"limit\":0" to "limit price", "\"qty\":0.0001" to "not both"))
+            order("\"notional\":10,$more").let { assertTrue("$more: $it", it.contains(says)) }
+        run("trade_order", """{"symbol":"BTCUSDT","side":"sell","type":"limit","limit":20,"qty":1}""").let { assertTrue(it, it.contains("at most $20.00")) }
+        price = { """{"bid":50000,"ask":0.5,"last":50000}""" }; order("\"notional\":10").let { assertTrue(it, it.contains("couldn't confirm the current price")) }
+        assertEquals(0, placed)
+    }
+
+    /** R26-R5: a close needs neither a price nor the disk; and one that can't go says the position is still open. */
+    @Test fun aCloseGoesThroughOrSaysItIsStillOpen() {
+        trading.writeText("""{"accounts":[$account]}"""); Trading.accounts(ctx); toClose = JSONObject("""{"symbol":"BTCUSDT","side":"sell","qty":0.002,"type":"market","closing":true}""")
+        fun close(args: String = "") = run("trade_close", """{"symbol":"BTCUSDT"$args}""")
+        price = { throw Trading.TradeError("No recent price for BTCUSDT (the market may be closed).") }
+        close().let { assertTrue(it, it.startsWith("Sent")) }; assertEquals(1, placed); assertTrue(order("\"notional\":10").contains("No recent price")); assertEquals(1, placed)
+        val blocked = File(dir, "trading.json.new"); assertTrue(blocked.mkdir())
+        close().let { assertTrue(it, it.startsWith("Sent")) }; assertEquals(2, placed); blocked.delete()
+        close(",\"qty\":0.001").let { assertTrue(it, it.contains("no field called qty") && it.contains("still open")) }
+        onPlace = { throw Trading.TradeError("Bybit said: no.") }; close().let { assertTrue(it, it.contains("no.") && it.contains("still open")) }; onPlace = null
+        toClose!!.put("qty", 0.0000001); close().let { assertTrue(it, it.startsWith("Not done") && it.contains("still open")) }; assertEquals(2, placed)
+        trading.writeText("""{"accounts":[$live]}"""); restart(); toClose!!.put("qty", 0.002); close().let { assertTrue(it, it.startsWith("LIVE") && it.contains("an unknown amount")) }; assertEquals("LIVE asks", 2, placed)
+    }
+
+    /** R26-R8: limits he lowers, an account he removes or a stop he presses while the broker is answering. */
+    @Test fun whatHeChangesWhileTheBrokerIsAnsweringCounts() {
+        for ((change, says) in listOf<Pair<() -> Unit, String>>({ Trading.setLimits(ctx, "a", JSONObject("{\"maxOrderUsd\":5}")) } to "were changed", { Trading.removeAccount(ctx, "a") } to "were changed", { runBlocking { Trading.stopAll(ctx, "test") }; Unit } to "stopped")) {
+            trading.writeText("""{"accounts":[$account]}"""); restart(); onRead = { onRead = null; change() }
+            order("\"notional\":10").let { assertTrue("$says: $it", it.contains(says)) }; assertEquals(0, placed)
+        }
+    }
+
+    /** R26-R9: the last look before sending. A number the rules let through by mistake never reaches a broker. */
+    @Test fun aNumberTheRulesLetThroughByMistakeIsNeverSent() {
+        trading.writeText("""{"accounts":[$account]}"""); val a = Trading.accounts(ctx).single()
+        val assessed = Class.forName("com.anjy.atlas.Trading\$Assessed").declaredConstructors.single { it.parameterCount == 3 }.apply { isAccessible = true }
+        val send = Trading::class.java.declaredMethods.single { it.name == "send" }.apply { isAccessible = true }
+        fun go(more: String): String {
+            val o = JSONObject("""{"symbol":"BTCUSDT","side":"buy","type":"market","qty":"0.0002","closing":false}"""); JSONObject("{$more}").let { m -> for (k in m.keys()) o.put(k, m.get(k)) }
+            val v = TradeRules.Verdict(true, order = o)
+            return try { send.invoke(Trading, ctx, a, v, assessed.newInstance(v, JSONObject(price()), broker), null) as String } catch (e: java.lang.reflect.InvocationTargetException) { (e.cause as Trading.TradeError).message!! }
+        }
+        for (bad in listOf("\"qty\":\"Infinity\"", "\"qty\":\"1e+21\"", "\"qty\":\"0\"", "\"type\":\"limit\",\"price\":\"5x\"", "\"stopLoss\":\"NaN\"")) go(bad).let { assertTrue("$bad: $it", it.contains("nothing was sent")) }
+        assertEquals(0, placed); assertTrue(go("").startsWith("Sent")); assertEquals(1, placed)
+    }
+
+    /** R26-R9 and R26-R10: an absurd equity, or one of 0, never starts the day; and an emptied limit isn't the default. */
+    @Test fun theDaysStartAndHisLimitsAreRealNumbers() {
+        trading.writeText("""{"accounts":[$account]}""")
+        fun start() = JSONObject(trading.readText()).getJSONObject("days").getJSONObject("a").opt("dayStartEquity")
+        for (v in listOf<Any>("1e306", 1e306, 0, -3)) { equity = v; run("trade_account"); assertEquals("$v", JSONObject.NULL, start() ?: JSONObject.NULL) }
+        equity = 900; run("trade_account"); assertEquals(900.0, (start() as Number).toDouble(), 0.0)
+        for (v in listOf("", "1,000", "x")) try { Trading.setLimits(ctx, "a", JSONObject().put("maxDailyLossUsd", v)); org.junit.Assert.fail(v) } catch (e: Trading.TradeError) { assertTrue(e.message!!, e.message!!.contains("Most loss in a day")) }
+        assertEquals(5.0, TradeRules.limitsFor(Trading.accounts(ctx).single()).maxDailyLossUsd, 0.0)
     }
 
     @Test fun aStopThatHadToWaitNeverCancelsAnOrderPlacedAfterIt() {

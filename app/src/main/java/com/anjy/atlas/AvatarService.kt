@@ -81,7 +81,7 @@ class AvatarService : Service() {
     private var foregroundTries = 0
 
     private fun goForeground(): Boolean = try {
-        startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); true
+        startForeground(Notices.One.AVATAR.id, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); true
     } catch (e: Exception) { Log.w(TAG, "Could not start foreground", e); false }
 
     /** Tries again once a second while the Mind comes on screen (the screen may be off for a while); gives up after a minute. */
@@ -132,7 +132,7 @@ class AvatarService : Service() {
             // talking back after "Hey Atlas" uses the microphone from here too
             if (!micGranted && (fromUser || appInFront)) {
                 try {
-                    startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                    startForeground(Notices.One.AVATAR.id, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
                     micGranted = true; pendingForeground = false
                 } catch (e: Exception) { Log.w(TAG, "microphone not allowed yet", e) }
             }
@@ -141,7 +141,7 @@ class AvatarService : Service() {
             HotwordService.stop(this)
             if (micGranted) {
                 micGranted = false
-                try { startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) } catch (_: Exception) {}
+                try { startForeground(Notices.One.AVATAR.id, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) } catch (_: Exception) {}
             }
         }
         refreshNotification()
@@ -151,7 +151,7 @@ class AvatarService : Service() {
     // ---------------------------------------------------------------- notification
 
     private fun notification(): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = Notices.screen(this, Notices.Tap.AVATAR_OPEN, Intent(this, MainActivity::class.java))
         val (_, wakeOn) = settingsOn()
         val canWake = wakeOn && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED && HotwordFiles.ready(this)
         val b = Notification.Builder(this, Reminders.CH_AVATAR)
@@ -162,14 +162,14 @@ class AvatarService : Service() {
             .setOngoing(true)
         if (canWake) {
             // after a restart Android won't let Atlas start the microphone by itself: one tap here does it
-            val mic = PendingIntent.getForegroundService(this, 1, Intent(this, AvatarService::class.java).setAction(ACTION_MIC), PendingIntent.FLAG_IMMUTABLE)
+            val mic = Notices.service(this, Notices.Tap.AVATAR_MIC, Intent(this, AvatarService::class.java).setAction(ACTION_MIC))
             b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Start listening", mic).build())
         }
         return b.build()
     }
 
     private fun refreshNotification() {
-        try { getSystemService(android.app.NotificationManager::class.java).notify(ID, notification()) } catch (_: Exception) {}
+        try { Notices.show(this, Notices.One.AVATAR, notification()) } catch (_: Exception) {}
     }
 
     // ---------------------------------------------------------------- the Mind
@@ -397,7 +397,7 @@ class AvatarService : Service() {
         if (yes && now != panelShows) { panelRefresh(); return }
         if (yes && bot == null && ChatAsk.list().lastOrNull()?.detail?.isNotEmpty() == true) { startActivity(Intent(this, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }   // the chat shows all of it
         if (yes && bot?.approval?.let { !ApprovalId.fits(it.what, it.detail) || it.detail.isNotEmpty() } == true) {
-            try { Bots.openIntent(this, bot, Bots.notifId(bot)).send() } catch (_: Exception) {}
+            try { Bots.openIntent(this, bot).send() } catch (_: Exception) {}
             return
         }
         if (bot != null) Bots.approve(bot.id, yes, shown = panelShows)
@@ -733,7 +733,6 @@ class AvatarService : Service() {
 
     companion object {
         private const val TAG = "AtlasPresence"
-        private const val ID = 7
         const val ACTION_REFRESH = "com.anjy.atlas.AVATAR_REFRESH"
         const val ACTION_CELEBRATE = "com.anjy.atlas.AVATAR_CELEBRATE"
         const val ACTION_MIC = "com.anjy.atlas.AVATAR_MIC"

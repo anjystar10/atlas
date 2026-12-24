@@ -490,6 +490,18 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
         "trade.inHours" => {
             json!(trade::in_hours(&x["hours"], x["minuteOfDay"].as_f64().unwrap_or(f64::NAN), &x["isoDay"]))
         }
+        "trade.asked" => match trade::asked_order(&x["args"]) {
+            Ok(order) => json!({ "order": order }),
+            Err(error) => json!({ "error": error }),
+        },
+        "trade.unknownArgs" => json!(trade::unknown_args(&text(x, "tool"), &x["args"])),
+        "trade.plan" => match trade::plan_of(&x["args"], &x["account"], x["now"].as_f64().unwrap_or(f64::NAN)) {
+            Ok(plan) => json!({ "plan": plan }),
+            Err(error) => json!({ "error": error }),
+        },
+        "trade.planText" => {
+            json!(trade::plan_text(&x["plan"], &text(x, "label"), x["now"].as_f64().unwrap_or(f64::NAN)))
+        }
         "trade.rollDay" => trade::roll_day(&x["state"], &text(x, "day"), &x["equity"]),
         "trade.hmac" => json!(trade::hmac_sha256_hex(text(x, "key").as_bytes(), text(x, "data").as_bytes())),
         // ---------------------------------------------------------------- sync

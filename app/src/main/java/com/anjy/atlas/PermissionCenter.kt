@@ -112,21 +112,19 @@ object PermissionCenter {
             "tell them in one line and carry on with what you can, or try again after they allow it (Me → Permissions)."
     }
 
-    private fun nid(id: String) = 7400 + (ALL.indexOfFirst { it.id == id }.coerceAtLeast(0))
-
     private fun notifyAsk(ctx: Context, id: String) {
         val pm = perm(id) ?: return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Permission requests", NotificationManager.IMPORTANCE_DEFAULT))
-        val pi = PendingIntent.getActivity(ctx, nid(id), settingsIntent(ctx, id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = Notices.screen(ctx, Notices.TapEach.PERMISSION, id, settingsIntent(ctx, id))
         val n = android.app.Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Atlas needs your OK: ${pm.title}")
             .setContentText("Tap to allow it ${pm.why}.")
             .setStyle(android.app.Notification.BigTextStyle().bigText("Tap to allow it ${pm.why}. What Atlas was doing waits and carries on as soon as it's allowed."))
             .setContentIntent(pi).setAutoCancel(true).build()
-        try { nm.notify(nid(id), n) } catch (_: SecurityException) {}
+        try { Notices.show(ctx, Notices.Each.PERMISSION, id, n) } catch (_: SecurityException) {}
     }
-    private fun cancelAsk(ctx: Context, id: String) = try { ctx.getSystemService(NotificationManager::class.java).cancel(nid(id)) } catch (_: Exception) {}
+    private fun cancelAsk(ctx: Context, id: String) = try { Notices.cancel(ctx, Notices.Each.PERMISSION, id) } catch (_: Exception) {}
 }
 
 /** The in-app sheet: why Atlas needs a permission, with one button to the page that turns it on. */

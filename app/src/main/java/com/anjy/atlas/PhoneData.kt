@@ -142,12 +142,12 @@ object PhoneData {
     private fun notifyAsk(ctx: Context, perms: List<String>, what: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_ACCESS, "Permission requests", NotificationManager.IMPORTANCE_DEFAULT))
-        val pi = PendingIntent.getActivity(ctx, 7301 + what.hashCode() % 50, Intent(ctx, PermissionActivity::class.java)
+        val pi = Notices.screen(ctx, Notices.TapEach.ACCESS, what, Intent(ctx, PermissionActivity::class.java)
             .putExtra(PermissionActivity.EXTRA_PERMS, perms.toTypedArray()).putExtra(PermissionActivity.EXTRA_WHY, what)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val n = android.app.Notification.Builder(ctx, CH_ACCESS).setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Atlas needs your OK").setContentText("Allow Atlas to $what").setContentIntent(pi).setAutoCancel(true).build()
-        try { nm.notify(7300 + what.hashCode() % 50, n) } catch (_: SecurityException) {}
+        try { Notices.show(ctx, Notices.Each.ACCESS, what, n) } catch (_: SecurityException) {}
     }
 
     // ---------------------------------------------------------------- calendar

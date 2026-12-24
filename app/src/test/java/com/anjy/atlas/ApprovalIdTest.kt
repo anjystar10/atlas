@@ -101,7 +101,7 @@ class ApprovalIdTest {
         assertTrue("shown whole first", Regex("SHOW_WHOLE -> sheet\\(null, \"Allow This\\?\", null, content = text\\(a!!\\.what \\+ if \\(a\\.detail\\.isEmpty\\(\\)\\) \"\" else \"\\\\n\\\\n\" \\+ a\\.detail").containsMatchIn(home))
         assertTrue(home.contains("approvalKeys(it.id, it.token)")); assertTrue(src("TalkUi.kt").contains("a.approvalKeys(it.id, it.token)")); assertFalse(src("TalkUi.kt").contains("Bots.approve("))
         // a button's intent is its own, so a newer request can't change what an old notification answers
-        for (f in listOf("Bots.kt", "LinkTasks.kt", "Autonomy.kt")) assertTrue(f, src(f).contains("setIdentifier("))
+        assertTrue(src("Notices.kt").contains("Intent(i).setIdentifier(key)")); for (f in listOf("Bots.kt", "LinkTasks.kt", "Autonomy.kt")) assertTrue(f, src(f).contains("Notices.button("))   // (NoticesTest: with which key)
         assertTrue(src("Bots.kt").contains("if (yes && (shown == null || shown != ApprovalId.token(a))) return false")); assertTrue(src("Bots.kt").contains("if (!stillShown(j, a))"))
         assertTrue(src("LinkTasks.kt").contains("when (ApprovalId.judge(a, m))")); assertTrue(src("Conversation.kt").contains("Situation.finishReply("))
         // R16-R9: every pop-up dialog is shut to the AI's touches too

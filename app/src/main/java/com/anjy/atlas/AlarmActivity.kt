@@ -33,7 +33,6 @@ class AlarmActivity : Activity() {
         const val EXTRA_QUIET = "quiet"
         /** The reminders' own words, sent when they couldn't be saved: they may not be found in what's saved. */
         const val EXTRA_TITLES = "titles"
-        const val NOTIF_ID = 4242
         private const val RING_MS = 2 * 60 * 1000L
     }
 
@@ -185,7 +184,7 @@ class AlarmActivity : Activity() {
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
         } catch (_: Exception) {}
         handler.postDelayed({ stopRinging() }, RING_MS)
-        getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+        Notices.cancel(this, Notices.One.ALARM)
         if (!Store.read(this) { it.settings.sound }) try { player?.setVolume(0f, 0f) } catch (_: Exception) {}
     }
 

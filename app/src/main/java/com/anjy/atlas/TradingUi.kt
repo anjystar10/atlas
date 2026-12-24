@@ -122,8 +122,8 @@ private fun MainActivity.tradeAccountOptions(a: JSONObject) {
     // <<< autonomy
     closeIt = sheet(null, "${if (a.optString("mode") == "live") "LIVE" else "PAPER"} · ${a.optString("name")}", null, content = col, primaryLabel = "Save Limits", onPrimary = {
         val lim = JSONObject()
-        order.toDoubleOrNull()?.let { lim.put("maxOrderUsd", it) }; contracts.toDoubleOrNull()?.let { lim.put("maxContracts", it) }; loss.toDoubleOrNull()?.let { lim.put("maxDailyLossUsd", it) }
-        perDay.toDoubleOrNull()?.let { lim.put("maxOrdersPerDay", it) }; open.toDoubleOrNull()?.let { lim.put("maxOpenPositions", it) }
+        // (as he typed them: setLimits says which one isn't a number)
+        for ((k, v) in listOf("maxOrderUsd" to order, "maxContracts" to contracts, "maxDailyLossUsd" to loss, "maxOrdersPerDay" to perDay, "maxOpenPositions" to open)) lim.put(k, v.trim())
         lim.put("symbols", JSONArray(symbols.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }))
         if (start.isNotBlank() && end.isNotBlank()) lim.put("hours", JSONObject().put("start", start.trim()).put("end", end.trim()))
         lim.put("allowDerivatives", deriv)
