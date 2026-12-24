@@ -136,6 +136,24 @@ object AutonomyRules {
         val have = b.grants.map { g(it) }.toSet()
         return a.grants.any { g(it) !in have } || a.recipients.any { it !in b.recipients }
     }
+    /**
+     * What policy [a] allows that [b] doesn't, one plain line each: the same things [looser] looks at. [rulesA], [rulesB]: the
+     * user's own rules in each; [cat] and [bot] name a category and a bot. Same lines on the PC (tools/offer-fixtures.json).
+     */
+    fun allowsMore(a: Policy, b: Policy, rulesA: List<String>, rulesB: List<String>, cat: (String) -> String, bot: (String?) -> String): List<String> {
+        val out = mutableListOf<String>(); fun cap(lv: String) = lv.replaceFirstChar { it.uppercase() }
+        if (rank(levelOf(a)) > rank(levelOf(b))) out.add("Atlas acts more freely. ${LEVEL_LABELS[levelOf(a)]}")
+        for (id in (a.botLevels.keys + b.botLevels.keys).sorted()) if (rank(effectiveLevel(a, id)) > rank(effectiveLevel(b, id))) out.add("${bot(id)} acts more freely: ${cap(effectiveLevel(a, id))}, not ${cap(effectiveLevel(b, id))}")
+        fun mode(p: Policy, k: String) = when (p.modes[k]) { "deny" -> 0; "allow" -> 2; else -> 1 }
+        for (k in (a.modes.keys + b.modes.keys).sorted()) if (mode(a, k) > mode(b, k)) out.add(if (mode(a, k) == 2) "Without asking you: ${cat(k)}" else "No longer never, Atlas may ask you for it: ${cat(k)}")
+        fun g(x: Grant) = listOf(x.kind, x.scope, x.botId, x.missionId, x.day)
+        val have = b.grants.map { g(it) }.toSet()
+        for (x in a.grants) if (g(x) !in have) out.add("Without asking you: ${grantText(x, bot)}")
+        for (r in rulesB) if (r !in rulesA) out.add("Your rule no longer holds: “$r”")
+        val people = a.recipients.filter { it !in b.recipients }
+        if (people.isNotEmpty()) out.add("Counts as people you have messaged before: ${people.joinToString(", ")}")
+        return out
+    }
     fun levelOf(p: Policy?): String = p?.level?.takeIf { it in LEVELS } ?: DEFAULT_LEVEL
     /** The level a bot works at: its own choice, but never bolder than the global level. */
     fun effectiveLevel(p: Policy?, botId: String?): String = RustCore.rule("autonomy.effectiveLevel",

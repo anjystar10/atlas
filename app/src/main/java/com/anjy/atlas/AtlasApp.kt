@@ -29,6 +29,7 @@ class AtlasApp : Application() {
             Thread({
                 try { Secrets.warmUp(this) } catch (_: Throwable) { }
                 try { Voice.retagCaches(this) } catch (_: Throwable) { }   // remembered voices named by a key's fingerprint, not its last characters
+                try { Trading.wake(this) } catch (_: Throwable) { }          // a stop that was still waiting when Atlas closed goes on
             }, "atlas-secrets-unlock").apply { isDaemon = true }.start()
         }
     }

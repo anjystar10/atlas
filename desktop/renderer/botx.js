@@ -6,7 +6,7 @@
 
 // ------------------------------------------------------------------ approvals: kinds of risky action
 
-import { normalizeBot, addLog as crewAddLog, defaultAccess, cleanBudget } from './crew.js';
+import { normalizeBot, addLog as crewAddLog, defaultAccess, cleanBudget, cleanAccess } from './crew.js';
 import * as A from './autonomy.js';   // >>> autonomy: when Atlas acts on its own and when it asks
 export const CATEGORIES = [
   { id: 'message', label: 'Send a message or email' },
@@ -245,6 +245,17 @@ export const DEFAULT_SPECIALISTS = [
   { id: 'sp-developer', name: 'Developer Bot', role: 'Programming, debugging and technical work', instructions: 'Read before you change. Prefer small, safe steps and check each one worked: code is not done until it has run and its tests pass. Building something new happens on the laptop, in a project. Explain technical findings in plain words.', groups: [] },
   { id: 'sp-finance', name: 'Finance Bot', role: 'Numbers, budgets, prices and comparisons', instructions: 'Show the figures and where each came from. Recheck every sum. Never move money or buy anything; lay out the options and let the user decide.', groups: ['web', 'log'] },
 ];
+/**
+ * A built-in bot made again after botx.json was lost: what he had turned off for it, and its budget, can't be known, so
+ * everything is off and its jobs wait (bots.js recordMissing) until he chooses what it may do, or its real settings come
+ * from the other device. Undated, so those win. (R13-R9)
+ */
+export const remadeBot = (s) => ({ ...cleanSpecialist({ ...s, v: 2, access: cleanAccess({}) }, 0, s.id), remade: true, updatedAt: 0 });
+/** [b], saved over [old]: a remade bot stays one until its access is changed. */
+function stillRemade(old, b) {
+  if (old && old.remade && JSON.stringify(cleanAccess(old.access)) === JSON.stringify(cleanAccess(b.access))) { b.remade = true; b.updatedAt = 0; } else delete b.remade;
+  return b;
+}
 export function specialistPrompt(sp) {
   if (!sp) return '';
   let s = `\n\nYou are ${sp.name}${sp.role ? ` (${sp.role})` : ''}, one of the user's standing bots: a worker with its own job, memory and work log.`;
@@ -290,7 +301,7 @@ export function createExtras(deps) {
     loaded = true;
     try { const t = await deps.load(); if (!t) data.policy = emptyPolicy(); else { const d = JSON.parse(t); for (const k of ['skills', 'routines', 'specialists']) if (Array.isArray(d[k])) data[k] = d[k]; data.policy = { ...emptyPolicy(), ...(d.policy || {}) }; data.seeded = !!d.seeded; if (d.local && typeof d.local === 'object') data.local = { counts: d.local.counts || {}, recent: Array.isArray(d.local.recent) ? d.local.recent : [], ...(d.local.held && typeof d.local.held === 'object' ? { held: d.local.held } : {}) }; } } catch (e) { console.error('botx: unreadable', e && e.constructor && e.constructor.name); return; }
     ready = true;
-    if (!data.seeded) { data.seeded = true; for (const s of DEFAULT_SPECIALISTS) if (!data.specialists.some((x) => x.id === s.id)) data.specialists.push(cleanSpecialist(s, 0, s.id)); }
+    if (!data.seeded) { data.seeded = true; for (const s of DEFAULT_SPECIALISTS) if (!data.specialists.some((x) => x.id === s.id)) data.specialists.push(data.local.held ? remadeBot(s) : cleanSpecialist(s, 0, s.id)); }
     data.specialists = data.specialists.map((s) => normalizeBot(s, s.updatedAt || 0, s.id));
     await persist();
   }
@@ -308,8 +319,8 @@ export function createExtras(deps) {
   // specialists
   function saveSpecialist(x) {
     const old = x.id ? data.specialists.find((s) => s.id === x.id) : null;
-    const s = cleanSpecialist({ ...(old || {}), ...x }, now(), deps.uid());
-    if (old) Object.assign(old, s); else data.specialists.push(s);
+    const s = stillRemade(old, cleanSpecialist({ ...(old || {}), ...x }, now(), deps.uid()));
+    if (old) { delete old.remade; Object.assign(old, s); } else data.specialists.push(s);
     persist(); changed('specialist'); return old || s;
   }
   function removeSpecialist(id) { const i = data.specialists.findIndex((s) => s.id === id); if (i >= 0) { data.specialists.splice(i, 1); persist(); changed('specialist'); } }
@@ -322,7 +333,7 @@ export function createExtras(deps) {
   /** Changes a standing bot; a v1 bot given an access map becomes v2. */
   function updateBot(id, patch) {
     const old = data.specialists.find((s) => s.id === id); if (!old) return null;
-    const b = cleanSpecialist({ ...old, ...patch, ...(patch.access ? { v: 2 } : {}) }, now(), id);
+    const b = stillRemade(old, cleanSpecialist({ ...old, ...patch, ...(patch.access ? { v: 2 } : {}) }, now(), id));
     for (const k of Object.keys(old)) delete old[k];
     Object.assign(old, b); persist(); changed('specialist'); return old;
   }
@@ -355,8 +366,14 @@ export function createExtras(deps) {
     setLevel(level, o = {}) { const r = A.canChangeLevel(A.levelOf(data.policy), level, o); if (!r.ok) return r.why; data.policy.level = level; delete data.local.held; touchPolicy(); return null; },
     /** After botx.json was damaged: { aside, offered? } until the user has chosen again on this PC (a level, or the other device's choices). */
     held: () => data.local.held || null,
-    /** The user's own tap: what the other device allows holds here too. */
-    useOffered() { const h = data.local.held; if (!h || !h.offered) return; data.policy = { ...emptyPolicy(), ...h.offered }; delete data.local.held; touchPolicy(); },
+    /** What the other device allows beyond this PC, to be shown as it is: { key, lines } (one plain line each), or null. */
+    offer() {
+      const o = data.local.held && data.local.held.offered; if (!o) return null;
+      const lines = A.allowsMore(o, data.policy, (id) => (CATEGORY_IDS.includes(id) || !A.KINDS[id] ? categoryLabel(id) : A.kindLabel(id)), (id) => (data.specialists.find((s) => s.id === id) || {}).name || 'A bot');
+      return lines.length ? { key: JSON.stringify([o, lines]), lines } : null;
+    },
+    /** The user's own tap on the offer he was shown ([key]): it holds here too. False, with nothing changed, when it's another one by now. */
+    useOffered(key) { const h = data.local.held, o = autonomy.offer(); if (!o || o.key !== key) return false; data.policy = { ...emptyPolicy(), ...h.offered }; delete data.local.held; touchPolicy(); return true; },
     setBotLevel(botId, level, o = {}) {
       const cur = A.effectiveLevel(data.policy, botId);
       if (level != null && !A.LEVELS.includes(level)) return 'unknown level';
@@ -447,6 +464,8 @@ export function createExtras(deps) {
     const i = arr.findIndex((x) => x.id === id);
     if (!rec) { if (i >= 0) arr.splice(i, 1); }
     else if (i < 0) arr.push(rec);
+    // a remade built-in bot (its settings were lost) gives way to real ones, whichever is newer, and never to ones never edited
+    else if (kind === 'specialist' && !!rec.remade !== !!arr[i].remade) { const edited = (rec.remade ? arr[i] : rec).updatedAt > 0; if (rec.remade ? edited : !edited) return 'kept-mine'; arr[i] = rec; }
     else if ((rec.updatedAt || 0) >= (arr[i].updatedAt || 0)) {
       // a routine's run times belong to the device that runs it
       if (kind === 'routine' && mine(arr[i])) { const keep = { nextAt: arr[i].nextAt, lastAt: arr[i].lastAt, history: arr[i].history }; arr[i] = { ...rec, ...keep }; if (rec.enabled) arr[i].nextAt = nextRun(rec.schedule, now()); }

@@ -34,7 +34,7 @@ let looking = null;       // looks again by itself while a stop waits to go in
 /** Saves the settings; an error says so in plain words (its own hold paths). */
 function save1(d) { try { settings.write(d); } catch (e) { throw Object.assign(new Error(`Atlas couldn't save your trading settings just now (${e.code || e.constructor.name}), so nothing was changed or sent. Try again in a moment.`), { plain: true }); } }
 const stopped = (s, stop) => ({ ...s, killed: true, killedAt: stop.killedAt || Date.now(), killReason: stop.killReason || '', plans: {}, standing: {},
-  ...(stop.cancel ? { cancelOrders: true } : {}), ...(stop.stopId ? { stopId: stop.stopId, stops: R.addStop(s.stops, stop.stopId) } : {}) });
+  ...(stop.cancel ? { cancelOrders: stop.cancel, cancelTried: false } : {}), ...(stop.stopId ? { stopId: stop.stopId, stops: R.addStop(s.stops, stop.stopId) } : {}) });
 /** The stop that couldn't go into trading.json, or null. One that can't be read counts as a stop. */
 function waitingStop() {
   if (pendingStop) return pendingStop;
@@ -43,13 +43,18 @@ function waitingStop() {
 }
 /** Cancels the open orders a waiting stop couldn't, now that the accounts can be seen; what came of it is shown. */
 const finish = () => setImmediate(() => core.finishStop().then((r) => { if (r) { said = r; tell(); } }).catch(() => {}));
+/** Looks again by itself while a stop waits to go in: from when it's pressed, and from when one is found after a restart (R13-R12). */
+function lookAgain() {
+  if (looking) return;
+  looking = setInterval(() => { try { store.get(); } catch {} if (data) { clearInterval(looking); looking = null; } }, 5000); if (looking.unref) looking.unref();
+}
 function forgetStop() { pendingStop = null; clearInterval(looking); looking = null; try { fs.unlinkSync(path.join(path.dirname(FILE()), stopNote.name)); } catch {} }
 const store = {
   get() {
     if (data) return data;
     const r = settings.read(); problem = r.problem;
     const stop = waitingStop();
-    if (problem) { const s = { accounts: [], killed: true, killReason: 'the trading settings could not be read' }; return { ...(stop ? stopped(s, stop) : s), [CLOSED]: true }; }
+    if (problem) { const s = { accounts: [], killed: true, killReason: 'the trading settings could not be read' }; if (stop) lookAgain(); return { ...(stop ? stopped(s, stop) : s), [CLOSED]: true }; }
     data = r.value || { accounts: [] };
     // (one already taken in, whose note couldn't be deleted, doesn't stop trading a second time)
     if (stop && !(stop.stopId && (data.stops || []).includes(stop.stopId))) { data = stopped(data, stop); try { settings.write(data); } catch { pendingStop = stop; if (data.cancelOrders) finish(); return data; } }
@@ -72,10 +77,10 @@ const store = {
   /** The stop switch: always takes hold. Returns false when it couldn't be saved anywhere (it then holds until Atlas closes). */
   stop(stop) {
     this.get();
-    const before = data ? null : waitingStop(); if (before && before.cancel) stop = { ...stop, cancel: true };
+    const before = data ? null : waitingStop(); if (before && before.cancel) stop = { ...stop, cancel: stop.cancel || before.cancel };
     if (data) { data = stopped(data, stop); try { settings.write(data); return true; } catch {} }
     pendingStop = stop;
-    if (!looking) { looking = setInterval(() => { try { this.get(); } catch {} if (data) { clearInterval(looking); looking = null; } }, 5000); if (looking.unref) looking.unref(); }
+    lookAgain();
     try { stopNote.write(stop); return true; } catch { return false; }
   },
   /**

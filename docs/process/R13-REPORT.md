@@ -105,6 +105,13 @@ Two existing tests were changed:
 | **R13-R7** (low) | The order is counted on disk first; if that fails, nothing is sent. A clear refusal takes it back. No answer, or "filled, then closed", stays counted. A stop, or the day's last trade, that comes in meanwhile stops the order |
 | **R13-R8** (low) | Forget writes over nothing it couldn't read. Errors carry a class name, never a path. Turn Trading Back On says why it didn't. "Kept aside" notices survive a restart until seen. A sync under way when a file turns out lost starts over. Comment corrected; the flush has a test |
 
+| **R13-R9** (medium) | After damage the four built-in bots come back marked `remade`: every kind of tool off, and their jobs wait as if there were no record. Changing what one may do on its page ends that, for that bot. Picking a level, a new name or a budget doesn't. Their real settings from the other device win, whatever the dates; ones never edited there don't |
+| **R13-R10** (medium) | Only codes Bybit and ProjectX document as a clear no are refusals. Their timeouts and faults, a code that isn't listed, HTTP 5xx and 408, and an answer that breaks off count as "Not sure, don't send it again", and stay counted. `tools/order-answer-fixtures.json` holds both devices to it (§10) |
+| **R13-R11** (medium) | The offer is a list, one plain line for each thing that would become allowed (`allowsMore`, `tools/offer-fixtures.json`). The tap takes only the offer that was drawn; a changed one allows nothing and says so. `data-yes` on the PC, `AllowTap` on the phone |
+| **R13-R12** (low) | A stop found waiting after a restart starts the 5 s clock. It cancels orders placed up to when he pressed it, by the broker's own time; later ones stay, and he's told. The mark stays until it's done, so closing Atlas halfway loses nothing |
+| **R13-R13** (low) | A reset is noted first, in memory and in a file beside it. Until it's written, `sync-state.json` reads as empty, also after a restart. On the PC a sync already under way starts over (the phone's did) |
+| the two missing tests | `botgate.test.mjs` runs the first lines of `app.js`'s own `main()`; `settingsfile.test.mjs` fails only the save that counts the order. Each fails when its protection is removed |
+
 **How plain jobs are told apart from a bot's:** by the job itself. Atlas writes the bot's id into a job when it starts it. A job counts
 as plain only if neither it nor any job that started it names a bot (or names `atlas`, the general one). If the job that started it
 is gone, that can't be known, so it gets nothing. Asking for a bot by a name Atlas doesn't have is now an error; before, it
@@ -116,6 +123,23 @@ started a plain job with every tool.
 - For `secrets.json` and `prefs.json` the question comes before the window and tray exist, so there is no Stop button until it's answered or the file reads.
 - After damage the strict choices reach the other device too, and replace what it allowed. That is what "until he chooses again" asks for.
 - The Rust rewrite has the same "no record means every tool" rule in its bots code. It isn't touched here; it needs the same fix.
+
+## 10. Broker answers (R13-R10)
+
+Read on 2026-12-24: Bybit's error list (`bybit-exchange.github.io/docs/v5/error`, from its docs repository) and ProjectX's "Place an Order".
+- **Bybit, the order may exist:** 10000 server timeout, 10014 duplicate request, 10016 server error, 110072 and 170141 (this order's own id is
+  already there), 110079 being processed, 170001 internal error, 170007 no answer from its backend, 170032 network error, 170035 submitted,
+  170139 filled, 170146 creation timeout, 170234 system error. The reviewer's four from memory were all right.
+- **ProjectX:** 6 (still being processed) and 7 (unknown). Closing a position has no documented codes, so any error there is "not sure".
+- Found on the way: on a prop firm account that takes no attached stop loss, a stop order that wasn't confirmed was reported as "Atlas closed the
+  position", also when closing failed. It now says when that couldn't be confirmed, and that there may be no stop loss.
+
+**Not covered in this round**
+- When an order was placed is compared with this device's clock. Bybit's answers correct a wrong clock; ProjectX's don't.
+- An order whose broker gives no time is cancelled by the first try, and left alone (and named) by a second one.
+- ProjectX's documentation says `customTag` must be unique, and that an order refused for its brackets is still recorded. Atlas sends the second
+  try with the same tag, so it may be refused. Nothing would be placed, so it is safe, but the fallback may not work. Not changed here.
+- The lists on screen, on either device, haven't been seen by anyone.
 
 ## 7. CI
 
@@ -140,6 +164,14 @@ Second round, after the review:
 
 The `DONE` commit after it changes only this report and merges main's docs.
 
+Third round, R13-R9 to R13-R13:
+
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `d798fa1` | the PC half. On `300ed5b`'s own code 15 of its new or changed tests fail (locally) | [51586215331](https://github.com/anjystar10/atlas/actions/runs/51586215331) | green, both jobs |
+| `1e7eed2` | the phone's tests, on the old code | [51592379439](https://github.com/anjystar10/atlas/actions/runs/51592379439) | **red as intended:** 507 tests, 9 failed: `SettingsFilesTest` (6), `TradingBrokersTest` (2), `AutonomyTest` (1). Three small stand-ins let it compile |
+| `3526ae7` | both halves (last code commit) | [51594897322](https://github.com/anjystar10/atlas/actions/runs/51594897322) | green, both jobs |
+
 ## 8. For the changelog
 
 - "Your trading accounts, limits and stop switch can no longer be lost to a file that couldn't be read for a moment. Atlas
@@ -152,6 +184,9 @@ The `DONE` commit after it changes only this report and merges main's docs.
 - "Stop All Trading works even while the settings can't be read, and still holds after a restart."
 - "Every order is counted before it's sent, so your trades-a-day limit holds even if Atlas closes at the wrong moment."
 - "If a stop couldn't cancel your open orders, Atlas tells you wherever you pressed it, and cancels them as soon as it can."
-- "A bot whose settings are missing does nothing and waits. Before, it could use every tool."
+- "A bot whose settings are missing does nothing and waits, the built-in ones too. Before, it could use every tool."
+- "If a broker's answer to an order isn't clear, Atlas says it isn't sure and tells you not to send it again. Before, some of these read as a
+  plain error."
+- "Allow the Same Here now lists exactly what you'd be allowing."
 - "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits, and goes on by
   itself once the file is free. If it never is, you can set the file aside and start."

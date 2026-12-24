@@ -95,7 +95,7 @@ object Crew {
         return null
     }
     /** A job for a bot whose record isn't there (its file can't be read or is damaged, or the bot was removed): what it may do isn't known, so nothing (R13-R1). */
-    fun recordMissing(j: BotJob, job: (String) -> BotJob?, record: (String) -> JSONObject?): Boolean = namedBots(j, job)?.any { record(it) == null } ?: true
+    fun recordMissing(j: BotJob, job: (String) -> BotJob?, record: (String) -> JSONObject?): Boolean = namedBots(j, job)?.any { id -> record(id).let { it == null || it.optBoolean("remade") } } ?: true   // remade: a built-in bot whose settings were lost (R13-R9)
     /** Whether [j] may use [tool]: nothing without its bot's record; else its own access (an agent's), its standing bot's, or the v1 tool groups. */
     fun mayUse(j: BotJob, tool: String, job: (String) -> BotJob?, record: (String) -> JSONObject?, legacy: (JSONObject?, String) -> Boolean): Boolean {
         if (recordMissing(j, job, record)) return tool == "finish"

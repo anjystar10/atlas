@@ -254,7 +254,7 @@ function createTrading(deps) {
     // a new stop, with its own id: the other device stops too (sync kind "tradestop", traderules.js stopFromOther)
     const stopId = `stop-${now()}-${Math.random().toString(36).slice(2, 10)}`;
     const blind = !!problem();   // no accounts to be seen: their open orders are cancelled when the settings read again
-    const saved = putStop({ killedAt: now(), killReason: String(args.reason || '').slice(0, 200), stopId, ...(blind ? { cancel: true } : {}) });
+    const at = now(); const saved = putStop({ killedAt: at, killReason: String(args.reason || '').slice(0, 200), stopId, ...(blind ? { cancel: at } : {}) });
     const warn = [];
     if (!saved) warn.push("The stop couldn't be saved, so it only holds until Atlas closes: press it again after a restart.");
     if (problem()) warn.push("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.");
@@ -264,18 +264,31 @@ function createTrading(deps) {
     return { out: `Trading is STOPPED on every account. ${warn.length ? warn.join(' ') + ' ' : ''}${done.notes.length ? done.notes.join('; ') + '. ' : ''}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.`,
       ...(warn.length ? { warn: warn.join(' ') } : {}) };
   }
-  /** A stop that came while the settings couldn't be read has just gone into them: its open orders are cancelled now, once. */
+  let finishing = false;
+  /**
+   * A stop that came while the settings couldn't be read has just gone into them: the orders that were open when he pressed
+   * it are cancelled now. cancelOrders holds that time and stays until it's done, so closing Atlas halfway loses nothing;
+   * cancelTried says it was begun, so a second try leaves alone what it can't tell the age of. (R13-R12)
+   */
   async function finishStop() {
-    const s = store.get(); if (problem() || !s.cancelOrders) return null;
-    const { cancelOrders, ...rest } = s; count(rest);   // first, so it can't run twice
-    const done = await cancelOpen();
+    const s = store.get(); if (finishing || problem() || !s.cancelOrders) return null;
+    finishing = true; let done;
+    try {
+      const before = Number.isFinite(s.cancelOrders) ? s.cancelOrders : s.killedAt || now();
+      const first = !s.cancelTried && count({ ...s, cancelTried: true });
+      done = await cancelOpen({ before, undated: first });
+      const { cancelOrders, cancelTried, ...rest } = store.get(); if (cancelOrders) count(rest);
+    } finally { finishing = false; }
     audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: ['the settings could be read again', ...done.warn, ...done.notes].join('; ') });
     const said = [...done.warn, done.notes.length ? done.notes.join('; ') + '.' : done.warn.length ? '' : 'There were no open orders to cancel.', 'Trading stays stopped until you turn it back on.'].filter(Boolean).join(' ');
     notify(done.warn.length ? 'Trading stopped, but check this' : 'Trading stopped: open orders checked', said);
     return { said, warn: done.warn.join(' ') || null };
   }
-  /** Cancels every open order that only adds risk. { notes, warn: what wasn't cancelled } */
-  async function cancelOpen() {
+  /**
+   * Cancels every open order that only adds risk. { notes, warn: what wasn't cancelled }. [before]: only those placed by then;
+   * a later one is his own (Atlas sends none while stopped). [undated]: also those whose broker gives no time.
+   */
+  async function cancelOpen({ before = null, undated = true } = {}) {
     const notes = [], warn = [];
     for (const a of accounts()) {
       try {
@@ -283,6 +296,8 @@ function createTrading(deps) {
         for (const o of acct.orders) {
           // an open position's stop loss and target stay: stopping must never strip a position of its protection
           if (R.protectsPosition(o, acct.positions)) { notes.push(`${a.name} #${o.id} kept (it guards the open ${o.symbol} position)`); continue; }
+          if (before != null && o.at > before) { warn.push(`${a.name}: order #${o.id} was placed after the stop, so Atlas left it open. Cancel it at your broker if you don't want it.`); continue; }
+          if (!undated && !(o.at > 0)) { warn.push(`${a.name}: order #${o.id} is still open, and Atlas can't tell whether it's from before the stop. Check it at your broker.`); continue; }
           try { await b.cancel(o.id, o.symbol); notes.push(`${a.name} #${o.id} cancelled`); } catch (e) { warn.push(`${a.name}: order #${o.id} was NOT cancelled (${e.message}) Cancel it at your broker.`); }
         }
       } catch (e) { warn.push(`${a.name}: open orders couldn't be cancelled (${e.message}) Check them at your broker.`); }
@@ -361,7 +376,7 @@ function createTrading(deps) {
   }
 
   /** The user (never the model) turns trading back on. */
-  function resume() { const s = store.get(); const { aside, cancelOrders, ...rest } = s; store.set({ ...rest, killed: false, resumedAt: now() }); audit({ at: now(), account: '*', mode: '', action: 'resume', result: 'resumed', note: 'by the user' }); }
+  function resume() { const s = store.get(); const { aside, cancelOrders, cancelTried, ...rest } = s; store.set({ ...rest, killed: false, resumedAt: now() }); audit({ at: now(), account: '*', mode: '', action: 'resume', result: 'resumed', note: 'by the user' }); }
 
   return { run, resume, finishStop, stopFromOther, stopRecord: () => R.stopRecord(store.get()), pick, tickets, setStanding, standing };
 }
