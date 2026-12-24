@@ -27,7 +27,9 @@ function end(why) {
   if (!home) return end('Home was never drawn');
   console.log('Home says: ' + home); await wait(3000);   // what starts after it: sync, the HUD, the bots' clocks
   const tabs = await js("[...document.querySelectorAll('[data-tab]')].map((x) => x.dataset.tab)"); if (tabs.length < 4) return end('the tabs are missing: ' + tabs);
-  for (const t of new Set(tabs)) { const drawn = await js(`(async () => { document.querySelector('[data-tab="${t}"]').click(); await new Promise((r) => setTimeout(r, 700)); return document.querySelector('#page, main, .page')?.childElementCount || 0; })()`); console.log(`${t}: ${drawn} parts`); if (!drawn) return end(`the ${t} page is empty`); }
+  const seen = new Set();   // each page shows something of its own
+  for (const t of new Set(tabs)) { const drawn = await js(`(async () => { document.querySelector('[data-tab="${t}"]').click(); await new Promise((r) => setTimeout(r, 700)); const p = document.querySelector('#page'); return { on: document.querySelector('.nav.on')?.dataset.tab, text: p.innerText.replace(/\\s+/g, ' ').trim().slice(0, 90) }; })()`);
+    console.log(`${t}: ${JSON.stringify(drawn)}`); if (drawn.on !== t || !drawn.text || seen.has(drawn.text)) return end(`the ${t} page wasn't drawn`); seen.add(drawn.text); }
   end('');
 })().catch((e) => end(String((e && e.stack) || e)));
 require('./crawl-main.js');
