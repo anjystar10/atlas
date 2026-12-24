@@ -5,7 +5,9 @@
 //! of the desktop? The points are the button's middle and a net over the card it belongs to, so the words he is saying
 //! yes to have to be visible too, not just the button.
 //!
-//! - **Windows**: `WindowFromPoint`, the very question the system asks itself to deliver a click.
+//! - **Windows**: `WindowFromPoint`, the very question the system asks itself to deliver a click. (So an overlay that lets
+//!   clicks through, like a game bar's or a screen dimmer's, doesn't count as covering: otherwise one that is always there
+//!   would lock him out.)
 //! - **X11**: the same through the X server (`TranslateCoordinates`), a few small round trips each time.
 //! - **Wayland** tells no program what lies over it. There the answer is always yes, and a window that covered Atlas isn't
 //!   noticed (docs/rewrite/win-next.md says so).

@@ -1003,7 +1003,8 @@ mod input {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, GA_ROOT, GetAncestor, GetForegroundWindow, PT_TOUCH, SetCursorPos,
-        SetForegroundWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE, WindowFromPoint,
+        SetForegroundWindow, WINDOW_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        WindowFromPoint,
     };
     use windows::core::w;
 
@@ -1047,7 +1048,8 @@ mod input {
                     look,
                     w!("STATIC"),
                     w!("cover"),
-                    WS_POPUP | WS_VISIBLE,
+                    // SS_NOTIFY: without it a STATIC window lets clicks fall through, and so covers nothing for Windows
+                    WS_POPUP | WS_VISIBLE | WINDOW_STYLE(0x100),
                     x - 150,
                     y - 40,
                     260,
