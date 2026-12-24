@@ -66,7 +66,7 @@ object Sync {
     fun link(ctx: Context, code: String): Boolean {
         val c = normalize(code) ?: return false
         Secrets.put(ctx, "sync_code", c)
-        File(ctx.filesDir, "sync-state.json").delete()   // fresh start: everything here is new to the cloud
+        resetPlace(ctx)   // fresh start: everything here is new to the cloud
         goneFile(ctx).delete()
         problem = null; others = emptyList(); loadedFor = null
         SyncJob.schedule(ctx)
@@ -77,10 +77,27 @@ object Sync {
     /** How often [forgetProgress] ran: a sync already under way then stops, instead of putting its old place back. */
     @Volatile private var forgets = 0
     /** Something that syncs was lost here (its file was damaged): what's missing wasn't deleted, so the other device is never told to delete it. */
-    fun forgetProgress(ctx: Context) { forgets++; File(ctx.filesDir, "sync-state.json").delete(); loadedFor = null }
+    fun forgetProgress(ctx: Context) { forgets++; resetPlace(ctx); loadedFor = null }
+    // Sync's place (sync-state.json) may turn out not to be deletable just now. It must never be used again all the same: with
+    // it, what was lost here would read as deleted. So that is noted first, here and in a file beside it (R13-R13).
+    @Volatile private var owed = false
+    private fun owedFile(ctx: Context) = File(ctx.filesDir, "sync-state.reset")
+    private fun resetPlace(ctx: Context) {
+        owed = true; try { owedFile(ctx).createNewFile() } catch (_: Exception) {}
+        stateFile(ctx).delete(); if (gone(stateFile(ctx))) placeSaved(ctx)
+    }
+    /** Is it certainly not there? (exists() also says no when it can't look.) */
+    private fun gone(f: File) = f.parentFile?.list()?.contains(f.name) == false
+    /** What's there now is right: nothing is owed any more. */
+    private fun placeSaved(ctx: Context) { if (owedFile(ctx).let { it.delete() || gone(it) }) owed = false }
+    /** Where the last sync got to; empty (nothing here then reads as deleted) when there's none, or when it should have been reset. */
+    internal fun place(ctx: Context): JSONObject {
+        if (owed || !gone(owedFile(ctx))) { resetPlace(ctx); return JSONObject() }
+        return try { JSONObject(stateFile(ctx).readText()) } catch (_: Exception) { JSONObject() }
+    }
 
     fun unlink(ctx: Context) {
-        Secrets.put(ctx, "sync_code", ""); File(ctx.filesDir, "sync-state.json").delete(); lastResult = null; SyncJob.cancel(ctx)
+        Secrets.put(ctx, "sync_code", ""); resetPlace(ctx); lastResult = null; SyncJob.cancel(ctx)
         problem = null; others = emptyList(); pendingCount = 0; tooBigCount = 0; parkedCount = 0; loadedFor = null
     }
 
@@ -252,8 +269,6 @@ object Sync {
         return out to skip
     }
 
-    /** As runOnce reads it today. */
-    internal fun place(ctx: Context): JSONObject = try { JSONObject(stateFile(ctx).readText()) } catch (_: Exception) { JSONObject() }
     private fun stateFile(ctx: Context) = File(ctx.filesDir, "sync-state.json")
     private fun ownTime(j: JSONObject) = maxOf(SyncPlan.ownTime(j), j.optLong("updated_ms"))
 
@@ -273,7 +288,7 @@ object Sync {
         lastTry = System.currentTimeMillis()
         val result = try {
             val began = forgets
-            val st = try { JSONObject(stateFile(ctx).readText()) } catch (_: Exception) { JSONObject() }
+            val st = place(ctx)
             var first = !st.has("cursor")
             var cursor = st.optLong("cursor", 0)
             var recent = (st.optJSONArray("recent") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { it.optLong(0) to it.optLong(1) } } }
@@ -307,6 +322,7 @@ object Sync {
                 writeAtomic(stateFile(ctx), JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
                     .put("sent", sent).put("dirty", dirty).put("device", me).put("skew", skew).put("base", base).put("said", said)
                     .put("devices", devices).put("tooBig", tooBig).put("lastAt", lastAt).toString())
+                placeSaved(ctx)
             }
 
             // 1. note what changed here, with the time it changed, before anything from the cloud is taken in

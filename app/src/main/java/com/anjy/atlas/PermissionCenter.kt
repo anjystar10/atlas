@@ -216,12 +216,15 @@ object AutonomyUi {
             textSize = 15f; setTextColor(P.muted); setPadding(0, dp(6), 0, dp(12)); typeface = Type.body(a) })
         val now = Autonomy.level(a)
         BotExtras.notice()?.let { n -> list.addView(TextView(a).apply { text = n; textSize = 15f; setTextColor(P.fg); typeface = Type.semi(a); setPadding(0, 0, 0, dp(12)) }) }
-        BotExtras.offered()?.let { o ->
-            val p = Autonomy.policyOf(o); val c = card(); val n = p.grants.size
-            c.addView(TextView(a).apply { text = "Allow the Same Here"; textSize = 17f; setTextColor(P.accentInk); typeface = Type.semi(a) })
-            c.addView(TextView(a).apply { text = "Your PC allows more: ${AutonomyRules.levelOf(p).replaceFirstChar { it.uppercase() }}${if (n > 0) ", and $n thing${if (n == 1) "" else "s"} without asking" else ""}. Tap to allow that on this phone too."
-                textSize = 14f; setTextColor(P.muted); setPadding(0, dp(4), 0, 0) })
-            c.minimumHeight = dp(44); c.setOnClickListener { BotExtras.useOffered(); again() }
+        // exactly what he'd be allowing; the tap takes this offer and no other, once it has been there a moment (R13-R11)
+        BotExtras.offer()?.let { o ->
+            val c = card()
+            c.addView(TextView(a).apply { text = "Your PC allows more than this phone. If you allow the same here:"; textSize = 15f; setTextColor(P.fg); typeface = Type.semi(a) })
+            for (l in o.lines) c.addView(TextView(a).apply { text = "· $l"; textSize = 14f; setTextColor(P.muted); setPadding(0, dp(6), 0, 0) })
+            c.addView(AllowTap.guard(TextView(a).apply { text = "Allow the Same Here"; textSize = 17f; setTextColor(P.accentInk); typeface = Type.semi(a); minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }, { o.key }) {
+                if (!BotExtras.useOffered(o.key)) android.widget.Toast.makeText(a, "Your PC changed that just now, so nothing was allowed. Look again.", android.widget.Toast.LENGTH_LONG).show()
+                again()
+            })
             list.addView(c, lp())
         }
         for (lv in AutonomyRules.LEVELS) {
