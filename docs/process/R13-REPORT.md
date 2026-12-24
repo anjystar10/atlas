@@ -191,10 +191,10 @@ Third round, R13-R9 to R13-R13:
 - "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits, and goes on by
   itself once the file is free. If it never is, you can set the file aside and start."
 
-## 9. `atlas-state.json` (branch `fix-state-file`)
+## 10. `atlas-state.json` (branch `fix-state-file`)
 
 Reminders, memories, the Log and settings, the first line of §4's list. Built on this branch, now at
-`300ed5b8` (its re-review is still to come).
+`d6b0acf2` (R13-R1 to R13-R13 answered; its re-review is still to come).
 
 - **While the file can't be read** nothing is written: a change, a restore, a backup and sync are refused in plain words (an
   empty list would read as "all deleted" on the PC). Home, Me and the AI say so. It comes back by itself. The settings last
@@ -222,3 +222,16 @@ Tests: `StateFileTest` and `RemindersTest`, the real `Store` and `Reminders.roun
 and `fix-state-file-red2` (never merge) are the old logic with these tests. Not tested on a phone: the alarms as Android runs
 them, the pop-up, the notification and the messages on screen, a storage that is really full, and a sync between two devices
 after damage.
+
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `184d0584` (branch `fix-state-file-red2`) | the new tests on `9d584f9f`'s own logic | [51595963307](https://github.com/anjystar10/atlas/actions/runs/51595963307) | **red as intended:** 516 tests, 11 failed (5 of `RemindersTest`, 6 of `StateFileTest`) |
+| `580d95c9` | the fix | [51595801046](https://github.com/anjystar10/atlas/actions/runs/51595801046) | green, both jobs |
+
+The new test that passes on both is `ifSyncsPlaceCantBeDeleted…`: it guards what the old code already did (a new id).
+On the old logic the look test fails at its first check because the old code used the reminder's own alarm for its looks, not
+because it never looked.
+
+Open, in `Sync.kt` (R13's code, not changed here): `saveState` checks `forgets` and then writes. If a file were found damaged
+exactly between those two, sync's old place could be put back; the phone's new id used to cover for that, and with the kept
+id it no longer does. Checking `forgets` once more after the write, and resetting the place if it changed, closes it.
