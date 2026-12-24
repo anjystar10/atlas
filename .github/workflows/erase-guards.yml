@@ -1,0 +1,23 @@
+name: Erase guards
+
+# Takes every guard of Erase Atlas (PC) away, one at a time: the tests must notice each (desktop/test/erase.guards.mjs). Slow,
+# so only when that file changes. Publishes nothing.
+on:
+  push:
+    branches: ['erase-atlas']
+    paths: ['.github/workflows/erase-guards.yml', 'desktop/test/erase.guards.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: erase-guards
+  cancel-in-progress: true
+jobs:
+  guards:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node test/erase.guards.mjs
+        working-directory: desktop

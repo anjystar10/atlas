@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const E = require('../erase.js'), L = require('../eraselist.js'), H = require('../hello.js');
+const E = require('../erase.js'), L = require('../eraselist.js'), K = require('../erasekeep.js'), H = require('../hello.js');
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-erase-')));
 process.on('exit', () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
@@ -50,6 +50,15 @@ test('the list knows every file Atlas keeps on this PC: a store added without te
   for (const s of L.STORES) if (typeof s.name === 'string' && !s.dir) assert.ok(seen.has(s.name), `${s.name} is on the list, but no code names it any more`);
   for (const line of ["host.write('new-store.json', t)", "path.join(app.getPath('userData'), 'new-store.json')", "path.join(dataDir, 'new-store.json')", "createSealedFile({ fs, dir, name: 'new-store.json', safeStorage })", "createSettingsFile({ fs, dir, name: 'new-store.json', check })"]) assert.deepEqual(namesIn(line), ['new-store.json'], line);
   assert.equal(L.known('new-store.json'), null);
+});
+test('every line of the list says whether it is his or needed: a store added without saying so fails here', () => {
+  for (const s of L.STORES) assert.ok((s.his === true) !== (typeof s.keep === 'string' && s.keep.length > 5), `${s.name}: say his: true, or keep: why Atlas needs it`);
+  assert.deepEqual(L.STORES.filter((s) => s.keep).map((s) => s.name).sort(), ['atlas-hearing', 'atlas-voice', 'voices'], 'only what he agreed to on 2026-12-24 stays'); assert.deepEqual(Object.keys(K.FOLDERS).sort(), ['atlas-hearing', 'atlas-voice', 'voices']);
+  // inside those folders: what the engines' own code names there is either known to be needed, or goes
+  const inner = (f, re) => [...new Set([...read(f).matchAll(re)].map((m) => m[1]))].sort();
+  assert.deepEqual(inner('atlashear.js', /path\.join\((?:home|cfgFile), '([^']+)'/g), ['config.json', 'venv'], 'atlashear.js keeps something new: does erasekeep.js know whether it is his?'); assert.deepEqual(inner('atlasvoice.js', /path\.join\(home, '([^']+)'/g), ['config.json', 'venv']); assert.deepEqual(inner('voices/shelf.js', /path\.join\((?:home|incoming), '([^']+)'/g), ['incoming', 'wanted.json']);
+  for (const [f, n] of [['atlashear.js', /JSON\.stringify\(\{ installed: true, model: st\.model\.id, at: Date\.now\(\) \}/], ['atlasvoice.js', /writeCfg\(\{ installed: true, model: st\.model\.id, at: Date\.now\(\) \}\)/]]) assert.match(read(f), n, f + ' writes something new in its config.json: erasekeep.js drops all but installed and model');
+  assert.equal(L.known('voices.tmp').keep, undefined); assert.equal(L.known('atlas-hearing-tuned'), null, 'a name nobody told the list counts as his'); assert.equal(L.known('c8056689-4bc7-400b-89e5-0df2c7ae42ca.tmp').what, 'browser', 'a file of the browser inside Atlas while it is being written');
 });
 test('and every other place it could keep something: only known code gets at the data folder, and at Windows folders', () => {
   const users = SRC.filter((f) => /getPath\('userData'\)|\bDATA\(\)|\bdataDir\b/.test(read(f))).sort();
@@ -149,12 +158,12 @@ test('the installed app, on a made-up folder: it erases, and Start With Windows 
   const other = full(); fs.rmSync(path.join(other, 'something-from-an-older-atlas.json')); E.writeMarker(fs, other, false); logins.length = 0; assert.equal(start(other, { logins }), 'opened'); assert.deepEqual(logins, []); assert.deepEqual(fs.readdirSync(other), []);
 });
 test('and the real Python an environment\'s python.exe starts: it runs from elsewhere, but holds a file of the folder', { skip: process.platform !== 'win32' && 'Windows only' }, async (t) => {
-  const { spawn, spawnSync } = await import('node:child_process'), found = spawnSync('python', ['-c', 'import sys, os; print(os.path.join(sys.base_prefix, "DLLs", "_socket.pyd")); print(os.path.join(sys.base_prefix, "python.exe"))'], { encoding: 'utf8' });
+  const { spawn, spawnSync } = await import('node:child_process'), found = spawnSync('python', ['-c', 'import sys, os; print(os.path.join(sys.base_prefix, "DLLs", "_socket.pyd")); print(os.path.join(sys.base_prefix, "python.exe"))'], { encoding: 'utf8', windowsHide: true });
   if (found.status !== 0) { assert.ok(!process.env.CI, 'CI has a Python'); return t.skip('no Python here'); }
   const dir = full(), venv = path.join(dir, 'atlas-hearing', 'venv'), held = path.join(venv, 'held.pyd'); fs.rmSync(path.join(dir, 'something-from-an-older-atlas.json'));
-  assert.equal(spawnSync('python', ['-m', 'venv', '--without-pip', venv]).status, 0); const [lib, real] = found.stdout.trim().split(/\r?\n/); fs.copyFileSync(lib, held);
+  assert.equal(spawnSync('python', ['-m', 'venv', '--without-pip', venv], { windowsHide: true }).status, 0); const [lib, real] = found.stdout.trim().split(/\r?\n/); fs.copyFileSync(lib, held);
   // started as the environment's python.exe starts it, but with nothing that ends it when that one is gone
-  const p = spawn(real, ['-u', '-c', 'import ctypes, os, sys, time; ctypes.WinDLL(sys.argv[1]); print(os.getpid(), flush=True); time.sleep(120)', held], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const p = spawn(real, ['-u', '-c', 'import ctypes, os, sys, time; ctypes.WinDLL(sys.argv[1]); print(os.getpid(), flush=True); time.sleep(120)', held], { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
   const pid = Number(await new Promise((r) => p.stdout.once('data', (d) => r(String(d)))));
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } }; assert.ok(alive());
   try { E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); assert.deepEqual(fs.readdirSync(dir), []); assert.equal(alive(), false); } finally { if (alive()) process.kill(pid); }
@@ -163,7 +172,7 @@ test('what he is told when it can\'t finish: what is in the way, by name, and wh
   const boxes = [], held = full(); fs.rmSync(path.join(held, 'something-from-an-older-atlas.json')); E.writeMarker(fs, held, false);
   const unlink = fs.unlinkSync; fs.unlinkSync = (p) => { if (path.basename(p) === 'vault.bin') throw Object.assign(new Error('held'), { code: 'EBUSY' }); return unlink(p); };
   const asked = []; try { assert.equal(start(held, { packaged: true, boxes, waits: [0, 0], holders: (r) => asked.push(r) }), 'closed'); } finally { fs.unlinkSync = unlink; }
-  assert.match(boxes[0], /vault\.bin/); assert.ok(boxes[0].includes(held)); assert.match(boxes[0], /another program has them open/); assert.deepEqual(asked, [held], 'first it stops what is still running out of the folder');
+  assert.match(boxes[0], /vault\.bin/); assert.ok(boxes[0].includes(held)); assert.match(boxes[0], /another program has them open/); assert.deepEqual(asked, [held, held], 'first it stops what is still running out of the folder');
   const l = path.join(tmp, 'link' + ++n); link(held, l); assert.equal(start(l, { packaged: true, boxes }), 'closed'); assert.match(boxes[1], /link to another place/); assert.doesNotMatch(boxes[1], /another program|[Rr]estart the PC|nothing was erased/); assert.match(boxes[1], /Put the folder back/);
   assert.match(E.stuckWords({ dir: 'X' }), /Something went wrong/);
 });
@@ -174,14 +183,87 @@ test('a drive mounted in the folder: only the mount goes', () => {
   const mounted = Object.assign(Object.create(fs), { realpathSync: real, readdirSync: (p) => { assert.notEqual(p, at, 'its contents are never looked at'); return fs.readdirSync(p); }, rmdirSync: (p) => { gone1.push(p); return fs.rmdirSync(p); } });
   E.remove(mounted, path.join(dir, 'atlas-voice'), dir); assert.ok(gone1.includes(at)); assert.ok(fs.existsSync(mine));
 });
-test('Atlas\'s laptop hearing: an engine that outlived Atlas is stopped, its Python, model and config go, and nothing else of his is stopped', { skip: process.platform !== 'win32' && 'Windows only: elsewhere an open file can be deleted' }, async () => {
-  const { spawn } = await import('node:child_process'), dir = full(); fs.rmSync(path.join(dir, 'something-from-an-older-atlas.json'));
-  const py = path.join(dir, 'atlas-hearing', 'venv', 'Scripts', 'python.exe'); fs.mkdirSync(path.dirname(py), { recursive: true }); fs.copyFileSync(process.execPath, py); put(dir, 'atlas-hearing/Qwen3-ASR-1.7B/model.safetensors'); put(dir, 'atlas-hearing/config.json', '{"installed":true}');
-  const hold = ['-e', 'setInterval(() => {}, 1000)'], engine = spawn(py, hold, { stdio: 'ignore' }), his = spawn(process.execPath, hold, { stdio: 'ignore' }), ended = new Promise((r) => engine.on('exit', r)); await new Promise((r) => setTimeout(r, 800));
+// ---- what Atlas needs stays, and nothing of his in it (King Anjy, 2026-12-24)
+
+/** A short list of voices in the shape of tools/voices.json, checked by the real code that reads it. */
+const SHA = 'a'.repeat(64), SHELF = { format: 1, default: 'v-george', parts: { 'engine-x': { platforms: ['windows'], files: [{ path: 'run.dll', url: 'https://x/run.dll', size: 40, sha256: SHA }] } }, voices: [{ id: 'v-george', needs: ['engine-x'], files: [{ path: 'george.bin', url: 'https://x/g', size: 25, sha256: SHA }] }, { id: 'v-lewis', needs: ['engine-x'], files: [{ path: 'lewis.bin', url: 'https://x/l', size: 30, sha256: SHA }] }] };
+const HIS = 'PLANTED-ANJY', KEY = 'PLANTED-KEY-0001';
+/** Both engines installed as their own code leaves them, two voices there, and something of his planted wherever it could be. */
+function engines({ noted = true, planted = true } = {}) {
+  const dir = full(); fs.rmSync(path.join(dir, 'something-from-an-older-atlas.json')); for (const n of ['atlas-hearing', 'atlas-voice', 'voices']) fs.rmSync(path.join(dir, n), { recursive: true });
+  const HM = require('../atlashear.js').MODELS.large, VM = require('../atlasvoice.js').MODELS.small, base = 'atlas-hearing/' + HM.split('/').pop(), py = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python', stays = [];
+  const good = (f, t = 'plain') => { put(dir, f, t); stays.push(f); };
+  for (const [e, m] of [['atlas-hearing', HM], ['atlas-voice', VM]]) { good(`${e}/venv/${py}`); good(`${e}/venv/pyvenv.cfg`); good(`${e}/venv/Lib/site-packages/torch/__init__.py`); put(dir, e + '/config.json', JSON.stringify({ installed: true, model: m, at: 5, ...(planted ? { owner: HIS, token: KEY } : {}) })); stays.push(e + '/config.json'); }
+  for (const f of ['config.json', 'model.safetensors', 'tokenizer_config.json', 'vocab.json', 'README.md']) { good(`${base}/${f}`); if (noted) good(`${base}/.cache/huggingface/download/${f}.metadata`, `7278\netag\n${Date.now() / 1000 + 5}\n`); }
+  good('voices/engine-x/run.dll', 'e'.repeat(40)); good('voices/v-george/george.bin', 'g'.repeat(25)); good('voices/v-lewis/lewis.bin', 'l'.repeat(30));
+  const his = []; const bad = (f, t = `${HIS} ${KEY}`) => { put(dir, f, t); his.push(f); };
+  if (planted) {
+    for (const f of [base + '-anjy/model.safetensors', base + '-anjy/atlas-tune.json', 'atlas-hearing/adapter/adapter.safetensors', 'atlas-hearing/recordings/one.wav', 'atlas-hearing/words.json', 'atlas-hearing/config.json.tmp', 'atlas-hearing/venv/my-notes.txt', `${base}/taught.json`, `${base}/runs/state.json`,
+      'atlas-voice/clone.wav', 'atlas-voice/log.txt', 'atlas-voice/venv/said.log', 'voices/incoming/wanted.json', 'voices/incoming/v-lewis/lewis.bin.part', 'voices/anjy/anjy.bin', 'voices/v-george/note.txt', 'voices/favourite.json']) bad(f);
+    link(fresh('his'), path.join(dir, 'atlas-hearing', 'out')); his.push('atlas-hearing/out');
+  }
+  return { dir, stays: stays.sort(), his, base, HM, VM };
+}
+const tree = (dir, at = '') => fs.readdirSync(path.join(dir, at)).flatMap((n) => { const r = at ? at + '/' + n : n; return fs.lstatSync(path.join(dir, r)).isDirectory() ? tree(dir, r) : [r]; }).sort();
+test('the engines, their plain models and the voices stay; everything of his is gone, in those folders too', () => {
+  for (const noted of [true, false]) {
+    const { dir, stays, his } = engines({ noted }); E.writeMarker(fs, dir, false); assert.deepEqual(E.finish({ root: dir, shelf: SHELF, waitMs: 0 }), { left: [], filesLeft: false });
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['atlas-hearing', 'atlas-voice', 'voices']); assert.deepEqual(tree(dir), stays, 'exactly what is needed'); for (const f of his) assert.ok(!fs.existsSync(path.join(dir, f)), f);
+    for (const f of tree(dir)) { const t = fs.readFileSync(path.join(dir, f), 'utf8'); assert.ok(!t.includes(HIS) && !t.includes(KEY) && !f.includes('anjy'), f); }
+  }
+});
+test('right after it, hearing and voices work without a download', async () => {
+  const { dir, HM, VM, base } = engines(); E.writeMarker(fs, dir, false); E.finish({ root: dir, shelf: SHELF, waitMs: 0 });
+  const down = () => assert.fail('something was downloaded'), started = [];
+  // the app's own code, on what is left: hearing starts its server with the plain model
+  const hear = require('../atlashear.js').create({ dataDir: dir, appDir: root, get: down, launch: (exe, args) => { started.push([exe, args]); const { EventEmitter } = require('node:events'); return Object.assign(new EventEmitter(), { stdin: { end() {} }, stdout: new EventEmitter(), kill() {} }); } });
+  assert.equal(hear.start().running, true); assert.equal(started.length, 1); assert.ok(fs.existsSync(started[0][0])); assert.equal(started[0][1][started[0][1].indexOf('--model') + 1], path.join(dir, ...base.split('/'))); assert.equal(hear.status().installedModel, HM); hear.stop();
+  const voice = require('../atlasvoice.js').create({ dataDir: dir, appDir: root }); assert.equal(voice.status().installedModel, VM); assert.ok(fs.existsSync(path.join(dir, 'atlas-voice', 'venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'))); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'atlas-voice', 'config.json'), 'utf8')), { installed: true, model: VM });
+  const file = put(fresh(), 'voices.json', JSON.stringify(SHELF)), { create, readList } = require('../voices/shelf.js'), shelf = create({ home: path.join(dir, 'voices'), list: readList(file), get: down });
+  for (const v of ['v-george', 'v-lewis']) { assert.equal(shelf.installed(v), true, v); assert.equal(shelf.need(v).total, 0); } assert.deepEqual(shelf.wanted(), []);
+});
+test('a model that learned from him goes, and the plain one is used', () => {
+  const run = (change) => { const e = engines({ planted: false }), cfg = path.join(e.dir, 'atlas-hearing', 'config.json'); change(e, cfg); E.writeMarker(fs, e.dir, false); assert.deepEqual(E.finish({ root: e.dir, shelf: SHELF, waitMs: 0 }).left, []); return { ...e, cfg: JSON.parse((() => { try { return fs.readFileSync(cfg, 'utf8'); } catch { return 'null'; } })()), model: fs.existsSync(path.join(e.dir, ...e.base.split('/'))) }; };
+  const tuned = run((e, cfg) => { put(e.dir, 'atlas-hearing/anjy-first/model.safetensors'); put(e.dir, 'atlas-hearing/anjy-first/config.json'); fs.writeFileSync(cfg, JSON.stringify({ installed: true, model: 'anjy-first' })); }); assert.deepEqual(tuned.cfg, { installed: true, model: tuned.HM }); assert.ok(tuned.model); assert.ok(!fs.existsSync(path.join(tuned.dir, 'atlas-hearing', 'anjy-first')));
+  // changed in place: the downloader's own notes tell
+  const later = (e) => { const f = path.join(e.dir, ...e.base.split('/'), 'model.safetensors'), t = Date.now() / 1000 + 900; fs.utimesSync(f, t, t); };
+  for (const [name, change] of [['written over', later], ['with the tuning tool\'s note', (e) => put(e.dir, e.base + '/atlas-tune.json')], ['with an add-on', (e) => put(e.dir, e.base + '/adapter_model.safetensors')]]) { const x = run(change); assert.equal(x.model, false, name); assert.equal(x.cfg, null, name + ': hearing asks to be set up, and never uses it'); assert.ok(fs.existsSync(path.join(x.dir, 'atlas-hearing', 'venv')), 'its Python stays'); }
+});
+test('a kept folder that is something else goes as it is: a link, a file, a list that can\'t be read; an unfinished install', () => {
+  const his = fresh('his'), mine = put(his, 'holiday.jpg'), a = engines({ planted: false }); fs.rmSync(path.join(a.dir, 'voices'), { recursive: true }); link(his, path.join(a.dir, 'voices')); E.writeMarker(fs, a.dir, false); assert.deepEqual(E.finish({ root: a.dir, shelf: SHELF, waitMs: 0 }).left, []); assert.deepEqual(fs.readdirSync(a.dir).sort(), ['atlas-hearing', 'atlas-voice']); assert.ok(fs.existsSync(mine));
+  const b = engines({ planted: false }); E.writeMarker(fs, b.dir, false); assert.deepEqual(E.finish({ root: b.dir, shelf: null, waitMs: 0 }).left, []); assert.ok(!fs.existsSync(path.join(b.dir, 'voices')));
+  const c = engines({ planted: false }); for (const e of ['atlas-hearing', 'atlas-voice']) fs.rmSync(path.join(c.dir, e, 'config.json')); E.writeMarker(fs, c.dir, false); assert.deepEqual(E.finish({ root: c.dir, shelf: SHELF, waitMs: 0 }).left, []); assert.ok(fs.existsSync(path.join(c.dir, ...c.base.split('/'), 'model.safetensors'))); assert.ok(!fs.existsSync(path.join(c.dir, 'atlas-voice')));
+});
+test('cut off anywhere while it tidies the kept folders: the next start finishes, and keeps the same', () => {
+  let stop = 0, more = true;
+  for (; more; stop += 3) {
+    const { dir, stays } = engines(); E.writeMarker(fs, dir, false); let left = stop; more = false;
+    const cut = Object.assign(Object.create(fs), Object.fromEntries(['unlinkSync', 'rmdirSync', 'writeFileSync', 'renameSync'].map((k) => [k, (...a) => { if (left-- <= 0) { more = true; throw Object.assign(new Error('off'), { code: 'EOFF' }); } return fs[k](...a); }])));
+    try { E.finish({ fs: cut, root: dir, shelf: SHELF, waitMs: 0 }); } catch {}
+    if (E.underWay(fs, dir)) E.finish({ root: dir, shelf: SHELF, waitMs: 0 }); assert.deepEqual(tree(dir), stays, 'stop ' + stop);
+  }
+  assert.ok(stop > 40);
+});
+test('the history of his trades goes with the accounts; his projects have a box of their own', () => {
+  for (const [files, projects] of [[false, false], [true, false], [false, true], [true, true]]) {
+    const docs = fresh('Documents'); put(docs, 'Atlas Bot/Trading/trading-log.csv', 'BTCUSDT'); put(docs, 'Atlas Bot/Trip/Report.pdf'); put(docs, 'Atlas Projects/app/.git/objects/x'); put(docs, 'thesis.docx'); fs.chmodSync(path.join(docs, 'Atlas Projects/app/.git/objects/x'), 0o444);
+    const dir = full(); E.writeMarker(fs, dir, { files, projects }); assert.deepEqual(E.finish({ root: dir, docs, waitMs: 0 }), { left: [], filesLeft: false });
+    assert.ok(!fs.existsSync(path.join(docs, 'Atlas Bot/Trading'))); assert.equal(fs.existsSync(path.join(docs, 'Atlas Bot/Trip/Report.pdf')), !files); assert.equal(fs.existsSync(path.join(docs, 'Atlas Projects/app/.git/objects/x')), !projects); assert.ok(fs.existsSync(path.join(docs, 'thesis.docx')));
+  }
+  const docs = fresh('Documents'); put(docs, 'Atlas Bot/Trading/trading-log.csv'); put(docs, 'Atlas Bot/Trading/my chart.png'); const dir = full(); E.writeMarker(fs, dir, false); E.finish({ root: dir, docs, waitMs: 0 }); assert.deepEqual(fs.readdirSync(path.join(docs, 'Atlas Bot/Trading')), ['my chart.png'], 'only the one file Atlas writes');
+});
+test('Atlas\'s laptop hearing: an engine that outlived Atlas is stopped, and is ready to start again; nothing else of his is stopped', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const { spawn } = await import('node:child_process'), { dir, stays } = engines({ planted: false }), py = path.join(dir, 'atlas-hearing', 'venv', 'Scripts', 'python.exe'); fs.rmSync(path.join(dir, 'voices'), { recursive: true }); fs.copyFileSync(process.execPath, py); put(dir, 'voices/incoming/wanted.json');
+  const hold = ['-e', 'setInterval(() => {}, 1000)'], engine = spawn(py, hold, { windowsHide: true, stdio: 'ignore' }), his = spawn(process.execPath, hold, { windowsHide: true, stdio: 'ignore' }), ended = new Promise((r) => engine.on('exit', r)); await new Promise((r) => setTimeout(r, 800));
   try {
-    E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); await ended; assert.deepEqual(fs.readdirSync(dir), []);
+    E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); await ended; assert.deepEqual(tree(dir), stays.filter((f) => !f.startsWith('voices/')));
     assert.equal(his.exitCode, null); assert.equal(his.signalCode, null, 'the same program, running from elsewhere');
   } finally { engine.kill(); his.kill(); }
+});
+test('no program of the app or of these tests opens a window on his screen', () => {
+  const calls = (f, t) => [...t.matchAll(/\b(?:spawn|spawnSync|execFile|execFileSync|launch|run)\((?=[^)\n]*(?:exe\b|'python|py,|cmd\b|execPath|electron,|real,|powershell|taskkill|file, args))[^;]*?;/g)].map((m) => [f, m[0]]);
+  const all = [...SRC, 'voices/index.js', 'voices/worker.js', 'test/erase.test.mjs', 'test/erase.guards.mjs', 'test/erase.e2e.mjs'].flatMap((f) => calls(f, read(f))).filter(([, c]) => !/=> run\(|run\(s\.cmd|run\(c\[0\]|await run\('nvidia|\brun\(dir/.test(c)); assert.ok(all.length > 12, 'the scan sees them: ' + all.length);
+  const shown = all.filter(([, c]) => !/windowsHide: true/.test(c)).map(([f, c]) => f + ': ' + c.slice(0, 80)); assert.deepEqual(shown, []);
 });
 
 test('only Atlas\'s own folder: anything unexpected refuses', () => {
@@ -284,9 +366,13 @@ test('it waits for bots and trades, and for whatever can\'t be checked', async (
   };
   const acc = { 'trading.json': { accounts: [{ id: 'a1', name: 'Demo', broker: 'bybit', mode: 'paper' }] } };
   assert.deepEqual(await say({}), []); assert.deepEqual(await say({ 'bots.json': [{ id: 1, state: 'completed' }, { id: 2, state: 'paused' }, { id: 3, state: 'cancelled' }, { id: 4, state: 'failed' }], ...acc }), []);
+  // coins he owns on Bybit are nobody's to watch (King Anjy, 2026-12-24); an order there, something owed, or any position elsewhere is
+  const spot = { 'trading.json': { accounts: [{ id: 'a1', name: 'Spot', broker: 'bybit', mode: 'live' }] } }, firm = { 'trading.json': { accounts: [{ id: 'a1', name: 'Firm', broker: 'projectx', mode: 'live' }] } }, coin = [{ symbol: 'BTCUSDT', size: 0.5, usd: 30000 }, { symbol: 'ETHUSDT', size: 2, usd: 7000 }];
+  assert.deepEqual(await say(spot, { acct: { positions: coin } }), []); assert.match((await say(spot, { acct: { positions: coin, orders: [{ id: 9, side: 'sell', qty: 1, symbol: 'BTCUSDT', type: 'limit' }] } }))[0], /Spot has an open order/);
+  assert.match((await say(spot, { acct: { positions: [coin[0], { symbol: 'ETHUSDT', size: -2 }] } }))[0], /Spot has an open trade/); assert.match((await say(firm, { acct: { positions: [{ symbol: 'MESH7', size: 1, avgPrice: 5000 }] } }))[0], /Firm has an open trade/); assert.match((await say(spot, { fail: true }))[0], /can't check/);
   for (const state of ['queued', 'running', 'waiting_retry', 'waiting_helpers', 'awaiting_approval', 'awaiting_answer', 'needs_review', 'a state from the future']) assert.match((await say({ 'bots.json': [{ id: 1, state }] }))[0], /bot is still at work/, state);
   assert.match((await say({ 'bots.json': '{"half' }))[0], /can't check whether a bot/);
-  assert.match((await say(acc, { acct: { positions: [{ symbol: 'BTCUSDT', size: 1 }] } }))[0], /Demo has an open trade/); assert.match((await say(acc, { acct: { orders: [{ id: 9, side: 'buy', qty: 1, symbol: 'X', type: 'limit' }] } }))[0], /open trade or order/);
+  assert.match((await say({ 'trading.json': { accounts: [{ id: 'a1', name: 'Demo', broker: 'projectx', mode: 'paper' }] } }, { acct: { positions: [{ symbol: 'MES', size: 1 }] } }))[0], /Demo has an open trade/); assert.match((await say(acc, { acct: { orders: [{ id: 9, side: 'buy', qty: 1, symbol: 'X', type: 'limit' }] } }))[0], /Demo has an open order, and nobody would be watching it/);
   assert.match((await say(acc, { fail: true }))[0], /can't check your trading/); assert.match((await say({ 'trading.json': '{"acc' }))[0], /can't check your trading/); assert.match((await say({ 'trading.json': { accounts: 'x' } }))[0], /can't check your trading/);
   assert.match((await say({}, { voiceInstalling: () => true }))[0], /being installed/); assert.match((await say({}, { hearInstalling: () => true }))[0], /Hearing is being installed/); assert.match((await say({}, { remoteAt: () => 1e6 - 30000 }))[0], /phone is controlling/); assert.match((await say({}, { shielded: () => true }))[0], /typing or clicking/);
 });

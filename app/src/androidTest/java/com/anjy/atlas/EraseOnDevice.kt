@@ -44,7 +44,8 @@ class EraseOnDevice : Instrumentation() {
             "look" -> { val pictures = Erase.saved(ctx).size; val keys = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.aliases().toList()
                 val alarms = Erase.alarms(ctx).filter { (c, i) -> android.app.PendingIntent.getBroadcast(ctx, c, i, android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE) != null }
                 val jobs = ctx.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs
-                if (keys.isEmpty() && !Sync.linked(ctx) && !File(ctx.filesDir, "sync-gone.json").exists() && !File(ctx.filesDir, "sync-state.json").exists() && pictures == args.getString("pictures")!!.toInt() && jobs.isEmpty() && Store.read(ctx) { it.tasks.size + it.memories.size } == 0 && ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.showIntent?.creatorPackage != ctx.packageName) null else "keys $keys, alarms ${alarms.size}, jobs ${jobs.size}, linked ${Sync.linked(ctx)}, saved pictures $pictures" }
+                val part = LocalVoice.list(ctx).voices.first { it.id == "kokoro-bm_george" }.files.first(); val kept = listOf(HotwordFiles.ready(ctx), ModelManager.modelName(ctx) == "Offline model", LocalVoice.store(ctx).has(part), File(ctx.filesDir, "models/atlas-model.gguf").readText() == "plain")
+                if (kept.any { !it }) "what it needs is gone: wake word, model, voice, file: $kept" else if (keys.isEmpty() && !Sync.linked(ctx) && !File(ctx.filesDir, "sync-gone.json").exists() && !File(ctx.filesDir, "sync-state.json").exists() && pictures == args.getString("pictures")!!.toInt() && jobs.isEmpty() && Store.read(ctx) { it.tasks.size + it.memories.size } == 0 && ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.showIntent?.creatorPackage != ctx.packageName) null else "keys $keys, alarms ${alarms.size}, jobs ${jobs.size}, linked ${Sync.linked(ctx)}, saved pictures $pictures" }
             else -> "no such step"
         } } catch (e: Throwable) { say(android.util.Log.getStackTraceString(e)); "$e" }
         say(if (why == null) "STEP OK" else "STEP FAILED $why"); finish(if (why == null) Activity.RESULT_OK else 1, Bundle().apply { putString("stream", if (why == null) "ERASE STEP OK\n" else "ERASE STEP FAILED: $why\n") })
@@ -63,6 +64,11 @@ class EraseOnDevice : Instrumentation() {
             .let { u -> ctx.contentResolver.openOutputStream(u)!!.use { o -> Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 90, o) } }
         Vault.save(ctx, Vault.Entry.from(JSONObject().put("id", "v1").put("name", "Shop").put("site", "shop.example").put("username", "ada").put("password", "MADE-UP-pass")))
         for (n in listOf("bot/job1/MADE-UP report.txt", "models/atlas-model.part", "attachments/MADE-UP.txt", "threads.json.tmp")) File(d, n).apply { parentFile!!.mkdirs(); writeText("MADE-UP".repeat(9000)) }
+        // what he keeps: the offline model, the wake word's model and a voice of the real list, with something of his among them
+        for (n in listOf("files/models/atlas-model.gguf", "files/vosk-${HotwordFiles.VERSION}/am/final.mdl", "files/vosk-${HotwordFiles.VERSION}/.complete")) File(ctx.dataDir, n).apply { parentFile!!.mkdirs(); writeText("plain") }
+        val part = LocalVoice.list(ctx).voices.first { it.id == "kokoro-bm_george" }.files.first(); val at = File(ctx.noBackupFilesDir, "voices").apply { mkdirs() }; File(at, part.file).writeBytes(ByteArray(part.size.toInt()))
+        for (f in listOf(File(at, "MADE-UP.bin"), File(at, part.file + ".part"), File(d, "vosk-${HotwordFiles.VERSION}/his.wav"), File(d, "models/tuned.gguf"))) f.writeText("MADE-UP")
+        ctx.getSharedPreferences("model", 0).edit().putString("name", "MADE-UP-model.gguf").commit()
         File(ctx.cacheDir, "updates").mkdirs(); File(ctx.cacheDir, "updates/old.apk").writeText("MADE-UP"); File(ctx.dataDir, "app_webview").mkdirs(); File(ctx.dataDir, "app_webview/Cookies").writeText("MADE-UP")
         ctx.getExternalFilesDir(null)?.let { File(it, "MADE-UP.txt").writeText("MADE-UP") }
         Reminders.tickAndSchedule(ctx); SystemClock.sleep(2500)

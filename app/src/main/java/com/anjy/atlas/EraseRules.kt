@@ -7,7 +7,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 
 /**
- * Erase Atlas: takes Atlas on this phone back to how it was when it was first installed (Me, the last button; asked for
+ * Erase Atlas: Atlas on this phone forgets everything about him and keeps what it needs to work (King Anjy, 2026-12-24) (Me, the last button; asked for
  * by King Anjy, 2026-12-23). The rules, with no Android in them, so the unit tests run them on made-up folders. The
  * Android side is Erase.kt, the page EraseActivity.kt, the PC's twin desktop/erase.js and eraselist.js.
  *
@@ -25,18 +25,28 @@ object EraseRules {
     enum class Step { UNLINK, KEYS, DATA, REST, OUTSIDE, SYSTEM }
 
     /** One thing Atlas keeps in its data folder: where ([at]; "*" stands for the changing part of a name) and when it goes. */
-    class Store(val at: String, val step: Step) { val re = Regex(at.split("*").joinToString(".*") { Regex.escape(it) }) }
+    class Store(val at: String, val step: Step, /** Why the folder stays: Atlas needs it to work. null: it is his, and goes. */ val keep: String? = null) { val re = Regex(at.split("*").joinToString(".*") { Regex.escape(it) }) }
 
     /**
      * Everything Atlas keeps on this phone. EraseRulesTest reads the app's source for every file and settings file it names
-     * and fails when one isn't here. (What isn't here is erased too, in REST: the folder is Atlas's alone.)
+     * and fails when one isn't here. What isn't here counts as his and is erased too, in REST. The few that stay are in [KEPT_STORES].
      */
     val STORES: List<Store> = listOf("shared_prefs/atlas_secrets.xml", "shared_prefs/atlas_ui.xml", "files/sync-state.json", "files/sync-state.reset", "files/sync-gone.json", "files/bot-mirror.json").map { Store(it, Step.UNLINK) } +
         listOf("files/vault.enc", "files/trading-keys.enc", "files/connections.enc", "files/email.json", "files/unopened").map { Store(it, Step.KEYS) } +
         listOf("files/atlas-state.json", "files/reminders-rung.txt", "files/state-notes.json", "files/atlas-state.unreadable-*", "files/chat.json", "files/chats", "files/attachments", "files/bot", "files/bots.json", "files/botx.json", "files/threads.json",
-            "files/crew-usage.json", "files/triggers-state.json", "files/trading.json", "files/trading-stop.json", "files/connections.json", "files/models", "files/vosk-*", "files/wake-tail.pcm", "files/hotword-sensitivity.txt", "files/hotword-off.txt",
+            "files/crew-usage.json", "files/triggers-state.json", "files/trading.json", "files/trading-stop.json", "files/connections.json", "files/wake-tail.pcm", "files/hotword-sensitivity.txt", "files/hotword-off.txt",
             "shared_prefs/autonomy.xml", "shared_prefs/avatar.xml", "shared_prefs/model.xml", "shared_prefs/device.xml", "shared_prefs/atlas_perms.xml", "shared_prefs/atlas_channels.xml", "shared_prefs/atlas_self.xml",
-            "cache/updates", "cache/snap", "cache/speech-*", "cache/voice-*", "cache/vosk-model.zip", "app_webview", "no_backup/voices", "no_backup/hearing").map { Store(it, Step.DATA) }
+            "cache/updates", "cache/snap", "cache/speech-*", "cache/voice-*", "cache/vosk-model.zip", "app_webview", "no_backup/hearing").map { Store(it, Step.DATA) } +
+        listOf(Store("files/models", Step.DATA, keep = "the offline model"), Store("files/vosk-*", Step.DATA, keep = "the wake word's model"), Store("no_backup/voices", Step.DATA, keep = "the voices he downloaded"))
+    /** The folders that stay, so that nothing has to be downloaded again. Inside them only what [needed] knows stays; the rest is his, and goes. */
+    val KEPT_STORES: List<Store> get() = STORES.filter { it.keep != null }
+    private fun kept(path: String) = KEPT_STORES.any { it.re.matches(path) }   // (its own name only: "models.tmp" isn't "models")
+
+    /** The downloaded voices that belong to Atlas's own list: name → size. (Erase.kt reads the list; the tests give their own.) */
+    internal var voiceFiles: Map<String, Long> = emptyMap()
+    private val VOSK = Regex("files/vosk-[^/]+/(\\.complete|README|(am|conf|graph|ivector)/([^/]+/)?[^/]+\\.(mdl|conf|int|fst|dubm|ie|mat|stats))")
+    /** Is this file ([path] under the data folder) one Atlas needs to work: the offline model, the wake word's model as it was unpacked, or a whole voice of Atlas's list? */
+    fun needed(path: String, size: Long): Boolean = path == "files/models/atlas-model.gguf" || VOSK.matches(path) || voiceFiles[path.removePrefix("no_backup/voices/")]?.let { it == size && path.startsWith("no_backup/voices/") } == true
 
     /** The line of [STORES] for [path] (under the data folder), or null. Half-written files and Android's own spare copies go with their file. */
     fun known(path: String): Store? { val p = path.removeSuffix(".tmp").removeSuffix(".bak").removeSuffix(".new"); return STORES.firstOrNull { it.re.matches(p) } }
@@ -59,6 +69,14 @@ object EraseRules {
         return try { Files.deleteIfExists(f.toPath()); true } catch (_: Exception) { !there(f) }
     }
 
+    /** Takes out of a kept folder ([f], [path] under the data folder) whatever isn't [needed]: his recordings, a model that learned from him, half downloads. A folder left empty goes too. */
+    private fun tidy(f: File, path: String): Boolean {
+        if (link(f) || !f.isDirectory) return if (!link(f) && f.isFile && needed(path, f.length())) true else remove(f)
+        var all = !shut(f); list(f)?.forEach { if (!tidy(it, path + "/" + it.name)) all = false }
+        if (all && list(f)?.isEmpty() == true) all = remove(f)
+        return all
+    }
+
     /** Android makes these itself with its own rights: they are emptied, not deleted. */
     private val KEPT = setOf("files", "cache", "code_cache", "shared_prefs", "no_backup", "databases")
     /** Everything in [root] but [but]; true when nothing else is left. */
@@ -66,7 +84,7 @@ object EraseRules {
         var all = !shut(root)
         list(root)?.forEach { f ->
             if (f.name == but || f.name == "lib") return@forEach   // (lib: the installer's own link to the program)
-            if (f.name in KEPT && f.isDirectory && !link(f)) { if (shut(f)) all = false; list(f)?.forEach { if (!remove(it)) all = false } } else if (!remove(f)) all = false
+            if (f.name in KEPT && f.isDirectory && !link(f)) { if (shut(f)) all = false; list(f)?.forEach { val path = f.name + "/" + it.name; if (!(if (kept(path)) tidy(it, path) else remove(it))) all = false } } else if (!remove(f)) all = false
         }
         return all
     }
@@ -110,7 +128,7 @@ object EraseRules {
                 if (known(dir.name)?.step == step && !remove(dir)) all = false
                 // (a folder this step has nothing in may be shut to it, but then nobody knows whether it has)
                 if (shut(dir)) all = false
-                if (dir.isDirectory && !link(dir)) for (f in list(dir).orEmpty()) if (known(dir.name + "/" + f.name)?.step == step && !remove(f)) all = false
+                if (dir.isDirectory && !link(dir)) for (f in list(dir).orEmpty()) (dir.name + "/" + f.name).let { path -> if (known(path)?.step == step && !(if (kept(path)) tidy(f, path) else remove(f))) all = false }
             }
             return all
         }
@@ -130,7 +148,7 @@ object EraseRules {
     }
 
     /** Up to three names of what is left, for him. */
-    fun leftovers(data: File): List<String> = data.walkTopDown().onEnter { !link(it) }.filter { it != data && it.name != MARKER && (!it.isDirectory || shut(it)) }.take(3).map { it.relativeTo(data).path }.toList()
+    fun leftovers(data: File): List<String> = data.walkTopDown().onEnter { !link(it) }.filter { it != data && it.name != MARKER && (!it.isDirectory || shut(it)) && !needed(it.relativeTo(data).invariantSeparatorsPath, it.length()) }.take(3).map { it.relativeTo(data).path }.toList()
 
     // ------------------------------------------------------------------ the other device and the cloud: what this phone really knows
 
@@ -170,9 +188,11 @@ object EraseRules {
     }
     const val CANT_TRADE = "Atlas can't check your trading accounts just now, so it erases nothing. Try again, or remove the account in Me → Trading first."
     /** The same for one trading account, from what the trading code [said] about it (Trading.accountInfo). What can't be read counts as in the way. */
-    fun tradeWait(name: String, said: String): String? {
+    fun tradeWait(name: String, said: String, bybit: Boolean = false): String? {
         val pos = Regex("^Positions: (.+)\\.$", RegexOption.MULTILINE).find(said)?.groupValues?.get(1); val ord = Regex("^Open orders: (.+)\\.$", RegexOption.MULTILINE).find(said)?.groupValues?.get(1)
-        return when { pos == null || ord == null -> CANT_TRADE; pos != "none" || ord != "none" -> "${name.ifBlank { "A trading account" }} has an open trade or order. Close it first, or, to keep it, remove the account in Me → Trading: then only the broker looks after it."; else -> null }
+        // Bybit here is spot only, without borrowing: what it calls positions are coins he owns, which stay his. A minus would be something owed
+        val coins = bybit && said.contains("(Bybit spot)") && pos != null && !Regex("(^|; )\\S+ -").containsMatchIn(pos)
+        return when { pos == null || ord == null -> CANT_TRADE; (pos != "none" && !coins) || ord != "none" -> "${name.ifBlank { "A trading account" }} has an open ${if (ord != "none") "order" else "trade"}, and nobody would be watching it. Close or cancel it first, or remove the account in Me → Trading: then only the broker looks after it."; else -> null }
     }
 
     // ------------------------------------------------------------------ the copy he can save first

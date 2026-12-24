@@ -22,13 +22,20 @@ async function run(theme, { blocked = false, onlyStart = false } = {}) {
   put(path.join(data, 'state.json'), { schema: 3, deviceId: 'old-device', settings: { name: 'Ada' }, tasks: many(14, (i) => ({ id: 't' + i, title: 'Reminder ' + i, status: 'done', startAt: now - 9e7, createdAt: now, updatedAt: now })), memories: many(23, (i) => ({ id: 'm' + i, text: 'Memory ' + i, createdAt: now })), log: many(212, (i) => ({ id: 'l' + i, at: now, type: 'note', title: 'x', detail: '' })) });
   put(path.join(data, 'chat.json'), many(187, (i) => ({ id: 'c' + i, user: i % 2 === 0, text: i ? 'Message ' + i : 'my key is AIzaSyMADE-UP-KEY-0001', source: i % 2 ? 'Gemini' : 'You', at: now - 1e6 + i, steps: [], media: [] })));
   put(path.join(data, 'bots.json'), blocked ? [{ id: 'j1', goal: 'Check my inbox', state: 'awaiting_answer', question: 'Which inbox?', createdAt: now, updatedAt: now, history: [], plan: [], notes: [], steps: [], sources: [], recent: [], toolCalls: 0, workMs: 0, inbox: [], children: [], depth: 0 }] : []);
-  put(path.join(data, 'atlas-voice', 'big.bin'), 'v'.repeat(3e6)); put(path.join(docs, 'Atlas Bot', 'Trip (abc)', 'Report.pdf'), 'r'.repeat(9e5)); put(path.join(docs, 'Atlas Projects', 'app', 'index.html'), 'x');
+  put(path.join(data, 'atlas-voice', 'big.bin'), 'v'.repeat(3e6));
+  // what he keeps: the hearing engine with its plain model, and a voice of the real list; with something of his in both
+  const H = path.join(data, 'atlas-hearing'), M = path.join(H, 'Qwen3-ASR-1.7B'), V = path.join(data, 'voices', 'kokoro-bm_george');
+  put(path.join(H, 'venv', 'pyvenv.cfg'), 'home = x'); put(path.join(H, 'config.json'), { installed: true, model: 'anjy-tuned', at: 1, owner: 'PLANTED' }); put(path.join(M, 'config.json'), {}); put(path.join(M, 'model.safetensors'), 'm'); put(path.join(H, 'anjy-tuned', 'model.safetensors'), 'PLANTED'); put(path.join(H, 'words.txt'), 'PLANTED');
+  put(path.join(V, 'bm_george.bin'), 'g'.repeat(522240)); put(path.join(V, 'note.txt'), 'PLANTED'); put(path.join(data, 'voices', 'incoming', 'wanted.json'), '["PLANTED"]'); put(path.join(docs, 'Atlas Bot', 'Trip (abc)', 'Report.pdf'), 'r'.repeat(9e5)); put(path.join(docs, 'Atlas Projects', 'app', 'index.html'), 'x');
   if (onlyStart) put(path.join(data, '.erasing'), { v: 1, files: false });
   const env = { ...process.env, ATLAS_E2E: out, ATLAS_DATA: data, ATLAS_DOCS: docs, ATLAS_COPY: copy, ATLAS_HELLO: 'Verified' }; delete env.ATLAS_SHOT;
-  const p = spawn(electron, ['--no-sandbox', path.join(here, 'erase.main.js')], { env, stdio: 'inherit' }), res = path.join(out, 'result.json'), end = Date.now() + 150000;
+  const p = spawn(electron, ['--no-sandbox', path.join(here, 'erase.main.js')], { windowsHide: true, env, stdio: 'inherit' }), res = path.join(out, 'result.json'), end = Date.now() + 150000;
   while (!fs.existsSync(res)) { if (Date.now() > end) { p.kill(); throw new Error('took too long: ' + fs.readdirSync(out)); } await new Promise((r) => setTimeout(r, 250)); }
   await new Promise((r) => setTimeout(r, 1500)); const r = JSON.parse(fs.readFileSync(res, 'utf8')); for (const f of fs.readdirSync(out)) if (f.endsWith('.png')) fs.copyFileSync(path.join(out, f), path.join(shots, f));
-  assert.ok(!r.failed, r.failed); return { r, out, data, docs, copy };
+  assert.ok(!r.failed, r.failed);
+  if (!blocked) { const left = (d) => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(data, path.join(e.parentPath, e.name)).replace(/\\/g, '/')).sort();
+    assert.deepEqual([...left(H), ...left(path.join(data, 'voices'))], ['atlas-hearing/Qwen3-ASR-1.7B/config.json', 'atlas-hearing/Qwen3-ASR-1.7B/model.safetensors', 'atlas-hearing/config.json', 'atlas-hearing/venv/pyvenv.cfg', 'voices/kokoro-bm_george/bm_george.bin'], 'what it needs stays, nothing of his'); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(H, 'config.json'), 'utf8')), { installed: true, model: 'Qwen/Qwen3-ASR-1.7B' }); assert.ok(!fs.existsSync(path.join(data, 'atlas-voice'))); }
+  return { r, out, data, docs, copy };
 }
 
 for (const theme of ['dark', 'light']) {
@@ -36,7 +43,7 @@ for (const theme of ['dark', 'light']) {
   assert.match(b.r.waits, /A bot is still at work/); assert.equal(b.r.on, false); assert.deepEqual(b.r.unknown, [], 'the browser inside Atlas keeps something eraselist.js does not know');
   const { r, out, docs, copy } = await run(theme), first = JSON.parse(fs.readFileSync(path.join(out, 'pressed.json'), 'utf8'));
   assert.deepEqual(first.unknown, []); assert.deepEqual(first.before, { 'state.json': true, 'secrets.json': true }); assert.equal(first.focus, 'no', 'the countdown starts on Cancel');
-  assert.ok(r.names.includes('.erasing') && r.names.includes('chat.json'), 'nothing was deleted before the new start'); assert.deepEqual(r.after.filter((n) => known(n)?.what !== 'lock'), [], 'and nothing was left when Atlas opened');
+  assert.ok(r.names.includes('.erasing') && r.names.includes('chat.json'), 'nothing was deleted before the new start'); assert.deepEqual(r.after.filter((n) => known(n)?.what !== 'lock').sort(), ['atlas-hearing', 'voices'], 'and nothing was left when Atlas opened');
   assert.ok(!r.left.includes('.erasing') && r.left.every((n) => known(n)), 'a new Atlas: ' + r.left); assert.notEqual(r.state.deviceId, 'old-device'); assert.equal(r.state.tasks.length + r.state.memories.length, 0); assert.match(r.toast, /new again/);
   assert.ok(!fs.existsSync(path.join(docs, 'Atlas Bot')) && fs.existsSync(path.join(docs, 'Atlas Projects', 'app', 'index.html')));
   const text = fs.readFileSync(copy, 'utf8'); const ids = new Set(JSON.parse(text).data.chat.map((m) => m.id)); for (let i = 0; i < 187; i++) assert.ok(ids.has('c' + i), 'message ' + i + ' is in the copy');   // (Atlas adds one of its own at its first start)
@@ -44,9 +51,9 @@ for (const theme of ['dark', 'light']) {
   console.log(`ok: ${theme}`);
 }
 const { r } = await run('dark', { onlyStart: true });   // the PC went off right after the countdown: the next start finishes
-assert.equal(r.state.memories.length, 0); assert.deepEqual(r.after.filter((n) => known(n)?.what !== 'lock'), []);
+assert.equal(r.state.memories.length, 0); assert.deepEqual(r.after.filter((n) => known(n)?.what !== 'lock').sort(), ['atlas-hearing', 'voices']);
 if (process.platform === 'win32' && process.env.CI) {   // Windows' own prompt, for real, where nobody can answer it: whatever it says, it isn't a yes
-  const said = await new Promise((done) => { const p = spawn(process.execPath, ['-e', `const H = require(${JSON.stringify(path.join(here, '..', 'hello.js'))}); H.ask({ getNativeWindowHandle: () => Buffer.alloc(8) }, 'test').then((w) => console.log(w))`]); let o = ''; p.stdout.on('data', (d) => { o += d; }); p.on('close', () => done(o.trim())); });
+  const said = await new Promise((done) => { const p = spawn(process.execPath, ['-e', `const H = require(${JSON.stringify(path.join(here, '..', 'hello.js'))}); H.ask({ getNativeWindowHandle: () => Buffer.alloc(8) }, 'test').then((w) => console.log(w))`], { windowsHide: true }); let o = ''; p.stdout.on('data', (d) => { o += d; }); p.on('close', () => done(o.trim())); });
   console.log('Windows Hello here said: ' + said); assert.match(said, /^\w+$/); assert.notEqual(said, 'Verified');
 }
 console.log('ok: Erase Atlas, in the real app');

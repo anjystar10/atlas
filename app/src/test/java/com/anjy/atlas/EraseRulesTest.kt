@@ -149,6 +149,30 @@ class EraseRulesTest {
         val at = File(tmp(), app); if (link(at, d)) assertFalse("a link to it isn't it", EraseRules.own(at, app))
     }
 
+    // ---- what Atlas needs stays, and nothing of his in it (King Anjy, 2026-12-24)
+
+    private val stays = listOf("files/models/atlas-model.gguf", "files/vosk-small-en-us-0.15/.complete", "files/vosk-small-en-us-0.15/README", "files/vosk-small-en-us-0.15/am/final.mdl", "files/vosk-small-en-us-0.15/conf/model.conf", "files/vosk-small-en-us-0.15/graph/Gr.fst", "files/vosk-small-en-us-0.15/graph/phones/word_boundary.int", "files/vosk-small-en-us-0.15/ivector/final.ie", "no_backup/voices/aaaaaaaaaaaa-model.onnx", "no_backup/voices/bbbbbbbbbbbb-bm_george.bin").sorted()
+    private val planted = listOf("files/models/incoming.tmp", "files/models/anjy-adapter.gguf", "files/models/notes/words.txt", "files/vosk-small-en-us-0.15/taught.txt", "files/vosk-small-en-us-0.15/am/his.wav", "files/vosk-small-en-us-0.15/recordings/one.pcm", "no_backup/voices/bbbbbbbbbbbb-bm_george.bin.part", "no_backup/voices/cccccccccccc-anjy.bin", "no_backup/voices/picked.json", "no_backup/voices/his/clone.wav", "no_backup/hearing/kept.enc")
+    private fun tree(d: File) = d.walkTopDown().filter { it.isFile }.map { it.relativeTo(d).invariantSeparatorsPath }.sorted().toList()
+    private fun engines(): File { val d = full(); listOf("files/models", "files/vosk-123", "no_backup/voices").forEach { File(d, it).deleteRecursively() }; stays.forEach { put(File(d, it), "plain") }; planted.forEach { put(File(d, it), "PLANTED-ANJY PLANTED-KEY") }; return d }
+    private fun <T> withVoices(f: () -> T): T { EraseRules.voiceFiles = mapOf("aaaaaaaaaaaa-model.onnx" to 5L, "bbbbbbbbbbbb-bm_george.bin" to 5L, "dddddddddddd-lewis.bin" to 9L); try { return f() } finally { EraseRules.voiceFiles = emptyMap() } }
+    @Test fun whatAtlasNeedsStaysAndNothingOfHis() = withVoices {
+        val his = tmp(); put(File(his, "holiday.jpg")); val d = engines(); link(File(d, "files/models/out"), his); EraseRules.mark(d, false); assertTrue(EraseRules.finish(d, emptyList(), {}))
+        assertEquals("exactly what is needed", stays, tree(d)); assertTrue(d.walkTopDown().none { it.isFile && "PLANTED" in it.readText() }); assertTrue(File(his, "holiday.jpg").exists()); assertFalse(File(d, "files/models/out").exists())
+        assertEquals("nothing is left to tell him", emptyList<String>(), EraseRules.leftovers(d))
+        // a file of the right name that isn't whole is not a voice
+        val e = engines(); put(File(e, "no_backup/voices/dddddddddddd-lewis.bin"), "half"); EraseRules.mark(e, false); assertTrue(EraseRules.finish(e, emptyList(), {})); assertEquals(stays, tree(e))
+        // cut off after any step, the next start ends with the same
+        for (at in EraseRules.Step.entries) { val c = engines(); EraseRules.mark(c, false); try { EraseRules.finish(c, emptyList(), {}) { if (it == at) throw IllegalStateException("off") } } catch (_: IllegalStateException) {}; if (EraseRules.underWay(c)) assertTrue(EraseRules.finish(c, emptyList(), {})); assertEquals("$at", stays, tree(c)) }
+    }
+    @Test fun withoutTheListOfVoicesNoneCanBeTold() { val d = engines(); EraseRules.mark(d, false); assertTrue(EraseRules.finish(d, emptyList(), {})); assertEquals(stays.filter { !it.startsWith("no_backup/") }, tree(d)) }
+    @Test fun everyStoreSaysWhichItIs() {
+        assertEquals("only what he agreed to on 2026-12-24 stays; a store without a reason to stay is his", listOf("files/models", "files/vosk-*", "no_backup/voices"), EraseRules.KEPT_STORES.map { it.at }); assertTrue(EraseRules.KEPT_STORES.all { it.keep!!.length > 5 })
+        for (p in listOf("files/models/new.bin", "files/models", "no_backup/voices/x", "files/vosk-small/new/x.mdl", "files/new-model/atlas-model.gguf", "no_backup/new/x")) assertFalse(p, EraseRules.needed(p, 5)); assertNull("a name nobody told the list", EraseRules.known("no_backup/new"))
+        val e = src.getValue("Erase.kt"); assertTrue("the list the app itself uses", e.contains("VoiceList.of(ctx.assets.open(\"voices.json\")")); assertTrue("and the offline model's record is written again without its file's name", e.contains(".edit().clear().putString(\"name\", \"Offline model\").commit()"))
+        assertTrue(src.getValue("Brain.kt").contains("File(File(ctx.filesDir, \"models\").apply { mkdirs() }, \"atlas-model.gguf\")")); assertTrue(src.getValue("HotwordFiles.kt").contains("File(target, \".complete\")"))
+    }
+
     // ---- the guardrails, each alone
 
     private var now = 0L
@@ -171,6 +195,9 @@ class EraseRulesTest {
         for (st in listOf(BotRules.RUNNING, BotRules.QUEUED, BotRules.WAITING_RETRY, BotRules.AWAITING_APPROVAL, BotRules.NEEDS_REVIEW, "a state from the future")) assertNotNull(st, EraseRules.botsWait(listOf(BotRules.COMPLETED, st)))
         val fine = "PAPER · Demo (Bybit spot)\nEquity: \$100.00.\nPositions: none.\nOpen orders: none.\nNo confirmed plan."
         assertNull(EraseRules.tradeWait("Demo", fine)); assertTrue(EraseRules.tradeWait("Demo", fine.replace("Positions: none", "Positions: BTCUSDT 1"))!!.startsWith("Demo has an open trade")); assertNotNull(EraseRules.tradeWait("Demo", fine.replace("orders: none", "orders: #1 buy 1 X limit")))
+        // coins he owns on Bybit are nobody's to watch; an order there, something owed, or any position elsewhere is
+        val coins = fine.replace("Positions: none", "Positions: BTCUSDT 0.5 (\$30,000.00); ETHUSDT 2 (\$7,000.00)"); assertNull(EraseRules.tradeWait("Spot", coins, bybit = true)); assertNotNull("a prop firm's position", EraseRules.tradeWait("Firm", coins.replace("Bybit spot", "ProjectX futures"))); assertNotNull(EraseRules.tradeWait("Firm", coins.replace("Bybit spot", "ProjectX futures"), bybit = true))
+        assertTrue(EraseRules.tradeWait("Spot", coins.replace("orders: none", "orders: #1 sell 1 BTCUSDT limit"), bybit = true)!!.startsWith("Spot has an open order")); assertNotNull("owed", EraseRules.tradeWait("Spot", coins.replace("ETHUSDT 2", "ETHUSDT -2"), bybit = true)); assertEquals(EraseRules.CANT_TRADE, EraseRules.tradeWait("Spot", "Error: offline", bybit = true))
         for (t in listOf("", "Error: offline", "Error: something went wrong (null)", "Positions: none.")) assertEquals(t, EraseRules.CANT_TRADE, EraseRules.tradeWait("Demo", t))
         val t = src.getValue("Trading.kt"); assertTrue("the words it reads are the ones the trading code says", t.contains("\"Positions: \${if (pos.length() == 0) \"none\"") && t.contains("\"Open orders: \${if (ord.length() == 0) \"none\""))
     }
