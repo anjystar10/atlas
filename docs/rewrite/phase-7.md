@@ -141,11 +141,14 @@ which wraps every service before the window or a screen gets it:
 | `Bots::approve(_, _, true)`, `Bots::answer`, `Chat::send`, `Chat::new_chat`, `Commands::run`, `Log::remember`, `Link::start_link`, `Projects::add`, `Mail::add` | `Bots::approve(_, _, false)`, `Chat::stop`, `/stop`, `Trade::stop_all`, all of `Voice`, everything that only reads |
 
 - **Screens:** `ctx.services` asks by itself. For **each service trait of your own**, write one `guarded!` block (see
-  its doc comment in `gate.rs`) that marks every method `reads`, `asks`, `narrows` or `stops`, and wrap the service
+  its doc comment in `gate.rs`) that marks every method `reads`, `asks`, `yes`, `narrows` or `stops`, and wrap the service
   once where you get it: `let desk = ctx.gate.wrap(desk);` (`wrap_rc` for an `Rc`). A method you leave out doesn't
   compile. `asks if (on) fn set(&self, on: bool)` asks only for the widening half; `=> value` is what a refused
   call returns. Checks inside callbacks (`ctx.gate.open()`) can stay as a second layer.
-- **What counts as `asks`:** approving, sending words as him, money and its limits, permissions, keys and accounts,
+- **What counts as `yes`:** answering a request or a question with a yes, and giving something away (control, keys, a
+  tool, going on after a stop). It gets through only from a press on the one yes button (`YesArea`), so use `YesBtn` for it;
+  see `win-next.md`, "The one way to answer". Names that say yes must be marked so, or a test fails.
+- **What counts as `asks`:** sending words as him, money and its limits, permissions, keys and accounts,
   linking, turning a bot or a trigger on, resuming, deleting. `narrows`: stopping, denying, pausing, removing a
   permission, how things look. In doubt: `asks`.
 - **A test reads your source** (`every_method_of_every_service_has_been_decided_on`): every `pub trait` in

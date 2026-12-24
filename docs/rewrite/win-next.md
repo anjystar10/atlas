@@ -11,7 +11,7 @@ and `v125` `ddd9cf0` merged in. Findings: `REVIEW.md` on `rewrite-review`, secti
 |---|---|---|
 | R10-R15 | `src/presses.rs` | Windows says where each press was; winit drops it and Slint uses the pointer's last known place. A message hook now moves the pointer to the press's own place first |
 | P7-R8 | `src/rows.rs`, `app.rs` | the HUD's cards are one list for the life of the window and change row by row, so a button can't vanish between press and release |
-| P7-R9 | `src/steady.rs`, `YesArea` in `ui/shell/widgets.slint` | the one yes button (steady.js's rule): same button, same request, same place, in view, for 700 ms, never the second click of two, judged at the click. ALLOW, the Bots cards and every guarded sheet use it |
+| P7-R9, R25-R1 to R25-R5 | `src/steady.rs`, `src/onscreen.rs`, `YesArea` in `ui/shell/widgets.slint`, the `yes` marks in `src/gate.rs` | the one way to answer (below) |
 | P7-R9, R8-R7 | `services.rs` | `approve(job, request, allow)`: a request that isn't the one waiting is not answered |
 | R8-R7 | `screens/bots.rs` | the Bots page's lists change in place too, Deny included |
 | P7-R10 | `gate.rs` | `Chat::new_chat` asks; five more risky-sounding names |
@@ -22,6 +22,32 @@ and `v125` `ddd9cf0` merged in. Findings: `REVIEW.md` on `rewrite-review`, secti
 | UIA-R3 | `chat/kit.slint`, `me/settings.rs` | Escape closes a sheet; Remove This Key? removes the key you were asked about or none |
 | P7-R2 | `renderer.rs`, Me → Look | "Draw on the Processor", from the next start. **The default is unchanged** (graphics chip if there is a real one): R14-R1 found the processor's path takes about 107 % of a core while the HUD moves |
 | R14-R1, R14-R2 | `ci/measure-laptop.ps1`, `ci/measure-windows.ps1` | both renderers, three cases, memory and processor time by process number |
+
+### The one way to answer
+
+Every button that answers a request, a question or gives something away is a `YesArea` (as `YesBtn`, `NoBtn`, ALLOW, DENY, a
+sheet's two buttons, the switches on the Link page). Its `key` names what it answers, the request's own id included.
+
+- **A yes is judged at the moment the mouse went down**: that button, with that key, had been drawn on the screen, in the same
+  place, for 700 ms. Windows writes the time of each press on its message; X11's time is dropped by the toolkit, so there the
+  earliest moment the press can have been made is used. A freeze can only make a press too early, never calm. Holding the
+  button doesn't help, and the second click of two never counts.
+- **On the screen** means the system says so: ten times a second the button asks which window is at its middle and at 16
+  points of its card, so the request's words must be visible too. Moving or resizing the window, hiding or covering it starts
+  the wait again.
+- **A no** needs no waiting, but answers only the request it was pressed on.
+- **Nothing goes round it.** In `guarded!` blocks, what says yes is marked `yes`: the gate lets it through only while an
+  accepted press on that button is being handled. A new button that calls such a method directly does nothing and says so.
+  A test fails when a service method whose name says yes (`approve`, `allow…`, `confirm`, `resume`, `carry_on`, `answer`,
+  `give…`, `grant…`…) isn't marked `yes`.
+- Carry On, Resume, an answer to a bot's question, "Let … Control This PC", Share My AI Keys, giving a bot Act, switching a
+  trigger on, pre-approving and turning trading back on all go that way. Carry On names the step, an answer the question;
+  words begun before the question changed are held back once ("Read it, then send").
+- Lists with buttons change row by row (`rows.rs`), so a page update takes no press away; Stop never moves or is made anew.
+- Keys: Tab comes to DENY before ALLOW; in the HUD only Enter presses them, and the focus goes back to the window after.
+
+Limits: on Wayland no program can learn what lies over it, so a covering window isn't noticed there. X11 has no time on a
+press here, only the bound above.
 
 **Towards the approved look** (the review's list, steps 1 to 4, not the Mind's drawing):
 
