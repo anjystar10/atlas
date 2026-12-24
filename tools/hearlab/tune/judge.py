@@ -9,12 +9,14 @@ hint: his fifty test lines, and the machine voices. The tuned model wins only if
   - no more names missed, on either set
   - not one line with an amount, a yes or a no that the base model had right and it has wrong, on either set
   - no more words wrong on the machine voices, and nothing invented when nobody speaks
+  - where accents.py and crowd.py have been used, also on real people it was not trained on (other Nigerian speakers, and general
+    English): not more words wrong by more than luck or by more than a tenth, and no more lines with a wrong amount or yes/no
 Anything else means: keep the base model. This step only reports; it switches nothing over.
 """
 import argparse, hashlib, math, os, secrets, subprocess, sys
 from pathlib import Path
 
-import common, guard
+import accents, common, guard
 from common import stop
 
 sys.path.insert(0, str(guard.LAB))
@@ -41,6 +43,7 @@ def side(base, tuned, norm):
             "better": sum(b[c]["errors"] < a[c]["errors"] for c in a), "worse": sum(b[c]["errors"] > a[c]["errors"] for c in a),
             "new_slips": [f"{c}: {', '.join(sorted(n))} (said {a[c]['said']!r}, tuned heard {b[c]['heard']!r})"
                           for c in a if (n := slips(b[c], norm) - slips(a[c], norm))],
+            "slips": [sum(bool(slips(r, norm)) for r in x.values()) for x in (a, b)],
             "failed": sum(bool(r.get("error")) for x in (base, tuned) for r in x["rows"]),
             "invented": [sum(not r["ok"] for r in x["rows"] if r["kind"] == "no speech") for x in (base, tuned)]}
 
@@ -76,6 +79,19 @@ def verdict(his, general):
     return not no, no
 
 
+def crowd_verdict(name, s):
+    """Reasons against, from hundreds of clips by real people. One more slip in thousands of words is chance, so here the
+    totals count. (These limits were set before any result was seen.)"""
+    no = []
+    if s["failed"]:
+        no.append(f"{s['failed']} requests failed on {name}")
+    if s["wrong"][1] > s["wrong"][0] and (luck(s["better"], s["worse"]) <= 0.1 or s["wrong"][1] > 1.1 * s["wrong"][0]):
+        no.append(f"it got worse on {name}: {s['wrong'][1]} words wrong, the base model {s['wrong'][0]}")
+    if s["slips"][1] > s["slips"][0]:
+        no.append(f"more lines with a wrong amount or yes/no on {name}: {s['slips'][1]}, the base model {s['slips'][0]}")
+    return no
+
+
 def listen(model, jobs, out, tag):
     """Runs the real server with this model, and score.py against it."""
     common.card_free_or_stop()
@@ -105,6 +121,7 @@ def listen(model, jobs, out, tag):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("name"); ap.add_argument("--test-clips", default=str(common.TEST_CLIPS)); ap.add_argument("--general", default=str(common.GENERAL))
+    ap.add_argument("--no-crowd", action="store_true", help="leave out the public recordings of real people")
     a = ap.parse_args()
     run = common.private(common.RUNS / a.name); tuned = run / "model"
     if not (tuned / "atlas-tune.json").exists():
@@ -123,20 +140,29 @@ def main():
     for old in out.glob("*.json"):
         old.unlink()
     jobs = [("his", a.test_clips, guard.LAB / "fifty.tsv"), ("general", a.general, guard.LAB / "lines.tsv")]
+    crowds = [d for d in sorted(accents.SPEECH.glob("judge-*")) if (d / "lines.tsv").exists()] if not a.no_crowd else []
+    names = {"nigerian": "Nigerian speakers it was not trained on", "general": "general English by real people"}
+    jobs += [(d.name, d, d / "lines.tsv") for d in crowds]
     for tag, model in (("base", base), ("tuned", tuned)):
         print(f"The {tag} model is listening...", flush=True)
         listen(model, jobs, out, tag)
-    norm = score.normaliser(); got = {f"{s}-{t}": common.read_json(out / f"{s}-{t}.json") for s in ("his", "general") for t in ("base", "tuned")}
+    norm = score.normaliser(); got = {f"{s}-{t}": common.read_json(out / f"{s}-{t}.json") for s in [j[0] for j in jobs] for t in ("base", "tuned")}
     h, g = (side(got[f"{s}-base"], got[f"{s}-tuned"], norm) for s in ("his", "general"))
     wins, no = verdict(h, g)
+    many = {d.name: side(got[f"{d.name}-base"], got[f"{d.name}-tuned"], norm) for d in crowds}
+    for d, s in many.items():
+        no += crowd_verdict(names.get(d[6:], d), s)
+    wins = not no
     pct = lambda s, k: f"{100 * s['wrong'][k] / max(1, s['words']):.1f}%"
     text = ["The tuned model WINS." if wins else "Keep the base model.", *(f"  - {n}" for n in no), "",
             f"His lines ({h['clips']}): words wrong {pct(h, 0)} -> {pct(h, 1)} ({h['wrong'][0]} -> {h['wrong'][1]} of {h['words']}); "
             f"names missed {h['names_missed'][0]} -> {h['names_missed'][1]}; better on {h['better']} lines, worse on {h['worse']}",
             f"General ({g['clips']}): words wrong {pct(g, 0)} -> {pct(g, 1)} ({g['wrong'][0]} -> {g['wrong'][1]} of {g['words']}); "
-            f"names missed {g['names_missed'][0]} -> {g['names_missed'][1]}", "",
+            f"names missed {g['names_missed'][0]} -> {g['names_missed'][1]}",
+            *(f"{names.get(d[6:], d)} ({s['clips']}): words wrong {pct(s, 0)} -> {pct(s, 1)} ({s['wrong'][0]} -> {s['wrong'][1]} of {s['words']}); "
+              f"wrong amount or yes/no on {s['slips'][0]} -> {s['slips'][1]} lines; better on {s['better']}, worse on {s['worse']}" for d, s in many.items()), "",
             f"The tuned model: {tuned}\nThe base model, unchanged: {base}\nNothing was switched over."]
-    common.write_json(out / "verdict.json", {"wins": wins, "against": no, "his": h, "general": g})
+    common.write_json(out / "verdict.json", {"wins": wins, "against": no, "his": h, "general": g, "crowds": many})
     (out / "verdict.txt").write_text("\n".join(text) + "\n\n" + score.compare(got["his-base"], got["his-tuned"], norm), encoding="utf-8")
     print("\n".join(text) + f"\nLine by line: {out / 'verdict.txt'}")
 

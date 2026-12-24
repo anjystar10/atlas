@@ -5,7 +5,8 @@
 
 The base model is frozen and never written to: only the add-on (about 40 MB) learns. After every half pass over the data
 the lines kept apart are scored, and the add-on that did best on them is the one kept. It stops when they stop improving.
-It also stops, safely, when the recorder is opened: run the same command later to carry on.
+It also stops, safely, when the card is wanted (the recorder, Atlas Hearing, another program, or a file called PAUSE beside the
+runs folder): run the same command later to carry on, or let night.py do that.
 """
 import argparse, math, os, time
 from pathlib import Path
@@ -115,6 +116,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=8); ap.add_argument("--group", type=int, default=8, help="recordings per step")
     ap.add_argument("--patience", type=int, default=4, help="stop after this many checks without improvement")
     ap.add_argument("--bits", type=int, default=16, choices=[16, 8, 4]); ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--checks", type=int, default=2, help="looks at the lines kept apart, per pass")
     ap.add_argument("--probe", action="store_true"); ap.add_argument("--stop-after", type=int, help="stop after this many steps (for testing)")
     args = ap.parse_args()
     run = common.private(common.RUNS / args.name)
@@ -126,7 +128,7 @@ def main():
     common.guard.check_lines({r["line"]: r["text"].split("<asr_text>")[1] or "(nobody speaks)" for r in rows + held})
     common.card_free_or_stop()
     import torch
-    torch.manual_seed(args.seed)
+    torch.manual_seed(args.seed); common.gently()
     t = time.time(); m, model, learn = load(args)
     print(f"Loaded in {time.time() - t:.0f} s. {sum(p.numel() for p in learn.values()) / 1e6:.1f} million numbers will learn.", flush=True)
     opt = torch.optim.AdamW(list(learn.values()), lr=args.lr, weight_decay=0.0)
@@ -143,7 +145,7 @@ def main():
                                  "seconds_per_clip": round((time.time() - t) / 6, 2)}))
         return
     per = len(order(rows, 0, args.seed)); steps_in = math.ceil(per / args.group); steps = steps_in * args.epochs
-    check = max(1, steps_in // 2)
+    check = max(1, steps_in // args.checks)
     settings = {k: getattr(args, k) for k in ("rank", "lr", "epochs", "group", "bits", "seed", "base")}
     step, stale, log = 0, 0, []
     if (run / "state.pt").exists():
@@ -165,7 +167,7 @@ def main():
                                 "step": step, "stale": stale, "log": log, "rng": torch.get_rng_state(), "cuda_rng": torch.cuda.get_rng_state()})
         common.write_json(run / "log.json", {"settings": settings, "steps_at_most": steps, "log": log})
 
-    began, start, paused, seen = time.time(), step, None, 0.0
+    began, start, paused, skipped = time.time(), step, None, 0
     while step < steps and stale < args.patience:
         epoch, at = divmod(step, steps_in)
         group = order(rows, epoch, args.seed)[at * args.group:(at + 1) * args.group]
@@ -173,7 +175,10 @@ def main():
             g["lr"] = rate(step, steps, args.lr)
         got = 0.0
         for r in group:
-            l, _ = loss_of(m, model, r); (l / len(group)).backward(); got += float(l) / len(group)
+            try:
+                l, _ = loss_of(m, model, r); (l / len(group)).backward(); got += float(l.detach()) / len(group)
+            except torch.OutOfMemoryError:                   # one clip too many for the card: go on without it
+                l = None; torch.cuda.empty_cache(); skipped += 1
         torch.nn.utils.clip_grad_norm_(list(learn.values()), 1.0)
         opt.step(); opt.zero_grad(set_to_none=True); step += 1
         if not math.isfinite(got):
@@ -187,13 +192,15 @@ def main():
             keep()
             print(f"step {step}/{steps}: training {got:.4f}, kept apart {h:.4f}{'  (best so far)' if better else ''}, "
                   f"{(time.time() - began) / (step - start):.1f} s a step", flush=True)
-        if common.recording_now():
-            paused = "The recorder was opened, so training stopped to keep the laptop quiet."
+        elif step % 50 == 0:
+            keep()                                           # a crash or a flat battery costs a few minutes, not the night
+        if (why := common.card_wanted(torch.cuda.memory_reserved())):
+            paused = f"{why} Training stopped."
         elif args.stop_after and step - start >= args.stop_after:
             paused = "Stopped as asked."
         if paused:
             keep(); print(f"{paused} Run the same command to carry on at step {step}."); raise SystemExit(4)
-    print(f"Done after {step} steps, {(time.time() - began) / 60:.1f} minutes; most memory used {mib(torch.cuda.max_memory_reserved())} MiB. "
+    print(f"Done after {step} steps, {(time.time() - began) / 60:.1f} minutes; most memory used {mib(torch.cuda.max_memory_reserved())} MiB; clips skipped: {skipped}. "
           f"Kept apart: {log[0]['held']} before, {best:.4f} at best.")
     if not (run / "best").exists():
         stop("Training never did better than the base model on the lines kept apart. There is nothing to use: keep the base model.")

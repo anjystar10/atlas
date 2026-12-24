@@ -1,5 +1,5 @@
 """What the tuning steps share: where things are, and when the graphics card may be used."""
-import json, os, random, subprocess, sys
+import json, os, random, subprocess, sys, time
 from pathlib import Path
 
 import guard
@@ -61,12 +61,52 @@ def card_used():
 
 
 def card_free_or_stop():
+    if PAUSE.exists():
+        stop(f"Paused: {PAUSE} is there. Delete it to let this run.")
     if recording_now():
         stop("The recorder is open. Close it (Ctrl+C in its window) and run this again: the fan would be in the recordings.")
     used = card_used()
     if used > OTHERS_MIB:
         stop(f"Something else is using the graphics card ({used} MiB). If that is Atlas Hearing, turn it off in Atlas, then "
              "run this again. Nothing was stopped or changed.")
+
+
+PAUSE = RUNS.parent / "PAUSE"                               # while this file exists, nothing here uses the card
+
+
+def gently():
+    """The laptop stays usable: everything else goes first."""
+    import psutil, torch
+    if os.name == "nt":
+        psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+    torch.set_num_threads(2)
+
+
+_looked = [0.0]
+
+
+def card_wanted(ours=0):
+    """Why the card should be given up now, or None. Looks at most every 10 seconds. ours: bytes this program holds."""
+    if time.monotonic() - _looked[0] < 10:
+        return None
+    _looked[0] = time.monotonic()
+    if PAUSE.exists():
+        return f"{PAUSE} is there."
+    if recording_now():
+        return "The recorder was opened."
+    if atlas_wants_it():
+        return "Atlas Hearing or Atlas Voice was started."
+    if card_used() - ours / 2 ** 20 > OTHERS_MIB + 500:      # 500: what Windows and CUDA themselves take for this program
+        return "Something else is using the graphics card."
+    return None
+
+
+def atlas_wants_it():
+    import psutil
+    for p in psutil.process_iter(["cmdline"]):
+        if any(x.replace("\\", "/").endswith(("hear-server/server.py", "voice-server/server.py")) for x in p.info["cmdline"] or []):
+            return True
+    return False
 
 
 def load_base(path=None):

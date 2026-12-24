@@ -6,7 +6,7 @@ import pytest
 
 np = pytest.importorskip("numpy")
 sys.path.insert(0, str(Path(__file__).resolve().parent / "tune"))
-import common, go, guard, judge, merge, prepare, train      # noqa: E402
+import accents, common, crowd, go, guard, judge, merge, prepare, train      # noqa: E402
 
 LINES = guard.record.read_lines(guard.LAB / "train_lines.tsv")
 FIFTY = guard.record.read_lines(guard.LAB / "fifty.tsv")
@@ -262,3 +262,56 @@ def test_go_stops_a_step_when_the_recorder_opens(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="recorder was opened"):
         go.main()
     assert len(started) == 1 and started[0].poll() is not None
+
+
+# ---- speech by many people
+
+@pytest.fixture
+def norm():
+    pytest.importorskip("whisper_normalizer")
+    return judge.score.normaliser()
+
+
+def test_dress_keeps_the_words_and_the_base_models_writing(norm):
+    d = lambda said, heard: crowd.dress(said, heard, norm)
+    assert d("OKAY REMIND ME AT SIX THIRTY", "Okay, remind me at 6:30.") == "Okay, remind me at 6:30."
+    assert d("I WORK IN A VETERINARY CLINIC IN ABUJA", "I work in a military clinic in Abuja.") == "I work in a veterinary clinic in Abuja."
+    assert d("Emem looks good", "Imam looks good.") == "Emem looks good."
+    assert d("Four boys lurk outside his house.", "For boys look outside.") == "Four boys lurk outside his house."
+    for said, heard in (("DO NOT SEND IT TO HIM", "Do send it."), ("TWENTY ONE THOUSAND NAIRA", "Twenty thousand naira.")):
+        assert norm(d(said, heard)) == norm(said)
+
+
+def test_a_wrong_transcript_is_noticed(norm):
+    assert crowd.differs("Four boys lurk outside", "Four boys lurk outside.", norm) == 0
+    assert crowd.differs("Four boys lurk outside", "The price of gold went up", norm) > 0.5
+
+
+def test_speakers_are_apart():
+    for val, test in ((accents.SLR_VAL, accents.SLR_TEST), (accents.NAIJA_VAL, accents.NAIJA_TEST), (accents.EDACC_VAL, accents.EDACC_TEST)):
+        assert not val & test and not (val | test) & accents.EDACC_TRAIN
+
+
+def test_crowd(tmp_path, monkeypatch, norm):
+    monkeypatch.setattr(accents, "SPEECH", tmp_path / "speech"); monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(common, "TEST_CLIPS", tmp_path / "none"); monkeypatch.setattr(common, "GENERAL", tmp_path / "none"); (tmp_path / "speech").mkdir()
+    shelf = accents.Shelf("slr70"); lines = list(LINES.values())
+    for n in range(40):
+        who = ["02436", "09697", "a", "b", "c"][n % 5]
+        shelf.add(f"x{n}", babble(n), "Set a timer for twenty five minutes." if n == 2 else lines[n % 5 and n], who, accents.side(who, accents.SLR_VAL, accents.SLR_TEST))
+    assert len(shelf.have) == 40 and len(accents.Shelf("slr70").have) == 40
+    monkeypatch.setattr(crowd, "listen", lambda rows, path: {f"{r['source']}/{r['id']}": "Nothing like it at all" if r["id"] == "x3" else r["said"] for r in rows})
+    monkeypatch.setattr(sys, "argv", ["crowd.py", "n"]); crowd.main()
+    rows, held = (common.read_jsonl(tmp_path / "runs" / "n" / f"{k}.jsonl") for k in ("train", "held"))
+    who = {f"slr70/{r['id']}": r["speaker"][6:] for r in common.read_jsonl(tmp_path / "speech" / "slr70.jsonl")}
+    assert {who[r["line"]] for r in rows if r["kind"] != "none"} == {"a", "b", "c"} and {who[r["line"]] for r in held} == {"02436"}
+    assert not {"slr70/x2", "slr70/x3"} & {r["line"] for r in rows}            # a test line, and a wrong transcript
+    tested = guard.record.read_lines(tmp_path / "speech" / "judge-nigerian" / "lines.tsv")
+    assert len(tested) == 8 and not {r["text"].split(">")[1] for r in rows} & set(tested.values())
+
+
+def test_many_people_verdict():
+    s = {"failed": 0, "wrong": [500, 505], "better": 40, "worse": 43, "slips": [9, 9]}
+    assert judge.crowd_verdict("x", s) == []
+    for bad in ({"wrong": [500, 560]}, {"wrong": [500, 520], "better": 10, "worse": 40}, {"slips": [9, 10]}, {"failed": 1}):
+        assert judge.crowd_verdict("x", {**s, **bad})
