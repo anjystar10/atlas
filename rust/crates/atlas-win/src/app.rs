@@ -1045,16 +1045,11 @@ impl AppHandle {
             let job = Job {
                 id: "chat".into(),
                 label: "ATLAS // ACTIVE".into(),
-                time: String::new(),
                 title: if asked.is_empty() { "YOUR REQUEST".into() } else { asked.to_uppercase() },
                 step: s.chat.status().unwrap_or_else(|| "Thinking".into()),
                 lit: u8::try_from((now_ms() / 180) % 16).unwrap_or(0),
-                counts: Vec::new(),
-                waiting: false,
-                approval: false,
-                request: String::new(),
-                question: String::new(),
                 state: "running".into(),
+                ..Job::default()
             };
             cards.push(CardRow { job, chat: true });
         }

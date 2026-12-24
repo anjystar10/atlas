@@ -141,6 +141,7 @@ export component Sheet inherits Rectangle {
                 Text {
                     text: root.title;
                     font-family: Theme.serif;
+                    font-weight: 600;
                     font-size: Theme.t-title;
                     color: Theme.fg;
                     wrap: word-wrap;
@@ -188,7 +189,7 @@ export component Sheet inherits Rectangle {
     }
 }
 
-// textarea.field: a text area that grows with what you write (min 64 px), Newsreader 17 px with lines 1.45 apart,
+// textarea.field: a text area that grows with what you write (min 64 px), 17 px with lines 1.45 apart,
 // the accent's ring when focused.
 export component Area inherits Rectangle {
     in-out property <string> text;

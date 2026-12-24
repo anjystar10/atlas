@@ -164,11 +164,25 @@ pub trait Chat: Send + Sync {
     fn brain(&self) -> Option<String>;
 }
 
-/// A bot job as the HUD shows it (desktop/renderer/hudcore.js `cardFor`): already in words.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A bot job as the HUD shows it (desktop/renderer/hudcore.js `cardFor`): already in words, with the facts Home's list
+/// is made from.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // plain facts, not a state machine
 pub struct Job {
     /// Stable id.
     pub id: String,
+    /// The id of the bot on it.
+    pub bot: String,
+    /// That bot's name.
+    pub who: String,
+    /// What the job is for, as you said it.
+    pub goal: String,
+    /// The whole of what it asks your OK for.
+    pub asks: String,
+    /// It helps another job, so it isn't one of its own.
+    pub helper: bool,
+    /// When it last changed, in milliseconds since 1970.
+    pub updated_at: f64,
     /// "RESEARCH // ACTIVE", "INBOX // NEEDS YOU".
     pub label: String,
     /// "01:42".
@@ -341,8 +355,23 @@ pub struct LogEntry {
     pub tag: String,
 }
 
+/// A reminder or alarm still to come (or just missed).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Upcoming {
+    /// Stable id.
+    pub id: String,
+    /// What it is.
+    pub title: String,
+    /// When, in milliseconds since 1970; `None`: no time.
+    pub start_at: Option<f64>,
+    /// When, in words ("Tomorrow 18:00").
+    pub when: String,
+}
+
 /// What Atlas keeps for you (wave 2: `atlas-core`'s store).
 pub trait Log: Send + Sync {
+    /// Reminders and alarms that are still open.
+    fn upcoming(&self) -> Vec<Upcoming>;
     /// Newest first.
     fn entries(&self) -> Vec<LogEntry>;
     /// Remember something you wrote.

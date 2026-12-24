@@ -1,4 +1,4 @@
-// #side: the brand, the four pages (Atlas, Log, Bots, Me) and a quiet line about the phone link at the bottom.
+// #side: the brand, the five pages (Home, Chat, Bots, Log, Me) and a quiet line about the phone link at the bottom.
 // Pages opened from a screen light their parent: trade, link and email sit under Me; projects under Bots.
 
 import { Theme } from "theme.slint";
@@ -50,29 +50,35 @@ export component Sidebar inherits Rectangle {
                 text: "Atlas";
                 vertical-alignment: center;
                 font-family: Theme.serif;
-                font-weight: 500;
+                font-weight: 600;
                 font-size: 24px;
-                letter-spacing: -0.24px;
+                letter-spacing: -0.48px;
                 color: Theme.fg;
             }
         }
         NavItem {
-            text: "Atlas";
+            text: "Home";
             icon: Icons.star;
-            on: root.tab == "chat";
-            clicked => { Shell.navigate("chat"); }
+            on: root.tab == "home";
+            clicked => { Shell.navigate("home"); }
         }
         NavItem {
-            text: "Log";
-            icon: Icons.book;
-            on: root.tab == "log";
-            clicked => { Shell.navigate("log"); }
+            text: "Chat";
+            icon: Icons.chat;
+            on: root.tab == "chat";
+            clicked => { Shell.navigate("chat"); }
         }
         NavItem {
             text: "Bots";
             icon: Icons.bot;
             on: root.tab == "bots";
             clicked => { Shell.navigate("bots"); }
+        }
+        NavItem {
+            text: "Log";
+            icon: Icons.book;
+            on: root.tab == "log";
+            clicked => { Shell.navigate("log"); }
         }
         NavItem {
             text: "Me";

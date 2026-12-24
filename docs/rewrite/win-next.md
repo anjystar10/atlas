@@ -23,6 +23,16 @@ and `v125` `ddd9cf0` merged in. Findings: `REVIEW.md` on `rewrite-review`, secti
 | P7-R2 | `renderer.rs`, Me → Look | "Draw on the Processor", from the next start. **The default is unchanged** (graphics chip if there is a real one): R14-R1 found the processor's path takes about 107 % of a core while the HUD moves |
 | R14-R1, R14-R2 | `ci/measure-laptop.ps1`, `ci/measure-windows.ps1` | both renderers, three cases, memory and processor time by process number |
 
+**Towards the approved look** (the review's list, steps 1 to 4, not the Mind's drawing):
+
+- Atlas Indigo and Onest; gold (`Theme.need`) only for what needs you; the approved light behind the page. The reading
+  fonts are made from Onest (`chat/fonts/make_reading_fonts.py`, which now needs nothing installed).
+- **Home** (`ui/screens/home.slint`, `src/screens/home.rs`) and **Chat** are two pages; the menu is Home, Chat, Bots, Log,
+  Me, with the HUD button at the top right. The order of Home's list is the shared rule `atlas_rules::home`.
+- **The Mind's data and shape** in Rust: `atlas_rules::mind`. `tools/mind-fixtures.json` is written by the PC's own
+  JavaScript (`desktop/test/make-mind-fixtures.mjs`); `rust.yml` fails if either side changes alone.
+- Home shows the orb where the Mind goes, with the six parts and their true counts around it.
+
 ## Proof
 
 - `tests/gate_app.rs`: the real app, real mouse events (below).
@@ -34,7 +44,10 @@ and `v125` `ddd9cf0` merged in. Findings: `REVIEW.md` on `rewrite-review`, secti
 `tests/gate_app.rs`, `Driver::count`: the real app, real mouse events, 300 clicks at ALLOW and 300 at DENY with no second
 tries, then the same with each press held for 150 ms. Before each click the pointer rests on the *other* button.
 
-Before (commit `BASELINE`, the old code): see CI run 51479877248.
+| | ALLOW, quick | DENY, quick | ALLOW, held | DENY, held |
+|---|---|---|---|---|
+| Before, Linux (`1a8ec85`, run 51479877248) | 0 wrong, 0 lost | 0 wrong, 0 lost | **49 lost** | **41 lost** |
+| Before, Windows (same run) | – | – | – | – |
 
 ## Measuring on the laptop (P7-R2), later, not while he works
 
@@ -47,4 +60,6 @@ Six runs of 60 s with Atlas's window in view. It says which runs don't count.
 ## Not done / Next
 
 1. First CI run of all this; numbers above.
-2. If there's time: Indigo, Onest, gold only for what needs him, Home, the Mind's data in Rust.
+2. The shell's kit, ui-a's (`screens/chat/kit.slint`) and ui-b's (`screens/bots/kit.slint`) still have doubles (Sheet, Tag,
+   SecretField); only the yes button is shared.
+3. The Mind's drawing, the HUD on the Mind, the small Mind, the other pages in the new style (the review's steps 5 to 8).

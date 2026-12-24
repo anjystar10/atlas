@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use crate::services::{
     Bot, Bots, Chat, Commands, Device, Event, Hub, Inbox, Job, Link, Log, LogEntry, Mail, Message, Position, Project,
-    Projects, Services, Trade, Voice,
+    Projects, Services, Trade, Upcoming, Voice,
 };
 
 /// Asks the platform whether a press may be a bot's, and tells you when one was refused.
@@ -209,6 +209,7 @@ guarded! {
 
 guarded! {
     impl Log for Arc {
+        reads fn upcoming(&self) -> Vec<Upcoming>;
         reads fn entries(&self) -> Vec<LogEntry>;
         asks fn remember(&self, text: &str);
     }
@@ -369,6 +370,9 @@ mod tests {
         }
     }
     impl Log for Spy {
+        fn upcoming(&self) -> Vec<Upcoming> {
+            vec![]
+        }
         fn entries(&self) -> Vec<LogEntry> {
             vec![]
         }

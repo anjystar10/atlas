@@ -28,6 +28,8 @@ struct Notes {
     sent: Mutex<Vec<String>>,
     listened: Mutex<u32>,
     second: Mutex<u32>,
+    /// What the job asks for; empty: something short.
+    asks: Mutex<String>,
 }
 
 impl Notes {
@@ -50,8 +52,11 @@ impl Bots for Notes {
             waiting: true,
             approval: true,
             request: "p-1".into(),
-            question: String::new(),
             state: "awaiting_approval".into(),
+            asks: Some(self.asks.lock().unwrap().clone())
+                .filter(|a| !a.is_empty())
+                .unwrap_or("Send 500 dollars".into()),
+            ..Job::default()
         }]
     }
     fn bots(&self) -> Vec<Bot> {
@@ -318,6 +323,33 @@ fn the_new_chat_sheet_closes_on_escape_and_its_yes_waits() {
     assert!(w.find(sheet).is_none(), "a calm yes counts");
 }
 
+/// Home: Allow and Deny name the request their line showed; a long one is shown whole before it can be allowed.
+fn home_asks_and_answers() {
+    let w = World::new(Some("home"), None);
+    w.pass(900);
+    w.click(w.at("Allow"));
+    assert_eq!(w.notes.answers(), [("p-1".to_owned(), true)]);
+    w.pass(600);
+    w.click(w.at("Deny"));
+    assert_eq!(w.notes.answers(), [("p-1".to_owned(), false)]);
+    // the job asks for something else, at length
+    *w.notes.asks.lock().unwrap() = "Send 500 dollars to Bob Ltd, ".repeat(9);
+    w.app.refresh(&Event::Jobs);
+    w.pass(900);
+    w.click(w.at("Allow"));
+    w.pass(100);
+    assert!(w.find("Allow This?").is_some() && w.notes.answers().is_empty(), "it has to be seen whole first");
+    w.pass(900);
+    // the sheet's own yes lies over the page's
+    let yes: Vec<_> = ElementHandle::find_by_accessible_label(&w.app.ui, "Allow").collect();
+    assert_eq!(yes.len(), 2);
+    let (p, s) = (yes[1].absolute_position(), yes[1].size());
+    w.click(LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0));
+    assert_eq!(w.notes.answers(), [("p-1".to_owned(), true)]);
+    w.pass(100);
+    assert!(w.find("Allow This?").is_none());
+}
+
 /// UIA-R2: Enter held down, or pressed twice before the conversation has the words, is one message.
 fn the_same_words_go_out_once() {
     let w = World::new(Some("chat"), None);
@@ -341,5 +373,6 @@ fn clicks_and_keys() {
     a_press_on_a_bots_card_survives_too();
     a_sheet_closes_at_the_first_click_outside_and_on_escape();
     the_new_chat_sheet_closes_on_escape_and_its_yes_waits();
+    home_asks_and_answers();
     the_same_words_go_out_once();
 }

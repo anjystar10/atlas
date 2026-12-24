@@ -22,7 +22,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The pages the shell knows, in sidebar order, then the ones opened from a screen.
-const KNOWN: [&str; 8] = ["chat", "log", "bots", "me", "trade", "link", "projects", "email"];
+const KNOWN: [&str; 9] = ["home", "chat", "bots", "log", "me", "trade", "link", "projects", "email"];
 
 /// "my-page" → "MyPage": the Slint names a screen's file must export (`MyPageScreen`, `MyPageData`).
 fn camel(id: &str) -> String {

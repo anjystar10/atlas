@@ -1,0 +1,286 @@
+// Home: the first page. On the left what needs you, in the order the shared rules give (atlas-rules, home.rs): what waits
+// for your OK, what is due, what got finished. On the right Atlas's face, with the six parts of Atlas around it, each with
+// the true number of things in it (atlas-rules, mind.rs). A press on the face talks to Atlas; on a part, it opens its page.
+//
+// The face here is still the orb: the Mind's own drawing (mind.js) isn't in this app yet (docs/rewrite/win-next.md).
+//
+// Only what needs you is gold.
+
+import { Theme } from "@shell/theme.slint";
+import { Btn, YesBtn } from "@shell/widgets.slint";
+import { Orb } from "@shell/orb.slint";
+import { Shell } from "@shell/globals.slint";
+import { Sheet } from "chat/kit.slint";
+
+// A line of the list.
+export struct HomeRow {
+    id: string,
+    // approval, question, check, late, due or done
+    kind: string,
+    // cut to what a card shows; `whole` is all of it
+    title: string,
+    note: string,
+    whole: string,
+    // the title isn't all of it: Allow shows it whole first
+    cut: bool,
+    // for an approval: the request, which Allow and Deny name
+    request: string,
+}
+
+// A part of Atlas around its face.
+export struct HomePart {
+    name: string,
+    count: int,
+    page: string,
+    // where it sits, -1..1 from the middle (right and down)
+    x: float,
+    y: float,
+    ink: color,
+    needs: bool,
+    busy: bool,
+}
+
+export global HomeData {
+    in property <string> greeting: "Good evening";
+    in property <string> count: "Nothing needs you.";
+    in property <[HomeRow]> rows;
+    in property <[HomePart]> parts;
+    // no brain yet, in words; empty: there is one
+    in property <string> note;
+    callback listen();
+    // the job, the request its line showed, and yes or no
+    callback approve(string, string, bool);
+}
+
+// .homerow: what it is, who or when, and for a request the three answers.
+component Row inherits Rectangle {
+    in property <HomeRow> r;
+    in property <length> view-top;
+    in property <length> view-bottom;
+    callback open();
+    callback ask();
+    property <bool> links: r.kind != "approval";
+    height: lay.preferred-height;
+    // border-top: 1px solid rim-low
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.rim-low;
+    }
+    if root.links: ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+        accessible-role: button;
+        accessible-label: r.title + ", " + r.note;
+        accessible-action-default => { root.open(); }
+        Rectangle {
+            border-radius: 12px;
+            background: ta.has-hover ? Theme.glass : transparent;
+        }
+    }
+    lay := VerticalLayout {
+        padding-top: 15px;
+        padding-bottom: 15px;
+        spacing: 2px;
+        Text {
+            text: r.title;
+            font-family: Theme.sans;
+            font-weight: 600;
+            font-size: 16.5px;
+            color: Theme.fg;
+            wrap: word-wrap;
+        }
+        Text {
+            text: r.note;
+            font-family: Theme.sans;
+            font-size: 14px;
+            color: r.kind == "late" ? Theme.warm : Theme.muted;
+            wrap: word-wrap;
+        }
+        if !root.links: HorizontalLayout {
+            padding-top: 9px;
+            spacing: 8px;
+            alignment: start;
+            Btn {
+                text: "Deny";
+                small: true;
+                clicked => { HomeData.approve(r.id, r.request, false); }
+            }
+            allow := YesBtn {
+                text: "Allow";
+                small: true;
+                gold: true;
+                key: "home:" + r.id + ":" + r.request;
+                in-view: !Shell.dim && allow.absolute-position.y >= root.view-top
+                    && allow.absolute-position.y + allow.height <= root.view-bottom;
+                yes => {
+                    // a long request is shown whole before it can be allowed
+                    if (r.cut) {
+                        root.ask();
+                    } else {
+                        HomeData.approve(r.id, r.request, true);
+                    }
+                }
+            }
+            Btn {
+                text: "See It All";
+                small: true;
+                ghost: true;
+                clicked => { root.open(); }
+            }
+        }
+    }
+}
+
+// .mind-label: a part's name in its own light, and how much is in it.
+component PartLabel inherits Rectangle {
+    in property <HomePart> p;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: p.name + ", " + p.count;
+    accessible-action-default => { clicked(); }
+    width: words.preferred-width + 16px;
+    height: 44px;
+    border-radius: 12px;
+    background: ta.has-hover ? Theme.glass2 : transparent;
+    // an empty part stays faint: nothing is made up to fill it
+    opacity: p.count > 0 ? 1 : 0.55;
+    Rectangle {
+        y: 2px;
+        width: p.count > 0 ? 9px : 5px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: p.needs ? Theme.need : p.ink;
+        drop-shadow-color: p.needs ? Theme.need : p.ink;
+        drop-shadow-blur: p.count > 0 ? 16px : 6px;
+    }
+    words := Text {
+        y: 16px;
+        text: p.name + (p.count > 0 ? "  " + p.count : "");
+        font-family: Theme.sans;
+        font-weight: 500;
+        font-size: 14px;
+        color: Theme.dark ? p.ink.mix(#ffffff, 65%) : Theme.fg;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component HomeScreen inherits Rectangle {
+    // the request being shown whole
+    property <HomeRow> asked;
+    property <bool> asking;
+    property <length> list-w: min(420px, root.width * 0.44);
+    property <length> mind-x: min(root.width * 0.40, 470px);
+
+    // ---- Atlas's face, and the parts of Atlas around it
+    face := Rectangle {
+        x: root.mind-x;
+        width: root.width - self.x;
+        height: root.height;
+        property <length> r: min(self.width, self.height) / 2;
+        // the light it gives off
+        Rectangle {
+            width: face.r * 1.9;
+            height: self.width;
+            background: @radial-gradient(circle, Theme.primary-a.with-alpha(0.30) 0%, Theme.primary-b.with-alpha(0.12) 40%, Theme.primary-b.with-alpha(0) 70%);
+        }
+        Orb {
+            width: min(210px, face.r * 0.72);
+            height: self.width;
+            accessible-role: button;
+            accessible-label: "Talk to Atlas";
+            accessible-action-default => { HomeData.listen(); }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { HomeData.listen(); }
+            }
+        }
+        for p in HomeData.parts: PartLabel {
+            p: p;
+            x: face.width / 2 + p.x * min(face.width / 2 - 70px, face.r * 1.05) - self.width / 2;
+            y: face.height / 2 + p.y * (face.r * 0.86) - self.height / 2;
+            clicked => { Shell.navigate(p.page); }
+        }
+    }
+
+    // ---- what needs you
+    feed := Flickable {
+        width: root.list-w + 48px;
+        height: root.height;
+        content-width: self.width;
+        content-height: max(self.height, list.preferred-height);
+        list := VerticalLayout {
+            x: 48px;
+            y: 0;
+            width: root.list-w;
+            height: self.preferred-height;
+            padding-top: root.height * 0.035;
+            padding-bottom: 24px;
+            Text {
+                text: HomeData.greeting + ".\n" + HomeData.count;
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: max(30px, min(46px, root.width * 0.036));
+                letter-spacing: -0.8px;
+                line-height-factor: 0.92;
+                color: Theme.fg;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+            Rectangle { height: 22px; }
+            for r in HomeData.rows: Row {
+                r: r;
+                view-top: feed.absolute-position.y;
+                view-bottom: feed.absolute-position.y + feed.height;
+                open => { Shell.navigate(r.kind == "late" || r.kind == "due" ? "log" : "bots"); }
+                ask => {
+                    root.asked = r;
+                    root.asking = true;
+                    Shell.dim = true;
+                }
+            }
+            if HomeData.rows.length == 0: Text {
+                text: "Ask for something, or press the microphone and talk.";
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            if HomeData.note != "": VerticalLayout {
+                padding-top: 22px;
+                Text {
+                    text: HomeData.note;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-label;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // ---- a long request, whole
+    if root.asking: Sheet {
+        width: root.width;
+        height: root.height;
+        title: "Allow This?";
+        body: root.asked.whole;
+        primary: "Allow";
+        guarded: true;
+        secondary: "Not Now";
+        key: "home-whole:" + root.asked.id + ":" + root.asked.request;
+        primary-clicked => {
+            root.asking = false;
+            Shell.dim = false;
+            // if the job waits on something else by now, this answers nothing
+            HomeData.approve(root.asked.id, root.asked.request, true);
+        }
+        closed => {
+            root.asking = false;
+            Shell.dim = false;
+        }
+    }
+}

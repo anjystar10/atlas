@@ -4,47 +4,46 @@
 // are deep; the accent is kept for what needs your eye; the blue is the quiet second voice. Glass is white at low
 // opacity over that ground, with a brighter rim on top, as light catches the top edge of a pane.
 //
-// Type: Newsreader (a serif made for reading) for titles, replies and what you write; Geist for the small working
-// parts (buttons, labels, tags); Geist Mono for the HUD and code.
+// Type: Onest, one friendly sans, for titles (semibold), replies and the small working parts; Geist Mono for the HUD and
+// code. `serif` is kept as the name for "reading and titles" that the pages use; both names are Onest since 0.12.5.
 //
 // Rust fills the palette at start and whenever you pick another theme (src/theme.rs); everything here that isn't
 // palette is derived, so a theme is only colours.
 
-import "../fonts/newsreader_light.ttf";
-import "../fonts/newsreader_regular.ttf";
-import "../fonts/newsreader_medium.ttf";
-import "../fonts/newsreader_semibold.ttf";
-import "../fonts/newsreader_italic.ttf";
-import "../fonts/geist_regular.ttf";
-import "../fonts/geist_medium.ttf";
-import "../fonts/geist_semibold.ttf";
+import "../fonts/onest_regular.ttf";
+import "../fonts/onest_medium.ttf";
+import "../fonts/onest_semibold.ttf";
 import "../fonts/geist_mono.ttf";
 
 export global Theme {
     // ---- day or night
     in-out property <bool> dark: true;
 
-    // ---- the palette (src/theme.rs sets these from tools/themes.json; the defaults are Midnight & Gold, night)
-    in-out property <color> bg: #0A0D16;
-    in-out property <color> surface: #131826;
-    in-out property <color> surface2: #1B2132;
-    in-out property <color> line: #2A3248;
-    in-out property <color> fg: #F3EFE6;
-    in-out property <color> muted: #ABADBC;
-    in-out property <color> faint: #9093A4;
-    in-out property <color> accent: #E8B65A;
-    in-out property <color> accent-ink: #EFC77C;
-    in-out property <color> blue: #7D97FF;
-    in-out property <color> warm: #F5A65B;
-    in-out property <color> done: #63D4A6;
-    in-out property <color> danger: #FF6B5E;
-    in-out property <color> primary-a: #F0C46E;
-    in-out property <color> primary-b: #DCA845;
-    in-out property <color> on-primary: #1A1405;
-    in-out property <color> nav: #151A28;
+    // ---- the palette (src/theme.rs sets these from tools/themes.json; the defaults are Atlas Indigo, night)
+    in-out property <color> bg: #04050E;
+    in-out property <color> surface: #11122E;
+    in-out property <color> surface2: #1A1C40;
+    in-out property <color> line: #2A2D5C;
+    in-out property <color> fg: #EEF0FF;
+    in-out property <color> muted: #A6A9D3;
+    in-out property <color> faint: #898CBB;
+    in-out property <color> accent: #9D8CFF;
+    in-out property <color> accent-ink: #B3A6FF;
+    in-out property <color> blue: #5FD3FF;
+    in-out property <color> warm: #FFB86B;
+    in-out property <color> done: #5FD3A4;
+    in-out property <color> danger: #FF7A86;
+    in-out property <color> primary-a: #5565EA;
+    in-out property <color> primary-b: #4B3BD6;
+    in-out property <color> on-primary: #FFFFFF;
+    in-out property <color> nav: #15162E;
     // the two lights of the aurora behind everything (the theme's accent and its second colour)
-    in-out property <color> aurora1-base: #E8B65A;
-    in-out property <color> aurora2-base: #6E8BFF;
+    in-out property <color> aurora1-base: #5F6EFF;
+    in-out property <color> aurora2-base: #9D8CFF;
+
+    // Gold means "Atlas needs you", in every theme, and nothing else is gold (.btn.yes in style.css).
+    out property <color> need: #FFC861;
+    out property <color> need-ink: #231700;
 
     // ---- derived, as style.css derives them
     out property <color> aurora1: aurora1-base.with-alpha(dark ? 0.16 : 0.30);
@@ -58,9 +57,9 @@ export global Theme {
     out property <color> shadow: dark ? #00000073 : #1e1e502e;         // the pane's soft shadow
     out property <color> select: accent.with-alpha(0.35);
 
-    // ---- type: about 1.2 between steps; reading text is serif and sits a point up
-    out property <string> serif: "Newsreader";
-    out property <string> sans: "Geist";
+    // ---- type: about 1.2 between steps; reading text sits a point up
+    out property <string> serif: "Onest";
+    out property <string> sans: "Onest";
     out property <string> mono: "Geist Mono";
     out property <length> t-display: 40px;
     out property <length> t-title: 28px;
@@ -76,18 +75,18 @@ export global Theme {
     out property <length> r-card: 22px;
 }
 
-// The HUD's own colours: dark-first, ice-cyan hairlines, blue-violet light, the theme's accent only for what needs
-// you (desktop/renderer/hud.css). Text is checked against the near-black ground: fg 15:1, dim 7.4:1.
+// The HUD's own colours: dark-first, periwinkle hairlines, indigo light, gold only for what needs you
+// (desktop/renderer/hud.css).
 export global Hud {
-    out property <color> bg: #04060B;
-    out property <color> fg: #E6F1FF;
-    out property <color> dim: #93A6C2;
-    out property <color> ice: #9FE8FF;
-    out property <color> line: #7FD9FF80;          // rgba(127,217,255,.5)
-    out property <color> line-soft: #7FD9FF2E;     // .18
+    out property <color> bg: #04050E;
+    out property <color> fg: #EEF0FF;
+    out property <color> dim: #A0A7CF;
+    out property <color> ice: #B4C4FF;
+    out property <color> line: #A0ACFF57;          // rgba(160,172,255,.34)
+    out property <color> line-soft: #A0ACFF29;     // .16
     out property <color> violet: #A98BFF;
     out property <color> blue: #7D97FF;
-    out property <color> alert: Theme.accent-ink;
+    out property <color> alert: Theme.need;
     out property <color> bad: #FF7A86;
     out property <color> ok: #63D4A6;
     out property <color> panel: #070D19D6;         // rgba(7,13,25,.84)

@@ -294,7 +294,7 @@ component ApprovalKeys inherits VerticalLayout {
         YesBtn {
             text: "Allow Once";
             small: true;
-            primary: true;
+            gold: true;
             key: "allow:" + root.mission + ":" + root.approval;
             in-view: root.in-view;
             yes => { BotsData.approve(root.mission, root.approval, true, ""); }
@@ -652,6 +652,7 @@ export component BotsScreen inherits Rectangle {
                             Text {
                                 text: BotsData.c-title;
                                 font-family: Theme.serif;
+                                font-weight: 600;
                                 font-size: Theme.t-heading;
                                 color: Theme.fg;
                                 overflow: elide;
@@ -729,6 +730,7 @@ export component BotsScreen inherits Rectangle {
                             text: BotsData.c-title;
                             horizontal-alignment: center;
                             font-family: Theme.serif;
+                            font-weight: 600;
                             font-size: Theme.t-heading;
                             color: Theme.fg;
                         }

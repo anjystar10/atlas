@@ -110,7 +110,7 @@ export component AppWindow inherits Window {
 
     // ---- the one clock (Motion.t): 30 frames a second on the HUD, 15 for the classic orb, none when nothing
     // animated can be seen. The HUD core's own clock runs faster while Atlas is busy, and never jumps.
-    property <bool> orb-visible: hud || Shell.page == "chat";
+    property <bool> orb-visible: hud || Shell.page == "home" || Shell.page == "chat";
     property <duration> tick: hud ? 33ms : 66ms;
     property <float> core-spin: state == "thinking" ? 0.9 : state == "working" ? 0.6 : state == "speaking" ? 0.4 : state == "listening" ? 0.35 : 0.18;
     in-out property <float> core-t: 0;
@@ -138,6 +138,7 @@ export component AppWindow inherits Window {
             { x: 0.08, y: 0.01, rx: 0.392, ry: 0.343, c: Theme.aurora1 },
             { x: 0.99, y: 0.92, rx: 0.343, ry: 0.294, c: Theme.aurora2 },
             { x: 0.78, y: -0.06, rx: 0.294, ry: 0.245, c: Theme.aurora2 },
+            { x: 0.57, y: 0.388, rx: 0.63, ry: 0.682, c: Theme.primary-b.with-alpha(0.26) },
         ]: Rectangle {
             // a round light, squeezed into the ellipse (a circle gradient reaches the square's corners: 70.7 % is
             // the middle of its sides)
@@ -245,6 +246,38 @@ export component AppWindow inherits Window {
         x: root.hud ? 0px : 232px;
         width: root.width - self.x - 138px;
         height: root.hud ? 12px : 36px;
+    }
+    // #hudgo: Atlas fills the screen (Ctrl+Alt+H)
+    if !root.hud && !Shell.dim: Rectangle {
+        x: root.width - self.width - (root.frameless ? 158px : 20px);
+        y: 5px;
+        width: 72px;
+        height: 32px;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: #ffffff40;
+        background: @linear-gradient(100deg, Theme.primary-a 0%, Theme.primary-b 100%);
+        drop-shadow-color: Theme.glow;
+        drop-shadow-blur: 22px;
+        drop-shadow-offset-y: 6px;
+        accessible-role: button;
+        accessible-label: "HUD: Atlas fills the screen";
+        accessible-action-default => { Shell.set-hud(true); }
+        Rectangle {
+            border-radius: 16px;
+            background: hudgo.has-hover ? #ffffff1c : transparent;
+        }
+        Text {
+            text: "HUD";
+            font-family: Theme.sans;
+            font-weight: 600;
+            font-size: 14px;
+            color: Theme.on-primary;
+        }
+        hudgo := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Shell.set-hud(true); }
+        }
     }
     if root.frameless: Caption {
         x: root.width - self.width;

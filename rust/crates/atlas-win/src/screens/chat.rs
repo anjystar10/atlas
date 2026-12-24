@@ -238,8 +238,6 @@ impl Screen for ChatScreen {
         }
         if all {
             data.set_listening(false);
-            // the name Atlas calls you isn't in the services yet (asked of p7): "Hey there," until it is
-            data.set_name("there".into());
             let note = if s.chat.brain().is_none() {
                 "To think, Atlas needs an AI key (Gemini's is free) or a local model: Me → Brain."
             } else {

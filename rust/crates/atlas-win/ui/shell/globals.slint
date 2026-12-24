@@ -7,9 +7,9 @@ import { Swatch, Capability, TermLine } from "types.slint";
 
 // The shell itself: which page is up, how to go elsewhere, and the settings the shell owns (look, motion, start-up).
 export global Shell {
-    // The page on screen: chat, log, bots, me (the sidebar's four), or trade, link, projects, email (opened from a
+    // The page on screen: home, chat, bots, log, me (the sidebar's five), or trade, link, projects, email (opened from a
     // screen). The sidebar lights the page's parent: trade / link / email under Me, projects under Bots.
-    in-out property <string> page: "chat";
+    in-out property <string> page: "home";
     // Go to a page. Screens call this; the shell switches (and remembers nothing else about the screen).
     callback navigate(string);
     // A short message at the bottom of the window ("Saved", "Trading is stopped").
@@ -28,7 +28,7 @@ export global Shell {
 
     // ---- settings the shell owns; the Me screen shows them with the kit's ThemePicker, SettingRow and AboutAtlas
     in property <[Swatch]> swatches;
-    in property <string> palette: "midnight";
+    in property <string> palette: "indigo";
     in property <bool> start-with-system;
     in property <bool> on-processor;
     callback pick-palette(string);

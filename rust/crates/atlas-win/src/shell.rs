@@ -32,7 +32,7 @@ pub type ExtraScene = (&'static str, fn(&AppWindow));
 /// A page of the app. Implemented in `src/screens/<id>.rs` (by the screen's owner), exported as
 /// `pub fn screen() -> Box<dyn Screen>`.
 pub trait Screen {
-    /// The page id: "chat", "log", "bots", "me", "trade", "link", "projects", "email", or "terminal".
+    /// The page id: "home", "chat", "log", "bots", "me", "trade", "link", "projects", "email", or "terminal".
     fn id(&self) -> &'static str;
     /// Once, after the window exists: connect the `<Id>Data` callbacks to the services.
     fn attach(&self, ui: &AppWindow, ctx: &Ctx);

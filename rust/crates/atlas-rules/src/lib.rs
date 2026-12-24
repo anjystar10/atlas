@@ -30,6 +30,8 @@
 //! | [`templates`] | `bottemplates.js` / `BotTemplates.kt` (instantiate, match, validation) | the phone's asset |
 //! | [`browser`] | `BrowserRules.kt` (the phone's; the PC's browser asks on the same money signals) | `BrowserRulesTest.kt` |
 //! | [`bot_files`] | `BotFileRules.kt` (the PC's: `botfiles.js`, `sheets.js`) | `BotFileRulesTest.kt` |
+//! | [`mind`] | `minddata.js`, `build()` of `mind.js` (laptop only so far) | `tools/mind-fixtures.json` |
+//! | [`home`] | `homelist.js` (laptop only so far) | `tools/mind-fixtures.json` (`home`) |
 //! | [`projects`] | `projectrules.js` (laptop only) | `logic.test.mjs` |
 //!
 //! Where JavaScript, Kotlin and Rust disagree about a string operation (whitespace, lowercasing), the rules follow
@@ -58,9 +60,11 @@ pub mod bots;
 pub mod browser;
 pub mod consent;
 pub mod dispatch;
+pub mod home;
 mod js;
 pub mod link;
 pub mod mail;
+pub mod mind;
 pub mod plain;
 pub mod projects;
 pub mod schedule;

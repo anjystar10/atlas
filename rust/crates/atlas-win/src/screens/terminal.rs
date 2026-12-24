@@ -20,7 +20,7 @@ use slint::{Color, ComponentHandle, MapModel, ModelRc, StyledText};
 use super::chat::blocks::{self, Block};
 use crate::services::Event;
 use crate::shell::{Ctx, Screen};
-use crate::{AppWindow, Hud, Term, TermLine, TermRow, TerminalData, Theme};
+use crate::{AppWindow, Hud, Term, TermLine, TermRow, TerminalData};
 
 /// The terminal screen, for the shell to attach.
 #[must_use]
@@ -69,9 +69,9 @@ impl TerminalScreen {
     /// Draws the shell's list of lines (again, if the shell replaced it or the theme's colours changed).
     fn wire(&self, ui: &AppWindow) {
         let lines = ui.global::<Term>().get_lines();
-        // `you ›` is in the theme's accent (hud.css --h-alert), `atlas ›` in the HUD's ice
+        // `you ›` is in the HUD's gold (hud.css --h-alert), `atlas ›` in the HUD's ice
         let prompts =
-            Prompts { you: hex(ui.global::<Theme>().get_accent_ink()), atlas: hex(ui.global::<Hud>().get_ice()) };
+            Prompts { you: hex(ui.global::<Hud>().get_alert()), atlas: hex(ui.global::<Hud>().get_ice()) };
         if self.wired.borrow().as_ref().is_some_and(|(l, p)| *l == lines && *p == prompts) {
             return;
         }

@@ -29,8 +29,8 @@ export component HudBtn inherits Rectangle {
     border-radius: 2px;
     border-width: 1px;
     border-color: alert ? Hud.alert : muted ? #FF5D6C : lit || ta.has-hover || hovered ? Hud.ice : Hud.line;
-    background: alert ? Hud.alert : lit ? #7FD9FF29 : ta.has-hover ? #7FD9FF1F : #0A1220B3;
-    drop-shadow-color: lit ? #7FD9FF59 : transparent;
+    background: alert ? Hud.alert : lit ? #A0ACFF29 : ta.has-hover ? #A0ACFF1F : #10132CB8;
+    drop-shadow-color: lit ? #A0ACFF59 : transparent;
     drop-shadow-blur: lit ? 12px : 0px;
     animate background, border-color { duration: 150ms; }
     lay := HorizontalLayout {
@@ -169,7 +169,7 @@ component Card inherits Rectangle {
             for i in 16: Rectangle {
                 height: 7px;
                 property <bool> on: card.chat ? i == card.lit : i < card.lit;
-                background: on ? tone : #7FD9FF1F;
+                background: on ? tone : #A0ACFF1F;
                 drop-shadow-color: on ? tone.with-alpha(0.6) : transparent;
                 drop-shadow-blur: on ? 8px : 0px;
             }
@@ -229,7 +229,7 @@ component Meter inherits HorizontalLayout {
             width: 3px;
             height: 10px;
             y: (parent.height - 10px) / 2;
-            background: i < parent.lit ? (i > 20 ? #FF5D6C : Hud.ice) : #7FD9FF24;
+            background: i < parent.lit ? (i > 20 ? #FF5D6C : Hud.ice) : #A0ACFF24;
         }
     }
     Text {
@@ -336,7 +336,7 @@ export component Terminal inherits Rectangle {
                 font-family: Theme.mono;
                 font-size: 13px;
                 color: Hud.fg;
-                selection-background-color: #7FD9FF40;
+                selection-background-color: #A0ACFF40;
                 accessible-label: "Type to Atlas";
                 accepted => {
                     if (root.submit(self.text)) {
@@ -385,24 +385,24 @@ export component HudScreen inherits Rectangle {
 
     // ---- the ground: a blue light behind the core, a faint 48 px grid and a vignette
     Rectangle {
-        background: @radial-gradient(circle, #465AC829 0%, #04060B00 55%);
+        background: @radial-gradient(circle, #0E1138 0%, #070919 52%, #04050E 100%);
     }
     Rectangle {
         x: -parent.width * 0.3;
         y: -parent.height * 0.4;
         width: parent.width * 0.8;
         height: parent.width * 0.8;
-        background: @radial-gradient(circle, #7FD9FF0D 0%, #04060B00 60%);
+        background: @radial-gradient(circle, #A0ACFF0D 0%, #04050E00 60%);
     }
     for i in ceil(root.width / 48px): Rectangle {
         x: i * 48px;
         width: 1px;
-        background: #7FD9FF06;
+        background: #A0ACFF06;
     }
     for i in ceil(root.height / 48px): Rectangle {
         y: i * 48px;
         height: 1px;
-        background: #7FD9FF06;
+        background: #A0ACFF06;
     }
     Rectangle {
         background: @radial-gradient(circle, #00000000 62%, #00000099 100%);
@@ -574,7 +574,7 @@ export component HudScreen inherits Rectangle {
     Rectangle {
         y: root.height - 46px;
         height: 46px;
-        background: @linear-gradient(180deg, #04060B00 0%, #04060BE6 100%);
+        background: @linear-gradient(180deg, #04050E00 0%, #04050EE6 100%);
         Rectangle {
             y: 0;
             height: 1px;

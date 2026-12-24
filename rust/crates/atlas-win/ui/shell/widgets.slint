@@ -26,6 +26,8 @@ export component Btn inherits Rectangle {
     in property <bool> danger: false;
     in property <bool> small: false;
     in property <bool> ghost: false;
+    // .btn.yes: allows what a bot asks for. Gold, as everything that needs you is, and as nothing else is
+    in property <bool> gold: false;
     in property <string> icon: "";          // an SVG path in a 24×24 box, drawn before the text
     // a part laid over it (YesBtn's) has the pointer, or is being pressed
     in property <bool> hovered: false;
@@ -37,13 +39,14 @@ export component Btn inherits Rectangle {
     min-width: lay.preferred-width;
     height: small ? 32px : 46px;
     border-radius: self.height / 2;
-    background: primary ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%)
+    background: gold ? @linear-gradient(180deg, Theme.need 0%, Theme.need 100%)
+        : primary ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%)
         : ghost ? (ta.has-hover || hovered ? Theme.glass : transparent)
         : @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
     border-width: ghost ? 0px : 1px;
-    border-color: primary ? #ffffff40 : @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 40%);
-    drop-shadow-color: primary ? Theme.glow : transparent;
-    drop-shadow-blur: primary ? 24px : 0px;
+    border-color: primary || gold ? #ffffff40 : @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 40%);
+    drop-shadow-color: gold ? Theme.need.with-alpha(0.30) : primary ? Theme.glow : transparent;
+    drop-shadow-blur: primary || gold ? 24px : 0px;
     drop-shadow-offset-y: primary ? 8px : 0px;
     opacity: ta.has-hover || hovered ? 1.0 : 0.96;
     // .btn:active { transform: scale(.97) }
@@ -85,9 +88,9 @@ export component Btn inherits Rectangle {
             text: root.text;
             vertical-alignment: center;
             font-family: Theme.sans;
-            font-weight: 500;
+            font-weight: gold ? 600 : 500;
             font-size: small ? 13px : 15px;
-            color: primary ? Theme.on-primary : danger ? Theme.danger : Theme.fg;
+            color: gold ? Theme.need-ink : primary ? Theme.on-primary : danger ? Theme.danger : Theme.fg;
         }
     }
     ta := TouchArea {
@@ -322,7 +325,7 @@ export component Field inherits Rectangle {
 // h1.title, .sub, .eyebrow: a page's heading, its line of explanation, and the small label above a section.
 export component Title inherits Text {
     font-family: Theme.serif;
-    font-weight: 400;
+    font-weight: 600;
     font-size: Theme.t-display;
     color: Theme.fg;
     letter-spacing: -0.6px;
@@ -348,6 +351,7 @@ export component Eyebrow inherits Text {
 // The sidebar's icons: the same SVG paths as desktop/renderer/index.html, in a 24×24 box.
 export global Icons {
     out property <string> star: "M12 2.5l2.2 6.6 6.8.4-5.4 4.2 1.9 6.8L12 16.6l-5.5 3.9 1.9-6.8L3 9.5l6.8-.4z";
+    out property <string> chat: "M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7L7 20.5v-4H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z";
     out property <string> book: "M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5c-.8 0-1.5-.7-1.5-1.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z";
     out property <string> bot: "M7.5 8H16.5A3.5 3.5 0 0 1 20 11.5V15.5A3.5 3.5 0 0 1 16.5 19H7.5A3.5 3.5 0 0 1 4 15.5V11.5A3.5 3.5 0 0 1 7.5 8ZM12 8V4.5M9 13h.01M15 13h.01M9.5 16h5M13 4A1 1 0 1 1 11 4A1 1 0 1 1 13 4Z";
     out property <string> person: "M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8ZM4 20c1.5-4 4.5-6 8-6s6.5 2 8 6";

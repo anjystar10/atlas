@@ -67,8 +67,8 @@ impl Bots for Seen {
                 waiting: true,
                 approval: true,
                 request: (*request).into(),
-                question: String::new(),
                 state: "awaiting_approval".into(),
+                ..Job::default()
             })
             .collect()
     }

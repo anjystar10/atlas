@@ -3,7 +3,7 @@
 //
 // What's on it:
 //
-// - with no conversation yet, the hello: the live orb (click it to talk), "Hey <name>, What can I help with?", three
+// - with no conversation yet, the hello: the live orb (click it to talk), "What can I help with?", three
 //   ideas that fill the ask bar, the bots' strip and, without a brain, how to get one;
 // - with one, a sticky head (the small orb, "Atlas", which brain is thinking or what it's doing, New Chat), the
 //   bots' strip, and the messages: yours in glass bubbles on the right; Atlas's as reading text with headings, lists,
@@ -26,10 +26,9 @@ import { Orb } from "@shell/orb.slint";
 import { Shell, OrbFrames } from "@shell/globals.slint";
 import { Round, Sheet } from "chat/kit.slint";
 
-// Newsreader with the reply's line spacing (1.6) built in: StyledText has no line-height of its own
+// Onest with the reply's line spacing (1.6) built in: StyledText has no line-height of its own
 // (chat/fonts/make_reading_fonts.py says why and how).
 import "chat/fonts/atlas_reading_regular.ttf";
-import "chat/fonts/atlas_reading_italic.ttf";
 import "chat/fonts/atlas_reading_bold.ttf";
 
 // A row of a card of rows: "NOW  Code Atlas" (uishape.js; the tone picks the label's colour).
@@ -86,8 +85,6 @@ export struct ChatMsg {
 // What the chat screen shows and what it reports (src/screens/chat.rs fills and handles it).
 export global ChatData {
     in property <[ChatMsg]> messages;
-    // the name Atlas calls you, or "there"
-    in property <string> name: "there";
     // under the ideas when something's missing ("To think, Atlas needs an AI key…")
     in property <string> note;
     // under "Atlas" in the head: the brain, or what it's doing
@@ -135,7 +132,7 @@ global ChatIcons {
 
 // ------------------------------------------------------------------------------------------------- a reply's parts
 
-// .reply text: Newsreader 17 px, lines 1.6 apart, bold / italics / code / links inside; selectable.
+// .reply text: Onest 17 px, lines 1.6 apart, bold / italics / code / links inside; selectable.
 component Reading inherits StyledText {
     in property <bool> bad;
     default-font-family: "Atlas Reading";
@@ -354,7 +351,7 @@ component ReplyBlock inherits VerticalLayout {
         alignment: start;
         VerticalLayout {
             width: 22px;
-            // li::marker: the accent's ink, Geist 600 at 0.88 em, on the first line's baseline (the line is 1.6 em
+            // li::marker: the accent's ink, 600 at 0.88 em, on the first line's baseline (the line is 1.6 em
             // high with its letters centred; the marker's own line is 1.3 em)
             padding-top: Theme.t-read * 0.3 + Theme.t-read * (1 - 0.88 * 1.3) / 2 + 1px;
             alignment: start;
@@ -805,10 +802,11 @@ export component ChatScreen inherits Rectangle {
                     }
                 }
                 Text {
-                    text: "Hey " + ChatData.name + ",\nWhat can I help with?";
+                    text: "What can I help with?";
                     horizontal-alignment: center;
                     font-family: Theme.serif;
-                    font-size: Theme.t-display;
+                    font-weight: 600;
+                    font-size: Theme.t-title;
                     line-height-factor: 1.08;
                     letter-spacing: -0.4px;
                     color: Theme.fg;
@@ -934,9 +932,9 @@ export component ChatScreen inherits Rectangle {
                 alignment: center;
                 spacing: 2px;
                 Text {
-                    text: "Atlas";
+                    text: "Chat";
                     font-family: Theme.serif;
-                    font-weight: 500;
+                    font-weight: 600;
                     font-size: 20px;
                     color: Theme.fg;
                 }

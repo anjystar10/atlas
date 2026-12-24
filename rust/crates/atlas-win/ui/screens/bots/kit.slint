@@ -14,10 +14,10 @@ import { Shell } from "../../shell/globals.slint";
 export component Card inherits Glass {
     in property <length> pad: 20px;
     in property <length> gap: 0px;
-    // .card.approve: the warm rim of a card that waits for your OK
+    // .card.approve: the gold rim of a card that waits for your OK
     in property <bool> warm: false;
     height: lay.preferred-height;
-    border-color: warm ? @linear-gradient(180deg, Theme.warm.with-alpha(0.55) 0%, Theme.warm.with-alpha(0.30) 100%)
+    border-color: warm ? @linear-gradient(180deg, Theme.need.with-alpha(0.55) 0%, Theme.need.with-alpha(0.30) 100%)
         : @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 28%, Theme.rim-low 100%);
     lay := VerticalLayout {
         padding: root.pad;
@@ -26,7 +26,7 @@ export component Card inherits Glass {
     }
 }
 
-// Text in the app's working face (Geist), muted unless told otherwise: .small, .muted, .faint, .ok, .bad, .warn.
+// Text in the app's working face (Onest), muted unless told otherwise: .small, .muted, .faint, .ok, .bad, .warn.
 export component Line inherits Text {
     // "", "muted", "faint", "ok", "bad", "warn", "accent", "fg"
     in property <string> tone: "muted";
@@ -40,7 +40,7 @@ export component Line inherits Text {
     wrap: word-wrap;
 }
 
-// Reading text (.reply, .item .t, a card's headline): Newsreader.
+// Reading text (.reply, .item .t, a card's headline).
 export component Serif inherits Text {
     in property <length> size: Theme.t-read;
     font-family: Theme.serif;
@@ -600,6 +600,7 @@ export component Sheet inherits Rectangle {
                     Text {
                         text: root.title;
                         font-family: Theme.serif;
+                        font-weight: 600;
                         font-size: Theme.t-title;
                         color: Theme.fg;
                         wrap: word-wrap;
@@ -672,6 +673,7 @@ export component PageTitle inherits VerticalLayout {
     Text {
         text: root.title;
         font-family: Theme.serif;
+        font-weight: 600;
         font-size: root.size;
         color: Theme.fg;
         letter-spacing: -0.6px;

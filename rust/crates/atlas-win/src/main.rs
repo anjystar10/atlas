@@ -4,7 +4,7 @@
 //!
 //! - `--hidden`: start in the tray, no window (what starting with the system uses);
 //! - `--hud` / `--classic`: this run in HUD mode or the classic window, without changing the saved choice;
-//! - `--page <id>`: open this page of the classic window (chat, log, bots, me, trade, link, projects, email);
+//! - `--page <id>`: open this page of the classic window (home, chat, log, bots, me, trade, link, projects, email);
 //! - `--demo`: mock data with bots at work and a conversation (the HUD screenshot suite's data);
 //! - `--screenshots <folder>`: write the screenshot suite and exit (src/shots.rs);
 //! - `--renderer cpu|gpu|auto`: draw this way, whatever is saved (src/renderer.rs);
@@ -28,7 +28,7 @@ use atlas_win::renderer::Draw;
 use slint::ComponentHandle;
 
 /// The pages a notification may open.
-const PAGES: [&str; 8] = ["chat", "log", "bots", "me", "trade", "link", "projects", "email"];
+const PAGES: [&str; 9] = ["home", "chat", "log", "bots", "me", "trade", "link", "projects", "email"];
 
 fn seconds(arg: Option<String>) -> Option<Duration> {
     arg.and_then(|s| s.parse::<f64>().ok()).filter(|s| s.is_finite() && *s >= 0.0).map(Duration::from_secs_f64)

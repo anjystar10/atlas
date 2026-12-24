@@ -16,13 +16,15 @@ use std::time::{Duration, Instant};
 
 use crate::services::{
     Bot, Bots, Chat, Commands, Device, Event, Hub, Inbox, Job, Link, Log, LogEntry, Mail, Message, Position, Project,
-    Projects, Services, TermKind, TermOut, Trade, Voice,
+    Projects, Services, TermKind, TermOut, Trade, Upcoming, Voice,
 };
 
 /// A bot job as the mock keeps it (the real one lives in `atlas-agents`).
 #[derive(Clone, Debug)]
 struct MockJob {
     id: String,
+    bot: &'static str,
+    who: &'static str,
     kind: &'static str,
     goal: String,
     step: String,
@@ -30,8 +32,9 @@ struct MockJob {
     plan_len: usize,
     sources: usize,
     started: Instant,
-    /// The request waiting for an OK: its id.
+    /// The request waiting for an OK: its id, and what it asks for.
     approval: Option<String>,
+    asks: &'static str,
     state: &'static str,
 }
 
@@ -81,6 +84,8 @@ impl MockAtlas {
             vec![
                 MockJob {
                     id: "demo-mail".into(),
+                    bot: "inbox",
+                    who: "Inbox Bot",
                     kind: "INBOX",
                     goal: "Check my inbox and draft replies".into(),
                     step: "Wants to: Send the reply to Ada about Thursday’s meeting".into(),
@@ -89,10 +94,13 @@ impl MockAtlas {
                     sources: 0,
                     started: ago(102),
                     approval: Some("demo-mail-1".into()),
+                    asks: "Send the reply to Ada about Thursday’s meeting",
                     state: "awaiting_approval",
                 },
                 MockJob {
                     id: "demo-research".into(),
+                    bot: "research",
+                    who: "Research Bot",
                     kind: "RESEARCH",
                     goal: "Research the state of VR in 2026".into(),
                     step: "Read uploadvr.com: Quest sales estimates".into(),
@@ -101,6 +109,7 @@ impl MockAtlas {
                     sources: 6,
                     started: ago(102),
                     approval: None,
+                    asks: "",
                     state: "running",
                 },
             ]
@@ -281,6 +290,12 @@ impl Bots for MockAtlas {
                 let lit = (frac * SEGMENTS as f32).round() as u8;
                 Job {
                     id: j.id.clone(),
+                    bot: j.bot.into(),
+                    who: j.who.into(),
+                    goal: j.goal.clone(),
+                    asks: j.asks.into(),
+                    helper: false,
+                    updated_at: now_ms() - j.started.elapsed().as_secs_f64() * 1000.0,
                     label: format!("{} // {}", j.kind, if waiting { "NEEDS YOU" } else { "ACTIVE" }),
                     time: elapsed(j.started),
                     title: j.goal.to_uppercase(),
@@ -487,7 +502,29 @@ impl Mail for MockAtlas {
     }
 }
 
+/// Now, in milliseconds since 1970.
+fn now_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
 impl Log for MockAtlas {
+    fn upcoming(&self) -> Vec<Upcoming> {
+        // the times are worked out once a day, so a line on Home stays the same line
+        let midnight = (now_ms() / 86_400_000.0).floor() * 86_400_000.0;
+        self.lock()
+            .log
+            .iter()
+            .filter(|e| e.tag == "reminder" || e.tag == "alarm")
+            .zip(1_u32..)
+            .map(|(e, n)| Upcoming {
+                id: format!("log-{n}"),
+                title: e.title.clone(),
+                start_at: Some(midnight + f64::from(n) * 86_400_000.0),
+                when: e.meta.split(" · ").next().unwrap_or_default().to_owned(),
+            })
+            .collect()
+    }
+
     fn entries(&self) -> Vec<LogEntry> {
         self.lock().log.clone()
     }
