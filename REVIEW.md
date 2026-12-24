@@ -2446,3 +2446,22 @@ I can't rule it out on a real phone: look at the top of the screen after the fir
 
 REVIEWED ui-mind-phone e9303584: 1 open (R20-R10's lost graphics context, low)
 Verdict: ship. With `ui-mind` at `6a0d4ae`, 0.12.5 can ship once the joined commit is green in CI (compile check and files on device). The "not tested by anyone" lists above still hold: no real phone, no installed app.
+
+## 0.12.5: both halves together (`v125`), and the emulator crash
+
+Reviewed at `ddd9cf0a`, 2026-12-24, against the joined version `12938044`.
+
+- **`12938044` is what was reviewed.** `desktop/` is `ui-mind` `6a0d4ae` except the version number. `app/` and `.github/` are `ui-mind-phone` `e224971a` except the version number and `page.html`, which is `ui-mind`'s. The rest is the changelog and a roadmap commit from main.
+- **The cause holds.** I read all 15 results of [51472654802](https://github.com/anjystar10/atlas/actions/runs/51472654802). The emulator died 3 of 3 with nothing changed, 3 of 3 without the page's ground and 3 of 3 without the still Mind. It lived 3 of 3 without the fade, and 3 of 3 with the fade in two passes. None contradicts it.
+- **The fix, read in full:** `GroundFade` draws the ground, then the mask over it with `DST_IN`, in a layer of its own. `renew()` still makes both shaders again. With no width or height it draws nothing. If its place or size changes, both are made again, as before.
+- **The same picture:** at most 1 of 255 apart in any colour on Android 13 and 0 on Android 14, six cases each, [Files on device 51475923794](https://github.com/anjystar10/atlas/actions/runs/51475923794). That test uses a software canvas.
+  On the emulator's hardware canvas I looked at four pictures of the smoke test, dark and light: the fade is smooth, with no edge.
+- **The cost of the layer:** one the size of the fade (116 or 190 dp high), only in frames that redraw that part. By reading; not measured. The app already drew with layers like it in 0.12.4.
+- **The tests can fail, by reading:** the old code holds `ComposeShader(`, which `LookTest` forbids, and an empty or wrong fade would be far more than 3 of 255 off. Neither was run against the old code. `renew()` has no test of its own.
+- **Anything else like it?** No other `ComposeShader` in the app. Other gradients and `DST_IN` draws are single shaders, and the smoke test passes over the main pages with them. Other pages could still hold a different fault.
+- **A real phone:** what crashed was the emulator's own program, in SwiftShader, which stands in for a graphics chip. A phone with a chip doesn't draw with it, so this crash can't happen there in the same way. That is reasoning: 0.12.5 has run on no real phone.
+- **CI on `ddd9cf0a`:** [Compile check 51475923222](https://github.com/anjystar10/atlas/actions/runs/51475923222), the APK build 51475931658 and the Windows build 51475938606 are green.
+  [Smoke test 51477746783](https://github.com/anjystar10/atlas/actions/runs/51477746783) says "APK built from ddd9cf0a", "NO CRASHES" and "canary: PASS". That is one smoke run; with the three above, the two-pass fade has lived 4 of 4, where the old one died 4 of 4 in smoke.
+
+REVIEWED v125 ddd9cf0a: 0 new; the one open finding is R20-R10's lost graphics context (low, for a later version)
+Verdict: ship. `main` has one roadmap commit (`be50f1d6`) that `v125` lacks; merging it changes nothing that is built.
