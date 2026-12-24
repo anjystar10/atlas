@@ -141,6 +141,9 @@ fn absurd_numbers_match_every_case() {
         let want = if c["plan"].is_null() { json!({ "error": c["error"] }) } else { json!({ "plan": c["plan"] }) };
         r.eq(&format!("plan {}", c["args"]), &want, &or_error(got, "plan"));
     }
+    for c in cases(&fx, "held") {
+        r.eq(&format!("held {c}"), &c["out"], &t::held_match(&c["asked"], &c["held"]));
+    }
     for c in cases(&fx, "days") {
         r.eq(&format!("day {c}"), &c["out"], &t::roll_day(&c["state"], "d", &c["equity"]));
     }

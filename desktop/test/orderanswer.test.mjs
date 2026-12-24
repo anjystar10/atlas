@@ -51,12 +51,13 @@ test('ProjectX: the same, by its own codes; a close that got no clear answer isn
   for (const r of [reply({ success: false, errorCode: 5 }), reply({}), reply('', 502)]) await assert.rejects(px(() => r).closeContract('CON.NQ'), (e) => e.code === 'bad_reply');
 });
 
-test('ProjectX: an entry whose stop loss isn\'t there is never described as safe', async () => {
-  const no = reply({ success: false, errorCode: 2, errorMessage: 'brackets' }), lost = reply('', 504), o = { ...ENTRY, stopLoss: 20990 };
-  await assert.rejects(px((p, n) => (n === 1 ? no : lost)).place(o, 't'), (e) => e.code === 'bad_reply' && /stop loss is NOT in place/.test(e.message));
-  const sent = []; await assert.rejects(px((p, n) => [, no, undefined, lost, lost][n], sent).place(o, 't'), (e) => e.code === 'unprotected' && /couldn't confirm closing[^]*check it at your broker/.test(e.message));
-  assert.equal(sent.at(-1)[0], '/api/Position/closeContract');
-  await assert.rejects(px((p, n) => [, no, undefined, lost][n]).place(o, 't'), (e) => e.code === 'unprotected' && /closed the position/.test(e.message));
+test('ProjectX: an order whose stop loss isn\'t taken is sent once, never again without it', async () => {
+  const o = { ...ENTRY, stopLoss: 20990, takeProfit: 21020 }, no = (errorMessage) => reply({ orderId: 777, success: false, errorCode: 2, errorMessage });
+  let sent = []; await assert.rejects(px(() => no('Brackets cannot be used with Position Brackets. You must enable Auto OCO Brackets.'), sent).place(o, 't'), (e) => e.code === 'refused' && /nothing was sent.*"Auto OCO Brackets".*Risk Settings/.test(e.message));
+  assert.equal(sent.filter(([p]) => p !== '/api/Auth/loginKey' && !p.startsWith('/api/Contract/')).length, 1);
+  sent = []; await assert.rejects(px(() => no('Invalid size'), sent).place(o, 't'), (e) => e.code === 'refused' && /Invalid size/.test(e.message) && !/Auto OCO/.test(e.message));
+  assert.equal(sent.filter(([p]) => p === '/api/Order/place').length, 1);
+  await assert.rejects(px(() => reply('', 504)).place(o, 't'), (e) => e.code === 'bad_reply');
 });
 
 test('when an open order was placed is given by this PC\'s clock', async () => {

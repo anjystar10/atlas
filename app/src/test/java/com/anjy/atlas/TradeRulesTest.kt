@@ -178,6 +178,7 @@ class TradeRulesTest {
             assertEquals("$c", error(c), it.error); assertEquals("$c", plain(c.optJSONObject("plan")), plain(it.value))
             it.value?.let { p -> assertEquals(c.getString("text"), TradeRules.planText(p, "LIVE · Bybit", 1000)) }
         }
+        for (c in all("held")) assertEquals("$c", plain(c.getJSONObject("out")), plain(TradeRules.heldMatch(if (c.isNull("asked")) null else c.getString("asked"), c.getJSONArray("held"))))
         for (c in all("days")) assertEquals("$c", plain(c.getJSONObject("out")), plain(TradeRules.rollDay(c.getJSONObject("state"), "d", c.opt("equity"))))
     }
 
