@@ -32,6 +32,8 @@ import java.util.concurrent.TimeoutException
  */
 object LocalVoice {
     const val ID = "local"
+    /** Set while a voice here is used by someone who had Natural Voice off: Stop Using puts that back. */
+    const val WAS_OFF = "voice_local_was_off"
     private const val TAG = "AtlasLocalVoice"
     /** The voice is put away this long after it last spoke: long enough for a conversation, short enough that it costs nothing after. */
     const val IDLE_MS = 60_000L
@@ -60,8 +62,8 @@ object LocalVoice {
         Store.putString(ctx, "voice_local", id ?: "")
         restUntil = 0L; problem = null
         // Natural Voice off means the phone's own voice, so Use turns it on; going back puts it back as it was
-        if (id != null) { if (!Voice.natural(ctx)) { Store.setFlag(ctx, "voice_local_was_off", true); Store.setFlag(ctx, "voice_natural", true) } }
-        else { if (Store.getFlag(ctx, "voice_local_was_off", false)) { Store.setFlag(ctx, "voice_local_was_off", false); Store.setFlag(ctx, "voice_natural", false) }; release() }
+        if (id != null) { if (!Voice.natural(ctx)) { Store.setFlag(ctx, WAS_OFF, true); Store.setFlag(ctx, "voice_natural", true) } }
+        else { if (Store.getFlag(ctx, WAS_OFF, false)) { Store.setFlag(ctx, WAS_OFF, false); Store.setFlag(ctx, "voice_natural", false) }; release() }
     }
     @Volatile private var restUntil = 0L
     /** Why it last couldn't speak, for Me; and how fast it was ("2.4 s of speech took 1.1 s to make"). */

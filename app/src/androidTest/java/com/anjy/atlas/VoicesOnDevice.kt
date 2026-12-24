@@ -88,6 +88,16 @@ object VoicesOnDevice {
             check("after the update his voice is the one he had", Voice.engine(ctx) == "gemini" && Voice.current(ctx).id == "atlas" && Voice.currentLabel(ctx) == "Atlas", "${Voice.engine(ctx)} ${Voice.currentLabel(ctx)}")
             LocalVoice.use(ctx, george.id); val on = Voice.engine(ctx); LocalVoice.use(ctx, null)
             check("Use changes it, Stop Using gives it back", on == LocalVoice.ID && Voice.engine(ctx) == "gemini" && Voice.currentLabel(ctx) == "Atlas", "$on, then ${Voice.engine(ctx)}")
+            // R21-R11: from every way in, the voice he had is the one that comes back, and the first to take over
+            Providers.addKey(ctx, ElevenLabs.ID, "sk-made-up-for-the-test-00000000000000"); LocalVoice.use(ctx, george.id); Voice.setEngine(ctx, ElevenLabs.ID); LocalVoice.use(ctx, george.id); LocalVoice.use(ctx, george.id); LocalVoice.use(ctx, null)
+            check("George, then ElevenLabs, then George twice, Stop Using: ElevenLabs", Voice.engine(ctx) == ElevenLabs.ID, Voice.engine(ctx))
+            Voice.setEngine(ctx, "gemini"); LocalVoice.use(ctx, list.voices[2].id)
+            check("a chosen voice that isn't here: his own speaks, not George", Voice.engine(ctx) == "gemini" && store.ready(george), Voice.engine(ctx)); LocalVoice.use(ctx, null)
+            Voice.setNatural(ctx, false); LocalVoice.use(ctx, george.id); val all = Voice.engines(ctx)
+            check("he had the phone's own voice: nothing comes between it and George", all == listOf(LocalVoice.ID), all)
+            LocalVoice.use(ctx, null); check("and it comes back", !Voice.natural(ctx) && Voice.engine(ctx) == null, Voice.engine(ctx))
+            Voice.setNatural(ctx, true); LocalVoice.use(ctx, george.id); Voice.setNatural(ctx, false); LocalVoice.use(ctx, null); check("turned off meanwhile, it stays off", !Voice.natural(ctx), null)
+            Voice.setNatural(ctx, true); Providers.removeKey(ctx, ElevenLabs.ID, "sk-made-up-for-the-test-00000000000000")
             Providers.removeKey(ctx, "gemini", "AIza-made-up-for-the-test-0000000000000"); Store.putString(ctx, "voice_engine", "")
 
             // ---- speaking

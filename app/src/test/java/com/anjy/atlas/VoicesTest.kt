@@ -223,7 +223,7 @@ val left = VoiceNumbers.words("3x 7.5km 12:61 99999999999999999999 007 v2 A4 1st
         fun said(t: String) = VoiceNumbers.words(Plain.spokenKt(VoiceNumbers.keepSigns(t)))
         assertEquals("BTC sixty thousand dollars to sixty-two thousand dollars.", said("BTC $60,000–$62,000.")); assertEquals("In five to ten minutes, about two dollars.", said("In 5–10 minutes, ~$2."))
         for ((t, w) in listOf(">= 70: sell" to "at least seventy: sell.", "> $64,000: sell\n- > 70: wait" to "more than sixty-four thousand dollars: sell. more than seventy: wait.", "$20*3" to "twenty dollars times three.", "support $64,000 – $62,000" to "support sixty-four thousand dollars to sixty-two thousand dollars.",
-            "+5%/-3%" to "plus five percent, minus three percent.", "1.085-1.090 €" to "one point zero eight five to one point zero nine zero euros.", "$100-5%" to "one hundred dollars minus five percent.")) assertEquals(t, w, said(t))
+            "Sold 1 BTC at $64,000 – 3 left" to "Sold one BTC at sixty-four thousand dollars — three left.", "Sold 5 – 3 left" to "Sold five — three left.", "+5%/-3%" to "plus five percent, minus three percent.", "1.085-1.090 €" to "one point zero eight five to one point zero nine zero euros.", "$100-5%" to "one hundred dollars minus five percent.")) assertEquals(t, w, said(t))
         assertEquals("Buy below, not above. Sell if more than sixty-four thousand dollars.", said("Buy below – not above. Sell if > $64,000."))
     }
     // ---------------------------------------------------------------- words into sounds

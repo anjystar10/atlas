@@ -94,6 +94,8 @@ object VoiceNumbers {
     private fun post(g: List<String>, k: Int) = Sum(g[k], plain(g[k + 1]), g[k + 2], g[k + 3].ifEmpty { g[k + 4] })
     /** The size of a range's first number, when the second doesn't say the same one. */
     private fun ownSize(s: String, next: String) = if (s.isNotEmpty() && (next.isEmpty() || scaled(s) != scaled(next))) " " + scaled(s) else ""
+    /** With spaces round the dash and only one sign, it's a range only if it could be one: "$64,000 – 3 left" ends a thought. */
+    private fun apart(x: Double, y: Double) = y > x && y <= x * 100
     private fun sums(text: String): String {
         var t = text.replace("US$", "$").replace(Regex("\\b(?:CA|C)[$]"), "CAD ").replace(Regex("\\b(?:AU|A)[$]"), "AUD ").replace(Regex("""\bN(?=\d{1,3}(?:,\d{3})+\b|\d{3,}\b|\d+(?:\.\d+)?[km]\b)"""), "₦")
         // the code after a sum with its sign says which money it is: $500USD, $20 CAD
@@ -107,8 +109,9 @@ object VoiceNumbers {
             val less = Regex("^\\s*=").containsMatchIn(all.substring(m.range.last + 1)) || dash.any { it.isWhitespace() } && '-' in dash && y.signed < x.signed
             " " + money(x) + (if (less) " minus " else " to ") + money(y) }
         t = SUM_TO.replace(t) { m -> val g = m.groupValues; val x = pre(g, 1); val y = Sum("", plain(g[8]), g[9], x.unit)
-            if (g[7].any { it.isWhitespace() } && '-' in g[7] && y.worth < x.worth) m.value else " " + (if (x.sign == "-") "minus " else "") + amountWords(x.a) + ownSize(x.size, y.size) + " to " + money(y) }
-        t = TO_SUM.replace(t) { m -> val g = m.groupValues; val y = read(g, 4); " " + amountWords(plain(g[1])) + ownSize(g[2], y.size) + " to " + money(y) }
+            if (g[7].any { it.isWhitespace() } && !apart(x.worth, y.worth)) m.value else " " + (if (x.sign == "-") "minus " else "") + amountWords(x.a) + ownSize(x.size, y.size) + " to " + money(y) }
+        t = TO_SUM.replace(t) { m -> val g = m.groupValues; val y = read(g, 4)
+            if (g[3].any { it.isWhitespace() } && !apart(Sum("", plain(g[1]), g[2].ifEmpty { y.size }, "$").worth, y.signed)) m.value else " " + amountWords(plain(g[1])) + ownSize(g[2], y.size) + " to " + money(y) }
         t = BELONGS.replace(t, ", ")   // a hyphen that belongs to the word before it is no minus: "Rent-$500"
         t = SUM_PRE.replace(t) { " " + money(pre(it.groupValues, 1)) }
         t = SUM_POST.replace(t) { " " + money(post(it.groupValues, 1)) }
@@ -156,6 +159,7 @@ object VoiceNumbers {
         for ((re, to) in listOf("""\s?>\s?""" to " more than ", """\s?[≈≅∼]\s?""" to " about ", "×" to " times ", "÷" to " divided by ")) on(re) { to }
         on("""(?<=[\w%)])\s?/\s?([+-])(?=\s?[$£€₦¥₹]?\s?\.?\d)""") { g -> if (g[1] == "-") ", minus " else ", plus " }   // +5%/-3%
         on("""(?<=[\d%)])\+(?=[$£€₦¥₹]?\.?\d)""") { " plus " }; on("""(?<=\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)""") { " times " }
+        on("""(?<=[\dkKmMbB%])\+(?=\s|[.,;:!?)]|$)""") { " plus" }; on("""\b([A-F])\+(?=\s|[.,;:!?)]|$)""") { g -> g[1] + " plus" }   // 18+, 5+ people, A+
         val greek = mapOf("α" to "alpha", "β" to "beta", "γ" to "gamma", "δ" to "delta", "λ" to "lambda", "μ" to "mu", "π" to "pi", "σ" to "sigma", "Ω" to "omega", "ω" to "omega")
         on("""[αβγδλμπσΩω](?!\p{L})""") { g -> greek.getValue(g[0]) }
         on("""\b24/7\b""") { "twenty-four seven" }
@@ -199,7 +203,9 @@ object VoiceNumbers {
         on("""(\d) (a half|a quarter|three quarters|a third|two thirds)\b""") { g -> g[1] + " and " + g[2] }
         on("""(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?°\s?([CF]\b)?""") { g -> (if (g[1] == "-") "minus " else "") + number(g[2]) + " degrees" + when (g[3]) { "C" -> " Celsius"; "F" -> " Fahrenheit"; else -> "" } }
         on("""(\d\s?%?)\s?[–-]\s?(?=\d[\d,.]*\s?%?\s?=)""") { g -> g[1] + " minus " }   // what's taken away: 5% - 3% = 2%
-        on("""(?<![\w.-])(\d[\d,.]*\s?%?)\s?[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)""") { g -> g[1] + " to " + g[2] }
+        on("""(?<![\w.-])(\d[\d,.]*(?:\s?%)?)(\s?)[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)""") { g ->   // ("Sold 5 – 3 left" is no range)
+            fun n(x: String) = Regex("""^\d*\.?\d*""").find(x.replace(",", ""))?.value?.toDoubleOrNull() ?: 0.0
+            if (g[2].isNotEmpty() && n(g[3]) <= n(g[1])) g[1] + " — " + g[3] else g[1] + " to " + g[3] }
         on("""(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?%""") { g -> (when (g[1]) { "-" -> "minus "; "+" -> "plus "; else -> "" }) + number(g[2]) + " percent" }
         on("""(?<![\w.])(-?)(\d[\d,]*(?:\.\d+)?)\s?(km/h|kmh|kwh|khz|mhz|ghz|mbps|bps|mph|km|cm|mm|kg|mg|lbs?|ml|kb|mb|gb|tb|ms|secs?|mins?|hrs?|hz|kw|ft|mi)\b""", true) { g -> (if (g[1].isEmpty()) "" else "minus ") + number(g[2]) + " " + unit(g[3], g[2] == "1") }
         on("""(?<![\w.])(\d[\d,]*(?:\.\d+)?)M\b""") { g -> number(g[1]) + " million" }
@@ -243,11 +249,12 @@ object VoiceNumbers {
      * line that starts with "> 70" or ">= $64,000" (a condition far more often than a quotation that opens with a number). The PC: forEar in voice.js.
      */
     fun keepSigns(text: String): String {
-        var t = text.replace(RANGE, "$1-").replace(TIMES, "$1 times ").replace(LONG, "$1-").replace(ABOUT, "about ")
+        var t = text.replace(RANGE, "$1-").replace(RANGE_SUMS, "$1-").replace(RANGE_APART, "$1 - ").replace(TIMES, "$1 times ").replace(LONG, "$1-").replace(ABOUT, "about ")
         t = AT_LEAST.replace(t) { it.groupValues[1] + "at least " }
         return MORE.replace(t) { it.groupValues[1] + "more than " }
     }
-    private val RANGE = Regex("""(\d(?:\s?[kKmMbB%])?)\s?–\s?(?=[$£€₦¥₹]?\d)"""); private val TIMES = Regex("""(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)"""); private val LONG = Regex("""(\d[kKmMbB]?)—(?=[$£€₦¥₹]?\d)""")
+    private val RANGE = Regex("""(\d(?:\s?[kKmMbB%])?)–(?=[$£€₦¥₹]?\d)"""); private val RANGE_SUMS = Regex("""([$£€₦¥₹]\s?\d[\d.,]*(?:\s?[kKmMbB])?) – (?=[$£€₦¥₹]\d)""")
+    private val RANGE_APART = Regex("""(\d(?:\s?[kKmMbB%])?) – (?=[$£€₦¥₹]?\d)"""); private val TIMES = Regex("""(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)"""); private val LONG = Regex("""(\d[kKmMbB]?)—(?=[$£€₦¥₹]?\d)""")
     private val ABOUT = Regex("""[~∼](?=\s?[$£€₦¥₹]?\d)"""); private const val START = """^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)"""
     private val AT_LEAST = Regex(START + """>=[ \t]*""", RegexOption.MULTILINE); private val MORE = Regex(START + """>[ \t]*(?=[+-]?[$£€₦¥₹]?\.?\d)""", RegexOption.MULTILINE)
 }
