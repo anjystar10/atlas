@@ -4,6 +4,14 @@ import kotlin.math.abs
 
 /** The plain rules of a voice that runs on the phone itself (no Android, so they're tested): how a reply is cut up, when a phone is too small or too slow, tidy sound. */
 object VoiceRules {
+    /** Every voice but the phone's own, best first. */
+    val ENGINES = listOf(LocalVoice.ID, LaptopVoice.ID, ElevenLabs.ID, "gemini", "openai")
+    /**
+     * Which of [have] speaks. The voice on this phone is among them only after the user pressed Use on it: until then the choice is
+     * exactly what it was before there were any, so an update never switches his voice.
+     */
+    fun pick(have: List<String>, chosen: String?, laptopOff: Boolean) = if (LocalVoice.ID in have) LocalVoice.ID else LaptopVoice.choose(have, chosen, laptopOff)
+
     /** At most this many of the phone's cores work on speech, however many it has: more is little faster and much hotter. */
     const val MAX_THREADS = 4
     fun threads(bigCores: Int) = bigCores.coerceIn(2, MAX_THREADS)

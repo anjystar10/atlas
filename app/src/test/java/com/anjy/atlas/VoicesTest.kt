@@ -54,11 +54,11 @@ class VoicesTest {
      */
     @Test fun hisVoiceIsUnchangedAfterTheUpdate() {
         val before = listOf("laptop", "elevenlabs", "gemini", "openai"); var n = 0
-        assertEquals("the old voices, in the old order, after the new one", before, Voice.ENGINES - LocalVoice.ID)
+        assertEquals("the old voices, in the old order, after the new one", before, VoiceRules.ENGINES - LocalVoice.ID)
         for (mask in 0..15) for (chosen in listOf(null, "") + before) for (off in listOf(false, true)) {
             val have = before.filterIndexed { i, _ -> mask shr i and 1 == 1 }; n++
-            assertEquals("$have, picked $chosen", LaptopVoice.choose(have, chosen, off), Voice.pick(have, chosen, off))
-            assertEquals("after Use", LocalVoice.ID, Voice.pick(listOf(LocalVoice.ID) + have, chosen, off))
+            assertEquals("$have, picked $chosen", LaptopVoice.choose(have, chosen, off), VoiceRules.pick(have, chosen, off))
+            assertEquals("after Use", LocalVoice.ID, VoiceRules.pick(listOf(LocalVoice.ID) + have, chosen, off))
         }
         assertEquals(192, n)
         // and only his press on Use names a voice here: one place writes the setting, and VoicesUi.kt alone calls it with a voice (theAiCannotReachThem)
