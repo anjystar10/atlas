@@ -1,0 +1,32 @@
+[
+ {
+  "name": "spread-K2",
+  "seconds": 14.32,
+  "mos_raw": 4.464,
+  "mos_mastered": 4.414,
+  "mos_finished": 4.263,
+  "wer": 0.02,
+  "heard": "Good evening, Anji. I've loaded the business, revenues up for the third quarter running,  the investors are calling, and the press keeps asking how a student pulled this off. I told  them you were busy. Shall I prepare the jet, or will we be gloating from the sofa tonight?",
+  "words_per_min": 205.3
+ },
+ {
+  "name": "spread-K1",
+  "seconds": 15.2,
+  "mos_raw": 4.323,
+  "mos_mastered": 4.309,
+  "mos_finished": 4.262,
+  "wer": 0.02,
+  "heard": "Good evening, Anji, I've loaded the business.  Revenue's up for the third quarter running,  the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet,  or will we be gloating from the sofa tonight?",
+  "words_per_min": 193.4
+ },
+ {
+  "name": "spread-K3",
+  "seconds": 14.32,
+  "mos_raw": 4.383,
+  "mos_mastered": 4.295,
+  "mos_finished": 4.18,
+  "wer": 0.02,
+  "heard": "Good evening, Angie. I've loaded the business.  Revenues up for the third quarter running, the investors are calling, and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet or will we be gloating from the sofa tonight?",
+  "words_per_min": 205.3
+ }
+]
