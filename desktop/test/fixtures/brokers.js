@@ -9,7 +9,7 @@ function start({ bybitKey = 'k1', bybitSecret = 's1', pxUser = 'jane', pxKey = '
   const st = {
     btc: 0.002, usdt: 500, price: 67000,
     bybitOrders: [],
-    px: { balance: 50000, positions: [], orders: [], bracketsMode: true, token: 'tok-1' },
+    px: { balance: 50000, positions: [], orders: [], bracketsMode: true, tags: [], token: 'tok-1' },
   };
   const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
   const ok = (result) => ({ retCode: 0, retMsg: 'OK', result, retExtInfo: {}, time: Date.now() });
@@ -69,6 +69,9 @@ function start({ bybitKey = 'k1', bybitSecret = 's1', pxUser = 'jane', pxKey = '
           case '/api/Position/searchOpen': return done({ positions: st.px.positions });
           case '/api/Order/searchOpen': return done({ orders: st.px.orders });
           case '/api/Order/place': {
+            // "Must be unique across the account" (gateway.docs.projectx.com, Place an Order); a repeat is errorCode 2. Whether a refused order's
+            // tag counts isn't documented, so here it does
+            if (b.customTag != null) { if (st.px.tags.includes(b.customTag)) return send(res, 200, { orderId: null, success: false, errorCode: 2, errorMessage: 'Duplicate customTag' }); st.px.tags.push(b.customTag); }
             if ((b.stopLossBracket || b.takeProfitBracket) && !st.px.bracketsMode) return send(res, 200, { orderId: null, success: false, errorCode: 2, errorMessage: 'Brackets need Auto OCO mode' });
             const id = 9000 + log.length;
             log.push({ broker: 'projectx', ...b, id });

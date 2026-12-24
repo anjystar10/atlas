@@ -198,7 +198,7 @@ object Reminders {
             val pi = pending(ACTION_TICK, 0, rung)
             if (at == null) { am.cancel(pi); return }
             try {
-                val show = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java).putExtra("tab", "log"), PendingIntent.FLAG_IMMUTABLE)
+                val show = Notices.screen(ctx, Notices.Tap.ALARM_LOG, Intent(ctx, MainActivity::class.java).putExtra("tab", "log"))
                 am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi)
             } catch (e: SecurityException) {
                 Log.w(TAG, "exact alarms not allowed; using an inexact one", e)
@@ -238,14 +238,12 @@ object Reminders {
     internal fun ping(ctx: Context, due: Due, note: String? = null) {
         val id = due.id
         val title = Plain.memory(due.title)
-        val code = id.hashCode()
-        fun act(action: String) = PendingIntent.getBroadcast(ctx, code + action.hashCode(), Intent(ctx, PingReceiver::class.java).setAction(action).putExtra("id", id).putExtra("title", due.title),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        fun act(action: String) = Notices.button(ctx, Notices.TapEach.REMINDER_ANSWER, id, Intent(ctx, PingReceiver::class.java).setAction(action).putExtra("id", id).putExtra("title", due.title))
         // "Doing it now" opens the focus screen straight from the notification (Android doesn't let a receiver open screens)
-        val now = PendingIntent.getActivity(ctx, code + 1, Intent(ctx, FocusActivity::class.java).setAction(ACTION_NOW).putExtra("id", id).putExtra("title", title)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val open = PendingIntent.getActivity(ctx, code + 2, Intent(ctx, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(AlarmActivity.EXTRA_IDS, arrayOf(id)).putExtra(AlarmActivity.EXTRA_QUIET, true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val now = Notices.screen(ctx, Notices.TapEach.REMINDER_NOW, id, Intent(ctx, FocusActivity::class.java).setAction(ACTION_NOW).putExtra("id", id).putExtra("title", title)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val open = Notices.screen(ctx, Notices.TapEach.REMINDER_OPEN, id, Intent(ctx, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(AlarmActivity.EXTRA_IDS, arrayOf(id)).putExtra(AlarmActivity.EXTRA_QUIET, true))
         val n = Notification.Builder(ctx, CH_PING)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
@@ -257,7 +255,7 @@ object Reminders {
             .addAction(Notification.Action.Builder(null, "Snooze 10 min", act(ACTION_SNOOZE)).build())
             .addAction(Notification.Action.Builder(null, "Skip", act(ACTION_SKIP)).build())
             .build()
-        try { ctx.getSystemService(NotificationManager::class.java).notify(code, n) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
+        try { Notices.show(ctx, Notices.Each.REMINDER, id, n) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
     }
 
     /** The alarm itself: the pop-up with sound, and a notification that opens it again if it's dismissed. */
@@ -266,7 +264,7 @@ object Reminders {
         val open = Intent(ctx, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(AlarmActivity.EXTRA_IDS, ids.toTypedArray())
         if (!saved) open.putExtra(AlarmActivity.EXTRA_TITLES, due.map { it.title }.toTypedArray())
-        val pi = PendingIntent.getActivity(ctx, ids.first().hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val pi = Notices.screen(ctx, Notices.TapEach.ALARM_OPEN, ids.joinToString(), open)
         val title = Plain.memory(due.first().title)
         val n = Notification.Builder(ctx, CH_ALARM)
             .setSmallIcon(R.drawable.ic_stat)
@@ -277,7 +275,7 @@ object Reminders {
             .setFullScreenIntent(pi, true)
             .setAutoCancel(true)
             .build()
-        try { ctx.getSystemService(NotificationManager::class.java).notify(AlarmActivity.NOTIF_ID, n) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
+        try { Notices.show(ctx, Notices.One.ALARM, n) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
         // with "display over other apps" Atlas may open its pop-up straight away
         try { ctx.startActivity(open) } catch (e: Exception) { Log.w(TAG, "couldn't open the alarm directly; the notification will", e) }
     }
@@ -294,7 +292,7 @@ class PingReceiver : BroadcastReceiver() {
                 val why = Reminders.answer(app, id, intent.action, System.currentTimeMillis(), "Skipped from the notification")
                 // not saved: the notification stays, with the reason, so he can press again
                 if (why != null) Reminders.ping(app, Reminders.Due(id, intent.getStringExtra("title") ?: "Reminder", false), "That wasn't saved. $why")
-                else context.getSystemService(NotificationManager::class.java).cancel(id.hashCode())
+                else Notices.cancel(context, Notices.Each.REMINDER, id)
                 Reminders.tickAndSchedule(context.applicationContext)
             } catch (e: Exception) { Log.e("AtlasAlarms", "reminder button", e) }
             finally { pending.finish() }

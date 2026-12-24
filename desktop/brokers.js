@@ -5,7 +5,7 @@
 // The network is passed in (fetch), so tests run against a local copy of each API.
 'use strict';
 const crypto = require('crypto');
-const { bybitPayload, numberOf, sane } = require('./traderules');
+const { bybitPayload, numberOf, sane, given } = require('./traderules');
 const { mask } = require('./keyecho');   // a broker's words reach the chat, the trading log and a notification: never with a key in them
 
 class BrokerError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
@@ -88,6 +88,8 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
     return j.result || {};
   }
   const insts = new Map();
+  /** What can be sold of a coin: never more than is held. NaN when what is locked can't be read, or is below 0. */
+  const freeOf = (c) => { const locked = given(c.locked) ? numberOf(c.locked) : 0; return locked >= 0 ? numberOf(c.walletBalance) - locked : NaN; };
   return {
     name: 'Bybit',
     async inst(symbol) {
@@ -110,7 +112,7 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
     async account() {
       const w = await call('GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }, true);
       const acct = (w.list || [])[0] || {};
-      const coins = (acct.coin || []).map((c) => ({ coin: c.coin, amount: numberOf(c.walletBalance), free: numberOf(c.walletBalance) - (c.locked ? numberOf(c.locked) : 0), usd: numberOf(c.usdValue), pnl: Number(c.unrealisedPnl || 0) }));
+      const coins = (acct.coin || []).map((c) => ({ coin: c.coin, amount: numberOf(c.walletBalance), free: freeOf(c), usd: numberOf(c.usdValue), pnl: Number(c.unrealisedPnl || 0) }));
       const stable = new Set(['USDT', 'USDC', 'USD', 'DAI', 'FDUSD']);
       const positions = coins.filter((c) => !stable.has(c.coin) && (c.usd > 1 || (Number.isNaN(c.usd) && c.amount !== 0)))   // (one whose value can't be read is still held)
        .map((c) => ({ symbol: c.coin + 'USDT', size: c.amount, free: c.free, usd: c.usd }));
@@ -132,8 +134,8 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
     /** A closing order for everything held of [symbol] (sell the free balance). */
     async closeOrder(symbol) {
       const a = await this.account(); const s = String(symbol).toUpperCase();
-      const pos = a.positions.find((p) => p.symbol === s);
-      if (!pos) return null;
+      const pos = a.coins.find((c) => c.coin + 'USDT' === s);   // (also one its broker values at 0, which the positions leave out)
+      if (!pos || pos.amount === 0) return null;
       return { symbol: s, side: 'sell', qty: pos.free, type: 'market', closing: true };
     },
     async history(days = 7) {
@@ -220,7 +222,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
     },
     /** Entry plus its protection. Brackets (stop loss / take profit in ticks) only work in the account's Auto OCO mode;
      *  otherwise a separate stop order guards the position, and if even that fails the position is closed at once. */
-    async place(o, tag) {
+    async place(o, tag, still) {
       const id = acct(), c = await contract(o.symbol), tick = Number(c.tickSize);
       const body = { accountId: id, contractId: c.id, type: PX_TYPE[o.type], side: PX_SIDE[o.side], size: Number(o.qty), limitPrice: o.type === 'limit' ? Number(o.price) : null, stopPrice: o.type === 'stop' ? Number(o.stop) : null, trailPrice: null, customTag: tag };
       const ref = numberOf(o.refPrice);
@@ -236,7 +238,10 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       }
       // brackets refused (Position Brackets mode): entry, then a protective stop (and the target) as their own orders
       delete body.stopLossBracket; delete body.takeProfitBracket;
+      // a tag of its own: they must be unique across the account, and whether the refused order's still counts isn't documented
+      body.customTag = tag + '-2';
       let entry;
+      if (still) still();   // he may have pressed Stop while the first try was being turned down
       try { entry = await call('/api/Order/place', body); }
       catch (e) { if (o.stopLoss && (e.code === 'network' || e.code === 'bad_reply')) e.message += ' If it did go through, its stop loss is NOT in place.'; throw e; }
       const notes = [];
@@ -249,7 +254,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
         }
       }
       if (o.takeProfit) { try { await call('/api/Order/place', { accountId: id, contractId: c.id, type: PX_TYPE.limit, side: opp, size: Number(o.qty), limitPrice: Number(o.takeProfit), stopPrice: null, trailPrice: null, customTag: tag + '-tp' }); notes.push('take profit placed as its own order'); } catch (e) { notes.push('take profit could not be placed: ' + e.message); } }
-      return { id: entry.orderId, tag, notes };
+      return { id: entry.orderId, tag: body.customTag, notes };
     },
     async cancel(orderId) { await call('/api/Order/cancel', { accountId: acct(), orderId: Number(orderId) }); return true; },
     async closeOrder(symbol) {

@@ -34,7 +34,6 @@ import kotlin.math.roundToInt
  */
 object Focus {
     const val CH_FOCUS = "atlas_focus"
-    const val NOTIF_ID = 4343
     private const val K = "focus_"
 
     class State(val title: String, val taskId: String?, val startedAt: Long, val plannedMin: Int?, val pausedAt: Long, val pausedTotal: Long, val breakUntil: Long) {
@@ -78,7 +77,7 @@ object Focus {
             put(ctx, "pausedAt", 0); put(ctx, "pausedTotal", 0); put(ctx, "breakUntil", 0)
             put(ctx, "start", System.currentTimeMillis())
         }
-        taskId?.let { ctx.getSystemService(NotificationManager::class.java).cancel(it.hashCode()) }
+        taskId?.let { Notices.cancel(ctx, Notices.Each.REMINDER, it) }
         notifyOngoing(ctx)
     }
 
@@ -103,7 +102,7 @@ object Focus {
             st.log.add(LogEntry(UUID.randomUUID().toString(), now, "focus", s.taskId, s.title, "focused for $mins min"))
         }
         listOf("title", "task", "planned", "pausedAt", "pausedTotal", "breakUntil", "start").forEach { Store.putString(ctx, K + it, "") }
-        ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+        Notices.cancel(ctx, Notices.One.FOCUS)
         Thread { try { Reminders.tickAndSchedule(ctx.applicationContext) } catch (_: Exception) {} }.start()
         return mins
     }
@@ -122,13 +121,13 @@ object Focus {
     fun notifyOngoing(ctx: Context) {
         val s = state(ctx) ?: return
         channel(ctx)
-        val open = PendingIntent.getActivity(ctx, 7, Intent(ctx, FocusActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val open = Notices.screen(ctx, Notices.Tap.FOCUS_OPEN, Intent(ctx, FocusActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         val now = System.currentTimeMillis()
         val b = Notification.Builder(ctx, CH_FOCUS).setSmallIcon(R.drawable.ic_stat).setOngoing(true).setContentIntent(open)
             .setContentTitle("Doing it now: ${s.title}")
         if (s.paused) b.setContentText(if (s.breakUntil > now) "On a break until ${Reminders.fmt(s.breakUntil)}" else "Paused")
         else b.setUsesChronometer(true).setWhen(now - s.worked(now)).setShowWhen(true).setContentText("No distractions. Tap to return.")
-        try { ctx.getSystemService(NotificationManager::class.java).notify(NOTIF_ID, b.build()) } catch (_: SecurityException) {}
+        try { Notices.show(ctx, Notices.One.FOCUS, b.build()) } catch (_: SecurityException) {}
     }
 }
 

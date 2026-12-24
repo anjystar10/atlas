@@ -295,7 +295,7 @@ pub fn may_use(chain: &[Value], team: &[Value], tool: &str, legacy: Option<&Lega
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .find(|id| !id.is_empty());
+        .find(|id| !id.is_empty() && *id != "atlas"); // (a job Atlas gave out under a bot is that bot's)
     if let Some(bot) = id.and_then(|id| record(team, id)) {
         return allows(bot, tool, legacy, j.get("access"));
     }

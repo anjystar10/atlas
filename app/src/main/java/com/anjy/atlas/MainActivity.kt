@@ -3049,10 +3049,16 @@ class MainActivity : Activity() {
         }
     }
 
-    private suspend fun restore(text: String, setAside: Boolean = false) {
-        val n = withContext(Dispatchers.IO) { Store.importJson(applicationContext, text, setAside).also { Reminders.tickAndSchedule(applicationContext) } }
-        // linked, the backup is joined with what the cloud has, where the newest edit of each thing wins
-        showBanner("Restored $n reminders" + if (Sync.linked(this)) ". Syncing now brings back anything newer, and what you deleted since the backup stays deleted" else "", DONE)
+    /** Asks before a restore, always, and says what it will and won't bring back. Only his tap on the sheet restores. */
+    private suspend fun askRestore(text: String) {
+        val q = withContext(Dispatchers.IO) { Store.askRestore(applicationContext, text) }
+        sheet(null, q.title, q.words, primaryLabel = q.button, primaryColor = MISS, secondaryLabel = "Not Now", onPrimary = { scope.launch {
+            try {
+                val n = withContext(Dispatchers.IO) { Store.importJson(applicationContext, text, q.setAside).also { Reminders.tickAndSchedule(applicationContext) } }
+                showBanner("Restored $n reminders", DONE)
+            } catch (e: Exception) { showBanner("Restore failed: ${Store.words(e).take(160)}", MISS) }
+            render(keepScroll = true)
+        } })
     }
 
     /** Changes what Atlas keeps (reminders, memories, settings). False when it couldn't be saved, and the user is told why. */
@@ -3110,16 +3116,7 @@ class MainActivity : Activity() {
                         val txt = withContext(Dispatchers.IO) {
                             contentResolver.openInputStream(uri)?.use { String(Attach.readCapped(it, 50L * 1024 * 1024) { "That file is too big to be an Atlas backup." }, Charsets.UTF_8) } ?: throw IllegalStateException("Couldn't open that file.")
                         }
-                        try { restore(txt) } catch (e: Store.Unread) {
-                            // otherwise a file that never reads again would leave no way on but clearing Atlas's data, the chat with it
-                            sheet(null, "Restore Anyway?", "${e.message} If it stays like this, you can restore this backup: the file Atlas can't use is moved aside and kept, and anything newer than the backup is only in there (and on your PC, if it's linked).",
-                                primaryLabel = "Move It Aside and Restore", primaryColor = MISS, secondaryLabel = "Not Now",
-                                onPrimary = { scope.launch {
-                                    try { restore(txt, setAside = true) } catch (e: Exception) { showBanner("Restore failed: ${Store.words(e).take(160)}", MISS) }
-                                    render(keepScroll = true)
-                                } })
-                            return@launch
-                        }
+                        askRestore(txt)
                     } catch (e: org.json.JSONException) {
                         // the parser's message quotes the whole file (a wrong pick: a PDF, a photo's text) — never shown raw
                         showBanner("Restore failed: that file isn't an Atlas backup.", MISS)

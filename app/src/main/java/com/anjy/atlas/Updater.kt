@@ -38,7 +38,6 @@ object Updater {
     const val LATEST_URL = "https://raw.githubusercontent.com/anjystar10/atlas/releases/latest.json"
     private const val P = "atlas_self"
     private const val CH = "atlas_updates"
-    private const val NOTE_ID = 7401
     private const val TAG = "AtlasUpdater"
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(P, Context.MODE_PRIVATE)
@@ -169,16 +168,16 @@ object Updater {
 
     private fun startOrNotify(ctx: Context, i: Intent, title: String, body: String) {
         if (PermissionCenter.atlasInFront) { try { ctx.startActivity(i); return } catch (_: Exception) {} }
-        notify(ctx, title, body, PendingIntent.getActivity(ctx, NOTE_ID, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        notify(ctx, title, body, Notices.screen(ctx, Notices.Tap.UPDATE_GO, i))
     }
-    private fun openAtlas(ctx: Context) = PendingIntent.getActivity(ctx, NOTE_ID + 1,
-        Intent(ctx, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun openAtlas(ctx: Context) = Notices.screen(ctx, Notices.Tap.UPDATE_OPEN,
+        Intent(ctx, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private fun notify(ctx: Context, title: String, body: String, pi: PendingIntent) {
         try {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CH) == null) nm.createNotificationChannel(NotificationChannel(CH, "Atlas updates", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When a new version of Atlas is ready" })
-            nm.notify(NOTE_ID, Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
+            Notices.show(ctx, Notices.One.UPDATE, Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
                 .setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true).build())
         } catch (e: Exception) { Log.w(TAG, "notify", e) }
     }

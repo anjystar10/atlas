@@ -35,7 +35,7 @@ class HotwordService : Service() {
         super.onCreate()
         Reminders.channels(this)
         try {
-            startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            startForeground(Notices.One.HOTWORD.id, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (e: Exception) {
             // not allowed to use the microphone right now (Atlas isn't on screen): wait to be started properly
             Log.w(TAG, "microphone not allowed yet", e)
@@ -75,7 +75,7 @@ class HotwordService : Service() {
     }
 
     private fun notification(): Notification {
-        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = Notices.screen(this, Notices.Tap.HOTWORD_OPEN, Intent(this, MainActivity::class.java))
         return Notification.Builder(this, Reminders.CH_AVATAR)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Listening for “Hey Atlas”")
@@ -87,7 +87,6 @@ class HotwordService : Service() {
 
     companion object {
         private const val TAG = "AtlasHotwordProc"
-        private const val ID = 8
         const val OFF_FILE = "hotword-off.txt"
         const val ACTION_HOLD = "com.anjy.atlas.HOTWORD_HOLD"
         const val ACTION_RELEASE = "com.anjy.atlas.HOTWORD_RELEASE"

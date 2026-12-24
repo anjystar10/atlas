@@ -69,6 +69,7 @@ object Sync {
     fun link(ctx: Context, code: String): Boolean {
         val c = normalize(code) ?: return false
         Secrets.put(ctx, "sync_code", c)
+        Store.putString(ctx, "link_began", System.currentTimeMillis().toString())   // since when: a device last seen before this may be this one from before an erase (EraseRules.linkWords)
         resetPlace(ctx)   // fresh start: everything here is new to the cloud
         goneFile(ctx).delete()
         problem = null; others = emptyList(); loadedFor = null

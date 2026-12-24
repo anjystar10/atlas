@@ -69,7 +69,41 @@ const cases = [
   ['a plan whose size is in hexadecimal covers nothing', buy, spot, market, live, state, { ...plan, maxOrderUsd: '0x64' }],
   ['pre-approved limits', buy, spot, market, live, { ...state, dayStartEquity: 1000, standing }],
   ['pre-approved limits that can\'t be read cover nothing', buy, spot, market, live, { ...state, standing: { ...standing, maxDailyLossUsd: '1e309' } }],
+  // R26-R2: a price in a field the order doesn't use
+  ['a stop price on a market order (a stop loss meant)', { ...nq, stopLoss: undefined, stop: 20990 }, fut, futMarket, paper],
+  ['a stop price on a LIVE market order inside a plan', { ...buy, stop: 65000 }, spot, market, live, state, plan],
+  ['a stop price on a limit order', { ...lim, stopLoss: undefined, stop: 65000 }, spot, market, paper],
+  ['a limit price on a market order', { ...buy, type: 'market', limit: 60000 }, spot, market, paper],
+  ['a limit price on a stop entry', { ...nq, type: 'stop', stop: 21010, limit: 21000 }, fut, futMarket, paper],
+  ['a limit price of 0 without a type', { ...buy, type: 'limit', limit: 0 }, spot, market, paper],
+  ['a size and an amount', { ...buy, qty: 0.0005 }, spot, market, paper],
+  ['no symbol', { ...buy, symbol: '' }, spot, market, paper], ['a type of 0', { ...buy, type: 0 }, spot, market, paper],
+  // R26-R3: the size is judged by the dearest price, and LIVE asks when the prices can't be trusted
+  ['a sell limit far below the market is worth what the market pays', { symbol: 'BTCUSDT', side: 'sell', type: 'limit', limit: 50, qty: 1 }, spot, market, live, state, plan],
+  ['a small sell limit far below the market asks', { symbol: 'BTCUSDT', side: 'sell', type: 'limit', limit: 50, qty: 0.0005 }, spot, market, live, state, plan],
+  ['an asking price far below the last one', buy, spot, { bid: 0.66, ask: 0.67, last: 67000 }, live, state, plan],
+  ['the last price far below the others', buy, spot, { bid: 67000, ask: 67001, last: 0.67 }, live, { ...state, standing }, plan],
+  ['a buy limit a little below the market counts at its limit', { ...lim, qty: 0.0009, stopLoss: undefined }, spot, market, live, state, plan],
+  ['a buy limit far below the market asks', { ...lim, limit: 50000, stopLoss: undefined }, spot, market, live, state, plan],
+  ['only one price, inside a plan', buy, spot, { ask: 67000 }, live, state, plan],
+  ['a limit order with no market price, inside a plan', lim, spot, {}, live, state, plan],
+  ['a bid that can\'t be read, inside a plan', buy, spot, { ...market, bid: 'x' }, live, state, plan],
+  ['a limit order inside a plan', lim, spot, market, live, state, plan],
+  ['closing a position when the prices are far apart', sell, spot, { ...market, last: 1 }, paper],
+  // R26-R4: a contract, a price step and a risk that can't be real
+  ['LIVE: a point value that hides a loss of $20,000', { ...nq, stopLoss: 20000 }, { ...fut, pointValue: 4e-9 }, futMarket, live, { ...state, standing }],
+  ['a contract worth less than $100', nq, { ...fut, pointValue: 0.001 }, futMarket, paper],
+  ['a price step worth less than a cent', nq, { ...fut, tickSize: '0.00001', pointValue: 20 }, futMarket, paper],
+  ['closing a contract whose size can\'t be right', { symbol: 'NQZ6', side: 'sell', qty: 1, closing: true }, { ...fut, pointValue: 4e-9 }, futMarket, paper],
+  ['a price step that would move the limit', { ...lim, stopLoss: undefined }, { ...spot, tickSize: '100000' }, market, paper],
+  ['a price step that would move the stop loss', { ...lim, stopLoss: 64000 }, { ...spot, tickSize: '6600' }, market, paper],
+  ['the value is worked out from the price that is sent', { ...lim, limit: 66000.4, qty: 0.001, stopLoss: undefined }, { ...spot, tickSize: '1' }, market, paper],
+  ['a risk under a cent is said as that', { ...lim, limit: 0.0002, qty: 10000, stopLoss: 0.0001999 }, { tickSize: '0.0000001', qtyStep: '1', minQty: '1', minNotional: '1', pointValue: 1 }, { bid: 0.0002, ask: 0.0002001, last: 0.0002 }, paper],
+  // R26-R10: a day that started at 0
+  ['LIVE: a day that started at 0 hides today\'s loss', buy, spot, market, live, { ...state, dayStartEquity: 0 }, plan],
+  ['pre-approved limits without the time', buy, spot, market, live, { ...state, now: undefined, standing }],
 ].map(([name, order, inst, mk, account, st = state, pl = null]) => ({ name, order, inst, market: mk, account, state: st, plan: pl }));
+const written = cases.length;
 for (const c of wild(300, 20261224)) cases.push(c);
 
 const cents = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
@@ -81,6 +115,18 @@ const out = {
   rounding: [['1e306', '0.001'], [1e306, '1'], ['0.3', '0'], ['0.3', '-1'], ['0.3', 'x'], ['0.3', '0x1'], ['0.3', '1e309'], ['0.3', '1e-300'], ['0.0067123', '5e-7'], ['1.5', '5E-1'], ['12.5', '1e1'], ['9e14', '0.001'], ['1e13', '1'], ['10000000000001', '1'], ['123456789012.34', '0.1'], ['NaN', '1'], ['1,000', '1'], ['5', ' 0.5 '], [1e-300, '0.01'], ['-2.5', '1']]
     .map(([value, step]) => ({ value, step, floor: T.floorTo(value, step), round: T.roundTo(value, step) })),
   guards: guards(150, 7).map(([order, positions]) => ({ order: clean(order), positions: clean(positions), out: T.guardOf(clean(order), clean(positions)) })),
+  // what the AI put in trade_order (R26-R2) and trade_plan (R26-R1), and what a day starts from (R26-R10)
+  asked: [{ symbol: 'NQ', side: 'buy', qty: 1, stop_loss: 20990 }, { symbol: 'NQ', side: 'buy', qty: 1, stopLoss: 20990 }, { symbol: 'NQ', side: 'buy', qty: 1, sl: 1, StopLoss: 2 }, { symbol: 'NQ', side: 'buy', qty: 1, stopLoss: null, tp: '' }, { symbol: 'NQ', side: 'buy', qty: 1, reduce_only: false },
+    { symbol: 'NQ', side: 'buy', qty: 1, limit: 0 }, { symbol: 'NQ', side: 'buy', qty: 1, limit: 20990 }, { symbol: 'NQ', side: 'buy', qty: 1, type: 'market', limit: 20990 }, { symbol: 'NQ', side: 'buy', qty: 1, type: '', stop: 20990 }, { symbol: 'NQ', side: 'buy', type: 0, qty: null, notional: '' },
+    { symbol: 'NQ', qty: 1 }, { side: 'buy', qty: 1 }, { symbol: '', side: 'buy', qty: 1 }, { symbol: ' ', side: 'buy' }, { symbol: 5, side: 'buy' }, { symbol: ['NQ'], side: 'buy' }, { account: 'x', symbol: 'BTCUSDT', side: 'sell', type: 'limit', limit: '1', notional: 5, take_profit: 2, stop_loss: '65,000' }, {}]
+    .map((args) => ({ args, ...T.askedOrder(args) })),
+  closes: [{ symbol: 'NQ' }, { symbol: 'NQ', account: 'x', qty: null }, { symbol: 'NQ', qty: 1 }, { symbol: 'NQ', portion: 'half', all: true }].map((args) => ({ args, error: T.unknownArgs('trade_close', args) })),
+  plans: [{}, { sides: ['buy'] }, { sides: ['Buy'] }, { sides: [' SELL ', 'sell'] }, { sides: ['buy', 'sell'] }, { sides: [] }, { sides: null }, { sides: '' }, { sides: 'buy' }, { sides: ['long'] }, { sides: ['buy', 5] }, { sides: ['buy', ''] }, { sides: {} }, { side: 'buy' }, { summary: '' }, { summary: ['x'] },
+    { symbols: ['btcusdt', ' ETH '] }, { symbols: ['BTC', 'btc'] }, { symbols: 'BTC' }, { symbols: 'BTC, ETH' }, { symbols: [5] }, { symbols: [null] }, { symbols: true }, { symbols: Array.from({ length: 11 }, (_, i) => 'S' + i) }, { symbol: 'BTC' },
+    { max_orders: 2.9, max_contracts: 1.9, max_order_usd: 20.5, hours: 1.25 }, { max_orders: 50, max_contracts: 50, max_order_usd: 5000, hours: 1000 }, { max_orders: 0.5, max_contracts: 0.5, hours: 0.1 }, { max_orders: '2', max_order_usd: '1,000' }, { hours: 'soon' }, { max_order_usd: 0 },
+    { account: { ...live, limits: { ...live.limits, maxOrderUsd: 'x' } } }].map(({ account = live, ...more }) => { const args = { summary: 'Buy dips.', ...more }, r = T.planOf(args, account, 1000); return { args, account, ...r, ...(r.plan ? { text: T.planText(r.plan, 'LIVE · Bybit', 1000) } : {}) }; }),
+  days: [[{}, 1000], [{}, 0], [{}, null], [{}, -5], [{}, '1e309'], [{}, '950.5'], [{ day: 'd', dayStartEquity: 940, ordersToday: 2 }, 1000], [{ day: 'd', dayStartEquity: 0, ordersToday: 2 }, 1000], [{ day: 'd', dayStartEquity: null, ordersToday: 1 }, 0], [{ day: 'd', dayStartEquity: 1e306 }, 900], [{ day: 'c', dayStartEquity: 940, ordersToday: 2 }, 0], [{ day: 'c', dayStartEquity: 940, ordersToday: 2 }, 930]]
+    .map(([s, equity]) => ({ state: s, equity, out: T.rollDay(s, 'd', equity) })),
   sendable: [{ type: 'market', qty: '0.5' }, { type: 'market', qty: 'Infinity' }, { type: 'market', qty: '1e+21' }, { type: 'market', qty: '0' }, { type: 'market', qty: '0.000' }, { type: 'market', qty: '-1' }, { type: 'market', qty: 1 }, { type: 'market' }, { type: 'market', qty: '9999999999999999' },
     { type: 'limit', qty: '1', price: '5.25' }, { type: 'limit', qty: '1', price: null }, { type: 'limit', qty: '1', price: 'NaN' }, { type: 'stop', qty: '1', stop: '5' }, { type: 'stop', qty: '1' }, { type: 'market', qty: '1', stopLoss: '4', refPrice: 5 }, { type: 'market', qty: '1', stopLoss: '4' },
     { type: 'market', qty: '1', stopLoss: '4', refPrice: 1e306 }, { type: 'market', qty: '1', takeProfit: 'x', refPrice: 5 }, { type: 'market', qty: '1', takeProfit: '9', refPrice: '5' }].map((o) => ({ o, out: T.sendable(o) })),
@@ -91,5 +137,5 @@ const out = {
 };
 const rows = (a) => '[\n' + a.map((x) => '  ' + JSON.stringify(x)).join(',\n') + '\n ]';
 fs.writeFileSync(new URL('../../tools/trade-number-fixtures.json', import.meta.url), '{\n' + Object.entries(out).map(([k, v]) => ` ${JSON.stringify(k)}: ${Array.isArray(v) ? rows(v) : JSON.stringify(v)}`).join(',\n') + '\n}\n');
-for (const c of out.cases.slice(0, 49)) console.log(c.name.padEnd(75), JSON.stringify(c.expect.ok ? { ok: true, qty: c.expect.order.qty, asks: c.expect.needsApproval } : c.expect.codes));
-console.log('random:', out.cases.length - 49, 'ok', out.cases.slice(49).filter((c) => c.expect.ok).length);
+for (const c of out.cases.slice(0, written)) console.log(c.name.padEnd(75), JSON.stringify(c.expect.ok ? { ok: true, qty: c.expect.order.qty, asks: c.expect.needsApproval } : c.expect.codes));
+console.log('random:', out.cases.length - written, 'ok', out.cases.slice(written).filter((c) => c.expect.ok).length);
