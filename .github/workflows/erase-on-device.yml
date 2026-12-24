@@ -4,7 +4,7 @@ name: Erase on device
 # script changes, one at a time. Publishes nothing; the APK is signed with a throwaway key.
 on:
   push:
-    branches: ['erase-atlas']
+    branches: ['erase-atlas', 'probe-erase-0126']
     paths: ['.github/workflows/erase-on-device.yml', 'tools/erase-device.sh']
 permissions:
   contents: read
