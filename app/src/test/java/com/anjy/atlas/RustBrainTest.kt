@@ -33,12 +33,14 @@ class RustBrainTest {
     fun reset() {
         RustCore.forceKotlin = false
         RustCore.fallbacks.set(0)
+        RustBrain.allowed = true
         RustBrain.clearOverrides()
         RustBrain.resetCounters()
     }
 
     @After
     fun noUnexpectedFallbacks() {
+        RustBrain.allowed = false   // as the app has it until he turns it on
         RustBrain.clearOverrides()
         assertEquals("Unexpected RustBrain fallbacks", 0, RustBrain.fallbacks.get())
         assertEquals("Unexpected RustCore fallbacks", 0, RustCore.fallbacks.get())
@@ -703,5 +705,81 @@ class RustBrainTest {
         assertTrue(RustBrain.useRust("groq"))
         assertTrue(RustBrain.useRust("c_mybox"))
         assertTrue(RustBrain.useRust("gemini"))
+    }
+
+    // ---------------------------------------------------------------- P3-R19
+
+    /** A call through the real Rust core to [base]; Kotlin's try is [kotlin]. */
+    private fun throughRust(base: String, now: Long = 1_000_000L, kotlin: () -> Gemini.Turn) =
+        RustBrain.callTurn("openai", "mistral", "Mistral", "made-up-key-q7Zt4mXvB2nRk9LsWd3F", "m", base, "sys", emptyList(), JSONArray(), idleTimeoutMs = 3_000, nowMs = now, kotlin = kotlin)
+    private fun turn(text: String) = Gemini.Turn(JSONObject(), text, emptyList(), "stop")
+    private fun failure(run: () -> Unit): Gemini.Failure { try { run() } catch (f: Gemini.Failure) { return f }; throw AssertionError("it should have failed") }
+
+    /** A server that takes a connection and answers it with nonsense, so TLS never starts and no request is ever sent. */
+    private fun <T> brokenTls(block: (String) -> T): T = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { srv ->
+        Thread {
+            while (true) try { srv.accept().use { s -> s.getInputStream().read(ByteArray(16)); s.getOutputStream().write("not TLS".toByteArray()) } } catch (_: Exception) { if (srv.isClosed) break }
+        }.apply { isDaemon = true }.start()
+        block("https://127.0.0.1:${srv.localPort}")
+    }
+
+    @Test
+    fun noConnectionFromRustGoesToKotlinOnceAndCountsOnlyWhenKotlinGetsThrough_p3r19() = brokenTls { base ->
+        val asked = AtomicInteger()
+        assertEquals("from kotlin", throughRust(base) { asked.incrementAndGet(); turn("from kotlin") }.text)
+        assertEquals(1, asked.get()); assertEquals(1, RustBrain.fallbacks.get())
+        // for a while Kotlin goes first, without Rust's failing wait, and it still counts
+        val entries = RustBrain.rustEntries.get()
+        throughRust(base, now = 1_000_000L + 60_000) { turn("again") }
+        assertEquals(entries, RustBrain.rustEntries.get()); assertEquals(2, RustBrain.fallbacks.get())
+        // then Rust gets another chance
+        throughRust(base, now = 1_000_000L + 60_000 + RustBrain.KOTLIN_FIRST_MS) { turn("later") }
+        assertEquals(entries + 1, RustBrain.rustEntries.get())
+
+        // the service answered Kotlin with a refusal: Kotlin did get through
+        RustBrain.resetCounters()
+        assertEquals(401, failure { throughRust(base) { throw Gemini.Failure("no", code = 401) } }.code)
+        assertEquals(1, RustBrain.fallbacks.get())
+        // neither can connect: the phone is offline, which says nothing about Rust
+        RustBrain.resetCounters()
+        assertTrue(failure { throughRust(base) { throw Gemini.Failure("No internet connection.", offline = true) } }.offline)
+        assertEquals(0, RustBrain.fallbacks.get())
+        RustBrain.resetCounters(); RustCore.fallbacks.set(0)
+    }
+
+    @Test
+    fun aRequestThatMayHaveArrivedIsNeverSentAgain_p3r19() {
+        // the server takes the whole request and hangs up without a word
+        ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { srv ->
+            val got = AtomicInteger()
+            Thread {
+                while (true) try { srv.accept().use { s -> if (s.getInputStream().read(ByteArray(65536)) > 0) got.incrementAndGet() } } catch (_: Exception) { if (srv.isClosed) break }
+            }.apply { isDaemon = true }.start()
+            val f = failure { throughRust("http://127.0.0.1:${srv.localPort}") { throw AssertionError("Kotlin must not send it again") } }
+            assertTrue(f.offline); assertEquals(1, got.get()); assertEquals(0, RustBrain.fallbacks.get())
+        }
+        // an address nobody may use stays refused, without asking Kotlin
+        val f = failure { throughRust("http://192.0.2.1:9") { throw AssertionError("not for Kotlin either") } }
+        assertTrue(f.message, f.message!!.contains("not permitted"))
+    }
+
+    /** P3-R20: the same shared cases as KeyEchoTest, through the live path. */
+    @Test
+    fun aQuotedKeyIsNotInWhatRustSays_p3r20() {
+        val key = "made-up-key-q7Zt4mXvB2nRk9LsWd3F"
+        for ((code, body) in listOf(401 to """{"error":{"message":"Incorrect API key provided: $key"}}""", 418 to "refused Bearer $key", 200 to """{"error":{"code":401,"message":"no such key ${key.take(20)}"}}"""))
+            LoopbackServer { Triple(code, "application/json", body) }.use { srv ->
+                val said = failure { throughRust("http://127.0.0.1:${srv.port}") { throw AssertionError("not Kotlin") } }.message!!
+                assertTrue(said, said.contains("[key]")); for (i in 0..key.length - 6) assertFalse(said, said.contains(key.substring(i, i + 6)))
+            }
+    }
+
+    @Test
+    fun switchedOffNothingEntersRust_p5r10() {
+        RustBrain.allowed = false
+        assertEquals("from kotlin", throughRust("http://127.0.0.1:1") { turn("from kotlin") }.text)
+        assertEquals("gemini", Providers.guess("AIzaMadeUp"))
+        assertEquals(0, RustBrain.rustEntries.get()); assertTrue(RustBrain.switchedByProvider.isEmpty())
+        assertTrue(RustBrain.status(), RustBrain.status().contains("switched off"))
     }
 }

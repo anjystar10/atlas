@@ -53,7 +53,7 @@ pub fn parse_response(body: &Value) -> Result<Turn, CallFailure> {
                     let name = b.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
                     let args = b.get("input").cloned().unwrap_or_else(|| json!({}));
                     let id = b.get("id").and_then(Value::as_str).map(str::to_owned);
-                    calls.push(ToolCall { name, args, id });
+                    calls.push(ToolCall::new(name, args, id));
                 }
                 _ => {}
             }

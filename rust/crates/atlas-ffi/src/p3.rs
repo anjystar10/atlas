@@ -27,7 +27,7 @@ pub struct BrainWait {
 pub struct BrainToolCall {
     /// Function name.
     pub name: String,
-    /// Arguments JSON object text.
+    /// Arguments JSON object text; as the model wrote it when Rust couldn't read it (Kotlin's reader is more forgiving).
     pub args_json: String,
     /// Optional provider call ID.
     pub id: Option<String>,
@@ -123,7 +123,8 @@ pub enum BrainError {
         /// Server-requested wait in milliseconds (0 if none).
         retry_after_ms: u64,
     },
-    /// Invalid JSON or unknown dialect rejected BEFORE anything was sent (safe for Kotlin to fall back and count).
+    /// Nothing was sent: bad JSON or an unknown dialect, or no connection could be made (a certificate refused, no CA files, a
+    /// Wi-Fi that needs a proxy, P3-R19). Kotlin tries once.
     NotSent {
         /// Description of the bad input.
         why: String,
@@ -145,12 +146,19 @@ impl std::fmt::Display for BrainError {
 }
 
 fn map_call_failure(f: CallFailure) -> BrainError {
+    if f.not_sent {
+        // no connection was made: Kotlin's own way may get through, and nothing can happen twice (P3-R19)
+        return BrainError::NotSent { why: f.message };
+    }
     BrainError::CallFailed { msg: f.message, code: f.code, offline: f.offline, retry_after_ms: f.retry_after_ms }
 }
 
 fn map_turn(t: Turn) -> BrainTurn {
-    let calls =
-        t.calls.into_iter().map(|c| BrainToolCall { name: c.name, args_json: c.args.to_string(), id: c.id }).collect();
+    let calls = t
+        .calls
+        .into_iter()
+        .map(|c| BrainToolCall { name: c.name, args_json: c.raw_args.unwrap_or_else(|| c.args.to_string()), id: c.id })
+        .collect();
     BrainTurn { raw_content_json: t.raw_content.to_string(), text: t.text, calls, finish_reason: t.finish_reason }
 }
 

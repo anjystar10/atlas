@@ -25,6 +25,12 @@ class KeyEchoTest {
     }
     private fun cases(k: String) = fx.getJSONArray(k).let { a -> List(a.length()) { a.getJSONObject(it) } }
     private fun strings(a: JSONArray) = List(a.length()) { a.getString(it) }
+    /** A JSON value with its fields in one fixed order, to compare two of them. */
+    private fun same(v: Any?): String = when (v) {
+        is JSONArray -> (0 until v.length()).joinToString(",", "[", "]") { same(v.get(it)) }
+        is JSONObject -> v.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { "$it=${same(v.get(it))}" }
+        else -> "$v"
+    }
     private val key = "made-up-key-q7Zt4mXvB2nRk9LsWd3F"   // made up, and no telling shape
 
     @Test fun masksAsThePcDoes() { for (c in cases("mask")) assertEquals(c.getString("name"), c.getString("out"), KeyEcho.mask(c.getString("text"), strings(c.getJSONArray("secrets")))) }
@@ -41,7 +47,7 @@ class KeyEchoTest {
     @Test fun whatAnOlderAtlasSaved() {
         for (c in cases("saved")) {
             val out = JSONArray(KeyEcho.cleanSaved(c.getJSONArray("file").toString(), strings(c.getJSONArray("keys"))))
-            assertTrue(c.getString("name") + ": $out", c.getJSONArray("out").similar(out))
+            assertEquals(c.getString("name"), same(c.getJSONArray("out")), same(out))
         }
         val same = "[ {\"text\": \"nothing here\"} ]"; assertEquals(same, KeyEcho.cleanSaved(same, listOf(key)))
         assertEquals("{not json $key", KeyEcho.cleanSaved("{not json $key", listOf(key)))

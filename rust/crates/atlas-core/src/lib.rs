@@ -23,6 +23,7 @@
 //! one implementation, as ARCHITECTURE D1 asks; `atlas-rules` depends on nothing, so there is no cycle).
 
 pub mod disk;
+pub mod echo;
 pub mod events;
 pub mod failure;
 pub mod http;

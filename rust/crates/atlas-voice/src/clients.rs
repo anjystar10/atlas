@@ -1,7 +1,7 @@
 //! Cloud STT and TTS HTTP clients over `atlas_core::http` and `atlas_core::Secret`.
 //!
 //! All API keys are held in [`Secret<String>`] so `Debug`/`Display` always redact them, and every error body is read
-//! through `atlas_core::http::read_error_body_scrubbed` (bounded and key-scrubbed).
+//! through [`error_body`]: bounded, with the key that was sent and anything shaped like a key taken out.
 
 use std::time::Duration;
 
@@ -109,6 +109,18 @@ fn map_transport(f: &atlas_core::Failure, service: &str) -> VoiceHttpError {
         Kind::Bug => VoiceHttpError::new(format!("Couldn't reach {service}: internal request error."), 0, false, 0),
         _ => VoiceHttpError::new(format!("Couldn't reach {service}."), 0, true, 0),
     }
+}
+
+/// The words of a refusal, up to [`MAX_ERROR_BODY_BYTES`], without the key that was sent: some services quote it back, and
+/// not every key has a shape the scrubber knows (P3-R20).
+async fn error_body(
+    resp: atlas_core::http::reqwest::Response,
+    idle: Duration,
+    service: &str,
+    key: &Secret<String>,
+) -> String {
+    let text = atlas_core::http::read_text_idle(resp, idle, MAX_ERROR_BODY_BYTES, service).await.unwrap_or_default();
+    atlas_core::scrub::scrub(&atlas_core::echo::mask(&text, &[key.expose_secret()])).into_owned()
 }
 
 /// Formats a non-2xx STT/TTS HTTP response into one plain scrubbed sentence without leaking raw JSON (`P5-R6`).
@@ -280,7 +292,7 @@ pub async fn transcribe_wav(
     let status = resp.status().as_u16();
     let retry_ms = parse_retry_after_ms(resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&status) {
-        let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service).await;
+        let err_body = error_body(resp, idle, service, api_key).await;
         return Err(VoiceHttpError::new(explain_voice_http(service, status, &err_body), status, false, retry_ms));
     }
     let text = atlas_core::http::read_text_idle(resp, idle, MAX_ERROR_BODY_BYTES * 8, service)
@@ -335,8 +347,7 @@ pub async fn design_elevenlabs_voice(
     let st1 = resp1.status().as_u16();
     let ra1 = parse_retry_after_ms(resp1.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&st1) {
-        let err_body =
-            atlas_core::http::read_error_body_scrubbed(resp1, idle, MAX_ERROR_BODY_BYTES, "ElevenLabs").await;
+        let err_body = error_body(resp1, idle, "ElevenLabs", api_key).await;
         return Err(VoiceHttpError::new(explain_elevenlabs(st1, &err_body), st1, false, ra1));
     }
     let text1 = atlas_core::http::read_text_idle(resp1, idle, MAX_ERROR_BODY_BYTES * 8, "ElevenLabs")
@@ -369,8 +380,7 @@ pub async fn design_elevenlabs_voice(
     let st2 = resp2.status().as_u16();
     let ra2 = parse_retry_after_ms(resp2.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&st2) {
-        let err_body =
-            atlas_core::http::read_error_body_scrubbed(resp2, idle, MAX_ERROR_BODY_BYTES, "ElevenLabs").await;
+        let err_body = error_body(resp2, idle, "ElevenLabs", api_key).await;
         return Err(VoiceHttpError::new(explain_elevenlabs(st2, &err_body), st2, false, ra2));
     }
     let text2 = atlas_core::http::read_text_idle(resp2, idle, MAX_ERROR_BODY_BYTES, "ElevenLabs")
@@ -430,7 +440,7 @@ pub async fn synthesize_elevenlabs_pcm(
     let status = resp.status().as_u16();
     let retry_ms = parse_retry_after_ms(resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&status) {
-        let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, "ElevenLabs").await;
+        let err_body = error_body(resp, idle, "ElevenLabs", api_key).await;
         return Err(VoiceHttpError::new(explain_elevenlabs(status, &err_body), status, false, retry_ms));
     }
     read_bytes_idle(resp, idle, MAX_AUDIO_BYTES, "ElevenLabs").await
@@ -468,7 +478,7 @@ pub async fn synthesize_openai_pcm(
     let status = resp.status().as_u16();
     let retry_ms = parse_retry_after_ms(resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&status) {
-        let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, "OpenAI").await;
+        let err_body = error_body(resp, idle, "OpenAI", api_key).await;
         return Err(VoiceHttpError::new(explain_voice_http("OpenAI", status, &err_body), status, false, retry_ms));
     }
     read_bytes_idle(resp, idle, MAX_AUDIO_BYTES, "OpenAI").await
@@ -504,7 +514,7 @@ pub async fn synthesize_gemini_pcm(
     let status = resp.status().as_u16();
     let retry_ms = parse_retry_after_ms(resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()));
     if !(200..=299).contains(&status) {
-        let err_body = atlas_core::http::read_error_body_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, "Gemini").await;
+        let err_body = error_body(resp, idle, "Gemini", api_key).await;
         return Err(VoiceHttpError::new(explain_voice_http("Gemini", status, &err_body), status, false, retry_ms));
     }
     let text_body = atlas_core::http::read_text_idle(resp, idle, MAX_AUDIO_BYTES, "Gemini")

@@ -168,8 +168,11 @@ impl Session {
         let mut acc = StreamAccumulator::new(self.style);
         let mut stream_err: Option<CallFailure> = None;
         let mut cancelled = false;
+        let mut shown = false;
         let service_name = self.service_name.clone();
-        post_sse(&wire.url, &header_refs, &body, &service_name, is_gemini, idle, now_ms, zone, |ev| {
+        let key = self.key.expose_secret().to_owned();
+        let read = post_sse(&wire.url, &header_refs, &body, &service_name, is_gemini, idle, now_ms, zone, |mut ev| {
+            clean_error_event(&mut ev, &key);
             let chunks = match parse_sse_event(self.style, &service_name, &ev) {
                 Ok(c) => c,
                 Err(e) => {
@@ -180,21 +183,33 @@ impl Session {
             for chunk in chunks {
                 if let StreamChunk::TextDelta(ref t) = chunk
                     && !t.is_empty()
-                    && !on_text_delta(t)
                 {
-                    cancelled = true;
-                    acc.apply(chunk);
-                    return false;
+                    shown = true;
+                    if !on_text_delta(t) {
+                        cancelled = true;
+                        acc.apply(chunk);
+                        return false;
+                    }
                 }
                 acc.apply(chunk);
             }
-            true
+            // the answer is complete: a server that keeps the connection open after it isn't waited for (P3-R21)
+            !acc.done
         })
-        .await?;
+        .await;
+        // what was already shown can't be taken back, so a second try would say it twice (P3-R21): the failure is final
+        let last =
+            |f: CallFailure| if shown { CallFailure { code: 0, offline: false, retry_after_ms: 0, ..f } } else { f };
         if let Some(err) = stream_err {
-            return Err(err);
+            return Err(last(err));
         }
-        let turn = acc.finish_with_cancel(&self.service_name, cancelled)?;
+        match read {
+            // it said it was finished before the connection went: that is a whole answer
+            Err(_) if acc.saw_end => {}
+            Err(f) => return Err(last(f)),
+            Ok(()) => {}
+        }
+        let turn = acc.finish_with_cancel(&self.service_name, cancelled).map_err(last)?;
         self.messages.push(turn.raw_content.clone());
         Ok(turn)
     }
@@ -453,6 +468,16 @@ pub enum StreamChunk {
     Done,
 }
 
+/// Takes the key out of an error sent as a stream event (P3-R20), before its message is read and shortened.
+fn clean_error_event(ev: &mut SseEvent, key: &str) {
+    if ev.data.contains("\"error\"")
+        && let Ok(mut v) = serde_json::from_str::<Value>(&ev.data)
+    {
+        atlas_core::echo::mask_error(&mut v, &[key]);
+        ev.data = v.to_string();
+    }
+}
+
 /// Parses one [`SseEvent`] for `style` into zero or more [`StreamChunk`] items.
 pub fn parse_sse_event(style: Style, service: &str, ev: &SseEvent) -> Result<Vec<StreamChunk>, CallFailure> {
     let data = ev.data.trim();
@@ -591,7 +616,7 @@ fn parse_gemini_sse(val: &Value) -> Result<Vec<StreamChunk>, CallFailure> {
                 let name = fc.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
                 let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
                 let id = fc.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-                out.push(StreamChunk::CompleteToolCall(ToolCall { name, args, id }));
+                out.push(StreamChunk::CompleteToolCall(ToolCall::new(name, args, id)));
             }
         }
     }
@@ -619,6 +644,8 @@ pub struct StreamAccumulator {
     gemini_parts: Vec<Value>,
     finish_reason: String,
     saw_end: bool,
+    /// The service's own "that was all" (`[DONE]`, `message_stop`) was seen: nothing more is coming.
+    done: bool,
 }
 
 impl StreamAccumulator {
@@ -632,6 +659,7 @@ impl StreamAccumulator {
             gemini_parts: Vec::new(),
             finish_reason: String::new(),
             saw_end: false,
+            done: false,
         }
     }
 
@@ -658,6 +686,7 @@ impl StreamAccumulator {
                 self.finish_reason = reason;
             }
             StreamChunk::Done => {
+                self.done = true;
                 if self.style == Style::OpenAi || self.style == Style::Anthropic {
                     self.saw_end = true;
                 }
@@ -677,15 +706,23 @@ impl StreamAccumulator {
         if !cancelled && !self.saw_end {
             return Err(CallFailure::new(format!("{service} stopped before finishing."), 0, true, 0));
         }
-        let mut calls = self.complete_calls;
-        for (idx, partial) in self.partials {
-            let args = if partial.args.trim().is_empty() {
-                json!({})
-            } else {
-                serde_json::from_str::<Value>(&partial.args).unwrap_or_else(|_| json!({}))
-            };
-            let id = partial.id.unwrap_or_else(|| format!("call_{idx}"));
-            calls.push(ToolCall { name: partial.name, args, id: Some(id) });
+        let mut calls = Vec::new();
+        let mut gemini_parts = self.gemini_parts;
+        if cancelled {
+            // he stopped it: whatever it was about to do, half written or whole, isn't done (P3-R21)
+            gemini_parts.retain(|p| p.get("functionCall").is_none());
+        } else {
+            calls = self.complete_calls;
+            for (idx, partial) in self.partials {
+                let id = partial.id.unwrap_or_else(|| format!("call_{idx}"));
+                let call = ToolCall::from_text(partial.name, &partial.args, Some(id));
+                if call.raw_args.is_some() {
+                    // cut off in the middle (the length limit): never run with its arguments missing (P3-R21)
+                    let why = format!("{service} was cut off in the middle of a step, so nothing was done. Try again.");
+                    return Err(CallFailure::new(why, 0, false, 0));
+                }
+                calls.push(call);
+            }
         }
         let trimmed = self.text.trim().to_owned();
         if calls.is_empty() && trimmed.is_empty() {
@@ -705,7 +742,7 @@ impl StreamAccumulator {
             };
             return Err(CallFailure::new(msg, 0, false, 0));
         }
-        let raw_content = build_raw_content(self.style, &self.text, &calls, &self.gemini_parts);
+        let raw_content = build_raw_content(self.style, &self.text, &calls, &gemini_parts);
         Ok(Turn { raw_content, text: trimmed, calls, finish_reason: self.finish_reason })
     }
 }

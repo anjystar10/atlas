@@ -244,3 +244,25 @@ async fn stt_error_never_shows_raw_json_p5r6() {
     .unwrap_err();
     assert_eq!(err2.message, "OpenAI is having trouble right now (500). Try again shortly.");
 }
+
+/// P3-R20: a key with no telling shape, quoted back whole or cut short.
+#[tokio::test]
+async fn a_quoted_key_without_a_known_shape_is_never_in_an_error() {
+    let key = "made-up-key-q7Zt4mXvB2nRk9LsWd3F";
+    let secret = Secret::new(key.to_owned());
+    for quoted in [key, &key[..15]] {
+        let body = |v: String| v.into_bytes();
+        let url =
+            serve_once(401, "application/json", body(format!(r#"{{"detail":{{"message":"bad key {quoted}"}}}}"#)))
+                .await;
+        let e =
+            synthesize_elevenlabs_pcm(&url, &secret, "v1", "Hi", None, None, Duration::from_secs(2)).await.unwrap_err();
+        assert!(!e.message.contains("made-up"), "{}", e.message);
+        let url =
+            serve_once(401, "application/json", body(format!(r#"{{"error":{{"message":"bad key {quoted}"}}}}"#))).await;
+        let e = transcribe_wav(SttProvider::Groq, &url, &secret, "m", "", None, b"RIFF", Duration::from_secs(2))
+            .await
+            .unwrap_err();
+        assert!(!e.message.contains("made-up"), "{}", e.message);
+    }
+}

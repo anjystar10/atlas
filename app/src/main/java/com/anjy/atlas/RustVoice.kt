@@ -30,6 +30,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * with counted fallbacks.
  */
 object RustVoice {
+    /** The switch in Me → About ("Use the New Engine"), as it was when this process started: [RustParts.apply]. */
+    @Volatile var allowed = true
+
     /** Global switch back to Kotlin voice helpers (tests and emergency rollback). */
     @Volatile var forceKotlin = false
 
@@ -40,7 +43,7 @@ object RustVoice {
     val fallbacks = AtomicInteger()
 
     /** Whether voice helpers should execute in Rust. */
-    val enabled: Boolean get() = !forceKotlin && RustCore.enabled
+    val enabled: Boolean get() = allowed && !forceKotlin && RustCore.enabled
 
     fun resetCounters() {
         fallbacks.set(0)
@@ -48,7 +51,7 @@ object RustVoice {
 
     fun recordFallback(op: String, t: Throwable? = null) {
         fallbacks.incrementAndGet()
-        RustCore.fellBack("voice.$op", t ?: IllegalStateException("fallback"))
+        RustCore.fellBack("voice.$op", t ?: IllegalStateException("fallback"), "voice")
     }
 
     fun <T> run(op: String, rust: () -> T, kotlin: () -> T): T {

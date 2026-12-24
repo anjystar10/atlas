@@ -424,7 +424,8 @@ async fn streaming_sse_end_to_end_early_cancel_h6_h7_and_daily_429() {
     assert_eq!(err.retry_after_ms, 22 * 3_600_000);
     assert!(err.message.contains("resets at 09:00 your time"), "{}", err.message);
 
-    // P3-R8 (H7): stream stopping early without end marker fails offline so KeyRouter retries
+    // P3-R8 (H7): a stream that stops early without its end marker is an error, never an answer. Its words were already
+    // shown, so it isn't one KeyRouter tries again: they would be said twice (P3-R21)
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -451,7 +452,7 @@ async fn streaming_sse_end_to_end_early_cancel_h6_h7_and_daily_429() {
     })
     .unwrap();
     let err = session.call_stream("sys", Duration::from_secs(2), |_| true).await.unwrap_err();
-    assert!(err.offline);
+    assert!(!err.offline);
     assert_eq!(err.message, "OpenAI stopped before finishing.");
 
     // Mid-stream cancellation via callback returning false succeeds with partial turn

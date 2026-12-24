@@ -117,7 +117,7 @@ object Self {
         }
         return when {
             lv == "all" || lv == "on" || lv == "true" -> { onForceAll(); "Brain engine switched to Kotlin for all services." }
-            lv == "off" || lv == "none" || lv == "rust" || lv == "false" -> { onClearAll(); "Brain engine switched back to Rust." }
+            lv == "off" || lv == "none" || lv == "rust" || lv == "false" -> { onClearAll(); if (RustBrain.allowed) "Brain engine switched back to Rust." else "No service is pinned to the old engine any more. The new one is still off: the user can turn it on in Me → About, “New Engine for Thinking”." }
             lv.contains(":") -> {
                 val id = lv.substringBefore(":").trim()
                 val on = flag(lv.substringAfter(":")) ?: throw AtlasError("Use '<service>:on' or '<service>:off'.")

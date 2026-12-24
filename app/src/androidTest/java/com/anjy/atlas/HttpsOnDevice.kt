@@ -12,6 +12,8 @@ import com.anjy.atlas.rust.SyncGone
 import com.anjy.atlas.rust.SyncHost
 import com.anjy.atlas.rust.SyncSnapshot
 import com.anjy.atlas.rust.syncRunOnce
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.URL
 
@@ -40,6 +42,27 @@ object HttpsOnDevice {
         syncRunOnce(NoRecords, code, SyncConfig(base, "test", "test", f.path, "android", "test", "test", emptyList(), emptyList(), 0L)).also { f.delete() }
     }
 
+    /**
+     * The brain's own way out (P3-R19), through the same call the chat makes and with a made-up key. The public page has no
+     * AI behind it, so any refusal with an HTTP number proves the connection. Where Rust refuses the certificate, Kotlin is
+     * asked once, at once, and it counts only when Kotlin gets through.
+     */
+    private fun brain(good: String, bad: String, check: (String, Boolean, String) -> Unit) {
+        var kotlin = 0; val key = "made-up-key-q7Zt4mXvB2nRk9LsWd3F"
+        fun call(base: String, old: () -> Gemini.Turn): String = try {
+            RustBrain.callTurn("openai", "https-test", "The test", key, "m", base, "s", listOf(JSONObject().put("role", "user").put("content", "hi")), JSONArray(), idleTimeoutMs = 20_000) { kotlin++; old() }.text
+        } catch (f: Gemini.Failure) { "HTTP ${f.code}${if (f.offline) " offline" else ""}: ${f.message}" }
+        val was = RustBrain.allowed; RustBrain.allowed = true; RustBrain.resetCounters()
+        try {
+            val g = call(good) { throw AssertionError("not for Kotlin") }
+            check("the brain reaches a public HTTPS server", Regex("^HTTP [45]\\d\\d: ").containsMatchIn(g) && kotlin == 0 && RustBrain.rustEntries.get() == 1, g.take(120))
+            val b = call(bad) { Providers.post("$bad/chat/completions", mapOf("Authorization" to "Bearer $key"), JSONObject(), "The test", useKotlin = true); throw AssertionError("it connected") }
+            check("with a bad certificate Kotlin is asked once, and refuses too: nothing to count", kotlin == 1 && "offline" in b && RustBrain.fallbacks.get() == 0, "$kotlin: ${b.take(120)}")
+            val k = call(bad) { Gemini.Turn(JSONObject(), "from Kotlin", emptyList(), "stop") }
+            check("when Kotlin gets through, that is the answer and it's counted", k == "from Kotlin" && kotlin == 2 && RustBrain.fallbacks.get() == 1, "$kotlin, ${RustBrain.fallbacks.get()} counted")
+        } finally { RustBrain.allowed = was; RustBrain.resetCounters() }
+    }
+
     fun run(on: Instrumentation, args: Bundle) {
         val out = StringBuilder(); var ok = true
         fun check(what: String, good: Boolean, saw: String) { ok = ok && good; out.append(if (good) "ok   " else "FAIL ").append(what).append("  (").append(saw).append(")\n") }
@@ -52,6 +75,7 @@ object HttpsOnDevice {
             check("so does Device Link", link == "CantConnect", link)
             val kt = try { URL(bad).openConnection().getInputStream().close(); "it connected" } catch (e: Exception) { e.javaClass.simpleName }
             check("the Kotlin fallback refuses it too", kt.contains("SSL"), kt)
+            brain(good, bad, ::check)
         } catch (t: Throwable) { ok = false; out.append("FAIL ").append(t).append('\n') }
         on.finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\n$out" + if (ok) "HTTPS ON DEVICE OK" else "HTTPS ON DEVICE FAILED") })
     }

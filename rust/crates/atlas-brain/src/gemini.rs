@@ -133,7 +133,7 @@ pub fn parse_response(body: &Value) -> Result<Turn, CallFailure> {
                 let name = fc.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
                 let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
                 let id = fc.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-                calls.push(ToolCall { name, args, id });
+                calls.push(ToolCall::new(name, args, id));
             }
             if let Some(t) = p.get("text").and_then(Value::as_str) {
                 text.push_str(t);

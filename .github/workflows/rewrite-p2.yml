@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   # a dispatch-only workflow can't be started until it is on main, so a push whose commit message says [emulator] starts it
   push:
-    branches: ['rewrite-p2', 'rewrite-013']
+    branches: ['rewrite-p2', 'rewrite-013', 'rewrite-014']
 
 permissions:
   contents: read

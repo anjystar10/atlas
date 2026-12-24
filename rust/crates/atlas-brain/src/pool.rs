@@ -52,12 +52,27 @@ pub struct CallFailure {
     pub offline: bool,
     /// Server-requested wait in milliseconds (0 if none).
     pub retry_after_ms: u64,
+    /// True when no connection was made, so not a byte of the request left this device: another way to connect may try it
+    /// without anything happening twice (P3-R19). False whenever that isn't certain.
+    pub not_sent: bool,
 }
 
 impl CallFailure {
     /// Creates a new failure.
     pub fn new(message: impl Into<String>, code: u16, offline: bool, retry_after_ms: u64) -> Self {
-        Self { message: atlas_core::scrub::scrub(&message.into()).into_owned(), code, offline, retry_after_ms }
+        Self {
+            message: atlas_core::scrub::scrub(&message.into()).into_owned(),
+            code,
+            offline,
+            retry_after_ms,
+            not_sent: false,
+        }
+    }
+
+    /// The same failure, marked as one where nothing was sent.
+    #[must_use]
+    pub fn nothing_sent(self) -> Self {
+        Self { not_sent: true, ..self }
     }
 }
 

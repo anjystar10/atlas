@@ -26,13 +26,23 @@ internal class FallbackCounts(private val read: (String) -> String?, private val
         since()
     }
 
+    /**
+     * The same for a part with its own switch (the brain, which is off until he turns it on): its count starts from zero on
+     * the first start that has it on. Returns that day, or null while it's off.
+     */
+    @Synchronized fun startedPart(part: String, on: Boolean): Long? {
+        val began = read("since_$part")?.toLongOrNull()
+        if (!on) { if (began != null) write(mapOf("since_$part" to "")); return null }
+        return began ?: now().also { write(mapOf("since_$part" to it.toString(), "n_$part" to "0", "last_$part" to "")) }
+    }
+
     @Synchronized fun add(part: String) { since(); write(mapOf("n_$part" to (count(part) + 1).toString(), "last_$part" to now().toString())) }
     @Synchronized fun count(part: String): Int = read("n_$part")?.toIntOrNull() ?: 0
     /** When the old code last stepped in for [part], or null. */
     @Synchronized fun last(part: String): Long? = read("last_$part")?.toLongOrNull()
 
     companion object {
-        private val PARTS = listOf("rules", "store", "sync", "link")
+        private val PARTS = listOf("rules", "store", "sync", "link", "voice")
         fun day(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(Instant.ofEpochMilli(ms).atZone(zone))
     }
 }

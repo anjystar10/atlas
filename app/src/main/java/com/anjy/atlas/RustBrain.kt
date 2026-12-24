@@ -38,7 +38,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * globally and per provider (never logging a key).
  *
  * Post-send errors (`BrainException.CallFailed`, `BrainException.Panicked`, decode errors) NEVER fall back to
- * Kotlin HTTP, preventing double-sends (`P3-R15`). Only pre-send `BrainException.NotSent` falls back.
+ * Kotlin HTTP, preventing double-sends (`P3-R15`). Only pre-send `BrainException.NotSent` falls back: a bad request
+ * record, or no connection at all (`P3-R19`: a certificate Rust refuses, a Wi-Fi that needs the phone's proxy).
+ * Kotlin then tries at once, and it counts as a fallback only when Kotlin gets an answer: with no internet both fail,
+ * and nothing was wrong with Rust.
  */
 object RustBrain {
     const val PREF_ALL = "brain_kotlin_all"
@@ -50,6 +53,12 @@ object RustBrain {
 
     private val kotlinProviders = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var syncedFromStore = false
+
+    /**
+     * The brain's own switch in Me → About, as it was when this process started ([RustParts.apply]). Off until he turns it
+     * on: then every call here goes to Kotlin, whatever the per-service switches below say.
+     */
+    @Volatile var allowed = false
 
     /** Global switch back to the Kotlin brain path (persisted via `brain_kotlin_all`). */
     @Volatile var forceKotlin = false
@@ -162,11 +171,12 @@ object RustBrain {
         fallbacks.set(0)
         fallbacksByProvider.clear()
         switchedByProvider.clear()
+        kotlinUntil.clear()
     }
 
     /** One-line summary for `SelfAware.status()` and bug reports (`P3-R4`). */
     fun status(): String {
-        val mode = if (forceKotlin) "Kotlin (all forced)" else if (RustCore.enabled) "Rust" else "Kotlin (core off)"
+        val mode = if (!allowed) "Kotlin (switched off)" else if (forceKotlin) "Kotlin (all forced)" else if (RustCore.enabled) "Rust" else "Kotlin (core off)"
         val pinned = kotlinProviderIds()
         val pinnedStr = if (pinned.isEmpty()) "" else ", kotlin=${pinned.joinToString(",")}"
         val fbBy = fallbacksByProvider.entries.filter { it.value.get() > 0 }.joinToString(",") { "${it.key}:${it.value.get()}" }
@@ -178,7 +188,7 @@ object RustBrain {
 
     /** Whether [providerId] (or brain helpers when null) should execute in Rust. */
     fun useRust(providerId: String? = null): Boolean =
-        !forceKotlin && RustCore.enabled && (providerId == null || !kotlinProviders.contains(providerId))
+        allowed && !forceKotlin && RustCore.enabled && (providerId == null || !kotlinProviders.contains(providerId))
 
     private fun recordRustEntry(providerId: String) {
         rustEntries.incrementAndGet()
@@ -188,18 +198,18 @@ object RustBrain {
     fun recordFallback(providerId: String, op: String, t: Throwable? = null) {
         fallbacks.incrementAndGet()
         fallbacksByProvider.computeIfAbsent(providerId) { AtomicInteger() }.incrementAndGet()
-        RustCore.fellBack("brain.$providerId.$op", t ?: IllegalStateException("fallback"))
+        RustCore.fellBack("brain.$providerId.$op", t ?: IllegalStateException("fallback"), "brain")
     }
 
+    /** Counts a call that a per-service switch sent to Kotlin (not one the whole brain's switch did). */
     private fun recordSwitch(providerId: String) {
+        if (!allowed || forceKotlin || !RustCore.enabled) return
         switchedByProvider.computeIfAbsent(providerId) { AtomicInteger() }.incrementAndGet()
     }
 
     fun <T> run(providerId: String, op: String, rust: () -> T, kotlin: () -> T): T {
         if (!useRust(providerId)) {
-            if (!forceKotlin && RustCore.enabled) {
-                recordSwitch(providerId)
-            }
+            recordSwitch(providerId)
             return kotlin()
         }
         recordRustEntry(providerId)
@@ -309,7 +319,7 @@ object RustBrain {
 
     fun geminiParse(body: JSONObject, kotlin: () -> Gemini.Turn): Gemini.Turn {
         if (!useRust("gemini")) {
-            if (!forceKotlin && RustCore.enabled) recordSwitch("gemini")
+            recordSwitch("gemini")
             return kotlin()
         }
         recordRustEntry("gemini")
@@ -331,6 +341,21 @@ object RustBrain {
 
     // ---------------------------------------------------------------- Live HTTP turn
 
+    /** After Kotlin got through where Rust couldn't: Kotlin goes first this long, so a wait isn't sat out on every message. */
+    internal const val KOTLIN_FIRST_MS = 10 * 60_000L
+    private val kotlinUntil = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Kotlin's try at a call Rust sent nothing of (P3-R19). Any answer from the service, a refusal too, shows that Kotlin
+     * connected where Rust couldn't: that is the fallback to count. When Kotlin can't connect either, the phone is offline.
+     */
+    private fun throughKotlin(providerId: String, nowMs: Long, why: Throwable, kotlin: () -> Gemini.Turn): Gemini.Turn {
+        fun gotThrough() { kotlinUntil[providerId] = nowMs + KOTLIN_FIRST_MS; recordFallback(providerId, "callTurn.notSent", why) }
+        val t = try { kotlin() } catch (f: Gemini.Failure) { if (!f.offline) gotThrough() else kotlinUntil.remove(providerId); throw f }
+        gotThrough()
+        return t
+    }
+
     internal fun callTurnWith(
         style: String,
         providerId: String,
@@ -348,9 +373,11 @@ object RustBrain {
         kotlin: () -> Gemini.Turn,
     ): Gemini.Turn {
         if (!useRust(providerId)) {
-            if (!forceKotlin && RustCore.enabled) recordSwitch(providerId)
+            if (allowed && !forceKotlin && RustCore.failure != null) RustParts.notLoaded("brain")
+            recordSwitch(providerId)
             return kotlin()
         }
+        if (nowMs < (kotlinUntil[providerId] ?: 0L)) return throughKotlin(providerId, nowMs, IllegalStateException("no connection a moment ago"), kotlin)
         val req = try {
             BrainCallRequest(
                 style = style,
@@ -377,9 +404,8 @@ object RustBrain {
             // Real provider/network failure: propagate directly, never double-send via Kotlin HTTP.
             throw toFailure(e)
         } catch (e: BrainException.NotSent) {
-            // Rejected before anything left the phone: safe to fall back to Kotlin and count it.
-            recordFallback(providerId, "callTurn.notSent", e)
-            return kotlin()
+            // nothing left the phone: Kotlin tries at once, and nothing can happen twice
+            return throughKotlin(providerId, nowMs, e, kotlin)
         } catch (e: BrainException.Panicked) {
             // Panic may have happened after sending: count as fallback and throw without re-sending (P3-R15).
             recordFallback(providerId, "callTurn.panic", e)

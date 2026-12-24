@@ -13,7 +13,8 @@ import android.app.Application
 class AtlasApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        // first: a fallback while the core loads is counted too. Only here: a second process writing the same small file
+        RustParts.apply(this)   // before anything asks: which parts run in Rust, in every process (Hey Atlas uses the voice helpers)
+        // then: a fallback while the core loads is counted too. Only here: a second process writing the same small file
         // would put its own old copy of the counts back
         if (Application.getProcessName() == packageName) RustParts.init(this)
         try { Themes.load(this) } catch (_: Throwable) { }

@@ -63,7 +63,8 @@ Owner: Google Antigravity (`rewrite-p5`).
   - Whisper-tiny STT: `"Good evening. I've cleared your inbox and moved the meeting to Thursday. Shall I start the trading bot, or would you prefer to look at the plan first?"` (exact match to `desktop/voice-server/atlas-voice.txt`)
   - Piper VITS TTS: `18688 samples @ 16000 Hz, rms=0.1399` → Whisper-tiny STT round-trip: `"Good morning, Atlas."`
   - Zipformer 3.3M KWS binding smoke check (`▁ L IGHT ▁UP`, `test_wavs/0.wav`, `score=1.0, threshold=0.25, blanks=1`): positive hit `KeywordHit { keyword: "LIGHT UP", tokens: [" ", "L", "IGHT", " UP"], timestamps: [3.04, 3.08, 3.12, 3.1999998] }`; negative hit on `atlas-voice.wav`: `None` (proves FFI binding only, not `"Hey Atlas"`).
-  - Non-blocking 5-clip `"Hey Atlas"` CI measurement (`▁HE Y ▁AT LA S @hey_atlas`, Piper speeds `0.85..1.15`, `score=1.5, threshold=0.25, blanks=1`): **`1/5 hits`** `[0.85:miss, 0.92:miss, 1.00:miss, 1.08:miss, 1.15:hit]`.
+  - Non-blocking 5-clip `"Hey Atlas"` CI measurement (`▁HE Y ▁AT LA S @hey_atlas`, Piper speeds `0.85..1.15`, `score=1.5, threshold=0.25, blanks=1`), run twice on the same code: **3 of 10, and it varies per run** (`P5-R9`). Run `51049687280`: 1 of 5 (`1.15` hit). Run `51051357938`: 2 of 5 (`1.00` hit this time too).
+    What that is worth: it proves the engine *can* hear the phrase, nothing more. Piper adds random noise, so each run tests different audio; it is one synthetic American voice; Vosk wasn't run on the same clips; false alarms weren't counted; and the phrase's pieces were picked by longest match, not by the model's own tokenizer, which may lower the score by itself. Before any decision: real people's recordings, his included, through both engines, with false alarms per hour (`tools/hotword_eval`), and the model's tokenizer.
 - Earlier `"Hey Atlas"` CI runs (`▁HE Y ▁AT LA S @hey_atlas`, Piper `en_US-lessac-low`, `P5-R7` — **3 misses / 4 runs**):
   | CI run | Commit | Piper settings / output | KWS settings | Result |
   |---|---|---|---|---|
@@ -107,7 +108,7 @@ Owner: Google Antigravity (`rewrite-p5`).
 
 ## Status
 
-**DONE (ready for re-review)** — fixed `P5-R7` and `P5-R8` on top of `P5-R1..P5-R6`. All 3 CI workflows green on `811aabd` (`Rust core` `51049687563`, `Compile check` `51049687281`, `Voice engines` `51049687280`). Non-blocking `"Hey Atlas"` measurement: **`1/5 hits`** `[0.85:miss, 0.92:miss, 1.00:miss, 1.08:miss, 1.15:hit]`. Vosk remains the active default.
+**DONE (ready for re-review)** — fixed `P5-R7` and `P5-R8` on top of `P5-R1..P5-R6`. All 3 CI workflows green on `811aabd` (`Rust core` `51049687563`, `Compile check` `51049687281`, `Voice engines` `51049687280`). Non-blocking `"Hey Atlas"` measurement: **3 of 10 over two runs of the same code, one synthetic voice** (`P5-R9`): not a result to decide on. Vosk remains the active default.
 
 ### Not done / remaining
 

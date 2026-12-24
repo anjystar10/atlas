@@ -2967,6 +2967,10 @@ class MainActivity : Activity() {
         ab.add(switchRow(null, "Use the New Engine", RustParts.wanted(this)) { on -> engineNote = RustParts.setWanted(this, on); render(keepScroll = true) }, 14)
         ab.add(text(engineNote ?: if (RustParts.restartNeeded(this)) "This changes the next time Atlas starts: force stop it in App Info, then open it."
             else "If something about your data or syncing seems wrong, switch this off to go back to the old code. Your data stays the same.", 13f, MUTED), 6)
+        if (RustParts.wanted(this)) {
+            ab.add(switchRow(null, "New Engine for Thinking", RustParts.brainWanted(this)) { on -> RustParts.setBrainWanted(this, on); render(keepScroll = true) }, 14)
+            ab.add(text("Still being tried. Atlas talks to your AI services through the new engine, and the old code steps in when it can't connect. Changes the next time Atlas starts.", 13f, MUTED), 6)
+        }
         body.add(ab, 8)
         body.add(text("Atlas ${packageManager.getPackageInfo(packageName, 0).versionName}", 13f, MUTED).apply { gravity = Gravity.CENTER }, 16)
     }

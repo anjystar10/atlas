@@ -12,13 +12,31 @@ import java.util.concurrent.ConcurrentHashMap
  * files on the phone and the same cloud records.
  */
 object RustParts {
-    /** The switches this screen sets ("on" / "off"; unset means on). */
-    private val SWITCHES = listOf("rust_store", "rust_sync", "rust_link")
+    /** The switches "Use the New Engine" sets ("on" / "off"; unset means on). */
+    private val SWITCHES = listOf("rust_store", "rust_sync", "rust_link", VOICE)
+    /** The voice helpers (splitting a reply, what was heard, the finish): [RustVoice]. */
+    private const val VOICE = "rust_voice"
+    /** The calls to the AI services: [RustBrain]. Its own switch, off until he turns it on; the main one off keeps it off. */
+    private const val BRAIN = "rust_brain"
     private val decided = ConcurrentHashMap<String, Boolean>()
 
     private fun saved(ctx: Context, name: String): Boolean = try {
-        ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE).getString(name, null) != "off"
-    } catch (_: Exception) { true }
+        val p = ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE)
+        when (name) {
+            BRAIN -> p.getString(BRAIN, null) == "on" && p.getString("rust_store", null) != "off"
+            // someone who went back to the old code before the voice had a switch meant the voice too
+            VOICE -> (p.getString(VOICE, null) ?: p.getString("rust_store", null)) != "off"
+            else -> p.getString(name, null) != "off"
+        }
+    } catch (_: Exception) { name != BRAIN }
+
+    /** Hands the voice and the brain their switches (AtlasApp, first thing in every process: Hey Atlas has its own). */
+    fun apply(ctx: Context) { RustVoice.allowed = on(ctx, VOICE); RustBrain.allowed = on(ctx, BRAIN) }
+
+    /** The brain's switch in Me: what the next start will use. */
+    fun brainWanted(ctx: Context): Boolean = saved(ctx, BRAIN)
+    fun setBrainWanted(ctx: Context, on: Boolean) =
+        ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE).edit().putString(BRAIN, if (on) "on" else "off").apply()
 
     /** Whether the part behind [name] uses Rust in this process: the switch as it was when first asked. */
     fun on(ctx: Context, name: String): Boolean = decided.getOrPut(name) { saved(ctx, name) }
@@ -41,7 +59,7 @@ object RustParts {
         return null
     }
     /** The switch was changed since Atlas started. */
-    fun restartNeeded(ctx: Context): Boolean = SWITCHES.any { on(ctx, it) != saved(ctx, it) }
+    fun restartNeeded(ctx: Context): Boolean = (SWITCHES + BRAIN).any { on(ctx, it) != saved(ctx, it) }
 
     @Volatile private var kept: FallbackCounts? = null
     /** The kept counts, or null where there is no app yet (JVM tests). */
@@ -50,7 +68,7 @@ object RustParts {
     fun init(ctx: Context) {
         if (kept != null) return
         val file = ctx.applicationContext.getSharedPreferences("rust_counts", Context.MODE_PRIVATE)
-        kept = FallbackCounts({ file.getString(it, null) }, { m -> file.edit().apply { m.forEach { (k, v) -> putString(k, v) } }.apply() }, System::currentTimeMillis).also { it.started(wanted(ctx)) }
+        kept = FallbackCounts({ file.getString(it, null) }, { m -> file.edit().apply { m.forEach { (k, v) -> putString(k, v) } }.apply() }, System::currentTimeMillis).also { it.started(wanted(ctx)); it.startedPart("brain", on(ctx, BRAIN)) }
     }
     /** For tests: a new start of Atlas. */
     internal fun restartForTests() { kept = null; decided.clear(); missing.clear() }
@@ -58,10 +76,10 @@ object RustParts {
     private val missing = ConcurrentHashMap.newKeySet<String>()
     /** The core didn't load, so the old code does [part]'s work until Atlas starts again: counted once per start. */
     fun notLoaded(part: String) { if (missing.add(part)) fellBack(part) }
-    /** The old code stepped in for [part] ("store", "sync", "link", "rules"). */
+    /** The old code stepped in for [part] ("store", "sync", "link", "rules", "voice", "brain"). */
     fun fellBack(part: String) { try { counts()?.add(part) } catch (_: Throwable) {} }
 
-    /** One plain line per part, and since when they count. A later part (the brain) adds its own here. */
+    /** One plain line per part, and since when they count. */
     fun lines(ctx: Context): List<String> {
         init(ctx)
         val c = counts()
@@ -73,6 +91,9 @@ object RustParts {
             RustStore.problem(ctx) ?: of("store", "Storage", RustStore.storeOn(ctx)),
             of("sync", "Sync", !RustSync.forceKotlin && on(ctx, "rust_sync")),
             of("link", "Device Link", !Link.forceKotlin && on(ctx, "rust_link")),
+            of("voice", "Voice", on(ctx, VOICE) && !RustVoice.forceKotlin),
+            of("brain", "Thinking", on(ctx, BRAIN) && !RustBrain.forceKotlin) + (c?.startedPart("brain", on(ctx, BRAIN))?.let { " Counting since ${FallbackCounts.day(it)}." } ?: ""),
+            if (on(ctx, BRAIN)) RustBrain.status() + "." else null,
             RustTrade.status(ctx) + ".",
             // while the switch is off nothing is counted; the day starts again with the first start after it's back on
             c?.takeIf { SWITCHES.all { s -> on(ctx, s) } }?.let { "Counting since ${FallbackCounts.day(it.since())}." },

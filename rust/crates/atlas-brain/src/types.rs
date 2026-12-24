@@ -3,6 +3,7 @@
 //! Provider-neutral representation of turns, tool calls, attached media, and per-provider Kotlin fallback counters.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,70 @@ pub struct ToolCall {
     /// Optional provider-assigned call ID (required by OpenAI/Anthropic; optional on Gemini).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// The arguments as they came, when they weren't JSON Rust can read (then `args` is empty). The phone's own reader is
+    /// more forgiving, so it gets this text to try (P3-R22).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_args: Option<String>,
+}
+
+impl ToolCall {
+    /// A call whose arguments were read.
+    pub fn new(name: impl Into<String>, args: Value, id: Option<String>) -> Self {
+        Self { name: name.into(), args, id, raw_args: None }
+    }
+
+    /// A call whose arguments came as text (`openai`'s way): read, or kept as `raw_args` when they can't be.
+    pub fn from_text(name: impl Into<String>, text: &str, id: Option<String>) -> Self {
+        match parse_args(text) {
+            Some(args) => Self::new(name, args, id),
+            None => {
+                Self { raw_args: Some(text.to_owned()), ..Self::new(name, Value::Object(serde_json::Map::new()), id) }
+            }
+        }
+    }
+}
+
+/// A tool's arguments from the text a model wrote: strict JSON first; if that fails, once more with the raw line breaks and
+/// tabs inside strings escaped, which small models leave in and Android's reader accepts (P3-R22). Nothing at all means no
+/// arguments. `None` when it still isn't JSON.
+pub fn parse_args(text: &str) -> Option<Value> {
+    if text.trim().is_empty() {
+        return Some(Value::Object(serde_json::Map::new()));
+    }
+    serde_json::from_str(text).or_else(|_| serde_json::from_str(&escape_controls(text))).ok()
+}
+
+/// `text` with every control character that stands inside a JSON string written as its escape.
+fn escape_controls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 16);
+    let (mut in_string, mut escaped) = (false, false);
+    for c in text.chars() {
+        if in_string && c.is_ascii_control() && c != '\u{7f}' {
+            // a backslash right before a real line break: the break is what was meant
+            if escaped {
+                out.pop();
+                escaped = false;
+            }
+            match c {
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                other => {
+                    let _ = write!(out, "\\u{:04x}", u32::from(other));
+                }
+            }
+            continue;
+        }
+        out.push(c);
+        if escaped {
+            escaped = false;
+        } else if in_string && c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            in_string = !in_string;
+        }
+    }
+    out
 }
 
 /// One reply from a model call.

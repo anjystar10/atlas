@@ -147,6 +147,31 @@ class RustPartsTest {
         assertTrue(RustParts.lines(ctx).any { it.startsWith("Counting since") })
     }
 
+    @Test fun theVoiceAndTheBrainHaveTheirWayBack() {
+        val saved = prefs.getValue(Secrets.PLAIN_FILE).m
+        fun start() { restart(); RustParts.apply(ctx) }
+        fun line(name: String) = RustParts.lines(ctx).first { it.startsWith("$name:") }
+        try {
+            start()
+            assertTrue("the voice helpers are on", RustVoice.allowed); assertFalse("the brain waits for his yes", RustBrain.allowed)
+            assertEquals("Thinking: old code.", line("Thinking")); assertTrue(line("Voice").startsWith("Voice: new engine."))
+            RustParts.setBrainWanted(ctx, true)
+            assertTrue(RustParts.restartNeeded(ctx)); assertFalse("not in the middle of a run", RustBrain.allowed)
+            start(); assertTrue(RustBrain.allowed)
+            RustParts.fellBack("brain")
+            assertTrue(line("Thinking"), line("Thinking").contains("stepped in once") && line("Thinking").contains("Counting since"))
+            assertTrue(RustParts.lines(ctx).any { it.startsWith("Brain: ") })
+            // "Use the New Engine" off takes both back with it
+            assertNull(RustParts.setWanted(ctx, false)); start()
+            assertFalse(RustVoice.allowed); assertFalse(RustBrain.allowed)
+            assertEquals("Voice: old code.", line("Voice"))
+            // someone who went back before the voice had a switch of its own meant the voice too
+            saved.remove("rust_voice"); start(); assertFalse(RustVoice.allowed)
+            assertNull(RustParts.setWanted(ctx, true)); start(); assertTrue(RustVoice.allowed)
+            assertEquals("a new time with it on counts from zero", "0", counts["n_brain"])
+        } finally { RustVoice.allowed = true; RustBrain.allowed = false }
+    }
+
     @Test fun theTradingLineSaysWhatCouldntBeChecked() {
         val l = RustTrade.line(JSONObject().put("matched", 5).put("rejected", 3).put("recorderFailures", 2))
         assertEquals("Trading shadow: 5 matched, 0 differed, 3 couldn't be checked, 0 without the core, 0 with the keys locked, 2 recording problems", l)

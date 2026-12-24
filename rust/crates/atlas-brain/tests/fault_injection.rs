@@ -553,3 +553,176 @@ async fn refused_connection_is_couldnt_reach_not_no_internet_p3r17() {
         assert_eq!(err.message, format!("Couldn't reach {}.", p.name), "{id}: wrong message");
     }
 }
+
+/// Made up, and with no telling shape: only knowing what was sent can take it out.
+const PLAIN_KEY: &str = "made-up-key-q7Zt4mXvB2nRk9LsWd3F";
+
+/// A stand-in that answers its one connection with `answer` (written as it is), then keeps it open for `stay`.
+async fn one_answer(answer: String, stay: Duration) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let mut buf = vec![0u8; 64 * 1024];
+        let _ = s.read(&mut buf).await;
+        let _ = s.write_all(answer.as_bytes()).await;
+        let _ = s.flush().await;
+        tokio::time::sleep(stay).await;
+    });
+    format!("http://{addr}")
+}
+
+fn session_at(base: &str, id: &str, key: &str) -> Session {
+    let mut provider = built_in().into_iter().find(|p| p.id == id).unwrap();
+    base.clone_into(&mut provider.base_url);
+    Session::open(SessionConfig {
+        provider: &provider,
+        api_key: Secret::new(key.to_owned()),
+        model: "m".into(),
+        base_url: base.to_owned(),
+        history: &[],
+        user: "hi",
+        media: &[],
+        tools_gemini: json!([]),
+    })
+    .unwrap()
+}
+
+/// P3-R19: with no connection, nothing was sent, and that is said, so the phone may try its own way once. A request that
+/// may have arrived, and an address the network policy refuses, never say so.
+#[tokio::test]
+async fn only_a_request_that_never_left_is_marked_not_sent_p3r19() {
+    let idle = Duration::from_secs(5);
+    // a server that breaks the TLS handshake
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let mut buf = [0u8; 64];
+            let _ = s.read(&mut buf).await;
+            let _ = s.write_all(b"this is not TLS").await;
+        }
+    });
+    let f = session_at(&format!("https://{addr}"), "openai", PLAIN_KEY).call("s", idle, 0, None).await.unwrap_err();
+    assert!(f.not_sent && f.offline, "{f:?}");
+
+    // nobody listens there
+    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gone = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let f = session_at(&gone, "openai", PLAIN_KEY).call("s", idle, 0, None).await.unwrap_err();
+    assert!(f.not_sent, "{f:?}");
+
+    // it took the request and hung up, and it took the request and never answered
+    let base = one_answer(String::new(), Duration::ZERO).await;
+    let f = session_at(&base, "openai", PLAIN_KEY).call("s", idle, 0, None).await.unwrap_err();
+    assert!(!f.not_sent && f.offline, "{f:?}");
+    let base = one_answer(String::new(), Duration::from_secs(5)).await;
+    let f = session_at(&base, "openai", PLAIN_KEY).call("s", Duration::from_millis(200), 0, None).await.unwrap_err();
+    assert!(!f.not_sent && f.offline, "{f:?}");
+
+    // an address that must never be used, by anybody
+    for base in ["http://192.0.2.1:9", "not a url"] {
+        let f = session_at(base, "openai", PLAIN_KEY).call("s", idle, 0, None).await.unwrap_err();
+        assert!(!f.not_sent, "{base}: {f:?}");
+    }
+}
+
+/// P3-R20: a key with no telling shape, quoted back in each way a failure can come.
+#[tokio::test]
+async fn a_quoted_key_is_never_in_what_is_said_p3r20() {
+    let long = "words before it ".repeat(9);
+    let http = |code: u16, body: &str| {
+        format!("HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    };
+    let bodies = [
+        http(
+            401,
+            &json!({ "error": { "message": format!("{long}Incorrect API key provided: {PLAIN_KEY}") } }).to_string(),
+        ),
+        http(401, &json!({ "error": { "message": format!("bad key {}", &PLAIN_KEY[..15]) } }).to_string()),
+        http(418, &format!("refused Bearer {PLAIN_KEY}")),
+        http(200, &json!({ "error": { "code": 401, "message": format!("no such key {PLAIN_KEY}") } }).to_string()),
+    ];
+    for id in ["mistral", "anthropic", "gemini"] {
+        for body in &bodies {
+            let base = one_answer(body.clone(), Duration::ZERO).await + if id == "gemini" { "/" } else { "" };
+            let f = session_at(&base, id, PLAIN_KEY).call("s", Duration::from_secs(5), 0, None).await.unwrap_err();
+            for i in 0..=PLAIN_KEY.len() - 6 {
+                assert!(!f.message.contains(&PLAIN_KEY[i..i + 6]), "{id}: a piece of the key is in: {}", f.message);
+            }
+        }
+    }
+}
+
+fn sse(events: &[&str]) -> String {
+    let body: String = events.iter().flat_map(|e| ["data: ", e, "\n\n"]).collect();
+    // no length, and the connection stays open: only the events say when it's over
+    format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n{body}")
+}
+
+/// P3-R21: a finished answer counts even when the server keeps the connection open.
+#[tokio::test]
+async fn a_finished_stream_isnt_waited_for_p3r21() {
+    for end in ["[DONE]", r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#] {
+        let base =
+            one_answer(sse(&[r#"{"choices":[{"delta":{"content":"All done."}}]}"#, end]), Duration::from_secs(5)).await;
+        let t = session_at(&base, "openai", PLAIN_KEY)
+            .call_stream("s", Duration::from_millis(400), |_| true)
+            .await
+            .unwrap();
+        assert_eq!(t.text, "All done.");
+    }
+}
+
+/// P3-R21: neither Stop nor the length limit leaves a half-written tool call to run with its arguments missing.
+#[tokio::test]
+async fn a_tool_call_cut_in_half_is_never_run_p3r21() {
+    let half = r#"{"choices":[{"delta":{"content":"Sending","tool_calls":[{"index":0,"id":"c","function":{"name":"send_message","arguments":"{\"to\":\"An"}}]}}]}"#;
+    let more = r#"{"choices":[{"delta":{"content":" it"}}]}"#;
+    let base = one_answer(sse(&[half, more]), Duration::from_secs(5)).await;
+    let mut n = 0;
+    let t = session_at(&base, "openai", PLAIN_KEY)
+        .call_stream("s", Duration::from_secs(2), |_| {
+            n += 1;
+            n < 2
+        })
+        .await
+        .unwrap();
+    assert!(t.calls.is_empty(), "{:?}", t.calls);
+    assert!(t.raw_content.get("tool_calls").is_none(), "{}", t.raw_content);
+
+    let base =
+        one_answer(sse(&[half, r#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#, "[DONE]"]), Duration::ZERO)
+            .await;
+    let f =
+        session_at(&base, "openai", PLAIN_KEY).call_stream("s", Duration::from_secs(2), |_| true).await.unwrap_err();
+    assert!(f.message.contains("cut off"), "{f:?}");
+}
+
+/// P3-R21: once words were shown, a broken stream isn't tried again (they would be read aloud twice); before that, it is.
+#[tokio::test]
+async fn a_stream_that_breaks_after_words_were_shown_isnt_repeated_p3r21() {
+    let base = one_answer(sse(&[r#"{"choices":[{"delta":{"content":"The meeting is"}}]}"#]), Duration::ZERO).await;
+    let f =
+        session_at(&base, "openai", PLAIN_KEY).call_stream("s", Duration::from_secs(2), |_| true).await.unwrap_err();
+    assert_eq!(atlas_brain::pool::cause(f.code, f.offline, &f.message), atlas_brain::Cause::Other, "{f:?}");
+    let base = one_answer(sse(&[r#"{"choices":[{"delta":{}}]}"#]), Duration::ZERO).await;
+    let f =
+        session_at(&base, "openai", PLAIN_KEY).call_stream("s", Duration::from_secs(2), |_| true).await.unwrap_err();
+    assert_eq!(atlas_brain::pool::cause(f.code, f.offline, &f.message), atlas_brain::Cause::Passing, "{f:?}");
+}
+
+/// P3-R22: a raw line break or tab inside a tool's text is read as Android reads it, not turned into an empty call.
+#[tokio::test]
+async fn a_raw_line_break_in_a_tools_text_arrives_p3r22() {
+    let call = |arguments: &str| {
+        let body = json!({ "choices": [{ "message": { "tool_calls": [{ "id": "c", "function": { "name": "file_write", "arguments": arguments } }] } }] });
+        atlas_brain::openai::parse_response("X", &body).unwrap().calls.remove(0)
+    };
+    let c = call("{\"text\":\"line one\nline\ttwo \\\"quoted\\\" \\n end\",\n \"n\": 1}");
+    assert_eq!(c.args, json!({ "text": "line one\nline\ttwo \"quoted\" \n end", "n": 1 }));
+    assert!(c.raw_args.is_none());
+    assert_eq!(call("").args, json!({}));
+    assert_eq!(call("{'text': 'x'}").raw_args.as_deref(), Some("{'text': 'x'}"), "handed on as it came");
+}

@@ -166,7 +166,7 @@ impl ModelSession for BrainSession {
     fn results(&mut self, results: Vec<ToolResult>) {
         let list: Vec<(atlas_brain::ToolCall, String)> = results
             .into_iter()
-            .map(|r| (atlas_brain::ToolCall { name: r.call.name, args: r.call.args, id: r.call.id }, r.out))
+            .map(|r| (atlas_brain::ToolCall::new(r.call.name, r.call.args, r.call.id), r.out))
             .collect();
         // no call is out between turns, so the conversation is always free here
         if let Ok(mut s) = self.session.try_lock() {

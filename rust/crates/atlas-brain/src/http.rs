@@ -12,13 +12,17 @@
 //! - **Bounded, scrubbed 4xx body prefix (`P2-R2`, `P3-R13` H10)**: reads the first [`MAX_ERROR_BODY_BYTES`] bytes of a
 //!   non-2xx body (never discarding an oversized body as empty) so Gemini `400 API_KEY_INVALID` can be detected even on
 //!   padded responses without ever logging or returning a raw secret.
+//! - **Sent or not sent (`P3-R19`)**: a request that never got a connection (a certificate refused, no CA files, a Wi-Fi that
+//!   needs a proxy) comes back marked `not_sent`, so the phone can let its Kotlin code try once; anything that may have
+//!   reached the server never is.
 //! - **Abort-on-drop cancellation (`P2-R4`)**: `atlas_core::rt::run` aborts on drop; [`CancelGuard`] remains as
 //!   an explicit cancellation handle for spawned streaming tasks.
 
 use std::time::Duration;
 
-use atlas_core::Kind;
+use atlas_core::http::SendError;
 use atlas_core::http::reqwest::{self, header::RETRY_AFTER};
+use atlas_core::{Kind, echo};
 use serde_json::Value;
 
 use crate::gemini;
@@ -105,13 +109,39 @@ fn map_transport_failure(f: &atlas_core::Failure, service: &str, body_phase: boo
     }
 }
 
+/// Maps a failed send (`P3-R19`): nothing left this device when there was no connection, and an address the network policy
+/// refuses is refused for every way of sending, so that one is never handed on.
+async fn map_send_error(e: SendError, parsed: &reqwest::Url, service: &str) -> CallFailure {
+    let (f, sent) = match e {
+        SendError::NotSent(f) => (f, false),
+        SendError::Sent(f) => (f, true),
+    };
+    let dns = matches!(f.kind, Kind::Offline) && is_dns_failure(parsed).await;
+    let policy = matches!(f.kind, Kind::PermissionDenied(_));
+    let mapped = map_transport_failure(&f, service, false, dns);
+    if sent || policy { mapped } else { mapped.nothing_sent() }
+}
+
+/// Maps a request that couldn't even be started (the client didn't build): nothing was sent.
+fn map_unstarted(f: &atlas_core::Failure, service: &str) -> CallFailure {
+    let mapped = map_transport_failure(f, service, false, false);
+    if matches!(f.kind, Kind::PermissionDenied(_)) { mapped } else { mapped.nothing_sent() }
+}
+
+/// The values in `headers` that are a key (`P3-R20`).
+fn sent_keys<'a>(headers: &[(&str, &'a str)]) -> Vec<&'a str> {
+    let secret = |k: &str| ["authorization", "x-api-key", "x-goog-api-key"].iter().any(|n| k.eq_ignore_ascii_case(n));
+    headers.iter().filter(|(k, _)| secret(k)).map(|&(_, v)| v).collect()
+}
+
 /// Reads up to the first `max_bytes` of an error response body (preserving the prefix when larger than `max_bytes`,
-/// `P3-R13` H10) with `idle` timeout per chunk and scrubs key-shaped strings before returning it.
+/// `P3-R13` H10) with `idle` timeout per chunk, and takes out the `keys` that were sent (`P3-R20`) and key-shaped strings.
 pub async fn read_error_body_prefix_scrubbed(
     mut resp: reqwest::Response,
     idle: Duration,
     max_bytes: usize,
     service: &str,
+    keys: &[&str],
 ) -> String {
     let mut buf = Vec::new();
     while buf.len() < max_bytes {
@@ -126,9 +156,10 @@ pub async fn read_error_body_prefix_scrubbed(
         buf.extend_from_slice(&chunk);
     }
     let text = String::from_utf8_lossy(&buf);
-    atlas_core::scrub::scrub(&text).into_owned()
+    atlas_core::scrub::scrub(&echo::mask(&text, keys)).into_owned()
 }
 
+#[allow(clippy::too_many_arguments)]
 /// Shared non-2xx handler for both [`post_json`] and [`post_sse`] (`P3-R7`).
 async fn handle_http_error(
     resp: reqwest::Response,
@@ -137,10 +168,11 @@ async fn handle_http_error(
     idle: Duration,
     now_ms: i64,
     zone: Option<&str>,
+    keys: &[&str],
 ) -> CallFailure {
     let status = resp.status().as_u16();
     let retry_after_hdr = resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    let err_body = read_error_body_prefix_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service).await;
+    let err_body = read_error_body_prefix_scrubbed(resp, idle, MAX_ERROR_BODY_BYTES, service, keys).await;
     let wait = if is_gemini && status == 429 {
         let daily = daily_reset_ms(Some(&err_body), now_ms);
         if daily > 0 { daily } else { retry_hint(Some(&err_body), retry_after_hdr.as_deref()) }
@@ -152,7 +184,8 @@ async fn handle_http_error(
     } else {
         explain_common(service, status, &err_body)
     };
-    CallFailure::new(msg, status, false, wait)
+    // again, now that JSON's own escapes are undone
+    CallFailure::new(echo::mask(&msg, keys), status, false, wait)
 }
 
 /// Reads a response body up to `max_bytes`, enforcing `idle` timeout per chunk read via `atlas_core::http`.
@@ -183,28 +216,27 @@ pub async fn post_json(
 ) -> Result<Value, CallFailure> {
     let parsed = validate_url(url, service)?;
     let mut req = atlas_core::http::post(parsed.as_str())
-        .map_err(|f| map_transport_failure(&f, service, false, false))?
+        .map_err(|f| map_unstarted(&f, service))?
         .header("Content-Type", "application/json; charset=utf-8")
         .body(body.to_string());
     for &(k, v) in headers {
         req = req.header(k, v);
     }
-    let resp = match atlas_core::http::send_idle(req, idle, service).await {
+    let resp = match atlas_core::http::try_send_idle(req, idle, service).await {
         Ok(r) => r,
-        Err(f) => {
-            let dns = matches!(f.kind, Kind::Offline) && is_dns_failure(&parsed).await;
-            return Err(map_transport_failure(&f, service, false, dns));
-        }
+        Err(e) => return Err(map_send_error(e, &parsed, service).await),
     };
 
     let status = resp.status().as_u16();
     if !(200..=299).contains(&status) {
-        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone).await);
+        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone, &sent_keys(headers)).await);
     }
 
     let text = read_body_bounded(resp, idle, MAX_RESPONSE_BODY_BYTES, service).await?;
-    serde_json::from_str::<Value>(&text)
-        .map_err(|_| CallFailure::new(format!("{service} sent back something unreadable."), 0, false, 0))
+    let mut answer = serde_json::from_str::<Value>(&text)
+        .map_err(|_| CallFailure::new(format!("{service} sent back something unreadable."), 0, false, 0))?;
+    echo::mask_error(&mut answer, &sent_keys(headers));
+    Ok(answer)
 }
 
 /// Streams an SSE response chunk-by-chunk with per-read idle timeout, invoking `on_event` for each parsed event.
@@ -223,24 +255,21 @@ pub async fn post_sse(
 ) -> Result<(), CallFailure> {
     let parsed = validate_url(url, service)?;
     let mut req = atlas_core::http::post(parsed.as_str())
-        .map_err(|f| map_transport_failure(&f, service, false, false))?
+        .map_err(|f| map_unstarted(&f, service))?
         .header("Content-Type", "application/json; charset=utf-8")
         .header("Accept", "text/event-stream")
         .body(body.to_string());
     for &(k, v) in headers {
         req = req.header(k, v);
     }
-    let mut resp = match atlas_core::http::send_idle(req, idle, service).await {
+    let mut resp = match atlas_core::http::try_send_idle(req, idle, service).await {
         Ok(r) => r,
-        Err(f) => {
-            let dns = matches!(f.kind, Kind::Offline) && is_dns_failure(&parsed).await;
-            return Err(map_transport_failure(&f, service, false, dns));
-        }
+        Err(e) => return Err(map_send_error(e, &parsed, service).await),
     };
 
     let status = resp.status().as_u16();
     if !(200..=299).contains(&status) {
-        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone).await);
+        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone, &sent_keys(headers)).await);
     }
 
     let mut parser = SseParser::new();

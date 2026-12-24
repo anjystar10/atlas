@@ -99,19 +99,16 @@ pub fn parse_response(service: &str, body: &Value) -> Result<Turn, CallFailure> 
             };
             let name = f.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
             // P3-R3: keep object arguments as-is (some OpenAI-compatible servers send JSON objects instead of strings).
-            let args = match f.get("arguments") {
-                Some(Value::Object(_)) => f.get("arguments").cloned().unwrap_or_else(|| json!({})),
-                Some(Value::String(raw_args)) if !raw_args.trim().is_empty() => {
-                    serde_json::from_str::<Value>(raw_args).unwrap_or_else(|_| json!({}))
-                }
-                _ => json!({}),
-            };
             let id = tc
                 .get("id")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .map_or_else(|| format!("call_{i}"), str::to_owned);
-            calls.push(ToolCall { name, args, id: Some(id) });
+            calls.push(match f.get("arguments") {
+                Some(Value::String(text)) => ToolCall::from_text(name, text, Some(id)),
+                Some(object @ Value::Object(_)) => ToolCall::new(name, object.clone(), Some(id)),
+                _ => ToolCall::new(name, json!({}), Some(id)),
+            });
         }
     }
     let finish = choice.get("finish_reason").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -229,5 +226,6 @@ mod tests {
         assert_eq!(t.calls.len(), 1);
         assert_eq!(t.calls[0].id.as_deref(), Some("call_abc"));
         assert_eq!(t.calls[0].args, json!({}));
+        assert_eq!(t.calls[0].raw_args.as_deref(), Some("{not json"), "the phone's own reader gets to try it");
     }
 }
