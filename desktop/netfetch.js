@@ -5,7 +5,7 @@
 const { mask, maskExact, secretsIn } = require('./keyecho');
 
 async function netFetch(url, opts = {}, doFetch = fetch) {
-  const secrets = secretsIn(url, opts.headers);
+  const secrets = secretsIn(url, opts.headers, opts.page === true);   // [page]: a page the AI opens, not a service
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeout || 120000);
   try {

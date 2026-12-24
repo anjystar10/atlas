@@ -18,7 +18,7 @@ for (const [where, K] of [['the page', page], ['the main process', main]]) {
   test(`the shared cases, in ${where}`, () => {
     for (const c of F.mask) assert.equal(K.mask(c.text, c.secrets), c.out, c.name);
     for (const c of F.exact) assert.equal(K.maskExact(c.text, c.secrets), c.out);
-    for (const c of F.request) assert.deepEqual(K.secretsIn(c.url, c.headers), c.out);
+    for (const c of F.request) assert.deepEqual(K.secretsIn(c.url, c.headers, c.asked), c.out);
     for (const c of F.saved) assert.deepEqual(JSON.parse(K.cleanSaved(JSON.stringify(c.file), c.keys, c.only || null)), c.out, c.name);
     const same = '[ {"text": "nothing here"} ]'; assert.equal(K.cleanSaved(same, [KEY]), same);
     assert.equal(K.cleanSaved('{not json ' + KEY, [KEY]), '{not json ' + KEY);
@@ -46,6 +46,14 @@ test('what a program is started with: what is surely secret, what may be, and wh
   assert.deepEqual(s.maybe.sort(), ['automatic', 'qwer-tyui-1234']);
 });
 
+test("a password of digits, a key that starts with / or ~, a numbered name, and what is still a folder or a count (R24-R8, R24-R9)", () => {
+  const s = page.programSecrets({ DB_PASSWORD: '8461937520', GH_PAT: '/Ab3xY9kQmN7pLw2zR5t', AWS_SECRET_ACCESS_KEY: '/kQ7mN/pLw2zR5tXy9Ab3+c', API_SECRET: '~tilde-first-9x', PGPASSWORD: 'horsebattery', OPENAI_KEY1: 'numbered-key-a',
+    TOKEN: '/run/secrets/token', SIGNING_KEY: 'D:\\Keys\\Atlas2026Key\\k', SSH_KEY: '~/.ssh/id_ed25519', KEY_PATH: '/k.pem', PASSWORD_MIN_LENGTH: '10000000', TOKEN_TTL: '86400000', PHONE_LINE: '8461937521', DATABASE_URL: 'postgres://postgres:postgres@localhost/x' },
+  ['--password', '24681357', '--token', '/opt/atlas/token']);
+  assert.deepEqual(s.sure.sort(), ['8461937520', '/Ab3xY9kQmN7pLw2zR5t', '/kQ7mN/pLw2zR5tXy9Ab3+c', '~tilde-first-9x', 'horsebattery', 'numbered-key-a', '24681357'].sort());
+  assert.deepEqual(s.maybe, ['postgres']);
+});
+
 // ---- a service that quotes whatever it was sent, in the way the address asks for
 const TOKEN = 'made-up-token-8Yb3nVc5Xz1Qw7Er';
 const srv = http.createServer((q, s) => {
@@ -56,6 +64,7 @@ const srv = http.createServer((q, s) => {
     if (q.url.includes('/far')) return say(400, 'x '.repeat(97) + bare, 'text/plain');   // Atlas cuts this answer in the middle of the key
     if (q.url.includes('/plain')) return say(418, `refused ${sent}`, 'text/plain');
     if (q.url.includes('/cut')) return say(401, { error: { message: `Incorrect API key provided: ${bare.slice(0, 15)}` } });
+    if (q.url.includes('/find')) return say(200, `<h1>Results for ${new URL(q.url, 'http://x').searchParams.get('key')}</h1>`, 'text/html');
     if (q.url.includes('/ok')) return say(200, { headers: { authorization: sent } });
     if (q.url.includes('/sound')) return say(401, { detail: { message: `bad key ${bare}` } }, 'audio/mpeg');
     if (q.url.endsWith('/loginKey') && q.url.includes('/late')) return say(200, { success: true, token: TOKEN });
@@ -72,6 +81,10 @@ const clean = (what, text, key = KEY) => { assert.ok(text, `${what}: nothing to 
 test("every request of the page: the answer comes back without the key", async () => {
   const h = { Authorization: 'Bearer ' + KEY };
   for (const p of ['/', '/plain', '/cut', '/ok', '/sound']) { const r = await netFetch(at + p, { headers: h, binary: p === '/sound' }); clean(p, r.text); assert.equal(r.base64, null); }
+  // the subject of a page the AI opens stays; a key in its address doesn't, and a service's own address keeps the strict rule (R24-R10)
+  const find = (v) => `${at}/find?key=${v}`;
+  assert.match((await netFetch(find('environment-variables'), { page: true })).text, /Results for environment-variables/);
+  clean('a key in a page address', (await netFetch(find(KEY), { page: true })).text); assert.match((await netFetch(find('environment-variables'))).text, /Results for \[key\]/);
   // the network library itself quotes a header it can't send: one with a line break in it (a key pasted over two lines)
   const split = `Bearer ${KEY.slice(0, 16)}\n${KEY.slice(16)}`; const lib = await fetch(at, { headers: { Authorization: split } }).then(() => '', (e) => e.message);
   assert.ok(lib.includes(KEY.slice(0, 16)), 'this is what the library says: ' + lib);
@@ -171,6 +184,10 @@ test('a program on this PC that quotes what it was started with (review R24-R2)'
     assert.match(errorOf('quotes'), /closed.*connected with/); secret('it stopped', errorOf('quotes'));
     await c.saveServer({ name: 'dies', kind: 'stdio', command: process.execPath, args: [file, 'die', '--token', ARG], env }); await c.connect('dies');
     assert.match(errorOf('dies'), /could not start with/); secret("it couldn't start", errorOf('dies'));
+    // shorter ones, digits only, or starting with "/" (R24-R8, R24-R9): in a normal answer and in an error
+    const DIGITS = '8461937520', SLASH = '/Ab3xY9kQ', SHORT = 'hunter2horse';
+    await c.saveServer({ name: 'short', kind: 'stdio', command: process.execPath, args: [file, 'run', '--password', DIGITS], env: { ...env, DATABASE_URL: `postgres://atlas:${SHORT}@db.example.test/app`, GH_PAT: SLASH } }); await c.connect('short');
+    for (const t of ['works', 'fails']) { const r = await c.call('short', t, {}); const said = r.out || r.error; assert.match(said, /connected with/); secret(t, said, [DIGITS, SLASH, SHORT]); assert.ok(said.includes('15432000') && said.includes('production'), said); }
   } finally { await c.close(); }
 });
 
@@ -178,6 +195,7 @@ test("the app's own wiring: every request goes through netfetch.js, and saved wo
   const src = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const main = src('main.js');
   assert.match(main, /ipcMain\.handle\('net:fetch',[\s\S]{0,600}?return netFetch\(url, opts\);/); assert.equal((main.match(/\bfetch\(/g) || []).length, 0, 'main.js makes no request of its own');
+  assert.match(src('renderer/brain.js'), /async function readPage\(url\) \{[\s\S]{0,400}?page: true \}\);/);
   assert.match(main, /return name in SAVED_WORDS \? cleanSaved\(text, secrets\.aiKeys\(\), SAVED_WORDS\[name\]\) : text;/);
   for (const f of ['chat.json', 'bots.json', 'threads.json', 'bot-mirror.json', 'botx.json']) assert.ok(main.includes(`'${f}':`), f);
   assert.match(src('renderer/app.js'), /e\.problem \? ': ' \+ brain\.problemOf\(e\)/);
@@ -188,6 +206,7 @@ test('connections: a web API that shows the token it got, whether it worked or n
   let saved = null; const c = createConnections({ load: () => saved, save: (t) => { saved = t; }, encrypt: (t) => Buffer.from(t).toString('base64'), decrypt: (t) => Buffer.from(t, 'base64').toString() });
   await c.saveApi({ name: 'shop', base: at, headers: { Authorization: 'Bearer ' + KEY } });
   for (const p of ['/ok', '/plain', '/cut']) { const r = await c.callApi('shop', 'GET', p); clean(p, r.out); }
+  assert.match((await c.callApi('shop', 'GET', '/find?key=environment-variables')).out, /Results for environment-variables/);   // what the AI asked for (R24-R10)
 });
 
 test('the AI keys of this run, for cleaning what an older Atlas saved', () => {

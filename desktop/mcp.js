@@ -4,8 +4,7 @@
 'use strict';
 
 const { checkConnections } = require('./settingsfile');
-
-const { mask, maskExact, secretsIn, programSecrets } = require('./keyecho');   // a token a service quotes back
+const { mask, maskExact, secretsIn, programSecrets, OWN_FROM } = require('./keyecho');   // a token a service quotes back
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
 const TRUST = ['ask', 'reads', 'all'];
 const MAX_OUT = 12000;
@@ -150,7 +149,7 @@ function createConnections(deps) {
     const sec = o.v;
     // taken out of everything it says; [doubtful]: out of its errors only (see programSecrets)
     const own = programSecrets(sec.env, s.args);
-    st.secrets = [...secretsIn(s.url, sec.headers), ...own.sure]; st.doubtful = [...st.secrets, ...own.maybe];
+    st.own = own.sure; st.secrets = [...secretsIn(s.url, sec.headers), ...own.sure]; st.doubtful = [...st.secrets, ...own.maybe];
     const open = async (make) => {
       const client = new sdk.Client({ name: 'atlas', version: '1' }, { capabilities: {} });
       const transport = make();
@@ -231,7 +230,7 @@ function createConnections(deps) {
       }
       if (!text && r.structuredContent) text = JSON.stringify(r.structuredContent);
       if (r.isError) return { error: cap(mask(text, st.doubtful) || 'The tool reported an error.') };
-      return { out: cap(maskExact(text, st.secrets) || (image ? '(a picture)' : 'Done.')), image };
+      return { out: cap(maskExact(maskExact(text, st.own, OWN_FROM), st.secrets) || (image ? '(a picture)' : 'Done.')), image };
     } catch (e) { return { error: mask((e && e.message) || e, st.doubtful).slice(0, 400) }; }
   }
 
@@ -272,7 +271,7 @@ function createConnections(deps) {
     const o = opened(a);
     if (!o.ok) return { error: LOCKED };
     const headers = { Accept: 'application/json, text/plain;q=0.9, */*;q=0.5', ...(o.v.headers || {}) };
-    const secrets = secretsIn(url, o.v.headers);
+    const secrets = secretsIn(url, o.v.headers, true);
     const init = { method: m, headers, redirect: 'error' };
     if (body != null && m !== 'GET') { init.body = typeof body === 'string' ? body : JSON.stringify(body); if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json'; }
     try {

@@ -435,7 +435,7 @@ async function webSearch(q) {
 function strip(s) { return String(s).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/[ \t ]+/g, ' ').trim(); }
 async function readPage(url) {
   const u = /^https?:\/\//.test(url) ? url : 'https://' + url;
-  const r = await host.fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atlas', Accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' }, timeout: 25000 });
+  const r = await host.fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atlas', Accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' }, timeout: 25000, page: true });
   if (!r.ok) return `Couldn't read that page (${r.status || r.error}).`;
   if (r.text == null) return `That link is a ${r.type} file, not a page.`;
   const doc = new DOMParser().parseFromString(r.text, 'text/html');
