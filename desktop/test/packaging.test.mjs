@@ -58,3 +58,14 @@ test("the app's pages keep their scripts in files their CSP allows", () => {
     for (const m of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) assert.ok(fs.existsSync(path.join(root, 'renderer', m[1])), `${f} loads ${m[1]}, which is missing`);
   }
 });
+
+// 2026-12-24: one apostrophe in crewui.js kept the whole window from loading, and no test here opens that file.
+test('every file of the app can be read as JavaScript', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const bad = [], check = (rel, module) => {
+    const r = spawnSync(process.execPath, ['--check', `--input-type=${module ? 'module' : 'commonjs'}`, '-'], { input: fs.readFileSync(path.join(root, rel), 'utf8'), encoding: 'utf8' });
+    if (r.status !== 0) bad.push(`${rel}: ${(/^\w*Error: .*$/m.exec(r.stderr) || [r.stderr])[0]}`);
+  };
+  for (const [dir, module] of [['.', false], ['voices', false], ['renderer', true]]) for (const f of fs.readdirSync(path.join(root, dir))) if (f.endsWith('.js')) check(path.join(dir, f), module);
+  assert.deepEqual(bad, []);
+});

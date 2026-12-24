@@ -71,21 +71,34 @@ function sayMoney(t) {
   // the code after a sum with its sign says which money it is: $500USD, $20 CAD
   t = t.replace(/([$£€₦])\s?(\d[\d.,]*\d|\d)((?:\s?(?:thousand|million|billion|trillion|mn|bn|tn|[kmbt]))?)\s?(USD|CAD|AUD|GBP|EUR|NGN)\b/gi, (_m, _s, a, sc, code) => `${code.toUpperCase()} ${a}${sc}`);
   // a percentage taken off or added to a sum: $100-5%, $100 + 5%
-  t = t.replace(/((?:[$£€₦¥₹]\s?\d[\d.,]*|\d[\d.,]*\s?[$£€₦¥₹])(?:\s?(?:thousand|million|billion|[kmb]))?)\s?([-–+])\s?(?=\d[\d.,]*\s?(?:%|percent\b))/gi, (_m, a, sign) => `${a} ${sign === '+' ? 'plus' : 'minus'} `);
+  t = t.replace(/((?:[$£€₦¥₹]\s?\d[\d.,]*|\d[\d.,]*\s?[$£€₦¥₹])(?:\s?(?:thousand|million|billion|[kmb]))?)(\s?[-+]\s?|–)(?=\d[\d.,]*\s?(?:%|percent\b))/gi, (_m, a, sign) => `${a} ${sign.includes('+') ? 'plus' : 'minus'} `);
   const amt = '(\\d{1,3}(?: \\d{3})+(?:,\\d{1,2})?(?=\\s?[€₦£])|\\d[\\d.,]*\\d|\\d|\\.\\d+)', scale = '(?:\\s?(thousand|million|billion|trillion|mn|bn|tn|[kmbt])(?![A-Za-z]))?';
   const pre = `([+-]?)(?:([${SIGNS}])|\\b(${CODES}) ?)([+-]?)\\s?${amt}${scale}`, post = `([+-]?)${amt}${scale}\\s?(?:([${SIGNS}])(?!\\s?\\d)|(${CODES})\\b)`;   // 6 groups, 5 groups
   const one = `(?:${pre}|${post})`, none = Array(6);
   const read = (g) => (g[4] !== undefined ? { cur: g[1] || g[2], sign: g[0] || g[3], a: plainAmount(g[4]), sc: g[5] } : { cur: g[9] || g[10], sign: g[6], a: plainAmount(g[7]), sc: g[8] });
   const said = (m) => money(m.sign, m.a, m.sc, m.cur), worth = (m) => size(m.a, m.sc) * (m.sign === '-' ? -1 : 1);
-  // with spaces round the dash and only one sign, it's a range only if it could be one: "$64,000 – 3 left" ends a thought
-  const apart = (x, y) => y > x && y <= x * 100;
-  // a range goes up, is written close together, or has a longer dash; "$100 - $20 fee" and "$100-$20=$80" are subtractions
-  const joined = (dash, x, y, after) => (/^\s*=/.test(after) || (/\s/.test(dash) && dash.includes('-') && worth(y) < worth(x)) ? ' minus ' : ' to ');
-  const not = '(?<![\\w.,])', dash = '(\\s?[-–—]\\s?)', every = (re, fn) => { t = t.replace(new RegExp(re, 'gi'), fn); };
-  every(`${not}${one}${dash}${one}`, (...m) => { const x = read(m.slice(1, 12)), y = read(m.slice(13, 24)); if (y.sc && !x.sc && Number(x.a) > 0 && Number(x.a) < Number(y.a)) x.sc = y.sc;   // $60-$62k: both are thousands
-    const at = m[24], whole = m[25]; return ` ${said(x)}${joined(m[12], x, y, whole.slice(at + m[0].length))}${said(y)}`; });
-  every(`${not}${pre}${dash}${amt}${scale}(?![\\d%:]|\\s?percent|[-–]\\d|\\s?[${SIGNS}]|\\s?(?:${CODES})\\b)`, (...m) => { const x = read(m.slice(1, 7)), b = plainAmount(m[8]); if (/\s/.test(m[7]) && !apart(size(x.a, x.sc), size(b, m[9]))) return m[0]; return ` ${x.sign === '-' ? 'minus ' : ''}${amountWords(x.a)}${scaleWord(x.sc, m[9])} to ${money('', b, m[9], x.cur)}`; });
-  every(`${not}${amt}${scale}${dash}${one}`, (...m) => { const y = read(m.slice(4, 15)); if (/\s/.test(m[3]) && !apart(size(plainAmount(m[1]), m[2] || y.sc), worth(y))) return m[0]; return ` ${amountWords(plainAmount(m[1]))}${scaleWord(m[2], y.sc)} to ${said(y)}`; });
+  const every = (re, fn) => { t = t.replace(new RegExp(re, 'gi'), fn); }, not = '(?<![\\w.,])', dash = '(\\s?[-–]\\s?|—)';
+  const plain = `([+-]?)${amt}${scale}`, end = `(?![\\d%:]|\\s?percent|[-–]\\d|[.,]\\d)`;   // a number with no money sign: 3 groups
+  const bareSide = (g) => ({ cur: null, sign: g[0], a: plainAmount(g[1]), sc: g[2] });
+  /**
+   * Two amounts with a dash between them, at least one of them money. Before an "=" it's "minus". Close together it's "to".
+   * With spaces it's "to" if it can be a range, else the end of a thought (left as a pause: "$64,000 – 3 left"), or, for a
+   * hyphen between two sums that go down, "minus". "$60-62k" and "$1.5 – 2 million" share the second one's scale.
+   */
+  const pair = (x, d, y, whole, after) => {
+    const shared = y.sc && !x.sc && Number(x.a) > 0 && Number(x.a) < Number(y.a); if (shared) x = { ...x, sc: y.sc };
+    const both = x.cur && y.cur, a = worth(x), b = worth(y), spaced = /\s/.test(d), more = /^\s(?:more|left|extra|up|down|off|short|each|to go|remaining)\b/i.test(after); let word = ' to ';
+    if (/^\s?=/.test(after)) word = ' minus ';
+    else if (spaced && both) { if (b < a) { if (more) return whole; if (d.includes('-')) word = ' minus '; } }
+    else if (spaced && !(b > a && b <= a * (x.cur ? 100 : 10)) && !(a < 0 && b > a)) return whole;
+    if (both) return ` ${said(x)}${word}${said(y)}`;
+    const cur = x.cur || y.cur, cents = (m) => /\.\d\d$/.test(m.a) && !x.sc && !y.sc && MONEY[cur.toUpperCase()][1];
+    if (word === ' minus ' || cents(x) || cents(y)) return ` ${said({ ...x, cur })}${word}${said({ ...y, cur })}`;
+    const sign = (m) => (m.sign === '-' ? 'minus ' : m.sign === '+' ? 'plus ' : '');
+    return ` ${sign(x)}${amountWords(x.a)}${scaleWord(x.sc, y.sc)} to ${said({ ...y, cur })}`;
+  };
+  every(`${not}${one}${dash}(?:${one}|${plain}${end})`, (...m) => { const w = m.at(-1), at = m.at(-2), y = m.slice(13, 24).some((g) => g !== undefined) ? read(m.slice(13, 24)) : bareSide(m.slice(24, 27)); return pair(read(m.slice(1, 12)), m[12], y, m[0], w.slice(at + m[0].length)); });
+  every(`${not}${plain}${dash}${one}`, (...m) => pair(bareSide(m.slice(1, 4)), m[4], read(m.slice(5, 16)), m[0], m.at(-1).slice(m.at(-2) + m[0].length)));
   every(`(?<=[A-Za-z)])-(?=[${SIGNS}])`, ', ');   // a hyphen that belongs to the word before it is no minus: "Rent-$500"
   every(pre, (...m) => ' ' + said(read(m.slice(1, 7))));
   every(`${not}${post}`, (...m) => ' ' + said(read([...none, ...m.slice(1, 6)])));
@@ -114,7 +127,7 @@ const ABBR = [[/\bDr\.(?=\s)/g, 'Doctor'], [/\bMr\.?(?=\s)/g, 'Mister'], [/\bMrs
 
 /** The whole job: written text in, words and punctuation out. */
 function toWords(text) {
-  let t = ' ' + String(text || '').replace(/[½¼¾⅓⅔]/g, (c) => ' ' + c.normalize('NFKC')).normalize('NFKC').replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\u2212/g, '-').replace(/\s+/g, ' ') + ' ';
+  let t = ' ' + String(text || '').replace(/[½¼¾⅓⅔]/g, (c) => ' ' + c.normalize('NFKC')).normalize('NFKC').replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\u2212/g, '-').replace(/\u2012/g, '–').replace(/\s+/g, ' ') + ' ';
   // (NFKC writes "½" as 1⁄2 and "…" as three dots)
   t = t.replace(/\.{3,}/g, '…').replace(/\u2044/g, '/');
   t = t.replace(/https?:\/\/(?:www\.)?([^\s/]+)\S*/gi, (_m, host) => ' ' + host.split('.').join(' dot ') + ' ');
@@ -172,6 +185,9 @@ function toWords(text) {
   t = t.replace(/(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?°\s?([CF])?\b/g, (_m, s, n, u) => `${s === '-' ? 'minus ' : ''}${number(n)} degrees${u ? (u === 'C' ? ' Celsius' : ' Fahrenheit') : ''}`);
   // ranges: 5-10, 2024–2026; and what's taken away: 5% - 3% = 2%
   t = t.replace(/(\d\s?%?)\s?[–-]\s?(?=\d[\d,.]*\s?%?\s?=)/g, '$1 minus ');
+  const SC = '(?:\\s?(k|thousand|million|billion|trillion|mn|bn|tn)(?![A-Za-z]))', times = (n, sc) => size(plainAmount(n), sc);
+  t = t.replace(new RegExp(`(?<![\\w.-])(\\d[\\d,.]*)${SC}?(\\s?)[–-]\\s?(\\d(?:[\\d,.]*\\d)?)${SC}`, 'gi'), (m, a, sa, sp, b, sb) => { const both = sa || (Number(plainAmount(a)) < Number(plainAmount(b)) ? sb : ''); return sp && times(b, sb) <= times(a, both) ? m : `${a}${scaleWord(sa, sb)} to ${b} ${SCALE[sb.toLowerCase()]}`; });
+  t = t.replace(new RegExp(`(\\d\\s?(${Object.keys(UNITS).map((u) => u.replace('/', '\\/')).join('|')}))\\s?[–-]\\s?(?=\\d[\\d,.]*\\s?\\2\\b)`, 'gi'), '$1 to ');
   t = t.replace(/(?<![\w.-])(\d[\d,.]*(?:\s?%)?)(\s?)[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)/g, (m, a, sp, b) => { const n = (x) => parseFloat(x.replace(/,/g, '')); return sp && n(b) <= n(a) ? `${a} — ${b}` : `${a} to ${b}`; });   // ("Sold 5 – 3 left" is no range)
   t = t.replace(/(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?%/g, (_m, s, n) => `${s === '-' ? 'minus ' : s === '+' ? 'plus ' : ''}${number(n)} percent`);
   t = t.replace(/(?<![\w.])(-?)(\d[\d,]*(?:\.\d+)?)\s?(km\/h|kmh|kwh|khz|mhz|ghz|mbps|bps|mph|km|cm|mm|kg|mg|lbs?|ml|kb|mb|gb|tb|ms|secs?|mins?|hrs?|hz|kw|ft|mi)\b/gi, (_m, s, n, u) => `${s ? 'minus ' : ''}${number(n)} ${unit(u, n === '1')}`);

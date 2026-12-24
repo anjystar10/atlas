@@ -853,9 +853,9 @@ function renderMe(page) {
   col.appendChild(h('<div class="eyebrow">Voice</div>'));
   const vc = h('<div class="card"></div>'); col.appendChild(vc);
   vc.appendChild(settingRow('Speak Replies', pref('speakReplies', false), (on) => setPref('speakReplies', on), 'Spoken questions always get a spoken answer.'));
-  vc.appendChild(settingRow('Natural Voice', pref('voiceNatural', true), (on) => { setPref('voiceNatural', on); render(true); }));
+  vc.appendChild(settingRow('Natural Voice', voice.naturalOn(), (on) => { voice.setNatural(on); render(true); }));
   const eng = voice.engine();
-  vc.appendChild(h(`<p class="small muted">${!pref('voiceNatural', true) ? "Using Windows' own voice." : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : eng === 'device' ? `${voice.current('device').label}, a voice you downloaded, speaking on this PC.` : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then, the best Windows voice.'}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
+  vc.appendChild(h(`<p class="small muted">${!voice.naturalOn() ? "Using Windows' own voice." : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : eng === 'device' ? `${voice.current('device').label}, a voice you downloaded, speaking on this PC.` : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then, the best Windows voice.'}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
   // >>> voice check: which voice really speaks, and exactly why another one can't (voice.testAll)
   const vst = Object.entries(voice.state.engines || {}).filter(([k]) => voice.ENGINES.includes(k));
   if (vst.length) vc.appendChild(h(`<p class="small muted" style="white-space:pre-line">${esc(vst.map(([k, v]) => voice.engineName(k) + ': ' + v).join('\n'))}</p>`));
@@ -865,7 +865,7 @@ function renderMe(page) {
   // <<< voice check
   atlasVoiceCard(vc);   // >>> atlas voice
   atlasHearCard(vc);    // >>> atlas hearing
-  const engs = voice.engines();
+  const engs = voice.choices();
   if (engs.length > 1) {
     vc.appendChild(h('<div style="margin-top:16px">Voice Service</div>'));
     const cs = h('<div class="chips" style="margin-top:8px"></div>');
@@ -1170,7 +1170,7 @@ brain.ui.setting = async (name, value) => {
   try {
     switch (name) {
       case 'speak_replies': setPref('speakReplies', need()); return `Replies will ${flag ? '' : 'no longer '}be read aloud.`;
-      case 'voice': { const eng = voice.engine(); if (!eng) return 'Natural voices need an ElevenLabs, Gemini or OpenAI key (Me).'; const n = value.toLowerCase(); const v = voice.voices(eng).find((x) => x.id === n || x.label.toLowerCase() === n || n.includes(x.id)) || voice.voices(eng).find((x) => x.about.split(/[ ,]+/).some((w) => w.length > 3 && n.includes(w))); if (!v) return `Error: no voice called "${value}".`; setPref('voice_' + eng, v.id); return `Voice set to ${v.label} (${v.about}).`; }
+      case 'voice': { const eng = voice.engine(); if (eng === 'device') return 'Error: a downloaded voice is speaking, and only the user chooses those, by pressing Use or Stop Using in Me, under Voices.'; if (!eng) return 'Natural voices need an ElevenLabs, Gemini or OpenAI key (Me).'; const n = value.toLowerCase(); const v = voice.voices(eng).find((x) => x.id === n || x.label.toLowerCase() === n || n.includes(x.id)) || voice.voices(eng).find((x) => x.about.split(/[ ,]+/).some((w) => w.length > 3 && n.includes(w))); if (!v) return `Error: no voice called "${value}".`; setPref('voice_' + eng, v.id); return `Voice set to ${v.label} (${v.about}).`; }
       case 'color_theme': { const t = findTheme(value); if (!t) return `Error: the colour themes are ${THEMES.map((x) => x.name).join(', ')}.`; setPref('palette', t.id); applyTheme(); render(true); return `Switched to ${t.name}.`; }
       case 'theme': { if (!/light|dark/i.test(value)) { const ct = findTheme(String(value).replace(/theme|the /gi, '').trim()); if (ct) { setPref('palette', ct.id); applyTheme(); render(true); return `Switched to ${ct.name}.`; } } const t = /light/i.test(value) ? 'light' : /dark/i.test(value) ? 'dark' : null; if (!t) return 'Error: theme is dark or light.'; setPref('theme', t); applyTheme(); return `Switched to ${t} mode.`; }
       case 'on_screen': setPref('onScreen', need()); host.showOrb(flag); return flag ? "I'm in the corner of your screen now." : "I'm off your screen.";
