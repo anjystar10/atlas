@@ -1,7 +1,6 @@
 package com.anjy.atlas
 
 import android.content.Context
-import android.util.AtomicFile
 import android.util.Log
 import com.sun.mail.imap.IMAPFolder
 import com.sun.mail.imap.IMAPStore
@@ -116,19 +115,28 @@ object Email {
 
     @Volatile private var account: Account? = null
     @Volatile private var loaded = false
-    private fun file(ctx: Context) = AtomicFile(File(ctx.applicationContext.filesDir, FILE))
+    /** Why email.json can't be used, as of the last read (null: it can). It's tried again at every use, and never written over (R13). */
+    @Volatile private var problem: SettingsFile.Problem? = null
+    private const val UNREAD = "Atlas couldn't read your saved email account just now, so nothing was changed. The file is kept as it is and tried again each time."
+    private const val DAMAGED = "Your saved email account is damaged. Atlas keeps the damaged file. To go on, connect your email again in Me → Email."
+    /** Me → Email: why the saved account can't be used, or null. */
+    fun notice(): String? = problem?.let { if (it == SettingsFile.Problem.UNREAD) UNREAD else DAMAGED }
+    private fun file(ctx: Context) = SettingsFile(FilesDisk(ctx.applicationContext.filesDir), FILE, SettingsShape::email)
     fun account(ctx: Context): Account? {
         if (!loaded) synchronized(this) {
-            if (!loaded) { account = try { file(ctx).takeIf { it.baseFile.exists() }?.readFully()?.let { Account.from(JSONObject(String(it, Charsets.UTF_8))) }?.takeIf { it.email.isNotEmpty() } } catch (_: Exception) { null }; loaded = true }
+            if (!loaded) { val r = file(ctx).read(); problem = r.problem; if (r.problem == null) { account = r.value?.let { Account.from(it) }; loaded = true } }
         }
         return account
     }
     private fun saveAccount(ctx: Context, a: Account?) {
+        if (a == null) { FilesDisk(ctx.applicationContext.filesDir).delete(FILE); account = null; loaded = true; problem = null; return }
         val f = file(ctx)
-        if (a == null) { f.delete(); account = null; return }
-        val out = f.startWrite()
-        try { out.write(a.toJson().toString().toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
-        account = a
+        when (f.read().problem) {
+            SettingsFile.Problem.UNREAD -> throw Plain(UNREAD)
+            SettingsFile.Problem.DAMAGED -> try { f.keepAside() } catch (e: Exception) { throw Plain("Atlas couldn't keep a copy of the damaged email account (${SecretStore.why(e)}), so nothing was changed.") }
+            null -> {}
+        }
+        f.write(a.toJson()); account = a; loaded = true; problem = null
     }
 
     private val sealer by lazy { SealedText(AndroidKeys.box(StoreKeys.EMAIL)) }
@@ -182,7 +190,7 @@ object Email {
     /** Runs [fn] with the open connection, one at a time; reconnects once when the connection had died. */
     private suspend fun <T> withStore(ctx: Context, fn: (IMAPStore) -> T): T = mutex.withLock {
         withContext(Dispatchers.IO) {
-            val a = account(ctx) ?: throw Plain("No email account is set up for Atlas.")
+            val a = account(ctx) ?: throw Plain(notice() ?: "No email account is set up for Atlas.")
             var last: Exception? = null
             for (attempt in 0..1) {
                 try {
@@ -470,7 +478,8 @@ object Email {
         mutex.withLock { closeNow() }
         synchronized(drafts) { drafts.clear() }; unread = null to 0L
         if (p.webmail != null) {
-            withContext(Dispatchers.IO) { saveAccount(ctx, Account(addr, name.trim().take(60), addr, p.id, p.name, null, null, p.webmail, null)) }
+            try { withContext(Dispatchers.IO) { saveAccount(ctx, Account(addr, name.trim().take(60), addr, p.id, p.name, null, null, p.webmail, null)) } }
+            catch (e: Plain) { return SetupResult(false, e.message ?: "") }
             return SetupResult(true, p.help, webmail = p.webmail)
         }
         if (password.isBlank()) return SetupResult(false, "Paste the app password.")
@@ -480,14 +489,15 @@ object Email {
         val pw = if (p.id == "gmail") password.replace(Regex("\\s+"), "") else password.trim()   // Google shows its app passwords in groups of four
         val next = try { withContext(Dispatchers.IO) { Account(addr, name.trim().take(60), user.trim().ifEmpty { addr }, p.id, p.name, imap, smtp, null, encrypt(pw)) } }
             catch (e: SealedText.Locked) { return SetupResult(false, "The password couldn't be encrypted on this phone (${e.message}), so it wasn't saved. Try again in a moment.") }
-        val old = account; account = next; loaded = true
+        withContext(Dispatchers.IO) { account(ctx) }
+        val old = account; val was = loaded; account = next; loaded = true
         return try {
             val n = withStore(ctx) { s -> s.getFolder("INBOX").unreadMessageCount }
             withContext(Dispatchers.IO) { saveAccount(ctx, next) }
             unread = n to System.currentTimeMillis()
             SetupResult(true, "Connected. $n unread in the inbox.", n)
         } catch (e: Exception) {
-            mutex.withLock { closeNow() }; account = old
+            mutex.withLock { closeNow() }; account = old; loaded = was
             Log.w(TAG, "setup failed", e)
             SetupResult(false, if (e is Plain) e.message ?: "" else MailText.friendlyError(e, p))
         }

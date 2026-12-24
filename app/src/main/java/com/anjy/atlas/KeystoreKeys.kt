@@ -45,7 +45,13 @@ object AndroidKeys : KeyRing.Keys<SecretKey> {
 class FilesDisk(private val root: File) : SealedFile.Disk {
     private fun af(path: String) = AtomicFile(File(root, path))
     // there's a file when its base exists, or only AtomicFile's legacy backup "<name>.bak" (readFully puts that back)
-    override fun read(path: String): ByteArray? = af(path).let { if (it.baseFile.exists() || File(it.baseFile.path + ".bak").exists()) it.readFully() else null }
+    override fun read(path: String): ByteArray? = af(path).let { if (it.baseFile.exists() || File(it.baseFile.path + ".bak").exists() || listed(it.baseFile)) it.readFully() else null }
+    /** exists() also says no on an I/O error: only the folder's own list can say a file isn't there. Throws when that can't be read (R13). */
+    private fun listed(f: File): Boolean {
+        val dir = f.parentFile ?: return false
+        val names = dir.list() ?: if (dir == root || dir.exists()) throw java.io.IOException("the folder couldn't be listed") else return false
+        return f.name in names
+    }
     override fun write(path: String, bytes: ByteArray) {
         val f = af(path)
         f.baseFile.parentFile?.mkdirs()

@@ -102,7 +102,8 @@ object RustStore {
                 val a = s.attach(System.currentTimeMillis()); attached = a.action; failure = null
             }
             JSONObject(s.loadState())
-        } catch (t: Throwable) { stopMirror(); fellBack("load", t); null }
+        } catch (t: Throwable) { stopMirror(); if (!loadCounted) { loadCounted = true; fellBack("load", t) }; null }
+        if (doc != null) loadCounted = false
         rustThisProcess = doc != null
         return doc
     }
@@ -127,8 +128,16 @@ object RustStore {
         fellBack("load", IllegalStateException(why))
     }
 
+    /** A load that keeps failing (the file can't be read, and every use tries again) is one fallback, not hundreds. */
+    @Volatile private var loadCounted = false
+    /**
+     * Neither the store nor Kotlin could use the file, so nothing is decided for this process: the next load asks the
+     * store first again. It may hold edits the file never got.
+     */
+    fun tryAgain() { stopMirror(); rustThisProcess = null }
+
     /** Kotlin writes atlas-state.json itself from here on: when this returns, no mirror is on its way over it (R19-R2). */
-    private fun stopMirror() { try { handle?.stopMirror() } catch (t: Throwable) { log("the mirror couldn't be stopped: ${t.javaClass.simpleName}") } }
+    private fun stopMirror() { attached = null; try { handle?.stopMirror() } catch (t: Throwable) { log("the mirror couldn't be stopped: ${t.javaClass.simpleName}") } }
 
     /**
      * Brings atlas-state.json up to date with the store, now. True: it is (or Kotlin writes it itself in this process).
@@ -158,7 +167,7 @@ object RustStore {
         if (storeOn(ctx) && rustThisProcess == false) "Storage: old code since Atlas started (${failure ?: "the new engine couldn't load your data"})." else null
 
     /** For tests: forget the open store (the next call opens it again). */
-    internal fun closeForTests() = synchronized(lock) { handle = null; openedFor = null; attached = null; failure = null; rustThisProcess = null }
+    internal fun closeForTests() = synchronized(lock) { handle = null; openedFor = null; attached = null; failure = null; rustThisProcess = null; loadCounted = false }
 
     // ---------------------------------------------------------------- the sync crypto
 

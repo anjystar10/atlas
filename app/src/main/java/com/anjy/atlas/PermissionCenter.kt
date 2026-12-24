@@ -215,6 +215,7 @@ object AutonomyUi {
         list.addView(TextView(a).apply { text = "Money, deleting, messaging someone new and security changes always ask, whatever you pick."
             textSize = 15f; setTextColor(P.muted); setPadding(0, dp(6), 0, dp(12)); typeface = Type.body(a) })
         val now = Autonomy.level(a)
+        BotExtras.notice()?.let { n -> list.addView(TextView(a).apply { text = n; textSize = 15f; setTextColor(P.fg); typeface = Type.semi(a); setPadding(0, 0, 0, dp(12)) }) }
         for (lv in AutonomyRules.LEVELS) {
             val c = card()
             val on = lv == now

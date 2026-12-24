@@ -30,20 +30,40 @@ const refused = (msg) => Object.assign(new Error(msg), { refused: true });
 const plain = (msg) => Object.assign(new Error(msg), { plain: true });
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
+/** The bytes, or null when there's no such file; throws when it's there but can't be read. */
+const readRaw = (fs, p) => { try { return fs.readFileSync(p); } catch (e) { if (e && e.code === 'ENOENT') return null; throw e; } };
+/** A temporary file, on the disk for real before it's renamed into place (or a power cut could leave the new name on empty bytes). */
+const writeAtomic = (fs, p, data) => { const tmp = p + '.tmp'; fs.writeFileSync(tmp, data, { flush: true }); fs.renameSync(tmp, p); };
+/** Copies kept aside in unopened/<name>.<time>, byte for byte (also used by settingsfile.js). */
+function asideCopies({ fs, dir, name, now }) {
+  const folder = path.join(dir, 'unopened');
+  const re = new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.(\\d+)$');
+  /** Their paths, newest first. */
+  const list = () => {
+    let names; try { names = fs.readdirSync(folder); } catch { return []; }
+    return names.map((n) => [n, re.exec(n)]).filter(([, m]) => m).sort((a, b) => Number(b[1][1]) - Number(a[1][1])).map(([n]) => path.join(folder, n));
+  };
+  /** Keeps [raw] (once, however often it's asked) and returns the copy's name. Throws when it can't. */
+  const keep = (raw) => {
+    const existing = list();
+    for (const p of existing) { try { const b = readRaw(fs, p); if (b && Buffer.compare(b, raw) === 0) return path.basename(p); } catch {} }   // already kept
+    fs.mkdirSync(folder, { recursive: true });
+    let t = now(); while (existing.includes(path.join(folder, `${name}.${t}`))) t++;
+    writeAtomic(fs, path.join(folder, `${name}.${t}`), raw);
+    return `${name}.${t}`;
+  };
+  return { list, keep };
+}
+
 /**
  * deps: { fs, dir, name, safeStorage, merge(mainText|null, parkedTexts[]) → text|null, log(line), now() }.
  * Returns { read() → { text|null, problem|null }, update(change(text|null) → text) }.
  */
 function createSealedFile({ fs, dir, name, safeStorage, merge, log = () => {}, now = Date.now }) {
   const file = path.join(dir, name);
-  const parkDir = path.join(dir, 'unopened');
-  const parkedRe = new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.(\\d+)$');
+  const aside = asideCopies({ fs, dir, name, now });
   const available = () => { try { return !!safeStorage.isEncryptionAvailable(); } catch { return false; } };
   let lastProblem = null;
-
-  /** The bytes, or null when there's no such file; throws when it's there but can't be read. */
-  const readRaw = (p) => { try { return fs.readFileSync(p); } catch (e) { if (e && e.code === 'ENOENT') return null; throw e; } };
-  const writeAtomic = (p, buf) => { const tmp = p + '.tmp'; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, p); };
 
   function open(buf) {
     let w = 'Error';
@@ -55,20 +75,15 @@ function createSealedFile({ fs, dir, name, safeStorage, merge, log = () => {}, n
   }
   function main() {
     let raw;
-    try { raw = readRaw(file); } catch (e) { return { raw: null, text: null, why: `the file couldn't be read (${why(e)})` }; }
+    try { raw = readRaw(fs, file); } catch (e) { return { raw: null, text: null, why: `the file couldn't be read (${why(e)})` }; }
     if (!raw || !raw.length) return { raw, text: null, why: null };   // nothing saved (an empty file holds nothing either)
     const r = open(raw);
     return r.why ? { raw, text: null, why: `it couldn't be unlocked (${r.why})` } : { raw, text: r.text, why: null };
   }
-  /** Parked copies, newest first. */
-  function parked() {
-    let names; try { names = fs.readdirSync(parkDir); } catch { return []; }
-    return names.map((n) => [n, parkedRe.exec(n)]).filter(([, m]) => m).sort((a, b) => Number(b[1][1]) - Number(a[1][1])).map(([n]) => path.join(parkDir, n));
-  }
   function openParked() {
     const opened = []; let locked = 0;
-    for (const p of parked()) {
-      let raw = null; try { raw = readRaw(p); } catch {}
+    for (const p of aside.list()) {
+      let raw = null; try { raw = readRaw(fs, p); } catch {}
       const r = raw && raw.length ? open(raw) : { why: 'empty' };
       if (r.why) locked++; else opened.push({ p, text: r.text });
     }
@@ -93,17 +108,11 @@ function createSealedFile({ fs, dir, name, safeStorage, merge, log = () => {}, n
     try { sealed = safeStorage.encryptString(text); } catch (e) { throw refused(`Windows refused to encrypt it (${why(e)}), so nothing was changed.`); }
     let back = null; try { back = safeStorage.decryptString(sealed); } catch {}
     if (back !== text) throw refused("The encrypted copy didn't read back the same, so nothing was changed.");
-    try { writeAtomic(file, sealed); } catch (e) { throw refused(`It couldn't be saved (${why(e)}).`); }
+    try { writeAtomic(fs, file, sealed); } catch (e) { throw refused(`It couldn't be saved (${why(e)}).`); }
   }
 
   function park(raw) {
-    const existing = parked();
-    for (const p of existing) { try { const b = readRaw(p); if (b && Buffer.compare(b, raw) === 0) return; } catch {} }   // already kept
-    try {
-      fs.mkdirSync(parkDir, { recursive: true });
-      let t = now(); while (existing.includes(path.join(parkDir, `${name}.${t}`))) t++;
-      writeAtomic(path.join(parkDir, `${name}.${t}`), raw);
-    } catch (e) { throw refused(`Atlas couldn't keep a copy of what it couldn't unlock (${why(e)}), so nothing was changed.`); }
+    try { aside.keep(raw); } catch (e) { throw refused(`Atlas couldn't keep a copy of what it couldn't unlock (${why(e)}), so nothing was changed.`); }
     log(`${name}: a file that couldn't be unlocked was kept aside`);
   }
 
@@ -193,4 +202,4 @@ function namedBook(sealed) {
   };
 }
 
-module.exports = { createSealedFile, mergeById, mergeByName, listBook, namedBook, why, plain };
+module.exports = { createSealedFile, mergeById, mergeByName, listBook, namedBook, why, plain, readRaw, writeAtomic, asideCopies };

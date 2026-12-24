@@ -264,7 +264,7 @@ class FocusActivity : Activity() {
     }
 
     private fun finishSession() {
-        val mins = Focus.end(this)
+        val mins = try { Focus.end(this) } catch (e: Exception) { android.widget.Toast.makeText(this, Store.words(e), android.widget.Toast.LENGTH_LONG).show(); return }   // the session goes on
         AvatarService.celebrate(this)
         android.widget.Toast.makeText(this, if (mins >= 1) "Session done: $mins min. Nice work." else "Session ended.", android.widget.Toast.LENGTH_SHORT).show()
         finish()

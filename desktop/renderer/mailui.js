@@ -12,6 +12,7 @@ export function renderEmail(col, ui) {
   if (!a) {
     card.appendChild(h('<div style="font:400 22px var(--serif)">Not connected</div>'));
     card.appendChild(h('<p class="muted" style="margin:4px 0 12px">Connect your inbox so you can just ask: "what does my email say?", "reply to Anna that Friday works". Atlas reads freely; sending and deleting always ask you first. The password stays on this PC, encrypted by Windows, and never syncs.</p>'));
+    if (M.state.notice) card.appendChild(h(`<p style="margin:0 0 12px;color:var(--miss)">${esc(M.state.notice)}</p>`));
     const b = h('<button class="btn primary">Connect Email</button>'); b.onclick = () => connect(ui); card.appendChild(b);
     return;
   }
