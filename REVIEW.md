@@ -4321,3 +4321,42 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 REVIEWED fix-trade-numbers 657bf452: 10 open (R26-R1, R26-R2 high; R26-R3 to R26-R6 medium; R26-R7 to R26-R10 low)
 At `6c5c4128`: 9 open (R26-R6 fixed).
 Verdict: **ship after R26-R1 to R26-R5.** It's better than 0.12.5 in every case I tried, so work that waits for it can build on it now.
+
+## R29: every notification and every button has its own number (`fix-notification-ids`)
+
+Pass at `164cd8dd` on `v126-trial`, 2026-12-24: `be0d97d3` with the two fixes of `8539b32a`. Read: `Notices.kt`, the whole change, and every receiver behind a button with an answer. Nothing was run here; the phone's tests ran in CI.
+
+**Can a button carry another request's answer? A yes can't. I found no way in the code.**
+
+- **An old Allow and a newer request:** each button's identifier holds the request itself, and Android compares identifiers (Android 13 is the oldest version Atlas runs on). `FLAG_UPDATE_CURRENT` can therefore only refresh the same request's button, never another's.
+- **The second lock holds without the first:** `Bots.approve` and `LinkTasks.answer` count a yes only when it names the request waiting now (a random number and a fingerprint of what was shown). "Approve All" carries the tokens listed on its card.
+- **After the update:** cards from 0.12.5 can stay up. Their buttons have no identifier, so no new button changes them. Their Allow still goes through the same check; an old control card names no device, so it does nothing; an old Undo stops nothing.
+- **After a restart:** request numbers are saved with the job. Undo and screen questions use a random id, and the question about control is forgotten, so an old tap does nothing.
+- **Two devices:** the control card names the device. With `8539b32a` the check and the removal are one step: `remove(sid, m)` takes away only the very question that was checked.
+- **A reused number:** no number comes from an id any more. Two ids with the same `hashCode` stay apart, also on a real Android 14 (below). Taking an old card away can't hit one of today's.
+
+### R29-R1 (low): a no isn't tied to its request
+
+- `BotReceiver` `ACTION_DENY` and `LinkTasks.answer` with `allow = false` don't look at `shown`. A Deny pressed just as the job moves on to a new request denies the new one. The new card replaces the old, so it takes a tap in that moment. The safe way round, and not new.
+- Fix: when a Deny carries `shown` and it isn't the request waiting now, ignore it and show the new one.
+- Status: open, for a later release.
+
+### R29-R2 (low): the question about controlling the phone never runs out
+
+- `Remote.kt` `asking`: the laptop gives up after 90 seconds, but the card stays, and nothing removes the question until Atlas closes. An Allow hours later still gives that laptop standing permission and starts a session nobody watches. It is that card's own question, from the device it names. By reading; not new.
+- Fix: `setTimeoutAfter` on the card, and refuse an answer older than two minutes.
+- Status: open, for a later release.
+
+### R29-R3 (low): the checks on answers are tested only as text
+
+- `NoticesTest` looks for the lines in the source. No test calls `Remote.consent` with another device or a newer question, or `LinkTasks.answer` with an old token. The on-device test covers Android's side: which cards and buttons are the same.
+- `ScreenGate.answered` checks and clears in two steps, so a tap at the wrong moment can drop a newer question. It then counts as a no after a minute.
+- Fix: a small test with two devices and one number; compare and clear in one step.
+- Status: open, for a later release.
+
+**CI on `164cd8dd`:** [Compile check 51641144350](https://github.com/anjystar10/atlas/actions/runs/51641144350) is green, with the phone's unit tests. [Files on device 51641273658](https://github.com/anjystar10/atlas/actions/runs/51641273658): Android 14 passes, with the three new checks on cards and buttons. **Android 13 didn't run:** the build stopped at `checkOnnx`, before any test. `be0d97d3` alone doesn't compile; use it only with `8539b32a`.
+
+**Not tested by anyone:** Android 13, a real update with 0.12.5's cards still up, a real laptop asking twice, a tap from a watch.
+
+REVIEWED fix-notification-ids 164cd8dda3b9eb2935210bf18e1ce65a20e288fb (on v126-trial): 3 open (R29-R1 to R29-R3 low)
+Verdict: ship. Run the Android 13 job again first.
