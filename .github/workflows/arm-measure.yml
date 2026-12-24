@@ -1,0 +1,41 @@
+name: ARM measure
+on: { push: { branches: [voices-phone-arm] } }
+permissions: { contents: read, actions: read }
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: |
+          B=https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231
+          curl -sL $B/onnx/model_quantized.onnx -o m.onnx; curl -sL $B/voices/bm_george.bin -o g.bin
+          curl -sL https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/en/en_GB/alba/medium/en_GB-alba-medium.onnx -o p.onnx
+          lscpu | grep -E "Model name|Flags|^CPU\(s\)"
+          cat > b.py <<'P'
+          import onnxruntime as o, numpy as np, time, sys, resource
+          st=np.fromfile('g.bin','<f4').reshape(-1,256); rng=np.random.default_rng(1)
+          t="ˌIv klˈɪəd jɔː ˈɪnbɒks and mˈuːvd ðə mˈiːtɪŋ tə θˈɜːzdA at twˈɛntiwˈʌn θˈɜːti."
+          V=dict(zip(";:,.!?",range(1,7)))
+          ids=[(ord(c)%60)+43 if c not in ' .' else (16 if c==' ' else 4) for c in t]
+          for n in (2,4):
+              so=o.SessionOptions(); so.intra_op_num_threads=n; so.enable_mem_pattern=False; so.enable_cpu_mem_arena=False; so.add_session_config_entry('session.intra_op.allow_spinning','0')
+              t0=time.time(); s=o.InferenceSession('m.onnx',so,providers=['CPUExecutionProvider']); l=time.time()-t0; r=[]
+              for k in range(4):
+                  t0=time.time(); y=s.run(None,{'input_ids':np.array([[0]+ids+[0]],dtype=np.int64),'style':st[len(ids)-1][None],'speed':np.ones(1,dtype=np.float32)})[0]; r.append((time.time()-t0)/(y.size/24000))
+              print(o.__version__,'kokoro',n,'threads: load %.2f s, share of length'%l,' '.join('%.2f'%x for x in r),'peak MB',resource.getrusage(resource.RUSAGE_SELF).ru_maxrss//1024)
+          so=o.SessionOptions(); so.intra_op_num_threads=2; s=o.InferenceSession('p.onnx',so); pid=np.array([[1,0]+[x for i in ids for x in (14+i%60,0)]+[2]],dtype=np.int64)
+          for k in range(2): t0=time.time(); y=s.run(None,{'input':pid,'input_lengths':np.array([pid.size]),'scales':np.array([.5,1,.333],dtype=np.float32)})[0]; e=time.time()-t0
+          print(o.__version__,'piper 2 threads','%.3f'%(e/(y.size/22050)))
+          P
+          for v in 1.22.0 1.24.3 1.27.0 1.32.0; do python -m venv v$v; v$v/bin/pip -q install onnxruntime==$v numpy 2>&1 | tail -1; v$v/bin/python b.py 2>&1 | grep -v -i warn || true; done
+      - name: A machine listens to what the phone said
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          pip -q install faster-whisper; gh run download 51481859759 -R ${{ github.repository }} -n pdf-api34 -D h || gh run download 51481859759 -R ${{ github.repository }} -n pdf-api33 -D h
+          python - <<'P'
+          import glob; from faster_whisper import WhisperModel
+          m=WhisperModel('base.en',compute_type='int8')
+          for f in sorted(glob.glob('h/voices/*.wav')): print(f.split('/')[-1],'|',' '.join(s.text.strip() for s in m.transcribe(f)[0]))
+          P
