@@ -82,9 +82,10 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 
 **0.12.6, before it can go out** (written 2026-12-24; check `REVIEW.md` for what has closed since):
 
-1. `v126-trial` must hold `fix-state-file` `6e6d6966`, which contains `fix-settings-files` `5f800900`: the fix for SY-R1 and R23-R9 (high: a PC closed in the
-   middle of a sync could delete his records everywhere). Without it the changelog's line about losing data isn't true: don't release.
-2. A reviewer's look at those two, and at what was still open: R21-R18 (phone voices), R23-R8 (Erase), R26's findings.
+1. The sync repair (SY-R1 and R23-R9, high: a PC closed in the middle of a sync could delete his records everywhere) is in `v126-trial` since `75ce3a7f`, but
+   nobody has reviewed it yet. The changelog's line about losing data rests on it: no release without that review.
+2. A reviewer's look at the answers to what was still open: R21-R18 (phone voices, fixed on `voices-phone` `a89e0316`, not joined yet), R23-R8 (Erase),
+   R27-R9 (restore) and R26's findings.
 3. Merge `v126-release-notes`, read each changelog line against the joined code once more, and set the entry's `date` to the day it goes out.
 4. CI green on that exact commit: Compile check, Files on device, Erase on device; then `build.yml` on the release branch and its smoke test (§4).
 5. **King Anjy's yes.** Tell him first that the phone app grows by about 14.7 MB (29.2 to 43.9 MB). Release both devices together: a 0.12.5 device that
@@ -118,7 +119,7 @@ bot, inbox or broker is connected.
 **Antigravity:** R14 and R15 (`rewrite-glob` `9ac979a`) are done and need review. It has claimed R11a (parity checklist);
 nothing is pushed yet. Its next job should be the compile error in `rewrite-p3`.
 
-**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `fix-state-file-red`, `fix-state-file-red2`, `fix-state-file-red3`, `fix-trade-numbers-red`, `voices-phone-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
+**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `fix-state-file-red`, `fix-state-file-red2`, `fix-state-file-red3`, `fix-state-file-red4`, `fix-trade-numbers-red`, `voices-phone-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
 exist to show tests failing.
 
 **Only he can check:** 0.12.2's encrypted storage, 0.12.3's approvals, 0.12.4's file rules and 0.12.5's look, battery use and first alarm on his own devices, 0.12.6's list (`TEST-0.12.6.md`), `phase-2.md`'s phone checks,
