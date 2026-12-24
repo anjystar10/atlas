@@ -518,7 +518,7 @@ class CrewActivity : Activity() {
             st.addView(text("To change its job, tell it in its conversation, or ask Atlas.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             st.addView(text("What it may do", 13f, MUTED, semi), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
             if (b.optBoolean("remade")) st.addView(text("Atlas lost what you had chosen for this bot, so everything is off and it waits. Choose here what it may do, and check its budget.", 14f, WARN), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            val acc = b.optJSONObject("access") ?: Crew.defaultAccess()
+            val acc = Crew.accessOf(b) ?: Crew.defaultAccess()
             for (cap in Crew.CAP_IDS) {
                 if (cap == "core") continue
                 val v = acc.optString(cap, "off")

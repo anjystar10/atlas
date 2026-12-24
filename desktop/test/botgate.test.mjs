@@ -161,3 +161,21 @@ test('app.js reads botx.json before any job starts', async () => {
   await new (Object.getPrototypeOf(async () => {}).constructor)('store', 'voice', 'extras', 'bots', upTo)({ load: say('store') }, { retagCaches: async () => {} }, { load: say('botx.json', 10) }, { init: say('jobs') });
   assert.deepEqual(order, ['store', 'botx.json', 'jobs']);
 });
+
+// ------------------------------------------------------------------ a record whose access can't be read, or isn't there (R13-R14)
+
+const UNREADABLE = { text: { access: 'write' }, 'a number': { access: 7 }, 'an empty list': { access: [] }, 'nothing but an id': {}, 'v2 without one': { v: 2, name: 'Scout', groups: ['web'] } };
+for (const how of ['read from the file', 'arrived by sync']) test(`a bot whose access can't be told may use nothing, with an agent's own access too (${how})`, async () => {
+  for (const [what, x] of Object.entries(UNREADABLE)) for (const more of [{}, { access: { trading: 'write' } }]) {
+    const rec = { id: 'sp1', updatedAt: 5, ...x }, w = world({ botx: () => JSON.stringify({ ...BOTX, specialists: how === 'arrived by sync' ? [] : [rec] }), jobs: [saved(more)] });
+    await w.extras.load(); if (how === 'arrived by sync') w.extras.applySynced('specialist', 'sp1', rec); await w.bots.init(); await w.settle();
+    assert.deepEqual(w.ran, [], what); assert.ok(w.offered.length && !w.offered.flat().includes('trade_order') && !w.offered.flat().includes('web_search'), what); assert.equal(w.bots.job('j1').state, 'completed');
+  }
+});
+
+test('a bot chosen for on an older Atlas, which kept the remade mark, works here (R13-R15)', async () => {
+  const w = world({ botx: LOST, jobs: [saved({ bot: FIN, specialist: FIN })] }); await w.start(); const mine = () => w.extras.data.specialists.find((x) => x.id === FIN), there = structuredClone(mine());
+  assert.equal(w.extras.applySynced('specialist', FIN, { ...there, name: 'New Name', updatedAt: 50 }), undefined); assert.ok(mine().remade, 'nothing chosen there: it still waits');
+  assert.equal(w.extras.applySynced('specialist', FIN, { ...there, access: { ...there.access, web: 'read' }, updatedAt: 60 }), undefined);
+  assert.equal(mine().remade, undefined); w.now += 61000; w.bots.pump(); await w.settle(); assert.equal(w.bots.job('j1').state, 'completed'); assert.deepEqual(w.ran, []);
+});

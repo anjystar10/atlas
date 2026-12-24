@@ -395,19 +395,19 @@
     "icon": "",
     "home": "any",
     "access": {
-     "web": "write",
-     "browser": "write",
-     "accounts": "write",
-     "files": "write",
-     "device": "write",
-     "log": "write",
-     "email": "write",
-     "trading": "read",
-     "projects": "write",
-     "phone": "write",
-     "link": "write",
-     "connections": "write",
-     "other": "write"
+     "web": "off",
+     "browser": "off",
+     "accounts": "off",
+     "files": "off",
+     "device": "off",
+     "log": "off",
+     "email": "off",
+     "trading": "off",
+     "projects": "off",
+     "phone": "off",
+     "link": "off",
+     "connections": "off",
+     "other": "off"
     },
     "groups": [],
     "triggers": [],
@@ -427,7 +427,21 @@
     "instructions": "",
     "icon": "",
     "home": "any",
-    "access": null,
+    "access": {
+     "web": "off",
+     "browser": "off",
+     "accounts": "off",
+     "files": "off",
+     "device": "off",
+     "log": "off",
+     "email": "off",
+     "trading": "off",
+     "projects": "off",
+     "phone": "off",
+     "link": "off",
+     "connections": "off",
+     "other": "off"
+    },
     "groups": [],
     "triggers": [],
     "budget": {
@@ -491,7 +505,21 @@
    "out": {
     "id": "b-y",
     "v": 2,
-    "access": null,
+    "access": {
+     "web": "off",
+     "browser": "off",
+     "accounts": "off",
+     "files": "off",
+     "device": "off",
+     "log": "off",
+     "email": "off",
+     "trading": "off",
+     "projects": "off",
+     "phone": "off",
+     "link": "off",
+     "connections": "off",
+     "other": "off"
+    },
     "name": "Bad access",
     "role": "",
     "instructions": "",
@@ -865,85 +893,85 @@
    "botIndex": 2,
    "tool": "web_search",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "read_page",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "browser_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "browser_click",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "browser_fill_login",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "vault_list",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "make_document",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "run_command",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "look_at_screen",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "read_log",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "set_reminder",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "email_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "email_send",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "trade_quote",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
@@ -961,43 +989,43 @@
    "botIndex": 2,
    "tool": "project_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "project_run",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "calendar_events",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "phone_alarm",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "on_laptop",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "mcp__github__create_issue",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "call_api",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
@@ -1027,103 +1055,103 @@
    "botIndex": 2,
    "tool": "some_new_tool",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 2,
    "tool": "",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "web_search",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "read_page",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "browser_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "browser_click",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "browser_fill_login",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "vault_list",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "make_document",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "run_command",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "look_at_screen",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "read_log",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "set_reminder",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "email_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "email_send",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "trade_quote",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "trade_order",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
@@ -1135,43 +1163,43 @@
    "botIndex": 3,
    "tool": "project_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "project_run",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "calendar_events",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "phone_alarm",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "on_laptop",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "mcp__github__create_issue",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "call_api",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
@@ -1201,13 +1229,13 @@
    "botIndex": 3,
    "tool": "some_new_tool",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 3,
    "tool": "",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 4,
@@ -1387,91 +1415,91 @@
    "botIndex": 5,
    "tool": "web_search",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "read_page",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "browser_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "browser_click",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "browser_fill_login",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "vault_list",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "make_document",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "run_command",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "look_at_screen",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "read_log",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "set_reminder",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "email_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "email_send",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "trade_quote",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "trade_order",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
@@ -1483,43 +1511,43 @@
    "botIndex": 5,
    "tool": "project_read",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "project_run",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "calendar_events",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "phone_alarm",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "on_laptop",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "mcp__github__create_issue",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "call_api",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
@@ -1549,13 +1577,13 @@
    "botIndex": 5,
    "tool": "some_new_tool",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 5,
    "tool": "",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 1,
@@ -2941,6 +2969,2853 @@
     "dryRun": true,
     "plan": []
    }
+  }
+ ],
+ "accessOf": [
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "a map",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an empty map",
+   "bot": {
+    "v": 2,
+    "access": {}
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "unknown words",
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "yes",
+     "web": 1
+    }
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "text",
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "empty text",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": ""
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "a number",
+   "bot": {
+    "v": 2,
+    "access": 7
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "zero",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": 0
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "true",
+   "bot": {
+    "v": 2,
+    "access": true
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "false",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": false
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an empty list",
+   "bot": {
+    "v": 2,
+    "access": []
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "a list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "access": [
+     "trading"
+    ]
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "only an id",
+   "bot": {
+    "id": "x"
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "nothing",
+   "bot": {},
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "v2 without one",
+   "bot": {
+    "id": "x",
+    "v": 2,
+    "name": "X"
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "v2 without one, with groups",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an unreadable version",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": "x"
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "groups that are no list",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": "web"
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one that says so",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 1
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "an old one with no group ticked",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "trade_order",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "trade_order",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "trade_quote",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "trade_quote",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "web_search",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "web_search",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "some_new_tool",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "some_new_tool",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": false
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "what": "null, a built-in bot",
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "tool": "finish",
+   "access": {
+    "trading": "write",
+    "web": "write"
+   },
+   "out": true
   }
  ]
 }

@@ -77,7 +77,19 @@ object Sync {
     /** How often [forgetProgress] ran: a sync already under way then stops, instead of putting its old place back. */
     @Volatile private var forgets = 0
     /** Something that syncs was lost here (its file was damaged): what's missing wasn't deleted, so the other device is never told to delete it. */
-    fun forgetProgress(ctx: Context) { forgets++; resetPlace(ctx); loadedFor = null }
+    fun forgetProgress(ctx: Context) { synchronized(placeLock) { forgets++; resetPlace(ctx) }; loadedFor = null }
+    private val placeLock = Any()
+    /** For a sync that begins now: to be given to [savePlace]. */
+    internal fun begin() = forgets
+    /**
+     * Saves how far the sync that [began] then has got. Not when something was lost here since, also when that is found just
+     * as it's being written: its old place would read what was lost as deleted, and tell the PC to delete it too.
+     */
+    internal fun savePlace(ctx: Context, began: Int, text: () -> String) = synchronized(placeLock) {
+        if (forgets != began) return@synchronized
+        writeAtomic(stateFile(ctx), text())
+        if (forgets != began) resetPlace(ctx) else placeSaved(ctx)
+    }
     // Sync's place (sync-state.json) may turn out not to be deletable just now. It must never be used again all the same: with
     // it, what was lost here would read as deleted. So that is noted first, here and in a file beside it (R13-R13).
     @Volatile private var owed = false
@@ -287,7 +299,7 @@ object Sync {
         running = true
         lastTry = System.currentTimeMillis()
         val result = try {
-            val began = forgets
+            val began = begin()
             val st = place(ctx)
             var first = !st.has("cursor")
             var cursor = st.optLong("cursor", 0)
@@ -316,13 +328,11 @@ object Sync {
             }
             cloudSkew = skew
             var said = st.optLong("said", 0)
-            fun saveState() {
-                if (forgets != began) return
+            fun saveState() = savePlace(ctx, began) {
                 val rec = JSONArray(); recent.forEach { (t, r) -> rec.put(JSONArray().put(t).put(r)) }
-                writeAtomic(stateFile(ctx), JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
+                JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
                     .put("sent", sent).put("dirty", dirty).put("device", me).put("skew", skew).put("base", base).put("said", said)
-                    .put("devices", devices).put("tooBig", tooBig).put("lastAt", lastAt).toString())
-                placeSaved(ctx)
+                    .put("devices", devices).put("tooBig", tooBig).put("lastAt", lastAt).toString()
             }
 
             // 1. note what changed here, with the time it changed, before anything from the cloud is taken in

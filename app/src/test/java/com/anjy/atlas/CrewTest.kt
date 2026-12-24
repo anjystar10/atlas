@@ -46,6 +46,8 @@ class CrewTest {
             val got = Crew.allows(bots[c.getInt("botIndex")], c.getString("tool"), { _, _ -> true }, obj(c, "access"))
             assertEquals("${c.getInt("botIndex")} ${c.getString("tool")}", c.getBoolean("out"), got)
         }
+        // access that can't be read, or isn't there (R13-R14)
+        for (c in cases("accessOf")) assertEquals("${c.getString("what")} ${c.getString("tool")} ${obj(c, "access")}", c.getBoolean("out"), Crew.allows(c.getJSONObject("bot"), c.getString("tool"), { _, _ -> true }, obj(c, "access")))
         for (c in cases("narrowAccess")) same(c.getJSONObject("out"), Crew.narrowAccess(obj(c, "parent"), obj(c, "child")), c.toString())
     }
 

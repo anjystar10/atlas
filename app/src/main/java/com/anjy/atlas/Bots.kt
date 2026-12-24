@@ -510,7 +510,7 @@ object Bots {
                                 else -> {
                                     // narrower access only: "web, browser:read" → {web: write, browser: read}; never wider than this bot's own
                                     val want = c.args.optString("access").trim()
-                                    val mine = j.access ?: (j.specialist ?: rootOf(j).bot)?.let { BotExtras.specialistById(it) }?.optJSONObject("access")
+                                    val mine = j.access ?: (j.specialist ?: rootOf(j).bot)?.let { BotExtras.specialistById(it) }?.let { Crew.accessOf(it) }
                                     val acc = if (want.isNotEmpty()) Crew.narrowAccess(mine, JSONObject().also { o -> want.split(Regex("[,\\s]+")).filter { it.isNotBlank() }.forEach { part -> val bits = part.split(":"); o.put(bits[0], if (bits.getOrNull(1) == "read") "read" else "write") } }) else mine
                                     val left = Crew.budgetCheck(botBudget(j), usageOf(botIdOf(j)))
                                     val slice = Crew.agentSlice(left.optLong("callsLeft"), left.optLong("msLeft"))

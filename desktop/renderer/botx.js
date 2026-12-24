@@ -6,7 +6,7 @@
 
 // ------------------------------------------------------------------ approvals: kinds of risky action
 
-import { normalizeBot, addLog as crewAddLog, defaultAccess, cleanBudget, cleanAccess } from './crew.js';
+import { normalizeBot, addLog as crewAddLog, defaultAccess, cleanBudget, cleanAccess, accessOf } from './crew.js';
 import * as A from './autonomy.js';   // >>> autonomy: when Atlas acts on its own and when it asks
 export const CATEGORIES = [
   { id: 'message', label: 'Send a message or email' },
@@ -235,7 +235,7 @@ export function toolAllowed(sp, tool) {
  * versions read (name, role, instructions, groups, notes) and gains access, triggers, budget, a work log, home and state.
  */
 export function cleanSpecialist(x, now, id) {
-  const b = normalizeBot({ ...x, groups: (x.groups || []).filter((g) => TOOL_GROUPS.some((t) => t.id === g)), updatedAt: now }, now, x.id || id);
+  const b = normalizeBot({ ...x, access: accessOf(x), groups: (x.groups || []).filter((g) => TOOL_GROUPS.some((t) => t.id === g)), updatedAt: now }, now, x.id || id);
   b.notes = b.notes.slice(-40);
   return b;
 }
@@ -455,6 +455,8 @@ export function createExtras(deps) {
    * when this copy is newer and stays: sync then sends it back, so the other device ends with it too.
    */
   function applySynced(kind, id, rec) {
+    // an older Atlas keeps a mark it doesn't know: a bot with anything turned on has been chosen for (R13-R15)
+    if (kind === 'specialist' && rec && rec.remade && Object.values(cleanAccess(rec.access) || {}).some((m) => m !== 'off')) { rec = { ...rec }; delete rec.remade; }
     if (kind === 'botpolicy') { if (rec && (rec.updatedAt || 0) >= (data.policy.updatedAt || 0)) {
       // after damage the strict choices here stand until his own tap: what the other device allows beyond them is only offered
       if (data.local.held && A.looser({ ...emptyPolicy(), ...rec }, data.policy)) { data.local.held.offered = rec; persist(); changed(null); return undefined; }

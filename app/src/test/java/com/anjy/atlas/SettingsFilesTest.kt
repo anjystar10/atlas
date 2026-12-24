@@ -397,6 +397,20 @@ class SettingsFilesTest {
         f.delete(); botsAfresh(); for (id in ids) assertFalse("a first start is as it always was", missing(id))
     }
 
+    /** A bot chosen for on an older Atlas, which kept the remade mark, works here (R13-R15); one whose access can't be read may use nothing (R13-R14). */
+    @Test fun whatArrivesBySyncIsHeldToTheSameRules() {
+        val f = File(dir, "botx.json"); f.writeText("{"); botsAfresh()
+        fun sync(rec: JSONObject) { try { bots("applySynced", "specialist", rec.getString("id"), rec) } catch (_: java.lang.reflect.InvocationTargetException) {} }
+        fun may(id: String, tool: String) = Crew.mayUse(BotJob("j", "g", "", 1).apply { bot = id; specialist = id }, tool, { null }, { BotExtras.specialistById(it) }) { b, t -> BotExtras.Rules.toolAllowed(b, t) }
+        val there = BotExtras.specialistById("sp-finance").toString()
+        sync(JSONObject(there).put("name", "New").put("updatedAt", 50)); assertFalse(may("sp-finance", "web_search"))
+        sync(JSONObject(there).put("updatedAt", 60).also { it.getJSONObject("access").put("web", "read") }); assertTrue(may("sp-finance", "web_search")); assertFalse(may("sp-finance", "trade_order"))
+        for (x in listOf("""{"access":"write"}""", """{"access":7}""", """{"access":[]}""", "{}", """{"v":2,"groups":["web"]}""")) {
+            sync(JSONObject(x).put("id", "odd").put("updatedAt", System.currentTimeMillis())); for (t in listOf("trade_order", "web_search")) assertFalse("$x $t", may("odd", t)); assertTrue(may("odd", "finish"))
+            val kept = BotExtras.Rules.cleanSpecialist(JSONObject(x), 1, "odd"); for (t in listOf("trade_order", "web_search")) assertFalse("saved: $x $t", Crew.allows(kept, t, { _, _ -> true }))
+        }
+    }
+
     /** "Allow the Same Here" takes the offer that was on screen, and no other (R13-R11). */
     @Test fun theOfferTakenIsTheOneThatWasShown() {
         val f = File(dir, "botx.json"); f.writeText("{"); botsAfresh(); val at = System.currentTimeMillis() + 60_000
@@ -420,6 +434,19 @@ class SettingsFilesTest {
         f.writeText(old); assertEquals("a new place is kept", 5, Sync.place(ctx).optInt("cursor"))
         // noted beside it, so it also holds after a restart
         File(dir, "sync-state.reset").writeText(""); assertEquals(0, Sync.place(ctx).length()); assertFalse(f.exists())
+    }
+
+    /** A file found damaged just as a sync writes down how far it got: the old place must not come back. */
+    @Test fun damageFoundWhileASyncSavesItsPlaceStillResetsIt() {
+        val f = File(dir, "sync-state.json"); val old = """{"cursor":5,"sent":{"specialist:s1":"x"}}"""; set(Sync::class.java, "owed", false)
+        Sync.savePlace(ctx, Sync.begin()) { old }; assertEquals("an ordinary one is saved", 5, Sync.place(ctx).optInt("cursor"))
+        var landed = false
+        Sync.savePlace(ctx, Sync.begin()) { Sync.forgetProgress(ctx); landed = true; old }   // after the check, before the write
+        assertTrue(landed); assertFalse(f.exists()); assertEquals(0, Sync.place(ctx).length())
+        val began = Sync.begin(); Sync.forgetProgress(ctx); Sync.savePlace(ctx, began) { old }; assertFalse("nor by one that began before", f.exists())
+        // from another part of Atlas at the same moment
+        val at = java.util.concurrent.CountDownLatch(1); val t = Thread { at.await(); Sync.forgetProgress(ctx) }.apply { start() }
+        Sync.savePlace(ctx, Sync.begin()) { at.countDown(); Thread.sleep(50); old }; t.join(); assertFalse(f.exists()); assertEquals(0, Sync.place(ctx).length())
     }
 
     // ---------------------------------------------------------------- connections.json

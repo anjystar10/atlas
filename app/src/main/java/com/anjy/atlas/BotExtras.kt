@@ -278,7 +278,7 @@ object BotExtras {
             val notes = x.optJSONArray("notes")?.let { a -> List(a.length()) { clip(a.optString(it), 400) } }?.filter { it.isNotEmpty() }?.takeLast(40) ?: emptyList()
             // the v2 standing-bot shape (Crew.normalizeBot), like the PC's botx.cleanSpecialist: triggers, access, budget, icon,
             // home and state survive a save on the phone (they used to be dropped, which lost what the PC had set)
-            val src = JSONObject(x.toString()).put("groups", JSONArray(groups)).put("updatedAt", now)
+            val src = JSONObject(x.toString()).put("access", Crew.accessOf(x) ?: JSONObject.NULL).put("groups", JSONArray(groups)).put("updatedAt", now)
             val b = Crew.normalizeBot(src, now, x.optString("id").ifEmpty { id })
             return b.put("notes", JSONArray(notes))
         }
@@ -632,6 +632,8 @@ object BotExtras {
     }
     /** Takes one item in from sync; false when this copy is newer and stays (Sync then sends it back, so both devices end with it). */
     private fun applySynced(kind: String, id: String, rec: JSONObject?): Boolean {
+        // an older Atlas keeps a mark it doesn't know: a bot with anything turned on has been chosen for (R13-R15)
+        if (kind == "specialist" && rec != null && rec.optBoolean("remade") && Crew.cleanAccess(rec.optJSONObject("access"))?.let { a -> a.keys().asSequence().any { a.optString(it) != "off" } } == true) rec.remove("remade")
         var taken = true
         synchronized(lock) {
             // after damage the strict choices here stand until his own tap: what the PC allows beyond them is only offered

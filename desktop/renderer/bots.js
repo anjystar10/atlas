@@ -7,7 +7,7 @@
 // This file has no imports from the app: createBots() takes everything it needs (the model, the tools, saving,
 // notifications), so the whole loop can be tested in Node with a fake model. botwire.js connects it to the app.
 
-import { parsePlanTree, planText, planProgress, missionDefaults, allows as crewAllows, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
+import { parsePlanTree, planText, planProgress, missionDefaults, allows as crewAllows, accessOf, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
   dryRunSkips, userSaid, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
 import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired } from './autonomy.js';   // >>> autonomy
 
@@ -788,7 +788,7 @@ export function createBots(deps) {
             let access = null;
             if (a.access) {
               const want = {}; for (const part of String(a.access).split(/[,\s]+/).filter(Boolean)) { const [cap, m] = part.split(':'); want[cap] = m === 'read' ? 'read' : 'write'; }
-              access = narrowAccess(j.access || (specialistOf(rootOf(j)) || {}).access || null, want);
+              access = narrowAccess(j.access || accessOf(specialistOf(rootOf(j)) || { access: null }), want);
             } else if (j.access) access = j.access;
             const slice = deps.usage ? (() => { const c2 = budgetCheck(botBudget(j), usageOf(botIdOf(j))); const sl = agentSlice(c2.callsLeft, c2.msLeft); return { maxCalls: Math.min(sl.maxCalls, 400), maxMs: Math.min(sl.maxMs, 2 * 3600000) }; })() : childBudget(j);
             const k = deploy(task.split('\n')[0].slice(0, 300), task, { parent: j.id, role, access, ...slice, ...(j.specialist ? { specialist: j.specialist } : {}) });
