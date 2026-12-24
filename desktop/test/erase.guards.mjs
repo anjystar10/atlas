@@ -49,3 +49,4 @@ try {
   await hand(0); await Promise.all([1, 2].map(hand).concat(hand(3)));
 } finally { fs.rmSync(to, { recursive: true, force: true }); }
 console.log(`${done} guards taken away, ${bad} unnoticed`); process.exit(bad ? 1 : 0);
+
