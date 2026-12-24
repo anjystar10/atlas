@@ -1,7 +1,6 @@
 package com.anjy.atlas
 
 import android.content.Context
-import android.util.AtomicFile
 import android.util.Log
 import com.anjy.atlas.core.AtlasState
 import com.anjy.atlas.core.LogEntry
@@ -10,20 +9,44 @@ import com.anjy.atlas.core.Settings
 import com.anjy.atlas.core.Task
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
-/** On-device storage. One JSON document written atomically, so a crash mid-write never corrupts data. */
+/**
+ * On-device storage. One JSON document written atomically, so a crash mid-write never corrupts data.
+ *
+ * What couldn't be read is never written over (R13's rule, SettingsFile.kt): no file means nothing saved yet; a file that
+ * is there but can't be read closes the store: it looks empty, every change is refused ([Unread]), the user is told
+ * ([notice]), and it's read again at each use until it works. A damaged file is first kept aside, byte for byte.
+ */
 object Store {
     private const val TAG = "AtlasStore"
     private const val SCHEMA = 1
     private val lock = Any()
     @Volatile private var cached: AtlasState? = null
 
-    private fun file(ctx: Context) = AtomicFile(File(ctx.filesDir, "atlas-state.json"))
+    /** atlas-state.json can't be read now: nothing may be written. */
+    @Volatile private var closed = false
+    /** The copy a damaged atlas-state.json was kept as, in this run. */
+    @Volatile private var aside: String? = null
+    /** A stand-in for this phone's id while it can't be read, the same all through this run. */
+    private val noId = java.util.UUID.randomUUID().toString()
 
-    /** Run [block] with exclusive access to the state, then save it. */
+    /** What's saved couldn't be read, so nothing is changed. The message is for the user. */
+    class Unread : IllegalStateException(UNREAD)
+    private const val UNREAD = "Atlas couldn't read your reminders, memories and settings just now. They're kept as they are and tried again; until then changes to them aren't saved."
+
+    /** Why reminders, memories and settings look empty, for Home, Me and the AI; null when all is well. Looks again first. */
+    fun notice(ctx: Context): String? {
+        if (closed) synchronized(lock) { load(ctx) }
+        return if (closed) UNREAD else aside?.let { "Your reminders, memories and settings file was damaged. It's kept aside ($it), and Atlas started a new one. If your PC is linked, syncing brings them back; a backup does too (Me → Restore)." }
+    }
+    /** Why [e] stopped a change, in words for the user. */
+    fun words(e: Exception): String = if (e is java.io.IOException) "Atlas couldn't save that. Your phone's storage may be full." else e.message ?: "Atlas couldn't save that."
+
+    private fun file(ctx: Context) = SettingsFile(FilesDisk(ctx.filesDir), "atlas-state.json", { fromJson(it) })
+
+    /** Run [block] with exclusive access to the state, then save it. Throws [Unread] while what's saved can't be read. */
     fun <T> edit(ctx: Context, block: (AtlasState) -> T): T = synchronized(lock) {
-        val s = load(ctx)
+        val s = open(ctx)
         val r = block(s)
         save(ctx, s)
         try { Sync.syncSoon(ctx) } catch (_: Exception) {}   // the other device hears about it shortly
@@ -32,30 +55,28 @@ object Store {
 
     fun <T> read(ctx: Context, block: (AtlasState) -> T): T = synchronized(lock) { block(load(ctx)) }
 
+    /** The state, to change or send: never the empty stand-in. */
+    private fun open(ctx: Context): AtlasState = load(ctx).also { if (closed) throw Unread() }
+
     private fun load(ctx: Context): AtlasState {
         cached?.let { return it }
-        val f = file(ctx)
-        val s = try {
-            if (f.baseFile.exists()) fromJson(JSONObject(String(f.readFully(), Charsets.UTF_8))) else AtlasState()
-        } catch (e: Exception) {
-            Log.e(TAG, "State unreadable, keeping a copy aside", e)
-            try { f.baseFile.copyTo(File(ctx.filesDir, "atlas-state.unreadable-${System.currentTimeMillis()}.json"), true) } catch (_: Exception) {}
-            AtlasState()
-        }
-        cached = s
-        return s
+        val f = file(ctx); val r = f.read()
+        var unread = r.problem == SettingsFile.Problem.UNREAD
+        if (r.problem == SettingsFile.Problem.DAMAGED) try { aside = f.keepAside(); Sync.forgetProgress(ctx) } catch (e: Exception) { unread = true }   // no copy, no write
+        if (r.problem != null && !(unread && closed)) Log.w(TAG, "atlas-state.json: ${r.problem} (${r.why}); kept as it is")
+        closed = unread
+        if (unread) return AtlasState(lastId(ctx))   // not kept: the next use reads the file again
+        return (r.value?.let { fromJson(it) } ?: AtlasState()).also { cached = it }
     }
 
+    /** This phone's id as the last sync noted it, so the other device doesn't see a new phone while the file can't be read. */
+    private fun lastId(ctx: Context): String = try {
+        FilesDisk(ctx.filesDir).read("sync-state.json")?.let { JSONObject(String(it, Charsets.UTF_8)).optString("device") }?.ifEmpty { null } ?: noId
+    } catch (_: Exception) { noId }
+
     private fun save(ctx: Context, s: AtlasState) {
-        val f = file(ctx)
-        val out = f.startWrite()
-        try {
-            out.write(toJson(s).toString().toByteArray(Charsets.UTF_8))
-            f.finishWrite(out)
-        } catch (e: Exception) {
-            f.failWrite(out)
-            throw e
-        }
+        // a change that couldn't be saved doesn't stay in memory either: the next use reads what is really there
+        try { file(ctx).write(toJson(s)) } catch (e: Exception) { cached = null; throw e }
     }
 
     // ---- small settings, the way Stoa's UI code reads and writes them ----
@@ -79,14 +100,15 @@ object Store {
     fun getFlag(ctx: Context, key: String, default: Boolean = false): Boolean = prefs(ctx).getBoolean(key, default)
     fun setFlag(ctx: Context, key: String, value: Boolean = true) { prefs(ctx).edit().putBoolean(key, value).apply() }
 
-    fun exportJson(ctx: Context): String = read(ctx) { toJson(it).toString(2) }
+    /** Everything as JSON, for a backup and for sync. Throws [Unread] rather than give out an empty state: sync would read it as "all deleted". */
+    fun exportJson(ctx: Context): String = synchronized(lock) { toJson(open(ctx)).toString(2) }
 
     /**
      * Takes in records from Atlas on another device (see [Sync]): each is (kind, id, record), or a null record to
      * delete it. Kinds: task, memory, log, profile.
      */
     fun merge(ctx: Context, changes: List<Triple<String, String, JSONObject?>>) = synchronized(lock) {
-        val o = toJson(load(ctx))
+        val o = toJson(open(ctx))
         fun upsert(arrayName: String, id: String, rec: JSONObject?) {
             val a = o.optJSONArray(arrayName) ?: JSONArray().also { o.put(arrayName, it) }
             val out = JSONArray(); var found = false
@@ -113,14 +135,15 @@ object Store {
             o.put("log", JSONArray(sorted))
         }
         val s = fromJson(o)
-        cached = s
         save(ctx, s)
+        cached = s
     }
 
     fun importJson(ctx: Context, text: String): Int = synchronized(lock) {
         val s = fromJson(JSONObject(text))
-        cached = s
+        open(ctx)   // a restore replaces what's saved, but never a file that only can't be read now
         save(ctx, s)
+        cached = s; aside = null
         s.tasks.size
     }
 

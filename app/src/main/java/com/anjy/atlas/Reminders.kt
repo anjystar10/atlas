@@ -75,8 +75,15 @@ object Reminders {
         })
     }
 
-    /** Ring anything that's due now, then set the system alarm for the next one. Safe to call any time, off the main thread. */
+    /**
+     * Ring anything that's due now, then set the system alarm for the next one. Safe to call any time, off the main thread.
+     * While the reminders can't be read, one may be due: it looks again every minute.
+     */
     fun tickAndSchedule(ctx: Context) {
+        try { tick(ctx) } catch (e: Store.Unread) { schedule(ctx, System.currentTimeMillis() + 60_000) }
+    }
+
+    private fun tick(ctx: Context) {
         val now = System.currentTimeMillis()
         val due = mutableListOf<String>()
         val next = Store.edit(ctx) { s ->
