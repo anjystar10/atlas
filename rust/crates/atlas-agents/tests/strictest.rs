@@ -129,6 +129,8 @@ async fn a_bot_that_goes_by_its_tool_groups_keeps_them_but_places_no_orders() {
             let j = w.engine.deploy("Look", "", for_bot("b"));
             settle(&w).await;
             assert_eq!(names(&w), ["email_list", "web_search", "web_search"], "{device:?} {r}");
+            let steps = w.engine.job(&j.id).unwrap().steps;
+            assert!(steps.iter().any(|s| s == "Trading is off for this bot. Turn it on in Bots."), "{steps:?}");
             assert_eq!(w.engine.job(&j.id).unwrap().state, "completed", "{device:?} {r}");
         }
     }

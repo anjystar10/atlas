@@ -32,6 +32,7 @@ Every Rust test above fails with its fix undone (tried, all at once).
 | 014-R4 (medium) | R26's `bots.rs` (`8f8bbe86`) with its shared cases, and `crew.js`, `Crew.kt` and their two call sites, because the phone asks the same Rust rule: `bots.rs` alone would have taken every tool from the general Atlas Bot in the app as it runs today. `atlas-agents` calls `may_use` and `record_missing` | the 21 tests, unchanged; `bots2-fixtures.json` on all three |
 | 014-R5 (low) | At the length limit, a last call with nothing written for its arguments is refused. The end marker and a key quoted in a stream's error have tests that can fail | `…_014r5` (three) |
 | 014-R6 (low) | What is secret in an address is masked like a key in a header, also in "that address isn't valid" | `…_014r6`, `what_in_an_address_is_secret` |
+| 014-R8 (low) | Measured: section 4c. Over the 2 MB budget | run 51641837675 |
 | 014-R7 (low) | One failed connection counts once, and Rust is tried again ten minutes after it. A core that doesn't load counts for the voice. Me → About says that Hey Atlas isn't counted | `RustBrainTest`, `RustPartsTest.aVoiceWithoutTheCoreIsCountedOncePerStart` |
 
 **What this changes for him now, with every switch as it is:** a bot that goes by its old tool groups (the four built-in ones)
@@ -69,12 +70,30 @@ can't place orders, PAPER ones included, until he turns Trading on for it. That 
 - The bots runtime on a device. Its switch stays off.
 - With no internet at all, both ways are tried, so a connection that hangs (rather than being refused) takes up to twice as long to be called offline.
 
-## 4b. Before the hearing work (`hearing`) comes in on top of this
+## 4b. The hearing work, in Rust
 
-`hearing` changes rules in `Speech.kt` that this branch answers in Rust: what a transcript says about how sure it was
-(`heardFrom`, which there also decides whether a spoken yes may approve anything), `fixHeard`, and `dropWakeLeftover`. Rust has
-the old rules. A merge that compiles would quietly keep them. Until Rust has the new ones, those three must be answered by
-Kotlin (take the `RustVoice` call out of them in `Speech.kt`), and `RustVoiceTest` needs `hearing`'s own cases.
+`hearing` and `hear-local-phone` came in with 0.12.6. Four of their rules are written once in Rust now
+(`atlas-voice/src/hearsure.rs`), and the phone asks Rust first: `heardFrom` with how far it can be trusted, which decides whether a
+spoken yes may approve anything; `fixHeard`; `dropWakeLeftover`; and the laptop's answer (`LaptopHear.decode`), which is never
+trusted further than a short, plain yes. The Kotlin copies answer only when Rust can't. `tools/hearing-fixtures.json` holds the phone,
+the PC and Rust to the same answers, and `RustVoiceTest.whatWasHeardReadsTheSameInBoth` compares Kotlin with Rust.
+
+Still only in Kotlin and JavaScript: whether a yes counts (`mayApprove`, `plainYes`), two engines settling (`settle`), long recordings
+(`HearLong`), and the ten-minute limit in the recorder. Rust's own `Endpointer` still has the old one-minute limit; no app uses it.
+
+## 4c. The app's size (014-R8)
+
+At `76f93c09`, before 0.12.6 came in ([run 51641837675](https://github.com/anjystar10/atlas/actions/runs/51641837675)), a debug build for arm64:
+
+| | Bytes |
+|---|---|
+| This branch | 32,774,753 |
+| 0.13.0's candidate (`0424021d`, run 51220656082) | 31,821,431: this one is **0.95 MB bigger** |
+| 0.12.3 (`3faa513`, the same run) | 29,419,091: this one is **3.36 MB bigger**, over the 2 MB budget |
+| `libatlas_ffi.so`, compressed in the app | 4,177,980 (0.13.0: 3,608,163) |
+
+The core's first call at start took 258 to 670 ms on the emulator (0.13.0: 141 to 551). That run's own "difference" line (-42 MB)
+means nothing: it compared with a commit whose old build kept its libraries' debug symbols. Give the workflow `base=3faa513`.
 
 ## 5. Not done / Next
 

@@ -827,10 +827,7 @@ fn not_allowed(me: &Arc<Inner>, id: &str, tool: &str) -> Flow {
         return Flow::Result(access_error(tool), None);
     }
     me.with_job(id, |j| j.step(TRADING_OFF));
-    Flow::Result(
-        format!("Error: {TRADING_OFF} Say exactly that in your report; don't look for another way to place the order."),
-        None,
-    )
+    Flow::Result(format!("Error: {TRADING_OFF} Say exactly that in your report; don't look for another way."), None)
 }
 
 fn access_error(tool: &str) -> String {
