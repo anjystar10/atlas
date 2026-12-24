@@ -190,10 +190,10 @@ export component AppWindow inherits Window {
             Sidebar { foot: root.side-foot; }
             Rectangle {
                 horizontal-stretch: 1;
-                // #titlebar: 36 px kept for dragging the window (and the window's buttons on Windows)
+                // #titlebar: 44 px kept for dragging the window (and the window's buttons on Windows)
                 ScreenHost {
-                    y: 36px;
-                    height: parent.height - 36px;
+                    y: 44px;
+                    height: parent.height - 44px;
                     page: Shell.page;
                 }
             }
@@ -244,7 +244,7 @@ export component AppWindow inherits Window {
         x: 232px;
         y: 0;
         width: root.width - 232px;
-        height: 36px;
+        height: 44px;
         background: #03030c8c;
         TouchArea { }
     }

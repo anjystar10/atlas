@@ -174,12 +174,14 @@ export component HomeScreen inherits Rectangle {
     property <HomeRow> asked;
     property <bool> asking;
     property <length> list-w: min(420px, root.width * 0.44);
-    property <length> mind-x: min(root.width * 0.40, 470px);
+    // the face begins where the list ends, so neither its light nor its labels lie under the words
+    property <length> mind-x: root.list-w + 64px;
 
     // ---- Atlas's face, and the parts of Atlas around it
     face := Rectangle {
         x: root.mind-x;
-        width: root.width - self.x;
+        y: 0;
+        width: root.width - root.mind-x;
         height: root.height;
         property <length> r: min(self.width, self.height) / 2;
         // the light it gives off
@@ -199,7 +201,9 @@ export component HomeScreen inherits Rectangle {
                 clicked => { HomeData.listen(); }
             }
         }
+        // (in a narrow window there is room for the face alone)
         for p in HomeData.parts: PartLabel {
+            visible: face.width >= 360px;
             p: p;
             x: face.width / 2 + p.x * min(face.width / 2 - 70px, face.r * 1.05) - self.width / 2;
             y: face.height / 2 + p.y * (face.r * 0.86) - self.height / 2;
@@ -209,6 +213,8 @@ export component HomeScreen inherits Rectangle {
 
     // ---- what needs you
     feed := Flickable {
+        x: 0;
+        y: 0;
         width: root.list-w + 48px;
         height: root.height;
         content-width: self.width;

@@ -329,6 +329,12 @@ fn the_new_chat_sheet_closes_on_escape_and_its_yes_waits() {
 fn home_asks_and_answers() {
     let w = World::new(Some("home"), None);
     w.pass(900);
+    // the list stands at the left of the page, and nothing of Atlas's face lies over it
+    let deny = w.find("Deny").unwrap().absolute_position();
+    assert!((deny.x - (232.0 + 48.0)).abs() < 2.0, "the list begins at {}", deny.x);
+    let (face, apps) = (w.find("Talk to Atlas").unwrap(), w.find("Apps, 0").unwrap());
+    let list_ends = 232.0 + 48.0 + 420.0_f32.min((1180.0 - 232.0) * 0.44);
+    assert!(face.absolute_position().x > list_ends && apps.absolute_position().x > list_ends);
     w.click(w.at("Allow"));
     assert_eq!(w.notes.answers(), [("p-1".to_owned(), true)]);
     w.pass(600);

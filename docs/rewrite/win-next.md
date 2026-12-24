@@ -64,6 +64,20 @@ powershell -ExecutionPolicy Bypass -File rust\crates\atlas-win\ci\measure-laptop
 
 Six runs of 60 s with Atlas's window in view. It says which runs don't count.
 
+What it said on CI's **simulated** chip, 12 s a run (run 51585565070; not his laptop's figures):
+
+| | MB committed after 1 s, halfway, at the end | % of one core |
+|---|---|---|
+| graphics path, as it is | 169, 374, 380 | 351 |
+| graphics path, less motion | 157, 154, 154 | 19 |
+| graphics path, no rings | 160, 164, 164 | 355 |
+| processor, as it is | 13, 13, 13 | 49 |
+| processor, less motion | 12, 11, 11 | 1 |
+| processor, no rings | 11, 12, 12 | 44 |
+
+So the rings are what makes the graphics path's memory climb, as the review suspected; without them it still holds about
+160 MB, twice the target. Whether a real chip does the same is for the laptop to say.
+
 ## Not done / Next
 
 1. A second reviewer has to confirm R10-R15 before any real approval goes near this app.
