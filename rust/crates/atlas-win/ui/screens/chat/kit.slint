@@ -1,0 +1,462 @@
+// Screens A's own small kit: what the chat, Log and Me screens share beyond the shell's widgets. Each piece is the
+// Slint form of a class in desktop/renderer/style.css (named in its comment). This file imports only the shell, so
+// every screen of R7 can import it (a screen's own file can't be imported back: Slint has no import cycles).
+
+import { Theme, Motion } from "@shell/theme.slint";
+import { Glass, Btn } from "@shell/widgets.slint";
+
+// .round / .round.go: a circular button, 44 px. `go` is the lit one (the theme's gradient and its glow); `solid`
+// fills the icon instead of drawing its outline (the stop square).
+export component Round inherits Rectangle {
+    in property <string> icon;
+    in property <bool> go;
+    in property <bool> solid;
+    in property <float> stroke: 2;
+    in property <string> label;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: go ? @radial-gradient(circle, Theme.primary-a 0%, Theme.primary-b 100%) : Theme.glass;
+    border-width: 1px;
+    border-color: go ? #ffffff40 : Theme.rim-low;
+    drop-shadow-color: go ? Theme.glow : transparent;
+    drop-shadow-blur: go ? 18px : 0px;
+    drop-shadow-offset-y: go ? 6px : 0px;
+    transform-scale-x: ta.pressed ? 94% : 100%;
+    transform-scale-y: ta.pressed ? 94% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 80ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: ta.has-hover ? #ffffff12 : transparent;
+        animate background { duration: 150ms; }
+    }
+    Path {
+        width: 20px;
+        height: 20px;
+        commands: root.icon;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.solid ? transparent : (root.go ? Theme.on-primary : Theme.fg);
+        fill: root.solid ? (root.go ? Theme.on-primary : Theme.fg) : transparent;
+        stroke-width: root.stroke * 20px / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Tab reaches it, Enter or Space presses it (a held key counts once), and a ring shows where you are. The gate sees
+// these presses like any other, so a key that may be a bot's is refused there.
+component Keys inherits FocusScope {
+    callback pressed();
+    in property <length> radius;
+    focus-on-click: false;
+    key-pressed(e) => {
+        if (e.text == Key.Return || e.text == " ") {
+            if (!e.repeat) {
+                root.pressed();
+            }
+            return accept;
+        }
+        return reject;
+    }
+    if root.has-focus: Rectangle {
+        x: -4px;
+        y: -4px;
+        width: root.width + 8px;
+        height: root.height + 8px;
+        border-radius: root.radius + 4px;
+        border-width: 2px;
+        border-color: Theme.accent-ink;
+    }
+}
+
+// The answer button of a sheet. A sheet that asks before something is deleted or forgotten answers only to a real
+// click: its "yes" has no default action for UI Automation (Atlas's own PC control, or any other program, can't
+// press it; a screen reader still reads it), and it only listens once the sheet has been up for 400 ms, so the
+// second click of a double click that opened the sheet can't answer a question nobody has seen yet.
+component SheetBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> armed: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    min-width: lay.preferred-width;
+    height: 46px;
+    border-radius: 23px;
+    background: primary ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%)
+        : @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: primary ? #ffffff40 : @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 40%, Theme.rim-low 100%);
+    drop-shadow-color: primary ? Theme.glow : transparent;
+    drop-shadow-blur: primary ? 24px : 0px;
+    drop-shadow-offset-y: primary ? 8px : 0px;
+    transform-scale-x: ta.pressed ? 97% : 100%;
+    transform-scale-y: ta.pressed ? 97% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 80ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: ta.has-hover && root.armed ? #ffffff10 : transparent;
+        animate background { duration: 150ms; }
+    }
+    lay := HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-family: Theme.sans;
+            font-weight: 500;
+            font-size: 15px;
+            color: root.primary ? Theme.on-primary : root.danger ? Theme.danger : Theme.fg;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.armed;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Keys {
+        radius: 23px;
+        pressed => {
+            if (root.armed) {
+                root.clicked();
+            }
+        }
+    }
+}
+
+// A sheet (style.css .overlay + .sheet): the page dims and a glass card asks or shows something. Put extra content
+// (a form, a list of buttons) inside; the primary and secondary buttons sit at the bottom right when named. With
+// `danger` the primary button is red-lettered and guarded; `guarded` guards it without the red (see SheetBtn).
+export component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <string> primary;
+    in property <bool> danger;
+    // asks before something is deleted, but isn't red (a new chat clears the conversation)
+    in property <bool> guarded;
+    in property <string> secondary;
+    callback primary-clicked();
+    callback closed();
+    accessible-role: groupbox;
+    accessible-label: title;
+    opacity: 0;
+    // .overlay { animation: fade .18s }
+    init => { self.opacity = 1; }
+    animate opacity { duration: Motion.reduce ? 0ms : 180ms; }
+    background: #03030C8C;
+    // the answer listens after 400 ms (SheetBtn): one tick of a timer that then stops
+    property <bool> armed: false;
+    Timer {
+        interval: 400ms;
+        running: !root.armed;
+        triggered => { root.armed = true; }
+    }
+    // a click outside the card closes it
+    TouchArea {
+        clicked => { root.closed(); }
+    }
+    // under the glass: Electron blurs the page behind the card; here the card has a ground of its own instead, so
+    // nothing behind it reads through
+    Rectangle {
+        x: card.x;
+        y: card.y;
+        width: card.width;
+        height: card.height;
+        border-radius: Theme.r-card;
+        background: Theme.surface;
+    }
+    card := Glass {
+        width: min(520px, root.width * 0.92);
+        height: min(lay.preferred-height, root.height * 0.86);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        // the card itself swallows clicks
+        TouchArea { }
+        lay := VerticalLayout {
+            padding: 24px;
+            spacing: 8px;
+            Text {
+                text: root.title;
+                font-family: Theme.serif;
+                font-size: Theme.t-title;
+                color: Theme.fg;
+                wrap: word-wrap;
+            }
+            if root.body != "": Text {
+                text: root.body;
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                line-height-factor: 1.5 / 1.3;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            @children
+            if root.primary != "" || root.secondary != "": HorizontalLayout {
+                padding-top: 10px;
+                spacing: 8px;
+                alignment: end;
+                if root.secondary != "": SheetBtn {
+                    text: root.secondary;
+                    clicked => { root.closed(); }
+                    accessible-action-default => { root.closed(); }
+                }
+                if root.primary != "" && !root.danger && !root.guarded: SheetBtn {
+                    text: root.primary;
+                    primary: true;
+                    clicked => { root.primary-clicked(); }
+                    accessible-action-default => { root.primary-clicked(); }
+                }
+                // the guarded answer: no default action, and deaf for the sheet's first 400 ms
+                if root.primary != "" && (root.danger || root.guarded): SheetBtn {
+                    text: root.primary;
+                    primary: !root.danger;
+                    danger: root.danger;
+                    armed: root.armed;
+                    clicked => { root.primary-clicked(); }
+                }
+            }
+        }
+    }
+}
+
+// textarea.field: a text area that grows with what you write (min 64 px), Newsreader 17 px with lines 1.45 apart,
+// the accent's ring when focused.
+export component Area inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <length> min-height-of: 64px;
+    border-radius: Theme.r-field;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.rim-low;
+    drop-shadow-color: input.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
+    drop-shadow-spread: input.has-focus ? 3px : 0px;
+    height: max(root.min-height-of, input.preferred-height + 24px);
+    Text {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 32px;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Theme.faint;
+        font-family: Theme.serif;
+        font-size: Theme.t-read;
+        line-height-factor: 1.45;
+        wrap: word-wrap;
+    }
+    input := TextInput {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 32px;
+        height: parent.height - 24px;
+        text <=> root.text;
+        single-line: false;
+        wrap: word-wrap;
+        color: Theme.fg;
+        font-family: Theme.serif;
+        font-size: Theme.t-read;
+        line-height-factor: 1.45;
+        selection-background-color: Theme.select;
+        accessible-label: root.placeholder;
+    }
+    public function focus-in() {
+        input.focus();
+    }
+}
+
+// .field with a mask: for keys. What's typed shows as dots; the field never shows a key back.
+export component SecretField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> mono;
+    callback accepted(string);
+    border-radius: Theme.r-field;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.rim-low;
+    drop-shadow-color: input.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
+    drop-shadow-spread: input.has-focus ? 3px : 0px;
+    height: 48px;
+    Text {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Theme.faint;
+        font-family: Theme.sans;
+        font-size: Theme.t-body;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        text <=> root.text;
+        input-type: password;
+        single-line: true;
+        vertical-alignment: center;
+        color: Theme.fg;
+        font-family: root.mono ? Theme.mono : Theme.sans;
+        font-size: Theme.t-body;
+        selection-background-color: Theme.select;
+        accessible-label: root.placeholder;
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+// .tag: a small pill on the right of a row (ok green, accent, warm, bad red, or muted).
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <string> tone;
+    height: 24px;
+    width: t.preferred-width + 20px;
+    border-radius: 12px;
+    background: Theme.glass;
+    border-width: 1px;
+    border-color: Theme.rim-low;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.t-caption;
+        color: root.tone == "ok" ? Theme.done : root.tone == "accent" ? Theme.accent-ink : root.tone == "warn" ? Theme.warm
+            : root.tone == "bad" ? Theme.danger : Theme.muted;
+    }
+}
+
+// .btn.block: a full-width glass pill.
+export component BlockBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> danger;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    height: 46px;
+    border-radius: 23px;
+    background: @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 40%, Theme.rim-low 100%);
+    transform-scale-x: ta.pressed ? 97% : 100%;
+    transform-scale-y: ta.pressed ? 97% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 80ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: ta.has-hover ? #ffffff10 : transparent;
+        animate background { duration: 150ms; }
+    }
+    Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 500;
+        font-size: Theme.t-body;
+        color: root.danger ? Theme.danger : Theme.fg;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .chips: a row of choices, one lit (wraps onto more lines when it must).
+export component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    accessible-role: radio-button;
+    accessible-label: text;
+    accessible-checked: on;
+    accessible-action-default => { clicked(); }
+    height: 34px;
+    width: t.preferred-width + 28px;
+    border-radius: 17px;
+    background: on ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%) : (ta.has-hover ? Theme.glass2 : Theme.glass);
+    border-width: 1px;
+    border-color: on ? #ffffff40 : Theme.rim-low;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 500;
+        font-size: 14px;
+        color: root.on ? Theme.on-primary : Theme.fg;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .setting with a switch that shows only what the settings say. The shell's Switch flips itself when clicked, so a
+// change that was refused would look made; this one reports the click and waits for `on` to change.
+export component AskRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> on;
+    callback toggled(bool);
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-family: Theme.sans;
+            font-size: Theme.t-body;
+            color: Theme.fg;
+        }
+        if root.note != "": Text {
+            text: root.note;
+            font-family: Theme.sans;
+            font-size: Theme.t-label;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 46px;
+            height: 28px;
+            border-radius: 14px;
+            background: root.on ? @linear-gradient(90deg, Theme.primary-a 0%, Theme.primary-b 100%) : Theme.rim-low;
+            accessible-role: switch;
+            accessible-label: root.title;
+            accessible-checked: root.on;
+            Rectangle {
+                x: root.on ? 21px : 3px;
+                y: 3px;
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: white;
+                drop-shadow-color: #0000004d;
+                drop-shadow-blur: 6px;
+                drop-shadow-offset-y: 2px;
+                animate x { duration: Motion.reduce ? 0ms : 200ms; easing: ease-out; }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggled(!root.on); }
+            }
+            Keys {
+                radius: 14px;
+                pressed => { root.toggled(!root.on); }
+            }
+        }
+    }
+}

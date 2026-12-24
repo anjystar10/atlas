@@ -1,0 +1,1173 @@
+// The Atlas page: the conversation (desktop/renderer/app.js renderAtlas, messageView; style.css .chat, .reply, .rows,
+// .receipts, .askbar). Screens A (R7) own it; the contract with the shell is docs/rewrite/phase-7.md "Screens".
+//
+// What's on it:
+//
+// - with no conversation yet, the hello: the live orb (click it to talk), "Hey <name>, What can I help with?", three
+//   ideas that fill the ask bar, the bots' strip and, without a brain, how to get one;
+// - with one, a sticky head (the small orb, "Atlas", which brain is thinking or what it's doing, New Chat), the
+//   bots' strip, and the messages: yours in glass bubbles on the right; Atlas's as reading text with headings, lists,
+//   quotes, code boxes, tables and cards of rows, the steps it took as small glass receipts, and Copy / Remember /
+//   Ask Again on hover;
+// - the ask bar at the bottom (Enter sends, Shift+Enter makes a new line, Esc stops), "Latest ↓" when you've scrolled
+//   up, the listening overlay, and the two sheets (what Atlas did; start a new chat?).
+//
+// Everything shown comes from ChatData, which src/screens/chat.rs fills from the services; this file only draws it.
+// Replies stream in smoothly: Rust reveals the text a few characters a frame and only the block being written
+// changes, so the rest of the conversation is never laid out again.
+//
+// The data (ChatData and its structs) and the components that read it are in this file, because the build script
+// reads a screen's `export global` and `export struct` lines from the screen's own file and a helper file can't import
+// this one back (Slint has no import cycles). What the Log and Me screens share with it is in chat/kit.slint.
+
+import { Theme, Motion } from "@shell/theme.slint";
+import { Glass, Btn, Icons } from "@shell/widgets.slint";
+import { Orb } from "@shell/orb.slint";
+import { Shell, OrbFrames } from "@shell/globals.slint";
+import { Round, Sheet } from "chat/kit.slint";
+
+// Newsreader with the reply's line spacing (1.6) built in: StyledText has no line-height of its own
+// (chat/fonts/make_reading_fonts.py says why and how).
+import "chat/fonts/atlas_reading_regular.ttf";
+import "chat/fonts/atlas_reading_italic.ttf";
+import "chat/fonts/atlas_reading_bold.ttf";
+
+// A row of a card of rows: "NOW  Code Atlas" (uishape.js; the tone picks the label's colour).
+export struct ChatKV { key: string, value: string, tone: string }
+
+// A row of a table: its cells as inline-styled text.
+export struct ChatCells { cells: [styled-text] }
+
+// A piece of a reply: p (paragraph), h (heading), li (list item), quote, code, table, hr, rows.
+export struct ChatBlock {
+    kind: string,
+    // the text, with bold, italics, inline code and links (p, h, li, quote)
+    text: styled-text,
+    // the same without styles (code: the code itself; others: what Copy and screen readers get)
+    plain: string,
+    // headings: 2, 3 or 4
+    level: int,
+    // list items: "•" or "3.", and whether it's indented under the one before
+    marker: string,
+    sub: bool,
+    // code: the language after the fence
+    lang: string,
+    // rows: the card's rows
+    rows: [ChatKV],
+    // table: the header, the rows, and each column's share of the width (they add up to 1)
+    head: [styled-text],
+    body: [ChatCells],
+    widths: [float],
+    // the space above this block, as the Electron app's margins collapse (px)
+    gap: float,
+}
+
+// A message as the chat shows it.
+export struct ChatMsg {
+    user: bool,
+    // your words (a bubble), or Atlas's reply as it reads (also what Copy copies)
+    text: string,
+    blocks: [ChatBlock],
+    // the first three steps Atlas took, and how many more there are
+    steps: [string],
+    more-steps: int,
+    // under the reply: the brain that answered, or what it's doing while it writes ("Searching the web…")
+    tag: string,
+    // still being written: no actions yet
+    working: bool,
+    // no words yet: this line, italic, with moving dots ("Thinking")
+    thinking: string,
+    // the reply is an error, in words
+    error: bool,
+    // Ask Again makes sense (there's a question before it)
+    again: bool,
+}
+
+// What the chat screen shows and what it reports (src/screens/chat.rs fills and handles it).
+export global ChatData {
+    in property <[ChatMsg]> messages;
+    // the name Atlas calls you, or "there"
+    in property <string> name: "there";
+    // under the ideas when something's missing ("To think, Atlas needs an AI key…")
+    in property <string> note;
+    // under "Atlas" in the head: the brain, or what it's doing
+    in property <string> brain-line;
+    // the bots' strip ("1 working · 1 needs you"); empty hides it
+    in property <string> bots-line;
+    // Atlas is answering
+    in property <bool> busy;
+    // linked to the phone (a new chat clears it there too)
+    in property <bool> linked;
+    // the classic listening overlay: open, and what was heard so far
+    in property <bool> listening;
+    in property <string> heard;
+    // what you're typing (the ideas fill it in)
+    in-out property <string> draft;
+    // all the steps of the message whose receipts were clicked (the "What Atlas Did" sheet)
+    in property <[string]> all-steps;
+    callback send(string);
+    callback listen();
+    callback cancel-listen();
+    callback stop();
+    callback new-chat();
+    callback remember(int);
+    callback ask-again(int);
+    callback show-steps(int);
+    callback open-link(string);
+    callback attach();
+    callback camera();
+    // copied something: the toast says so
+    callback copied();
+}
+
+// ---------------------------------------------------------------------------------------------------- the icons
+
+// The Electron app's own icons (app.js ICON), in a 24×24 box, with their stroke widths.
+global ChatIcons {
+    out property <string> plus: "M12 5v14M5 12h14";
+    out property <string> check: "M5 12l5 5L19 7";
+    out property <string> compose: "M11 4.5H6a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h11.5a2 2 0 0 0 2-2v-5M17.5 3.5l3 3L12 15l-3.5.5.5-3.5z";
+    out property <string> mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3";
+    out property <string> up: "M12 19V5M5 12l7-7 7 7";
+    out property <string> stop: "M8.5 6h7a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 15.5v-7A2.5 2.5 0 0 1 8.5 6z";
+    out property <string> camera: "M4 8h3l2-3h6l2 3h3v11H4zM15.5 13A3.5 3.5 0 1 1 8.5 13A3.5 3.5 0 1 1 15.5 13Z";
+}
+
+// ------------------------------------------------------------------------------------------------- a reply's parts
+
+// .reply text: Newsreader 17 px, lines 1.6 apart, bold / italics / code / links inside; selectable.
+component Reading inherits StyledText {
+    in property <bool> bad;
+    default-font-family: "Atlas Reading";
+    default-font-size: Theme.t-read;
+    default-color: bad ? Theme.danger : Theme.fg;
+    link-color: Theme.accent-ink;
+    selectable: true;
+    selection-background-color: Theme.select;
+}
+
+// .rows: a glass card of "LABEL  thing" rows (uishape.js), the label coloured by its tone.
+component RowsCard inherits Rectangle {
+    in property <[ChatKV]> rows;
+    border-radius: 18px;
+    background: @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 30%, Theme.rim-low 100%);
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        for r[i] in root.rows: VerticalLayout {
+            if i > 0: Rectangle {
+                height: 1px;
+                background: Theme.rim-low;
+            }
+            HorizontalLayout {
+                padding-top: 11px;
+                padding-bottom: 11px;
+                spacing: 12px;
+                HorizontalLayout {
+                    width: 128px;
+                    spacing: 7px;
+                    alignment: start;
+                    if r.tone == "alert": VerticalLayout {
+                        padding-top: 5px;
+                        alignment: start;
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.accent;
+                        }
+                    }
+                    Text {
+                        text: r.tone == "time" ? r.key : r.key.to-uppercase();
+                        font-family: r.tone == "time" ? Theme.mono : Theme.sans;
+                        font-weight: r.tone == "time" ? 500 : 600;
+                        font-size: r.tone == "time" ? 14px : 11.5px;
+                        letter-spacing: r.tone == "time" ? 0px : 0.7px;
+                        color: r.tone == "time" || r.tone == "alert" ? Theme.accent-ink : r.tone == "now" ? Theme.blue
+                            : r.tone == "done" ? Theme.done : Theme.muted;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: r.value;
+                    font-family: Theme.sans;
+                    font-size: 15px;
+                    line-height-factor: 1.4 / 1.3;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// .codebox: the language and a Copy button over the code, in the monospace font; long lines scroll sideways.
+component CodeBox inherits Rectangle {
+    in property <string> lang;
+    in property <string> code;
+    callback copy(string);
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.rim-low;
+    background: Theme.dark ? #00000047 : #ffffff80;
+    clip: true;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            height: 32px;
+            Text {
+                text: root.lang == "" ? "code" : root.lang;
+                vertical-alignment: center;
+                font-family: Theme.sans;
+                font-size: Theme.t-caption;
+                color: Theme.muted;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: "Copy";
+                vertical-alignment: center;
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.t-caption;
+                color: copy-ta.has-hover ? Theme.fg : Theme.accent-ink;
+                accessible-role: button;
+                accessible-label: "Copy the code";
+                accessible-action-default => { root.copy(root.code); }
+                copy-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.copy(root.code); }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.rim-low;
+        }
+        Flickable {
+            height: body.preferred-height + 24px;
+            content-width: max(self.width, body.preferred-width + 28px);
+            interactive: body.preferred-width + 28px > self.width;
+            body := Text {
+                x: 14px;
+                y: 12px;
+                text: root.code;
+                font-family: Theme.mono;
+                font-size: 13px;
+                line-height-factor: 1.5 / 1.3;
+                color: Theme.fg;
+            }
+        }
+    }
+}
+
+// A table (md.js .tablewrap table): the header in small muted capitals, rows with a hairline under each.
+component TableBox inherits VerticalLayout {
+    in property <[styled-text]> head;
+    in property <[ChatCells]> body;
+    in property <[float]> widths;
+    callback link(string);
+    HorizontalLayout {
+        for c[i] in root.head: VerticalLayout {
+            width: root.width * root.widths[i];
+            padding: 6px;
+            padding-left: 12px;
+            padding-right: 12px;
+            StyledText {
+                text: c;
+                default-font-family: Theme.sans;
+                default-font-size: Theme.t-label;
+                default-color: Theme.muted;
+                link-color: Theme.accent-ink;
+                link-clicked(u) => { root.link(u); }
+            }
+        }
+    }
+    Rectangle {
+        height: 1px;
+        background: Theme.rim-low;
+    }
+    for r in root.body: VerticalLayout {
+        HorizontalLayout {
+            for c[i] in r.cells: VerticalLayout {
+                width: root.width * root.widths[i];
+                padding: 6px;
+                padding-left: 12px;
+                padding-right: 12px;
+                StyledText {
+                    text: c;
+                    default-font-family: Theme.sans;
+                    default-font-size: 14px;
+                    default-color: Theme.fg;
+                    link-color: Theme.accent-ink;
+                    selectable: true;
+                    selection-background-color: Theme.select;
+                    link-clicked(u) => { root.link(u); }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.rim-low;
+        }
+    }
+}
+
+// One block of a reply, with the space above it.
+component ReplyBlock inherits VerticalLayout {
+    in property <ChatBlock> b;
+    in property <bool> bad;
+    callback link(string);
+    callback copy(string);
+    padding-top: b.gap * 1px;
+    if b.kind == "p": HorizontalLayout {
+        alignment: start;
+        Reading {
+            max-width: 590px;
+            text: b.text;
+            bad: root.bad;
+            accessible-role: text;
+            accessible-label: b.plain;
+            link-clicked(u) => { root.link(u); }
+        }
+    }
+    if b.kind == "h": Text {
+        text: b.plain;
+        font-family: Theme.serif;
+        font-weight: b.level == 4 ? 600 : 500;
+        font-size: b.level == 2 ? 24px : b.level == 3 ? 20px : Theme.t-read;
+        letter-spacing: b.level == 4 ? 0px : -0.1px;
+        line-height-factor: 1.2;
+        color: Theme.fg;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+    if b.kind == "li": HorizontalLayout {
+        padding-left: b.sub ? 18px : 0px;
+        spacing: 0px;
+        alignment: start;
+        VerticalLayout {
+            width: 22px;
+            // li::marker: the accent's ink, Geist 600 at 0.88 em, on the first line's baseline (the line is 1.6 em
+            // high with its letters centred; the marker's own line is 1.3 em)
+            padding-top: Theme.t-read * 0.3 + Theme.t-read * (1 - 0.88 * 1.3) / 2 + 1px;
+            alignment: start;
+            Text {
+                text: b.marker;
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.t-read * 0.88;
+                color: Theme.accent-ink;
+            }
+        }
+        Reading {
+            max-width: 568px;
+            text: b.text;
+            bad: root.bad;
+            link-clicked(u) => { root.link(u); }
+        }
+    }
+    if b.kind == "quote": HorizontalLayout {
+        alignment: start;
+        spacing: 14px;
+        Rectangle {
+            width: 2px;
+            background: Theme.accent;
+        }
+        Text {
+            max-width: 570px;
+            text: b.plain;
+            font-family: Theme.serif;
+            font-italic: true;
+            font-size: Theme.t-read;
+            line-height-factor: 1.6;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    if b.kind == "code": CodeBox {
+        lang: b.lang;
+        code: b.plain;
+        copy(t) => { root.copy(t); }
+    }
+    if b.kind == "table": TableBox {
+        head: b.head;
+        body: b.body;
+        widths: b.widths;
+        link(u) => { root.link(u); }
+    }
+    if b.kind == "hr": Rectangle {
+        height: 1px;
+        background: Theme.rim-low;
+    }
+    if b.kind == "rows": HorizontalLayout {
+        alignment: start;
+        RowsCard {
+            max-width: 650px;
+            horizontal-stretch: 1;
+            rows: b.rows;
+        }
+    }
+}
+
+// .receipt: what Atlas did, as small glass slips with a green tick.
+component Receipt inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    min-height: 40px;
+    border-radius: 14px;
+    background: @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 35%, Theme.rim-low 100%);
+    opacity: ta.has-hover ? 1 : 0.94;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: Theme.done.with-alpha(0.16);
+            Path {
+                width: 13px;
+                height: 13px;
+                commands: ChatIcons.check;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: Theme.done;
+                stroke-width: 2.4 * 13px / 24;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-family: Theme.sans;
+            font-size: 14px;
+            line-height-factor: 1.35 / 1.3;
+            color: Theme.fg;
+            wrap: word-wrap;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .msgacts: Copy, Remember, Ask Again, shown while the pointer is over the message.
+component MsgAction inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    height: 22px;
+    width: t.preferred-width + 16px;
+    border-radius: 11px;
+    background: ta.has-hover ? Theme.glass2 : transparent;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-size: Theme.t-caption;
+        color: ta.has-hover ? Theme.fg : Theme.muted;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// "Thinking" in italics, with dots that come and go (style.css .thinking::after: four steps over 1.2 s). The dots
+// read Motion.t, so they hold still when the window is hidden or you asked for less motion.
+component Thinking inherits Text {
+    in property <string> words;
+    property <int> dots: Motion.reduce ? 3 : mod(floor(Motion.t / 0.3), 4);
+    text: words + (dots == 0 ? "" : dots == 1 ? "." : dots == 2 ? ".." : "...");
+    font-family: Theme.serif;
+    font-italic: true;
+    font-size: Theme.t-read;
+    color: Theme.muted;
+    accessible-role: text;
+    accessible-label: words;
+}
+
+// One message: yours as a bubble on the right; Atlas's as reading text, receipts, the source and the actions.
+component MessageView inherits TouchArea {
+    in property <ChatMsg> m;
+    in property <length> column;
+    callback link(string);
+    callback copy-text(string);
+    callback remember();
+    callback again();
+    callback steps();
+    mouse-cursor: default;
+    property <bool> show-actions: self.has-hover && !m.working && m.text != "";
+    VerticalLayout {
+        spacing: 0px;
+        if m.user: HorizontalLayout {
+            alignment: end;
+            Rectangle {
+                max-width: root.column * 0.78;
+                border-top-left-radius: 20px;
+                border-top-right-radius: 20px;
+                border-bottom-right-radius: 6px;
+                border-bottom-left-radius: 20px;
+                background: @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+                border-width: 1px;
+                border-color: @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 35%, Theme.rim-low 100%);
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 11px;
+                    padding-bottom: 11px;
+                    Text {
+                        text: m.text;
+                        font-family: Theme.serif;
+                        font-size: Theme.t-read;
+                        line-height-factor: 1.45;
+                        color: Theme.fg;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                    }
+                }
+            }
+        }
+        if !m.user && m.thinking != "": Thinking { words: m.thinking; }
+        if !m.user: VerticalLayout {
+            for b in m.blocks: ReplyBlock {
+                b: b;
+                bad: m.error;
+                link(u) => { root.link(u); }
+                copy(t) => { root.copy-text(t); }
+            }
+        }
+        if !m.user && m.steps.length > 0: VerticalLayout {
+            padding-top: 10px;
+            spacing: 6px;
+            alignment: start;
+            for s in m.steps: HorizontalLayout {
+                alignment: start;
+                Receipt {
+                    max-width: 600px;
+                    text: s;
+                    clicked => { root.steps(); }
+                }
+            }
+            if m.more-steps > 0: HorizontalLayout {
+                alignment: start;
+                padding-left: 4px;
+                Text {
+                    text: "and " + m.more-steps + " more ›";
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: 13px;
+                    color: Theme.accent-ink;
+                    height: 28px;
+                    vertical-alignment: center;
+                    accessible-role: button;
+                    accessible-action-default => { root.steps(); }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.steps(); }
+                    }
+                }
+            }
+        }
+        if !m.user && m.tag != "": Text {
+            text: m.tag;
+            font-family: Theme.sans;
+            font-size: Theme.t-caption;
+            color: Theme.faint;
+            height: self.preferred-height + 6px;
+            vertical-alignment: bottom;
+        }
+        // the actions: always taking their room, so the page doesn't jump when they appear
+        HorizontalLayout {
+            padding-top: 4px;
+            spacing: 2px;
+            alignment: m.user ? end : start;
+            opacity: root.show-actions ? 1 : 0;
+            animate opacity { duration: 150ms; }
+            if !m.working && m.text != "": MsgAction {
+                text: "Copy";
+                clicked => { root.copy-text(m.text); }
+            }
+            if !m.working && m.text != "": MsgAction {
+                text: "Remember";
+                clicked => { root.remember(); }
+            }
+            if !m.working && m.again: MsgAction {
+                text: "Ask Again";
+                clicked => { root.again(); }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- around the chat
+
+// .botstrip: "Atlas Bot · 1 working ›", a glass pill that opens the Bots page.
+component BotStrip inherits Rectangle {
+    in property <string> line;
+    accessible-role: button;
+    accessible-label: "Atlas Bot: " + line;
+    accessible-action-default => { Shell.navigate("bots"); }
+    height: 32px;
+    width: lay.preferred-width;
+    border-radius: 16px;
+    background: @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 35%, Theme.rim-low 100%);
+    drop-shadow-color: Theme.shadow.with-alpha(Theme.dark ? 0.30 : 0.10);
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 10px;
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: ta.has-hover ? #ffffff12 : transparent;
+    }
+    lay := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 4px;
+        Text {
+            text: "Atlas Bot ·";
+            vertical-alignment: center;
+            font-family: Theme.sans;
+            font-weight: 500;
+            font-size: 13px;
+            color: Theme.fg;
+        }
+        Text {
+            text: root.line;
+            vertical-alignment: center;
+            font-family: Theme.sans;
+            font-weight: 500;
+            font-size: 13px;
+            color: Theme.accent-ink;
+        }
+        Text {
+            text: "›";
+            vertical-alignment: center;
+            font-family: Theme.sans;
+            font-size: 13px;
+            color: Theme.fg;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Shell.navigate("bots"); }
+    }
+}
+
+// The listening overlay of the classic window (app.js classicListening): a large orb that moves with your voice,
+// what was heard so far, Cancel and Done.
+component Listening inherits Rectangle {
+    in property <string> heard;
+    background: #03030C8C;
+    accessible-role: groupbox;
+    accessible-label: "Listening";
+    TouchArea { }
+    VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            Orb {
+                width: 220px;
+                height: 220px;
+                energy: 1;
+            }
+        }
+        Text {
+            text: root.heard == "" ? "Listening…" : root.heard;
+            horizontal-alignment: center;
+            font-family: Theme.serif;
+            font-size: 26px;
+            color: Theme.fg;
+            wrap: word-wrap;
+            min-height: 26px * 2.4;
+            accessible-role: text;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding-top: 2px;
+            Btn {
+                text: "Cancel";
+                clicked => { ChatData.cancel-listen(); }
+            }
+            Btn {
+                text: "Done";
+                primary: true;
+                clicked => { ChatData.listen(); }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------ the page
+
+export component ChatScreen inherits Rectangle {
+    property <[ChatMsg]> chat: ChatData.messages;
+    property <bool> busy: ChatData.busy;
+    accessible-role: groupbox;
+    accessible-label: "Talk to Atlas";
+    // a sheet or the listening overlay dims the whole window (the shell does the sidebar and the title strip)
+    property <bool> asking: sheet != "" || ChatData.listening;
+    changed asking => { Shell.dim = root.asking; }
+    init => { Shell.dim = root.asking; }
+
+    // the column: 780 px at most, centred, 40 px from the edges (.column, #page padding)
+    property <length> col-x: max(40px, (root.width - 780px) / 2);
+    property <length> col-w: min(780px, root.width - 80px);
+    property <length> head-h: 78px;
+
+    // ---- following the conversation: the page stays at the newest message while you're near it (within 260 px,
+    // as app.js), smoothly; scrolling up stops that and shows "Latest ↓"
+    property <bool> follow: true;
+    property <length> to-bottom: max(0px, flick.content-height + flick.content-y - flick.height);
+    property <bool> far: chat.length > 0 && to-bottom > flick.height * 0.8;
+    function to-latest() {
+        flick.content-y = min(0px, flick.height - flick.content-height);
+    }
+
+    // ---- what the sheets show
+    property <string> sheet: "";
+    property <int> steps-of: -1;
+
+    function submit() {
+        if (ChatData.draft != "") {
+            root.follow = true;
+            ChatData.send(ChatData.draft);
+        }
+    }
+
+    flick := Flickable {
+        // under the head, not behind it: Electron blurs what scrolls behind its sticky head; Slint can't blur one
+        // pane, and words showing through the head's own would be unreadable
+        y: root.chat.length > 0 ? root.head-h : 0px;
+        width: root.width;
+        height: composer.y - self.y;
+        content-height: max(self.height, page.preferred-height);
+        // the page glides to the newest words instead of jumping (#page { scroll-behavior: smooth })
+        animate content-y { duration: Motion.reduce ? 0ms : 220ms; easing: ease-out; }
+        flicked => { root.follow = root.to-bottom < 260px; }
+        changed content-height => {
+            if (root.follow && root.chat.length > 0) {
+                root.to-latest();
+            }
+        }
+        changed height => {
+            if (root.follow && root.chat.length > 0) {
+                root.to-latest();
+            }
+        }
+
+        page := VerticalLayout {
+            x: root.col-x;
+            y: 0;
+            width: root.col-w;
+            // its own height: filling the view instead would stretch the cards and tables of a short conversation
+            height: self.preferred-height;
+            // ---- no conversation yet: the hello
+            if root.chat.length == 0: VerticalLayout {
+                padding-top: max(8px, root.height * 0.06);
+                padding-bottom: 24px;
+                spacing: 0px;
+                HorizontalLayout {
+                    alignment: center;
+                    Orb {
+                        width: 210px;
+                        height: 210px;
+                        accessible-role: button;
+                        accessible-label: "Talk to Atlas";
+                        accessible-action-default => { ChatData.listen(); }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { ChatData.listen(); }
+                        }
+                    }
+                }
+                Text {
+                    text: "Hey " + ChatData.name + ",\nWhat can I help with?";
+                    horizontal-alignment: center;
+                    font-family: Theme.serif;
+                    font-size: Theme.t-display;
+                    line-height-factor: 1.08;
+                    letter-spacing: -0.4px;
+                    color: Theme.fg;
+                    height: self.preferred-height + 6px + 28px;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        width: min(520px, root.col-w);
+                        spacing: 22px;
+                        for idea in ["Remind me to call mum tomorrow at 6pm", "Open Spotify and play something chill", "What can you do on my PC?"]: Glass {
+                            height: 50px;
+                            radius: 18px;
+                            accessible-role: button;
+                            accessible-label: idea;
+                            accessible-action-default => {
+                                ChatData.draft = idea;
+                                ask.focus();
+                            }
+                            Rectangle {
+                                border-radius: parent.border-radius;
+                                background: idea-ta.has-hover ? #ffffff0c : transparent;
+                            }
+                            Text {
+                                text: idea;
+                                font-family: Theme.sans;
+                                font-weight: 500;
+                                font-size: Theme.t-body;
+                                color: Theme.fg;
+                            }
+                            idea-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    ChatData.draft = idea;
+                                    ask.focus();
+                                    ask.set-selection-offsets(idea.character-count, idea.character-count);
+                                }
+                            }
+                        }
+                    }
+                }
+                if ChatData.bots-line != "": HorizontalLayout {
+                    alignment: center;
+                    padding-top: 18px;
+                    BotStrip { line: ChatData.bots-line; }
+                }
+                if ChatData.note != "": Text {
+                    text: ChatData.note;
+                    horizontal-alignment: center;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-label;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                    height: self.preferred-height + 20px;
+                    vertical-alignment: bottom;
+                }
+            }
+            // ---- the conversation
+            if root.chat.length > 0: VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 24px;
+                spacing: 0px;
+                if ChatData.bots-line != "": HorizontalLayout {
+                    alignment: start;
+                    padding-top: 2px;
+                    padding-bottom: 12px;
+                    BotStrip { line: ChatData.bots-line; }
+                }
+                VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 18px;
+                    for m[i] in root.chat: MessageView {
+                        m: m;
+                        column: root.col-w;
+                        link(u) => { ChatData.open-link(u); }
+                        copy-text(t) => {
+                            clip.text = t;
+                            clip.select-all();
+                            clip.copy();
+                            clip.text = "";
+                            ChatData.copied();
+                        }
+                        remember => { ChatData.remember(i); }
+                        again => { ChatData.ask-again(i); }
+                        steps => {
+                            root.steps-of = i;
+                            ChatData.show-steps(i);
+                            root.sheet = "steps";
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- the head: it stays while the conversation scrolls under it (.chathead)
+    if root.chat.length > 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.head-h;
+        HorizontalLayout {
+            x: root.col-x;
+            width: root.col-w;
+            padding-top: 10px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            Orb {
+                width: 56px;
+                height: 56px;
+                accessible-role: button;
+                accessible-label: "Talk to Atlas";
+                accessible-action-default => { ChatData.listen(); }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { ChatData.listen(); }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: "Atlas";
+                    font-family: Theme.serif;
+                    font-weight: 500;
+                    font-size: 20px;
+                    color: Theme.fg;
+                }
+                Text {
+                    text: ChatData.brain-line;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-label;
+                    color: Theme.muted;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Round {
+                    icon: ChatIcons.compose;
+                    label: "New chat";
+                    clicked => { root.sheet = "new"; }
+                }
+            }
+        }
+    }
+
+    // ---- "Latest ↓"
+    latest := Rectangle {
+        property <bool> on: root.far;
+        x: (root.width - self.width) / 2;
+        y: root.height - 150px - self.height + (on ? 0px : 8px);
+        width: latest-t.preferred-width + 36px;
+        height: 32px;
+        border-radius: 16px;
+        background: Theme.fg;
+        drop-shadow-color: #00000047;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 6px;
+        opacity: on ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity, y { duration: Motion.reduce ? 0ms : 160ms; easing: ease; }
+        accessible-role: button;
+        accessible-label: "Jump to the latest messages";
+        accessible-action-default => {
+            root.follow = true;
+            root.to-latest();
+        }
+        latest-t := Text {
+            text: "Latest ↓";
+            font-family: Theme.sans;
+            font-weight: 600;
+            font-size: 14px;
+            color: Theme.bg;
+        }
+        TouchArea {
+            enabled: latest.on;
+            mouse-cursor: pointer;
+            clicked => {
+                root.follow = true;
+                root.to-latest();
+            }
+        }
+    }
+
+    // ---- #composer: the ask bar and the hint under it
+    composer := VerticalLayout {
+        y: root.height - self.height;
+        height: self.preferred-height;
+        width: root.width;
+        padding-left: root.col-x;
+        padding-right: root.width - root.col-x - root.col-w;
+        padding-top: 10px;
+        padding-bottom: 22px;
+        spacing: 8px;
+        Glass {
+            height: bar.preferred-height;
+            radius: 28px;
+            bar := HorizontalLayout {
+                padding: 8px;
+                spacing: 10px;
+                alignment: stretch;
+                VerticalLayout {
+                    alignment: end;
+                    Round {
+                        icon: ChatIcons.plus;
+                        label: "Add pictures, videos or any file";
+                        clicked => { ChatData.attach(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    Round {
+                        icon: ChatIcons.camera;
+                        label: "Take a photo with the webcam";
+                        clicked => { ChatData.camera(); }
+                    }
+                }
+                keys := FocusScope {
+                    horizontal-stretch: 1;
+                    min-height: 44px;
+                    // Enter sends, Shift+Enter is a new line, Esc stops a reply
+                    capture-key-pressed(e) => {
+                        if (e.text == Key.Return && !e.modifiers.shift && !e.modifiers.control && !e.modifiers.alt) {
+                            root.submit();
+                            return accept;
+                        }
+                        if (e.text == Key.Escape && root.busy) {
+                            ChatData.stop();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    VerticalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        Rectangle {
+                            height: min(200px - 20px, max(Theme.t-read * 1.45, ask.preferred-height));
+                            clip: true;
+                            Text {
+                                x: 0;
+                                y: 0;
+                                visible: ask.text == "";
+                                text: "Ask anything…";
+                                font-family: Theme.serif;
+                                font-size: Theme.t-read;
+                                line-height-factor: 1.45;
+                                color: Theme.faint;
+                            }
+                            ask := TextInput {
+                                x: 0;
+                                y: min(0px, parent.height - self.preferred-height);
+                                width: parent.width;
+                                height: max(parent.height, self.preferred-height);
+                                text <=> ChatData.draft;
+                                single-line: false;
+                                wrap: word-wrap;
+                                font-family: Theme.serif;
+                                font-size: Theme.t-read;
+                                line-height-factor: 1.45;
+                                color: Theme.fg;
+                                selection-background-color: Theme.select;
+                                accessible-label: "Ask Atlas";
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    Round {
+                        go: true;
+                        solid: root.busy;
+                        icon: root.busy ? ChatIcons.stop : ChatData.draft != "" ? ChatIcons.up : ChatIcons.mic;
+                        stroke: ChatData.draft != "" ? 2.2 : 2;
+                        label: root.busy ? "Stop" : ChatData.draft != "" ? "Send" : "Speak";
+                        clicked => {
+                            if (root.busy) {
+                                ChatData.stop();
+                            } else if (ChatData.draft != "") {
+                                root.submit();
+                            } else {
+                                ChatData.listen();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text {
+            text: "Enter to send · Shift+Enter for a new line · Esc to stop · Ctrl+Shift+Space to talk from anywhere";
+            horizontal-alignment: center;
+            font-family: Theme.sans;
+            font-size: Theme.t-caption;
+            color: Theme.faint;
+            overflow: elide;
+        }
+    }
+
+    // ---- overlays
+    if ChatData.listening: Listening {
+        width: root.width;
+        height: root.height;
+        heard: ChatData.heard;
+    }
+    if root.sheet == "steps": Sheet {
+        width: root.width;
+        height: root.height;
+        title: "What Atlas Did";
+        primary: "Close";
+        primary-clicked => { root.sheet = ""; }
+        closed => { root.sheet = ""; }
+        Flickable {
+            height: min(steps-list.preferred-height, root.height * 0.55);
+            content-height: steps-list.preferred-height;
+            steps-list := VerticalLayout {
+                for it[i] in ChatData.all-steps: VerticalLayout {
+                    if i > 0: Rectangle {
+                        height: 1px;
+                        background: Theme.rim-low;
+                    }
+                    Text {
+                        text: it;
+                        font-family: Theme.sans;
+                        font-size: Theme.t-body;
+                        color: Theme.fg;
+                        wrap: word-wrap;
+                        height: self.preferred-height + 26px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+    if root.sheet == "new": Sheet {
+        width: root.width;
+        height: root.height;
+        title: "Start a New Chat?";
+        guarded: true;
+        body: "This clears the conversation here" + (ChatData.linked ? " and on your phone" : "") + ". Your Log stays as it is.";
+        primary: "New Chat";
+        secondary: "Cancel";
+        primary-clicked => {
+            root.sheet = "";
+            root.follow = true;
+            ChatData.new-chat();
+        }
+        closed => { root.sheet = ""; }
+    }
+
+    // the clipboard: Slint copies from a text field, so Copy goes through this one, unseen
+    clip := TextInput {
+        width: 0px;
+        height: 0px;
+        opacity: 0;
+        read-only: true;
+    }
+}
