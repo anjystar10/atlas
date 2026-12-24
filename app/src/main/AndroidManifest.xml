@@ -212,6 +212,7 @@
         </service>
         <receiver android:name=".BotReceiver" android:exported="false" />
         <receiver android:name=".AutonomyReceiver" android:exported="false" />
+        <receiver android:name=".HearKeptReceiver" android:exported="false" />
         <!-- Device Link: your laptop reaching this phone (tasks, and controlling it once you allow) while Atlas is closed -->
         <service
             android:name=".LinkService"

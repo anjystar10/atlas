@@ -54,6 +54,7 @@ class FilesOnDevice : Instrumentation() {
             check("a PDF to read back", File(pdfs, "check.pdf").length() > 1000, pdfs.list()?.toList())
             TapsOnDevice.run(this, ::check)
             VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)
+            HearingOnDevice.run(this, ::check)   // R22: a kept recording, its sheet and its Delete
             // the fade over the tab bar in two passes is the picture it was as one shader made of two (which crashed the emulator)
             for (dark in listOf(true, false)) for ((h, full) in listOf(330 to 2400, 330 to 900, 60 to 700)) {
                 var worst = -1

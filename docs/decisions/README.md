@@ -5,6 +5,19 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2026-12-24 · An unsure hearing approves nothing, and no words are lost (R22, steps 1 and 2)
+- **Decision:** every spoken message carries how surely it was heard, and that is checked where approvals are decided,
+  not only told to the AI. Heard surely: a yes counts as before. Heard badly: it never does; Atlas asks again and names
+  what it's for. When the engine gives no score (Gemini, some phones), only a short plain "yes" counts, never a lone
+  "okay", a yes inside a longer sentence, or "always". A no always counts. **Why:** a cough written down as "okay"
+  could have allowed a payment. **Alternative:** refuse every yes from an engine without scores, which would leave
+  Gemini users unable to approve by voice at all. **Cost:** Atlas sometimes asks once more.
+- **Decision:** talk for up to 10 minutes, cut in the pauses into pieces of under a minute; a recording no service could
+  write down is kept 30 minutes (encrypted on the phone, only in memory on the PC) and its words approve nothing.
+  **Alternative:** one big upload, which passes a service's size limit or times out on a slow line.
+  Code: `hearsure.js`, `hearlong.js`, `hearkept.js`; `HearSure.kt`, `HearLong.kt`, `HearKept.kt`. Notes:
+  `docs/design/hearing/NOTES.md`.
+
 ### 2026-12-22 · A yes names the request it answers (for 0.12.3, R17)
 - **Decision:** every request for your OK has a number and a fingerprint of what was shown; a yes must carry both, from
   every button, the other device and the chat. **Why:** a late yes could approve the bot's next request, even a payment.

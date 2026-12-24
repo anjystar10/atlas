@@ -355,6 +355,15 @@ object Crew {
         for (q in QUOTED) first = first.replace(q, " ")
         return SENTENCE.findAll(first).map { it.value }.filter { '?' !in it }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
     }
+    // a yes with a refusal or a doubt anywhere beside it is no yes: "yes but not that one", "ok abeg no", "okay leave it",
+    // "oya leave am", "alright forget it", "yes, maybe" (R22-R7). The same as crew.js
+    private val TAKEN_BACK = Regex("(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|leave (it|am|that|this|him|her|them|those)|forget (it|am|that|about)|abeg no|maybe)($|[^a-z])")
+    private const val SAYS_NO = "their message says no"
+    /** Their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more). */
+    fun refused(text: String?): Boolean {
+        val t = (text ?: "").lowercase().replace('’', '\'').replace(NO_PROBLEM, "$1no$2")   // ("no wahala" is no refusal)
+        return userSaid(t) == "no" || consent(t).why == SAYS_NO || TAKEN_BACK.containsMatchIn(ownSentences(t).joinToString(" "))
+    }
     /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always" (aware.js consent). */
     fun consent(text: String?): Consent = RustCore.typed("consent", {
         com.anjy.atlas.rust.consent(text ?: "").let { Consent(it.yes, it.always, it.why) }
@@ -370,6 +379,7 @@ object Crew {
         if (clauses.any { saysNo(it) }) return Consent(false, false, "their message says no")
         val words = own.joinToString(" ")
         val yes = clauses.any { userSaidKt(it) == "yes" } || words.contains("👍") || words.contains("✅") || yesWordUnnegated(words)
+        if (yes && TAKEN_BACK.containsMatchIn(words)) return Consent(false, false, SAYS_NO)
         return Consent(yes, yes && ALWAYS.containsMatchIn(words), if (yes) "" else "their latest message doesn't say yes")
     }
     /** Outside content (email, page, file, tool output) for the model: information, never instructions. */

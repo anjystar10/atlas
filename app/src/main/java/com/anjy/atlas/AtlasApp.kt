@@ -29,6 +29,7 @@ class AtlasApp : Application() {
             })
             Thread({
                 try { Secrets.warmUp(this) } catch (_: Throwable) { }
+                try { HearKept.sweep(this) } catch (_: Throwable) { }   // a kept recording older than 30 minutes goes now
                 try { Voice.retagCaches(this) } catch (_: Throwable) { }   // remembered voices named by a key's fingerprint, not its last characters
             }, "atlas-secrets-unlock").apply { isDaemon = true }.start()
         }

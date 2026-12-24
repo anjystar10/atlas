@@ -7,6 +7,7 @@ import * as brain from './brain.js';
 import * as voice from './voice.js';
 import * as sync from './sync.js';
 import * as aware from './aware.js';
+import { OPENING, LISTENING } from './hearlong.js';
 import { bots } from './botwire.js';
 import { FINAL as BOT_FINAL, summary as botSummary, tokenOf, CHANGED } from './bots.js';
 import { UPDATE_BOTH } from './approvalid.js';
@@ -120,7 +121,7 @@ let offChange = null, ticker = null, slowTicker = null;
 export function exit() {
   if (!root) return;
   setPref('pcLook', 'classic');
-  if (listenCtl) listenCtl.stop();
+  if (listenCtl) listenCtl.cancel();   // leaving the HUD drops what was being said: nothing is sent
   camera(false); tapVoice(false);
   clearInterval(ticker); clearInterval(slowTicker); if (offChange) offChange();
   core && core.destroy(); core = null;
@@ -144,7 +145,7 @@ function onKey(e) {
   if (e.key === 'Escape') {
     if (!$('#hudbox').hidden) { e.preventDefault(); closeBox(); return; }
     if (termOpen) { e.preventDefault(); term(false); return; }
-    if (listenCtl) { e.preventDefault(); listenCtl.cancelled = true; listenCtl.stop(); return; }
+    if (listenCtl) { e.preventDefault(); listenCtl.cancel(); return; }
     if (brain.convo.busy) { e.preventDefault(); brain.stop(); return; }
     if (voice.state.speaking) { e.preventDefault(); voice.hush(); return; }
     if (wall && !$('#hudwall').hidden) { e.preventDefault(); clearWall(); return; }
@@ -260,27 +261,28 @@ export async function listen(followUp = false) {
   if (!root) return deps.classicListen(followUp);
   if (listenCtl) { listenCtl.stop(); return; }
   voice.hush(); host.show();
-  heard = ''; $('#hudheard').textContent = followUp ? 'Go on…' : 'Listening…';
+  heard = ''; $('#hudheard').textContent = OPENING;
   let ctl;
   try {
     aware.listening();
     ctl = voice.listen({
+      byItself: followUp,
       onLevel: (l) => { micLevel = l; },
-      onState: () => { $('#hudheard').textContent = 'One moment…'; },
-      onPause: (p) => { if (!heard) $('#hudheard').textContent = p ? 'Still listening…' : 'Listening…'; },
+      onState: (_s, line) => { if (root) $('#hudheard').textContent = line || 'One moment…'; },
+      onCue: (c) => { if (!heard) $('#hudheard').textContent = c === LISTENING && followUp ? 'Go on…' : c; },
     });
   } catch (e) { deps.toast(e.message || String(e), 4000); return; }
   listenCtl = ctl; host.orbState({ energy: 1, listening: true });
   try {
     const words = await ctl.done;
-    heard = words || '';
+    heard = words || ''; listenCtl = null; host.orbState({ energy: 0 });
+    if (!root) return;   // the HUD was closed meanwhile
+    if (ctl.cancelled) { heard = ''; $('#hudheard').textContent = ''; return; }
     $('#hudheard').textContent = heard ? '“' + heard + '”' : '';
-    listenCtl = null; host.orbState({ energy: 0 });
-    if (ctl.cancelled) { $('#hudheard').textContent = ''; return; }
     if (heard && followUp && endsTalk(heard)) { $('#hudheard').textContent = ''; return; }
     if (heard) { termEcho('you', heard, true); await deps.submit(true, heard); return; }
     if (!followUp) { $('#hudheard').textContent = "I didn't catch that."; setTimeout(() => { if (!listenCtl && root) $('#hudheard').textContent = ''; }, 1600); }
-  } catch (e) { listenCtl = null; host.orbState({ energy: 0 }); $('#hudheard').textContent = ''; deps.toast(e.message || String(e), 4000); }
+  } catch (e) { listenCtl = null; host.orbState({ energy: 0 }); if (root) $('#hudheard').textContent = ''; deps.toast(e.message || String(e), 4000); }
 }
 
 // ------------------------------------------------------------------ cards: what Atlas and its bots are doing

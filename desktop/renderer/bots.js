@@ -8,7 +8,7 @@
 // notifications), so the whole loop can be tested in Node with a fake model. botwire.js connects it to the app.
 
 import { parsePlanTree, planText, planProgress, missionDefaults, allows as crewAllows, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
-  dryRunSkips, userSaid, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
+  dryRunSkips, refused, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
 import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired } from './autonomy.js';   // >>> autonomy
 
 import { detailOf, actionHash, fingerprint } from './approvalid.js';   // which request a yes answers
@@ -419,7 +419,7 @@ export function createBots(deps) {
     const j = job(id); if (!j || j.state !== S.AWAITING_ANSWER || !String(text || '').trim()) return;
     if (j.budgetStop) {
       // "Stop" (or any no): it writes the report with what it has; anything else gives it a little more for today
-      if (userSaid(text) === 'no') { j.budgetStop = false; j.question = null; j.wrapUp = true; step(j, 'You told it to stop and report'); move(j, S.QUEUED, now()); persist(); changed(); touch(j); pump(); return; }
+      if (refused(text)) { j.budgetStop = false; j.question = null; j.wrapUp = true; step(j, 'You told it to stop and report'); move(j, S.QUEUED, now()); persist(); changed(); touch(j); pump(); return; }
       return giveMore(botIdOf(j));
     }
     j.answer = String(text).trim().slice(0, 2000); j.handover = false; move(j, S.QUEUED, now()); persist(); changed(); touch(j); pump();
