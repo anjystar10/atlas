@@ -137,6 +137,23 @@ def test_the_hint_echoed_back_is_unsure():
     assert server.judge("Open Stoa", 2.0, -0.1, "Atlas, Anjy, Stoa") is False
 
 
+def test_a_transcript_made_only_of_hint_words_is_unsure():
+    hint = "Atlas, Anjy, Stoa, Claude, Supabase, Hugging Face, twin"
+    assert server.judge("Atlas, Anjy, Stoa, Claude, Supabase, Hugging Face, twin.", 3.0, -0.01, hint) is True   # as measured
+    assert server.judge("Atlas Stoa", 2.0, -0.01, hint) is True
+    assert server.judge("Atlas", 1.0, -0.01, hint) is False              # calling its name is real speech
+    assert server.judge("Atlas, open Stoa", 2.0, -0.01, hint) is False   # "open" is not from the hint
+    assert server.judge("Atlas Stoa", 2.0, -0.01, "") is False           # no hint, nothing to echo
+
+
+def test_weakest_is_the_least_sure_piece():
+    assert server.weakest([-0.1, -2.5, -0.3]) == -2.5
+    assert server.weakest([]) is None
+    assert server.weakest([float("nan"), -0.4]) == -0.4
+    a = server.answer("yes do it", "English", 1.5, -0.2, 12, "", -1.7)
+    assert a["weakest"] == -1.7 and a["confidence"] == -0.2
+
+
 def test_without_a_score_the_text_alone_decides_and_the_answer_says_so():
     a = server.answer("yes do it", "English", 1.5, None, 12)
     assert a["unsure"] is False and a["scored"] is False and a["confidence"] is None

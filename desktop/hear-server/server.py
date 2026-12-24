@@ -7,7 +7,7 @@ Listens on 127.0.0.1 only and answers only requests carrying the token Atlas pas
 
   POST /hear    {"audio": "<base64 WAV>", "hint": "Atlas, Anjy, Stoa", "language": "en" | "en-GB" | "auto" | null}
                 ->  {"text": "...", "language": "en", "unsure": false, "scored": true, "confidence": -0.08,
-                     "seconds": 3.2, "ms": 410}
+                     "weakest": -1.9, "seconds": 3.2, "ms": 410}
                 ->  422 {"error": "language not supported", "language": "yo"}   (send this one to a cloud model)
   GET  /health  ->  {"ready": true, "model": ..., "device": ..., "scoring": true, "languages": ["en", ...]}
 
@@ -16,6 +16,7 @@ What the answer's fields mean:
   language    the language heard, as a two- or three-letter code, or null
   confidence  the model's own average log-probability of the words it wrote (0 is certain; more negative is less
               sure), or null when it could not be measured
+  weakest     the lowest log-probability of any one piece of the transcript: the single word it was least sure of
   scored      whether `confidence` was measured. When false, `unsure` rests on the text alone, and anything this
               transcript would approve should be treated as unsure by the caller
   unsure      the transcript may be wrong: low confidence, text that repeats itself, more words than the time allows,
@@ -101,6 +102,14 @@ def norm(s):
     return " ".join("".join(c.lower() if c.isalnum() else " " for c in s).split())
 
 
+def echoes(text, hint):
+    """The transcript is the hint handed back: every word of it comes from the hint, and there are at least two.
+    (Measured in hear-lab: given noise and a hint, the model writes the hint out, and is CONFIDENT about it, so the
+    score does not catch this. One hint word alone is left alone: saying just "Atlas" is real speech.)"""
+    said, known = norm(text).split(), set(norm(hint).split())
+    return len(said) >= 2 and all(w in known for w in said)
+
+
 def judge(text, seconds, confidence, hint=""):
     """Whether a transcript may be wrong. See the module note for what each check is."""
     t = text.strip()
@@ -113,9 +122,15 @@ def judge(text, seconds, confidence, hint=""):
     words = len(t.split())
     if seconds > 0 and words > 4 and words / seconds > 6.5:   # nobody speaks that fast: invented text
         return True
-    if hint.strip() and norm(t) == norm(hint):
+    if hint.strip() and echoes(t, hint):
         return True
     return False
+
+
+def weakest(logprobs):
+    """The lowest per-token log-probability: the single piece of the transcript the model was least sure of."""
+    vals = [float(v) for v in logprobs if not (math.isnan(float(v)) or math.isinf(float(v)))]
+    return min(vals) if vals else None
 
 
 def mean_logprob(logprobs):
@@ -126,12 +141,13 @@ def mean_logprob(logprobs):
     return sum(vals) / len(vals)
 
 
-def answer(text, names, seconds, confidence, ms, hint=""):
+def answer(text, names, seconds, confidence, ms, hint="", lowest=None):
     """The reply for one recording."""
     text = (text or "").strip()
     return {"text": text, "language": language_code(names) if text else None,
             "unsure": judge(text, seconds, confidence, hint), "scored": confidence is not None,
             "confidence": None if confidence is None else round(confidence, 4),
+            "weakest": None if lowest is None else round(lowest, 4),
             "seconds": round(seconds, 2), "ms": int(ms)}
 
 
@@ -178,11 +194,11 @@ def scored(m, wav, context, name):
         lps.append(torch.log_softmax(step[0].float(), dim=-1)[t].item())
     raw = m.processor.batch_decode(out.sequences[:, start:], skip_special_tokens=True, clean_up_tokenization_spaces=False)[0]
     names, text = parse_asr_output(raw, user_language=name)
-    return text, names, mean_logprob(lps)
+    return text, names, mean_logprob(lps), weakest(lps)
 
 
 def transcribe(wav, context, name):
-    """(text, language names, confidence or None) for 16 kHz mono float32 sound."""
+    """(text, language names, confidence or None, weakest or None) for 16 kHz mono float32 sound."""
     m = state["_m"]
     if state["scoring"] is not False:
         try:
@@ -194,7 +210,7 @@ def transcribe(wav, context, name):
             state["scoring_error"] = f"{type(e).__name__}: {e}"
             print("scoring unavailable:", state["scoring_error"], flush=True)
     r = m.transcribe(audio=(wav, RATE), context=context, language=name)[0]
-    return r.text, r.language, None
+    return r.text, r.language, None, None
 
 
 def hear(req):
@@ -218,8 +234,8 @@ def hear(req):
         pcm = librosa.resample(pcm, orig_sr=rate, target_sr=RATE).astype(np.float32)
     t = time.time()
     with lock:
-        text, names, conf = transcribe(pcm, hint, name)
-    return 200, answer(text, names, seconds, conf, (time.time() - t) * 1000, hint)
+        text, names, conf, low = transcribe(pcm, hint, name)
+    return 200, answer(text, names, seconds, conf, (time.time() - t) * 1000, hint, low)
 
 
 # ---------------------------------------------------------------------------------------------- the server

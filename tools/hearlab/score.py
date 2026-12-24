@@ -99,7 +99,7 @@ def main():
         wav = open(path, "rb").read()
         r = hear_local(a.url, a.token, wav, hint, a.language) if a.engine == "local" else hear_groq(key, wav, hint, a.language)
         heard = r.get("text", "")
-        row = {"clip": base, "heard": heard, "unsure": r.get("unsure"), "confidence": r.get("confidence"),
+        row = {"clip": base, "heard": heard, "unsure": r.get("unsure"), "confidence": r.get("confidence"), "weakest": r.get("weakest"),
                "scored": r.get("scored"), "ms": r.get("ms"), "seconds": r.get("seconds"), "error": r.get("error")}
         if i.startswith("_"):
             row["kind"] = "no speech"
@@ -137,12 +137,12 @@ def main():
         f.write(f"Word error rate **{summary['wer'] * 100:.1f}%** ({errors} of {said} words) over {len(speech)} clips; "
                 f"{summary['perfect_clips']} perfect; names heard {name_heard} of {name_said}; "
                 f"unsure on real speech {summary['unsure_on_speech']}; failed requests {summary['failed_requests']}.\n\n")
-        f.write("| clip | WER | unsure | confidence | ms | heard | names missed |\n|---|---|---|---|---|---|---|\n")
+        f.write("| clip | WER | unsure | confidence | weakest | ms | heard | names missed |\n|---|---|---|---|---|---|---|---|\n")
         for r in rows:
             if r["kind"] == "speech":
-                f.write(f"| {r['clip']} | {r['wer'] * 100:.0f}% | {r['unsure']} | {r['confidence']} | {r['ms']} | {r['heard']} | {', '.join(r['names_missed'])} |\n")
+                f.write(f"| {r['clip']} | {r['wer'] * 100:.0f}% | {r['unsure']} | {r['confidence']} | {r['weakest']} | {r['ms']} | {r['heard']} | {', '.join(r['names_missed'])} |\n")
             else:
-                f.write(f"| {r['clip']} | ({r['kind']}) | {r['unsure']} | {r['confidence']} | {r['ms']} | {r['heard']!r} | {'ok' if r.get('ok') else 'NOT OK'} |\n")
+                f.write(f"| {r['clip']} | ({r['kind']}) | {r['unsure']} | {r['confidence']} | {r['weakest']} | {r['ms']} | {r['heard']!r} | {'ok' if r.get('ok') else 'NOT OK'} |\n")
     print(json.dumps(summary, indent=1))
     if summary["failed_requests"]:
         sys.exit(f"{summary['failed_requests']} requests failed")
