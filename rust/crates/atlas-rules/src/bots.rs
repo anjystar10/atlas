@@ -230,9 +230,11 @@ fn record<'a>(team: &'a [Value], id: &str) -> Option<&'a Value> {
 }
 
 /// A job for a bot whose record isn't in `team` (its file is damaged, or the bot was removed): what it may do isn't
-/// known, so it may do nothing and waits (R13-R1).
+/// known, so it may do nothing and waits (R13-R1). A built-in bot made again because its settings were lost (`remade`)
+/// counts as one (R13-R9).
 pub fn record_missing(chain: &[Value], team: &[Value]) -> bool {
-    named_bots(chain).is_none_or(|ids| ids.iter().any(|id| record(team, id).is_none()))
+    named_bots(chain)
+        .is_none_or(|ids| ids.iter().any(|id| record(team, id).is_none_or(|b| js::truthy(b.get("remade")))))
 }
 
 /// Whether a job may use `tool`: nothing but `finish` without its bot's record; else its own access (an agent's), its

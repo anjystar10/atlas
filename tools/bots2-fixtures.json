@@ -3453,6 +3453,13 @@
   },
   {
    "id": "v1"
+  },
+  {
+   "id": "lost",
+   "access": {
+    "trading": "write"
+   },
+   "remade": true
   }
  ],
  "mayUse": [
@@ -5441,6 +5448,342 @@
     },
     {
      "bot": "gone"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "a bot remade after its settings were lost",
+   "chain": [
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "an agent of a remade bot",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "lost"
     }
    ],
    "tool": "some_new_tool",

@@ -78,10 +78,10 @@ fx.allows.push({ botIndex: 1, tool: 'trade_order', access: { trading: 'read' }, 
 // no record (null) is never "every tool" (R26); and what a job may use, worked out from the jobs that started it
 for (const t of tools) { fx.allows.push({ botIndex: null, tool: t, access: null, out: C.allows(null, t, () => true) }); }
 fx.allows.push({ botIndex: null, tool: 'trade_order', access: { trading: 'write' }, out: C.allows(null, 'trade_order', () => true, { trading: 'write' }) });
-const team = [{ id: 'off', access: { trading: 'off', web: 'write' } }, { id: 'on', access: { trading: 'write' } }, { id: 'v1' }];
+const team = [{ id: 'off', access: { trading: 'off', web: 'write' } }, { id: 'on', access: { trading: 'write' } }, { id: 'v1' }, { id: 'lost', access: { trading: 'write' }, remade: true }];
 const chains = { plain: [{}], 'plain, named atlas': [{ bot: 'atlas' }], 'an agent of a plain job': [{ parent: 'p' }, {}], 'a bot': [{ bot: 'off', specialist: 'off' }], 'an old job': [{ specialist: 'on' }], 'a bot from before access maps': [{ bot: 'v1' }],
   'an agent of a bot': [{ parent: 'p' }, { bot: 'off' }], 'an agent with less': [{ parent: 'p', access: { web: 'read' } }, { bot: 'on' }], 'no record': [{ bot: 'gone' }], 'no record, with an access of its own': [{ bot: 'gone', access: { trading: 'write' } }],
-  'an agent whose bot has no record': [{ parent: 'p', access: { trading: 'write' } }, { bot: 'gone' }], 'a helper bot under one with no record': [{ parent: 'p', specialist: 'on' }, { bot: 'gone' }], 'the job that started it is gone': [{ parent: 'p' }],
+  'an agent whose bot has no record': [{ parent: 'p', access: { trading: 'write' } }, { bot: 'gone' }], 'a helper bot under one with no record': [{ parent: 'p', specialist: 'on' }, { bot: 'gone' }], 'a bot remade after its settings were lost': [{ bot: 'lost' }], 'an agent of a remade bot': [{ parent: 'p', specialist: 'on' }, { bot: 'lost' }], 'the job that started it is gone': [{ parent: 'p' }],
   'a bot whose starter is gone': [{ parent: 'p', bot: 'on' }], nothing: [] };
 fx.team = team; fx.mayUse = [];
 for (const [name, chain] of Object.entries(chains)) for (const v1 of [true, false]) for (const tool of ['trade_order', 'trade_quote', 'web_search', 'note', 'finish', 'some_new_tool'])
