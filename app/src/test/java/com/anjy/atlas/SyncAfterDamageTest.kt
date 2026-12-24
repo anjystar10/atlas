@@ -113,4 +113,49 @@ class SyncAfterDamageTest {
         remember("Likes tea"); val me = Store.read(ctx) { it.deviceId }; val backup = Store.exportJson(ctx)
         Store.importJson(ctx, backup); assertEquals("or its routines would stop", me, Store.read(ctx) { it.deviceId })
     }
+
+    @Test fun aPhoneThatIsntLinkedKeepsItsIdAfterDamageAndLinkingAgainLosesNothing() {
+        remember("Likes tea"); fromPc("p1", "Has a cat"); sync(2); val me = Store.read(ctx) { it.deviceId }
+        link(null); Sync.forgetProgress(ctx)   // he unlinked it
+        damage(); assertEquals("or its routines would stop", me, Store.read(ctx) { it.deviceId })
+        remember("Likes chess"); restart(); assertEquals(me, Store.read(ctx) { it.deviceId })
+        link(code); sync(4)
+        nothingLost("Likes tea", "Likes chess", "Has a cat")
+    }
+
+    @Test fun beforeARestoreALinkedPhoneSaysWhatStaysDeletedAndThatIsWhatHappens() {
+        val gym = Store.edit(ctx) { Engine.create(it, "Gym", System.currentTimeMillis(), System.currentTimeMillis() + 3_600_000).id }
+        val tea = remember("Likes tea"); remember("Likes chess"); sync(2); val backup = Store.exportJson(ctx)
+        Store.askRestore(ctx, backup).let { q -> assertFalse("nothing deleted, so no number", q.words.contains("at least")); assertFalse(q.setAside) }
+        Thread.sleep(3); Store.edit(ctx) { Engine.forget(it, tea, System.currentTimeMillis()); Engine.delete(it, gym, System.currentTimeMillis()) }; remember("Has a cat"); sync(2)
+        val q = Store.askRestore(ctx, backup)
+        for (w in listOf("1 reminder and 2 memories", "newest edit of each thing wins", "Anything you deleted since this backup stays deleted, on this phone and your PC", "disappears again", "at least 2 things"))
+            assertTrue("$w: ${q.words}", q.words.contains(w))
+        assertEquals("asking changes nothing", listOf("Has a cat", "Likes chess"), memories())
+        Store.importJson(ctx, backup); assertEquals(listOf("Likes chess", "Likes tea"), memories()); sync(4)
+        assertEquals("as he was told", listOf("Has a cat", "Likes chess"), memories()); assertEquals(0, Store.read(ctx) { it.tasks.size })
+        // the same words when what's saved can't be read
+        restart(); assertTrue(state.setReadable(false))
+        val any = Store.askRestore(ctx, backup)
+        assertEquals("Restore Anyway?", any.title); assertTrue(any.setAside); assertTrue(any.words, any.words.contains("stays deleted, on this phone and your PC") && any.words.contains("moved aside"))
+    }
+
+    @Test fun beforeARestoreAPhoneThatIsntLinkedSaysWhatIsTrueThere() {
+        link(null); val tea = remember("Likes tea"); val backup = Store.exportJson(ctx)
+        Store.edit(ctx) { Engine.forget(it, tea, System.currentTimeMillis()) }; remember("Has a cat")
+        val q = Store.askRestore(ctx, backup)
+        assertFalse(q.words, q.words.contains("PC") || q.words.contains("stays deleted") || q.words.contains("sync"))
+        for (w in listOf("will be gone", "comes back", "at least 1 thing.")) assertTrue("$w: ${q.words}", q.words.contains(w))
+        Store.importJson(ctx, backup); assertEquals("as he was told", listOf("Likes tea"), memories())
+    }
+
+    /** No restore starts without the question: the one place that restores is the sheet's own button. */
+    @Test fun onlyTheSheetsButtonRestores() {
+        val src = File("src/main/java/com/anjy/atlas")
+        val calls = src.walk().filter { it.extension == "kt" }.flatMap { f -> Regex("Store\\.importJson\\(").findAll(f.readText()).map { f.name } }.toList()
+        assertEquals(listOf("MainActivity.kt"), calls)
+        val m = File(src, "MainActivity.kt").readText()
+        val ask = m.indexOf("Store.askRestore("); val sheet = m.indexOf("sheet(", ask); val tap = m.indexOf("onPrimary =", sheet); val go = m.indexOf("Store.importJson(")
+        assertTrue(ask in 0 until sheet && sheet < tap && tap < go && go - ask < 900)
+    }
 }

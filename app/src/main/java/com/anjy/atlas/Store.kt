@@ -114,14 +114,16 @@ object Store {
         cached?.let { return it }
         val f = file(ctx); val r = f.read()
         var why = if (r.problem == SettingsFile.Problem.UNREAD) UNREAD else null
-        if (r.problem == SettingsFile.Problem.DAMAGED) try { f.keepAside(); Sync.forgetProgress(ctx) } catch (e: Exception) { why = NO_COPY }   // no copy, no write
+        var id: String? = null
+        if (r.problem == SettingsFile.Problem.DAMAGED) try { f.keepAside(); if (!maybeLinked(ctx)) id = knownId(ctx); Sync.forgetProgress(ctx) } catch (e: Exception) { why = NO_COPY }   // no copy, no write
         if (r.problem != null && !(why != null && closed)) Log.w(TAG, "$NAME: ${r.problem} (${r.why}); kept as it is")
         val back = closed && why == null
         closed = why != null
         if (why != null) { closedWhy = why; return standIn(ctx) }   // not kept: the next use reads the file again
-        // After damage it starts as a new device, on purpose (R27-R7): sync takes a record that carries this phone's own id for
-        // one it has, so with the old id everything last changed here would read as deleted, and be deleted on the PC too.
-        val s = r.value?.let { fromJson(it) } ?: AtlasState().apply { if (r.problem != null) lastSettings(ctx)?.let { settings = it } }
+        // After damage a linked phone starts as a new device, on purpose (R27-R7): with the old id, a sync that takes this phone's
+        // own records for ones it has would read what was lost as deleted, and delete it on the PC too. One that isn't linked has
+        // nobody to tell, and keeps its id: its routines run only on the device that made them (R27-R10).
+        val s = r.value?.let { fromJson(it) } ?: AtlasState(id ?: java.util.UUID.randomUUID().toString()).apply { if (r.problem != null) lastSettings(ctx)?.let { settings = it } }
         cached = s
         if (r.value != null) Notes.keep(ctx, s)
         if (back) whenBack(ctx)
@@ -225,6 +227,29 @@ object Store {
         dismissDamage(ctx)
         if (back) whenBack(ctx)
         s.tasks.size
+    }
+
+    /** What he is asked before a restore. [setAside]: what's saved can't be used, so it is moved aside first ([importJson]). */
+    class RestoreAsk(val title: String, val words: String, val button: String, val setAside: Boolean)
+
+    /** The question before restoring [text]; throws when it isn't a backup. A restore changes what he has, so it always asks first (R27-R9). */
+    fun askRestore(ctx: Context, text: String): RestoreAsk = synchronized(lock) {
+        val b = fromJson(JSONObject(text)); val s = load(ctx); val why = if (closed) closedWhy else null
+        fun n(k: Int, one: String, many: String) = "$k ${if (k == 1) one else many}"
+        val holds = "This backup holds ${n(b.tasks.size, "reminder", "reminders")} and ${n(b.memories.size, "memory", "memories")}, with its Log and settings."
+        // what the Log here still says he deleted, that is in the backup and not here: at least that many
+        val deleted = s.log.filter { it.type == "deleted" }.mapNotNull { it.taskId }.toSet(); val forgot = s.log.filter { it.type == "forgot" }
+        val gone = b.tasks.count { t -> t.id in deleted && s.tasks.none { it.id == t.id } } +
+            b.memories.count { m -> s.memories.none { it.id == m.id } && forgot.any { it.detail == m.text && it.at >= m.createdAt } }
+        val aside = if (why != null) "$why\n\nIf it stays like this, you can restore this backup. The file Atlas can't use is moved aside and kept.\n\n" else ""
+        val words = if (maybeLinked(ctx)) "$holds It is put together with what your linked devices share, and the newest edit of each thing wins.\n\n" +
+                "Anything newer than the backup comes back at the next sync.\n\n" +
+                "Anything you deleted since this backup stays deleted, on this phone and your PC. If the backup holds it, you may see it for a moment, and then it disappears again." +
+                (if (gone > 0) " That is at least ${n(gone, "thing", "things")} in this backup." else "")
+            else "$holds It replaces everything of that kind on this phone.\n\n" +
+                (if (why != null) "Anything newer than the backup is only in the file that is moved aside." else "Anything you added or changed since this backup will be gone.") +
+                "\n\nAnything you deleted since then comes back, if the backup holds it." + (if (gone > 0) " That is at least ${n(gone, "thing", "things")}." else "")
+        if (why != null) RestoreAsk("Restore Anyway?", aside + words, "Move It Aside and Restore", true) else RestoreAsk("Restore This Backup?", words, "Restore", false)
     }
 
     /** Also when that can't be told just now. */
