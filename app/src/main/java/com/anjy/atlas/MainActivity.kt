@@ -2664,7 +2664,7 @@ class MainActivity : Activity() {
         }
         vc.add(switchRow(null, "Speak Replies", st.speakReplies) { on -> if (!change { it.settings.speakReplies = on }) render(keepScroll = true) }, 8)
         vc.add(text("Spoken questions always get a spoken answer.", 13f, MUTED), 6)
-        vc.add(switchRow(null, "Natural Voice", Voice.natural(this)) { on -> Store.setFlag(this, "voice_natural", on); render(keepScroll = true) }, 10)
+        vc.add(switchRow(null, "Natural Voice", Voice.natural(this)) { on -> Voice.setNatural(this, on); render(keepScroll = true) }, 10)
         val eng = Voice.engine(this)
         vc.add(text(when {
             !Voice.natural(this) -> "Using the phone's own voice."

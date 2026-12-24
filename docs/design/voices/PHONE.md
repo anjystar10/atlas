@@ -84,7 +84,9 @@ Use, and Stop Using gives the old one back. Kokoro's Heart, Bella and Nicole sta
 A speech recogniser (Whisper small) wrote down George's test sentences from the emulator's sound files without a mistake, "Chidinma" and "£1,250.50"
 included, and all twelve voices' line. That shows the words are clear, not that he will like the voice.
 
-**A smaller engine, later:** TRIMMED
+**A smaller engine, later:** a build of the same version with only the operations Kokoro needs, optimised for size, came out at 14.0 MB unpacked
+and 5.1 MB packed against 13.9 MB: the APK would grow by about 6 MB instead of 15. Its speed and sound haven't been measured (optimising for size can
+cost speed), and Atlas would then build the engine itself for each version.
 
 ## Proof
 

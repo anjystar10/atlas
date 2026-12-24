@@ -45,7 +45,7 @@ object Self {
         return try {
             when (name) {
                 "speak_replies" -> { val b = needFlag(); Store.edit(ctx) { it.settings.speakReplies = b }; "Replies will ${if (b) "" else "no longer "}be read aloud." }
-                "natural_voice" -> { val b = needFlag(); Store.setFlag(ctx, "voice_natural", b); if (b && Voice.engine(ctx) == null) "Natural voice is on, but it needs a Gemini or OpenAI key to work." else "Natural voice ${onOff(b)}." }
+                "natural_voice" -> { val b = needFlag(); Voice.setNatural(ctx, b); if (b && Voice.engine(ctx) == null) "Natural voice is on, but it needs a Gemini or OpenAI key to work." else "Natural voice ${onOff(b)}." }
                 "voice" -> Voice.choose(ctx, v)
                 "theme" -> {
                     // "the gold theme" is a colour theme, not a mode
