@@ -226,8 +226,8 @@ object TradeRules {
         }
         val qn = q.toDouble()
         val estUsd = qn * ref * pv
-        val minQty = if (given(inst.opt("minQty"))) numberOf(inst, "minQty") else 0.0
-        val minNotional = if (!futures && given(inst.opt("minNotional"))) numberOf(inst, "minNotional") else 0.0
+        fun least(k: String) = if (given(inst.opt(k))) money(inst, k) ?: Double.NaN else 0.0
+        val minQty = least("minQty"); val minNotional = if (futures) 0.0 else least("minNotional")
         // (closing: a smallest size that can't be read is left to the broker, so it never keeps him in a position)
         if (!closing && !(minQty >= 0 && minNotional >= 0)) no("bad_instrument", "This instrument's smallest order isn't a readable number, so the order can't be checked.")
         else if (!(qn > 0) || qn < minQty - 1e-12) no("too_small", "That's below the smallest order for $sym (${inst.optString("minQty").ifEmpty { step.toString() }}).")

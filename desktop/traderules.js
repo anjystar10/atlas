@@ -168,8 +168,9 @@ function check(order, inst, market, account, state, plan) {
   }
   const qn = Number(q);
   const estUsd = qn * ref * pv;
-  const minQty = given(inst.minQty) ? numberOf(inst.minQty) : 0, minNotional = !futures && given(inst.minNotional) ? numberOf(inst.minNotional) : 0;
-  // (closing: a smallest size that can't be read is left to the broker, so it never keeps him in a position)
+  const least = (v) => (!given(v) ? 0 : known(v) ? numberOf(v) : NaN);
+  const minQty = least(inst.minQty), minNotional = futures ? 0 : least(inst.minNotional);
+  // (closing: a smallest size that can't be right is left to the broker, so it never keeps him in a position)
   if (!closing && !(minQty >= 0 && minNotional >= 0)) no('bad_instrument', "This instrument's smallest order isn't a readable number, so the order can't be checked.");
   else if (!(qn > 0) || qn < minQty - 1e-12) no('too_small', `That's below the smallest order for ${sym} (${inst.minQty || step}).`);
   else if (estUsd < minNotional - 1e-9) no('too_small', `That's below the smallest order value for ${sym} (${money(minNotional)}).`);

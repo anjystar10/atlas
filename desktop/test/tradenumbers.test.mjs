@@ -37,7 +37,7 @@ test('random orders with absurd numbers in any field: what passes is real, all t
     // closing a real position at market goes through, whatever else is absurd
     const lot = c.inst.futures ? 1 : c.inst.qtyStep;
     if (c.order.closing && c.order.type === 'market' && !there(c.order.stopLoss) && !there(c.order.takeProfit) && real(c.order.qty) && real(lot) && Number(c.order.qty) / Number(lot) < 1e13 && Number(c.order.qty) >= Math.max(Number(lot), real(c.inst.minQty) ? Number(c.inst.minQty) : 0)
-      && !(real(c.inst.minNotional) && Number(c.order.qty) * 70000 * 2 >= 0 && !c.inst.futures && Number(c.inst.minNotional) > Number(c.order.qty) * 60000)) { if (r.ok) closed++; else assert.deepEqual(r.reasons.map((x) => x.code), ['too_small'], say()); }
+      && !(real(c.inst.minNotional) && !c.inst.futures && Number(c.inst.minNotional) > Number(c.order.qty) * 60000)) { closed++; assert.ok(r.ok, say()); }
     if (!r.ok) { assert.ok(r.reasons.length && r.reasons.every((x) => x.text && !/NaN|Infinity|undefined/.test(x.text.replace(/\(.*?\)/g, ''))), say()); continue; }
     ok++;
     const o = r.order;
