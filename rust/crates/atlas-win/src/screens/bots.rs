@@ -19,7 +19,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString};
+use slint::{ComponentHandle, Model, SharedString};
 
 use crate::rows::{Rows, keep};
 use crate::services::Event;
