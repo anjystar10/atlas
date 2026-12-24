@@ -206,7 +206,7 @@ export function noteDeleted(kind, ids) {
   syncSoon();
   return goneQueue;
 }
-onDeleted((kind, id) => noteDeleted(kind, [id]));
+onDeleted(noteDeleted);
 function dropGone(keys) {
   if (!keys.length) return goneQueue;
   goneQueue = goneQueue.then(async () => { const o = await readGone(); for (const k of keys) delete o[k]; await host.write('sync-gone.json', JSON.stringify(o)); }).catch(() => {});
