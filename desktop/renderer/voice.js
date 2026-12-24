@@ -580,6 +580,7 @@ async function writePiece(b64, h, go) {
       if (unsure && from !== 'laptop') return unsure;
       if (unsure) {   // this laptop wasn't sure
         if (refused(unsure.text)) return unsure;   // a no is never lost
+        if (refused(t.text)) return { ...t, unsure: true, trust: UNSURE };   // nor one only the second heard
         if (!t.text) return t;   // the second heard nobody: the first wrote words for a noise
         if (id === 'groq') { unsure = t; from = id; }   // neither is sure: the next one listens too
         continue;

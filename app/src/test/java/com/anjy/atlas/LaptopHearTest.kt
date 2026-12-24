@@ -198,6 +198,8 @@ class LaptopHearTest {
         of(said("guess", unsure), said("yes", sure)).let { (r, _) -> assertFalse("a yes only one of them heard", yes(r).yes) }
         of(said("no", unsure), said("now", sure)).let { (r, _) -> assertEquals("a no is never lost", "no", r.text); assertEquals(unsure, r.trust) }
         of(said("yes", unsure)).let { (r, _) -> assertEquals("nobody else to ask", unsure, r.trust); assertFalse(yes(r).yes) }
+        // a no that only Gemini heard, both unsure (R28-R18)
+        HearWrite.piece(listOf("laptop", "gemini")) { if (it == 0) said("go on", unsure) else said("no, don't", unsure) }.let { assertEquals("no, don't", it.text); assertTrue(it.unsure) }
         // Groq unsure as well: OpenAI is asked, as it was before there was a laptop
         of(said("book a cable", unsure), said("look a table", unsure), said("book a table", sure)).let { (r, n) -> assertEquals(3, n); assertEquals("book a table", r.text) }
         of(said("no", unsure), said("now", unsure), said("now", sure)).let { (r, _) -> assertEquals("no", r.text) }
