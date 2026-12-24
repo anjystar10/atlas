@@ -5,6 +5,22 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2026-12-24 · Atlas hears on the laptop first, the cloud is the backup (R28)
+- **Decision (King Anjy):** Qwen3-ASR on the laptop's graphics card goes first, then the cloud speech models, then Android's
+  recogniser. Hausa, Yoruba and Igbo still go to the cloud. **Why:** it's free, no speech company gets the sound, and it
+  scores better than Whisper on public tests. **Alternatives:** cloud first, as before; a paid service, more accurate but
+  not free. **Cost:** it uses the graphics card, and with the laptop off Atlas is back on the cloud. **Not known yet:** how
+  well it hears *him*, and its speed on his card; fifty lines in his own voice check it against Whisper. Its confidence
+  score didn't tell right from wrong, so no approval rests on it. Detail: ROADMAP M4; `desktop/hear-server/README.md`
+  on branch `hear-engine`.
+
+### 2026-12-24 · The voice is settled: Atlas's current voice stays
+- **Decision (King Anjy):** keep the current voice, and no more voice work or fine-tuning unless he asks. This replaces
+  "George, for now" (2026-12-23). **Backups:** K1, an original Qwen3-TTS design (`tools/voicelab` at `cfb8d98`, seed 2124),
+  and Kokoro's Lewis. Heart, Bella and Nicole stay in the Voices list. **Why:** he listened to the new designs and
+  is satisfied with the voice he has. **Cost:** K1 needs the graphics card that hearing uses, so Lewis, which runs on the
+  processor, is the backup that always works. Detail: ROADMAP M4.
+
 ### 2026-12-22 · A yes names the request it answers (for 0.12.3, R17)
 - **Decision:** every request for your OK has a number and a fingerprint of what was shown; a yes must carry both, from
   every button, the other device and the chat. **Why:** a late yes could approve the bot's next request, even a payment.

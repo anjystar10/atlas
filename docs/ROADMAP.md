@@ -162,7 +162,7 @@ the order doesn't.
 | Reminders | Alarms and notifications offer "Doing it now", "I'll do it", "Snooze" and "Not doing it". They are rebuilt after a reboot, an app update or a time-zone change. | Never verified on the OPPO itself (AT-02, AT-03). There are no follow-up check-ins (see §9). |
 | Memory | You can view and forget memories. | No export yet (FR-010, AT-16). |
 | Email, laptop projects, trading | Shipped. Trading runs on demo first, and every money path fails closed. | |
-| Voice | The ElevenLabs butler voice, Gemini speech, and Atlas Voice on the laptop (a Python server). "Hey Atlas" runs on the phone (Vosk). | No wake word on the PC yet. Your choice between voices A, B, C and A-Chatterbox is still open. |
+| Voice | The ElevenLabs butler voice, Gemini speech, and Atlas Voice on the laptop (a Python server). "Hey Atlas" runs on the phone (Vosk). | No wake word on the PC yet. The voice is settled (2026-12-24, see M4). |
 | Rust core | Phases 0–1 are done. Every shared rule runs in Rust on the phone (132 entry points), and the old Kotlin copy takes over automatically if the core fails. | The ARM core has only run in the emulator, through translation. It has never been confirmed on your phone. |
 | Windows app | Electron. With the window open it uses about 395 MB of RAM and 67–73 % of a CPU core; hidden, it uses 10–11 %. These were measured on a Linux stand-in. | Replaced in M7. |
 | Secrets | Email, exchange, connection and sign-in secrets are encrypted on both devices (Android Keystore on the phone, Windows DPAPI on the PC). **Your AI keys and the sync code are stored unencrypted on both devices**: in the phone's app settings, and in `prefs.json` on the PC. | The biggest security debt. Fixed first, in M1. |
@@ -380,6 +380,13 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
   holds up in a blind listening test.
 - [ ] **The default voice is George** (King Anjy, 2026-12-23: "it could still be improved but for now just use George"): Kokoro's
   `bm_george`, chosen from samples of its four British men. It replaces the choice between A, B, C and A-Chatterbox for now.
+  **Changed on 2026-12-24:** his devices keep the current voice (next item).
+- [x] **The voice is settled (King Anjy, 2026-12-24): Atlas's current voice stays.** An update never switches it, so George
+  doesn't replace it. No more voice work or fine-tuning unless he asks.
+  - **Backup: K1**, an original voice designed with Qwen3-TTS from a written description. It can be made again from
+    `tools/voicelab` at commit `cfb8d98` (branch `voice-lab-spread`), take `K1`, seed 2124.
+  - **The backup that always runs: Lewis** (Kokoro), on the processor. K1 needs the graphics card that hearing uses.
+  - **Heart, Bella and Nicole** (Kokoro) stay in the Voices list.
 - [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices:** a list of free voices to hear, download, choose and
   delete, with one good calm voice as the default. They run on the device, with no key and no internet once downloaded.
   - **Engine:** sherpa-onnx, already coming for the wake word. First choice Kokoro (Apache-2.0; about 90 MB in its small form,
@@ -395,8 +402,15 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - [ ] **Hearing you as clearly as the Claude app does (King Anjy, 2026-12-24).** His dictation there comes out without mistakes; Atlas's should
   too, on both devices. First research and a design (engines, his own words and names, text while he speaks, light clean-up), then a test
   on his own recordings. Clean-up never changes a yes or no, a name, an amount or a trading instruction without showing him.
-- [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
-  recognition takes over when there's no network.
+- [ ] **Atlas hears on the laptop first, with the cloud as backup** (King Anjy, 2026-12-24; this replaces "cloud speech
+  recognition stays first"). The order, on both devices:
+  1. **Qwen3-ASR** on the laptop's graphics card: free, and no speech company gets the sound.
+     The phone reaches it through the Device Link.
+  2. **The cloud speech models**, when the laptop is off, busy or fails. **Hausa, Yoruba and Igbo always go to the cloud**:
+     Qwen3-ASR doesn't know them.
+  3. **Android's own recogniser**, last, on the phone.
+  - **The check:** fifty lines in his own voice, Qwen3-ASR against Whisper. So far it has only been tested on computer-made voices.
+  - **Its confidence score is not trusted for approvals**: in tests it was just as sure when it was wrong.
 - [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
   listens. Google's Gemini Live API does this today with your existing Gemini keys.
   - **Cost:** a rate-limited free tier, or about $0.005 a minute in and $0.018 a minute out on the paid tier
@@ -418,7 +432,8 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 **Needs you:** about 10 minutes of recordings ("Hey Atlas" plus ordinary talk and background noise), and one blind
 listening test.
 
-**Decision:** made on 2026-12-23: George, for now. Today's voice stays until the Voices section ships.
+**Decisions:** made on 2026-12-24: Atlas's current voice stays, with K1 and Lewis as backups (before that, on 2026-12-23: George, for
+now). Hearing runs on the laptop first, with the cloud as backup.
 
 ### M5: Shared space and device security (M)
 
