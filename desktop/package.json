@@ -60,6 +60,7 @@
       "erase.js",
       "eraselist.js",
       "erasekeep.js",
+      "erasevoice.js",
       "hello.js",
       "botbrowser.js",
       "botfiles.js",
