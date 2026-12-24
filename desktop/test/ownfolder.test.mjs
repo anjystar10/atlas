@@ -46,14 +46,14 @@ function spellings(file) {
   const l3 = fresh(plain); link(l, l3); out.linkToLink = path.join(l3, name);
   if (WIN) {
     out.capitals = file.toUpperCase(); out.slashes = file.replace(/\\/g, '/'); out.stream = file + '::$DATA'; out.dot = file + '.'; out.space = file + ' '; out.folderDot = dir + '.\\' + name; out.device = '\\\\?\\' + file; out.device2 = '\\\\.\\' + file;
-    const short = execFileSync('cmd.exe', ['/d', '/c', `for %I in ("${dir}") do @echo %~sI`], { encoding: 'utf8', windowsVerbatimArguments: true }).trim();
+    const short = execFileSync('cmd.exe', ['/d', '/c', `for %I in ("${dir}") do @echo %~sI`], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true }).trim();
     if (/~\d/.test(path.basename(short))) out.shortName = path.join(short, name);
     out.share = '\\\\localhost\\' + dir[0] + '$' + dir.slice(2) + '\\' + name;
-    const free = [...'ZYXWVUT'].find((c) => !fs.existsSync(c + ':\\')); execFileSync('subst', [free + ':', dir]); out.subst = free + ':\\' + name;
+    const free = [...'ZYXWVUT'].find((c) => !fs.existsSync(c + ':\\')); execFileSync('subst', [free + ':', dir], { windowsHide: true }); out.subst = free + ':\\' + name;
   }
   return out;
 }
-const unsubst = (s) => { if (s.subst) execFileSync('subst', [s.subst.slice(0, 2), '/D']); };
+const unsubst = (s) => { if (s.subst) execFileSync('subst', [s.subst.slice(0, 2), '/D'], { windowsHide: true }); };
 
 test('write_file, read_file and open never reach Atlas\'s folders, however the path is spelled', async (t) => {
   reset(); const s = spellings(prefs), s2 = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.replace(/prefs\.json/i, 'new.json')]));
