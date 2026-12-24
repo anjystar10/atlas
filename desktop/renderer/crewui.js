@@ -434,7 +434,7 @@ async function addTrigger(b, k) {
 function accessCard(b, k) {
   const legacy = !b.access;
   const access = startAccess(b);
-  const c = k.h(`<div class="card"><div class="small ${b.remade ? 'warn' : 'muted'}" style="margin-bottom:10px">${b.remade ? "Atlas lost what you had chosen for this bot, so everything is off and it waits. Choose here what it may do, and check its budget and instructions." : legacy ? 'This bot follows its older tool groups, and can't place orders until you set Trading to Act. Change anything here to give it its own settings.' : 'Each kind of tool: off, look only, or act. Risky actions still ask you, whatever this says.'}</div><div class="accgrid"></div></div>`);
+  const c = k.h(`<div class="card"><div class="small ${b.remade ? 'warn' : 'muted'}" style="margin-bottom:10px">${b.remade ? "Atlas lost what you had chosen for this bot, so everything is off and it waits. Choose here what it may do, and check its budget and instructions." : legacy ? 'This bot follows its older tool groups, and can\'t place orders until you set Trading to Act. Change anything here to give it its own settings.' : 'Each kind of tool: off, look only, or act. Risky actions still ask you, whatever this says.'}</div><div class="accgrid"></div></div>`);
   const g = c.querySelector('.accgrid');
   for (const cap of CAP_IDS) {
     if (cap === 'core') continue;
