@@ -2790,3 +2790,77 @@ I removed protections one at a time and ran `hearing`, `voicefix`, `aware` and `
 
 REVIEWED hearing dd15b1ac6a66bded3cf38cab367540675fee8142: 8 open (R22-R1 to R22-R5 medium; R22-R6 to R22-R8 low)
 Verdict: ship after R22-R1 to R22-R5.
+
+## R24: a key a service quotes back is never shown or saved (`fix-key-echo`)
+
+Pass at `330bd789`, 2026-12-24, against `origin/main` (0.12.5 plus docs). All changed code read. "Run" means the branch's real PC modules with made-up keys; the phone was read, not run here.
+
+### R24-R1 (medium): ordinary words in a web address are taken for a key, so pages reach the AI with their subject blanked out
+
+- `desktop/renderer/keyecho.js` and `KeyEcho.kt`, `secretsIn`: `SECRET_NAME` matches anywhere in a query name, so `keywords=` and `author=` ("auth") count as secrets. On the PC every page the AI opens (`readPage`) goes through `netfetch.js`.
+- **Run:** `/s?keywords=wireless+headphones` came back as `<h1>Results for [key]</h1><p>[key] 1, best [key]</p>`. In an answer that worked, values of 16 characters or more are hit (LinkedIn- and Amazon-style searches). 0.12.5 leaves the page alone.
+- Connections on both devices use the same rule for the address (phone by reading). The phone's own page reader (`Web.kt`) doesn't.
+- Fix: match the query name by whole parts (`key`, `api_key`, `access_token`, `sig`…, split on `-`, `_` and capitals), and skip values with a space. Add `keywords`, `author` and `monkey` to the `request` fixtures.
+- Status: open.
+
+### R24-R2 (medium): a local MCP server's password inside an address, or in its arguments, is still shown
+
+- `desktop/mcp.js:117` uses `secretsIn('', sec.env)` for environment values, which skips a value holding `://` under a name like `DATABASE_URL`, and one with letters only under a name like `GH_PAT`. `s.args` isn't looked at.
+- **Run**, a real server process that stops with an error: `Connection closed — could not connect to postgres://atlas:<made-up password>@db…`, once from the environment and once from an argument. That is the connection's error line; tool errors use the same list. Not new: 0.12.5 does it too.
+- Fix: treat every environment value of 8 characters or more as secret, plus the password inside any address in the environment or arguments, and the argument after `--token`, `--api-key` and the like.
+- Status: open.
+
+### R24-R3 (medium): most of the PC's protections have no test that can fail
+
+I removed them one at a time and ran `keyecho.test.mjs`, then the survivors marked * all together with the 10 other PC test files that touch these modules.
+
+- **Can fail (good):** `netFetch`'s answers, the brain's error text and `f.body`, Bybit, the ProjectX sign-in, `callApi`.
+- **Nothing failed:** `main.js` using `netFetch` at all*, `main.js` cleaning saved files*, the MCP servers' secrets* (so every MCP mask), `mail.js` passing the password*, the Gemini upload*, ElevenLabs*, ProjectX after sign-in, the key's problem line in Me, `netFetch`'s exception, the brain's "couldn't reach" text.
+- The header test uses `…`, which Node refuses without quoting the header. A line break in the key is what Node quotes ("Headers.append: "Bearer …" is an invalid header value").
+- **Phone, by reading:** Connections, `GeminiFiles`, `Conversation.mergeFromSync`, the key's problem line, and loading chats, bots and threads have no test. `Hear` is tested only through `explain`.
+- Fix: a stand-in MCP server, a mail case through `createMail`, an upload case, the line-break key, and at least a source check on `main.js`'s two lines.
+- Status: open.
+
+### R24-R4 (low): what older versions saved is cleaned only in part
+
+- Not cleaned: `botx.json` on both devices (a standing bot's log holds "Couldn't finish: … (reason)", and syncs), and `bot-mirror.json` on the phone (the PC cleans its own).
+- The PC takes in chats from a 0.12.5 phone as they are (`sync.js` `applyRecord`) and cleans them at its next start; the phone cleans them on arrival.
+- Only whole AI and voice keys of 16 characters or more that are still saved on the device are found. A refused key he has since removed, the likeliest one to have been quoted, isn't. Nor are broker keys, connection tokens and email passwords.
+- Fix: add the two files and the PC's incoming chats; say the rest plainly in the release notes.
+- Status: open.
+
+### R24-R5 (low): email errors are masked before they are understood
+
+- `mailtext.js:167`, `MailText.kt:220`. **Run:** with the made-up password "password", "Username and Password not accepted" becomes "The mail server said: Username and [key] not accepted" instead of "turned down the password". From the code, a password of 12 characters or more that contains "Password" does the same.
+- Fix: test the patterns on the raw text, and mask only what is returned.
+- Status: open.
+
+### R24-R6 (low): forms that still get through
+
+- **Run, not masked:** the key in base64, a mail sign-in's `AUTH PLAIN` text (it holds the password), a key cut short *and* in capitals, `&` written as `&amp;`, `"` written as `\"`. A password quoted in groups of four loses only its first group.
+- Masked: whole, any case, `Bearer`, URL-encoded, `\/`, split by a line break, cut at either end, dots, stars, several keys, special characters.
+- Fix: add the base64 forms (alone, and `\0user\0password`) and compare pieces without regard to case.
+- Status: open.
+
+### R24-R7 (low): a hostile error text can hold up the PC app
+
+- `runs` is slow when the text repeats most of a key. **Run:** 620 KB took 7.3 s (three keys), and 1 MB with a 3,000-character key 6.1 s, in the main process. Ordinary text is fast: 2 MB in 0.2 s.
+- Fix: mask only the first 64 KB of an error and drop the rest.
+- Status: open.
+
+### What holds
+
+- **The mask** didn't throw on empty, missing or odd input, or on a key full of pattern characters, and it logs nothing.
+- **Key switching:** codes and the wait time still work. The phone reads the wait time from the raw answer. The PC reads it from the masked one, and I found no realistic key that hides it. A key that can't be sent is now set aside on the phone and the next one tries.
+- **Money paths:** only the error's words changed. Bybit's `auth` code and `unsure` are as before.
+- **Old chats:** his own messages stay, text that isn't JSON is untouched, and a failed unlock can't empty a chat (`unlock` catches its own errors).
+- **Sync, by reading:** a cleaned chat goes up once as an edit, and an older device takes it. Both devices note a record they keep their own way as already sent, so there is no loop.
+- **Where keys go:** `aiKeys` stays in the main process. The phone keeps the last mail password in memory (`Email.sent`), also after the account is removed; clear it in `forget`.
+- **Supabase and Device Link:** the requests carry a hash of the sync code, not the code.
+
+**Ran:** `keyecho`, `trade`, `attach`, `secrets`, `secrets-renderer`, `pccore`, `voicefix`, `pcmain3`, `packaging` and `approvals` pass here. `logic` has one failure, only because my copy lacked the phone's source. [Compile check 51484329122](https://github.com/anjystar10/atlas/actions/runs/51484329122) on this exact commit is green: 370 PC tests, and the phone's unit tests.
+
+**Not tested by anyone:** a real service that quotes a key, Android's own network code and pattern engine (the unit tests run on Java), a real mail server, the two apps syncing a cleaned chat, the built PC app.
+
+REVIEWED fix-key-echo 330bd789f52490a6c0fedd81a52d9ed5196148cc: 7 open (R24-R1 to R24-R3 medium; R24-R4 to R24-R7 low)
+Verdict: ship after R24-R1 to R24-R3.
