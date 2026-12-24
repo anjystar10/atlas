@@ -58,8 +58,8 @@ class StateFileTest {
             assertThrows(Store.Unread::class.java) { remember("x") }
             assertThrows(Store.Unread::class.java) { Store.merge(ctx, listOf(Triple("memory", "m2", JSONObject("""{"id":"m2","text":"from the PC","createdAt":6}""")))) }
             assertThrows(Store.Unread::class.java) { Store.importJson(ctx, saved.replace("tea", "coffee")) }
-            // sync gets no records at all rather than none: "none" would read as all deleted, on the PC too
-            assertThrows(Store.Unread::class.java) { Sync.records(ctx) }
+            // sync reads this: it gets no records at all rather than none: "none" would read as all deleted, on the PC too
+            assertThrows(Store.Unread::class.java) { Store.exportJson(ctx) }
         }
         assertArrayEquals("the file is byte for byte what it was", before, state.readBytes())
         assertEquals(emptyList<File>(), aside())
