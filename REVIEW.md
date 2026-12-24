@@ -3366,7 +3366,7 @@ Only the difference from `99506df4`, all of it read. The engine's own files have
   - Gemini, Use George, Natural Voice off (so Windows' voice speaks), Use Emma, Stop Using: Gemini, not Windows' voice. `setEngine` doesn't note Natural Voice when a downloaded voice was already chosen.
   - The chip "On This PC", with two voices downloaded and none ever used, takes the first in the list. He sees its name only afterwards.
 - Fix: leave `device` out of `order` unless `voiceEngine` is `device`. In `setEngine`, if Natural Voice is off, write that into `voiceBefore` too. Show the chip only once a downloaded voice has been used, or let it open the section. If the stand-in should stay, that is King Anjy's choice, and the sentence must say so.
-- Status: open.
+- Status: fixed at `1b03e313`.
 
 ### R21-R15 (medium): a range with spaces and one "million" or "k" is now said wrongly
 
@@ -3380,14 +3380,14 @@ Only the difference from `99506df4`, all of it read. The engine's own files have
 | `£1.2 – 1.5bn` | one pound and twenty pence — one point five billion |
 
 - Fix: in the rule for `pre dash amt`, compare with `m[9]` when the first sum has no scale of its own, as the rule below it already does with `y.sc`. Add the three rows to `tools/voice-say.json`; the phone follows the same rules, so check it there too.
-- Status: open.
+- Status: fixed at `1b03e313`.
 
 ### R21-R16 (low): smaller things
 
 - "He has $5 – $3 more" is still "five dollars to three dollars more", and "Won 3 – $200 up" is "three to two hundred dollars up".
 - Two removals no test catches: `deviceBusy` set before the pieces are cut (without it, hushing Atlas doesn't stop the cutting), and `stopDevice` doing nothing when no downloaded voice is chosen (without it, deleting a voice he once used could bring back an older service). The second deserves a test.
 - Settings after Use say `voiceEngine: device`. 0.12.5 doesn't know that, so after going back to it he gets its default voice until he picks one.
-- Status: open.
+- Status: answered at `1b03e313`.
 
 **What I ran:** 7 PC test files (111 tests, all pass), the walks above, about 60 written sums, the longest break for six texts, 17 removals (15 caught). **CI at this exact commit:** `Compile check` 51627630585 is green. It merges into `main` at `71d8bccd` without conflicts.
 
@@ -3395,6 +3395,36 @@ Only the difference from `99506df4`, all of it read. The engine's own files have
 
 REVIEWED voices-pc f825c544fc3db278d9e977602137eee5fc7fc273: 3 open (R21-R14, R21-R15 medium; R21-R16 low)
 Verdict: ship after R21-R14 and R21-R15.
+
+### R21 at `1b03e313` (`DONE`), 2026-12-24: R21-R14 and R21-R15 are fixed, only low findings left
+
+Only the difference from `f825c544`, all of it read. The engine's own files haven't changed, so it wasn't run again.
+
+**The new way back, looked at afresh.** The downloaded voice in use has a setting of its own (`voiceDevice`). Nothing about downloaded voices writes his three settings, except that turning Natural Voice off or picking a service, both his own choices, also stops the downloaded one. `chooseEngine` is word for word 0.12.5's again.
+
+- **Settings from 0.12.5:** 648 combinations of saved settings, Atlas Voice running or not, and none, one or two voices downloaded, side by side with the published `voice.js`: the same voice every time. Also the same after Use and Stop Using, and in 0.12.5 itself when he goes back while George is in use.
+- **When everything of his fails** (run): Windows' voice, never a downloaded one, also after Use and Stop Using. If George fails, his own is next; if his was Windows', nothing comes between.
+- **I found no way left** in which he ends up with a voice he didn't choose, coming from 0.12.5. The AI's setting tool refuses while a downloaded voice speaks and can't start one. Two corners are in R21-R17.
+- **R21-R14, R21-R15: fixed.** **R21-R16:** answered.
+- **The range grid's table:** right, except for one shape (R21-R17). The new rows in `tools/voice-say.json` are all right.
+
+### R21-R17 (low): for a later release
+
+- **Settings written by `f825c544`** (never released, so only test copies have them) hold `voiceEngine: device`. Here that means "no choice": his Gemini became ElevenLabs. Nothing to do, as long as nobody ran that build on his real data.
+- **Use George, go back to 0.12.5, pick ElevenLabs there, update again:** George speaks, because 0.12.5 can't clear `voiceDevice`. Stop Using is one press away.
+- **A wrong expectation in the grid:** close together, with the scale on the first number only and one sign, the table wants `$60k-62` to be "sixty thousand to sixty-two dollars" (the row `else want = …` with `first && !second`). A person means 60 to 62 thousand. `$60k-$62` and `$60k – $62` are the same. It's rarely written and not in the shared file. Fix it in the table first: when the second number is larger than the first and has no scale, it shares the first one's.
+- **Still read as a range:** "Paid $5 – 10 days left" is "five to ten dollars days left", and "Lost $20 – 25 trades today" is "twenty to twenty-five dollars trades". Nothing in the numbers tells these apart; a list of words that follow (days, minutes, trades, people, wins) would.
+- **New:** `2026–12–24` with en dashes is no longer read as a date.
+- **Cutting a long text:** an ordinary reply takes as long as before (0.1 to 0.2 s for 4,000 characters). One made only of "5 km - 5 km - …" went from 0.6 s to 11 s. The app stays awake (0.4 s at most in one stretch), but the first word waits.
+- Of 19 removals only one isn't caught, and it's harmless: a second check that `device` isn't one of his own services.
+- Status: open, for a later release.
+
+**What I ran:** 7 PC test files (114 tests, all pass), the comparisons above, about 100 written ranges next to the last version, timings, 19 removals (18 caught). **CI at this exact commit:** `Compile check` 51630800415 is green. It merges into `main` at `9970f946` without conflicts.
+
+**Not tested by anyone:** how a downloaded voice sounds to him, the whole first download from the real servers in one go, a really full disk, a real crash of the engine, the installed app, battery and heat.
+
+REVIEWED voices-pc 1b03e313f6274e495f1425765c52071fc4f5b9e3: 1 open (R21-R17 low)
+Verdict: ship.
 
 ## R28 local hearing
 
