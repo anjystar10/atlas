@@ -69,9 +69,11 @@ const restDevice = () => { deviceRest = Date.now() + 5 * 60_000; };
 export const wakeDevice = () => { deviceRest = 0; };
 /** He has pressed Use on a downloaded voice and it's still here (it may be resting after a failure). */
 export const deviceChosen = () => pref('voiceEngine', '') === 'device' && device.here.length > 0;
-/** Signs that plainSpoken would drop or soften, kept for the ear: "5–10", "5%-6%", "~$450", a line that starts with "> $64,000". */
-export const forEar = (text) => String(text || '').replace(/(\d\s?%)\s?[-–]\s?(?=\d)/g, '$1 to ').replace(/(\d\s?[kKmMbB]?)\s?–\s?(?=[$£€₦¥₹]?\d)/g, '$1-').replace(/(\d[kKmMbB]?)—(?=[$£€₦¥₹]?\d)/g, '$1-')
-  .replace(/[~∼](?=\s?[$£€₦¥₹]?\d)/g, 'about ').replace(/^([ \t]*(?:[-*•][ \t]+)?)>[ \t]?(?=[$£€₦¥₹]\d|\d[\d.,]*\s?%)/gm, '$1more than ');
+/** Signs that plainSpoken would drop or soften, kept for the ear: "5–10", "5%-6%", "~$450", a line that starts with "> 70" or ">= $64,000" (a condition far
+ * more often than a quotation that opens with a number). */
+export const forEar = (text) => String(text || '').replace(/(\d(?:\s?[kKmMbB%])?)\s?–\s?(?=[$£€₦¥₹]?\d)/g, '$1-')
+  .replace(/(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)/g, '$1 times ').replace(/(\d[kKmMbB]?)—(?=[$£€₦¥₹]?\d)/g, '$1-')
+  .replace(/[~∼](?=\s?[$£€₦¥₹]?\d)/g, 'about ').replace(/^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)>=[ \t]*/gm, '$1at least ').replace(/^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)>[ \t]*(?=[+-]?[$£€₦¥₹]?\.?\d)/gm, '$1more than ');
 /** How names are said, as he wrote them in Me → Voices: one per line, "Anjy = AN-jee". */
 export const NAMES_DEFAULT = 'Anjy = AN-jee';
 export const saidNames = () => pref('voiceNames', NAMES_DEFAULT);

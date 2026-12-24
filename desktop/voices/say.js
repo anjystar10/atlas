@@ -45,10 +45,10 @@ const MONEY = { '$': ['dollar', 'cent'], '£': ['pound', 'penny', 'pence'], '€
   USDT: ['Tether', '', '', 'Tether'], CAD: ['Canadian dollar', 'cent'], AUD: ['Australian dollar', 'cent'] };
 const SCALE = { k: 'thousand', m: 'million', mn: 'million', b: 'billion', bn: 'billion', t: 'trillion', tn: 'trillion', thousand: 'thousand', million: 'million', billion: 'billion', trillion: 'trillion' };
 const SIGNS = '$£€₦¥₹', CODES = 'USDT|USD|GBP|EUR|NGN|JPY|INR|CAD|AUD';
-/** An amount as written, with commas gone and a point for decimals: 1.234,56 and 1 234,56 (Europe), 12,50, 1,234.56. */
-function plainAmount(a, signAfter) {
+/** An amount as written, with commas gone and a point for decimals: 1.234,56, 1.234.567 and 1 234,56 (Europe), 12,50, 1,234.56. "1.234" alone is a decimal. */
+function plainAmount(a) {
   a = a.replace(/ /g, '');
-  if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(a) || /^[1-9]\d{0,2}(\.\d{3}){2,}$/.test(a) || (signAfter && /^[1-9]\d{0,2}\.\d{3}$/.test(a))) return a.replace(/\./g, '').replace(',', '.');
+  if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(a) || /^[1-9]\d{0,2}(\.\d{3}){2,}$/.test(a)) return a.replace(/\./g, '').replace(',', '.');
   if (/^\d+,\d{1,2}$/.test(a)) return a.replace(',', '.');
   return a.replace(/,/g, '');
 }
@@ -68,16 +68,21 @@ const scaleWord = (sc, next) => (sc && (!next || SCALE[sc.toLowerCase()] !== SCA
 /** Every sum of money in [t], said whole: single ones, ranges ("to") and subtractions ("minus"). */
 function sayMoney(t) {
   t = t.replace(/\bUS\$/g, '$').replace(/\b(?:CA|C)\$/g, 'CAD ').replace(/\b(?:AU|A)\$/g, 'AUD ').replace(/\bN(?=\d{1,3}(?:,\d{3})+\b|\d{3,}\b|\d+(?:\.\d+)?[km]\b)/g, '₦');
+  // the code after a sum with its sign says which money it is: $500USD, $20 CAD
+  t = t.replace(/([$£€₦])\s?(\d[\d.,]*\d|\d)((?:\s?(?:thousand|million|billion|trillion|mn|bn|tn|[kmbt]))?)\s?(USD|CAD|AUD|GBP|EUR|NGN)\b/gi, (_m, _s, a, sc, code) => `${code.toUpperCase()} ${a}${sc}`);
+  // a percentage taken off or added to a sum: $100-5%, $100 + 5%
+  t = t.replace(/((?:[$£€₦¥₹]\s?\d[\d.,]*|\d[\d.,]*\s?[$£€₦¥₹])(?:\s?(?:thousand|million|billion|[kmb]))?)\s?([-–+])\s?(?=\d[\d.,]*\s?(?:%|percent\b))/gi, (_m, a, sign) => `${a} ${sign === '+' ? 'plus' : 'minus'} `);
   const amt = '(\\d{1,3}(?: \\d{3})+(?:,\\d{1,2})?(?=\\s?[€₦£])|\\d[\\d.,]*\\d|\\d|\\.\\d+)', scale = '(?:\\s?(thousand|million|billion|trillion|mn|bn|tn|[kmbt])(?![A-Za-z]))?';
   const pre = `([+-]?)(?:([${SIGNS}])|\\b(${CODES}) ?)([+-]?)\\s?${amt}${scale}`, post = `([+-]?)${amt}${scale}\\s?(?:([${SIGNS}])(?!\\s?\\d)|(${CODES})\\b)`;   // 6 groups, 5 groups
   const one = `(?:${pre}|${post})`, none = Array(6);
-  const read = (g) => (g[4] !== undefined ? { cur: g[1] || g[2], sign: g[0] || g[3], a: plainAmount(g[4]), sc: g[5] } : { cur: g[9] || g[10], sign: g[6], a: plainAmount(g[7], !!g[9]), sc: g[8] });
-  const said = (m) => money(m.sign, m.a, m.sc, m.cur);
-  // a range goes up, or is written close together; "$100 - $20 fee" and "$100-$20=$80" are subtractions
-  const joined = (dash, x, y, after) => (/^\s*=/.test(after) || (/\s/.test(dash) && size(y.a, y.sc) < size(x.a, x.sc)) ? ' minus ' : ' to ');
+  const read = (g) => (g[4] !== undefined ? { cur: g[1] || g[2], sign: g[0] || g[3], a: plainAmount(g[4]), sc: g[5] } : { cur: g[9] || g[10], sign: g[6], a: plainAmount(g[7]), sc: g[8] });
+  const said = (m) => money(m.sign, m.a, m.sc, m.cur), worth = (m) => size(m.a, m.sc) * (m.sign === '-' ? -1 : 1);
+  // a range goes up, is written close together, or has a longer dash; "$100 - $20 fee" and "$100-$20=$80" are subtractions
+  const joined = (dash, x, y, after) => (/^\s*=/.test(after) || (/\s/.test(dash) && dash.includes('-') && worth(y) < worth(x)) ? ' minus ' : ' to ');
   const not = '(?<![\\w.,])', dash = '(\\s?[-–—]\\s?)', every = (re, fn) => { t = t.replace(new RegExp(re, 'gi'), fn); };
-  every(`${not}${one}${dash}${one}`, (...m) => { const x = read(m.slice(1, 12)), y = read(m.slice(13, 24)), at = m[24], whole = m[25]; return ` ${said(x)}${joined(m[12], x, y, whole.slice(at + m[0].length))}${said(y)}`; });
-  every(`${not}${pre}${dash}${amt}${scale}(?![\\d%:]|[-–]\\d|\\s?[${SIGNS}]|\\s?(?:${CODES})\\b)`, (...m) => { const x = read(m.slice(1, 7)), b = plainAmount(m[8]); if (/\s/.test(m[7]) && size(b, m[9]) < size(x.a, x.sc)) return m[0]; return ` ${x.sign === '-' ? 'minus ' : ''}${amountWords(x.a)}${scaleWord(x.sc, m[9])} to ${money('', b, m[9], x.cur)}`; });
+  every(`${not}${one}${dash}${one}`, (...m) => { const x = read(m.slice(1, 12)), y = read(m.slice(13, 24)); if (y.sc && !x.sc && Number(x.a) > 0 && Number(x.a) < Number(y.a)) x.sc = y.sc;   // $60-$62k: both are thousands
+    const at = m[24], whole = m[25]; return ` ${said(x)}${joined(m[12], x, y, whole.slice(at + m[0].length))}${said(y)}`; });
+  every(`${not}${pre}${dash}${amt}${scale}(?![\\d%:]|\\s?percent|[-–]\\d|\\s?[${SIGNS}]|\\s?(?:${CODES})\\b)`, (...m) => { const x = read(m.slice(1, 7)), b = plainAmount(m[8]); if (/\s/.test(m[7]) && m[7].includes('-') && size(b, m[9]) < size(x.a, x.sc)) return m[0]; return ` ${x.sign === '-' ? 'minus ' : ''}${amountWords(x.a)}${scaleWord(x.sc, m[9])} to ${money('', b, m[9], x.cur)}`; });
   every(`${not}${amt}${scale}${dash}${one}`, (...m) => { const y = read(m.slice(4, 15)); return ` ${amountWords(plainAmount(m[1]))}${scaleWord(m[2], y.sc)} to ${said(y)}`; });
   every(`(?<=[A-Za-z)])-(?=[${SIGNS}])`, ', ');   // a hyphen that belongs to the word before it is no minus: "Rent-$500"
   every(pre, (...m) => ' ' + said(read(m.slice(1, 7))));
@@ -112,18 +117,23 @@ function toWords(text) {
   t = t.replace(/\.{3,}/g, '…').replace(/\u2044/g, '/');
   t = t.replace(/https?:\/\/(?:www\.)?([^\s/]+)\S*/gi, (_m, host) => ' ' + host.split('.').join(' dot ') + ' ');
   t = t.replace(/\b([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)\b/g, (_m, a, b) => `${a.replace(/[._]/g, ' dot ')} at ${b.split('.').join(' dot ')}`);
+  t = t.replace(/(\d) ?percent\b/gi, '$1%');   // (plainSpoken has already written some out)
   for (const [re, to] of ABBR) t = t.replace(re, to);
 
-  // signs that carry the meaning, before anything drops them. ">" between two ordinary names is a menu path (Me > Voice).
+  // signs that carry the meaning, before anything drops them. ">" after the name of a menu is a path (Me > Voice); anywhere else it's a condition (Price > Target).
   t = t.replace(/<\/?(?:b|i|u|em|strong|br|p|span|div|a|code|li|ul|ol)(?:\s[^<>]*)?\/?>/gi, ' ').replace(/\s?(?:→|⇒|-+>|=>(?=\s))\s?/g, ' to ').replace(/\s?(?:←|<--+)\s?/g, ' from ');
   t = t.replace(/\s?(?:\+\/-|±)\s?/g, ' plus or minus ').replace(/\s?(?:<=|≤|⩽|≦)\s?/g, ' at most ').replace(/\s?(?:>=|≥|⩾|≧)\s?/g, ' at least ').replace(/\s?(?:!=|≠)\s?/g, ' not equal to ').replace(/\s?={2,3}\s?/g, ' equals ')
-    .replace(/\s?(?:>>|≫)\s?/g, ' much more than ').replace(/\s?(?:<<|≪)\s?/g, ' much less than ').replace(/\s?<\s?/g, ' less than ').replace(/([A-Z][a-z]+)\s>\s(?=[A-Z][a-z]+)/g, '$1, ').replace(/\s?>\s?/g, ' more than ').replace(/\s?[≈≅∼]\s?/g, ' about ')
+    .replace(/\s?(?:>>|≫)\s?/g, ' much more than ').replace(/\s?(?:<<|≪)\s?/g, ' much less than ').replace(/\s?<\s?/g, ' less than ').replace(/\b(?:Me|Settings|Menu|Start Menu|File|Edit|Tools|Preferences|Control Panel)(?:\s>\s[A-Z][\w']*(?:\s(?=[A-Z][\w']*\s>)[A-Z][\w']*)*)+/g, (m) => m.replace(/\s>\s/g, ', ')).replace(/\s?>\s?/g, ' more than ').replace(/\s?[≈≅∼]\s?/g, ' about ')
     .replace(/×/g, ' times ').replace(/÷/g, ' divided by ');
+  t = t.replace(/(?<=[\w%)])\s?\/\s?([+-])(?=\s?[$£€₦¥₹]?\s?\.?\d)/g, (_m, s) => (s === '-' ? ', minus ' : ', plus '));   // +5%/-3%
+  t = t.replace(/(?<=[\d%)])\+(?=[$£€₦¥₹]?\.?\d)/g, ' plus ').replace(/(?<=\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)/g, ' times ');
   t = t.replace(/[αβγδλμπσΩω](?!\p{L})/gu, (c) => ({ α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', λ: 'lambda', μ: 'mu', π: 'pi', σ: 'sigma', Ω: 'omega', ω: 'omega' })[c]);
   t = t.replace(/\b24\/7\b/g, 'twenty-four seven');
   // dates: 2026-12-24, 24/12/2026 (day first, unless only month-first makes sense), 24 Dec 2026, Dec 24
   t = t.replace(/\b(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?Z?)?\b/g, (m, y, mo, d, h, mi) => (+mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31 ? date(d, +mo, y) + (h ? ' at ' + clock(h, mi) : '') : m));
   t = t.replace(/\b(\d{1,2})([/.-])(\d{1,2})\2(\d{4})\b/g, (m, a, _s, b, y) => (+b >= 1 && +b <= 12 && +a >= 1 && +a <= 31 ? date(a, +b, y) : +a >= 1 && +a <= 12 && +b <= 31 ? date(b, +a, y) : m));
+  t = t.replace(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s?[-–]\\s?(\\d{1,2})(?:st|nd|rd|th)? ${MON}\\b(?:,? (\\d{4})\\b)?`, 'g'), (m, a, b, mo, y) => (+a >= 1 && +b <= 31 && +a < +b ? `the ${ordinal(a)} to the ${ordinal(b)} of ${monthName(mo)}${y ? ' ' + year(y) : ''}` : m));
+  t = t.replace(new RegExp(`\\b${MON}\\.? (\\d{1,2})(?:st|nd|rd|th)?\\s?[-–]\\s?(\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.,]\\d)(?:,? (\\d{4})\\b)?`, 'g'), (m, mo, a, b, y) => (+a >= 1 && +b <= 31 && +a < +b ? `${monthName(mo)} the ${ordinal(a)} to the ${ordinal(b)}${y ? ', ' + year(y) : ''}` : m));
   t = t.replace(new RegExp(`\\b(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MON}\\b(?:\\.(?=\\s+[a-z\\d]))?(?:,? (\\d{4})\\b)?`, 'g'), (m, d, mo, y) => (+d >= 1 && +d <= 31 ? date(d, MONTHS.indexOf(monthName(mo)) + 1, y) : m));
   t = t.replace(new RegExp(`\\b${MON}\\.? (\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.,]\\d)(?:,? (\\d{4})\\b)?`, 'g'), (m, mo, d, y) => (+d >= 1 && +d <= 31 ? `${monthName(mo)} the ${ordinal(d)}${y ? ', ' + year(y) : ''}` : m));
 
@@ -136,12 +146,14 @@ function toWords(text) {
   t = t.replace(/\b(call|phone|ring|dial|text|number is|tel:?) (\d{3}-\d{4})\b/gi, (_m, w, n) => `${w} ${phone(n)}`);
   t = t.replace(/(?<=[a-z\d€$£₦%)] ?)\/ ?(day|week|month|mo|year|yr|hour|hr|person|share|coin|night|kg|lb|litre|mile|unit)\b/gi, (_m, w) => ` per ${{ mo: 'month', yr: 'year', hr: 'hour', kg: 'kilogram', lb: 'pound' }[w.toLowerCase()] || w}`);
   // times: 7:05, 19:30, 6pm, 7.30pm, 9:00-17:00, and lengths of time: 1:30:45, 2h 15m, 5m ago
+  t = t.replace(/(?<![\w.,+] ?)[1-9]\d{0,2}(?:(?: \d{3})* 000\b|(?: \d{3})+(?= (?:naira|dollars|euros|pounds|yen|rupees)\b))(?! ?\d)/g, (m) => cardinal(m.replace(/ /g, '')));   // 1 000 000
   const some = (n, w) => `${cardinal(n)} ${w}${Number(n) === 1 ? '' : 's'}`;
   t = t.replace(/\b(\d{1,2})\.([0-5]\d)(?=\s?[ap]m\b)/gi, '$1:$2');
   t = t.replace(/\b(\d{1,2}):([0-5]\d):([0-5]\d)(?:\s?([ap]m)\b)?/gi, (m, h, mi, sec, half) => { const c = clock(h, mi, null); return c ? `${c}${+sec ? ` and ${some(sec, 'second')}` : ''}${half ? ` ${half[0].toLowerCase()} m` : ''}` : m; });
   t = t.replace(/\b(\d+)\s?h(?:rs?)?\s?(\d+)\s?m(?:ins?)?(?:\s?(\d+)\s?s(?:ecs?)?)?\b/gi, (_m, h, mi, sec) => `${some(h, 'hour')}${sec ? ',' : ' and'} ${some(mi, 'minute')}${sec ? ` and ${some(sec, 'second')}` : ''}`);
   t = t.replace(/\b(\d+)\s?m\s?(\d+)\s?s\b/g, (_m, mi, sec) => `${some(mi, 'minute')} and ${some(sec, 'second')}`);
   t = t.replace(/\b(\d+)([mhd]) (chart|candle|timer|timeframe|call|meeting|walk|drive)(s?)\b/g, (_m, n, u, w, z) => `${cardinal(n)} ${{ m: 'minute', h: 'hour', d: 'day' }[u]} ${w}${z}`);
+  t = t.replace(/\b(\d+(?:\.\d+)?)m(?= (?:users|people|views|followers|downloads|shares|tokens|coins|customers|subscribers|streams|visitors|naira|dollars|euros|pounds)\b)/g, (_m, n) => `${number(n)} million`);
   t = t.replace(/\b(\d+)([md])(?= (?:ago|left|later|remaining|away|more|late|early)\b)/g, (_m, n, u) => some(n, u === 'm' ? 'minute' : 'day'));
   t = t.replace(/\b(in|every|within|after|for|last|next) (\d+)m\b(?! (?:deep|high|tall|long|wide|of|from))/gi, (_m, w, n) => `${w} ${some(n, 'minute')}`);
   t = t.replace(/(\d(?::\d\d)?(?:\s?[ap]m)?)\s?[-–]\s?(\d{1,2}(?::\d\d|\s?[ap]m))/gi, '$1 to $2');
@@ -155,7 +167,8 @@ function toWords(text) {
   t = t.replace(/\ba half an?\b/g, (m) => m.slice(2));
   t = t.replace(/(\d) (a half|a quarter|three quarters|a third|two thirds)\b/g, '$1 and $2');
   t = t.replace(/(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?°\s?([CF])?\b/g, (_m, s, n, u) => `${s === '-' ? 'minus ' : ''}${number(n)} degrees${u ? (u === 'C' ? ' Celsius' : ' Fahrenheit') : ''}`);
-  // ranges: 5-10, 2024–2026
+  // ranges: 5-10, 2024–2026; and what's taken away: 5% - 3% = 2%
+  t = t.replace(/(\d\s?%?)\s?[–-]\s?(?=\d[\d,.]*\s?%?\s?=)/g, '$1 minus ');
   t = t.replace(/(?<![\w.-])(\d[\d,.]*\s?%?)\s?[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)/g, '$1 to $2');
   t = t.replace(/(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?%/g, (_m, s, n) => `${s === '-' ? 'minus ' : s === '+' ? 'plus ' : ''}${number(n)} percent`);
   t = t.replace(/(?<![\w.])(-?)(\d[\d,]*(?:\.\d+)?)\s?(km\/h|kmh|kwh|khz|mhz|ghz|mbps|bps|mph|km|cm|mm|kg|mg|lbs?|ml|kb|mb|gb|tb|ms|secs?|mins?|hrs?|hz|kw|ft|mi)\b/gi, (_m, s, n, u) => `${s ? 'minus ' : ''}${number(n)} ${unit(u, n === '1')}`);
