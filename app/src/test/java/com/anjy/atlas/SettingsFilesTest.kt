@@ -31,6 +31,8 @@ class SettingsFilesTest {
     private var asked = 0
     private var onPlace: (() -> Unit)? = null
     @Volatile private var onCancel: (() -> Unit)? = null
+    /** Called each time Atlas is about to use a file. */
+    @Volatile private var onFiles: (() -> Unit)? = null
     private var open = listOf<JSONObject>()
     private val cancelled = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val trading get() = File(dir, "trading.json")
@@ -51,6 +53,8 @@ class SettingsFilesTest {
     }
     /** A fresh start of Atlas on the same files: nothing kept in memory. */
     private fun restart() {
+        // what the Atlas before it was still doing ends with it: a thread of its own left over could read its files, or these, a moment later
+        for (t in Thread.getAllStackTraces().keys.filter { it.name == "atlas-stop" || it.name == "atlas-stop-orders" }) { t.interrupt(); t.join(10_000); assertFalse("${t.name} still runs", t.isAlive) }
         for (f in listOf("data", "problem", "pendingStop", "lookingFor", "stopResult")) set(Trading::class.java, f, null)
         set(Trading::class.java, "finishing", false); set(Trading::class.java, "lookMs", 5_000L)
         set(Connections::class.java, "loaded", false); set(Connections::class.java, "problem", null); set(Connections::class.java, "aside", null)
@@ -63,7 +67,7 @@ class SettingsFilesTest {
     @Before fun start() {
         dir = Files.createTempDirectory("atlas-settings").toFile()
         ctx = object : ContextWrapper(null) {
-            override fun getFilesDir(): File = dir
+            override fun getFilesDir(): File { onFiles?.invoke(); return dir }
             override fun getApplicationContext(): Context = this
             override fun checkSelfPermission(permission: String): Int = -1   // no notifications
         }
@@ -72,7 +76,7 @@ class SettingsFilesTest {
         set(Trading::class.java, "book", NamedBook(SealedFile(SealedStoresTest.MemDisk(), "trading-keys.enc", box, { main, parked -> StoreMerge.byName(main, parked) { true } }, {})))
         restart()
     }
-    @After fun stop() { onPlace = null; onCancel = null; open = emptyList(); trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
+    @After fun stop() { onPlace = null; onCancel = null; onFiles = null; open = emptyList(); trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
 
     private val account = """{"id":"a","name":"Demo","broker":"bybit","mode":"paper","updatedAt":1,"limits":{"maxOrderUsd":20,"maxDailyLossUsd":5,"maxOrdersPerDay":3,"symbols":[],"hours":null}}"""
     private fun unreadable(f: File, body: () -> Unit) {
@@ -241,7 +245,7 @@ class SettingsFilesTest {
     @Test fun closingAtlasHalfwayOrADiskThatTakesNoSaveCancelsNothingTwiceAndLosesNothing() {
         // closed while the broker is being asked: the next start finishes, and he is told
         val old = System.currentTimeMillis() - 5000; val begun = java.util.concurrent.CountDownLatch(1); val never = java.util.concurrent.CountDownLatch(1)
-        open = listOf(limit("a", old), limit("b", old)); onCancel = { begun.countDown(); never.await(); throw Error("closed") }
+        open = listOf(limit("a", old), limit("b", old)); onCancel = { begun.countDown(); try { never.await() } catch (_: InterruptedException) {}; throw Error("closed") }
         blindStop(); Trading.accounts(ctx); assertTrue(begun.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue("the mark is still there", JSONObject(trading.readText()).has("cancelOrders")); onCancel = null; restart(); cancelled.clear()
         Trading.accounts(ctx); until("the next start finishes") { Trading.stopResult != null }; assertEquals(listOf("a", "b"), cancelled.toList()); assertFalse(JSONObject(trading.readText()).has("cancelOrders"))
@@ -254,6 +258,28 @@ class SettingsFilesTest {
         val blocked = File(dir, "trading.json.new"); assertTrue(blocked.mkdir())
         repeat(2) { Trading.accounts(ctx); until("done") { Trading.stopResult != null }; restart() }
         assertEquals(emptyList<String>(), cancelled.toList()); assertTrue(blocked.delete())
+    }
+
+    @Test fun wheneverTheSettingsReadAgainWhileHePressesStopItHoldsAndEachOrderIsCancelledOnce() {
+        val went = HashSet<Boolean>()
+        for (n in 1..14) {
+            restart(); cancelled.clear(); open = listOf(limit("o1", 5)); trading.writeText("""{"accounts":[$account],"standing":{"a":{"enabled":true}}}""")
+            val seen = java.util.concurrent.atomic.AtomicInteger(); lateinit var r: Trading.Res
+            unreadable(trading) { onFiles = { if (seen.incrementAndGet() == n) trading.setReadable(true) }; r = Trading.stopAll(ctx, "test"); onFiles = null }
+            val waits = (r.warn ?: "").contains("couldn't be cancelled yet"); went.add(waits); assertTrue(r.out!!.contains("STOPPED")); if (!waits) assertEquals("$n: it said nothing was left", listOf("o1"), cancelled.toList())
+            assertTrue("$n", Trading.killed(ctx)); until("$n: cancelled") { cancelled.isNotEmpty() }
+            until("$n: done") { !JSONObject(trading.readText()).has("cancelOrders") }
+            restart(); assertTrue("$n: also after a restart", Trading.killed(ctx)); assertFalse(buy().startsWith("Sent")); assertEquals(0, placed)
+            restart(); assertEquals("$n: once", listOf("o1"), cancelled.toList()); assertEquals(0, JSONObject(trading.readText()).getJSONObject("standing").length())
+        }
+        assertEquals("both ways were tried", 2, went.size)
+    }
+
+    @Test fun tradingTurnedBackOnWhileOrdersAreStillBeingCancelledIsntCalledStoppedAfterwards() {
+        val begun = java.util.concurrent.CountDownLatch(1); val go = java.util.concurrent.CountDownLatch(1)
+        open = listOf(limit("o1", 5)); onCancel = { begun.countDown(); go.await() }; blindStop(); Trading.accounts(ctx); assertTrue(begun.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val t = Thread.getAllStackTraces().keys.first { it.name == "atlas-stop-orders" }; Trading.resume(ctx); go.countDown(); t.join(5000)
+        assertEquals(listOf("o1"), cancelled.toList()); assertFalse(Trading.killed(ctx)); assertEquals(null, Trading.stopResult); assertTrue(buy().startsWith("Sent"))
     }
 
     @Test fun aFolderThatCantBeSearchedDoesntMakeTheFilesLookMissing() {
