@@ -2805,20 +2805,20 @@ Everything that changed since `300ed5b8` read. CI green on this commit ([5159784
 - **Smallest fix, both devices:** (1) `access` that is there but is neither a list nor `null`: everything off. (2) No `access` at all, in a record that isn't clearly an old one with tool groups: everything off. (3) `null`: the tool groups as now, but never placing orders, as for any new bot.
   Decide it in `allows` itself, so that records from the file and from sync are treated alike. One shared list of cases for the PC, Kotlin and Rust.
 - (3) changes something he may notice: a built-in bot can't place PAPER orders until he turns Trading on for it. King Anjy should know; default: do it.
-- Status: open.
+- Status: fixed at `3914095a`.
 
 ### R13-R15 (low): a remade built-in bot and a phone still on 0.12.5
 
 - An older Atlas keeps the `remade` mark it doesn't know. If he chooses there what the bot may do, the choice arrives with the mark still on, and the PC goes on waiting (`botx.js` `applySynced`). Changing it once on the PC ends it.
 - Also by design, but not in the report: after damage on one device, built-in bots he never edited turn off on the other one too.
 - Fix: a synced record with any access turned on isn't `remade`. From reading the code.
-- Status: open.
+- Status: fixed at `3914095a`.
 
 ### R13-R16 (low): Bybit's 110030, "Duplicate orderId", counts as a refusal
 
 - It lies inside the range 110011-110034 (`brokers.js` `BYBIT_NO`, `OrderAnswer.kt`), while its siblings 110072 and 170141 were left out because the order may exist. Atlas sends no order id of that kind, so it's unlikely.
 - Fix: leave it out on both devices and add it to the fixtures.
-- Status: open.
+- Status: fixed at `3914095a`.
 
 ### What I ran
 
@@ -2829,6 +2829,50 @@ Everything that changed since `300ed5b8` read. CI green on this commit ([5159784
 
 REVIEWED fix-settings-files d6b0acf2: 3 open (R13-R14 medium; R13-R15, R13-R16 low)
 Verdict: **ship after R13-R14.** It isn't a step back from 0.12.5, so other work can build on this branch now.
+
+### R13 at `3914095a` (2026-12-24): R13-R14 to R13-R16 are fixed, but the PC window can't open
+
+Everything since `d6b0acf2` read, except the sync change (`Sync.kt`, `sync.js`, the lost-data tests), which another reviewer has.
+CI is green ([51631969468](https://github.com/anjystar10/atlas/actions/runs/51631969468)) and doesn't see R13-R17: no test loads that file.
+
+### R13-R17 (high, blocks the release): a stray apostrophe stops the whole PC page from loading
+
+- **Where:** `desktop/renderer/crewui.js:437`, since `4542e239`. The new text `… and can't place orders until …` sits inside single quotes, so the text ends at `can`.
+- **How it fails:** `SyntaxError: Unexpected identifier 't'`. `app.js:17` imports this file, and one file that doesn't parse stops the page's whole script: Atlas on the PC would open without anything in it working.
+- **Reproduced** with `node --check`; `d6b0acf2`'s file passes, and it's the only page script that fails. I didn't start the app.
+- **Smallest fix:** `can\'t`. With only that changed, the file parses.
+- **And a test:** check that every file in `renderer/` parses, in `npm test`, so it runs on every branch. This would have published a dead PC app with CI green.
+- Status: open.
+
+### What was asked, and holds
+
+- **Unreadable or missing access means everything off**, from the file and by sync, also for an agent with its own access. Text, numbers, lists, only an `id`, `v: 2` without a list. Kotlin decides before it asks the Rust core.
+- **His bots from a 0.12.5 file keep exactly the tools they had, apart from orders.** I ran 0.12.5's own code beside this one: 17 kinds of bot (the four built-in, the seven ready-made, his own, old-style ones never saved again), 104 tools, as loaded and as stored.
+  The only differences are `trade_order`, `trade_close`, `trade_cancel` and `trade_plan`, and only for bots without an access list. Ready-made and newly made bots: no difference at all.
+- **An agent needing its bot's access too breaks nothing:** for every agent 0.12.5 could have started from those bots, the only difference is the same four tools.
+- **Built-in bots place no order until he turns Trading on for each.** Stop All Trading and prices still work. The bot says why, in plain words.
+- **The page's group fix is right:** changing one kind no longer turns on this device's tools or the Log for a bot that never had them. One leftover, R13-R18.
+
+### R13-R18 (low): the first change on an old-style bot's page still gives it file tools
+
+- `startAccess` (`crew.js`, `Crew.kt`) turns off web, device and Log by the old groups, but the file tools were in the old "device" group too and are now a kind of their own. So turning Trading on for Research, Planner or Finance Bot also gives it reading and writing files. The page shows "Files" as on, and before this branch it gave even more.
+- Fix: without the device group, start Files at off.
+- Status: open, for later.
+
+### R13-R19 (low): it isn't only the four built-in bots
+
+- Bots he made himself with the "New Specialist" form have no access list either, so they also stop placing orders. The changelog line and the report name only the four.
+- Fix: say "and any bot you made with New Specialist".
+- Status: open, for later.
+
+### What I ran
+
+- By file: `botgate` 20, `logic` 90, `settingsfile` 46, `orderanswer` 5, `trade` 14, `bots2.e2e` 4, `botsdebug` 3, `newlook` 11, `templates` 5, `autonomy` 16, `approvals` 10: all pass.
+- 9 changes undone one at a time: 7 make a test fail. The other two change no answer (a list already gave nothing; the access is decided a second time while saving).
+- The phone from reading the code; its tests ran in CI. Nobody has opened the PC app, or seen the new lines on either device.
+
+REVIEWED fix-settings-files 3914095a: 3 open (R13-R17 high; R13-R18, R13-R19 low). The sync change isn't part of this verdict.
+Verdict: **don't ship this commit. Ship after R13-R17**, which is one character and a test; R13-R18 and R13-R19 can wait.
 
 ## R22: hearing him clearly, steps 1 and 2 (`hearing`)
 
