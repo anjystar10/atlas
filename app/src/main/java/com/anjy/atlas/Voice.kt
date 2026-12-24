@@ -15,8 +15,8 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Atlas's voice. A natural, human-sounding voice when there is a key for one, in this order: Atlas's own voice
- * designed on ElevenLabs, then Gemini's speech model (Atlas's voice designed there), then OpenAI's, else the best voice
+ * Atlas's voice. A voice downloaded to this phone, if the user chose one ([LocalVoice]). Else a natural,
+ * human-sounding voice when there is a key for one, in this order: Atlas's own voice designed on ElevenLabs, then Gemini's speech model (Atlas's voice designed there), then OpenAI's, else the best voice
  * installed on the phone. Every one of them gets the same "AI system" finish ([AudioFinish]) unless it's switched off
  * in Me → Voice. Speaking is cut off when Atlas starts listening.
  */
@@ -44,11 +44,22 @@ object Voice {
      * voice that failed every time was silently replaced by the phone's robotic one, so nothing ever seemed to change.
      */
     private fun noteFallback(app: Context) {
+        if (noteLocal(app, "the phone's voice")) return
         if (!natural(app) || System.currentTimeMillis() - notedAt < 3 * 60 * 60_000L) return
         notedAt = System.currentTimeMillis()
         val msg = Speech.fallbackNote(lastProblem)
         Log.w(TAG, "fallback to the phone's voice: ${lastProblem ?: "no natural voice"}")
         main.post { try { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
+    }
+
+    @Volatile private var localNotedAt = 0L
+    /** The same for a voice on this phone (George) that failed or was too slow, whoever speaks instead. True when it's the one that failed. */
+    private fun noteLocal(app: Context, who: String): Boolean {
+        val why = LocalVoice.problem ?: return false; val name = LocalVoice.used(app)?.name ?: return false
+        if (System.currentTimeMillis() - localNotedAt < 30 * 60_000L) return true
+        localNotedAt = System.currentTimeMillis()
+        main.post { try { android.widget.Toast.makeText(app, "$name couldn't speak ($why), so $who spoke.", android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
+        return true
     }
 
     /** A voice to choose: who it is, which engine's voice it uses, and how it delivers lines. */
@@ -100,31 +111,37 @@ object Voice {
     val laptopChoices = listOf(Choice("atlas", "Atlas", "Atlas's own designed voice, from your laptop", "", ""))
 
     /** The natural voices, best first (Atlas Voice from the laptop when it's linked and running it). */
-    val ENGINES = listOf(LaptopVoice.ID, ElevenLabs.ID, "gemini", "openai")
-    fun engineName(eng: String?) = when (eng) { LaptopVoice.ID -> "Atlas Voice (laptop)"; ElevenLabs.ID -> "ElevenLabs"; "gemini" -> "Gemini"; "openai" -> "OpenAI"; else -> "the phone" }
+    val ENGINES = listOf(LocalVoice.ID, LaptopVoice.ID, ElevenLabs.ID, "gemini", "openai")
+    fun engineName(eng: String?) = when (eng) { LocalVoice.ID -> "on this phone"; LaptopVoice.ID -> "Atlas Voice (laptop)"; ElevenLabs.ID -> "ElevenLabs"; "gemini" -> "Gemini"; "openai" -> "OpenAI"; else -> "the phone" }
     /** The natural voices that can speak now, best first (none when Natural Voice is off). */
-    fun engines(ctx: Context): List<String> = if (!natural(ctx)) emptyList() else ENGINES.filter { if (it == LaptopVoice.ID) LaptopVoice.available(ctx) else Providers.key(ctx, it) != null }
+    fun engines(ctx: Context): List<String> = if (!natural(ctx)) emptyList() else ENGINES.filter { if (it == LocalVoice.ID) LocalVoice.available(ctx) else if (it == LaptopVoice.ID) LaptopVoice.available(ctx) else Providers.key(ctx, it) != null }
     /**
-     * Which natural voice speaks: Atlas Voice from the laptop whenever it can (unless another voice was picked while it
+     * Which natural voice speaks: the one on this phone if the user pressed Use on it; else Atlas Voice from the laptop whenever it can (unless another voice was picked while it
      * was there), else the one chosen in Me → Voice if it can speak, else the best that can; null: the phone's voice.
      */
-    fun engine(ctx: Context): String? = LaptopVoice.choose(engines(ctx), Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
+    fun engine(ctx: Context): String? = engines(ctx).let { if (LocalVoice.ID in it) LocalVoice.ID else other(ctx) }
+    /** The same without the voice on this phone: who speaks for it when it can't. */
+    private fun other(ctx: Context): String? = LaptopVoice.choose(engines(ctx) - LocalVoice.ID, Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
     fun setEngine(ctx: Context, eng: String) {
+        if (eng == LocalVoice.ID) return
+        LocalVoice.use(ctx, null)   // another voice was picked: the one on the phone stays downloaded, but doesn't speak
         Store.putString(ctx, "voice_engine", eng)
         if (LaptopVoice.available(ctx)) Store.setFlag(ctx, "voice_laptop_off", eng != LaptopVoice.ID)
     }
     private fun list(engine: String?) = when (engine) { LaptopVoice.ID -> laptopChoices; "openai" -> openAiChoices; ElevenLabs.ID -> elevenChoices; else -> geminiChoices }
     fun current(ctx: Context, engine: String? = engine(ctx)): Choice {
+        if (engine == LocalVoice.ID) LocalVoice.used(ctx).let { return Choice(it?.id ?: "", it?.name ?: "George", it?.about ?: "", "", "") }
         val id = Store.getString(ctx, "voice_${engine ?: "gemini"}")?.lowercase()
         return list(engine).firstOrNull { it.id == id } ?: list(engine).first()
     }
     fun currentLabel(ctx: Context): String = engine(ctx)?.let { current(ctx, it).label } ?: "the phone's voice"
-    fun choices(ctx: Context): List<String> = list(engine(ctx)).map { it.label }
+    fun choices(ctx: Context): List<String> = if (engine(ctx) == LocalVoice.ID) listOf(currentLabel(ctx)) else list(engine(ctx)).map { it.label }
     fun setChoice(ctx: Context, engine: String, id: String) = Store.putString(ctx, "voice_$engine", id)
 
     /** Picks a voice by name (for Atlas's own settings). */
     fun choose(ctx: Context, name: String): String {
         val eng = engine(ctx) ?: return "Natural voices need an ElevenLabs, Gemini or OpenAI key (Me); until then I use the phone's voice."
+        if (eng == LocalVoice.ID) return "I speak with ${currentLabel(ctx)}, a voice on this phone. Only you can change that, in Me → Voices."
         val n = name.trim().lowercase()
         val c = list(eng).firstOrNull { it.id == n || it.label.lowercase() == n } ?: list(eng).firstOrNull { n.contains(it.id) }
             ?: list(eng).firstOrNull { it.about.lowercase().split(", ", " ").any { w -> w.length > 3 && n.contains(w) } }
@@ -155,10 +172,14 @@ object Voice {
         if (say.isEmpty()) { onDone?.let { main.post(it) }; return }
         begin(app)
         val finish = { ended(app, mine); onDone?.invoke(); Unit }
-        val eng = engine(app)
+        // (a voice on the phone speaks only English: another language goes to the voices that know it)
+        val eng = engine(app).let { if (it == LocalVoice.ID && !VoiceRules.english(say, Hear.lastLanguage)) other(app) else it }
         if (eng == null) { noteFallback(app); main.post { if (mine == gen) system(app, say, mine, finish) }; return }
-        speakParts(app, eng, Speech.chunks(say, Speech.NATURAL_FIRST, Speech.NATURAL_REST), mine, finish)
+        speakParts(app, eng, pieces(eng, say), mine, finish)
     }
+
+    /** How a reply is cut up for [eng]: a voice on this phone makes smaller pieces, since it makes them itself. */
+    private fun pieces(eng: String, say: String) = if (eng == LocalVoice.ID) VoiceRules.pieces(say) else Speech.chunks(say, Speech.NATURAL_FIRST, Speech.NATURAL_REST)
 
     /**
      * A voice memo: [text] spoken in the chosen natural voice into one audio file in [dir] (WAV from Gemini, MP3 from
@@ -169,11 +190,11 @@ object Voice {
         val say = clean(text)
         if (say.isEmpty()) return null
         dir.mkdirs()
-        val eng = engine(app) ?: return null
+        val eng = engine(app).let { if (it == LocalVoice.ID && !(LocalVoice.mayMakeFiles(app) && VoiceRules.english(say, Hear.lastLanguage))) other(app) else it } ?: return null
         // spoken in pieces (the voice services take a few hundred words at a time), joined into one WAV with the finish
         val pcm = java.io.ByteArrayOutputStream()
         var rate = 24000
-        val parts = Speech.chunks(say, Speech.NATURAL_FIRST, Speech.NATURAL_REST)
+        val parts = pieces(eng, say)
         parts.forEachIndexed { i, part ->
             val (r, data) = rawSpeech(app, eng, part, parts.getOrNull(i - 1), parts.getOrNull(i + 1))
             rate = r; pcm.write(data)
@@ -190,6 +211,18 @@ object Voice {
         setChoice(app, engine, id)   // tapping a voice to hear it also chooses it
         begin(app)
         speakParts(app, engine, listOf("Good day. I'm Atlas. This is how I sound. What can I do for you?"), mine) { ended(app, mine); onDone?.invoke() }
+    }
+
+    /** Plays a voice's sample from the app itself ([asset], a sound file): "Hear" in Me → Voices. [onDone] gets whether it played; not called if something else speaks meanwhile. */
+    fun sample(ctx: Context, asset: String?, onDone: (Boolean) -> Unit) {
+        val app = ctx.applicationContext
+        hush()
+        val mine = ++gen
+        begin(app)
+        val end = { ok: Boolean -> ended(app, mine); onDone(ok) }
+        val f = try { File(app.cacheDir, "speech-sample-${System.nanoTime()}.${asset!!.substringAfterLast('.')}").also { o -> app.assets.open(asset).use { i -> o.outputStream().use { i.copyTo(it) } } } }
+            catch (e: Exception) { Log.w(TAG, "sample", e); end(false); return }
+        play(app, f, mine, onEnd = { end(true) }, fallback = { end(false) })
     }
 
     /**
@@ -213,6 +246,7 @@ object Voice {
             }
             val e = list[i]
             val missing = when {
+                e == LocalVoice.ID -> if (LocalVoice.available(app)) null else LocalVoice.problem ?: "none in use (Me → Voices)"
                 e == LaptopVoice.ID -> if (LaptopVoice.available(app)) null else "not running (set it up on the laptop: Me → Voice)"
                 Providers.keys(app, e).none { !it.bad } -> "no key added"
                 else -> null
@@ -254,15 +288,17 @@ object Voice {
                 var used: String? = null
                 val file = if (mine != gen) null else {
                     var f: File? = null
-                    for (e in listOf(eng) + engines(app).filter { it != eng }) {
+                    for (e in (listOf(eng) + listOfNotNull(other(app)) + engines(app)).distinct()) {
                         if (mine != gen) break
+                        if (e == LocalVoice.ID && (eng != e || !LocalVoice.available(app))) continue   // it can't keep up, or it isn't its language
                         f = try { speechFile(app, e, parts[i], parts.getOrNull(i - 1), parts.getOrNull(i + 1)) } catch (ex: Exception) {
+                            if (mine != gen) return@Thread   // hushed, not failed
                             Log.w(TAG, "natural voice failed ($e)", ex)
                             lastProblem = "${engineName(e)}: ${ex.message ?: ex.javaClass.simpleName}"
                             engineState[e] = "failed ${stamp()}: ${ex.message ?: ex.javaClass.simpleName}"
                             null
                         }
-                        if (f != null) { used = e; engineState[e] = "worked ${stamp()}"; break }
+                        if (f != null) { used = e; if (eng == LocalVoice.ID && e != eng) noteLocal(app, engineName(e)); engineState[e] = "worked ${stamp()}"; break }
                     }
                     f
                 }
@@ -291,6 +327,7 @@ object Voice {
 
     fun hush() {
         gen++
+        LocalVoice.hush()
         busy = false
         speaking = false
         try { player?.stop() } catch (_: Exception) {}
@@ -334,6 +371,7 @@ object Voice {
 
     /** One piece of speech from [eng] as (sample rate, 16-bit mono PCM). Blocking (network). */
     private fun rawSpeech(ctx: Context, eng: String, text: String, before: String?, after: String?): Pair<Int, ByteArray> = when (eng) {
+        LocalVoice.ID -> LocalVoice.speech(ctx, text, before == null)
         LaptopVoice.ID -> LaptopVoice.speech(ctx, text, Hear.lastLanguage)
         ElevenLabs.ID -> ElevenLabs.RATE to elevenSpeech(ctx, text, before, after)
         "openai" -> 24000 to openAiSpeech(ctx, text)

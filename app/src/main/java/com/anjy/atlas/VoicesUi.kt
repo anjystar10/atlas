@@ -1,0 +1,129 @@
+package com.anjy.atlas
+
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+
+/**
+ * Me → Voices: free voices that run on this phone (LocalVoice.kt). Hear one, download it, use it, delete it. Every one of those is the
+ * user's own press: this screen takes no touches from Atlas's AI (OwnScreen covers every screen of Atlas's), and nothing else in the app
+ * calls the downloads. All voices are made up or freely licensed by their speakers; there is no way to add one from a recording.
+ */
+private var showAll = false
+private var playing: String? = null
+
+/** The voices this card lists before "More Voices": the default, and any the user has. */
+internal fun MainActivity.voicesCard(): View {
+    val c = card(); val list = try { LocalVoice.list(this) } catch (e: Exception) { c.addView(text("The list of voices couldn't be read (${e.message}).", 14f, MISS)); return c }
+    val store = LocalVoice.store(this); val used = LocalVoice.used(this)
+    c.addView(text(used?.let { "${it.name} Is Speaking" } ?: "Voices on This Phone", 18f, FG, HEAD))
+    c.add(text("They need no key, and no internet once they're here. Nothing downloads until you press Download.", 14f, MUTED), 4)
+    LocalVoice.problem?.takeIf { used != null }?.let { c.add(text("${used!!.name} couldn't speak last time: $it. Your other voices speak for a while, then Atlas tries again.", 14f, MISS), 8) }
+        ?: LocalVoice.speed?.takeIf { used != null }?.let { c.add(text("Last time, $it.", 13f, MUTED), 6) }
+    val mine = list.voices.filter { it.id == list.default || started(store, it) || LocalVoice.job?.id == it.id }.sortedByDescending { it.id == list.default }
+    (if (showAll) mine + (list.voices - mine.toSet()) else mine).forEachIndexed { i, v ->
+        c.add(View(this).apply { setBackgroundColor(LINE) }, if (i == 0) 14 else 12, MATCH, dp(1))
+        c.add(voiceRow(v, list, store, used), 12)
+    }
+    val more = list.voices.size - mine.size
+    if (more > 0) c.add(secondary(if (showAll) "Fewer Voices" else "More Voices ($more)") { showAll = !showAll; render(keepScroll = true) }, 14)
+    return c
+}
+
+private fun started(st: VoiceStore, v: VoiceList.Item) = st.has(v.files[0]) || try { st.part(v.files[0]).exists() } catch (_: Exception) { false }
+
+private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: VoiceStore, used: VoiceList.Item?): View {
+    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val ready = store.ready(v); val inUse = used?.id == v.id; val job = LocalVoice.job; val mineJob = job?.id == v.id
+    val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    words.addView(text(v.name, 16f, FG, if (inUse) SEMI else MED))
+    words.addView(text("${v.accent} ${if (v.man) "man" else "woman"}. ${v.about}.", 13f, MUTED))
+    top.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
+    if (inUse) top.addView(text("In Use", 13f, ACCENT, SEMI))
+    else if (ready && v.id == list.default) top.addView(text("Suggested", 13f, ACCENT, SEMI))
+    col.addView(top)
+
+    val unfit = if (ready) null else LocalVoice.unfit(this, v)
+    val missing = store.missing(v); val begun = store.begun(v)
+    if (mineJob) {
+        val line = text("", 13f, MUTED); val bar = Progress(this)
+        col.add(line, 8); col.add(bar, 6, MATCH, dp(6))
+        val tick = object : Runnable { override fun run() {
+            val j = LocalVoice.job; if (j == null || j.id != v.id) return
+            line.text = "Downloading: ${VoiceFetch.mb(j.here)} of ${VoiceFetch.mb(v.size)}"; bar.part = j.here.toFloat() / v.size
+            bar.postDelayed(this, 500)
+        } }
+        bar.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(x: View) { tick.run() }
+            override fun onViewDetachedFromWindow(x: View) { x.removeCallbacks(tick) }
+        })
+    } else if (unfit != null) col.add(text(unfit, 13f, MUTED), 6)
+    else if (!ready) col.add(text(when {
+        begun > 0 && started(store, v) -> "${VoiceFetch.mb(begun)} of ${VoiceFetch.mb(missing)} is here. It goes on from there."
+        else -> VoiceFetch.mb(missing) + (if (missing < v.size) ", since it shares the rest with a voice you have" else "") + if (LocalVoice.metered(this)) ". You're on mobile data; Wi-Fi is better." else "."
+    }, 13f, MUTED), 6)
+    LocalVoice.said[v.id]?.let { col.add(text(it, 13f, MISS), 6) }
+
+    val row = mutableListOf<View>()
+    row.add(secondary(if (playing == v.id) "Stop" else "Hear") { hear(v) }.apply { contentDescription = "Hear ${v.name}" })
+    when {
+        mineJob -> row.add(OwnScreen.always(secondary("Cancel") { LocalVoice.cancel() }))
+        inUse -> row.add(secondary("Stop Using") { LocalVoice.use(this, null); showBanner("Atlas's other voices speak again."); render(keepScroll = true) })
+        ready -> row.add((if (v.id == list.default && used == null) primary("Use") { useVoice(v) } else secondary("Use") { useVoice(v) }).apply { contentDescription = "Use ${v.name}" })
+        unfit == null && job == null -> (if (begun > 0 && started(store, v)) "Continue" else "Download").let { word ->
+            row.add((if (v.id == list.default) primary(word) { fetchVoice(v, missing - begun) } else secondary(word) { fetchVoice(v, missing - begun) }).apply { contentDescription = "$word ${v.name}" })
+        }
+    }
+    if (!mineJob && started(store, v)) row.add(secondary("Delete") { deleteVoice(v, inUse) }.apply { contentDescription = "Delete ${v.name}" })
+    val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    row.forEachIndexed { i, b -> keys.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = dp(8) }) }
+    col.add(keys, 10)
+    if (showAll || ready) col.add(text("${v.credit} Licence: ${v.licence}.", 12f, MUTED), 8)
+    return col
+}
+
+private fun MainActivity.again() { if (!isFinishing && !isDestroyed && tab == 2) render(keepScroll = true) }
+
+/** A few seconds of the voice, from the app itself: it's the same before and after downloading. */
+private fun MainActivity.hear(v: VoiceList.Item) {
+    if (playing == v.id) { playing = null; Voice.hush(); again(); return }
+    playing = v.id
+    Voice.sample(this, v.sample) { ok -> if (playing == v.id) playing = null; if (!ok) showBanner("${v.name}'s sample couldn't be played.", MUTED); again() }
+    again()
+}
+
+private fun MainActivity.useVoice(v: VoiceList.Item) {
+    LocalVoice.use(this, v.id); playing = null
+    Voice.speak(this, "Good day. I'm Atlas, and this is how I sound now.") { again() }
+    render(keepScroll = true)
+}
+
+private fun MainActivity.fetchVoice(v: VoiceList.Item, bytes: Long) {
+    fun go() { LocalVoice.download(this, v) {
+        val why = LocalVoice.said[v.id]
+        if (why != null) showBanner(why, MISS) else if (LocalVoice.store(this).ready(v)) showBanner("${v.name} is here. Press Use to have Atlas speak with it.", DONE)
+        again()
+    }; render(keepScroll = true) }
+    if (LocalVoice.metered(this)) sheet(null, "Download on Mobile Data?", "${v.name} is ${VoiceFetch.mb(bytes)}, and you're not on Wi-Fi.", primaryLabel = "Download", onPrimary = { go() }, secondaryLabel = "Not Now")
+    else go()
+}
+
+private fun MainActivity.deleteVoice(v: VoiceList.Item, inUse: Boolean) = sheet(null, "Delete ${v.name}?",
+    (if (inUse) "Atlas goes back to the voice it had before. " else "") + "You can download it again whenever you like.", primaryLabel = "Delete", primaryColor = MISS, onPrimary = {
+        LocalVoice.delete(applicationContext, v); render(keepScroll = true)
+    }, secondaryLabel = "Keep")
+
+/** How much is here: a thin line that fills in the theme's own colour. */
+private class Progress(private val a: MainActivity) : View(a) {
+    var part = 0f; set(v) { field = v.coerceIn(0f, 1f); contentDescription = "${(field * 100).toInt()} percent"; invalidate() }
+    private val back = GradientDrawable().apply { setColor(a.LINE) }
+    private val fill = GradientDrawable().apply { setColor(a.ACCENT) }
+    override fun onDraw(c: android.graphics.Canvas) {
+        val r = height / 2f
+        back.cornerRadius = r; back.setBounds(0, 0, width, height); back.draw(c)
+        if (part > 0f) { fill.cornerRadius = r; fill.setBounds(0, 0, maxOf(height, (width * part).toInt()), height); fill.draw(c) }
+    }
+}

@@ -15,6 +15,7 @@ class AtlasApp : Application() {
         super.onCreate()
         try { Themes.load(this) } catch (_: Throwable) { }
         OwnScreen.watch(this)   // Atlas's screens ignore touches Atlas's own AI makes
+        if (Application.getProcessName().endsWith(":voice")) return   // (it only speaks: no rules, no secrets)
         Thread({ RustCore.warmUp() }, "atlas-core-load").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }.start()
         if (Application.getProcessName() == packageName) {
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

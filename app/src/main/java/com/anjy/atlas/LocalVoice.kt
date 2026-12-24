@@ -1,0 +1,199 @@
+package com.anjy.atlas
+
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.ServiceConnection
+import android.net.ConnectivityManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.PowerManager
+import android.util.Log
+import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+/**
+ * Voices that run on this phone, with no key and, once downloaded, no internet (George, first of all). This is Atlas's side: which voices
+ * there are, downloading and deleting them, which one is used, and asking VoiceService for each piece of a reply. Voice.kt speaks it like
+ * any other voice, so stopping, turning music down, headphones and the finish work the same.
+ *
+ * Downloads and deletions are for the user's finger only: nothing but the Voices section (VoicesUi.kt) calls [download] and [delete], and
+ * the AI's touches never reach that screen (OwnScreen).
+ */
+object LocalVoice {
+    const val ID = "local"
+    private const val TAG = "AtlasLocalVoice"
+    /** The voice is put away this long after it last spoke: long enough for a conversation, short enough that it costs nothing after. */
+    const val IDLE_MS = 60_000L
+    /** After it failed or was too slow, other voices speak for this long before it's tried again. */
+    private const val REST_MS = 10 * 60_000L
+    private val main = Handler(Looper.getMainLooper())
+
+    @Volatile private var cached: VoiceList? = null
+    /** Atlas's list of voices (in the app itself, so it's the one this version was tested with). */
+    fun list(ctx: Context): VoiceList = cached ?: VoiceList.of(ctx.assets.open("voices.json").use { String(it.readBytes()) }).also { cached = it }
+    fun store(ctx: Context) = VoiceStore(File(ctx.noBackupFilesDir, "voices"))
+    fun item(ctx: Context, id: String?) = list(ctx).voices.firstOrNull { it.id == id }
+
+    /** Why this phone can't run [v], in a sentence, or null. */
+    fun unfit(ctx: Context, v: VoiceList.Item): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.unfit(v.engine, p.totalRamMb, p.abi) }
+
+    // ---------------------------------------------------------------- which one speaks
+
+    /** The voice the user pressed Use on, if all of it is here. A downloaded voice is never used by itself. */
+    fun used(ctx: Context): VoiceList.Item? = try {
+        Store.getString(ctx, "voice_local")?.takeIf { it.isNotEmpty() }?.let { item(ctx, it) }?.takeIf { store(ctx).ready(it) }
+    } catch (e: Exception) { Log.w(TAG, "voices", e); null }
+    fun use(ctx: Context, id: String?) {
+        Store.putString(ctx, "voice_local", id ?: "")
+        restUntil = 0L; problem = null
+        if (id != null) Store.setFlag(ctx, "voice_natural", true) else release()
+    }
+    @Volatile private var restUntil = 0L
+    /** Why it last couldn't speak, for Me; and how fast it was ("2.4 s of speech took 1.1 s to make"). */
+    @Volatile var problem: String? = null; private set
+    @Volatile var speed: String? = null; private set
+
+    /** Ready to speak now: chosen, downloaded, and not resting after a failure. Cheap: safe on the main thread. */
+    fun available(ctx: Context) = System.currentTimeMillis() >= restUntil && used(ctx) != null
+
+    // ---------------------------------------------------------------- the line to VoiceService
+
+    private var remote: Messenger? = null
+    private var binding: CompletableFuture<Messenger>? = null
+    private val waiting = ConcurrentHashMap<Int, CompletableFuture<Bundle>>()
+    private var seq = 0
+    private var pace = VoiceRules.Pace()
+    private var app: Context? = null
+    /** The tests' way to be patient with a slow emulator. */
+    internal var patience = 1.0
+
+    private val replies = Messenger(Handler(Looper.getMainLooper()) { m -> waiting.remove(m.arg1)?.complete(m.data); true })
+    private val conn = object : ServiceConnection {
+        override fun onServiceConnected(n: ComponentName?, b: IBinder?) { synchronized(this@LocalVoice) { val m = Messenger(b); remote = m; binding?.complete(m) } }
+        override fun onServiceDisconnected(n: ComponentName?) {
+            Log.w(TAG, "the voice's process died"); release()
+            waiting.keys.toList().forEach { waiting.remove(it)?.completeExceptionally(IllegalStateException("it stopped; the phone may have run out of memory")) }
+        }
+    }
+    private val idle = object : Runnable { override fun run() { if (Voice.busy || waiting.isNotEmpty()) main.postDelayed(this, IDLE_MS) else release() } }
+    private val dark = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { if (!Voice.busy) release() } }
+
+    @Synchronized private fun connect(ctx: Context): CompletableFuture<Messenger> {
+        binding?.let { return it }
+        val a = ctx.applicationContext; val f = CompletableFuture<Messenger>(); binding = f; app = a
+        if (!a.bindService(Intent(a, VoiceService::class.java), conn, Context.BIND_AUTO_CREATE)) f.completeExceptionally(IllegalStateException("its engine didn't start"))
+        a.registerReceiver(dark, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        return f
+    }
+    /** Puts the voice away: its process ends and all its memory is free again. */
+    @Synchronized fun release() {
+        main.removeCallbacks(idle); val a = app ?: return
+        app = null; remote = null; binding = null
+        try { a.unbindService(conn) } catch (_: Exception) {}
+        try { a.unregisterReceiver(dark) } catch (_: Exception) {}
+    }
+    /** For the tests, and Health: whether a voice is in memory. */
+    val loaded: Boolean @Synchronized get() = binding != null
+
+    private fun request(ctx: Context, what: Int, v: VoiceList.Item, more: Bundle): Pair<Int, CompletableFuture<Bundle>> {
+        val m = connect(ctx).get(10, TimeUnit.SECONDS); val st = store(ctx); val f = CompletableFuture<Bundle>()
+        val id = synchronized(this) { ++seq }
+        waiting[id] = f
+        more.putString("voice", v.id); more.putString("engine", v.engine); more.putBoolean("british", v.british)
+        more.putStringArrayList("files", ArrayList(v.files.map { st.file(it).path })); more.putInt("threads", VoiceRules.threads(DeviceProfiler.read(ctx).bigCores))
+        m.send(Message.obtain(null, what, id, 0).apply { data = more; replyTo = replies })
+        main.removeCallbacks(idle); main.postDelayed(idle, IDLE_MS)
+        return id to f
+    }
+
+    /** Someone started talking to Atlas, so an answer is coming: the voice loads meanwhile. Returns at once. */
+    fun getReady(ctx: Context) {
+        val a = ctx.applicationContext
+        Thread { try { if (Voice.natural(a) && available(a) && refusal(a, used(a)!!) == null) request(a, VoiceService.LOAD, used(a)!!, Bundle()) } catch (e: Exception) { Log.w(TAG, "getting ready", e) } }.start()
+    }
+    private fun refusal(ctx: Context, v: VoiceList.Item): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.notNow(v.engine, if (loaded) -1 else p.availRamMb, p.lowRamLineMb, p.thermal) }
+
+    /** One piece of speech, as (rate, 16-bit mono sound). [first]: it opens a reply. Blocking. */
+    fun speech(ctx: Context, text: String, first: Boolean): Pair<Int, ByteArray> {
+        val v = used(ctx) ?: throw IllegalStateException("no voice is downloaded")
+        val out = File(ctx.cacheDir, "voice-${System.nanoTime()}.pcm"); var id = 0
+        try {
+            refusal(ctx, v)?.let { throw IllegalStateException(it) }
+            if (first) pace = VoiceRules.Pace()
+            request(ctx, VoiceService.LOAD, v, Bundle()).second.get(LOAD_WAIT_MS, TimeUnit.MILLISECONDS).getString("error")?.let { throw IllegalStateException(it) }
+            val (n, f) = request(ctx, VoiceService.SPEAK, v, Bundle().apply { putString("text", text); putString("out", out.path) }); id = n
+            val r = f.get((VoiceRules.waitMs(first, text.length) * patience).toLong(), TimeUnit.MILLISECONDS)
+            r.getString("error")?.let { throw if (it == "stopped") InterruptedException(it) else IllegalStateException(it) }
+            val pcm = out.readBytes(); val rate = r.getInt("rate"); val plays = pcm.size / 2 * 1000L / rate; val made = r.getLong("ms")
+            speed = "%.1f s of speech took %.1f s to make".format(java.util.Locale.US, plays / 1000.0, made / 1000.0)
+            Log.i(TAG, "${v.id}: ${text.length} letters, $speed")
+            // this piece is fine to play; if the phone can't keep up, the next ones come from another voice
+            if (pace.tooSlow((made / patience).toLong(), plays)) { rest("it's too slow on this phone ($speed)") } else problem = null
+            return rate to pcm
+        } catch (e: InterruptedException) { throw e }
+        catch (e: Exception) {
+            val why = when (e) { is TimeoutException -> "it took too long to answer"; is ExecutionException -> e.cause?.message; else -> e.message } ?: e.javaClass.simpleName
+            if (id != 0) call(VoiceService.CANCEL, id)
+            rest(why)
+            throw IllegalStateException(why)
+        } finally { out.delete() }
+    }
+    private const val LOAD_WAIT_MS = 20_000L
+    private fun rest(why: String) { problem = why; restUntil = System.currentTimeMillis() + REST_MS }
+    @Synchronized private fun call(what: Int, id: Int) { try { remote?.send(Message.obtain(null, what, id, 0)) } catch (_: Exception) {} }
+
+    /** Stop at once: whatever is being made is dropped, down in the engine. The voice stays loaded for the next thing to say. */
+    fun hush() {
+        val n = synchronized(this) { seq }
+        if (waiting.isEmpty()) return
+        call(VoiceService.CANCEL, n)
+    }
+
+    /** A bot's voice memo is made with nobody listening, so with the screen off this voice stays put away. */
+    fun mayMakeFiles(ctx: Context) = try { ctx.getSystemService(PowerManager::class.java).isInteractive } catch (_: Exception) { false }
+
+    // ---------------------------------------------------------------- downloads: only ever from the user's press
+
+    class Job(val id: String) { @Volatile var here = 0L; @Volatile var stop = false }
+    @Volatile var job: Job? = null; private set
+    /** What to tell the user about a voice's last download, by its id. */
+    val said = ConcurrentHashMap<String, String>()
+    /** How the tests point it at a server of their own. */
+    internal var fetcher: (VoiceStore) -> VoiceFetch = { VoiceFetch(it) }
+
+    /** On mobile data, or any network Android counts as costing money. */
+    fun metered(ctx: Context) = try { ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered } catch (_: Exception) { false }
+
+    /** Starts (or goes on with) a download. One at a time. [done] runs on the main thread, however it ends. */
+    @Synchronized fun download(ctx: Context, v: VoiceList.Item, done: () -> Unit) {
+        if (job != null) return
+        val a = ctx.applicationContext; val j = Job(v.id); job = j; said.remove(v.id)
+        Thread({
+            try {
+                unfit(a, v)?.let { throw VoiceFetch.Failed(it) }
+                val st = store(a); st.tidy(list(a))
+                fetcher(st).run(v, { j.stop }) { j.here = it }
+            } catch (_: VoiceFetch.Stopped) {}
+            catch (e: Exception) { Log.w(TAG, "download", e); said[v.id] = (e as? VoiceFetch.Failed)?.message ?: "The download didn't work: ${e.message ?: e.javaClass.simpleName}." }
+            finally { job = null; main.post(done) }
+        }, "atlas-voice-download").start()
+    }
+    fun cancel() { job?.stop = true }
+
+    /** Deletes a voice. If it was the one in use, the voices from before speak again. */
+    fun delete(ctx: Context, v: VoiceList.Item) {
+        if (Store.getString(ctx, "voice_local") == v.id) { Voice.hush(); use(ctx, null) }
+        store(ctx).delete(v, list(ctx)); said.remove(v.id)
+    }
+}

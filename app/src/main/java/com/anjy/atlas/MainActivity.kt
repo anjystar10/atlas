@@ -2618,6 +2618,11 @@ class MainActivity : Activity() {
         } else pc.add(secondary("Accessibility Settings") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, 12)
         body.add(pc, 8)
 
+        // >>> voices that run on this phone: hear, download, use, delete (VoicesUi.kt)
+        body.add(eyebrow("Voices"), 16)
+        body.add(voicesCard(), 8)
+        // <<< voices
+
         // Voice
         body.add(eyebrow("Voice"), 16)
         val vc = card()
@@ -2654,6 +2659,7 @@ class MainActivity : Activity() {
         val eng = Voice.engine(this)
         vc.add(text(when {
             !Voice.natural(this) -> "Using the phone's own voice."
+            eng == LocalVoice.ID -> "${Voice.currentLabel(this)}, on this phone: no key, no internet (choose it under Voices above)."
             eng == LaptopVoice.ID -> "Atlas Voice: Atlas's own designed voice, made on your laptop's graphics card and sent here while they're linked."
             eng == ElevenLabs.ID -> "Atlas's own voice, designed for it on ElevenLabs from a description (uses your ElevenLabs key; made once, then kept)."
             eng == "gemini" -> "A human-sounding voice from Gemini (uses your Gemini key)."
@@ -2688,7 +2694,7 @@ class MainActivity : Activity() {
             vc.add(chipGroup(engs.map { it to Voice.engineName(it) }, { it == eng }) { Voice.setEngine(this, it); render(keepScroll = true) }, 8)
             vc.add(text("If it fails, the next one says the reply, so a reply is never lost.", 13f, MUTED), 6)
         }
-        if (eng != null) {
+        if (eng != null && eng != LocalVoice.ID) {
             // each voice in its own row: who it is, what it's like; tap to choose and hear it
             val list = when (eng) { LaptopVoice.ID -> Voice.laptopChoices; "gemini" -> Voice.geminiChoices; ElevenLabs.ID -> Voice.elevenChoices; else -> Voice.openAiChoices }
             val chosen = Voice.current(this, eng).id

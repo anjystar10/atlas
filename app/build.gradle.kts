@@ -66,6 +66,7 @@ kotlin {
 val changelogAssets = layout.buildDirectory.dir("generated/changelog")
 val copyChangelog by tasks.registering(Copy::class) {
     from(rootProject.file("CHANGELOG.json"))
+    from(rootProject.file("tools/voices.json"))   // the free voices to download (VoiceStore.kt); the PC app reads the same file
     into(changelogAssets)
 }
 android.sourceSets.getByName("main").assets.srcDir(changelogAssets)
@@ -175,6 +176,22 @@ tasks.withType<Test>().configureEach {
     systemProperty("uniffi.component.atlas_ffi.libraryOverride", rustHostLib.path)
 }
 
+val onnxVersion = "1.22.0"
+val onnxSha256 = "04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2"
+val onnxFile by configurations.creating { isTransitive = false }
+dependencies { onnxFile("com.microsoft.onnxruntime:onnxruntime-android:$onnxVersion@aar") }
+val checkOnnx by tasks.registering {
+    group = "verification"
+    description = "The speech engine from Maven is exactly the one that was looked at."
+    val f = onnxFile; val want = onnxSha256
+    inputs.files(f)
+    doLast {
+        val got = java.security.MessageDigest.getInstance("SHA-256").digest(f.singleFile.readBytes()).joinToString("") { "%02x".format(it) }
+        if (got != want) throw GradleException("onnxruntime-android isn't the expected file: $got instead of $want")
+    }
+}
+tasks.named("preBuild") { dependsOn(checkOnnx) }
+
 dependencies {
     implementation(project(":lib"))
     implementation(libs.kotlinx.coroutines.android)
@@ -184,6 +201,9 @@ dependencies {
     // >>> email (Email.kt): IMAP and SMTP. JavaMail's Android build (EPL 2.0 / GPL-2.0 with Classpath Exception), about 0.7 MB
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
+    // >>> voices on the phone (VoiceService.kt): ONNX Runtime, Microsoft's engine for models like George's (MIT). This version is the
+    // smallest that has all the voices need. Its Maven file is checked against the fingerprint below before anything is built with it.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:$onnxVersion")
     testImplementation(libs.junit)
     // the real org.json for JVM unit tests (Android's copy is only a stub off the phone)
     testImplementation("org.json:json:20240303")

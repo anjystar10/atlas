@@ -95,6 +95,7 @@ object Hear {
     /** Something to listen with, chosen as above. Same callbacks either way; [onPartial] gets "…" while a speech model writes it down. */
     fun open(ctx: Context, afterWake: Boolean = false, onPartial: (String) -> Unit, onLevel: (Float) -> Unit, onDone: (String?) -> Unit, onError: (String) -> Unit): Hearing {
         Situation.listening()   // what they say now answers what has been asked by now
+        LocalVoice.getReady(ctx)   // the answer's voice, if it's one on this phone, loads while they talk
         return if (usesModel(ctx)) Ears(ctx.applicationContext, afterWake, onPartial, onLevel, onDone, onError) else VoiceInput(ctx, onPartial, onLevel, onDone, onError)
     }
 
