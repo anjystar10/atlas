@@ -546,6 +546,9 @@ built.
   should offer the models on your linked PC through Device Link, or ask you to pick the file.
 - [x] **A HUD button** instead of a setting (0.12.5).
 - [x] **New font: Onest** (approved 2026-12-23; 0.12.5), instead of Newsreader and Geist.
+- [ ] **A HUD that shows how everything works, in 3D (King Anjy, 2026-12-24):** many more effects and 3D structures. Proposal: the Mind stays in
+  the middle, and each part of Atlas is a structure he can fly into (a question's way to the AI and its tools, a bot's stages, memories, time,
+  trading limits as walls, his devices), made only of real things. A mock-up first, then his pick; it must stay as light as today's HUD.
 - [ ] **A video** of the HUD being used, sent to you once the Mind is right.
 - [ ] **Watch me once:** you do a task on screen, Atlas lists the steps, then does the next one and leaves the final click to you.
 - [ ] **Reaches you, and is reachable, anywhere:** it calls or messages you when something can't wait, on whichever channel you use.
