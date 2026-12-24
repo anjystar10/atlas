@@ -4258,7 +4258,7 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 - **Run in CI** (real `Trading`, stand-in broker): `sides: ["Buy"]`, LIVE. The sheet said "Up to 3 order(s) (Buy only)". After the yes, a LIVE market **sell** went out with no question.
 - The PC drops "Buy" too, but its text then names no side. On the phone, `symbols` sent as text instead of a list is dropped the same way, so the plan covers every symbol (the sheet names none). The PC answers that with an error.
 - Fix, both devices: read sides without regard to case; a side or symbol list that can't be read refuses the plan; make the text from the saved plan only.
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### R26-R2 (high): an order still goes out without the stop loss or limit the AI gave, when it's in another field
 
@@ -4276,7 +4276,7 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 - The phone does the same with `stop` and `limit` (run in CI). LIVE futures are safe: without `stop_loss` they're refused.
 - This makes the changelog line "An order never goes out without the stop loss you asked for" untrue.
 - Fix: refuse when `stop` or `limit` is given and the type doesn't use it, and when an argument isn't one the tool has. Say which. Shared cases for all three.
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### R26-R3 (medium): the size limit trusts one price, so an order far over it passes
 
@@ -4284,14 +4284,14 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
   - Sell 1 BTC at limit 50, market 67,000: counted as "$50" and sent without asking, inside a plan. With a stop loss at 51 the pre-approved limits let it through too. A sell limit below the market fills at the market.
   - Asking price 0.67, last price 67,000: "$50" became 74.6 BTC, inside a plan.
 - Fix: count a sell at the higher of its limit and the market, and refuse when bid, ask and last are far apart (say 20%).
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### R26-R4 (medium): absurd numbers between 10^-12 and 10^15 still pass
 
 - **Point value.** A prop firm's tick value of 1e-9 (really 5): a LIVE NQ order whose stop is 1,000 points away was shown as "Worst case: about $0.00" and went out on the pre-approved limits. With the real value it's $20,000 against a daily limit of $500, and refused. The report's §1 lists this as fixed; only values under 10^-12 are.
 - **Price step.** A step of 100000 turned a limit of 66,000 into 100,000. The value was still worked out from 66,000.
 - Fix: refuse a futures contract worth less than, say, $100, and a tick value under a cent. Refuse when rounding moves a price by more than 1%, and work out the value from the price that is sent.
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### R26-R5 (medium): with no price at all, a position can't be closed, and he isn't told it's still open
 
@@ -4299,7 +4299,7 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 - **Run on both devices:** the answer is "Error: No recent price for NQZ6 (the market may be closed)." Nothing was closed. The report's §3 says closing goes through whatever else can't be read.
 - The same when the settings can't be saved: `assess` saves the day's equity first. The comment "closing … never waits for the disk" isn't true.
 - Fix: for a close, a failed quote is "no price", and a failed save doesn't stop it. Any error while closing ends with "the position is still open".
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### R26-R6 (medium): a stop cancelled the stop loss of a position whose size couldn't be read
 
@@ -4311,21 +4311,21 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 - `brokers.js` `account`, `Trading.kt` `Bybit.account`: a `locked` below 0 is added to what is free. `locked: "-5"` with 0.002 BTC held sent a sell of 5.002 BTC. A LIVE close on pre-approved limits doesn't ask. Bybit should refuse it, since these orders are plain spot; not tried.
 - A coin whose value is reported as 0 still gives "there's no open position".
 - Fix: free is never more than held; a `locked` below 0 is unreadable; a value of 0 with coins held is still a position.
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### R26-R8 (low): what he changes while the broker is answering isn't seen by the last check
 
 - The account and its limits are read before three broker calls. **Run on the PC:** limits lowered to $10 during the price call, and a $50 order went; the account removed, and it went. The phone reads the same (not run).
 - A stop pressed while the order is being checked is seen. One pressed while a prop firm turns down the attached stop loss isn't: the entry then goes out on its own, with its stop loss.
 - Fix: in `reserve`, look the account up again and refuse if it's gone or its `updatedAt` changed; ask about the stop once more before the second entry.
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### R26-R9 (low): protections that no test holds
 
 - **Phone:** I removed four at once and CI stayed green ([51632769254](https://github.com/anjystar10/atlas/actions/runs/51632769254)): the last look (`sendable`) in `send`; an absurd equity never starting the day; the refusal of unreadable plan numbers; an unreadable `locked`.
 - **PC:** 45 removed one at a time. 10 were not noticed. Four matter: the call to `sendable`, an absurd equity never starting (or staying as) the day's start, an unreadable `locked`, and a pre-approval checked without the time. The others are covered by a second check.
 - Fix: a test for each. For `sendable`, a stand-in rule that lets a bad order through.
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### R26-R10 (low): smaller things
 
@@ -4336,7 +4336,7 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 - Phone, Limits sheet, by reading: an emptied field goes back to the default (PAPER: $1,000 loss a day) and says "Limits saved". The PC makes it 1.
 - The Kotlin copy differs from the PC in 11 of 4,266 orders: ten in wording or far decimals, and `type: 0`, which it refuses. Nothing passes there that the PC refuses.
 - `mayUse`: a child job marked "atlas" under a restricted bot counts as a plain job and may use everything. Nothing writes that today. Take the first name that isn't "atlas".
-- Status: open.
+- Status: fixed (checked at `0c6ed01f`).
 
 ### What holds
 
@@ -4363,6 +4363,67 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 REVIEWED fix-trade-numbers 657bf452: 10 open (R26-R1, R26-R2 high; R26-R3 to R26-R6 medium; R26-R7 to R26-R10 low)
 At `6c5c4128`: 9 open (R26-R6 fixed).
 Verdict: **ship after R26-R1 to R26-R5.** It's better than 0.12.5 in every case I tried, so work that waits for it can build on it now.
+
+### R26 at `0c6ed01f` (2026-12-25): R26-R1 to R26-R10 are answered; the new order tag opens a path that isn't safe
+
+Read: everything in the trading code since `6c5c4128`, on all three sides, and what the merge at `0c6ed01f` changes there (R13's stop; `still()` sees it, saved or not). My cases ran in CI on `b8f32df5`; the trading rules are the same in `0c6ed01f`. R13's own files (`Sync.kt`, `sync.js`) aren't part of this. The report's last commit isn't marked `DONE` yet.
+
+- **R26-R1 closed.** The sheet's text comes from the plan that is saved. Sides and symbols that can't be read, and unknown fields, refuse the plan. Same answers on all three for about 550 hostile plans.
+- **R26-R2 closed.** A price in a field the type doesn't use, or under an unknown name, refuses the order and is named. About 600 hostile orders, same on all three.
+- **R26-R3, R26-R4 closed** as reported. What's left is in R26-R14.
+- **R26-R5 closed** as reported: a close goes through with no price, no account numbers and no disk. R26-R13 is a different way to the same harm.
+- **R26-R7 to R26-R10 closed.** "65.000" and the Kotlin wording stay, as the report says.
+
+### R26-R11 (high): with separate orders, nothing cancels the stop loss and target once the position is gone
+
+- `brokers.js` `projectx.place`, `Trading.kt` `ProjectX.place`, and `trade_close` on both. When a prop firm account doesn't take attached brackets, Atlas sends the entry, then a stop and a target as orders of their own. Neither is cancelled when the other fills, nor when he closes.
+- **Run on the PC** (stand-in broker): NQ buy with a stop and a target, then `trade_close`. Position gone; a sell stop at 20990 and a sell limit at 21020 still open. If one fills, he is short one contract, with no stop, and nobody asked him.
+- **Why now.** ProjectX's documentation says Position Brackets is the **default** mode. It also says a refused order "is still created", and tags must be unique. So on 0.12.5 the second try, with the same tag, was probably refused and nothing went out. The new tag makes this path work.
+- ProjectX's order page doesn't say that such orders are cancelled for him. Not tried.
+- Fix, the simplest: don't send a second try at all. Refuse, as limit and stop entries already do in that mode, and tell him to turn on Auto OCO Brackets in the platform's Risk Settings. That closes R26-R12 too, and by the documentation he loses nothing that worked before.
+- Status: open.
+
+### R26-R12 (medium): the second try may be a second entry
+
+- The same place. The documentation: "The rejected order is still created and its ID is returned in `orderId`" ([Place an Order](https://gateway.docs.projectx.com/docs/api-reference/order/order-place/), read 2026-12-25). It probably means a record marked as refused, but it doesn't say so. The report says the documentation doesn't settle whether the tag counts; this sentence was missed.
+- **Run on the PC:** the stand-in answers the first try with errorCode 2 and `orderId: 777`. Atlas ignores the id and sends the entry again: two entries reached the broker, and only one stop loss.
+- Fix: as R26-R11. Or, before the second try, look that order up by its id and go on only if it's certainly refused.
+- Status: open.
+
+### R26-R13 (medium): "there's no open position" when there is one
+
+- `closeOrder` on both devices. **Run on the PC:**
+
+| Close | Held | Answer |
+|---|---|---|
+| "BTC", "BTC/USDT", "BTC-USDT", " BTCUSDT " | 0.002 BTC | "there's no open position in BTC" |
+| "NQ" | NQ in the month before the active one | "there's no open position in NQ" |
+| "BTCUSDT" | the broker's answer has no wallet in it | "there's no open position" |
+| "NQ" | the answer has no list of positions | "there's no open position" |
+
+- The phone's code reads the same. The second one happens at every contract change.
+- Fix: match a coin by its name too, and a futures name to any month he holds (more than one: ask which). An answer without its list is an error, so he hears "still open". When nothing matches, say what is held.
+- Status: open.
+
+### R26-R14 (low): smaller things, for later
+
+- A tick value 100 times too small (0.05 for 5) still passes: "about $20.00" for a real $2,000. It can't be told from the number alone; a check against known contracts could.
+- A very cheap coin (0.00000012, step 0.00000001) refuses a price between two steps with "price step can't be right". Say which prices fit.
+- `trade_cancel` still drops unknown fields: `all: true, symbol: "ETHUSDT"` cancelled a BTC order.
+- A plan's summary can imitate Atlas's own line ("What Atlas will hold it to: …"). The real line follows it. Put the AI's words in quotes, or after Atlas's.
+- After an unsure second try, the log holds the first tag, not `…-2`.
+- No test notices the $100 contract minimum (the one-cent minimum covers most of it), or an audit error after an order went out.
+- Status: open.
+
+### What I ran
+
+- [51641926263](https://github.com/anjystar10/atlas/actions/runs/51641926263): my new cases, all cases of the first round, and 36 protections removed one at a time on the PC: 34 caught. The PC's whole test list green. Its phone and Rust jobs are red because my own setup failed.
+- [51677002986](https://github.com/anjystar10/atlas/actions/runs/51677002986): 531 phone tests with my larger case list. Two fail on purpose-made cases: the Kotlin copy differs in 10 of 4,296 orders, all in wording or far decimals. Rust: no difference.
+- The builder's CI on `0c6ed01f` hadn't started when I wrote this. `8f8bbe86` is green on its second attempt.
+- **Nobody has tested:** a real broker, not even a demo account; a real phone; what ProjectX does with a refused order, or with orders left after a close.
+
+REVIEWED fix-trade-numbers 0c6ed01f: 4 open (R26-R11 high; R26-R12, R26-R13 medium; R26-R14 low)
+Verdict: **ship after R26-R11 to R26-R13**, and with CI green on the final commit. R26-R11 and R26-R12 close together by taking the second try out.
 
 ## R29: every notification and every button has its own number (`fix-notification-ids`)
 
