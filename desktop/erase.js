@@ -196,14 +196,15 @@ function look({ fs = nodeFs, root, docs, home = null, prefs = {}, signins = 0, c
 /**
  * What this PC really knows about the link, from its last sync: only that is told (renderer/erase.js linkWords). Another
  * device was there when it last said so, no more: it may have been erased or unlinked since, and nobody would tell this PC.
- * others: { platform, seen } by this PC's clock, latest first. pending: changes sync noted but hasn't sent. after: something was
+ * others: { platform, seen, old } by this PC's clock, latest first. old: it was last there before this link began, so it may be this very PC
+ * from before an erase, which comes back under a new name and never speaks again (R23-R8). pending: changes sync noted but hasn't sent. after: something was
  * saved here after the last sync (the 5 s: sync saves what it took in just after it is done).
  */
 function linkOf({ fs = nodeFs, root, prefs = {}, codeLocked = false, now = Date.now }) {
   const st = readJson(fs, path.join(root, 'sync-state.json')) || {}, skew = Number(st.skew) || 0, lastAt = Math.min(Number(st.lastAt) || 0, now());
-  const others = Object.entries(st.devices || {}).filter(([id, d]) => id !== st.device && d && typeof d === 'object').map(([, d]) => ({ platform: String(d.platform || ''), seen: Math.min(now(), Math.max(0, (Number(d.said) || 0) - skew)) })).sort((a, b) => b.seen - a.seen);
+  const others = Object.entries(st.devices || {}).filter(([id, d]) => id !== st.device && d && typeof d === 'object').map(([, d]) => ({ platform: String(d.platform || ''), seen: Math.min(now(), Math.max(0, (Number(d.said) || 0) - skew)) })).map((o) => ({ ...o, old: o.seen <= (Number(prefs.linkBegan) || 0) })).sort((a, b) => b.seen - a.seen);
   const after = ['state.json', 'chat.json', 'bots.json', 'botx.json', 'threads.json'].some((n) => { try { return fs.statSync(path.join(root, n)).mtimeMs > lastAt + 5000; } catch { return false; } });
-  return { linked: !!prefs.syncCode, codeLocked: !!codeLocked, others, lastAt, pending: Object.keys(st.dirty || {}).length, after };
+  return { linked: !!prefs.syncCode, codeLocked: !!codeLocked, others, lastAt, pending: Object.keys(st.dirty || {}).length, tooBig: Object.keys(st.tooBig || {}).length, after };
 }
 
 // ------------------------------------------------------------------ what has to wait

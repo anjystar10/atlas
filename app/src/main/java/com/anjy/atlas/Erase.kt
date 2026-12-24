@@ -154,7 +154,7 @@ object Erase {
     private fun link(ctx: Context): EraseRules.Link {
         val s = Sync.status(ctx); val now = System.currentTimeMillis(); val lastAt = minOf(s.lastAt, now)
         val after = listOf("atlas-state.json", "chat.json", "bots.json", "botx.json", "threads.json").any { File(ctx.filesDir, it).lastModified() > lastAt + 5_000 }
-        return EraseRules.Link(s.linked, Secrets.codeUnreadable(ctx), s.others.map { it.platform to (it.seenMs - Sync.cloudSkew).coerceIn(0, now) }, lastAt, s.pending, after)
+        return EraseRules.Link(s.linked, Secrets.codeUnreadable(ctx), s.others.map { it.platform to (it.seenMs - Sync.cloudSkew).coerceIn(0, now) }, lastAt, s.pending, after, Store.getString(ctx, "link_began")?.toLongOrNull() ?: 0L, s.tooBig)
     }
 
     /** What has to wait, in plain words. What can't be checked is in the way. */

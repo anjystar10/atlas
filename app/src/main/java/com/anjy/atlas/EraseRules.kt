@@ -157,7 +157,7 @@ object EraseRules {
      * said it was there, no more: it may have been erased or unlinked since, and nobody would tell this phone. [after]: something was
      * saved here after the last sync.
      */
-    class Link(val linked: Boolean, val codeLocked: Boolean, val others: List<Pair<String, Long>>, val lastAt: Long, val pending: Int, val after: Boolean)
+    class Link(val linked: Boolean, val codeLocked: Boolean, val others: List<Pair<String, Long>>, val lastAt: Long, val pending: Int, val after: Boolean, /** When this link began: a device last seen before that may be this very phone from before an erase, which comes back under a new name (R23-R8). */ val began: Long = 0, /** Things only here, because the cloud doesn't take them. */ val tooBig: Int = 0)
     /** For "What stays": the other device and the cloud copy, each a title and a note; and [warn], in gold. */
     class LinkWords(val device: Pair<String, String>, val cloud: Pair<String, String>, val warn: List<String>)
     private const val RECENT = 7 * 86_400_000L
@@ -167,15 +167,19 @@ object EraseRules {
         if (l.codeLocked) return LinkWords("Your other devices" to "Atlas can't open the link code saved on this phone just now", cloud to "It stays, but only the link code opens it",
             listOf("Atlas can't open the link code saved here. Look for it in Atlas on your other device (Me → Your Devices) before you erase: without it nobody can open the cloud copy again."))
         if (!l.linked) return LinkWords("Your other devices" to "This phone isn't linked to any, so nothing changes there", cloud to "If this phone was ever linked, that copy stays, but only the link code from then opens it", emptyList())
-        val o = l.others.filter { it.second > 0 }.maxByOrNull { it.second }?.let { it.first to minOf(it.second, now) }
-        val who = when (o?.first) { "windows" -> "Your PC"; "android" -> "Your other phone"; else -> "Your other device" }; val warn = mutableListOf<String>()
+        val seen = l.others.filter { it.second > 0 }.map { it.first to minOf(it.second, now) }.sortedByDescending { it.second }; val o = seen.firstOrNull { it.second > l.began }; val before = seen.firstOrNull { it.second <= l.began }
+        fun name(p: String?) = when (p) { "windows" -> "Your PC"; "android" -> "Your other phone"; else -> "Your other device" }
+        // one of each kind: a PC that has been away for weeks isn't hidden behind a device seen today
+        val more = seen.filter { it.second > l.began && it.first != o?.first }.distinctBy { it.first }.joinToString("") { ". ${name(it.first)} last synced ${time(it.second)}" }
+        val who = name(o?.first); val warn = mutableListOf<String>()
         if (o == null) warn.add("No other device has synced. Without your link code nobody can open the cloud copy again, you included. Save the code first, or link your PC and let it sync.")
         else if (now - o.second > RECENT) warn.add("$who hasn't synced since ${time(o.second).removePrefix("on ")}. Open Atlas there and let it sync first, or save your link code.")
+        if (l.tooBig > 0) warn.add(if (l.tooBig == 1) "1 thing here is too big for the sync cloud, so it is only on this phone. Erasing loses it." else "${l.tooBig} things here are too big for the sync cloud, so they are only on this phone. Erasing loses them.")
         if (l.lastAt <= 0) warn.add("This phone has never finished a sync, so what is here is not in the cloud copy. Erasing it loses it.")
         else if (l.pending > 0 || l.after) warn.add((if (l.pending > 0) "${l.pending} ${if (l.pending == 1) "change hasn't" else "changes haven't"} gone up yet" else "Something was saved here after the last sync and may not have gone up") +
             " (last sync: ${time(l.lastAt)}). Erasing loses ${if (l.pending > 1) "them" else "it"}. Go online and press Check Again.")
-        return LinkWords(if (o == null) "Your other devices" to "None has synced with this phone, so nothing here is certain to be anywhere else"
-            else who to "It last synced ${time(o.second)}. If Atlas there is still linked, it keeps what it has: this phone unlinks first, so nothing counts as deleted there. If you erased or unlinked it since, it doesn't",
+        return LinkWords(if (o == null) "Your other devices" to (if (before == null) "None has synced with this phone, so nothing here is certain to be anywhere else" else "None has synced since this phone was linked. ${name(before.first)} last synced ${time(before.second)}, before that: it may be this phone from before an erase")
+            else who to "It last synced ${time(o.second)}. If Atlas there is still linked, it keeps what it has: this phone unlinks first, so nothing counts as deleted there. If you erased or unlinked it since, it doesn't$more",
             cloud to "It stays, but only your link code opens it. Linking this phone again with that code brings back what was synced", warn)
     }
 

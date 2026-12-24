@@ -13,7 +13,7 @@ const STORES = [
   { name: 'secrets.json', step: 'unlink', what: 'keys', his: true },          // the AI keys and the sync code, sealed (secrets.js)
   { name: /^secrets\.unreadable-\d+\.json$/, step: 'unlink', what: 'keys', his: true },
   { name: 'prefs.json', step: 'unlink', what: 'settings', his: true },        // before 0.12.1 the sync code was in here
-  { name: 'sync-state.json', step: 'unlink', what: 'link', his: true }, { name: 'sync-gone.json', step: 'unlink', what: 'link', his: true }, { name: 'bot-mirror.json', step: 'unlink', what: 'link', his: true },
+  { name: 'sync-state.json', step: 'unlink', what: 'link', his: true }, { name: 'sync-gone.json', step: 'unlink', what: 'link', his: true }, { name: 'sync-state.json.reset', step: 'unlink', what: 'link', his: true, soon: 'settingsfile.js writes it under a name it makes' }, { name: 'bot-mirror.json', step: 'unlink', what: 'link', his: true },
   { name: 'vault.bin', step: 'keys', what: 'signins', his: true }, { name: 'trading-keys.bin', step: 'keys', what: 'trading', his: true },
   { name: 'email.json', step: 'keys', what: 'email', his: true }, { name: 'connections.json', step: 'keys', what: 'connections', his: true },
   { name: 'unopened', step: 'keys', what: 'signins', dir: true, his: true },  // copies of sealed files that wouldn't open (sealedfile.js)

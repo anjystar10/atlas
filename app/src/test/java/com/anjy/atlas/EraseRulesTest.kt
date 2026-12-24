@@ -113,7 +113,7 @@ class EraseRulesTest {
 
     @Test fun thePageTellsOnlyWhatThisPhoneKnows() {
         val now = 100L * 86_400_000; val h = 3_600_000L; val time = { ms: Long -> "on day ${ms / 86_400_000}" }
-        fun link(others: List<Pair<String, Long>> = listOf("windows" to now - h), linked: Boolean = true, locked: Boolean = false, lastAt: Long = now - 60_000, pending: Int = 0, after: Boolean = false) = EraseRules.linkWords(EraseRules.Link(linked, locked, others, lastAt, pending, after), now, time)
+        fun link(others: List<Pair<String, Long>> = listOf("windows" to now - h), linked: Boolean = true, locked: Boolean = false, lastAt: Long = now - 60_000, pending: Int = 0, after: Boolean = false, began: Long = 0, tooBig: Int = 0) = EraseRules.linkWords(EraseRules.Link(linked, locked, others, lastAt, pending, after, began, tooBig), now, time)
         fun all(w: EraseRules.LinkWords) = listOf(w.device.first, w.device.second, w.cloud.first, w.cloud.second).plus(w.warn).joinToString(" | ")
         val alone = link(emptyList()); val fresh = link(); val stale = link(listOf("windows" to now - 20 * 24 * h)); val never = link(lastAt = 0); val off = link(linked = false); val locked = link(locked = true)
         for (w in listOf(alone, fresh, stale, never, off, locked)) { assertFalse(all(w), all(w).contains("keeps everything")); assertFalse(all(w).contains("brings the synced things back")) }
@@ -121,6 +121,10 @@ class EraseRulesTest {
         assertEquals("Your PC", fresh.device.first); assertTrue(fresh.device.second.contains("If Atlas there is still linked") && fresh.device.second.contains("If you erased or unlinked it since, it doesn't")); assertTrue(fresh.warn.isEmpty())
         assertTrue(stale.warn.single().startsWith("Your PC hasn't synced since day 80")); assertTrue(never.warn.single().contains("never finished a sync")); assertTrue(off.warn.isEmpty()); assertTrue(locked.warn.single().contains("can't open the link code"))
         assertTrue(link(pending = 2).warn.single().startsWith("2 changes haven't gone up yet")); assertTrue(link(pending = 1).warn.single().startsWith("1 change hasn't gone up yet")); assertTrue(link(after = true).warn.single().startsWith("Something was saved here after the last sync"))
+        // this phone from before an erase stays in the cloud as a device and never speaks again (R23-R8)
+        val old = link(listOf("android" to now - 2 * h), began = now - h); assertTrue(old.warn.single().contains("No other device has synced")); assertTrue(old.device.second.contains("it may be this phone from before an erase")); assertFalse(all(old).contains("still linked"))
+        val both = link(listOf("windows" to now - 1000, "android" to now - 2 * h), began = now - h); assertTrue(both.warn.isEmpty()); assertEquals("Your PC", both.device.first); assertTrue(src.getValue("Sync.kt").substringAfter("fun link(").substringBefore("fun unlink").contains("Store.putString(ctx, \"link_began\""))
+        assertTrue("a PC away for weeks isn't hidden", link(listOf("android" to now - h, "windows" to now - 20 * 24 * h)).device.second.endsWith("Your PC last synced on day 80")); assertTrue(link(tooBig = 2).warn.single().contains("too big for the sync cloud, so they are only on this phone"))
         for (w in listOf(alone, fresh, stale, never)) assertTrue(w.cloud.second.contains("only your link code opens it"))
         val page = src.getValue("EraseActivity.kt"); assertTrue(page.contains("Show the Code")); assertTrue("it syncs first", page.indexOf("Sync.runOnce(applicationContext)") in 0 until page.indexOf("Erase.look(applicationContext)")); assertTrue(page.contains("link.warn.forEach"))
         // both devices say the same

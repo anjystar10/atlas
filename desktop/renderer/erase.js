@@ -12,7 +12,7 @@ const many = (n, one, more) => `${n.toLocaleString('en')} ${n === 1 ? one : more
 export const size = (b) => (b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : b < 1e9 ? Math.round(b / 1e6) + ' MB' : (b / 1e9).toFixed(1) + ' GB');
 
 const DAY = 86400e3, RECENT = 7 * DAY;
-function when(ms, now) { const d = new Date(ms), t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === new Date(now).toDateString() ? `today at ${t}` : `on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} at ${t}`; }
+function when(ms, now) { const d = new Date(ms), t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === new Date(now).toDateString() ? `today at ${t}` : `on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(Math.abs(now - ms) > 300 * DAY ? { year: 'numeric' } : {}) })} at ${t}`; }
 const whose = (o) => (o.platform === 'android' ? 'Your phone' : o.platform === 'windows' ? 'Your other PC' : 'Your other device');
 
 /**
@@ -24,11 +24,14 @@ export function linkWords(l, now = Date.now()) {
   const cloud = 'The encrypted copy in the sync cloud', warn = [];
   if (l.codeLocked) return { device: ['Your other devices', "Atlas can't open the link code saved on this PC just now"], cloud: [cloud, 'It stays, but only the link code opens it'], warn: ["Atlas can't open the link code saved here. Look for it in Atlas on your other device (Me → Your Devices) before you erase: without it nobody can open the cloud copy again."] };
   if (!l.linked) return { device: ['Your other devices', "This PC isn't linked to any, so nothing changes there"], cloud: [cloud, 'If this PC was ever linked, that copy stays, but only the link code from then opens it'], warn };
-  const o = l.others.find((x) => x.seen > 0), recent = o && now - o.seen <= RECENT;
-  const device = !o ? ['Your other devices', 'None has synced with this PC, so nothing here is certain to be anywhere else']
-    : [whose(o), `It last synced ${when(o.seen, now)}. If Atlas there is still linked, it keeps what it has: this PC unlinks first, so nothing counts as deleted there. If you erased or unlinked it since, it doesn't`];
+  const seen = l.others.filter((x) => x.seen > 0), o = seen.find((x) => !x.old), before = seen.find((x) => x.old), recent = o && now - o.seen <= RECENT;
+  // one of each kind: a phone that has been away for weeks isn't hidden behind a device seen today
+  const more = o ? seen.filter((x, i) => !x.old && x !== o && x.platform !== o.platform && seen.findIndex((y) => !y.old && y.platform === x.platform) === i) : [];
+  const device = !o ? ['Your other devices', before ? `None has synced since this PC was linked. ${whose(before)} last synced ${when(before.seen, now)}, before that: it may be this PC from before an erase` : 'None has synced with this PC, so nothing here is certain to be anywhere else']
+    : [whose(o), `It last synced ${when(o.seen, now)}. If Atlas there is still linked, it keeps what it has: this PC unlinks first, so nothing counts as deleted there. If you erased or unlinked it since, it doesn't${more.map((x) => `. ${whose(x)} last synced ${when(x.seen, now)}`).join('')}`];
   if (!o) warn.push('No other device has synced. Without your link code nobody can open the cloud copy again, you included. Save the code first, or link your phone and let it sync.');
   else if (!recent) warn.push(`${whose(o)} hasn't synced since ${when(o.seen, now).replace(/^on /, '')}. Open Atlas there and let it sync first, or save your link code.`);
+  if (l.tooBig) warn.push(`${many(l.tooBig, 'thing')} here ${l.tooBig === 1 ? 'is' : 'are'} too big for the sync cloud, so ${l.tooBig === 1 ? 'it is' : 'they are'} only on this PC. Erasing loses ${l.tooBig === 1 ? 'it' : 'them'}.`);
   if (!l.lastAt) warn.push('This PC has never finished a sync, so what is here is not in the cloud copy. Erasing it loses it.');
   else if (l.pending || l.after) warn.push(`${l.pending ? `${many(l.pending, 'change')} ${l.pending === 1 ? "hasn't" : "haven't"} gone up yet` : 'Something was saved here after the last sync and may not have gone up'} (last sync: ${when(l.lastAt, now)}). Erasing loses ${l.pending > 1 ? 'them' : 'it'}. Go online and press Check Again.`);
   return { device, cloud: [cloud, 'It stays, but only your link code opens it. Linking this PC again with that code brings back what was synced'], warn };

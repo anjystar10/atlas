@@ -128,7 +128,7 @@ class EraseActivity : Activity() {
     private fun size(b: Long) = when { b < 1_000_000 -> "${maxOf(1, b / 1000)} KB"; b < 1_000_000_000 -> "${b / 1_000_000} MB"; else -> "%.1f GB".format(java.util.Locale.US, b / 1e9) }
 
     private fun whenSaid(ms: Long): String { val d = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()); val t = "%02d:%02d".format(java.util.Locale.US, d.hour, d.minute)
-        return if (d.toLocalDate() == java.time.LocalDate.now()) "today at $t" else "on ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK)} at $t" }
+        return if (d.toLocalDate() == java.time.LocalDate.now()) "today at $t" else "on ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK)}${if (d.toLocalDate() < java.time.LocalDate.now().minusDays(300)) " ${d.year}" else ""} at $t" }
 
     // ------------------------------------------------------------------ 1. what goes, what stays
 

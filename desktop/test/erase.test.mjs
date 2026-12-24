@@ -47,7 +47,7 @@ test('the list knows every file Atlas keeps on this PC: a store added without te
   assert.deepEqual(missing, [], 'add these to eraselist.js');
   // the scan really sees the ways the app saves things
   const seen = new Set(SRC.flatMap((f) => namesIn(read(f))));
-  for (const s of L.STORES) if (typeof s.name === 'string' && !s.dir) assert.ok(seen.has(s.name), `${s.name} is on the list, but no code names it any more`);
+  for (const s of L.STORES) if (typeof s.name === 'string' && !s.dir && !s.soon) assert.ok(seen.has(s.name), `${s.name} is on the list, but no code names it any more`);
   for (const line of ["host.write('new-store.json', t)", "path.join(app.getPath('userData'), 'new-store.json')", "path.join(dataDir, 'new-store.json')", "createSealedFile({ fs, dir, name: 'new-store.json', safeStorage })", "createSettingsFile({ fs, dir, name: 'new-store.json', check })"]) assert.deepEqual(namesIn(line), ['new-store.json'], line);
   assert.equal(L.known('new-store.json'), null);
 });
@@ -319,6 +319,9 @@ test('it unlinks first: the other device syncs afterwards and loses nothing, and
   // linking again brings it back, and still deletes nothing
   await a2.sync.link(code); await a2.sync.runOnce(); await b.sync.runOnce();
   assert.deepEqual(has(a2)[0], all[0]); assert.deepEqual(has(a2)[2], all[2]); assert.ok(has(a2)[1].includes('My chess goal is 1500')); assert.equal([...cloud.values()].filter((r) => r.deleted).length, 0); assert.deepEqual(has(b)[0], all[0]);
+  // and looked at once more, with only this PC ever on the other side: its old self isn't taken for another device (the app's real sync, R23-R8)
+  await a2.idle(); const alone = JSON.parse(fs.readFileSync(path.join(pcDir, 'prefs.json'), 'utf8')), st = JSON.parse(fs.readFileSync(path.join(pcDir, 'sync-state.json'), 'utf8')); assert.ok(alone.linkBegan > 0); assert.ok(Object.keys(st.devices).length >= 3, 'the old one is still in the cloud');
+  const others = E.linkOf({ root: pcDir, prefs: alone }).others; assert.ok(others.filter((o) => o.old).length >= 1); assert.match((await import('../renderer/erase.js')).linkWords({ ...E.linkOf({ root: pcDir, prefs: alone }), others: others.filter((o) => o.old) }).warn.join(), /No other device has synced/);
   await Promise.all([a.idle(), a2.idle(), b.idle()]);
 });
 
@@ -425,6 +428,13 @@ test('the page tells only what this PC knows: no promise about a device that may
   put(dir, 'chat.json', '[]'); fs.utimesSync(path.join(dir, 'chat.json'), now / 1000, now / 1000); assert.match(say(st(now - H1)).warn, /saved here after the last sync and may not have gone up/); fs.utimesSync(path.join(dir, 'chat.json'), (now - 58e3) / 1000, (now - 58e3) / 1000); assert.equal(say(st(now - H1)).warn, '');
   // the cloud's clock is not this PC's; a time still to come is now
   assert.equal(say(st(now - H1 + 5 * H1, { skew: 5 * H1 })).l.others[0].seen, now - H1); assert.equal(say(st(now + D)).l.others[0].seen, now);
+  // this PC from before an erase stays in the cloud as a device, and never speaks again: it is not somebody who keeps his things (R23-R8)
+  const old = (more = {}, began = now - H1) => say({ ...st(0), devices: { me: { platform: 'windows', said: now }, before: { platform: 'windows', said: now - 2 * H1 }, ...more } }, { ...code, linkBegan: began });
+  assert.match(old().warn, /No other device has synced\. Without your link code/); assert.match(old().all, /it may be this PC from before an erase/); assert.doesNotMatch(old().all, /If Atlas there is still linked/); assert.match(old({}, 0).all, /Your other PC/, 'a link from before this was noted');
+  const both = old({ p: { platform: 'android', said: now - 60e3 } }); assert.equal(both.warn, ''); assert.match(both.all, /Your phone \| It last synced today/);
+  // a phone away for weeks isn't hidden behind another device seen today
+  assert.match(say(st(now - 20 * D, { devices: { me: {}, q: { platform: 'windows', said: now - H1 }, p: { platform: 'android', said: now - 20 * D } } })).all, /Your phone last synced on 4 December/);
+  assert.match(say(st(now - H1, { tooBig: { 'chat:x': 1, 'log:y': 1 } })).warn, /2 things here are too big for the sync cloud, so they are only on this PC/); assert.match(say(st(now - 500 * D)).warn, /2025/);
   const page = read('renderer/erase.js'), app = read('renderer/app.js'); assert.match(page, /Show the Code/); assert.match(app, /eraseCard\(col, \{[^\n]*code: sync\.code, sync: \(\) => \(sync\.code\(\) \? Promise\.race\(\[sync\.runOnce\(\)/); const syncs = page.indexOf('await kit.sync()'); assert.ok(syncs >= 0 && syncs < page.indexOf("await ask('look')"), 'it syncs first, then says what has gone up');
 });
 
