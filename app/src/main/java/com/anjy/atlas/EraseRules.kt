@@ -33,7 +33,7 @@ object EraseRules {
      */
     val STORES: List<Store> = listOf("shared_prefs/atlas_secrets.xml", "shared_prefs/atlas_ui.xml", "files/sync-state.json", "files/sync-state.reset", "files/sync-gone.json", "files/bot-mirror.json").map { Store(it, Step.UNLINK) } +
         listOf("files/vault.enc", "files/trading-keys.enc", "files/connections.enc", "files/email.json", "files/unopened").map { Store(it, Step.KEYS) } +
-        listOf("files/atlas-state.json", "files/reminders-rung.txt", "files/state-notes.json", "files/atlas-state.unreadable-*", "files/chat.json", "files/chats", "files/attachments", "files/bot", "files/bots.json", "files/botx.json", "files/threads.json",
+        listOf("files/atlas-state.json", "files/reminders-rung.txt", "files/state-notes.json", "files/atlas-state.unreadable-*", "files/atlas-state.store-*", "files/atlas.db", "files/atlas.db-wal", "files/atlas.db-shm", "files/atlas.db-journal", "shared_prefs/rust_counts.xml", "files/chat.json", "files/chats", "files/attachments", "files/bot", "files/bots.json", "files/botx.json", "files/threads.json",
             "files/crew-usage.json", "files/triggers-state.json", "files/trading.json", "files/trading-stop.json", "files/connections.json", "files/wake-tail.pcm", "files/hotword-sensitivity.txt", "files/hotword-off.txt",
             "shared_prefs/autonomy.xml", "shared_prefs/avatar.xml", "shared_prefs/model.xml", "shared_prefs/device.xml", "shared_prefs/atlas_perms.xml", "shared_prefs/atlas_channels.xml", "shared_prefs/atlas_self.xml",
             "cache/updates", "cache/snap", "cache/speech-*", "cache/voice-*", "cache/vosk-model.zip", "app_webview", "no_backup/hearing").map { Store(it, Step.DATA) } +

@@ -72,7 +72,10 @@ class RustSyncTest {
     fun down() { server.close(); dir.deleteRecursively() }
 
     private class Phone(val recs: MutableMap<String, String>, val busy: Boolean = false, val full: Boolean = false) : SyncHost {
-        override fun settle() { if (full) throw StoreException.Failed("the disk is full") }
+        lateinit var place: File
+        override fun place() = if (place.exists()) place.readText() else ""
+        override fun savePlace(text: String) { if (full) throw StoreException.Failed("the disk is full"); place.writeText(text) }
+        override fun older() = recs.keys.filter { it.startsWith("chat:") || it.startsWith("log:") }
         var gone = listOf<SyncGone>()
         override fun records() = SyncSnapshot(recs.map { (k, v) -> SyncRecord(k.substringBefore(':'), k.substringAfter(':'), v) }, emptyList())
         override fun apply(changes: List<SyncChange>): SyncApplied {
@@ -84,8 +87,8 @@ class RustSyncTest {
         override fun dropGone(keys: List<String>) { gone = gone.filter { it.key !in keys } }
     }
 
-    private fun sync(me: String, host: SyncHost, port: Int = server.localPort) = syncRunOnce(host, code, SyncConfig(
-        "http://127.0.0.1:$port", "test", me, File(dir, "$me.json").path, "android", me, "0.12.1", emptyList(), emptyList(), 0L))
+    private fun sync(me: String, host: Phone, port: Int = server.localPort) = syncRunOnce(host.also { it.place = File(dir, "$me.json") }, code, SyncConfig(
+        "http://127.0.0.1:$port", "test", me, "android", me, "0.12.1", emptyList(), emptyList(), 0L))
 
     @Test
     fun recordsEditsAndDeletionsCrossBothWays() {

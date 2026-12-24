@@ -38,11 +38,10 @@ class StateFileTest {
             override fun getFilesDir(): File = dir
             override fun getApplicationContext(): Context = this
         }
-        RustStore.forceKotlin = true   // the old code by itself; with the store: RustPartsTest
         Store.whenBack = { back++ }
         restart()
     }
-    @After fun down() { state.setReadable(true); restart(); RustStore.forceKotlin = false; Store.whenBack = whenBack; dir.deleteRecursively() }
+    @After fun down() { state.setReadable(true); restart(); Store.whenBack = whenBack; dir.deleteRecursively() }
 
     private fun unreadable(body: () -> Unit) {
         assertTrue(state.setReadable(false)); assertFalse("this test needs a file it can't read (is it running as root?)", state.canRead())

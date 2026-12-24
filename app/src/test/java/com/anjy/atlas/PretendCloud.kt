@@ -62,6 +62,30 @@ class PretendCloud {
     companion object {
         /** The cloud that answers now; null: https goes nowhere. */
         @Volatile var now: PretendCloud? = null
+
+        // the same cloud over plain HTTP on this computer, for the Rust engine: it has its own way to the internet, which the
+        // handler below doesn't cover
+        private var server: java.net.ServerSocket? = null
+        /** How many calls came in over HTTP since [serve]. */
+        @Volatile var served = 0; private set
+        /** Starts it; its address. */
+        fun serve(): String {
+            close(); served = 0
+            val s = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")); server = s
+            kotlin.concurrent.thread(isDaemon = true) { while (true) { val c = try { s.accept() } catch (_: IOException) { break }; kotlin.concurrent.thread(isDaemon = true) { try { c.use { one(it) } } catch (_: IOException) {} } } }
+            return "http://127.0.0.1:${s.localPort}"
+        }
+        fun close() { server?.close(); server = null }
+        /** One request; no answer at all when the cloud breaks the connection. */
+        private fun one(c: java.net.Socket) {
+            val inp = c.getInputStream().buffered()
+            fun line(): String { val b = StringBuilder(); while (true) { val x = inp.read(); if (x < 0 || x == 10) break; if (x != 13) b.append(x.toChar()) }; return b.toString() }
+            val fn = line().split(" ").getOrNull(1)?.removePrefix("/") ?: return
+            var n = 0; while (true) { val h = line(); if (h.isEmpty()) break; if (h.startsWith("content-length:", true)) n = h.substringAfter(':').trim().toInt() }
+            val body = String(inp.readNBytes(n), Charsets.UTF_8); served++
+            val out = (now ?: return).answer(fn, JSONObject(body.ifEmpty { "{}" })).toByteArray(Charsets.UTF_8)
+            c.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(out); flush() }
+        }
         init {
             // can be set once in a JVM, for all its tests
             URL.setURLStreamHandlerFactory { protocol -> if (protocol != "https") null else object : URLStreamHandler() {

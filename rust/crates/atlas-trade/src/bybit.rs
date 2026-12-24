@@ -19,6 +19,9 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+use atlas_rules::trade as rules;
+
+use crate::answer;
 use crate::jvm::{self, Obj, opt_array, opt_object, opt_string};
 use crate::wire::{MutOp, Mutation, Read, ReadOp, Reads, Reply, Stop, order_reply};
 
@@ -93,6 +96,37 @@ pub(crate) fn finite(x: f64) -> Result<f64, Stop> {
     if x.is_finite() { Ok(x) } else { Err(Stop::Crash(format!("Forbidden numeric value: {}", jvm::double_string(x)))) }
 }
 
+/// `(j.opt(k) as? Number)?.toInt()`: a code that isn't a number is no code.
+#[allow(clippy::cast_possible_truncation)] // Java's Number.toInt()
+pub(crate) fn code_of(j: &Obj, k: &str) -> Option<i32> {
+    match j.get(k) {
+        Some(Value::Number(n)) => n.as_i64().map(|i| i as i32).or_else(|| n.as_f64().map(|f| f as i32)),
+        _ => None,
+    }
+}
+
+/// A code as Kotlin prints it.
+pub(crate) fn code_text(code: Option<i32>) -> String {
+    code.map_or_else(|| "null".into(), |c| c.to_string())
+}
+
+/// `putMoney`: an amount as a number; one that is there but can't be real as its text, which the rules refuse (never as
+/// 0, and never dropped); nothing when it isn't there (R26).
+pub(crate) fn put_money(out: &mut Obj, k: &str, v: Option<&Value>) {
+    if let Some(given) = v.filter(|v| rules::given(Some(v))) {
+        let x = rules::number_of(Some(given));
+        out.insert(k.into(), if rules::sane(x) { json!(x) } else { json!(jvm::java_string(given)) });
+    }
+}
+
+/// What can be sold of a coin: never more than is held. `None` when what is held or locked can't be read, or the
+/// locked part is below 0 (R26-R7).
+fn free_of(c: &Obj) -> Option<f64> {
+    let locked = if rules::given(c.get("locked")) { rules::number_of(c.get("locked")) } else { 0.0 };
+    let free = rules::number_of(c.get("walletBalance")) - locked;
+    (locked >= 0.0 && !free.is_nan()).then_some(free)
+}
+
 /// Where a call goes: a read, or an order action (answered only from a recording).
 enum Target {
     Read(ReadOp),
@@ -130,10 +164,13 @@ impl Bybit {
                     "Bybit turned down the API key (check it, its permissions and its IP restriction).",
                 ));
             }
+            if answer::fault(code) {
+                return Err(Stop::unsure(format!("Bybit had a problem of its own (HTTP {code}).")));
+            }
             let j = jvm::parse_object(&text)
                 .ok_or_else(|| Stop::unsure(format!("Bybit sent back something unreadable (HTTP {code}).")))?;
-            let rc = jvm::opt_int_or(&j, "retCode", -1);
-            if rc == 10_002 && !retried {
+            let rc = code_of(&j, "retCode");
+            if rc == Some(10_002) && !retried {
                 // the request's timestamp was outside Bybit's window: read its clock (any failure ignored, as in
                 // Kotlin) and try once more
                 match io.read(&Read { op: ReadOp::BybitTime, query: String::new(), body: Value::Null }) {
@@ -148,12 +185,11 @@ impl Bybit {
                 retried = true;
                 continue;
             }
-            if rc != 0 {
+            if rc != Some(0) {
                 let msg = opt_string(&j, "retMsg");
-                return Err(Stop::trade(format!(
-                    "Bybit said: {} (code {rc}).",
-                    if msg.is_empty() { "error" } else { &msg }
-                )));
+                let text =
+                    format!("Bybit said: {} (code {}).", if msg.is_empty() { "error" } else { &msg }, code_text(rc));
+                return Err(if answer::bybit_refused(rc) { Stop::trade(text) } else { Stop::unsure(text) });
             }
             return Ok(opt_object(&j, "result").cloned().unwrap_or_default());
         }
@@ -194,33 +230,45 @@ impl Bybit {
             vec![("category", s("spot")), ("symbol", s(symbol.to_uppercase()))],
         )?;
         let t = first_of_list(&r).ok_or_else(|| Stop::trade(format!("No price for {symbol} on Bybit.")))?;
-        // String.toDouble() (throws on "" or text), then JSONObject.put (throws on NaN)
-        let px = |k: &str| -> Result<f64, Stop> { finite(jvm::parse_double(&opt_string(t, k))?) };
-        let (bid, ask, last) = (px("bid1Price")?, px("ask1Price")?, px("lastPrice")?);
-        Ok(obj(json!({ "symbol": opt_string(t, "symbol"), "bid": bid, "ask": ask, "last": last })))
+        let mut out = obj(json!({ "symbol": opt_string(t, "symbol") }));
+        for (k, from) in [("bid", "bid1Price"), ("ask", "ask1Price"), ("last", "lastPrice")] {
+            put_money(&mut out, k, t.get(from));
+        }
+        Ok(out)
+    }
+
+    /// The wallet (`wallet`).
+    fn wallet(io: &mut dyn Reads) -> Result<Obj, Stop> {
+        let r = Self::call(io, &Target::Read(ReadOp::BybitWallet), vec![("accountType", s("UNIFIED"))])?;
+        Ok(first_of_list(&r).cloned().unwrap_or_default())
     }
 
     /// The account (`account`): equity (left out when unreadable, never 0), cash in stablecoins, holdings worth more
     /// than $1 as positions, and open orders.
     pub fn account(io: &mut dyn Reads) -> Result<Obj, Stop> {
         const STABLE: [&str; 5] = ["USDT", "USDC", "USD", "DAI", "FDUSD"];
-        let r = Self::call(io, &Target::Read(ReadOp::BybitWallet), vec![("accountType", s("UNIFIED"))])?;
-        let w = first_of_list(&r).cloned().unwrap_or_default();
+        let w = Self::wallet(io)?;
         let mut positions = Vec::new();
         let mut cash = 0.0;
         if let Some(coins) = opt_array(&w, "coin") {
             for (i, c) in coins.iter().enumerate() {
                 let c = get_object(c, i)?;
-                let usd = jvm::to_double_or_null(&opt_string(c, "usdValue")).unwrap_or(0.0);
+                let usd = rules::number_of(c.get("usdValue"));
                 let coin = opt_string(c, "coin");
                 if STABLE.contains(&coin.as_str()) {
-                    cash += usd;
-                } else if usd > 1.0 {
-                    let free = jvm::to_double_or_null(&opt_string(c, "walletBalance")).unwrap_or(0.0)
-                        - jvm::to_double_or_null(&opt_string(c, "locked")).unwrap_or(0.0);
-                    let (free, usd) = (finite(free)?, finite(usd)?);
-                    positions.push(json!({ "symbol": format!("{coin}USDT"), "size": opt_string(c, "walletBalance"),
-                        "free": free, "usd": usd }));
+                    if !usd.is_nan() {
+                        cash += usd;
+                    }
+                } else if usd > 1.0 || (usd.is_nan() && rules::number_of(c.get("walletBalance")) != 0.0) {
+                    // one whose value can't be read is still held; a size that can't be read is left out, never 0
+                    let mut p = obj(json!({ "symbol": format!("{coin}USDT"), "size": opt_string(c, "walletBalance") }));
+                    if let Some(free) = free_of(c) {
+                        p.insert("free".into(), json!(finite(free)?));
+                    }
+                    if !usd.is_nan() {
+                        p.insert("usd".into(), json!(finite(usd)?));
+                    }
+                    positions.push(Value::Object(p));
                 }
             }
         }
@@ -236,9 +284,7 @@ impl Bybit {
         }
         // after both reads, as in Kotlin: a cash total that isn't a number throws here
         let mut out = obj(json!({ "cash": finite(cash)?, "positions": positions, "orders": orders }));
-        if let Some(eq) = jvm::to_double_or_null(&opt_string(&w, "totalEquity")).filter(|x| x.is_finite()) {
-            out.insert("equity".into(), json!(eq));
-        }
+        put_money(&mut out, "equity", w.get("totalEquity"));
         Ok(out)
     }
 
@@ -296,19 +342,25 @@ impl Bybit {
         .map(|_| ())
     }
 
-    /// The order that would close a holding (`closeOrder`): sell what is free of it at market; `None` if there's no
-    /// holding in `symbol`.
+    /// The order that would close a holding (`closeOrder`): sell what is free of it at market; `None` if none is held.
+    /// Read from the wallet itself: a holding its broker values at 0 is still held. A size that can't be read is null,
+    /// which the rules refuse, never 0.
     pub fn close_order(io: &mut dyn Reads, symbol: &str) -> Result<Option<Obj>, Stop> {
         let sym = symbol.to_uppercase();
-        let acct = Self::account(io)?;
-        for p in opt_array(&acct, "positions").into_iter().flatten() {
-            let Some(p) = p.as_object() else { continue };
-            if opt_string(p, "symbol") == sym {
-                return Ok(Some(obj(json!({ "symbol": sym, "side": "sell", "qty": jvm::opt_double(p, "free"),
-                    "type": "market", "closing": true }))));
+        let w = Self::wallet(io)?;
+        let mut coin = None;
+        for (i, c) in opt_array(&w, "coin").into_iter().flatten().enumerate() {
+            let c = get_object(c, i)?;
+            if coin.is_none() && format!("{}USDT", opt_string(c, "coin")) == sym {
+                coin = Some(c);
             }
         }
-        Ok(None)
+        let Some(c) = coin else { return Ok(None) };
+        if rules::number_of(c.get("walletBalance")) == 0.0 {
+            return Ok(None);
+        }
+        let qty = free_of(c).map(finite).transpose()?;
+        Ok(Some(obj(json!({ "symbol": sym, "side": "sell", "qty": qty, "type": "market", "closing": true }))))
     }
 }
 

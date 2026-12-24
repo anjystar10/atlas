@@ -67,7 +67,7 @@ pub fn number_of(v: Option<&Value>) -> f64 {
 }
 
 /// Something is there: not missing, null or "".
-fn given(v: Option<&Value>) -> bool {
+pub fn given(v: Option<&Value>) -> bool {
     v.is_some_and(|v| !v.is_null() && v.as_str() != Some(""))
 }
 

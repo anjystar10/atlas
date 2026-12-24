@@ -262,7 +262,7 @@ object Link {
 
     /** The Rust relay client for a code, or none (then the Kotlin calls), decided once per code: see [LinkPath]. */
     private val path = LinkPath<com.anjy.atlas.rust.LinkRelay>({ op -> countFallback(); Log.i("AtlasCore", "Rust link $op couldn't run, the Kotlin call did") }) { code ->
-        if (forceKotlin || !::app.isInitialized || !RustParts.on(app, "rust_link")) null
+        if (forceKotlin || !::app.isInitialized || app.applicationContext !is AtlasApp || !RustParts.on(app, "rust_link")) null
         else if (!RustCore.enabled) { RustParts.notLoaded("link"); null }
         else try { com.anjy.atlas.rust.LinkRelay(URL_BASE, KEY, code, me()) } catch (t: Throwable) { countFallback(); null }
     }

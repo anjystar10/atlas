@@ -327,7 +327,11 @@ object Sync {
         running = true
         lastTry = System.currentTimeMillis()
         // rewrite phase 2: the same sync in Rust (RustSync), the Kotlin body below as its counted fallback
-        val result = RustSync.runOnce(ctx, code)?.let { o -> try { afterRust(ctx, o) } finally { running = false } } ?: try {
+        val before = begin()
+        val result = RustSync.runOnce(ctx, code)?.let { o -> try {
+            // something was found lost on the way, so it stopped: start over at once, as the Kotlin body does
+            if (o.problem != null && begin() != before) { syncSoon(ctx, 1000); "Syncing again." } else afterRust(ctx, o)
+        } finally { running = false } } ?: try {
             val began = begin()
             val st = place(ctx)
             var first = !st.has("cursor")

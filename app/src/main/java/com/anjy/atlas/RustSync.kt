@@ -30,6 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger
 object RustSync {
     private const val TAG = "AtlasCore"
     @Volatile var forceKotlin = false
+    /** For tests: the stand-in cloud's address. */
+    @Volatile internal var testBase: String? = null
     /** Times the Kotlin body synced because the core couldn't. */
     val fallbacks = AtomicInteger()
     private fun countFallback() { fallbacks.incrementAndGet(); RustParts.fellBack("sync") }
@@ -77,6 +79,8 @@ object RustSync {
 
     /** One sync in Rust; null: run the Kotlin body instead (off, or the core couldn't run it: counted). */
     fun runOnce(ctx: Context, code: String): SyncOutcome? {
+        // never the real cloud from a unit test: only an address the test gave ([RustParts.inApp])
+        val base = testBase ?: if (ctx.applicationContext is AtlasApp) Sync.URL_BASE else return null
         if (forceKotlin || !RustParts.on(ctx, "rust_sync")) return null
         if (!RustCore.enabled) { RustParts.notLoaded("sync"); return null }
         if (handover.kotlinsTurn()) return null
@@ -84,7 +88,7 @@ object RustSync {
             val me = Store.read(ctx) { it.deviceId }
             val app = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
             val cfg = SyncConfig(
-                baseUrl = Sync.URL_BASE, apiKey = Sync.KEY, me = me,
+                baseUrl = base, apiKey = Sync.KEY, me = me,
                 platform = "android", name = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(), app = app,
                 registered = Sync.kinds.keys.toList(),
                 implicit = Sync.kinds.filterValues { it.absentMeansDeleted }.keys.toList(),

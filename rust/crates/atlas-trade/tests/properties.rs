@@ -422,6 +422,16 @@ fn facts(c: &Case) -> Facts {
     if c.projectx {
         args["symbol"] = json!("NQ");
     }
+    if let Some(a) = args.as_object_mut().filter(|_| c.sane.is_some() || c.tool == "trade_close") {
+        // a tool refuses a field it doesn't have (R26-R2): the sane runs, and every close, get only their own
+        match c.tool {
+            "trade_order" => {
+                a.remove("all");
+            }
+            "trade_close" => a.retain(|k, _| k == "symbol" || k == "account"),
+            _ => {}
+        }
+    }
     let mut pre = c.pre_extra.clone();
     pre["accounts"] = json!([account]);
     pre["killed"] = json!(c.killed);
@@ -497,7 +507,7 @@ proptest! {
             if let Some((first_tag, rest)) = tags.split_first() {
                 prop_assert_eq!(*first_tag, "atlas-t", "the first attempt is the entry itself");
                 if let Some((entry, protection)) = rest.split_first() {
-                    prop_assert_eq!(*entry, "atlas-t", "after brackets are refused, the entry goes alone first");
+                    prop_assert_eq!(*entry, "atlas-t-2", "after brackets are refused, the entry goes alone first");
                     prop_assert!(orders[1].body.get("stopLossBracket").is_none(), "the lone entry carries no brackets");
                     prop_assert!(protection.iter().all(|t| *t == "atlas-t-sl" || *t == "atlas-t-tp"), "{tags:?}");
                     let had_sl = verdict["order"]["stopLoss"] != Value::Null;

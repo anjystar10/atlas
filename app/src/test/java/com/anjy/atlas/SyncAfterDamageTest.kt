@@ -17,7 +17,9 @@ import java.nio.file.Files
  * What syncing does after this phone lost its data, or went back to a backup (R27-R7): the real [Sync.runOnce] and
  * [Store] on real files, with only the cloud pretended ([PretendCloud]). Nothing that was lost may ever read as deleted.
  */
-class SyncAfterDamageTest {
+open class SyncAfterDamageTest {
+    /** Which sync engine: Kotlin here, Rust in [RustSyncAfterDamageTest]. */
+    protected open fun engines() {}
     private lateinit var dir: File
     private lateinit var ctx: Context
     private lateinit var cloud: PretendCloud
@@ -40,11 +42,11 @@ class SyncAfterDamageTest {
             override fun getFilesDir(): File = dir
             override fun getApplicationContext(): Context = this
         }
-        cloud = PretendCloud(); PretendCloud.now = cloud
+        cloud = PretendCloud(); PretendCloud.now = cloud; engines()
         restart(); link(code)
     }
     @After fun down() {
-        PretendCloud.now = null; set(Secrets::class.java, "store", null); set(BotExtras::class.java, "loaded", false)
+        PretendCloud.close(); PretendCloud.now = null; RustSync.testBase = null; RustParts.restartForTests(); set(Secrets::class.java, "store", null); set(BotExtras::class.java, "loaded", false)
         state.setReadable(true); restart(); dir.deleteRecursively()
     }
 
@@ -158,4 +160,13 @@ class SyncAfterDamageTest {
         val ask = m.indexOf("Store.askRestore("); val sheet = m.indexOf("sheet(", ask); val tap = m.indexOf("onPrimary =", sheet); val go = m.indexOf("Store.importJson(")
         assertTrue(ask in 0 until sheet && sheet < tap && tap < go && go - ask < 900)
     }
+}
+
+/** The same with the Rust sync engine, over HTTP to the same [PretendCloud]. */
+class RustSyncAfterDamageTest : SyncAfterDamageTest() {
+    override fun engines() {
+        assertTrue("the Rust core must load for this test: ${RustCore.failure}", RustCore.enabled)
+        RustParts.restartForTests(); RustSync.fallbacks.set(0); RustSync.testBase = PretendCloud.serve()
+    }
+    @After fun itReallyRan() = assertEquals("the Kotlin sync stepped in", 0, RustSync.fallbacks.get())
 }

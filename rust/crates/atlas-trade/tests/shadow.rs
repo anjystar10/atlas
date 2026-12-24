@@ -271,7 +271,7 @@ fn a_prop_firm_entry_whose_brackets_are_refused() {
             &json!({ "orderId": null, "success": false, "errorCode": 2, "errorMessage": "Brackets need Auto OCO" })
                 .to_string(),
         ),
-        post("px.place", "/api/Order/place", &entry(TAG, json!({})), &px(json!({ "orderId": 9002 }))),
+        post("px.place", "/api/Order/place", &entry(&format!("{TAG}-2"), json!({})), &px(json!({ "orderId": 9002 }))),
         post(
             "px.place",
             "/api/Order/place",
@@ -389,7 +389,7 @@ fn a_live_plan_is_capped_by_the_accounts_limits() {
         json!({ "accounts": [{ "id": "p", "name": "Prop", "broker": "projectx", "mode": "live",
             "limits": { "maxContracts": 2, "maxOrdersPerDay": 3 } }] }),
         json!([]),
-        json!({ "res": { "out": null, "need": "Covers up to 3 LIVE order(s), each up to $50.00 (spot) or 2 contract(s) (futures).\n\nLIVE · Prop\nScalp NQ on the open\n\nUp to 3 order(s) in NQ, ES (buy only), each at most $50.00 (spot) or 2 contract(s) (futures), for 2 hours. Every account limit still applies. Losses are possible; nothing is guaranteed.",
+        json!({ "res": { "out": null, "need": "Covers up to 3 LIVE order(s), each up to $50.00 (spot) or 2 contract(s) (futures).\n\nLIVE · Prop\nScalp NQ on the open\n\nWhat Atlas will hold it to: up to 3 order(s) only in NQ, ES (buy only), each at most $50.00 (spot) or 2 contract(s) (futures), for 2 hours. Every account limit still applies. Losses are possible; nothing is guaranteed.",
                 "ticket": true, "title": "Confirm This Trading Plan?", "button": "Confirm Plan" },
             "notes": {} }),
     );
