@@ -26,8 +26,7 @@ class BotBrowserActivity : Activity() {
         const val EXTRA_ID = "bot_id"
         fun intent(ctx: Context, jobId: String?): Intent =
             Intent(ctx, BotBrowserActivity::class.java).putExtra(EXTRA_ID, jobId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        fun openIntent(ctx: Context, jobId: String, code: Int): PendingIntent =
-            PendingIntent.getActivity(ctx, code + 1, intent(ctx, jobId), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        fun openIntent(ctx: Context, jobId: String): PendingIntent = Notices.screen(ctx, Notices.TapEach.BOT_BROWSER, jobId, intent(ctx, jobId))
     }
 
     private val P = Palette.NIGHT

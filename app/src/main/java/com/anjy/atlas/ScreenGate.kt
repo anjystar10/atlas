@@ -39,7 +39,7 @@ object ScreenGate {
     private const val SESSION_MS = 60_000L   // a heads-up covers screen work until it's been quiet this long
     private const val END_AFTER_MS = 25_000L // when nothing has touched the screen this long, Atlas hands it back
     private const val CH = "atlas_screen"
-    private const val NID = 7460
+    private const val EXTRA_ASK = "ask"
     private const val ACTION_STOP = "com.anjy.atlas.SCREEN_STOP"
     private const val ACTION_OK = "com.anjy.atlas.SCREEN_OK"
     private const val ACTION_NO = "com.anjy.atlas.SCREEN_NO"
@@ -50,7 +50,7 @@ object ScreenGate {
     val stops = RouteRules.StopMark()
     @Volatile private var returnTo: String? = null  // the app the user was in when Atlas took the screen
     @Volatile private var operated: String? = null  // the app Atlas last drove
-    @Volatile private var answer: CompletableDeferred<Boolean>? = null
+    @Volatile private var answer: Pair<String, CompletableDeferred<Boolean>>? = null   // which question, and its answer
     private var banner: View? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -147,28 +147,29 @@ object ScreenGate {
 
     private suspend fun askByNotification(ctx: Context, text: String): Boolean {
         val app = ctx.applicationContext
-        val d = CompletableDeferred<Boolean>(); answer?.complete(false); answer = d
+        val d = CompletableDeferred<Boolean>(); val ask = java.util.UUID.randomUUID().toString()
+        answer?.second?.complete(false); answer = ask to d   // a card's Go Ahead answers its own question only
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Atlas using the screen", NotificationManager.IMPORTANCE_HIGH))
-        fun pi(action: String, code: Int) = PendingIntent.getBroadcast(app, code, Intent(app, ScreenReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        fun pi(action: String) = Notices.button(app, Notices.TapEach.SCREEN_ANSWER, ask, Intent(app, ScreenReceiver::class.java).setAction(action).putExtra(EXTRA_ASK, ask))
         val n = Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("Atlas needs your screen").setContentText(text)
-            .addAction(Notification.Action.Builder(null, "Go Ahead", pi(ACTION_OK, NID + 1)).build())
-            .addAction(Notification.Action.Builder(null, "Not Now", pi(ACTION_NO, NID + 2)).build())
+            .addAction(Notification.Action.Builder(null, "Go Ahead", pi(ACTION_OK)).build())
+            .addAction(Notification.Action.Builder(null, "Not Now", pi(ACTION_NO)).build())
             .setTimeoutAfter(60_000).setAutoCancel(true).build()
-        try { nm.notify(NID + 3, n) } catch (_: SecurityException) { return false }
-        val ok = withTimeoutOrNull(60_000) { d.await() } ?: false
-        try { nm.cancel(NID + 3) } catch (_: Exception) {}
-        return ok
+        try { Notices.show(app, Notices.Each.SCREEN_ASK, ask, n) } catch (_: SecurityException) { return false }
+        return try { withTimeoutOrNull(60_000) { d.await() } ?: false } finally { try { Notices.cancel(app, Notices.Each.SCREEN_ASK, ask) } catch (_: Exception) {} }
     }
 
-    internal fun onReceive(ctx: Context, action: String?) {
+    internal fun onReceive(ctx: Context, action: String?, ask: String?) {
         val again = AllowTap.again()
         when (action) {
-            ACTION_OK -> if (!again && !OwnScreen.buttonsShut()) { answer?.complete(true); answer = null }
-            ACTION_NO -> { answer?.complete(false); answer = null }
+            ACTION_OK -> if (!again && !OwnScreen.buttonsShut()) answered(ask, true)
+            ACTION_NO -> answered(ask, false)
             ACTION_STOP -> { stops.stop(owner); end(ctx.applicationContext, putBack = false) }
         }
     }
+
+    private fun answered(ask: String?, ok: Boolean) { answer?.let { (of, d) -> if (of == ask) { d.complete(ok); answer = null } } }
 
     // ---------------------------------------------------------------- the banner
 
@@ -176,11 +177,11 @@ object ScreenGate {
         // a notification always (with Stop); a small pill over the top of the screen when Atlas may draw over apps
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH + "_on", "Atlas is using the screen", NotificationManager.IMPORTANCE_LOW))
-        val stop = PendingIntent.getBroadcast(ctx, NID + 4, Intent(ctx, ScreenReceiver::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val stop = Notices.button(ctx, Notices.Tap.SCREEN_STOP, Intent(ctx, ScreenReceiver::class.java).setAction(ACTION_STOP))
         val n = Notification.Builder(ctx, CH + "_on").setSmallIcon(R.drawable.ic_stat).setContentTitle("Atlas is using your screen")
             .setContentText("It hands it back when done. Tap Stop to take it back now.").setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
-        try { nm.notify(NID, n) } catch (_: SecurityException) {}
+        try { Notices.show(ctx, Notices.One.SCREEN, n) } catch (_: SecurityException) {}
         if (banner != null || !Settings.canDrawOverlays(ctx)) return
         try {
             val d = ctx.resources.displayMetrics.density
@@ -199,12 +200,12 @@ object ScreenGate {
     }
 
     private fun hideBanner(ctx: Context) {
-        try { ctx.getSystemService(NotificationManager::class.java).cancel(NID) } catch (_: Exception) {}
+        try { Notices.cancel(ctx, Notices.One.SCREEN) } catch (_: Exception) {}
         main.post { banner?.let { try { ctx.getSystemService(WindowManager::class.java).removeView(it) } catch (_: Exception) {} }; banner = null }
     }
 }
 
 /** The heads-up's buttons and the banner's Stop. */
 class ScreenReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = ScreenGate.onReceive(context, intent.action)
+    override fun onReceive(context: Context, intent: Intent) = ScreenGate.onReceive(context, intent.action, intent.getStringExtra("ask"))
 }

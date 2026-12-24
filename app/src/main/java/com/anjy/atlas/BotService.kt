@@ -18,7 +18,6 @@ import android.util.Log
 class BotService : Service() {
     companion object {
         private const val TAG = "AtlasBotService"
-        const val NOTIF_ID = 5099
         @Volatile private var running = false
         private var lastText: String? = null
 
@@ -50,7 +49,7 @@ class BotService : Service() {
             }
             val b = Notification.Builder(ctx, Bots.CH_BOT).setSmallIcon(R.drawable.ic_stat).setOngoing(true).setOnlyAlertOnce(true)
                 .setContentTitle(title.take(80)).setContentText(text.take(120))
-                .setContentIntent(Bots.openIntent(ctx, if (working.size == 1) j else null, NOTIF_ID))
+                .setContentIntent(Bots.openIntent(ctx, if (working.size == 1) j else null))
             if (j != null) {
                 b.addAction(Notification.Action.Builder(null, "Pause", Bots.actionIntent(ctx, j, BotReceiver.ACTION_PAUSE)).build())
                 b.addAction(Notification.Action.Builder(null, "Stop", Bots.actionIntent(ctx, j, BotReceiver.ACTION_STOP)).build())
@@ -63,7 +62,7 @@ class BotService : Service() {
             val key = n.extras.getCharSequence(Notification.EXTRA_TITLE).toString() + "|" + n.extras.getCharSequence(Notification.EXTRA_TEXT)
             if (key == lastText) return
             lastText = key
-            try { ctx.getSystemService(NotificationManager::class.java).notify(NOTIF_ID, n) } catch (_: SecurityException) {}
+            try { Notices.show(ctx, Notices.One.BOTS_WORKING, n) } catch (_: SecurityException) {}
         }
     }
 
@@ -72,7 +71,7 @@ class BotService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Bots.init(this)
         // Android requires the notification within seconds of starting, even if there's nothing left to do
-        try { startForeground(NOTIF_ID, build(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+        try { startForeground(Notices.One.BOTS_WORKING.id, build(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
         catch (e: Exception) { Log.w(TAG, "startForeground", e); stopSelf(); return START_NOT_STICKY }
         running = true; lastText = null
         if (!Bots.active()) { stopSelf(); return START_NOT_STICKY }

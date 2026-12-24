@@ -1185,17 +1185,15 @@ ${Tools.logContext(ctx)}
         nm.createNotificationChannel(NotificationChannel(CH_BOT_ALERT, "Atlas Bot", NotificationManager.IMPORTANCE_HIGH).apply { description = "When a bot finishes, has a question or needs your OK" })
     }
 
-    fun notifId(j: BotJob) = 5100 + (j.id.hashCode() and 0xFFF)
-
-    fun openIntent(ctx: Context, j: BotJob?, code: Int): PendingIntent =
-        PendingIntent.getActivity(ctx, code, Intent(ctx, BotActivity::class.java).putExtra(BotActivity.EXTRA_ID, j?.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    fun openIntent(ctx: Context, j: BotJob?): PendingIntent =
+        Notices.screen(ctx, Notices.TapEach.BOT_OPEN, j?.id ?: "", Intent(ctx, BotActivity::class.java).putExtra(BotActivity.EXTRA_ID, j?.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
     /** A notification's button. It carries the request it was shown with, and is an intent of its own, so a newer request can't change an old button. */
     fun actionIntent(ctx: Context, j: BotJob, action: String): PendingIntent =
-        PendingIntent.getBroadcast(ctx, notifId(j) * 8 + action.hashCode() % 7, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id)
-            .apply { j.approval?.let { val t = ApprovalId.token(it); setIdentifier(t); putExtra(BotReceiver.EXTRA_SHOWN, t) } },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        (j.approval?.let { ApprovalId.token(it) } ?: "").let { shown ->
+            Notices.button(ctx, Notices.TapEach.BOT_ANSWER, j.id + " " + shown, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id)
+                .apply { if (shown.isNotEmpty()) putExtra(BotReceiver.EXTRA_SHOWN, shown) })
+        }
 
     private fun notifyAlert(j: BotJob, title: String, text: String, approval: Boolean = false, browser: Boolean = false) {
         if (!::app.isInitialized) return
@@ -1206,7 +1204,7 @@ ${Tools.logContext(ctx)}
         val more = if (whole) "" else "…\nOpen it to read all of it and answer."
         val b = Notification.Builder(app, CH_BOT_ALERT).setSmallIcon(R.drawable.ic_stat).setContentTitle(title)
             .setContentText(Plain.reply(text).take(200)).setStyle(Notification.BigTextStyle().bigText(Plain.reply(text).take(600) + more))
-            .setContentIntent(if (browser && BotBrowser.live(j.id)) BotBrowserActivity.openIntent(app, j.id, notifId(j)) else openIntent(app, j, notifId(j))).setAutoCancel(true)
+            .setContentIntent(if (browser && BotBrowser.live(j.id)) BotBrowserActivity.openIntent(app, j.id) else openIntent(app, j)).setAutoCancel(true)
         if (approval) {
             if (whole) b.addAction(Notification.Action.Builder(null, "Approve", actionIntent(app, j, BotReceiver.ACTION_APPROVE)).build())
             b.addAction(Notification.Action.Builder(null, "Deny", actionIntent(app, j, BotReceiver.ACTION_DENY)).build())
@@ -1217,8 +1215,8 @@ ${Tools.logContext(ctx)}
                 else b.addAction(Notification.Action.Builder(null, "Allow Today", actionIntent(app, j, BotReceiver.ACTION_APPROVE_TODAY)).build())
             }
         }
-        try { app.getSystemService(NotificationManager::class.java).notify(notifId(j), b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
+        try { Notices.show(app, Notices.Each.BOT, j.id, b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
     }
 
-    private fun cancelAlert(j: BotJob) { if (::app.isInitialized) app.getSystemService(NotificationManager::class.java).cancel(notifId(j)) }
+    private fun cancelAlert(j: BotJob) { if (::app.isInitialized) Notices.cancel(app, Notices.Each.BOT, j.id) }
 }

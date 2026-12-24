@@ -54,7 +54,7 @@ object Erase {
         try {
             val nm = base.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(android.app.NotificationChannel("atlas_erase", "Erase Atlas", NotificationManager.IMPORTANCE_HIGH))
-            nm.notify(9901, android.app.Notification.Builder(base, "atlas_erase").setSmallIcon(android.R.drawable.ic_delete).setContentTitle("Atlas is still being erased")
+            nm.notify(Notices.One.ERASE.id, android.app.Notification.Builder(base, "atlas_erase").setSmallIcon(android.R.drawable.ic_delete).setContentTitle("Atlas is still being erased")
                 .setStyle(android.app.Notification.BigTextStyle().bigText(stuckWords(data, base.packageName))).setContentText(stuckWords(data, base.packageName)).build())
         } catch (_: Exception) {}
         leave()
