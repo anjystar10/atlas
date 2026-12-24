@@ -1,7 +1,7 @@
 name: Voice lab spread
 
 # Six different designed voices for Atlas, one take each, so King Anjy can point at a direction by ear (he liked none of
-# voice D's takes). Each on its own CPU runner, then scored. Results go to the voice-lab-spread-results branch.
+# voice D's takes). Each on its own CPU runner, then scored. Results go to the voice-lab-k-results branch.
 # Original designed voices: no recording of a person is used and no person is named.
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        voice: [E, F, G, H, I, J]
+        voice: [K1, K2, K3]
     steps:
       - uses: actions/checkout@v4
       - name: Make room for the models
@@ -54,15 +54,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: 'd-*', path: out, merge-multiple: true }
       # the clips are published before scoring, so a broken scoring tool never costs the takes themselves
-      - name: Publish the takes to the voice-lab-spread-results branch
+      - name: Publish the takes to the voice-lab-k-results branch
         run: |
           ls -la out
           publish() {
             rm -rf pub && mkdir pub && cp -r out/. pub/ && cd pub
-            git init -q && git checkout -q -b voice-lab-spread-results
+            git init -q && git checkout -q -b voice-lab-k-results
             git config user.name atlas-ci && git config user.email atlas-ci@users.noreply.github.com
-            git add -A && git commit -q -m "Voice lab spread results from ${GITHUB_SHA::7} ($1)"
-            git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" voice-lab-spread-results
+            git add -A && git commit -q -m "Voice lab K results from ${GITHUB_SHA::7} ($1)"
+            git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" voice-lab-k-results
             cd ..
           }
           declare -f publish > publish.sh

@@ -72,6 +72,13 @@ SPREAD = {
           "synthetic smoothness. Cool, exact and efficient, giving a status report with perfect composure and subtle "
           "irony; clipped, clean diction. " + FIRM),
 }
+# Backup voice K (King Anjy, 2026-12-24): he kept Atlas's current voice and liked none of E to J, and asked for a backup
+# in the neighbourhood of a warm, relaxed assistant voice he likes: designed from this list of traits, never from a
+# recording of anyone. Three takes (K1, K2, K3) of the same description.
+SPREAD["K"] = ("Male voice, light modern British accent, early to mid thirties, warm mid-pitched baritone. Relaxed, friendly "
+               "and natural, talking conversationally at an easy pace with clear diction; calm, assured and good-humoured, "
+               "with a dry wit. Full chest voice with a firm, solid tone and no breathiness; steady, natural intonation. "
+               "Clean close studio recording, no echo.")
 MAIN_S = ("Good evening, Anjy. I've loaded the business. Revenue's up for the third quarter running, the investors are "
           "calling, and the press keeps asking how a student pulled this off. I told them you were busy. "
           "Shall I prepare the jet, or will we be gloating from the sofa tonight?")
@@ -159,9 +166,9 @@ def spread(out, vid):
     torch.set_num_threads(os.cpu_count() or 4)
     os.makedirs(out, exist_ok=True)
     m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", device_map="cpu", dtype=torch.float32)
-    torch.manual_seed(2000 + ord(vid))
+    torch.manual_seed(2000 + sum(ord(c) for c in vid))   # "K1", "K2"... are takes of voice K
     t = time.time()
-    wavs, sr = m.generate_voice_design(text=MAIN_S, instruct=SPREAD[vid], language="English",
+    wavs, sr = m.generate_voice_design(text=MAIN_S, instruct=SPREAD[vid[0]], language="English",
                                        do_sample=True, temperature=0.8, top_p=0.9)
     save(f"{out}/spread-{vid}.wav", wavs[0], sr)
     log(f"spread {vid} took {time.time() - t:.0f}s")
