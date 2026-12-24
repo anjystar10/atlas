@@ -400,16 +400,22 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
   - **Improving George:** teach it his name and other names, tune the pace, try the larger versions of the model, and offer the
     light "AI system" sound. He compares before and after by ear.
 - [ ] **Hearing you as clearly as the Claude app does (King Anjy, 2026-12-24).** His dictation there comes out without mistakes; Atlas's should
-  too, on both devices. First research and a design (engines, his own words and names, text while he speaks, light clean-up), then a test
-  on his own recordings. Clean-up never changes a yes or no, a name, an amount or a trading instruction without showing him.
+  too, on both devices. First research and a design (engines, his own words and names, text while he speaks), then a test
+  on his own recordings. No second model rewrites his words (King Anjy, 2026-12-24).
 - [ ] **Atlas hears on the laptop first, with the cloud as backup** (King Anjy, 2026-12-24; this replaces "cloud speech
   recognition stays first"). The order, on both devices:
-  1. **Qwen3-ASR** on the laptop's graphics card: free, and no speech company gets the sound.
+  1. **Qwen3-ASR** on the laptop's graphics card: free, and what it hears surely stays on his devices. When it isn't sure, a cloud
+     service listens to that recording too.
      The phone reaches it through the Device Link.
   2. **The cloud speech models**, when the laptop is off, busy or fails. **Hausa, Yoruba and Igbo always go to the cloud**:
      Qwen3-ASR doesn't know them.
   3. **Android's own recogniser**, last, on the phone.
   - **The check:** fifty lines in his own voice, Qwen3-ASR against Whisper. So far it has only been tested on computer-made voices.
+  - **Measured on his laptop (RTX 3060, 6 GB):** 37 s to load, 4.8 GB of the card, about half a second for a sentence, 1.6% of words wrong
+    and every name right on the computer-made voices.
+  - **Fine-tuned on his own voice (King Anjy, 2026-12-24):** 300 lines he records train a small add-on on his own laptop. It replaces the
+    plain model only if it hears his fifty test lines better and ordinary speech, amounts and yes or no no worse. His recordings never leave
+    the laptop or enter this public repo.
   - **Its confidence score is not trusted for approvals**: in tests it was just as sure when it was wrong.
 - [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
   listens. Google's Gemini Live API does this today with your existing Gemini keys.

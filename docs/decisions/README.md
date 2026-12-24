@@ -7,12 +7,13 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ### 2026-12-24 · Atlas hears on the laptop first, the cloud is the backup (R28)
 - **Decision (King Anjy):** Qwen3-ASR on the laptop's graphics card goes first, then the cloud speech models, then Android's
-  recogniser. Hausa, Yoruba and Igbo still go to the cloud. **Why:** it's free, no speech company gets the sound, and it
+  recogniser. Hausa, Yoruba and Igbo still go to the cloud. **Why:** it's free, most of what he says stays on his own devices, and it
   scores better than Whisper on public tests. **Alternatives:** cloud first, as before; a paid service, more accurate but
   not free. **Cost:** it uses the graphics card, and with the laptop off Atlas is back on the cloud. **Not known yet:** how
-  well it hears *him*, and its speed on his card; fifty lines in his own voice check it against Whisper. Its confidence
+  well it hears *him*; fifty lines in his own voice check it against Whisper. Its confidence
   score didn't tell right from wrong, so no approval rests on it. Detail: ROADMAP M4; `desktop/hear-server/README.md`
-  on branch `hear-engine`.
+  on branch `hear-local`.
+- **Also decided the same day:** it is fine-tuned on his own voice, on his own laptop, and used only if it wins a test it was never trained on.
 
 ### 2026-12-24 · The voice is settled: Atlas's current voice stays
 - **Decision (King Anjy):** keep the current voice, and no more voice work or fine-tuning unless he asks. This replaces
