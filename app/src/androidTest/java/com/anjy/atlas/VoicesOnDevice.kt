@@ -91,6 +91,10 @@ object VoicesOnDevice {
             // R21-R11: from every way in, the voice he had is the one that comes back, and the first to take over
             Providers.addKey(ctx, ElevenLabs.ID, "sk-made-up-for-the-test-00000000000000"); LocalVoice.use(ctx, george.id); Voice.setEngine(ctx, ElevenLabs.ID); LocalVoice.use(ctx, george.id); LocalVoice.use(ctx, george.id); LocalVoice.use(ctx, null)
             check("George, then ElevenLabs, then George twice, Stop Using: ElevenLabs", Voice.engine(ctx) == ElevenLabs.ID, Voice.engine(ctx))
+            LocalVoice.use(ctx, george.id); LocalVoice.patience = 0.0; runCatching { LocalVoice.speech(ctx, "Hello.", true) }; LocalVoice.patience = 1.0
+            check("he fails: the voice he had takes over, not the first on the list", LocalVoice.problem != null && Voice.engine(ctx) == ElevenLabs.ID && Voice.engines(ctx).none { it == LocalVoice.ID }, "${LocalVoice.problem} ${Voice.engine(ctx)}")
+            Voice.setEngine(ctx, "gemini"); LocalVoice.use(ctx, george.id); LocalVoice.patience = 0.0; runCatching { LocalVoice.speech(ctx, "Hello.", true) }; LocalVoice.patience = 1.0
+            check("and Gemini, when that was his, though ElevenLabs comes first on the list", Voice.engine(ctx) == "gemini", Voice.engine(ctx))
             Voice.setEngine(ctx, "gemini"); LocalVoice.use(ctx, list.voices[2].id)
             check("a chosen voice that isn't here: his own speaks, not George", Voice.engine(ctx) == "gemini" && store.ready(george), Voice.engine(ctx)); LocalVoice.use(ctx, null)
             Voice.setNatural(ctx, false); LocalVoice.use(ctx, george.id); val all = Voice.engines(ctx)
@@ -181,6 +185,10 @@ object VoicesOnDevice {
             check("Delete asks first", tap("Delete George") && shows("Delete George?") && store.ready(george), null); picture("voices-delete")
             tap("Delete"); SystemClock.sleep(500)
             check("nothing is left over", LocalVoice.leftover(ctx) == 0L, null)
+            // deleting the chosen voice with Natural Voice off forgets the choice: fetched again, it doesn't speak by itself
+            VoiceFetch(store).run(list.voices[1], { false }) {}; LocalVoice.use(ctx, list.voices[1].id); Voice.setNatural(ctx, false); LocalVoice.delete(ctx, list.voices[1])
+            val off = !Voice.natural(ctx); Voice.setNatural(ctx, true); VoiceFetch(store).run(list.voices[1], { false }) {}
+            check("a deleted choice is forgotten, even with Natural Voice off", off && store.ready(list.voices[1]) && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, "$off ${Voice.engine(ctx)}"); LocalVoice.delete(ctx, list.voices[1])
             check("deleted: nothing of him is left, and the voices from before speak", !store.ready(george) && File(ctx.noBackupFilesDir, "voices").list().isNullOrEmpty() && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, File(ctx.noBackupFilesDir, "voices").list()?.toList())
             wear(look)
         } finally { main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.roomy = false; LocalVoice.release() }
