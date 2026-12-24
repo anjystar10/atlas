@@ -284,6 +284,8 @@ because it never looked.
 
 Costs of the new id, both only after damage or a restore on a linked phone:
 
-- The PC lists a second phone, and a routine made on the phone counts as another device's.
+- The PC lists a second phone, and a routine made on the phone counts as another device's. (A phone that isn't linked keeps its
+  id, so its routines go on: R27-R10.)
 - A restore joins the backup with what the cloud has, and the newest edit of each record wins. So something he deleted since the
-  backup stays deleted; Atlas says so when it restores. Before, the restore deleted everything newer than the backup, on the PC too.
+  backup stays deleted. Every restore now asks first and says so (R27-R9), with how many things the Log here knows of. A phone
+  that isn't linked is told what is true there: newer things go, deleted ones come back. Before, the restore deleted everything newer than the backup, on the PC too.
