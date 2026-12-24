@@ -4015,7 +4015,7 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 
 ### R26-R1 (high): on the phone, the plan he approves says "(Buy only)" and then lets a LIVE sell go without asking
 
-- `Trading.kt` `plan` (657bf452: about lines 757-770). The saved plan keeps only sides written exactly "buy" or "sell"; the text he approves is made from the list as the AI wrote it. An empty list means any side.
+- `Trading.kt` `plan` (657bf452: lines 752-772). The saved plan keeps only sides written exactly "buy" or "sell"; the text he approves is made from the list as the AI wrote it. An empty list means any side.
 - **Run in CI** (real `Trading`, stand-in broker): `sides: ["Buy"]`, LIVE. The sheet said "Up to 3 order(s) (Buy only)". After the yes, a LIVE market **sell** went out with no question.
 - The PC drops "Buy" too, but its text then names no side. On the phone, `symbols` sent as text instead of a list is dropped the same way, so the plan covers every symbol (the sheet names none). The PC answers that with an error.
 - Fix, both devices: read sides without regard to case; a side or symbol list that can't be read refuses the plan; make the text from the saved plan only.
@@ -4084,7 +4084,7 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 ### R26-R9 (low): protections that no test holds
 
 - **Phone:** I removed four at once and CI stayed green ([51632769254](https://github.com/anjystar10/atlas/actions/runs/51632769254)): the last look (`sendable`) in `send`; an absurd equity never starting the day; the refusal of unreadable plan numbers; an unreadable `locked`.
-- **PC:** 44 removed one at a time. 10 were not noticed. Four matter: the call to `sendable`, an absurd equity never starting (or staying as) the day's start, an unreadable `locked`, and a pre-approval checked without the time. The others are covered by a second check.
+- **PC:** 45 removed one at a time. 10 were not noticed. Four matter: the call to `sendable`, an absurd equity never starting (or staying as) the day's start, an unreadable `locked`, and a pre-approval checked without the time. The others are covered by a second check.
 - Fix: a test for each. For `sendable`, a stand-in rule that lets a bad order through.
 - Status: open.
 
@@ -4101,7 +4101,7 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 
 ### What holds
 
-- **The same answers on all three.** 78 more numbers, 600 more roundings and 3,900 more orders, made from the PC's rules: no difference in Rust ([51632775673](https://github.com/anjystar10/atlas/actions/runs/51632775673)); the Kotlin copy as above ([51632755874](https://github.com/anjystar10/atlas/actions/runs/51632755874), red on purpose).
+- **The same answers on all three.** 63 more numbers, 600 more roundings and 3,900 more orders, made from the PC's rules: no difference in Rust ([51632775673](https://github.com/anjystar10/atlas/actions/runs/51632775673)); the Kotlin copy as above ([51632755874](https://github.com/anjystar10/atlas/actions/runs/51632755874), red on purpose).
 - **Misreading.** Commas, spaces inside, currency signs, trailing text, hexadecimal, other alphabets' digits, line ends, invisible characters: all refused. " 65000 " and "6.5e4" are read, rightly.
 - **LIVE asks** when the value, the plan or the pre-approval can't be read, and for a close without a price, also with pre-approved limits on. A tap is still checked with fresh numbers.
 - **`bots.rs`:** no record means only the job's own tools, as on the PC. Read, with its shared cases green.
@@ -4116,7 +4116,7 @@ First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their
 
 ### What I ran, and what I didn't
 
-- PC: `tradenumbers`, `trade`, `orderanswer` pass on both commits, `settingsfile` and `logic` on `657bf452`; about 75 cases of my own on it and on 0.12.5. CI on `657bf452` and `6c5c4128` is green, both workflows.
+- PC: `tradenumbers`, `trade`, `orderanswer` pass on both commits, `settingsfile` and `logic` on `657bf452`; about 75 cases of my own on it and on 0.12.5, and 17 more on it alone. CI on `657bf452` and `6c5c4128` is green, both workflows.
 - Read in full: the changed app code and `trade.rs`, `bots.rs`. **Only skimmed:** the new tests in `properties.rs` and `CrewTest.kt`, and the big fixture files.
 - My two throwaway branches are deleted.
 - **Nobody has tested:** a real broker, not even a demo account; a real phone or emulator; how often an AI really writes a stop loss as "65,000" or puts it in `stop`; what Bybit does with an order for no symbol or for more than he holds; the phone's own broker code with R26-R4's numbers.
