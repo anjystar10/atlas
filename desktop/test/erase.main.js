@@ -30,6 +30,7 @@ app.whenReady().then(async () => {
   if (second) { await shot('8-new-again'); return say({ names, after: names.after, toast: await js('document.querySelector(".toast")?.textContent || ""'), left: fs.readdirSync(data), state: await js("import('./store.js').then((m) => JSON.parse(JSON.stringify(m.db.state)))") }), app.exit(0); }
   // what really arrives at the page, for when a press does nothing
   await js(`window.__seen = []; for (const n of ['mousedown', 'mouseup', 'click', 'blur', 'focus']) window.addEventListener(n, (e) => window.__seen.push([n, Math.round(performance.now()), e.isTrusted, e.detail, e.clientX, e.clientY, (e.target.dataset && (e.target.dataset.k || e.target.id)) || e.target.className || '']), true); 0`);
+  if (!w.isVisible()) throw new Error('the window is hidden: no press would count');
   const unknown = fs.readdirSync(data).filter((n) => !require('../eraselist').known(n));
   await press('.nav[data-tab=me]', 100); await until('!!document.querySelector("#erase-atlas")'); await sleep(1200);
   await js('document.querySelector("#erase-atlas").click(), 0'); await sleep(400); if (await js('!!document.querySelector(".erase")')) throw new Error("the page's own code opened it");

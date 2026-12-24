@@ -56,9 +56,9 @@ function engine(fs, dir, models, inside) {
     if (n !== 'config.json' || k !== 'file') gone.push(n);
   }
   const was = json(fs, path.join(dir, 'config.json')) || {}, can = inside ? here : models, use = can.includes(was.model) ? was.model : can[0];
-  // it never finished installing, or its model learned from him and there is no plain one: what is there of the plain engine stays, and
-  // Set Up Hearing goes on from it. Without its Python nothing of it works
-  if (!venv || (!was.installed && !here.length)) return { gone: null };
+  // without its Python nothing of it works. With it, but not finished, or with a model that learned from him and no plain one: what is
+  // there of the plain engine stays, and Set Up goes on from it
+  if (!venv) return { gone: null };
   if (!was.installed || !use) return { gone: kind(fs, path.join(dir, 'config.json')) ? [...gone, 'config.json'] : gone, keep: true };
   return { gone, keep: true, config: JSON.stringify({ installed: true, model: use }) };
 }

@@ -29,7 +29,7 @@ function full({ outside } = {}) {
   const samples = { 'secrets.json': '{"v":1,"values":{"syncCode":"enc:x"}}', 'state.json': JSON.stringify({ deviceId: 'pc', settings: {}, tasks: [{ id: 't' }], memories: [{ id: 'm' }], log: [{ id: 'l' }] }), 'chat.json': '[{"id":"c"}]', 'bots.json': '[]' };
   for (const s of L.STORES) { const name = typeof s.name === 'string' ? s.name : 'secrets.unreadable-123.json'; if (s.dir) put(dir, name + '/deep/er/file.bin'); else put(dir, name, samples[name] || '{}'); }
   put(dir, 'chat.json.tmp'); put(dir, 'Local State', '{}'); put(dir, 'Partitions/atlas-bot/Network/Cookies'); put(dir, 'Local Storage/leveldb/000003.log'); put(dir, 'something-from-an-older-atlas.json');
-  const ro = put(dir, 'atlas-voice/venv/lib/ro.py'); fs.chmodSync(ro, 0o444);
+  const ro = put(dir, 'attach-text/venv/lib/ro.py'); fs.chmodSync(ro, 0o444);
   if (outside) { link(outside, path.join(dir, 'atlas-voice', 'out')); link(outside, path.join(dir, 'attach-text', 'deep', 'out')); link(outside, path.join(dir, 'updates2')); }
   return dir;
 }
@@ -43,7 +43,7 @@ function namesIn(text) {
   return [...out];
 }
 test('the list knows every file Atlas keeps on this PC: a store added without telling it fails here', () => {
-  const missing = SRC.filter((f) => !['erase.js', 'eraselist.js', 'renderer/erase.js'].includes(f)).flatMap((f) => namesIn(read(f)).filter((x) => !L.known(x) && !['pctest.txt', 'page.txt', 'package.json'].includes(x)).map((x) => `${x} (${f})`));
+  const missing = SRC.filter((f) => !['erase.js', 'eraselist.js', 'erasekeep.js', 'renderer/erase.js'].includes(f)).flatMap((f) => namesIn(read(f)).filter((x) => !L.known(x) && !['pctest.txt', 'page.txt', 'package.json'].includes(x)).map((x) => `${x} (${f})`));
   assert.deepEqual(missing, [], 'add these to eraselist.js');
   // the scan really sees the ways the app saves things
   const seen = new Set(SRC.flatMap((f) => namesIn(read(f))));
@@ -166,7 +166,7 @@ test('and the real Python an environment\'s python.exe starts: it runs from else
   const p = spawn(real, ['-u', '-c', 'import ctypes, os, sys, time; ctypes.WinDLL(sys.argv[1]); print(os.getpid(), flush=True); time.sleep(120)', held], { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
   const pid = Number(await new Promise((r) => p.stdout.once('data', (d) => r(String(d)))));
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } }; assert.ok(alive());
-  try { E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); assert.deepEqual(fs.readdirSync(dir), []); assert.equal(alive(), false); } finally { if (alive()) process.kill(pid); }
+  try { E.writeMarker(fs, dir, false); assert.equal(start(dir, { waits: [500, 15000] }), 'opened'); assert.deepEqual(fs.readdirSync(dir), ['atlas-hearing']); assert.deepEqual(fs.readdirSync(path.join(dir, 'atlas-hearing')), ['venv']); assert.ok(!fs.existsSync(held)); assert.equal(alive(), false); } finally { if (alive()) process.kill(pid); }
 });
 test('what he is told when it can\'t finish: what is in the way, by name, and what helps', () => {
   const boxes = [], held = full(); fs.rmSync(path.join(held, 'something-from-an-older-atlas.json')); E.writeMarker(fs, held, false);
@@ -232,7 +232,7 @@ test('a model that learned from him goes, and the plain one is used', () => {
 test('a kept folder that is something else goes as it is: a link, a file, a list that can\'t be read; an unfinished install', () => {
   const his = fresh('his'), mine = put(his, 'holiday.jpg'), a = engines({ planted: false }); fs.rmSync(path.join(a.dir, 'voices'), { recursive: true }); link(his, path.join(a.dir, 'voices')); E.writeMarker(fs, a.dir, false); assert.deepEqual(E.finish({ root: a.dir, shelf: SHELF, waitMs: 0 }).left, []); assert.deepEqual(fs.readdirSync(a.dir).sort(), ['atlas-hearing', 'atlas-voice']); assert.ok(fs.existsSync(mine));
   const b = engines({ planted: false }); E.writeMarker(fs, b.dir, false); assert.deepEqual(E.finish({ root: b.dir, shelf: null, waitMs: 0 }).left, []); assert.ok(!fs.existsSync(path.join(b.dir, 'voices')));
-  const c = engines({ planted: false }); for (const e of ['atlas-hearing', 'atlas-voice']) fs.rmSync(path.join(c.dir, e, 'config.json')); E.writeMarker(fs, c.dir, false); assert.deepEqual(E.finish({ root: c.dir, shelf: SHELF, waitMs: 0 }).left, []); assert.ok(fs.existsSync(path.join(c.dir, ...c.base.split('/'), 'model.safetensors'))); assert.ok(!fs.existsSync(path.join(c.dir, 'atlas-voice')));
+  const c = engines({ planted: false }); for (const e of ['atlas-hearing', 'atlas-voice']) fs.rmSync(path.join(c.dir, e, 'config.json')); E.writeMarker(fs, c.dir, false); assert.deepEqual(E.finish({ root: c.dir, shelf: SHELF, waitMs: 0 }).left, []); assert.ok(fs.existsSync(path.join(c.dir, ...c.base.split('/'), 'model.safetensors'))); assert.deepEqual(fs.readdirSync(path.join(c.dir, 'atlas-voice')), ['venv'], 'and its Python, without a word that it is installed');
 });
 test('cut off anywhere while it tidies the kept folders: the next start finishes, and keeps the same', () => {
   let stop = 0, more = true;
@@ -261,9 +261,11 @@ test('Atlas\'s laptop hearing: an engine that outlived Atlas is stopped, and is 
   } finally { engine.kill(); his.kill(); }
 });
 test('no program of the app or of these tests opens a window on his screen', () => {
-  const calls = (f, t) => [...t.matchAll(/\b(?:spawn|spawnSync|execFile|execFileSync|launch|run)\((?=[^)\n]*(?:exe\b|'python|py,|cmd\b|execPath|electron,|real,|powershell|taskkill|file, args))[^;]*?;/g)].map((m) => [f, m[0]]);
-  const all = [...SRC, 'voices/index.js', 'voices/worker.js', 'test/erase.test.mjs', 'test/erase.guards.mjs', 'test/erase.e2e.mjs'].flatMap((f) => calls(f, read(f))).filter(([, c]) => !/=> run\(|run\(s\.cmd|run\(c\[0\]|await run\('nvidia|\brun\(dir/.test(c)); assert.ok(all.length > 12, 'the scan sees them: ' + all.length);
-  const shown = all.filter(([, c]) => !/windowsHide: true/.test(c)).map(([f, c]) => f + ': ' + c.slice(0, 80)); assert.deepEqual(shown, []);
+  // the app: every start of a program is told to stay hidden (selfhost.js starts an installer he asked for: that one he sees)
+  const app = [...SRC, 'voices/index.js'].flatMap((f) => { const t = read(f); return [...t.matchAll(/(?<![.\w])(?:spawn|spawnSync|execFile|execFileSync|launch)\((?!\))/g)].map((m) => [f, t.slice(m.index, m.index + 900)]); }).filter(([f, c]) => !(f === 'selfhost.js' && c.startsWith('spawn(file, []')));
+  assert.ok(app.length > 10, 'the scan sees them: ' + app.length); const opts = /const opts = \{[^}]*windowsHide: true/.test(read('projects.js'));
+  assert.deepEqual(app.filter(([f, c]) => !(/windowsHide: true/.test(c) || (f === 'projects.js' && /^execFile\(cmd, \['--version'\], opts,/.test(c) && opts) || /^spawn\('\/bin\/sh'/.test(c))).map(([f, c]) => f + ': ' + c.slice(0, 90)), []);
+  for (const f of ['test/erase.test.mjs', 'test/erase.guards.mjs', 'test/erase.e2e.mjs']) { const t = read(f).split('no program of the app or of these tests')[0]; assert.equal((t.match(/(?<![.\w])spawn(?:Sync)?\((?!electron,)/g) || []).length, (t.match(/windowsHide: true/g) || []).length, f); }
 });
 
 test('only Atlas\'s own folder: anything unexpected refuses', () => {

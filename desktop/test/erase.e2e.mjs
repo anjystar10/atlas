@@ -29,7 +29,8 @@ async function run(theme, { blocked = false, onlyStart = false } = {}) {
   put(path.join(V, 'bm_george.bin'), 'g'.repeat(522240)); put(path.join(V, 'note.txt'), 'PLANTED'); put(path.join(data, 'voices', 'incoming', 'wanted.json'), '["PLANTED"]'); put(path.join(docs, 'Atlas Bot', 'Trip (abc)', 'Report.pdf'), 'r'.repeat(9e5)); put(path.join(docs, 'Atlas Projects', 'app', 'index.html'), 'x');
   if (onlyStart) put(path.join(data, '.erasing'), { v: 1, files: false });
   const env = { ...process.env, ATLAS_E2E: out, ATLAS_DATA: data, ATLAS_DOCS: docs, ATLAS_COPY: copy, ATLAS_HELLO: 'Verified' }; delete env.ATLAS_SHOT;
-  const p = spawn(electron, ['--no-sandbox', path.join(here, 'erase.main.js')], { windowsHide: true, env, stdio: 'inherit' }), res = path.join(out, 'result.json'), end = Date.now() + 150000;
+  // the one that must be seen (in CI): started hidden, Windows hides Atlas's own window too, and a press in it doesn't count
+  const p = spawn(electron, ['--no-sandbox', path.join(here, 'erase.main.js')], { env, stdio: 'inherit' }), res = path.join(out, 'result.json'), end = Date.now() + 150000;
   while (!fs.existsSync(res)) { if (Date.now() > end) { p.kill(); throw new Error('took too long: ' + fs.readdirSync(out)); } await new Promise((r) => setTimeout(r, 250)); }
   await new Promise((r) => setTimeout(r, 1500)); const r = JSON.parse(fs.readFileSync(res, 'utf8')); for (const f of fs.readdirSync(out)) if (f.endsWith('.png')) fs.copyFileSync(path.join(out, f), path.join(shots, f));
   assert.ok(!r.failed, r.failed);
