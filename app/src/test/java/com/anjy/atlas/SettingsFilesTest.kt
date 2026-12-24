@@ -329,10 +329,11 @@ class SettingsFilesTest {
         }
         // the strict choices hold: an older copy loses, a looser newer one is only offered, also after a restart, until his tap (R13-R4)
         fun fromPc(level: String, at: Long, more: String = "") = bots("applySynced", "botpolicy", "me", JSONObject("""{"level":"$level","modes":{},"rules":[],"updatedAt":$at$more}"""))
-        fun level() = BotExtras.policySnapshot().optString("level"); val now = System.currentTimeMillis()
+        fun level() = BotExtras.policySnapshot().optString("level")
+        val now = System.currentTimeMillis()
         assertEquals("ours is newer and goes back", false, fromPc("autopilot", 5)); assertEquals("careful", level()); assertEquals(null, BotExtras.offered())
         assertEquals(true, fromPc("autopilot", now + 60_000)); assertEquals("careful", level()); assertEquals("autopilot", BotExtras.offered()!!.getString("level"))
-        assertEquals(true, fromPc("careful", now + 61_000, ""","grants":[{"kind":"send_known","scope":"always"}]""")); assertEquals(0, BotExtras.policySnapshot().getJSONArray("grants").length().takeIf { BotExtras.policySnapshot().has("grants") } ?: 0)
+        assertEquals(true, fromPc("careful", now + 61_000, ""","grants":[{"kind":"send_known","scope":"always"}]""")); assertEquals(0, BotExtras.policySnapshot().optJSONArray("grants")?.length() ?: 0)
         bots("take"); assertTrue(BotExtras.notice()!!.contains("kept aside")); assertTrue(BotExtras.offered() != null)
         assertEquals(true, fromPc("careful", now + 62_000)); assertEquals("not looser: simply taken", null, BotExtras.offered())
         f.delete(); botsAfresh()
