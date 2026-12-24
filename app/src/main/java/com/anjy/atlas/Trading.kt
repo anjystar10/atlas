@@ -621,7 +621,7 @@ object Trading {
     /** Runs a trading tool. [prepare]: only say whether it needs the user's OK (nothing is sent). [ticket]: the user approved. */
     suspend fun run(ctx: Context, name: String, args: JSONObject, prepare: Boolean = false, ticket: String? = null): Res = withContext(Dispatchers.IO) {
         // shadow mode (RustTrade): the run is recorded as it happens and the Rust core decides it afterwards, off this thread
-        if (!(prepare && name !in asking) && problem(ctx) == null) RustTrade.begin(ctx, name, args, prepare, try { state(ctx) } catch (_: Exception) { JSONObject() })
+        if (!(prepare && name !in asking) && (try { problem(ctx) } catch (_: Exception) { "" }) == null) RustTrade.begin(ctx, name, args, prepare, try { state(ctx) } catch (_: Exception) { JSONObject() })
         val res = try {
             if (prepare && name !in asking) return@withContext Res(out = "ok")
             if (name != "trade_stop_all") problem(ctx)?.let { throw TradeError(it) }   // limits that can't be read mean no order

@@ -33,6 +33,25 @@ starts next, because the old file may be two seconds behind.
 **Cost:** a sync that changed something writes the old file at once instead of within two seconds. Each saved change also
 waits for the disk (§5 has the time).
 
+## 1c. His reminders, memories and settings are never written over after a read error
+
+Found by the R13 builder in 0.12.5's `Store.kt`: if `atlas-state.json` couldn't be read for a moment, Atlas started empty, and
+the next change wrote that emptiness over everything. The new engine alone didn't close it: when it couldn't use the file, the
+old code took over and did the same.
+
+- **For 0.12.5's code alone:** branch `fix-state-file`, built on `fix-settings-files` (`f16f1ca`, R13), because it already has the
+  rule and its `SettingsFile`. It can ship before 0.13.0, but only with or after R13.
+- **Here:** that branch is merged, so this candidate now also contains R13, which needs its own review.
+
+| The file | What happens now |
+|---|---|
+| isn't there | Nothing saved yet |
+| can't be read | Everything looks empty but nothing is written: every change, restore, backup and sync is refused in plain words. Home, Me and the AI say so. Reminders are looked at again every minute. It comes back by itself, from the new engine first, which may hold an edit the file never got |
+| is damaged | Copied aside first; if that fails, nothing is written. With the new engine on, its own copy of the data is used and nothing is lost |
+
+One gap is left: if the database can't be opened **and** the old file is missing, Atlas starts empty. The sync's own check keeps
+that from deleting anything on the PC.
+
 ## 2. Changelog notes (for the main session)
 
 **For King Anjy:**
@@ -45,6 +64,9 @@ waits for the disk (§5 has the time).
 - Trading has a second pair of eyes. Everything Atlas does in trading is also worked out by the new engine, which counts
   any difference. It can't place orders.
 - Fixed: Atlas could crash if you touched the screen with a second finger while swiping between pages.
+
+- If Atlas can't read your reminders and memories for a moment, it now says so and leaves them alone, instead of starting
+  empty and saving over them.
 
 **Abilities (for Atlas):**
 
