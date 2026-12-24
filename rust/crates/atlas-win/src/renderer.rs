@@ -15,17 +15,20 @@ use slint::winit_030::winit::event_loop::ActiveEventLoop;
 use slint::winit_030::{CustomApplicationHandler, EventResult};
 
 /// Tells the platform where each pass of the event loop begins and ends. The gate needs it to know that input sent
-/// before a pass has been read by its end (`crate::hooks::locked`).
+/// before a pass has been read by its end (`crate::hooks::locked`), and the yes buttons how early a press can have been
+/// made (`crate::steady::loop_began`).
 struct Passes;
 
 impl CustomApplicationHandler for Passes {
     fn new_events(&mut self, _: &ActiveEventLoop, _: StartCause) -> EventResult {
         crate::hooks::round_began();
+        crate::steady::loop_began();
         EventResult::Propagate
     }
 
     fn about_to_wait(&mut self, _: &ActiveEventLoop) -> EventResult {
         crate::hooks::round_ended();
+        crate::steady::loop_ended();
         EventResult::Propagate
     }
 }

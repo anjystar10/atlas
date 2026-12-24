@@ -3,7 +3,7 @@
 // them, so the look and the licence credit stay in one place.
 
 import { Theme, Motion } from "theme.slint";
-import { Glass, Btn, YesBtn, Switch, Title, Sub, Eyebrow } from "widgets.slint";
+import { Glass, Btn, YesArea, YesBtn, NoBtn, Switch, Title, Sub, Eyebrow } from "widgets.slint";
 import { Shell } from "globals.slint";
 import { Swatch, Capability } from "types.slint";
 import { AboutSlint } from "std-widgets.slint";
@@ -424,9 +424,14 @@ export component Sheet inherits Rectangle {
             }
             return reject;
         }
-        // the page behind can't be clicked through the dim
-        TouchArea {
-            clicked => { root.dismiss(); }
+        // the page behind can't be clicked through the dim. A click here turns the question down, so it too is about the
+        // question that was there when it was pressed
+        YesArea {
+            key: "out:" + root.key;
+            waits: false;
+            takes-keys: false;
+            cursor: default;
+            yes => { root.dismiss(); }
         }
         // Slint has no backdrop blur for an element, so the pane is the theme's surface (nearly solid) under the glass
         // sheen: the page behind stays dim and unreadable, as the blurred overlay makes it in the PC app
@@ -441,7 +446,7 @@ export component Sheet inherits Rectangle {
             drop-shadow-blur: 60px;
             drop-shadow-offset-y: 20px;
         }
-        Glass {
+        pane := Glass {
             x: (root.width - root.box-w) / 2;
             y: (root.height - root.box-h) / 2;
             width: root.box-w;
@@ -485,13 +490,10 @@ export component Sheet inherits Rectangle {
                         padding-top: 8px;
                         spacing: 8px;
                         alignment: end;
-                        if root.secondary != "": Btn {
+                        if root.secondary != "": NoBtn {
                             text: root.secondary;
-                            clicked => { root.no(); }
-                            Keys {
-                                radius: 23px;
-                                pressed => { root.no(); }
-                            }
+                            key: "no:" + root.key;
+                            no => { root.no(); }
                         }
                         if root.primary != "" && !root.danger && !root.guarded: Btn {
                             text: root.primary;
@@ -507,6 +509,10 @@ export component Sheet inherits Rectangle {
                             primary: !root.danger;
                             danger: root.danger;
                             key: "sheet:" + root.key;
+                            card-x: pane.absolute-position.x;
+                            card-y: pane.absolute-position.y;
+                            card-w: pane.width;
+                            card-h: pane.height;
                             yes => { root.yes(); }
                         }
                     }

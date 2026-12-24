@@ -3,7 +3,7 @@
 // A screen never reaches into the window: it reads these globals, uses the kit (widgets.slint, kit.slint, orb.slint)
 // and its own `<Name>Data` global, and reports what you did through callbacks that Rust handles.
 
-import { Swatch, Capability, TermLine } from "types.slint";
+import { Swatch, Capability, TermLine, Sight } from "types.slint";
 
 // The shell itself: which page is up, how to go elsewhere, and the settings the shell owns (look, motion, start-up).
 export global Shell {
@@ -42,14 +42,17 @@ export global Shell {
     in property <[Capability]> capabilities;
 }
 
-// How long each yes button has been in its place (src/steady.rs decides; YesArea in widgets.slint reports).
+// How long each yes button has been in its place (src/steady.rs decides; only YesArea in widgets.slint may use this).
 export global Steady {
-    // ten times a second: what the button says yes to, where its middle is, and whether it can be seen there
-    callback look(string, length, length, bool);
+    // ten times a second: what the button says yes to, and where it is
+    callback look(string, Sight);
     // the mouse went down on it
-    callback down(string);
-    // it was pressed (the last value: with the mouse). Does that count?
-    callback press(string, length, length, bool, bool) -> bool;
+    callback down(string, Sight);
+    // it was pressed. The third value: with the mouse. The last: it says yes, so it has to have been seen long enough.
+    // Does that count?
+    callback press(string, Sight, bool, bool) -> bool;
+    // what followed from a press that counted has been done
+    callback done();
 }
 
 // The orb's frames (src/orb.rs), shared by every orb on screen so they are rendered once.

@@ -146,6 +146,8 @@ pub struct Message {
     pub approval: Option<Approval>,
     /// For a question: still waiting for your answer ("Reply below to answer.").
     pub awaiting: bool,
+    /// For a question: its own id, never the same for two questions. Your answer names it.
+    pub question: String,
     /// "See its work ›" shows (a report, or a mission still running).
     pub see_work: bool,
 }
@@ -344,8 +346,12 @@ pub struct Mission {
     pub approval: Option<(String, Approval)>,
     /// Waiting for your answer to this.
     pub question: String,
+    /// That question's own id: your answer names it.
+    pub question_id: String,
     /// Atlas was closed mid-step: what it was doing (Stop / Carry On).
     pub review: String,
+    /// That step's own id: Carry On names it, because it may do the step again.
+    pub review_id: String,
     /// It can be paused / resumed / stopped now.
     pub can_pause: bool,
     /// Paused.
@@ -402,14 +408,17 @@ pub trait Crew: Send + Sync {
     /// You read it.
     fn seen(&self, thread: &str);
     /// Your message. `fresh`: start it as a separate task instead of redirecting what the bot is doing.
-    fn post(&self, thread: &str, text: &str, fresh: bool) -> Result<(), Refusal>;
+    /// `question`: the one waiting in this conversation that these words answer (empty: none). If another one waits by
+    /// now, they answer nothing: they are an ordinary message.
+    fn post(&self, thread: &str, text: &str, fresh: bool, question: &str) -> Result<(), Refusal>;
     /// Stop what a mission is doing now (what's done stays done).
     fn stop(&self, mission: &str);
     /// Your answer to an approval: allow or deny, and how wide ("today", "bot", "plan"; empty: once).
     /// `approval` is the request the card showed; if the mission has moved on to another, nothing happens. Only an OK can be `Locked`; a denial always goes through.
     fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str) -> Result<(), Refusal>;
-    /// Your answer to a bot's question.
-    fn answer(&self, mission: &str, text: &str) -> Result<(), Refusal>;
+    /// Your answer to a bot's question. `question` is the one you read; if the mission asks something else by now,
+    /// nothing happens.
+    fn answer(&self, mission: &str, question: &str, text: &str) -> Result<(), Refusal>;
     /// Atlas sums up a group chat.
     fn sum_up(&self, thread: &str) -> Result<(), Refusal>;
     /// Start a group chat. `Err` says what's missing.
@@ -454,8 +463,9 @@ pub trait Crew: Send + Sync {
     fn pause(&self, mission: &str);
     /// Resume a paused mission.
     fn resume(&self, mission: &str) -> Result<(), Refusal>;
-    /// Carry on after Atlas was closed mid-step.
-    fn carry_on(&self, mission: &str) -> Result<(), Refusal>;
+    /// Carry on after Atlas was closed mid-step. `step` is the one you were told about, which may be done again; if it
+    /// is about another by now, nothing happens.
+    fn carry_on(&self, mission: &str, step: &str) -> Result<(), Refusal>;
     /// Remove a finished mission from the list.
     fn remove(&self, mission: &str) -> Result<(), Refusal>;
 }

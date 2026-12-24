@@ -147,6 +147,7 @@ export component LinkScreen inherits Rectangle {
                     }
                 }
                 TapSettingRow {
+                    key: "share-keys";
                     title: "Share My AI Keys";
                     note: "Your AI keys go to your phone too, inside the encrypted sync (scrambled with your link code; the cloud can't read them). Turn it on on both devices.";
                     on: LinkData.share-keys;
@@ -231,6 +232,7 @@ export component LinkScreen inherits Rectangle {
                         }
                     }
                     TapSettingRow {
+                        key: "control:" + p.id;
                         title: p.allow-title;
                         note: "See this screen, click and type. A bar with Stop shows while it does.";
                         on: p.may-control;

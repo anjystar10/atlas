@@ -17,8 +17,9 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString};
 
+use crate::rows::keep;
 use crate::services::Event;
 use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, ProjectFact, ProjectRow, ProjectStep, ProjectsData, Shell};
@@ -60,9 +61,9 @@ fn show(ui: &AppWindow, m: &ProjectsModel) {
             goal: r.goal.into(),
         })
         .collect();
-    d.set_rows(ModelRc::new(VecModel::from(rows)));
+    d.set_rows(keep(Some(d.get_rows()), rows));
     let tools: Vec<SharedString> = v.tools.into_iter().map(SharedString::from).collect();
-    d.set_tools(ModelRc::new(VecModel::from(tools)));
+    d.set_tools(keep(Some(d.get_tools()), tools));
     d.set_open(v.open.into());
     d.set_status(v.status.into());
     d.set_tone(v.tone.into());
@@ -72,11 +73,11 @@ fn show(ui: &AppWindow, m: &ProjectsModel) {
         .into_iter()
         .map(|f| ProjectFact { label: f.label.into(), value: f.value.into(), tone: f.tone.into(), mono: f.mono })
         .collect();
-    d.set_facts(ModelRc::new(VecModel::from(facts)));
+    d.set_facts(keep(Some(d.get_facts()), facts));
     d.set_running(v.running);
     let steps: Vec<ProjectStep> =
         v.history.into_iter().map(|(when, what)| ProjectStep { when: when.into(), what: what.into() }).collect();
-    d.set_history(ModelRc::new(VecModel::from(steps)));
+    d.set_history(keep(Some(d.get_history()), steps));
     d.set_asking_delete(v.asking_delete);
 }
 

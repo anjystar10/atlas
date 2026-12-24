@@ -335,6 +335,49 @@ impl MockCrew {
         });
     }
 
+    /// The mission asks this now, on its page and in its bot's conversation (for tests).
+    pub fn ask_question(&self, mission: &str, id: &str, what: &str) {
+        self.with(|s| {
+            let mut bot = String::new();
+            for m in s.missions.iter_mut().filter(|m| m.id == mission) {
+                (m.question, m.question_id) = (what.into(), id.into());
+                bot.clone_from(&m.bot);
+            }
+            let thread = s.bot(&bot).map(|b| b.thread.clone()).unwrap_or_default();
+            if let Some(t) = s.threads.iter_mut().find(|t| t.id == thread) {
+                for m in &mut t.messages {
+                    m.awaiting = false;
+                }
+                t.messages.push(Message {
+                    kind: Kind::Question,
+                    text: what.into(),
+                    mission: mission.into(),
+                    question: id.into(),
+                    awaiting: true,
+                    ..Message::default()
+                });
+            }
+        });
+    }
+
+    /// Atlas was closed while the mission was doing this (for tests).
+    pub fn unsure(&self, mission: &str, step: &str, what: &str) {
+        self.with(|s| {
+            for m in s.missions.iter_mut().filter(|m| m.id == mission) {
+                (m.review, m.review_id) = (what.into(), step.into());
+            }
+        });
+    }
+
+    /// The mission pauses by itself, or goes on (for tests).
+    pub fn set_mission_paused(&self, mission: &str, paused: bool) {
+        self.with(|s| {
+            for m in s.missions.iter_mut().filter(|m| m.id == mission) {
+                m.paused = paused;
+            }
+        });
+    }
+
     fn with<R: Default>(&self, f: impl FnOnce(&mut State) -> R) -> R {
         self.s.lock().map(|mut s| f(&mut s)).unwrap_or_default()
     }
@@ -455,9 +498,15 @@ impl Crew for MockCrew {
         });
     }
 
-    fn post(&self, thread: &str, text: &str, fresh: bool) -> Result<(), Refusal> {
+    fn post(&self, thread: &str, text: &str, fresh: bool, question: &str) -> Result<(), Refusal> {
         self.with(|s| {
-            s.calls.push(format!("post {thread} fresh={fresh}"));
+            let waits = s
+                .threads
+                .iter()
+                .find(|t| t.id == thread)
+                .is_some_and(|t| t.messages.iter().any(|m| m.awaiting && m.question == question));
+            let answers = if waits { format!(" answers {question}") } else { String::new() };
+            s.calls.push(format!("post {thread} fresh={fresh}{answers}"));
             if let Some(t) = s.threads.iter_mut().find(|t| t.id == thread) {
                 t.messages.push(Message { you: true, text: text.into(), ago: "now".into(), ..Message::default() });
             }
@@ -499,9 +548,12 @@ impl Crew for MockCrew {
         Ok(())
     }
 
-    fn answer(&self, mission: &str, text: &str) -> Result<(), Refusal> {
+    fn answer(&self, mission: &str, question: &str, text: &str) -> Result<(), Refusal> {
         self.with(|s| {
-            s.calls.push(format!("answer {mission}"));
+            if !s.missions.iter().any(|m| m.id == mission && !m.question.is_empty() && m.question_id == question) {
+                return;
+            }
+            s.calls.push(format!("answer {mission} {question}"));
             let bot = s.missions.iter().find(|m| m.id == mission).map(|m| m.bot.clone()).unwrap_or_default();
             let thread = s.bot(&bot).map(|b| b.thread.clone()).unwrap_or_default();
             for m in s.missions.iter_mut().filter(|m| m.id == mission) {
@@ -885,9 +937,9 @@ impl Crew for MockCrew {
         Ok(())
     }
 
-    fn carry_on(&self, mission: &str) -> Result<(), Refusal> {
+    fn carry_on(&self, mission: &str, step: &str) -> Result<(), Refusal> {
         self.with(|s| {
-            for m in s.missions.iter_mut().filter(|m| m.id == mission) {
+            for m in s.missions.iter_mut().filter(|m| m.id == mission && m.review_id == step) {
                 m.review.clear();
             }
         });

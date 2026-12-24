@@ -14,9 +14,10 @@ pub mod guarded;
 
 use std::rc::Rc;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString};
 
 use self::book::{Action, Item, LogBook, Reminder, StandInBook};
+use crate::rows::arrange;
 use crate::services::Event;
 use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, LogData, LogItem, Shell};
@@ -52,8 +53,9 @@ fn to_item(i: &Item) -> LogItem {
 fn fill(ui: &AppWindow, book: &dyn LogBook) {
     let items: Vec<LogItem> = book.items().iter().map(to_item).collect();
     let data = ui.global::<LogData>();
-    data.set_latest(ModelRc::new(VecModel::from(items.iter().take(LATEST).cloned().collect::<Vec<_>>())));
-    data.set_items(ModelRc::new(VecModel::from(items)));
+    let latest = items.iter().take(LATEST).cloned().collect();
+    data.set_latest(arrange(data.get_latest(), latest, |a, b| a.id == b.id));
+    data.set_items(arrange(data.get_items(), items, |a, b| a.id == b.id));
 }
 
 fn toast(ui: &AppWindow, text: &str) {

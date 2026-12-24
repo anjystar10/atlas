@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use slint::{ComponentHandle, Model, SharedString};
 
-use crate::rows::{Rows, keep};
+use crate::rows::{Rows, arrange, keep};
 use crate::services::Event;
 use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{
@@ -168,6 +168,7 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     d.set_c_icons(keep(Some(d.get_c_icons()), strings(conv.icons)));
     d.set_c_busy(conv.busy);
     lists.messages.borrow_mut().set(conv.messages, same_message, message);
+    d.set_c_question(conv.question.into());
     d.set_c_empty(conv.empty.into());
     d.set_c_mentions(keep(Some(d.get_c_mentions()), strings(conv.mentions)));
     d.set_c_placeholder(conv.placeholder.into());
@@ -186,7 +187,8 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     let (live_id, live_goal) = det.live.unwrap_or_default();
     d.set_i_live_id(live_id.into());
     d.set_i_live_goal(live_goal.into());
-    d.set_i_triggers(keep(Some(d.get_i_triggers()), 
+    d.set_i_triggers(arrange(
+        d.get_i_triggers(),
         det.triggers
             .into_iter()
             .map(|t| CrewTrigger {
@@ -197,27 +199,31 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
                 enabled: t.enabled,
             })
             .collect(),
+        |a, b| a.id == b.id,
     ));
     d.set_i_awake(det.awake.into());
-    d.set_i_skills(keep(Some(d.get_i_skills()), 
+    d.set_i_skills(keep(
+        Some(d.get_i_skills()),
         det.skills.into_iter().map(|(t, n)| CrewItem { title: t.into(), note: n.into() }).collect(),
     ));
     d.set_i_usage(det.usage.line.into());
     d.set_i_usage_pct(det.usage.pct);
     d.set_i_usage_ok(det.usage.ok);
-    d.set_i_presets(keep(Some(d.get_i_presets()), choices(det.presets)));
+    d.set_i_presets(arrange(d.get_i_presets(), choices(det.presets), |a, b| a.id == b.id));
     d.set_i_notes(keep(Some(d.get_i_notes()), strings(det.notes)));
-    d.set_i_missions(keep(Some(d.get_i_missions()), missions(det.missions)));
-    d.set_i_actions(keep(Some(d.get_i_actions()), 
+    d.set_i_missions(arrange(d.get_i_missions(), missions(det.missions), |a, b| a.id == b.id));
+    d.set_i_actions(keep(
+        Some(d.get_i_actions()),
         det.actions.into_iter().map(|(a, w, dry)| CrewAction { ago: a.into(), what: w.into(), dry }).collect(),
     ));
     d.set_i_instructions(det.instructions.into());
-    d.set_i_access(keep(Some(d.get_i_access()), access(det.access)));
-    d.set_i_homes(keep(Some(d.get_i_homes()), choices(det.homes)));
+    d.set_i_access(arrange(d.get_i_access(), access(det.access), |a, b| a.cap == b.cap));
+    d.set_i_homes(arrange(d.get_i_homes(), choices(det.homes), |a, b| a.id == b.id));
     d.set_i_paused(det.paused);
 
     d.set_n_editing(if v.editing.is_empty() { SharedString::new() } else { v.draft.name.as_str().into() });
-    d.set_n_templates(keep(Some(d.get_n_templates()), 
+    d.set_n_templates(arrange(
+        d.get_n_templates(),
         v.templates
             .into_iter()
             .map(|(t, on)| CrewTemplate {
@@ -228,13 +234,14 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
                 on,
             })
             .collect(),
+        |a, b| a.id == b.id,
     ));
     d.set_n_asks(keep(Some(d.get_n_asks()), strings(v.draft.asks.clone())));
     d.set_n_setup(keep(Some(d.get_n_setup()), strings(v.draft.setup.clone())));
-    d.set_n_presets(keep(Some(d.get_n_presets()), choices(v.presets)));
-    d.set_n_homes(keep(Some(d.get_n_homes()), choices(v.homes)));
-    d.set_n_access(keep(Some(d.get_n_access()), access(v.draft.access)));
-    d.set_members(keep(Some(d.get_members()), choices(v.members)));
+    d.set_n_presets(arrange(d.get_n_presets(), choices(v.presets), |a, b| a.id == b.id));
+    d.set_n_homes(arrange(d.get_n_homes(), choices(v.homes), |a, b| a.id == b.id));
+    d.set_n_access(arrange(d.get_n_access(), access(v.draft.access), |a, b| a.cap == b.cap));
+    d.set_members(arrange(d.get_members(), choices(v.members), |a, b| a.id == b.id));
 
     let mi = v.mission.unwrap_or_default();
     d.set_m_id(mi.id.into());
@@ -249,9 +256,15 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     d.set_m_approval_id(ap.id.into());
     d.set_m_approval_open(ap.open);
     d.set_m_approval_answered(if ap.answered.is_empty() { "Answered.".into() } else { ap.answered.into() });
-    d.set_m_wider(keep(Some(d.get_m_wider()), choices(ap.wider.into_iter().map(|(id, label)| crew::Choice { id, label, on: false }).collect())));
+    d.set_m_wider(arrange(
+        d.get_m_wider(),
+        choices(ap.wider.into_iter().map(|(id, label)| crew::Choice { id, label, on: false }).collect()),
+        |a, b| a.id == b.id,
+    ));
     d.set_m_question(mi.question.into());
+    d.set_m_question_id(mi.question_id.into());
     d.set_m_review(mi.review.into());
+    d.set_m_review_id(mi.review_id.into());
     d.set_m_can_pause(mi.can_pause && !mi.done);
     d.set_m_paused(mi.paused && !mi.done);
     d.set_m_done(mi.done);
@@ -260,7 +273,7 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     d.set_m_checker(chk.into());
     d.set_m_checker_tone(tone.into());
     d.set_m_checker_notes(keep(Some(d.get_m_checker_notes()), strings(notes)));
-    d.set_m_agents(keep(Some(d.get_m_agents()), missions(mi.agents)));
+    d.set_m_agents(arrange(d.get_m_agents(), missions(mi.agents), |a, b| a.id == b.id));
     let made = match mi.made.len() {
         0 => String::new(),
         many if many > 8 => format!("{} and {} more", mi.made[..8].join(", "), many - 8),
@@ -268,7 +281,10 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     };
     d.set_m_made(made.into());
     d.set_m_report(plain(&mi.report).into());
-    d.set_m_plan(keep(Some(d.get_m_plan()), mi.plan.into_iter().map(|(t, done)| CrewStep { text: t.into(), done }).collect()));
+    d.set_m_plan(keep(
+        Some(d.get_m_plan()),
+        mi.plan.into_iter().map(|(t, done)| CrewStep { text: t.into(), done }).collect(),
+    ));
     d.set_m_steps(keep(Some(d.get_m_steps()), strings(mi.steps)));
     d.set_m_earlier(if mi.earlier > 0 {
         format!("and {} earlier steps", mi.earlier).into()
@@ -278,7 +294,7 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     d.set_m_cost(mi.cost.into());
 
     d.set_about(v.about.into());
-    d.set_t_kinds(keep(Some(d.get_t_kinds()), choices(trigger_kinds(&v.trigger_kind))));
+    d.set_t_kinds(arrange(d.get_t_kinds(), choices(trigger_kinds(&v.trigger_kind)), |a, b| a.id == b.id));
     d.set_t_kind(v.trigger_kind.into());
     d.set_t_fields(keep(Some(d.get_t_fields()), strings(v.trigger_fields)));
     d.set_t_source(v.trigger_source.into());
@@ -378,7 +394,7 @@ impl Screen for BotsScreen {
         on!(on_stop_here, [], |m, _| m.stop_here());
         on!(on_sum_up, [], |m, _| m.sum_up());
         on!(on_group_settings, [], |m, _| m.group_settings());
-        on!(on_send, [], BotsModel::send);
+        on!(on_send, [question], move |m, i| m.send(question.as_str(), i));
         on!(on_mention, [name], move |m, i| m.mention(name.as_str(), i));
         // approvals: only from your click on an open card (the model checks it's open)
         on!(on_approve, [mission, id, allow, scope], move |m, _| {
@@ -393,7 +409,13 @@ impl Screen for BotsScreen {
         on!(on_info_key, [key, arg], move |m, i| m.info_key(key.as_str(), arg.as_str(), i));
         on!(on_set_access, [cap, level], move |m, _| m.set_access(cap.as_str(), level.as_str()));
         on!(on_trigger_choice, [what, id], move |m, _| m.trigger_choice(what.as_str(), id.as_str()));
-        on!(on_answer, [], BotsModel::answer);
+        on!(on_answer, [question], move |m, i| m.answer(question.as_str(), i));
+        on!(on_carry_on, [step], move |m, _| m.carry_on(step.as_str()));
+        // every letter: only noted, nothing is drawn again
+        let typing = m.clone();
+        d.on_composing(move |text| typing.borrow_mut().typing(text.as_str()));
+        let typing = m.clone();
+        d.on_answering(move |text| typing.borrow_mut().typing(text.as_str()));
         on!(on_mission_key, [key], move |m, i| m.mission_key(key.as_str(), i));
         on!(on_ask_delete_group, [], |m, _| m.ask_delete_group());
         on!(on_yes, [], BotsModel::yes);

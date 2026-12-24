@@ -1,21 +1,36 @@
-//! # A yes counts only on a button you had time to see
+//! # A yes counts only on a request you had time to see
 //!
-//! The rule of the shipped app (`desktop/renderer/steady.js`, REVIEW.md R20-R1 and P7-R9). When one request is
-//! answered, the next can slide into the same place, and the second click of a double click would allow that one too.
-//! So a button that says yes (`YesArea` in ui/shell/widgets.slint, the only one there is) carries a key naming what it
-//! says yes to, and a press on it counts only if
+//! The rule of the shipped app (`desktop/renderer/steady.js`, REVIEW.md R20-R1 and P7-R9), and what it takes to keep it
+//! in a real window (R25-R1 to R25-R3). When one request is answered, the next can slide into the same place, and the
+//! second click of a double click would allow that one too. So every button that answers something carries a key naming
+//! exactly what it answers, the request's own id included.
 //!
-//! - that button, with that key, has been in the same place, really in view, for [`WAIT`];
-//! - the press began on that same key (the request can change under a finger that is already down);
-//! - it isn't the second click of two.
+//! **A yes counts only if**, at the moment the mouse went down (not when Atlas got round to it, and not when it came up):
 //!
-//! It is all judged at the moment of the click, from the button's place at that moment, never from a state that may
-//! still be on its way. The button reports its place ten times a second while the window can be seen. A button that
-//! stops reporting (hidden, scrolled away, under a sheet) starts again from nothing.
+//! - that button, with that key, had been on the screen for [`WAIT`]: drawn, in the same place, in view, and neither it
+//!   nor its card under another program's window;
+//! - it wasn't the second click of two;
 //!
-//! This protects you from yourself. That a press may be a bot's is [`crate::gate`]'s question, and it is asked too.
+//! and at the release the button still has the same key and the same place.
+//!
+//! **A no** needs no waiting, but it too answers only what it was pressed on: if the request changed while the button
+//! was held, nothing is answered.
+//!
+//! How it knows:
+//!
+//! - *When a press was made.* Windows says so with every message (`src/presses.rs`). X11 does too, but the toolkit drops
+//!   it; there the earliest moment it can have been made is used ([`loop_began`]), so a freeze can only make a press
+//!   count as too early, never as calm.
+//! - *What was on the screen.* Ten times a second each yes button reports where it and its card are; [`crate::onscreen`]
+//!   asks the system whether those points show Atlas. The time counts from the first frame drawn after the button came,
+//!   not from the report. When the window moves, changes size or is hidden, everything starts again ([`clear`]).
+//!
+//! **Nothing can go round it.** While an accepted yes is being handled, [`saying_yes`] is true, and only then does the
+//! gate let a service's `yes` methods through (`src/gate.rs`). A button that calls one without this rule does nothing.
+//!
+//! This protects you from yourself. That a press may be a bot's is the gate's other question.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -46,29 +61,48 @@ impl Place {
     }
 }
 
+/// A button on the screen, as far as is known.
 #[derive(Debug)]
 struct Seen {
     at: Place,
-    since: Instant,
+    /// How many frames had been drawn when it was first reported here.
+    before: u64,
+    /// When a frame with it had been drawn. `None`: not yet.
+    since: Option<Instant>,
     last: Instant,
 }
 
+/// The press under way on an answering button.
 #[derive(Debug)]
 struct Down {
     key: String,
-    second: bool,
+    at: Option<Place>,
+    /// Had a yes there been seen long enough, when the mouse went down?
+    calm: bool,
+}
+
+/// What became of a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// It counts.
+    Counts,
+    /// A yes to something you can't have read yet.
+    TooSoon,
+    /// The button answers something else now than when it was pressed.
+    Changed,
 }
 
 /// Remembers how long each yes button has been where it is. Times are given, so it can be tested alone.
 #[derive(Debug, Default)]
 pub struct Tracker {
     seen: HashMap<String, Seen>,
-    /// The press under way on a yes button.
+    frames: u64,
     down: Option<Down>,
-    /// The last press anywhere in the window: where the pointer was, and when.
+    /// The last press anywhere in the window: where the pointer was, and when it had been handled.
     last_press: Option<(Place, Instant)>,
-    /// The press now being handed out: is it the second click of two? `None`: nobody saw it.
-    second: Option<bool>,
+    /// The press now being handed out: when it was made, and whether it is the second click of two. `None`: nobody saw
+    /// it arrive.
+    arriving: Option<(Instant, bool)>,
 }
 
 impl Tracker {
@@ -81,95 +115,217 @@ impl Tracker {
         };
         match self.seen.get_mut(key) {
             // `at` stays the first place, so a slow drift adds up to a move
-            Some(s) if s.at.within(at, NEAR) => s.last = now,
+            Some(s) if s.at.within(at, NEAR) => {
+                s.last = now;
+                if s.since.is_none() && self.frames > s.before {
+                    s.since = Some(now);
+                }
+            }
             _ => {
-                self.seen.insert(key.to_owned(), Seen { at, since: now, last: now });
+                self.seen.insert(key.to_owned(), Seen { at, before: self.frames, since: None, last: now });
             }
         }
     }
 
-    /// Nothing has been seen yet: the window was put away or covered.
+    /// Is a frame still owed to this button before its time counts?
+    #[must_use]
+    pub fn waits_for_a_frame(&self, key: &str) -> bool {
+        self.seen.get(key).is_some_and(|s| s.since.is_none())
+    }
+
+    /// The window is about to be drawn, with everything in it.
+    pub fn frame(&mut self) {
+        self.frames += 1;
+    }
+
+    /// Nothing has been seen yet: the window was put away, covered, moved, or changed size.
     pub fn clear(&mut self) {
         self.seen.clear();
         self.down = None;
     }
 
-    /// The mouse went down somewhere in the window, whatever is there. Comes before the button hears of it.
-    pub fn pointer_down(&mut self, pointer: Place, now: Instant) {
-        self.second = Some(
-            self.last_press
-                .is_some_and(|(p, t)| p.within(pointer, ONE_SPOT) && now.saturating_duration_since(t) < TWICE),
-        );
+    /// Had the button for `key`, at `at`, been seen for long enough at `made`?
+    fn calm(&self, key: &str, at: Option<Place>, made: Instant) -> bool {
+        let (Some(at), Some(s)) = (at, self.seen.get(key)) else { return false };
+        let long_enough = s.since.is_some_and(|t| made.checked_duration_since(t).is_some_and(|d| d >= WAIT));
+        long_enough && s.at.within(at, NEAR) && made.saturating_duration_since(s.last) < GAP
+    }
+
+    /// The mouse went down somewhere in the window, whatever is there: `made` then, handled `now`. Comes before the
+    /// button hears of it.
+    pub fn pointer_down(&mut self, pointer: Place, made: Instant, now: Instant) {
+        // from the earliest this one can have been made to the latest the other was: a freeze can't pull two apart
+        let second = self
+            .last_press
+            .is_some_and(|(p, t)| p.within(pointer, ONE_SPOT) && made.saturating_duration_since(t) < TWICE);
+        self.arriving = Some((made, second));
         self.last_press = Some((pointer, now));
     }
 
-    /// That press is on the button for `key`.
-    pub fn down(&mut self, key: &str) {
-        // a press nobody saw arrive doesn't count
-        self.down = Some(Down { key: key.to_owned(), second: self.second.take().unwrap_or(true) });
+    /// That press is on the button for `key`, now at `at`.
+    pub fn down(&mut self, key: &str, at: Option<Place>) {
+        // a press nobody saw arrive isn't calm
+        let calm = self.arriving.take().is_some_and(|(made, second)| !second && self.calm(key, at, made));
+        self.down = Some(Down { key: key.to_owned(), at, calm });
     }
 
-    /// The button for `key`, now at `at`, was pressed: with the mouse (`down` came before) or with a key. Does it
-    /// count?
-    pub fn press(&mut self, key: &str, at: Option<Place>, by_mouse: bool, now: Instant) -> bool {
-        let down = self.down.take();
-        self.look(key, at, now);
-        let began_here = !by_mouse || down.is_some_and(|d| d.key == key && !d.second);
-        began_here && self.seen.get(key).is_some_and(|s| now.saturating_duration_since(s.since) >= WAIT)
+    /// The mouse came up on the button for `key`, now at `at`. `waits`: it says yes.
+    pub fn released(&mut self, key: &str, at: Option<Place>, waits: bool) -> Verdict {
+        let Some(d) = self.down.take() else { return Verdict::TooSoon };
+        if d.key != key {
+            return Verdict::Changed;
+        }
+        let stayed = matches!((at, d.at), (Some(a), Some(b)) if a.within(b, NEAR));
+        if !waits || (d.calm && stayed) { Verdict::Counts } else { Verdict::TooSoon }
     }
 
-    /// Where the button for `key` was last seen.
+    /// The button for `key`, now at `at`, was pressed with a key of the keyboard, at `made`.
+    pub fn key(&mut self, key: &str, at: Option<Place>, waits: bool, made: Instant) -> Verdict {
+        if !waits || self.calm(key, at, made) { Verdict::Counts } else { Verdict::TooSoon }
+    }
+
+    /// Where the button for `key` was last seen, once its time has begun.
     #[must_use]
     pub fn place(&self, key: &str) -> Option<Place> {
-        self.seen.get(key).map(|s| s.at)
+        self.seen.get(key).filter(|s| s.since.is_some()).map(|s| s.at)
+    }
+}
+
+/// When the event loop's passes began and ended (see [`loop_began`]).
+#[derive(Clone, Copy, Default)]
+struct Passes {
+    began: Option<Instant>,
+    ended: Option<Instant>,
+    /// The earliest that what is being read now can have been made.
+    earliest: Option<Instant>,
+}
+
+/// A pause this long before a pass means that nothing was waiting: what the pass reads has only just come.
+const IDLE: Duration = Duration::from_millis(2);
+
+impl Passes {
+    fn begin(&mut self, now: Instant) {
+        let idle = self.ended.is_none_or(|t| now.saturating_duration_since(t) >= IDLE);
+        // otherwise it may have come at any time since the last pass began, however long that one took
+        self.earliest = if idle { Some(now) } else { self.began.or(Some(now)) };
+        self.began = Some(now);
     }
 }
 
 thread_local! {
     /// The window's tracker (one window, on the UI thread).
     static TRACKER: RefCell<Tracker> = RefCell::default();
+    static PASSES: Cell<Passes> = const { Cell::new(Passes { began: None, ended: None, earliest: None }) };
+    /// An accepted yes is being handled.
+    static YES: Cell<bool> = const { Cell::new(false) };
 }
 
 static DROPPED: AtomicU64 = AtomicU64::new(0);
 
-/// How many presses on a yes button didn't count since Atlas started (for the click test).
+/// How many presses on an answering button didn't count since Atlas started (for the click test).
 #[must_use]
 pub fn dropped() -> u64 {
     DROPPED.load(Ordering::Relaxed)
 }
 
-/// Where the window's button for `key` is, once it has been seen (for the click test). UI thread only.
+/// Where the window's button for `key` is, once it has been drawn (for the click test). UI thread only.
 #[must_use]
 pub fn place(key: &str) -> Option<Place> {
     TRACKER.with_borrow(|t| t.place(key))
 }
 
-/// Start afresh: the window was put away or covered, or has just come back. UI thread only.
+/// Start afresh: the window was put away, covered, moved or resized, or has just come back. UI thread only.
 pub fn clear() {
     TRACKER.with_borrow_mut(Tracker::clear);
+}
+
+/// The window is about to be drawn. UI thread only.
+pub fn frame() {
+    TRACKER.with_borrow_mut(Tracker::frame);
+}
+
+/// The event loop starts a pass: it will now read what is waiting. Where the system's own time of an event is lost
+/// (X11, Wayland), this says how early an event read in this pass can have been made: just now if the loop had been
+/// idle, otherwise at any time since the pass before began. UI thread only.
+pub fn loop_began() {
+    let mut p = PASSES.get();
+    p.begin(Instant::now());
+    PASSES.set(p);
+}
+
+/// The pass is over. UI thread only.
+pub fn loop_ended() {
+    let mut p = PASSES.get();
+    p.ended = Some(Instant::now());
+    PASSES.set(p);
+    YES.set(false); // whatever happened, a yes never outlives its press
+}
+
+/// When the input now being handled was made; at the latest now, and rather too early than too late.
+fn made(now: Instant) -> Instant {
+    #[cfg(windows)]
+    let at = crate::presses::made(now);
+    #[cfg(not(windows))]
+    let at = PASSES.get().earliest;
+    at.map_or(now, |t| t.min(now))
 }
 
 /// The left button (or a finger) went down in the window, at `at`; from winit's events, before Slint hands the press out.
 /// UI thread only.
 pub fn pointer_down(at: Place) {
-    TRACKER.with_borrow_mut(|t| t.pointer_down(at, Instant::now()));
+    let now = Instant::now();
+    TRACKER.with_borrow_mut(|t| t.pointer_down(at, made(now), now));
 }
 
-/// Connects the markup's `Steady` global. `say` is told when a press didn't count.
-pub fn wire(ui: &crate::AppWindow, say: impl Fn() + 'static) {
+/// Is a press on a yes button being handled right now that this rule has accepted? The gate asks before anything that
+/// says yes.
+#[must_use]
+pub fn saying_yes() -> bool {
+    YES.get()
+}
+
+/// Connects the markup's `Steady` global. `say` is told why a press didn't count.
+pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     use slint::ComponentHandle;
     let s = ui.global::<crate::Steady>();
-    let at = |x, y, seen: bool| seen.then_some(Place { x, y });
-    s.on_look(move |key, x, y, seen| TRACKER.with_borrow_mut(|t| t.look(&key, at(x, y, seen), Instant::now())));
-    s.on_down(|key| TRACKER.with_borrow_mut(|t| t.down(&key)));
-    s.on_press(move |key, x, y, seen, by_mouse| {
-        let counts = TRACKER.with_borrow_mut(|t| t.press(&key, at(x, y, seen), by_mouse, Instant::now()));
-        if !counts {
-            DROPPED.fetch_add(1, Ordering::Relaxed);
-            say();
+    let weak = ui.as_weak();
+    // where the button is, if it and its card can really be seen
+    let see = move |s: &crate::Sight| {
+        let ui = weak.upgrade()?;
+        let shows = s.in_view && crate::onscreen::shows(&ui, s);
+        shows.then_some(Place { x: s.x, y: s.y })
+    };
+    let weak = ui.as_weak();
+    let sight = see.clone();
+    s.on_look(move |key, s| {
+        let at = sight(&s);
+        let owed = TRACKER.with_borrow_mut(|t| {
+            t.look(&key, at, Instant::now());
+            t.waits_for_a_frame(&key)
+        });
+        // on a page where nothing moves there might never be another frame
+        if owed && let Some(ui) = weak.upgrade() {
+            ui.window().request_redraw();
         }
-        counts
     });
+    let sight = see.clone();
+    s.on_down(move |key, s| {
+        let at = sight(&s);
+        TRACKER.with_borrow_mut(|t| t.down(&key, at));
+    });
+    s.on_press(move |key, s, by_mouse, waits| {
+        let at = see(&s);
+        let verdict = TRACKER.with_borrow_mut(|t| {
+            if by_mouse { t.released(&key, at, waits) } else { t.key(&key, at, waits, made(Instant::now())) }
+        });
+        if verdict != Verdict::Counts {
+            DROPPED.fetch_add(1, Ordering::Relaxed);
+            say(verdict);
+        }
+        YES.set(waits && verdict == Verdict::Counts);
+        verdict == Verdict::Counts
+    });
+    s.on_done(|| YES.set(false));
 }
 
 #[cfg(test)]
@@ -178,6 +334,10 @@ mod tests {
 
     const A: Place = Place { x: 100.0, y: 200.0 };
 
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
     struct World {
         t: Tracker,
         now: Instant,
@@ -185,33 +345,43 @@ mod tests {
 
     impl World {
         fn new() -> Self {
-            Self { t: Tracker::default(), now: Instant::now() }
+            // long enough after the clock's own start for times before it
+            Self { t: Tracker::default(), now: Instant::now() + ms(60_000) }
         }
-        /// `ms` go by with these buttons in view, reporting every 100 ms as the real ones do.
-        fn pass(&mut self, ms: u64, buttons: &[(&str, Place)]) {
+        /// These buttons are on the screen now; a frame is drawn, as after every change.
+        fn show(&mut self, buttons: &[(&str, Place)]) {
             for (k, p) in buttons {
                 self.t.look(k, Some(*p), self.now);
             }
-            for _ in 0..ms / 100 {
-                self.now += Duration::from_millis(100);
-                for (k, p) in buttons {
-                    self.t.look(k, Some(*p), self.now);
-                }
+            self.t.frame();
+            for (k, p) in buttons {
+                self.t.look(k, Some(*p), self.now);
             }
         }
+        /// `n` ms go by with these buttons in view, reporting every 100 ms as the real ones do.
+        fn pass(&mut self, n: u64, buttons: &[(&str, Place)]) {
+            self.show(buttons);
+            for _ in 0..n / 100 {
+                self.now += ms(100);
+                self.show(buttons);
+            }
+        }
+        fn press(&mut self, key: &str, at: Place) {
+            self.t.pointer_down(at, self.now, self.now);
+            self.t.down(key, Some(at));
+        }
         fn click(&mut self, key: &str, at: Place) -> bool {
-            self.t.pointer_down(at, self.now);
-            self.t.down(key);
-            self.now += Duration::from_millis(80);
-            self.t.press(key, Some(at), true, self.now)
+            self.press(key, at);
+            self.now += ms(80);
+            self.t.released(key, Some(at), true) == Verdict::Counts
         }
     }
 
     #[test]
     fn a_calm_click_counts_and_an_early_one_does_not() {
         let mut w = World::new();
-        w.pass(500, &[("a", A)]);
-        assert!(!w.click("a", A), "seen for 0.58 s");
+        w.pass(600, &[("a", A)]);
+        assert!(!w.click("a", A), "seen for 0.6 s");
         w.pass(700, &[("a", A)]);
         assert!(w.click("a", A));
         assert!(!World::new().click("a", A), "never seen");
@@ -223,23 +393,85 @@ mod tests {
         let mut w = World::new();
         w.pass(2000, &[("a", A), ("b", Place { x: 100.0, y: 300.0 })]);
         assert!(w.click("a", A));
-        w.t.look("b", Some(A), w.now);
-        w.now += Duration::from_millis(40);
+        w.show(&[("b", A)]);
+        w.now += ms(40);
         assert!(!w.click("b", A));
         // the same button, just before and just after it was ready
         let mut w = World::new();
         w.pass(600, &[("a", A)]);
-        assert!(!w.click("a", A), "0.68 s: a moment too early");
-        w.now += Duration::from_millis(100);
+        assert!(!w.click("a", A), "a moment too early");
+        w.now += ms(100);
         assert!(!w.click("a", A), "ready by now, but the second click of two");
         w.pass(600, &[("a", A)]);
         assert!(w.click("a", A), "a calm one counts");
         // the first of the two was on something else at that spot; and a click elsewhere in between makes it a new one
         w.pass(600, &[("a", A)]);
-        w.t.pointer_down(A, w.now);
-        w.now += Duration::from_millis(100);
+        w.t.pointer_down(A, w.now, w.now);
+        w.now += ms(100);
         assert!(!w.click("a", A));
-        w.t.pointer_down(Place { x: 10.0, y: 10.0 }, w.now);
+        w.t.pointer_down(Place { x: 10.0, y: 10.0 }, w.now, w.now);
+        assert!(w.click("a", A));
+    }
+
+    /// R25-R1: the press is judged by when it was made, however late Atlas gets round to it.
+    #[test]
+    fn a_freeze_makes_no_press_calm() {
+        for hang in [0, 750, 800, 850, 1500] {
+            let mut w = World::new();
+            w.pass(2000, &[("a", A)]);
+            assert!(w.click("a", A));
+            // the next request slides in; 130 ms later he clicks again, and Atlas hangs before it reads that
+            w.show(&[("b", A)]);
+            w.now += ms(130);
+            let made = w.now;
+            w.now += ms(hang);
+            w.t.pointer_down(A, made, w.now);
+            w.t.down("b", Some(A));
+            assert_eq!(w.t.released("b", Some(A), true), Verdict::TooSoon, "after {hang} ms");
+            // the same with a key
+            assert_eq!(w.t.key("b", Some(A), true, made), Verdict::TooSoon, "Enter, after {hang} ms");
+        }
+        // two clicks 200 ms apart, both read after a freeze: still two clicks of one
+        let mut w = World::new();
+        w.pass(2000, &[("a", A)]);
+        let first = w.now;
+        w.now += ms(700);
+        w.t.pointer_down(A, first, w.now);
+        w.t.pointer_down(A, first + ms(200), w.now);
+        w.t.down("a", Some(A));
+        assert_eq!(w.t.released("a", Some(A), true), Verdict::TooSoon);
+    }
+
+    /// R25-R1: holding the button doesn't make up for having pressed too early.
+    #[test]
+    fn a_slow_press_that_began_too_early_never_counts() {
+        for hold in [100, 700, 1000, 3000] {
+            let mut w = World::new();
+            w.show(&[("a", A)]);
+            w.now += ms(120);
+            w.press("a", A);
+            w.pass(hold, &[("a", A)]);
+            assert_eq!(w.t.released("a", Some(A), true), Verdict::TooSoon, "held {hold} ms");
+        }
+        // and a calm one may be held as long as he likes
+        let mut w = World::new();
+        w.pass(1000, &[("a", A)]);
+        w.press("a", A);
+        w.pass(3000, &[("a", A)]);
+        assert_eq!(w.t.released("a", Some(A), true), Verdict::Counts);
+    }
+
+    #[test]
+    fn time_counts_from_the_first_frame_drawn_not_from_the_report() {
+        let mut w = World::new();
+        for _ in 0..20 {
+            w.t.look("a", Some(A), w.now);
+            w.now += ms(100);
+        }
+        assert!(w.t.waits_for_a_frame("a") && w.t.place("a").is_none());
+        assert!(!w.click("a", A), "two seconds, but never drawn");
+        w.t.frame();
+        w.pass(700, &[("a", A)]);
         assert!(w.click("a", A));
     }
 
@@ -248,10 +480,14 @@ mod tests {
         let b = Place { x: 100.0, y: 260.0 };
         let mut w = World::new();
         w.pass(2000, &[("a", A)]);
-        // it slid under the pointer between two reports: judged by where it is at the click
+        // it slid under the pointer between two reports: judged by where it is at the press
         assert!(!w.click("a", b));
         w.pass(1000, &[("a", b)]);
         assert!(w.click("a", b));
+        // it slid away under a finger that was already down
+        w.pass(1000, &[("a", b)]);
+        w.press("a", b);
+        assert_eq!(w.t.released("a", Some(A), true), Verdict::TooSoon);
         // another request in the same place
         w.pass(1000, &[("a", b)]);
         assert!(!w.click("a2", b));
@@ -266,29 +502,35 @@ mod tests {
         assert!(!w.click("a", Place { x: 100.0, y: 214.0 }));
     }
 
+    /// R25-R3: a no as well.
     #[test]
     fn the_request_must_be_the_one_the_finger_went_down_on() {
+        for waits in [true, false] {
+            let mut w = World::new();
+            w.pass(1000, &[("a", A)]);
+            w.press("a", A);
+            // while the button is held, the bot moves on and asks something else, and time goes by
+            w.pass(2000, &[("b", A)]);
+            assert_eq!(w.t.released("b", Some(A), waits), Verdict::Changed);
+            // and a click nobody saw begin
+            assert_eq!(w.t.released("b", Some(A), waits), Verdict::TooSoon);
+        }
+        // a no needs no waiting, and may move while it is held
         let mut w = World::new();
-        w.pass(1000, &[("a", A)]);
-        w.t.pointer_down(A, w.now);
-        w.t.down("a");
-        // while the button is held, the bot moves on and asks something else, and time goes by
-        w.pass(2000, &[("b", A)]);
-        assert!(!w.t.press("b", Some(A), true, w.now));
-        // and a click nobody saw begin
-        w.pass(1000, &[("b", A)]);
-        assert!(!w.t.press("b", Some(A), true, w.now));
+        w.press("no", A);
+        assert_eq!(w.t.released("no", Some(Place { x: 100.0, y: 20.0 }), false), Verdict::Counts);
+        assert_eq!(w.t.key("no", Some(A), false, w.now), Verdict::Counts);
     }
 
     #[test]
     fn time_out_of_view_does_not_count() {
         let mut w = World::new();
         w.pass(1000, &[("a", A)]);
-        w.t.clear(); // put away
+        w.t.clear(); // put away, covered, moved, resized
         assert!(!w.click("a", A));
         let mut w = World::new();
         w.pass(1000, &[("a", A)]);
-        w.t.look("a", None, w.now); // under a sheet
+        w.t.look("a", None, w.now); // under a sheet, or another program's window
         assert!(!w.click("a", A));
         let mut w = World::new();
         w.pass(1000, &[("a", A)]);
@@ -296,17 +538,42 @@ mod tests {
         assert!(!w.click("a", A));
         let mut w = World::new();
         w.pass(1000, &[("a", A)]);
-        w.t.pointer_down(A, w.now);
-        w.t.down("a");
-        assert!(!w.t.press("a", None, true, w.now), "a button that can't be seen");
+        w.t.pointer_down(A, w.now, w.now);
+        w.t.down("a", None);
+        assert_eq!(w.t.released("a", Some(A), true), Verdict::TooSoon, "covered as it was pressed");
+        w.press("a", A);
+        assert_eq!(w.t.released("a", None, true), Verdict::TooSoon, "covered as it was let go");
+        // the window moves between the press and the release
+        let mut w = World::new();
+        w.pass(1000, &[("a", A)]);
+        w.press("a", A);
+        w.t.clear();
+        assert_eq!(w.t.released("a", Some(A), true), Verdict::TooSoon);
     }
 
     #[test]
     fn keys_need_the_same_wait_but_no_mouse() {
         let mut w = World::new();
         w.pass(300, &[("a", A)]);
-        assert!(!w.t.press("a", Some(A), false, w.now));
+        assert_eq!(w.t.key("a", Some(A), true, w.now), Verdict::TooSoon);
         w.pass(700, &[("a", A)]);
-        assert!(w.t.press("a", Some(A), false, w.now));
+        assert_eq!(w.t.key("a", Some(A), true, w.now), Verdict::Counts);
+    }
+
+    /// Where the system's own times are lost: what is read after a busy pass may be as old as that pass.
+    #[test]
+    fn what_a_freeze_kept_waiting_counts_as_made_when_it_began() {
+        let t = Instant::now();
+        let mut p = Passes::default();
+        p.begin(t);
+        assert_eq!(p.earliest, Some(t));
+        // an idle loop wakes for an event: it has only just come
+        p.ended = Some(t + ms(1));
+        p.begin(t + ms(400));
+        assert_eq!(p.earliest, Some(t + ms(400)));
+        // that pass takes 800 ms, and the next one begins at once
+        p.ended = Some(t + ms(1200));
+        p.begin(t + ms(1200));
+        assert_eq!(p.earliest, Some(t + ms(400)));
     }
 }

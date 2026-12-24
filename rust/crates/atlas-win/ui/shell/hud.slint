@@ -7,7 +7,7 @@
 import { Theme, Hud, Motion } from "theme.slint";
 import { HudCore } from "orb.slint";
 import { HudCard, TermLine } from "types.slint";
-import { YesArea } from "widgets.slint";
+import { YesArea, FocusRing } from "widgets.slint";
 import { TerminalBody } from "@generated/screens.slint";
 
 // .hud-btn: a squared, hairline button in the HUD's mono type. `lit` while its panel is open; `alert` for what
@@ -63,11 +63,16 @@ export component HudBtn inherits Rectangle {
     }
 }
 
-// ALLOW: the HUD's yes button (see YesArea). It is for your own hand only: other programs, and Atlas's own screen
-// control, can press buttons through the accessibility tree, so that way in is closed. Screen readers still read it.
+// ALLOW and DENY: the HUD's answering buttons (see YesArea). ALLOW is for your own hand only: other programs, and Atlas's
+// own screen control, can press buttons through the accessibility tree, so that way in is closed. Screen readers still
+// read it. Space is the HUD's TALK key, so only Enter presses these.
 component HudYes inherits HudBtn {
     in property <string> key;
     in property <bool> in-view: true;
+    in property <length> card-x;
+    in property <length> card-y;
+    in property <length> card-w;
+    in property <length> card-h;
     callback yes();
     alert: true;
     accessible-action-default => { }
@@ -75,16 +80,35 @@ component HudYes inherits HudBtn {
     area := YesArea {
         key: root.key;
         in-view: root.in-view;
+        space: false;
+        card-x: root.card-x;
+        card-y: root.card-y;
+        card-w: root.card-w;
+        card-h: root.card-h;
         yes => { root.yes(); }
     }
-    if area.has-focus: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: root.width + 6px;
-        height: root.height + 6px;
-        border-radius: 4px;
-        border-width: 1px;
-        border-color: Hud.ice;
+    if area.has-focus: FocusRing {
+        corner: 4px;
+        line: 1px;
+        ink: Hud.ice;
+    }
+}
+
+component HudNo inherits HudBtn {
+    in property <string> key;
+    callback no();
+    accessible-action-default => { no(); }
+    hovered: area.has-hover;
+    area := YesArea {
+        key: root.key;
+        waits: false;
+        space: false;
+        yes => { root.no(); }
+    }
+    if area.has-focus: FocusRing {
+        corner: 4px;
+        line: 1px;
+        ink: Hud.ice;
     }
 }
 
@@ -189,14 +213,19 @@ component Card inherits Rectangle {
             padding-top: 9px;
             spacing: 6px;
             alignment: end;
-            HudBtn {
+            HudNo {
                 text: "DENY";
-                clicked => { root.approve(card.id, card.request, false); }
+                key: "deny:" + card.id + ":" + card.request;
+                no => { root.approve(card.id, card.request, false); }
             }
             allow := HudYes {
                 text: "ALLOW";
                 key: "allow:" + card.id + ":" + card.request;
                 in-view: allow.absolute-position.y + allow.height <= root.floor;
+                card-x: root.absolute-position.x;
+                card-y: root.absolute-position.y;
+                card-w: root.width;
+                card-h: root.height;
                 yes => { root.approve(card.id, card.request, true); }
             }
         }

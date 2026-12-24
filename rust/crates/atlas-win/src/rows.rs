@@ -88,6 +88,46 @@ pub fn keep<T: Clone + PartialEq + 'static>(shown: Option<ModelRc<T>>, want: Vec
     }
 }
 
+/// Brings a list that is shown in line with `want`, row by row, and gives it back: the same object, so no button in it is
+/// made anew. `same`: two rows are the same thing (by its id). A list Slint made itself (the empty one a window starts
+/// with) is replaced, once.
+#[must_use]
+pub fn arrange<T: Clone + PartialEq + 'static>(
+    shown: ModelRc<T>,
+    want: Vec<T>,
+    same: impl Fn(&T, &T) -> bool,
+) -> ModelRc<T> {
+    let Some(model) = shown.as_any().downcast_ref::<VecModel<T>>() else {
+        return ModelRc::new(VecModel::from(want));
+    };
+    for i in (0..model.row_count()).rev() {
+        if model.row_data(i).is_some_and(|h| !want.iter().any(|w| same(w, &h))) {
+            model.remove(i);
+        }
+    }
+    let count = want.len();
+    for (i, w) in want.into_iter().enumerate() {
+        let at = (i..model.row_count()).find(|&j| model.row_data(j).is_some_and(|h| same(&w, &h)));
+        match at {
+            Some(j) if j == i => {
+                if model.row_data(i).as_ref() != Some(&w) {
+                    model.set_row_data(i, w);
+                }
+            }
+            // a row that moved up leaves its old place
+            Some(j) => {
+                model.remove(j);
+                model.insert(i, w);
+            }
+            None => model.insert(i, w),
+        }
+    }
+    while model.row_count() > count {
+        model.remove(count);
+    }
+    shown
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -133,6 +173,19 @@ mod tests {
         assert_eq!(keep(Some(shown.clone()), vec![1, 2]), shown);
         assert_ne!(keep(Some(shown.clone()), vec![1, 3]), shown);
         assert_ne!(keep(Some(shown.clone()), vec![1]), shown);
+    }
+
+    #[test]
+    fn a_shown_list_is_arranged_in_place() {
+        let list = |v: &[(u8, u8)]| v.to_vec();
+        let same = |a: &(u8, u8), b: &(u8, u8)| a.0 == b.0;
+        let shown = ModelRc::new(VecModel::from(list(&[(1, 0), (2, 0), (3, 0)])));
+        for want in [&[(1, 0), (2, 7), (3, 0)][..], &[(3, 0), (1, 0)], &[], &[(4, 1), (4, 2)], &[(4, 2)]] {
+            let after = arrange(shown.clone(), list(want), same);
+            assert_eq!(after, shown, "the same object");
+            assert_eq!(after.iter().collect::<Vec<_>>(), want);
+        }
+        assert_eq!(arrange(ModelRc::default(), list(&[(1, 1)]), same).row_count(), 1);
     }
 
     #[test]

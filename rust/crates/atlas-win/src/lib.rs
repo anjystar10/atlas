@@ -16,7 +16,8 @@
 //! - [`orb`]: the orb's shader, ported to Rust, rendering the frames the UI cross-fades;
 //! - [`covered`]: whether another window hides ours (Windows), so a covered Atlas stops drawing;
 //! - [`gate`]: the lock that keeps Atlas's own screen control from approving things;
-//! - `presses`: each press at its own place, not at the pointer's last known one (Windows);
+//! - `presses`: each press at its own place and time, not at the pointer's last known one (Windows);
+//! - [`onscreen`]: whether another program's window lies over a part of ours;
 //! - [`steady`]: the rule of every yes button (in its place, in view, for a moment, never a second click);
 //! - [`rows`]: lists on screen, changed in place, so a button never vanishes under a press;
 //! - [`hudpaths`]: the HUD core's tick ring as path strings;
@@ -48,6 +49,7 @@ pub mod gate;
 pub mod hudpaths;
 pub mod mock;
 pub mod no_hooks;
+pub mod onscreen;
 pub mod orb;
 pub mod prefs;
 #[cfg(windows)]

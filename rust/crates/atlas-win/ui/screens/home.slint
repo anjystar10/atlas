@@ -7,7 +7,7 @@
 // Only what needs you is gold.
 
 import { Theme } from "@shell/theme.slint";
-import { Btn, YesBtn } from "@shell/widgets.slint";
+import { Btn, YesBtn, NoBtn } from "@shell/widgets.slint";
 import { Orb } from "@shell/orb.slint";
 import { Shell } from "@shell/globals.slint";
 import { Sheet, Undim } from "chat/kit.slint";
@@ -101,18 +101,24 @@ component Row inherits Rectangle {
             padding-top: 9px;
             spacing: 8px;
             alignment: start;
-            Btn {
+            NoBtn {
                 text: "Deny";
                 small: true;
-                clicked => { HomeData.approve(r.id, r.request, false); }
+                key: "home-deny:" + r.id + ":" + r.request;
+                no => { HomeData.approve(r.id, r.request, false); }
             }
             allow := YesBtn {
                 text: "Allow";
                 small: true;
                 gold: true;
                 key: "home:" + r.id + ":" + r.request;
-                in-view: !Shell.dim && allow.absolute-position.y >= root.view-top
-                    && allow.absolute-position.y + allow.height <= root.view-bottom;
+                // the whole line, its words included
+                in-view: !Shell.dim && root.absolute-position.y >= root.view-top
+                    && root.absolute-position.y + root.height <= root.view-bottom;
+                card-x: root.absolute-position.x;
+                card-y: root.absolute-position.y;
+                card-w: root.width;
+                card-h: root.height;
                 yes => {
                     // a long request is shown whole before it can be allowed
                     if (r.cut) {

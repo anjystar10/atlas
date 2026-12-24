@@ -3,7 +3,7 @@
 // (src/screens/trade/desk.rs says how). Everything it shows comes from TradeData, which src/screens/trade.rs fills.
 
 import { Theme } from "../shell/theme.slint";
-import { Btn, Field } from "../shell/widgets.slint";
+import { Btn, Field, YesBtn } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
 import { Card, Line, Serif, Tag, Hairline, Sheet, SecretField, FieldLabel, ChoiceChip, Check, BackBtn, ScrollPage, Undim, PageTitle } from "bots/kit.slint";
 
@@ -177,9 +177,11 @@ export component TradeScreen inherits Rectangle {
                     primary: true;
                     clicked => { TradeData.connect(); }
                 }
-                if TradeData.killed: Btn {
+                if TradeData.killed: YesBtn {
                     text: "Turn Trading Back On";
-                    clicked => { TradeData.resume(); }
+                    key: "trading-on";
+                    in-view: !Shell.dim;
+                    yes => { TradeData.resume(); }
                 }
                 if TradeData.can-stop: Btn {
                     text: "Stop All Trading";

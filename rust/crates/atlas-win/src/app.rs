@@ -298,9 +298,15 @@ impl App {
         let cards = Rc::new(RefCell::new(Rows::<CardRow, HudCard>::default()));
         ui.set_cards(cards.borrow().model());
         let weak = ui.as_weak();
-        steady::wire(&ui, move || {
+        steady::wire(&ui, move |why| {
             if let Some(ui) = weak.upgrade() {
-                show_notice(&ui, "Nothing was allowed. Look again, then press.");
+                let words = match why {
+                    steady::Verdict::Changed => {
+                        "That changed just now, so nothing was answered. Look again, then press."
+                    }
+                    _ => "Nothing was allowed. Look again, then press.",
+                };
+                show_notice(&ui, words);
             }
         });
 
@@ -696,6 +702,10 @@ impl App {
                     press_at(pointer.get());
                 }
                 WindowEvent::Touch(t) if t.phase == TouchPhase::Started => press_at((t.location.x, t.location.y)),
+                // elsewhere on the screen, or another size: what was under the pointer isn't any more
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                    steady::clear();
+                }
                 WindowEvent::Occluded(o) => {
                     vis.occluded.set(*o);
                     set_live(vis.live());
@@ -703,6 +713,7 @@ impl App {
                 // Slint draws in answer to this event, right after this filter. (Its own "rendering notifier" would
                 // say so too, but setting one turns off redrawing only what changed.)
                 WindowEvent::RedrawRequested => {
+                    steady::frame();
                     #[cfg(windows)]
                     if vis.drawn.get().is_none() {
                         let (weak, vis) = (weak.clone(), vis.clone());

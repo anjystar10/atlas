@@ -11,12 +11,12 @@ import { Theme, Hud, Motion } from "shell/theme.slint";
 import { Shell, OrbFrames, Term, Steady } from "shell/globals.slint";
 import { Sidebar } from "shell/sidebar.slint";
 import { HudScreen } from "shell/hud.slint";
-import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability } from "shell/types.slint";
+import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability, Sight } from "shell/types.slint";
 // The screens (ui/screens/, owned by their builders): build.rs generates ScreenHost, which shows the real screen for
 // the page when its file exists and the shell's placeholder otherwise (docs/rewrite/phase-7.md "Screens").
 import { ScreenHost } from "@generated/screens.slint";
 
-export { Theme, Hud, Motion, Shell, OrbFrames, Term, Steady, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability }
+export { Theme, Hud, Motion, Shell, OrbFrames, Term, Steady, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability, Sight }
 
 // The window's own buttons when it has no system frame (Windows): minimise, maximise, close, as the Electron
 // app's title bar overlay shows them.
@@ -224,7 +224,11 @@ export component AppWindow inherits Window {
             right-room: root.frameless ? 150px : 24px;
             tool(k) => { root.hud-tool(k); }
             talk => { root.listen(); }
-            approve(id, request, ok) => { root.approve(id, request, ok); }
+            approve(id, request, ok) => {
+                root.approve(id, request, ok);
+                // the keys go back to the window: Enter and Space must not fall on the next request
+                keys.focus();
+            }
             term-submit(t) => { return root.term-submit(t); }
             term-close => {
                 root.term-open = false;

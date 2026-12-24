@@ -33,6 +33,8 @@ use crate::services::{
 pub struct Gate {
     locked: Arc<dyn Fn() -> bool + Send + Sync>,
     stop: Arc<dyn Fn() + Send + Sync>,
+    /// Is an accepted press on the one yes button being handled?
+    yes: Arc<dyn Fn() -> bool + Send + Sync>,
     hub: Hub,
 }
 
@@ -40,13 +42,24 @@ impl Gate {
     /// The real gate: the platform's.
     #[must_use]
     pub fn new(hub: Hub) -> Self {
-        Self { locked: Arc::new(crate::hooks::locked), stop: Arc::new(crate::hooks::stop_screen_control), hub }
+        Self {
+            locked: Arc::new(crate::hooks::locked),
+            stop: Arc::new(crate::hooks::stop_screen_control),
+            yes: Arc::new(crate::steady::saying_yes),
+            hub,
+        }
     }
 
     /// A gate that is shut, or open, whatever the platform says (tests in the screens' own files).
     #[cfg(test)]
     pub(crate) fn fixed(shut: bool) -> Self {
-        Self { locked: Arc::new(move || shut), stop: Arc::new(|| {}), hub: Hub::new() }
+        Self { locked: Arc::new(move || shut), stop: Arc::new(|| {}), yes: Arc::new(|| true), hub: Hub::new() }
+    }
+
+    /// The same, but nobody has pressed the yes button.
+    #[cfg(test)]
+    pub(crate) fn without_a_yes(self) -> Self {
+        Self { yes: Arc::new(|| false), ..self }
     }
 
     /// Call first in anything that approves, turns something risky on, widens what Atlas may do, or sends words as
@@ -58,6 +71,20 @@ impl Gate {
             self.hub.emit(Event::Notice("Atlas is using the screen. Press Stop, or try again in a moment".into()));
         }
         open
+    }
+
+    /// For what says yes to a request, a question or a power: the gate is open, and the call comes from an accepted press
+    /// on the one yes button (`YesArea`, judged in [`crate::steady`]). A button that skips it gets nothing through.
+    #[must_use]
+    pub fn said_yes(&self) -> bool {
+        if !self.open() {
+            return false;
+        }
+        let yes = (self.yes)();
+        if !yes {
+            self.hub.emit(Event::Notice("Nothing was allowed: that button isn't one that can say yes".into()));
+        }
+        yes
     }
 
     /// Puts a service behind the gate; [`guarded!`](crate::guarded) says what each of its methods does there.
@@ -116,6 +143,9 @@ impl<P> Guarded<P> {
 /// - `asks`: approves, turns something risky on, widens what Atlas may do, spends, sends words as yours, deletes, or
 ///   changes a key or a setting that matters. Refused while locked, with a notice; `=> value` is what the caller
 ///   gets then. `asks if (condition)` asks only for the widening half (`allow`, `on`).
+/// - `yes`: like `asks`, and it says yes to a request, answers a question or gives something away. It gets through only
+///   while an accepted press on the one yes button is being handled ([`Gate::said_yes`]). `yes if (condition)` for the
+///   half that does; `yes if (condition) else asks` when the other half asks too.
 /// - `narrows`: does something, but only stops, denies, narrows, or changes how things look. Always works.
 /// - `stops`: the same, and it also ends the screen control itself.
 ///
@@ -124,14 +154,32 @@ impl<P> Guarded<P> {
 #[macro_export]
 macro_rules! guarded {
     (impl $service:ident for $ptr:ident {
-        $( $kind:ident $(if ($when:expr))? fn $name:ident(&$me:ident $(, $arg:ident: $ty:ty)* $(,)?) $(-> $ret:ty)? $(=> $refused:expr)?; )*
+        $( $kind:ident $(if ($when:expr))? $(else $other:ident)? fn $name:ident(&$me:ident $(, $arg:ident: $ty:ty)* $(,)?) $(-> $ret:ty)? $(=> $refused:expr)?; )*
     }) => {
         impl $service for $crate::gate::Guarded<$ptr<dyn $service>> {
             $( fn $name(&$me $(, $arg: $ty)*) $(-> $ret)? {
-                $crate::guarded!(@$kind $me, [$($when)?], [$($refused)?], $name($($arg),*))
+                $crate::guarded!(@$kind $($other)? $me, [$($when)?], [$($refused)?], $name($($arg),*))
             } )*
         }
     };
+    (@yes $me:ident, [], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if !$me.gate().said_yes() {
+            return $($refused)?;
+        }
+        $me.unguarded().$name($($arg),*)
+    }};
+    (@yes $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if $when && !$me.gate().said_yes() {
+            return $($refused)?;
+        }
+        $me.unguarded().$name($($arg),*)
+    }};
+    (@yes asks $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if !(if $when { $me.gate().said_yes() } else { $me.gate().open() }) {
+            return $($refused)?;
+        }
+        $me.unguarded().$name($($arg),*)
+    }};
     (@reads $me:ident, [], [], $name:ident($($arg:ident),*)) => { $me.unguarded().$name($($arg),*) };
     (@narrows $me:ident, [], [], $name:ident($($arg:ident),*)) => { $me.unguarded().$name($($arg),*) };
     (@stops $me:ident, [], [], $name:ident($($arg:ident),*)) => {{
@@ -185,8 +233,8 @@ guarded! {
     impl Bots for Arc {
         reads fn jobs(&self) -> Vec<Job>;
         reads fn bots(&self) -> Vec<Bot>;
-        asks if (allow) fn approve(&self, job: &str, request: &str, allow: bool);
-        asks fn answer(&self, job: &str, text: &str);
+        yes if (allow) fn approve(&self, job: &str, request: &str, allow: bool);
+        yes fn answer(&self, job: &str, question: &str, text: &str);
         reads fn summary(&self) -> Option<String>;
     }
 }
@@ -270,7 +318,7 @@ mod tests {
         }),
         ("Chat::new_chat", |s| s.chat.new_chat()),
         ("Bots::approve", |s| s.bots.approve("j", "r", true)),
-        ("Bots::answer", |s| s.bots.answer("j", "yes")),
+        ("Bots::answer", |s| s.bots.answer("j", "q", "yes")),
         ("Link::start_link", |s| s.link.start_link()),
         ("Log::remember", |s| s.log.remember("x")),
         ("Commands::run", |s| {
@@ -334,7 +382,7 @@ mod tests {
         fn approve(&self, _: &str, _: &str, allow: bool) {
             self.hit(if allow { "Bots::approve" } else { "deny" });
         }
-        fn answer(&self, _: &str, _: &str) {
+        fn answer(&self, _: &str, _: &str, _: &str) {
             self.hit("Bots::answer");
         }
         fn summary(&self) -> Option<String> {
@@ -431,6 +479,7 @@ mod tests {
         spy: Arc<Spy>,
         services: Services,
         locked: Arc<AtomicBool>,
+        yes: Arc<AtomicBool>,
         stops: Arc<AtomicUsize>,
         notices: Arc<AtomicUsize>,
     }
@@ -439,6 +488,8 @@ mod tests {
         let spy = Arc::new(Spy::default());
         let (locked, stops, notices) = (Arc::new(AtomicBool::new(true)), Arc::default(), Arc::default());
         let hub = Hub::new();
+        let yes = Arc::new(AtomicBool::new(true));
+        let y = Arc::clone(&yes);
         let (l, st, n) = (Arc::clone(&locked), Arc::clone(&stops), Arc::clone(&notices));
         hub.connect(Arc::new(move |e| {
             if matches!(e, Event::Notice(_)) {
@@ -450,6 +501,7 @@ mod tests {
             stop: Arc::new(move || {
                 AtomicUsize::fetch_add(&st, 1, Ordering::SeqCst);
             }),
+            yes: Arc::new(move || y.load(Ordering::SeqCst)),
             hub,
         };
         let raw = Services {
@@ -463,7 +515,7 @@ mod tests {
             projects: spy.clone(),
             mail: spy.clone(),
         };
-        World { services: guard(raw, &gate), gate, spy, locked, stops, notices }
+        World { services: guard(raw, &gate), gate, spy, locked, yes, stops, notices }
     }
 
     #[test]
@@ -480,6 +532,20 @@ mod tests {
             call(&w.services);
             assert_eq!(w.spy.take(), vec![(*name).to_owned()], "{name} must work with the gate open");
         }
+    }
+
+    /// R25-R4: a new button that calls a yes without being the yes button reaches nothing, and says so.
+    #[test]
+    fn a_yes_needs_a_press_on_the_yes_button() {
+        let w = world();
+        w.locked.store(false, Ordering::SeqCst);
+        w.yes.store(false, Ordering::SeqCst);
+        w.services.bots.approve("j", "r", true);
+        w.services.bots.answer("j", "q", "yes");
+        assert_eq!(w.spy.take(), Vec::<String>::new());
+        assert_eq!(w.notices.load(Ordering::SeqCst), 2);
+        w.services.bots.approve("j", "r", false);
+        assert_eq!(w.spy.take(), ["deny"], "a no needs nothing");
     }
 
     /// P7-R11: the terminal clears a line only when it was taken, and the gate that refused it is the one that says so.
@@ -580,6 +646,22 @@ mod tests {
         "trade", "try_key", "use",
     ];
 
+    /// Method names that say yes to a request, answer a question or give something away. They must be marked `yes`, so
+    /// only the one yes button gets them through, or say why not: `// yes: Trait::method …`.
+    const SAYS_YES: &[&str] = &[
+        "accept",
+        "allow",
+        "answer",
+        "approve",
+        "carry_on",
+        "confirm",
+        "give",
+        "grant",
+        "resume",
+        "set_share",
+        "unpause",
+    ];
+
     /// What's wrong with the decisions about the traits in these files. A `pub trait` that isn't a service says so
     /// on the line above it: `// gate: not a service, because …`.
     fn undecided(files: &[(String, String)]) -> Vec<String> {
@@ -622,7 +704,20 @@ mod tests {
                             "{file}: {name}::{method} returns nothing, so it does something: asks, narrows or stops"
                         )),
                         Some((_, kind, _))
+                            if kind != "yes"
+                                && SAYS_YES.iter().any(|w| {
+                                    method.strip_prefix(w).is_some_and(|r| r.is_empty() || r.starts_with('_'))
+                                })
+                                && !reasons.contains(&format!("// yes: {name}::{method} ")) =>
+                        {
+                            wrong.push(format!(
+                                "{file}: {name}::{method} sounds like it says yes but is `{kind}`: make it `yes`, so only \
+                                 the yes button gets it through, or say why not: `// yes: {name}::{method} …`"
+                            ));
+                        }
+                        Some((_, kind, _))
                             if kind != "asks"
+                                && kind != "yes"
                                 && RISKY.iter().any(|w| {
                                     method.strip_prefix(w).is_some_and(|r| r.is_empty() || r.starts_with('_'))
                                 }) =>
@@ -668,6 +763,10 @@ mod tests {
     #[test]
     fn the_check_itself_finds_what_is_missing() {
         let file = |t: &str| vec![("x.rs".to_owned(), t.to_owned())];
+        let sly = "\npub trait Shop {\n    fn approve(&self, id: &str);\n}\nguarded! {\n    impl Shop for Arc {\n        asks fn approve(&self, id: &str);\n    }\n}\n";
+        let wrong = undecided(&file(sly));
+        assert!(wrong.len() == 1 && wrong[0].contains("sounds like it says yes"), "{wrong:?}");
+        assert!(undecided(&file(&sly.replace("asks fn", "yes fn"))).is_empty());
         let bare = "\npub trait Shop {\n    fn buy(&self);\n}\n";
         assert_eq!(undecided(&file(bare)).len(), 1);
         let half = "\npub trait Shop {\n    fn buy(&self);\n    fn gift(&self) {\n        self.buy();\n    }\n    fn list(\n        &self,\n    ) -> u8;\n}\nguarded! {\n    impl Shop for Arc {\n        reads fn buy(&self);\n        reads fn list(&self) -> u8;\n    }\n}\n";

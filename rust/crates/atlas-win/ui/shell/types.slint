@@ -82,3 +82,16 @@ export struct Capability {
     ok: bool,
     note: string,
 }
+
+// Where an answering button is in the window, and the card whose words it answers (src/steady.rs, src/onscreen.rs).
+export struct Sight {
+    // its middle
+    x: length,
+    y: length,
+    // false while something of Atlas's own covers it, or it is scrolled out of its page
+    in-view: bool,
+    card-x: length,
+    card-y: length,
+    card-w: length,
+    card-h: length,
+}

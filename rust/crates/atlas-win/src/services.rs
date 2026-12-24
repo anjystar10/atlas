@@ -234,8 +234,8 @@ pub trait Bots: Send + Sync {
     /// It answers that request and no other: if the job is waiting on another one by now, or on none, nothing
     /// happens and an [`Event::Notice`] says so.
     fn approve(&self, job: &str, request: &str, allow: bool);
-    /// Your answer to a bot's question.
-    fn answer(&self, job: &str, text: &str);
+    /// Your answer to a bot's question, by the id of the question you read: it answers no other.
+    fn answer(&self, job: &str, question: &str, text: &str);
     /// A line for the HUD's meta strip ("1 WORKING · 1 NEEDS YOU"), if any.
     fn summary(&self) -> Option<String>;
 }

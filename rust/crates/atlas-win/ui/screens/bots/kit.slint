@@ -7,7 +7,8 @@
 // only these screens use.
 
 import { Theme, Motion } from "../../shell/theme.slint";
-import { Glass, Btn, Switch } from "../../shell/widgets.slint";
+import { Glass, Btn, Switch, YesArea } from "../../shell/widgets.slint";
+import { Shell } from "../../shell/globals.slint";
 // shared with every other screen, so they live in the shell
 export { Sheet, Undim, Tag, SecretField } from "../../shell/kit.slint";
 
@@ -416,6 +417,8 @@ export component Check inherits HorizontalLayout {
 // The kit's SettingRow for a switch that gives something away (your keys, control of this PC): like the
 // shell's YesBtn, only a person's click or key flips it.
 export component TapSettingRow inherits HorizontalLayout {
+    // what it gives, and to whom, by its id
+    in property <string> key;
     in property <string> title;
     in property <string> note;
     in property <bool> on;
@@ -441,22 +444,17 @@ export component TapSettingRow inherits HorizontalLayout {
             label: root.title;
             accessible-action-default => { }
             // over the switch's own touch area, which would flip it before the service has answered: the knob moves only
-            // when `on` does, so a refused change never looks as if it had happened
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.toggled(!root.on); }
-            }
-            FocusScope {
-                focus-on-click: false;
-                key-pressed(e) => {
-                    if (e.text == Key.Return || e.text == " ") {
-                        if (!e.repeat) {
-                            root.toggled(!root.on);
-                        }
-                        return accept;
-                    }
-                    return reject;
-                }
+            // when `on` does, so a refused change never looks as if it had happened. Turning it on is a yes like any
+            // other; turning it off always counts
+            YesArea {
+                key: root.key + (root.on ? ":off" : ":on");
+                waits: !root.on;
+                in-view: !Shell.dim;
+                card-x: root.absolute-position.x;
+                card-y: root.absolute-position.y;
+                card-w: root.width;
+                card-h: root.height;
+                yes => { root.toggled(!root.on); }
             }
         }
     }

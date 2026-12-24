@@ -16,8 +16,9 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString};
 
+use crate::rows::{arrange, keep};
 use crate::services::Event;
 use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, LinkData, LinkNote, LinkPeer, Shell};
@@ -54,7 +55,7 @@ fn show(ui: &AppWindow, m: &LinkModel) {
     d.set_headline(v.headline.text.into());
     d.set_headline_warn(v.headline.warn);
     let lines: Vec<LinkNote> = v.lines.into_iter().map(|n| LinkNote { text: n.text.into(), warn: n.warn }).collect();
-    d.set_lines(ModelRc::new(VecModel::from(lines)));
+    d.set_lines(keep(Some(d.get_lines()), lines));
     d.set_share_keys(v.share_keys);
     let peers: Vec<LinkPeer> = v
         .peers
@@ -70,10 +71,11 @@ fn show(ui: &AppWindow, m: &LinkModel) {
             may_control: p.may_control,
         })
         .collect();
-    d.set_peers(ModelRc::new(VecModel::from(peers)));
+    // the switches in it must not be made anew under a press, nor belong to another device after it (R25-R4)
+    d.set_peers(arrange(d.get_peers(), peers, |a, b| a.id == b.id));
     d.set_controlled(v.controlled.into());
     let out: Vec<SharedString> = v.outgoing.into_iter().map(SharedString::from).collect();
-    d.set_outgoing(ModelRc::new(VecModel::from(out)));
+    d.set_outgoing(keep(Some(d.get_outgoing()), out));
     d.set_pc_name(v.pc_name.into());
     d.set_relay_error(v.relay_error.into());
     d.set_sheet(v.sheet.id().into());

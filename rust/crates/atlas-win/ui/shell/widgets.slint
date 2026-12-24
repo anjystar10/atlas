@@ -4,6 +4,7 @@
 
 import { Theme, Motion } from "theme.slint";
 import { Steady } from "globals.slint";
+import { Sight } from "types.slint";
 
 // .card: a pane of frosted glass. A soft top-to-bottom sheen, a rim that's brighter along the top edge (light
 // catching the glass), round corners and a soft shadow underneath.
@@ -99,24 +100,60 @@ export component Btn inherits Rectangle {
     }
 }
 
-// The one way to say yes. Lay it over whatever the button looks like (YesBtn below, ALLOW in the HUD); nothing else in
-// the app may approve, allow or confirm. `key` names exactly what is being allowed, the request's own id included, so a
-// press can only ever answer what was shown. The rule is the shipped app's (steady.js), kept in src/steady.rs: a press
-// counts only on this button, for this key, in the same place and in view for 700 ms, and never as the second click of
-// two. It is judged at the click. A press that doesn't count says so.
+// The one way to answer a request: yes or no. Lay it over whatever the button looks like (YesBtn and NoBtn below, ALLOW
+// and DENY in the HUD). `key` names exactly what is being answered, the request's own id included, so a press can only
+// ever answer what was shown when the finger went down.
+//
+// - A yes (`waits`) counts only if this button, for this key, had been on the screen in this place for 700 ms before the
+//   press, with its card, and never as the second click of two. A no needs no waiting.
+// - The rule is kept in src/steady.rs. While an accepted yes is being handled, and only then, the services let through
+//   what says yes (the `yes` marks in src/gate.rs). A button without this reaches nothing.
 //
 // Only a person can press it: with the mouse, or with Tab and then Enter or Space (a held key counts once). It offers no
 // default action to the accessibility tree, which any program could call; its owner gives the name and the role.
 export component YesArea inherits Rectangle {
     in property <string> key;
-    // false while something covers it or it is scrolled out of its page
+    // false while something of Atlas's own covers it, or it is scrolled out of its page
     in property <bool> in-view: true;
+    in property <bool> waits: true;
+    // Space presses it too (not in the HUD, where Space talks)
+    in property <bool> space: true;
+    // Tab reaches it (not the ground behind a sheet)
+    in property <bool> takes-keys: true;
+    in property <MouseCursor> cursor: pointer;
+    // the card whose words it answers, in the window; without one, the button itself
+    in property <length> card-x: root.absolute-position.x;
+    in property <length> card-y: root.absolute-position.y;
+    in property <length> card-w: root.width;
+    in property <length> card-h: root.height;
     out property <bool> has-hover: ta.has-hover;
     out property <bool> pressed: ta.pressed;
     out property <bool> has-focus: keys.has-focus;
     callback yes();
+
+    pure function sight() -> Sight {
+        return {
+            x: middle.absolute-position.x,
+            y: middle.absolute-position.y,
+            in-view: root.in-view,
+            card-x: root.card-x,
+            card-y: root.card-y,
+            card-w: root.card-w,
+            card-h: root.card-h,
+        };
+    }
+    function answer(by-mouse: bool) {
+        if (Steady.press(root.key, root.sight(), by-mouse, root.waits)) {
+            root.yes();
+            Steady.done();
+        }
+    }
+    // pressed with a key somewhere else that belongs to it (Enter in the box of an answer)
+    public function press-key() {
+        root.answer(false);
+    }
     // a button that has only just been made has been seen by nobody, whatever stood here before
-    init => { Steady.look(root.key, 0px, 0px, false); }
+    init => { Steady.look(root.key, { in-view: false }); }
     // its middle: a pressed button shrinks around it
     middle := Rectangle {
         x: root.width / 2;
@@ -126,28 +163,25 @@ export component YesArea inherits Rectangle {
     }
     Timer {
         interval: 100ms;
-        running: Motion.live;
-        triggered => { Steady.look(root.key, middle.absolute-position.x, middle.absolute-position.y, root.in-view); }
+        running: Motion.live && root.waits;
+        triggered => { Steady.look(root.key, root.sight()); }
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.cursor;
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                Steady.down(root.key);
+                Steady.down(root.key, root.sight());
             }
         }
-        clicked => {
-            if (Steady.press(root.key, middle.absolute-position.x, middle.absolute-position.y, root.in-view, true)) {
-                root.yes();
-            }
-        }
+        clicked => { root.answer(true); }
     }
     keys := FocusScope {
+        enabled: root.takes-keys;
         focus-on-click: false;
         key-pressed(e) => {
-            if (e.text == Key.Return || e.text == " ") {
-                if (!e.repeat && Steady.press(root.key, middle.absolute-position.x, middle.absolute-position.y, root.in-view, false)) {
-                    root.yes();
+            if (e.text == Key.Return || (root.space && e.text == " ")) {
+                if (!e.repeat) {
+                    root.answer(false);
                 }
                 return accept;
             }
@@ -156,10 +190,32 @@ export component YesArea inherits Rectangle {
     }
 }
 
+// The ring around a button that has the keyboard's focus. Lay it over the button.
+export component FocusRing inherits Rectangle {
+    in property <length> corner: root.height / 2 + 3px;
+    in property <length> line: 2px;
+    in property <color> ink: Theme.accent-ink;
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.corner;
+        border-width: root.line;
+        border-color: root.ink;
+    }
+}
+
 // The yes of a request or of a sheet, as a pill (see YesArea).
 export component YesBtn inherits Btn {
     in property <string> key;
     in property <bool> in-view: true;
+    // false while a press on it says yes to nothing (Send, when no question waits)
+    in property <bool> waits: true;
+    in property <length> card-x: root.absolute-position.x;
+    in property <length> card-y: root.absolute-position.y;
+    in property <length> card-w: root.width;
+    in property <length> card-h: root.height;
     callback yes();
     accessible-action-default => { }
     hovered: area.has-hover;
@@ -167,17 +223,32 @@ export component YesBtn inherits Btn {
     area := YesArea {
         key: root.key;
         in-view: root.in-view;
+        waits: root.waits;
+        card-x: root.card-x;
+        card-y: root.card-y;
+        card-w: root.card-w;
+        card-h: root.card-h;
         yes => { root.yes(); }
     }
-    if area.has-focus: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: root.width + 6px;
-        height: root.height + 6px;
-        border-radius: self.height / 2;
-        border-width: 2px;
-        border-color: Theme.accent-ink;
+    if area.has-focus: FocusRing { }
+    public function press-key() {
+        area.press-key();
     }
+}
+
+// The no of a request, or a button that takes something back: it always counts, but only for what it was pressed on.
+export component NoBtn inherits Btn {
+    in property <string> key;
+    callback no();
+    accessible-action-default => { no(); }
+    hovered: area.has-hover;
+    held: area.pressed;
+    area := YesArea {
+        key: root.key;
+        waits: false;
+        yes => { root.no(); }
+    }
+    if area.has-focus: FocusRing { }
 }
 
 // .round and .round.go: the ask bar's circular buttons (attach, camera, talk/send).

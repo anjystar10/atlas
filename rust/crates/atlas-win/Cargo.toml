@@ -47,7 +47,7 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 [target.'cfg(windows)'.dependencies]
 global-hotkey = "0.11"
 # telling when another window covers ours (src/covered.rs), and whether there is a real graphics chip (src/renderer.rs); the version Slint's own dependencies already bring
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
 
 # ---- R10 (desktop integrations, src/platform/; docs/rewrite/p7-int.md). Own tables, so the shell's lines above stay
 # untouched; Cargo merges them with the ones above for the same target.
@@ -90,6 +90,10 @@ slint-build = "=1.19.1"
 [dev-dependencies]
 # Slint's own test backend: the real window without a screen, for tests/ui.rs (the version Slint itself names)
 i-slint-backend-testing = "=1.19.1"
+
+# a finger on the screen, made up for tests/gate_app.rs
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_UI_Controls", "Win32_UI_Input_Pointer"] }
 
 [lints]
 workspace = true

@@ -182,6 +182,8 @@ pub struct Conversation {
     pub mentions: Vec<String>,
     /// "Message Research Bot" / "Message the group".
     pub placeholder: String,
+    /// The question that waits for an answer here, by its id (empty: none).
+    pub question: String,
     /// "Start this as a separate task" shows (the bot is busy).
     pub show_fresh: bool,
     /// The conversation is gone ("This conversation was deleted.").
@@ -348,6 +350,8 @@ pub struct BotsModel {
     picked: Vec<String>,
     trigger_kind: String,
     trigger_source: String,
+    // which question the words in the box were begun for (empty: none waited). `None`: the box is empty
+    typed_for: Option<String>,
     // the open approvals the page has been given to show
     shown: RefCell<HashSet<String>>,
 }
@@ -362,6 +366,7 @@ impl BotsModel {
             sheet: Sheet::None,
             status: String::new(),
             drafts: HashMap::new(),
+            typed_for: None,
             draft: Draft::default(),
             picked: vec![],
             trigger_kind: "schedule".into(),
@@ -384,13 +389,52 @@ impl BotsModel {
         self.sheet = Sheet::None;
         self.status.clear();
         let mut fx = Effect::default();
+        let mut typed_for = None;
         if let Place::Thread(t) = &to {
             self.crew.seen(t);
-            fx.composer = Some(self.drafts.get(t).cloned().unwrap_or_default());
+            let draft = self.drafts.get(t).cloned().unwrap_or_default();
+            // kept from before: not an answer to whatever waits there now
+            typed_for = (!draft.trim().is_empty()).then(String::new);
+            fx.composer = Some(draft);
             fx.to_latest = true;
         }
         self.place = to;
+        self.typed_for = typed_for;
         fx
+    }
+
+    /// The question that waits for an answer where you are, by its id (empty: none).
+    fn question_here(&self) -> String {
+        match &self.place {
+            Place::Thread(t) => {
+                let waiting = |t: super::crew::Thread| t.messages.into_iter().rev().find(|m| m.awaiting);
+                self.crew.thread(t).and_then(waiting).map(|m| m.question).unwrap_or_default()
+            }
+            Place::Mission(m) => {
+                self.crew.mission(m).filter(|m| !m.question.is_empty()).map(|m| m.question_id).unwrap_or_default()
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// You are typing: what is in the box from here on is meant for the question on screen when you began.
+    pub fn typing(&mut self, text: &str) {
+        if text.trim().is_empty() {
+            self.typed_for = None;
+        } else if self.typed_for.is_none() {
+            self.typed_for = Some(self.question_here());
+        }
+    }
+
+    /// Are the words in the box meant for the question that waits now? `shown`: the one the page showed when you pressed
+    /// Send. If not, they stay in the box, and pressing again after reading sends them.
+    fn meant(&mut self, shown: &str) -> Result<(), Effect> {
+        let now = self.question_here();
+        if shown == now && self.typed_for.as_ref().is_none_or(|q| *q == now) {
+            return Ok(());
+        }
+        self.typed_for = Some(now);
+        Err(Effect { toast: Some("What it asks has changed. Read it, then send.".into()), ..Effect::default() })
     }
 
     /// Back, from wherever you are (crewui.js's ‹ buttons).
@@ -459,18 +503,22 @@ impl BotsModel {
         }
     }
 
-    /// Send what's in the composer.
-    pub fn send(&mut self, input: &Input) -> Effect {
-        let Place::Thread(t) = &self.place else { return Effect::default() };
+    /// Send what's in the composer. `question`: the one it answers, if the page showed one waiting.
+    pub fn send(&mut self, question: &str, input: &Input) -> Effect {
+        let Place::Thread(t) = self.place.clone() else { return Effect::default() };
         let text = input.composer.trim();
         if text.is_empty() {
             return Effect::default();
         }
+        if let Err(fx) = self.meant(question) {
+            return fx;
+        }
         let busy = self.busy_here().is_some();
-        if let Err(r) = self.crew.post(t, text, busy && input.fresh) {
+        if let Err(r) = self.crew.post(&t, text, busy && input.fresh, question) {
             return refused(r);
         }
-        self.drafts.remove(t);
+        self.typed_for = None;
+        self.drafts.remove(&t);
         Effect { composer: Some(String::new()), to_latest: true, ..Effect::default() }
     }
 
@@ -496,27 +544,38 @@ impl BotsModel {
         Effect::default()
     }
 
-    /// Your answer to a mission's question (its work page).
-    pub fn answer(&mut self, input: &Input) -> Effect {
-        let Place::Mission(m) = &self.place else { return Effect::default() };
+    /// Your answer to a mission's question (its work page). `question`: the one the page showed.
+    pub fn answer(&mut self, question: &str, input: &Input) -> Effect {
+        let Place::Mission(m) = self.place.clone() else { return Effect::default() };
         let text = input.answer.trim();
         if text.is_empty() {
             return Effect::default();
         }
-        match self.crew.answer(m, text) {
-            Ok(()) => Effect { clear: true, ..Effect::default() },
+        if let Err(fx) = self.meant(question) {
+            return fx;
+        }
+        match self.crew.answer(&m, question, text) {
+            Ok(()) => {
+                self.typed_for = None;
+                Effect { clear: true, ..Effect::default() }
+            }
             Err(r) => refused(r),
         }
     }
 
-    /// Pause, Resume, Stop, Carry On or Remove From List on a mission's work page.
+    /// Carry On after Atlas was closed in the middle of `step`, which may be done again.
+    pub fn carry_on(&mut self, step: &str) -> Effect {
+        let Place::Mission(m) = &self.place else { return Effect::default() };
+        settle(self.crew.carry_on(m, step))
+    }
+
+    /// Pause, Resume, Stop or Remove From List on a mission's work page.
     pub fn mission_key(&mut self, key: &str, input: &Input) -> Effect {
         let Place::Mission(m) = self.place.clone() else { return Effect::default() };
         match key {
             "pause" => self.crew.pause(&m),
             "resume" => return settle(self.crew.resume(&m)),
             "stop" => self.crew.stop(&m),
-            "carry-on" => return settle(self.crew.carry_on(&m)),
             "remove" => {
                 return match self.crew.remove(&m) {
                     Ok(()) => self.go(Place::Home, input),
@@ -944,6 +1003,7 @@ impl BotsModel {
             }
             Place::Thread(t) => {
                 v.conversation = self.conversation(t);
+                v.conversation.question = self.question_here();
                 v.breathing = v.conversation.dot == "live";
                 v.members = others(self.crew.as_ref());
             }
@@ -1016,8 +1076,7 @@ mod tests {
     #[test]
     fn while_locked_nothing_is_granted_or_lost_and_no_and_stop_still_work() {
         let c = Arc::new(MockCrew::demo());
-        let mut m =
-            BotsModel::new(crate::gate::Gate::fixed(true).wrap(c.clone() as Arc<dyn Crew>));
+        let mut m = BotsModel::new(crate::gate::Gate::fixed(true).wrap(c.clone() as Arc<dyn Crew>));
         let i = Input::default();
         m.open_row("inbox", false, &i);
         let _ = m.view();
@@ -1038,7 +1097,7 @@ mod tests {
         assert_eq!(m.save_bot(&Input { name: "Sneaky".into(), ..Input::default() }), Effect::default());
         assert_eq!(m.view().place, "newbot", "your form is kept");
         m.open_row("planner", false, &i);
-        assert_eq!(m.send(&typed("yes, do it")), Effect::default(), "what you typed stays in the box");
+        assert_eq!(m.send("", &typed("yes, do it")), Effect::default(), "what you typed stays in the box");
         assert!(c.calls().is_empty(), "{:?}", c.calls());
         // no and stop always work; so does turning a trigger off
         m.open_info("research", &i);
@@ -1127,16 +1186,63 @@ mod tests {
     fn sending_posts_and_redirects_unless_you_tick_separate_task() {
         let (c, mut m) = model();
         m.open_row("research", false, &Input::default());
-        assert_eq!(m.send(&typed("   ")), Effect::default(), "nothing to send");
-        let fx = m.send(&Input { composer: "Add PS VR2".into(), fresh: false, ..Input::default() });
+        assert_eq!(m.send("", &typed("   ")), Effect::default(), "nothing to send");
+        let fx = m.send("", &Input { composer: "Add PS VR2".into(), fresh: false, ..Input::default() });
         assert_eq!(fx.composer.as_deref(), Some(""));
-        m.send(&Input { composer: "And a new task".into(), fresh: true, ..Input::default() });
+        m.send("", &Input { composer: "And a new task".into(), fresh: true, ..Input::default() });
         assert_eq!(c.calls(), vec!["post t-research fresh=false", "post t-research fresh=true"]);
         // an idle bot's message is never "fresh": there's nothing to redirect
         m.back(&Input::default());
         m.open_row("planner", false, &Input::default());
-        m.send(&Input { composer: "Plan my week".into(), fresh: true, ..Input::default() });
+        m.send("", &Input { composer: "Plan my week".into(), fresh: true, ..Input::default() });
         assert_eq!(c.calls().last().map(String::as_str), Some("post t-planner fresh=false"));
+    }
+
+    /// R25-R4: an answer goes to the question it was typed for, never to the next one.
+    #[test]
+    fn an_answer_names_its_question_and_follows_no_other() {
+        let (c, mut m) = model();
+        let i = Input::default();
+        let yes = |a: &str| Input { answer: a.into(), composer: a.into(), ..Input::default() };
+        c.ask_question("m-research", "q-1", "Include the Vision Pro?");
+        m.open_mission("m-research", &i);
+        m.typing("yes");
+        // it asks something else before he sends
+        c.ask_question("m-research", "q-2", "Buy one to test?");
+        let fx = m.answer("q-1", &yes("yes"));
+        assert!(fx.toast.is_some_and(|t| t.contains("changed")) && !fx.clear, "what he typed stays");
+        assert!(c.calls().is_empty(), "{:?}", c.calls());
+        // the page shows the new question, he reads it and sends
+        assert!(m.answer("q-2", &yes("yes")).clear);
+        assert_eq!(c.calls(), ["answer m-research q-2"]);
+        // the same in its conversation: words begun before the question came aren't an answer to it
+        m.open_row("research", false, &i);
+        m.typing("yes");
+        c.ask_question("m-research", "q-3", "Delete the old notes?");
+        assert_eq!(m.view().conversation.question, "q-3");
+        assert!(m.send("q-3", &yes("yes")).composer.is_none());
+        assert_eq!(c.calls().len(), 1);
+        assert!(m.send("q-3", &yes("yes")).composer.is_some());
+        assert_eq!(c.calls()[1], "post t-research fresh=false answers q-3");
+        // a draft kept from before is no answer either
+        m.typing("ok");
+        m.back(&yes("ok"));
+        c.ask_question("m-research", "q-4", "Send it?");
+        m.open_row("research", false, &i);
+        assert!(m.send("q-4", &yes("ok")).composer.is_none());
+    }
+
+    /// R25-R4: Carry On is about the step he was told of.
+    #[test]
+    fn carry_on_names_the_step() {
+        let (c, mut m) = model();
+        c.unsure("m-mail", "s-1", "Paying the bill");
+        m.open_mission("m-mail", &Input::default());
+        c.unsure("m-mail", "s-2", "Sending it again");
+        m.carry_on("s-1");
+        assert_eq!(m.view().mission.unwrap_or_default().review_id, "s-2", "not the step he saw");
+        m.carry_on("s-2");
+        assert!(m.view().mission.unwrap_or_default().review.is_empty());
     }
 
     #[test]

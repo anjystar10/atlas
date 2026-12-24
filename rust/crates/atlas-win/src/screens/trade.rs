@@ -22,8 +22,9 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString};
 
+use crate::rows::arrange;
 use crate::services::Event;
 use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{AppWindow, Shell, TradeAccount, TradeData, TradeRemote};
@@ -111,7 +112,7 @@ fn show(ui: &AppWindow, m: &TradeModel) {
             can_preapprove: a.can_preapprove,
         })
         .collect();
-    d.set_accounts(ModelRc::new(VecModel::from(rows)));
+    d.set_accounts(arrange(d.get_accounts(), rows, |a, b| a.id == b.id));
     d.set_sheet(v.sheet.id().into());
     d.set_title(v.title.into());
     d.set_status(v.status.into());
@@ -121,7 +122,7 @@ fn show(ui: &AppWindow, m: &TradeModel) {
     d.set_show_derivatives(v.show_derivatives);
     let remotes: Vec<TradeRemote> =
         v.remotes.into_iter().map(|r| TradeRemote { id: r.id.into(), label: r.label.into() }).collect();
-    d.set_remotes(ModelRc::new(VecModel::from(remotes)));
+    d.set_remotes(arrange(d.get_remotes(), remotes, |a, b| a.id == b.id));
     d.set_per_order_label(v.per_order_label.into());
     d.set_standing_note(v.standing_note.into());
     d.set_secondary(v.secondary.into());

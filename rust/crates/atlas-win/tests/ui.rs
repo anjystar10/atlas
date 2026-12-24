@@ -15,7 +15,7 @@ use std::time::Duration;
 use atlas_win::app::{App, Options};
 use atlas_win::mock::{MockAtlas, Scenario};
 use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services, Voice};
-use atlas_win::{BotsData, ChatData, Shell, steady};
+use atlas_win::{BotsData, ChatData, HomeData, LinkData, Shell, steady};
 use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
@@ -65,7 +65,7 @@ impl Bots for Notes {
     fn approve(&self, _job: &str, request: &str, allow: bool) {
         self.answers.lock().unwrap().push((request.to_owned(), allow));
     }
-    fn answer(&self, _job: &str, _text: &str) {}
+    fn answer(&self, _job: &str, _question: &str, _text: &str) {}
     fn summary(&self) -> Option<String> {
         None
     }
@@ -142,6 +142,8 @@ impl World {
     #[allow(clippy::unused_self)] // reads better as something the world does
     fn pass(&self, ms: u64) {
         for _ in 0..ms.div_ceil(50) {
+            // a frame is drawn, and the buttons report where they are
+            steady::frame();
             mock_elapsed_time(Duration::from_millis(50));
             sleep(Duration::from_millis(50));
         }
@@ -325,6 +327,132 @@ fn the_new_chat_sheet_closes_on_escape_and_its_yes_waits() {
     assert!(w.find(sheet).is_none(), "a calm yes counts");
 }
 
+/// R25-R4: the switches that give something away wait like every yes, taking it back always counts, and a link event
+/// never takes a press away.
+fn control_is_given_calmly_and_taken_back_always() {
+    let w = World::new(Some("link"), None);
+    w.app.ui.window().set_size(LogicalSize::new(1180.0, 1700.0));
+    w.pass(100);
+    let d = w.app.ui.global::<LinkData>();
+    let title = d.get_peers().row_data(0).unwrap().allow_title.to_string();
+    let may = || d.get_peers().row_data(0).unwrap().may_control;
+    let at = || {
+        // the title's words carry the label too: the switch comes last
+        let e = ElementHandle::find_by_accessible_label(&w.app.ui, &title).last().unwrap();
+        let (p, s) = (e.absolute_position(), e.size());
+        LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0)
+    };
+    let press_through_an_event = || {
+        let p = at();
+        w.press(p);
+        w.app.refresh(&Event::Link);
+        w.pass(100);
+        w.release(p);
+    };
+    if may() {
+        w.click(at());
+    }
+    assert!(!may());
+    for _ in 0..5 {
+        w.pass(1000);
+        press_through_an_event();
+        assert!(may(), "a calm press was lost");
+        // off again, at once
+        press_through_an_event();
+        assert!(!may(), "taking control away was lost");
+    }
+    // the page has only just appeared
+    w.app.ui.global::<Shell>().set_page("home".into());
+    w.pass(100);
+    w.app.ui.global::<Shell>().set_page("link".into());
+    w.pass(50);
+    w.click(at());
+    assert!(!may(), "control was given 50 ms after the page appeared");
+    // nor by a program, through the accessibility tree
+    w.pass(1000);
+    for e in ElementHandle::find_by_accessible_label(&w.app.ui, &title) {
+        e.invoke_accessible_default_action();
+    }
+    assert!(!may());
+}
+
+/// R25-R4: whatever a new button may call, only a press on the yes button says yes.
+fn no_callback_says_yes_by_itself() {
+    let w = World::new(Some("home"), None);
+    w.pass(900);
+    w.app.ui.invoke_approve("pay".into(), "p-1".into(), true);
+    w.app.ui.global::<HomeData>().invoke_approve("pay".into(), "p-1".into(), true);
+    assert!(w.notes.answers().is_empty(), "a callback alone allowed a request");
+    let link = w.app.ui.global::<LinkData>();
+    let peer = link.get_peers().row_data(0).unwrap();
+    link.invoke_allow(peer.id.clone(), false);
+    link.invoke_allow(peer.id, true);
+    assert!(!link.get_peers().row_data(0).unwrap().may_control);
+    link.invoke_share_keys_changed(false);
+    link.invoke_share_keys_changed(true);
+    assert!(!link.get_share_keys());
+    let bots = w.app.ui.global::<BotsData>();
+    bots.invoke_open_row("inbox".into(), false);
+    let card = bots.get_c_messages().iter().find(|m| m.open).unwrap();
+    bots.invoke_approve(card.mission, card.approval_id, true, "".into());
+    assert!(bots.get_c_messages().iter().any(|m| m.open), "a callback alone allowed a bot's request");
+    bots.invoke_open_mission("m-research".into());
+    bots.invoke_mission_key("pause".into());
+    assert!(bots.get_m_paused());
+    bots.invoke_mission_key("resume".into());
+    assert!(bots.get_m_paused(), "a callback alone resumed a mission");
+}
+
+/// R25-R4: Stop stays where it is and is never made anew: he presses it, the mission pauses by itself, he lets go.
+fn stop_never_becomes_resume() {
+    let w = World::new(Some("bots"), None);
+    w.app.ui.window().set_size(LogicalSize::new(1180.0, 1700.0));
+    let d = w.app.ui.global::<BotsData>();
+    d.invoke_open_mission("m-research".into());
+    w.pass(200);
+    let (stop, pause) = (w.at("Stop"), w.at("Pause"));
+    // what the page does when the mission pauses by itself: it is drawn again, paused
+    w.press(stop);
+    d.invoke_mission_key("pause".into());
+    w.pass(100);
+    assert!(d.get_m_paused());
+    assert_eq!(w.at("Stop"), stop, "Stop moved");
+    w.release(stop);
+    assert!(!d.get_m_paused() || d.get_m_done(), "the press on Stop was lost");
+    // Resume comes where Pause was: a press meant for Pause doesn't resume
+    let w = World::new(Some("bots"), None);
+    w.app.ui.window().set_size(LogicalSize::new(1180.0, 1700.0));
+    let d = w.app.ui.global::<BotsData>();
+    d.invoke_open_mission("m-research".into());
+    w.pass(900);
+    d.invoke_mission_key("pause".into());
+    w.pass(100);
+    w.click(pause);
+    assert!(d.get_m_paused(), "Resume counted as soon as it came");
+    w.pass(1000);
+    w.click(w.at("Resume"));
+    assert!(!d.get_m_paused(), "a calm Resume counts");
+}
+
+/// R25-R5: Tab comes to DENY before ALLOW, Enter answers, and Space talks whatever has the focus.
+fn keys_in_the_hud() {
+    let w = World::new(None, None);
+    w.app.ui.invoke_focus_keys();
+    w.pass(900);
+    w.key(Key::Tab);
+    w.key(Key::Return);
+    assert_eq!(w.notes.answers(), [("p-1".to_owned(), false)], "the first stop is DENY");
+    w.key(Key::Return);
+    assert!(w.notes.answers().is_empty(), "the focus went back to the window");
+    w.key(Key::Tab);
+    w.key(Key::Tab);
+    w.key(" ");
+    assert!(w.notes.answers().is_empty(), "Space pressed ALLOW");
+    assert_eq!(*w.notes.listened.lock().unwrap(), 1, "Space talks");
+    w.key(Key::Return);
+    assert_eq!(w.notes.answers(), [("p-1".to_owned(), true)]);
+}
+
 /// Home: Allow and Deny name the request their line showed; a long one is shown whole before it can be allowed.
 fn home_asks_and_answers() {
     let w = World::new(Some("home"), None);
@@ -376,7 +504,7 @@ fn the_same_words_go_out_once() {
 #[test]
 fn clicks_and_keys() {
     init_no_event_loop();
-    let cases: [(&str, fn()); 8] = [
+    let cases: [(&str, fn()); 12] = [
         ("a press survives a new reading of the jobs", a_press_survives_a_new_reading_of_the_jobs),
         ("holding Space listens once", holding_space_listens_once),
         ("a message to a bot is typed and sent", a_message_to_a_bot_is_typed_and_sent),
@@ -384,6 +512,10 @@ fn clicks_and_keys() {
         ("a sheet closes outside and on Escape", a_sheet_closes_at_the_first_click_outside_and_on_escape),
         ("the new chat's sheet", the_new_chat_sheet_closes_on_escape_and_its_yes_waits),
         ("Home asks and answers", home_asks_and_answers),
+        ("control is given calmly", control_is_given_calmly_and_taken_back_always),
+        ("no callback says yes by itself", no_callback_says_yes_by_itself),
+        ("Stop never becomes Resume", stop_never_becomes_resume),
+        ("keys in the HUD", keys_in_the_hud),
         ("the same words go out once", the_same_words_go_out_once),
     ];
     let failed: Vec<&str> =

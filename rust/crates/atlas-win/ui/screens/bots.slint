@@ -5,7 +5,7 @@
 // click on an open card.
 
 import { Theme, Motion } from "../shell/theme.slint";
-import { Btn, Field, Title, YesBtn, Star } from "../shell/widgets.slint";
+import { Btn, Field, Title, YesArea, YesBtn, NoBtn, Star } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
 import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, Undim, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
 
@@ -67,6 +67,8 @@ export global BotsData {
     in property <string> c-gone;
     // bumped when the conversation should show its newest message
     in property <int> c-latest;
+    // the question that waits for an answer in this conversation, by its id
+    in property <string> c-question;
     in-out property <string> composer;
     in-out property <bool> fresh;
     // ---- a bot's Details
@@ -123,7 +125,9 @@ export global BotsData {
     in property <string> m-approval-answered;
     in property <[CrewChoice]> m-wider;
     in property <string> m-question;
+    in property <string> m-question-id;
     in property <string> m-review;
+    in property <string> m-review-id;
     in property <bool> m-can-pause;
     in property <bool> m-paused;
     in property <bool> m-done;
@@ -160,7 +164,10 @@ export global BotsData {
     callback stop-here();
     callback sum-up();
     callback group-settings();
-    callback send();
+    // the question it answers, if one waits here
+    callback send(string);
+    // what is in the box now: it is meant for the question on screen
+    callback composing(string);
     callback mention(string);
     // mission, the request the card shows, allow, how wide ("": once)
     callback approve(string, string, bool, string);
@@ -173,8 +180,11 @@ export global BotsData {
     callback info-key(string, string);
     callback set-access(string, string);
     callback trigger-choice(string, string);
-    callback answer();
+    callback answer(string);
+    callback answering(string);
     callback mission-key(string);
+    // the step it may do again
+    callback carry-on(string);
     callback ask-delete-group();
     callback yes();
     callback dismiss();
@@ -272,16 +282,24 @@ component ApprovalKeys inherits VerticalLayout {
     // the part of the window the page shows: a button scrolled out of it isn't in view
     in property <length> view-top;
     in property <length> view-bottom: 100000px;
+    // the card with the request's words
+    in property <length> card-x;
+    in property <length> card-y;
+    in property <length> card-w;
+    in property <length> card-h;
+    // its words have to be in view as well, unless the card is longer than the page
     property <bool> in-view: !Shell.dim && keys-row.absolute-position.y >= root.view-top
-        && keys-row.absolute-position.y + keys-row.height <= root.view-bottom;
+        && keys-row.absolute-position.y + keys-row.height <= root.view-bottom
+        && (root.card-y >= root.view-top || root.card-h > root.view-bottom - root.view-top);
     spacing: 8px;
     padding-top: 12px;
     keys-row := HorizontalLayout {
         spacing: 8px;
-        Btn {
+        NoBtn {
             text: "Deny";
             small: true;
-            clicked => { BotsData.approve(root.mission, root.approval, false, ""); }
+            key: "deny:" + root.mission + ":" + root.approval;
+            no => { BotsData.approve(root.mission, root.approval, false, ""); }
         }
         Rectangle { horizontal-stretch: 1; }
         for w in root.wider: YesBtn {
@@ -289,6 +307,10 @@ component ApprovalKeys inherits VerticalLayout {
             small: true;
             key: "allow:" + root.mission + ":" + root.approval + ":" + w.id;
             in-view: root.in-view;
+            card-x: root.card-x;
+            card-y: root.card-y;
+            card-w: root.card-w;
+            card-h: root.card-h;
             yes => { BotsData.approve(root.mission, root.approval, true, w.id); }
         }
         YesBtn {
@@ -297,6 +319,10 @@ component ApprovalKeys inherits VerticalLayout {
             gold: true;
             key: "allow:" + root.mission + ":" + root.approval;
             in-view: root.in-view;
+            card-x: root.card-x;
+            card-y: root.card-y;
+            card-w: root.card-w;
+            card-h: root.card-h;
             yes => { BotsData.approve(root.mission, root.approval, true, ""); }
         }
     }
@@ -391,7 +417,7 @@ component MessageView inherits VerticalLayout {
                 }
                 Rectangle { horizontal-stretch: 1; }
             }
-            if m.approval: Card {
+            if m.approval: words := Card {
                 warm: true;
                 pad: 14px;
                 Serif {
@@ -404,6 +430,10 @@ component MessageView inherits VerticalLayout {
                     wider: m.wider;
                     view-top: root.view-top;
                     view-bottom: root.view-bottom;
+                    card-x: words.absolute-position.x;
+                    card-y: words.absolute-position.y;
+                    card-w: words.width;
+                    card-h: words.height;
                 }
                 if !m.open: VerticalLayout {
                     padding-top: 6px;
@@ -482,6 +512,8 @@ component MissionItem inherits RowButton {
 // The Off / Look / Act grid (.accgrid).
 component AccessGrid inherits VerticalLayout {
     in property <[CrewAccess]> rows;
+    // it changes a bot that is at work, so Act gives something away (New Bot's form changes nothing yet)
+    in property <string> gives-to;
     callback set(string, string);
     for a[i] in root.rows: VerticalLayout {
         if i > 0: Hairline { }
@@ -505,6 +537,10 @@ component AccessGrid inherits VerticalLayout {
                     small: true;
                     on: a.level == lv.id;
                     clicked => { root.set(a.cap, lv.id); }
+                    if root.gives-to != "" && lv.id == "write" && a.level != "write": YesArea {
+                        key: "access:" + root.gives-to + ":" + a.cap;
+                        yes => { root.set(a.cap, lv.id); }
+                    }
                 }
             }
         }
@@ -781,14 +817,24 @@ export component BotsScreen inherits Rectangle {
                             placeholder: BotsData.c-placeholder;
                             lowest: 48px;
                             send-on-enter: true;
-                            enter => { BotsData.send(); }
+                            edited(t) => { BotsData.composing(t); }
+                            enter => { composer-send.press-key(); }
                         }
                         VerticalLayout {
                             alignment: end;
-                            Btn {
+                            // while a bot waits for an answer here, what is sent answers that very question
+                            composer-send := YesBtn {
                                 text: "Send";
                                 primary: true;
-                                clicked => { BotsData.send(); }
+                                key: "send:" + BotsData.c-question;
+                                waits: BotsData.c-question != "";
+                                in-view: !Shell.dim;
+                                yes => { BotsData.send(BotsData.c-question); }
+                                accessible-action-default => {
+                                    if (BotsData.c-question == "") {
+                                        BotsData.send("");
+                                    }
+                                }
                             }
                         }
                     }
@@ -896,7 +942,12 @@ export component BotsScreen inherits Rectangle {
                         on: t.enabled;
                         small: true;
                         accessible-role: AccessibleRole.switch;
-                        clicked => { BotsData.info-key("toggle-trigger", t.id); }
+                        // turning it on lets the bot start by itself
+                        YesArea {
+                            key: "trigger:" + t.id + (t.enabled ? ":off" : ":on");
+                            waits: !t.enabled;
+                            yes => { BotsData.info-key("toggle-trigger", t.id); }
+                        }
                     }
                     if !BotsData.i-builtin: Btn {
                         y: (parent.height - self.height) / 2;
@@ -1085,6 +1136,7 @@ export component BotsScreen inherits Rectangle {
                 }
                 AccessGrid {
                     rows: BotsData.i-access;
+                    gives-to: BotsData.i-name;
                     set(cap, lv) => { BotsData.set-access(cap, lv); }
                 }
             }
@@ -1114,10 +1166,11 @@ export component BotsScreen inherits Rectangle {
                     text: "Edit Job";
                     clicked => { BotsData.info-key("edit", ""); }
                 }
-                if BotsData.i-paused: Btn {
+                if BotsData.i-paused: YesBtn {
                     text: "Resume";
                     primary: true;
-                    clicked => { BotsData.info-key("resume", ""); }
+                    key: "bot-resume:" + BotsData.i-name;
+                    yes => { BotsData.info-key("resume", ""); }
                 }
                 if !BotsData.i-paused: Btn {
                     text: "Pause";
@@ -1351,7 +1404,7 @@ export component BotsScreen inherits Rectangle {
         Line { text: BotsData.m-stats; }
         if BotsData.m-approval != "": VerticalLayout {
             padding-top: 14px;
-            Card {
+            request := Card {
                 warm: true;
                 pad: 14px;
                 Serif {
@@ -1364,6 +1417,10 @@ export component BotsScreen inherits Rectangle {
                     wider: BotsData.m-wider;
                     view-top: work.absolute-position.y;
                     view-bottom: work.absolute-position.y + work.height;
+                    card-x: request.absolute-position.x;
+                    card-y: request.absolute-position.y;
+                    card-w: request.width;
+                    card-h: request.height;
                 }
                 if !BotsData.m-approval-open: VerticalLayout {
                     padding-top: 6px;
@@ -1373,7 +1430,7 @@ export component BotsScreen inherits Rectangle {
         }
         if BotsData.m-question != "": VerticalLayout {
             padding-top: 14px;
-            Card {
+            asked := Card {
                 gap: 4px;
                 Line {
                     text: "It asks:";
@@ -1390,23 +1447,31 @@ export component BotsScreen inherits Rectangle {
                         text <=> BotsData.f-answer;
                         placeholder: "Your answer";
                         send-on-enter: true;
-                        enter => { BotsData.answer(); }
+                        edited(t) => { BotsData.answering(t); }
+                        enter => { answer-send.press-key(); }
                     }
                 }
                 HorizontalLayout {
                     padding-top: 6px;
                     alignment: end;
-                    Btn {
+                    // an answer can be a yes: it goes to the question that was read, and to no other
+                    answer-send := YesBtn {
                         text: "Send";
                         primary: true;
-                        clicked => { BotsData.answer(); }
+                        key: "answer:" + BotsData.m-id + ":" + BotsData.m-question-id;
+                        in-view: !Shell.dim;
+                        card-x: asked.absolute-position.x;
+                        card-y: asked.absolute-position.y;
+                        card-w: asked.width;
+                        card-h: asked.height;
+                        yes => { BotsData.answer(BotsData.m-question-id); }
                     }
                 }
             }
         }
         if BotsData.m-review != "": VerticalLayout {
             padding-top: 14px;
-            Card {
+            unsure := Card {
                 Text {
                     text: "Atlas was closed while the bot was doing: " + BotsData.m-review + ". It may or may not have happened. Check, then carry on or stop.";
                     font-family: Theme.sans;
@@ -1422,11 +1487,18 @@ export component BotsScreen inherits Rectangle {
                         text: "Stop";
                         clicked => { BotsData.mission-key("stop"); }
                     }
-                    Btn {
+                    // it may do the step again, so it is a yes to that very step
+                    YesBtn {
                         horizontal-stretch: 1;
                         text: "Carry On";
                         primary: true;
-                        clicked => { BotsData.mission-key("carry-on"); }
+                        key: "carry-on:" + BotsData.m-id + ":" + BotsData.m-review-id;
+                        in-view: !Shell.dim;
+                        card-x: unsure.absolute-position.x;
+                        card-y: unsure.absolute-position.y;
+                        card-w: unsure.width;
+                        card-h: unsure.height;
+                        yes => { BotsData.carry-on(BotsData.m-review-id); }
                     }
                 }
             }
@@ -1434,23 +1506,21 @@ export component BotsScreen inherits Rectangle {
         if BotsData.m-paused || BotsData.m-can-pause: HorizontalLayout {
             padding-top: 14px;
             spacing: 8px;
-            if BotsData.m-paused: Btn {
-                horizontal-stretch: 1;
-                text: "Stop";
-                clicked => { BotsData.mission-key("stop"); }
-            }
-            if BotsData.m-paused: Btn {
+            // Stop never moves and is never made anew: whatever the mission does meanwhile, a press meant for Stop stops
+            if BotsData.m-paused: YesBtn {
                 horizontal-stretch: 1;
                 text: "Resume";
                 primary: true;
-                clicked => { BotsData.mission-key("resume"); }
+                key: "resume:" + BotsData.m-id;
+                in-view: !Shell.dim;
+                yes => { BotsData.mission-key("resume"); }
             }
             if !BotsData.m-paused: Btn {
                 horizontal-stretch: 1;
                 text: "Pause";
                 clicked => { BotsData.mission-key("pause"); }
             }
-            if !BotsData.m-paused: Btn {
+            Btn {
                 horizontal-stretch: 1;
                 text: "Stop";
                 clicked => { BotsData.mission-key("stop"); }

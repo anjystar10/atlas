@@ -359,8 +359,8 @@ impl Bots for MockAtlas {
         self.hub.emit(Event::Jobs);
     }
 
-    fn answer(&self, job: &str, text: &str) {
-        let _ = (job, text);
+    fn answer(&self, job: &str, question: &str, text: &str) {
+        let _ = (job, question, text);
         self.hub.emit(Event::Jobs);
     }
 
