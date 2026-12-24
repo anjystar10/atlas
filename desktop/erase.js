@@ -239,7 +239,8 @@ function createFlow(d, { clock = () => Number(process.hrtime.bigint() / 1_000_00
       if (f && f.step === 'erasing') return { error: 'Atlas is erasing.' };
       drop(); last = null;
       const me = { id: crypto.randomUUID(), step: 'look', at: clock() }; f = me;
-      const r = { id: me.id, ...(await d.look()), waits: await d.inTheWay() };
+      const r = { id: me.id, ...(await d.look()), waits: await d.inTheWay() }, can = await d.can();   // (said here already, not only after he typed)
+      if (can !== 'Available') r.waits.push(d.why(can));
       me.at = clock(); return r;
     },
     /** The red button, with what he typed. Asks Windows Hello, then starts the countdown. */
@@ -345,6 +346,7 @@ function wire({ app, ipcMain, dialog, safeStorage, shield, win, secrets, trade, 
   flow = createFlow({
     look: () => { const root = folderOf(app); let signins = 0; try { signins = require('./vault').list().length; } catch {} copy = null; return look({ root, docs: docsOf(app), prefs: prefs(), signins }); },
     inTheWay: () => inTheWay({ root: folderOf(app), trade: (id) => trade().core.run('trade_account', { account: id }), voiceInstalling: () => !!(voice() && voice().status().installing), remoteAt: () => remoteAt, shielded: () => shield.active() }),
+    can: async () => (fakeHello(app) ? 'Available' : require('./hello').available()),
     hello: () => fakeHello(app) || require('./hello').ask(win(), 'Erase Atlas on this PC'), why: (w) => require('./hello').why(w),
     copyOk: () => { if (!copy) return null; try { checkCopy(nodeFs, copy.file, copy.sha, []); return null; } catch { copy = null; return "The copy you saved isn't there any more, so nothing was erased. Save it again, or go on without it."; } },
     visible: () => { const w = win(); return !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized(); },

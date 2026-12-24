@@ -160,9 +160,9 @@ class EraseActivity : Activity() {
         if (f.saved.first > 0) col.put(card().also { c -> c.put(CheckBox(this).apply {
             text = "Also delete the pictures and downloads Atlas saved on this phone (${many(f.saved.first, "file")}, ${size(f.saved.second)}, in Pictures/Atlas and Download/Atlas). Left alone unless you tick this."
             textSize = Type.LABEL; setTextColor(p.fg); typeface = Type.body(context); buttonTintList = android.content.res.ColorStateList.valueOf(p.accentInk); setPadding(dp(8), 0, 0, 0); isChecked = saved; setOnCheckedChangeListener { _, on -> saved = on } }) }, 12)
-        waits.forEach { col.put(text(it, Type.BODY, warm), 14) }
+        val stops = waits + listOfNotNull(noLock()); stops.forEach { col.put(text(it, Type.BODY, warm), 14) }
         val no = away()
-        if (waits.isEmpty()) { val token = "erase:on:" + SystemClock.uptimeMillis(); col.put(AllowTap.guard(pill("Continue", p.main, p.mainInk), { token }) { second(null) }, 18) }
+        if (stops.isEmpty()) { val token = "erase:on:" + SystemClock.uptimeMillis(); col.put(AllowTap.guard(pill("Continue", p.main, p.mainInk), { token }) { second(null) }, 18) }
         else col.put(pill("Check Again", null, p.fg).apply { setOnClickListener { first() } }, 18)
         col.put(no, 10)
     }
@@ -205,10 +205,11 @@ class EraseActivity : Activity() {
 
     // ------------------------------------------------------------------ 3. it's him: the phone's own fingerprint, face or PIN
 
+    private val auth = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    private fun noLock(): String? = if (getSystemService(BiometricManager::class.java).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) "This phone has no screen lock, so Atlas can't check that it's you, and it erases nothing. Set a PIN in Android's settings, then try again." else null
     /** null: yes. Anything else is why not; a phone without a screen lock can't tell, so it erases nothing. */
     private suspend fun itsHim(): String? {
-        val auth = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        if (getSystemService(BiometricManager::class.java).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) return "This phone has no screen lock, so Atlas can't check that it's you, and it erases nothing. Set a PIN in Android's settings, then try again."
+        noLock()?.let { return it }
         val said = suspendCancellableCoroutine<String?> { c ->
             val stop = CancellationSignal(); c.invokeOnCancellation { stop.cancel() }
             BiometricPrompt.Builder(this).setTitle("Erase Atlas on this phone").setSubtitle("Confirm that it's you").setConfirmationRequired(true).setAllowedAuthenticators(auth).build()

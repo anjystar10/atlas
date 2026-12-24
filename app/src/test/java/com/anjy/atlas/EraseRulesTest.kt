@@ -133,6 +133,6 @@ class EraseRulesTest {
         assertTrue(m.contains("android:exported=\"false\"")); assertFalse(m.contains("intent-filter")); assertTrue(page.contains("if (!opened()) { finish(); return }")); assertTrue(page.contains("FLAG_SECURE") && page.contains("filterTouchesWhenObscured = true") && page.contains("ACCESSIBILITY_DATA_SENSITIVE_YES"))
         assertEquals("Continue and the red button follow the 700 ms rule", 2, Regex("AllowTap\\.guard\\(").findAll(page).count()); assertEquals("one way to begin", 1, src.values.sumOf { Regex("Erase\\.begin\\(").findAll(it).count() }); assertTrue(page.contains("OwnScreen.always(pill(label"))
         val a = src.getValue("AtlasApp.kt"); assertTrue("before anything of Atlas's is opened", a.contains("super.attachBaseContext(base); Erase.atStart(base)"))
-        assertTrue("a phone without a lock erases nothing", page.contains("!= BiometricManager.BIOMETRIC_SUCCESS) return \"This phone has no screen lock"))
+        assertTrue("a phone without a lock erases nothing", page.contains("!= BiometricManager.BIOMETRIC_SUCCESS) \"This phone has no screen lock") && page.contains("noLock()?.let { return it }"))
     }
 }

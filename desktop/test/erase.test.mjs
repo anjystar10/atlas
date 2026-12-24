@@ -194,7 +194,7 @@ test('it unlinks first: the other device syncs afterwards and loses nothing, and
 
 function flowOf(over = {}) {
   let t = 1000; const jobs = [], did = [];
-  const d = { look: async () => ({ messages: 1 }), inTheWay: async () => [], hello: async () => 'Verified', why: H.why, copyOk: () => null, visible: () => true, begin: (files) => did.push(files), ...over };
+  const d = { look: async () => ({ messages: 1 }), inTheWay: async () => [], can: async () => 'Available', hello: async () => 'Verified', why: H.why, copyOk: () => null, visible: () => true, begin: (files) => did.push(files), ...over };
   const f = E.createFlow(d, { clock: () => t, later: (fn, ms) => { const j = { fn, at: t + ms }; jobs.push(j); return j; } });
   const go = async (ms, beat) => { const end = t + ms; while (t < end) { t += 100; if (beat) beat(); for (const j of jobs.splice(0)) await j.fn(); await null; } };
   return { f, did, go, wait: (ms) => { t += ms; } };
@@ -202,6 +202,9 @@ function flowOf(over = {}) {
 const armed = async (x) => { const { id } = await x.f.look(); x.wait(800); assert.deepEqual(await x.f.go(id, 'ERASE ATLAS', false), { ok: true, ms: 10000 }); return id; };
 test('all of them passed: it begins after ten seconds, not before', async () => {
   const x = flowOf(), id = await armed(x); await x.go(9800, () => x.f.left(id)); assert.deepEqual(x.did, []); await x.go(600, () => x.f.left(id)); assert.deepEqual(x.did, [false]); assert.ok(x.f.erasing()); assert.ok((await x.f.look()).error);
+});
+test('no Windows Hello on this PC: the first page says so, and there is no way on', async () => {
+  const r = await flowOf({ can: async () => 'NotConfiguredForUser' }).f.look(); assert.match(r.waits[0], /Set up a PIN/); assert.deepEqual((await flowOf().f.look()).waits, []);
 });
 test('each guardrail stops it alone', async (t) => {
   const refused = async (name, x, word = 'ERASE ATLAS', ms = 800, re = /./) => t.test(name, async () => { const { id } = await x.f.look(); x.wait(ms); const r = await x.f.go(id, word, true); assert.match(r.error, re); await x.go(15000, () => x.f.left(id)); assert.deepEqual(x.did, []); });
