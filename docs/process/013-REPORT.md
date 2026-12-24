@@ -136,8 +136,22 @@ it are still on the phone.
 
 ## 5. Proof (from the logs, 2026-12-23 and 24)
 
-**What forcing each save to the disk costs** (Android 14 emulator, 3 runs of 200 saves each way): 0.62 to 0.74 ms for a usual
-save instead of 0.03 to 0.04, and up to 3.9 ms for the slowest 1 in 20. The app's files on Android do allow a folder to be synced.
+**On the merged code, `b0fbbc0`** (0.12.5, the state file and the older R13):
+
+- [Compile check](https://github.com/anjystar10/atlas/actions/runs/51484114960): green on its second attempt. The first failed in one
+  Windows test, "another app coming to the front ends it": its second window never came to the front, so the test stopped
+  before checking anything. Nothing was changed between the two. It can fail by chance.
+- [Rust core](https://github.com/anjystar10/atlas/actions/runs/51484115000): green.
+- [Emulators](https://github.com/anjystar10/atlas/actions/runs/51484114908), Android 13 and 14: import, second start, an edit after a
+  rollback, HTTPS and the two-finger swipe pass on both.
+- @@FILES@@
+
+**The state file.** With 0.12.5's own reading and writing, 4 of `StateFileTest`'s 5 tests fail
+([51483667976](https://github.com/anjystar10/atlas/actions/runs/51483667976), red as it should be); on `fix-state-file` they pass
+([51484052114](https://github.com/anjystar10/atlas/actions/runs/51484052114)). The fifth, "no file is just empty", passes on both.
+
+**What forcing each save to the disk costs** (Android 14 emulator, two CI runs, 3 times 200 saves each way): 0.24 to 0.74 ms for a usual
+save instead of 0.02 to 0.04, and up to 3.9 ms for the slowest 1 in 20. The app's files on Android do allow a folder to be synced.
 
 **The findings.** Branch `rewrite-013-proof` is this code with the fixes taken out and their tests left in (never merge it).
 
