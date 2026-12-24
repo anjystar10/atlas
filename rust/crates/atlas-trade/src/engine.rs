@@ -90,7 +90,7 @@ impl Client {
         }
     }
 
-    fn close_order(&mut self, io: &mut dyn Reads, symbol: &str) -> Result<Option<Obj>, Stop> {
+    fn close_order(&mut self, io: &mut dyn Reads, symbol: &str) -> Result<Obj, Stop> {
         match self {
             Client::Bybit(_) => Bybit::close_order(io, symbol),
             Client::Px(p) => p.close_order(io, symbol),
@@ -464,7 +464,7 @@ impl Engine<'_> {
         match sent {
             // no readable answer after it went out: it may be at the broker. Counted against today's limits (fail
             // closed) and reported as unknown, so it is checked rather than sent a second time
-            Err(Stop::Trade { text, unsure: true, .. }) => {
+            Err(Stop::Trade { text, unsure: true }) => {
                 self.notes.insert("counted".into(), counted);
                 Ok(format!(
                     "Not sure it went through: {text} The order was sent, so it may have been placed. {}\nDon't send it again: check trade_account (open orders and positions) first.{}",
@@ -474,8 +474,8 @@ impl Engine<'_> {
             }
             Err(e) => {
                 // an opening order is counted before it goes out, and taken back only when it certainly didn't go
-                // through (R13-R7); an order that filled and was closed again was a trade
-                let stays = matches!(e, Stop::Trade { traded: true, .. } | Stop::Crash(_));
+                // through (R13-R7)
+                let stays = matches!(e, Stop::Crash(_));
                 if !closing && stays {
                     self.notes.insert("counted".into(), counted);
                 }
@@ -548,18 +548,36 @@ impl Engine<'_> {
         if let Some(why) = rules::unknown_args("trade_close", &Value::Object(self.f.args.clone())) {
             return Ok(Res::out(still_open(format!("Error: {why}"))));
         }
+        if self.f.args.get("symbol").and_then(Value::as_str).is_none_or(jvm::kt_is_blank) {
+            return Ok(Res::out(still_open("Error: Nothing was sent: say which symbol to close.".to_owned())));
+        }
         let symbol = opt_string(&self.f.args, "symbol");
         let co = {
             let (client, io) = self.b.open(&a)?;
             client.close_order(io, &symbol)?
         };
-        let Some(co) = co else {
-            return Ok(if self.f.prepare {
-                Res::out("ok")
+        if !opt_bool(&co, "closing") {
+            let names = |k: &str| -> Option<Vec<String>> {
+                opt_array(&co, k).map(|l| l.iter().map(jvm::java_string).collect())
+            };
+            return Ok(Res::out(if self.f.prepare {
+                "ok".to_owned()
+            } else if let Some(many) = names("many") {
+                format!(
+                    "{}: which one do you mean, {}? Nothing was closed. Say its full name.",
+                    label(&a),
+                    many.join(" or ")
+                )
             } else {
-                Res::out(format!("{}: there's no open position in {}.", label(&a), symbol.to_uppercase()))
-            });
-        };
+                let held = names("held").unwrap_or_default();
+                format!(
+                    "{}: there's no open position in {}. {}",
+                    label(&a),
+                    jvm::kt_trim(&symbol).to_uppercase(),
+                    if held.is_empty() { "Nothing is open.".to_owned() } else { format!("Open: {}.", held.join(", ")) }
+                )
+            }));
+        }
         let s = self.assess(&a, &co)?;
         let cc = Some(opt_string(&co, "closeContract")).filter(|c| !c.is_empty());
         match &s.verdict {

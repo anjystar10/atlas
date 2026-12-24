@@ -134,7 +134,7 @@ test('a confirmed plan: LIVE orders inside it go ahead without asking; outside i
   } finally { srv.close(); }
 });
 
-test('ProjectX: sign-in, contract lookup, brackets in ticks, and a stop-guarded fallback when brackets are off', async () => {
+test('ProjectX: sign-in, contract lookup, brackets in ticks, and closing', async () => {
   const srv = await mock.start(); const w = world(srv, [pxPaper, pxLive]);
   try {
     const q = await w.tr.run('trade_quote', { symbol: 'NQ', account: 'practice' });
@@ -144,11 +144,10 @@ test('ProjectX: sign-in, contract lookup, brackets in ticks, and a stop-guarded 
     assert.deepEqual({ t: srv.log[0].type, s: srv.log[0].side, size: srv.log[0].size, sl: srv.log[0].stopLossBracket, tp: srv.log[0].takeProfitBracket }, { t: 2, s: 0, size: 1, sl: { ticks: 40, type: 4 }, tp: { ticks: 80, type: 1 } });
     const noStop = await w.tr.run('trade_order', { account: 'combine', symbol: 'NQ', side: 'sell', qty: 1 });
     assert.match(noStop.out, /needs a stop loss/);
-    srv.st.px.bracketsMode = false; srv.st.px.positions = [];
+    srv.st.px.positions = [];
     const live = await w.tr.run('trade_order', { account: 'combine', symbol: 'NQ', side: 'sell', qty: 1, stop_loss: 21010 });
     assert.ok(live.need); const sent = await w.tr.run('trade_order', {}, { ticket: live.ticket });
-    assert.match(sent.out, /stop placed as its own order/);
-    const guard = srv.log.at(-1); assert.deepEqual({ t: guard.type, side: guard.side, stop: guard.stopPrice }, { t: 4, side: 0, stop: 21010 });
+    assert.match(sent.out, /^Sent/); assert.deepEqual(srv.log.at(-1).stopLossBracket, { ticks: 40, type: 4 });
     const c = await w.tr.run('trade_close', { account: 'combine', symbol: 'NQ' });
     assert.ok(c.need && /closes or reduces/.test(c.need));
     await w.tr.run('trade_close', {}, { ticket: c.ticket });
@@ -199,7 +198,7 @@ test('ProjectX: with brackets refused, a limit entry is not placed with a stop r
   try {
     srv.st.px.bracketsMode = false;
     const r = await w.tr.run('trade_order', { symbol: 'NQ', side: 'buy', qty: 1, type: 'limit', limit: 20990, stop_loss: 20980 });
-    assert.match(r.out, /^Error: .*Nothing was placed/);
+    assert.match(r.out, /^Error: .*nothing was sent.*Auto OCO Brackets/);
     assert.equal(srv.log.length, 0); assert.equal(srv.st.px.orders.length, 0);
     assert.equal((w.data().days.a3 || {}).ordersToday || 0, 0, 'not counted: nothing went out');
   } finally { srv.close(); }
@@ -208,11 +207,9 @@ test('ProjectX: with brackets refused, a limit entry is not placed with a stop r
 test('the stop switch and LIVE cancels keep the stop loss of an open futures position', async () => {
   const srv = await mock.start(); const w = world(srv, [pxLive]);
   try {
-    srv.st.px.bracketsMode = false;
-    const r = await w.tr.run('trade_order', { symbol: 'NQ', side: 'buy', qty: 1, stop_loss: 20990 });
-    await w.tr.run('trade_order', {}, { ticket: r.ticket });
-    assert.equal(srv.st.px.positions.length, 1); assert.equal(srv.st.px.orders.length, 1, 'the guard stop rests');
-    const guard = srv.st.px.orders[0].id;
+    srv.st.px.positions = [{ id: 1, accountId: 465, contractId: 'CON.F.US.ENQ.Z26', type: 1, size: 1, averagePrice: 21000 }];
+    const guard = 7776; srv.st.px.orders = [{ id: guard, accountId: 465, contractId: 'CON.F.US.ENQ.Z26', status: 1, type: 4, side: 1, size: 1, limitPrice: null, stopPrice: 20990 }];   // its stop loss
+    await w.tr.run('trade_quote', { symbol: 'NQ' });   // (so the contract has its name)
     srv.st.px.orders.push({ id: 7777, accountId: 465, contractId: 'CON.F.US.ENQ.Z26', status: 1, type: 1, side: 0, size: 1, limitPrice: 20900, stopPrice: null });   // a resting entry
     const c = await w.tr.run('trade_cancel', { all: true });
     assert.match(c.out, new RegExp(`#${guard} \\(not cancelled: it guards your open NQZ6 position`)); assert.match(c.out, /#7777/);
@@ -249,13 +246,35 @@ test('Bybit spot: a stop loss on a market order is refused before anything is as
   } finally { srv.close(); }
 });
 
-test('ProjectX: when brackets are refused, every order after that has a tag of its own (tags must be unique across the account)', async () => {
-  const srv = await mock.start(); const w = world(srv, [pxPaper]);
+test('ProjectX: an account that doesn\'t take an attached stop loss: nothing is opened or left resting, it isn\'t counted, and he is told what to turn on (R26-R11, R12)', async () => {
+  const srv = await mock.start(); const w = world(srv, [pxPaper, pxLive]);
   try {
     srv.st.px.bracketsMode = false;
-    const r = await w.tr.run('trade_order', { symbol: 'NQ', side: 'buy', qty: 1, stop_loss: 20990, take_profit: 21020 });
-    assert.match(r.out, /^Sent/, r.out);
-    const first = srv.st.px.tags[0]; assert.deepEqual(srv.st.px.tags, [first, first + '-2', first + '-sl', first + '-tp']);
-    assert.deepEqual(srv.log.map((x) => x.type), [2, 4, 1], 'the entry, then its stop loss, then its target');
+    const r = await w.tr.run('trade_order', { account: 'practice', symbol: 'NQ', side: 'buy', qty: 1, stop_loss: 20990, take_profit: 21020 });
+    assert.match(r.out, /nothing was sent\. Turn on "Auto OCO Brackets".*Settings, then Risk Settings/);
+    const live = await w.tr.run('trade_order', { account: 'combine', symbol: 'NQ', side: 'sell', qty: 1, stop_loss: 21010 });
+    assert.match((await w.tr.run('trade_order', {}, { ticket: live.ticket })).out, /Auto OCO Brackets/);
+    assert.deepEqual([srv.st.px.tags.length, srv.log.length, srv.st.px.orders.length, srv.st.px.positions.length], [2, 0, 0, 0], 'one try each, and nothing at the broker');
+    assert.deepEqual([w.data().days.a3.ordersToday, w.data().days.a4.ordersToday], [0, 0]);
+  } finally { srv.close(); }
+});
+
+test('R26-R13: a position is found by the name he uses, he is asked which one when there are two, and an incomplete answer is never "no position"', async () => {
+  const NQH = { id: 'CON.F.US.ENQ.H27', name: 'NQH7', description: 'E-mini', tickSize: 0.25, tickValue: 5, activeContract: false };
+  for (const name of ['BTC', 'BTC/USDT', 'BTC-USDT', ' btcusdt ', 'btc/usd']) {
+    const srv = await mock.start(), w = world(srv, [bybitPaper]);
+    try { srv.st.btc = 0.002; const r = await w.tr.run('trade_close', { symbol: name }); assert.match(r.out, /^Sent.*SELL 0\.002000 BTCUSDT/, name); } finally { srv.close(); }
+  }
+  const srv = await mock.start(), w = world(srv, [pxPaper]);
+  try {
+    srv.st.px.more = [NQH];
+    srv.st.px.positions = [{ id: 1, accountId: 465, contractId: NQH.id, type: 1, size: 1 }];
+    for (const x of ['ES', 'MNQ', 'N', 'NQZ6']) assert.match((await w.tr.run('trade_close', { symbol: x })).out, new RegExp(`there's no open position in ${x}\\. Open: NQH7\\.`));
+    assert.match((await w.tr.run('trade_close', { symbol: '' })).out, /say which symbol/);
+    srv.st.px.positions.push({ id: 2, accountId: 465, contractId: 'CON.F.US.ENQ.Z26', type: 2, size: 1 });
+    assert.match((await w.tr.run('trade_close', { symbol: 'NQ' })).out, /which one do you mean, NQH7 or NQZ6\? Nothing was closed/); assert.equal(srv.log.length, 0);
+    assert.match((await w.tr.run('trade_close', { symbol: 'nqz6' })).out, /^Sent.*BUY 1 contract NQZ6/); assert.equal(srv.log.at(-1).close, 'CON.F.US.ENQ.Z26');
+    assert.match((await w.tr.run('trade_close', { symbol: 'NQ' })).out, /^Sent.*SELL 1 contract NQH7/, 'the month that is left'); assert.equal(srv.log.at(-1).close, NQH.id);
+    assert.match((await w.tr.run('trade_close', { symbol: 'NQ' })).out, /no open position in NQ\. Nothing is open/);
   } finally { srv.close(); }
 });

@@ -119,6 +119,24 @@ pub(crate) fn put_money(out: &mut Obj, k: &str, v: Option<&Value>) {
     }
 }
 
+/// A list that must be in a broker's answer: one that is missing isn't an empty one, or "you hold nothing" could be said
+/// while he holds something (R26-R13).
+pub(crate) fn whole<'a>(o: &'a Obj, k: &str, who: &str, what: &str) -> Result<&'a Vec<Value>, Stop> {
+    opt_array(o, k).ok_or_else(|| {
+        Stop::trade(format!(
+            "{who} sent an incomplete answer (no {what}), so Atlas can't tell what is open. Try again in a moment."
+        ))
+    })
+}
+
+/// The symbols of a list, as Kotlin's `symbols()` lists them.
+pub(crate) fn symbols(list: &[Value]) -> Value {
+    list.iter().map(|p| json!(p.as_object().map(|p| opt_string(p, "symbol")).unwrap_or_default())).collect()
+}
+
+/// Coins that are cash, not a holding.
+const STABLE: [&str; 5] = ["USDT", "USDC", "USD", "DAI", "FDUSD"];
+
 /// What can be sold of a coin: never more than is held. `None` when what is held or locked can't be read, or the
 /// locked part is below 0 (R26-R7).
 fn free_of(c: &Obj) -> Option<f64> {
@@ -240,17 +258,18 @@ impl Bybit {
     /// The wallet (`wallet`).
     fn wallet(io: &mut dyn Reads) -> Result<Obj, Stop> {
         let r = Self::call(io, &Target::Read(ReadOp::BybitWallet), vec![("accountType", s("UNIFIED"))])?;
+        whole(&r, "list", "Bybit", "wallet")?;
         Ok(first_of_list(&r).cloned().unwrap_or_default())
     }
 
     /// The account (`account`): equity (left out when unreadable, never 0), cash in stablecoins, holdings worth more
     /// than $1 as positions, and open orders.
     pub fn account(io: &mut dyn Reads) -> Result<Obj, Stop> {
-        const STABLE: [&str; 5] = ["USDT", "USDC", "USD", "DAI", "FDUSD"];
         let w = Self::wallet(io)?;
         let mut positions = Vec::new();
         let mut cash = 0.0;
-        if let Some(coins) = opt_array(&w, "coin") {
+        {
+            let coins = whole(&w, "coin", "Bybit", "list of coins")?;
             for (i, c) in coins.iter().enumerate() {
                 let c = get_object(c, i)?;
                 let usd = rules::number_of(c.get("usdValue"));
@@ -274,7 +293,8 @@ impl Bybit {
         }
         let r = Self::call(io, &Target::Read(ReadOp::BybitOrders), vec![("category", s("spot"))])?;
         let mut orders = Vec::new();
-        if let Some(list) = opt_array(&r, "list") {
+        {
+            let list = whole(&r, "list", "Bybit", "list of open orders")?;
             for (i, o) in list.iter().enumerate() {
                 let o = get_object(o, i)?;
                 orders.push(json!({ "id": opt_string(o, "orderId"), "symbol": opt_string(o, "symbol"),
@@ -342,25 +362,31 @@ impl Bybit {
         .map(|_| ())
     }
 
-    /// The order that would close a holding (`closeOrder`): sell what is free of it at market; `None` if none is held.
+    /// The order that would close what he holds of `symbol` (`closeOrder`): sell what is free of it at market. Without
+    /// `closing`: `{many: [symbols]}` or `{none, held: [symbols]}`, when which one he means isn't clear or there is none.
     /// Read from the wallet itself: a holding its broker values at 0 is still held. A size that can't be read is null,
     /// which the rules refuse, never 0.
-    pub fn close_order(io: &mut dyn Reads, symbol: &str) -> Result<Option<Obj>, Stop> {
-        let sym = symbol.to_uppercase();
+    pub fn close_order(io: &mut dyn Reads, symbol: &str) -> Result<Obj, Stop> {
+        let acct = Self::account(io)?;
         let w = Self::wallet(io)?;
-        let mut coin = None;
-        for (i, c) in opt_array(&w, "coin").into_iter().flatten().enumerate() {
+        let mut held = Vec::new();
+        for (i, c) in whole(&w, "coin", "Bybit", "list of coins")?.iter().enumerate() {
             let c = get_object(c, i)?;
-            if coin.is_none() && format!("{}USDT", opt_string(c, "coin")) == sym {
-                coin = Some(c);
+            let coin = opt_string(c, "coin");
+            if STABLE.contains(&coin.as_str()) || rules::number_of(c.get("walletBalance")) == 0.0 {
+                continue;
             }
+            let free = free_of(c).map(finite).transpose()?;
+            held.push(json!({ "symbol": format!("{coin}USDT"), "free": free }));
         }
-        let Some(c) = coin else { return Ok(None) };
-        if rules::number_of(c.get("walletBalance")) == 0.0 {
-            return Ok(None);
-        }
-        let qty = free_of(c).map(finite).transpose()?;
-        Ok(Some(obj(json!({ "symbol": sym, "side": "sell", "qty": qty, "type": "market", "closing": true }))))
+        let held = Value::Array(held);
+        let mut m = obj(rules::held_match(&json!(symbol), &held));
+        let Some(at) = m.get("at").and_then(Value::as_u64).and_then(|i| held.get(usize::try_from(i).ok()?)) else {
+            let open = opt_array(&acct, "positions").map_or(json!([]), |p| symbols(p));
+            m.insert("held".into(), open);
+            return Ok(m);
+        };
+        Ok(obj(json!({ "symbol": at["symbol"], "side": "sell", "qty": at["free"], "type": "market", "closing": true })))
     }
 }
 

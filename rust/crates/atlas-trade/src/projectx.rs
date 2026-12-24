@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use atlas_rules::trade as rules;
 
 use crate::answer;
-use crate::bybit::{code_of, code_text, finite, get_object, obj, put_money};
+use crate::bybit::{code_of, code_text, finite, get_object, obj, put_money, symbols, whole};
 use crate::jvm::{self, Obj, opt_array, opt_int, opt_object, opt_string};
 use crate::wire::{MutOp, Mutation, Read, ReadOp, Reads, Reply, Stop, order_reply};
 
@@ -72,12 +72,8 @@ pub(crate) fn caught(e: Stop) -> Result<String, Stop> {
     }
 }
 
-fn caught_px(e: PxErr) -> Result<String, Stop> {
-    match e {
-        PxErr::Firm { msg, .. } => Ok(msg),
-        PxErr::Stop(s) => caught(s),
-    }
-}
+/// What he is told when a prop firm account doesn't take an attached stop loss, and what he can do. Same as the PC.
+const BRACKETS_OFF: &str = "This prop firm account doesn't take a stop loss or target with an order yet, so nothing was sent. Turn on \"Auto OCO Brackets\" on the prop firm's trading platform (Settings, then Risk Settings), then try again.";
 
 /// Where a call goes.
 enum Target {
@@ -261,7 +257,7 @@ impl ProjectX {
         let sym_of = |cid: &str| by_id.get(cid).cloned().unwrap_or_else(|| cid.to_owned());
         let mut positions = Vec::new();
         let r = Self::safe(io, &Target::Read(ReadOp::PxPositions), json!({ "accountId": id }))?;
-        for (i, x) in opt_array(&r, "positions").into_iter().flatten().enumerate() {
+        for (i, x) in whole(&r, "positions", "The prop firm", "list of positions")?.iter().enumerate() {
             let x = get_object(x, i)?;
             let cid = opt_string(x, "contractId");
             // a size that can't be read stays as its text, never 0: the position is there, and its stop loss stays
@@ -279,7 +275,7 @@ impl ProjectX {
         }
         let mut orders = Vec::new();
         let r = Self::safe(io, &Target::Read(ReadOp::PxOrders), json!({ "accountId": id }))?;
-        for (i, x) in opt_array(&r, "orders").into_iter().flatten().enumerate() {
+        for (i, x) in whole(&r, "orders", "The prop firm", "list of open orders")?.iter().enumerate() {
             let x = get_object(x, i)?;
             let cid = opt_string(x, "contractId");
             let t = opt_int(x, "type");
@@ -334,77 +330,17 @@ impl ProjectX {
         if has_tp {
             with_brackets["takeProfitBracket"] = json!({ "ticks": ticks("takeProfit")?, "type": 1 });
         }
+        // The stop and target never go as orders of their own: nothing would cancel them once the position is gone, and one
+        // that fills then opens a new position with no stop. An account that doesn't take them attached gets nothing
+        // (R26-R11).
         match Self::call(io, &Target::Order(MutOp::PxPlace), with_brackets) {
-            Ok(r) => return Ok((opt_string(&r, "orderId"), Vec::new())),
+            Ok(r) => Ok((opt_string(&r, "orderId"), Vec::new())),
             Err(PxErr::Firm { msg, code }) => {
-                if code != 2 || (!has_sl && !has_tp) {
-                    return Err(Stop::trade(msg));
-                }
+                let brackets = code == 2 && (has_sl || has_tp) && msg.to_lowercase().contains("bracket");
+                Err(Stop::trade(if brackets { BRACKETS_OFF.to_owned() } else { msg }))
             }
-            Err(PxErr::Stop(s)) => return Err(s),
+            Err(PxErr::Stop(s)) => Err(s),
         }
-        // the stop and target can only go as their own orders: safe once a market entry has filled; a limit or stop
-        // entry may not fill for a while, and a stop resting without its position would open one the other way
-        if ty != "market" {
-            return Err(Stop::trade(
-                "This prop firm account doesn't take a stop loss or target attached to an order (it's in Position Brackets mode), so a limit or stop entry can't carry its protection. Nothing was placed. Use a market order, or turn on Auto OCO Brackets in the platform's Risk Settings.",
-            ));
-        }
-        // with a tag of its own: tags must be unique across the account, the refused order's perhaps included
-        let mut again = body()?;
-        again["customTag"] = json!(format!("{tag}-2"));
-        let entry = match Self::safe(io, &Target::Order(MutOp::PxPlace), again) {
-            Ok(r) => opt_string(&r, "orderId"),
-            Err(Stop::Trade { text, unsure: true, .. }) if has_sl => {
-                return Err(Stop::unsure(format!("{text} If it did go through, its stop loss is NOT in place.")));
-            }
-            Err(e) => return Err(e),
-        };
-        let mut notes = Vec::new();
-        let opp = 1 - side;
-        if has_sl {
-            let stop = (|| -> Result<(), PxErr> {
-                let b = json!({ "accountId": id, "contractId": cid, "type": 4, "side": opp, "size": size,
-                    "limitPrice": Value::Null, "stopPrice": finite(jvm::parse_double(&opt_string(o, "stopLoss"))?)?,
-                    "trailPrice": Value::Null, "customTag": format!("{tag}-sl") });
-                Self::call(io, &Target::Order(MutOp::PxPlace), b).map(|_| ())
-            })();
-            match stop {
-                Ok(()) => notes.push("stop placed as its own order".to_owned()),
-                Err(e) => {
-                    let why = caught_px(e)?;
-                    // close the position at once; when that can't be confirmed, he is told it may be open
-                    let close = Self::call(
-                        io,
-                        &Target::Order(MutOp::PxCloseContract),
-                        json!({ "accountId": id, "contractId": cid }),
-                    );
-                    let then = match close {
-                        Ok(_) => "so Atlas closed the position straight away. Check that no stop order is left open.",
-                        Err(e) => {
-                            caught_px(e)?;
-                            "and Atlas couldn't confirm closing the position either. It may be open with no stop loss: check it at your broker now."
-                        }
-                    };
-                    return Err(Stop::traded(format!(
-                        "The entry filled but the protective stop wasn't confirmed ({why}), {then}"
-                    )));
-                }
-            }
-        }
-        if has_tp {
-            let target = (|| -> Result<(), PxErr> {
-                let b = json!({ "accountId": id, "contractId": cid, "type": 1, "side": opp, "size": size,
-                    "limitPrice": finite(jvm::parse_double(&opt_string(o, "takeProfit"))?)?, "stopPrice": Value::Null,
-                    "trailPrice": Value::Null, "customTag": format!("{tag}-tp") });
-                Self::call(io, &Target::Order(MutOp::PxPlace), b).map(|_| ())
-            })();
-            match target {
-                Ok(()) => notes.push("take profit placed as its own order".to_owned()),
-                Err(e) => notes.push(format!("take profit could not be placed: {}", caught_px(e)?)),
-            }
-        }
-        Ok((entry, notes))
     }
 
     /// Cancels an order (`cancel`).
@@ -421,21 +357,31 @@ impl ProjectX {
             .map(|_| ())
     }
 
-    /// The order that would close the position in `symbol` (`closeOrder`), or `None`.
-    pub fn close_order(&mut self, io: &mut dyn Reads, symbol: &str) -> Result<Option<Obj>, Stop> {
-        let c = self.contract(io, symbol)?;
+    /// The order that would close what he holds of `symbol` (`closeOrder`); or, without `closing`, `{many: [symbols]}` or
+    /// `{none, held: [symbols]}`. Each position goes by its own name: a month he still holds may not be the active one.
+    pub fn close_order(&mut self, io: &mut dyn Reads, symbol: &str) -> Result<Obj, Stop> {
         let acct = self.account(io)?;
-        let cid = opt_string(&c, "id");
-        for p in opt_array(&acct, "positions").into_iter().flatten() {
-            let Some(p) = p.as_object() else { continue };
-            if opt_string(p, "contractId") == cid {
-                return Ok(Some(obj(json!({
-                    "symbol": opt_string(&c, "symbol"), "side": if opt_int(p, "type") == 2 { "buy" } else { "sell" },
-                    "qty": p.get("size").cloned().unwrap_or(Value::Null), "type": "market", "closing": true, "closeContract": cid,
-                }))));
+        let mut held = Vec::new();
+        for p in opt_array(&acct, "positions").into_iter().flatten().filter_map(Value::as_object) {
+            if rules::number_of(p.get("size")) != 0.0 {
+                let mut p = p.clone();
+                let c = self.contract(io, &opt_string(&p, "contractId"))?;
+                p.insert("symbol".into(), json!(opt_string(&c, "symbol")));
+                held.push(Value::Object(p));
             }
         }
-        Ok(None)
+        let mut m = obj(rules::held_match(&json!(symbol), &json!(held)));
+        let at = m.get("at").and_then(Value::as_u64).and_then(|i| held.get(usize::try_from(i).ok()?));
+        let Some(p) = at.and_then(Value::as_object) else {
+            m.insert("held".into(), symbols(&held));
+            return Ok(m);
+        };
+        #[allow(clippy::float_cmp)] // exactly 2: short
+        let side = if rules::number_of(p.get("type")) == 2.0 { "buy" } else { "sell" };
+        Ok(obj(json!({
+            "symbol": opt_string(p, "symbol"), "side": side, "qty": p.get("size").cloned().unwrap_or(Value::Null),
+            "type": "market", "closing": true, "closeContract": opt_string(p, "contractId"),
+        })))
     }
 }
 

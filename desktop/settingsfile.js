@@ -104,12 +104,12 @@ function checkEmail(a) {
  * file. After 2 seconds the user is asked, and it keeps trying behind the question, which closes once the file reads. A
  * damaged one is kept aside first, then reads as none.
  *
- * deps: fs, dir, log(line); wait(ms); lost(name, copy): a file was kept aside. checks: name → check(value).
+ * deps: fs, dir, log(line); wait(ms); lost(name, copy): a file was kept aside. before(name, text): what [reset] is about to drop. checks: name → check(value).
  * ask(name, { signal, canSetAside, failed }): 'again', 'aside' (his own choice: the file is moved, never deleted, and Atlas
  * starts without it) or 'quit'; signal aborts when the file reads after all. never: files that may not be set aside.
  * fresh: name → (copy) => the text a lost file reads as instead of nothing (bots' permissions: ask before everything).
  */
-function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, checks = {}, fresh = {}, never: fixed = [], now = Date.now }) {
+function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, before = () => {}, checks = {}, fresh = {}, never: fixed = [], now = Date.now }) {
   const never = new Promise(() => {});
   const waiting = new Set();
   async function until(name, step) {
@@ -165,7 +165,7 @@ function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, 
     return lose(name, copy);
   }
   /** Throws while [name] is waited for: the page doesn't know yet what's in it, so it may not write it. */
-  const mayWrite = (name) => { if (waiting.has(name)) throw new Error(`${name} can't be read yet, so it isn't written over`); };
+  const mayWrite = (name) => { if (unwritten(name)) empty(name); if (waiting.has(name)) throw new Error(`${name} can't be read yet, so it isn't written over`); };
   const resets = new Set();
   // resets that couldn't be written yet, here and as <name>.reset beside it, so they also hold after a restart
   const owed = new Set();
@@ -179,10 +179,25 @@ function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, 
    */
   function reset(name) {
     resets.add(name); owed.add(name);   // first: from here on the old one is never used
-    try { writeAtomic(fs, path.join(dir, name), '{}'); written(name); }
+    empty(name);
+  }
+  function empty(name) {
+    const f = path.join(dir, name);
+    try { const old = readRaw(fs, f); if (old) before(name, old.toString('utf8')); writeAtomic(fs, f, '{}'); written(name); }
     catch (e) { log(`${name}: couldn't be reset (${why(e)}); what it holds isn't used`); try { fs.writeFileSync(markOf(name), '{}'); } catch {} }
   }
   return { read, bytes, mayWrite, reset, written, stale: (name) => resets.has(name) };
 }
 
-module.exports = { createSettingsFile, createPageFiles, checkTrading, checkConnections, checkBots, checkEmail };
+/**
+ * sync-gone.json with the deletions added that sync's place ([place], sync-state.json) still had to send: without its place,
+ * nothing else says that he deleted them, and they'd come back from the cloud (SY-R2). Its times are the cloud's; gone's are this PC's.
+ */
+function keepDeletions(place, gone) {
+  let p, g; try { p = JSON.parse(place); } catch { return null; } try { g = JSON.parse(gone || '{}'); } catch { g = {}; }
+  if (!isObject(p) || !isObject(p.dirty)) return null; if (!isObject(g)) g = {};
+  let n = 0; for (const [k, d] of Object.entries(p.dirty)) if (d && d.del) { g[k] = Math.max(Number(g[k]) || 0, (Number(d.at) || 0) - (Number(p.skew) || 0)); n++; }
+  return n ? JSON.stringify(g) : null;
+}
+
+module.exports = { createSettingsFile, createPageFiles, keepDeletions, checkTrading, checkConnections, checkBots, checkEmail };

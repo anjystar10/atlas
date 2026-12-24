@@ -988,6 +988,38 @@ pub fn summary(account: &Value, o: &Value, est_usd: f64, worst: Option<f64>, fut
     parts.join(" ")
 }
 
+/// The position asked for, among those held (`[{symbol, contractId?}]`): `{at}` (its place), `{many: [symbols]}` when more
+/// than one fits, or `{none: true}`. A coin goes by its own name or its dollar pair ("BTC", "BTC/USDT"), a future by its
+/// root in any month held ("NQ" finds NQH6, never MNQH6) or by its contract id (R26-R13).
+pub fn held_match(asked: &Value, held: &Value) -> Value {
+    let plain = |s: &str| js::upper(s).chars().filter(char::is_ascii_alphanumeric).collect::<String>();
+    let id = js::upper(js::trim(&js::str_unless_null(Some(asked))));
+    let key = plain(&id);
+    let list = js::arr(Some(held));
+    if key.is_empty() {
+        return json!({ "none": true });
+    }
+    let contract = |p: &Value| p.get("contractId").filter(|c| given(Some(c))).map(|c| js::upper(&s(Some(c))));
+    let symbol = |p: &Value| plain(&s(p.get("symbol")));
+    if let Some(at) = list.iter().position(|p| symbol(p) == key || contract(p).is_some_and(|c| c == id)) {
+        return json!({ "at": at });
+    }
+    let fits = |p: &Value| {
+        let sym = symbol(p);
+        if contract(p).is_some() {
+            sym.strip_prefix(key.as_str()).is_some_and(|month| js::test(&FUTURES_MONTH, month))
+        } else {
+            sym == format!("{key}USDT") || (key.ends_with("USD") && sym == format!("{key}T"))
+        }
+    };
+    let found: Vec<usize> = (0..list.len()).filter(|i| fits(&list[*i])).collect();
+    match found[..] {
+        [] => json!({ "none": true }),
+        [at] => json!({ "at": at }),
+        _ => json!({ "many": found.iter().map(|i| s(list[*i].get("symbol"))).collect::<Vec<_>>() }),
+    }
+}
+
 /// Whether an open order guards an open futures position: in the same contract, on the other side of it (its stop loss
 /// or its target). Cancelling it would leave the position without its protection, so the stop switch keeps it and a
 /// LIVE cancel refuses it (`protectsPosition`, 0.11.5). `positions`: `[{symbol, size, type: 1 long | 2 short}]`; spot

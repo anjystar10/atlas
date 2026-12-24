@@ -151,8 +151,10 @@ const SAVED_WORDS = { 'chat.json': null, 'bots.json': null, 'threads.json': null
 // waited for, never taken for "nothing saved" (settingsfile.js, R13). Among them botx.json: what bots may do without asking.
 const settingsFiles = require('./settingsfile');
 const PAGE_FILE = { 'state.json': 'your tasks, memories and log', 'chat.json': 'your conversation', 'prefs.json': 'your settings', 'secrets.json': 'your saved keys', 'botx.json': 'your bots and what they may do without asking', 'bots.json': "your bots' jobs", 'threads.json': "your bots' threads" };
+const textOf = (name) => { try { return fs.readFileSync(file(name), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; throw e; } };
 const pageFiles = settingsFiles.createPageFiles({ fs, dir: DATA(), log: (l) => console.log('[files] ' + l), wait: (ms) => new Promise((r) => setTimeout(r, ms)),
   checks: { 'botx.json': settingsFiles.checkBots }, never: ['secrets.json'],
+  before: (name, text) => { if (name !== 'sync-state.json') return; const old = textOf('sync-gone.json'), g = settingsFiles.keepDeletions(text, old); if (g) writeAtomic('sync-gone.json', g); },
   // no bots, and Atlas asks before everything until he chooses again here. Dated now, so an older copy on the phone doesn't replace it
   fresh: { 'botx.json': (copy) => JSON.stringify({ policy: { level: 'careful', updatedAt: Date.now() }, local: { held: { aside: copy } } }) },
   // Atlas's own clicks and keys never answer it (guardDialogs); Esc, or the question closing by itself, only means Try Again

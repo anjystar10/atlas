@@ -570,7 +570,7 @@ function showTray() {
 }
 async function newChat() {
   if (!(await sheet({ title: 'Start a New Chat?', body: 'This clears the conversation here' + (sync.code() ? ' and on your phone' : '') + '. Your Log stays as it is.', primary: 'New Chat' }))) return false;
-  sync.noteDeleted('chat', db.chat.map((m) => m.id)); db.chat = []; store.saveChat(); render(); return true;
+  store.clearChat(); render(); return true;
 }
 /** [given]: files sent with this message instead of the tray's (the HUD's camera); the tray is left as it is. */
 async function submit(spoken = false, textOverride, given, can = null) {
@@ -979,7 +979,7 @@ function renderMe(page) {
     const r = h('<div class="row" style="margin-top:10px"><button class="btn">Copy Code</button><button class="btn">Sync Now</button><button class="btn danger">Unlink This PC</button></div>'); dc.appendChild(r);
     r.children[0].onclick = () => { navigator.clipboard.writeText(code); toast('Copied'); };
     r.children[1].onclick = async () => { toast('Syncing…'); toast(await sync.runOnce()); render(true); };
-    r.children[2].onclick = async () => { if (await sheet({ title: 'Unlink This PC?', body: 'It stops syncing. Everything stays on this PC; the phone keeps its copy.', primary: 'Unlink', danger: true })) { await sync.unlink(); render(true); } };
+    r.children[2].onclick = async () => { if (await sheet({ title: 'Unlink This PC?', body: 'It stops syncing. Everything stays on this PC; the phone keeps its copy. Something you delete while unlinked comes back if you link again.', primary: 'Unlink', danger: true })) { await sync.unlink(); render(true); } };
   }
 
   renderDevices(col, kit());   // >>> device link: online devices, Control Phone, who may control this PC

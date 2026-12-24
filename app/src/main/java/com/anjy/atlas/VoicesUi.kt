@@ -121,13 +121,13 @@ private fun MainActivity.useVoice(v: VoiceList.Item) {
 }
 
 private fun MainActivity.fetchVoice(v: VoiceList.Item, bytes: Long) {
-    fun go() { LocalVoice.download(this, v) {
+    fun go(agreed: Boolean) { LocalVoice.download(this, v, agreed) {
         val why = LocalVoice.said[v.id]
         if (why != null) showBanner(why, MISS) else if (LocalVoice.store(this).ready(v)) showBanner("${v.name} is here. Press Use to have Atlas speak with it.", DONE)
         again()
     }; render(keepScroll = true) }
-    if (LocalVoice.metered(this)) sheet(null, "Download on Mobile Data?", "${v.name} is ${VoiceFetch.mb(bytes)}, and you're not on Wi-Fi.", primaryLabel = "Download", onPrimary = { go() }, secondaryLabel = "Not Now")
-    else go()
+    if (LocalVoice.metered(this)) sheet(null, "Download on Mobile Data?", "${v.name} is ${VoiceFetch.mb(bytes)}, and you're not on Wi-Fi.", primaryLabel = "Download", onPrimary = { go(true) }, secondaryLabel = "Not Now")
+    else go(false)
 }
 
 private fun MainActivity.deleteVoice(v: VoiceList.Item, inUse: Boolean) = sheet(null, "Delete ${v.name}?",

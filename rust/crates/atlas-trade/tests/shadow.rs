@@ -271,51 +271,22 @@ fn a_prop_firm_entry_whose_brackets_are_refused() {
             &json!({ "orderId": null, "success": false, "errorCode": 2, "errorMessage": "Brackets need Auto OCO" })
                 .to_string(),
         ),
-        post("px.place", "/api/Order/place", &entry(&format!("{TAG}-2"), json!({})), &px(json!({ "orderId": 9002 }))),
-        post(
-            "px.place",
-            "/api/Order/place",
-            &entry(&format!("{TAG}-sl"), json!({ "type": 4, "side": 1, "stopPrice": 20990.0 })),
-            &px(json!({ "orderId": 9003 })),
-        ),
-        post(
-            "px.place",
-            "/api/Order/place",
-            &entry(&format!("{TAG}-tp"), json!({ "type": 1, "side": 1, "limitPrice": 21020.0 })),
-            &px(json!({ "orderId": 9004 })),
-        ),
     ];
-    let mut refused = ex.clone();
-    let summary = "PAPER · Prop: BUY 1 contract NQZ6 at market (about $420,000.00 of contract value). Stop loss 20990.00. Take profit 21020.00. Worst case: about $200.00 lost if the stop is hit (more if the price jumps past it).";
+    // nothing is sent instead: a stop or target on its own could later open a new position (R26-R11). It isn't counted
+    let off = "This prop firm account doesn't take a stop loss or target with an order yet, so nothing was sent. Turn on \"Auto OCO Brackets\" on the prop firm's trading platform (Settings, then Risk Settings), then try again.";
     let rec = record(
         "trade_order",
         json!({ "symbol": "NQ", "side": "buy", "qty": 1, "stop_loss": 20990, "take_profit": 21020 }),
         json!({ "accounts": [account("p", "Prop", "projectx", "paper")] }),
         json!([{ "account": "p", "keys": true, "cache": { "contracts": {} }, "exchanges": ex }]),
-        json!({ "res": res_out(&format!("Sent. {summary}\nOrder id: 9002\nstop placed as its own order\ntake profit placed as its own order\nPAPER: no real money. Check fills with trade_account.")),
-            "notes": { "counted": { "orders": true, "plan": false } } }),
+        json!({ "res": res_out(&format!("Error: {off}")), "notes": { "error": { "crash": false } } }),
     );
-    let rec = with_rust_notes(rec, &["st", "verdict"]);
+    let mut rec = with_rust_notes(rec, &["st", "verdict"]);
     assert_eq!(differences(&rec), Vec::<String>::new());
-    assert_eq!(compare(&rec.to_string()).orders, 4, "bracketed, entry, stop, target");
-
-    // the entry filled but its stop was refused: Atlas closed it at once. It was a trade, so it stays counted (R13-R7)
-    refused.pop();
-    refused.last_mut().unwrap()["reply"] =
-        json!(json!({ "success": false, "errorCode": 9, "errorMessage": "No stops now" }).to_string());
-    refused.push(post(
-        "px.closeContract",
-        "/api/Position/closeContract",
-        &json!({ "accountId": 465, "contractId": "CON.F.US.ENQ.Z26" }),
-        &px(json!({})),
-    ));
-    let mut rec = rec;
-    rec["legs"][0]["exchanges"] = json!(refused);
-    let rec = with_rust_notes(rec, &["error"]);
-    assert_eq!(fields(&rec), ["res.out"], "counted on both sides; only the made-up words above differ");
-    let mut uncounted = rec;
-    uncounted["kotlin"]["notes"]["counted"] = Value::Null;
-    assert_eq!(fields(&uncounted), ["counted", "res.out"]);
+    assert_eq!(compare(&rec.to_string()).orders, 1, "the bracketed order, and no other");
+    // had Kotlin still counted it, that would be a difference
+    rec["kotlin"]["notes"]["counted"] = json!({ "orders": true, "plan": false });
+    assert_eq!(fields(&rec), ["counted"]);
 }
 
 #[test]

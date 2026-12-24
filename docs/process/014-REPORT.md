@@ -26,7 +26,7 @@ Every Rust test above fails with its fix undone (tried, all at once).
 
 | Finding | Now | Proof |
 |---|---|---|
-| 014-R1 (high) | **Open.** Waits for `rewrite-013` on top of 0.12.6 | |
+| 014-R1 (high) | `rewrite-013` at `9e9265b3` (0.13.0 on 0.12.6) is merged. It has R13 whole (`63c3211f`), and R26 and R27 as `v126-trial` has them | their own reviews; CI on this commit |
 | 014-R2 (medium) | A bot whose record doesn't say what it may do gets only its own bookkeeping tools and the smallest budget, and he's told. A damaged budget is the smallest. An agent whose mission is gone waits | `atlas-agents/tests/strictest.rs` |
 | 014-R3 (medium) | While `botx.json` can't be read the phone answers "I can't say", after trying it again. A bot's job waits, for as long as it takes, and carries on by itself | `strictest.rs`, `RustBotsTest.whileTheBotsFileIsHeldHisBotsJobsWait` |
 | 014-R4 (medium) | R26's `bots.rs` (`8f8bbe86`) with its shared cases, and `crew.js`, `Crew.kt` and their two call sites, because the phone asks the same Rust rule: `bots.rs` alone would have taken every tool from the general Atlas Bot in the app as it runs today. `atlas-agents` calls `may_use` and `record_missing` | the 21 tests, unchanged; `bots2-fixtures.json` on all three |
@@ -36,7 +36,7 @@ Every Rust test above fails with its fix undone (tried, all at once).
 | 014-R7 (low) | One failed connection counts once, and Rust is tried again ten minutes after it. A core that doesn't load counts for the voice. Me → About says that Hey Atlas isn't counted | `RustBrainTest`, `RustPartsTest.aVoiceWithoutTheCoreIsCountedOncePerStart` |
 
 **What this changes for him now, with every switch as it is:** a bot that goes by its old tool groups (the four built-in ones)
-can't place orders, PAPER ones included, until he turns Trading on for it. That is R13-R14's rule, which ships with 0.12.6 anyway.
+can't place orders, PAPER ones included, until he turns Trading on for it. That is R13-R14's rule, which is in 0.12.6 too.
 
 ## 2. How it was put together
 

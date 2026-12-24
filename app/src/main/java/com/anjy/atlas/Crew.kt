@@ -82,6 +82,7 @@ object Crew {
         accessOf(bot)?.let { return cleanAccess(it)!! }
         val a = defaultAccess(); val groups = bot.optJSONArray("groups")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList()
         if (groups.isNotEmpty()) for (g in listOf("web", "device", "log")) if (g !in groups) a.put(g, "off")
+        if (a.optString("device") == "off") a.put("files", "off")   // the file tools were in the device group too (R13-R18)
         return a
     }
     private fun rank(m: String) = MODES.indexOf(m)

@@ -114,6 +114,8 @@ Pictures (emulator, dark and light): `pics/phone-dark.jpg`, `pics/phone-light.jp
 | R11, R14 his own voice is settled | A voice here has a setting of its own (`voice_local`); his others are never touched, so Stop Using, Delete, picking a service or turning Natural Voice off simply empty it, also after going back to 0.12.5. When it fails or is gone his own takes over first; if that is the phone's voice, nothing comes between. It never speaks unless he pressed Use, and the AI's voice setting can't choose it |
 | R15 ranges of sums | The PC's one rule for a pair of amounts, and its grid of over 5,000 shapes |
 | R12 a long text freezes the app | Only the first 90 letters are weighed for the first cut; words are worked out in the voice's process, piece by piece |
+| R18 put away too early to answer | Its open questions are dropped with the process, so the idle check never waits for them |
+| R19 mobile data | A download begun on Wi-Fi stops when only mobile data is left, and Continue asks first. The other lows wait for a later release |
 | R13 a dash that ends a thought | The PC's rules and rows |
 | R5 other alphabets | One word of another alphabet sends the piece to another voice; the section says "English only" |
 | R6 Piper | Gone, with its code |

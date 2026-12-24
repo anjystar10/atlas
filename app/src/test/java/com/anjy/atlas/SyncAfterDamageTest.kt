@@ -142,6 +142,13 @@ open class SyncAfterDamageTest {
         assertEquals("Restore Anyway?", any.title); assertTrue(any.setAside); assertTrue(any.words, any.words.contains("stays deleted, on this phone and your PC") && any.words.contains("moved aside"))
     }
 
+    @Test fun aDeletionThatHasntReachedTheOthersIsUndoneByARestoreAsTheQuestionSays() {
+        val tea = remember("Likes tea"); sync(2); val backup = Store.exportJson(ctx); Thread.sleep(3)
+        Store.edit(ctx) { Engine.forget(it, tea, System.currentTimeMillis()) }; Sync.noteDeleted(ctx, "memory", listOf(tea))   // offline: no sync
+        assertTrue(Store.askRestore(ctx, backup).words.contains("Only a deletion that hasn't reached your other devices yet is undone."))
+        Store.importJson(ctx, backup); sync(4); nothingLost("Likes tea")
+    }
+
     @Test fun beforeARestoreAPhoneThatIsntLinkedSaysWhatIsTrueThere() {
         link(null); val tea = remember("Likes tea"); val backup = Store.exportJson(ctx)
         Store.edit(ctx) { Engine.forget(it, tea, System.currentTimeMillis()) }; remember("Has a cat")

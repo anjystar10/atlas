@@ -98,17 +98,28 @@ object Conversation {
         messages.takeLast(KEEP_MESSAGES).forEach { m -> a.put(record(m)) }
         val keep = messages.takeLast(KEEP_MESSAGES).flatMap { m -> m.media.map { it.path } }.toSet()
         val bytes = a.toString().toByteArray(Charsets.UTF_8)
+        val n = synchronized(this) { latest = bytes; onceSaved.addAll(then.take().map { ++made to it }); ++made }
         scope.launch(Dispatchers.IO) {
-            val f = file(ctx)
-            synchronized(this@Conversation) {
-                val out = f.startWrite()
-                try { out.write(bytes); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out) }
-            }
+            try { write(ctx, n, bytes) } catch (e: Exception) { Log.w(TAG, "the chat couldn't be saved (${e.javaClass.simpleName})") }
             // the saved chats' pictures stay too
             try { Attach.prune(ctx, keep + ChatArchive.mediaPaths(ctx)) } catch (_: Exception) {}
             if (!busy) try { Sync.syncSoon(ctx) } catch (_: Exception) {}
         }
     }
+
+    private var made = 0L; private var onDisk = 0L; private var latest: ByteArray? = null
+    /** Writes the chat as it was at save [n]: never an older one over a newer. */
+    private fun write(ctx: Context, n: Long, bytes: ByteArray) = synchronized(this) {
+        if (n <= onDisk) return@synchronized
+        val f = file(ctx); val out = f.startWrite()
+        try { out.write(bytes); f.finishWrite(out); onDisk = n } catch (e: Exception) { f.failWrite(out); throw e }
+        val due = onceSaved.filter { it.first <= n }; onceSaved.removeAll(due); due.forEach { it.second() }
+    }
+    private val then = AfterSave()
+    /** What to do once the save with that number, or a later one, is on the disk. */
+    private val onceSaved = mutableListOf<Pair<Long, () -> Unit>>()
+    /** The chat as it is now is on the disk when this returns; it throws when it can't be. Sync asks before it notes what it has. */
+    fun saved(ctx: Context) = synchronized(this) { latest?.let { write(ctx.applicationContext, made, it) }; Unit }
 
     // ---------------------------------------------------------------- the same conversation on the PC (see Sync)
 
@@ -182,7 +193,8 @@ object Conversation {
     fun clear(ctx: Context) {
         stop()
         // New Chat clears the conversation on the other device too
-        try { Sync.noteDeleted(ctx, "chat", messages.map { it.id }) } catch (_: Exception) {}
+        val ids = messages.map { it.id }; val app = ctx.applicationContext
+        then.add { try { Sync.noteDeleted(app, "chat", ids) } catch (_: Exception) {} }   // once it's saved here
         messages.clear(); history.clear(); save(ctx); changed()
     }
 

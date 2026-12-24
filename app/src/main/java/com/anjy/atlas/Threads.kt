@@ -65,7 +65,7 @@ object Threads {
             if (since == 0L) since = now()   // missions from before this version stay on their own pages
         }
         loaded = true
-        Sync.register("thread", Sync.Kind(list = { _ -> syncList() }, apply = { _, id, rec -> syncApply(id, rec) }))
+        Sync.register("thread", Sync.Kind(list = { _ -> syncList() }, apply = { _, id, rec -> syncApply(id, rec) }, saved = { saved() }))
         Bots.listen { watch() }
         BotExtras.listen { emit() }
         persist(); watch()
@@ -73,7 +73,7 @@ object Threads {
 
     private fun persist() {
         if (!::app.isInitialized) return
-        val text = synchronized(lock) {
+        val (taken, text) = synchronized(lock) {
             val arr = org.json.JSONArray()
             for (t in threads) {
                 val o = t.json()
@@ -81,13 +81,22 @@ object Threads {
                 arr.put(o.put("links", l))
             }
             val s = JSONObject(); seen.forEach { (k, v) -> s.put(k, v) }
-            JSONObject().put("v", 2).put("threads", arr).put("local", JSONObject().put("since", since).put("seen", s)).toString()
+            then.take() to JSONObject().put("v", 2).put("threads", arr).put("local", JSONObject().put("since", since).put("seen", s)).toString()
         }
-        synchronized(this) {
-            val f = file(); val out = f.startWrite()
-            try { out.write(text.toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); Log.w(TAG, "save failed", e) }
+        val done = synchronized(this) {
+            try {
+                val f = file(); val out = f.startWrite()
+                try { out.write(text.toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
+                unsaved = false; true
+            } catch (e: Exception) { unsaved = true; then.back(taken); Log.w(TAG, "save failed (${e.javaClass.simpleName})"); false }
         }
+        if (done) then.run(taken)
     }
+    private val then = AfterSave()
+    /** The last save failed: what's here isn't on the disk. */
+    @Volatile private var unsaved = false
+    /** Everything here is on the disk when this returns (a save that failed is tried again); it throws when it isn't. */
+    private fun saved() { if (unsaved) persist(); check(!unsaved) { "Atlas couldn't save your bots' conversations just now." } }
 
     private fun touch(t: ThreadRules.Thread) { t.updatedAt = now(); persist(); emit(); if (::app.isInitialized) Sync.syncSoon(app) }
 
@@ -149,7 +158,7 @@ object Threads {
         t.participants = (listOf(ThreadRules.USER) + botIds.filter { it != ThreadRules.USER && it != ThreadRules.ATLAS }.distinct()).take(ThreadRules.MAX_PARTICIPANTS)
         touch(t)
     }
-    fun remove(id: String) { synchronized(lock) { threads.removeAll { it.id == id }; links.remove(id) }; persist(); emit(); if (::app.isInitialized) Sync.syncSoon(app) }
+    fun remove(id: String) { synchronized(lock) { threads.removeAll { it.id == id }; links.remove(id) }; then.add { if (::app.isInitialized) Sync.noteDeleted(app, "thread", listOf(id)) }; persist(); emit(); if (::app.isInitialized) Sync.syncSoon(app) }
 
     private fun add(t: ThreadRules.Thread, from: String, text: String, kind: String? = null, mission: String? = null, mentions: List<String> = emptyList()): ThreadRules.Msg {
         // never at the same moment as the one before (two in one millisecond keep their order after a merge), as on the PC

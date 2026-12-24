@@ -110,6 +110,7 @@ class RustTradeShadowTest {
         "bybit.create", "bybit.cancel" -> by("""{"orderId":"by-1"}""")
         "bybit.time" -> """{"retCode":0,"time":${System.currentTimeMillis()}}"""
         "px.login" -> """{"token":"$token","success":true,"errorCode":0,"errorMessage":null}"""
+        "px.contractById" -> px(""""contract":{"id":"$nq","name":"NQZ6","tickSize":0.25,"tickValue":5},""")
         "px.contract" -> px(""""contracts":[{"id":"$nq","name":"NQZ6","tickSize":0.25,"tickValue":5,"activeContract":true}],""")
         "px.bars" -> px(""""bars":[{"t":"2026-12-21T09:58:00+00:00","c":20999.75},{"t":"2026-12-21T09:59:00+00:00","c":21000.5}],""")
         "px.accounts" -> px(""""accounts":[{"id":465,"name":"PRAC","balance":50000.5}],""")
@@ -136,16 +137,14 @@ class RustTradeShadowTest {
 
     /** Every kind of run, on both exchanges. What each must have done is checked, so none passes by failing early. */
     private fun trade() {
-        // opens with a stop (Bybit takes one only on a limit order; ProjectX as brackets, then as its own order)
+        // opens with a stop (Bybit takes one only on a limit order; ProjectX as brackets)
         said(run("trade_order", """{"account":"b","symbol":"btcusdt","side":"buy","qty":"0.001","limit":66000,"stop_loss":65000,"take_profit":70000}"""), "Sent.")
         said(run("trade_order", """{"account":"b","symbol":"BTCUSDT","side":"buy","notional":50}"""), "Sent.")
         said(run("trade_order", """{"account":"p","symbol":"NQ","side":"buy","qty":1,"stop_loss":20990,"take_profit":21020}"""), "Sent.")
+        // an account that doesn't take them attached: nothing is sent instead, and it isn't counted on either side
         once("px.place", 200 to """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Brackets need Auto OCO"}""")
-        said(run("trade_order", """{"account":"p","symbol":"NQ","side":"buy","qty":1,"stop_loss":20990}"""), "stop placed as its own order")
-        // the entry fills, its stop is refused: closed at once, and it counts as a trade on both sides
-        once("px.place", 200 to """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Brackets need Auto OCO"}""", 200 to px(""""orderId":9002,"""), 200 to """{"success":false,"errorCode":9,"errorMessage":"No stops now"}""")
-        said(run("trade_order", """{"account":"p","symbol":"NQ","side":"buy","qty":1,"stop_loss":20990}"""), "closed the position straight away")
-        assertTrue("it counted", JSONObject(synchronized(records) { records.last() }).getJSONObject("kotlin").getJSONObject("notes").getJSONObject("counted").getBoolean("orders"))
+        said(run("trade_order", """{"account":"p","symbol":"NQ","side":"buy","qty":1,"stop_loss":20990}"""), "nothing was sent")
+        assertTrue("it didn't count", JSONObject(synchronized(records) { records.last() }).getJSONObject("kotlin").getJSONObject("notes").isNull("counted"))
         // LIVE: asks first, and goes only with the approval; a bot's "prepare" too
         for (o in listOf("""{"account":"bl","symbol":"BTCUSDT","side":"buy","qty":"0.0005"}""", """{"account":"pl","symbol":"NQ","side":"sell","qty":1,"stop_loss":21010}""")) {
             assertTrue(run("trade_order", o, prepare = true).ticket != null)

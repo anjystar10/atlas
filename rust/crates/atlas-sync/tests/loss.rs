@@ -108,6 +108,13 @@ struct Device {
     breaks: Cell<bool>,
     resets: Cell<u32>,
     began: Cell<u32>,
+    /// Nothing can be taken in just now: every record is parked.
+    parks: Cell<bool>,
+    /// This device's clock minus the real one.
+    clock: Cell<i64>,
+    /// Atlas is killed at this step (a use of the disk) of the sync; 0: never.
+    kill_at: Cell<usize>,
+    steps: Cell<usize>,
 }
 
 impl Device {
@@ -121,12 +128,21 @@ impl Device {
             breaks: Cell::new(false),
             resets: Cell::new(0),
             began: Cell::new(0),
+            parks: Cell::new(false),
+            clock: Cell::new(0),
+            kill_at: Cell::new(0),
+            steps: Cell::new(0),
         }
+    }
+    /// One use of the disk; nothing works any more from the step Atlas is killed at.
+    fn step(&self) -> Result<(), String> {
+        self.steps.set(self.steps.get() + 1);
+        if self.kill_at.get() > 0 && self.steps.get() >= self.kill_at.get() { Err("killed".into()) } else { Ok(()) }
     }
     fn put(&self, k: &str, text: &str) {
         self.recs.borrow_mut().insert(
             k.to_owned(),
-            json!({"id": k.split_once(':').unwrap().1, "text": text, "title": text, "updatedAt": now()}),
+            json!({"id": k.split_once(':').unwrap().1, "text": text, "title": text, "updatedAt": self.wall_ms(), "deviceId": self.name}),
         );
     }
     fn text(&self, k: &str) -> Option<String> {
@@ -138,7 +154,7 @@ impl Device {
     /// He deletes it: noted at once for every kind, so a reset can't forget it (SY-R2).
     fn delete(&self, k: &str) {
         if self.recs.borrow_mut().remove(k).is_some() {
-            self.gone.borrow_mut().insert(k.to_owned(), now());
+            self.gone.borrow_mut().insert(k.to_owned(), self.wall_ms());
         }
     }
     /// Sync's place is lost, with the deletions that waited in it carried over.
@@ -147,7 +163,10 @@ impl Device {
         let st: Value = serde_json::from_str(&self.place.borrow()).unwrap_or_default();
         for (k, d) in st["dirty"].as_object().into_iter().flatten() {
             if d["del"] == json!(true) {
-                self.gone.borrow_mut().entry(k.clone()).or_insert_with(|| d["at"].as_i64().unwrap());
+                self.gone
+                    .borrow_mut()
+                    .entry(k.clone())
+                    .or_insert_with(|| d["at"].as_i64().unwrap() - st["skew"].as_i64().unwrap());
             }
         }
         self.place.borrow_mut().clear();
@@ -190,6 +209,7 @@ impl Device {
 
 impl Host for Device {
     fn records(&self) -> Result<Snapshot, String> {
+        self.step()?;
         if self.breaks.take() {
             self.lose();
         }
@@ -211,7 +231,12 @@ impl Host for Device {
         if self.full.get() {
             return Err("the disk is full".into());
         }
+        if self.parks.get() {
+            let failed = changes.iter().map(|c| format!("{}:{}", c.kind, c.id)).collect();
+            return Ok(Applied { failed, kept_mine: vec![] });
+        }
         for c in changes {
+            self.step()?;
             let k = format!("{}:{}", c.kind, c.id);
             match c.json {
                 Some(v) => self.recs.borrow_mut().insert(k, v),
@@ -228,6 +253,9 @@ impl Host for Device {
             self.gone.borrow_mut().remove(&k);
         }
     }
+    fn wall_ms(&self) -> i64 {
+        now() + self.clock.get()
+    }
     fn older(&self) -> Result<HashSet<String>, String> {
         Ok(self.keys().into_iter().filter(|k| k.starts_with("chat:")).collect())
     }
@@ -241,8 +269,9 @@ impl Host for Device {
         if self.began.get() != self.resets.get() {
             return Err("something was lost here meanwhile".into());
         }
+        self.step()?;
         text.clone_into(&mut self.place.borrow_mut());
-        Ok(())
+        self.step()
     }
 }
 
@@ -411,6 +440,100 @@ fn a_loss_or_a_full_disk_halfway_stops_the_sync() {
     phone.full.set(false);
     phone.syncs(&line, 2);
     assert_eq!(phone.keys(), pc.keys());
+}
+
+/// SY-R1: Atlas killed at every use of the disk while a sync brings things in. Nothing is lost here or deleted elsewhere,
+/// and what had come in isn't sent back as an edit made here: the PC's newer copy wins.
+#[test]
+fn killed_at_any_step_nothing_is_lost_deleted_or_sent_back() {
+    for kill_at in 1.. {
+        let (line, phone, pc) = both(&["memory:mine", "memory:bye"]);
+        for i in 1..=5 {
+            pc.put(&format!("memory:p{i}"), "one");
+        }
+        pc.put("skill:s1", "one");
+        pc.syncs(&line, 1);
+        tick();
+        phone.delete("memory:bye");
+        phone.steps.set(0);
+        phone.kill_at.set(kill_at);
+        let killed = phone.sync(&line).problem.is_some();
+        phone.kill_at.set(0);
+        tick();
+        pc.put("memory:p1", "two");
+        pc.syncs(&line, 1);
+        phone.syncs(&line, 3);
+        pc.syncs(&line, 1);
+        let want = set(&["memory:mine", "memory:p1", "memory:p2", "memory:p3", "memory:p4", "memory:p5", "skill:s1"]);
+        assert_eq!(phone.keys(), want, "step {kill_at}");
+        assert_eq!(pc.keys(), want, "step {kill_at}");
+        assert_eq!(line.deleted(), set(&["memory:bye"]), "step {kill_at}");
+        assert_eq!(phone.text("memory:p1").as_deref(), Some("two"), "step {kill_at}");
+        assert_eq!(pc.text("memory:p1").as_deref(), Some("two"), "step {kill_at}");
+        if !killed {
+            assert!(kill_at > 10, "too few steps: {kill_at}");
+            break;
+        }
+    }
+}
+
+/// A record that couldn't be taken in is parked, and the cloud isn't asked for it again. Atlas killed at any step of the
+/// sync that takes it in after all: it's never dropped.
+#[test]
+fn a_parked_record_is_kept_until_it_is_in() {
+    for kill_at in 1.. {
+        let (line, phone, pc) = both(&["memory:mine"]);
+        pc.put("memory:p1", "one");
+        pc.syncs(&line, 1);
+        phone.parks.set(true);
+        phone.syncs(&line, 1);
+        phone.parks.set(false);
+        // far behind the place, as after a while: the overlap doesn't bring it again
+        let mut st: Value = serde_json::from_str(&phone.place()).unwrap();
+        assert_eq!(st["parked"].as_object().unwrap().len(), 1);
+        st["cursor"] = json!(line.cloud.with(|c| c.rev));
+        st["recent"] = json!([]);
+        *phone.place.borrow_mut() = st.to_string();
+        phone.steps.set(0);
+        phone.kill_at.set(kill_at);
+        let killed = phone.sync(&line).problem.is_some();
+        phone.kill_at.set(0);
+        phone.syncs(&line, 2);
+        assert_eq!(phone.keys(), set(&["memory:mine", "memory:p1"]), "step {kill_at}");
+        let st: Value = serde_json::from_str(&phone.place()).unwrap();
+        assert_eq!(st["parked"], json!({}), "step {kill_at}");
+        if !killed {
+            break;
+        }
+    }
+}
+
+/// SY-R3: a phone whose clock is an hour slow, or fast, and that lost sync's place: its own later edit still wins, and
+/// what the PC deleted later stays deleted.
+#[test]
+fn a_wrong_clock_changes_nothing_after_a_loss() {
+    for clock in [-3_600_000, 3_600_000] {
+        let (line, phone, pc) = both(&[]);
+        phone.clock.set(clock);
+        phone.put("memory:m1", "old");
+        phone.put("memory:m2", "x");
+        phone.syncs(&line, 2);
+        pc.syncs(&line, 1);
+        let backup = phone.recs.borrow().clone();
+        tick();
+        phone.put("memory:m1", "newer");
+        phone.reset();
+        phone.syncs(&line, 2);
+        assert_eq!(phone.text("memory:m1").as_deref(), Some("newer"), "clock {clock}");
+        pc.syncs(&line, 1);
+        assert_eq!(pc.text("memory:m1").as_deref(), Some("newer"), "clock {clock}");
+        tick();
+        pc.delete("memory:m2");
+        pc.syncs(&line, 2);
+        phone.restore(&backup);
+        phone.syncs(&line, 3);
+        assert_eq!(phone.text("memory:m2"), None, "clock {clock}: deleted on the PC, and back from the backup");
+    }
 }
 
 /// Two devices at random: edits, deletions, losses of every sort, broken connections. The seed names a run that fails.

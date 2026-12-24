@@ -21,9 +21,26 @@ function freshState() {
     sound: true, avatarOn: true, speakReplies: false, theme: 'dark', wakeWord: false }, tasks: [], log: [], memories: [] };
 }
 
+/**
+ * One file of the page's, saved a moment after the last change (changes close together go in one). [now] writes what is
+ * waiting at once and answers when it's on the disk; it throws when it couldn't be written. That is tried again by itself.
+ */
+export function saver(name, text, ms) {
+  let timer = 0, due = false, going = Promise.resolve(), then = [];
+  const later = (wait) => { due = true; clearTimeout(timer); timer = setTimeout(() => { write().catch(() => {}); }, wait); };
+  const write = () => {
+    clearTimeout(timer); due = false; const run = then, now = text(); then = [];
+    going = Promise.resolve().then(() => host.write(name, now)).then(() => { for (const f of run) f(); }, (e) => { then = [...run, ...then]; if (!due) later(5000); throw e; });
+    going.catch(() => {}); return going;
+  };
+  // after(f): called once what is here now is on the disk; not before, however long that takes
+  return { soon: () => later(ms), after: (f) => then.push(f), owe: () => { due = true; }, now: async () => { if (!due) { try { await going; } catch {} } while (due) await write(); } };
+}
+
 export async function load() {
   const s = await host.read('state.json');
   try { db.state = s ? JSON.parse(s) : freshState(); } catch { db.state = freshState(); }
+  if (!s) stateFile.owe();
   for (const k of ['tasks', 'log', 'memories']) if (!Array.isArray(db.state[k])) db.state[k] = [];
   db.state.settings = Object.assign(freshState().settings, db.state.settings || {});
   if (!db.state.deviceId) db.state.deviceId = uid();
@@ -61,20 +78,27 @@ export function secretNotices() {
   };
 }
 
-let tState = 0, tChat = 0, tPrefs = 0;
+const stateFile = saver('state.json', () => JSON.stringify(db.state), 250);
 export function saveState(quiet) {
-  clearTimeout(tState);
-  tState = setTimeout(() => host.write('state.json', JSON.stringify(db.state)), 250);
+  stateFile.soon();
   if (!quiet) changed('state');
 }
 /** How much of the conversation is kept on disk (and drawn on screen). */
 export const CHAT_SAVED = 240;
+const chatFile = saver('chat.json', () => JSON.stringify(db.chat.slice(-CHAT_SAVED)), 400);
 export function saveChat(quiet) {
-  clearTimeout(tChat);
-  tChat = setTimeout(() => host.write('chat.json', JSON.stringify(db.chat.slice(-CHAT_SAVED))), 400);
+  chatFile.soon();
   if (!quiet) changed('chat');
 }
-export function savePrefs() { clearTimeout(tPrefs); tPrefs = setTimeout(() => host.write('prefs.json', JSON.stringify(db.prefs)), 150); changed('prefs'); }
+const prefsFile = saver('prefs.json', () => JSON.stringify(db.prefs), 150);
+export function savePrefs() { prefsFile.soon(); changed('prefs'); }
+/** Everything here is on the disk when this answers; it throws when it isn't. Sync asks before it notes what it has (R27-SY-R1). */
+export async function saveNow() { await stateFile.now(); await chatFile.now(); try { await prefsFile.now(); } catch {} }   // (this PC's own settings: nothing there reads as deleted)
+
+const deletedHooks = new Set();
+/** Called as (kind, ids) once something he deleted here is off the disk too. A deletion that couldn't be saved must not be sent: it would be back here after a restart, and gone from the phone. */
+export function onDeleted(fn) { deletedHooks.add(fn); return () => deletedHooks.delete(fn); }
+const deleted = (kind, ids) => { for (const fn of [...deletedHooks]) { try { fn(kind, ids); } catch (e) { console.error(e && e.constructor && e.constructor.name); } } };
 export const pref = (k, d) => (db.prefs[k] === undefined ? d : db.prefs[k]);
 export function setPref(k, v) { db.prefs[k] = v; savePrefs(); }
 
@@ -151,7 +175,9 @@ export function respond(id, kind, { startAt = null, reason = '' } = {}, now = Da
   return t;
 }
 export function cancelTask(id, now = Date.now()) { const t = findTask(id); if (!t) return; t.status = 'cancelled'; touch(t, now); log('cancelled', t, '', now); saveState(); }
-export function deleteTask(id, now = Date.now()) { const i = db.state.tasks.findIndex((t) => t.id === id); if (i < 0) return; const [t] = db.state.tasks.splice(i, 1); log('deleted', t, '', now); saveState(); }
+export function deleteTask(id, now = Date.now()) { const i = db.state.tasks.findIndex((t) => t.id === id); if (i < 0) return; const [t] = db.state.tasks.splice(i, 1); log('deleted', t, '', now); stateFile.after(() => deleted('task', [id])); saveState(); }
+/** New Chat: an empty conversation, here and on the phone. */
+export function clearChat() { const ids = db.chat.map((m) => m.id); db.chat = []; chatFile.after(() => deleted('chat', ids)); saveChat(); }
 
 export function remember(text, now = Date.now()) {
   const clean = String(text || '').trim(); if (!clean) throw new Error('Nothing to save.');
@@ -160,7 +186,7 @@ export function remember(text, now = Date.now()) {
 }
 export function forget(id, now = Date.now()) {
   const i = db.state.memories.findIndex((m) => m.id === id); if (i < 0) throw new Error('Memory not found.');
-  const [m] = db.state.memories.splice(i, 1); log('forgot', null, m.text, now); saveState();
+  const [m] = db.state.memories.splice(i, 1); log('forgot', null, m.text, now); stateFile.after(() => deleted('memory', [id])); saveState();
 }
 export function logFocus(title, taskId, mins, now = Date.now()) {
   db.state.log.push({ id: uid(), at: now, type: 'focus', taskId: taskId || null, title, detail: `focused for ${mins} min` }); saveState();

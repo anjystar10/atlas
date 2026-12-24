@@ -59,7 +59,7 @@ fn run(c: &Value, t: &mut Tape) -> Result<Value, Stop> {
             "account" => Bybit::account(t).map(Value::Object),
             "place" => Bybit::place(t, &o(&args["order"]), s(args, "tag")).map(placed),
             "cancel" => Bybit::cancel(t, s(args, "id"), s(args, "symbol")).map(|()| Value::Null),
-            "closeOrder" => Bybit::close_order(t, s(args, "symbol")).map(|x| x.map_or(Value::Null, Value::Object)),
+            "closeOrder" => Bybit::close_order(t, s(args, "symbol")).map(Value::Object),
             other => panic!("no call {other}"),
         };
     }
@@ -71,7 +71,7 @@ fn run(c: &Value, t: &mut Tape) -> Result<Value, Stop> {
         "place" => p.place(t, &o(&args["order"]), s(args, "tag")).map(placed),
         "cancel" => p.cancel(t, s(args, "id")).map(|()| Value::Null),
         "closeContract" => p.close_contract(t, s(args, "id")).map(|()| Value::Null),
-        "closeOrder" => p.close_order(t, s(args, "symbol")).map(|x| x.map_or(Value::Null, Value::Object)),
+        "closeOrder" => p.close_order(t, s(args, "symbol")).map(Value::Object),
         other => panic!("no call {other}"),
     }
 }

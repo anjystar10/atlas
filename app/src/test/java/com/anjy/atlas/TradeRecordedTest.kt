@@ -85,7 +85,7 @@ class TradeRecordedTest {
             val b = Trading.Bybit("k1", "s1", base)
             return when (c.optString("call")) {
                 "inst" -> b.inst(a.optString("symbol")); "quote" -> b.quote(a.optString("symbol")); "account" -> b.account()
-                "place" -> placed(b.place(a.getJSONObject("order"), a.optString("tag")) {})
+                "place" -> placed(b.place(a.getJSONObject("order"), a.optString("tag")))
                 "cancel" -> { b.cancel(a.optString("id"), a.optString("symbol")); null }
                 "closeOrder" -> b.closeOrder(a.optString("symbol"))
                 else -> error("no call")
@@ -94,7 +94,7 @@ class TradeRecordedTest {
         val p = Trading.ProjectX("jane", "pk1", base, if (c.isNull("account")) null else c.optLong("account"))
         return when (c.optString("call")) {
             "inst" -> p.inst(a.optString("symbol")); "quote" -> p.quote(a.optString("symbol")); "account" -> p.account()
-            "place" -> placed(p.place(a.getJSONObject("order"), a.optString("tag")) {})
+            "place" -> placed(p.place(a.getJSONObject("order"), a.optString("tag")))
             "cancel" -> { p.cancel(a.optString("id"), a.optString("symbol")); null }
             "closeContract" -> { p.closeContract(a.optString("id")); null }
             "closeOrder" -> p.closeOrder(a.optString("symbol"))

@@ -8,7 +8,7 @@
 const R = require('./traderules');
 const { BrokerError } = require('./brokers');
 
-/** What a broker's error says when the order certainly wasn't placed. ('unprotected' was: it filled, and was closed again.) */
+/** What a broker's error says when the order certainly wasn't placed. ('unprotected' was: it filled. No broker here says it any more.) */
 const REFUSED = new Set(['killed', 'changed', 'refused', 'auth', 'busy', 'unsupported', 'symbol', 'no_price', 'setup']);
 const TICKET_MS = 3 * 60e3;   // an approval request is good for 3 minutes
 
@@ -108,7 +108,7 @@ function createTrading(deps) {
     let res;
     try {
       if (o.closing && o.closeContract && assessed.b.closeContract) { await assessed.b.closeContract(o.closeContract); res = { id: 'close', tag }; }
-      else res = await assessed.b.place(o, tag, o.closing ? undefined : () => still(a));
+      else res = await assessed.b.place(o, tag);
     } catch (e) {
       // no (readable) answer after the order went out: it may be at the broker. Counted against today's limits (fail
       // closed) and reported as unknown, so it is checked rather than sent a second time.
@@ -180,12 +180,16 @@ function createTrading(deps) {
       fresh.v.order.closeContract = t.payload.closeContract;
       return { out: await send(a, fresh.v, fresh, args) };
     }
-    const a = pick(args.account), odd = R.unknownArgs('trade_close', args);
+    const a = pick(args.account), odd = R.unknownArgs('trade_close', args) || (typeof args.symbol === 'string' && args.symbol.trim() ? null : 'Nothing was sent: say which symbol to close.');
     if (odd) return { out: `Error: ${odd}${STILL_OPEN}` };
     const b = broker(a);
     const co = await b.closeOrder(args.symbol);
-    if (!co && opts.prepare) return { ok: true };
-    if (!co) return { out: `${label(a)}: there's no open position in ${String(args.symbol).toUpperCase()}.` };
+    if (!co.closing && opts.prepare) return { ok: true };
+    if (!co.closing) {
+      const name = String(args.symbol).trim().toUpperCase();
+      if (co.many) return { out: `${label(a)}: which one do you mean, ${co.many.join(' or ')}? Nothing was closed. Say its full name.` };
+      return { out: `${label(a)}: there's no open position in ${name}. ${co.held.length ? `Open: ${co.held.join(', ')}.` : 'Nothing is open.'}` };
+    }
     const as = await assess(a, co);
     if (opts.prepare && !(as.v.ok && as.v.needsApproval)) return { ok: true };
     if (!as.v.ok) return refused(a, co, as.v);
@@ -265,12 +269,11 @@ function createTrading(deps) {
   async function stopAll(args) {
     // a new stop, with its own id: the other device stops too (sync kind "tradestop", traderules.js stopFromOther)
     const stopId = `stop-${now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const blind = !!problem();   // no accounts to be seen: their open orders are cancelled when the settings read again
-    const at = now(); const saved = putStop({ killedAt: at, killReason: String(args.reason || '').slice(0, 200), stopId, ...(blind ? { cancel: at } : {}) });
+    const { saved, waits } = putStop({ killedAt: now(), killReason: String(args.reason || '').slice(0, 200), stopId }, true);
     const warn = [];
     if (!saved) warn.push("The stop couldn't be saved, so it only holds until Atlas closes: press it again after a restart.");
-    if (problem()) warn.push("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.");
-    const done = await cancelOpen(); warn.push(...done.warn);
+    if (waits) warn.push("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.");
+    const done = waits ? { notes: [], warn: [] } : await cancelOpen(); warn.push(...done.warn);
     audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: [args.reason, ...warn, ...done.notes].filter(Boolean).join('; ') });
     notify(warn.length ? 'Trading stopped, but check this' : 'Trading stopped', [...warn, 'No new orders on any account until you turn trading back on in Me → Trading.'].join(' '));
     return { out: `Trading is STOPPED on every account. ${warn.length ? warn.join(' ') + ' ' : ''}${done.notes.length ? done.notes.join('; ') + '. ' : ''}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.`,
@@ -292,7 +295,8 @@ function createTrading(deps) {
       const { cancelOrders, cancelTried, ...rest } = store.get(); if (cancelOrders) count(rest);
     } finally { finishing = false; }
     audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: ['the settings could be read again', ...done.warn, ...done.notes].join('; ') });
-    const said = [...done.warn, done.notes.length ? done.notes.join('; ') + '.' : done.warn.length ? '' : 'There were no open orders to cancel.', 'Trading stays stopped until you turn it back on.'].filter(Boolean).join(' ');
+    const stays = !!store.get().killed; if (!stays && !done.warn.length) return null;   // he has turned it back on meanwhile
+    const said = [...done.warn, done.notes.length ? done.notes.join('; ') + '.' : done.warn.length ? '' : 'There were no open orders to cancel.', stays && 'Trading stays stopped until you turn it back on.'].filter(Boolean).join(' ');
     notify(done.warn.length ? 'Trading stopped, but check this' : 'Trading stopped: open orders checked', said);
     return { said, warn: done.warn.join(' ') || null };
   }
@@ -327,10 +331,10 @@ function createTrading(deps) {
 
   /** Why the accounts and limits can't be used just now (trading.js), or null. Unreadable limits mean no order. */
   const problem = () => (store.problem ? store.problem() : null);
-  /** Puts a stop in the settings, or, when they can't be written, where it still holds. False: it couldn't be saved. */
-  const putStop = (stop) => {
-    if (store.stop) return store.stop(stop);
-    const s = store.get(); store.set({ ...s, killed: true, ...stop, plans: {}, standing: {}, stops: R.addStop(s.stops, stop.stopId) }); return true;
+  /** Puts a stop in the settings, or, when they can't be written, where it still holds (trading.js stop). */
+  const putStop = (stop, own = false) => {
+    if (store.stop) return store.stop(stop, own);
+    const s = store.get(); store.set({ ...s, killed: true, ...stop, plans: {}, standing: {}, stops: R.addStop(s.stops, stop.stopId) }); return { saved: true, waits: false };
   };
 
   async function run(name, args = {}, opts = {}) {

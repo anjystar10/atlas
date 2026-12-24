@@ -74,14 +74,19 @@ const store = {
   },
   /** Why the settings can't be used just now (a sentence), or null. */
   problem() { this.get(); return problem ? WHY[problem] : null; },
-  /** The stop switch: always takes hold. Returns false when it couldn't be saved anywhere (it then holds until Atlas closes). */
-  stop(stop) {
-    this.get();
+  /**
+   * The stop switch: always takes hold. { saved: false when it couldn't be saved anywhere (it then holds until Atlas closes),
+   * waits: the settings can't be read, so it goes in later }. own: he pressed it here, so the open orders go too: by the
+   * caller, or, if it waits, once it goes in. Decided here, at once: the settings may be readable again a moment later.
+   */
+  stop(stop, own = false) {
+    this.get(); if (own && !data) stop = { ...stop, cancel: stop.killedAt };
     const before = data ? null : waitingStop(); if (before && before.cancel) stop = { ...stop, cancel: stop.cancel || before.cancel };
-    if (data) { data = stopped(data, stop); try { settings.write(data); return true; } catch {} }
+    if (data) { data = stopped(data, stop); try { settings.write(data); return { saved: true, waits: false }; } catch {} }
     pendingStop = stop;
     lookAgain();
-    try { stopNote.write(stop); return true; } catch { return false; }
+    let saved = true; try { stopNote.write(stop); } catch { saved = false; }
+    return { saved, waits: !data };
   },
   /**
    * The user connects an account while the settings are damaged: the damaged file is kept aside first, and new settings
