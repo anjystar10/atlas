@@ -8,7 +8,7 @@
 const R = require('./traderules');
 const { BrokerError } = require('./brokers');
 
-/** What a broker's error says when the order certainly wasn't placed. ('unprotected' was: it filled, and was closed again.) */
+/** What a broker's error says when the order certainly wasn't placed. ('unprotected' was: it filled. No broker here says it any more.) */
 const REFUSED = new Set(['killed', 'changed', 'refused', 'auth', 'busy', 'unsupported', 'symbol', 'no_price', 'setup']);
 const TICKET_MS = 3 * 60e3;   // an approval request is good for 3 minutes
 
@@ -108,7 +108,7 @@ function createTrading(deps) {
     let res;
     try {
       if (o.closing && o.closeContract && assessed.b.closeContract) { await assessed.b.closeContract(o.closeContract); res = { id: 'close', tag }; }
-      else res = await assessed.b.place(o, tag, o.closing ? undefined : () => still(a));
+      else res = await assessed.b.place(o, tag);
     } catch (e) {
       // no (readable) answer after the order went out: it may be at the broker. Counted against today's limits (fail
       // closed) and reported as unknown, so it is checked rather than sent a second time.
@@ -180,12 +180,16 @@ function createTrading(deps) {
       fresh.v.order.closeContract = t.payload.closeContract;
       return { out: await send(a, fresh.v, fresh, args) };
     }
-    const a = pick(args.account), odd = R.unknownArgs('trade_close', args);
+    const a = pick(args.account), odd = R.unknownArgs('trade_close', args) || (typeof args.symbol === 'string' && args.symbol.trim() ? null : 'Nothing was sent: say which symbol to close.');
     if (odd) return { out: `Error: ${odd}${STILL_OPEN}` };
     const b = broker(a);
     const co = await b.closeOrder(args.symbol);
-    if (!co && opts.prepare) return { ok: true };
-    if (!co) return { out: `${label(a)}: there's no open position in ${String(args.symbol).toUpperCase()}.` };
+    if (!co.closing && opts.prepare) return { ok: true };
+    if (!co.closing) {
+      const name = String(args.symbol).trim().toUpperCase();
+      if (co.many) return { out: `${label(a)}: which one do you mean, ${co.many.join(' or ')}? Nothing was closed. Say its full name.` };
+      return { out: `${label(a)}: there's no open position in ${name}. ${co.held.length ? `Open: ${co.held.join(', ')}.` : 'Nothing is open.'}` };
+    }
     const as = await assess(a, co);
     if (opts.prepare && !(as.v.ok && as.v.needsApproval)) return { ok: true };
     if (!as.v.ok) return refused(a, co, as.v);

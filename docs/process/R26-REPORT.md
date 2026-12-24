@@ -69,13 +69,23 @@ cancel, and he's told wherever he pressed Stop:
 Cases: `guards` in `tools/trade-number-fixtures.json` (66 written, 150 random). 9 generated cases in `trade-fixtures.json` changed
 from "no" to "kept": an order without a side, or a position whose direction is 3, which means nothing.
 
-### A second try with the same tag (an older bug)
+### An account that doesn't take an attached stop loss (R26-R11, R26-R12)
 
-When a prop firm account refuses an attached stop loss, Atlas sends the entry again without it, then the stop as its own order. The
-second try reused the first one's tag. ProjectX's documentation says a `customTag` "must be unique across the account", and that a
-repeat gets `errorCode 2` (gateway.docs.projectx.com, Place an Order, read 2026-12-24). It doesn't say whether a refused order's tag
-counts, so the entry may have been refused: no order went out then, so no money was at risk. The second try now has a tag of its own
-(`…-2`), as the stop (`-sl`) and the target (`-tp`) already did. Both stand-in brokers refuse a repeated tag now.
+A prop firm account starts in "Position Brackets" mode, which refuses an order with a stop loss or target attached. Atlas then used
+to send the entry again without them, and the stop and target as orders of their own. **That second try is gone**, on the PC and the
+phone. Nothing is sent, and he's told:
+
+> This prop firm account doesn't take a stop loss or target with an order yet, so nothing was sent. Turn on "Auto OCO Brackets" on
+> the prop firm's trading platform (Settings, then Risk Settings), then try again.
+
+Why: nothing cancelled those separate orders once the position was gone, so one that filled later could open a new position with no
+stop. And ProjectX's documentation says "The rejected order is still created and its ID is returned in orderId"
+(gateway.docs.projectx.com, Place an Order, read 2026-12-25), so the second try could have been a second entry. An earlier version
+of this report said the documentation doesn't say what happens to a refused order; that was wrong, and so was the tag of its own
+(`-2`) that came with it.
+
+**What it means for him:** with a stop loss, prop firm orders from Atlas need Auto OCO Brackets. The same documentation says a tag must be
+unique, so on 0.12.5 the second try was probably refused anyway.
 
 ## 3b. The review's findings (R26-R1 to R26-R10)
 
@@ -99,13 +109,16 @@ R26-R6 was already closed by `6c5c412`. The rest, the same on the PC, the phone 
 - **R26-R7.** What is free is never more than is held; a `locked` below 0 can't be read. Closing looks in the wallet itself, so it
   finds a coin valued at 0. Such a coin isn't in the list of positions or their count: worthless airdropped coins would use up his
   maximum number of positions.
-- **R26-R8.** Right before sending, the account is looked up again: gone or changed means nothing is sent. The stop switch and the
-  account are asked about once more before the prop firm's second try.
+- **R26-R8.** Right before sending, the account is looked up again: gone or changed means nothing is sent.
 - **R26-R9.** Tests for each on the PC and phone: the last look, the day's start, unreadable plan numbers, an unreadable `locked`;
   a pre-approval without the time is a shared case.
 - **R26-R10.** No symbol is refused; `limit: 0` is a limit order everywhere; a day never starts from an equity of 0, and LIVE is
   refused on one that did; an emptied limit on the phone's sheet says so and changes nothing; a job marked "atlas" under a bot is
   that bot's. **Not changed:** "65.000" is still 65, and the Kotlin copy's wording differs from the PC's in rare cases.
+- **R26-R13, which position.** `heldMatch` finds a coin by its name ("BTC", "BTC/USDT") and a future by its root in any month he holds
+  ("NQ" finds NQH7, never MNQH7). Two that fit: he's asked which. None: the answer lists what is open. A broker's answer without
+  its list of coins, positions or orders is said to be incomplete, for closing, stopping and new orders alike.
+- **R26-R14** (low) waits for a later release, as agreed.
 
 ## 4. "No record means every tool" in the Rust rules
 
@@ -137,7 +150,8 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
    direction, and an order's side, as they came; don't turn what can't be read into 0 or "sell".
 1. Call `trade::sendable` on the order just before it is sent, with `refPrice`.
 2. `bybit.rs` line 219 reads an unreadable holding as 0. Pass on what it is, as both apps do now.
-3. Give the entry a tag of its own when it is sent again without brackets (`…-2`), as both apps do now.
+3. `projectx.rs`: take the second try out, with its separate stop and target; say what the apps say. Use `trade::held_match` to find
+   the position to close, and treat an answer without its list as an error (R26-R11 to R13).
 4. `tools/trade-recorded.json` records what the apps did before this. It must be recorded again.
 
 ## 5. Tests

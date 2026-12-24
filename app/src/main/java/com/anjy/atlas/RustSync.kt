@@ -52,6 +52,8 @@ object RustSync {
 
         override fun records(): SyncSnapshot {
             val (recs, skip) = try { Sync.records(ctx, null) } catch (e: Exception) { throw StoreException.Failed("the records couldn't be read") }
+            // everything in that list is on the disk now, and what he deleted before it is noted: the core asks for that next ([gone])
+            try { Sync.onDisk { Sync.saveData(ctx) } } catch (e: Exception) { throw StoreException.Failed(e.message ?: e.javaClass.simpleName) }
             return SyncSnapshot(recs.map { SyncRecord(it.kind, it.id, it.json.toString()) }, skip.toList())
         }
 

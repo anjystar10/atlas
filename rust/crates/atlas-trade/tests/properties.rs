@@ -160,7 +160,7 @@ fn template(op: &str) -> Value {
 struct Fuzz {
     plans: VecDeque<Plan>,
     sent: Vec<Mutation>,
-    /// Refuse every bracketed ProjectX order (error 2, "Position Brackets" mode), so the fallback runs.
+    /// Refuse every bracketed ProjectX order (error 2, "Position Brackets" mode): nothing may go instead.
     refuse_brackets: bool,
 }
 
@@ -501,28 +501,15 @@ proptest! {
                 "px.closeContract" => prop_assert!(closing, "closeContract only closes"),
                 other => prop_assert!(false, "unexpected order {other}"),
             }
-            // a prop firm's separate stop/target only after the entry, and a refused stop means closing at once
-            let tags: Vec<&str> = orders.iter().filter(|m| m.op.name() == "px.place")
-                .map(|m| m.body["customTag"].as_str().unwrap_or_default()).collect();
-            if let Some((first_tag, rest)) = tags.split_first() {
-                prop_assert_eq!(*first_tag, "atlas-t", "the first attempt is the entry itself");
-                if let Some((entry, protection)) = rest.split_first() {
-                    prop_assert_eq!(*entry, "atlas-t-2", "after brackets are refused, the entry goes alone first");
-                    prop_assert!(orders[1].body.get("stopLossBracket").is_none(), "the lone entry carries no brackets");
-                    prop_assert!(protection.iter().all(|t| *t == "atlas-t-sl" || *t == "atlas-t-tp"), "{tags:?}");
-                    let had_sl = verdict["order"]["stopLoss"] != Value::Null;
-                    if protection.contains(&"atlas-t-tp") && had_sl {
-                        prop_assert!(protection.first() == Some(&"atlas-t-sl"), "the stop goes before the target: {tags:?}");
-                    }
-                }
-            }
-            if !closing && let Some(i) = orders.iter().position(|m| m.op.name() == "px.closeContract") {
-                prop_assert!(i > 0 && orders[i - 1].body["customTag"] == json!("atlas-t-sl"),
-                    "a position is only closed straight after its stop was refused");
+            // one order and no other: a stop or target never goes on its own, and nothing is sent a second time (R26-R11)
+            prop_assert!(orders.iter().all(|m| m.op.name() == first.op.name()));
+            prop_assert!(first.op.name() != "px.place" || first.body["customTag"] == json!("atlas-t"));
+            if first.op.name() == "px.place" && verdict["order"]["stopLoss"] != Value::Null {
+                prop_assert!(first.body.get("stopLossBracket").is_some(), "its stop loss is attached");
             }
         }
-        // never more than one opening attempt per run beyond the bracket fallback (entry, stop, target, close)
-        prop_assert!(orders.len() <= 4, "{} orders in one run", orders.len());
+        // the same order may go again only after the broker said the clock or the session was wrong, so it wasn't taken
+        prop_assert!(orders.len() <= 2 && orders.windows(2).all(|w| w[0].body == w[1].body), "{orders:?}");
         // on LIVE, a cancel never touches an order that guards an open position
         if c.live {
             for m in sent.iter().filter(|m| is_cancel(m)) {
@@ -571,7 +558,7 @@ fn the_fuzzer_reaches_orders_often_enough_to_mean_something() {
     use proptest::strategy::ValueTree;
     use proptest::test_runner::TestRunner;
     let mut runner = TestRunner::deterministic();
-    let (mut runs, mut opened, mut closed, mut cancelled, mut live_sent, mut px_fallback) = (0, 0, 0, 0, 0, 0);
+    let (mut runs, mut opened, mut closed, mut cancelled, mut live_sent) = (0, 0, 0, 0, 0);
     for _ in 0..3000 {
         let c = case().new_tree(&mut runner).unwrap().current();
         let mut b =
@@ -593,15 +580,10 @@ fn the_fuzzer_reaches_orders_often_enough_to_mean_something() {
         if sent.iter().any(is_cancel) {
             cancelled += 1;
         }
-        if sent.iter().filter(|m| m.op.name() == "px.place").count() >= 2 {
-            px_fallback += 1;
-        }
     }
-    eprintln!(
-        "{runs} runs: {opened} opened, {closed} closed, {cancelled} cancelled, {live_sent} LIVE, {px_fallback} bracket fallbacks"
-    );
+    eprintln!("{runs} runs: {opened} opened, {closed} closed, {cancelled} cancelled, {live_sent} LIVE");
     assert!(
-        opened >= 100 && closed >= 20 && cancelled >= 100 && live_sent >= 20 && px_fallback >= 10,
-        "{opened} {closed} {cancelled} {live_sent} {px_fallback}"
+        opened >= 100 && closed >= 20 && cancelled >= 100 && live_sent >= 20,
+        "{opened} {closed} {cancelled} {live_sent}"
     );
 }

@@ -30,17 +30,19 @@ const from = path.join(import.meta.dirname, '..'), G = [
   ['erase.js', 'if (p.config) { try {', 'if (false) { try {', 'the config written again'], ['erase.js', 'left.push(...p.gone,', 'left.push(', 'looked at again at the end'], ['erase.js', 'if (!removeTradingLog({', 'if (false && !removeTradingLog({'], ['erase.js', "['Atlas Projects', ticked.projects === true]", "['Atlas Projects', true]"],
   ['erase.js', "const coins = a.broker === 'bybit' &&", 'const coins = true ||'], ['erase.js', ' && !/(^|; )\\S+ -/.test(pos[1])', ''], ['erase.js', "|| ord[1] !== 'none') out.push", ') out.push', 'open orders'],
   ['eraselist.js', "s.keep && n !== String(name) ?", 'false ?'], ['erase.js', "nodeFs.existsSync(path.join(root, n)))) holders(root);", 'false)) holders(root);', 'the engine stopped first'],
+  ['erasevoice.js', "kind(fs, d) === 'dir' && path", 'path', 'his voice through a link'], ['erasevoice.js', '(TAKE.test(f) && take(fs, path.join(d, f)))', 'TAKE.test(f)', 'any sound file'], ['erasevoice.js', 'others = publicOnly(fs, d)', 'others = false', 'a model of public speakers'], ['erasevoice.js', '{ test: (x) => RUN.some((r) => r.test(x)) }', '{ test: () => true }', 'something unknown in an attempt'], ['erase.js', 'ticked.voice === true && !removeVoice', '!removeVoice'],
   ['renderer/erase.js', 'data-yes="erase:go:${esc(id)}"', ''], ['renderer/erase.js', 'if (e.isTrusted && !b.disabled) fn(b);', 'if (!b.disabled) fn(b);'], ['renderer/erase.js', 'await kit.sync();', ''], ['renderer/erase.js', 'recent = o && now - o.seen <= RECENT', 'recent = !!o', 'R23-R1: a device not seen for long'],
 ];
 const to = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-erase-guards-')), skip = new Set(['node_modules', 'dist', 'erase-shots']);
-const only = process.argv[2]; let bad = 0, done = 0;
+// only these ("5,31"), or one part of them all ("2/6": CI runs the parts side by side)
+const only = process.argv[2], part = /^(\d+)\/(\d+)$/.exec(only || ''); let bad = 0, done = 0;
 const run = (dir, show) => new Promise((r) => { const p = spawn(process.execPath, ['--no-warnings', '--test', 'test/erase.test.mjs'], { cwd: dir, windowsHide: true, stdio: show ? 'inherit' : 'ignore', env: { ...process.env, NODE_TEST_CONTEXT: undefined } }); p.on('close', r); });
 try {
-  const work = G.map((g, i) => [i, g]).filter(([i]) => !only || only.split(',').includes(String(i))), hand = async (k) => {
+  const work = G.map((g, i) => [i, g]).filter(([i]) => (part ? i % part[2] === part[1] % part[2] : !only || only.split(',').includes(String(i)))), hand = async (k) => {
     const dir = path.join(to, 'w' + k); fs.cpSync(from, dir, { recursive: true, filter: (f) => !skip.has(path.basename(f)) });
     if (k === 0 && (await run(dir, true)) !== 0) throw new Error('the tests fail with every guard in place');
     for (let w; (w = work.shift());) {
-      const [i, [f, a, b, name]] = w, at = path.join(dir, f), was = fs.readFileSync(at, 'utf8');
+      const [i, [f, a, b, name]] = w, at = path.join(dir, f), was = fs.readFileSync(at, 'utf8').replace(/\r\n/g, '\n');   // (Windows' git may have changed the line ends)
       if (was.split(a).length < 2) { bad++; console.log(`FAIL ${i}: not in ${f} any more: ${a}`); continue; }
       fs.writeFileSync(at, was.replace(a, () => b)); const code = await run(dir); fs.writeFileSync(at, was); done++;
       if (code === 0) bad++; console.log(`${code === 0 ? 'FAIL nobody noticed' : 'ok   noticed'} ${i}: ${f}: ${name || a.trim().slice(0, 90)}`);

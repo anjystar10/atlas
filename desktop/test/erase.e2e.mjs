@@ -27,8 +27,11 @@ async function run(theme, { blocked = false, onlyStart = false } = {}) {
   const H = path.join(data, 'atlas-hearing'), M = path.join(H, 'Qwen3-ASR-1.7B'), V = path.join(data, 'voices', 'kokoro-bm_george');
   put(path.join(H, 'venv', 'pyvenv.cfg'), 'home = x'); put(path.join(H, 'config.json'), { installed: true, model: 'anjy-tuned', at: 1, owner: 'PLANTED' }); put(path.join(M, 'config.json'), {}); put(path.join(M, 'model.safetensors'), 'm'); put(path.join(H, 'anjy-tuned', 'model.safetensors'), 'PLANTED'); put(path.join(H, 'words.txt'), 'PLANTED');
   put(path.join(V, 'bm_george.bin'), 'g'.repeat(522240)); put(path.join(V, 'note.txt'), 'PLANTED'); put(path.join(data, 'voices', 'incoming', 'wanted.json'), '["PLANTED"]'); put(path.join(docs, 'Atlas Bot', 'Trip (abc)', 'Report.pdf'), 'r'.repeat(9e5)); put(path.join(docs, 'Atlas Projects', 'app', 'index.html'), 'x');
+  const home = path.join(out, 'user'), wav = Buffer.alloc(9e4); wav.write('RIFF', 0, 'latin1'); wav.write('WAVEfmt ', 8, 'latin1'); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt16LE(16, 34);
+  for (let i = 1; i <= 50; i++) { const f = path.join(docs, 'Atlas voice test', `t${i}.wav`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, wav); }
+  put(path.join(home, 'atlas-hear-tune', 'runs', 'first', 'model', 'piece-001.safetensors'), 'm'.repeat(2e6)); put(path.join(home, 'atlas-hear-tune', 'venv', 'pyvenv.cfg'), 'x'); put(path.join(docs, 'Atlas voice clips', 'K1.wav'), 'x');
   if (onlyStart) put(path.join(data, '.erasing'), { v: 1, files: false });
-  const env = { ...process.env, ATLAS_E2E: out, ATLAS_DATA: data, ATLAS_DOCS: docs, ATLAS_COPY: copy, ATLAS_HELLO: 'Verified' }; delete env.ATLAS_SHOT;
+  const env = { ...process.env, ATLAS_E2E: out, ATLAS_DATA: data, ATLAS_DOCS: docs, ATLAS_HOME: home, ATLAS_COPY: copy, ATLAS_HELLO: 'Verified' }; delete env.ATLAS_SHOT;
   // the one that must be seen (in CI): started hidden, Windows hides Atlas's own window too, and a press in it doesn't count
   const p = spawn(electron, ['--no-sandbox', path.join(here, 'erase.main.js')], { env, stdio: 'inherit' }), res = path.join(out, 'result.json'), end = Date.now() + 150000;
   while (!fs.existsSync(res)) { if (Date.now() > end) { p.kill(); throw new Error('took too long: ' + fs.readdirSync(out)); } await new Promise((r) => setTimeout(r, 250)); }
@@ -36,17 +39,18 @@ async function run(theme, { blocked = false, onlyStart = false } = {}) {
   assert.ok(!r.failed, r.failed);
   if (!blocked) { const left = (d) => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(data, path.join(e.parentPath, e.name)).replace(/\\/g, '/')).sort();
     assert.deepEqual([...left(H), ...left(path.join(data, 'voices'))], ['atlas-hearing/Qwen3-ASR-1.7B/config.json', 'atlas-hearing/Qwen3-ASR-1.7B/model.safetensors', 'atlas-hearing/config.json', 'atlas-hearing/venv/pyvenv.cfg', 'voices/kokoro-bm_george/bm_george.bin'], 'what it needs stays, nothing of his'); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(H, 'config.json'), 'utf8')), { installed: true, model: 'Qwen/Qwen3-ASR-1.7B' }); assert.ok(!fs.existsSync(path.join(data, 'atlas-voice'))); }
-  return { r, out, data, docs, copy };
+  return { r, out, data, docs, copy, home };
 }
 
 for (const theme of ['dark', 'light']) {
   const b = await run(theme, { blocked: true });
   assert.match(b.r.waits, /A bot is still at work/); assert.equal(b.r.on, false); assert.deepEqual(b.r.unknown, [], 'the browser inside Atlas keeps something eraselist.js does not know');
-  const { r, out, docs, copy } = await run(theme), first = JSON.parse(fs.readFileSync(path.join(out, 'pressed.json'), 'utf8'));
+  const { r, out, docs, copy, home } = await run(theme), first = JSON.parse(fs.readFileSync(path.join(out, 'pressed.json'), 'utf8'));
   assert.deepEqual(first.unknown, []); assert.deepEqual(first.before, { 'state.json': true, 'secrets.json': true }); assert.equal(first.focus, 'no', 'the countdown starts on Cancel');
   assert.ok(r.names.includes('.erasing') && r.names.includes('chat.json'), 'nothing was deleted before the new start'); assert.deepEqual(r.after.filter((n) => known(n)?.what !== 'lock').sort(), ['atlas-hearing', 'voices'], 'and nothing was left when Atlas opened');
   assert.ok(!r.left.includes('.erasing') && r.left.every((n) => known(n)), 'a new Atlas: ' + r.left); assert.notEqual(r.state.deviceId, 'old-device'); assert.equal(r.state.tasks.length + r.state.memories.length, 0); assert.match(r.toast, /new again/);
   assert.ok(!fs.existsSync(path.join(docs, 'Atlas Bot')) && fs.existsSync(path.join(docs, 'Atlas Projects', 'app', 'index.html')));
+  assert.ok(!fs.existsSync(path.join(docs, 'Atlas voice test')) && !fs.existsSync(path.join(home, 'atlas-hear-tune', 'runs', 'first')), 'ticked at first: his voice goes'); assert.ok(fs.existsSync(path.join(home, 'atlas-hear-tune', 'venv', 'pyvenv.cfg')) && fs.existsSync(path.join(docs, 'Atlas voice clips', 'K1.wav')));
   const text = fs.readFileSync(copy, 'utf8'); const ids = new Set(JSON.parse(text).data.chat.map((m) => m.id)); for (let i = 0; i < 187; i++) assert.ok(ids.has('c' + i), 'message ' + i + ' is in the copy');   // (Atlas adds one of its own at its first start)
   assert.doesNotMatch(text, /MADE-UP-KEY/);
   console.log(`ok: ${theme}`);

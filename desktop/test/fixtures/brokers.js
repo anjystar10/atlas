@@ -64,7 +64,7 @@ function start({ bybitKey = 'k1', bybitSecret = 's1', pxUser = 'jane', pxKey = '
         switch (u.pathname) {
           case '/api/Account/search': return done({ accounts: [{ id: 465, name: 'PRAC-V2-1', balance: st.px.balance, canTrade: true, isVisible: true }] });
           case '/api/Contract/search': return done({ contracts: String(b.searchText).toUpperCase().startsWith('NQ') ? [NQ] : [] });
-          case '/api/Contract/searchById': return done({ contract: b.contractId === NQ.id ? NQ : null });
+          case '/api/Contract/searchById': return done({ contract: [NQ, ...(st.px.more || [])].find((c) => c.id === b.contractId) || null });
           case '/api/History/retrieveBars': return done({ bars: [{ t: new Date(Date.now() - 60e3).toISOString(), o: 21000, h: 21002, l: 20998, c: 21000, v: 10 }] });
           case '/api/Position/searchOpen': return done({ positions: st.px.positions });
           case '/api/Order/searchOpen': return done({ orders: st.px.orders });

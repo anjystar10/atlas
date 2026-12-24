@@ -137,6 +137,7 @@ test('what the AI asked for, plans and days: the shared cases (the phone and the
   for (const c of fx.asked) { const { args, ...want } = c; assert.deepEqual(T.askedOrder(args), want, JSON.stringify(args)); }
   for (const c of fx.closes) assert.equal(T.unknownArgs('trade_close', c.args), c.error);
   for (const c of fx.plans) { const r = T.planOf(c.args, c.account, 1000); assert.deepEqual([r.plan, r.error], [c.plan, c.error], JSON.stringify(c.args)); if (r.plan) assert.equal(T.planText(r.plan, 'LIVE · Bybit', 1000), c.text); }
+  for (const c of fx.held) assert.deepEqual(T.heldMatch(c.asked, c.held), c.out, JSON.stringify(c));
   for (const c of fx.days) assert.deepEqual(T.rollDay(c.state, 'd', c.equity), c.out, JSON.stringify(c));
 });
 
@@ -210,9 +211,6 @@ test('R26-R8: what he changes while the broker is answering counts', async () =>
     let w; w = await world('bybit', (p) => { if (p.endsWith('/wallet-balance')) change(w.data()); });
     try { assert.match((await w.run('trade_order', buy)).out, says); assert.equal(w.srv.log.length, 0); } finally { w.srv.close(); }
   }
-  // Stop, while the prop firm turns down the attached stop loss: the entry isn't sent again on its own
-  let w; w = await world('projectx', (p) => { if (p.endsWith('/Order/place')) w.data().killed = true; });
-  try { w.srv.st.px.bracketsMode = false; assert.match((await w.run('trade_order', { symbol: 'NQ', side: 'buy', qty: 1, stop_loss: 20990 })).out, /stopped/); assert.equal(w.srv.log.length, 0); assert.equal(w.data().days.a3.ordersToday, 0, 'and it isn\'t counted'); } finally { w.srv.close(); }
 });
 
 test('R26-R9: the last look before sending: a number the rules let through by mistake never reaches a broker', async () => {
@@ -229,4 +227,16 @@ test('R26-R9, R10: an equity that is absurd or 0 never starts the day, nor stays
   let v = '1e306'; const w = await world('bybit', coin((c, a) => { a.totalEquity = v; })), day = () => w.data().days.a1.dayStartEquity;
   try { for (v of ['1e306', '0', '-3']) { await w.run('trade_account', {}); assert.equal(day(), null, v); } v = '900'; await w.run('trade_account', {}); assert.equal(day(), 900);
     w.data().days.a1.dayStartEquity = 1e306; await w.run('trade_account', {}); assert.equal(day(), 900); } finally { w.srv.close(); }
+});
+
+test('R26-R13: an answer without its list is said to be incomplete, for closing, stopping and new orders alike', async () => {
+  const gone = [['bybit', '/wallet-balance', (j) => { delete j.result.list; }], ['bybit', '/wallet-balance', (j) => { delete j.result.list[0].coin; }], ['projectx', '/Position/searchOpen', (j) => { delete j.positions; }], ['projectx', '/Order/searchOpen', (j) => { j.orders = null; }]];
+  for (const [broker, path, f] of gone) {
+    const w = await world(broker, (p, j) => { if (p.endsWith(path)) f(j); }), symbol = broker === 'bybit' ? 'BTCUSDT' : 'NQ';
+    try {
+      const c = (await w.run('trade_close', { symbol })).out; assert.match(c, /incomplete answer.*still open/, c); assert.doesNotMatch(c, /no open position/);
+      assert.match((await w.run('trade_order', { symbol, side: 'buy', ...(broker === 'bybit' ? { notional: 50 } : { qty: 1, stop_loss: 20990 }) })).out, /incomplete answer/);
+      assert.match((await w.run('trade_stop_all', {})).warn, /couldn't be cancelled.*incomplete/); assert.equal(w.srv.log.length, 0);
+    } finally { w.srv.close(); }
+  }
 });

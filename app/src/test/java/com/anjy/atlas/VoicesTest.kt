@@ -197,6 +197,17 @@ class VoicesTest {
         VoiceRules.Pace().let { assertFalse(it.tooSlow(2100, 2000)); assertFalse(it.tooSlow(900, 2000)); assertFalse(it.tooSlow(2100, 2000)) }
         assertTrue(VoiceRules.Pace().tooSlow(5000, 2000)); assertFalse("a word or two says nothing", VoiceRules.Pace().tooSlow(1500, 600))
     }
+    /** R21-R18: put away before it answered, or a question that couldn't be sent: nothing stays open, or it would never be put away again. */
+    @Test fun aQuestionNeverOutlivesTheVoicesProcess() {
+        val a = VoiceRules.Asked<String>(); val f = a.ask(1) {}; assertFalse(a.none)
+        a.drop(InterruptedException("stopped")); assertTrue("put away early", a.none)
+        assertTrue(runCatching { f.get() }.exceptionOrNull()?.cause is InterruptedException)
+        assertTrue(runCatching { a.ask(2) { throw java.io.IOException("dead") } }.isFailure); assertTrue("a question that wasn't sent", a.none)
+        val g = a.ask(3) {}; a.answer(3, "yes"); assertEquals("yes", g.get()); assertTrue(a.none); a.answer(9, "late")
+        // and putting away is what drops them, before anything else can return
+        val src = listOf("src/main/java/com/anjy/atlas", "app/src/main/java/com/anjy/atlas").map(::File).first { it.isDirectory }
+        assertTrue(File(src, "LocalVoice.kt").readText().substringAfter("fun release() {").substringBefore("app ?: return").contains("asked.drop("))
+    }
     @Test fun theSoundIsTrimmedAndNeverClips() {
         val rate = 24000; val tone = FloatArray(rate * 2) { if (it in rate / 2 until rate * 3 / 2) (1.6 * sin(2 * PI * 220 * it / rate)).toFloat() else 0f }
         val pcm = VoiceRules.pcm(tone, rate, 200); val x = ShortArray(pcm.size / 2) { ((pcm[2 * it].toInt() and 255) or (pcm[2 * it + 1].toInt() shl 8)).toShort() }

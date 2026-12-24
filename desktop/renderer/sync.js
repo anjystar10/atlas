@@ -368,7 +368,8 @@ async function runInner() {
      * taking: what a page is about to bring in. If Atlas is killed before the place is saved, the next sync knows by it that
      * those came from the cloud, and doesn't send them back as edits made here.
      */
-    const save = async (taking) => { await saveNow(); for (const k of kinds.values()) if (k.saved) await k.saved(); await place(taking); };
+    const saveData = async () => { await saveNow(); for (const k of kinds.values()) if (k.saved) await k.saved(); };
+    const save = async (taking) => { await saveData(); await place(taking); };
     const place = (taking) => host.write('sync-state.json', JSON.stringify({ v: 3, taking, cursor, recent, seen, parked, sent, dirty, device: me, skew, base, said, devices, tooBig, fresh, lastAt: status.at }));
 
     // 1. note what changed here, with the time it changed, before anything from the cloud is taken in
@@ -385,7 +386,8 @@ async function runInner() {
     for (const r of recs) { const k = r.kind + ':' + r.id; byKey[k] = r; local[k] = { fp: await fp(r.json), ownTime: madeAt(r.json) }; }
     // the last sync stopped between bringing these in and noting it
     for (const [k, t] of Object.entries(st.taking || {})) if (t === null ? !(k in local) : k in local && local[k].fp === t) { if (t === null) delete sent[k]; else sent[k] = t; delete dirty[k]; }
-    await goneQueue; const gone = await readGone();
+    // everything in that list is on the disk now, and what he deleted before it is noted: else a New Chat would read as messages that only scrolled away
+    await saveData(); await goneQueue; const gone = await readGone();
     // deletions were noted by this PC's clock: in cloud time, like every other edit (a slow clock's New Chat must not lose to the message)
     const goneAt = Object.fromEntries(Object.entries(gone).map(([k, at]) => [k, Math.min(now, (Number(at) || 0) + skew)]));
     const deletes = [...IMPLICIT_DELETES, ...[...kinds].filter(([, k]) => k.absentMeansDeleted).map(([n]) => n)];

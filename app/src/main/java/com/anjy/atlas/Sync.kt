@@ -321,10 +321,12 @@ object Sync {
      * the other way round.)
      */
     internal fun saveAll(ctx: Context, began: Int, text: () -> String) {
-        onDisk { Conversation.saved(ctx); kinds.values.forEach { it.saved?.invoke(ctx) } }
+        onDisk { saveData(ctx) }
         try { Store.settle(ctx) } catch (e: Store.Unread) { throw e } catch (e: Exception) { throw IllegalStateException(NOT_SAVED, e) }
         onDisk { savePlace(ctx, began, text) }
     }
+    /** The chat, and every kind that keeps a file of its own, is on the disk when this returns; it throws when it isn't. */
+    internal fun saveData(ctx: Context) { Conversation.saved(ctx); kinds.values.forEach { it.saved?.invoke(ctx) } }
     /** Every chat message and Log entry here ("kind:id"), the ones too old for the synced part included. */
     internal fun olderToo(ctx: Context): Set<String> {
         val log = JSONObject(Store.exportJson(ctx)).optJSONArray("log")
@@ -413,6 +415,8 @@ object Sync {
                 val here = byKey[k]?.let { fp(it.json) }
                 if (t.isNull(k)) { if (here == null) { sent.remove(k); dirty.remove(k) } } else if (here == t.optString(k)) { sent.put(k, here); dirty.remove(k) }
             } }
+            // everything in that list is on the disk now, and what he deleted before it is noted: else a New Chat would read as messages that only scrolled away
+            onDisk { saveData(ctx) }
             val gone = readGone(ctx)
             // deletions were noted by this phone's clock: in cloud time, like every other edit (a slow clock's New Chat must not lose to the message)
             val goneAt = gone.mapValues { minOf(now, it.value + skew) }
