@@ -3470,6 +3470,52 @@ Only the difference from `f825c544`, all of it read. The engine's own files have
 REVIEWED voices-pc 1b03e313f6274e495f1425765c52071fc4f5b9e3: 1 open (R21-R17 low)
 Verdict: ship.
 
+### R21, the phone half (`voices-phone`), first full review at `cb8ecab9` (`DONE`), 2026-12-24
+
+Against `origin/main` (0.12.5 plus docs). All changed code read, the tests and emulator checks too. The code is that of `5fb6129e`; only `PHONE.md` changed after it. Nothing was built or run here: the tests ran in CI.
+
+**What was asked**
+
+- **His voice after the update: the same.** `VoiceRules.pick` falls through to `LaptopVoice.choose`, unchanged since 0.12.5, unless a voice here is in use. 192 cases in `VoicesTest`, and an emulator check with a key and George fully downloaded. A voice here has its own setting (`voice_local`); nothing about it writes `voice_engine` or `voice_laptop_off`.
+- **Only after Use, never a stand-in: holds.** `speakParts` skips the voice here unless it began the reply, and `engines` lists it only while it's used. One place writes the setting, and only `VoicesUi.kt` calls it with a voice. The AI's settings tool can't choose one.
+- **Stop Using and Delete give his own voice back: holds,** also with Natural Voice off, after picking another service, and when the voice's file is gone. When it fails, his own is asked first. Delete asks, under the seen-first rule (`AllowTap`).
+- **Downloads: hold.** Fixed addresses over https, also where the server sends it on; SHA-256 over the whole file before it gets its name, and again as the voice loads; resume, 200 MB kept free, one at a time; links and climbing names refused. Only his press starts one.
+- **Engine:** ONNX Runtime 1.31.1 from Maven, its file pinned by SHA-256 and checked before every build (`checkOnnx` ran in CI). Own process, not exported, no network code. MIT and Apache-2.0 texts are in the app; no espeak-ng, no Piper.
+- **Nothing recommended over his voice:** the section is closed at first, his own downloads come first, the rest by name, no highlighted button. Heart, Bella and Nicole are there, with samples.
+- **`voice-say.json`:** the same file as the PC's, and every row passes, with the PC's grid of over 5,000 shapes. The rules follow `say.js` step by step.
+- **Memory and heat:** refused under 4 GB, when memory is short, or when Android says "severe". About 420 MB at the peak and 165 to 206 MB between pieces (the builder's figures), 2 to 4 threads that sleep while waiting.
+- **Put away when idle:** yes in the ordinary case (emulator: after a minute, and as the screen goes off). Not after R21-R18.
+
+### R21-R18 (medium): after one unlucky moment the voice is no longer put away when idle
+
+- `LocalVoice.kt:111`, `release()` ends the voice's process but leaves its unanswered requests in `waiting`. Nothing clears them later: Android doesn't call `onServiceDisconnected` after `unbindService`, and nobody waits for `getReady`'s answer (line 140).
+- **How:** he starts talking, so the voice loads, and within that second or so the screen goes off, or he presses Stop Using. The process ends before it answers. From then on `idle` (line 100) sees `waiting.isNotEmpty()` and only sets itself again, every 60 s. A `send` that fails in `request` (line 132) leaves an entry the same way.
+- **Result:** until the app's process ends or a voice hangs, the voice stays in memory (165 to 206 MB) with a 60 s timer, until the next time the screen goes off. If he then talks to Atlas by its wake word with the screen already off, no such moment comes for hours. The rule is that it's put away after a minute.
+- By reading. The emulator checks idle first and the screen after, so it can't see this.
+- Fix: in `release()`, finish and clear everything in `waiting` ("stopped"), as `kill()` does; in `request`, remove the entry if `send` throws. Test: `getReady`, `release()` at once, `speech`, then the idle check.
+- Status: open.
+
+### R21-R19 (low): for a later release
+
+- **Mobile data:** it asks only at the press. If Wi-Fi drops during a download and the phone moves to mobile data, `VoiceFetch.run` tries again there without asking, up to 102 MB. Stop, and offer Continue, when the network becomes metered and he hasn't agreed.
+- **A bot's voice memo with a voice here in use:** `Voice.memoFile` has no second voice. If the voice here fails, or he speaks to Atlas meanwhile (`hush` calls off every piece), the memo isn't made, and the chat says it needs a Gemini or OpenAI key. Let `other(app)` make it, and don't let `hush` cancel a memo's piece.
+- **When it gives up part-way,** the next voice gets the rest in its small pieces, so a long reply uses more of Gemini's few speech requests. The PC cuts the rest again.
+- **Long sentences:** only the first cut is checked with `safeCut`. A sentence over 220 letters with no comma can be cut inside a date or a sum ("24 | December").
+- **Natural Voice off by the AI's settings tool** also ends his use of the downloaded voice, and on again doesn't bring it back.
+- **After a question in another language,** typed English answers go to his own voice until English is heard again (`Hear.lastLanguage`).
+- **The APK grows by 14.7 MB** (29.2 to 43.9), nearly all ONNX Runtime. `PHONE.md` says so, with a way to 6 MB. King Anjy should hear it before the release.
+- `cb8ecab9` says it plainly: the recordings that were checked came from an engine two builds older.
+- Status: open, for a later release.
+
+**Protections removed:** by the builder, on `voices-phone-red`; I read those runs. On the computer 17, 9 and 8 tests failed; on the emulators the checks for two downloads at once, a frozen engine, a piece called off, idle, screen off, a file gone bad, Delete asking, a deleted choice and another voice taking over. Neither `voices-phone-red` nor `voices-phone-arm` is merged.
+
+**CI at this exact commit:** `Compile check` 51642178114 is green, with the unit tests. `Files on device` 51633514267 (Android 13 and 14) is green at `36e58426`; only notes and pictures changed after it. It merges into `main` (`c222a993`) and with `voices-pc` (`7507510b`) without conflicts.
+
+**Not tested by anyone:** any real phone: speed, heat, battery, gaps, calls, headphones, an alarm while it speaks, and how it sounds to him. `PHONE.md` lists what he should measure.
+
+REVIEWED voices-phone cb8ecab992ddae215683fca666012b32a77d7c1c: 2 open (R21-R18 medium; R21-R19 low)
+Verdict: ship after R21-R18.
+
 ## R28 local hearing
 
 Atlas Hearing, the Qwen3-ASR server on branch `hear-engine`, reviewed at `ba153ffc` against `origin/main` on 2026-12-24. All ten changed files read, plus the parts of `qwen-asr` 0.0.6 it calls. "Run" means on this Windows laptop with a stand-in model: no graphics card, no model download. Some of this is already being fixed on `hear-local`; its server changes at `527a2946` were read too, but the rest of that branch isn't reviewed here.
