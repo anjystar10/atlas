@@ -108,6 +108,8 @@ struct Device {
     breaks: Cell<bool>,
     resets: Cell<u32>,
     began: Cell<u32>,
+    /// Nothing can be taken in just now: every record is parked.
+    parks: Cell<bool>,
     /// This device's clock minus the real one.
     clock: Cell<i64>,
     /// Atlas is killed at this step (a use of the disk) of the sync; 0: never.
@@ -126,6 +128,7 @@ impl Device {
             breaks: Cell::new(false),
             resets: Cell::new(0),
             began: Cell::new(0),
+            parks: Cell::new(false),
             clock: Cell::new(0),
             kill_at: Cell::new(0),
             steps: Cell::new(0),
@@ -227,6 +230,10 @@ impl Host for Device {
     fn apply(&self, changes: Vec<Change>) -> Result<Applied, String> {
         if self.full.get() {
             return Err("the disk is full".into());
+        }
+        if self.parks.get() {
+            let failed = changes.iter().map(|c| format!("{}:{}", c.kind, c.id)).collect();
+            return Ok(Applied { failed, kept_mine: vec![] });
         }
         for c in changes {
             self.step()?;
@@ -465,6 +472,37 @@ fn killed_at_any_step_nothing_is_lost_deleted_or_sent_back() {
         assert_eq!(pc.text("memory:p1").as_deref(), Some("two"), "step {kill_at}");
         if !killed {
             assert!(kill_at > 10, "too few steps: {kill_at}");
+            break;
+        }
+    }
+}
+
+/// A record that couldn't be taken in is parked, and the cloud isn't asked for it again. Atlas killed at any step of the
+/// sync that takes it in after all: it's never dropped.
+#[test]
+fn a_parked_record_is_kept_until_it_is_in() {
+    for kill_at in 1.. {
+        let (line, phone, pc) = both(&["memory:mine"]);
+        pc.put("memory:p1", "one");
+        pc.syncs(&line, 1);
+        phone.parks.set(true);
+        phone.syncs(&line, 1);
+        phone.parks.set(false);
+        // far behind the place, as after a while: the overlap doesn't bring it again
+        let mut st: Value = serde_json::from_str(&phone.place()).unwrap();
+        assert_eq!(st["parked"].as_object().unwrap().len(), 1);
+        st["cursor"] = json!(line.cloud.with(|c| c.rev));
+        st["recent"] = json!([]);
+        *phone.place.borrow_mut() = st.to_string();
+        phone.steps.set(0);
+        phone.kill_at.set(kill_at);
+        let killed = phone.sync(&line).problem.is_some();
+        phone.kill_at.set(0);
+        phone.syncs(&line, 2);
+        assert_eq!(phone.keys(), set(&["memory:mine", "memory:p1"]), "step {kill_at}");
+        let st: Value = serde_json::from_str(&phone.place()).unwrap();
+        assert_eq!(st["parked"], json!({}), "step {kill_at}");
+        if !killed {
             break;
         }
     }
