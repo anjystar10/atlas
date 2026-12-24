@@ -244,6 +244,14 @@ test('cut off anywhere while it tidies the kept folders: the next start finishes
   }
   assert.ok(stop > 40);
 });
+test('something of his in a kept folder that is held: Atlas stays closed and says which, and the next start takes it', () => {
+  const { dir, stays } = engines(), note = path.join('atlas-hearing', 'words.json'); E.writeMarker(fs, dir, false);
+  const holding = Object.assign(Object.create(fs), { unlinkSync: (p) => { if (path.basename(p) === 'words.json') throw Object.assign(new Error('held'), { code: 'EBUSY' }); return fs.unlinkSync(p); } });
+  assert.deepEqual(E.finish({ fs: holding, root: dir, shelf: SHELF, waitMs: 0 }).left, [note]); assert.ok(E.underWay(fs, dir)); assert.deepEqual(E.finish({ root: dir, shelf: SHELF, waitMs: 0 }).left, []); assert.deepEqual(tree(dir), stays);
+  // and a config.json that can't be written again: what it says about him is still there
+  const c = engines(); E.writeMarker(fs, c.dir, false); const full1 = Object.assign(Object.create(fs), { renameSync: () => { throw Object.assign(new Error('held'), { code: 'EBUSY' }); } });
+  assert.deepEqual(E.finish({ fs: full1, root: c.dir, shelf: SHELF, waitMs: 0 }).left.filter((f) => f.endsWith('config.json')).sort(), [path.join('atlas-hearing', 'config.json'), path.join('atlas-voice', 'config.json')]); assert.ok(E.underWay(fs, c.dir)); E.finish({ root: c.dir, shelf: SHELF, waitMs: 0 }); assert.deepEqual(tree(c.dir), c.stays);
+});
 test('the history of his trades goes with the accounts; his projects have a box of their own', () => {
   for (const [files, projects] of [[false, false], [true, false], [false, true], [true, true]]) {
     const docs = fresh('Documents'); put(docs, 'Atlas Bot/Trading/trading-log.csv', 'BTCUSDT'); put(docs, 'Atlas Bot/Trip/Report.pdf'); put(docs, 'Atlas Projects/app/.git/objects/x'); put(docs, 'thesis.docx'); fs.chmodSync(path.join(docs, 'Atlas Projects/app/.git/objects/x'), 0o444);

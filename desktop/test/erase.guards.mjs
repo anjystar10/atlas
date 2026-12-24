@@ -33,14 +33,15 @@ const from = path.join(import.meta.dirname, '..'), G = [
   ['renderer/erase.js', 'data-yes="erase:go:${esc(id)}"', ''], ['renderer/erase.js', 'if (e.isTrusted && !b.disabled) fn(b);', 'if (!b.disabled) fn(b);'], ['renderer/erase.js', 'await kit.sync();', ''], ['renderer/erase.js', 'recent = o && now - o.seen <= RECENT', 'recent = !!o', 'R23-R1: a device not seen for long'],
 ];
 const to = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-erase-guards-')), skip = new Set(['node_modules', 'dist', 'erase-shots']);
-const only = process.argv[2]; let bad = 0, done = 0;
+// only these ("5,31"), or one part of them all ("2/6": CI runs the parts side by side)
+const only = process.argv[2], part = /^(\d+)\/(\d+)$/.exec(only || ''); let bad = 0, done = 0;
 const run = (dir, show) => new Promise((r) => { const p = spawn(process.execPath, ['--no-warnings', '--test', 'test/erase.test.mjs'], { cwd: dir, windowsHide: true, stdio: show ? 'inherit' : 'ignore', env: { ...process.env, NODE_TEST_CONTEXT: undefined } }); p.on('close', r); });
 try {
-  const work = G.map((g, i) => [i, g]).filter(([i]) => !only || only.split(',').includes(String(i))), hand = async (k) => {
+  const work = G.map((g, i) => [i, g]).filter(([i]) => (part ? i % part[2] === part[1] % part[2] : !only || only.split(',').includes(String(i)))), hand = async (k) => {
     const dir = path.join(to, 'w' + k); fs.cpSync(from, dir, { recursive: true, filter: (f) => !skip.has(path.basename(f)) });
     if (k === 0 && (await run(dir, true)) !== 0) throw new Error('the tests fail with every guard in place');
     for (let w; (w = work.shift());) {
-      const [i, [f, a, b, name]] = w, at = path.join(dir, f), was = fs.readFileSync(at, 'utf8');
+      const [i, [f, a, b, name]] = w, at = path.join(dir, f), was = fs.readFileSync(at, 'utf8').replace(/\r\n/g, '\n');   // (Windows' git may have changed the line ends)
       if (was.split(a).length < 2) { bad++; console.log(`FAIL ${i}: not in ${f} any more: ${a}`); continue; }
       fs.writeFileSync(at, was.replace(a, () => b)); const code = await run(dir); fs.writeFileSync(at, was); done++;
       if (code === 0) bad++; console.log(`${code === 0 ? 'FAIL nobody noticed' : 'ok   noticed'} ${i}: ${f}: ${name || a.trim().slice(0, 90)}`);
