@@ -53,7 +53,7 @@ class VoiceService : Service() {
                     val t0 = System.nanoTime(); val v = load(d); r.putLong("loadMs", (System.nanoTime() - t0) / 1_000_000)
                     if (m.what == SPEAK) {
                         val t1 = System.nanoTime(); val text = d.getString("text") ?: ""
-                        val pcm = VoiceRules.pcm(speak(v, text, id), v.rate, VoiceRules.pauseMs(text))
+                        val pcm = VoiceRules.pcm(speak(v, text, names(d), id), v.rate, VoiceRules.pauseMs(text))
                         if (pcm.isEmpty()) throw IllegalStateException("it made no sound")
                         File(d.getString("out")!!).writeBytes(pcm)
                         r.putInt("rate", v.rate); r.putLong("ms", (System.nanoTime() - t1) / 1_000_000)
@@ -89,8 +89,10 @@ class VoiceService : Service() {
         return v
     }
 
-    private fun speak(v: Loaded, text: String, id: Int): FloatArray {
-        var left = v.words.say(text); if (left.isEmpty()) throw IllegalStateException("there was nothing to say")
+    private fun names(d: Bundle): Map<String, String> = d.getBundle("names")?.let { b -> b.keySet().associateWith { b.getString(it) ?: "" } } ?: emptyMap()
+
+    private fun speak(v: Loaded, text: String, names: Map<String, String>, id: Int): FloatArray {
+        var left = v.words.say(text, names); if (left.isEmpty()) throw IllegalStateException("there was nothing to say")
         val out = mutableListOf<FloatArray>()
         while (left.isNotEmpty()) {   // (a piece is short enough nearly always; the voice takes so many sounds at once)
             val cut = if (left.length <= VoicePhonemes.MAX) left.length else left.lastIndexOf(' ', VoicePhonemes.MAX - 1).let { if (it < 100) VoicePhonemes.MAX else it }

@@ -22,6 +22,10 @@ internal fun MainActivity.voicesCard(): View {
     c.add(text("They need no key, and no internet once they're here. Nothing downloads until you press Download.", 14f, MUTED), 4)
     LocalVoice.problem?.takeIf { used != null }?.let { c.add(text("${used!!.name} couldn't speak last time: $it. Your other voices speak for a while, then Atlas tries again.", 14f, MISS), 8) }
         ?: LocalVoice.speed?.takeIf { used != null }?.let { c.add(text("Last time, $it.", 13f, MUTED), 6) }
+    if (used != null) {
+        val names = LocalVoice.names(this)
+        c.add(secondary(if (names.isEmpty()) "Teach It Names" else "Names It Knows (${names.size})") { teachNames() }, 12)
+    }
     val mine = list.voices.filter { it.id == list.default || started(store, it) || LocalVoice.job?.id == it.id }.sortedByDescending { it.id == list.default }
     (if (showAll) mine + (list.voices - mine.toSet()) else mine).forEachIndexed { i, v ->
         c.add(View(this).apply { setBackgroundColor(LINE) }, if (i == 0) 14 else 12, MATCH, dp(1))
@@ -93,6 +97,12 @@ private fun MainActivity.hear(v: VoiceList.Item) {
     playing = v.id
     Voice.sample(this, v.sample) { ok -> if (playing == v.id) playing = null; if (!ok) showBanner("${v.name}'s sample couldn't be played.", MUTED); again() }
     again()
+}
+
+private fun MainActivity.teachNames() {
+    var v = LocalVoice.namesText(this)
+    sheet(null, "How Names Are Said", "One per line: the name, =, and how it sounds. Put the loud part in capitals (Anjy = AN-jee), or write a word that sounds the same (Siobhan = Shivawn).",
+        content = field("Anjy = AN-jee", v, multi = true) { v = it }, primaryLabel = "Save", onPrimary = { LocalVoice.setNames(this, v); render(keepScroll = true) }, secondaryLabel = "Cancel")
 }
 
 private fun MainActivity.useVoice(v: VoiceList.Item) {

@@ -82,6 +82,9 @@ object VoiceRules {
         }
         return out
     }
+    /** "Anjy = AN-jee" on each line → name to how it's said. A line that says nothing is skipped. */
+    fun names(text: String): Map<String, String> = text.lines().mapNotNull { l -> l.split('=', limit = 2).map { it.trim() }.takeIf { it.size == 2 && it.all { x -> x.isNotEmpty() && x.length <= 60 } }?.let { it[0] to it[1] } }.take(200).toMap()
+
     /** The pause after a piece, by how it ends. */
     fun pauseMs(text: String) = when (text.trimEnd('"', '”', ')', '\'', '’', ' ').lastOrNull()) { '.', '!', '?', '…' -> 260; ',', ';', ':' -> 120; else -> 40 }
 

@@ -67,6 +67,11 @@ object LocalVoice {
     /** Ready to speak now: chosen, downloaded, and not resting after a failure. Cheap: safe on the main thread. */
     fun available(ctx: Context) = System.currentTimeMillis() >= restUntil && used(ctx) != null
 
+    /** The user's list of names and how they're said, one to a line: "Anjy = AN-jee". */
+    fun namesText(ctx: Context) = Store.getString(ctx, "voice_names") ?: ""
+    fun setNames(ctx: Context, text: String) = Store.putString(ctx, "voice_names", text.trim())
+    fun names(ctx: Context) = VoiceRules.names(namesText(ctx))
+
     // ---------------------------------------------------------------- the line to VoiceService
 
     private var remote: Messenger? = null
@@ -132,7 +137,7 @@ object LocalVoice {
             refusal(ctx, v)?.let { throw IllegalStateException(it) }
             if (first) pace = VoiceRules.Pace()
             request(ctx, VoiceService.LOAD, v, Bundle()).second.get(LOAD_WAIT_MS, TimeUnit.MILLISECONDS).getString("error")?.let { throw IllegalStateException(it) }
-            val (n, f) = request(ctx, VoiceService.SPEAK, v, Bundle().apply { putString("text", text); putString("out", out.path) }); id = n
+            val (n, f) = request(ctx, VoiceService.SPEAK, v, Bundle().apply { putString("text", text); putString("out", out.path); putBundle("names", Bundle().apply { names(ctx).forEach { (n, how) -> putString(n, how) } }) }); id = n
             val r = f.get((VoiceRules.waitMs(first, text.length) * patience).toLong(), TimeUnit.MILLISECONDS)
             r.getString("error")?.let { throw if (it == "stopped") InterruptedException(it) else IllegalStateException(it) }
             val pcm = out.readBytes(); val rate = r.getInt("rate"); val plays = pcm.size / 2 * 1000L / rate; val made = r.getLong("ms")

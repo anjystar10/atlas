@@ -10,7 +10,9 @@ import java.io.File
  * Q (British) and O (American) as in go, W as in how, Y as in boy.
  */
 class VoicePhonemes(private val gold: Dict, private val silver: Dict, private val british: Boolean = true, private val guess: (String) -> String? = { null }) {
-    private val names = if (british) NAMES else NAMES.mapValues { american(it.value) }
+    private val known = if (british) NAMES else NAMES.mapValues { american(it.value) }
+    /** The names for this sentence: Atlas's own, and over them the user's. */
+    private var names = known
 
     /**
      * One of misaki's dictionaries, read where it lies: a JSON object of "word": "sounds", or "word": {"NOUN": "…", "DEFAULT": "…"}.
@@ -64,8 +66,10 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
     /** What comes after a word: whether it starts with a vowel sound (null: nothing, or a pause), and whether it's "to". */
     private class After(val vowel: Boolean?, val to: Boolean)
 
-    /** [text], one clause or a few sentences, as sounds with its punctuation. */
-    fun say(text: String): String {
+    /** [text], one clause or a few sentences, as sounds with its punctuation. [own]: the user's list of names, "Anjy" → "AN-jee" ([respelt]). */
+    @Synchronized fun say(text: String, own: Map<String, String> = emptyMap()): String {
+        names = known
+        if (own.isNotEmpty()) names = known + own.mapNotNull { (n, how) -> saidAs(how)?.let { n.trim().lowercase() to it } }
         val toks = TOKEN.findAll(VoiceNumbers.words(text)).map { it.value }.toMutableList()
         val out = arrayOfNulls<String>(toks.size)
         var after = After(null, false)
@@ -94,11 +98,20 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
         return unknown(w)
     }
 
-    private fun unknown(w: String): String {
+    /** How the user says a name is said: in syllables, the loud one in capitals (AN-jee), or as another word (Angie). */
+    private fun saidAs(how: String): String? {
+        val h = how.trim(); if (h.isEmpty()) return null
+        if ('-' in h || Regex("\\p{Lu}{2}").containsMatchIn(h)) return respelt(h, british).ifEmpty { null }
+        return h.split(Regex("\\s+")).joinToString(" ") { word(it, null, null, After(null, false)) }.ifBlank { null }
+    }
+
+    private fun unknown(raw: String): String {
+        val w = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD).filter { it.code < 128 }.ifEmpty { return "" }   // café, Ọlá
+        if (w != raw) whole(w, "", After(false, false))?.let { return it }
         val l = w.lowercase()
         // PDF, GPU: letter by letter; so is a word with nothing to sing in it
-        if (w.length > 1 && w == w.uppercase() && w.length <= 4 || l.none { it in "aeiouyáàâäãåāéèêëēẹíìîïīóòôöõōọúùûüū" }) letters(w)?.let { return it }
-        return guess(w)?.takeIf { it.isNotEmpty() } ?: letters(w) ?: ""
+        if (w.length > 1 && w == w.uppercase() && w.length <= 4 || l.none { it in "aeiouy" }) letters(w)?.let { return it }
+        return guess(w)?.takeIf { it.isNotEmpty() }?.let { if ('ˈ' in it) it else stressed(it, 2.0) } ?: letters(w) ?: ""
     }
 
     /** Roughly which kind of word this is, from its neighbours: enough to tell "I read it" and "a record" from "to record". */
@@ -116,7 +129,7 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
         }
     }
 
-    private fun known(w: String) = w in gold || w in silver || w.lowercase() in gold || w.lowercase() in silver
+    private fun listed(w: String) = w in gold || w in silver || w.lowercase() in gold || w.lowercase() in silver
 
     private fun whole(w: String, kind: String, after: After): String? {
         val l = w.lowercase()
@@ -136,7 +149,7 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
         // SHOUTED and Capitalised words carry a little more stress, as in misaki
         val stress = if (w == l) null else if (w == w.uppercase() && w.length > 1) 2.0 else 0.5
         look(w, l, kind, stress, after)?.let { return it }
-        if (w.length > 1 && w == w.uppercase() && w.length <= 5 && !known(l)) return null
+        if (w.length > 1 && w == w.uppercase() && w.length <= 5 && !listed(l)) return null
         stem(l, kind, stress, after)?.let { return it }
         return null
     }
@@ -150,7 +163,7 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
     }
 
     private fun stem(l: String, kind: String, stress: Double?, after: After): String? {
-        fun base(x: String) = if (known(x)) look(x, x, kind, stress, After(false, false)) else null
+        fun base(x: String) = if (listed(x)) look(x, x, kind, stress, After(false, false)) else null
         if (l.endsWith("'")) base(l.dropLast(1))?.let { return it }
         if (l.length > 2 && l.endsWith("s") && !l.endsWith("ss")) {
             (base(l.dropLast(1)) ?: (if (l.endsWith("'s") || l.length > 4 && l.endsWith("es") && !l.endsWith("ies")) base(l.dropLast(2)) else null) ?: (if (l.length > 4 && l.endsWith("ies")) base(l.dropLast(3) + "y") else null))?.let { return s(it) }
@@ -207,6 +220,26 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
             if (!has) { val v = ps.indexOfFirst { it in VOWELS }; return if (v < 0) ps else ps.substring(0, v) + (if (stress > 1) 'ˈ' else 'ˌ') + ps.substring(v) }
             return if (stress >= 1 && 'ˈ' !in ps) ps.replace('ˌ', 'ˈ') else ps
         }
+
+        /** "AN-jee" → "ˈanʤi": syllables as an English reader would say them, the one in capitals (or the first) stressed. The PC reads them the same way. */
+        internal fun respelt(how: String, british: Boolean): String {
+            val parts = how.trim().split(Regex("[-\\s]+")).filter { it.isNotEmpty() }
+            val loud = parts.indexOfFirst { it.length > 1 && it == it.uppercase() }.coerceAtLeast(0)
+            return parts.mapIndexed { k, p ->
+                var s = p.lowercase(); val o = StringBuilder()
+                while (s.isNotEmpty()) { val hit = SAID.firstOrNull { s.startsWith(it[0]) }; if (hit != null) { o.append(hit[if (british) 1 else 2]); s = s.drop(hit[0].length) } else { if (s[0] in 'a'..'z') o.append(s[0]); s = s.drop(1) } }
+                val t = o.replace(Regex("([bdfklmnpstvz])\\1"), "$1").let { if (british && k != loud && it.endsWith("iː")) it.dropLast(1) else it }
+                val at = if (k == loud) t.indexOfFirst { it in VOWELS } else -1
+                if (at < 0) t else t.substring(0, at) + 'ˈ' + t.substring(at)
+            }.joinToString("")
+        }
+        /** Letters, how the British say them, how Americans do. The first that fits counts. */
+        private val SAID = listOf(
+            "tch ʧ ʧ", "igh I I", "eye I I", "eer ɪə ɪɹ", "air ɛː ɛɹ", "ear ɪə ɪɹ", "ee iː i", "ea iː i", "oo uː u", "ay A A", "ai A A", "ei A A", "oh Q O", 
+            "oa Q O", "ow W W", "ou W W", "oy Y Y", "oi Y Y", "aw ɔː ɔ", "ah ɑː ɑ", "uh ʌ ʌ", "eh ɛ ɛ", "ih ɪ ɪ", "ar ɑː ɑɹ", "or ɔː ɔɹ", "er ɜː ɜɹ", "ur ɜː ɜɹ", 
+            "ir ɜː ɜɹ", "sh ʃ ʃ", "ch ʧ ʧ", "th θ θ", "zh ʒ ʒ", "ph f f", "ng ŋ ŋ", "ck k k", "kh k k", "gh ɡ ɡ", "qu kw kw", "a a æ", "e ɛ ɛ", "i ɪ ɪ", "o ɒ ɑ", 
+            "u ʊ ʊ", "y j j", "j ʤ ʤ", "g ɡ ɡ", "r ɹ ɹ", "c k k", "x ks ks", "q k k",
+        ).map { it.split(' ') }
 
         /** A British name in [NAMES], said the American way. */
         internal fun american(p: String) = p.replace('Q', 'O').replace('ɒ', 'ɑ').replace('a', 'æ').replace("ː", "")

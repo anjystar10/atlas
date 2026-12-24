@@ -180,7 +180,7 @@ class VoicesTest {
   }, "record": { "DEFAULT": "ɹˈɛkɔːd", "VERB": "ɹɪkˈɔːd" }, "read": { "ADJ": "ɹˈɛd", "DEFAULT": "ɹˈiːd", "VBN": "ɹˈɛd" }, "have": { "DEFAULT": "hav", "None": "hˈav" },
   "stop": "stˈɒp", "wait": "wˈAt", "owl": "ˈWl", "P": "pˈiː", "D": "dˈiː", "F": "ˈɛf", "it": "ɪt", "AM": { "DEFAULT": "am", "NOUN": null }, "well": "wˈɛl", "known": "nˈQn", "city": "sˈɪti"
 }"""
-    private val say = VoicePhonemes(dict(gold), dict("""{ "aardvarks": "ˈɑːdvɑːks", "glow": "ɡlˈQ" }"""), true) { "<$it>" }
+    private val say = VoicePhonemes(dict(gold), dict("""{ "aardvarks": "ˈɑːdvɑːks", "glow": "ɡlˈQ" }"""), true) { "<ˈ$it>" }
 
     @Test fun aSentenceBecomesSounds() {
         assertEquals("ɡˈʊd mˈɔːnɪŋ, ˈanʤi.", say.say("Good morning, Anjy."))
@@ -193,8 +193,14 @@ class VoicesTest {
         assertEquals("stˈɒpɪŋ, klˈɪəɹɪŋ, ɡlˈQɪŋ", say.say("stopping, clearing, glowing")); assertEquals("ˈatləsɪz", say.say("Atlas's")); assertEquals("ˈanʤiz", say.say("Anjy's"))
     }
     @Test fun lettersNamesAndUnknownWords() {
-        assertEquals("pˌiːdˌiːˈɛf", say.say("PDF")); assertEquals("pˌiːdˌiːˈɛfs", say.say("PDFs")); assertEquals("ʧɪdˈiːnmə", say.say("Chidinma")); assertEquals("<Zorblax>", say.say("Zorblax"))
+        assertEquals("pˌiːdˌiːˈɛf", say.say("PDF")); assertEquals("pˌiːdˌiːˈɛfs", say.say("PDFs")); assertEquals("ʧɪdˈiːnmə", say.say("Chidinma")); assertEquals("<ˈZorblax>", say.say("Zorblax"))
         assertEquals("wˈɛl nˈQn", say.say("well-known")); assertEquals("", say.say("🙂")); assertEquals("ˌAˈɛm", say.say("A.M."))
+    }
+    @Test fun theUsersOwnNamesComeFirst() {
+        val own = VoiceRules.names("Anjy = AHN-jee\n\nnonsense\n Siobhan = shi-VAWN \nGlo = glow\nx =")
+        assertEquals(mapOf("Anjy" to "AHN-jee", "Siobhan" to "shi-VAWN", "Glo" to "glow"), own)
+        assertEquals("ˈɑːnʤi, ʃɪvˈɔːn, ɡlˈQz", say.say("Anjy, Siobhan, Glo's", own)); assertEquals("only for that sentence", "ˈanʤi", say.say("Anjy"))
+        assertEquals("ˈanʤi", VoicePhonemes.respelt("AN-jee", true)); assertEquals("ˈænʤi", VoicePhonemes.respelt("AN-jee", false))
     }
     @Test fun american() {
         val us = VoicePhonemes(dict("""{ "wait": "wˈAt", "box": "bˈɑks" }"""), dict("""{ "x": "x" }"""), false)
