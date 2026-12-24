@@ -3550,7 +3550,7 @@ Against `origin/main` (0.12.5 plus docs). All changed code read, the tests and e
 - **Result:** until the app's process ends or a voice hangs, the voice stays in memory (165 to 206 MB) with a 60 s timer, until the next time the screen goes off. If he then talks to Atlas by its wake word with the screen already off, no such moment comes for hours. The rule is that it's put away after a minute.
 - By reading. The emulator checks idle first and the screen after, so it can't see this.
 - Fix: in `release()`, finish and clear everything in `waiting` ("stopped"), as `kill()` does; in `request`, remove the entry if `send` throws. Test: `getReady`, `release()` at once, `speech`, then the idle check.
-- Status: open.
+- Status: fixed at `a89e0316`.
 
 ### R21-R19 (low): for a later release
 
@@ -3562,7 +3562,7 @@ Against `origin/main` (0.12.5 plus docs). All changed code read, the tests and e
 - **After a question in another language,** typed English answers go to his own voice until English is heard again (`Hear.lastLanguage`).
 - **The APK grows by 14.7 MB** (29.2 to 43.9), nearly all ONNX Runtime. `PHONE.md` says so, with a way to 6 MB. King Anjy should hear it before the release.
 - The recordings a speech recogniser checked came from an earlier build, with ONNX Runtime 1.22.0 (`PHONE.md` now says so). The ones made with 1.31.1 were only measured (length, loudness, clipping).
-- Status: open, for a later release.
+- Status: mobile data fixed at `a89e0316`; the rest open, for a later release.
 
 **Protections removed:** by the builder, on `voices-phone-red`; I read those runs. On the computer 17, 9 and 8 tests failed; on the emulators the checks for two downloads at once, a frozen engine, a piece called off, idle, screen off, a file gone bad, Delete asking, a deleted choice and another voice taking over. Neither `voices-phone-red` nor `voices-phone-arm` is merged.
 
@@ -3572,6 +3572,30 @@ Against `origin/main` (0.12.5 plus docs). All changed code read, the tests and e
 
 REVIEWED voices-phone cb8ecab992ddae215683fca666012b32a77d7c1c: 2 open (R21-R18 medium; R21-R19 low)
 Verdict: ship after R21-R18.
+
+### R21, the phone half: the fix for R21-R18 (`a89e0316`), 2026-12-25
+
+Only the difference from `cb8ecab9`, all of it read; nothing built or run here. `fd993dc4` adds notes only. In the candidate `v126-release-notes` (read at `c8aebb13`) the voice's own files and their tests are the same as at `a89e0316`; `Voice.kt` and `Self.kt` differ only in key handling and a line about hearing.
+
+- **R21-R18: fixed.** `release()` now drops every open question and any connection still being made, before it can return early. A question that couldn't be sent, or whose process was put away meanwhile, isn't left open. The idle check therefore never waits for an answer that can't come.
+- **Around it:**
+  - Being put away counts as "stopped", not as a failure, so the voice isn't rested for ten minutes, and a reply being made goes on with his own voice at once (it used to wait up to 20 s).
+  - A process that dies by itself is still a failure with its reason, because its questions are dropped before `release()`. A hung one is still ended by force and rested.
+- **Proof:** on Android 13 and 14 the new check puts the voice away while a question is open, then has it speak, and it's gone a minute later. Green at `a89e0316` (51677281341) and in the joined code (51680388680 at `1f0b6374`; nothing under `app/src` changed from there to `c8aebb13`). A unit test covers the bookkeeping. Nobody has seen these tests fail without the fix: that run was cancelled, as `PHONE.md` says.
+- **Mobile data (from R21-R19): fixed.** A download begun on Wi-Fi stops when only mobile data is left, keeps what came, and Continue asks first. Without any network it only waits.
+- **His settled voice is still the default.** The choosing rule is untouched on the phone, and the emulators check it again in the joined code. On the PC the voice choice in the candidate is the one reviewed at `1b03e313`. Neither `voices-phone-red` nor `voices-phone-arm` is in the candidate.
+
+### R21-R20 (low): for a later release
+
+- If loading hangs after he began to talk but then said nothing, the unanswered `getReady` question keeps the idle check waiting, until the screen goes off or the voice is next used (then it's given up on after 20 s). A limit on that question would close it.
+- If Android refuses to start the voice's process at all (`bindService` says no), the failed connection is kept, so later tries fail too until the screen goes off. Call `release()` there.
+- The rest of R21-R19 stands: memos, small pieces, long sentences, Natural Voice by the AI, another language, 14.7 MB.
+- Status: open, for a later release.
+
+**CI:** at `a89e0316` and `fd993dc4` green. At the candidate's newest commit `c8aebb13` all four runs were still going when this was written. The Windows build at the commit before it (`3f8bbe63`, 51683301859) failed in `npm test`; I didn't look into why, and it isn't part of this review.
+
+REVIEWED voices-phone fd993dc4eff137b4a85e634e1f16dbb20c0bc7c1: 2 open (R21-R19 what is left, R21-R20, both low)
+Verdict: ship the voices. The candidate itself needs green runs at the commit he installs.
 
 ## R28 local hearing
 
