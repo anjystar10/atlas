@@ -5,6 +5,6 @@
 const fs = require('fs');
 const path = require('path');
 
-const NAMES = ['MASK', 'mask', 'maskExact', 'secretsIn', 'programSecrets', 'cleanRecord', 'cleanSaved'];
+const NAMES = ['MASK', 'mask', 'maskExact', 'OWN_FROM', 'secretsIn', 'programSecrets', 'cleanRecord', 'cleanSaved'];
 const source = fs.readFileSync(path.join(__dirname, 'renderer', 'keyecho.js'), 'utf8').replace(/^export (?=const |function )/gm, '');
 module.exports = new Function(`${source}\nreturn { ${NAMES.join(', ')} };`)();

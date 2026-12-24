@@ -196,12 +196,12 @@ object KeyEcho {
     // "author" and "monkey" are ordinary words, and addresses are full of them (review R24-R1)
     private val SECRET_PARTS = setOf("key", "token", "secret", "password", "passwd", "passphrase", "pass", "pwd", "pw", "pat", "auth", "authorization", "authentication", "jwt", "bearer",
         "credential", "credentials", "cookie", "sig", "signature", "apikey", "appkey", "authkey", "accesskey", "secretkey", "privatekey", "sessionkey", "accesstoken", "authtoken",
-        "apitoken", "idtoken", "refreshtoken", "sessiontoken", "clientsecret", "apisecret", "appsecret", "apipassword")
+        "apitoken", "idtoken", "refreshtoken", "sessiontoken", "clientsecret", "apisecret", "appsecret", "apipassword", "pgpassword", "dbpassword")
     private val PLAIN_NAME = Regex("(accept.*|content-.*|user-agent|referer|origin|host|http-referer|x-title)", RegexOption.IGNORE_CASE)
     private val NOT_A_TOKEN = Regex("\\s|\\\\|://|^/")
     private val USERINFO = Regex("^[a-z][a-z0-9+.-]*://([^/?#]*)@", RegexOption.IGNORE_CASE)
     private fun nameParts(name: String) = name.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }.map { lower(it) }
-    private fun secretName(name: String) = nameParts(name).any { it in SECRET_PARTS }
+    private fun secretName(name: String) = nameParts(name).any { it.trimEnd { c -> c in '0'..'9' } in SECRET_PARTS }   // OPENAI_KEY1 too
 
     private val WORDS_AND_NUMBERS = Regex("(?:[A-Z]?[a-z]+|[0-9]{1,4})(?:[-_.+,][A-Z]?[a-z]+|[-_.+,][0-9]{1,4})+")
     /** Words rather than a key: no digit at all ("environment-variables"), or plain words and short numbers ("top-10-keyboards"). */
@@ -216,7 +216,7 @@ object KeyEcho {
         USERINFO.find(u)?.let { val who = it.groupValues[1]; if (':' in who) out.add(unpct(who.substringAfter(':'))) else if (who.length >= LONG) out.add(unpct(who)) }
         if ('?' in u) for (part in u.substringAfter('?').substringBefore('#').split('&')) {
             val at = part.indexOf('='); if (at <= 0 || !secretName(unpct(part.substring(0, at)))) continue
-            unpct(part.substring(at + 1)).let { v -> if (v.none { it.isWhitespace() }) out.add(v) }
+            unpct(part.substring(at + 1)).let { v -> if (v.none { it.isWhitespace() } && !(asked && words(v))) out.add(v) }
         }
         return out
     }

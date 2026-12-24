@@ -162,38 +162,46 @@ export function mask(text, secrets) {
   return t;
 }
 
-/** An answer that worked, with whole keys out of it (a service that shows back the request it got). */
-export function maskExact(text, secrets) {
+/** A secret of a program on this PC is taken out of its normal answers from this length: what it was started with is known. */
+export const OWN_FROM = 8;
+/** An answer that worked, with whole keys out of it (a service that shows back the request it got): of [least] characters or more. */
+export function maskExact(text, secrets, least = LONG) {
   const t = String(text ?? '');
-  return t ? whole(t, cores(secrets), LONG) : t;
+  return t ? whole(t, cores(secrets), least) : t;
 }
 
 // a name's parts ("X-Api-Key", "access_token", "clientSecret") that make it a secret's; whole parts only: "keywords",
 // "author" and "monkey" are ordinary words, and a page's address is full of them (review R24-R1)
 const SECRET_PART = new Set(['key', 'token', 'secret', 'password', 'passwd', 'passphrase', 'pass', 'pwd', 'pw', 'pat', 'auth', 'authorization', 'authentication', 'jwt', 'bearer',
   'credential', 'credentials', 'cookie', 'sig', 'signature', 'apikey', 'appkey', 'authkey', 'accesskey', 'secretkey', 'privatekey', 'sessionkey', 'accesstoken', 'authtoken',
-  'apitoken', 'idtoken', 'refreshtoken', 'sessiontoken', 'clientsecret', 'apisecret', 'appsecret', 'apipassword']);
+  'apitoken', 'idtoken', 'refreshtoken', 'sessiontoken', 'clientsecret', 'apisecret', 'appsecret', 'apipassword', 'pgpassword', 'dbpassword']);
 const PLAIN_NAME = /^(accept.*|content-.*|user-agent|referer|origin|host|http-referer|x-title)$/i;
 export const nameParts = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean).map(lower);
-export const secretName = (name) => nameParts(name).some((p) => SECRET_PART.has(p));
+export const secretName = (name) => nameParts(name).some((p) => SECRET_PART.has(p.replace(/\d+$/, '')));   // OPENAI_KEY1 too
 
-/** What is secret in a web address: its password, and a query value under a secret's name (words with a space aren't one). */
-function inAddress(url) {
+/** Words rather than a key: no digit at all ("environment-variables"), or plain words and short numbers ("top-10-keyboards"). */
+const words = (v) => !/[0-9]/.test(v) || /^(?:[A-Z]?[a-z]+|[0-9]{1,4})(?:[-_.+,][A-Z]?[a-z]+|[-_.+,][0-9]{1,4})+$/.test(v);
+/**
+ * What is secret in a web address: its password, and a query value under a secret's name (words with a space aren't one).
+ * [asked]: the AI wrote this address, to open a page or call an API. There "key=" is often what a page sorts or searches
+ * by, so a value that reads as words is left alone (review R24-R10).
+ */
+function inAddress(url, asked = false) {
   const out = [], u = String(url ?? '');
   const who = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)@/i.exec(u);
   if (who) { const at = who[1].indexOf(':'); if (at >= 0) out.push(unpct(who[1].slice(at + 1))); else if (who[1].length >= LONG) out.push(unpct(who[1])); }
   const q = u.indexOf('?');
   if (q >= 0) for (const part of u.slice(q + 1).split('#')[0].split('&')) {
     const at = part.indexOf('='); if (at <= 0 || !secretName(unpct(part.slice(0, at)))) continue;
-    const v = unpct(part.slice(at + 1)); if (!/\s/.test(v)) out.push(v);
+    const v = unpct(part.slice(at + 1)); if (!/\s/.test(v) && !(asked && words(v))) out.push(v);
   }
   return out;
 }
 /**
  * What is secret in a request: headers named like one (or holding a long mixed value, for a service's own header name),
- * and in the address a password or a key in the query.
+ * and in the address a password or a key in the query ([asked]: see inAddress).
  */
-export function secretsIn(url, headers) {
+export function secretsIn(url, headers, asked = false) {
   const out = [];
   for (const [k, v] of Object.entries(headers || {})) {
     const s = String(v ?? '');
@@ -201,34 +209,45 @@ export function secretsIn(url, headers) {
     if (/cookie/i.test(k)) for (const part of s.split(';')) { const v2 = part.slice(part.indexOf('=') + 1).trim(); if (v2.length >= PIECE) out.push(v2); }
     else if (secretName(k) || nameParts(k).some((p) => p === 'sign' || p === 'session') || (s.length >= 20 && !/\s|\\|:\/\/|^\//.test(s) && /[0-9]/.test(s) && /[A-Za-z]/.test(s))) out.push(s);
   }
-  return [...out, ...inAddress(url)].filter((s) => s.trim());
+  return [...out, ...inAddress(url, asked)].filter((s) => s.trim());
 }
 
 // ---- a connection that is a program on this PC (mcp.js): what it's started with
 
-const ORDINARY_WORD = /^(true|false|none|null|auto|automatic|default|production|development|staging|sandbox|testing|preview|local|localhost|enabled|disabled|required|optional|readonly|read-only|readwrite|read-write|verbose|warning|critical|information|standard|community|internal|external|anonymous|postgres|postgresql|mongodb|database)$/i;
+const ORDINARY_WORD = /^(true|false|none|null|auto|automatic|default|production|development|staging|sandbox|testing|preview|local|localhost|enabled|disabled|required|optional|readonly|read-only|readwrite|read-write|password|changeme|username|verbose|warning|critical|information|standard|community|internal|external|anonymous|postgres|postgresql|mongodb|database)$/i;
 const ORDINARY_NAME = new Set(['env', 'environment', 'host', 'hostname', 'port', 'region', 'zone', 'locale', 'lang', 'language', 'level', 'mode', 'dir', 'directory', 'path', 'root', 'home',
   'file', 'folder', 'user', 'username', 'email', 'version', 'timeout', 'format', 'model', 'timezone', 'tz', 'schema']);
 const ADDRESS = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi;
-/** A folder or file, or a number, a date, a version: never a secret by itself. */
-const placeOrNumber = (v) => /^(?:[A-Za-z]:[\\/]|\\\\|\.{0,2}\/|~)/.test(v) || /^[\d.,:_/ -]+$/.test(v);
+/** A folder or file, or a number, a date, a version: nothing secret, under a name that says nothing. */
+const NUMBER = /^[\d.,:_/ -]+$/, PLACE = /^(?:[A-Za-z]:[\\/]|\\\\|\.{0,2}\/|~)/;
+const placeOrNumber = (v) => PLACE.test(v) || NUMBER.test(v);
+// … and under a secret's name (review R24-R8): a password may be digits only, and one key in 64 starts with "/". So a place
+// is one only when the name says so (KEY_FILE) or it's a real path (a drive, ./ or ~/, or a second separator) with no part
+// that is letters, capitals and digits mixed, as keys are; and a number is one only under a name that counts or measures
+// (PASSWORD_MIN_LENGTH, TOKEN_TTL)
+const PLACE_NAME = new Set(['file', 'filename', 'path', 'dir', 'directory', 'folder', 'location']);
+const COUNT_NAME = new Set(['min', 'max', 'limit', 'count', 'size', 'length', 'len', 'ttl', 'timeout', 'expiry', 'expires', 'expiration', 'age', 'interval', 'port', 'version', 'rounds', 'bits', 'retries']);
+const realPath = (v) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(v) || (/^(?:\.{1,2}|~|\/[^/]+)\//.test(v) && !v.split('/').some((p) => p.length >= 8 && !/[.\s]/.test(p) && /[0-9]/.test(p) && /[a-z]/.test(p) && /[A-Z]/.test(p)));
+const notSecret = (name, v) => { const n = nameParts(name); return PLACE.test(v) ? realPath(v) || n.some((p) => PLACE_NAME.has(p)) : NUMBER.test(v) && n.some((p) => COUNT_NAME.has(p)); };
 /**
- * [env] and [args] of such a program → { sure, maybe }. "Sure" is taken out of everything it says: a password inside an
- * address, a value under a secret's name, the argument after --token. "Maybe" is any other value of 8 characters or more
+ * [env] and [args] of such a program → { sure, maybe }. "Sure" is taken out of everything it says, from OWN_FROM characters
+ * in a normal answer and from LEAST in an error: a password inside an address, a value under a secret's name, the argument
+ * after --token. One that is an ordinary word ("postgres") counts as "maybe", as does any other value of 8 characters or more
  * that isn't plainly ordinary (a folder, a number, an address without a password, a word like "production", or a value
  * under a name like LOG_LEVEL or PGHOST): it's taken out of errors only, never out of a tool's normal answer.
  */
 export function programSecrets(env, args) {
   const sure = [], maybe = [];
+  const known = (v) => (ORDINARY_WORD.test(v) ? maybe : sure).push(v);   // "postgres" as a password: not out of every answer
+  const address = (u) => inAddress(u).forEach(known);
   const pair = (name, value) => {
     const v = String(value ?? '').trim(); if (!v) return;
     if (/^[{[]/.test(v)) { try { const each = (n, x) => (x && typeof x === 'object' ? Object.entries(x).forEach(([k, y]) => each(Array.isArray(x) ? n : k, y)) : pair(n, x)); each(name, JSON.parse(v)); return; } catch {} }
     const urls = v.match(ADDRESS) || [];
-    for (const u of urls) sure.push(...inAddress(u));
-    if (urls.length || placeOrNumber(v)) return;
-    const word = ORDINARY_WORD.test(v);
-    if (secretName(name)) (word ? maybe : sure).push(v);
-    else if (v.length >= PIECE && !word && !nameParts(name).some((p) => ORDINARY_NAME.has(p) || /^pg(host|port|user|database)$/.test(p))) maybe.push(v);
+    urls.forEach(address);
+    if (urls.length) return;
+    if (secretName(name)) { if (!notSecret(name, v)) known(v); }
+    else if (v.length >= PIECE && !placeOrNumber(v) && !ORDINARY_WORD.test(v) && !nameParts(name).some((p) => ORDINARY_NAME.has(p) || /^pg(host|port|user|database)$/.test(p))) maybe.push(v);
   };
   for (const [k, v] of Object.entries(env || {})) pair(k, v);
   const list = (args || []).map(String);
@@ -237,7 +256,7 @@ export function programSecrets(env, args) {
     if (flag && secretName(flag[1])) { const v = flag[2] ?? (list[i + 1] !== undefined && !/^--?[A-Za-z]/.test(list[i + 1]) ? list[i + 1] : ''); if (v) pair(flag[1], v); }
     else if (set && secretName(set[1])) pair(set[1], set[2]);
     else if (header && secretName(header[1])) sure.push(header[2]);
-    for (const u of a.match(ADDRESS) || []) sure.push(...inAddress(u));
+    (a.match(ADDRESS) || []).forEach(address);
   });
   return { sure: [...new Set(sure)], maybe: [...new Set(maybe)] };
 }
