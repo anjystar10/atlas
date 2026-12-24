@@ -4386,7 +4386,7 @@ All of Erase's own changed code and tests read (`d964fff1..a4095186`, and what `
 - `desktop/renderer/erase.js` `lists`, `desktop/erase.js` `look` (`recordings`), `eraselist.js` `PLACES`. "What goes" says "kept recordings, and a hearing model tuned on your voice, if there is one". `merge.py` (branch `hear-tune`) writes that model to `atlas-hear-tune/runs/NAME/model` in his user folder, never into Atlas's. It stays, listed under "Recordings of your voice for tuning", with no word that a model learned from him is there.
 - His rule is that whatever was tuned on him goes. On his laptop there are such folders now: `atlas-hear-tune` with two runs (no finished model yet), `Atlas voice test` and `Atlas voice training`. There is also `Documents/Atlas voice clips` (26 files), which the page doesn't name; I looked only at names and counts, so whose voice that is must be asked.
 - Fix: a box of its own, off, that deletes these folders, as for Atlas Projects. At the least, say "recordings of your voice, and any model tuned on it", take the promise out of "What goes" for that place, and name every such folder.
-- Status: open.
+- Status: fixed in `7de60e41`.
 
 ### R23-R12 (low): a few files in the kept folders are trusted without being known
 
@@ -4418,6 +4418,30 @@ All of Erase's own changed code and tests read (`d964fff1..a4095186`, and what `
 
 REVIEWED erase-atlas 6a999ca2: 4 open (R23-R9 high, in the PC's sync; R23-R11 medium; R23-R12 and R23-R13 low)
 Verdict: **ship after R23-R11 and green CI, in a release that also has `fix-state-file` `6e6d6966`.** R23-R12 and R23-R13 can come later.
+
+### `7de60e41`, his voice recordings, as it stands in `v126-release-notes` at `c8aebb13` (2026-12-25): it deletes only what it should
+
+`erasevoice.js`, every line that calls it, the page and the tests read in full, and compared with what the tuning tools really write (`origin/hear-tune`). Run on made-up folders only; of his real folders I looked at file names and nothing else. No windows.
+
+- **What can go:** takes named and made as `record.py` does it, in `Atlas voice test` and `Atlas voice training`, and the files the tuning tools write in one attempt under `atlas-hear-tune/runs`. It deletes single files by name, and a folder only when it is empty.
+- **What never went,** in any of my runs: `Atlas voice clips`, also with a file in it named and made like a take; the base model in `atlas-hear-lab`; the shared Hugging Face folder; the engine, its model and its settings in Atlas's folder; the tuning tool's Python and public speech; folders with a name nearly the same; the same folder names in another place.
+- **Links:** `Atlas voice test`, `runs`, one attempt, or a folder inside an attempt made to point at the voice clips, the base model or somewhere else: nothing behind a link was touched. If Documents itself has been moved with a link, it still works, as it should.
+- **Unticked:** nothing goes. The same with an old marker, a damaged one (its test), and one that says anything but exactly `true`.
+- **Cancelled:** the choice is written only in the marker, after the ten seconds, so there is nothing to act on before that.
+- **Cut off** at each of the 7 places: the next start finishes, and the clips are whole.
+- **Line 138** is back in `940aaf23`, with a test that fails when I take the check away. While it was missing, closing the page during Windows Hello still cancelled the erase, by reading: the main process drops it, and the page only drew into a box that was gone.
+- **Tests:** `erase.test.mjs` 77 of 77 here. Five of the six protections I removed are noticed. The sixth, "is it a link", is covered by a second check of the real path, so removing it alone changes nothing.
+
+### R23-R14 (low): an attempt that builds on a model tuned on him can count as public
+
+- `erasevoice.js` `publicOnly` reads only `report.json`. `train.py` can start from another model (`--base`). An attempt on public speakers that starts from the model tuned on him says "no recording of his", so its model stays, and the page doesn't name it. Reproduced on made-up files. The attempt `crowd1` he has now is about public speakers, by its file names; I didn't open its files to see what it started from.
+- Fix: count it as public only when the `base` in `best/adapter.json` and `model/atlas-tune.json` isn't inside `runs`. And name attempts that stay.
+- Status: open, for later.
+
+**Not tested by anyone:** the box pressed in the installed app, and his real folders. CI on `c8aebb13` was still running when this was written ([Compile check 51684809464](https://github.com/anjystar10/atlas/actions/runs/51684809464)).
+
+REVIEWED 7de60e41 with 940aaf23, in v126-release-notes c8aebb13: 0 high, 0 medium in this fix; R23-R12 to R23-R14 (low) open
+Verdict: **ship, once CI on `c8aebb13` is green.** This is about the fix for R23-R11 only, not the whole candidate.
 
 ## R26: numbers from brokers, the AI, files and him (`fix-trade-numbers`)
 
