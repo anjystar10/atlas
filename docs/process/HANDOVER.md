@@ -85,7 +85,8 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 1. The sync repair (SY-R1 and R23-R9, high: a PC closed in the middle of a sync could delete his records everywhere) is in `v126-trial` since `75ce3a7f`, but
    nobody has reviewed it yet. The changelog's line about losing data rests on it: no release without that review.
 2. A reviewer's look at the answers to what was still open: R21-R18 (phone voices, fixed on `voices-phone` `a89e0316`, not joined yet), R23-R8 (Erase),
-   R27-R9 (restore) and R26's findings.
+   R27-R9 (restore) and R26's findings. The changelog's prop firm line (no order without its attached stop loss) is true only once `fix-trade-numbers`
+   with R26-R11 to R26-R13 is joined: at `663cae01` the old way, a separate stop after the entry, is still there.
 3. Merge `v126-release-notes`, read each changelog line against the joined code once more, and set the entry's `date` to the day it goes out.
 4. CI green on that exact commit: Compile check, Files on device, Erase on device; then `build.yml` on the release branch and its smoke test (§4).
 5. **King Anjy's yes.** Tell him first that the phone app grows by about 14.7 MB (29.2 to 43.9 MB). Release both devices together: a 0.12.5 device that

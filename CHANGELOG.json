@@ -8,7 +8,7 @@
     "released": true,
     "notes": [
       "**Your laptop can write down what you say, free (optional).** On your PC, open Me → Voice and press Set Up Hearing. It needs an NVIDIA graphics card and Python 3.12, and downloads about 7 GB once. What it hears clearly stays on your devices. When it isn't sure, a cloud service listens too, and the cloud takes over when the laptop is off or busy. Your linked phone can use it as well. It still makes mistakes: on fifty lines in your own voice it got 11.8% of the words wrong. The model Groq uses got 13.7%, so it's slightly better, but close. It's being trained further.",
-      "**Atlas listens better.** You can talk for up to 10 minutes. “Listening…” appears only once the microphone really hears. If no service can write your words down, Atlas keeps the recording for 30 minutes so you can try again.",
+      "**Atlas listens better.** “Listening…” appears only once the microphone really hears. You can talk for up to 10 minutes, and if your words can't be written down, Atlas keeps the recording for 30 minutes so you can try again. Those two need the laptop's hearing or a speech service key (Groq, OpenAI or Gemini): your phone's own speech recogniser can't do them.",
       "**A spoken yes must be clear.** If Atlas isn't sure it heard a yes, or you say something like “yes, but not that one”, nothing is allowed and it asks again. A no always counts.",
       "**Extra voices to download, on your phone and PC.** Hear them first, then download, use or delete them in Me → Voices. They are free, speak English only, and need no internet once downloaded. Atlas keeps the voice it has now unless you press Use.",
       "**Losing data on one device no longer deletes it on the other.** What was synced comes back from the cloud instead. Update both your phone and PC: this protects you fully only when both have 0.12.6.",
@@ -16,6 +16,7 @@
       "On your phone, reminders ring even when Atlas can't save, for example because the storage is full.",
       "**Trading is off for the built-in bots, and for bots you make with Add a Specialist on your phone.** They place no orders, practice ones included, until you open the bot and set Trading to Act.",
       "**Atlas refuses an order it can't read properly.** If the stop loss, price or size can't be read, nothing is sent and Atlas tells you why. Before, an order could go out without its stop loss.",
+      "**Prop firm accounts (ProjectX): no order without its stop loss.** If the account doesn't accept a stop loss or target attached to the order, Atlas sends nothing. It tells you to turn on Auto OCO Brackets on the firm's own platform, under Settings, then Risk Settings.",
       "If a bot's settings are missing, the bot does nothing and waits. Before, it could use every tool.",
       "On your phone, one notification can no longer replace another, and each Allow button answers only the request it was shown with.",
       "If a service repeats your key or password in an error message, Atlas shows [key] in its place.",
@@ -26,7 +27,7 @@
       "A spoken yes that you may have misheard, or one that leaves something out, approves nothing. Ask again and name the request. A no always counts.",
       "The user can download extra voices in Me → Voices. Only they can download, choose or delete one; you can't.",
       "The built-in bots, and bots added with Add a Specialist on the phone, place no orders, practice ones included, until the user opens the bot and sets Trading to Act. If one is asked for an order, say that Trading is off for it.",
-      "An order whose stop loss, price or size can't be read is refused and nothing is sent. Give plain numbers, such as 65000, not 65,000. If a broker's answer isn't clear, say so and don't send the order again.",
+      "An order whose stop loss, price or size can't be read is refused and nothing is sent. Give plain numbers, such as 65000, not 65,000. If a broker's answer isn't clear, say so and don't send the order again. If a prop firm account refuses an attached stop loss, nothing was sent: tell the user to turn on Auto OCO Brackets on the firm's platform (Settings, then Risk Settings).",
       "If your settings, bots or trading file can't be read, it's never written over, and you say what is closed until it's back. After damage, trading stays stopped until the user turns it back on.",
       "Erase Atlas, at the bottom of Me, resets the device it's on. Only the user can start it: you have no tool for it and can't press anything in it."
     ]
