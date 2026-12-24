@@ -46,7 +46,9 @@ object LocalVoice {
     fun item(ctx: Context, id: String?) = list(ctx).voices.firstOrNull { it.id == id }
 
     /** Why this phone can't run [v], in a sentence, or null. */
-    fun unfit(ctx: Context, v: VoiceList.Item): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.unfit(v.engine, p.totalRamMb, p.abi) }
+    fun unfit(ctx: Context, v: VoiceList.Item): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.unfit(v.engine, if (roomy) 0 else p.totalRamMb, p.abi) }
+    /** The emulator has less memory than any phone this is offered on: its test sets this once it has seen the refusal. */
+    internal var roomy = false
 
     // ---------------------------------------------------------------- which one speaks
 
@@ -127,7 +129,7 @@ object LocalVoice {
         val a = ctx.applicationContext
         Thread { try { if (Voice.natural(a) && available(a) && refusal(a, used(a)!!) == null) request(a, VoiceService.LOAD, used(a)!!, Bundle()) } catch (e: Exception) { Log.w(TAG, "getting ready", e) } }.start()
     }
-    private fun refusal(ctx: Context, v: VoiceList.Item): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.notNow(v.engine, if (loaded) -1 else p.availRamMb, p.lowRamLineMb, p.thermal) }
+    private fun refusal(ctx: Context, v: VoiceList.Item): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.notNow(v.engine, if (loaded || roomy) -1 else p.availRamMb, p.lowRamLineMb, p.thermal) }
 
     /** One piece of speech, as (rate, 16-bit mono sound). [first]: it opens a reply. Blocking. */
     fun speech(ctx: Context, text: String, first: Boolean): Pair<Int, ByteArray> {

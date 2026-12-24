@@ -16,6 +16,8 @@ import java.io.File
  * and made to speak. Sound files, times and pictures go to [out], which the workflow keeps. An emulator's speed says little about a phone's.
  */
 object VoicesOnDevice {
+    private const val SAMPLE = "Good day. I'm Atlas. This is how I sound. What can I do for you?"
+
     fun run(ins: Instrumentation, out: File, check: (String, Boolean, Any?) -> Unit) {
         val ctx = ins.targetContext; out.mkdirs()
         fun <T> main(f: () -> T): T { var r: Result<T>? = null; ins.runOnMainSync { r = runCatching(f) }; return r!!.getOrThrow() }
@@ -42,6 +44,12 @@ object VoicesOnDevice {
             fun picture(name: String) { SystemClock.sleep(700); ins.uiAutomation.takeScreenshot()?.let { b -> File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
             fun up() { main { find(george.name)?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, -it.height * 8, it.width, it.height * 14), true) } } }
             fun fresh() = main { home.render(keepScroll = true) }
+
+            // ---- a phone with too little memory (this emulator is one) is told so, and can't download
+            if (LocalVoice.unfit(ctx, george) != null) {
+                check("too little memory: it says why and offers no download", shows("needs a phone with 4 GB") && main { find("Download George") } == null, LocalVoice.unfit(ctx, george)); up(); picture("voices-small-phone")
+            }
+            LocalVoice.roomy = true; fresh()
 
             // ---- the section, against a server on this machine
             check("George is offered, and nothing has been fetched", main { find("Download George") } != null && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, main { views().map { it.text } }.takeLast(60))
@@ -84,6 +92,17 @@ object VoicesOnDevice {
             }
             note("making speech takes ${"%.2f".format(best)} of its length here")
 
+            // every other voice on the list: fetched, made to speak (these are the clips behind Hear), and deleted. On one Android only: it's 400 MB
+            if (android.os.Build.VERSION.SDK_INT >= 34) for (v in list.voices) {
+                val r = runCatching {
+                    VoiceFetch(store).run(v, { false }) {}; LocalVoice.use(ctx, v.id)
+                    val (rate, pcm) = LocalVoice.speech(ctx, SAMPLE, true); File(out, "sample-${v.id}.wav").writeBytes(Voice.wav(pcm, rate)); pcm.size / 2 / rate.toDouble()
+                }
+                check("${v.name} speaks", (r.getOrNull() ?: 0.0) in 1.5..8.0, r); note("${v.name}: ${LocalVoice.speed}, ${memory()} MB")
+                if (v.id != george.id) LocalVoice.delete(ctx, v)
+            }
+            LocalVoice.use(ctx, george.id); check("George is still whole after the others went", store.ready(george), null)
+
             // through Voice, as a reply is: he speaks, and stops at once
             val speech = "Good evening, Anjy. Here is something longer, so that there is time to interrupt me while I am still talking. And here is one more sentence for good measure."
             main { Voice.speak(ctx, speech) }
@@ -115,6 +134,6 @@ object VoicesOnDevice {
             tap("Delete"); SystemClock.sleep(500)
             check("deleted: nothing of him is left, and the voices from before speak", !store.ready(george) && File(ctx.noBackupFilesDir, "voices").list().isNullOrEmpty() && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, File(ctx.noBackupFilesDir, "voices").list()?.toList())
             wear(look)
-        } finally { main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.release() }
+        } finally { main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.roomy = false; LocalVoice.release() }
     }
 }
