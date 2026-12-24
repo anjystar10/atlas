@@ -59,7 +59,7 @@
   {"text": "<h1>Results for wireless-headphones-2026</h1>", "secrets": [], "out": "<h1>Results for wireless-headphones-2026</h1>"}
  ],
  "request": [
-  {"asked": true, "url": "https://docs.example.test/search?key=environment-variables&searchKey=mechanical-keyboards&sort_key=publication_date_desc&token=top-10-keyboards-2026", "headers": {}, "out": []},
+  {"asked": true, "url": "https://docs.example.test/search?key=environment-variables&searchKey=mechanical-keyboards&sort_key=publication_date_desc&token=top-10-keyboards-2026&order_key=publishedAt", "headers": {}, "out": []},
   {"asked": true, "url": "https://api.example.test/v1?key=aZ81kPq02mVx77Qr&access_token=0f3c-9b21-77de", "headers": {"X-Api-Key": "only-letters-here"}, "out": ["only-letters-here", "aZ81kPq02mVx77Qr", "0f3c-9b21-77de"]},
   {"url": "https://api.example.test/v1?key=only-letters-here", "headers": {}, "out": ["only-letters-here"]},
   {"url": "https://api.example.test/v1?pgpassword=horse7battery&OPENAI_KEY1=aZ81kPq02mVx77Qr&page2=wireless7", "headers": {}, "out": ["horse7battery", "aZ81kPq02mVx77Qr"]},
