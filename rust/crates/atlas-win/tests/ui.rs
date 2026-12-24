@@ -6,7 +6,7 @@
 //!
 //! Each case names the finding in REVIEW.md it holds closed.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)] // a test
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::many_single_char_names, missing_docs)] // a test
 
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
