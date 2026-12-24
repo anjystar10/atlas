@@ -69,6 +69,8 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 | Fail-closed design | `🦀 trade.rs` (module docs + property tests) | when data is unreadable, refuse — never allow |
 | Confused deputy, and check-then-act races | `💻 pcguard.js`, `inputshield.js`; `📱 OwnScreen.kt` (0.12.3) | a trusted helper (Atlas's hands) tricked by outside text into using *your* authority. Check who owns the target right before acting, and also shut the receiving side, because things can change between the check and the act |
 | Binding consent to what was seen (fingerprints, replay) | `💻 renderer/approvalid.js`; `📱 ApprovalId.kt` (0.12.3) | an answer carries a one-time number and a hash of exactly what was shown, so an old or repeated yes can't be used for something else |
+| Confidence (log-probabilities), and failing safe on "I don't know" | `💻 renderer/hearsure.js`; `📱 HearSure.kt` (R22) | a speech engine scores each word it writes; the worst part decides whether a spoken yes may approve anything, and an engine that gives no score is not treated as sure |
+| Envelope encryption | `📱 HearKept.kt` (`KeptFiles`, R22) | a big file gets a random key of its own, and only that small key is sealed by the slow, hardware-backed one |
 | Least privilege / approvals | `🦀 autonomy.rs`; `docs/BOTS_V2.md` | risk tiers: free, undo-able, ask-once, always-ask |
 
 ## 6. Concurrency & mobile systems
