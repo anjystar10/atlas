@@ -548,6 +548,15 @@ built.
   cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map is not part of it
   (`docs/design/living-map.html`); see "The living map, later" below. Atlas's own cursor is part of the design and follows in the release after, because it touches
   the 0.12.3 protections.
+- [ ] **Atlas as an operating system of his own (King Anjy, 2026-12-24).** "I want Atlas to have like kind of like an operating system of your
+  own": he asks, and Atlas does it, on the laptop and also **inside Atlas itself**. Checking whether the memory is full was only his example.
+  - **Inside Atlas:** Atlas opens, fills, moves and closes its own windows (chats, files, a trading chart, a bot at work, notes, a browser page, the
+    laptop's health, the 3D places) and works in them while he watches or talks on. Anything a button in Atlas does, asking does too.
+  - **On the laptop:** what exists today (open apps, files, commands, look at the screen, click and type) plus the laptop's own state: memory, processor,
+    graphics card, battery, storage and what is using them.
+  - **It never widens what Atlas may do alone:** what asks today still asks, approvals stay his own hand, and Atlas can't press its own yes buttons.
+  - First a pitch in pictures, then his pick (his rule: pitch the UI before building). One list of actions, written once in the Rust core, for the
+    voice, the chat, the buttons and both devices.
 - [ ] **The Atlas Brain: everything Atlas knows as one 3D structure (King Anjy, 2026-12-24), first part of the 3D HUD's version 3, after 0.12.6.**
   Inspired by the "second brain" in Zubair Trabzada's JARVIS videos: hundreds of glowing balls in colours by kind, joined by lines, floating
   in space; you fly in, and touching or asking for one brings it and what it's linked to forward. Atlas's own version, not a copy:
