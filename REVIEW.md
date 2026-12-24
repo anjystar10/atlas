@@ -2724,7 +2724,7 @@ What can't be told apart: a job 0.12.5 started as plain because it didn't know t
 - **How it fails:** if he had turned Trading off for one of them, the default record doesn't know, and trade tools aren't in the old tool groups, so they're allowed (`botx.js` `toolAllowed`). His budget for it is gone too.
 - **Reproduced** (real `bots.js`, `botx.js`): Finance Bot, Trading off, job interrupted. File read: no trade tool. File damaged: `trade_order` ran. The phone is from reading the code. Account limits still hold.
 - **Smallest fix:** while `held` is set, remade built-in bots get Trading off (or their jobs wait) until he chooses again. Test it on both devices.
-- Status: open.
+- Status: fixed at `d6b0acf2`.
 
 ### R13-R10 (medium): an answer from Bybit that means "I don't know" is taken for a refusal
 
@@ -2732,7 +2732,7 @@ What can't be told apart: a job 0.12.5 started as plain because it didn't know t
 - **How it fails:** some of Bybit's error codes are its own timeouts and server errors (10000, 10016, 170007, 170146): the order may exist. The trade is taken off the count, and Atlas says "Error", not "Not sure, don't send it again". That invites a second real order. The wording is as old as 0.12.5; the comment "certainly wasn't placed" is new, and wrong for these.
 - From reading the code; the codes are from memory of Bybit's list, so check them against its documentation.
 - **Smallest fix:** give those codes `bad_reply` (phone: `unsure = true`) for placing an order; so too any HTTP 5xx, for both brokers.
-- Status: open.
+- Status: fixed at `d6b0acf2`.
 
 ### R13-R11 (medium): "Allow the Same Here" doesn't say what he's allowing
 
@@ -2741,7 +2741,7 @@ What can't be told apart: a job 0.12.5 started as plain because it didn't know t
 - The tap takes whatever is offered at that moment, not what was drawn, and a sync can change it in between. The PC button has no `data-yes`, so a double click counts (the R20-R1 rule).
 - No outsider can make an offer: records come only through his own link code, and a damaged offer changed nothing before a tap.
 - **Smallest fix:** list what would be newly allowed, pass the drawn offer to `useOffered` and refuse if it changed, and add `data-yes` (phone: `AllowTap`).
-- Status: open.
+- Status: fixed at `d6b0acf2`.
 
 ### R13-R12 (low): the waiting stop, at the edges
 
@@ -2749,13 +2749,13 @@ What can't be told apart: a job 0.12.5 started as plain because it didn't know t
 - It cancels every open order there is by then, also ones he placed by hand at the broker after the stop, or from the other device after turning trading back on there. Orders guarding a position stay.
 - "Once" holds, except when the settings can be read but not saved: then a restart cancels again. If Atlas closes between clearing the mark and cancelling, nothing is cancelled and he isn't told.
 - Fix: start the clock whenever a stop is found waiting; cancel only orders older than the stop, where the broker gives a time.
-- Status: open. From reading the code.
+- Status: fixed at `d6b0acf2`. From reading the code.
 
 ### R13-R13 (low): if `sync-state.json` can't be reset, the phone is still told to delete
 
 - `main.js:162` swallows a failed reset. If that file is held at the moment `botx.json` or `threads.json` turns out lost, the old place in the sync stays, and the next sync reads the missing bots as deleted.
 - Fix: in `reset`, mark the name first, answer `{}` for it while it's marked, and keep trying the write.
-- Status: open. From reading the code.
+- Status: fixed at `d6b0acf2`. From reading the code.
 
 ### What holds
 
@@ -2774,6 +2774,61 @@ What can't be told apart: a job 0.12.5 started as plain because it didn't know t
 
 REVIEWED fix-settings-files 300ed5b8: 5 open (R13-R9, R13-R10, R13-R11 medium; R13-R12, R13-R13 low)
 Verdict: **ship after R13-R9, R13-R10 and R13-R11.** None is a step back from 0.12.5, so work that waits for this branch can start from it now.
+
+### R13 at `d6b0acf2` (2026-12-24): R13-R9 to R13-R13 are fixed; one medium left, from 014-R2
+
+Everything that changed since `300ed5b8` read. CI green on this commit ([51597841959](https://github.com/anjystar10/atlas/actions/runs/51597841959), both jobs). The builder was cut off before reporting; the branch and its report are complete.
+
+- **R13-R9:** the four built-in bots come back with everything off and wait. Only changing what one may do ends that, not a level, name or budget. The AI's own bot tool can change a bot's role, instructions and state, never its access.
+- **R13-R10:** I compared the refusal list with Bybit's published error page: its timeouts, server errors and "processing" codes all count as "not sure". One doubt, R13-R16. ProjectX's list I didn't check myself.
+- **R13-R11:** the offer names each thing. A changed offer allows nothing and says so. A double click doesn't count.
+- **R13-R12:** orders placed after the stop stay, and he's told. Closing Atlas halfway loses nothing.
+- **R13-R13:** a reset that fails is remembered, also after a restart.
+
+### R13-R14 (medium): a bot whose access list is missing or unreadable may use everything, trading too
+
+- This is 014-R2's question for the PC and Kotlin. **The answer is no: it doesn't get the strictest access.** As old as 0.12.5, not made by this branch.
+- **Where:** `crew.js:73,110`; `Crew.kt` `allowsKt`, `normalizeBotKt`. Without a list the old tool groups decide, and trade tools are in no group, so they're allowed.
+- **Tried on the real PC code** (an interrupted job whose bot asks for `trade_order`):
+
+| The record's `access` | On the PC | On the phone (read, not run) |
+|---|---|---|
+| Text or a number | **`trade_order` ran** | everything |
+| Missing, only an `id` left | **ran** | everything |
+| `null` | **ran** | everything |
+| Missing, with `v: 2` | read from the file: no trading, the rest allowed. **Arrived by sync: ran** | everything until the bot is next saved |
+| `{}` or unknown words | nothing | nothing |
+| An empty list | nothing | everything |
+
+- LIVE orders still ask unless he pre-approved limits, and account limits hold. A damaged budget becomes the normal 300 calls and 120 minutes.
+- **`null` can't simply mean "nothing":** it's how the four built-in bots normally look, so they would all stop working.
+- **Smallest fix, both devices:** (1) `access` that is there but is neither a list nor `null`: everything off. (2) No `access` at all, in a record that isn't clearly an old one with tool groups: everything off. (3) `null`: the tool groups as now, but never placing orders, as for any new bot.
+  Decide it in `allows` itself, so that records from the file and from sync are treated alike. One shared list of cases for the PC, Kotlin and Rust.
+- (3) changes something he may notice: a built-in bot can't place PAPER orders until he turns Trading on for it. King Anjy should know; default: do it.
+- Status: open.
+
+### R13-R15 (low): a remade built-in bot and a phone still on 0.12.5
+
+- An older Atlas keeps the `remade` mark it doesn't know. If he chooses there what the bot may do, the choice arrives with the mark still on, and the PC goes on waiting (`botx.js` `applySynced`). Changing it once on the PC ends it.
+- Also by design, but not in the report: after damage on one device, built-in bots he never edited turn off on the other one too.
+- Fix: a synced record with any access turned on isn't `remade`. From reading the code.
+- Status: open.
+
+### R13-R16 (low): Bybit's 110030, "Duplicate orderId", counts as a refusal
+
+- It lies inside the range 110011-110034 (`brokers.js` `BYBIT_NO`, `OrderAnswer.kt`), while its siblings 110072 and 170141 were left out because the order may exist. Atlas sends no order id of that kind, so it's unlikely.
+- Fix: leave it out on both devices and add it to the fixtures.
+- Status: open.
+
+### What I ran
+
+- By file: `settingsfile` 46, `botgate` 16, `heldsync` 2, `orderanswer` 5, `sealedfile` 16, `secrets` 21, `trade` 14, `approvals` 10, `autonomy` 16, `bots2.e2e` 4, `botsdebug` 3, `ownfolder` 13, `packaging` 2: all pass. My own access-list cases.
+- **16 protections removed one at a time: every one makes a test fail**, the two that had no test last time included.
+- **Not run:** any order-counting or waiting-stop script of my own; those rest on the code and the branch's tests. The phone's tests ran only in CI.
+- **Nobody has tested:** a real phone or emulator, the PC app itself with the question or the new lists on screen, or a real broker's error.
+
+REVIEWED fix-settings-files d6b0acf2: 3 open (R13-R14 medium; R13-R15, R13-R16 low)
+Verdict: **ship after R13-R14.** It isn't a step back from 0.12.5, so other work can build on this branch now.
 
 ## R22: hearing him clearly, steps 1 and 2 (`hearing`)
 
