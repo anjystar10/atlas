@@ -118,8 +118,9 @@ jobs:
           $env:COVER = '1'
           crates/atlas-win/ci/measure-windows.ps1 target/release/atlas.exe "$env:RUNNER_TEMP/numbers/hud-covered" --hud
           $env:COVER = ''
-          # that the laptop's measuring tool works; its figures here are Windows' simulated chip's, for information only
-          crates/atlas-win/ci/measure-laptop.ps1 target/release/atlas.exe -Seconds 12 -Out "$env:RUNNER_TEMP/numbers/laptop-tool"
+          # that the laptop's measuring tool works, and that the HUD's memory doesn't grow (P7-R2). Its figures here are
+          # Windows' simulated chip's: for information
+          crates/atlas-win/ci/measure-laptop.ps1 target/release/atlas.exe -Seconds 20 -MaxGrowth 40 -Out "$env:RUNNER_TEMP/numbers/laptop-tool"
           python crates/atlas-win/ci/check.py (Get-ChildItem "$env:RUNNER_TEMP/numbers/*/measure.json").FullName | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()

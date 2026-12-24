@@ -13,7 +13,9 @@ param(
   [Parameter(Mandatory = $true)][string]$Bin,
   [int]$Seconds = 60,
   [string]$Out = (Join-Path $env:TEMP 'atlas-measure'),
-  [string[]]$Renderers = @('gpu', 'cpu')
+  [string[]]$Renderers = @('gpu', 'cpu'),
+  # fail if the HUD as it is holds this many MB more at the end than after 5 s (P7-R2: new outlines every frame did)
+  [int]$MaxGrowth = 0
 )
 $ErrorActionPreference = 'Stop'
 $Bin = (Resolve-Path $Bin).Path
@@ -41,6 +43,7 @@ function Get-OnChip([int]$Id) {
   } catch { $null }
 }
 
+$script:grew = @()
 $rows = foreach ($renderer in $Renderers) {
   foreach ($case in $cases) {
     $label = "$renderer, $($case.name)"
@@ -82,6 +85,8 @@ $rows = foreach ($renderer in $Renderers) {
     $drawn = if ($seen.Count -gt 1) { ($seen[-1] - $seen[0]) / ($seen.Count - 1) } else { 0 }
     $still = $case.args -contains '--less-motion'
     $counts = ($seen.Count -ge ($Seconds - 4) * 0.8) -and ($still -or $drawn -ge 5)
+    $growth = $to.committed_mb - $from.committed_mb
+    if ($MaxGrowth -gt 0 -and $growth -gt $MaxGrowth) { $script:grew += "${label}: $growth MB more than after 5 s (limit $MaxGrowth)" }
     $mid = $samples[[int][math]::Floor($samples.Count / 2)]
     [pscustomobject]@{
       run = $label
@@ -100,3 +105,4 @@ $rows | Export-Csv -NoTypeInformation -Path (Join-Path $Out 'summary.csv')
 $rows | Format-Table -AutoSize | Out-String -Width 220 | Write-Host
 Write-Host "One reading a second for each run: $Out"
 if ($rows | Where-Object counts -ne 'yes') { Write-Host 'Some runs do not count: Atlas was covered, hidden or not moving. Run it again with its window in view.' }
+if ($script:grew) { throw "The HUD's memory grows: $($script:grew -join '; ')" }

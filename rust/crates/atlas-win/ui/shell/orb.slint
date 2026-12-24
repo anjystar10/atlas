@@ -7,7 +7,7 @@
 // HudCore: the HUD's holographic gyroscope around the orb (desktop/renderer/hudring.js): three tilted rings turning
 // in 3D, bright on the half that faces you and faint behind; a turning ring of ticks lit by the sound level; arcs on
 // a wider ring turning the other way; orbiting specks; a long diagonal line; a glow behind everything. Each ring is
-// an ellipse worked out from its two tilt angles, so a frame is a few path strings, not thousands of line segments.
+// an ellipse from a small fixed set, turned and scaled into place, so a frame is a few strokes and no new shapes.
 //
 // Both read Motion.t (seconds), which only advances while the window can be seen.
 
@@ -88,6 +88,12 @@ export component Orb inherits Rectangle {
 // in hudring.js), in a 1000 × 1000 box with the centre at 500, 500. Seen from the front it's an ellipse whose long axis
 // keeps the radius and whose short axis shrinks by how much the ring's plane faces you (the z of its normal).
 //
+// **It is drawn from a small fixed set of ellipses, turned and scaled into place.** Skia keeps what it works out for every
+// outline it is given; an outline made anew for each frame never comes back, and the graphics chip's memory grew without
+// end (REVIEW.md P7-R2: 164, 376, 647 MB after 1, 7 and 16 s; with fixed outlines it stays at 178). So the ellipse nearest
+// in shape is taken, one of `shapes`, and only the last few per cent are made up by scaling, which the thickness of the
+// line doesn't show.
+//
 // How near a point of the ring is grows evenly along the ellipse's short axis, from the far edge to the near one. So
 // one straight gradient across that axis shades the whole ring by depth, without steps: faint at the back, bright at
 // the front, white-hot on the part nearest to you. Four strokes of it, as hudring.js draws its light: a wide soft
@@ -106,7 +112,7 @@ component DashedPass inherits RingPass {
     stroke-dash-array: [44px, 22px];
 }
 
-component Ring {
+component Ring inherits Rectangle {
     in property <float> r;
     in property <float> ax;
     in property <float> ay;
@@ -123,14 +129,17 @@ component Ring {
     property <float> flat: sqrt(nx * nx + ny * ny);
     property <angle> major: flat < 0.0001 ? 0deg : atan2(ny, nx) + 90deg;
 
-    // the ellipse, drawn from the ring's own first point, so dashes stay fixed on the ring while it turns
-    property <float> px: r * cos(ay * 1rad);
-    property <string> arc: " A " + r + " " + max(abs(nz) * r, 0.5) + " " + (major / 1deg) + " 0 " + (nz > 0 ? 1 : 0) + " ";
-    property <string> outline: "M " + (500 + px) + " 500" + arc + (500 - px) + " 500" + arc + (500 + px) + " 500";
+    // the fixed ellipse: its short axis as a share of its long one is 1.15 to the power of -(shape + 0.5). A dashed ring
+    // keeps one shape, so its dashes don't jump when another would be taken
+    property <float> squash: max(abs(nz), 0.02);
+    property <int> shape: min(20, floor(-log(squash, 1.15)));
+    property <float> share: dashed ? 1 : pow(1.15, -(shape + 0.5));
+    property <float> short: 300 * share;
+    property <string> outline: "M 800 500 A 300 " + short + " 0 0 1 200 500 A 300 " + short + " 0 0 1 800 500";
 
-    // the gradient: towards the near edge, and `m` = the short axis as a share of the gradient's length
-    property <angle> toward: nz > 0 ? major : major + 180deg;
-    property <float> m: max(abs(nz) * r, 0.5) / (1000 * (abs(sin(toward)) + abs(cos(toward))));
+    // the gradient, from the far edge to the near one. `m`: the short axis as a share of the box
+    property <angle> toward: nz > 0 ? 0deg : 180deg;
+    property <float> m: short / 1000;
     property <float> far: 0.5 - m;
     property <float> near: 0.5 + m;
     // depth at the two edges: 0 behind, 1 facing you (`front` in hudring.js)
@@ -139,44 +148,37 @@ component Ring {
     // where the white core begins (front > 0.72), if the ring comes that near
     property <float> hot: 0.5 + m * clamp((0.72 - 0.5) / max(0.5 * flat, 0.001), -1, 1);
 
-    pure function lit(base: float, gain: float, scale: float, sound: float, f: float) -> float {
-        return clamp((base + gain * f) * scale + lvl * sound, 0, 1);
+    pure function lit(base: float, gain: float, scale: float, sound: float, f: float) -> color {
+        return tint.with-alpha(clamp((base + gain * f) * scale + lvl * sound, 0, 1));
     }
+    property <float> steady-glow: 0.75 + 0.25 * glow;
+    property <brush> bloom: @linear-gradient(toward, lit(0.035, 0.075, glow, 0.06, f0) far, lit(0.035, 0.075, glow, 0.06, f1) near);
+    property <brush> halo: @linear-gradient(toward, lit(0.06, 0.22, glow, 0.1, f0) far, lit(0.06, 0.22, glow, 0.1, f1) near);
+    property <brush> line: @linear-gradient(toward, lit(0.14, 0.8, steady-glow, 0.2, f0) far, lit(0.14, 0.8, steady-glow, 0.2, f1) near);
+    property <brush> core: @linear-gradient(toward, #ffffff00 hot, #ffffff near);
 
-    property <[{ a: color, b: color, w: length }]> passes: [
-        { a: tint.with-alpha(lit(0.035, 0.075, glow, 0.06, f0)), b: tint.with-alpha(lit(0.035, 0.075, glow, 0.06, f1)), w: 12px },
-        { a: tint.with-alpha(lit(0.06, 0.22, glow, 0.1, f0)), b: tint.with-alpha(lit(0.06, 0.22, glow, 0.1, f1)), w: 4px },
-        { a: tint.with-alpha(lit(0.14, 0.8, 0.75 + 0.25 * glow, 0.2, f0)), b: tint.with-alpha(lit(0.14, 0.8, 0.75 + 0.25 * glow, 0.2, f1)), w: w * 1.15 },
-    ];
-    for p in passes: Rectangle {
-        if !root.dashed: RingPass {
-            width: root.width;
-            height: root.height;
-            outline: root.outline;
-            stroke: @linear-gradient(root.toward, p.a far, p.b near);
-            stroke-width: p.w;
-        }
-        if root.dashed: DashedPass {
-            width: root.width;
-            height: root.height;
-            outline: root.outline;
-            stroke: @linear-gradient(root.toward, p.a far, p.b near);
-            stroke-width: p.w;
-        }
-    }
-    if f1 > 0.72 && !dashed: RingPass {
+    Rectangle {
         width: root.width;
         height: root.height;
-        outline: root.outline;
-        stroke: @linear-gradient(root.toward, #ffffff00 hot, #ffffff near);
-        stroke-width: root.w * 1.5;
-    }
-    if f1 > 0.72 && dashed: DashedPass {
-        width: root.width;
-        height: root.height;
-        outline: root.outline;
-        stroke: @linear-gradient(root.toward, #ffffff00 hot, #ffffff near);
-        stroke-width: root.w * 1.5;
+        transform-rotation: root.major;
+        Rectangle {
+            width: root.width;
+            height: root.height;
+            transform-scale-x: root.r / 300 * 100%;
+            transform-scale-y: root.r / 300 * root.squash / root.share * 100%;
+            if !root.dashed: Rectangle {
+                RingPass { outline: root.outline; stroke: root.bloom; stroke-width: 12px; }
+                RingPass { outline: root.outline; stroke: root.halo; stroke-width: 4px; }
+                RingPass { outline: root.outline; stroke: root.line; stroke-width: root.w * 1.15; }
+                RingPass { visible: root.f1 > 0.72; outline: root.outline; stroke: root.core; stroke-width: root.w * 1.5; }
+            }
+            if root.dashed: Rectangle {
+                DashedPass { outline: root.outline; stroke: root.bloom; stroke-width: 12px; }
+                DashedPass { outline: root.outline; stroke: root.halo; stroke-width: 4px; }
+                DashedPass { outline: root.outline; stroke: root.line; stroke-width: root.w * 1.15; }
+                DashedPass { visible: root.f1 > 0.72; outline: root.outline; stroke: root.core; stroke-width: root.w * 1.5; }
+            }
+        }
     }
 }
 

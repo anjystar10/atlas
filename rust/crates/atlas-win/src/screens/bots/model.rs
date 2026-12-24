@@ -927,6 +927,7 @@ impl BotsModel {
                 empty: b.role.clone(),
                 mentions: vec![],
                 placeholder: format!("Message {}", b.name),
+                question: String::new(),
                 show_fresh: t.busy.is_some(),
                 gone: String::new(),
             }
