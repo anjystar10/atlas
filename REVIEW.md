@@ -3261,3 +3261,71 @@ Atlas Hearing, the Qwen3-ASR server on branch `hear-engine`, reviewed at `ba153f
 
 REVIEWED hear-engine ba153ffc: 11 open (R28-R1 to R28-R9 medium; R28-R10 and R28-R11 low)
 Verdict: don't ship as it is; ship after R28-R1 to R28-R9.
+
+## R27: the phone's `atlas-state.json` is never written over after a read error (`fix-state-file`)
+
+Reviewed at `f5e89795`, 2026-12-24: its own three commits, `f16f1caf..f5e89795`, all of the changed code. `f5e89795` does **not** contain R13's
+`300ed5b8`; it stands on the older `f16f1caf`. During the review the builder merged it: `9d584f9f` contains `300ed5b8`, and R27's own code is the
+same there (only R13's files and `Sync.forgetProgress` differ). Line numbers are for both. No `DONE` commit yet.
+
+**The main promise holds.** On the old store my test shows the file written over after a read error; here it stays byte for byte.
+
+### R27-R1 (medium): when the file never becomes readable, the phone is woken every minute, for good
+
+- `Reminders.kt:83`: each `Store.Unread` sets the next look 60 s ahead with `setAlarmClock`, which wakes the phone from deep sleep. No limit, no slowing down, also with no reminders at all.
+- `Store.kt:69` also gives `Unread` for a damaged file that can't be copied, for example with full storage. That doesn't pass by itself, so this isn't only about a hiccup.
+- Android also shows `setAlarmClock` as his next alarm, so the status bar and lock screen would show an alarm one minute ahead, all the time.
+- By reading; not run on a phone.
+- Fix: wait longer each time (1, 2, 5, 15, then 60 minutes), start again at 1 once it reads, and use `setExactAndAllowWhileIdle` for these looks. Look at once when Atlas is opened (it does already).
+- Status: open.
+
+### R27-R2 (medium): for a week after damage, Atlas says his reminders aren't known, also when they are back
+
+- `Store.kt:36-46`: `notice` goes by the age of the copy in `unopened/`, never by whether the records came back. Nothing clears it: not a restore, not a sync, not him.
+- **Run in CI, three tests:** damage, then a restored backup. `Store.notice` still says the file was damaged. `Tools.logContext` starts with "Not known right now: tell the user this if it matters", above the full list. `Tools.readLog("dentist")` answers with the damage notice instead of "Nothing in the Log matches".
+- So for a week every search that finds nothing gets the wrong answer, the AI and the bots are told the list isn't known, and Home keeps the row.
+- Fix: keep "not known" for the closed state only. After damage, say once what happened and let him dismiss it; clear it after a restore, or after a sync that took records in. `readLog` should give its own answer, and add the notice at most.
+- Status: open.
+
+### R27-R3 (medium, older than this branch): one failed save ends the chain of alarms
+
+- `Reminders.kt:83` catches `Unread` only. If the save in `tick` fails (full storage gives an `IOException`), the due reminder doesn't ring, `schedule` isn't reached, and `AlarmReceiver` only logs. Android's alarm was one-shot, so **later reminders don't ring either** until something calls `tickAndSchedule` again, such as opening Atlas.
+- 0.12.5 does the same. It belongs here because this is the function that promises to look again, and `Store.words` already expects full storage.
+- By reading.
+- Fix: catch every failure there and look again (with R1's waits). Better, ring what is due even when it can't be saved, and remember in memory what has rung.
+- Status: open.
+
+### R27-R4 (low): a file with a section missing isn't seen as damage
+
+- The check is `fromJson`, which needs only `tasks`. **Run:** with the key `memories` changed by one letter, the memories read as none, the next save drops them, and no copy is kept.
+- `toJson` always writes `settings`, `tasks`, `log` and `memories`. Require all four, with the right types, for this file (not for a backup, which may be the web build's).
+- Status: open.
+
+### R27-R5 (low): after damage the phone becomes a new device, though its id is known
+
+- `Store.kt:69` deletes `sync-state.json`, which holds the id that `lastId` uses for a file that can't be read. **Run:** a damaged file gives a new random id.
+- The PC then lists a second phone. A routine made on the phone counts as the other device's (`BotExtras.mine`), so it doesn't run when the phone is offline or not linked. 0.12.5 does the same.
+- Fix: read `lastId` before `forgetProgress` and start the new state with it. `forgetProgress` must then really have deleted the file: it ignores a failed delete today, and only the new id covers for that (`freshStart`).
+- Status: open.
+
+### R27-R6 (low): smaller things
+
+- **Answers lost without a word.** `PingReceiver` (Snooze, Skip) and `AlarmActivity.answer` only log a refused change. The pop-up closes, and "I'll Do It" even celebrates. The report says every change is refused in plain words.
+- **Stand-in settings act.** While the file can't be read, `avatarOn` counts as on and `wakeWord` as off (`AvatarService.kt:110,770`), so the orb can appear for someone who turned it off, and Hey Atlas stays off until the next refresh. "It comes back by itself" isn't true for those two.
+- **Wrong reason.** For a damaged file that can't be copied, he is told Atlas "couldn't read" it "just now". He should hear that the file is damaged and that freeing storage helps.
+- **No way past a file that never reads.** Restore is refused too, so only clearing the app's data is left, which loses the chat as well. Offer a restore that he confirms, which moves the old file aside by renaming it.
+- **Tests.** Nothing fails when the one-minute look is removed. On the red branch, the read-error test stops at the device id (line 56), before it reaches the overwriting; put that check first.
+- Status: open.
+
+### What holds, and how it was checked
+
+- **Own CI run 51583710046** (branch `review-r27-probe`, never merge, deleted after this review), on `9d584f9f` with my hostile tests: a read error never leads to an overwrite, and a file cut off at every possible byte is kept aside exactly before a new one is written.
+- **Eight protections removed one at a time; `StateFileTest` failed each time:** refusing in `edit`, `exportJson`, `merge` and `importJson`; the copy; `forgetProgress`; dropping an unsaved change from memory; the kept device id. Not covered: the one-minute look, and `SettingsFile`'s check after a write (R13's code).
+- **Sync, by reading.** While the file can't be read, a sync stops before anything is sent or its place is saved, so nothing reads as deleted on the PC. It tries again after 30 s, then 2, 5 and 15 minutes. After damage it starts from the beginning. A file found damaged in the middle of a sync is covered by `300ed5b8`'s `forgets`, so ship only with that merge.
+- **No crash found:** every caller of `Store.edit` catches the refusal. Nothing the file holds is logged. No approval, money or key path is touched.
+- **CI:** `Compile check` is green at `f5e89795` (51484052114) and `9d584f9f` (51583238816). The red branch fails 4 of its 5 tests; the fifth, no file at all, should pass on both.
+
+**Not tested by anyone:** a real phone or emulator, the new lines on Home and Me, a real full disk, the phone's own `AtomicFile` and JSON reader (the tests use stand-ins), and a sync between two devices after damage. `rewrite-013` and `rewrite-014` already contain `f5e89795` and change `Store.kt` further; that isn't reviewed here.
+
+REVIEWED fix-state-file f5e89795: 6 open (R27-R1 to R27-R3 medium; R27-R4 to R27-R6 low). The same six are open at `9d584f9f`.
+Verdict: **ship after R27-R1 to R27-R3**, and only with an R13 whose own open findings (R13-R9 to R13-R11) are closed.
