@@ -91,10 +91,10 @@ class LaptopHearTest {
     }
 
     @Test fun aSlowNetworkDoesNotStretchTheWait() {
-        val f = Fake(sending = { Thread.sleep(1500) }); val t0 = System.nanoTime()
+        val f = Fake(sending = { Thread.sleep(1000) }); val t0 = System.nanoTime()
         try { LaptopHear.ask(f, three(), 200) { true }; fail() } catch (_: IllegalStateException) {}
-        assertTrue((System.nanoTime() - t0) / 1_000_000 < 1200)
-        Thread.sleep(2000); assertEquals("after the time limit no further part goes out", 1, f.sent.size)
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < 900)
+        Thread.sleep(2500); assertEquals("after the time limit no further part goes out", 1, f.sent.size)
     }
 
     @Test fun aFailureRestsItAndAnUnknownLanguageDoesNot() {
