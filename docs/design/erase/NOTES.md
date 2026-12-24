@@ -85,7 +85,7 @@ Not looked into: what pip installed inside an engine's Python (`venv/Lib`; R23-R
   `fix-state-file`. **Erase must not ship before it**, because linking again after an erase is the longest such moment.
 - **R10.** Things too big for the cloud, the year of an old date, and `sync-state.json.reset`.
 
-This branch contains `v126-trial` up to `d964fff1`, so the tests run on the real hearing and voices code.
+This branch contains `v126-trial` up to `60a8421f`, so the tests run on the real hearing and voices code.
 
 "Save a copy" failed once in a PC test run (6e597631): the press did arrive. Chromium had a passing file (`….tmp`) in the made-up folder at
 that moment, and the check that such a folder holds nothing unknown refused it. That check runs only on folders named by ATLAS_DATA;
@@ -93,7 +93,12 @@ those names are known now.
 
 ## Checked, and where
 
-CHECKED
+- PC: `test/erase.test.mjs`, and `test/erase.e2e.mjs` in the real app on Windows (Compile check 51677990259).
+- The PC's guards: `test/erase.guards.mjs` takes 71 away one at a time, in CI in six parts (Erase guards).
+- Phone: `EraseRulesTest` (same run); Android 14 in an emulator without a network, pressed from outside and cut off after each of the six
+  steps, with a model, the wake word's files and a voice that still work afterwards (Erase on device 51677277890, on `25721aca`; the
+  phone's code hasn't changed since).
+- These suites start programs, so they run in CI, not on his laptop.
 
 ## Not verified
 
