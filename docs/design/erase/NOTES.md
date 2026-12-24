@@ -37,7 +37,21 @@ Asked for by King Anjy on 2026-12-23; the design is the item "Erase Atlas" in `d
 - **Adding a store?** Add it to `EraseRules.STORES`; `EraseRulesTest` fails until you do.
 - The emulator job runs only when its workflow file or `tools/erase-device.sh` changes.
 
+## Checked, and where
+
+- PC: `test/erase.test.mjs`, and `test/erase.e2e.mjs` in the real app on Windows (Compile check, run 51594475316).
+- Phone: `EraseRulesTest` (same run); Android 14 in an emulator, pressed from outside and cut off after each of the six steps (run 51594475264).
+- Pictures of each step, dark and light: `pictures/`.
+
+## Not verified
+
+- A yes from Windows Hello itself: needs his face, finger or PIN. The tests use a stand-in for the yes. The real prompt was only
+  called where there is no Hello (CI: "DeviceNotPresent", refused); on the laptop only "is it available" was asked (it is).
+- The phone's fingerprint (the PIN was used), Android 13, an OPPO phone, and Android's own file picker for the copy.
+- The installed PC app: Start With Windows being turned off, and Windows' own Save dialog.
+- Two real devices linked through the real cloud: the PC's real sync code was tested against a stand-in cloud.
+
 ## Not done / Next
 
-1. CI green for both; the emulator run (add `.github/workflows/erase-on-device.yml`, prepared); look at the pictures.
-2. Report with the list, the measurements and what isn't verified.
+1. A review. 2. Loading a saved copy back in (left out on purpose: the page says it can't yet).
+3. When voices, hearing or settings-file branches merge: run both list tests; they fail if a store is missing.
