@@ -187,6 +187,6 @@ test('a built-in bot places no orders until he turns Trading on for it, and says
   assert.equal(fin().access, null); assert.deepEqual(w.ran, []); assert.ok(w.offered[0].includes('web_search') && !w.offered[0].includes('trade_order'), 'its other tools are as they were');
   assert.ok(w.bots.job('j1').steps.includes(OFF)); assert.ok(specialistPrompt(fin()).includes(`"${OFF}"`)); assert.ok(specialistPrompt({ ...fin(), groups: [] }).includes(OFF));
   // turned on, from what the page shows him: orders, and none of the kinds of tool it never had
-  w.extras.updateBot(FIN, { access: { ...startAccess(fin()), trading: 'write' } }); assert.equal(fin().access.device, 'off'); assert.equal(fin().access.web, 'write'); assert.ok(!specialistPrompt(fin()).includes(OFF));
+  w.extras.updateBot(FIN, { access: { ...startAccess(fin()), trading: 'write' } }); assert.equal(fin().access.device, 'off'); assert.equal(fin().access.files, 'off'); assert.equal(fin().access.web, 'write'); assert.ok(!specialistPrompt(fin()).includes(OFF));
   w.bots.deploy('trade', '', { specialist: FIN }); await w.settle(); assert.deepEqual(w.ran, ['trade_order']);
 });

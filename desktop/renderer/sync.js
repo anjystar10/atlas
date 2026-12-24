@@ -4,13 +4,15 @@
 // A sync first notes what changed here and when, then pulls what the phone changed and merges it in unless this PC's
 // own unsent edit is newer, then sends what changed here (or a "deleted" mark) with the time of the edit. So the
 // newest edit of a record wins whenever it gets sent. Offline, changes wait, and Atlas retries by itself.
-import { db, saveState, saveChat, changed, pref, setPref } from './store.js';
+import { db, saveState, saveChat, saveNow, onDeleted, changed, pref, setPref } from './store.js';
 import { cleanRecord } from './keyecho.js';
 const host = window.atlasHost;
 const URL_BASE = 'https://ggekbmptlgpjxaaejkns.supabase.co/rest/v1/rpc';
 const KEY = 'sb_publishable_C03KposFeeF3oZ3z6c554g_91mwmbTj';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
 const CHAT_KEEP = 120, LOG_KEEP = 400;
+/** Records in one pull (the tests make it smaller, to stop between pages). */
+export const PULL = { limit: 500 };
 
 export const status = { last: null, at: 0, running: false, pendingOut: false, pending: 0, problem: null, others: [], tooBig: 0, waiting: 0, skew: 0 };
 
@@ -197,7 +199,8 @@ let goneQueue = Promise.resolve();
 async function readGone() { try { return JSON.parse((await host.read('sync-gone.json')) || '{}'); } catch { return {}; } }
 /**
  * Chat messages (New Chat) and Log entries are only deleted on the other device when Atlas says they were deleted on
- * purpose, here. (Their absence alone proves nothing: old ones simply fall out of the synced part.)
+ * purpose, here. (Their absence alone proves nothing: old ones simply fall out of the synced part.) Reminders, memories and
+ * bots are noted too, when he deletes them: if sync's place is lost before the next sync, that is all that still says so.
  */
 export function noteDeleted(kind, ids) {
   if (!ids.length || !code()) return goneQueue;
@@ -205,6 +208,7 @@ export function noteDeleted(kind, ids) {
   syncSoon();
   return goneQueue;
 }
+onDeleted((kind, id) => noteDeleted(kind, [id]));
 function dropGone(keys) {
   if (!keys.length) return goneQueue;
   goneQueue = goneQueue.then(async () => { const o = await readGone(); for (const k of keys) delete o[k]; await host.write('sync-gone.json', JSON.stringify(o)); }).catch(() => {});
@@ -214,6 +218,7 @@ function dropGone(keys) {
 /**
  * Another kind of record that syncs (say "job" for Atlas Bot's jobs, later). list() gives every record as {id: json}
  * (null: can't be read just now, leave it be); apply(id, json|null) takes one in from the other device (null: deleted).
+ * saved() (if it keeps them in a file of its own): answers once they're on the disk, and throws when they aren't.
  * Records must be plain JSON with no secrets; "updatedAt", "updated_ms" or "at" is read as the edit time.
  */
 const kinds = new Map();
@@ -221,9 +226,9 @@ const kinds = new Map();
 export const KEPT_MINE = 'kept-mine';
 /** Kinds every Atlas of this version knows. "device" is each device saying it's there (and which Atlas it runs). */
 const BUILT_IN = ['task', 'memory', 'log', 'profile', 'chat', 'device'];
-export function registerKind(kind, { list, apply, absentMeansDeleted = true }) {
+export function registerKind(kind, { list, apply, absentMeansDeleted = true, saved = null }) {
   if (BUILT_IN.includes(kind)) throw new Error('reserved kind');
-  kinds.set(kind, { list, apply, absentMeansDeleted });
+  kinds.set(kind, { list, apply, absentMeansDeleted, saved });
 }
 const known = (kind) => BUILT_IN.includes(kind) || kinds.has(kind);
 function devicesOf(o, me) {
@@ -356,7 +361,15 @@ async function runInner() {
     }
     status.skew = skew;
     let said = Number(st.said) || 0;
-    const save = () => host.write('sync-state.json', JSON.stringify({ v: 3, cursor, recent, seen, parked, sent, dirty, device: me, skew, base, said, devices, tooBig, fresh, lastAt: status.at }));
+    /**
+     * Sync's place says "I have these", so everything it says that of reaches the disk first: were it the other way round, a
+     * kill in between would read as "he deleted them" at the next start, and delete them everywhere (SY-R1). When a file
+     * can't be written this throws: the sync stops, the old place stays, and it's tried again.
+     * taking: what a page is about to bring in. If Atlas is killed before the place is saved, the next sync knows by it that
+     * those came from the cloud, and doesn't send them back as edits made here.
+     */
+    const save = async (taking) => { await saveNow(); for (const k of kinds.values()) if (k.saved) await k.saved(); await place(taking); };
+    const place = (taking) => host.write('sync-state.json', JSON.stringify({ v: 3, taking, cursor, recent, seen, parked, sent, dirty, device: me, skew, base, said, devices, tooBig, fresh, lastAt: status.at }));
 
     // 1. note what changed here, with the time it changed, before anything from the cloud is taken in
     const now = Date.now() + skew;
@@ -366,8 +379,12 @@ async function runInner() {
     const { recs, skip } = await records(presence);
     // a file turned out lost while this list was made, so what's missing wasn't deleted: start over from the new place (R13-R13)
     if (!first) { let again = {}; try { again = JSON.parse((await host.read('sync-state.json')) || '{}'); } catch {} if (again.cursor === undefined) { syncSoon(1000); return status.last; } }
+    // its own time, by the cloud's clock when this PC made the edit (SY-R3); never later than now
+    const madeAt = (j) => { const t = ownTime(j); return t && Math.min(now, j.deviceId === me ? t + skew : t); };
     const byKey = {}, local = {};
-    for (const r of recs) { const k = r.kind + ':' + r.id; byKey[k] = r; local[k] = { fp: await fp(r.json), ownTime: ownTime(r.json) }; }
+    for (const r of recs) { const k = r.kind + ':' + r.id; byKey[k] = r; local[k] = { fp: await fp(r.json), ownTime: madeAt(r.json) }; }
+    // the last sync stopped between bringing these in and noting it
+    for (const [k, t] of Object.entries(st.taking || {})) if (t === null ? !(k in local) : k in local && local[k].fp === t) { if (t === null) delete sent[k]; else sent[k] = t; delete dirty[k]; }
     await goneQueue; const gone = await readGone();
     // deletions were noted by this PC's clock: in cloud time, like every other edit (a slow clock's New Chat must not lose to the message)
     const goneAt = Object.fromEntries(Object.entries(gone).map(([k, at]) => [k, Math.min(now, (Number(at) || 0) + skew)]));
@@ -397,7 +414,13 @@ async function runInner() {
       return !!rec && !(k in local) && !older.some((x) => x.id === id);
     };
     const takeIn = async (rows, replay) => {
-      const applied = [], recOf = {};
+      const applied = [], recOf = {}, taking = {};
+      for (const r of rows) {
+        const k = r.kind + ':' + r.id;
+        if (!known(r.kind) || r.kind === 'device' || (!replay && alreadyTaken(seen[k] === undefined ? -1 : seen[k], Number(r.rev) || 0)) || (r.device === me && !fresh && k in local)) continue;
+        try { taking[k] = r.deleted ? null : await fp(JSON.parse(await decrypt(c, r.payload))); } catch {}
+      }
+      if (Object.keys(taking).length) await save(taking);
       for (const r of rows) {
         const k = r.kind + ':' + r.id, rev = Number(r.rev) || 0;
         if (!replay && alreadyTaken(seen[k] === undefined ? -1 : seen[k], rev)) continue;
@@ -407,7 +430,7 @@ async function runInner() {
           if (!parked[k] || (Number(parked[k].rev) || 0) <= rev) parked[k] = r;
           seen[k] = rev; continue;
         }
-        if (!replay) delete parked[k];                               // a newer copy came: the parked one is old news
+        delete parked[k];                                            // dealt with now (or a newer copy came: the parked one is old news)
         let rec = null; if (!r.deleted) { try { rec = JSON.parse(await decrypt(c, r.payload)); } catch { seen[k] = rev; continue; } }
         seen[k] = rev;
         if (r.kind === 'device') { if (r.id !== me) { if (rec) devices[r.id] = rec; else delete devices[r.id]; } continue; }
@@ -446,12 +469,11 @@ async function runInner() {
     const ready = Object.keys(parked).filter((k) => known(kindOf(k)) && !skip.includes(kindOf(k)));
     if (ready.length) {
       const rows = ready.map((k) => parked[k]).sort((a, b) => (Number(a.rev) || 0) - (Number(b.rev) || 0));
-      for (const k of ready) delete parked[k];
       await takeIn(rows, true);
     }
     let pos = cursor, top = cursor;
     while (!blocked) {
-      const page = await rpc('sync_pull', { p_owner: own, p_since: pos, p_limit: 500 });
+      const page = await rpc('sync_pull', { p_owner: own, p_since: pos, p_limit: PULL.limit });
       if (!page.length) break;
       await takeIn(page, false);
       if (touched.has('state')) saveState(true);
@@ -459,7 +481,7 @@ async function runInner() {
       if (blocked) break;
       pos = Math.max(...page.map((r) => Number(r.rev) || 0)); top = Math.max(top, pos);
       await save();
-      if (page.length < 500) break;
+      if (page.length < PULL.limit) break;
     }
     // where to pull from next time: a little behind the newest position, in case two sends were numbered out of order
     if (!blocked) {

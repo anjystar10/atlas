@@ -97,7 +97,20 @@ object Sync {
     private fun owedFile(ctx: Context) = File(ctx.filesDir, "sync-state.reset")
     private fun resetPlace(ctx: Context) {
         owed = true; try { owedFile(ctx).createNewFile() } catch (_: Exception) {}
+        // what it still had to delete elsewhere is kept first: nothing else says that he deleted it (SY-R2). Unread, it stays owed.
+        try { keepDeletions(ctx, stateFile(ctx).readText()) } catch (e: Exception) { if (!gone(stateFile(ctx))) return }
         stateFile(ctx).delete(); if (gone(stateFile(ctx))) placeSaved(ctx)
+    }
+    /** The deletions sync's place still had to send go into sync-gone.json. (Its times are the cloud's; gone's are this phone's.) No [Store] here: it may be in the middle of a restore. */
+    private fun keepDeletions(ctx: Context, place: String) {
+        val o = try { JSONObject(place) } catch (_: org.json.JSONException) { return }
+        val waiting = o.optJSONObject("dirty")?.let { d -> d.keys().asSequence().toList().mapNotNull { k -> d.optJSONObject(k)?.takeIf { it.optBoolean("del") }?.let { k to it.optLong("at") - o.optLong("skew") } } } ?: return
+        if (waiting.isEmpty()) return
+        synchronized(goneLock) {
+            val g = try { JSONObject(goneFile(ctx).readText()) } catch (_: Exception) { JSONObject() }
+            for ((k, at) in waiting) g.put(k, maxOf(g.optLong(k), at))
+            writeAtomic(goneFile(ctx), g.toString())
+        }
     }
     /** Is it certainly not there? (exists() also says no when it can't look.) */
     private fun gone(f: File) = f.parentFile?.list()?.contains(f.name) == false
@@ -185,6 +198,8 @@ object Sync {
     /**
      * Chat messages (New Chat) and Log entries are only deleted on the other device when Atlas says they were
      * deleted on purpose, here. (Their absence alone proves nothing: old ones simply fall out of the synced part.)
+     * Reminders, memories and bots are noted too, when he deletes them: if sync's place is lost before the next sync, that
+     * is all that still says so.
      */
     fun noteDeleted(ctx: Context, kind: String, ids: Collection<String>) {
         if (ids.isEmpty() || !linked(ctx)) return
@@ -213,9 +228,10 @@ object Sync {
     /**
      * Another kind of record that syncs (say "job" for Atlas Bot's jobs, later). [list] gives every record as
      * id → JSON (null: can't be read just now, leave it be); [apply] takes in one from the other device (null: deleted).
+     * [saved] (if it keeps them in a file of its own): returns once they're on the disk, and throws when they aren't.
      * Records must be plain JSON with no secrets; a field "updatedAt", "updated_ms" or "at" is read as the edit time.
      */
-    class Kind(val list: (Context) -> Map<String, JSONObject>?, val apply: (Context, String, JSONObject?) -> Unit, val absentMeansDeleted: Boolean = true)
+    class Kind(val list: (Context) -> Map<String, JSONObject>?, val apply: (Context, String, JSONObject?) -> Unit, val absentMeansDeleted: Boolean = true, val saved: ((Context) -> Unit)? = null)
     /** Called by a kind's apply when it kept its own, newer copy ("kind:id"): that copy goes back up, so both devices end with it. */
     private val keptMine = java.util.Collections.synchronizedSet(HashSet<String>())
     fun keptMine(key: String) { keptMine.add(key) }
@@ -282,6 +298,8 @@ object Sync {
         return out to skip
     }
 
+    /** A file here that couldn't be written isn't "offline". */
+    private inline fun <T> onDisk(f: () -> T): T = try { f() } catch (e: java.io.IOException) { throw IllegalStateException("Atlas couldn't save what it synced. Your phone's storage may be full.", e) }
     private fun stateFile(ctx: Context) = File(ctx.filesDir, "sync-state.json")
     private fun ownTime(j: JSONObject) = maxOf(SyncPlan.ownTime(j), j.optLong("updated_ms"))
 
@@ -331,12 +349,19 @@ object Sync {
             }
             cloudSkew = skew
             var said = st.optLong("said", 0)
-            fun saveState() = savePlace(ctx, began) {
+            /**
+             * Sync's place says "I have these", so everything it says that of reaches the disk first: the other way round, a kill
+             * in between would read as "he deleted them" at the next start, and delete them everywhere (SY-R1). When a file can't
+             * be written this throws: the sync stops, the old place stays, and it's tried again. [taking]: what a page is about
+             * to bring in. If Atlas is killed before the place is saved, the next sync knows by it that those came from the
+             * cloud, and doesn't send them back as edits made here.
+             */
+            fun saveState(taking: JSONObject? = null) = onDisk { Conversation.saved(ctx); kinds.values.forEach { it.saved?.invoke(ctx) }; savePlace(ctx, began) {
                 val rec = JSONArray(); recent.forEach { (t, r) -> rec.put(JSONArray().put(t).put(r)) }
                 JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
                     .put("sent", sent).put("dirty", dirty).put("device", me).put("skew", skew).put("base", base).put("said", said)
-                    .put("devices", devices).put("tooBig", tooBig).put("fresh", fresh).put("lastAt", lastAt).toString()
-            }
+                    .put("devices", devices).put("tooBig", tooBig).put("fresh", fresh).put("lastAt", lastAt).put("taking", taking).toString()
+            } }
 
             // 1. note what changed here, with the time it changed, before anything from the cloud is taken in
             val now = System.currentTimeMillis() + skew
@@ -347,6 +372,13 @@ object Sync {
             val (recs, skip) = records(ctx, presence)
             if (forgets != began) { syncSoon(ctx, 1000); return "Syncing again." }   // a file turned out damaged just now: start over
             val byKey = recs.associateBy { "${it.kind}:${it.id}" }
+            // its own time, by the cloud's clock when this phone made the edit (SY-R3); never later than now
+            fun madeAt(j: JSONObject): Long { val t = ownTime(j); return if (t <= 0) t else minOf(now, if (j.optString("deviceId") == me) t + skew else t) }
+            // the last sync stopped between bringing these in and noting it
+            st.optJSONObject("taking")?.let { t -> for (k in t.keys().asSequence().toList()) {
+                val here = byKey[k]?.let { fp(it.json) }
+                if (t.isNull(k)) { if (here == null) { sent.remove(k); dirty.remove(k) } } else if (here == t.optString(k)) { sent.put(k, here); dirty.remove(k) }
+            } }
             val gone = readGone(ctx)
             // deletions were noted by this phone's clock: in cloud time, like every other edit (a slow clock's New Chat must not lose to the message)
             val goneAt = gone.mapValues { minOf(now, it.value + skew) }
@@ -354,7 +386,7 @@ object Sync {
             // sent, but no answer came: the cloud may have it, so if it's gone from here since, that is a deletion
             val tried = dirty.keys().asSequence().toList().filter { dirty.optJSONObject(it)?.optBoolean("up") == true }
             for (k in tried) { val kind = k.substringBefore(':'); if (k !in byKey && !sent.has(k) && kind !in skip && (kind in deletes || kind in SyncPlan.IMPLICIT_DELETES)) sent.put(k, "?") }
-            SyncPlan.stamp(sent, dirty, byKey.mapValues { SyncPlan.Local(fp(it.value.json), ownTime(it.value.json)) }, goneAt, now, first, skip, deletes)
+            SyncPlan.stamp(sent, dirty, byKey.mapValues { SyncPlan.Local(fp(it.value.json), madeAt(it.value.json)) }, goneAt, now, first, skip, deletes)
             for (k in tried) dirty.optJSONObject(k)?.takeIf { !it.optBoolean("del") }?.put("up", true)
             devices.put(me, presence)
             if (!first) saveState()           // an edit made offline keeps the time it was noticed, however long sending takes
@@ -384,6 +416,13 @@ object Sync {
             fun takeIn(rows: List<JSONObject>, replay: Boolean) {
                 val changes = mutableListOf<Triple<String, String, JSONObject?>>()
                 val revs = HashMap<String, Long>(); val rowOf = HashMap<String, JSONObject>()
+                val taking = JSONObject()
+                for (r in rows) {
+                    val kind = r.getString("kind"); val k = "$kind:${r.getString("id")}"
+                    if (!known(kind) || kind == "device" || (!replay && SyncPlan.alreadyTaken(seen.optLong(k, -1), r.optLong("rev"))) || (r.optString("device") == me && !fresh && k in byKey)) continue
+                    if (r.optBoolean("deleted")) taking.put(k, JSONObject.NULL) else try { taking.put(k, fp(JSONObject(decrypt(code, r.getString("payload"))))) } catch (_: Exception) {}
+                }
+                if (taking.length() > 0) saveState(taking)
                 for (r in rows) {
                     val kind = r.getString("kind"); val id = r.getString("id"); val k = "$kind:$id"; val rev = r.optLong("rev")
                     if (!replay && SyncPlan.alreadyTaken(seen.optLong(k, -1), rev)) continue
@@ -394,7 +433,7 @@ object Sync {
                         if (old == null || old.optLong("rev") <= rev) parked.put(k, r)
                         seen.put(k, rev); continue
                     }
-                    if (!replay) parked.remove(k)                            // a newer copy came: the parked one is old news
+                    parked.remove(k)                                         // dealt with now (or a newer copy came: the parked one is old news)
                     val del = r.optBoolean("deleted"); val from = r.optString("device")
                     val plain = if (del) null else try { JSONObject(decrypt(code, r.getString("payload"))) } catch (e: Exception) { Log.w(TAG, "a record couldn't be read (another code?)"); seen.put(k, rev); continue }
                     seen.put(k, rev)
@@ -414,7 +453,7 @@ object Sync {
                 }
                 if (changes.isNotEmpty()) {
                     keptMine.clear()
-                    val failed = apply(ctx, changes)
+                    val failed = onDisk { apply(ctx, changes) }
                     // a kind kept its own copy (newer by its edit time): not taken in, so send ours back rather than drift apart
                     val kept = synchronized(keptMine) { keptMine.toSet().also { keptMine.clear() } }
                     kept.forEach { k -> sent.remove(k); byKey[k]?.let { dirty.put(k, JSONObject().put("at", now).put("fp", fp(it.json))) } }
@@ -435,7 +474,6 @@ object Sync {
             val ready = parked.keys().asSequence().toList().filter { k -> known(k.substringBefore(':')) && k.substringBefore(':') !in skip }
             if (ready.isNotEmpty()) {
                 val rows = ready.mapNotNull { parked.optJSONObject(it) }.sortedBy { it.optLong("rev") }
-                ready.forEach { parked.remove(it) }
                 takeIn(rows, replay = true)
             }
             var pos = cursor; var top = cursor

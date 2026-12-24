@@ -244,7 +244,7 @@ object Store {
         val aside = if (why != null) "$why\n\nIf it stays like this, you can restore this backup. The file Atlas can't use is moved aside and kept.\n\n" else ""
         val words = if (maybeLinked(ctx)) "$holds It is put together with what your linked devices share, and the newest edit of each thing wins.\n\n" +
                 "Anything newer than the backup comes back at the next sync.\n\n" +
-                "Anything you deleted since this backup stays deleted, on this phone and your PC. If the backup holds it, you may see it for a moment, and then it disappears again." +
+                "Anything you deleted since this backup stays deleted, on this phone and your PC. If the backup holds it, you may see it for a moment, and then it disappears again. Only a deletion that hasn't reached your other devices yet is undone." +
                 (if (gone > 0) " That is at least ${n(gone, "thing", "things")} in this backup." else "")
             else "$holds It replaces everything of that kind on this phone.\n\n" +
                 (if (why != null) "Anything newer than the backup is only in the file that is moved aside." else "Anything you added or changed since this backup will be gone.") +
