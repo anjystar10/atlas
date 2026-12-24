@@ -43,7 +43,7 @@ function namesIn(text) {
   return [...out];
 }
 test('the list knows every file Atlas keeps on this PC: a store added without telling it fails here', () => {
-  const missing = SRC.filter((f) => !['erase.js', 'eraselist.js', 'erasekeep.js', 'renderer/erase.js'].includes(f)).flatMap((f) => namesIn(read(f)).filter((x) => !L.known(x) && !['pctest.txt', 'page.txt', 'package.json'].includes(x)).map((x) => `${x} (${f})`));
+  const missing = SRC.filter((f) => !['erase.js', 'eraselist.js', 'erasekeep.js', 'erasevoice.js', 'renderer/erase.js'].includes(f)).flatMap((f) => namesIn(read(f)).filter((x) => !L.known(x) && !['pctest.txt', 'page.txt', 'package.json'].includes(x)).map((x) => `${x} (${f})`));
   assert.deepEqual(missing, [], 'add these to eraselist.js');
   // the scan really sees the ways the app saves things
   const seen = new Set(SRC.flatMap((f) => namesIn(read(f))));
@@ -260,6 +260,40 @@ test('the history of his trades goes with the accounts; his projects have a box 
   }
   const docs = fresh('Documents'); put(docs, 'Atlas Bot/Trading/trading-log.csv'); put(docs, 'Atlas Bot/Trading/my chart.png'); const dir = full(); E.writeMarker(fs, dir, false); E.finish({ root: dir, docs, waitMs: 0 }); assert.deepEqual(fs.readdirSync(path.join(docs, 'Atlas Bot/Trading')), ['my chart.png'], 'only the one file Atlas writes');
 });
+// ---- his voice, where the tuning tools keep it (R23-R11)
+
+const WAV = (n = 40, rate = 16000, ch = 1) => { const b = Buffer.alloc(44 + n); b.write('RIFF', 0, 'latin1'); b.write('WAVEfmt ', 8, 'latin1'); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(ch, 22); b.writeUInt32LE(rate, 24); b.writeUInt16LE(16, 34); return b; };
+/** The folders as tools/hearlab leaves them, with things of other kinds among them. */
+function tuning() {
+  const docs = fresh('Documents'), home = fresh('user'), his = [], stays = [], h = (up, f, t = 'x') => { put(up, f, t); his.push(path.join(up, f)); }, s = (up, f, t = 'x') => { put(up, f, t); stays.push(path.join(up, f)); };
+  h(docs, 'Atlas voice test/yes.wav', WAV()); h(docs, 'Atlas voice test/fix_friday.wav', WAV()); h(docs, 'Atlas voice test/.yes.0a1b2c3d.part'); h(docs, 'Atlas voice training/t1.wav', WAV()); h(docs, 'Atlas voice training/t300.wav', WAV());
+  s(docs, 'Atlas voice training/wedding.wav', WAV(40, 44100, 2)); s(docs, 'Atlas voice training/My notes.docx'); s(docs, 'Atlas voice training/more/t2.wav', WAV());
+  s(docs, 'Atlas voice clips/K1.wav', WAV()); s(docs, 'Atlas voice clips/t1.wav', WAV()); s(docs, 'Atlas voice test 2/yes.wav', WAV()); s(docs, 'yes.wav', WAV()); s(docs, 'thesis.docx');
+  const R = 'atlas-hear-tune/runs/';
+  for (const f of ['train.jsonl', 'held.jsonl', 'state.pt', 'log.json', 'sound/t1.as-is.wav', 'sound/none0.wav', 'others/t3.other.wav', 'others/lines.tsv', 'best/adapter.safetensors', 'best/adapter.json', 'model/piece-001.safetensors', 'model/config.json', 'model/atlas-tune.json', 'results/his-tuned.json', 'results/server-tuned.log', 'results/verdict.txt']) h(home, R + 'first/' + f);
+  h(home, R + 'first/report.json', JSON.stringify({ name: 'first', clips: 'x', source_sha256: ['ab'] })); h(home, R + 'half/sound/t1.as-is.wav'); h(home, R + 'half/train.part'); s(home, R + 'first/plans.xlsx'); s(home, R + 'readme.txt');
+  // trained on public speakers only: it may stay, but not what it wrote down of his test lines
+  s(home, R + 'crowd/report.json', JSON.stringify({ name: 'crowd', source_sha256: [], speakers: 40, sources: { slr70: { clips: 9 } } })); for (const f of ['train.jsonl', 'sound/slr70-a1.wav', 'best/adapter.safetensors', 'model/piece-001.safetensors', 'results/general-base.json', 'results/judge-nigerian-tuned.json']) s(home, R + 'crowd/' + f); for (const f of ['results/his-base.json', 'results/verdict.json']) h(home, R + 'crowd/' + f);
+  s(home, 'atlas-hear-tune/venv/Lib/site-packages/peft/x.py'); s(home, 'atlas-hear-tune/speech/sound/slr70/a1.wav'); s(home, 'atlas-hear-tune/speech/judge-nigerian/lines.tsv'); s(home, 'atlas-hear-lab/clips/yes.wav', WAV());
+  return { docs, home, his, stays };
+}
+test('his voice: ticked, the recordings and what learned from them go; the tool, public speech, Atlas\'s own clips and anything unknown stay', () => {
+  const { docs, home, his, stays } = tuning(), dir = full(); const r = E.look({ root: dir, docs, home }).recordings; assert.equal(r.reduce((a, x) => a + x.files, 0), his.length, 'the page counts exactly what goes');
+  assert.deepEqual(r.map((x) => x.label).sort(), ['Documents → Atlas voice test', 'Documents → Atlas voice training', 'atlas-hear-tune → runs → crowd', 'atlas-hear-tune → runs → first', 'atlas-hear-tune → runs → half']); assert.deepEqual(r.find((x) => /training/.test(x.label)).stays.sort(), ['My notes.docx', 'more', 'wedding.wav']); assert.deepEqual(r.find((x) => /first/.test(x.label)).stays, ['plans.xlsx']);
+  E.writeMarker(fs, dir, { voice: true }); assert.deepEqual(E.finish({ root: dir, docs, home, waitMs: 0 }), { left: [], filesLeft: false }); for (const f of his) assert.ok(!fs.existsSync(f), f); for (const f of stays) assert.ok(fs.existsSync(f), f);
+  assert.ok(!fs.existsSync(path.join(docs, 'Atlas voice test')) && !fs.existsSync(path.join(home, 'atlas-hear-tune/runs/half')), 'a folder left empty goes'); assert.deepEqual(fs.readdirSync(path.join(home, 'atlas-hear-tune/runs/first')), ['plans.xlsx']); assert.deepEqual(fs.readdirSync(path.join(docs, 'Atlas voice clips')).sort(), ['K1.wav', 't1.wav'], 'Atlas\'s designed voices are not his');
+});
+test('his voice: unticked, or with a damaged marker, nothing of it is touched; a link is never followed', () => {
+  for (const mark of [{ voice: false }, { files: true, projects: true }, null]) { const { docs, home, his, stays } = tuning(), dir = full(); E.writeMarker(fs, dir, mark || {}); if (!mark) put(dir, '.erasing', '{"voi'); E.finish({ root: dir, docs, home, waitMs: 0 }); for (const f of [...his, ...stays]) assert.ok(fs.existsSync(f), f); }
+  const real = tuning(), docs = fresh('Documents'), home = fresh('user'); link(path.join(real.docs, 'Atlas voice test'), path.join(docs, 'Atlas voice test')); fs.mkdirSync(path.join(home, 'atlas-hear-tune')); link(path.join(real.home, 'atlas-hear-tune/runs'), path.join(home, 'atlas-hear-tune/runs'));
+  const deep = fresh('user'); fs.mkdirSync(path.join(deep, 'atlas-hear-tune/runs'), { recursive: true }); link(path.join(real.home, 'atlas-hear-tune/runs/first'), path.join(deep, 'atlas-hear-tune/runs/first')); const whole = fresh('user'); link(path.join(real.home, 'atlas-hear-tune'), path.join(whole, 'atlas-hear-tune'));
+  for (const h of [home, deep, whole]) { const dir = full(); assert.deepEqual(E.look({ root: dir, docs, home: h }).recordings, []); E.writeMarker(fs, dir, { voice: true }); E.finish({ root: dir, docs, home: h, waitMs: 0 }); } for (const f of real.his) assert.ok(fs.existsSync(f), f);
+  assert.deepEqual(E.look({ root: full() }).recordings, [], 'without his folders there is nothing to say');
+});
+test('his voice: the box is on the page, ticked at first, with every place by name; and it reaches the marker', () => appOf({ env: { ATLAS_DOCS: null } }, async (x) => {
+  const page = read('renderer/erase.js'); assert.match(page, /voice = true, spoken/); assert.match(page, /id="evoice"\$\{voice \? ' checked' : ''\}/); assert.match(page, /Recordings of your voice, and hearing models trained on it/); assert.match(page, /ask\('go', id, word, wide, projects, told\)/); assert.doesNotMatch(read('erasevoice.js').replace(/^\/\/.*$/gm, ''), /voice clips/);
+  const { id } = await x.erase('look'); x.wait(800); assert.ok((await x.erase('go', id, 'ERASE ATLAS', false, false, true)).ok); await x.run(10_500, id); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(x.dir, '.erasing'), 'utf8')), { v: 2, files: false, projects: false, voice: true });
+}));
 test('Atlas\'s laptop hearing: an engine that outlived Atlas is stopped, and is ready to start again; nothing else of his is stopped', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
   const { spawn } = await import('node:child_process'), { dir, stays } = engines({ planted: false }), py = path.join(dir, 'atlas-hearing', 'venv', 'Scripts', 'python.exe'); fs.rmSync(path.join(dir, 'voices'), { recursive: true }); fs.copyFileSync(process.execPath, py); put(dir, 'voices/incoming/wanted.json');
   const hold = ['-e', 'setInterval(() => {}, 1000)'], engine = spawn(py, hold, { windowsHide: true, stdio: 'ignore' }), his = spawn(process.execPath, hold, { windowsHide: true, stdio: 'ignore' }), ended = new Promise((r) => engine.on('exit', r)); await new Promise((r) => setTimeout(r, 800));

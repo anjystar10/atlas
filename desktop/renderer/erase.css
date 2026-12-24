@@ -19,3 +19,4 @@
 :root[data-theme="light"] .card.erase-box { background: linear-gradient(180deg, color-mix(in srgb, var(--bg2) 70%, #fff), color-mix(in srgb, var(--bg2) 94%, transparent)); }
 .erase-opt span.erase-code { font: 600 17px var(--mono); color: var(--fg); user-select: all; letter-spacing: .02em; }
 .erase-box > p.erase-wait { margin: 12px 4px; }
+.erase-opt span.erase-line { display: block; color: var(--fg); }

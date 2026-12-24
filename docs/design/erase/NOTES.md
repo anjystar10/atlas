@@ -20,8 +20,12 @@ Asked for by King Anjy on 2026-12-23; the design is the item "Erase Atlas" in `d
 A tuned model is told from the plain one by another folder name, `atlas-tune.json` or an add-on in it, or a file changed after the
 downloader's own note about it. If the plain model itself was written over, it goes, and hearing asks to be set up.
 
-Not looked into: what pip installed inside an engine's Python (`venv/Lib`). Not Atlas's folders, so they stay, and the page names those
-that are there: `Atlas voice training` and `Atlas voice test` in Documents, and `atlas-hear-tune` in his user folder.
+**His voice outside Atlas's folder (R23-R11)** has a box that is ticked at first, "Recordings of your voice, and hearing models trained on it":
+`Atlas voice test` and `Atlas voice training` in Documents, and the attempts in `atlas-hear-tune/runs` in his user folder. Those aren't Atlas's
+folders, so there a file goes only when `desktop/erasevoice.js` knows it as one the tuning tools made; the rest stays and is named. An attempt
+trained only on public speakers stays, but not what it wrote down of his test lines. `Atlas voice clips` holds Atlas's designed voices and stays.
+
+Not looked into: what pip installed inside an engine's Python (`venv/Lib`; R23-R12). R23-R13 (a debt on Bybit isn't seen) waits too.
 
 ## PC
 

@@ -57,7 +57,8 @@ const PLACES = [
   { at: 'Documents/Atlas Bot', goes: 'ticked', step: 'files', why: 'what bots made and what he attached' },
   { at: 'Documents/Atlas Projects', goes: 'ticked', step: 'files', why: 'his software projects' },
   { at: '%USERPROFILE%/.cache/huggingface', goes: false, why: "Atlas Voice's plain model, in a folder other programs use too" },
-  { at: 'Documents/Atlas voice training, Documents/Atlas voice test, %USERPROFILE%/atlas-hear-tune', goes: false, why: "recordings and attempts of the tuning tools (tools/hearlab), which aren't part of the app: the page names those that are there" },
+  { at: 'Documents/Atlas voice test, Documents/Atlas voice training, %USERPROFILE%/atlas-hear-tune/runs', goes: 'unless unticked', step: 'files', why: 'recordings of his voice, and hearing models trained on it (erasevoice.js knows which files)' },
+  { at: 'Documents/Atlas voice clips', goes: false, why: "Atlas's designed voices, not his" },
   { at: 'your accounts at AI services', goes: false, why: 'a voice Atlas designed there stays there' },
   { at: 'the encrypted copy in the sync cloud', goes: false, why: 'the other device needs it' },
 ];
