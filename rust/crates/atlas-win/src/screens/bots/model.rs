@@ -427,14 +427,14 @@ impl BotsModel {
     }
 
     /// Are the words in the box meant for the question that waits now? `shown`: the one the page showed when you pressed
-    /// Send. If not, they stay in the box, and pressing again after reading sends them.
-    fn meant(&mut self, shown: &str) -> Result<(), Effect> {
+    /// Send. If not, that is said, they stay in the box, and pressing again after reading sends them.
+    fn meant_for_another(&mut self, shown: &str) -> Option<Effect> {
         let now = self.question_here();
         if shown == now && self.typed_for.as_ref().is_none_or(|q| *q == now) {
-            return Ok(());
+            return None;
         }
         self.typed_for = Some(now);
-        Err(Effect { toast: Some("What it asks has changed. Read it, then send.".into()), ..Effect::default() })
+        Some(Effect { toast: Some("What it asks has changed. Read it, then send.".into()), ..Effect::default() })
     }
 
     /// Back, from wherever you are (crewui.js's ‹ buttons).
@@ -510,7 +510,7 @@ impl BotsModel {
         if text.is_empty() {
             return Effect::default();
         }
-        if let Err(fx) = self.meant(question) {
+        if let Some(fx) = self.meant_for_another(question) {
             return fx;
         }
         let busy = self.busy_here().is_some();
@@ -551,7 +551,7 @@ impl BotsModel {
         if text.is_empty() {
             return Effect::default();
         }
-        if let Err(fx) = self.meant(question) {
+        if let Some(fx) = self.meant_for_another(question) {
             return fx;
         }
         match self.crew.answer(&m, question, text) {
