@@ -32,6 +32,8 @@ const cases = [
   ['closing a real position', sell, spot, market, paper],
   ['closing a real position of a very cheap coin', { symbol: 'PEPEUSDT', side: 'sell', qty: 123456789012.34, closing: true }, { tickSize: '0.0000000001', qtyStep: '0.1', minQty: '1' }, { bid: 1.234e-5, ask: 1.235e-5, last: 1.234e-5 }, paper],
   ['closing a real position with everything else unreadable', sell, { tickSize: 'x', qtyStep: '0.000001', minQty: '1e309', minNotional: 'NaN', pointValue: 1e306 }, { bid: '1e309', ask: 'x', last: -1 }, { ...live, limits: { maxOrderUsd: 'x', maxOpenPositions: null } }, { ...state, equity: '1e309', dayStartEquity: 1e306, ordersToday: 'x' }],
+  ['closing a real position when the smallest order is absurd', sell, { ...spot, minQty: 1e300, minNotional: '1e306' }, market, paper],
+  ['a buy when the smallest order is absurd', buy, { ...spot, minQty: 1e300 }, market, paper],
   ['closing a real position without a price: LIVE still asks', sell, spot, {}, live, { ...state, standing }, plan],
   ['a buy when the price is absurd', { ...buy, notional: undefined, qty: 0.001 }, spot, { ask: '1e309', last: 67000 }, paper],
   ['a buy when the asking price is below 0', buy, spot, { ask: -5, last: 67000 }, paper],
@@ -88,5 +90,5 @@ const out = {
 };
 const rows = (a) => '[\n' + a.map((x) => '  ' + JSON.stringify(x)).join(',\n') + '\n ]';
 fs.writeFileSync(new URL('../../tools/trade-number-fixtures.json', import.meta.url), '{\n' + Object.entries(out).map(([k, v]) => ` ${JSON.stringify(k)}: ${Array.isArray(v) ? rows(v) : JSON.stringify(v)}`).join(',\n') + '\n}\n');
-for (const c of out.cases.slice(0, 47)) console.log(c.name.padEnd(75), JSON.stringify(c.expect.ok ? { ok: true, qty: c.expect.order.qty, asks: c.expect.needsApproval } : c.expect.codes));
-console.log('random:', out.cases.length - 47, 'ok', out.cases.slice(47).filter((c) => c.expect.ok).length);
+for (const c of out.cases.slice(0, 49)) console.log(c.name.padEnd(75), JSON.stringify(c.expect.ok ? { ok: true, qty: c.expect.order.qty, asks: c.expect.needsApproval } : c.expect.codes));
+console.log('random:', out.cases.length - 49, 'ok', out.cases.slice(49).filter((c) => c.expect.ok).length);

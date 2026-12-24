@@ -436,9 +436,13 @@ pub fn check(
     };
     let qn = js::str_to_num(&q);
     let est_usd = qn * reference * pv;
-    let least = |k: &str| if given(inst.get(k)) { number_of(inst.get(k)) } else { 0.0 };
+    let least = |k: &str| match inst.get(k) {
+        v if !given(v) => 0.0,
+        v if known(v) => number_of(v),
+        _ => f64::NAN,
+    };
     let (min_qty, min_notional) = (least("minQty"), if futures { 0.0 } else { least("minNotional") });
-    // (closing: a smallest size that can't be read is left to the broker, so it never keeps him in a position)
+    // (closing: a smallest size that can't be right is left to the broker, so it never keeps him in a position)
     if !closing && !(min_qty >= 0.0 && min_notional >= 0.0) {
         no(
             "bad_instrument",

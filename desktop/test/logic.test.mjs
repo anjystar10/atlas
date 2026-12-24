@@ -1224,7 +1224,7 @@ test('trading and sync: every generated case in the shared fixtures still holds 
     const r = TR.check(c.order, c.inst, c.market, c.account, c.state, c.plan);
     if (!c.expect.ok) { assert.deepEqual(r.ok ? 'ok' : r.reasons.map((x) => x.code), c.expect.codes, c.name); continue; }
     assert.ok(r.ok, c.name);
-    for (const k of ['order', 'needsApproval', 'coveredByPlan', 'coveredByLimits', 'estUsd', 'worstCaseUsd', 'summary']) assert.deepEqual(r[k], c.expect[k], `${c.name}: ${k}`);
+    for (const k of ['order', 'needsApproval', 'coveredByPlan', 'coveredByLimits', 'estUsd', 'worstCaseUsd', 'summary']) assert.deepEqual(Number.isNaN(r[k]) ? null : r[k], c.expect[k], `${c.name}: ${k}`);   // (a value that can't be known: null, as JSON writes it)
   }
   for (const c of T.protects) assert.equal(TR.protectsPosition(c.order, c.positions), c.want, JSON.stringify(c));
   const G = JSON.parse(fs.readFileSync(new URL('../../tools/sync-fixtures.json', import.meta.url), 'utf8')).generated;

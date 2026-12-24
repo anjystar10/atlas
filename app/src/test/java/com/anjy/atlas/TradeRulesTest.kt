@@ -122,7 +122,8 @@ class TradeRulesTest {
             assertEquals("$name: asks", e.getBoolean("needsApproval"), v.needsApproval)
             assertEquals("$name: plan", e.getBoolean("coveredByPlan"), v.coveredByPlan)
             assertEquals("$name: limits", e.getBoolean("coveredByLimits"), v.coveredByLimits)
-            assertEquals("$name: est", e.getDouble("estUsd"), v.estUsd, 1e-9 * maxOf(1.0, Math.abs(v.estUsd)))
+            // (null: a value that can't be known, NaN, as JSON writes it)
+            if (e.isNull("estUsd")) assertTrue("$name: est", v.estUsd.isNaN()) else assertEquals("$name: est", e.getDouble("estUsd"), v.estUsd, 1e-9 * maxOf(1.0, Math.abs(v.estUsd)))
             if (e.isNull("worstCaseUsd")) assertEquals(name, null, v.worstCaseUsd) else assertEquals("$name: worst", e.getDouble("worstCaseUsd"), v.worstCaseUsd!!, 1e-9 * maxOf(1.0, e.getDouble("worstCaseUsd")))
             assertEquals("$name: summary", e.getString("summary"), v.summary)
         }
@@ -201,7 +202,8 @@ class TradeRulesTest {
             val v = TradeRules.checkKt(o, inst, market, a, st, plan); val all = "$o $inst $market $a $st $plan ${v.order} ${v.reasons.map { it.code }}"
             val step = TradeRules.numberOf(inst.opt("qtyStep")); val qty = TradeRules.numberOf(o.opt("qty"))
             if (closing && type == "market" && !given(o, "stopLoss") && !given(o, "takeProfit") && qty == 0.001 && step == 0.000001) {
-                assertTrue("a real position couldn't be closed: $all", v.ok || v.reasons.all { it.code == "too_small" }); closed++
+                val tooSmall = TradeRules.numberOf(inst.opt("minQty")).let { TradeRules.usable(it) && it > qty } || TradeRules.numberOf(inst.opt("minNotional")).let { TradeRules.usable(it) && it > 60 }
+                assertTrue("a real position couldn't be closed: $all", v.ok || tooSmall); closed++
             }
             if (!v.ok) { assertTrue(all, v.reasons.isNotEmpty()); return@repeat }
             passed++; val x = v.order!!

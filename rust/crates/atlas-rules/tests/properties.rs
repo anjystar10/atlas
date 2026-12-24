@@ -373,7 +373,11 @@ mod trade_safety {
 
     /// Always the same cases: a red run means the rule changed, never bad luck.
     fn fixed(cases: u32) -> ProptestConfig {
-        ProptestConfig { cases, rng_seed: proptest::test_runner::RngSeed::Fixed(20_261_224), ..ProptestConfig::default() }
+        ProptestConfig {
+            cases,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(20_261_224),
+            ..ProptestConfig::default()
+        }
     }
 
     proptest! {
@@ -466,10 +470,10 @@ mod trade_safety {
             let closing = order["closing"] == true;
             let asked = |k: &str| !order[k].is_null() && order[k] != "";
             if closing && order["type"] == "market" && !asked("stopLoss") && !asked("takeProfit") {
-                let (qty, step, least) = (t::number_of(Some(&order["qty"])), t::number_of(Some(&inst["qtyStep"])), t::number_of(Some(&inst["minQty"])));
-                if t::usable(qty) && t::usable(step) && qty >= step && !(qty < least) && qty / step < 1e13 {
-                    let only_small = r.as_ref().err().is_none_or(|e| e.iter().all(|x| x.code == "too_small"));
-                    prop_assert!(only_small, "a real position couldn't be closed: {c:?} {r:?}");
+                let (qty, step) = (t::number_of(Some(&order["qty"])), t::number_of(Some(&inst["qtyStep"])));
+                if t::usable(qty) && t::usable(step) && qty >= step && qty / step < 1e13 {
+                    let more = |k: &str, than: f64| t::usable(t::number_of(Some(&inst[k]))) && t::number_of(Some(&inst[k])) > than;
+                    prop_assert!(r.is_ok() || more("minNotional", 60.0) || more("minQty", qty), "a real position couldn't be closed: {c:?} {r:?}");
                 }
             }
             let Ok(x) = &r else { return Ok(()) };
