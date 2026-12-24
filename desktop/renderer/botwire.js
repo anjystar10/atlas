@@ -113,11 +113,13 @@ export const extras = createExtras({
     return c ? c.mine : extras.mine(r);
   },
   changed: () => sync.syncSoon(),
+  deleted: (kind, id) => sync.noteDeleted(kind, [id]),
 });
 for (const kind of ['skill', 'routine', 'specialist', 'botpolicy']) {
   sync.registerKind(kind, {
     list: () => (extras.ready() ? Object.fromEntries(extras.synced().filter((x) => x.kind === kind).map((x) => [x.id, x.json])) : null),   // null: not read yet, leave them alone
     apply: (id, rec) => extras.applySynced(kind, id, rec),
+    saved: () => extras.saved(),
   });
 }
 extras.onChange(() => changed('bots'));

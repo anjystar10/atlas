@@ -420,18 +420,24 @@ object BotExtras {
             take(); persist()
         }
         for (kind in listOf("skill", "routine", "specialist", "botpolicy")) {
-            Sync.register(kind, Sync.Kind(list = { _ -> synced(kind) }, apply = { _, id, rec -> if (!applySynced(kind, id, rec)) Sync.keptMine("$kind:$id") }))
+            Sync.register(kind, Sync.Kind(list = { _ -> synced(kind) }, apply = { _, id, rec -> if (!applySynced(kind, id, rec)) Sync.keptMine("$kind:$id") }, saved = { saved() }))
         }
         schedule()
     }
 
+    /** The last save failed: what's here isn't on the disk. */
+    @Volatile private var unsaved = false
+    /** Everything here is on the disk when this returns (a save that failed is tried again); it throws when it isn't. */
+    private fun saved() { if (unsaved) persist(); check(!unsaved) { "Atlas couldn't save your bots just now." } }
+    /** He deleted it here: noted at once, so it stays deleted even if sync's place is lost before the next sync (SY-R2). */
+    private fun gone(kind: String, id: String) { if (::app.isInitialized) try { Sync.noteDeleted(app, kind, listOf(id)) } catch (e: Exception) { Log.w(TAG, "noting a deletion (${SecretStore.why(e)})") } }
     private fun persist() {
         if (closed) return   // it couldn't be read: never written over
         val d = synchronized(lock) {
             JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).also { o -> held?.let { h -> o.put("held", h) } }.toString()
         }
         synchronized(this) {
-            try { file().write(JSONObject(d)) } catch (e: Exception) { Log.w(TAG, "save failed (${SecretStore.why(e)})") }
+            try { file().write(JSONObject(d)); unsaved = false } catch (e: Exception) { unsaved = true; Log.w(TAG, "save failed (${SecretStore.why(e)})") }
         }
     }
 
@@ -484,7 +490,7 @@ object BotExtras {
         }
         persist(); changed(true); return s
     }
-    fun removeSkill(id: String) { recovered(); synchronized(lock) { skills.removeAll { it.optString("id") == id } }; persist(); changed(true) }
+    fun removeSkill(id: String) { recovered(); synchronized(lock) { skills.removeAll { it.optString("id") == id } }; persist(); gone("skill", id); changed(true) }
 
     private fun looser(a: JSONObject, b: JSONObject): Boolean {
         return AutonomyRules.looser(Autonomy.policyOf(a), Autonomy.policyOf(b)) || (rulesOf(b) - rulesOf(a).toSet()).isNotEmpty()
@@ -513,7 +519,7 @@ object BotExtras {
         if (old != null) specialists[specialists.indexOf(old)] = s else specialists.add(s)
         s
     }
-    fun removeSpecialist(id: String) { recovered(); synchronized(lock) { specialists.removeAll { it.optString("id") == id } }; persist(); changed(true) }
+    fun removeSpecialist(id: String) { recovered(); synchronized(lock) { specialists.removeAll { it.optString("id") == id } }; persist(); gone("specialist", id); changed(true) }
     fun specialistNote(id: String, text: String, forget: Boolean): String {
         val t = text.trim().take(400)
         val r = synchronized(lock) {
@@ -555,7 +561,7 @@ object BotExtras {
         if (res.first != null) { persist(); changed(true); schedule() }
         return res
     }
-    fun removeRoutine(id: String) { recovered(); synchronized(lock) { routines.removeAll { it.optString("id") == id } }; persist(); changed(true); schedule() }
+    fun removeRoutine(id: String) { recovered(); synchronized(lock) { routines.removeAll { it.optString("id") == id } }; persist(); gone("routine", id); changed(true); schedule() }
     fun enableRoutine(id: String, on: Boolean) {
         synchronized(lock) {
             val r = routines.firstOrNull { it.optString("id") == id } ?: return
