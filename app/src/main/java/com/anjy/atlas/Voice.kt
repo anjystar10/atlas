@@ -111,7 +111,7 @@ object Voice {
     val laptopChoices = listOf(Choice("atlas", "Atlas", "Atlas's own designed voice, from your laptop", "", ""))
 
     /** The natural voices, best first (Atlas Voice from the laptop when it's linked and running it). */
-    val ENGINES = listOf(LocalVoice.ID, LaptopVoice.ID, ElevenLabs.ID, "gemini", "openai")
+    val ENGINES = VoiceRules.ENGINES
     fun engineName(eng: String?) = when (eng) { LocalVoice.ID -> "on this phone"; LaptopVoice.ID -> "Atlas Voice (laptop)"; ElevenLabs.ID -> "ElevenLabs"; "gemini" -> "Gemini"; "openai" -> "OpenAI"; else -> "the phone" }
     /** The natural voices that can speak now, best first (none when Natural Voice is off). */
     fun engines(ctx: Context): List<String> = if (!natural(ctx)) emptyList() else ENGINES.filter { if (it == LocalVoice.ID) LocalVoice.available(ctx) else if (it == LaptopVoice.ID) LaptopVoice.available(ctx) else Providers.key(ctx, it) != null }
@@ -119,9 +119,7 @@ object Voice {
      * Which natural voice speaks: the one on this phone if the user pressed Use on it; else Atlas Voice from the laptop whenever it can (unless another voice was picked while it
      * was there), else the one chosen in Me → Voice if it can speak, else the best that can; null: the phone's voice.
      */
-    fun engine(ctx: Context): String? = pick(engines(ctx), Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
-    /** Pure. [have] names the voice on this phone only after the user pressed Use on it: until then the choice is exactly what it was before there were any. */
-    internal fun pick(have: List<String>, chosen: String?, laptopOff: Boolean) = if (LocalVoice.ID in have) LocalVoice.ID else LaptopVoice.choose(have, chosen, laptopOff)
+    fun engine(ctx: Context): String? = VoiceRules.pick(engines(ctx), Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
     /** The same without the voice on this phone: who speaks for it when it can't. */
     private fun other(ctx: Context): String? = LaptopVoice.choose(engines(ctx) - LocalVoice.ID, Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
     fun setEngine(ctx: Context, eng: String) {
