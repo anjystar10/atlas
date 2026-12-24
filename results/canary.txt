@@ -1,0 +1,22 @@
+== canary: reading the app's files with run-as
+== canary: network off (airplane mode)
+== canary: planted: a key pool, an empty pool, a folded and a lone pre-pool key, Share My AI Keys' bookkeeping, the sync code
+== canary: first start (the move out of plain text): unlocked: 0 envelopes opened in 33 ms; moved 4 out of plain text; 2 empty or folded plain values deleted
+  launch TotalTime: 1280
+  launch WaitTime: 1285
+== canary: files: none of the planted values (or pieces of them) in any file of the app
+== canary: atlas_secrets.xml: 4 envelopes, 0 kept in plain text; names: keys_gemini keys_openai keyshare_meta sync_code 
+== canary: atlas_ui.xml: no secret names left
+== canary: Me → Brain shows the planted key (masked)
+== canary: Me → Your Devices shows the planted link code
+== canary: cold start 1: unlocked: 4 envelopes opened in 22 ms TotalTime: 1505 
+== canary: cold start 2: unlocked: 4 envelopes opened in 13 ms TotalTime: 1322 
+== canary: cold start 3: unlocked: 4 envelopes opened in 27 ms TotalTime: 1367 
+== canary: sync attempts that failed while cut off: 13
+  logcat hit (outside Atlas, while uiautomator read the screen): phase 3-code-on-screen, pid 10221, tag AccessibilityNodeInfoDumper: 12-24 23:45:37.528 10221 10221 I AccessibilityNodeInfoDumper: Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@4007bd; boundsInParent: Rect(0, 0 - 256, 74); boundsInScreen: Rect(32, 826 - 288, 6
+== canary: logcat (all buffers, 64087 lines in 4 phases): 0 lines with a planted value from Atlas or before the screen read, 1 from the OS while uiautomator read the code off the screen
+  AtlasSecrets: unlocked: 0 envelopes opened in 33 ms; moved 4 out of plain text; 2 empty or folded plain values deleted
+  AtlasSecrets: unlocked: 4 envelopes opened in 13 ms
+  AtlasSecrets: unlocked: 4 envelopes opened in 22 ms
+  AtlasSecrets: unlocked: 4 envelopes opened in 27 ms
+== canary: RESULT: PASS

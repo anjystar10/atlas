@@ -1,0 +1,1 @@
+12-24 23:42:03.941  8334  8334 E AtlasHotwordProc: speech engine crashed twice; staying off: native crash: crash

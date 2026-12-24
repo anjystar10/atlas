@@ -1,0 +1,43 @@
+--------- beginning of main
+12-24 23:37:04.004  3903  4060 I AtlasMind: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-24 23:37:04.005  3903  4060 E AtlasMind: drawing
+12-24 23:37:04.005  3903  4060 E AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-24 23:37:04.005  3903  4060 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:170)
+12-24 23:37:04.005  3903  4060 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:116)
+12-24 23:37:05.252  3903  3903 W AtlasMind: graphics chip can't draw the Mind (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); one still picture instead
+12-24 23:37:13.862  4556  4651 I AtlasMind: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-24 23:37:13.862  4556  4651 E AtlasMind: drawing
+12-24 23:37:13.862  4556  4651 E AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-24 23:37:13.862  4556  4651 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:170)
+12-24 23:37:13.862  4556  4651 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:116)
+12-24 23:37:15.580  4556  4556 W AtlasMind: graphics chip can't draw the Mind (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); one still picture instead
+12-24 23:37:59.173  6005  6059 I AtlasMind: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-24 23:37:59.176  6005  6059 E AtlasMind: drawing
+12-24 23:37:59.176  6005  6059 E AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-24 23:37:59.176  6005  6059 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:170)
+12-24 23:37:59.176  6005  6059 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:116)
+12-24 23:38:00.900  6005  6005 W AtlasMind: graphics chip can't draw the Mind (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); one still picture instead
+12-24 23:38:40.656  6664  6703 I AtlasMind: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-24 23:38:40.657  6664  6703 E AtlasMind: drawing
+12-24 23:38:40.657  6664  6703 E AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-24 23:38:40.657  6664  6703 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:170)
+12-24 23:38:40.657  6664  6703 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:116)
+12-24 23:38:41.565  6664  6664 W AtlasMind: graphics chip can't draw the Mind (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); one still picture instead
+12-24 23:39:42.316  7264  7302 I AtlasMind: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-24 23:39:42.320  7264  7302 E AtlasMind: drawing
+12-24 23:39:42.320  7264  7302 E AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-24 23:39:42.320  7264  7302 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:170)
+12-24 23:39:42.320  7264  7302 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:116)
+12-24 23:39:43.293  7264  7264 W AtlasMind: graphics chip can't draw the Mind (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); one still picture instead
+12-24 23:39:56.832  7264  7429 I AtlasMind: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-24 23:39:56.832  7264  7429 E AtlasMind: drawing
+12-24 23:39:56.832  7264  7429 E AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-24 23:39:56.832  7264  7429 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:170)
+12-24 23:39:56.832  7264  7429 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:116)
+12-24 23:39:56.837  7264  7264 W AtlasMind: graphics chip can't draw the Mind (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); one still picture instead
+12-24 23:40:43.876  7744  7783 I AtlasMind: graphics chip: Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.)
+12-24 23:40:43.884  7744  7783 E AtlasMind: drawing
+12-24 23:40:43.884  7744  7783 E AtlasMind: java.lang.IllegalStateException: software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))
+12-24 23:40:43.884  7744  7783 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.setup(MindGl.kt:170)
+12-24 23:40:43.884  7744  7783 E AtlasMind: 	at com.anjy.atlas.MindGl$Renderer.run(MindGl.kt:116)
+12-24 23:40:44.573  7744  7744 W AtlasMind: graphics chip can't draw the Mind (software graphics (Android Emulator OpenGL ES Translator (Google SwiftShader) Google (Google Inc.))); one still picture instead

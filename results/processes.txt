@@ -1,0 +1,2 @@
+u0_a192       8082   335   31960004 212728 do_epoll_wait       0 S com.anjy.atlas
+u0_a192       8334   335   31828148 116476 do_epoll_wait       0 S com.anjy.atlas:hotword
