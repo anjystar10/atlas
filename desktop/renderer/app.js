@@ -28,7 +28,8 @@ import * as fitRules from './fit.js';
 import * as conn from './connect.js';   // >>> connections (MCP servers, web APIs)
 import { renderConnections } from './connui.js';
 import { state as mailState, refresh as mailRefresh } from './mail.js';
-import { renderEmail } from './mailui.js';   // >>> email: Me → Email
+import { renderEmail } from './mailui.js';
+import { renderVoices } from './voicesui.js';   // >>> voices: Me → Voices
 import * as trade from './trade.js';   // >>> trading (Me → Trading; the tools register themselves)
 import * as LW from './linkwire.js';   // >>> device link (control across devices)
 import { THEMES, DEFAULT as THEME_DEFAULT, findTheme } from './themes.js';   // >>> themes (Me → Look)
@@ -578,6 +579,7 @@ async function submit(spoken = false, textOverride, given, can = null) {
   if (!textOverride) { ta.value = ''; autosize(); }
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
   host.orbState({ energy: 1 });
+  if ((spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.warmUp();
   const reply = await brain.send(text, { spoken, attachments: att, can });
   host.orbState({ energy: 0 });
   if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && (spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.speak(reply.text, () => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); });
@@ -851,7 +853,7 @@ function renderMe(page) {
   vc.appendChild(settingRow('Speak Replies', pref('speakReplies', false), (on) => setPref('speakReplies', on), 'Spoken questions always get a spoken answer.'));
   vc.appendChild(settingRow('Natural Voice', pref('voiceNatural', true), (on) => { setPref('voiceNatural', on); render(true); }));
   const eng = voice.engine();
-  vc.appendChild(h(`<p class="small muted">${!pref('voiceNatural', true) ? "Using Windows' own voice." : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then, the best Windows voice.'}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
+  vc.appendChild(h(`<p class="small muted">${!pref('voiceNatural', true) ? "Using Windows' own voice." : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : eng === 'device' ? `${voice.current('device').label}, a voice you downloaded, speaking on this PC.` : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then, the best Windows voice.'}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
   // >>> voice check: which voice really speaks, and exactly why another one can't (voice.testAll)
   const vst = Object.entries(voice.state.engines || {}).filter(([k]) => voice.ENGINES.includes(k));
   if (vst.length) vc.appendChild(h(`<p class="small muted" style="white-space:pre-line">${esc(vst.map(([k, v]) => voice.engineName(k) + ': ' + v).join('\n'))}</p>`));
@@ -868,7 +870,7 @@ function renderMe(page) {
     vc.appendChild(cs);
     vc.appendChild(h('<p class="small muted" style="margin-top:6px">If it fails, the next one says the reply, so a reply is never lost.</p>'));
   }
-  if (eng) {
+  if (eng && eng !== 'device') {   // (downloaded voices have a section of their own below)
     const l = h('<div class="list"></div>'); const cur = voice.current(eng).id;
     for (const v of voice.voices(eng)) {
       const r = h(`<div class="item" style="cursor:pointer"><div class="grow"><div class="t">${esc(v.label)}</div><div class="m">${esc(v.about)}</div></div><span class="tag ${v.id === cur ? 'accent' : ''}">${v.id === cur ? 'Chosen · Hear It' : 'Hear It'}</span></div>`);
@@ -902,6 +904,8 @@ function renderMe(page) {
     const ta = h(`<textarea class="field" rows="3" style="width:100%;margin-top:8px" placeholder="One per line: names, places, words from your work"></textarea>`); ta.value = voice.taughtWords().join('\n');
     ta.onchange = () => voice.setTaughtWords(ta.value.split('\n')); vc.appendChild(ta);
     vc.appendChild(h('<p class="small muted" style="margin-top:6px">The speech model is told to expect them, so they\'re written down right. They stay on this PC.</p>')); }
+
+  renderVoices(col, { h, esc, sheet, toast, render });   // >>> voices <<< (voicesui.js)
 
   // >>> vault: sign-ins Atlas Bot may use in its browser (desktop/vault.js; passwords never reach this page unless shown)
   if (host.vault) {

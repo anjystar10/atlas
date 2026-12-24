@@ -3,7 +3,7 @@
 // This process only does what a web page can't: files on disk, the network without browser limits, notifications,
 // the floating orb, and controlling the PC (see pc.js).
 'use strict';
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');
@@ -498,6 +498,26 @@ ipcMain.handle('voice:stop', (e) => { if (fromMain(e)) voiceLocal().stop(); retu
 ipcMain.handle('voice:speak', async (e, text, language) => { if (!fromMain(e)) throw new Error('not allowed'); return voiceLocal().speak(String(text || ''), String(language || '')); });
 app.on('will-quit', () => { if (atlasVoice) atlasVoice.stop(); });
 // <<< atlas voice
+
+// >>> voices: free voices he downloads and Atlas speaks with on this PC (voices/): asked only by Atlas's own window
+let voices = null;
+const beside = (...p) => (app.isPackaged ? path.join(process.resourcesPath, ...p) : path.join(__dirname, '..', 'tools', ...p));
+const voiceShelf = () => voices || (voices = require('./voices').create({
+  dataDir: DATA(), listFile: beside('voices.json'), samplesDir: beside('voice-samples'), programDirs: [__dirname, path.dirname(process.execPath)],
+  spawn: () => utilityProcess.fork(path.join(__dirname, 'voices', 'worker.js'), [], { serviceName: 'Atlas Voice', stdio: 'ignore' }),
+  onChange: () => { if (win && !win.isDestroyed()) win.webContents.send('voices-changed'); },
+}));
+const VOICE_OPS = {
+  status: (v) => v.status(), sample: (v, id) => v.sample(id), download: (v, id) => v.download(id), cancel: (v, id) => v.cancel(id), discard: (v, id) => v.discard(id), remove: (v, id) => v.remove(id),
+  parts: (v, text) => v.parts(String(text || '').slice(0, 20_000)), warm: (v, id) => v.warm(id), stop: (v) => v.stop(),
+  say: (v, id, text, o) => v.say(id, String(text || ''), { last: !(o && o.last === false), rate: o && o.rate, names: o && o.names && typeof o.names === 'object' ? o.names : {} }),
+};
+ipcMain.handle('voices', async (e, op, ...args) => {
+  if (!fromMain(e) || !Object.prototype.hasOwnProperty.call(VOICE_OPS, op)) return { error: 'not allowed' };
+  try { return { ok: await VOICE_OPS[op](voiceShelf(), ...args) }; } catch (err) { return { error: err.message }; }
+});
+app.on('will-quit', () => { if (voices) voices.close(); });
+// <<< voices
 
 // >>> attachments: atlasfile://f/?p=<path> plays an attached video from disk (for taking stills), Atlas Bot folder only
 const { protocol } = require('electron');
