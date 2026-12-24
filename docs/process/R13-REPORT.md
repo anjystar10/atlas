@@ -115,6 +115,9 @@ Two existing tests were changed:
 | **R13-R16** (low) | 110030 counts as "not sure", on both devices and in the fixtures |
 | sync's place (found by R27's builder) | On the phone, damage found between the check and the write of `sync-state.json` could bring the old place back. Both now happen under one lock, and the check is made again after the write |
 | **R27-R7** (high), sync's half | §12 |
+| **R13-R17** (high) | An unescaped apostrophe in `crewui.js` kept the PC page from loading. Fixed in `9a10d20`. `npm test` now checks that every script parses and that every import exists (`parses.test.mjs`), and CI opens the real page in the real Electron until Home is drawn (`page.e2e.js`) |
+| **R13-R18, R13-R19** (low) | Files start at off without the old device group; the changelog and §11 name bots made with New Specialist too |
+| **SY-R1** (high), **SY-R2** (medium), **SY-R3** (low, partly) | §14. SY-R4 is left for later |
 | the two missing tests | `botgate.test.mjs` runs the first lines of `app.js`'s own `main()`; `settingsfile.test.mjs` fails only the save that counts the order. Each fails when its protection is removed |
 
 **How plain jobs are told apart from a bot's:** by the job itself. Atlas writes the bot's id into a job when it starts it. A job counts
@@ -152,8 +155,9 @@ Read on 2026-12-24: Bybit's error list (`bybit-exchange.github.io/docs/v5/error`
   **Rust's `bots.rs` needs them too** (`fix-trade-numbers`). Until then the phone decides before it asks the Rust core.
 - An empty **access** list means no tools. Nothing in either app writes one. An empty list of tool **groups** still means "everything": the page
   says so ("none ticked: everything"), and Developer Bot is made that way.
-- Changing one kind on an old-style bot's page used to give it every other kind as well. It now starts from the groups it had.
-- **He may notice:** the four built-in bots no longer place PAPER orders until he sets Trading to Act for them.
+- Changing one kind on an old-style bot's page used to give it every other kind as well. It now starts from the groups it had; a bot
+  without the device group starts without Files too, because the file tools were in that group (R13-R18).
+- **He may notice:** the four built-in bots, and any bot he made with New Specialist, no longer place PAPER orders until he sets Trading to Act for them.
 - By design (R13-R9): after damage on one device, built-in bots he never edited turn off on the other one too, until he chooses.
 
 ## 12. Data lost here is never deleted elsewhere (R27-R7)
@@ -171,10 +175,44 @@ Tests run the real sync against a pretend cloud: `synclost.test.mjs` (PC, 7) and
 The restore side (`Store.kt`) is on `fix-state-file`.
 
 **Not covered**
-- Something deleted while the devices were unlinked comes back when they're linked again. Before, a reminder,
+- Something deleted while the devices were unlinked comes back when they're linked again; the Unlink question now says so. Before, a reminder,
   memory or bot was then deleted everywhere. That can't be told from a loss.
 - A change with no edit time of its own (a setting such as quiet hours), made here and not yet synced when the place is lost, gives way to the cloud's copy.
+  (Deletions not sent yet are kept: §14.)
 - The rewrite's sync (`rust/crates/atlas-sync`) isn't written yet. When it is, it needs these rules and these tests.
+
+## 13. Is a stop ever lost while the settings come back?
+
+A test of the stop switch failed once in CI, on R27's branch: the answer to Stop didn't say "couldn't be cancelled". The switch itself had held.
+- **Why the test failed:** its pretend restart only cleared memory. A thread of the "Atlas before it" could still be running (it finishes
+  the open orders after a waiting stop) and load the settings back a moment later. A real restart ends the process, so this can't happen on his phone.
+  The test now ends those threads first.
+- **Can a stop be lost or undone?** No. Every read and write of the switch is under one lock, and settings that were read stay in memory. Tried
+  for every point at which the file can become readable while he presses Stop (PC 12, phone 14): it holds each time, also after a restart.
+- **What did go wrong in that window,** on both devices: each open order could be cancelled twice, with "NOT cancelled" for the second try. And if he
+  turned trading back on while the orders were still being cancelled, Atlas said "Trading stays stopped" afterwards. Both are fixed: who cancels
+  is decided in the same step that puts the stop in.
+- Not covered: an order already on its way to the broker at the moment he presses Stop.
+
+## 14. Data first, then sync's place (SY-R1 to SY-R4)
+
+Sync's place (`sync-state.json`) says "I have these". On the PC it was written up to 0.4 s before the records themselves; on the phone the bots' file
+had the same fault when a save failed. A kill in between read as "he deleted them", and deleted them everywhere.
+- **SY-R1, both devices:** before the place is saved, every file it speaks of is written: `state.json` (reminders, memories, the Log, settings),
+  `chat.json`, `botx.json`, `threads.json`, and shared keys. If one can't be written, the sync stops, the old place stays, and it's tried again.
+  The place also notes what a page is *about* to bring in (`taking`), so after a kill the next sync knows those came from the cloud. Without
+  it, they'd look like edits made here and beat a newer edit from the other device.
+- **SY-R2, both devices:** a reset first moves the deletions not sent yet to `sync-gone.json`; if the old place can't be read, it isn't dropped until
+  it can. Deleting a reminder, memory, skill, bot, routine or conversation is also noted there at once.
+- **SY-R3:** a reminder this device edited is compared by the cloud's clock. Memories and bots don't say which device edited them, so with a wrong
+  clock those can still lose to the wrong copy. Run on the PC; the phone has the same code, not run.
+- **SY-R4, not done:** after New Chat and then a loss, messages older than the synced part come back. The other device still has them and sends them
+  again, so it needs a "cleared up to" time that both devices know. For a later release.
+
+**Tests.** `synckill.test.mjs` (PC, `npm run test:sync`, a step of its own in CI) keeps the reviewer's simulator (`fixtures/syncsim`): whole PCs
+in threads, killed before and after every write and every call to the cloud, each file held by another program, and 16 random mixes with fixed seeds that cover
+reminders, memories, skills, routines, chat, the Log and settings (seeds 17 to 70 also passed once). With the place written first, 6 of 11 of these fail.
+Phone: `SyncLostTest`, killed at every use of a file, files that can't be written, and deletions not sent yet. The phone's chat isn't in there: a JVM test has no main thread.
 
 ## 7. CI
 
@@ -216,6 +254,15 @@ Fourth round, R13-R14 to R13-R16, sync's place and R27-R7:
 | `cacb27b` | `SyncLostTest` without the fix. The PC's: 6 of 7 fail without it (locally) | [51630468908](https://github.com/anjystar10/atlas/actions/runs/51630468908) | **red as intended:** 515 tests, 5 failed: all of `SyncLostTest` |
 | `5b96859` | everything (last code commit) | [51630478362](https://github.com/anjystar10/atlas/actions/runs/51630478362) | green, both jobs |
 
+Fifth round, R13-R17 to R13-R19, the stop, and SY-R1 to SY-R3:
+
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `6d0130c` | the phone's stop tests on the old code | [51634101412](https://github.com/anjystar10/atlas/actions/runs/51634101412) | **red as intended:** 2 failed |
+| `1e637e4` | the apostrophe put back | [51635712775](https://github.com/anjystar10/atlas/actions/runs/51635712775) | **red as intended:** "Home was never drawn" |
+| the commit before `DONE` | the phone's SY tests on the code before them | in the branch's runs | red as intended |
+| `a08a894` | everything (last code commit) | in the branch's runs | |
+
 ## 8. For the changelog
 
 - "Your trading accounts, limits and stop switch can no longer be lost to a file that couldn't be read for a moment. Atlas
@@ -232,8 +279,9 @@ Fourth round, R13-R14 to R13-R16, sync's place and R27-R7:
 - "If a broker's answer to an order isn't clear, Atlas says it isn't sure and tells you not to send it again. Before, some of these read as a
   plain error."
 - "Allow the Same Here now lists exactly what you'd be allowing."
-- "Research, Planner, Developer and Finance Bot place no orders, practice ones included, until you turn Trading on for them in Bots."
+- "Research, Planner, Developer and Finance Bot, and any bot you made with New Specialist, place no orders, practice ones included, until you turn Trading on for them in Bots."
 - "If one device loses its data, everything it had synced comes back from the cloud. Before, the next sync could delete it on your other device too."
+- "If Atlas is closed, or your computer switches off, in the middle of a sync, nothing it was bringing in can be deleted by mistake any more."
 - "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits, and goes on by
   itself once the file is free. If it never is, you can set the file aside and start."
 
