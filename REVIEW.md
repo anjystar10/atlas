@@ -3836,6 +3836,99 @@ code was fixed, the chat was left out, and the network call was replaced.
 REVIEWED fix-state-file 7b3d90fa: 2 open (R27-R7 high, R27-R8 medium)
 Verdict: **don't ship.** `7b3d90fa` can delete his reminders and memories on both devices after one damaged file. Ship after R27-R7 and R27-R8. `rewrite-013` and `rewrite-014` must not take this commit yet.
 
+### R27 at `2f333d59` (2026-12-24): R27-R7 and R27-R8 fixed, one new medium
+
+Range: `7b3d90fa..3bf1efcf`, without R13's own files. `2f333d59` adds one apostrophe in `crewui.js` (checked: nothing else). `Compile check` 51634550808 is green.
+My phone probe ran on `3bf1efcf`, with both halves in: the new id and sync's own fix.
+
+| Finding | Status |
+|---|---|
+| R27-R7 | **fixed.** After damage and after every restore on a linked phone the id is new and the place is reset. With both halves together: 150 random runs, nothing deleted that nobody deleted |
+| R27-R8 | **fixed.** What rang is noted in a file made in advance and written in place. With the note taken out, the builder's test fails |
+
+What is left in sync itself is in the next section (SY-R1 to SY-R4). The phone's own data isn't open to SY-R1; its bots' file is.
+
+### R27-R9 (medium): a restore can't bring back what he deleted, and he isn't told before
+
+- **Run:** a memory in the backup, deleted later, then the backup restored: it is there, and after the next sync it's gone again. 0.12.5 brought it back. Getting back something he deleted is a main reason to restore.
+- **Told beforehand: no.** An ordinary restore starts as soon as he picks the file; there is no question at all. The "Restore Anyway?" sheet speaks only of what is newer than the backup, not of what he deleted.
+- **Told afterwards:** only in the small banner, about 2.4 seconds for some 25 words.
+- By reading, unlinking first doesn't help: on linking again, the cloud's deletion is newer than the backup's copy.
+- Fix: on a linked phone, ask first, in both cases. For example: "Anything you deleted since this backup stays deleted, on this phone and your PC. Anything newer comes back." Better, later: offer "Bring back deleted things too", which gives those records the time of the restore.
+- Status: open.
+
+### R27-R10 (low, for later)
+
+- A phone that **isn't linked** also gets a new id after damage, so routines made on it count as another device's and never run (`BotExtras.mine`). `importJson` avoids this for a restore; `load` doesn't. 0.12.5 does the same. By reading.
+- The note holds 4,096 bytes, about 60 reminders. More than that ringing while nothing can be saved could ring again. By reading.
+- Each damage or restore leaves an old phone in the PC's list of devices. By reading.
+- Status: open.
+
+**Not tested by anyone:** a real phone, a really full disk, two real devices after damage.
+
+REVIEWED fix-state-file 2f333d59: 2 open (R27-R9 medium, R27-R10 low)
+Verdict: **ship after R27-R9** (a question before the restore), together with sync's fixes for SY-R1 and SY-R2.
+
+## Sync after a loss: the root fix for R27-R7 (`fix-settings-files` at `3914095a`, the sync part only)
+
+Reviewed 2026-12-24: all changes to `Sync.kt`, `sync.js`, `synclost.test.mjs`, `SyncLostTest` and `PretendCloud`. Not the bots' access or the
+trading parts. `sync.js` and `Sync.kt` are the same at `bc047824`.
+
+**The fix does what it says.** The two rules: nothing is deleted that nobody deleted, and nothing he deleted comes back. The first holds, except for
+SY-R1, which 0.12.5 has too. The second has a gap: SY-R2.
+
+**How it was tested.** PC: two or three devices, each running the real `sync.js`, `store.js` and `botwire.js` in its own thread, with its own clock and a disk
+that survives a kill, against a cloud with the real one's rules. 20 set scenarios, each also run with 0.12.5's code, then random mixes. Phone: the real
+`Sync.runOnce` and `Store` at `3bf1efcf` against the builder's `PretendCloud` (CI run 51634765120).
+
+### SY-R1 (high, older than this branch): on the PC, what sync took in can be deleted everywhere if it wasn't on disk yet
+
+- `sync.js`: `save()` writes sync's place at once, while the records wait 250 ms in `saveState` (`store.js`). The place then says "I have these". If they never reach the disk, the next start reads them as deleted by him.
+- **Run:** the PC lost its data, 20 records came back, Atlas was killed right after the pull and started again: **all 20 deleted in the cloud**, so on the phone too. The same with 20 new records from the phone and no loss before it.
+- **Not only a quarter of a second.** If another program holds `state.json`, its writes fail while the place's succeed; nothing retries or stops the sync. **Run:** writes of `state.json` lost, then Atlas closed: 0 of 20 left. A recovery is when the most records are at risk.
+- **The phone has it for the bots' file only:** `BotExtras.persist` logs a failed save and goes on. **Run:** `botx.json` couldn't be saved while a skill came in; after a restart the phone deleted the PC's skill. Its `Store` saves first and throws, which is right.
+- Fix: write `state.json` (and wait for it) before every save of the place, and don't save the place when that write failed. Tried in my copy: both kill cases then keep 20 of 20. On the phone, a kind whose save failed must count as not taken in. The PC's `botx.json` needs the same check.
+- Status: open.
+
+### SY-R2 (medium, new): a reset forgets deletions that weren't sent yet, so they come back
+
+- Tasks, memories, skills, bots and routines he deletes are noted only in `sync-state.json`. A reset throws that away, and the cloud's copy is then taken in as "lost here". Chat is safe: it has `sync-gone.json`.
+- **Run, both apps:** a memory deleted while offline (a sync was tried), then only sync's place reset, as after a damaged `botx.json`, `threads.json` or `chat.json`: it comes back on both devices. 0.12.5 kept it deleted. The same for a deletion made between the reset and the next sync.
+- The report names only "deleted while unlinked". This one needs no unlinking.
+- Fix: before a reset, carry the waiting deletions over to `sync-gone.json`, and note each deletion of these kinds there when he makes it. Then the rule that already protects New Chat covers them.
+- Status: open.
+
+### SY-R3 (low): a wrong clock
+
+- After a reset, `stamp` uses a record's own time, which is this device's clock, and compares it with cloud times.
+- **Run, new:** clock an hour slow, an edit not sent yet, then the place is lost: the cloud's older text replaces his edit. 0.12.5 kept it. **Run, older:** clock an hour fast: a memory deleted on the PC comes back from an old backup.
+- Fix: add the skew to the record's own time, and never later than now.
+- Status: open. PC only; not run on the phone, which has the same code.
+
+### SY-R4 (low): old messages return after New Chat
+
+- New Chat marks only the messages still on the device. Older ones stay in the cloud. **Run:** a 300-message chat, New Chat, a loss: 180 old messages come back (0.12.5: 120).
+- Fix: at New Chat, also mark the chat records sync knows, or keep one "cleared up to" time.
+- Status: open.
+
+### Deleted while unlinked comes back when linked again: acceptable
+
+- **Yes.** A deletion can't be told from a loss there, and coming back is the safe mistake: he can delete it again. Before, everything missing was deleted for good.
+- It also holds for New Chat, because `noteDeleted` does nothing while unlinked. The Unlink sheet should say it in one line. Low; no code change needed.
+
+### What holds
+
+- **Random mixes, PC:** 256 runs, about 40 steps each, 1,199 losses (data gone, old backup, place only, new id), broken connections, lost answers and restarts, with pages of 3, 5 and 500. Nobody's record was deleted, none was lost, and no device differed at the end. Deletions made between a loss and the next good sync are left out: that is SY-R2.
+- **Random mixes, phone:** 150 runs of 40 steps with a pretend PC editing and deleting: no record deleted that nobody deleted. Two runs were flagged: one is SY-R2, the other a real conflict in which the later edit won, as it should.
+- **Set scenarios that pass:** the PC edits, deletes and adds while the phone has lost everything; both lost everything; 600 records over six pages, stopped after each page and restarted, with a deletion in between; a push whose answer was lost, then a loss; deleted on one device, edited later on the other, then a loss; skills, routines, settings, chat and Log lost together.
+- **A 0.12.5 PC on the other end** is fine when the new device loses its data. **A 0.12.5 device that loses its own data still deletes everything it had sent, on both** (run). Only updating it helps, so both apps should ship together.
+- With the phone's half taken out, all 5 of `SyncLostTest` fail.
+
+**Not tested:** two real devices, the real cloud, chat and the Log in the random mixes, other kinds than tasks, memories and skills there, a phone with a wrong clock.
+
+REVIEWED sync part of fix-settings-files 3914095a: 4 open (SY-R1 high; SY-R2 medium; SY-R3, SY-R4 low)
+Verdict: **ship after SY-R1 and SY-R2.** It is much safer than 0.12.5 as it is, but SY-R1 can still delete everything on both devices, and its fix is small.
+
 ## 0.14.0: the candidate (`rewrite-014`)
 
 Reviewed at `d821189d`, 2026-12-24. **Read in full:** every hand-made merge change (each merge compared with git's own automatic one), everything
