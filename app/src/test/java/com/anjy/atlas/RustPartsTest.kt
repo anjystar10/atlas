@@ -76,7 +76,7 @@ class RustPartsTest {
     private fun restart() {
         RustStore.closeForTests(); RustParts.restartForTests()
         Store::class.java.getDeclaredField("cached").apply { isAccessible = true }.set(null, null)
-        for ((f, v) in mapOf("closed" to false, "aside" to null)) Store::class.java.getDeclaredField(f).apply { isAccessible = true }.set(null, v)
+        Store::class.java.getDeclaredField("closed").apply { isAccessible = true }.set(null, false)
         if (::ctx.isInitialized) RustParts.init(ctx)
     }
     private fun memory(id: String) = JSONObject().put("id", id).put("text", "text of $id").put("createdAt", 5)

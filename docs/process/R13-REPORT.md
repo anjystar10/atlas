@@ -113,3 +113,18 @@ The `DONE` commit after it changes only this report and merges v125's roadmap. I
 - "If an order went out but today's count couldn't be saved, Atlas says it was sent, instead of showing an error."
 - "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits and asks you, instead of starting
   empty."
+
+## 9. `atlas-state.json` (branch `fix-state-file`)
+
+Reminders, memories, the Log and settings, the first line of §4's list. Built on this branch at `f16f1caf`, **which the review
+found not ready** (R13-R1 to R5): merge the final `fix-settings-files` before any release.
+
+- **While the file can't be read** nothing is written: a change, a restore, a backup and sync are refused in plain words (an
+  empty list would read as "all deleted" on the PC). Home, Me and the AI say so. Reminders are looked at again every minute. It
+  comes back by itself.
+- **A damaged file** is copied to `unopened/` first; no copy, no write. Sync starts afresh. He is told for a week, also after a
+  restart.
+- **A change that couldn't be saved** doesn't stay in memory, and tapping a switch then shows why instead of crashing.
+
+Tests: `StateFileTest`, the real `Store` on real files. Branch `fix-state-file-red` (never merge) is 0.12.5's own reading and
+writing with these tests. Not tested: the new lines on a screen, and the one-minute look at reminders (read through only).
