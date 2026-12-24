@@ -159,7 +159,14 @@ def score(out):
     from resemblyzer import VoiceEncoder, preprocess_wav
     utmos = torch.hub.load("tarepan/SpeechMOS:v1.2.0", "utmos22_strong", trust_repo=True)
     asr = WhisperModel("small.en", device="cpu", compute_type="int8")
-    enc = VoiceEncoder("cpu")
+    # resemblyzer's own checkpoint (it ships inside the pip package) is in the old format that torch 2.6+ refuses
+    # by default; it is loaded the old way for this one call only
+    _load = torch.load
+    torch.load = lambda *a, **k: _load(*a, **{**k, "weights_only": False})
+    try:
+        enc = VoiceEncoder("cpu")
+    finally:
+        torch.load = _load
     norm = jiwer.Compose([jiwer.ToLowerCase(), jiwer.RemovePunctuation(), jiwer.RemoveMultipleSpaces(), jiwer.Strip()])
     fin = f"{out}/finished"; os.makedirs(fin, exist_ok=True)
 
