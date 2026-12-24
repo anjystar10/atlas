@@ -15,7 +15,7 @@ function create({ dataDir, listFile, samplesDir, programDirs, spawn, onChange = 
   const list = shelves.readList(listFile);
   const shelf = shelves.create({ home: path.join(dataDir, 'voices'), list, programDirs, get, space, wait, clear });
   const jobs = new Map(), problems = new Map();
-  let proc = null, loaded = null, ready = null, giveUp = null, gone = Promise.resolve(), waiting = new Map(), nextId = 1, run = 1, timer = null, speed = null; const made = { secs: 0, ms: 0 };
+  let proc = null, loaded = null, ready = null, giveUp = null, gone = Promise.resolve(), waiting = new Map(), nextId = 1, run = 1, timer = null, speed = null, removing = false; const made = { secs: 0, ms: 0 };
 
   // ---- the voice process
   /** Ends it, and tells everyone waiting for it why. Answers when Windows has really let go of its files (or after [leave] ms). */
@@ -29,6 +29,7 @@ function create({ dataDir, listFile, samplesDir, programDirs, spawn, onChange = 
   const trouble = (id, why) => { problems.set(id, why); close(why); onChange(); };
   /** Has [id] loaded, starting or changing the process if needed. */
   function warm(id) {
+    if (removing) return Promise.reject(new Error('a voice is being deleted'));   // (it would hold the files again)
     if (proc && loaded === id) { rest(); return ready; }
     close(); const v = shelf.voice(id); if (!shelf.installed(id)) return Promise.reject(new Error(`${v.name} isn't downloaded.`));
     const needs = (start) => v.needs.find((n) => n.startsWith(start)), say = needs('say-en-us') ? 'us' : 'gb';
@@ -76,7 +77,7 @@ function create({ dataDir, listFile, samplesDir, programDirs, spawn, onChange = 
   function status() {
     const wanted = shelf.wanted();
     const thanks = (x) => ({ text: x.credit, licence: x.licence.id, url: x.licence.url });
-    return { default: list.default, speed, downloading: jobs.size > 0, credits: [...new Map([...Object.values(list.parts).filter((p) => p.platforms.includes('windows')), ...list.voices].map((x) => [x.credit, thanks(x)])).values()], voices: list.voices.map((v) => {
+    return { speed, downloading: jobs.size > 0, credits: [...new Map([...Object.values(list.parts).filter((p) => p.platforms.includes('windows')), ...list.voices].map((x) => [x.credit, thanks(x)])).values()], voices: list.voices.map((v) => {
       const here = shelf.installed(v.id), n = here ? { total: 0, got: 0 } : shelf.need(v.id), job = jobs.get(v.id);
       return { id: v.id, name: v.name, accent: v.accent, gender: v.gender, about: v.about, engine: v.engine, grade: v.grade, installed: here, size: n.total, waiting: wanted.includes(v.id) && !here ? n.got : 0, stopped: wanted.includes(v.id) && !here && !job,
         frees: shelf.frees(v.id), busy: !!job, got: job ? job.got : n.got, total: job ? job.total : n.total, problem: problems.get(v.id) || null, sample: !!v.sample };
@@ -91,7 +92,7 @@ function create({ dataDir, listFile, samplesDir, programDirs, spawn, onChange = 
   }
   const cancel = (id) => { const j = jobs.get(id); if (j) j.ctl.abort(); return !!j; };
   function discard(id) { calm(); shelf.discard(id); problems.delete(id); onChange(); return true; }
-  async function remove(id) { calm(); await close(); problems.delete(id); try { await shelf.remove(id); return true; } catch (e) { problems.set(id, e.message); throw e; } finally { onChange(); } }
+  async function remove(id) { calm(); removing = true; problems.delete(id); try { await close(); await shelf.remove(id); return true; } catch (e) { problems.set(id, e.message); throw e; } finally { removing = false; onChange(); } }
   /** The short sample that comes with the app: { bytes, mime }. */
   function sample(id) { const v = shelf.voice(id); if (!v.sample || !/^[\w.-]+$/.test(v.sample.path)) throw new Error('No sample.'); return { bytes: fs.readFileSync(path.join(samplesDir, v.sample.path)), mime: 'audio/webm' }; }
 
