@@ -170,7 +170,7 @@ class VoicesTest {
         val src = listOf("src/main/java/com/anjy/atlas", "app/src/main/java/com/anjy/atlas").map(::File).first { it.isDirectory }
         val who = src.walkTopDown().filter { it.name.endsWith(".kt") && Regex("LocalVoice\\.(download|delete|use|cancel)\\(").containsMatchIn(it.readText()) }.map { it.name }.toSet()
         assertEquals("Voice.kt only ever switches it off", setOf("VoicesUi.kt", "Voice.kt"), who)
-        assertEquals(listOf("LocalVoice.use(ctx, null)"), Regex("LocalVoice\\.(download|delete|use|cancel)\\([^)]*\\)").findAll(File(src, "Voice.kt").readText()).map { it.value }.toList())
+        assertEquals(listOf("LocalVoice.use(ctx, null)"), Regex("LocalVoice\\.(download|delete|use|cancel)\\([^)]*\\)").findAll(File(src, "Voice.kt").readText()).map { it.value }.distinct().toList())
     }
 
     // ---------------------------------------------------------------- the rules
@@ -215,9 +215,30 @@ class VoicesTest {
     @Test fun numbersAreSaidAsOnThePc() {
         val rows = org.json.JSONArray(File(tools, "voice-say.json").readText()); val wrong = StringBuilder()
         for (i in 0 until rows.length()) { val (written, said) = rows.getJSONArray(i).let { it.getString(0) to it.getString(1) }; val got = VoiceNumbers.words(written); if (got != said) wrong.append("\n$written\n  should be: $said\n  is:        $got") }
-        assertTrue("${rows.length()} cases", rows.length() > 120); assertEquals("", wrong.toString())
+        assertTrue("${rows.length()} cases", rows.length() >= 188); assertEquals("", wrong.toString())
 val left = VoiceNumbers.words("3x 7.5km 12:61 99999999999999999999 007 v2 A4 1st 5/7 #9 <5 $1.2.3 €,5 $$5 5%% ₦ 1:2:3:4")
         assertFalse("no digit or sign is ever left for the voice: $left", left.any { it.isDigit() || it in "<>=≤≥≈±$£€₦%" })
+    }
+    /** The PC's grid (voices.test.mjs): both dashes, with and without spaces, every place for k, million and the sign. The words come from this table alone. */
+    @Test fun everyShapeOfARangeOfSums() {
+        val money = listOf("$" to "dollars", "£" to "pounds", "€" to "euros", "₦" to "naira", "¥" to "yen", "₹" to "rupees", "USD" to "dollars", "GBP" to "pounds", "EUR" to "euros", "NGN" to "naira")
+        val scales = listOf("k" to "thousand", " thousand" to "thousand", " million" to "million", "bn" to "billion", "M" to "million")
+        val numbers = listOf(listOf("60", "sixty", "62", "sixty-two"), listOf("1.5", "one point five", "2", "two"), listOf("1,200", "one thousand two hundred", "1,500", "one thousand five hundred"))
+        val half = mapOf("dollars" to "one dollar and fifty cents", "pounds" to "one pound and fifty pence", "euros" to "one euro and fifty cents", "naira" to "one naira and fifty kobo", "rupees" to "one rupee and fifty paise")
+        var n = 0; val wrong = mutableListOf<String>()
+        for ((sign, word) in money) for ((sc, scale) in scales) for ((a, aw, b, bw) in numbers) for (dash in listOf("-", "–", " - ", " – ")) for (first in listOf(false, true)) for (second in listOf(false, true))
+            for (place in listOf("both", "first", "second", "after both", "after first", "after second")) {
+                if (!first && !second && sc != "k") continue   // (the scale isn't in it)
+                val spaced = ' ' in dash; val code = sign.length > 1; val after = place.startsWith("after"); val both = place.endsWith("both")
+                if (!both && first && !second && spaced) continue   // "$60k – 62" is no range
+                fun side(x: String, s: String, has: Boolean) = if (!has) x + s else if (after) x + s + (if (code) " " else "") + sign else sign + (if (code) " " else "") + x + s
+                val written = side(a, if (first) sc else "", both || place.endsWith("first")) + dash + side(b, if (second) sc else "", both || place.endsWith("second"))
+                val s1 = if (first || second) " $scale" else ""; val s2 = if (second) " $scale" else ""
+                val want = if (both) (if (a == "1.5" && s1.isEmpty() && sign != "¥") half.getValue(word) else "$aw$s1 $word") + (if (first && !second && dash == " - ") " minus " else " to ") + "$bw$s2 $word" else "$aw${if (second) "" else s1} to $bw$s2 $word"
+                n++; val said = VoiceNumbers.words(written); val ear = VoiceNumbers.words(Plain.spokenKt(VoiceNumbers.keepSigns(written))).removeSuffix(".")
+                if (said != want || ear != want) wrong.add("$written -> $want, not $said; as a reply $ear")
+            }
+        assertTrue("$n", n > 5000); assertEquals("${wrong.size} wrong", "", wrong.take(12).joinToString("\n"))
     }
     @Test fun tidyingForTheEarKeepsWhatASignMeans() {
         fun said(t: String) = VoiceNumbers.words(Plain.spokenKt(VoiceNumbers.keepSigns(t)))

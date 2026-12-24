@@ -2658,8 +2658,8 @@ class MainActivity : Activity() {
         vc.add(switchRow(null, "Natural Voice", Voice.natural(this)) { on -> Voice.setNatural(this, on); render(keepScroll = true) }, 10)
         val eng = Voice.engine(this)
         vc.add(text(when {
-            !Voice.natural(this) -> "Using the phone's own voice."
             eng == LocalVoice.ID -> "${Voice.currentLabel(this)}, on this phone: no key, no internet (choose it under Voices above)."
+            !Voice.natural(this) -> "Using the phone's own voice."
             eng == LaptopVoice.ID -> "Atlas Voice: Atlas's own designed voice, made on your laptop's graphics card and sent here while they're linked."
             eng == ElevenLabs.ID -> "Atlas's own voice, designed for it on ElevenLabs from a description (uses your ElevenLabs key; made once, then kept)."
             eng == "gemini" -> "A human-sounding voice from Gemini (uses your Gemini key)."

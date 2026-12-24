@@ -99,8 +99,8 @@ object Voice {
     )
 
     fun natural(ctx: Context) = Store.getFlag(ctx, "voice_natural", true)
-    /** His own hand on the switch: whatever Use noted about it before no longer counts. */
-    fun setNatural(ctx: Context, on: Boolean) { Store.setFlag(ctx, "voice_natural", on); Store.setFlag(ctx, LocalVoice.WAS_OFF, false) }
+    /** His own hand on the switch. Off means the phone's own voice, so a downloaded one stops being used too. */
+    fun setNatural(ctx: Context, on: Boolean) { Store.setFlag(ctx, "voice_natural", on); if (!on) LocalVoice.use(ctx, null) }
     /** The "AI system" finish on every spoken reply (on unless switched off in Me → Voice). */
     fun finish(ctx: Context) = Store.getFlag(ctx, "voice_finish", true)
     fun setFinish(ctx: Context, on: Boolean) = Store.setFlag(ctx, "voice_finish", on)
@@ -115,9 +115,12 @@ object Voice {
     /** The natural voices, best first (Atlas Voice from the laptop when it's linked and running it). */
     val ENGINES = VoiceRules.ENGINES
     fun engineName(eng: String?) = when (eng) { LocalVoice.ID -> "on this phone"; LaptopVoice.ID -> "Atlas Voice (laptop)"; ElevenLabs.ID -> "ElevenLabs"; "gemini" -> "Gemini"; "openai" -> "OpenAI"; else -> "the phone" }
-    /** The natural voices that can speak now, best first (none when Natural Voice is off). */
-    fun engines(ctx: Context): List<String> = if (!natural(ctx)) emptyList() else ENGINES.filter { if (it == LocalVoice.ID) LocalVoice.available(ctx) // (he had Natural Voice off, so when the voice on this phone can't speak, the phone's own does: no service comes between)
-        else if (Store.getFlag(ctx, LocalVoice.WAS_OFF, false)) false else if (it == LaptopVoice.ID) LaptopVoice.available(ctx) else Providers.key(ctx, it) != null }
+    /**
+     * The voices that can speak now, best first: the one on this phone if he uses one, and the services (none when Natural Voice is off). His own
+     * settings are never changed by a voice on the phone, so when it can't speak, or he stops using it, everything is as he had it.
+     */
+    fun engines(ctx: Context): List<String> = (if (LocalVoice.available(ctx)) listOf(LocalVoice.ID) else emptyList()) +
+        if (!natural(ctx)) emptyList() else (ENGINES - LocalVoice.ID).filter { if (it == LaptopVoice.ID) LaptopVoice.available(ctx) else Providers.key(ctx, it) != null }
     /**
      * Which natural voice speaks: the one on this phone if the user pressed Use on it; else Atlas Voice from the laptop whenever it can (unless another voice was picked while it
      * was there), else the one chosen in Me → Voice if it can speak, else the best that can; null: the phone's voice.
@@ -127,9 +130,7 @@ object Voice {
     private fun other(ctx: Context): String? = LaptopVoice.choose(engines(ctx) - LocalVoice.ID, Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
     fun setEngine(ctx: Context, eng: String) {
         if (eng == LocalVoice.ID) return
-        val on = natural(ctx)
         LocalVoice.use(ctx, null)   // another voice was picked: the one on the phone stays downloaded, but doesn't speak
-        Store.setFlag(ctx, "voice_natural", on)
         Store.putString(ctx, "voice_engine", eng)
         if (LaptopVoice.available(ctx)) Store.setFlag(ctx, "voice_laptop_off", eng != LaptopVoice.ID)
     }

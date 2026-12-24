@@ -82,36 +82,50 @@ object VoiceNumbers {
     private const val POST = "([+-]?)$AMT$SIZE\\s?(?:([$SIGNS])(?!\\s?\\d)|($CODES)\\b)"         // 5 groups
     private const val ONE = "(?:$PRE|$POST)"
     private const val NOT = """(?<![\w.,])"""
-    private const val DASH = """(\s?[-–—]\s?)"""
+    private const val DASH = """(\s?[-–]\s?|—)"""
+    /** A number with no money sign (3 groups), and what may not follow it in a pair. */
+    private const val PLAIN = "([+-]?)$AMT$SIZE"
+    private const val END = """(?![\d%:]|\s?percent|[-–]\d|[.,]\d)"""
     private fun loose(re: String) = Regex(re, RegexOption.IGNORE_CASE)
-    private val TWO_SUMS = loose("$NOT$ONE$DASH$ONE"); private val SUM_TO = loose("$NOT$PRE$DASH$AMT$SIZE(?![\\d%:]|\\s?percent|[-–]\\d|\\s?[$SIGNS]|\\s?(?:$CODES)\\b)"); private val TO_SUM = loose("$NOT$AMT$SIZE$DASH$ONE")
+    private val SUM_FIRST = loose("$NOT$ONE$DASH(?:$ONE|$PLAIN$END)"); private val SUM_SECOND = loose("$NOT$PLAIN$DASH$ONE")
     private val BELONGS = Regex("(?<=[A-Za-z)])-(?=[$SIGNS])"); private val SUM_PRE = loose(PRE); private val SUM_POST = loose("$NOT$POST"); private val TWICE = loose("""\b(dollars?|pounds?|euros?|naira|yen|rupees?) (?:\1|USD|GBP|EUR|NGN)\b""")
     private val CODE_AFTER = loose("([$£€₦])\\s?(\\d[\\d.,]*\\d|\\d)((?:\\s?(?:thousand|million|billion|trillion|mn|bn|tn|[kmbt]))?)\\s?(USD|CAD|AUD|GBP|EUR|NGN)\\b")
-    private val PERCENT_OF = loose("((?:[$SIGNS]\\s?\\d[\\d.,]*|\\d[\\d.,]*\\s?[$SIGNS])(?:\\s?(?:thousand|million|billion|[kmb]))?)\\s?([-–+])\\s?(?=\\d[\\d.,]*\\s?(?:%|percent\\b))")
+    private val PERCENT_OF = loose("((?:[$SIGNS]\\s?\\d[\\d.,]*|\\d[\\d.,]*\\s?[$SIGNS])(?:\\s?(?:thousand|million|billion|[kmb]))?)(\\s?[-+]\\s?|–)(?=\\d[\\d.,]*\\s?(?:%|percent\\b))")
     /** The sum whose 11 groups of [ONE] begin at [k]. */
     private fun read(g: List<String>, k: Int) = if (g[k + 4].isNotEmpty()) pre(g, k) else post(g, k + 6)
     private fun pre(g: List<String>, k: Int) = Sum(g[k].ifEmpty { g[k + 3] }, plain(g[k + 4]), g[k + 5], g[k + 1].ifEmpty { g[k + 2] })
     private fun post(g: List<String>, k: Int) = Sum(g[k], plain(g[k + 1]), g[k + 2], g[k + 3].ifEmpty { g[k + 4] })
     /** The size of a range's first number, when the second doesn't say the same one. */
     private fun ownSize(s: String, next: String) = if (s.isNotEmpty() && (next.isEmpty() || scaled(s) != scaled(next))) " " + scaled(s) else ""
-    /** With spaces round the dash and only one sign, it's a range only if it could be one: "$64,000 – 3 left" ends a thought. */
-    private fun apart(x: Double, y: Double) = y > x && y <= x * 100
+    private val MORE_AFTER = loose("""^\s(?:more|left|extra|up|down|off|short|each|to go|remaining)\b"""); private val EQUALS = Regex("""^\s?="""); private val CENTS = Regex("""\.\d\d$""")
+    /**
+     * Two amounts with a dash [d] between them, at least one of them money ([Sum.unit]). Before an "=" it's "minus". Close together it's "to". With
+     * spaces it's "to" if it can be a range, else the end of a thought (left as a pause: "$64,000 – 3 left"), or, for a hyphen between two sums
+     * that go down, "minus". "$60-62k" and "$1.5 – 2 million" share the second one's size. [whole]: the pair as written; [after]: what follows it.
+     */
+    private fun pair(first: Sum, d: String, y: Sum, whole: String, after: String): String {
+        val n = first.a.toDoubleOrNull() ?: 0.0
+        val x = if (y.size.isNotEmpty() && first.size.isEmpty() && n > 0 && n < (y.a.toDoubleOrNull() ?: 0.0)) Sum(first.sign, first.a, y.size, first.unit) else first
+        val both = x.unit.isNotEmpty() && y.unit.isNotEmpty(); val a = x.signed; val b = y.signed; val spaced = d.any { it.isWhitespace() }; var word = " to "
+        if (EQUALS.containsMatchIn(after)) word = " minus "
+        else if (spaced && both) { if (b < a) { if (MORE_AFTER.containsMatchIn(after)) return whole; if ('-' in d) word = " minus " } }
+        else if (spaced && !(b > a && b <= a * (if (x.unit.isNotEmpty()) 100 else 10)) && !(a < 0 && b > a)) return whole
+        if (both) return " " + money(x) + word + money(y)
+        val unit = x.unit.ifEmpty { y.unit }; fun of(m: Sum) = Sum(m.sign, m.a, m.size, unit)
+        fun cents(m: Sum) = CENTS.containsMatchIn(m.a) && x.size.isEmpty() && y.size.isEmpty() && MONEY.getValue(unit.uppercase()).small.isNotEmpty()
+        if (word == " minus " || cents(x) || cents(y)) return " " + money(of(x)) + word + money(of(y))
+        return " " + (when (x.sign) { "-" -> "minus "; "+" -> "plus "; else -> "" }) + amountWords(x.a) + ownSize(x.size, y.size) + " to " + money(of(y))
+    }
+    /** A number with no money sign, from its 3 groups at [k]. */
+    private fun bare(g: List<String>, k: Int) = Sum(g[k], plain(g[k + 1]), g[k + 2], "")
     private fun sums(text: String): String {
         var t = text.replace("US$", "$").replace(Regex("\\b(?:CA|C)[$]"), "CAD ").replace(Regex("\\b(?:AU|A)[$]"), "AUD ").replace(Regex("""\bN(?=\d{1,3}(?:,\d{3})+\b|\d{3,}\b|\d+(?:\.\d+)?[km]\b)"""), "₦")
         // the code after a sum with its sign says which money it is: $500USD, $20 CAD
         t = CODE_AFTER.replace(t) { val g = it.groupValues; g[4].uppercase() + " " + g[2] + g[3] }
         // a percentage taken off or added to a sum: $100-5%, $100 + 5%
-        t = PERCENT_OF.replace(t) { val g = it.groupValues; g[1] + (if (g[2] == "+") " plus " else " minus ") }
-        // a range goes up, is written close together, or has a longer dash; "$100 - $20 fee" and "$100-$20=$80" are subtractions
-        val all = t
-        t = TWO_SUMS.replace(t) { m -> val g = m.groupValues; var x = read(g, 1); val y = read(g, 13); val dash = g[12]
-            val first = x.a.toDoubleOrNull() ?: 0.0; if (y.size.isNotEmpty() && x.size.isEmpty() && first > 0 && first < (y.a.toDoubleOrNull() ?: 0.0)) x = Sum(x.sign, x.a, y.size, x.unit)   // $60-$62k: both are thousands
-            val less = Regex("^\\s*=").containsMatchIn(all.substring(m.range.last + 1)) || dash.any { it.isWhitespace() } && '-' in dash && y.signed < x.signed
-            " " + money(x) + (if (less) " minus " else " to ") + money(y) }
-        t = SUM_TO.replace(t) { m -> val g = m.groupValues; val x = pre(g, 1); val y = Sum("", plain(g[8]), g[9], x.unit)
-            if (g[7].any { it.isWhitespace() } && !apart(x.worth, y.worth)) m.value else " " + (if (x.sign == "-") "minus " else "") + amountWords(x.a) + ownSize(x.size, y.size) + " to " + money(y) }
-        t = TO_SUM.replace(t) { m -> val g = m.groupValues; val y = read(g, 4)
-            if (g[3].any { it.isWhitespace() } && !apart(Sum("", plain(g[1]), g[2].ifEmpty { y.size }, "$").worth, y.signed)) m.value else " " + amountWords(plain(g[1])) + ownSize(g[2], y.size) + " to " + money(y) }
+        t = PERCENT_OF.replace(t) { val g = it.groupValues; g[1] + (if ('+' in g[2]) " plus " else " minus ") }
+        t.let { all -> t = SUM_FIRST.replace(all) { m -> val g = m.groupValues; pair(read(g, 1), g[12], if (g[17].isNotEmpty() || g[20].isNotEmpty()) read(g, 13) else bare(g, 24), m.value, all.substring(m.range.last + 1)) } }
+        t.let { all -> t = SUM_SECOND.replace(all) { m -> val g = m.groupValues; pair(bare(g, 1), g[4], read(g, 5), m.value, all.substring(m.range.last + 1)) } }
         t = BELONGS.replace(t, ", ")   // a hyphen that belongs to the word before it is no minus: "Rent-$500"
         t = SUM_PRE.replace(t) { " " + money(pre(it.groupValues, 1)) }
         t = SUM_POST.replace(t) { " " + money(post(it.groupValues, 1)) }
@@ -203,6 +217,12 @@ object VoiceNumbers {
         on("""(\d) (a half|a quarter|three quarters|a third|two thirds)\b""") { g -> g[1] + " and " + g[2] }
         on("""(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?°\s?([CF]\b)?""") { g -> (if (g[1] == "-") "minus " else "") + number(g[2]) + " degrees" + when (g[3]) { "C" -> " Celsius"; "F" -> " Fahrenheit"; else -> "" } }
         on("""(\d\s?%?)\s?[–-]\s?(?=\d[\d,.]*\s?%?\s?=)""") { g -> g[1] + " minus " }   // what's taken away: 5% - 3% = 2%
+        val sc = """(?:\s?(k|thousand|million|billion|trillion|mn|bn|tn)(?![A-Za-z]))"""
+        on("""(?<![\w.-])(\d[\d,.]*)$sc?(\s?)[–-]\s?(\d(?:[\d,.]*\d)?)$sc""", true) { g ->   // 60-62k, 1.5 – 2 million
+            val a = plain(g[1]); val b = plain(g[4]); fun n(x: String) = x.toDoubleOrNull() ?: 0.0
+            val own = g[2].ifEmpty { if (n(a) < n(b)) g[5] else "" }
+            if (g[3].isNotEmpty() && Sum("", b, g[5], "").worth <= Sum("", a, own, "").worth) g[0] else g[1] + ownSize(g[2], g[5]) + " to " + g[4] + " " + scaled(g[5]) }
+        on("""(\d\s?(${UNITS.keys.joinToString("|")}))\s?[–-]\s?(?=\d[\d,.]*\s?\2\b)""", true) { g -> g[1] + " to " }   // 5 km – 10 km
         on("""(?<![\w.-])(\d[\d,.]*(?:\s?%)?)(\s?)[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)""") { g ->   // ("Sold 5 – 3 left" is no range)
             fun n(x: String) = Regex("""^\d*\.?\d*""").find(x.replace(",", ""))?.value?.toDoubleOrNull() ?: 0.0
             if (g[2].isNotEmpty() && n(g[3]) <= n(g[1])) g[1] + " — " + g[3] else g[1] + " to " + g[3] }
@@ -232,7 +252,7 @@ object VoiceNumbers {
 
     /** The whole job: written text in, words and punctuation out. */
     fun words(text: String): String {
-        var t = " " + Normalizer.normalize(text.replace(Regex("[½¼¾⅓⅔]")) { " " + it.value }, Normalizer.Form.NFKC).replace(Regex("[\u2018\u2019\u02BC]"), "'").replace(Regex("[\u201C\u201D]"), "\"").replace('\u2212', '-').replace(Regex("\\s+"), " ") + " "
+        var t = " " + Normalizer.normalize(text.replace(Regex("[½¼¾⅓⅔]")) { " " + it.value }, Normalizer.Form.NFKC).replace(Regex("[\u2018\u2019\u02BC]"), "'").replace(Regex("[\u201C\u201D]"), "\"").replace('\u2212', '-').replace('\u2012', '–').replace(Regex("\\s+"), " ") + " "
         for (step in steps) t = step(t)
         return t.trim()
     }
@@ -249,12 +269,12 @@ object VoiceNumbers {
      * line that starts with "> 70" or ">= $64,000" (a condition far more often than a quotation that opens with a number). The PC: forEar in voice.js.
      */
     fun keepSigns(text: String): String {
-        var t = text.replace(RANGE, "$1-").replace(RANGE_SUMS, "$1-").replace(RANGE_APART, "$1 - ").replace(TIMES, "$1 times ").replace(LONG, "$1-").replace(ABOUT, "about ")
+        var t = text.replace(EN_DASH, "\u2012").replace(LONG, "\u2012").replace(TIMES, "$1 times ").replace(ABOUT, "about ")
         t = AT_LEAST.replace(t) { it.groupValues[1] + "at least " }
         return MORE.replace(t) { it.groupValues[1] + "more than " }
     }
-    private val RANGE = Regex("""(\d(?:\s?[kKmMbB%])?)–(?=[$£€₦¥₹]?\d)"""); private val RANGE_SUMS = Regex("""([$£€₦¥₹]\s?\d[\d.,]*(?:\s?[kKmMbB])?) – (?=[$£€₦¥₹]\d)""")
-    private val RANGE_APART = Regex("""(\d(?:\s?[kKmMbB%])?) – (?=[$£€₦¥₹]?\d)"""); private val TIMES = Regex("""(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)"""); private val LONG = Regex("""(\d[kKmMbB]?)—(?=[$£€₦¥₹]?\d)""")
+    // an en dash next to a number (or a long one squeezed between two) becomes a figure dash, which Plain.spoken leaves alone and words() knows
+    private val EN_DASH = Regex("""(?<=[\p{L}\d$£€₦¥₹%)]\s?)–(?=\s?[+-]?(?:[$£€₦¥₹]|[A-Z]{3,4} ?)?\s?\.?\d)"""); private val LONG = Regex("""(?<=[\d$£€₦¥₹%kKmMbBn])—(?=[$£€₦¥₹]?\d)"""); private val TIMES = Regex("""(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)""")
     private val ABOUT = Regex("""[~∼](?=\s?[$£€₦¥₹]?\d)"""); private const val START = """^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)"""
     private val AT_LEAST = Regex(START + """>=[ \t]*""", RegexOption.MULTILINE); private val MORE = Regex(START + """>[ \t]*(?=[+-]?[$£€₦¥₹]?\.?\d)""", RegexOption.MULTILINE)
 }

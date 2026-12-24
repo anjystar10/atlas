@@ -2,7 +2,8 @@
 
 Free voices King Anjy can hear, download, choose and delete, speaking on the phone itself: no key, and no internet once downloaded.
 **Atlas's present voice stays the main one** (King Anjy, 2026-12-24): an update never switches it. A voice here speaks only after he presses
-Use, and Stop Using gives the old one back. Kokoro's Heart, Bella and Nicole stay in the list. Nothing here is approved for release.
+Use, and Stop Using gives the old one back. Kokoro's Heart, Bella and Nicole stay in the list. No voice is put forward: the section is closed until he
+opens it, his own downloads come first, the rest by name, and the list's `default` isn't used. Nothing here is approved for release.
 
 ## How it's made
 
@@ -105,10 +106,14 @@ cost speed), and Atlas would then build the engine itself for each version.
 | R2 "Stopped" on voices he never pressed | Only a voice's own file counts. No Delete while anything downloads |
 | R3 hung engine | 20 s to load, 8 s for the first piece, 20 s for later ones; then it's killed and the next voice says the same piece |
 | R4, R9 sums, ranges, conditions | The PC's rules, step by step, held to the same file |
+| R11, R14 his own voice is settled | A voice here has a setting of its own (`voice_local`); his others are never touched, so Stop Using, Delete, picking a service or turning Natural Voice off simply empty it, also after going back to 0.12.5. When it fails or is gone his own takes over first; if that is the phone's voice, nothing comes between. It never speaks unless he pressed Use, and the AI's voice setting can't choose it |
+| R15 ranges of sums | The PC's one rule for a pair of amounts, and its grid of over 5,000 shapes |
+| R12 a long text freezes the app | Only the first 90 letters are weighed for the first cut; words are worked out in the voice's process, piece by piece |
+| R13 a dash that ends a thought | The PC's rules and rows |
 | R5 other alphabets | One word of another alphabet sends the piece to another voice; the section says "English only" |
 | R6 Piper | Gone, with its code |
 | R7 a test for each protection | See Proof |
-| R8 licences and credits | Apache-2.0 and MIT texts in the app; "Who Made These Voices" names everyone with a licence address. Stop Using and Delete put Natural Voice back as it was |
+| R8 licences and credits | Apache-2.0 and MIT texts in the app; "Who Made These Voices" names everyone with a licence address. |
 
 ## Not done / Next
 

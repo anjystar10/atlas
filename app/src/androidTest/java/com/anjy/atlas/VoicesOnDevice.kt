@@ -100,13 +100,14 @@ object VoicesOnDevice {
             Voice.setNatural(ctx, false); LocalVoice.use(ctx, george.id); val all = Voice.engines(ctx)
             check("he had the phone's own voice: nothing comes between it and George", all == listOf(LocalVoice.ID), all)
             LocalVoice.use(ctx, null); check("and it comes back", !Voice.natural(ctx) && Voice.engine(ctx) == null, Voice.engine(ctx))
-            Voice.setNatural(ctx, true); LocalVoice.use(ctx, george.id); Voice.setNatural(ctx, false); LocalVoice.use(ctx, null); check("turned off meanwhile, it stays off", !Voice.natural(ctx), null)
+            Voice.setNatural(ctx, true); LocalVoice.use(ctx, george.id); Voice.setNatural(ctx, false); check("Natural Voice turned off: the phone's own voice, at once, and it stays off", Voice.engine(ctx) == null && !Voice.natural(ctx) && LocalVoice.chosen(ctx) == null, Voice.engine(ctx))
+            Voice.setNatural(ctx, true); check("turned on again, his own voice speaks, not George", Voice.engine(ctx) == "gemini", Voice.engine(ctx))
             Voice.setNatural(ctx, true); Providers.removeKey(ctx, ElevenLabs.ID, "sk-made-up-for-the-test-00000000000000")
             Providers.removeKey(ctx, "gemini", "AIza-made-up-for-the-test-0000000000000"); Store.putString(ctx, "voice_engine", "")
 
             // ---- speaking
             LocalVoice.patience = 20.0   // the emulator is no phone: slow is fine here, and measured
-            Store.setFlag(ctx, "voice_natural", false); LocalVoice.use(ctx, george.id); check("Use turns Natural Voice on", Voice.engine(ctx) == LocalVoice.ID, Voice.engine(ctx))
+            Store.setFlag(ctx, "voice_natural", false); LocalVoice.use(ctx, george.id); check("Use works with Natural Voice off, and leaves that as it is", Voice.engine(ctx) == LocalVoice.ID && !Voice.natural(ctx), Voice.engine(ctx))
             LocalVoice.use(ctx, null); check("and going back leaves it as it was", !Voice.natural(ctx) && Voice.engine(ctx) == null, null); Store.setFlag(ctx, "voice_natural", true)
             LocalVoice.use(ctx, george.id)
             val lines = listOf("Good evening, Anjy.", "I've cleared your inbox and moved the meeting to Thursday at 21:30.", "The laptop costs £1,250.50, which Chidinma says is a fair price for sixteen gigabytes.")
@@ -186,7 +187,7 @@ object VoicesOnDevice {
             tap("Delete"); SystemClock.sleep(500)
             check("nothing is left over", LocalVoice.leftover(ctx) == 0L, null)
             // deleting the chosen voice with Natural Voice off forgets the choice: fetched again, it doesn't speak by itself
-            VoiceFetch(store).run(list.voices[1], { false }) {}; LocalVoice.use(ctx, list.voices[1].id); Voice.setNatural(ctx, false); LocalVoice.delete(ctx, list.voices[1])
+            VoiceFetch(store).run(list.voices[1], { false }) {}; Voice.setNatural(ctx, false); LocalVoice.use(ctx, list.voices[1].id); LocalVoice.delete(ctx, list.voices[1])
             val off = !Voice.natural(ctx); Voice.setNatural(ctx, true); VoiceFetch(store).run(list.voices[1], { false }) {}
             check("a deleted choice is forgotten, even with Natural Voice off", off && store.ready(list.voices[1]) && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, "$off ${Voice.engine(ctx)}"); LocalVoice.delete(ctx, list.voices[1])
             check("deleted: nothing of him is left, and the voices from before speak", !store.ready(george) && File(ctx.noBackupFilesDir, "voices").list().isNullOrEmpty() && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, File(ctx.noBackupFilesDir, "voices").list()?.toList())
