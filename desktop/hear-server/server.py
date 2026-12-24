@@ -399,6 +399,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, {"error": type(e).__name__})
 
 
+def stop_with_stdin():
+    """Stops this program when the one that started it is gone (its end of our input closes).
+    The input is moved aside first: on Windows, while a read waits on it, any library that merely looks at "standard
+    input" waits too, and scipy's does while loading, so the model would never load (seen on his laptop, 2026-12-24)."""
+    aside = os.dup(0)
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+
+    def watch():
+        while os.read(aside, 4096):
+            pass
+        os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)                 # Qwen/Qwen3-ASR-1.7B or Qwen/Qwen3-ASR-0.6B
@@ -412,7 +428,7 @@ def main():
     if not Handler.token:
         sys.exit("a token is needed: ATLAS_HEAR_TOKEN or --token")
     if args.until_stdin_closes:
-        threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()
+        stop_with_stdin()
     srv = Server(("127.0.0.1", args.port), Handler)   # this laptop only; port 0: Windows picks a free one
     threading.Thread(target=load, args=(args,), daemon=True).start()
     print("listening", srv.server_address[1], flush=True)

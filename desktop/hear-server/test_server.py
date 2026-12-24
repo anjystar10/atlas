@@ -395,6 +395,25 @@ def test_it_stops_when_atlas_is_gone(tmp_path):
     assert p.wait(timeout=20) == 0
 
 
+def test_a_library_may_look_at_standard_input_while_it_loads(tmp_path):
+    path = stand_ins(tmp_path)
+    # what scipy's Fortran library does with standard input while it loads (measured: this call hangs, fstat doesn't)
+    look = "import ctypes, sys\nif sys.platform == 'win32': ctypes.CDLL('msvcrt')._lseek(0, 0, 1)\n"
+    (tmp_path / "qwen_asr.py").write_text("import time; time.sleep(0.5)\n" + look + (tmp_path / "qwen_asr.py").read_text())
+    p = start_real("--until-stdin-closes", env={"ATLAS_HEAR_TOKEN": "t" * 20, "PYTHONPATH": path})
+    lines = []
+    t = threading.Thread(target=lambda: lines.extend(iter(p.stdout.readline, b"")), daemon=True); t.start()
+    until = time.time() + 15
+    while time.time() < until and not any(x.startswith(b"ready ") for x in lines):
+        time.sleep(0.1)
+    try:
+        assert any(x.startswith(b"ready ") for x in lines), "it hung while loading"
+        p.stdin.close()
+        assert p.wait(timeout=10) == 0
+    finally:
+        p.kill()
+
+
 def test_without_the_graphics_card_it_refuses_instead_of_filling_the_memory(tmp_path):
     p = start_real("--until-stdin-closes", env={"ATLAS_HEAR_TOKEN": "t" * 20, "PYTHONPATH": stand_ins(tmp_path, cuda=False)})
     out = p.stdout.read()
