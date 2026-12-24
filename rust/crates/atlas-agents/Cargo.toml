@@ -9,9 +9,23 @@ publish.workspace = true
 
 [dependencies]
 atlas-core.workspace = true
-atlas-rules.workspace = true
+# thinking only (providers, the key pool), behind this crate's own ModelSession; never permissions
 atlas-brain.workspace = true
-atlas-sync.workspace = true
+atlas-rules.workspace = true
+serde_json.workspace = true
+# which request a yes answers: a fingerprint of what was shown (askid)
+sha2.workspace = true
+# the approval sentences match the originals' patterns (linear time, no backtracking)
+regex.workspace = true
+# the one runtime (atlas-core::rt) runs the workers; the state is behind one lock, never held across an await
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+# a budget's day is the user's local day (resets at local midnight), as both apps count it
+jiff.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "test-util", "net", "io-util"] }
 
 [lints]
 workspace = true

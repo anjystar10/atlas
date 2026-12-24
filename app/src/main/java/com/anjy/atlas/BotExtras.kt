@@ -381,6 +381,12 @@ object BotExtras {
         synchronized(lock) { f(policy); policy.put("updatedAt", System.currentTimeMillis()) }
         if (::app.isInitialized) { persist(); changed(true) }
     }
+    /** Replaces the policy only if it is still [old] (as [policySnapshot] printed it): the Rust runtime's changes (RustBots.kt). */
+    fun swapPolicy(old: String, new: JSONObject): Boolean {
+        val done = synchronized(lock) { (policy.toString() == old).also { if (it) policy = new } }
+        if (done && ::app.isInitialized) { persist(); changed(true) }
+        return done
+    }
     fun mode(category: String) = synchronized(lock) { Rules.modeFor(policy, category) }
     fun setMode(category: String, mode: String) {
         if (category !in Rules.CATEGORY_IDS) return
