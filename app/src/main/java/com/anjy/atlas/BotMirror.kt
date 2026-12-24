@@ -29,7 +29,7 @@ object BotMirror {
         .sortedByDescending { it.optLong("createdAt") }
 
     /** {others: jobs from the other device, mine: this device's jobs as last sent (used while the journal isn't loaded)}. */
-    private fun read(ctx: Context) = try { JSONObject(file(ctx).readText()).also { if (!it.has("others")) it.put("others", JSONObject()) } } catch (_: Exception) { JSONObject().put("others", JSONObject()).put("mine", JSONObject()) }
+    private fun read(ctx: Context) = try { JSONObject(KeyEcho.cleanSaved(ctx, file(ctx).readText())).also { if (!it.has("others")) it.put("others", JSONObject()) } } catch (_: Exception) { JSONObject().put("others", JSONObject()).put("mine", JSONObject()) }
     private fun write(ctx: Context, o: JSONObject) { val f = file(ctx); val tmp = File(f.path + ".tmp"); tmp.writeText(o.toString()); if (!tmp.renameTo(f)) { f.writeText(o.toString()); tmp.delete() } }
 
     private fun list(ctx: Context): Map<String, JSONObject> {

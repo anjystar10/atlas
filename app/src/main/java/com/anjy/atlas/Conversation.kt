@@ -129,10 +129,7 @@ object Conversation {
     fun mergeFromSync(ctx: Context, changes: List<Pair<String, JSONObject?>>) {
         load(ctx.applicationContext)
         var touched = false
-        val keys = try { Providers.everyKey(ctx) } catch (_: Exception) { emptyList() }
-        changes.forEach { (id, raw) ->
-            // the other device may still be on an Atlas that lets a quoted key through
-            val o = raw?.let { r -> val was = r.toString(); KeyEcho.cleanSaved(was, keys).let { if (it == was) r else JSONObject(it) } }
+        changes.forEach { (id, o) ->
             val i = messages.indexOfFirst { it.id == id }
             if (o == null) { if (i >= 0) { messages.removeAt(i); touched = true }; return@forEach }
             val steps = o.optJSONArray("steps")?.let { s -> MutableList(s.length()) { s.getString(it) } } ?: mutableListOf()

@@ -219,7 +219,7 @@ object Hear {
      * The OpenAI-style transcription endpoint (OpenAI, Groq): a multipart form with the sound file. [newer]: OpenAI's
      * gpt-transcribe, which takes the expected names as `keywords` and the language as `languages` (a list).
      */
-    private fun whisper(url: String, key: String, model: String, wav: ByteArray, hint: String, lang: String?, service: String, newer: Boolean = false, verbose: Boolean = false): String {
+    internal fun whisper(url: String, key: String, model: String, wav: ByteArray, hint: String, lang: String?, service: String, newer: Boolean = false, verbose: Boolean = false): String {
         val boundary = "atlas" + System.nanoTime()
         val out = ByteArrayOutputStream()
         fun field(name: String, value: String) = out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())

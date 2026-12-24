@@ -152,12 +152,15 @@ object Providers {
         fun json() = JSONObject().put("key", key).put("restUntil", restUntil).put("bad", bad).put("fails", fails).put("problem", problem)
     }
 
+    /** A saved key of the pool. Its problem line may hold the key itself, quoted by the service and kept by an older Atlas. */
+    internal fun entry(o: JSONObject) = KeyEntry(o.getString("key"), o.optLong("restUntil"), o.optBoolean("bad"), o.optInt("fails"), KeyEcho.mask(o.optString("problem"), listOf(o.getString("key"))))
+
     @Synchronized fun keys(ctx: Context, id: String): MutableList<KeyEntry> {
         val raw = Secrets.get(ctx, poolName(id))
         val list = mutableListOf<KeyEntry>()
         if (raw != null) try {
             val a = JSONArray(raw)
-            for (i in 0 until a.length()) a.getJSONObject(i).let { o -> list.add(KeyEntry(o.getString("key"), o.optLong("restUntil"), o.optBoolean("bad"), o.optInt("fails"), KeyEcho.mask(o.optString("problem"), listOf(o.getString("key"))))) }   // an older Atlas may have kept a key quoted in it
+            for (i in 0 until a.length()) a.getJSONObject(i).let { o -> list.add(entry(o)) }
         } catch (_: Exception) {}
         if (raw == null && !keysUnreadable(ctx, id)) {
             // the one key saved before the pool existed: folded into the pool, then its own copy goes. (A service with

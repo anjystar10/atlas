@@ -5,6 +5,7 @@
 // own unsent edit is newer, then sends what changed here (or a "deleted" mark) with the time of the edit. So the
 // newest edit of a record wins whenever it gets sent. Offline, changes wait, and Atlas retries by itself.
 import { db, saveState, saveChat, changed, pref, setPref } from './store.js';
+import { cleanRecord } from './keyecho.js';
 const host = window.atlasHost;
 const URL_BASE = 'https://ggekbmptlgpjxaaejkns.supabase.co/rest/v1/rpc';
 const KEY = 'sb_publishable_C03KposFeeF3oZ3z6c554g_91mwmbTj';
@@ -258,8 +259,12 @@ async function rpc(fn, body) {
   return JSON.parse(r.text);
 }
 
+/** Kinds that carry words a service may have said: a key an older Atlas let through is taken out as they arrive (null: of a bot, only its log). */
+const WORDS = { chat: null, thread: null, botview: null, specialist: 'log' };
+const aiKeys = () => Object.values(pref('keys', {}) || {}).flat().map((e) => e && e.key);
 /** Takes one record in. Throws when a registered kind can't take it in just now (it's kept and tried again, not lost). */
 async function applyRecord(kind, id, rec) {
+  if (kind in WORDS) rec = cleanRecord(rec, aiKeys(), WORDS[kind]);
   if (kinds.has(kind)) { const r = await kinds.get(kind).apply(id, rec); return r === KEPT_MINE ? KEPT_MINE : kind; }
   const arr = kind === 'task' ? db.state.tasks : kind === 'memory' ? db.state.memories : kind === 'log' ? db.state.log : null;
   // your name and how reminders behave (an older Atlas sends only the name; a blank name never wipes this one)

@@ -140,13 +140,13 @@ ipcMain.handle('secrets:status', (e) => (fromMain(e) ? secrets.status() : null))
 
 // Atlas's own files only: a plain file name inside its data folder (no folders, no ".."); never secrets.json
 const okName = (name) => typeof name === 'string' && /^[\w-][\w.-]*$/.test(name) && !name.includes('..') && !secrets.isOwnFile(name);
-const SAVED_WORDS = ['chat.json', 'bots.json', 'threads.json', 'bot-mirror.json'];
+const SAVED_WORDS = { 'chat.json': null, 'bots.json': null, 'threads.json': null, 'bot-mirror.json': null, 'botx.json': 'log' };   // of botx.json only the bots' logs: the rest is what he set up himself
 ipcMain.handle('store:read', (e, name) => {
   if (!fromMain(e) || !okName(name)) return null;
   if (name === 'prefs.json') return secrets.readPrefs();
   let text; try { text = fs.readFileSync(file(name), 'utf8'); } catch { return null; }
   // an older Atlas may have saved a key a service quoted back in an error (review P3-R20)
-  return SAVED_WORDS.includes(name) ? cleanSaved(text, secrets.aiKeys()) : text;
+  return name in SAVED_WORDS ? cleanSaved(text, secrets.aiKeys(), SAVED_WORDS[name]) : text;
 });
 ipcMain.handle('store:write', (e, name, text) => {
   if (!fromMain(e) || !okName(name)) throw new Error('bad name');

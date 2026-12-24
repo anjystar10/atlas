@@ -348,7 +348,7 @@ object BotExtras {
             try {
                 val f = file()
                 if (f.baseFile.exists()) {
-                    val d = JSONObject(String(f.readFully(), Charsets.UTF_8))
+                    val d = JSONObject(KeyEcho.cleanSaved(app, String(f.readFully(), Charsets.UTF_8), only = "log"))   // a key an older Atlas let through
                     skills.addAll(d.optJSONArray("skills").objs()); routines.addAll(d.optJSONArray("routines").objs()); specialists.addAll(d.optJSONArray("specialists").objs())
                     d.optJSONObject("policy")?.let { p -> policy = emptyPolicy().also { e -> p.keys().forEach { k -> e.put(k, p.get(k)) } } }
                     seeded = d.optBoolean("seeded")

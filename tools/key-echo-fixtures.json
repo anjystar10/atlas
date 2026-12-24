@@ -36,12 +36,27 @@
   {"name": "other letters", "text": "Schl\u00fcssel \u201emade-up-key-q7Zt4mXvB2nRk9LsWd3F\u201c ung\u00fcltig \ud83d\udd11", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Schl\u00fcssel \u201e[key]\u201c ung\u00fcltig \ud83d\udd11"},
   {"name": "no key", "text": "anything", "secrets": [], "out": "anything"},
   {"name": "an empty one", "text": "anything", "secrets": ["", " "], "out": "anything"},
-  {"name": "no text", "text": "", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": ""}
+  {"name": "no text", "text": "", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": ""},
+  {"name": "cut short and in capitals", "text": "Invalid key MADE-UP-KEY-Q7Z", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "Invalid key [key]"},
+  {"name": "a piece in capitals", "text": "near KEY-Q7ZT4MXV?", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "near [key]?"},
+  {"name": "round a gap, in capitals", "text": "key MADE...WD3F is wrong", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "key [key] is wrong"},
+  {"name": "named by its end, in capitals", "text": "The key ending in WD3F has expired", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "The key ending in [key] has expired"},
+  {"name": "in base64", "text": "cannot read bWFkZS11cC1rZXktcTdadDRtWHZCMm5SazlMc1dkM0Y= as a key", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "cannot read [key] as a key"},
+  {"name": "a mail sign-in", "text": "BAD AUTH PLAIN AGF0bGFzQGV4YW1wbGUudGVzdABtYWRldXB3b3Jkc2Zvcml0", "secrets": ["madeupwordsforit"], "out": "BAD AUTH PLAIN [key]"},
+  {"name": "a sign-in header it was never told about", "text": "got Basic YXRsYXM6bWFkZS11cC1rZXktcTdadDRtWHZCMm5SazlMc1dkM0Y=", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "got Basic [key]"},
+  {"name": "base64 cut short", "text": "got YXRsYXM6bWFkZS11cC1rZXktcTdadDRtWHZCMm", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "got [key]"},
+  {"name": "other base64 stays", "text": "id bm90aGluZyB0byBzZWUgaGVyZQ==", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "id bm90aGluZyB0byBzZWUgaGVyZQ=="},
+  {"name": "HTML's escapes", "text": "<p>bad key made&amp;up&quot;key&lt;here&gt;&#39;s-0042</p>", "secrets": ["made&up\"key<here>'s-0042"], "out": "<p>bad key [key]</p>"},
+  {"name": "JSON's escaped quote", "text": "{\"message\":\"bad key made&up\\\"key<here>'s-0042\"}", "secrets": ["made&up\"key<here>'s-0042"], "out": "{\"message\":\"bad key [key]\"}"},
+  {"name": "JSON's careful escapes", "text": "{\"message\":\"bad key made\\u0026up\\\"key\\u003chere\\u003e's-0042\"}", "secrets": ["made&up\"key<here>'s-0042"], "out": "{\"message\":\"bad key [key]\"}"},
+  {"name": "in groups of four", "text": "password made upwo rdsf orit refused", "secrets": ["madeupwordsforit"], "out": "password [key] refused"},
+  {"name": "sent in groups of four, quoted without", "text": "password madeupwordsforit refused", "secrets": ["made upwo rdsf orit"], "out": "password [key] refused"}
  ],
  "exact": [
   {"text": "HTTP 200 {\"you sent\":\"Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F\"}", "secrets": ["Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "HTTP 200 {\"you sent\":\"Bearer [key]\"}"},
   {"text": "part of it, made-up-key-, isn't touched", "secrets": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": "part of it, made-up-key-, isn't touched"},
-  {"text": "a local model", "secrets": ["local"], "out": "a local model"}
+  {"text": "a local model", "secrets": ["local"], "out": "a local model"},
+  {"text": "<h1>Results for wireless-headphones-2026</h1>", "secrets": [], "out": "<h1>Results for wireless-headphones-2026</h1>"}
  ],
  "request": [
   {"url": "https://api.example.test/v1", "headers": {"Authorization": "Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F", "Content-Type": "application/json"}, "out": ["Bearer made-up-key-q7Zt4mXvB2nRk9LsWd3F"]},
@@ -50,11 +65,16 @@
   {"url": "https://api.example.test/v1?key=Ab3%2FxY%2B9kQ%3DmN7pLw2%2FzR5t&page=2", "headers": {}, "out": ["Ab3/xY+9kQ=mN7pLw2/zR5t"]},
   {"url": "https://atlas:s3cret%21word@api.example.test/v1", "headers": {}, "out": ["s3cret!word"]},
   {"url": "https://api.example.test/v1", "headers": {"Cookie": "theme=dark; sid=aZ81kPq02mVx"}, "out": ["aZ81kPq02mVx"]},
-  {"url": "https://api.example.test/v1?page=2", "headers": {}, "out": []}
+  {"url": "https://api.example.test/v1?page=2", "headers": {}, "out": []},
+  {"url": "https://shop.example.test/s?keywords=wireless-headphones-2026&author=ursula-k-le-guin&monkey=capuchin-monkeys&page=2", "headers": {}, "out": []},
+  {"url": "https://news.example.test/search?key=how%20to%20grow%20tomatoes&token=blue+and+green+birds", "headers": {}, "out": []},
+  {"url": "https://api.example.test/v1?access_token=aZ81kPq02mVx77Qr&clientSecret=bY92lQr13nWy88Rs&api-key=cX03mRs24oXz99St", "headers": {}, "out": ["aZ81kPq02mVx77Qr", "bY92lQr13nWy88Rs", "cX03mRs24oXz99St"]},
+  {"url": "https://api.example.test/v1", "headers": {"X-Monkey": "capuchin", "X-Author": "ursula", "X-Session-Id": "aZ81kPq02mVx"}, "out": ["aZ81kPq02mVx"]}
  ],
  "saved": [
   {"name": "a reply and a step", "file": [{"id": "a", "user": false, "text": "The service turned the key down: made-up-key-q7Zt4mXvB2nRk9LsWd3F", "steps": ["tried made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "at": 5}], "keys": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": [{"id": "a", "user": false, "text": "The service turned the key down: [key]", "steps": ["tried [key]"], "at": 5}]},
   {"name": "his own words stay", "file": [{"id": "b", "user": true, "text": "my key is made-up-key-q7Zt4mXvB2nRk9LsWd3F"}, {"id": "c", "from": "user", "text": "made-up-key-q7Zt4mXvB2nRk9LsWd3F"}, {"id": "d", "from": "atlas", "text": "made-up-key-q7Zt4mXvB2nRk9LsWd3F"}], "keys": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": [{"id": "b", "user": true, "text": "my key is made-up-key-q7Zt4mXvB2nRk9LsWd3F"}, {"id": "c", "from": "user", "text": "made-up-key-q7Zt4mXvB2nRk9LsWd3F"}, {"id": "d", "from": "atlas", "text": "[key]"}]},
-  {"name": "short keys may be words", "file": [{"id": "e", "user": false, "text": "the local model"}], "keys": ["local"], "out": [{"id": "e", "user": false, "text": "the local model"}]}
+  {"name": "short keys may be words", "file": [{"id": "e", "user": false, "text": "the local model"}], "keys": ["local"], "out": [{"id": "e", "user": false, "text": "the local model"}]},
+  {"name": "only inside a field of this name", "only": "log", "file": {"specialists": [{"id": "b", "prompt": "use made-up-key-q7Zt4mXvB2nRk9LsWd3F", "log": [{"at": 1, "text": "Couldn't finish: (made-up-key-q7Zt4mXvB2nRk9LsWd3F)"}]}]}, "keys": ["made-up-key-q7Zt4mXvB2nRk9LsWd3F"], "out": {"specialists": [{"id": "b", "prompt": "use made-up-key-q7Zt4mXvB2nRk9LsWd3F", "log": [{"at": 1, "text": "Couldn't finish: ([key])"}]}]}}
  ]
 }
