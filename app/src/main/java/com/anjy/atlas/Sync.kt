@@ -261,6 +261,11 @@ object Sync {
     }
 
     private fun stateFile(ctx: Context) = File(ctx.filesDir, "sync-state.json")
+    /** Notes which records this phone has: only once they are on the disk themselves ([Store.settle], R19-R1). */
+    internal fun writeState(ctx: Context, st: JSONObject) {
+        try { Store.settle(ctx) } catch (e: Exception) { throw IllegalStateException("this device's data couldn't be saved (${e.message ?: e.javaClass.simpleName})", e) }
+        writeAtomic(stateFile(ctx), st.toString())
+    }
     private fun ownTime(j: JSONObject) = maxOf(SyncPlan.ownTime(j), j.optLong("updated_ms"))
 
     /** The cloud's answer when it isn't a success (status 0: no answer at all: offline, timed out). */
@@ -309,9 +314,9 @@ object Sync {
             var said = st.optLong("said", 0)
             fun saveState() {
                 val rec = JSONArray(); recent.forEach { (t, r) -> rec.put(JSONArray().put(t).put(r)) }
-                writeAtomic(stateFile(ctx), JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
+                writeState(ctx, JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
                     .put("sent", sent).put("dirty", dirty).put("device", me).put("skew", skew).put("base", base).put("said", said)
-                    .put("devices", devices).put("tooBig", tooBig).put("lastAt", lastAt).toString())
+                    .put("devices", devices).put("tooBig", tooBig).put("lastAt", lastAt))
             }
 
             // 1. note what changed here, with the time it changed, before anything from the cloud is taken in

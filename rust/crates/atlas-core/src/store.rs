@@ -22,7 +22,9 @@
 //!    state says which records this device has, so a file that is behind it would read as "the user deleted these".
 //! 4. **Whoever wrote the file last wins.** The store remembers the hash of the bytes it last mirrored, and while it
 //!    writes a new mirror also the hash of that one (noted *before* the file is replaced, so its own file is never taken
-//!    for someone else's, whatever fails in between). If the file has neither hash, someone else wrote it (the previous Atlas after a rollback, the Kotlin fallback), so it
+//!    for someone else's, whatever fails in between). Where the file system can't promise that a replaced file stays
+//!    replaced after a power cut ([`crate::disk`]), the hashes of the mirrors before it are kept as well. If the file
+//!    has none of these hashes, someone else wrote it (the previous Atlas after a rollback, the Kotlin fallback), so it
 //!    is newer than the store: it is imported again, and the mirror never writes over it. Edits the store had not
 //!    mirrored yet are kept aside first (`atlas-state.store-<ms>.json`).
 //!
@@ -428,6 +430,9 @@ impl Store {
                 let hash = sha1_hex(&bytes);
                 let ours = is_own_mirror(&conn, &hash)?;
                 if imported && ours {
+                    if is_earlier_mirror(&conn, &hash)? {
+                        meta_set(&conn, "mirror_dirty", "1")?; // a power cut brought an older one back: written again
+                    }
                     Attach::Current
                 } else if let Some(doc) = parse_state(&bytes) {
                     // their file is newer and wins, but edits the file never got (made in the mirror's last moments)
@@ -536,10 +541,22 @@ impl Store {
         }
         meta_set(&tx, "mirror_next", &hash)?;
         tx.commit().map_err(|e| bug("commit the mirror's hash", e))?;
-        write_atomic(&path, &bytes)?;
+        let lasting = write_atomic(&path, &bytes)?;
+        // where the rename may not outlive a power cut, the mirrors it replaced may come back: they stay known
+        let earlier = if lasting {
+            String::new()
+        } else {
+            let before = meta_get(&conn, "mirror_earlier")?.unwrap_or_default();
+            let mut all: Vec<&str> = on_disk.as_deref().into_iter().chain(before.split_whitespace()).collect();
+            all.retain(|h| *h != hash);
+            all.dedup();
+            all.truncate(EARLIER_MIRRORS);
+            all.join(" ")
+        };
         let tx = conn.unchecked_transaction().map_err(|e| bug("begin", e))?;
         meta_set(&tx, "mirror_hash", &hash)?;
         meta_set(&tx, "mirror_next", "")?;
+        meta_set(&tx, "mirror_earlier", &earlier)?;
         meta_set(&tx, "mirror_dirty", "0")?;
         tx.commit().map_err(|e| bug("commit the mirror", e))?;
         Ok(Mirror::Written(bytes.len()))
@@ -670,9 +687,23 @@ fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<(), Failure> {
     .map_err(|e| bug("meta set", e))
 }
 
-/// Whether a file with this hash is the store's own mirror: the last one written, or the one that was being written.
+/// How many replaced mirrors stay known where a power cut could bring them back. The disk catches up within seconds and
+/// mirrors are at least [`MIRROR_DELAY`] apart, except around a sync, which can write a few in a row.
+const EARLIER_MIRRORS: usize = 16;
+
+/// Whether a file with this hash is the store's own mirror: the last one written, the one that was being written, or
+/// one before them that a power cut brought back.
 fn is_own_mirror(conn: &Connection, hash: &str) -> Result<bool, Failure> {
+    Ok(is_newest_mirror(conn, hash)? || is_earlier_mirror(conn, hash)?)
+}
+
+fn is_newest_mirror(conn: &Connection, hash: &str) -> Result<bool, Failure> {
     Ok([meta_get(conn, "mirror_hash")?, meta_get(conn, "mirror_next")?].iter().any(|h| h.as_deref() == Some(hash)))
+}
+
+fn is_earlier_mirror(conn: &Connection, hash: &str) -> Result<bool, Failure> {
+    let earlier = meta_get(conn, "mirror_earlier")?.unwrap_or_default();
+    Ok(!is_newest_mirror(conn, hash)? && earlier.split_whitespace().any(|h| h == hash))
 }
 
 fn is_legacy_kind(kind: &str) -> bool {
@@ -1027,6 +1058,7 @@ fn import(conn: &mut Connection, doc: &Value, file_hash: &str, path: &Path, now:
     // the file is exactly the store now: it counts as the last mirror, so the store won't write it again needlessly
     meta_set(&tx, "mirror_hash", file_hash)?;
     meta_set(&tx, "mirror_next", "")?;
+    meta_set(&tx, "mirror_earlier", "")?;
     meta_set(&tx, "mirror_dirty", "0")?;
     tx.commit().map_err(|e| bug("commit import", e))
 }
@@ -1064,20 +1096,15 @@ fn copy_aside(path: &Path, now: i64) {
 }
 
 /// Writes through a temporary file, fsync, rename: a crash leaves the old file or the new one, never half of one.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+/// Returns whether the new one is certain to be there after a power cut too ([`crate::disk::sync_folder`]).
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<bool, Failure> {
     use std::io::Write as _;
     let tmp = path.with_extension("json.tmp");
     let mut f = std::fs::File::create(&tmp).map_err(|e| bug("mirror temp file", e))?;
     f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| bug("mirror write", e))?;
     drop(f);
     std::fs::rename(&tmp, path).map_err(|e| bug("mirror rename", e))?;
-    // the rename itself is on the disk once the folder is synced. Without that, a power cut could bring the older file
-    // back after the store has noted the new one's hash, and the store would take it for someone else's
-    #[cfg(unix)]
-    if let Some(dir) = path.parent() {
-        std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| bug("mirror folder sync", e))?;
-    }
-    Ok(())
+    path.parent().map_or(Ok(false), crate::disk::sync_folder).map_err(|e| bug("mirror folder sync", e))
 }
 
 /// The user's words as an FTS5 query: every run of letters or digits becomes a quoted prefix term, so nothing they
@@ -1166,6 +1193,50 @@ mod tests {
             std::fs::write(&file, with_tasks(1).to_string()).unwrap();
             assert_eq!(s.attach_legacy(&file, 3).unwrap().action, Attach::Reimported, "{tag}");
         }
+    }
+
+    /// A folder that can't be opened for syncing, as on a file system that refuses it: files in it can still be made and
+    /// replaced. (Windows never syncs folders, so there any folder is one.) False when it can't be set up (root).
+    fn refuse_folder_sync(dir: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o300)).unwrap();
+        }
+        matches!(crate::disk::sync_folder(dir), Ok(false))
+    }
+
+    /// R19-R2: a device whose file system doesn't let a folder be synced still works, and when a power cut there
+    /// brings an older mirror back, it isn't taken for someone else's newer file (the records missing from it would be
+    /// deleted on every device by the next sync).
+    #[test]
+    fn a_disk_that_cant_sync_folders_works_and_an_older_mirror_coming_back_loses_nothing() {
+        let dir = tmp("no-folder-sync");
+        let file = dir.join("atlas-state.json");
+        std::fs::write(&file, with_tasks(2).to_string()).unwrap();
+        if !refuse_folder_sync(&dir) {
+            return;
+        }
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        let mut older = vec![std::fs::read(&file).unwrap()];
+        for n in 3..6 {
+            s.save_legacy_state(&with_tasks(n)).unwrap();
+            assert!(matches!(s.flush_mirror().unwrap(), Mirror::Written(_)), "{n}");
+            older.push(std::fs::read(&file).unwrap());
+        }
+        let newest = older.pop().unwrap();
+        drop(s);
+        for (i, bytes) in older.iter().enumerate() {
+            std::fs::write(&file, bytes).unwrap();
+            let s = store_in(&dir);
+            assert_eq!(s.attach_legacy(&file, 2).unwrap().action, Attach::Current, "mirror {i} came back");
+            assert_eq!(s.list_records("task").unwrap().len(), 5, "mirror {i}: nothing is lost");
+            assert_eq!(std::fs::read(&file).unwrap(), newest, "mirror {i}: and the file is current again");
+        }
+        // a file someone else wrote still wins
+        std::fs::write(&file, with_tasks(1).to_string()).unwrap();
+        assert_eq!(store_in(&dir).attach_legacy(&file, 3).unwrap().action, Attach::Reimported);
     }
 
     /// R19-R2: once the phone's old code writes the file itself, no mirror may land on top of it.

@@ -1,0 +1,165 @@
+package com.anjy.atlas
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import com.anjy.atlas.rust.StoreException
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * The phone's own [Store], [RustStore], [RustParts] and the real core together, in a folder of their own: what is on the
+ * disk when sync notes which records the phone has (R19-R1), which fallbacks reach the saved counts (R19-R3), and
+ * switching back to the old code (R19-R4). Only Android's settings files are replaced, by maps.
+ */
+class RustPartsTest {
+    /** A settings file in memory. */
+    private class Prefs : SharedPreferences {
+        val m = HashMap<String, Any?>()
+        override fun getAll(): MutableMap<String, *> = m
+        override fun getString(k: String?, d: String?) = m[k] as String? ?: d
+        @Suppress("UNCHECKED_CAST") override fun getStringSet(k: String?, d: MutableSet<String>?) = m[k] as MutableSet<String>? ?: d
+        override fun getInt(k: String?, d: Int) = m[k] as Int? ?: d
+        override fun getLong(k: String?, d: Long) = m[k] as Long? ?: d
+        override fun getFloat(k: String?, d: Float) = m[k] as Float? ?: d
+        override fun getBoolean(k: String?, d: Boolean) = m[k] as Boolean? ?: d
+        override fun contains(k: String?) = m.containsKey(k)
+        override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun edit() = object : SharedPreferences.Editor {
+            private fun put(k: String?, v: Any?) = apply { m[k!!] = v }
+            override fun putString(k: String?, v: String?) = put(k, v)
+            override fun putStringSet(k: String?, v: MutableSet<String>?) = put(k, v)
+            override fun putInt(k: String?, v: Int) = put(k, v)
+            override fun putLong(k: String?, v: Long) = put(k, v)
+            override fun putFloat(k: String?, v: Float) = put(k, v)
+            override fun putBoolean(k: String?, v: Boolean) = put(k, v)
+            override fun remove(k: String?) = apply { m.remove(k) }
+            override fun clear() = apply { m.clear() }
+            override fun commit() = true
+            override fun apply() {}
+        }
+    }
+
+    private lateinit var dir: File
+    private lateinit var ctx: Context
+    private val prefs = HashMap<String, Prefs>()
+    private val counts get() = prefs.getValue("rust_counts").m
+
+    @Before fun up() {
+        dir = Files.createTempDirectory("atlas-rust-parts").toFile()
+        ctx = object : ContextWrapper(null) {
+            override fun getFilesDir(): File = dir
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = prefs.getOrPut(name) { Prefs() }
+        }
+        RustCore.forceKotlin = false; RustStore.forceKotlin = false
+        assertTrue("the Rust core must load for this test: ${RustCore.failure}", RustCore.enabled)
+        file().writeText(JSONObject().put("schema", 1).put("deviceId", "phone").put("settings", JSONObject().put("name", "A"))
+            .put("tasks", JSONArray()).put("log", JSONArray()).put("memories", JSONArray().put(memory("m0"))).toString())
+        restart()
+    }
+    @After fun down() { restart(); RustParts.restartForTests(); RustStore.fallbacks.set(0); dir.deleteRecursively() }
+
+    /** Atlas starts again: nothing in memory. */
+    private fun restart() {
+        RustStore.closeForTests(); RustParts.restartForTests()
+        Store::class.java.getDeclaredField("cached").apply { isAccessible = true }.set(null, null)
+        Store::class.java.getDeclaredField("unsaved").apply { isAccessible = true }.set(null, false)
+        if (::ctx.isInitialized) RustParts.init(ctx)
+    }
+    private fun memory(id: String) = JSONObject().put("id", id).put("text", "text of $id").put("createdAt", 5)
+    private fun fromPc(id: String) = Store.merge(ctx, listOf(Triple("memory", id, memory(id))))
+    private fun file() = File(dir, "atlas-state.json")
+    /** What the old code would start with. */
+    private fun oldCodeSees() = Store.fromJson(JSONObject(file().readText())).memories.map { it.id }
+    /** The file can't be replaced: a folder is where the core writes its temporary copy. */
+    private fun blockTheFile() = File(dir, "atlas-state.json.tmp").apply { delete(); assertTrue(mkdirs()) }
+
+    @Test fun whatSyncNotesIsAlreadyInTheFileTheOldCodeReads() {
+        val state = File(dir, "sync-state.json")
+        fromPc("m1")
+        RustSync.Host(ctx).settle()                                 // the Rust sync, before each note
+        assertEquals(listOf("m0", "m1"), oldCodeSees())
+        fromPc("m2")
+        Sync.writeState(ctx, JSONObject().put("v", 3))              // the Kotlin sync
+        assertEquals(listOf("m0", "m1", "m2"), oldCodeSees())
+        assertTrue(state.delete())
+        blockTheFile(); fromPc("m3")
+        assertThrows(StoreException::class.java) { RustSync.Host(ctx).settle() }
+        assertThrows(IllegalStateException::class.java) { Sync.writeState(ctx, JSONObject().put("v", 3)) }
+        assertFalse("nothing was noted", state.exists())
+    }
+
+    @Test fun aFileSomeoneElseWroteDoesntReplaceWhatAtlasShows() {
+        fromPc("m1")
+        file().writeText(file().readText().replace("text of m0", "someone else's"))
+        Store.settle(ctx)
+        assertEquals(listOf("m0", "m1"), oldCodeSees())
+        assertTrue(file().readText().contains("text of m0"))
+    }
+
+    @Test fun switchingBackWaitsUntilTheOldCodesFileIsCurrent() {
+        fromPc("m1")
+        val blocked = blockTheFile()
+        val why = RustParts.setWanted(ctx, false)
+        assertNotNull("it says why", why); assertTrue(why, why!!.contains("stays on"))
+        assertTrue("the switch stays on", RustParts.wanted(ctx)); assertFalse(RustParts.restartNeeded(ctx))
+        blocked.delete()
+        assertNull(RustParts.setWanted(ctx, false))
+        assertFalse(RustParts.wanted(ctx)); assertTrue(RustParts.restartNeeded(ctx))
+        assertEquals(listOf("m0", "m1"), oldCodeSees())
+    }
+
+    @Test fun aRealFallbackReachesTheSavedCounts() {
+        File(dir, "atlas.db").mkdirs()                              // the store can't open
+        assertNull(RustStore.loadState(ctx))
+        assertEquals("1", counts["n_store"])
+        assertTrue(RustParts.lines(ctx).toString(), RustParts.lines(ctx).any { it.startsWith("Storage: old code since Atlas started") })
+        // a core that didn't load is counted for each part it leaves to the old code, once per start
+        repeat(3) { RustParts.notLoaded("sync"); RustParts.notLoaded("link") }
+        assertEquals("1", counts["n_sync"]); assertEquals("1", counts["n_link"])
+        restart(); RustParts.notLoaded("sync")
+        assertEquals("2", counts["n_sync"])
+        assertTrue(RustParts.lines(ctx).any { it.startsWith("Sync: new engine. The old code stepped in 2 times") })
+    }
+
+    @Test fun timeOnTheOldCodeDoesntCountTowardsTheTwoWeeks() {
+        counts["since"] = "1000"; RustParts.fellBack("sync")
+        restart(); assertEquals("a normal start keeps it", "1000", counts["since"]); assertEquals("1", counts["n_sync"])
+        assertNull(RustParts.setWanted(ctx, false)); restart()
+        assertFalse("nothing is counted while it's off", RustParts.lines(ctx).any { it.startsWith("Counting") })
+        assertNull(RustParts.setWanted(ctx, true))
+        assertEquals("not yet: the old code runs until the next start", "1000", counts["since"])
+        restart()
+        assertTrue(counts["since"].toString().toLong() > 1000); assertEquals("0", counts["n_sync"])
+        assertTrue(RustParts.lines(ctx).any { it.startsWith("Counting since") })
+    }
+
+    @Test fun theTradingLineSaysWhatCouldntBeChecked() {
+        val l = RustTrade.line(JSONObject().put("matched", 5).put("rejected", 3).put("recorderFailures", 2))
+        assertEquals("Trading shadow: 5 matched, 0 differed, 3 couldn't be checked, 0 without the core, 0 with the keys locked, 2 recording problems", l)
+    }
+
+    @Test fun aRunThatCouldntBeRecordedIsKeptInTheCounts() {
+        val broken = object : JSONObject() { override fun toString(): String = throw IllegalStateException("no") }
+        val before = RustTrade.recorderFailures.get()
+        RustTrade.begin(ctx, "trade_plan", broken, false, JSONObject())
+        assertEquals(before + 1, RustTrade.recorderFailures.getAndSet(before))
+        val f = File(dir, "bot/Trading/trading-shadow.json"); val until = System.currentTimeMillis() + 15_000
+        while (!f.exists() && System.currentTimeMillis() < until) Thread.sleep(20)
+        Thread.sleep(100)
+        assertTrue(RustTrade.status(ctx), RustTrade.status(ctx).endsWith(", 1 recording problems"))
+    }
+}

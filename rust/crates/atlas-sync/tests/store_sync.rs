@@ -5,12 +5,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use atlas_core::Secret;
 use atlas_core::store::{self, Store};
 use atlas_rules::sync as rules;
-use atlas_sync::cloud::Pretend;
+use atlas_sync::cloud::{Cloud, CloudError, Pretend};
 use atlas_sync::engine::{self, Applied, Change, Host, Record, RunConfig, Snapshot};
 use serde_json::{Map, Value, json};
 
@@ -272,4 +273,141 @@ fn the_sync_state_never_gets_ahead_of_records_that_couldnt_be_saved() {
     let r = engine::run_once(&cloud, &ph, &ph.0.cfg());
     assert!(r.problem.unwrap().text.contains("the disk is full"));
     assert!(!ph.0.state_path.exists(), "no state was written");
+}
+
+/// Counts the steps of a sync, and cuts the power at one of them: a picture of the phone's disk is taken there, and
+/// nothing works from then on.
+struct Power {
+    steps: AtomicUsize,
+    cut_at: usize,
+    from: PathBuf,
+    to: PathBuf,
+}
+
+impl Power {
+    /// One step. An error once the power is off.
+    fn step(&self) -> Result<(), String> {
+        let n = self.steps.fetch_add(1, Ordering::SeqCst);
+        if n == self.cut_at {
+            for f in ["atlas.db", "atlas.db-wal", "atlas-state.json", "sync-state.json"] {
+                if self.from.join(f).exists() {
+                    std::fs::copy(self.from.join(f), self.to.join(f)).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        if n >= self.cut_at { Err("the power is off".into()) } else { Ok(()) }
+    }
+}
+
+struct Phone<'a>(&'a StoreHost, &'a Power);
+
+impl Host for Phone<'_> {
+    fn settle(&self) -> Result<(), String> {
+        self.1.step()?;
+        self.0.settle()?;
+        self.1.step()
+    }
+    fn records(&self) -> Result<Snapshot, String> {
+        self.1.step()?;
+        self.0.records()
+    }
+    fn apply(&self, changes: Vec<Change>) -> Result<Applied, String> {
+        self.1.step()?;
+        let done = self.0.apply(changes)?;
+        self.1.step()?;
+        Ok(done)
+    }
+    fn gone(&self) -> HashMap<String, i64> {
+        self.0.gone()
+    }
+    fn drop_gone(&self, keys: Vec<String>) {
+        if self.1.step().is_ok() {
+            self.0.drop_gone(keys);
+        }
+    }
+}
+
+struct Wire<'a>(&'a Pretend, &'a Power);
+
+impl Cloud for Wire<'_> {
+    fn rpc(&self, function: &str, body: &Value, wait: Duration) -> Result<String, CloudError> {
+        let off = |_| CloudError::Unreachable;
+        self.1.step().map_err(off)?;
+        let r = self.0.rpc(function, body, wait);
+        self.1.step().map_err(off)?;
+        r
+    }
+}
+
+/// R19-R1: the power goes at every step of a sync in turn (before and after each request, each write, each change taken
+/// in). Whatever step it is, and whichever engine starts next (the store, or the old code from the file alone), the next
+/// sync deletes nothing on the PC, and both devices end with everything.
+#[test]
+fn a_power_cut_at_any_step_of_a_sync_deletes_nothing() {
+    for old_code in [false, true] {
+        let mut cut_at = 0;
+        loop {
+            let (pc_dir, ph_dir, after) = (tmp_dir("pc"), tmp_dir("ph"), tmp_dir("after"));
+            let cloud = Pretend::new();
+            let pc = StoreHost::open(&pc_dir, "pc");
+            let ph = StoreHost::open(&ph_dir, "phone");
+            ph.store.set_mirror_delay(None); // the slowest mirror there is: only what the sync itself forces is written
+            ph.store.attach_legacy(&ph_dir.join("atlas-state.json"), 1).unwrap();
+            let put = |h: &StoreHost, id: &str, at: i64| {
+                h.store.put_record("task", id, &json!({"id": id, "title": "x", "updatedAt": at}), at, "").unwrap();
+            };
+            put(&ph, "own", 1500);
+            ph.store.flush_mirror().unwrap();
+            assert!(engine::run_once(&cloud, &ph, &ph.cfg()).problem.is_none());
+            for id in ["a", "b", "c"] {
+                put(&pc, id, 2000);
+            }
+            assert!(engine::run_once(&cloud, &pc, &pc.cfg()).problem.is_none());
+            put(&ph, "own2", 2500); // his own edit, which the sync sends before the mirror's two seconds are over
+
+            let power = Power { steps: AtomicUsize::new(0), cut_at, from: ph_dir.clone(), to: after.clone() };
+            let _ = engine::run_once(&Wire(&cloud, &power), &Phone(&ph, &power), &ph.cfg());
+            if power.steps.load(Ordering::SeqCst) <= cut_at {
+                assert!(cut_at > 8, "the sync has more steps than that: {cut_at}");
+                break; // the sync finished before this step: every one of them has been cut
+            }
+
+            if old_code {
+                let _ = std::fs::remove_file(after.join("atlas.db"));
+                let _ = std::fs::remove_file(after.join("atlas.db-wal"));
+            }
+            let store = Store::open(after.join("atlas.db")).unwrap();
+            let ph = StoreHost { store, device_id: "phone".into(), state_path: after.join("sync-state.json") };
+            ph.store.attach_legacy(&after.join("atlas-state.json"), 2).unwrap();
+            let had_own2 = ph.view().contains_key("task:own2");
+            for h in [&ph, &pc, &ph] {
+                let r = engine::run_once(&cloud, h, &h.cfg());
+                assert!(r.problem.is_none(), "old code {old_code}, cut at {cut_at}: {r:?}");
+            }
+            for id in ["own", "a", "b", "c"] {
+                let k = format!("task:{id}");
+                assert!(pc.view().contains_key(&k), "old code {old_code}, cut at {cut_at}: {id} is gone on the PC");
+                assert!(ph.view().contains_key(&k), "old code {old_code}, cut at {cut_at}: {id} is gone on the phone");
+            }
+            // the edit that had reached neither the file nor the cloud is the one thing the old code can't know about
+            if had_own2 || !old_code {
+                assert!(pc.view().contains_key("task:own2"), "old code {old_code}, cut at {cut_at}: the edit is gone");
+            }
+            assert_eq!(pc.view(), ph.view(), "old code {old_code}, cut at {cut_at}");
+            cut_at += 1;
+        }
+    }
+}
+
+/// R19-R2's other half: a file system that refuses to sync a folder doesn't stop syncing.
+#[cfg(unix)]
+#[test]
+fn a_disk_that_cant_sync_folders_still_syncs() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tmp_dir("no-folder-sync");
+    let ph = StoreHost::open(&dir, "phone");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o300)).unwrap();
+    let r = engine::run_once(&Pretend::new(), &ph, &ph.cfg());
+    assert!(r.problem.is_none(), "{r:?}");
+    assert!(ph.state_path.exists());
 }

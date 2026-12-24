@@ -25,11 +25,20 @@ object RustParts {
 
     /** The switch in Me: what the next start will use. */
     fun wanted(ctx: Context): Boolean = SWITCHES.all { saved(ctx, it) }
-    fun setWanted(ctx: Context, on: Boolean) {
+
+    /**
+     * Sets it. Returns null, or why it stays as it was: the old code starts from atlas-state.json, so when that file
+     * can't be brought up to date, switching back would start it from older data, and the next sync would take the records
+     * missing there for deleted (R19-R4).
+     */
+    fun setWanted(ctx: Context, on: Boolean): String? {
+        if (!on) try { Store.settle(ctx) } catch (_: Exception) {
+            return "The new engine stays on: Atlas couldn't save your data where the old code reads it. Free up some space on your phone, then try again."
+        }
         val e = ctx.getSharedPreferences(Secrets.PLAIN_FILE, Context.MODE_PRIVATE).edit()
         SWITCHES.forEach { e.putString(it, if (on) "on" else "off") }
         e.apply()
-        RustStore.flush(ctx)          // the file the old code will read is current
+        return null
     }
     /** The switch was changed since Atlas started. */
     fun restartNeeded(ctx: Context): Boolean = SWITCHES.any { on(ctx, it) != saved(ctx, it) }
@@ -41,8 +50,14 @@ object RustParts {
     fun init(ctx: Context) {
         if (kept != null) return
         val file = ctx.applicationContext.getSharedPreferences("rust_counts", Context.MODE_PRIVATE)
-        kept = FallbackCounts({ file.getString(it, null) }, { m -> file.edit().apply { m.forEach { (k, v) -> putString(k, v) } }.apply() }, System::currentTimeMillis).also { it.since() }
+        kept = FallbackCounts({ file.getString(it, null) }, { m -> file.edit().apply { m.forEach { (k, v) -> putString(k, v) } }.apply() }, System::currentTimeMillis).also { it.started(wanted(ctx)) }
     }
+    /** For tests: a new start of Atlas. */
+    internal fun restartForTests() { kept = null; decided.clear(); missing.clear() }
+
+    private val missing = ConcurrentHashMap.newKeySet<String>()
+    /** The core didn't load, so the old code does [part]'s work until Atlas starts again: counted once per start. */
+    fun notLoaded(part: String) { if (missing.add(part)) fellBack(part) }
     /** The old code stepped in for [part] ("store", "sync", "link", "rules"). */
     fun fellBack(part: String) { try { counts()?.add(part) } catch (_: Throwable) {} }
 
@@ -50,14 +65,17 @@ object RustParts {
     fun lines(ctx: Context): List<String> {
         init(ctx)
         val c = counts()
-        fun of(part: String, name: String, rust: Boolean) = line(name, rust, c?.count(part) ?: 0, c?.last(part)?.let { FallbackCounts.day(it) })
+        fun of(part: String, name: String, rust: Boolean) =
+            if (rust && RustCore.failure != null) "$name: old code since Atlas started (the new engine didn't load)."
+            else line(name, rust, c?.count(part) ?: 0, c?.last(part)?.let { FallbackCounts.day(it) })
         return listOfNotNull(
-            if (RustCore.failure != null) "Shared rules: old code since Atlas started (the new engine didn't load)." else of("rules", "Shared rules", !RustCore.forceKotlin),
+            of("rules", "Shared rules", !RustCore.forceKotlin),
             RustStore.problem(ctx) ?: of("store", "Storage", RustStore.storeOn(ctx)),
             of("sync", "Sync", !RustSync.forceKotlin && on(ctx, "rust_sync")),
             of("link", "Device Link", !Link.forceKotlin && on(ctx, "rust_link")),
             RustTrade.status(ctx) + ".",
-            c?.let { "Counting since ${FallbackCounts.day(it.since())}." },
+            // while the switch is off nothing is counted; the day starts again with the first start after it's back on
+            c?.takeIf { SWITCHES.all { s -> on(ctx, s) } }?.let { "Counting since ${FallbackCounts.day(it.since())}." },
         )
     }
 

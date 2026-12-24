@@ -16,12 +16,23 @@ internal class FallbackCounts(private val read: (String) -> String?, private val
     /** When counting began: the first time anything asked. */
     @Synchronized fun since(): Long = read("since")?.toLongOrNull() ?: now().also { write(mapOf("since" to it.toString())) }
 
+    /**
+     * Atlas started, with the new engine switched on or not. After a time on the old code there is nothing to show for the
+     * days before: counting starts again, from zero and from today, with the first start that has it on (R19-R3).
+     */
+    @Synchronized fun started(on: Boolean) {
+        if (!on) write(mapOf("was_off" to "yes"))
+        else if (read("was_off") == "yes") write(mapOf("was_off" to "", "since" to now().toString()) + PARTS.flatMap { listOf("n_$it" to "0", "last_$it" to "") })
+        since()
+    }
+
     @Synchronized fun add(part: String) { since(); write(mapOf("n_$part" to (count(part) + 1).toString(), "last_$part" to now().toString())) }
     @Synchronized fun count(part: String): Int = read("n_$part")?.toIntOrNull() ?: 0
     /** When the old code last stepped in for [part], or null. */
     @Synchronized fun last(part: String): Long? = read("last_$part")?.toLongOrNull()
 
     companion object {
+        private val PARTS = listOf("rules", "store", "sync", "link")
         fun day(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(Instant.ofEpochMilli(ms).atZone(zone))
     }
 }

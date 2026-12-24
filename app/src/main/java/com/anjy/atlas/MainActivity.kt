@@ -2964,12 +2964,15 @@ class MainActivity : Activity() {
         body.add(eyebrow("About"), 16)
         val ab = card()
         ab.addView(text(RustParts.lines(this).joinToString("\n"), 13f, MUTED))
-        ab.add(switchRow(null, "Use the New Engine", RustParts.wanted(this)) { on -> RustParts.setWanted(this, on); render(keepScroll = true) }, 14)
-        ab.add(text(if (RustParts.restartNeeded(this)) "This changes the next time Atlas starts: force stop it in App Info, then open it."
+        ab.add(switchRow(null, "Use the New Engine", RustParts.wanted(this)) { on -> engineNote = RustParts.setWanted(this, on); render(keepScroll = true) }, 14)
+        ab.add(text(engineNote ?: if (RustParts.restartNeeded(this)) "This changes the next time Atlas starts: force stop it in App Info, then open it."
             else "If something about your data or syncing seems wrong, switch this off to go back to the old code. Your data stays the same.", 13f, MUTED), 6)
         body.add(ab, 8)
         body.add(text("Atlas ${packageManager.getPackageInfo(packageName, 0).versionName}", 13f, MUTED).apply { gravity = Gravity.CENTER }, 16)
     }
+
+    /** Why "Use the New Engine" couldn't be switched off, shown under it (RustParts.setWanted). */
+    private var engineNote: String? = null
 
     /** Switch "Hey Atlas" on: fetch its model first if this phone doesn't have it yet. */
     private fun enableWake() {

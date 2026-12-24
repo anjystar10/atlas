@@ -71,7 +71,8 @@ class RustSyncTest {
     @After
     fun down() { server.close(); dir.deleteRecursively() }
 
-    private class Phone(val recs: MutableMap<String, String>, val busy: Boolean = false) : SyncHost {
+    private class Phone(val recs: MutableMap<String, String>, val busy: Boolean = false, val full: Boolean = false) : SyncHost {
+        override fun settle() { if (full) throw StoreException.Failed("the disk is full") }
         var gone = listOf<SyncGone>()
         override fun records() = SyncSnapshot(recs.map { (k, v) -> SyncRecord(k.substringBefore(':'), k.substringAfter(':'), v) }, emptyList())
         override fun apply(changes: List<SyncChange>): SyncApplied {
@@ -115,6 +116,15 @@ class RustSyncTest {
         assertEquals("Couldn't sync: the chat was busy", o.text)
         assertNull(sync("b", Phone(recs)).problem)
         assertNotNull("pulled again next time", recs["memory:m1"])
+    }
+
+    /** R19-R1: a phone that can't put its records on the disk doesn't note that it has them. */
+    @Test
+    fun aFullDiskStopsTheSyncBeforeItsNoteIsWritten() {
+        sync("a", Phone(mutableMapOf("memory:m1" to """{"id":"m1","text":"x","createdAt":5}""")))
+        val o = sync("b", Phone(mutableMapOf(), full = true))
+        assertTrue(o.text, o.text.contains("the disk is full"))
+        assertTrue("no note", !File(dir, "b.json").exists())
     }
 
     @Test

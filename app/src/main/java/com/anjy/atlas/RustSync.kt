@@ -39,7 +39,11 @@ object RustSync {
     private val handover = SyncHandover({ countFallback() }) { android.os.SystemClock.elapsedRealtime() }
 
     /** The phone's side of a sync, for the core. */
-    private class Host(val ctx: Context) : SyncHost {
+    internal class Host(val ctx: Context) : SyncHost {
+        override fun settle() {
+            try { Store.settle(ctx) } catch (e: Exception) { throw StoreException.Failed(e.message ?: e.javaClass.simpleName) }
+        }
+
         override fun records(): SyncSnapshot {
             val (recs, skip) = try { Sync.records(ctx, null) } catch (e: Exception) { throw StoreException.Failed("the records couldn't be read") }
             return SyncSnapshot(recs.map { SyncRecord(it.kind, it.id, it.json.toString()) }, skip.toList())
@@ -69,7 +73,8 @@ object RustSync {
 
     /** One sync in Rust; null: run the Kotlin body instead (off, or the core couldn't run it: counted). */
     fun runOnce(ctx: Context, code: String): SyncOutcome? {
-        if (forceKotlin || !RustParts.on(ctx, "rust_sync") || !RustCore.enabled) return null
+        if (forceKotlin || !RustParts.on(ctx, "rust_sync")) return null
+        if (!RustCore.enabled) { RustParts.notLoaded("sync"); return null }
         if (handover.kotlinsTurn()) return null
         return try {
             val me = Store.read(ctx) { it.deviceId }

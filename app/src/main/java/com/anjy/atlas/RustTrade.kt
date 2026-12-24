@@ -28,6 +28,9 @@ object RustTrade {
     private val DECIDING = setOf("trade_order", "trade_close", "trade_cancel", "trade_plan", "trade_stop_all")
     private const val LOG_CAP = 512 * 1024
     val recorderFailures = AtomicInteger()
+    /** The ones not in trading-shadow.json yet. */
+    private val unsavedFailures = AtomicInteger()
+    @Volatile private var app: Context? = null
 
     /** The record of one tool run, built on the run's own thread. */
     class Session(val ctx: Context, val tool: String, val args: JSONObject, val prepare: Boolean, val pre: JSONObject) {
@@ -43,7 +46,12 @@ object RustTrade {
     private val current = ThreadLocal<Session?>()
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "atlas-trade-shadow").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
 
-    private inline fun quietly(f: () -> Unit) { try { f() } catch (_: Throwable) { recorderFailures.incrementAndGet() } }
+    private inline fun quietly(f: () -> Unit) { try { f() } catch (_: Throwable) { failed() } }
+    /** Counted, and kept: a run that couldn't be recorded is never compared, so nothing else would write it down. */
+    private fun failed() {
+        recorderFailures.incrementAndGet(); unsavedFailures.incrementAndGet()
+        try { worker.execute { try { app?.let { count(it) {} } } catch (_: Throwable) {} } } catch (_: Throwable) {}
+    }
 
     /** The op name of a request path, shared with the core (atlas-trade's wire.rs). */
     fun opOf(path: String): String = when {
@@ -73,6 +81,7 @@ object RustTrade {
     fun begin(ctx: Context, tool: String, args: JSONObject, prepare: Boolean, pre: JSONObject) {
         current.set(null)
         if (!on || tool !in DECIDING) return
+        app = ctx
         quietly { current.set(Session(ctx.applicationContext ?: ctx, tool, JSONObject(args.toString()), prepare, JSONObject(pre.toString()))) }
     }
 
@@ -136,7 +145,7 @@ object RustTrade {
     fun end(res: Trading.Res, hadTicket: Boolean) {
         val s = current.get() ?: return
         current.set(null)
-        try { worker.execute { quietly { compare(s.ctx, record(s, res, hadTicket)) } } } catch (_: Throwable) { recorderFailures.incrementAndGet() }
+        try { worker.execute { quietly { compare(s.ctx, record(s, res, hadTicket)) } } } catch (_: Throwable) { failed() }
     }
 
     private fun record(s: Session, res: Trading.Res, hadTicket: Boolean): String {
@@ -162,21 +171,19 @@ object RustTrade {
     private fun compare(ctx: Context, record: String) {
         tap?.invoke(record)
         val report = if (RustCore.enabled) try { JSONObject(com.anjy.atlas.rust.tradeShadow(record)) } catch (t: Throwable) { RustCore.fellBack("trade.shadow", t); null } else null
-        val dir = File(File(ctx.filesDir, "bot"), "Trading").apply { mkdirs() }
-        val f = File(dir, "trading-shadow.json")
-        val c = try { JSONObject(f.readText()) } catch (_: Exception) { JSONObject().put("since", System.currentTimeMillis()) }
-        fun inc(k: String) { c.put(k, c.optInt(k) + 1) }
-        when {
-            report == null -> inc("unavailable")
-            report.has("rejected") -> inc("rejected")
-            !report.optBoolean("compared") -> {}
-            !report.optBoolean("matched") -> inc("mismatched")
-            // saved keys couldn't be unlocked, so nothing was decided: neither agreement nor a difference
-            report.optString("refusal") == "keys_locked" -> inc("keysLocked")
-            else -> inc("matched")
+        count(ctx) { c ->
+            fun inc(k: String) { c.put(k, c.optInt(k) + 1) }
+            when {
+                report == null -> inc("unavailable")
+                report.has("rejected") -> inc("rejected")
+                !report.optBoolean("compared") -> {}
+                !report.optBoolean("matched") -> inc("mismatched")
+                // saved keys couldn't be unlocked, so nothing was decided: neither agreement nor a difference
+                report.optString("refusal") == "keys_locked" -> inc("keysLocked")
+                else -> inc("matched")
+            }
         }
-        c.put("recorderFailures", recorderFailures.get())
-        f.writeText(c.toString())
+        val dir = countsFile(ctx).parentFile!!
         if (report != null && (report.has("rejected") || report.optJSONArray("mismatches")?.length() ?: 0 > 0)) {
             val log = File(dir, "trading-shadow.jsonl")
             if (log.exists() && log.length() > LOG_CAP) log.writeText(log.readLines().takeLast(200).joinToString("\n", postfix = "\n"))
@@ -184,9 +191,22 @@ object RustTrade {
         }
     }
 
+    private fun countsFile(ctx: Context) = File(File(File(ctx.filesDir, "bot"), "Trading"), "trading-shadow.json")
+    /** Changes the kept counts (on the worker only), and adds the recorder's failures since the last time. */
+    private fun count(ctx: Context, change: (JSONObject) -> Unit) {
+        val f = countsFile(ctx).apply { parentFile?.mkdirs() }
+        val c = try { JSONObject(f.readText()) } catch (_: Exception) { JSONObject().put("since", System.currentTimeMillis()) }
+        change(c)
+        val more = unsavedFailures.getAndSet(0)
+        c.put("recorderFailures", c.optInt("recorderFailures") + more)
+        try { f.writeText(c.toString()) } catch (e: Exception) { unsavedFailures.addAndGet(more); throw e }
+    }
+
     /** One line for Health: how the shadow has gone since it started. */
     fun status(ctx: Context): String = try {
-        val c = JSONObject(File(File(File(ctx.filesDir, "bot"), "Trading"), "trading-shadow.json").readText())
-        "Trading shadow: ${c.optInt("matched")} matched, ${c.optInt("mismatched")} differed, ${c.optInt("rejected")} refused, ${c.optInt("unavailable")} without the core, ${c.optInt("keysLocked")} with the keys locked"
+        line(JSONObject(countsFile(ctx).readText()))
     } catch (_: Exception) { "Trading shadow: nothing compared yet" }
+    /** "Refused" would read like a refused order: a record the core couldn't use is one that couldn't be checked. */
+    internal fun line(c: JSONObject) = "Trading shadow: ${c.optInt("matched")} matched, ${c.optInt("mismatched")} differed, ${c.optInt("rejected")} couldn't be checked, " +
+        "${c.optInt("unavailable")} without the core, ${c.optInt("keysLocked")} with the keys locked, ${c.optInt("recorderFailures")} recording problems"
 }

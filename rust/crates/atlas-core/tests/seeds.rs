@@ -197,7 +197,7 @@ fn measure_bytes_per_change_and_search_over_10k() {
         "MEASURE: records=10001 legacy_file_bytes_per_change={file_bytes} wal_bytes_per_change={wal_bytes} \
          save_ms={save_ms:.1} fts_rare_best_ms={best:.2} fts_common_ms={common_ms:.2}"
     );
-    println!("MEASURE: {}", cost_of_full(&dir));
+    println!("MEASURE: {}, folder_sync={:?}", cost_of_full(&dir), atlas_core::disk::sync_folder(&dir));
     // the ROADMAP's bar is 50 ms on the emulator; on a desktop debug build it is far below
     assert!(best < 50.0, "{best} ms");
     assert!(wal_bytes < file_bytes as u64 / 10, "one row, not the file: {wal_bytes} vs {file_bytes}");

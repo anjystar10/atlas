@@ -138,7 +138,7 @@ never a lock or a raw pointer.
 
 ### 2.3 Storage (D5)
 
-**SQLite 3 in WAL mode (`journal_mode=WAL`, `synchronous=NORMAL`), via rusqlite with the bundled SQLite (FTS5 on).
+**SQLite 3 in WAL mode (`journal_mode=WAL`, `synchronous=FULL`), via rusqlite with the bundled SQLite (FTS5 on).
 One database file per device, one row per record.**
 
 Today the phone keeps its state as whole JSON documents (`atlas-state.json`, `chat.json`, `bots.json`, `botx.json`,

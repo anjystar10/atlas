@@ -24,6 +24,25 @@ object Store {
     private const val SCHEMA = 1
     private val lock = Any()
     @Volatile private var cached: AtlasState? = null
+    /** The state in memory has something the disk doesn't: a save failed. */
+    @Volatile private var unsaved = false
+
+    /**
+     * Everything Atlas holds in memory is on the disk when this returns: in the store, and in atlas-state.json, which the
+     * old code would start from. Sync calls it before each time it notes which records this phone has: a record that is in
+     * that note but not on the disk after a power cut would be taken for deleted by the user, and deleted on the PC too
+     * (R19-R1). Throws when it can't be done (a full disk): then nothing may be noted.
+     */
+    fun settle(ctx: Context) {
+        synchronized(lock) {
+            val s = load(ctx)
+            if (unsaved) save(ctx, s)
+            if (!RustStore.mirror(ctx)) {
+                save(ctx, s)   // the store took in a file someone else wrote: what's in memory is what Atlas shows and syncs
+                check(RustStore.mirror(ctx)) { "atlas-state.json couldn't be brought up to date" }
+            }
+        }
+    }
 
     private fun file(ctx: Context) = AtomicFile(File(ctx.filesDir, "atlas-state.json"))
 
@@ -57,12 +76,14 @@ object Store {
 
     private fun save(ctx: Context, s: AtlasState) {
         val json = toJson(s)
-        if (RustStore.saveState(ctx, json)) return   // only the changed records are written; the file follows
+        unsaved = true
+        if (RustStore.saveState(ctx, json)) { unsaved = false; return }   // only the changed records are written; the file follows
         val f = file(ctx)
         val out = f.startWrite()
         try {
             out.write(json.toString().toByteArray(Charsets.UTF_8))
             f.finishWrite(out)
+            unsaved = false
         } catch (e: Exception) {
             f.failWrite(out)
             throw e

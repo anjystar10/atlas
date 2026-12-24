@@ -317,9 +317,8 @@ pub fn write_atomic(path: &PathBuf, text: &str) -> std::io::Result<()> {
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
     }
-    #[cfg(unix)]
     if let Some(dir) = path.parent() {
-        std::fs::File::open(dir)?.sync_all()?;
+        atlas_core::disk::sync_folder(dir)?; // a file system that can't do it is no reason not to sync
     }
     std::fs::rename(&tmp, path)
 }

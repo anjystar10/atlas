@@ -21,7 +21,7 @@ What every service crate (sync, brain, trade, the desktop app) stands on, so the
 
 ### 2. The store (`atlas-core::store`, ARCHITECTURE §2.3)
 
-SQLite (bundled `rusqlite`, WAL, `synchronous=NORMAL`, FTS5), one row per record. The design, in the module docs of
+SQLite (bundled `rusqlite`, WAL, `synchronous=FULL`, FTS5), one row per record. The design, in the module docs of
 `rust/crates/atlas-core/src/store.rs`:
 
 - **Rows:** `records(n, kind, id, body, fp, pos, updated_at, device, search)`; `pos` keeps the file's order (the brain

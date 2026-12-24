@@ -27,7 +27,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * - The first call opens `files/atlas.db` and attaches it to `files/atlas-state.json`: the first time, the file is
  *   imported read-only in one verified transaction; after that the core only checks the file is still its own last
  *   mirror, and imports it again if someone else wrote it (a rollback to the previous Atlas, the Kotlin fallback).
- * - When Atlas leaves the screen, [flush] writes the mirror at once rather than in two seconds.
+ * - When Atlas leaves the screen, [flush] writes the mirror at once rather than in two seconds. Before sync notes which
+ *   records this phone has, [Store.settle] does (R19-R1).
+ * - When the Kotlin path takes over, the core stops mirroring first, so it can't write an older state over Kotlin's.
  * - The sync crypto helpers run in Rust too (byte-for-byte the same, proven by vectors both ways); a wrong code is an
  *   ordinary failure, not a fallback.
  *
@@ -100,7 +102,7 @@ object RustStore {
                 val a = s.attach(System.currentTimeMillis()); attached = a.action; failure = null
             }
             JSONObject(s.loadState())
-        } catch (t: Throwable) { fellBack("load", t); null }
+        } catch (t: Throwable) { stopMirror(); fellBack("load", t); null }
         rustThisProcess = doc != null
         return doc
     }
@@ -116,13 +118,27 @@ object RustStore {
             val s = store(ctx) ?: throw IllegalStateException("the store didn't open")
             s.saveState(state.toString())
             true
-        } catch (t: Throwable) { rustThisProcess = false; fellBack("save", t); false }
+        } catch (t: Throwable) { rustThisProcess = false; stopMirror(); fellBack("save", t); false }
     }
 
     /** The Kotlin path for the rest of this process (the state came from the file after all), counted. */
     fun useKotlinThisProcess(why: String) {
-        rustThisProcess = false; failure = why
+        rustThisProcess = false; failure = why; stopMirror()
         fellBack("load", IllegalStateException(why))
+    }
+
+    /** Kotlin writes atlas-state.json itself from here on: when this returns, no mirror is on its way over it (R19-R2). */
+    private fun stopMirror() { try { handle?.stopMirror() } catch (t: Throwable) { log("the mirror couldn't be stopped: ${t.javaClass.simpleName}") } }
+
+    /**
+     * Brings atlas-state.json up to date with the store, now. True: it is (or Kotlin writes it itself in this process).
+     * False: the store took in a file someone else had written instead. Throws when it can't be written.
+     */
+    internal fun mirror(ctx: Context): Boolean {
+        if (rustThisProcess != true) return true
+        val s = store(ctx) ?: throw IllegalStateException("the store didn't open")
+        val did = s.flushMirror()
+        return did == "clean" || did.startsWith("written:")
     }
 
     /** Writes the mirror now if the store has changes the file doesn't (Atlas leaving the screen). */
