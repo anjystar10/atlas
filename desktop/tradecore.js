@@ -9,11 +9,16 @@ const R = require('./traderules');
 const { BrokerError } = require('./brokers');
 
 /** What a broker's error says when the order certainly wasn't placed. ('unprotected' was: it filled, and was closed again.) */
-const REFUSED = new Set(['refused', 'auth', 'busy', 'unsupported', 'symbol', 'no_price', 'setup']);
+const REFUSED = new Set(['killed', 'changed', 'refused', 'auth', 'busy', 'unsupported', 'symbol', 'no_price', 'setup']);
 const TICKET_MS = 3 * 60e3;   // an approval request is good for 3 minutes
 
+/** What every answer to a close that didn't go through ends with (R26-R5). */
+const STILL_OPEN = " The position is still open: try again in a moment, or close it in your broker's own app.";
+
 function createTrading(deps) {
-  const { store, secretFor, makeBroker, audit, now = () => Date.now(), local, notify = () => {} } = deps;
+  const { store, secretFor, makeBroker, now = () => Date.now(), local } = deps;
+  // (what is written down or shown after an order went out must never make it read as "not sent")
+  const audit = (e) => { try { deps.audit(e); } catch {} }, notify = (...x) => { try { if (deps.notify) deps.notify(...x); } catch {} };
   const tickets = new Map();
   const brokers = new Map();
 
@@ -39,12 +44,18 @@ function createTrading(deps) {
   const label = (a) => `${a.mode === 'live' ? 'LIVE' : 'PAPER'} · ${a.name}`;
 
   /** Today's state for an account, rolled over to a new day (local time) with the equity just read. */
-  function dayState(a, equity) {
+  function dayState(a, equity, closing = false) {
     const s = store.get(); const day = local().day;
     const per = { ...(s.days || {}) };
     per[a.id] = R.rollDay(per[a.id] || {}, day, equity);
-    store.set({ ...s, days: per });
+    try { store.set({ ...s, days: per }); } catch (e) { if (!closing) throw e; }   // closing never waits for the disk
     return per[a.id];
+  }
+  /** Asked right before anything that opens a position goes out: the stop switch, or a change he made meanwhile, stops it (R26-R8). */
+  function still(a) {
+    const s = store.get(), x = (s.accounts || []).find((y) => y.id === a.id);
+    if (s.killed) throw new BrokerError('Trading is stopped (the stop switch is on). Nothing was sent.', 'killed');
+    if (!x || (x.updatedAt || 0) !== (a.updatedAt || 0)) throw new BrokerError('This account or its limits were changed while the order was being checked. Nothing was sent. Ask again.', 'changed');
   }
   /**
    * Before an order goes out: it's counted, on disk, against today's trades and its plan. Throws, with nothing sent, when it
@@ -53,7 +64,7 @@ function createTrading(deps) {
   function reserve(a, byPlan) {
     const s = store.get(), day = local().day, cur = (s.days || {})[a.id] || {};
     // the stop switch, or another order, may have come in while the broker was answering
-    if (s.killed) throw new BrokerError('Trading is stopped (the stop switch is on). Nothing was sent.', 'killed');
+    still(a);
     if (cur.day === day && (cur.ordersToday || 0) >= R.limitsFor(a).maxOrdersPerDay) throw new BrokerError("Today's number of trades is used up. Nothing was sent.", 'orders');
     const add = (n) => {
       const x = store.get(), d = R.rollDay((x.days || {})[a.id] || {}, day, null), p = (x.plans || {})[a.id];
@@ -74,9 +85,11 @@ function createTrading(deps) {
   async function assess(a, order) {
     const b = broker(a);
     const inst = await b.inst(order.symbol);
-    const market = await b.quote(inst.symbol);
-    const acct = await b.account();
-    const d = dayState(a, acct.equity);
+    // closing needs neither a price nor the account's numbers: without them its value isn't shown, and a LIVE one asks (R26-R5)
+    const closing = !!order.closing, orNone = (none) => (e) => { if (!closing) throw e; return none; };
+    const market = await b.quote(inst.symbol).catch(orNone({}));
+    const acct = await b.account().catch(orNone({ equity: null, positions: [] }));
+    const d = dayState(a, acct.equity, closing);
     const t = local();
     const state = { killed: !!store.get().killed, day: d.day, dayStartEquity: d.dayStartEquity, equity: acct.equity, ordersToday: d.ordersToday || 0,
       openSymbols: (acct.positions || []).map((p) => p.symbol), minuteOfDay: t.minuteOfDay, isoDay: t.isoDay, now: now(), standing: (store.get().standing || {})[a.id] || null };
@@ -95,7 +108,7 @@ function createTrading(deps) {
     let res;
     try {
       if (o.closing && o.closeContract && assessed.b.closeContract) { await assessed.b.closeContract(o.closeContract); res = { id: 'close', tag }; }
-      else res = await assessed.b.place(o, tag);
+      else res = await assessed.b.place(o, tag, o.closing ? undefined : () => still(a));
     } catch (e) {
       // no (readable) answer after the order went out: it may be at the broker. Counted against today's limits (fail
       // closed) and reported as unknown, so it is checked rather than sent a second time.
@@ -129,7 +142,8 @@ function createTrading(deps) {
 
   const refused = (a, order, v) => {
     audit({ at: now(), account: a.name, mode: a.mode, action: 'refused', symbol: String(order.symbol || '').toUpperCase(), side: order.side || '', qty: order.qty || order.notional || '', type: order.type || 'market', result: 'refused', note: v.reasons.map((r) => r.code).join(' ') });
-    return { out: `Not done (${label(a)}): ${v.reasons.map((r) => r.text).join(' ')}` };
+    const out = `Not done (${label(a)}): ${v.reasons.map((r) => r.text).join(' ')}`;
+    return { out: order.closing && !out.includes('still open') ? out + STILL_OPEN : out };
   };
 
   // ---------------------------------------------------------------- the tools
@@ -145,7 +159,8 @@ function createTrading(deps) {
       return { out: await send(a, fresh.v, fresh, args) };
     }
     const a = pick(args.account);
-    const order = { symbol: args.symbol, side: args.side, qty: args.qty, notional: args.notional, type: args.type || (args.limit ? 'limit' : 'market'), limit: args.limit, stop: args.stop, stopLoss: args.stop_loss, takeProfit: args.take_profit };
+    const { order, error } = R.askedOrder(args);
+    if (error) return { out: `Error: ${error}` };
     const as = await assess(a, order);
     if (opts.prepare && !(as.v.ok && as.v.needsApproval)) return { ok: true };   // nothing to ask; the real run checks again
     if (!as.v.ok) return refused(a, order, as.v);
@@ -165,7 +180,8 @@ function createTrading(deps) {
       fresh.v.order.closeContract = t.payload.closeContract;
       return { out: await send(a, fresh.v, fresh, args) };
     }
-    const a = pick(args.account);
+    const a = pick(args.account), odd = R.unknownArgs('trade_close', args);
+    if (odd) return { out: `Error: ${odd}${STILL_OPEN}` };
     const b = broker(a);
     const co = await b.closeOrder(args.symbol);
     if (!co && opts.prepare) return { ok: true };
@@ -186,19 +202,10 @@ function createTrading(deps) {
       return { out: `Plan confirmed for ${label(a)}. Orders inside it go ahead without asking until ${new Date(t.payload.expiresAt).toLocaleString()} or ${t.payload.maxOrders} orders; every account limit still applies. Losses are possible.` };
     }
     const a = pick(args.account);
-    const L = R.limitsFor(a);
-    // a number that can't be read would fall back to the most the account allows
-    for (const k of ['max_orders', 'max_order_usd', 'max_contracts', 'hours']) if (args[k] != null && args[k] !== '' && !R.usable(R.numberOf(args[k]))) return { out: `Error: ${k} isn't a number that can be used.` };
-    const p = {
-      id: 'p' + now().toString(36), accountId: a.id, summary: String(args.summary || '').slice(0, 1200),
-      symbols: (args.symbols || []).map((x) => String(x).toUpperCase()).slice(0, 10), sides: (args.sides || []).filter((x) => x === 'buy' || x === 'sell'),
-      maxOrders: Math.max(1, Math.min(Number(args.max_orders) || 1, L.maxOrdersPerDay)),
-      maxOrderUsd: Math.min(Number(args.max_order_usd) || L.maxOrderUsd, L.maxOrderUsd),
-      maxContracts: Math.min(Number(args.max_contracts) || L.maxContracts, L.maxContracts),
-      expiresAt: now() + Math.max(1, Math.min(Number(args.hours) || 24, 24 * 7)) * 3600e3, used: 0, confirmed: false,
-    };
-    if (!p.summary) return { out: 'Error: describe the plan (strategy, entries and exits, risk per trade) in summary.' };
-    const text = `Covers up to ${p.maxOrders} LIVE order(s), each up to ${R.money(p.maxOrderUsd)} (spot) or ${p.maxContracts} contract(s) (futures).\n\n${label(a)}\n${p.summary}\n\nUp to ${p.maxOrders} order(s)${p.symbols.length ? ' in ' + p.symbols.join(', ') : ''}${p.sides.length ? ' (' + p.sides.join('/') + ' only)' : ''}, each at most ${R.money(p.maxOrderUsd)} (spot) or ${p.maxContracts} contract(s) (futures), for ${Math.round((p.expiresAt - now()) / 3600e3)} hours. Every account limit still applies. Losses are possible; nothing is guaranteed.`;
+    const { plan: made, error } = R.planOf(args, a, now());
+    if (error) return { out: `Error: ${error}` };
+    const p = { id: 'p' + now().toString(36), ...made };
+    const text = R.planText(p, label(a), now());   // from what will be saved, never from what was asked
     if (opts.prepare && a.mode !== 'live') return { ok: true };
     if (a.mode !== 'live') {
       const s = store.get(); store.set({ ...s, plans: { ...(s.plans || {}), [a.id]: { ...p, confirmed: true, confirmedAt: now() } } });
@@ -344,7 +351,8 @@ function createTrading(deps) {
       }
     } catch (e) {
       // a file or program error's own words hold paths, and aren't his to read
-      return { out: `Error: ${e instanceof BrokerError || (e && e.plain) ? e.message : 'something went wrong (' + ((e && (e.code || (e.constructor && e.constructor.name))) || 'Error') + ')'}` };
+      const out = `Error: ${e instanceof BrokerError || (e && e.plain) ? e.message : 'something went wrong (' + ((e && (e.code || (e.constructor && e.constructor.name))) || 'Error') + ').'}`;
+      return { out: name === 'trade_close' && !out.includes('still open') ? out + STILL_OPEN : out };
     }
   }
 

@@ -61,9 +61,9 @@ async function world(broker, change) {
   const srv = await mock.start(); const a = broker === 'bybit' ? { id: 'a1', name: 'Demo', broker, mode: 'paper' } : { id: 'a3', name: 'Practice', broker, mode: 'paper', remoteId: 465 };
   let data = { accounts: [a] };
   const fetched = async (url, o) => { const r = await fetch(url, o); const j = await r.json(); const t = change(new URL(url).pathname, j) ?? j; return new Response(typeof t === 'string' ? t : JSON.stringify(t), { status: r.status }); };
-  const tr = createTrading({ store: { get: () => data, set: (d) => { data = d; } }, secretFor: () => (broker === 'bybit' ? { key: 'k1', secret: 's1' } : { userName: 'jane', apiKey: 'pk1' }), makeBroker: (x, s) => brokers.make({ ...x, base: srv.base }, s, { fetch: fetched }),
+  const tr = createTrading({ store: { get: () => data, set: (d) => { if (w.full) throw new Error('disk full'); data = d; } }, secretFor: () => (broker === 'bybit' ? { key: 'k1', secret: 's1' } : { userName: 'jane', apiKey: 'pk1' }), makeBroker: (x, s) => brokers.make({ ...x, base: srv.base }, s, { fetch: fetched }),
     audit: () => {}, now: () => Date.parse('2026-11-12T10:00:00Z'), local: () => ({ day: '2026-11-12', minuteOfDay: 600, isoDay: 4 }) });
-  return { srv, tr, run: (n, args) => tr.run(n, args), data: () => data };
+  const w = { srv, tr, run: (n, args) => tr.run(n, args), data: () => data }; return w;
 }
 const coin = (f) => (p, j) => { if (p.endsWith('/wallet-balance')) f(j.result.list[0].coin[0], j.result.list[0]); };
 
@@ -129,4 +129,104 @@ test('random orders and positions: none is cancelled while a position it may gua
     assert.equal(g !== 'no', may, JSON.stringify([o, ps, g]));
   }
   assert.ok(n.yes > 1000 && n.no > 1000 && n.unsure > 1000, JSON.stringify(n));
+});
+
+// ---------------------------------------------------------------- the review of R26: what is asked, shown and sent must be the same
+
+test('what the AI asked for, plans and days: the shared cases (the phone and the Rust core give the same)', () => {
+  for (const c of fx.asked) { const { args, ...want } = c; assert.deepEqual(T.askedOrder(args), want, JSON.stringify(args)); }
+  for (const c of fx.closes) assert.equal(T.unknownArgs('trade_close', c.args), c.error);
+  for (const c of fx.plans) { const r = T.planOf(c.args, c.account, 1000); assert.deepEqual([r.plan, r.error], [c.plan, c.error], JSON.stringify(c.args)); if (r.plan) assert.equal(T.planText(r.plan, 'LIVE · Bybit', 1000), c.text); }
+  for (const c of fx.days) assert.deepEqual(T.rollDay(c.state, 'd', c.equity), c.out, JSON.stringify(c));
+});
+
+const liveBybit = { mode: 'live', limits: { maxOrderUsd: 100, maxDailyLossUsd: 40, maxOrdersPerDay: 9, maxOpenPositions: 5 } };
+/** world(), on a LIVE account with [plan] confirmed. Nothing here is real: the "broker" is a server on this machine. */
+async function liveWorld(plan, change = () => {}) {
+  const w = await world('bybit', change); Object.assign(w.data().accounts[0], liveBybit);
+  if (plan) w.data().plans = { a1: { accountId: 'a1', confirmed: true, maxOrders: 9, used: 0, maxOrderUsd: 100, maxContracts: 1, symbols: [], sides: [], ...plan } };
+  return w;
+}
+
+test('R26-R1: a plan holds him to what the sheet said, and one that can\'t be read is refused', async () => {
+  const w = await liveWorld();
+  try {
+    const r = await w.run('trade_plan', { summary: 'Buy dips.', sides: ['Buy'], symbols: ['btcusdt'], max_orders: 3 });
+    assert.match(r.need, /only in BTCUSDT \(buy only\)/);
+    await w.tr.run('trade_plan', {}, { ticket: r.ticket });
+    assert.deepEqual([w.data().plans.a1.sides, w.data().plans.a1.symbols], [['buy'], ['BTCUSDT']]);
+    assert.ok((await w.run('trade_order', { symbol: 'BTCUSDT', side: 'sell', qty: 0.0005 })).need, 'a sell still asks'); assert.equal(w.srv.log.length, 0);
+    assert.match((await w.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', notional: 20 })).out, /^Sent/);
+    for (const more of [{ sides: 'buy' }, { sides: ['long'] }, { side: 'buy' }, { symbols: 'BTC' }, { symbols: [5] }]) { const x = await w.run('trade_plan', { summary: 's', ...more }); assert.match(x.out, /^Error: .*(symbols|side)/, JSON.stringify(more)); assert.equal(x.ticket, undefined); }
+    assert.match((await w.run('trade_plan', { summary: 's' })).need, /in any symbol the account allows \(buy or sell\)/);
+  } finally { w.srv.close(); }
+});
+
+test('R26-R2: a price in the wrong field, or under a name Atlas doesn\'t know, sends nothing and is named', async () => {
+  const w = await liveWorld({}), px = await world('projectx', () => {});
+  try {
+    for (const [more, says] of [[{ stop: 65000 }, /stop_loss/], [{ type: 'limit', limit: 66000, stop: 65000 }, /stop_loss/], [{ type: 'market', limit: 60000 }, /type limit/], [{ stopLoss: 65000 }, /no field called stopLoss/], [{ take_profits: 70000 }, /no field called take_profits/], [{ limit: 0 }, /limit price/], [{ qty: 0.0001 }, /not both/]])
+      assert.match((await w.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', notional: 50, ...more })).out, says, JSON.stringify(more));
+    assert.equal(w.srv.log.length, 0);
+    assert.match((await px.run('trade_order', { symbol: 'NQ', side: 'buy', qty: 1, stop: 20990 })).out, /stop_loss/); assert.equal(px.srv.log.length, 0);
+    assert.match((await w.run('trade_close', { symbol: 'BTCUSDT', qty: 0.001 })).out, /no field called qty.*still open/); assert.equal(w.srv.log.length, 0);
+  } finally { w.srv.close(); px.srv.close(); }
+});
+
+test('R26-R3: an order far over its limit doesn\'t pass on one wrong price', async () => {
+  const w = await liveWorld({});
+  try {
+    assert.match((await w.run('trade_order', { symbol: 'BTCUSDT', side: 'sell', type: 'limit', limit: 50, qty: 1 })).out, /at most \$100/);
+    assert.match((await w.run('trade_order', { symbol: 'BTCUSDT', side: 'sell', type: 'limit', limit: 50, qty: 0.0005 })).need, /couldn't confirm the current price/);
+  } finally { w.srv.close(); }
+  const o = await liveWorld({}, (p, j) => { if (p.endsWith('/tickers')) j.result.list[0].ask1Price = '0.67'; });
+  try { const r = await o.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', notional: 50 }); assert.match(r.need, /BUY 0\.0007/); assert.equal(o.srv.log.length, 0); } finally { o.srv.close(); }
+});
+
+test('R26-R5: a close goes through without a price, without the account\'s numbers and without the disk; and if it can\'t, he is told', async () => {
+  const noPrice = (p, j) => { if (p.endsWith('/tickers')) j.result.list = []; };
+  let w = await world('bybit', noPrice);
+  try { assert.match((await w.run('trade_close', { symbol: 'BTCUSDT' })).out, /^Sent/); assert.equal(w.srv.log.length, 1); assert.match((await w.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', notional: 50 })).out, /No price/); assert.equal(w.srv.log.length, 1); } finally { w.srv.close(); }
+  const px = await world('projectx', (p, j) => { if (p.endsWith('/retrieveBars')) j.bars = []; if (p.endsWith('/Position/searchOpen')) j.positions = [{ id: 1, accountId: 465, contractId: 'CON.F.US.ENQ.Z26', type: 1, size: 1 }]; });
+  try { assert.match((await px.run('trade_close', { symbol: 'NQ' })).out, /^Sent/); assert.equal(px.srv.log.at(-1).close, 'CON.F.US.ENQ.Z26'); } finally { px.srv.close(); }
+  w = await liveWorld(null, noPrice);
+  try { const r = await w.run('trade_close', { symbol: 'BTCUSDT' }); assert.match(r.need, /an unknown amount/); assert.equal(w.srv.log.length, 0, 'LIVE asks'); assert.match((await w.tr.run('trade_close', {}, { ticket: r.ticket })).out, /^Sent/); } finally { w.srv.close(); }
+  w = await world('bybit', () => {}); w.full = true;
+  try { assert.match((await w.run('trade_close', { symbol: 'BTCUSDT' })).out, /^Sent/); assert.equal(w.srv.log.length, 1); assert.match((await w.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', notional: 50 })).out, /^Error/); assert.equal(w.srv.log.length, 1); } finally { w.srv.close(); }
+  for (const f of [(p, j) => { if (p.endsWith('/wallet-balance')) j.retCode = 10016; }, (p, j) => { if (p.endsWith('/order/create')) j.retCode = 170131; }, coin((c) => { c.walletBalance = '0.0000001'; })]) {
+    w = await world('bybit', f); try { const r = (await w.run('trade_close', { symbol: 'BTCUSDT' })).out; assert.match(r, /still open/, r); assert.equal(r.match(/still open/g).length, 1); } finally { w.srv.close(); }
+  }
+});
+
+test('R26-R7: closing never sells more than is held, and finds a holding its broker values at 0', async () => {
+  for (const locked of ['-5', 'x', '1,000']) { const w = await world('bybit', coin((c) => { c.locked = locked; })); try { assert.match((await w.run('trade_close', { symbol: 'BTCUSDT' })).out, /can't be read.*still open/); assert.equal(w.srv.log.length, 0); } finally { w.srv.close(); } }
+  const w = await world('bybit', coin((c) => { c.usdValue = '0'; }));
+  try { assert.match((await w.run('trade_close', { symbol: 'BTCUSDT' })).out, /^Sent/); assert.equal(w.srv.log[0].qty, '0.002000'); } finally { w.srv.close(); }
+});
+
+test('R26-R8: what he changes while the broker is answering counts', async () => {
+  const buy = { symbol: 'BTCUSDT', side: 'buy', notional: 50 };
+  for (const [change, says] of [[(d) => { d.accounts[0] = { ...d.accounts[0], limits: { maxOrderUsd: 10 }, updatedAt: 2 }; }, /were changed/], [(d) => { d.accounts = []; }, /were changed/], [(d) => { d.killed = true; }, /stopped/]]) {
+    let w; w = await world('bybit', (p) => { if (p.endsWith('/wallet-balance')) change(w.data()); });
+    try { assert.match((await w.run('trade_order', buy)).out, says); assert.equal(w.srv.log.length, 0); } finally { w.srv.close(); }
+  }
+  // Stop, while the prop firm turns down the attached stop loss: the entry isn't sent again on its own
+  let w; w = await world('projectx', (p) => { if (p.endsWith('/Order/place')) w.data().killed = true; });
+  try { w.srv.st.px.bracketsMode = false; assert.match((await w.run('trade_order', { symbol: 'NQ', side: 'buy', qty: 1, stop_loss: 20990 })).out, /stopped/); assert.equal(w.srv.log.length, 0); assert.equal(w.data().days.a3.ordersToday, 0, 'and it isn\'t counted'); } finally { w.srv.close(); }
+});
+
+test('R26-R9: the last look before sending: a number the rules let through by mistake never reaches a broker', async () => {
+  const real = T.check, w = await world('bybit', () => {});
+  try {
+    for (const bad of [{ qty: 'Infinity' }, { qty: '1e+21' }, { qty: '0' }, { type: 'limit', price: null }, { stopLoss: 'NaN' }]) {
+      T.check = (...x) => { const v = real(...x); return { ...v, order: { ...v.order, ...bad } }; };
+      const r = await w.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', notional: 50 }); assert.match(r.out, /nothing was sent/, JSON.stringify(bad)); assert.equal(w.srv.log.length, 0);
+    }
+  } finally { T.check = real; w.srv.close(); }
+});
+
+test('R26-R9, R10: an equity that is absurd or 0 never starts the day, nor stays as its start', async () => {
+  let v = '1e306'; const w = await world('bybit', coin((c, a) => { a.totalEquity = v; })), day = () => w.data().days.a1.dayStartEquity;
+  try { for (v of ['1e306', '0', '-3']) { await w.run('trade_account', {}); assert.equal(day(), null, v); } v = '900'; await w.run('trade_account', {}); assert.equal(day(), 900);
+    w.data().days.a1.dayStartEquity = 1e306; await w.run('trade_account', {}); assert.equal(day(), 900); } finally { w.srv.close(); }
 });
