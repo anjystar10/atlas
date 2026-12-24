@@ -48,19 +48,20 @@ object VoiceNumbers {
     private val SCALE = mapOf("k" to "thousand", "m" to "million", "mn" to "million", "b" to "billion", "bn" to "billion", "t" to "trillion", "tn" to "trillion")
     private const val SIGNS = "$£€₦¥₹"
     private const val CODES = "USDT|USD|GBP|EUR|NGN|JPY|INR|CAD|AUD"
-    /** An amount as written, with commas gone and a point for decimals: 1.234,56 and 1 234,56 (Europe), 12,50, 1,234.56. */
-    private fun plain(raw: String, signAfter: Boolean = false): String {
+    /** An amount as written, with commas gone and a point for decimals: 1.234,56, 1.234.567 and 1 234,56 (Europe), 12,50, 1,234.56. "1.234" alone is a decimal. */
+    private fun plain(raw: String): String {
         val a = raw.replace(" ", "")
-        if (EURO.matches(a) || THOUSANDS.matches(a) || signAfter && ONE_DOT.matches(a)) return a.replace(".", "").replace(',', '.')
+        if (EURO.matches(a) || THOUSANDS.matches(a)) return a.replace(".", "").replace(',', '.')
         return if (DECIMAL_COMMA.matches(a)) a.replace(',', '.') else a.replace(",", "")
     }
-    private val EURO = Regex("""\d{1,3}(\.\d{3})+,\d{1,2}"""); private val THOUSANDS = Regex("""[1-9]\d{0,2}(\.\d{3}){2,}"""); private val ONE_DOT = Regex("""[1-9]\d{0,2}\.\d{3}"""); private val DECIMAL_COMMA = Regex("""\d+,\d{1,2}""")
+    private val EURO = Regex("""\d{1,3}(\.\d{3})+,\d{1,2}"""); private val THOUSANDS = Regex("""[1-9]\d{0,2}(\.\d{3}){2,}"""); private val DECIMAL_COMMA = Regex("""\d+,\d{1,2}""")
     private fun amountWords(a: String) = if (a.count { it == '.' } > 1) a.split('.').joinToString(" point ") { cardinal(it) } else number(a)
     private fun scaled(s: String) = SCALE[s.lowercase()] ?: s.lowercase()
 
     /** One sum: its sign (- or +), amount ([plain]), size (k, bn, "") and currency. */
     private class Sum(val sign: String, val a: String, val size: String, val unit: String) {
         val worth get() = (a.toDoubleOrNull() ?: 0.0) * when (if (size.isEmpty()) "" else scaled(size)) { "thousand" -> 1e3; "million" -> 1e6; "billion" -> 1e9; "trillion" -> 1e12; else -> 1.0 }
+        val signed get() = if (sign == "-") -worth else worth
     }
     private fun money(m: Sum): String {
         val u = MONEY.getValue(m.unit.uppercase()); val before = when (m.sign) { "-" -> "minus "; "+" -> "plus "; else -> "" }
@@ -83,23 +84,30 @@ object VoiceNumbers {
     private const val NOT = """(?<![\w.,])"""
     private const val DASH = """(\s?[-–—]\s?)"""
     private fun loose(re: String) = Regex(re, RegexOption.IGNORE_CASE)
-    private val TWO_SUMS = loose("$NOT$ONE$DASH$ONE"); private val SUM_TO = loose("$NOT$PRE$DASH$AMT$SIZE(?![\\d%:]|[-–]\\d|\\s?[$SIGNS]|\\s?(?:$CODES)\\b)"); private val TO_SUM = loose("$NOT$AMT$SIZE$DASH$ONE")
+    private val TWO_SUMS = loose("$NOT$ONE$DASH$ONE"); private val SUM_TO = loose("$NOT$PRE$DASH$AMT$SIZE(?![\\d%:]|\\s?percent|[-–]\\d|\\s?[$SIGNS]|\\s?(?:$CODES)\\b)"); private val TO_SUM = loose("$NOT$AMT$SIZE$DASH$ONE")
     private val BELONGS = Regex("(?<=[A-Za-z)])-(?=[$SIGNS])"); private val SUM_PRE = loose(PRE); private val SUM_POST = loose("$NOT$POST"); private val TWICE = loose("""\b(dollars?|pounds?|euros?|naira|yen|rupees?) (?:\1|USD|GBP|EUR|NGN)\b""")
+    private val CODE_AFTER = loose("([$£€₦])\\s?(\\d[\\d.,]*\\d|\\d)((?:\\s?(?:thousand|million|billion|trillion|mn|bn|tn|[kmbt]))?)\\s?(USD|CAD|AUD|GBP|EUR|NGN)\\b")
+    private val PERCENT_OF = loose("((?:[$SIGNS]\\s?\\d[\\d.,]*|\\d[\\d.,]*\\s?[$SIGNS])(?:\\s?(?:thousand|million|billion|[kmb]))?)\\s?([-–+])\\s?(?=\\d[\\d.,]*\\s?(?:%|percent\\b))")
     /** The sum whose 11 groups of [ONE] begin at [k]. */
     private fun read(g: List<String>, k: Int) = if (g[k + 4].isNotEmpty()) pre(g, k) else post(g, k + 6)
     private fun pre(g: List<String>, k: Int) = Sum(g[k].ifEmpty { g[k + 3] }, plain(g[k + 4]), g[k + 5], g[k + 1].ifEmpty { g[k + 2] })
-    private fun post(g: List<String>, k: Int) = Sum(g[k], plain(g[k + 1], g[k + 3].isNotEmpty()), g[k + 2], g[k + 3].ifEmpty { g[k + 4] })
+    private fun post(g: List<String>, k: Int) = Sum(g[k], plain(g[k + 1]), g[k + 2], g[k + 3].ifEmpty { g[k + 4] })
     /** The size of a range's first number, when the second doesn't say the same one. */
     private fun ownSize(s: String, next: String) = if (s.isNotEmpty() && (next.isEmpty() || scaled(s) != scaled(next))) " " + scaled(s) else ""
     private fun sums(text: String): String {
         var t = text.replace("US$", "$").replace(Regex("\\b(?:CA|C)[$]"), "CAD ").replace(Regex("\\b(?:AU|A)[$]"), "AUD ").replace(Regex("""\bN(?=\d{1,3}(?:,\d{3})+\b|\d{3,}\b|\d+(?:\.\d+)?[km]\b)"""), "₦")
-        // a range goes up, or is written close together; "$100 - $20 fee" and "$100-$20=$80" are subtractions
+        // the code after a sum with its sign says which money it is: $500USD, $20 CAD
+        t = CODE_AFTER.replace(t) { val g = it.groupValues; g[4].uppercase() + " " + g[2] + g[3] }
+        // a percentage taken off or added to a sum: $100-5%, $100 + 5%
+        t = PERCENT_OF.replace(t) { val g = it.groupValues; g[1] + (if (g[2] == "+") " plus " else " minus ") }
+        // a range goes up, is written close together, or has a longer dash; "$100 - $20 fee" and "$100-$20=$80" are subtractions
         val all = t
-        t = TWO_SUMS.replace(t) { m -> val g = m.groupValues; val x = read(g, 1); val y = read(g, 13); val dash = g[12]
-            val less = Regex("^\\s*=").containsMatchIn(all.substring(m.range.last + 1)) || dash.any { it.isWhitespace() } && y.worth < x.worth
+        t = TWO_SUMS.replace(t) { m -> val g = m.groupValues; var x = read(g, 1); val y = read(g, 13); val dash = g[12]
+            val first = x.a.toDoubleOrNull() ?: 0.0; if (y.size.isNotEmpty() && x.size.isEmpty() && first > 0 && first < (y.a.toDoubleOrNull() ?: 0.0)) x = Sum(x.sign, x.a, y.size, x.unit)   // $60-$62k: both are thousands
+            val less = Regex("^\\s*=").containsMatchIn(all.substring(m.range.last + 1)) || dash.any { it.isWhitespace() } && '-' in dash && y.signed < x.signed
             " " + money(x) + (if (less) " minus " else " to ") + money(y) }
         t = SUM_TO.replace(t) { m -> val g = m.groupValues; val x = pre(g, 1); val y = Sum("", plain(g[8]), g[9], x.unit)
-            if (g[7].any { it.isWhitespace() } && y.worth < x.worth) m.value else " " + (if (x.sign == "-") "minus " else "") + amountWords(x.a) + ownSize(x.size, y.size) + " to " + money(y) }
+            if (g[7].any { it.isWhitespace() } && '-' in g[7] && y.worth < x.worth) m.value else " " + (if (x.sign == "-") "minus " else "") + amountWords(x.a) + ownSize(x.size, y.size) + " to " + money(y) }
         t = TO_SUM.replace(t) { m -> val g = m.groupValues; val y = read(g, 4); " " + amountWords(plain(g[1])) + ownSize(g[2], y.size) + " to " + money(y) }
         t = BELONGS.replace(t, ", ")   // a hyphen that belongs to the word before it is no minus: "Rent-$500"
         t = SUM_PRE.replace(t) { " " + money(pre(it.groupValues, 1)) }
@@ -135,15 +143,19 @@ object VoiceNumbers {
         on("""\.{3,}""") { "…" }; on("\u2044") { "/" }
         on("""https?://(?:www\.)?([^\s/]+)\S*""", true) { g -> " " + g[1].split('.').joinToString(" dot ") + " " }
         on("""\b([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)\b""") { g -> g[1].replace(Regex("[._]"), " dot ") + " at " + g[2].split('.').joinToString(" dot ") }
+        on("""(\d) ?percent\b""", true) { g -> g[1] + "%" }   // (Plain.spoken has already written some out)
         for ((re, to) in listOf("""\bDr\.(?=\s)""" to "Doctor", """\bMr\.?(?=\s)""" to "Mister", """\bMrs\.?(?=\s)""" to "Missus", """\bMs\.(?=\s)""" to "Miz", """\bProf\.(?=\s)""" to "Professor", """\betc\.?(?=\s*$)""" to "et cetera.", """\betc\.""" to "et cetera", """\bNo\.\s?(?=\d)""" to "number ")) on(re) { to }
         for ((re, to) in listOf("""\be\.g\.,?""" to "for example,", """\bi\.e\.,?""" to "that is,", """\bvs\.?(?=\s)""" to "versus", """\bapprox\.(?=\s)""" to "about", """\ba\.m\.(?=\s*$)""" to "am.", """\bp\.m\.(?=\s*$)""" to "pm.", """\ba\.m\.""" to "am", """\bp\.m\.""" to "pm")) on(re, true) { to }
 
-        // signs that carry the meaning, before anything drops them. ">" between two ordinary names is a menu path (Me > Voice)
+        // signs that carry the meaning, before anything drops them. ">" after the name of a menu is a path (Me > Voice);
+        // anywhere else it's a condition (Price > Target)
         on("""</?(?:b|i|u|em|strong|br|p|span|div|a|code|li|ul|ol)(?:\s[^<>]*)?/?>""", true) { " " }
         for ((re, to) in listOf("""\s?(?:→|⇒|-+>|=>(?=\s))\s?""" to " to ", """\s?(?:←|<--+)\s?""" to " from ", """\s?(?:\+/-|±)\s?""" to " plus or minus ", """\s?(?:<=|≤|⩽|≦)\s?""" to " at most ", """\s?(?:>=|≥|⩾|≧)\s?""" to " at least ",
             """\s?(?:!=|≠)\s?""" to " not equal to ", """\s?={2,3}\s?""" to " equals ", """\s?(?:>>|≫)\s?""" to " much more than ", """\s?(?:<<|≪)\s?""" to " much less than ", """\s?<\s?""" to " less than ")) on(re) { to }
-        on("""([A-Z][a-z]+)\s>\s(?=[A-Z][a-z]+)""") { g -> g[1] + ", " }
+        on("""\b(?:Me|Settings|Menu|Start Menu|File|Edit|Tools|Preferences|Control Panel)(?:\s>\s[A-Z][\w']*(?:\s(?=[A-Z][\w']*\s>)[A-Z][\w']*)*)+""") { g -> g[0].replace(" > ", ", ") }
         for ((re, to) in listOf("""\s?>\s?""" to " more than ", """\s?[≈≅∼]\s?""" to " about ", "×" to " times ", "÷" to " divided by ")) on(re) { to }
+        on("""(?<=[\w%)])\s?/\s?([+-])(?=\s?[$£€₦¥₹]?\s?\.?\d)""") { g -> if (g[1] == "-") ", minus " else ", plus " }   // +5%/-3%
+        on("""(?<=[\d%)])\+(?=[$£€₦¥₹]?\.?\d)""") { " plus " }; on("""(?<=\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)""") { " times " }
         val greek = mapOf("α" to "alpha", "β" to "beta", "γ" to "gamma", "δ" to "delta", "λ" to "lambda", "μ" to "mu", "π" to "pi", "σ" to "sigma", "Ω" to "omega", "ω" to "omega")
         on("""[αβγδλμπσΩω](?!\p{L})""") { g -> greek.getValue(g[0]) }
         on("""\b24/7\b""") { "twenty-four seven" }
@@ -151,6 +163,9 @@ object VoiceNumbers {
         // dates: 2026-12-24, 24/12/2026 (day first, unless only month-first makes sense), 24 Dec 2026, Dec 24
         on("""\b(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?Z?)?\b""") { g -> val m = g[2].toInt(); if (m in 1..12 && g[3].toInt() in 1..31) date(g[3], MONTHS[m - 1], g[1]) + (if (g[4].isEmpty()) "" else " at " + clock(g[4], g[5], "")) else g[0] }
         on("""\b(\d{1,2})([/.-])(\d{1,2})\2(\d{4})\b""") { g -> val a = g[1].toInt(); val b = g[3].toInt(); if (b in 1..12 && a in 1..31) date(g[1], MONTHS[b - 1], g[4]) else if (a in 1..12 && b in 1..31) date(g[3], MONTHS[a - 1], g[4]) else g[0] }
+        val th = "(?:st|nd|rd|th)?"
+        on("""\b(\d{1,2})$th\s?[-–]\s?(\d{1,2})$th $MON\b(?:,? (\d{4})\b)?""") { g -> if (g[1].toInt() >= 1 && g[2].toInt() <= 31 && g[1].toInt() < g[2].toInt()) "the ${ordinal(g[1])} to " + date(g[2], month(g[3]), g[4]) else g[0] }
+        on("""\b$MON\.? (\d{1,2})$th\s?[-–]\s?(\d{1,2})$th\b(?![:.,]\d)(?:,? (\d{4})\b)?""") { g -> if (g[2].toInt() >= 1 && g[3].toInt() <= 31 && g[2].toInt() < g[3].toInt()) month(g[1]) + " the ${ordinal(g[2])} to the ${ordinal(g[3])}" + (if (g[4].isEmpty()) "" else ", " + year(g[4])) else g[0] }
         on("""\b(?:the )?(\d{1,2})(?:st|nd|rd|th)?(?: of)? $MON\b(?:\.(?=\s+[a-z\d]))?(?:,? (\d{4})\b)?""") { g -> if (g[1].toInt() in 1..31) date(g[1], month(g[2]), g[3]) else g[0] }
         on("""\b$MON\.? (\d{1,2})(?:st|nd|rd|th)?\b(?![:.,]\d)(?:,? (\d{4})\b)?""") { g -> if (g[2].toInt() in 1..31) month(g[1]) + " the " + ordinal(g[2]) + (if (g[3].isEmpty()) "" else ", " + year(g[3])) else g[0] }
         on("""\b(1[1-9]|20)(\d0)s\b""") { g -> below100(g[1].toInt()) + if (g[2] == "00") " hundreds" else " " + below100(g[2].toInt()).let { if (it.endsWith("y")) it.dropLast(1) + "ies" else it } }
@@ -164,14 +179,16 @@ object VoiceNumbers {
         on("""(?<=[a-z\d€$£₦%)] ?)/ ?(day|week|month|mo|year|yr|hour|hr|person|share|coin|night|kg|lb|litre|mile|unit)\b""", true) { g -> " per " + (per[g[1].lowercase()] ?: g[1]) }
 
         // times: 7:05, 19:30, 6pm, 7.30pm, 9:00-17:00, and lengths of time: 1:30:45, 2h 15m, 5m ago
+        on("""(?<![\w.,+] ?)[1-9]\d{0,2}(?:(?: \d{3})* 000\b|(?: \d{3})+(?= (?:naira|dollars|euros|pounds|yen|rupees)\b))(?! ?\d)""") { g -> cardinal(g[0].replace(" ", "")) }   // 1 000 000
         on("""\b(\d{1,2})\.([0-5]\d)(?=\s?[ap]m\b)""", true) { g -> g[1] + ":" + g[2] }
-        on("""(\d(?::\d\d)?(?:\s?[ap]m)?)\s?[-–]\s?(\d{1,2}(?::\d\d|\s?[ap]m))""", true) { g -> g[1] + " to " + g[2] }
         on("""\b(\d{1,2}):([0-5]\d):([0-5]\d)(?:\s?([ap]m)\b)?""", true) { g -> clock(g[1], g[2], "")?.let { it + (if (g[3] == "00") "" else " and " + some(g[3], "second")) + if (g[4].isEmpty()) "" else " ${g[4][0].lowercase()} m" } ?: g[0] }
         on("""\b(\d+)\s?h(?:rs?)?\s?(\d+)\s?m(?:ins?)?(?:\s?(\d+)\s?s(?:ecs?)?)?\b""", true) { g -> some(g[1], "hour") + (if (g[3].isEmpty()) " and " else ", ") + some(g[2], "minute") + if (g[3].isEmpty()) "" else " and " + some(g[3], "second") }
         on("""\b(\d+)\s?m\s?(\d+)\s?s\b""") { g -> some(g[1], "minute") + " and " + some(g[2], "second") }
         on("""\b(\d+)([mhd]) (chart|candle|timer|timeframe|call|meeting|walk|drive)(s?)\b""") { g -> cardinal(g[1]) + " " + mapOf("m" to "minute", "h" to "hour", "d" to "day")[g[2]] + " " + g[3] + g[4] }
+        on("""\b(\d+(?:\.\d+)?)m(?= (?:users|people|views|followers|downloads|shares|tokens|coins|customers|subscribers|streams|visitors|naira|dollars|euros|pounds)\b)""") { g -> number(g[1]) + " million" }
         on("""\b(\d+)([md])(?= (?:ago|left|later|remaining|away|more|late|early)\b)""") { g -> some(g[1], if (g[2] == "m") "minute" else "day") }
         on("""\b(in|every|within|after|for|last|next) (\d+)m\b(?! (?:deep|high|tall|long|wide|of|from))""", true) { g -> g[1] + " " + some(g[2], "minute") }
+        on("""(\d(?::\d\d)?(?:\s?[ap]m)?)\s?[-–]\s?(\d{1,2}(?::\d\d|\s?[ap]m))""", true) { g -> g[1] + " to " + g[2] }
         on("""\b(\d{1,2}):(\d\d)(?::\d\d)?(?:\s?([ap]m)\b)?""", true) { g -> clock(g[1], g[2], g[3]) ?: g[0] }
         on("""\b(\d{1,2})\s?([ap]m)\b""", true) { g -> if (g[1].toInt() in 1..12) clock(g[1], "0", g[2])!! else g[0] }
 
@@ -181,6 +198,7 @@ object VoiceNumbers {
         on("""\ba half an?\b""") { g -> g[0].drop(2) }
         on("""(\d) (a half|a quarter|three quarters|a third|two thirds)\b""") { g -> g[1] + " and " + g[2] }
         on("""(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?°\s?([CF]\b)?""") { g -> (if (g[1] == "-") "minus " else "") + number(g[2]) + " degrees" + when (g[3]) { "C" -> " Celsius"; "F" -> " Fahrenheit"; else -> "" } }
+        on("""(\d\s?%?)\s?[–-]\s?(?=\d[\d,.]*\s?%?\s?=)""") { g -> g[1] + " minus " }   // what's taken away: 5% - 3% = 2%
         on("""(?<![\w.-])(\d[\d,.]*\s?%?)\s?[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)""") { g -> g[1] + " to " + g[2] }
         on("""(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?%""") { g -> (when (g[1]) { "-" -> "minus "; "+" -> "plus "; else -> "" }) + number(g[2]) + " percent" }
         on("""(?<![\w.])(-?)(\d[\d,]*(?:\.\d+)?)\s?(km/h|kmh|kwh|khz|mhz|ghz|mbps|bps|mph|km|cm|mm|kg|mg|lbs?|ml|kb|mb|gb|tb|ms|secs?|mins?|hrs?|hz|kw|ft|mi)\b""", true) { g -> (if (g[1].isEmpty()) "" else "minus ") + number(g[2]) + " " + unit(g[3], g[2] == "1") }
@@ -220,6 +238,16 @@ object VoiceNumbers {
         return (bare(t.substring(from, n)) + " " + bare(t.substring(n, to))).trim() == bare(t.substring(from, to))
     }
 
-    /** What tidying a reply for the ear (Plain.spoken) would lose for a voice that reads signs itself: "5–10", "~£450". */
-    fun keepSigns(text: String) = text.replace(Regex("""(?<=\d)(\s?(?:[A-Za-z%€₦]{1,8})?)(\s?)[–—](\s?)(?=[$£€₦¥₹]?\d)"""), "$1$2-$3").replace(Regex("""~\s?(?=[$£€₦¥₹]?\d)"""), "about ")
+    /**
+     * Signs that tidying a reply for the ear (Plain.spoken) would drop or soften, kept for a voice that reads them itself: "5–10", "~$450", "$20*3", a
+     * line that starts with "> 70" or ">= $64,000" (a condition far more often than a quotation that opens with a number). The PC: forEar in voice.js.
+     */
+    fun keepSigns(text: String): String {
+        var t = text.replace(RANGE, "$1-").replace(TIMES, "$1 times ").replace(LONG, "$1-").replace(ABOUT, "about ")
+        t = AT_LEAST.replace(t) { it.groupValues[1] + "at least " }
+        return MORE.replace(t) { it.groupValues[1] + "more than " }
+    }
+    private val RANGE = Regex("""(\d(?:\s?[kKmMbB%])?)\s?–\s?(?=[$£€₦¥₹]?\d)"""); private val TIMES = Regex("""(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)"""); private val LONG = Regex("""(\d[kKmMbB]?)—(?=[$£€₦¥₹]?\d)""")
+    private val ABOUT = Regex("""[~∼](?=\s?[$£€₦¥₹]?\d)"""); private const val START = """^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)"""
+    private val AT_LEAST = Regex(START + """>=[ \t]*""", RegexOption.MULTILINE); private val MORE = Regex(START + """>[ \t]*(?=[+-]?[$£€₦¥₹]?\.?\d)""", RegexOption.MULTILINE)
 }
