@@ -270,7 +270,7 @@ const takenBack = (own) => TAKEN_BACK.test(own.join(' ')) || own.some((s) => tur
 // Anna not Bob", "I won't include Bob"), but not "why not", "not a problem" or "don't forget to cc John"
 const PART = /(^|[^a-z])(skip|without|excluding|exclude|aside from|other than|instead|rather than|unless|comot|leave ([a-z']+ ){0,3}out|in a (bit|while|minute|moment)|make (you|una) no|no (send|include|add|put|do|call|tell|give|buy|sell|pay|reply|forward|delete)|((all|every[a-z]*|any[a-z]*)( [a-z']+){0,3}|them) but)($|[^a-z])/;
 const SOON = /^(tomorrow|another time|some other time|next time)[^a-z]*$/, NOT_DOING = /(^|[^a-z])(not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t)($|[^a-z])/;
-const FINE = /(^|[^a-z])((?:don't|dont|can't) see why not|why not|(?:not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t) (?:forget|worry|hesitate|wait|stop|mind|matter|care|an? (?:problem|issue|worry|big deal)))($|[^a-z])/g;
+const FINE = /(^|[^a-z])((?:don't|dont|can't) see why not|why not|(?:not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t) (?:forget|worry|hesitate|wait|stop|mind|matter|care|an? (?:problem|issue|worry|big deal)))($|[^a-z])/gu;   // (the u: an emoji between two of them is one character, as in Kotlin and Rust)
 const notAfterYes = (words) => { const m = YES_ANY.exec(words); return NOT_DOING.test((m ? words.slice(m.index + m[0].length) : words).replace(FINE, '$1 $3')); };
 const onlyPart = (own) => { const words = own.join(' '); return PART.test(words) || notAfterYes(words) || own.some((s) => s.split(CLAUSE).some((c) => heads(c).some((x) => SOON.test(x)))); };
 const SAYS_NO = 'their message says no';

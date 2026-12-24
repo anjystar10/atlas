@@ -3368,6 +3368,14 @@
     "always": false,
     "why": ""
    }
+  },
+  {
+   "text": "yes, that is not a problem👍not a problem",
+   "out": {
+    "yes": false,
+    "always": false,
+    "why": "their message says no"
+   }
   }
  ],
  "dryRunSkips": [
