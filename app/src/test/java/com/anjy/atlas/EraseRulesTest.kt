@@ -35,7 +35,7 @@ class EraseRulesTest {
     /** Every file, folder and settings file [text] names in Atlas's own folders. Names in constants are looked up in the same file. */
     private fun names(text: String): Set<String> {
         val consts = Regex("const val (\\w+) = \"([^\"]+)\"").findAll(text).associate { it.groupValues[1] to it.groupValues[2] }
-        fun name(raw: String): String? = if (raw.startsWith("\"")) raw.trim('"').replace(Regex("\\$\\{.*}|\\$\\w+"), "123") else consts[raw]
+        fun name(raw: String): String? = if (raw.startsWith("\"")) raw.trim('"').replace(Regex("\\$\\{.*|\\$\\w+"), "123") else consts[raw]
         val arg = "(\"[^\"]*(?:\\{[^}]*}[^\"]*)*\"|[A-Z_]+)"; val out = mutableSetOf<String>()
         for (m in Regex("(filesDir|cacheDir)\\s*,\\s*$arg").findAll(text)) name(m.groupValues[2])?.let { out.add((if (m.groupValues[1] == "filesDir") "files/" else "cache/") + it) }
         for (m in Regex("getSharedPreferences\\($arg").findAll(text)) name(m.groupValues[1])?.let { out.add("shared_prefs/$it.xml") }

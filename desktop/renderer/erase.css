@@ -14,3 +14,6 @@
 .erase-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); } .erase-ring circle { fill: var(--glass); stroke: var(--rim-low); stroke-width: 6; }
 .erase-ring .run { fill: none; stroke: var(--accent-ink); stroke-linecap: round; stroke-dasharray: 1; transition: stroke-dashoffset .2s linear; } .erase-ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 600 58px var(--sans); }
 .erase-ring ~ p { text-align: center; }
+/* by day the dark veil behind a sheet greys its glass, and the small words with it: here the glass is fuller and the veil lighter */
+:root[data-theme="light"] .overlay.erase { background: rgba(60, 62, 120, .34); }
+:root[data-theme="light"] .card.erase-box { background: linear-gradient(180deg, color-mix(in srgb, var(--bg2) 70%, #fff), color-mix(in srgb, var(--bg2) 94%, transparent)); }
