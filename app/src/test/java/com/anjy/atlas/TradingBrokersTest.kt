@@ -22,6 +22,8 @@ class TradingBrokersTest {
     private lateinit var base: String
     private val orders = mutableListOf<JSONObject>()
     private var bracketsMode = true
+    /** Every tag an order was sent with, refused or not: they must be unique across the account (ProjectX's docs), and a repeat is errorCode 2. */
+    private val tags = mutableListOf<String>()
     private var pxPositions = "[]"
     private var btc = """"walletBalance":"0.002","locked":"0","usdValue":"134""""
     private var equity = "634"
@@ -90,6 +92,7 @@ class TradingBrokersTest {
                 "/api/Position/closeContract" -> send(200, """{"success":true,"errorCode":0}""")
                 "/api/Order/searchOpen" -> send(200, """{"orders":[],"success":true,"errorCode":0}""")
                 "/api/Order/place" -> {
+                    val tag = b.optString("customTag"); if (tag in tags) return@run send(200, """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Duplicate customTag"}"""); tags.add(tag)
                     if ((b.has("stopLossBracket") || b.has("takeProfitBracket")) && !bracketsMode) return@run send(200, """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Brackets need Auto OCO"}""")
                     orders.add(b); send(200, """{"orderId":${9000 + orders.size},"success":true,"errorCode":0}""")
                 }
@@ -116,9 +119,16 @@ class TradingBrokersTest {
 
     @Test fun anEntryWhoseStopLossIsntThereIsNeverDescribedAsSafe() {
         val p = Trading.ProjectX("jane", "pk1", base, 465); val no = 200 to """{"success":false,"errorCode":2}"""; val lost = 504 to ""; val o = nq.put("stopLoss", "20990")
-        failing(no, lost) { p.place(o, "t") }.let { assertTrue(it.unsure); assertTrue(it.message!!, it.message!!.contains("stop loss is NOT in place")) }
-        failing(no, null, lost, lost) { p.place(o, "t") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("couldn't confirm closing")) }
-        failing(no, null, lost) { p.place(o, "t") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("closed the position")) }
+        failing(no, lost) { p.place(o, "t1") }.let { assertTrue(it.unsure); assertTrue(it.message!!, it.message!!.contains("stop loss is NOT in place")) }
+        failing(no, null, lost, lost) { p.place(o, "t2") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("couldn't confirm closing")) }
+        failing(no, null, lost) { p.place(o, "t3") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("closed the position")) }
+    }
+
+    /** Stop, while the prop firm turns down the attached stop loss: the entry isn't sent again on its own (R26-R8). */
+    @Test fun aStopBetweenTheTwoTriesIsSeen() {
+        val p = Trading.ProjectX("jane", "pk1", base, 465); bracketsMode = false; orders.clear()
+        try { p.place(nq.put("stopLoss", "20990"), "t") { throw Trading.TradeError("stopped") }; fail() } catch (e: Trading.TradeError) { assertEquals("stopped", e.message) }
+        assertTrue(orders.isEmpty())
     }
 
     @Test fun bybitSignsReadsAndPlacesPlainSpot() {
@@ -151,7 +161,7 @@ class TradingBrokersTest {
         val (_, notes) = p.place(JSONObject(o.toString()).put("side", "sell").put("stopLoss", "21010").put("takeProfit", JSONObject.NULL), "atlas-t3")
         assertEquals(2, orders.size)
         assertEquals(4, orders[1].optInt("type")); assertEquals(0, orders[1].optInt("side")); assertEquals(21010.0, orders[1].optDouble("stopPrice"), 1e-9)
-        assertTrue(notes.any { it.contains("stop placed") })
+        assertTrue(notes.any { it.contains("stop placed") }); assertEquals(listOf("atlas-t2", "atlas-t3", "atlas-t3-2", "atlas-t3-sl"), tags)
         pxPositions = """[{"contractId":"CON.F.US.ENQ.Z26","size":1,"type":2,"averagePrice":21000}]"""
         assertEquals("buy", p.closeOrder("NQ")!!.optString("side"))   // closing a short buys
         try { Trading.ProjectX("jane", "bad", base, 465).inst("NQ"); fail() } catch (e: Trading.TradeError) { assertTrue(e.message!!.contains("turned down")) }
@@ -189,6 +199,10 @@ class TradingBrokersTest {
             pxPositions = """[{"contractId":"CON.F.US.ENQ.Z26","size":$size,"type":$type}]"""; val p = Trading.ProjectX("jane", "pk1", base, 465); p.inst("NQ")
             assertEquals("$size $type", "unsure", TradeRules.guardOf(JSONObject("""{"symbol":"NQZ6","side":"sell"}"""), p.account().getJSONArray("positions")))
         }
+        // R26-R7: never more than is held, and a holding its broker values at 0 is still found
+        for (locked in listOf("-5", "x", "1,000")) { btc = """"walletBalance":"0.002","locked":"$locked","usdValue":"134""""; assertEquals(locked, listOf("bad_holding"), close().reasons.map { it.code }) }
+        btc = """"walletBalance":"0.002","locked":"0","usdValue":"0""""; assertEquals("0.002000", close().order!!.getString("qty"))
+        btc = """"walletBalance":"0","locked":"0","usdValue":"0""""; assertEquals(null, b.closeOrder("BTCUSDT"))
         for (t in listOf(""""tickSize":0,"tickValue":5""", """"tickSize":0.25,"tickValue":"1e309"""", """"tickSize":0.25,"tickValue":1e-300""")) {
             nqTick = t; val p = Trading.ProjectX("jane", "pk1", base, 465)
             val v = TradeRules.check(JSONObject("""{"symbol":"NQZ6","side":"buy","qty":1,"stopLoss":20990}"""), p.inst("NQ"), JSONObject("""{"ask":21000}"""), account, state, null)

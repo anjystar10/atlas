@@ -6799,6 +6799,426 @@
  ],
  "mayUse": [
   {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under a bot",
+   "chain": [
+    {
+     "bot": "atlas",
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an Atlas job under Atlas under a bot",
+   "chain": [
+    {
+     "specialist": "atlas",
+     "parent": "p"
+    },
+    {
+     "bot": "atlas",
+     "specialist": "off"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
    "name": "plain",
    "chain": [
     {}

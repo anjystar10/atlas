@@ -248,3 +248,14 @@ test('Bybit spot: a stop loss on a market order is refused before anything is as
     assert.match(l.out, /^Sent\./); assert.equal(srv.log.at(-1).stopLoss, '60000.00');
   } finally { srv.close(); }
 });
+
+test('ProjectX: when brackets are refused, every order after that has a tag of its own (tags must be unique across the account)', async () => {
+  const srv = await mock.start(); const w = world(srv, [pxPaper]);
+  try {
+    srv.st.px.bracketsMode = false;
+    const r = await w.tr.run('trade_order', { symbol: 'NQ', side: 'buy', qty: 1, stop_loss: 20990, take_profit: 21020 });
+    assert.match(r.out, /^Sent/, r.out);
+    const first = srv.st.px.tags[0]; assert.deepEqual(srv.st.px.tags, [first, first + '-2', first + '-sl', first + '-tp']);
+    assert.deepEqual(srv.log.map((x) => x.type), [2, 4, 1], 'the entry, then its stop loss, then its target');
+  } finally { srv.close(); }
+});

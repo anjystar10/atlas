@@ -115,7 +115,7 @@ export function recordMissing(chain, team) { const ids = namedBots(chain); retur
 /** Whether a job may use [tool]: nothing but finish without its bot's record; else its own access (an agent's), its bot's, or the v1 rule. */
 export function mayUse(chain, team, tool, legacy = null) {
   if (recordMissing(chain, team)) return tool === 'finish';
-  const j = chain[0], root = chain[chain.length - 1], id = j.specialist || root.bot || root.specialist;
+  const j = chain[0], root = chain[chain.length - 1], id = [j.specialist, root.bot, root.specialist].find((x) => x && x !== 'atlas');   // (a job Atlas gave out under a bot is that bot's)
   const bot = team.find((b) => b.id === id);
   if (bot) return allows(bot, tool, legacy, j.access || null);
   // a plain job, which never had a bot: every tool, or an agent's own access
