@@ -5,7 +5,7 @@ name: Desktop integrations
 
 on:
   push:
-    branches: ['rewrite-p7-int', 'rewrite-p7', 'main']
+    branches: ['rewrite-p7-int', 'rewrite-p7', 'rewrite-win', 'main']
     paths:
       - 'rust/crates/atlas-win/**'
       - 'rust/Cargo.lock'
@@ -45,7 +45,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain (pinned by rust/rust-toolchain.toml)
@@ -77,9 +77,9 @@ jobs:
           SLINT_BACKEND: winit-skia-software
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
-            timeout 600 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- cargo test -p atlas-win --locked --test gate_app
+            timeout 1500 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- cargo test -p atlas-win --locked --test gate_app
           else
-            timeout 600 cargo test -p atlas-win --locked --test gate_app
+            timeout 1500 cargo test -p atlas-win --locked --test gate_app
           fi
       - name: Integration on Linux (a desktop session - Xvfb, D-Bus, dunst - hotkey via XTEST, instance, toasts, autostart)
         if: runner.os == 'Linux'

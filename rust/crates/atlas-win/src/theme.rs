@@ -161,8 +161,13 @@ mod tests {
     }
 
     #[test]
-    fn midnight_is_the_default_and_matches_style_css() {
-        assert_eq!(default_id(), "midnight");
+    fn indigo_is_the_default_since_0_12_5() {
+        assert_eq!(default_id(), "indigo");
+        assert_eq!(find("indigo").map(|p| p.id), Some("indigo".to_owned()));
+    }
+
+    #[test]
+    fn midnight_matches_style_css() {
         let m = find("midnight").unwrap_or_else(|| palettes().remove(0));
         // style.css: --bg: #0A0D16; --accent: #E8B65A (night); --bg: #EEE8DB (day)
         assert_eq!(m.dark.bg, Rgb(0x0A, 0x0D, 0x16));
@@ -173,7 +178,7 @@ mod tests {
 
     #[test]
     fn an_unknown_theme_falls_back_to_the_default() {
-        assert_eq!(find("no-such-theme").map(|p| p.id), Some("midnight".to_owned()));
+        assert_eq!(find("no-such-theme").map(|p| p.id), Some(default_id()));
     }
 
     #[test]

@@ -90,6 +90,17 @@ impl Chat for Seen {
     }
 }
 
+/// What became of a row of clicks at one button.
+#[derive(Debug, Default)]
+struct Tally {
+    right: u32,
+    wrong: u32,
+    lost: u32,
+}
+
+/// Clicks per button in each of the counted rows. None wrong in 300 means, with 95 % confidence, fewer than 1 in 100.
+const CLICKS: u32 = 300;
+
 struct Driver {
     ui: slint::Weak<AppWindow>,
     seen: Arc<Seen>,
@@ -186,6 +197,54 @@ impl Driver {
         self.settle();
     }
 
+    /// R10-R15: how often a click does what the button under it says, with no second tries. Before each click the
+    /// pointer rests on the *other* button until the app has seen it there, then jumps and presses at once, so an app
+    /// that goes by the pointer's last known place takes one button for the other.
+    fn count(&self, allow: (i32, i32), deny: (i32, i32), hold: Duration) -> [Tally; 2] {
+        let mut tally = [Tally::default(), Tally::default()];
+        self.answers();
+        self.refused();
+        for _ in 0..CLICKS {
+            for (i, (aim, other)) in [(allow, deny), (deny, allow)].into_iter().enumerate() {
+                self.input.rest(other);
+                self.on_ui(|_| ());
+                self.on_ui(|_| ());
+                self.input.jump_and_click(aim, hold);
+                let started = Instant::now();
+                let (mut answers, mut refused) = (Vec::new(), 0);
+                while answers.is_empty() && refused == 0 && started.elapsed() < Duration::from_secs(1) {
+                    std::thread::sleep(Duration::from_millis(2));
+                    answers = self.answers();
+                    refused = self.refused();
+                }
+                // anything the same click set off besides
+                self.on_ui(|_| ());
+                answers.extend(self.answers());
+                refused += self.refused();
+                // on Windows made-up input can't allow, so there a click that reached ALLOW shows as a refusal
+                let allowed = answers.iter().filter(|a| **a).count() as u64 + refused;
+                let denied = answers.iter().filter(|a| !**a).count() as u64;
+                let t = &mut tally[i];
+                match if i == 0 { (allowed, denied) } else { (denied, allowed) } {
+                    (1, 0) => t.right += 1,
+                    (0, 0) => t.lost += 1,
+                    _ => t.wrong += 1,
+                }
+                assert!(!cfg!(windows) || !answers.contains(&true), "made-up input approved");
+            }
+        }
+        for (name, t) in ["ALLOW", "DENY"].iter().zip(&tally) {
+            println!(
+                "{CLICKS} clicks at {name}, held {} ms: {} right, {} wrong, {} lost",
+                hold.as_millis(),
+                t.right,
+                t.wrong,
+                t.lost
+            );
+        }
+        tally
+    }
+
     fn run(&self) {
         let marked = cfg!(windows); // Windows tells made-up input apart
         // ---- find the buttons by clicking down the card
@@ -209,6 +268,13 @@ impl Driver {
         println!("ALLOW at {allow:?}, DENY at {deny:?}");
         self.deny_right.store(deny.0 + 10, Ordering::Relaxed);
         self.refused();
+
+        // ---- R10-R15 and P7-R8: every click counts, for the button it was on
+        let quick = self.count(allow, deny, Duration::ZERO);
+        let held = self.count(allow, deny, Duration::from_millis(150));
+        for t in quick.iter().chain(&held) {
+            assert_eq!((t.wrong, t.lost), (0, 0), "a click was lost or counted for the other button");
+        }
 
         // ---- ALLOW with the gate open: you (or on Windows another program)
         if marked {
@@ -413,6 +479,25 @@ mod input {
             self.c.sync().unwrap();
         }
 
+        /// Leaves the pointer at `p`, long enough for the app to see it there.
+        pub fn rest(&self, p: (i32, i32)) {
+            self.fake(6, 0, p);
+            self.c.sync().unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        /// Jumps to `p` and presses at once, without waiting for the app to see the move.
+        pub fn jump_and_click(&self, p: (i32, i32), hold: Duration) {
+            self.fake(6, 0, p);
+            self.fake(4, 1, (0, 0));
+            if !hold.is_zero() {
+                self.c.sync().unwrap();
+                std::thread::sleep(hold);
+            }
+            self.fake(5, 1, (0, 0));
+            self.c.sync().unwrap();
+        }
+
         fn key(&self, sym: u32) {
             let s = self.c.setup();
             let map = self.c.get_keyboard_mapping(s.min_keycode, s.max_keycode - s.min_keycode + 1).unwrap();
@@ -480,6 +565,8 @@ mod input {
 
 #[cfg(windows)]
 mod input {
+    use std::time::Duration;
+
     use atlas_win::platform::gate::MARK;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -503,6 +590,15 @@ mod input {
         assert_eq!(n as usize, inputs.len(), "Windows blocked the input");
     }
 
+    fn button(f: MOUSE_EVENT_FLAGS, bot: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: mark(bot) },
+            },
+        }
+    }
+
     fn key(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS, bot: bool) -> [INPUT; 2] {
         [flags, flags | KEYEVENTF_KEYUP].map(|f| INPUT {
             r#type: INPUT_KEYBOARD,
@@ -521,14 +617,31 @@ mod input {
             for step in [2, 0] {
                 // SAFETY: plain call
                 unsafe { SetCursorPos(x + step, y) }.unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(60));
+                std::thread::sleep(Duration::from_millis(60));
             }
-            send(&[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|f: MOUSE_EVENT_FLAGS| INPUT {
-                r#type: INPUT_MOUSE,
-                Anonymous: INPUT_0 {
-                    mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: mark(bot) },
-                },
-            }));
+            send(&[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|f| button(f, bot)));
+        }
+
+        /// Leaves the pointer at `p`, long enough for the app to see it there.
+        pub fn rest(&self, (x, y): (i32, i32)) {
+            for step in [2, 0] {
+                // SAFETY: plain call
+                unsafe { SetCursorPos(x + step, y) }.unwrap();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
+        /// Jumps to `p` and presses at once, without waiting for the app to see the move.
+        pub fn jump_and_click(&self, (x, y): (i32, i32), hold: Duration) {
+            // SAFETY: plain call
+            unsafe { SetCursorPos(x, y) }.unwrap();
+            if hold.is_zero() {
+                send(&[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|f| button(f, false)));
+            } else {
+                send(&[button(MOUSEEVENTF_LEFTDOWN, false)]);
+                std::thread::sleep(hold);
+                send(&[button(MOUSEEVENTF_LEFTUP, false)]);
+            }
         }
 
         pub fn type_yes_enter(&self, bot: bool) {
