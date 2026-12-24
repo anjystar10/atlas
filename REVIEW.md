@@ -4056,6 +4056,54 @@ that survives a kill, against a cloud with the real one's rules. 20 set scenario
 REVIEWED sync part of fix-settings-files 3914095a: 4 open (SY-R1 high; SY-R2 medium; SY-R3, SY-R4 low)
 Verdict: **ship after SY-R1 and SY-R2.** It is much safer than 0.12.5 as it is, but SY-R1 can still delete everything on both devices, and its fix is small.
 
+### Sync again at `63c3211f` (2026-12-25): SY-R1 and SY-R2 are fixed, and one older medium found
+
+Range: `3914095a..63c3211f`, the sync part: `Sync.kt`, `sync.js`, `store.js`, `threads.js`, `settingsfile.js`, and how `BotExtras`, `Threads`, `Conversation`, `botx.js` and `main.js` save and note
+deletions. All of it read. The trading stop and the bots' access aren't in this pass. `Compile check` 51678918752 is green.
+
+| Finding | Status |
+|---|---|
+| SY-R1 (high) | **fixed, both apps.** Every file sync speaks of is written before its place, and a file that can't be written stops the sync. `taking` covers a kill in between |
+| SY-R2 (medium) | **fixed, both apps.** A reset moves unsent deletions to `sync-gone.json`, and a deletion is noted when he makes it, once it is saved here |
+| SY-R3 (low) | fixed for reminders; memories and bots with a wrong clock stay open, as the report says |
+| SY-R4 (low) | open, left for later |
+
+**A deletion that couldn't be saved is never noted:** holds, in the builder's tests and mine. **`11c144fe` alone isn't enough:** a sync that starts before a New Chat is on the disk brings the messages back (5 of
+50 random runs). `63c3211f` closes that (none in 245 runs), so ship `63c3211f` or later, never `11c144fe`.
+
+**What I ran**
+- **PC**, the builder's simulator (made from mine; I read it) with a harder mix of my own: all seven kinds, the Log and settings, no saves made for it, kills at any half-step, up to five files held at once including sync's place, losses, broken
+  connections, two or three devices. On `63c3211f`: 245 runs, **no record deleted that nobody deleted**, none lost; 5 runs showed SY-R5 and 1 SY-R7. With SY-R5's line fixed, about 600 more runs, the last 180 all clean. The few flagged on the way were two mistakes in my model (the change was never on the disk; checked) and SY-R6.
+- **Phone**, `74fdfd3f` with `63c3211f` merged in, the real Kotlin code (CI 51680098035 and 51681642019): 200 runs with 845 losses and 950 kills at any use of a file: nothing deleted that nobody deleted. One deletion came back, rightly: the reminder was made and deleted between two syncs, so the cloud never knew it, and then an older backup was restored. My tests that failed for SY-R1 and SY-R2 now pass.
+- The builder's 26 simulator tests pass here too.
+
+**Do the two branches fit together? Yes.** `63c3211f` merges into `74fdfd3f` without a conflict, all phone unit tests pass on the result, and `49da651b` (now on `fix-state-file`) is that same merge apart from one line of the report. The relink test gives the same result as before: 737 damages, nothing lost.
+
+### SY-R5 (medium, older, PC only): the PC keeps sending bots' conversations again, which undoes what the phone did to them
+
+- `threads.js`, `registerKind('thread')`: `list` gives `links: undefined`. The fingerprint counts that as a field (`canonical` writes `"links":null`), but the JSON that is sent leaves it out. So when the PC's own conversation comes back from the cloud, it always looks changed here, and it's sent again **as an edit made now**. That edit beats a deletion or a new title from the phone.
+- **Run, no loss or kill needed:** a conversation deleted on the other device came back in 5 of 10 tries, and a new title was lost in 5 of 10. With nothing happening at all, the PC sent it 10 times in 20 rounds. Each of those also makes the phone fetch.
+- 0.12.5 has the same lines (by reading). The phone's `syncList` doesn't have it.
+- Fix, one line: `data.threads.map(({ links, ...t }) => [t.id, { ...t, messages: t.messages.slice(-200) }])`. **Tried:** 0 of 10, 0 of 10, and nothing sent in quiet rounds. Better still, let `canonical` skip `undefined` in objects, as JSON does. Add a test that two quiet devices send nothing.
+- Status: open.
+
+### SY-R6 (low, older): a message written in a bots' conversation on both devices at once reaches only one of them
+
+- `threads.js` `apply` joins both sets of messages, but sync then notes the result as sent. **Run:** `a` has both messages, `b` only its own, until the conversation changes again. Nothing is deleted.
+- Fix: when the joined copy differs from what came, send it back (as `KEPT_MINE` does). The phone's `syncApply` should be checked for the same.
+- Status: open.
+
+### SY-R7 (low): two narrow gaps
+
+- **Killed between saving an emptied chat and noting it** (two writes, one right after the other): the messages are gone here and stay on the other device. **Run:** half-steps 2 and 3 of 15.
+- **After a reset, a first pull that has to stop** because the bots' file can't be read yet: `dropGone` still forgets the deletions it didn't get to, so they could come back. By reading. Fix: don't drop any while `blocked`.
+- Status: open.
+
+**Not covered:** `v126-trial` (`1f0b6374`) has `63c3211f`, but also changes the same files for other items (a key is taken out of records as they arrive; `link` notes when it began). I read that difference and saw no conflict with these rules, but ran nothing on it. **Not tested by anyone:** two real devices, the real cloud, a real power cut, the phone's chat in the random mix, a phone with a wrong clock.
+
+REVIEWED sync part of fix-settings-files 63c3211f: 5 open (SY-R5 medium; SY-R3 in part, SY-R4, SY-R6, SY-R7 low). No high finding is left.
+Verdict: **ship after SY-R5**, which is one line. For later: SY-R3, SY-R4, SY-R6, SY-R7. `fix-state-file` at `49da651b`: ship, on the same condition.
+
 ## 0.14.0: the candidate (`rewrite-014`)
 
 Reviewed at `d821189d`, 2026-12-24. **Read in full:** every hand-made merge change (each merge compared with git's own automatic one), everything
