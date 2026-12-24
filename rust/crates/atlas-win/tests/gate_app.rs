@@ -395,9 +395,16 @@ impl Driver {
         }
 
         // ---- the bot, on ALLOW and on DENY
+        // (not right after the click above, or the button's own rule takes it for the second of two)
+        std::thread::sleep(steady::TWICE);
+        self.dropped();
         for late in [false, true] {
             for _ in 0..5 {
-                assert!(self.bot_reaches(allow, late).1 > 0, "no click reached ALLOW, so this proves nothing");
+                assert!(
+                    self.bot_reaches(allow, late).1 > 0,
+                    "the bot's click didn't reach ALLOW, so this proves nothing ({} dropped)",
+                    self.dropped()
+                );
                 assert!(self.bot_reaches(deny, late).0 > 0, "Deny must always work (late: {late})");
             }
         }
