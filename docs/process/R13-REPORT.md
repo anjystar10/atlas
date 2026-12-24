@@ -171,8 +171,8 @@ Tests run the real sync against a pretend cloud: `synclost.test.mjs` (PC, 7) and
 The restore side (`Store.kt`) is on `fix-state-file`.
 
 **Not covered**
-- Something deleted while the devices were unlinked comes back when they're linked again, unless it was a chat message or Log entry. Before,
-  it was deleted everywhere. That can't be told from a loss.
+- Something deleted while the devices were unlinked comes back when they're linked again. Before, a reminder,
+  memory or bot was then deleted everywhere. That can't be told from a loss.
 - A change with no edit time of its own (a setting such as quiet hours), made here and not yet synced when the place is lost, gives way to the cloud's copy.
 - The rewrite's sync (`rust/crates/atlas-sync`) isn't written yet. When it is, it needs these rules and these tests.
 
