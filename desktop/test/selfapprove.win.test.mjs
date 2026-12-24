@@ -95,14 +95,21 @@ test('on real Windows', { skip }, async (t) => {
     assert.equal(under.text.length + over.text.length, said, 'every key sent is accounted for');
     assert.ok(said < total); assert.ok(over.text.length <= 1, `the second window got ${over.text.length} keys (at most the one already on its way)`);
   };
-  await t.test('another app coming to the front ends it', () => withWindow('other', null, async (pc, state, log) => {
-    try {   // the first window starts it as the 40th key arrives, and lets it come forward
-      const r = await pc.run('type_text', { text: 'z'.repeat(total) }, e); await sleep(500);
-      const over = stateOf(log + '.over', 5000);
-      assert.ok(over && over.front, 'the second window really is in front: ' + JSON.stringify(over)); assert.equal(state().front, false);
-      account(r, state(), over, true);
-    } finally { spawnSync('taskkill', ['/im', 'over.exe', '/f']); await sleep(300); }
-  }, [path.join(dir, 'over.exe')]));
+  // The first window starts the second as the 40th key arrives, and lets it come forward. Windows on a busy machine sometimes
+  // refuses all the same: then nothing was interrupted (all of it typed, none in the second), and it's tried again.
+  await t.test('another app coming to the front ends it', async (t2) => {
+    for (let go = 1, came = false; !came; go++) {
+      assert.ok(go <= 5, 'the second window never came to the front in 5 tries');
+      await withWindow('other', null, async (pc, state, log) => {
+        try {
+          const r = await pc.run('type_text', { text: 'z'.repeat(total) }, e); await sleep(500);
+          const over = stateOf(log + '.over', 5000); assert.ok(over, 'the second window opened');
+          came = over.front; if (came) assert.equal(state().front, false); else t2.diagnostic(`try ${go}: Windows kept the second window behind`);
+          account(r, state(), over, came);
+        } finally { spawnSync('taskkill', ['/im', 'over.exe', '/f']); await sleep(300); }
+      }, [path.join(dir, 'over.exe')]);
+    }
+  });
   await t.test('a window opened by something else ends it if Windows lets it come forward, and gets nothing if not', () => withWindow('other', null, async (pc, state) => {
     const log2 = path.join(dir, 'alone.txt'); let came = false;
     const p = pc.run('type_text', { text: 'z'.repeat(total) }, e);
