@@ -101,7 +101,9 @@ Pictures (emulator, dark and light): `pics/phone-dark.jpg`, `pics/phone-light.jp
 - **With the protections taken out the tests fail** (branch `voices-phone-red`, never merged). On the computer, three runs: 17, 9 and
   8 tests failed. On the emulators: two downloads at once (they ruined each other's file), a frozen engine not ended, a piece called off (it ran on for
   15 s), not put away when idle or with the screen off, a file that went bad, Delete without asking, a deleted choice remembered, and another voice
-  than his own taking over. Runs: 51483386472, 51490198794, 51594833608, 51629536205, 51637005556.
+  than his own taking over. The two last fixes (R18, mobile data) have
+  tests that pass, on the computer and on both emulators (51677281341); their run without the fix (`voices-phone-red` 839e3a9c) was cancelled to free the
+  queue, so they haven't been seen to fail. Runs: 51483386472, 51490198794, 51594833608, 51629536205, 51637005556.
 
 ## Review R21 (written for the PC), checked here
 
