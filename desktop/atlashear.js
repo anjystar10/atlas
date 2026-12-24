@@ -14,6 +14,8 @@ const MODELS = { large: 'Qwen/Qwen3-ASR-1.7B', small: 'Qwen/Qwen3-ASR-0.6B' };
 const TORCH_INDEX = 'https://download.pytorch.org/whl/cu124';
 /** The version hear-server/server.py reads the model's scores from. */
 const PACKAGE = 'qwen-asr==0.0.6';
+/** The exact models hear-server/server.py loads (its REVISIONS). */
+const REVISIONS = { [MODELS.large]: '7278e1e70fe206f11671096ffdd38061171dd6e5', [MODELS.small]: '5eb144179a02acc5e5ba31e748d22b0cf3e303b0' };
 const MAX_WAV_B64 = 4_000_000;   // a piece is at most 55 s (hearlong.js): about 2.4 million characters
 
 // ------------------------------------------------------------------ pure logic (tested in test/atlashear.test.mjs)
@@ -31,9 +33,9 @@ function installPlan(python, venvDir, model) {
   const py = venvPython(venvDir);
   return [
     { label: 'Making Atlas Hearing its own Python environment', cmd: python.cmd, args: [...python.args, '-m', 'venv', venvDir] },
-    { label: 'Installing PyTorch for your graphics card (about 2.5 GB)', cmd: py, args: ['-m', 'pip', 'install', '-q', '--retries', '20', '--timeout', '60', 'torch', 'torchaudio', '--index-url', TORCH_INDEX] },
+    { label: 'Installing PyTorch for your graphics card (about 2.5 GB)', cmd: py, args: ['-m', 'pip', 'install', '-q', '--retries', '20', '--timeout', '60', 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', TORCH_INDEX] },
     { label: 'Installing Qwen3-ASR', cmd: py, args: ['-m', 'pip', 'install', '-q', '--retries', '20', '--timeout', '60', PACKAGE] },
-    { label: `Downloading the hearing model (${model.size})`, cmd: py, args: ['-c', `from huggingface_hub import snapshot_download as d; d(${JSON.stringify(model.id)})`] },
+    { label: `Downloading the hearing model (${model.size})`, cmd: py, args: ['-c', `from huggingface_hub import snapshot_download as d; d(${JSON.stringify(model.id)}, revision=${JSON.stringify(REVISIONS[model.id])})`] },
   ];
 }
 /** How long to wait for a recording's words before the cloud is asked instead: a few seconds, and more for a long one. */
@@ -107,16 +109,20 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
     wanted = true;
     if (proc || !installed()) return status();
     token = crypto.randomBytes(24).toString('hex');
-    st.port = 47900 + Math.floor(Math.random() * 300); st.ready = false; st.error = null; st.phase = 'installed';
+    st.port = 0; st.ready = false; st.error = null; st.phase = 'installed';
     // the token goes through the environment (a command line can be read by any program); the server stops by itself
     // when its input closes, so it never outlives Atlas and keeps the graphics card
-    const p = proc = launch(py, [script, '--model', readCfg().model || MODELS.large, '--port', String(st.port), '--until-stdin-closes'],
-      { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ATLAS_HEAR_TOKEN: token, HF_HUB_OFFLINE: '1', PYTHONUTF8: '1' } });
+    const p = proc = launch(py, [script, '--model', readCfg().model || MODELS.large, '--port', '0', '--until-stdin-closes'],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ATLAS_HEAR_TOKEN: token, HF_HUB_OFFLINE: '1', PYTHONUTF8: '1' } });
+    // it says which port Windows gave it, so the token and his voice never go to another program that took one first
+    let said = ''; let why = null;
+    p.stdout.on('data', (b) => { if (proc !== p) return; said = (said + b).slice(-4000); const m = /^listening (\d+)\r?$/m.exec(said); if (m && !st.port) { st.port = Number(m[1]); } const f = /^load failed: (.*)$/m.exec(said); if (f) why = f[1].trim(); });
     const gone = () => {
       if (proc !== p) return;
       proc = null; st.ready = false; st.port = 0; clearInterval(poll); poll = null;
       if (wanted && ++crashes <= 3) setTimeout(() => { if (wanted) start(); }, 10_000 * crashes).unref?.();
       else if (wanted) st.error = 'It stopped several times. Press Start to try again.';
+      if (why) st.error = why;
       tell();
     };
     p.on('exit', gone); p.on('error', gone);
@@ -127,11 +133,11 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
 
   /** One recording's words: { ok: true, text, language, unsure } or { ok: false, unsupported, error }. Never throws. */
   async function hear(wav, hint, language) {
-    if (!st.ready || !proc) return { ok: false, status: 503, loading: true, error: 'not running' };
+    if (!st.ready || !proc || !st.port) return { ok: false, status: 503, loading: true, error: 'not running' };
     if (typeof wav !== 'string' || !wav || wav.length > MAX_WAV_B64) return { ok: false, status: 413, error: 'no recording, or too long' };
     try {
       const r = await get(`http://127.0.0.1:${st.port}/hear`, { method: 'POST', signal: AbortSignal.timeout(waitMs(wav.length)),
-        headers: { 'Content-Type': 'application/json', 'X-Atlas-Token': token }, body: JSON.stringify({ audio: wav, hint: String(hint || '').slice(0, 2000), language: String(language || 'auto').slice(0, 20) }) });
+        headers: { 'Content-Type': 'application/json', 'X-Atlas-Token': token }, body: JSON.stringify({ audio: wav, hint: String(hint || '').slice(0, 2000), language: String(language || 'auto').slice(0, 20), wait_ms: waitMs(wav.length) - 500 }) });
       return reading(r.status, await r.json().catch(() => null));
     } catch (e) { return { ok: false, status: 0, error: e && e.name === 'TimeoutError' ? 'it took too long' : 'it stopped answering' }; }
   }
@@ -143,4 +149,4 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
   return { detect, install, start, stop, hear, status, health };
 }
 
-module.exports = { create, pickModel, installPlan, waitMs, reading, MODELS, PACKAGE, MAX_WAV_B64 };
+module.exports = { create, pickModel, installPlan, waitMs, reading, MODELS, REVISIONS, PACKAGE, MAX_WAV_B64 };

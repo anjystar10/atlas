@@ -76,23 +76,24 @@ test('the model that fits his card, and an install that stays in its own folder'
   const plan = H.installPlan({ cmd: 'py', args: ['-3.12'] }, 'C:/A/atlas-hearing/venv', H.pickModel(6144)); for (const s of plan.slice(1)) assert.match(s.cmd, /atlas-hearing/); assert.ok(plan[2].args.includes(H.PACKAGE));
   assert.ok(H.waitMs(100_000) < 9_000); assert.equal(H.waitMs(99e6), 45_000);
   assert.deepEqual(H.reading(200, { text: 'a' }), { ok: true, text: 'a', language: null, unsure: true, ms: 0 }, 'an answer that does not say is unsure');
+  assert.match(fs.readFileSync(new URL('../hear-server/server.py', import.meta.url), 'utf8'), new RegExp(H.REVISIONS[H.MODELS.large])); assert.match(plan[3].args.join(' '), new RegExp(H.REVISIONS[H.MODELS.large])); assert.ok(plan[1].args.includes('torch==2.6.0'));
   assert.equal(H.reading(422, { error: 'x' }).unsupported, true); assert.equal(H.reading(200, null).ok, false);
 });
-const world = (get) => {
+const world = (get, port = 50123) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlashear-')), home = path.join(dir, 'atlas-hearing'), exe = path.join(home, 'venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, ''); fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ installed: true, model: H.MODELS.large }));
-  const runs = []; const a = H.create({ dataDir: dir, appDir: dir, get, launch: (cmd, args, o) => { const p = new EventEmitter(); p.kill = () => { p.killed = true; }; runs.push({ cmd, args, o, p }); return p; } }); return { a, runs };
+  const runs = []; const a = H.create({ dataDir: dir, appDir: dir, get, launch: (cmd, args, o) => { const p = new EventEmitter(); p.stdout = new EventEmitter(); if (port) queueMicrotask(() => p.stdout.emit('data', Buffer.from(`listening ${port}\r\n`))); p.kill = () => { p.killed = true; }; runs.push({ cmd, args, o, p }); return p; } }); return { a, runs };
 };
 test('its token is never on the command line, it dies with Atlas, and it is asked only once it is ready', async () => {
   const seen = []; let ready = false;
   const { a, runs } = world(async (url, o) => { seen.push([url, o]); return url.endsWith('/health') ? { status: 200, json: async () => ({ ready, languages: ['en'] }) } : { status: 200, json: async () => ({ text: 'hi', language: 'en', unsure: false }) }; });
-  a.start(); a.start(); assert.equal(runs.length, 1); const { args, o } = runs[0], token = o.env.ATLAS_HEAR_TOKEN;
+  a.start(); a.start(); assert.equal(runs.length, 1); await a.health(); assert.equal(seen.length, 0, 'asked before it said which port is its own'); await null; const { args, o } = runs[0], token = o.env.ATLAS_HEAR_TOKEN;
   assert.ok(token.length >= 40); assert.ok(!args.join(' ').includes(token)); assert.ok(args.includes('--until-stdin-closes')); assert.equal(o.stdio[0], 'pipe');
   assert.equal((await a.hear('AAAA', '', 'en')).loading, true); await a.health(); assert.equal(a.status().ready, false);
-  ready = true; await a.health(); assert.equal((await a.hear('AAAA', 'Atlas', 'en')).text, 'hi'); assert.match(seen.at(-1)[0], /^http:\/\/127\.0\.0\.1:/); assert.equal(seen.at(-1)[1].headers['X-Atlas-Token'], token);
+  ready = true; await a.health(); assert.equal((await a.hear('AAAA', 'Atlas', 'en')).text, 'hi'); assert.match(seen.at(-1)[0], /^http:\/\/127\.0\.0\.1:50123\/hear$/); assert.ok(JSON.parse(seen.at(-1)[1].body).wait_ms > 5000); assert.equal(seen.at(-1)[1].headers['X-Atlas-Token'], token);
   assert.equal((await a.hear('x'.repeat(H.MAX_WAV_B64 + 1), '', 'en')).ok, false); a.stop(); assert.ok(runs[0].p.killed); assert.equal(a.status().ready, false); assert.equal((await a.hear('AAAA', '', 'en')).ok, false);
 });
 test('if it dies it is no longer called ready', async () => {
-  const { a, runs } = world(async () => ({ status: 200, json: async () => ({ ready: true, languages: [] }) })); a.start(); await a.health(); assert.equal(a.status().ready, true);
-  runs[0].p.emit('exit', 1); assert.equal(a.status().ready, false); assert.equal(a.status().running, false); a.stop();
+  const { a, runs } = world(async () => ({ status: 200, json: async () => ({ ready: true, languages: [] }) })); a.start(); await null; await a.health(); assert.equal(a.status().ready, true);
+  runs[0].p.stdout.emit('data', 'load failed: OutOfMemoryError: no room\n'); runs[0].p.emit('exit', 1); assert.match(a.status().error, /no room/); assert.equal(a.status().ready, false); assert.equal(a.status().running, false); a.stop();
 });

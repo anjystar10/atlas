@@ -2,8 +2,7 @@
 
   python -m pytest desktop/hear-server/test_server.py -q
 """
-import base64, io, json, threading, urllib.error, urllib.request, wave
-from http.server import ThreadingHTTPServer
+import base64, io, json, math, os, socket, subprocess, sys, threading, time, urllib.error, urllib.request, wave
 
 import numpy as np
 import pytest
@@ -172,7 +171,7 @@ def test_a_recording_is_written_down_with_the_hint_and_language(model):
     code, body = server.hear({"audio": b64(wav(2.0)), "hint": "Atlas, Anjy, Stoa", "language": "en-GB"})
     assert code == 200
     assert body["text"] == "hello there" and body["language"] == "en"
-    assert body["scored"] is False and body["confidence"] is None and body["unsure"] is False
+    assert body["scored"] is False and body["confidence"] is None and body["unsure"] is True   # no score: never trusted
     assert body["seconds"] == 2.0
     assert model.calls == [{"samples": 32000, "rate": 16000, "context": "Atlas, Anjy, Stoa", "language": "English"}]
 
@@ -201,8 +200,8 @@ def test_bad_audio_is_400(model):
     assert model.calls == []
 
 
-def test_a_recording_over_ten_minutes_is_413(model):
-    code, body = server.hear({"audio": b64(wav(601, 8000))})
+def test_a_recording_over_a_minute_is_413(model):
+    code, body = server.hear({"audio": b64(wav(61, 8000))})
     assert code == 413 and "too long" in body["error"]
 
 
@@ -223,7 +222,7 @@ def test_when_scoring_breaks_it_still_hears_and_says_it_is_unscored(model):
 @pytest.fixture
 def http(model):
     server.Handler.token = "secret-token"
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    srv = server.Server(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown(); srv.server_close()
@@ -272,3 +271,131 @@ def test_a_body_that_is_not_json_is_400(http):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req, timeout=10)
     assert e.value.code == 400
+
+
+# ------------------------------------------------------------------------------------------------- review R28
+
+def test_a_model_that_loops_is_unsure_even_after_the_package_tidies_it():
+    assert server.looped("Yes. " * 200, "Yes. Yes.") is True
+    assert server.looped("language English<asr_text>" + "Yes. " * 200, "Yes. Yes.") is True
+    assert server.looped("language English<asr_text>Yes, do it.", "Yes, do it.") is False
+    assert server.looped("No, don't send it yet.", "No, don't send it yet.") is False
+    assert server.looped("yes " * 21, "yes") is True
+
+
+def test_doubt_from_the_model_reaches_the_answer(model, monkeypatch):
+    for doubt, conf, want in [(True, -0.01, True), (False, -0.01, False), (False, None, True), (False, -1.5, True)]:
+        monkeypatch.setattr(server, "transcribe", lambda *a, d=doubt, c=conf: ("Yes. Yes.", "English", c, c, d))
+        assert server.hear({"audio": b64(wav(2.0))})[1]["unsure"] is want
+    monkeypatch.setattr(server, "transcribe", lambda *a: ("", "", None, None, True))
+    assert server.hear({"audio": b64(wav(2.0))})[1]["unsure"] is False      # nothing heard is not a doubtful hearing
+
+
+def test_word_scores_leave_out_the_language_tag_and_special_pieces():
+    ids, pieces = [1, 2, 3, 4, 9], ["language", "English", "<asr_text>", "yes", "<end>"]
+    assert server.word_scores(ids, pieces, [-9, -9, -9, -0.2, -9], {9}) == [-0.2]
+    assert server.word_scores([4, 9], ["yes", "<end>"], [-0.2, -9], {9}) == [-0.2]
+    with pytest.raises(TypeError):
+        server.word_scores([1, 2], ["a", "b"], [-0.1], set())
+
+
+def test_the_limit_grows_with_the_recording():
+    assert server.token_limit(1, 1024) < 100 and server.token_limit(55, 1024) > 800 and server.token_limit(60, 512) == 512
+
+
+def test_an_out_of_memory_error_is_said_and_scoring_stays_on(model, monkeypatch):
+    server.state["scoring"] = True
+    def boom(*a): raise RuntimeError("CUDA out of memory. Tried to allocate")
+    monkeypatch.setattr(server, "scored", boom)
+    assert server.hear({"audio": b64(wav(1.0))})[0] == 507
+    assert server.state["scoring"] is True and model.calls == []
+    assert not server.lock.locked()
+
+
+def test_one_runs_one_waits_and_the_rest_are_told_busy(model, monkeypatch):
+    running, most = [0], [0]
+    def slow(*a):
+        running[0] += 1; most[0] = max(most[0], running[0]); time.sleep(0.4); running[0] -= 1
+        return "hi", "English", -0.1, -0.1, False
+    monkeypatch.setattr(server, "transcribe", slow)
+    codes = []
+    ts = [threading.Thread(target=lambda: codes.append(server.hear({"audio": b64(wav(1.0))})[0])) for _ in range(6)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert sorted(codes) == [200, 200, 503, 503, 503, 503] and most[0] == 1
+    assert server.hear({"audio": b64(wav(1.0))})[0] == 200                  # and it is free again
+
+
+def test_a_caller_that_stopped_waiting_does_not_hold_the_model(model, monkeypatch):
+    seen = []
+    def t(wav_, hint, name, deadline): seen.append(deadline - time.monotonic()); raise server.TookTooLong()
+    monkeypatch.setattr(server, "transcribe", t)
+    assert server.hear({"audio": b64(wav(1.0)), "wait_ms": 3000})[0] == 504
+    assert 2.5 < seen[0] <= 3.0 and not server.lock.locked()
+
+
+def test_odd_requests_are_400_not_500(model):
+    for bad in [{"language": 5}, {"language": ["en"]}, {"audio": 5}, {"wait_ms": "soon"}]:
+        assert server.hear({"audio": b64(wav(1.0)), **bad})[0] == 400
+    assert model.calls == []
+
+
+def test_the_hint_with_an_and_in_it_is_still_the_hint():
+    assert server.judge("Atlas, Anjy, Stoa, and Claude.", 3.0, -0.01, "Atlas, Anjy, Stoa, Claude") is True
+
+
+def test_it_listens_on_this_laptop_only_and_no_second_program_shares_its_port():
+    srv = server.Server(("127.0.0.1", 0), server.Handler)
+    try:
+        assert srv.server_address[0] == "127.0.0.1"
+        with pytest.raises(OSError):
+            server.Server(srv.server_address, server.Handler)
+        s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if sys.platform == "win32":
+            with pytest.raises(OSError):
+                s.bind(srv.server_address)
+        s.close()
+    finally:
+        srv.server_close()
+    src = open(server.__file__, encoding="utf-8").read()
+    assert src.count("Server((") == 1 and 'Server(("127.0.0.1", args.port), Handler)' in src
+
+
+def test_a_token_that_only_starts_right_is_refused(http):
+    for t in ("sec", "secret-toke", "secret-token2", "SECRET-TOKEN"):
+        assert call(http + "/health", token=t)[0] == 403
+
+
+def test_too_large_a_body_is_refused_without_being_read(http):
+    req = urllib.request.Request(http + "/hear", data=b"x", headers={"X-Atlas-Token": "secret-token", "Content-Length": str(server.MAX_BODY + 1)})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req, timeout=10)
+    assert e.value.code == 413
+
+
+def test_nothing_he_says_is_printed(http, capfd):
+    server.state["_m"].text = "my secret words"
+    call(http + "/hear", {"audio": b64(wav(1.0)), "hint": "Zanzibar"})
+    out = "".join(capfd.readouterr())
+    assert "secret words" not in out and "Zanzibar" not in out
+
+
+def start_real(*args, env=None):
+    p = subprocess.Popen([sys.executable, server.__file__, "--model", "nothing/here", "--port", "0", *args], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, "HF_HUB_OFFLINE": "1", **(env or {})})
+    return p
+
+
+def test_it_stops_when_atlas_is_gone():
+    p = start_real("--until-stdin-closes", env={"ATLAS_HEAR_TOKEN": "t" * 20})
+    assert p.stdout.readline().startswith(b"listening ")
+    p.stdin.close()
+    assert p.wait(timeout=20) in (0, 3)          # 3: it had already stopped because the model couldn't load
+
+
+def test_it_will_not_start_without_a_token():
+    p = start_real(); p.stdin.close()
+    assert p.wait(timeout=20) == 1
+
+
+def test_the_models_are_pinned():
+    assert set(server.REVISIONS) == {"Qwen/Qwen3-ASR-1.7B", "Qwen/Qwen3-ASR-0.6B"} and all(len(r) == 40 for r in server.REVISIONS.values())
