@@ -2700,7 +2700,7 @@ class MainActivity : Activity() {
         val engs = Voice.engines(this)
         if (engs.size > 1) {
             vc.add(text("Voice Service", 16f, FG, MED), 12)
-            vc.add(chipGroup(engs.map { it to Voice.engineName(it) }, { it == eng }) { Voice.setEngine(this, it); render(keepScroll = true) }, 8)
+            vc.add(chipGroup(engs.map { it to Voice.engineName(it).replaceFirstChar { c -> c.uppercase() } }, { it == eng }) { Voice.setEngine(this, it); render(keepScroll = true) }, 8)
             vc.add(text("If it fails, the next one says the reply, so a reply is never lost.", 13f, MUTED), 6)
         }
         if (eng != null && eng != LocalVoice.ID) {
