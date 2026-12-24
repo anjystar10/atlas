@@ -250,7 +250,7 @@ test('with the real list: while George arrives, and after he is stopped, the ele
 test('a long text for this voice is made in pieces and joined, not cut short', async () => {
   const m = await ready(talker), r = await m.v.say('one', 'One two three four five six seven eight nine ten. '.repeat(20));
   const said = m.procs[0].sent.filter((x) => x.say).map((x) => x.say); assert.ok(said.length > 5); assert.equal(r.pcm.length, 96_000 * said.length); assert.deepEqual(said.map((x) => x.last), said.map((_, i) => i === said.length - 1));
-  const long = m.v.parts('Word after word. '.repeat(3000)); assert.equal(long.at(-1), 'The rest is on your screen.'); m.v.close(); m.s.close();
+  const long = await m.v.parts('Word after word. '.repeat(3000)); assert.equal(long.at(-1), 'The rest is on your screen.'); m.v.close(); m.s.close();
 });
 test('the waiting line: a stop drops what was asked for before it, and nothing after', () => {
   const made = [], later = []; const wait = (fn) => later.push(fn), line = createLine((m) => { made.push(m.id); return m; }, () => {}, { soon: wait, breath: wait });
