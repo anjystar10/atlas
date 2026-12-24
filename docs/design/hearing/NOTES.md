@@ -57,6 +57,13 @@ whoever it names ("yes, leave the rest", "yes, forget Bob", "send it and not to 
 counts. "Not a problem", "leave a message" and "and don't forget to cc John" stay a yes. The cost: "yes, skip the
 intro" or "okay, talk later" is asked again too. Still a yes: "only the first one", which names no refusal.
 
+**R22-R11:** a no counts on any line he typed, not only the first ("Yes!", then "Actually no"); quoted lines and code
+don't count, and a yes still counts on the first line only. So a yes with an email pasted under it that holds a "no" is
+asked again. **R22-R10:** "everyone but Bob", "to Anna not Bob", "without", "excluding", "instead", "unless", "skip"
+anywhere, "leave Bob out", "I won't include Bob", "make you no send", "comot", "in a bit", and "yes, tomorrow" on its own
+("yes, book it for tomorrow" stays a yes). To a bot that asks for more budget these newer words mean stop only beside a yes; R22-R9's always do.
+Still a yes: "sure, why not", "I don't mind", "not a problem". The cost: "yes, send it without asking me" is asked again.
+
 `pc-bar.png`: the real bar and styles; the page behind it is a stand-in. `phone-sheet.png`: the real sheet, on an emulator.
 
 ## Known limits

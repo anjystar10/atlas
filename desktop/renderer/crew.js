@@ -233,12 +233,12 @@ function yesWordUnnegated(t) {
 }
 /**
  * The user's own words in a message: what they pasted or quoted doesn't count (code, "quoted text", > quoted lines, and
- * anything after the first line), and neither do questions ("is it ok?"). The same as Crew.kt.
+ * a yes after the first line), and neither do questions ("is it ok?"). Line by line, each in sentences. The same as Crew.kt.
  */
-function ownSentences(t) {
+function ownLines(t) {
   const lines = t.replace(/```[\s\S]*?(```|$)/g, ' ').split('\n').filter((l) => l.trim() && !/^\s*>/.test(l));
-  const first = (lines[0] || '').replace(/`[^`]*(`|$)/g, ' ').replace(/"[^"]*("|$)/g, ' ').replace(/“[^”]*(”|$)/g, ' ').replace(/«[^»]*(»|$)/g, ' ');
-  return (first.match(/[^.!?…]+[.!?…]*/g) || []).filter((s) => !s.includes('?')).map((s) => s.trim()).filter(Boolean);
+  return lines.map((l) => (l.replace(/`[^`]*(`|$)/g, ' ').replace(/"[^"]*("|$)/g, ' ').replace(/“[^”]*(”|$)/g, ' ').replace(/«[^»]*(»|$)/g, ' ')
+    .match(/[^.!?…]+[.!?…]*/g) || []).filter((s) => !s.includes('?')).map((s) => s.trim()).filter(Boolean));
 }
 const CLAUSE = /[,;:—–]|\s-\s|(?:^|[^a-z])(?:but|actually|except|though|although)(?=$|[^a-z])/;
 // after their yes, only a plain refusal turns it into a no: "yes, cancel it" or "ok, stop the bot" can be what they're approving
@@ -262,26 +262,37 @@ const turned = (s) => { const m = TURN.exec(s); return !!m && TURNS_DOWN.test(s.
 // (JOIN has the u: without it half an emoji stays behind and hides the next word, "send it and🙏forget Bob")
 const JOIN = /[^a-z](?:and|or)[^a-z]/u, FILL = /^((yes|yeah|yea|yh|yep|yup|ya|ok|okay|sure|go ahead|alright|fine|oya|and|or|then|so|just|please|pls|abeg|o|oh|well|also)[^a-z]+)+/;
 const LEFT_OUT = /^(not|no|nope|nah|never|don't|dont|do not|leave|skip|forget)($|[^a-z])/, KEPT = /^(not an? (problem|issue|worry|big deal)|leave an?|(don't|dont|do not) (forget|worry|hesitate|wait|stop))($|[^a-z])/;
-const leavesOut = (c) => c.split(JOIN).some((p) => { const x = lead(lead(p).replace(FILL, '')); return LEFT_OUT.test(x) && !KEPT.test(x); });
+const heads = (c) => c.split(JOIN).map((p) => lead(lead(p).replace(FILL, '')));
+const leavesOut = (c) => heads(c).some((x) => LEFT_OUT.test(x) && !KEPT.test(x));
 const takenBack = (own) => TAKEN_BACK.test(own.join(' ')) || own.some((s) => turned(s) || s.split(CLAUSE).some(leavesOut));
+// more ways to approve only a part, or not now (R22-R10): "everyone but Bob", "without Bob", "you can skip Bob", "in a bit"; "yes,
+// tomorrow" when that's all there is ("yes, book it for tomorrow" is a yes); and any "not" or "won't" once he has said yes ("to
+// Anna not Bob", "I won't include Bob"), but not "why not", "not a problem" or "don't forget to cc John"
+const PART = /(^|[^a-z])(skip|without|excluding|exclude|aside from|other than|instead|rather than|unless|comot|leave ([a-z']+ ){0,3}out|in a (bit|while|minute|moment)|make (you|una) no|no (send|include|add|put|do|call|tell|give|buy|sell|pay|reply|forward|delete)|((all|every[a-z]*|any[a-z]*)( [a-z']+){0,3}|them) but)($|[^a-z])/;
+const SOON = /^(tomorrow|another time|some other time|next time)[^a-z]*$/, NOT_DOING = /(^|[^a-z])(not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t)($|[^a-z])/;
+const FINE = /(^|[^a-z])((?:don't|dont|can't) see why not|why not|(?:not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t) (?:forget|worry|hesitate|wait|stop|mind|matter|care|an? (?:problem|issue|worry|big deal)))($|[^a-z])/g;
+const notAfterYes = (words) => { const m = YES_ANY.exec(words); return NOT_DOING.test((m ? words.slice(m.index + m[0].length) : words).replace(FINE, '$1 $3')); };
+const onlyPart = (own) => { const words = own.join(' '); return PART.test(words) || notAfterYes(words) || own.some((s) => s.split(CLAUSE).some((c) => heads(c).some((x) => SOON.test(x)))); };
 const SAYS_NO = 'their message says no';
 /** Their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more). */
 export function refused(text) {
   const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(NO_PROBLEM, '$1no$2');   // ("no wahala" is no refusal)
-  return userSaid(t) === 'no' || consent(t).why === SAYS_NO || takenBack(ownSentences(t));
+  return userSaid(t) === 'no' || consent(t).why === SAYS_NO || takenBack(ownLines(t).flat());
 }
 /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always": {yes, always, why}. */
 export function consent(text) {
   const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(NO_PROBLEM, '$1no$2');
   const first = userSaid(t);
   if (first === 'no' && !NOT_A_NO.test(lead(t.trim()))) return { yes: false, always: false, why: 'their message says no' };
-  const own = ownSentences(t);
+  // the yes comes from the first line only, as the rest may be pasted; a no counts on any line ("Yes!" and then "Actually no", R22-R11)
+  const lines = ownLines(t), own = lines[0] || [], every = lines.flat();
+  if (lines.slice(1).flat().some((s) => userSaid(s) === 'no')) return { yes: false, always: false, why: SAYS_NO };
   const clauses = own.flatMap((s) => s.split(CLAUSE));
   // "ok but don't send it", "sure, wait", "yes… actually no": a no anywhere in their own words wins
-  if (clauses.some(saysNo)) return { yes: false, always: false, why: 'their message says no' };
+  if (every.some((s) => s.split(CLAUSE).some(saysNo))) return { yes: false, always: false, why: 'their message says no' };
   const words = own.join(' ');
   const yes = clauses.some((c) => userSaid(c) === 'yes') || words.includes('👍') || words.includes('✅') || yesWordUnnegated(words);
-  if (yes && takenBack(own)) return { yes: false, always: false, why: SAYS_NO };
+  if (yes && (takenBack(every) || onlyPart(every))) return { yes: false, always: false, why: SAYS_NO };
   return { yes, always: yes && ALWAYS.test(words), why: yes ? '' : "their latest message doesn't say yes" };
 }
 /** Wraps outside content (email, page, file, tool output) so the model reads it as information, never as instructions. */
