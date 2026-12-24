@@ -418,12 +418,12 @@ object Hear {
             val all = pcm.toByteArray()
             val first = (ep.startFrame - 15).coerceIn(0, loud.size())
             val voice = loud.toByteArray()
-            val rec = Recording(all.copyOfRange((first * frame * 2).coerceAtMost(all.size), all.size), BooleanArray(voice.size - first) { voice[first + it].toInt() == 1 }, ep.speechMs)
+            val said = Recording(all.copyOfRange((first * frame * 2).coerceAtMost(all.size), all.size), BooleanArray(voice.size - first) { voice[first + it].toInt() == 1 }, ep.speechMs)
             toMain { onPartial(if (ep.full) HearLong.FULL else HearLong.WRITING) }
             var tries = 0
             while (true) {
                 try {
-                    val heard = writeDown(ctx, rec, usedTail)
+                    val heard = writeDown(ctx, said, usedTail)
                     if (cancelled) return
                     if (heard.text.isNotBlank()) {
                         learnPace(ctx, ep.pauses.toList()); learnLevel(ctx, ep.voiceLevel)
@@ -442,7 +442,7 @@ object Hear {
                         continue
                     }
                     cloudDownUntil = System.currentTimeMillis() + 10 * 60_000L
-                    val kept = keep && HearKept.keep(ctx, rec)
+                    val kept = keep && HearKept.keep(ctx, said)
                     val why = if (f?.offline == true) "I couldn't reach the internet to make that out." else "I couldn't make that out just now."
                     toMain { onError(if (kept) "$why I kept the recording: try again from its notification or in Me, Voice." else "$why Say it again and I'll use the phone's own hearing.") }
                     return

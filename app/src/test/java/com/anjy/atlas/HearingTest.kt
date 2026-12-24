@@ -115,6 +115,6 @@ class HearingTest {
         k.drop("../else"); assertNull(k.open("../else"))
         // it's never sent anywhere by itself, nor logged
         val h = src("HearKept.kt"); assertFalse(h.contains("Sync.")); assertTrue(h.contains("noBackupFilesDir"))
-        assertTrue(src("Hear.kt").contains("val kept = keep && HearKept.keep(ctx, rec)"))
+        assertTrue(src("Hear.kt").contains("val kept = keep && HearKept.keep(ctx, said)"))
     }
 }
