@@ -1,6 +1,7 @@
 // From written text to the words a person would say: "£3.50 at 7:05" becomes "three pounds fifty at seven oh five".
 // The voices only know words, so every number, time, date, sum of money and symbol is spelled out here first.
-// Plain logic, no files and no network: tested in test/voices.test.mjs.
+// Plain logic, no files and no network. The phone follows the same rules (Kotlin); both are tested against the pairs of
+// written and said text in tools/voice-say.json, so change that file with this one.
 'use strict';
 
 const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen',
@@ -43,15 +44,45 @@ const MONEY = { '$': ['dollar', 'cent'], '£': ['pound', 'penny', 'pence'], '€
   USD: ['dollar', 'cent'], GBP: ['pound', 'penny', 'pence'], EUR: ['euro', 'cent'], NGN: ['naira', 'kobo', 'kobo', 'naira'], JPY: ['yen', '', '', 'yen'], INR: ['rupee', 'paisa', 'paise'],
   USDT: ['Tether', '', '', 'Tether'], CAD: ['Canadian dollar', 'cent'], AUD: ['Australian dollar', 'cent'] };
 const SCALE = { k: 'thousand', m: 'million', mn: 'million', b: 'billion', bn: 'billion', t: 'trillion', tn: 'trillion', thousand: 'thousand', million: 'million', billion: 'billion', trillion: 'trillion' };
+const SIGNS = '$£€₦¥₹', CODES = 'USDT|USD|GBP|EUR|NGN|JPY|INR|CAD|AUD';
+/** An amount as written, with commas gone and a point for decimals: 1.234,56 and 1 234,56 (Europe), 12,50, 1,234.56. */
+function plainAmount(a, signAfter) {
+  a = a.replace(/ /g, '');
+  if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(a) || /^[1-9]\d{0,2}(\.\d{3}){2,}$/.test(a) || (signAfter && /^[1-9]\d{0,2}\.\d{3}$/.test(a))) return a.replace(/\./g, '').replace(',', '.');
+  if (/^\d+,\d{1,2}$/.test(a)) return a.replace(',', '.');
+  return a.replace(/,/g, '');
+}
+const amountWords = (a) => (a.split('.').length > 2 ? a.split('.').map(cardinal).join(' point ') : number(a));
 function money(sign, amount, scale, unit) {
-  const u = MONEY[unit]; const many = u[3] || u[0] + 's'; const minus = sign ? 'minus ' : '';
-  if (scale) return `${minus}${number(amount)} ${SCALE[scale.toLowerCase()]} ${many}`;
-  const [whole, frac = ''] = amount.replace(/,/g, '').split('.');
-  if (frac.length > 2 || (frac && !u[1])) return `${minus}${number(amount)} ${many}`;   // a price like $0.00042
+  const u = MONEY[unit.toUpperCase()]; const many = u[3] || u[0] + 's'; const before = sign === '-' ? 'minus ' : sign === '+' ? 'plus ' : '';
+  if (scale) return `${before}${amountWords(amount)} ${SCALE[scale.toLowerCase()]} ${many}`;
+  const [whole, frac = ''] = amount.split('.');
+  if (frac.length > 2 || (frac && !u[1]) || amount.split('.').length > 2) return `${before}${amountWords(amount)} ${many}`;   // a price like $0.00042
   const cents = frac ? Number(frac.padEnd(2, '0')) : 0; const n = Number(whole || 0);
   const major = `${cardinal(whole || '0')} ${n === 1 ? u[0] : many}`, minor = cents ? `${cardinal(String(cents))} ${cents === 1 ? u[1] : u[2] || u[1] + 's'}` : '';
-  if (!minor) return minus + major;
-  return minus + (n === 0 ? minor : `${major} and ${minor}`);
+  if (!minor) return before + major;
+  return before + (n === 0 ? minor : `${major} and ${minor}`);
+}
+const size = (a, sc) => Number(a) * ({ thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12 }[sc ? SCALE[sc.toLowerCase()] : ''] || 1);
+const scaleWord = (sc, next) => (sc && (!next || SCALE[sc.toLowerCase()] !== SCALE[next.toLowerCase()]) ? ' ' + SCALE[sc.toLowerCase()] : '');
+/** Every sum of money in [t], said whole: single ones, ranges ("to") and subtractions ("minus"). */
+function sayMoney(t) {
+  t = t.replace(/\bUS\$/g, '$').replace(/\b(?:CA|C)\$/g, 'CAD ').replace(/\b(?:AU|A)\$/g, 'AUD ').replace(/\bN(?=\d{1,3}(?:,\d{3})+\b|\d{3,}\b|\d+(?:\.\d+)?[km]\b)/g, '₦');
+  const amt = '(\\d{1,3}(?: \\d{3})+(?:,\\d{1,2})?(?=\\s?[€₦£])|\\d[\\d.,]*\\d|\\d|\\.\\d+)', scale = '(?:\\s?(thousand|million|billion|trillion|mn|bn|tn|[kmbt])(?![A-Za-z]))?';
+  const pre = `([+-]?)(?:([${SIGNS}])|\\b(${CODES}) ?)([+-]?)\\s?${amt}${scale}`, post = `([+-]?)${amt}${scale}\\s?(?:([${SIGNS}])(?!\\s?\\d)|(${CODES})\\b)`;   // 6 groups, 5 groups
+  const one = `(?:${pre}|${post})`, none = Array(6);
+  const read = (g) => (g[4] !== undefined ? { cur: g[1] || g[2], sign: g[0] || g[3], a: plainAmount(g[4]), sc: g[5] } : { cur: g[9] || g[10], sign: g[6], a: plainAmount(g[7], !!g[9]), sc: g[8] });
+  const said = (m) => money(m.sign, m.a, m.sc, m.cur);
+  // a range goes up, or is written close together; "$100 - $20 fee" and "$100-$20=$80" are subtractions
+  const joined = (dash, x, y, after) => (/^\s*=/.test(after) || (/\s/.test(dash) && size(y.a, y.sc) < size(x.a, x.sc)) ? ' minus ' : ' to ');
+  const not = '(?<![\\w.,])', dash = '(\\s?[-–—]\\s?)', every = (re, fn) => { t = t.replace(new RegExp(re, 'gi'), fn); };
+  every(`${not}${one}${dash}${one}`, (...m) => { const x = read(m.slice(1, 12)), y = read(m.slice(13, 24)), at = m[24], whole = m[25]; return ` ${said(x)}${joined(m[12], x, y, whole.slice(at + m[0].length))}${said(y)}`; });
+  every(`${not}${pre}${dash}${amt}${scale}(?![\\d%:]|[-–]\\d|\\s?[${SIGNS}]|\\s?(?:${CODES})\\b)`, (...m) => { const x = read(m.slice(1, 7)), b = plainAmount(m[8]); if (/\s/.test(m[7]) && size(b, m[9]) < size(x.a, x.sc)) return m[0]; return ` ${x.sign === '-' ? 'minus ' : ''}${amountWords(x.a)}${scaleWord(x.sc, m[9])} to ${money('', b, m[9], x.cur)}`; });
+  every(`${not}${amt}${scale}${dash}${one}`, (...m) => { const y = read(m.slice(4, 15)); return ` ${amountWords(plainAmount(m[1]))}${scaleWord(m[2], y.sc)} to ${said(y)}`; });
+  every(`(?<=[A-Za-z)])-(?=[${SIGNS}])`, ', ');   // a hyphen that belongs to the word before it is no minus: "Rent-$500"
+  every(pre, (...m) => ' ' + said(read(m.slice(1, 7))));
+  every(`${not}${post}`, (...m) => ' ' + said(read([...none, ...m.slice(1, 6)])));
+  return t.replace(/\b(dollars?|pounds?|euros?|naira|yen|rupees?) (?:\1|USD|GBP|EUR|NGN)\b/gi, '$1');   // "₦5,000 naira"
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -68,7 +99,7 @@ function clock(h, m, half) {
 
 const UNITS = { km: 'kilometre', m: 'metre', cm: 'centimetre', mm: 'millimetre', kg: 'kilogram', g: 'gram', mg: 'milligram', lb: 'pound', lbs: 'pound', ml: 'millilitre', l: 'litre', kb: 'kilobyte', mb: 'megabyte',
   gb: 'gigabyte', tb: 'terabyte', ms: 'millisecond', s: 'second', sec: 'second', secs: 'second', min: 'minute', mins: 'minute', h: 'hour', hr: 'hour', hrs: 'hour', w: 'watt', kw: 'kilowatt', kwh: 'kilowatt hour', hz: 'hertz', khz: 'kilohertz',
-  mhz: 'megahertz', ghz: 'gigahertz', ft: 'foot', mi: 'mile', mph: 'mile per hour', 'km/h': 'kilometre per hour', kmh: 'kilometre per hour', mbps: 'megabit per second' };
+  mhz: 'megahertz', ghz: 'gigahertz', ft: 'foot', mi: 'mile', mph: 'mile per hour', 'km/h': 'kilometre per hour', kmh: 'kilometre per hour', mbps: 'megabit per second', bps: 'basis point' };
 const PLURAL = { hertz: 'hertz', kilohertz: 'kilohertz', megahertz: 'megahertz', gigahertz: 'gigahertz', foot: 'feet', 'mile per hour': 'miles per hour', 'kilometre per hour': 'kilometres per hour', 'megabit per second': 'megabits per second' };
 const unit = (u, one) => { const w = UNITS[u.toLowerCase()]; return one ? w : PLURAL[w] || w + 's'; };
 const ABBR = [[/\bDr\.(?=\s)/g, 'Doctor'], [/\bMr\.?(?=\s)/g, 'Mister'], [/\bMrs\.?(?=\s)/g, 'Missus'], [/\bMs\.(?=\s)/g, 'Miz'], [/\bProf\.(?=\s)/g, 'Professor'], [/\be\.g\.,?/gi, 'for example,'], [/\bi\.e\.,?/gi, 'that is,'],
@@ -83,26 +114,41 @@ function toWords(text) {
   t = t.replace(/\b([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)\b/g, (_m, a, b) => `${a.replace(/[._]/g, ' dot ')} at ${b.split('.').join(' dot ')}`);
   for (const [re, to] of ABBR) t = t.replace(re, to);
 
+  // signs that carry the meaning, before anything drops them. ">" between two ordinary names is a menu path (Me > Voice).
+  t = t.replace(/<\/?(?:b|i|u|em|strong|br|p|span|div|a|code|li|ul|ol)(?:\s[^<>]*)?\/?>/gi, ' ').replace(/\s?(?:→|⇒|-+>|=>(?=\s))\s?/g, ' to ').replace(/\s?(?:←|<--+)\s?/g, ' from ');
+  t = t.replace(/\s?(?:\+\/-|±)\s?/g, ' plus or minus ').replace(/\s?(?:<=|≤|⩽|≦)\s?/g, ' at most ').replace(/\s?(?:>=|≥|⩾|≧)\s?/g, ' at least ').replace(/\s?(?:!=|≠)\s?/g, ' not equal to ').replace(/\s?={2,3}\s?/g, ' equals ')
+    .replace(/\s?(?:>>|≫)\s?/g, ' much more than ').replace(/\s?(?:<<|≪)\s?/g, ' much less than ').replace(/\s?<\s?/g, ' less than ').replace(/([A-Z][a-z]+)\s>\s(?=[A-Z][a-z]+)/g, '$1, ').replace(/\s?>\s?/g, ' more than ').replace(/\s?[≈≅∼]\s?/g, ' about ')
+    .replace(/×/g, ' times ').replace(/÷/g, ' divided by ');
+  t = t.replace(/[αβγδλμπσΩω](?!\p{L})/gu, (c) => ({ α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', λ: 'lambda', μ: 'mu', π: 'pi', σ: 'sigma', Ω: 'omega', ω: 'omega' })[c]);
+  t = t.replace(/\b24\/7\b/g, 'twenty-four seven');
   // dates: 2026-12-24, 24/12/2026 (day first, unless only month-first makes sense), 24 Dec 2026, Dec 24
   t = t.replace(/\b(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?Z?)?\b/g, (m, y, mo, d, h, mi) => (+mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31 ? date(d, +mo, y) + (h ? ' at ' + clock(h, mi) : '') : m));
-  t = t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (m, a, b, y) => (+b >= 1 && +b <= 12 && +a <= 31 ? date(a, +b, y) : +a >= 1 && +a <= 12 && +b <= 31 ? date(b, +a, y) : m));
+  t = t.replace(/\b(\d{1,2})([/.-])(\d{1,2})\2(\d{4})\b/g, (m, a, _s, b, y) => (+b >= 1 && +b <= 12 && +a >= 1 && +a <= 31 ? date(a, +b, y) : +a >= 1 && +a <= 12 && +b <= 31 ? date(b, +a, y) : m));
   t = t.replace(new RegExp(`\\b(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MON}\\b(?:\\.(?=\\s+[a-z\\d]))?(?:,? (\\d{4})\\b)?`, 'g'), (m, d, mo, y) => (+d >= 1 && +d <= 31 ? date(d, MONTHS.indexOf(monthName(mo)) + 1, y) : m));
   t = t.replace(new RegExp(`\\b${MON}\\.? (\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.,]\\d)(?:,? (\\d{4})\\b)?`, 'g'), (m, mo, d, y) => (+d >= 1 && +d <= 31 ? `${monthName(mo)} the ${ordinal(d)}${y ? ', ' + year(y) : ''}` : m));
 
   t = t.replace(/\b(1[1-9]|20)(\d0)s\b/g, (_m, a, b) => (b === '00' ? below100(+a) + ' hundreds' : below100(+a) + ' ' + (+b === 10 ? 'tens' : below100(+b).replace(/y$/, 'ies'))));
-  // money, before anything else can take its digits
-  const amt = '(\\d[\\d,]*(?:\\.\\d+)?|\\.\\d+)', scale = '(?:\\s?(k|mn?|bn?|tn?|thousand|million|billion|trillion)\\b)?';
-  t = t.replace(new RegExp(`(-?)([$£€₦¥₹])(-?)\\s?${amt}${scale}`, 'gi'), (_m, s1, c, s2, a, sc) => ' ' + money(s1 || s2, a.replace(/,$/, ''), sc, c) + (a.endsWith(',') ? ',' : ''));
-  t = t.replace(new RegExp(`\\b(USDT|USD|GBP|EUR|NGN|JPY|INR|CAD|AUD)\\s?(-?)${amt}${scale}`, 'g'), (_m, c, s, a, sc) => money(s, a.replace(/,$/, ''), sc, c) + (a.endsWith(',') ? ',' : ''));
-  t = t.replace(new RegExp(`(?<![\\w.])(-?)${amt}${scale}\\s?(USDT|USD|GBP|EUR|NGN|JPY|INR|CAD|AUD)\\b`, 'g'), (_m, s, a, sc, c) => money(s, a, sc, c));
+  t = sayMoney(t);   // before anything else can take its digits
 
-  // times: 7:05, 19:30, 6pm, 9:00-17:00
+  // phone numbers: one digit at a time, in the groups they were written in
+  const phone = (m) => (m[0] === '+' ? 'plus ' : '') + m.replace(/^\+/, '').split(/[ ().-]+/).filter(Boolean).map(digits).join(', ');
+  t = t.replace(/(?<![\w.,])(?:\+\d{1,3}(?:[ .-]?\(?\d{2,5}\)?){2,5}|(?:1[ -])?\(\d{3}\) ?\d{3}[ .-]\d{4}|(?:1-)?\d{3}-\d{3}-\d{4}|0\d{2,4}(?:[ -]\d{3,4}){2}|0\d{9,10})(?!\w*\d)/g, phone);
+  t = t.replace(/\b(call|phone|ring|dial|text|number is|tel:?) (\d{3}-\d{4})\b/gi, (_m, w, n) => `${w} ${phone(n)}`);
+  t = t.replace(/(?<=[a-z\d€$£₦%)] ?)\/ ?(day|week|month|mo|year|yr|hour|hr|person|share|coin|night|kg|lb|litre|mile|unit)\b/gi, (_m, w) => ` per ${{ mo: 'month', yr: 'year', hr: 'hour', kg: 'kilogram', lb: 'pound' }[w.toLowerCase()] || w}`);
+  // times: 7:05, 19:30, 6pm, 7.30pm, 9:00-17:00, and lengths of time: 1:30:45, 2h 15m, 5m ago
+  const some = (n, w) => `${cardinal(n)} ${w}${Number(n) === 1 ? '' : 's'}`;
+  t = t.replace(/\b(\d{1,2})\.([0-5]\d)(?=\s?[ap]m\b)/gi, '$1:$2');
+  t = t.replace(/\b(\d{1,2}):([0-5]\d):([0-5]\d)(?:\s?([ap]m)\b)?/gi, (m, h, mi, sec, half) => { const c = clock(h, mi, null); return c ? `${c}${+sec ? ` and ${some(sec, 'second')}` : ''}${half ? ` ${half[0].toLowerCase()} m` : ''}` : m; });
+  t = t.replace(/\b(\d+)\s?h(?:rs?)?\s?(\d+)\s?m(?:ins?)?(?:\s?(\d+)\s?s(?:ecs?)?)?\b/gi, (_m, h, mi, sec) => `${some(h, 'hour')}${sec ? ',' : ' and'} ${some(mi, 'minute')}${sec ? ` and ${some(sec, 'second')}` : ''}`);
+  t = t.replace(/\b(\d+)\s?m\s?(\d+)\s?s\b/g, (_m, mi, sec) => `${some(mi, 'minute')} and ${some(sec, 'second')}`);
+  t = t.replace(/\b(\d+)([mhd]) (chart|candle|timer|timeframe|call|meeting|walk|drive)(s?)\b/g, (_m, n, u, w, z) => `${cardinal(n)} ${{ m: 'minute', h: 'hour', d: 'day' }[u]} ${w}${z}`);
+  t = t.replace(/\b(\d+)([md])(?= (?:ago|left|later|remaining|away|more|late|early)\b)/g, (_m, n, u) => some(n, u === 'm' ? 'minute' : 'day'));
+  t = t.replace(/\b(in|every|within|after|for|last|next) (\d+)m\b(?! (?:deep|high|tall|long|wide|of|from))/gi, (_m, w, n) => `${w} ${some(n, 'minute')}`);
   t = t.replace(/(\d(?::\d\d)?(?:\s?[ap]m)?)\s?[-–]\s?(\d{1,2}(?::\d\d|\s?[ap]m))/gi, '$1 to $2');
   t = t.replace(/\b(\d{1,2}):(\d\d)(?::\d\d)?(?:\s?([ap]m)\b)?/gi, (m, h, mi, half) => clock(h, mi, half) || m);
   t = t.replace(/\b(\d{1,2})\s?([ap]m)\b/gi, (m, h, half) => (+h >= 1 && +h <= 12 ? clock(h, 0, half) : m));
 
-  // phone numbers and other long strings of digits: one digit at a time, in the groups they were written in
-  t = t.replace(/(?<![\w.,])(\+\d{1,3}(?:[ -]?\(?\d{2,5}\)?){2,5}|0\d{2,4}(?:[ -]\d{3,4}){2}|0\d{9,10})(?![\w.]*\d)/g, (m) => (m[0] === '+' ? 'plus ' : '') + m.replace(/^\+/, '').split(/[ ()-]+/).filter(Boolean).map(digits).join(', '));
+  t = t.replace(/(?<![\w.,])(?:\d{1,3}(?:\.\d{3})+,\d{1,2}|[1-9]\d{0,2}(?:\.\d{3}){2,})\b/g, (m) => number(plainAmount(m)));   // 1.234,56 and 1.000.000
   // versions: 0.12.5
   t = t.replace(/\bv?(\d+(?:\.\d+){2,})\b/gi, (_m, v) => v.split('.').map((p) => cardinal(p)).join(' point '));
   t = t.replace(/(^|\s)(\d+)\/(\d+)(?=[\s,.;!?])/g, (m, sp, a, b) => { const f = { '1/2': 'a half', '1/4': 'a quarter', '3/4': 'three quarters', '1/3': 'a third', '2/3': 'two thirds' }[a + '/' + b]; return sp + (f || `${cardinal(a)} out of ${cardinal(b)}`); });
@@ -110,15 +156,17 @@ function toWords(text) {
   t = t.replace(/(\d) (a half|a quarter|three quarters|a third|two thirds)\b/g, '$1 and $2');
   t = t.replace(/(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?°\s?([CF])?\b/g, (_m, s, n, u) => `${s === '-' ? 'minus ' : ''}${number(n)} degrees${u ? (u === 'C' ? ' Celsius' : ' Fahrenheit') : ''}`);
   // ranges: 5-10, 2024–2026
-  t = t.replace(/(?<![\w.-])(\d[\d,.]*)\s?[–-]\s?(\d[\d,.]*%?)(?![\w-])/g, '$1 to $2');
+  t = t.replace(/(?<![\w.-])(\d[\d,.]*\s?%?)\s?[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)/g, '$1 to $2');
   t = t.replace(/(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?%/g, (_m, s, n) => `${s === '-' ? 'minus ' : s === '+' ? 'plus ' : ''}${number(n)} percent`);
-  t = t.replace(/(?<![\w.])(-?)(\d[\d,]*(?:\.\d+)?)\s?(km\/h|kmh|kwh|khz|mhz|ghz|mbps|mph|km|cm|mm|kg|mg|lbs?|ml|kb|mb|gb|tb|ms|secs?|mins?|hrs?|hz|kw|ft|mi)\b/gi, (_m, s, n, u) => `${s ? 'minus ' : ''}${number(n)} ${unit(u, n === '1')}`);
+  t = t.replace(/(?<![\w.])(-?)(\d[\d,]*(?:\.\d+)?)\s?(km\/h|kmh|kwh|khz|mhz|ghz|mbps|bps|mph|km|cm|mm|kg|mg|lbs?|ml|kb|mb|gb|tb|ms|secs?|mins?|hrs?|hz|kw|ft|mi)\b/gi, (_m, s, n, u) => `${s ? 'minus ' : ''}${number(n)} ${unit(u, n === '1')}`);
   t = t.replace(/(?<![\w.])(\d[\d,]*(?:\.\d+)?)(m|g|l|s|h|w)\b/g, (_m, n, u) => `${number(n)} ${unit(u, n === '1')}`);
+  t = t.replace(/(?<![\w.])(\d[\d,]*(?:\.\d+)?)M\b/g, (_m, n) => `${number(n)} million`);
   t = t.replace(/(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s?(k|bn|x)\b/gi, (_m, n, u) => `${number(n)} ${{ k: 'thousand', bn: 'billion', x: 'times' }[u.toLowerCase()]}`);
   t = t.replace(/\b(\d+)(st|nd|rd|th)\b/gi, (_m, n) => ordinal(n));
   // a year only where the words around it say so; "1500 people" stays a number
   t = t.replace(/\b(in|since|by|until|till|from|to|of|during|before|after|year|late|early|mid|summer|winter|spring|autumn|January|February|March|April|May|June|July|August|September|October|November|December),? (1[1-9]\d\d|20\d\d)\b(?![.,]?\d)(?! (?!and|to|or|the|it|is|was|with|at|on|by|for|when|but|we|you|I|a|as)[a-z]+s\b)/gi, (m, w, y) => m.slice(0, -4) + year(y));
   t = t.replace(/(?<![\w.,])(19\d\d|20\d\d)\b(?![.,]?\d)(?! (?!is|was|has|its|this|yes)[a-z]+s\b)/g, (_m, y) => year(y));
+  t = t.replace(/(?<![\w:])(\d+):(\d)(?![\d:])/g, '$1 to $2');   // a ratio: 1:2
   t = t.replace(/#\s?(\d+)/g, 'number $1');
   // letters stuck to digits: GPT4, 3D, M5
   t = t.replace(/([A-Za-z])-?(\d)/g, '$1 $2').replace(/(\d)([A-Za-z])/g, '$1 $2');
@@ -127,33 +175,43 @@ function toWords(text) {
   t = t.replace(/\d[\d,]*\.\d+|\d[\d,]*\d|\d/g, (m) => number(m));
 
   // symbols
-  t = t.replace(/\s?&\s?/g, ' and ').replace(/\s?(?:→|->|=>)\s?/g, ' to ').replace(/~\s?/g, 'about ').replace(/\s=\s/g, ' equals ').replace(/\s\+\s?/g, ' plus ').replace(/%/g, ' percent').replace(/@/g, ' at ')
-    .replace(/\band\/or\b/gi, 'and or').replace(/([a-z])\/([a-z])/gi, '$1 or $2').replace(/\s[-–—]+\s|—|–/g, ' — ').replace(/[*_`#|<>\\^{}[\]=/]/g, ' ');
+  t = t.replace(/\s?&\s?/g, ' and ').replace(/~\s?/g, 'about ').replace(/\s?=\s?/g, ' equals ').replace(/\s\+\s?/g, ' plus ').replace(/%/g, ' percent').replace(/@/g, ' at ')
+    .replace(/\band\/or\b/gi, 'and or').replace(/\s\/\s/g, ', ').replace(/([A-Z]{2,})\/([A-Z]{2,})\b/g, '$1 $2').replace(/([a-z])\/([a-z])/gi, '$1 or $2').replace(/\s[-–—]+\s|—|–/g, ' — ').replace(/[*_`#|<>\\^{}[\]=/]/g, ' ');
   t = t.replace(/[^\p{L}\p{M}\s'".,;:!?…—()-]/gu, ' ');   // emoji and anything else that has no sound
   return t.replace(/\s+([.,;:!?…])/g, '$1').replace(/([.,;:!?])\1+/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
 /**
- * Pieces to make and play one after another. The first is a short clause, so the voice starts quickly. Each one after is
- * about two and a half times as long as the one before at most, so it's ready before that one has been said (this PC makes
- * speech about four times faster than it plays); later ones are whole sentences up to [rest] characters.
+ * [text], still as written, in pieces to make and play one after another; each is turned into words on its own (toWords), or
+ * handed as it is to another voice if this one can't go on. The first is a short clause, so the voice starts quickly. Each
+ * one after is about two and a half times as long as the one before at most, so it's ready before that one has been said
+ * (this PC makes speech about four times faster than it plays), up to [rest] spoken characters. A cut is only made where it
+ * changes nothing: never inside a sum, a time, a date or "Dr. Bello".
  */
-function pieces(text, first = 60, rest = 190) {
-  const out = []; let left = String(text || '').trim();
+const bare = (t) => toWords(t).replace(/[^\p{L}\p{M}' -]/gu, '').replace(/\s+/g, ' ').trim();
+function safeCut(text, n) {
+  let a = text.slice(Math.max(0, n - 80), n), b = text.slice(n, n + 80);
+  if (n > 80) a = a.slice(a.indexOf(' ') + 1); if (n + 80 < text.length) b = b.replace(/\s\S*$/, '');
+  return `${bare(a)} ${bare(b)}`.trim() === bare(a + b);
+}
+function pieces(text, first = 60, rest = 160) {
+  const out = []; let left = String(text || '').replace(/\s+/g, ' ').trim(), before = 0;
   while (left) {
-    const limit = out.length ? Math.min(rest, Math.max(45, Math.round(out[out.length - 1].length * 2.5))) : first;
-    if (left.length <= limit && (out.length || left.length < 30)) { out.push(left); break; }
-    const w = left.slice(0, limit + 1); let cut = -1;
-    // the first piece is the first sentence, or its first clause; later ones are as many whole sentences as fit, else clauses
-    const ends = (str) => [...str.matchAll(/[.!?…]["')]*\s/g)].filter((m) => !/(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.$/iu.test(str.slice(0, m.index + 1))).map((m) => m.index + m[0].length);
-    const clauses = (str) => [...str.matchAll(/[,;:—–]\s/g)].map((m) => m.index + m[0].length).filter((n) => n >= 18);
-    const s = ends(w), c = clauses(w);
-    if (!out.length) cut = s.find((n) => n >= 6) ?? c[0] ?? -1; else cut = s.at(-1) ?? c.at(-1) ?? -1;
-    if (cut < 0 && left.length <= limit) { out.push(left); break; }
+    const limit = out.length ? Math.min(rest, Math.max(45, Math.round(before * 2.5))) : first, far = Math.max(110, limit * 1.3);
+    const view = left.slice(0, 420), spoken = (n) => toWords(left.slice(0, n)).length;
+    // places to breathe: after a sentence (also in scripts that put no space there), else after a clause
+    const ends = [...view.matchAll(/[.!?…]["')\]]*\s|[。！？؟۔।]\s?/g)].filter((m) => !/(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.$/iu.test(view.slice(0, m.index + 1))).map((m) => m.index + m[0].length);
+    const clauses = [...view.matchAll(/[,;:—–]\s|\s-\s|[、，；：،]\s?/g)].map((m) => m.index + m[0].length).filter((n) => n >= 18);
+    const whole = left.length <= 420 ? spoken(left.length) : Infinity;
+    if (whole <= limit && (out.length || whole < 30)) { out.push(left); break; }
+    const can = (n, most) => n < left.length && spoken(n) <= most && safeCut(left, n), fits = (n) => can(n, limit);
+    let cut = (out.length ? ends.findLast(fits) ?? clauses.findLast(fits) : ends.find((n) => n >= 6 && fits(n)) ?? clauses.find(fits)) ?? -1;
+    if (cut < 0 && whole <= limit) { out.push(left); break; }
     // nothing to breathe at: go on to the next place there is, a little further, before cutting between two words
-    if (cut < 0) { const far = left.slice(0, Math.max(110, Math.round(limit * 1.3))) + ' '; cut = [...ends(far), ...clauses(far)].sort((a, b) => a - b)[0] ?? -1; if (cut > left.length) cut = left.length; }
-    if (cut < 0) { const sp = w.lastIndexOf(' '); cut = sp > 0 ? sp + 1 : limit; }
-    out.push(left.slice(0, cut).trim()); left = left.slice(cut).trim();
+    if (cut < 0) cut = [...ends, ...clauses].sort((a, b) => a - b).find((n) => can(n, far)) ?? -1;
+    if (cut < 0 && whole <= far) { out.push(left); break; }
+    if (cut < 0) { const gaps = [...view.matchAll(/\s/g)].map((m) => m.index + 1); cut = gaps.findLast(fits) ?? gaps.find((n) => n > 40 && safeCut(left, n)) ?? Math.min(limit, left.length); }
+    const piece = left.slice(0, cut).trim(); before = toWords(piece).length; if (piece) out.push(piece); left = left.slice(cut).trim();
   }
   return out;
 }

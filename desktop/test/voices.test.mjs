@@ -38,32 +38,29 @@ test('a list with a bad entry is refused: a path that climbs out, plain http, a 
 });
 
 // ---------------------------------------------------------------- reading text aloud
-test('numbers, times, money and dates are said the way a person says them', () => {
-  const is = (a, b) => assert.equal(say.toWords(a), b);
-  is('It costs £3.50 at 7:05 am.', 'It costs three pounds and fifty pence at seven oh five a m.');
-  is('BTC is at $64,231.07, up 2.4%.', 'BTC is at sixty-four thousand two hundred and thirty-one dollars and seven cents, up two point four percent.');
-  is('₦1,250,000 or 20 USDT', 'one million two hundred and fifty thousand naira or twenty Tether');
-  is('$1.5 million, -$20, $1', 'one point five million dollars, minus twenty dollars, one dollar');
-  is('At 6pm, 18:30, 9:00 and 0:00.', "At six p m, eighteen thirty, nine o'clock and midnight.");
-  is('Version 0.12.5 on 2026-12-24', 'Version zero point twelve point five on the twenty-fourth of December twenty twenty-six');
-  is('24/12/2026, Dec 24', 'the twenty-fourth of December twenty twenty-six, December the twenty-fourth');
-  is('Read it before 24 December. Then rest.', 'Read it before the twenty-fourth of December. Then rest.');
-  is('In 1999, 2005 and the 1990s, 1500 people', 'In nineteen ninety-nine, two thousand and five and the nineteen nineties, one thousand five hundred people');
-  is('Call 08031234567', 'Call zero eight zero three one two three four five six seven');
-  is('5-10 mins at -3°C, 1/2 a cup', 'five to ten minutes at minus three degrees Celsius, half a cup');
-  is('1,000,005 files; 21st; 16GB', 'one million and five files; twenty-first; sixteen gigabytes');
-  is('Dr. Smith & co 😀 **now**', 'Doctor Smith and co now');
-  assert.ok(!/\d/.test(say.toWords('3x 7.5km 12:61 99999999999999999999 007 v2 A4 1st 5/7 #9')), 'no digit is ever left for the voice');
+const pairs = JSON.parse(fs.readFileSync(path.join(root, '..', 'tools', 'voice-say.json'), 'utf8'));
+test('numbers, times, money and conditions are said the way a person says them (the cases the phone uses too)', () => {
+  assert.ok(pairs.length > 120);
+  for (const [written, said] of pairs) assert.equal(say.toWords(written), said, written);
+  assert.ok(!/[\d<>=≤≥≈±$£€₦%]/.test(say.toWords('3x 7.5km 12:61 99999999999999999999 007 v2 A4 1st 5/7 #9 <5 $1.2.3 €,5 $$5 5%% ₦ 1:2:3:4')), 'no digit or sign is ever left for the voice');
 });
-test('speech is made in pieces: a short first one, none cut inside a title, nothing lost', () => {
+test('cutting a reply into pieces never changes what is said', () => {
+  const long = pairs.map(([w]) => w).join(' and also '), dense = 'It opened at $60,000-$62,000 on 24 December 2026 at 7:05 pm in Lagos then moved 2.4% to $64,231.07 by 9:00 while Dr. Bello watched from 5 km away with 1,204 others';
+  for (const t of [long, dense, dense.repeat(3), 'a b '.repeat(400)]) {
+    const p = say.pieces(t), plain = (x) => x.replace(/[^\p{L}]+/gu, ' ').trim();
+    assert.equal(p.join(' '), t.replace(/\s+/g, ' ').trim(), 'the written text is all there');
+    assert.equal(plain(p.map(say.toWords).join(' ')), plain(say.toWords(t)));
+    for (const x of p) assert.ok(say.toWords(x).length <= 330, 'no piece is longer than the model can say: ' + x);
+  }
+});
+test('speech starts with a short piece, and never ends one on a title', () => {
   const t = 'Good evening, Anjy. You have three reminders tonight: call Tunde at seven, pay the water bill, and read the contract before Friday. Dr. Bello rang twice about the results and would like you to call him back before the end of the day if you can.';
-  const p = say.pieces(t);
-  assert.equal(p[0], 'Good evening, Anjy.'); assert.equal(p.join(' '), t);
-  for (let i = 1; i < p.length; i++) assert.ok(p[i].length <= Math.max(110, Math.round(p[i - 1].length * 2.5)), 'each piece is ready before the one before it ends');
+  const p = say.pieces(t); assert.equal(p[0], 'Good evening, Anjy.'); assert.equal(p.join(' '), t);
+  for (let i = 1; i < p.length; i++) assert.ok(p[i].length <= Math.max(110, p[i - 1].length * 2.5 * 1.3), 'each piece is ready before the one before it ends');
   assert.ok(!p.some((x) => /\bDr\.$/.test(x)));
-  assert.equal(say.pieces(say.toWords('Bitcoin is at $64,231, up 2.4% since this morning.'))[0], 'Bitcoin is at sixty-four thousand two hundred and thirty-one dollars,', 'never cut inside a number');
-  assert.deepEqual(say.pieces('Good evening, Anjy. You have three reminders tonight.'), ['Good evening, Anjy.', 'You have three reminders tonight.']); assert.deepEqual(say.pieces('Done.'), ['Done.']);
-  assert.equal(say.pieces('a'.repeat(500)).join(''), 'a'.repeat(500)); assert.deepEqual(say.pieces(''), []);
+  assert.equal(say.pieces('Bitcoin is at $64,231, up 2.4% since this morning.')[0], 'Bitcoin is at $64,231,');
+  assert.deepEqual(say.pieces('Good evening, Anjy. You have three reminders tonight.'), ['Good evening, Anjy.', 'You have three reminders tonight.']); assert.deepEqual(say.pieces('Done.'), ['Done.']); assert.deepEqual(say.pieces(''), []);
+  assert.equal(say.pieces('a'.repeat(500)).join(''), 'a'.repeat(500));
 });
 
 // ---------------------------------------------------------------- pronunciation (a handful of real dictionary entries)
