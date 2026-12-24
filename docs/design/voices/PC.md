@@ -1,11 +1,11 @@
 # Voices on the PC (branch `voices-pc`)
 
-Free voices King Anjy can hear, download, choose and delete. They run on this PC, with no key, and no internet once downloaded.
+Extra, free voices King Anjy can hear, download, choose and delete. **His own voice is settled: the one Atlas has now** (2026-12-24). They run on this PC, with no key, and no internet once downloaded.
 
 ## The shared list: `tools/voices.json` (both devices read it)
 
 - `format`: 1. New fields may be added; the ones below keep their names and meaning.
-- `default`: the voice preselected once it's there (George).
+- `default`: kept for the phone, which reads it. The PC no longer uses it: no voice here is recommended over his own.
 - `parts`: things several voices share. `platforms` says who needs the part: skip a part that doesn't name your platform.
 - `voices`: `id` (also a safe folder name), `name`, `accent`, `gender`, `language`, `engine` (`kokoro`), `about`,
   `grade` (Kokoro's own), `sampleRate`, `needs` (ids in `parts`), `files`, `licence`, `credit`.
@@ -34,6 +34,8 @@ Free voices King Anjy can hear, download, choose and delete. They run on this PC
 - **ONNX Runtime 1.31.1, only its DLL and Node binding** (32 MB, signed by Microsoft), downloaded with the first voice. 1.20 also
   demands DirectML (18 MB); 1.16 can't read the model; 1.24 was three times slower with it.
 - **The memory arena stays on:** twice as fast for about 250 MB more, and the process is closed when quiet.
+- **Nothing in the section looks better than his own voice** (2026-12-24): no highlighted button, George isn't first, and the text says these
+  are extras. The short list is what's here, then the best by Kokoro's own grades. Stop Using goes back without deleting.
 - **Downloading isn't choosing.** Until he presses Use, a downloaded voice speaks only if every cloud voice fails, before Windows' voice.
 - **"Anjy" is said AN-jee** (like Angie), in the list he can edit. The unknown-word network guessed the same.
 - **No Piper voices for now** (R21-R6): every one was trained on a real person's recordings, two on a base built from a named reader.
@@ -59,7 +61,6 @@ Free voices King Anjy can hear, download, choose and delete. They run on this PC
 
 ## Not done / Next
 
-- He compares George's plain and improved samples by ear (`docs/design/voices/george/`, on his laptop only).
 - `npm run test:voices` runs the real engine by hand (no window, no sound); CI doesn't, since the files are 134 MB.
 - Not run in the app: the whole 134 MB first download in one go, a file damaged after it arrived, a really full disk, a real crash.
 - A long piece being made can't be cut short, so the words after an interruption can wait for it.

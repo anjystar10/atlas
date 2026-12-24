@@ -264,27 +264,27 @@ test('only the operations on the list are answered', async () => {
   assert.match(src('main.js'), /utilityProcess\.fork\([^\n]*stdio: 'ignore'/, 'nothing the voice process prints is kept');
 });
 
-test('the voice process itself refuses files that don\'t match the list, before any of them is run', async () => {
+test('the voice process itself refuses files that don\'t match the list, before any of them is run', async (t) => {
   const dir = tmp(), code = path.join(dir, 'onnxruntime_binding.node');
   fs.writeFileSync(code, 'not the file on the list');
-  const { fork } = await import('node:child_process'); const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore' });
+  const { fork } = await import('node:child_process'); const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore' }); t.after(() => p.kill());
   const said = await new Promise((ok) => { p.on('message', ok); p.send({ load: { files: [{ item: 'engine-x', file: code, sha256: sha('the real one') }], kind: 'kokoro', engineDir: dir, modelDir: dir } }); });
   p.kill(); assert.equal(said.failed, 'load'); assert.equal(said.damaged, 'engine-x');
 });
 
 /** The real worker.js in a process of its own, with a stand-in for the runtime: 40 ms of work and half a second of sound a piece. */
-async function standIn() {
+async function standIn(t) {
   const { fork } = await import('node:child_process'), dir = tmp(), put = (n, b) => { fs.writeFileSync(path.join(dir, n), b); return { item: 'x', file: path.join(dir, n), sha256: sha(fs.readFileSync(path.join(dir, n))) }; };
   const stub = path.join(dir, 'stub.js'); fs.writeFileSync(stub, `require('module')._extensions['.node'] = (m) => { m.exports = { initOrtOnce() {}, InferenceSession: class { loadModel() {} run() { const t = Date.now() + 40; while (Date.now() < t); return { waveform: { data: new Float32Array(12000).fill(0.5) } }; } } }; };`);
   const head = Buffer.alloc(8); head.writeBigUInt64LE(2n); const vocab = Object.fromEntries([...new Set(Object.values(gold).flatMap((x) => (typeof x === 'string' ? [...x] : Object.values(x).flatMap((y) => [...y]))))].concat([' ', '.', ',']).map((c, i) => [c, i + 1]));
   const files = [put('onnxruntime_binding.node', 'x'), put('model_quantized.onnx', 'x'), put('tokenizer.json', JSON.stringify({ model: { vocab } })), put('v.bin', Buffer.alloc(510 * 256 * 4)), put('gb_gold.json', JSON.stringify(gold)), put('gb_silver.json', '{}'), put('oov_gb.safetensors', Buffer.concat([head, Buffer.from('{}')]))];
-  const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore', execArgv: ['--require', stub] }), got = []; let wake = () => {}; p.on('message', (m) => { got.push(m); wake(); });
+  const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore', execArgv: ['--require', stub] }), got = []; let wake = () => {}; t.after(() => p.kill()); p.on('message', (m) => { got.push(m); wake(); });
   const until = async (fn) => { while (!fn()) await new Promise((r) => { wake = r; }); };
   p.send({ load: { files, threads: 1, engineDir: dir, modelDir: dir, voiceFile: path.join(dir, 'v.bin'), say: 'gb', sayDir: dir } }); await until(() => got.length); assert.equal(got[0].ready, true, JSON.stringify(got[0])); got.length = 0;
   return { got, until, send: (m) => p.send(m), say: (id, run, text) => p.send({ say: { id, run, text, names: {}, speed: 1, last: true } }), kill: () => p.kill() };
 }
-test('the voice process, really running: it speaks, refuses words it has no sounds for, and obeys a stop', async () => {
-  const w = await standIn();
+test('the voice process, really running: it speaks, refuses words it has no sounds for, and obeys a stop', async (t) => {
+  const w = await standIn(t);
   w.say(1, 1, 'Good evening.'); await w.until(() => w.got.length === 1); assert.equal(w.got[0].piece, 1); assert.ok(w.got[0].pcm.length || Object.keys(w.got[0].pcm).length);
   w.say(2, 1, 'Good evening, 世界.'); w.say(3, 1, 'Привет.'); await w.until(() => w.got.length === 3); for (const m of w.got.slice(1)) assert.match(m.error, /only speaks English/);
   w.got.length = 0; for (let i = 10; i < 20; i++) w.say(i, 2, 'Good evening.'); await w.until(() => w.got.length >= 1); w.send({ stop: 2 }); w.say(99, 3, 'Good evening.'); await w.until(() => w.got.some((m) => m.piece === 99));
@@ -301,6 +301,15 @@ test('a voice being deleted cannot be started again meanwhile; one given up on i
   const del = slow.v.remove('one'); await assert.rejects(slow.v.say('one', 'hello'), /being deleted/); assert.equal(slow.procs.length, 1); let_go(); await del; assert.equal(slow.v.status().voices[0].frees, 0); slow.s.close();
   const late = await ready(() => {}, { limit: 60 }); await assert.rejects(late.v.say('one', 'a'), /too long/); late.procs[0].emit('message', { ready: true }); late.procs[0].emit('message', { failed: 'load', error: 'x', damaged: 'engine-x' }); assert.equal(late.v.status().voices[0].installed, true, 'its late words change nothing'); late.s.close();
   let n = 0; const m = await ready((p, x) => { if (x.say && ++n === 2) m.v.stop(); talker(p, x); }); await assert.rejects(m.v.say('one', 'One two three four five six seven eight nine ten. '.repeat(20)), /stopped/); assert.equal(m.procs[0].sent.filter((x) => x.say).length, 2); m.v.close(); m.s.close();
+});
+test('a stop while the voice is still loading holds: nothing is made once it is ready', async () => {
+  let start; const m = await ready((p, x) => { if (x.load) start = () => p.emit('message', { ready: true }); else talker(p, x); });
+  const said = m.v.say('one', 'hello'); said.catch(() => {}); while (!start) await new Promise((r) => setTimeout(r, 5)); m.v.stop(); start(); await assert.rejects(said, /stopped/); assert.ok(!m.procs[0].sent.some((x) => x.say)); m.v.close(); m.s.close();
+});
+test('downloading a voice again first ends the process that has it open; a sample is only ever read from its own folder', async () => {
+  const m = await ready(talker); await m.v.say('one', 'hello'); fs.rmSync(path.join(m.dir, 'voices', 'one'), { recursive: true }); assert.equal(m.procs[0].killed, false); await m.v.download('one'); assert.equal(m.procs[0].killed, true); m.s.close();
+  const dir = tmp(), list = JSON.parse(fs.readFileSync(listFile, 'utf8')); fs.mkdirSync(path.join(dir, 's')); fs.writeFileSync(path.join(dir, 'secret'), 'x'); list.voices[0].sample.path = '../secret'; fs.writeFileSync(path.join(dir, 'l.json'), JSON.stringify(list));
+  const v2 = voices.create({ dataDir: dir, listFile: path.join(dir, 'l.json'), samplesDir: path.join(dir, 's'), programDirs: [], spawn: () => {} }); assert.throws(() => v2.sample(list.voices[0].id), /No sample/);
 });
 test('the process ends when Atlas quits', () => { assert.match(src('main.js'), /app\.on\('will-quit', \(\) => \{ if \(voices\) voices\.close\(\); \}\)/); });
 
