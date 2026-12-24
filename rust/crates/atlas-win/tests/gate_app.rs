@@ -732,9 +732,11 @@ impl Driver {
         let clicks_on = |p: (i32, i32)| {
             let screen = Screen::default();
             let at = |p: (i32, i32)| Action::Click { x: p.0, y: p.1, button: Button::Left, double: false };
-            let (started, before, mut through) = (Instant::now(), gate::refusals(), 0);
-            // until enough of them have landed in Atlas to prove something: answered on DENY, refused on ALLOW
-            let landed = || self.seen.answers.lock().unwrap().len() as u64 + gate::refusals() - before;
+            let (started, before, mut through) = (Instant::now(), gate::refusals() + steady::dropped(), 0);
+            // until enough of them have landed in Atlas to prove something: answered on DENY; on ALLOW dropped by the button's
+            // own rule (the other window was there a moment ago) or, past that, refused by the gate
+            let landed =
+                || self.seen.answers.lock().unwrap().len() as u64 + gate::refusals() + steady::dropped() - before;
             while landed() < LANDED && started.elapsed() < Duration::from_secs(90) {
                 for _ in 0..4 {
                     through += u32::from(screen.act(&at(p)).is_ok());
@@ -760,9 +762,9 @@ impl Driver {
         let _ = other.wait();
         println!("swap: {} clicks at DENY, {} of them landed in Atlas", denied.0, denied.1.len());
         println!("swap: {} clicks at ALLOW, {} approved", allowed.0, allowed.1.len());
-        let refused = self.refused();
-        println!("swap: the gate refused {refused} presses, the button's own rule dropped {}", self.dropped());
-        assert!(refused >= LANDED, "too few clicks reached ALLOW for this to prove anything");
+        let (refused, dropped) = (self.refused(), self.dropped());
+        println!("swap: the gate refused {refused} presses, the button's own rule dropped {dropped}");
+        assert!(refused + dropped >= LANDED, "too few clicks reached ALLOW for this to prove anything");
         assert!(denied.1.len() as u64 >= LANDED, "too few clicks landed for this to prove anything");
         assert_eq!(allowed.1, NONE);
     }
