@@ -22,6 +22,8 @@ class TradingBrokersTest {
     private lateinit var base: String
     private val orders = mutableListOf<JSONObject>()
     private var bracketsMode = true
+    /** Every tag an order was sent with, refused or not: they must be unique across the account (ProjectX's docs), and a repeat is errorCode 2. */
+    private val tags = mutableListOf<String>()
     private var pxPositions = "[]"
     private var btc = """"walletBalance":"0.002","locked":"0","usdValue":"134""""
     private var equity = "634"
@@ -90,6 +92,7 @@ class TradingBrokersTest {
                 "/api/Position/closeContract" -> send(200, """{"success":true,"errorCode":0}""")
                 "/api/Order/searchOpen" -> send(200, """{"orders":[],"success":true,"errorCode":0}""")
                 "/api/Order/place" -> {
+                    val tag = b.optString("customTag"); if (tag in tags) return@run send(200, """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Duplicate customTag"}"""); tags.add(tag)
                     if ((b.has("stopLossBracket") || b.has("takeProfitBracket")) && !bracketsMode) return@run send(200, """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Brackets need Auto OCO"}""")
                     orders.add(b); send(200, """{"orderId":${9000 + orders.size},"success":true,"errorCode":0}""")
                 }
@@ -151,7 +154,7 @@ class TradingBrokersTest {
         val (_, notes) = p.place(JSONObject(o.toString()).put("side", "sell").put("stopLoss", "21010").put("takeProfit", JSONObject.NULL), "atlas-t3")
         assertEquals(2, orders.size)
         assertEquals(4, orders[1].optInt("type")); assertEquals(0, orders[1].optInt("side")); assertEquals(21010.0, orders[1].optDouble("stopPrice"), 1e-9)
-        assertTrue(notes.any { it.contains("stop placed") })
+        assertTrue(notes.any { it.contains("stop placed") }); assertEquals(listOf("atlas-t2", "atlas-t3", "atlas-t3-2", "atlas-t3-sl"), tags)
         pxPositions = """[{"contractId":"CON.F.US.ENQ.Z26","size":1,"type":2,"averagePrice":21000}]"""
         assertEquals("buy", p.closeOrder("NQ")!!.optString("side"))   // closing a short buys
         try { Trading.ProjectX("jane", "bad", base, 465).inst("NQ"); fail() } catch (e: Trading.TradeError) { assertTrue(e.message!!.contains("turned down")) }

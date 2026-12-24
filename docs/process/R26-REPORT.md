@@ -1,6 +1,6 @@
 # Report: R26, absurd numbers from a broker or the AI
 
-Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its work up to `4c65d70e` (R13-R9 to R13-R16) merged in. It
+Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its DONE `3914095a` merged in. It
 ships with or after R13. Nothing here is approved
 for release. No order was placed, not even a demo one: every broker in the tests is a stand-in on this machine.
 
@@ -69,6 +69,14 @@ cancel, and he's told wherever he pressed Stop:
 Cases: `guards` in `tools/trade-number-fixtures.json` (66 written, 150 random). 9 generated cases in `trade-fixtures.json` changed
 from "no" to "kept": an order without a side, or a position whose direction is 3, which means nothing.
 
+### A second try with the same tag (an older bug)
+
+When a prop firm account refuses an attached stop loss, Atlas sends the entry again without it, then the stop as its own order. The
+second try reused the first one's tag. ProjectX's documentation says a `customTag` "must be unique across the account", and that a
+repeat gets `errorCode 2` (gateway.docs.projectx.com, Place an Order, read 2026-12-24). It doesn't say whether a refused order's tag
+counts, so the entry may have been refused: no order went out then, so no money was at risk. The second try now has a tag of its own
+(`…-2`), as the stop (`-sl`) and the target (`-tp`) already did. Both stand-in brokers refuse a repeated tag now.
+
 ## 4. "No record means every tool" in the Rust rules
 
 `allows` with no bot record is now no (only the job's own tools), in Rust, on the PC and on the phone. `may_use` and
@@ -98,7 +106,8 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
    direction, and an order's side, as they came; don't turn what can't be read into 0 or "sell".
 1. Call `trade::sendable` on the order just before it is sent, with `refPrice`.
 2. `bybit.rs` line 219 reads an unreadable holding as 0. Pass on what it is, as both apps do now.
-3. `tools/trade-recorded.json` records what the apps did before this. It must be recorded again.
+3. Give the entry a tag of its own when it is sent again without brackets (`…-2`), as both apps do now.
+4. `tools/trade-recorded.json` records what the apps did before this. It must be recorded again.
 
 ## 5. Tests
 

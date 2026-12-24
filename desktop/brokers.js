@@ -235,6 +235,8 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       }
       // brackets refused (Position Brackets mode): entry, then a protective stop (and the target) as their own orders
       delete body.stopLossBracket; delete body.takeProfitBracket;
+      // a tag of its own: they must be unique across the account, and whether the refused order's still counts isn't documented
+      body.customTag = tag + '-2';
       let entry;
       try { entry = await call('/api/Order/place', body); }
       catch (e) { if (o.stopLoss && (e.code === 'network' || e.code === 'bad_reply')) e.message += ' If it did go through, its stop loss is NOT in place.'; throw e; }
@@ -248,7 +250,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
         }
       }
       if (o.takeProfit) { try { await call('/api/Order/place', { accountId: id, contractId: c.id, type: PX_TYPE.limit, side: opp, size: Number(o.qty), limitPrice: Number(o.takeProfit), stopPrice: null, trailPrice: null, customTag: tag + '-tp' }); notes.push('take profit placed as its own order'); } catch (e) { notes.push('take profit could not be placed: ' + e.message); } }
-      return { id: entry.orderId, tag, notes };
+      return { id: entry.orderId, tag: body.customTag, notes };
     },
     async cancel(orderId) { await call('/api/Order/cancel', { accountId: acct(), orderId: Number(orderId) }); return true; },
     async closeOrder(symbol) {

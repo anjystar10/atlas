@@ -530,7 +530,8 @@ object Trading {
             // entry may not fill for a while, and a stop or target resting without its position would open one the other way
             if (o.optString("type") != "market") throw TradeError("This prop firm account doesn't take a stop loss or target attached to an order (it's in Position Brackets mode), so a limit or stop entry can't carry its protection. Nothing was placed. Use a market order, or turn on Auto OCO Brackets in the platform's Risk Settings.")
             // brackets refused (Position Brackets mode): the entry, then a protective stop as its own order
-            val entry = try { safe("/api/Order/place", body()).optString("orderId") }
+            // (with a tag of its own: they must be unique across the account, and whether the refused order's still counts isn't documented)
+            val entry = try { safe("/api/Order/place", body().put("customTag", "$tag-2")).optString("orderId") }
                 catch (e: TradeError) { throw if (e.unsure && !o.isNull("stopLoss")) TradeError("${e.message} If it did go through, its stop loss is NOT in place.", unsure = true) else e }
             val notes = mutableListOf<String>()
             val opp = 1 - side; val size = o.optString("qty").toDouble().toInt()
