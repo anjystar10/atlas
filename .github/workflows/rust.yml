@@ -61,7 +61,7 @@ jobs:
           workspaces: rust
           cache-on-failure: true
       - name: Tests, including the fixture oracle (tools/*.json)
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Docs build without warnings
         if: runner.os == 'Linux'
         env:
