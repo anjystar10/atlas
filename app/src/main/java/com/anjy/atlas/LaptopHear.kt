@@ -122,7 +122,7 @@ object LaptopHear {
             if (!go()) throw HearWrite.Stopped()
             val until = System.nanoTime() + limitMs * 1_000_000
             Thread({
-                try { for (m in messages) { wire.send(m) } } catch (e: Throwable) { failed.set(e) }
+                try { for (m in messages) { if (over.get() || !go()) break; wire.send(m) } } catch (e: Throwable) { failed.set(e) }
             }, "atlas-hear-send").apply { isDaemon = true; start() }
             while (true) {
                 val left = (until - System.nanoTime()) / 1_000_000

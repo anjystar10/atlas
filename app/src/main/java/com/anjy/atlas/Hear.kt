@@ -203,7 +203,7 @@ object Hear {
 
     /** [wav], a piece of [rec], written down by the laptop or the speech models there are keys for, in order ([HearWrite.piece]). Throws when none can. */
     private fun transcribe(ctx: Context, rec: Recording, wav: ByteArray, hint: String, go: () -> Boolean): Speech.Transcript {
-        val all = engines(ctx).filter { it.first != LaptopHear.ID || true }
+        val all = engines(ctx).filter { it.first != LaptopHear.ID || !rec.notForLaptop }
         return HearWrite.piece(all.map { it.first }, go) { i ->
             val (id, key) = all[i]
             if (id == LaptopHear.ID) return@piece try { LaptopHear.transcribe(ctx, wav, hint, language(ctx), go) } catch (e: LaptopHear.Unsupported) { rec.notForLaptop = true; throw e }
