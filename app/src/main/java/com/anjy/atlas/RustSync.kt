@@ -58,7 +58,7 @@ object RustSync {
         override fun apply(changes: List<SyncChange>): SyncApplied {
             Sync.keptMine.clear()
             val failed = try {
-                Sync.apply(ctx, changes.map { Triple(it.kind, it.id, it.json?.let { j -> JSONObject(j) }) })
+                Sync.onDisk { Sync.apply(ctx, changes.map { Triple(it.kind, it.id, it.json?.let { j -> JSONObject(j) }) }) }
             } catch (e: Exception) {
                 // the chat was busy (as the Kotlin body: stop here, the records are pulled again next time)
                 throw StoreException.Failed(e.message ?: e.javaClass.simpleName)

@@ -1,6 +1,6 @@
 # Report: R26, absurd numbers from a broker or the AI
 
-Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its DONE `3914095a` merged in. It
+Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its DONE `5f800900` merged in. It
 ships with or after R13. Nothing here is approved
 for release. No order was placed, not even a demo one: every broker in the tests is a stand-in on this machine.
 

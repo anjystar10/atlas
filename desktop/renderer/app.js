@@ -979,7 +979,7 @@ function renderMe(page) {
     const r = h('<div class="row" style="margin-top:10px"><button class="btn">Copy Code</button><button class="btn">Sync Now</button><button class="btn danger">Unlink This PC</button></div>'); dc.appendChild(r);
     r.children[0].onclick = () => { navigator.clipboard.writeText(code); toast('Copied'); };
     r.children[1].onclick = async () => { toast('Syncing…'); toast(await sync.runOnce()); render(true); };
-    r.children[2].onclick = async () => { if (await sheet({ title: 'Unlink This PC?', body: 'It stops syncing. Everything stays on this PC; the phone keeps its copy.', primary: 'Unlink', danger: true })) { await sync.unlink(); render(true); } };
+    r.children[2].onclick = async () => { if (await sheet({ title: 'Unlink This PC?', body: 'It stops syncing. Everything stays on this PC; the phone keeps its copy. Something you delete while unlinked comes back if you link again.', primary: 'Unlink', danger: true })) { await sync.unlink(); render(true); } };
   }
 
   renderDevices(col, kit());   // >>> device link: online devices, Control Phone, who may control this PC

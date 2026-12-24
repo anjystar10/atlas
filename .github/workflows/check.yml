@@ -59,6 +59,9 @@ jobs:
         shell: bash
         env:
           ELECTRON_RUN_AS_NODE: 1
+      # the app's own page, in the real Electron with made-up data and no internet: it loads, and Home is drawn (R13-R17)
+      - run: npm run test:page
+        working-directory: desktop
       # real shortcuts, read by the real Electron
       - run: npm run test:shortcut
         working-directory: desktop
@@ -70,6 +73,9 @@ jobs:
         with:
           name: erase-pictures-pc
           path: desktop/test/erase-shots
+      # sync killed at every step, held files and random mixes: whole PCs in threads, so not beside the tests that need the screen's timing
+      - run: npm run test:sync
+        working-directory: desktop
       # and everything else that needs no screen
       - run: npm test
         working-directory: desktop

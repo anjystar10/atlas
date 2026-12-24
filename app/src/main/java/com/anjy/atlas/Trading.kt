@@ -118,13 +118,19 @@ object Trading {
         f(d); data = d
         try { settings(ctx).write(d); true } catch (e: Exception) { Log.w(TAG, "$FILE: today's count couldn't be saved (${SecretStore.why(e)})"); false }
     }
-    /** The stop switch: always takes hold. False: it couldn't be saved anywhere, so it only holds until Atlas closes. */
-    private fun putStop(ctx: Context, stop: JSONObject): Boolean = synchronized(lock) {
+    /** [saved]: false when it couldn't be saved anywhere, so it only holds until Atlas closes. [waits]: the settings can't be read, so it goes in later. */
+    private class Put(val saved: Boolean, val waits: Boolean)
+    /**
+     * The stop switch: always takes hold. [own]: he pressed it here, so the open orders go too: by the caller, or, if it
+     * [Put.waits], once it goes in. That is decided here, in the lock: the settings may be readable again a moment later.
+     */
+    private fun putStop(ctx: Context, stop: JSONObject, own: Boolean = false): Put = synchronized(lock) {
         state(ctx)
-        if (data == null && !stop.has("cancel")) waitingStop(ctx)?.opt("cancel")?.let { stop.put("cancel", it) }
-        data?.let { d -> val n = stopped(d, stop); data = n; try { settings(ctx).write(n); return true } catch (_: Exception) {} }
+        if (data == null && own) stop.put("cancel", stop.optLong("killedAt"))
+        else if (data == null) waitingStop(ctx)?.opt("cancel")?.let { stop.put("cancel", it) }
+        data?.let { d -> val n = stopped(d, stop); data = n; try { settings(ctx).write(n); return Put(true, false) } catch (_: Exception) {} }
         pendingStop = stop; lookAgain(ctx.applicationContext)
-        try { stopNote(ctx).write(stop); true } catch (_: Exception) { false }
+        Put(try { stopNote(ctx).write(stop); true } catch (_: Exception) { false }, waits = data == null)
     }
     /** Atlas has just started: a stop that was still waiting goes on (it looks again, and cancels), though nobody uses trading. */
     fun wake(ctx: Context) { state(ctx) }
@@ -135,7 +141,7 @@ object Trading {
         if (lookingFor === app) return
         lookingFor = app
         kotlin.concurrent.thread(isDaemon = true, name = "atlas-stop") {
-            while (lookingFor === app) { Thread.sleep(lookMs); if (lookingFor !== app) break; if (data != null) lookingFor = null else state(app) }
+            while (lookingFor === app) { Thread.sleep(lookMs); if (lookingFor !== app) break; if (data != null) lookingFor = null else try { state(app) } catch (e: Exception) { Log.w(TAG, "looking again (${SecretStore.why(e)})") } }
         }
     }
     /** What came of the open orders after a stop that had to wait, until trading is turned back on. */
@@ -161,7 +167,8 @@ object Trading {
         } finally { synchronized(lock) { finishing = false } }
         audit(ctx, "*", "", "stop_all", null, "stopped", note = (listOf("the settings could be read again") + warn + notes).joinToString("; "))
         val orders = if (notes.isNotEmpty()) notes.joinToString("; ") + "." else if (warn.isEmpty()) "There were no open orders to cancel." else null
-        val said = (warn + listOfNotNull(orders, "Trading stays stopped until you turn it back on.")).joinToString(" ")
+        val stays = killed(ctx); if (!stays && warn.isEmpty()) return   // he has turned it back on meanwhile
+        val said = (warn + listOfNotNull(orders, if (stays) "Trading stays stopped until you turn it back on." else null)).joinToString(" ")
         stopResult = said
         TradingNotify.afterStop(ctx, said)
     }
@@ -841,13 +848,12 @@ object Trading {
         // a new stop, with its own id: the other device stops too (sync kind "tradestop", TradeRules.stopFromOther)
         val at = System.currentTimeMillis()
         val stopId = "stop-$at-${java.util.UUID.randomUUID().toString().take(8)}"
-        val blind = problem(ctx) != null   // no accounts to be seen: their open orders are cancelled when the settings read again
-        val saved = putStop(ctx, JSONObject().put("killedAt", at).put("killReason", reason.take(200)).put("stopId", stopId).also { if (blind) it.put("cancel", at) })
+        val put = putStop(ctx, JSONObject().put("killedAt", at).put("killReason", reason.take(200)).put("stopId", stopId), own = true)
         try { Sync.syncSoon(ctx, 500) } catch (_: Exception) {}   // the other device hears it straight away
         val warn = mutableListOf<String>()
-        if (!saved) warn.add("The stop couldn't be saved, so it only holds until Atlas closes: press it again after a restart.")
-        if (problem(ctx) != null) warn.add("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.")
-        val (notes, left) = cancelOpen(ctx); warn.addAll(left)
+        if (!put.saved) warn.add("The stop couldn't be saved, so it only holds until Atlas closes: press it again after a restart.")
+        if (put.waits) warn.add("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.")
+        val (notes, left) = if (put.waits) Pair(emptyList(), emptyList()) else cancelOpen(ctx); warn.addAll(left)
         val w = warn.joinToString(" ").ifEmpty { null }
         audit(ctx, "*", "", "stop_all", null, "stopped", note = (listOf(reason) + warn + notes).filter { it.isNotBlank() }.joinToString("; "))
         TradingNotify.stopped(ctx, w)
