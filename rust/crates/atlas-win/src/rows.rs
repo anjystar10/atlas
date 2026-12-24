@@ -130,9 +130,9 @@ mod tests {
     #[test]
     fn a_list_that_says_the_same_stays_the_same_object() {
         let shown = keep(None, vec![1, 2]);
-        assert!(keep(Some(shown.clone()), vec![1, 2]) == shown);
-        assert!(keep(Some(shown.clone()), vec![1, 3]) != shown);
-        assert!(keep(Some(shown.clone()), vec![1]) != shown);
+        assert_eq!(keep(Some(shown.clone()), vec![1, 2]), shown);
+        assert_ne!(keep(Some(shown.clone()), vec![1, 3]), shown);
+        assert_ne!(keep(Some(shown.clone()), vec![1]), shown);
     }
 
     #[test]

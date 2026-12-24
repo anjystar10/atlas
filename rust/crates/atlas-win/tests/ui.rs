@@ -139,6 +139,7 @@ impl World {
     }
 
     /// `ms` go by, on Slint's clock (timers, animations) and on the wall's (the yes button's rule).
+    #[allow(clippy::unused_self)] // reads better as something the world does
     fn pass(&self, ms: u64) {
         for _ in 0..ms.div_ceil(50) {
             mock_elapsed_time(Duration::from_millis(50));
@@ -258,7 +259,7 @@ fn a_message_to_a_bot_is_typed_and_sent() {
     let last = messages.row_data(before).unwrap();
     assert!(last.you && last.text == words, "{last:?}");
     // the list is the same object as before: nothing on the page was built anew
-    assert!(messages == d.get_c_messages());
+    assert_eq!(messages, d.get_c_messages());
 }
 
 /// R8-R7: a message arrives, and the bots' list is read again, while Deny is held down.
