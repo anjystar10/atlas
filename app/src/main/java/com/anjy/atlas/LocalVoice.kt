@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -79,7 +80,7 @@ object LocalVoice {
 
     private var remote: Messenger? = null
     private var binding: CompletableFuture<Messenger>? = null
-    private val waiting = ConcurrentHashMap<Int, CompletableFuture<Bundle>>()
+    private val asked = VoiceRules.Asked<Bundle>()
     private var seq = 0
     private var pace = VoiceRules.Pace()
     private var app: Context? = null
@@ -88,16 +89,16 @@ object LocalVoice {
     /** The tests' way to be patient with a slow emulator. */
     internal var patience = 1.0
 
-    private val replies = Messenger(Handler(Looper.getMainLooper()) { m -> pid = m.data?.getInt("pid") ?: 0; waiting.remove(m.arg1)?.complete(m.data); true })
+    private val replies = Messenger(Handler(Looper.getMainLooper()) { m -> pid = m.data?.getInt("pid") ?: 0; asked.answer(m.arg1, m.data); true })
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) { synchronized(this@LocalVoice) { val m = Messenger(b); remote = m; binding?.complete(m)
             try { m.send(Message.obtain(null, VoiceService.HELLO, 0, 0).apply { replyTo = replies }) } catch (_: Exception) {} } }
         override fun onServiceDisconnected(n: ComponentName?) {
-            Log.w(TAG, "the voice's process died"); release()
-            waiting.keys.toList().forEach { waiting.remove(it)?.completeExceptionally(IllegalStateException("it stopped; the phone may have run out of memory")) }
+            Log.w(TAG, "the voice's process died")
+            asked.drop(IllegalStateException("it stopped; the phone may have run out of memory")); release()
         }
     }
-    private val idle = object : Runnable { override fun run() { if (Voice.busy || waiting.isNotEmpty()) main.postDelayed(this, IDLE_MS) else release() } }
+    private val idle = object : Runnable { override fun run() { if (Voice.busy || !asked.none) main.postDelayed(this, IDLE_MS) else release() } }
     private val dark = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { if (!Voice.busy) release() } }
 
     @Synchronized private fun connect(ctx: Context): CompletableFuture<Messenger> {
@@ -109,7 +110,9 @@ object LocalVoice {
     }
     /** Puts the voice away: its process ends and all its memory is free again. */
     @Synchronized fun release() {
-        main.removeCallbacks(idle); val a = app ?: return
+        main.removeCallbacks(idle); asked.drop(InterruptedException("stopped"))   // (Android says nothing more about a process we let go of, so nor will it)
+        binding?.completeExceptionally(InterruptedException("stopped"))
+        val a = app ?: return
         app = null; remote = null; binding = null
         try { a.unbindService(conn) } catch (_: Exception) {}
         try { a.unregisterReceiver(dark) } catch (_: Exception) {}
@@ -118,18 +121,19 @@ object LocalVoice {
     private fun kill() {
         val p = pid; release(); pid = 0
         if (p > 0) android.os.Process.killProcess(p)
-        waiting.keys.toList().forEach { waiting.remove(it)?.completeExceptionally(IllegalStateException("it stopped")) }
     }
     /** For the tests, and Health: whether a voice is in memory. */
     val loaded: Boolean @Synchronized get() = binding != null
+    internal val asking get() = !asked.none
 
     private fun request(ctx: Context, what: Int, v: VoiceList.Item, more: Bundle): Pair<Int, CompletableFuture<Bundle>> {
-        val m = connect(ctx).get(10, TimeUnit.SECONDS); val st = store(ctx); val f = CompletableFuture<Bundle>()
-        val id = synchronized(this) { ++seq }
-        waiting[id] = f
+        val m = connect(ctx).get(10, TimeUnit.SECONDS); val st = store(ctx)
         more.putString("voice", v.id); more.putString("engine", v.engine); more.putBoolean("british", v.british)
         more.putStringArrayList("files", ArrayList(v.files.map { st.file(it).path })); more.putStringArrayList("shas", ArrayList(v.files.map { it.sha })); more.putInt("threads", VoiceRules.threads(DeviceProfiler.read(ctx).bigCores))
-        m.send(Message.obtain(null, what, id, 0).apply { data = more; replyTo = replies })
+        val (id, f) = synchronized(this) {
+            if (remote !== m) throw InterruptedException("stopped")   // put away meanwhile: nobody there would answer
+            val n = ++seq; n to asked.ask(n) { m.send(Message.obtain(null, what, n, 0).apply { data = more; replyTo = replies }) }
+        }
         main.removeCallbacks(idle); main.postDelayed(idle, IDLE_MS)
         return id to f
     }
@@ -164,6 +168,7 @@ object LocalVoice {
             return rate to pcm
         } catch (e: InterruptedException) { throw e }
         catch (e: Exception) {
+            if (e is ExecutionException && e.cause is InterruptedException) throw e.cause!!   // put away, not failed
             val why = when (e) { is TimeoutException -> "it took too long to answer"; is ExecutionException -> e.cause?.message; else -> e.message } ?: e.javaClass.simpleName
             if (e is TimeoutException) kill() else if (id != 0) call(VoiceService.CANCEL, id)
             rest(why)
@@ -176,7 +181,7 @@ object LocalVoice {
     /** Stop at once: whatever is being made is dropped, down in the engine. The voice stays loaded for the next thing to say. */
     fun hush() {
         val n = synchronized(this) { seq }
-        if (waiting.isEmpty()) return
+        if (asked.none) return
         call(VoiceService.CANCEL, n)
     }
 
@@ -193,18 +198,26 @@ object LocalVoice {
     internal var fetcher: (VoiceStore) -> VoiceFetch = { VoiceFetch(it) }
 
     /** On mobile data, or any network Android counts as costing money. */
-    fun metered(ctx: Context) = try { ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered } catch (_: Exception) { false }
+    fun metered(ctx: Context) = mobile?.invoke() ?: try { ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered } catch (_: Exception) { false }
 
-    /** Starts (or goes on with) a download. One at a time. [done] runs on the main thread, however it ends. */
-    @Synchronized fun download(ctx: Context, v: VoiceList.Item, done: () -> Unit) {
+    /** The same for a network that is really there: with none at all Android says "costs money", and a download only waits for it. */
+    private fun onMobile(ctx: Context) = mobile?.invoke() ?: try {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java); cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
+    } catch (_: Exception) { false }
+    /** The tests' way to go from Wi-Fi to mobile data. */
+    internal var mobile: (() -> Boolean)? = null
+
+    /** Starts (or goes on with) a download. [agreed]: he said yes to mobile data; if not, it stops when Wi-Fi goes and only mobile data is left. One at a time. [done] runs on the main thread, however it ends. */
+    @Synchronized fun download(ctx: Context, v: VoiceList.Item, agreed: Boolean = false, done: () -> Unit) {
         if (job != null) return
         val a = ctx.applicationContext; val j = Job(v.id); job = j; said.remove(v.id)
         Thread({
+            var left = false   // Wi-Fi is gone
             try {
                 unfit(a)?.let { throw VoiceFetch.Failed(it) }
                 val st = store(a); st.tidy(list(a))
-                fetcher(st).run(v, { j.stop }) { j.here = it }
-            } catch (_: VoiceFetch.Stopped) {}
+                fetcher(st).run(v, { if (!agreed && !left && onMobile(a)) left = true; j.stop || left }) { j.here = it }
+            } catch (_: VoiceFetch.Stopped) { if (left && !j.stop) said[v.id] = "Wi-Fi went away, so the download stopped before using mobile data. What's here is kept; press Continue to go on." }
             catch (e: Exception) { Log.w(TAG, "download", e); said[v.id] = (e as? VoiceFetch.Failed)?.message ?: "The download didn't work: ${e.message ?: e.javaClass.simpleName}." }
             finally { job = null; main.post(done) }
         }, "atlas-voice-download").start()

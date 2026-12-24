@@ -77,6 +77,11 @@ object VoicesOnDevice {
             check("no Delete while one runs, and pressing it anyway does nothing", main { find("Delete George") } == null && run { LocalVoice.delete(ctx, george); store.started(george) && LocalVoice.job != null }, null)
             tap("Cancel"); until(10_000) { LocalVoice.job == null }; val kept = store.begun(george)
             check("Cancel stops it; what came is kept but is no voice", kept > 0 && !store.ready(george) && LocalVoice.used(ctx) == null, kept); fresh(); up(); picture("voices-stopped")
+            // R21-R19: begun on Wi-Fi, it doesn't go on over mobile data by itself; on mobile data, pressing asks first
+            tap("Continue George"); val was = until(60_000) { (LocalVoice.job?.here ?: 0) > kept + 4_000_000 }; LocalVoice.mobile = { true }
+            check("Wi-Fi goes: the download stops and says so, and what came is kept", was && until(10_000) { LocalVoice.job == null } && LocalVoice.said[george.id]?.contains("mobile data") == true && store.begun(george) > kept && !store.ready(george), LocalVoice.said)
+            fresh(); check("on mobile data Continue asks first", tap("Continue George") && shows("Download on Mobile Data?") && LocalVoice.job == null, LocalVoice.job?.id); tap("Not Now"); SystemClock.sleep(800)
+            check("Not Now downloads nothing", LocalVoice.job == null, null); LocalVoice.mobile = { false }; LocalVoice.said.clear(); fresh()
             check("Continue is offered", tap("Continue George"), main { views().map { it.text } }.takeLast(60))
             until(600_000) { LocalVoice.job == null }
             check("George is here", store.ready(george), LocalVoice.said[george.id]); if (!store.ready(george)) return
@@ -166,6 +171,10 @@ object VoicesOnDevice {
             check("a voice that takes too long is given up", runCatching { LocalVoice.speech(ctx, lines[1], true) }.isFailure && !LocalVoice.available(ctx) && Voice.engine(ctx) != LocalVoice.ID && LocalVoice.problem != null, LocalVoice.problem)
             fresh(); up(); picture("voices-problem"); LocalVoice.patience = 20.0
             // put away: by itself a minute after the last word, and at once when the screen goes off; the process ends and its memory is back
+            // R21-R18: put away while it was still loading, before it answered; then it speaks, and is still put away when idle
+            LocalVoice.release(); LocalVoice.use(ctx, george.id); until(8_000) { memory() == 0 }; LocalVoice.getReady(ctx); val end = SystemClock.uptimeMillis() + 20_000
+            while (!LocalVoice.asking && SystemClock.uptimeMillis() < end) SystemClock.sleep(5); val early = LocalVoice.asking; LocalVoice.release()
+            check("put away early, no question stays open", early && !LocalVoice.asking && LocalVoice.available(ctx), "$early ${LocalVoice.asking} ${LocalVoice.problem}"); until(8_000) { memory() == 0 }
             LocalVoice.use(ctx, george.id); LocalVoice.speech(ctx, "Good evening.", true); val t4 = SystemClock.elapsedRealtime()
             check("a minute after the last word its process is gone", memory() > 0 && until(75_000) { memory() == 0 }, "${memory()} MB"); note("put away ${SystemClock.elapsedRealtime() - t4} ms after the last word")
             fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { i -> i.readBytes() } } }
@@ -194,6 +203,6 @@ object VoicesOnDevice {
             check("a deleted choice is forgotten, even with Natural Voice off", off && store.ready(list.voices[1]) && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, "$off ${Voice.engine(ctx)}"); LocalVoice.delete(ctx, list.voices[1])
             check("deleted: nothing of him is left, and the voices from before speak", !store.ready(george) && File(ctx.noBackupFilesDir, "voices").list().isNullOrEmpty() && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, File(ctx.noBackupFilesDir, "voices").list()?.toList())
             wear(look)
-        } finally { main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.roomy = false; LocalVoice.release() }
+        } finally { main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.roomy = false; LocalVoice.mobile = null; LocalVoice.release() }
     }
 }
