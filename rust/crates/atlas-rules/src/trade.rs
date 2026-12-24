@@ -358,7 +358,9 @@ pub fn check(
         no("price_needed", "A stop order needs a stop price.".into());
     }
     // (closing at market needs no price: it goes through without a value shown, and a LIVE one still asks)
-    if !reasons.iter().any(|r| r.code == "price_needed") && !usable(reference) && !(closing && ty == "market") {
+    let said = reasons.iter().any(|r| r.code == "price_needed");
+    let needs_none = closing && ty == "market";
+    if !(said || needs_none || usable(reference)) {
         reasons.push(Reason {
             code: "no_price",
             text: "There's no current price for this symbol, so the order can't be sized or checked.".into(),
@@ -443,7 +445,8 @@ pub fn check(
     };
     let (min_qty, min_notional) = (least("minQty"), if futures { 0.0 } else { least("minNotional") });
     // (closing: a smallest size that can't be right is left to the broker, so it never keeps him in a position)
-    if !closing && !(min_qty >= 0.0 && min_notional >= 0.0) {
+    let readable = min_qty >= 0.0 && min_notional >= 0.0;
+    if !(closing || readable) {
         no(
             "bad_instrument",
             "This instrument's smallest order isn't a readable number, so the order can't be checked.".into(),
