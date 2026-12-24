@@ -337,7 +337,7 @@ test('the page tells only what this PC knows: no promise about a device that may
   put(dir, 'chat.json', '[]'); fs.utimesSync(path.join(dir, 'chat.json'), now / 1000, now / 1000); assert.match(say(st(now - H1)).warn, /saved here after the last sync and may not have gone up/); fs.utimesSync(path.join(dir, 'chat.json'), (now - 58e3) / 1000, (now - 58e3) / 1000); assert.equal(say(st(now - H1)).warn, '');
   // the cloud's clock is not this PC's; a time still to come is now
   assert.equal(say(st(now - H1 + 5 * H1, { skew: 5 * H1 })).l.others[0].seen, now - H1); assert.equal(say(st(now + D)).l.others[0].seen, now);
-  const page = read('renderer/erase.js'), app = read('renderer/app.js'); assert.match(page, /Show the Code/); assert.match(app, /eraseCard\(col, \{[^\n]*code: sync\.code, sync: \(\) => \(sync\.code\(\) \? Promise\.race\(\[sync\.runOnce\(\)/); assert.ok(page.indexOf('await kit.sync()') < page.indexOf("await ask('look')"), 'it syncs first, then says what has gone up');
+  const page = read('renderer/erase.js'), app = read('renderer/app.js'); assert.match(page, /Show the Code/); assert.match(app, /eraseCard\(col, \{[^\n]*code: sync\.code, sync: \(\) => \(sync\.code\(\) \? Promise\.race\(\[sync\.runOnce\(\)/); const syncs = page.indexOf('await kit.sync()'); assert.ok(syncs >= 0 && syncs < page.indexOf("await ask('look')"), 'it syncs first, then says what has gone up');
 });
 
 // ------------------------------------------------------------------ nothing else leads here
