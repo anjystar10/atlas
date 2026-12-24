@@ -1,0 +1,65 @@
+# A reviewer's hostile tests of rewrite-win (REVIEW.md, R10-R15). Publishes nothing; read-only.
+name: Hostile
+on:
+  push:
+    branches: ['review-win-hostile']
+permissions:
+  contents: read
+concurrency:
+  group: hostile-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+defaults:
+  run:
+    working-directory: rust
+    shell: bash
+jobs:
+  t:
+    name: ${{ matrix.os }} ${{ matrix.mut }} ${{ matrix.backend }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, mut: none, backend: winit-skia-software }
+          - { os: windows-latest, mut: none, backend: winit-skia }
+          - { os: ubuntu-latest, mut: none, backend: winit-skia-software }
+          - { os: windows-latest, mut: nohook, backend: winit-skia-software }
+          - { os: windows-latest, mut: rebuild, backend: winit-skia-software }
+          - { os: ubuntu-latest, mut: rebuild, backend: winit-skia-software }
+          - { os: ubuntu-latest, mut: nosteady, backend: winit-skia-software }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
+            libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 xvfb xauth dbus-x11
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, key: hostile, cache-on-failure: true }
+      - name: Take a fix out
+        if: matrix.mut != 'none'
+        run: |
+          "$(command -v python3 || command -v python)" crates/atlas-win/tests/mutate.py ${{ matrix.mut }}
+          git diff --stat; git diff | head -40
+      - name: Build
+        run: cargo test -p atlas-win --test gate_app --test hostile_ui --no-run
+      - name: Hostile, page level
+        if: matrix.mut == 'none'
+        run: cargo test -p atlas-win --test hostile_ui -- --nocapture
+      - name: Hostile, real window
+        if: always()
+        env:
+          ATLAS_GATE_APP: '1'
+          HOSTILE: ${{ matrix.mut == 'none' && '1' || '' }}
+          SLINT_BACKEND: ${{ matrix.backend }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            timeout 1500 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- cargo test -p atlas-win --test gate_app
+          else
+            timeout 1500 cargo test -p atlas-win --test gate_app
+          fi

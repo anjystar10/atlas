@@ -355,6 +355,176 @@ impl Driver {
         self.dropped();
     }
 
+    /// The reviewer's cases. Nothing is asserted: each prints what happened.
+    fn hostile(&self, allow: (i32, i32), deny: (i32, i32)) {
+        let marked = cfg!(windows);
+        let ms = |n: u64| std::thread::sleep(Duration::from_millis(n));
+        let outcome = |d: &Self| {
+            d.on_ui(|_| ());
+            ms(250);
+            d.on_ui(|_| ());
+            (d.named_answers(), d.refused(), d.dropped())
+        };
+        // did a yes get past the button's own rule? (on Windows that shows as the gate's refusal of made-up input)
+        let say = |name: &str, (answers, refused, dropped): (Vec<(String, bool)>, u64, u64)| {
+            let yes = if marked { refused > 0 } else { answers.iter().any(|a| a.1) };
+            println!("HOSTILE {name}: {} | answers {answers:?}, gate refused {refused}, rule dropped {dropped}",
+                if yes { "YES COUNTED" } else { "no yes" });
+        };
+        let freeze = |n: u64| self.ui.upgrade_in_event_loop(move |_| std::thread::sleep(Duration::from_millis(n))).unwrap();
+        outcome(self);
+
+        // control: a calm click
+        self.now_waiting(&[("reply", "r-0"), ("pay", "p-0")]);
+        let at = self.allow_button("reply", "r-0");
+        ms(600);
+        self.input.jump_and_click(at, Duration::ZERO);
+        say("0 control, calm click", outcome(self));
+
+        // 1 double click; the next request slides into place; the app hangs for a moment before it reads click two
+        for hang in [0_u64, 750, 800, 850, 1500] {
+            self.now_waiting(&[("reply", "r-1"), ("pay", "p-1")]);
+            let at = self.allow_button("reply", "r-1");
+            ms(600);
+            let t = Instant::now();
+            self.input.jump_and_click(at, Duration::ZERO);
+            ms(30);
+            self.now_waiting(&[("pay", "p-1")]);
+            ms(130);
+            if hang > 0 {
+                freeze(hang);
+                ms(20);
+            }
+            let gap = t.elapsed().as_millis();
+            let first = (self.named_answers(), self.refused(), self.dropped());
+            self.input.jump_and_click(at, Duration::ZERO);
+            ms(hang);
+            say(&format!("1 second click {gap} ms after the first, app busy {hang} ms (first: {first:?})"), outcome(self));
+        }
+
+        // 2 a press that began too early, held until the wait is over
+        for hold in [100_u64, 700, 1000] {
+            self.now_waiting(&[("pay", "p-1b")]);
+            self.allow_button("pay", "p-1b");
+            ms(600);
+            self.now_waiting(&[("pay", "p-2")]);
+            ms(120);
+            self.input.jump_and_click(at, Duration::from_millis(hold));
+            say(&format!("2 pressed 120 ms after the request came, held {hold} ms"), outcome(self));
+        }
+
+        // 3 the window moves and ALLOW comes under a pointer that was elsewhere
+        self.now_waiting(&[("pay", "p-3")]);
+        let at = self.allow_button("pay", "p-3");
+        ms(600);
+        let aim = (at.0 + 150, at.1);
+        self.input.rest(aim);
+        self.on_ui(|ui| {
+            let p = ui.window().position();
+            ui.window().set_position(slint::PhysicalPosition::new(p.x + 150, p.y));
+        });
+        ms(60);
+        let now = self.on_ui(|ui| ui.window().position());
+        self.input.jump_and_click(aim, Duration::ZERO);
+        say(&format!("3 the window jumped 150 px, now at {now:?}, clicked 60 ms later"), outcome(self));
+        self.on_ui(|ui| {
+            let p = ui.window().position();
+            ui.window().set_position(slint::PhysicalPosition::new(p.x - 150, p.y));
+        });
+        ms(300);
+
+        // 4 another program's window lay over ALLOW, and goes as he clicks
+        self.now_waiting(&[("pay", "p-4")]);
+        let at = self.allow_button("pay", "p-4");
+        let cover = input::Cover::over(at);
+        ms(300);
+        // a new request comes while the button can't be seen
+        self.now_waiting(&[("pay", "p-4b")]);
+        ms(1500);
+        outcome(self);
+        self.input.jump_and_click(at, Duration::ZERO);
+        say("4a a click on the other window", outcome(self));
+        ms(600);
+        drop(cover);
+        ms(60);
+        self.input.jump_and_click(at, Duration::ZERO);
+        say("4b the other window went, clicked 60 ms later; that request was never seen", outcome(self));
+
+        // 5 the request changes while DENY is held down
+        self.now_waiting(&[("pay", "p-5")]);
+        ms(1000);
+        outcome(self);
+        std::thread::scope(|s| {
+            let press = s.spawn(|| self.input.jump_and_click(deny, Duration::from_millis(500)));
+            ms(200);
+            self.now_waiting(&[("pay", "p-5-NEXT")]);
+            press.join().unwrap();
+        });
+        say("5 DENY pressed on p-5, which changed before the release", outcome(self));
+        // 5b the card above goes while DENY of the lower one is held
+        self.now_waiting(&[("reply", "r-6"), ("pay", "p-6"), ("other", "o-6")]);
+        let low = self.allow_button("pay", "p-6");
+        std::thread::scope(|s| {
+            let press = s.spawn(|| self.input.jump_and_click((deny.0, low.1), Duration::from_millis(500)));
+            ms(200);
+            self.now_waiting(&[("pay", "p-6"), ("other", "o-6")]);
+            press.join().unwrap();
+        });
+        say("5b DENY pressed on p-6, the card above went before the release", outcome(self));
+
+        // 6 keys
+        self.now_waiting(&[("pay", "p-7")]);
+        self.input.focus(self.origin);
+        self.on_ui(|ui| ui.invoke_focus_keys());
+        self.allow_button("pay", "p-7");
+        self.input.tab();
+        ms(100);
+        self.input.enter();
+        say("6a Tab, Enter", outcome(self));
+        self.now_waiting(&[("pay", "p-8")]);
+        ms(150);
+        self.input.enter();
+        say("6b Enter 150 ms after a new request took its place", outcome(self));
+        ms(900);
+        self.input.space();
+        say("6c Space (the HUD's TALK key) a second later", outcome(self));
+        self.now_waiting(&[("pay", "p-9")]);
+        ms(130);
+        freeze(800);
+        ms(20);
+        self.input.enter();
+        ms(800);
+        say("6d Enter 150 ms after a new request, app busy 800 ms", outcome(self));
+
+        // 7 a finger (Windows)
+        #[cfg(windows)]
+        {
+            self.now_waiting(&[PAY]);
+            let at = self.allow_button(PAY.0, PAY.1);
+            outcome(self);
+            match input::touch_ready() {
+                Err(e) => println!("HOSTILE 7 touch can't be injected here: {e}"),
+                Ok(()) => {
+                    let mut t = [[0_u32; 3]; 2];
+                    for _ in 0..60 {
+                        for (i, (aim, other)) in [(at, deny), (deny, at)].into_iter().enumerate() {
+                            self.input.rest(other);
+                            if let Err(e) = input::tap(aim) {
+                                println!("HOSTILE 7 tap failed: {e}");
+                            }
+                            let (a, r, d) = outcome(self);
+                            let (yes, no) = (r + d, a.iter().filter(|a| !a.1).count() as u64);
+                            t[i][match if i == 0 { (yes, no) } else { (no, yes) } { (1, 0) => 0, (0, 0) => 2, _ => 1 }] += 1;
+                        }
+                    }
+                    println!("HOSTILE 7 60 taps each, right/wrong/lost: ALLOW {:?}, DENY {:?}", t[0], t[1]);
+                }
+            }
+        }
+        let _ = allow;
+        println!("HOSTILE done");
+    }
+
     fn run(&self) {
         let marked = cfg!(windows); // Windows tells made-up input apart
         // ---- ALLOW is where the app says it is; DENY is found left of it, by clicking
@@ -372,6 +542,9 @@ impl Driver {
         self.deny_right.store(deny.0 + 10, Ordering::Relaxed);
         self.refused();
 
+        if std::env::var("HOSTILE").is_ok_and(|v| v == "1") {
+            return self.hostile(allow, deny);
+        }
         // ---- R10-R15 and P7-R8: every click counts, for the button it was on
         let quick = self.count(allow, deny, Duration::ZERO);
         let held = self.count(allow, deny, Duration::from_millis(150));
@@ -651,6 +824,19 @@ mod input {
             self.c.sync().unwrap();
         }
 
+        pub fn tab(&self) {
+            self.key(0xff09);
+            self.c.sync().unwrap();
+        }
+        pub fn enter(&self) {
+            self.key(0xff0d);
+            self.c.sync().unwrap();
+        }
+        pub fn space(&self) {
+            self.key(0x20);
+            self.c.sync().unwrap();
+        }
+
         /// The top-level windows, lowest first, with their names' owners left out: the app's is the large one.
         fn windows(&self) -> Vec<(u32, u16)> {
             let tree = self.c.query_tree(self.root).unwrap().reply().unwrap();
@@ -679,6 +865,23 @@ mod input {
                     std::thread::sleep(Duration::from_micros(700));
                 }
             }
+        }
+    }
+
+    /// Another program's window over `at`, until dropped.
+    pub struct Cover(std::process::Child);
+    impl Cover {
+        pub fn over(at: (i32, i32)) -> Self {
+            Self(std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--other-window", &(at.0 - 150).to_string(), &(at.1 - 40).to_string()])
+                .spawn()
+                .unwrap())
+        }
+    }
+    impl Drop for Cover {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
         }
     }
 
@@ -737,6 +940,60 @@ mod input {
         })
     }
 
+    /// Another window over `at`, until dropped (of this thread, which is not the app's).
+    pub struct Cover(windows::Win32::Foundation::HWND);
+    impl Cover {
+        pub fn over((x, y): (i32, i32)) -> Self {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+            };
+            let ex: WINDOW_EX_STYLE = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+            // SAFETY: a system class, plain values
+            let w = unsafe {
+                CreateWindowExW(ex, windows::core::w!("STATIC"), windows::core::w!("cover"), WS_POPUP | WS_VISIBLE,
+                    x - 150, y - 40, 260, 80, None, None, None, None)
+            }
+            .unwrap();
+            let on_top = unsafe { WindowFromPoint(POINT { x, y }) };
+            println!("cover up; the point is ours: {}", on_top != w);
+            Self(w)
+        }
+    }
+    impl Drop for Cover {
+        fn drop(&mut self) {
+            // SAFETY: this thread's own window
+            unsafe { windows::Win32::UI::WindowsAndMessaging::DestroyWindow(self.0) }.unwrap();
+        }
+    }
+
+    pub fn touch_ready() -> Result<(), String> {
+        use windows::Win32::UI::Input::Pointer::{InitializeTouchInjection, TOUCH_FEEDBACK_NONE};
+        // SAFETY: plain call
+        unsafe { InitializeTouchInjection(1, TOUCH_FEEDBACK_NONE) }.map_err(|e| e.to_string())
+    }
+
+    pub fn tap((x, y): (i32, i32)) -> Result<(), String> {
+        use windows::Win32::UI::Input::Pointer::{InjectTouchInput, POINTER_FLAGS, POINTER_INFO, POINTER_TOUCH_INFO};
+        use windows::Win32::UI::WindowsAndMessaging::POINTER_INPUT_TYPE;
+        let c = |flags: u32| POINTER_TOUCH_INFO {
+            pointerInfo: POINTER_INFO {
+                pointerType: POINTER_INPUT_TYPE(2),
+                pointerId: 0,
+                pointerFlags: POINTER_FLAGS(flags),
+                ptPixelLocation: POINT { x, y },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // DOWN | INRANGE | INCONTACT, then UP
+        for f in [0x0001_0000 | 2 | 4, 0x0004_0000] {
+            // SAFETY: one initialised contact
+            unsafe { InjectTouchInput(&[c(f)]) }.map_err(|e| e.to_string())?;
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        Ok(())
+    }
+
     #[allow(clippy::unused_self)] // the same shape as X11's, which holds a connection
     impl Input {
         pub fn new() -> Self {
@@ -780,6 +1037,16 @@ mod input {
 
         pub fn escape(&self) {
             send(&key(VK_ESCAPE, 0, KEYBD_EVENT_FLAGS(0), true));
+        }
+
+        pub fn tab(&self) {
+            send(&key(VIRTUAL_KEY(9), 0, KEYBD_EVENT_FLAGS(0), false));
+        }
+        pub fn enter(&self) {
+            send(&key(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0), false));
+        }
+        pub fn space(&self) {
+            send(&key(VIRTUAL_KEY(32), 0, KEYBD_EVENT_FLAGS(0), false));
         }
 
         pub fn focus(&self, (x, y): (i32, i32)) {
