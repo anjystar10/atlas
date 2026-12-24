@@ -63,7 +63,7 @@ object Erase {
     private fun stuckWords(data: File, app: String): String = if (!EraseRules.own(data, app)) "Atlas's folder isn't what it should be (${data.path}), so Atlas deletes nothing more. It won't open half-erased. Uninstalling Atlas removes everything that is left."
         else EraseRules.leftovers(data).let { l -> (if (l.isEmpty()) "Something went wrong while erasing." else "These couldn't be deleted yet: ${l.joinToString()}.") + " Restart the phone, then open Atlas: it finishes by itself. It won't open half-erased." }
     /** Atlas's own list of voices, as the files they are kept in. Without it none can be told from something else, and they go. */
-    private fun voiceFiles(ctx: Context): Map<String, Long> = try { VoiceList.of(ctx.assets.open("voices.json").use { String(it.readBytes()) }).voices.flatMap { it.files }.associate { it.file to it.size } } catch (e: Exception) { Log.w(TAG, "no list of voices: ${e.javaClass.simpleName}"); emptyMap() }
+    internal fun voiceFiles(ctx: Context): Map<String, Long> = try { VoiceList.of(ctx.assets.open("voices.json").use { String(it.readBytes()) }).voices.flatMap { it.files }.associate { it.file to it.size } } catch (e: Exception) { Log.w(TAG, "no list of voices: ${e.javaClass.simpleName}"); emptyMap() }
     /** Ends this process on the spot: nothing it still holds in memory is written any more. */
     internal fun leave() { Process.killProcess(Process.myPid()); Runtime.getRuntime().halt(0) }
 

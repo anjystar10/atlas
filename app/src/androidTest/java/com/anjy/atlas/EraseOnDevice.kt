@@ -40,7 +40,7 @@ class EraseOnDevice : Instrumentation() {
             "press" -> press(ctx, args.getString("theme") ?: "dark")
             "cut" -> { val at = EraseRules.Step.valueOf(args.getString("at")!!); EraseRules.mark(ctx.dataDir, false)
                 // the same call the next start makes, stopped as a dead battery would
-                EraseRules.finish(ctx.dataDir, emptyList(), { }, { if (it == at) { say("CUT $it"); android.os.Process.killProcess(android.os.Process.myPid()); SystemClock.sleep(5000) } }); "it was not cut" }
+                EraseRules.voiceFiles = Erase.voiceFiles(ctx); EraseRules.finish(ctx.dataDir, emptyList(), { }, { if (it == at) { say("CUT $it"); android.os.Process.killProcess(android.os.Process.myPid()); SystemClock.sleep(5000) } }); "it was not cut" }
             "look" -> { val pictures = Erase.saved(ctx).size; val keys = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.aliases().toList()
                 val alarms = Erase.alarms(ctx).filter { (c, i) -> android.app.PendingIntent.getBroadcast(ctx, c, i, android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE) != null }
                 val jobs = ctx.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs
