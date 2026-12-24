@@ -9,10 +9,41 @@ const { bybitPayload } = require('./traderules');
 
 class BrokerError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 
+// ---------------------------------------------------------------- "no" or "I don't know" (R13-R10)
+//
+// An error after an order was sent means one of two things: it was refused, or it may exist all the same. Taking the second
+// for the first invites a second real order. So only what the broker's own documentation lists as a clear no is 'refused';
+// its timeouts and faults, a code that isn't listed, and HTTP 5xx are 'bad_reply' (tradecore.js: counted, "Not sure it went
+// through"). Same as OrderAnswer.kt, both held to tools/order-answer-fixtures.json.
+
+/**
+ * Bybit's codes that say no. From its list (bybit-exchange.github.io/docs/v5/error, read 2026-12-24: UTA, Spot Trade, Spot
+ * Margin Trade), left out because the order may exist: 10000 server timeout, 10014 duplicate request, 10016 server error,
+ * 110072 and 170141 this order's own id is already there, 110079 being processed, 170001 internal error, 170007 no answer
+ * from its backend, 170032 network error, 170035 submitted, 170139 filled, 170146 creation timeout, 170234 system error, and
+ * the ones about an order that exists.
+ */
+const BYBIT_NO = ('-2015 429 10001-10010 10017-10018 10024 10027-10029 30035 30133-30136 30208-30209 30228 30256 33004 100028 110003-110007 110009 ' +
+  '110011-110034 110036-110071 110073-110078 110080 110082-110083 110085-110090 110092-110109 110118-110121 110123-110125 ' +
+  '110131-110132 110134-110137 170005 170010-170011 170019 170031 170033-170034 170036-170037 170105 170115-170117 170121 170124 ' +
+  '170130-170134 170136-170137 170140 170145 170148-170149 170151 170157 170159 170192-170194 170197-170204 170206-170207 ' +
+  '170209-170210 170215-170224 170226-170230 170241 170312-170313 170341 170344 170346 170348 170355 170358-170359 170371-170372 ' +
+  '170381-170382 170709 170810 176002-176013 176015-176020 176022-176031 176034-176040 176132-176139 176201 182011-182012 182021 ' +
+  '182100-182108 182110-182112 ').trim().split(' ')
+  .map((r) => r.match(/^(-?\d+)(?:-(\d+))?$/)).map((m) => [Number(m[1]), Number(m[2] || m[1])]);
+const bybitRefused = (code) => typeof code === 'number' && BYBIT_NO.some(([a, b]) => code >= a && code <= b);
+/** ProjectX's PlaceOrder codes that say no (gateway.docs.projectx.com, Place an Order). Not 6 (still being processed) or 7 (unknown). For closing a position none are documented. */
+const PX_NO = new Set([1, 2, 3, 4, 5, 8, 9, 10]);
+const pxRefused = (path, code) => (path === '/api/Order/place' ? PX_NO.has(code) : path !== '/api/Position/closeContract');
+
 async function readJson(r) {
-  const text = await r.text();
-  try { return JSON.parse(text); } catch { throw new BrokerError(`The broker sent back something unreadable (HTTP ${r.status}).`, 'bad_reply'); }
+  let text;
+  try { text = await r.text(); } catch (e) { throw new BrokerError(`The broker's answer broke off (${(e && e.name) || 'Error'}).`, 'network'); }
+  try { const j = JSON.parse(text); if (j && typeof j === 'object') return j; } catch {}
+  throw new BrokerError(`The broker sent back something unreadable (HTTP ${r.status}).`, 'bad_reply');
 }
+/** A fault on the broker's side: what it did with the request can't be known, whatever the answer says. */
+function noFault(r, who) { if (r.status >= 500 || r.status === 408) throw new BrokerError(`${who} had a problem of its own (HTTP ${r.status}).`, 'bad_reply'); }
 
 // ================================================================ Bybit (spot)
 
@@ -20,6 +51,7 @@ const BYBIT = { paper: 'https://api-demo.bybit.com', live: 'https://api.bybit.co
 
 function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) {
   let offset = 0;   // the server's clock minus ours, learnt when Bybit says our time is off
+  let ahead = 0;    // the same, from its last answer: for when an order was placed
   const RECV = '5000';
   async function call(method, path, params = {}, signed = false, retried = false) {
     const ts = String(now() + offset);
@@ -39,12 +71,14 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
     try { r = await f(url, { method, headers, body, signal: AbortSignal.timeout(15000) }); }
     catch (e) { throw new BrokerError(`Couldn't reach Bybit (${e.cause && e.cause.code || e.name || e.message}).`, 'network'); }
     if (r.status === 401 || r.status === 403) throw new BrokerError('Bybit turned down the API key (check it, its permissions and its IP restriction).', 'auth');
+    noFault(r, 'Bybit');
     const j = await readJson(r);
+    if (Number.isFinite(j.time)) ahead = j.time - now();
     if (j.retCode === 10002 && !retried) {   // our clock is off: learn the server's time and try once more
       try { const t = await readJson(await f(base + '/v5/market/time', { signal: AbortSignal.timeout(10000) })); offset = Number(t.time || t.result && t.result.timeNano / 1e6) - now(); } catch {}
       return call(method, path, params, signed, true);
     }
-    if (j.retCode !== 0) throw new BrokerError(`Bybit said: ${j.retMsg || 'error'} (code ${j.retCode}).`, j.retCode === 10003 || j.retCode === 10004 || j.retCode === 10005 ? 'auth' : 'refused');
+    if (j.retCode !== 0) throw new BrokerError(`Bybit said: ${j.retMsg || 'error'} (code ${j.retCode}).`, [10003, 10004, 10005].includes(j.retCode) ? 'auth' : bybitRefused(j.retCode) ? 'refused' : 'bad_reply');
     return j.result || {};
   }
   const insts = new Map();
@@ -74,7 +108,7 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
       const stable = new Set(['USDT', 'USDC', 'USD', 'DAI', 'FDUSD']);
       const positions = coins.filter((c) => !stable.has(c.coin) && c.usd > 1).map((c) => ({ symbol: c.coin + 'USDT', size: c.amount, free: c.free, usd: c.usd }));
       const o = await call('GET', '/v5/order/realtime', { category: 'spot' }, true);
-      const orders = (o.list || []).map((x) => ({ id: x.orderId, symbol: x.symbol, side: String(x.side).toLowerCase(), type: String(x.orderType).toLowerCase(), qty: x.qty, price: x.price, status: x.orderStatus }));
+      const orders = (o.list || []).map((x) => ({ id: x.orderId, symbol: x.symbol, side: String(x.side).toLowerCase(), type: String(x.orderType).toLowerCase(), qty: x.qty, price: x.price, status: x.orderStatus, at: Number(x.createdTime) > 0 ? Number(x.createdTime) - ahead : null }));   // at: by this PC's clock
       return { equity: Number(acct.totalEquity), cash: coins.filter((c) => stable.has(c.coin)).reduce((a, c) => a + c.usd, 0), coins, positions, orders };
     },
     async place(o, tag) {
@@ -124,8 +158,11 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
     catch (e) { throw new BrokerError(`Couldn't reach ${base} (${e.cause && e.cause.code || e.name || e.message}).`, 'network'); }
     if (r.status === 401 && !retried) { token = null; return call(path, body, true); }
     if (r.status === 429) throw new BrokerError('The prop firm says too many requests; wait a little and try again.', 'busy');
+    if (r.status === 401) throw new BrokerError('The prop firm turned down the sign-in.', 'auth');
+    noFault(r, 'The prop firm');
     const j = await readJson(r);
-    if (j.success === false || (j.errorCode && j.errorCode !== 0)) { const e = new BrokerError(`The prop firm said: ${j.errorMessage || 'error'} (code ${j.errorCode}).`, 'refused'); e.pxCode = j.errorCode; throw e; }
+    const sends = path === '/api/Order/place' || path === '/api/Position/closeContract';
+    if (j.success === false || j.errorCode || (sends && j.success !== true)) { const e = new BrokerError(`The prop firm said: ${j.errorMessage || 'error'} (code ${j.errorCode}).`, pxRefused(path, j.errorCode) ? 'refused' : 'bad_reply'); e.pxCode = j.errorCode; throw e; }
     return j;
   }
   const contracts = new Map();
@@ -171,7 +208,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       return {
         equity: Number(a.balance), cash: Number(a.balance), canTrade: a.canTrade,
         positions: (pos.positions || []).map((p) => ({ symbol: nameOf(p.contractId), contractId: p.contractId, size: p.size, avgPrice: p.averagePrice, type: p.type })),
-        orders: (ord.orders || []).map((o) => ({ id: o.id, symbol: nameOf(o.contractId), contractId: o.contractId, side: o.side === 0 ? 'buy' : 'sell', type: Object.keys(PX_TYPE).find((k) => PX_TYPE[k] === o.type) || String(o.type), qty: o.size, price: o.limitPrice ?? o.stopPrice, status: o.status })),
+        orders: (ord.orders || []).map((o) => ({ id: o.id, symbol: nameOf(o.contractId), contractId: o.contractId, side: o.side === 0 ? 'buy' : 'sell', type: Object.keys(PX_TYPE).find((k) => PX_TYPE[k] === o.type) || String(o.type), qty: o.size, price: o.limitPrice ?? o.stopPrice, status: o.status, at: Date.parse(o.creationTimestamp) || null })),
       };
     },
     /** Entry plus its protection. Brackets (stop loss / take profit in ticks) only work in the account's Auto OCO mode;
@@ -192,14 +229,16 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       }
       // brackets refused (Position Brackets mode): entry, then a protective stop (and the target) as their own orders
       delete body.stopLossBracket; delete body.takeProfitBracket;
-      const entry = await call('/api/Order/place', body);
+      let entry;
+      try { entry = await call('/api/Order/place', body); }
+      catch (e) { if (o.stopLoss && (e.code === 'network' || e.code === 'bad_reply')) e.message += ' If it did go through, its stop loss is NOT in place.'; throw e; }
       const notes = [];
       const opp = o.side === 'buy' ? PX_SIDE.sell : PX_SIDE.buy;
       if (o.stopLoss) {
         try { await call('/api/Order/place', { accountId: id, contractId: c.id, type: PX_TYPE.stop, side: opp, size: Number(o.qty), limitPrice: null, stopPrice: Number(o.stopLoss), trailPrice: null, customTag: tag + '-sl' }); notes.push('stop placed as its own order'); }
         catch (e) {
-          try { await call('/api/Position/closeContract', { accountId: id, contractId: c.id }); } catch {}
-          throw new BrokerError(`The entry filled but the protective stop was refused (${e.message}), so Atlas closed the position straight away.`, 'unprotected');
+          let closed = true; try { await call('/api/Position/closeContract', { accountId: id, contractId: c.id }); } catch { closed = false; }
+          throw new BrokerError(`The entry filled but the protective stop wasn't confirmed (${e.message}), ${closed ? 'so Atlas closed the position straight away. Check that no stop order is left open.' : "and Atlas couldn't confirm closing the position either. It may be open with no stop loss: check it at your broker now."}`, 'unprotected');
         }
       }
       if (o.takeProfit) { try { await call('/api/Order/place', { accountId: id, contractId: c.id, type: PX_TYPE.limit, side: opp, size: Number(o.qty), limitPrice: Number(o.takeProfit), stopPrice: null, trailPrice: null, customTag: tag + '-tp' }); notes.push('take profit placed as its own order'); } catch (e) { notes.push('take profit could not be placed: ' + e.message); } }
@@ -226,4 +265,4 @@ function make(account, secret, deps = {}) {
   throw new BrokerError(`Atlas doesn't know the broker "${account.broker}".`, 'setup');
 }
 
-module.exports = { make, bybit, projectx, BYBIT, BrokerError };
+module.exports = { make, bybit, projectx, BYBIT, BrokerError, bybitRefused, pxRefused };
