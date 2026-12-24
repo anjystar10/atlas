@@ -34,11 +34,11 @@ const from = path.join(import.meta.dirname, '..'), G = [
 ];
 const to = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-erase-guards-')), skip = new Set(['node_modules', 'dist', 'erase-shots']);
 const only = process.argv[2]; let bad = 0, done = 0;
-const run = (dir) => new Promise((r) => { const p = spawn(process.execPath, ['--no-warnings', '--test', 'test/erase.test.mjs'], { cwd: dir, windowsHide: true, stdio: 'ignore', env: { ...process.env, NODE_TEST_CONTEXT: undefined } }); p.on('close', r); });
+const run = (dir, show) => new Promise((r) => { const p = spawn(process.execPath, ['--no-warnings', '--test', 'test/erase.test.mjs'], { cwd: dir, windowsHide: true, stdio: show ? 'inherit' : 'ignore', env: { ...process.env, NODE_TEST_CONTEXT: undefined } }); p.on('close', r); });
 try {
   const work = G.map((g, i) => [i, g]).filter(([i]) => !only || only.split(',').includes(String(i))), hand = async (k) => {
     const dir = path.join(to, 'w' + k); fs.cpSync(from, dir, { recursive: true, filter: (f) => !skip.has(path.basename(f)) });
-    if (k === 0 && (await run(dir)) !== 0) throw new Error('the tests fail with every guard in place');
+    if (k === 0 && (await run(dir, true)) !== 0) throw new Error('the tests fail with every guard in place');
     for (let w; (w = work.shift());) {
       const [i, [f, a, b, name]] = w, at = path.join(dir, f), was = fs.readFileSync(at, 'utf8');
       if (was.split(a).length < 2) { bad++; console.log(`FAIL ${i}: not in ${f} any more: ${a}`); continue; }
