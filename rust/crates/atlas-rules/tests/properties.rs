@@ -274,6 +274,49 @@ mod trade_safety {
             2 => Just(None),
         ]
     }
+    /// A field that is usually real and sometimes absurd.
+    fn odd(good: Value) -> impl Strategy<Value = Value> {
+        let absurd = vec![
+            json!(1e306),
+            json!(-1e306),
+            json!(1e300),
+            json!(5e-324),
+            json!(1e-300),
+            json!(0),
+            json!(-1),
+            json!("1e309"),
+            json!("NaN"),
+            json!("Infinity"),
+            json!("0x10"),
+            json!("1,000"),
+            json!(""),
+            json!("abc"),
+            json!(true),
+            Value::Null,
+            json!([5]),
+            json!(1e16),
+            json!(9e14),
+        ];
+        prop_oneof![6 => Just(good), 1 => prop::sample::select(absurd)]
+    }
+    prop_compose! {
+        fn absurd_case()(side in prop::sample::select(vec!["buy", "sell"]), ty in prop::sample::select(vec!["market", "market", "limit", "stop"]), closing in any::<bool>(), live in any::<bool>(),
+                         qty in odd(json!(0.001)), limit in odd(json!(67000)), stop in odd(json!(67000)), sl in prop::option::of(odd(json!(66000))), tp in prop::option::of(odd(json!(68000))),
+                         inst in (odd(json!("0.01")), odd(json!("0.000001")), odd(json!("0.000048")), odd(json!("1")), odd(json!(1))), market in (odd(json!(66999)), odd(json!(67001)), odd(json!(67000))),
+                         limits in (odd(json!(1000)), odd(json!(1000)), odd(json!(5)), odd(json!(20))), money in (odd(json!(50000)), odd(json!(49990)), odd(json!(1))),
+                         plan in (odd(json!(100)), odd(json!(5)), odd(json!(0)), odd(json!(5000))))
+                        -> (Value, Value, Value, Value, Value, Value) {
+            let mut order = json!({ "symbol": "BTCUSDT", "side": side, "type": ty, "closing": closing, "qty": qty });
+            if ty == "limit" { order["limit"] = limit; }
+            if ty == "stop" { order["stop"] = stop; }
+            put(&mut order, "stopLoss", sl); put(&mut order, "takeProfit", tp);
+            (order, json!({ "tickSize": inst.0, "qtyStep": inst.1, "minQty": inst.2, "minNotional": inst.3, "pointValue": inst.4 }), json!({ "bid": market.0, "ask": market.1, "last": market.2 }),
+                json!({ "id": "a", "name": "Acct", "mode": if live { "live" } else { "paper" }, "limits": { "maxOrderUsd": limits.0, "maxDailyLossUsd": limits.1, "maxOpenPositions": limits.2, "maxOrdersPerDay": limits.3 } }),
+                json!({ "dayStartEquity": money.0, "equity": money.1, "ordersToday": money.2, "openSymbols": [], "minuteOfDay": 600, "isoDay": 1, "now": 1000,
+                    "standing": { "accountId": "a", "enabled": true, "symbols": ["BTC"], "maxOrderUsd": plan.0, "maxContracts": 2, "maxDailyLossUsd": plan.0, "expiresAt": plan.3 } }),
+                json!({ "accountId": "a", "confirmed": true, "maxOrderUsd": plan.0, "maxContracts": 2, "maxOrders": plan.1, "used": plan.2, "expiresAt": plan.3 }))
+        }
+    }
     /// A real number above 0 (what the rule requires of a point value or a limit).
     fn positive(v: &Value) -> bool {
         v.as_f64().is_some_and(|f| f.is_finite() && f > 0.0)
@@ -298,30 +341,43 @@ mod trade_safety {
         }
     }
 
-    /// traderules.js `known`: present, not "", and a finite `Number(x)` (which also reads 0x/0o/0b literals).
+    /// traderules.js `known`: a number, or a plain decimal as text, no bigger than money can be (R26).
     fn known(v: &Value) -> bool {
-        let number = |s: &str| {
-            for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
-                if let Some(d) = s.strip_prefix(prefix) {
-                    return !d.is_empty() && d.chars().all(|c| c.is_digit(radix));
-                }
-            }
-            s.parse::<f64>().is_ok_and(f64::is_finite)
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b));
+        let x = match v {
+            Value::String(s) if digits(s.trim_matches(' ')) => s.trim_matches(' ').parse().unwrap_or(f64::NAN),
+            _ => v.as_f64().unwrap_or(f64::NAN),
         };
-        v.as_f64().is_some_and(f64::is_finite) || v.as_str().is_some_and(|s| !s.trim().is_empty() && number(s.trim()))
+        x.abs() <= 1e15
     }
 
     #[test]
-    fn the_oracle_reads_equity_as_javascript_does() {
-        // Number("0x10") is 16 in JavaScript (and in the rule): a LIVE order with that equity is rightly placed, so the
-        // property above must not call it "LIVE without equity" (the generator's loose() produces "0x10")
-        assert!(known(&json!("0x10")) && known(&json!(" 42 ")) && known(&json!("1e3")));
-        assert!(!known(&json!("")) && !known(&json!("--5")) && !known(&json!("NaN")) && !known(&json!("Infinity")));
-        assert!(!known(&json!("0x")) && !known(&json!("0x+1")) && !known(&Value::Null));
+    fn the_oracle_reads_equity_as_the_rule_does() {
+        for v in [
+            json!("0x10"),
+            json!(" 42 "),
+            json!("1e3"),
+            json!(""),
+            json!("--5"),
+            json!("NaN"),
+            json!("Infinity"),
+            json!("1e309"),
+            json!(1e306),
+            json!(-20),
+            Value::Null,
+        ] {
+            assert_eq!(known(&v), t::sane(t::number_of(Some(&v))), "{v}");
+        }
+        assert!(known(&json!(" 42 ")) && !known(&json!("0x10")));
+    }
+
+    /// Always the same cases: a red run means the rule changed, never bad luck.
+    fn fixed(cases: u32) -> ProptestConfig {
+        ProptestConfig { cases, rng_seed: proptest::test_runner::RngSeed::Fixed(20_261_224), ..ProptestConfig::default() }
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig { cases: 4000, ..ProptestConfig::default() })]
+        #![proptest_config(fixed(4000))]
 
         #[test]
         fn the_risk_engine_fails_closed((order, inst, market, account, state, plan) in case()) {
@@ -332,9 +388,8 @@ mod trade_safety {
                 // the stop switch stops everything but closing
                 prop_assert!(state["killed"] != true || closing, "placed while stopped: {order} {x:?}");
                 // a placed order has a real size and a real reference price behind it (a closing order is the one that may
-                // go at any price the broker quotes, even an absurd one: it only lowers the risk)
-                prop_assert!(x.est_usd > 0.0, "est {} for {order} {market}", x.est_usd);
-                prop_assert!(closing || x.est_usd.is_finite(), "est {} for {order} {market}", x.est_usd);
+                // go without a price that can be read: its value is then unknown, never absurd)
+                prop_assert!(t::usable(x.est_usd) || (closing && x.est_usd.is_nan()), "est {} for {order} {market}", x.est_usd);
                 // LIVE without a tap only inside the user's plan or pre-approved limits
                 if live && !x.needs_approval {
                     prop_assert!(x.covered_by_plan || x.covered_by_limits);
@@ -400,6 +455,31 @@ mod trade_safety {
                 let lost = (state["dayStartEquity"].as_f64().unwrap_or(f64::NAN) - state["equity"].as_f64().unwrap_or(f64::NAN)).max(0.0);
                 prop_assert!(!known(&state["dayStartEquity"]) || state["dayStartEquity"].as_f64().is_none() || lost < daily_loss, "lost {lost} of {daily_loss}");
             }
+        }
+
+        /// Absurd numbers in any field (R26): an order that passes is real all through, and closing a real position at
+        /// market passes whatever else can't be read. The seed is fixed, so CI can't turn red by chance.
+        #[test]
+        fn absurd_numbers_never_size_or_price_an_order(c in absurd_case()) {
+            let (order, inst, market, account, state, plan) = &c;
+            let r = t::check(order, inst, market, account, state, plan);
+            let closing = order["closing"] == true;
+            let asked = |k: &str| !order[k].is_null() && order[k] != "";
+            if closing && order["type"] == "market" && !asked("stopLoss") && !asked("takeProfit") {
+                let (qty, step, least) = (t::number_of(Some(&order["qty"])), t::number_of(Some(&inst["qtyStep"])), t::number_of(Some(&inst["minQty"])));
+                if t::usable(qty) && t::usable(step) && qty >= step && !(qty < least) && qty / step < 1e13 {
+                    let only_small = r.as_ref().err().is_none_or(|e| e.iter().all(|x| x.code == "too_small"));
+                    prop_assert!(only_small, "a real position couldn't be closed: {c:?} {r:?}");
+                }
+            }
+            let Ok(x) = &r else { return Ok(()) };
+            let real = |v: &Value| v.as_str().is_some_and(|s| s.bytes().all(|b| b.is_ascii_digit() || b == b'.') && s.parse().is_ok_and(t::usable));
+            prop_assert!(real(&x.order["qty"]), "{x:?}");
+            for (k, must) in [("price", order["type"] == "limit"), ("stop", order["type"] == "stop"), ("stopLoss", asked("stopLoss")), ("takeProfit", asked("takeProfit"))] {
+                prop_assert!(if must { real(&x.order[k]) } else { x.order[k].is_null() }, "{k}: {c:?} {x:?}");
+            }
+            prop_assert!(!x.summary.contains("NaN") && !x.summary.contains("inf") && !x.summary.contains("e+"), "{}", x.summary);
+            prop_assert!(t::usable(x.est_usd) || (closing && !x.covered_by_plan && !x.covered_by_limits), "{x:?}");
         }
 
         #[test]

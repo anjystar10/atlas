@@ -190,10 +190,16 @@ pub type Legacy = dyn Fn(&Value, &str) -> bool;
 
 /// Whether `bot` may use `tool`. `legacy`: the v1 rule for bots without an access map (tool groups); `access`: an
 /// agent's own map, which wins when given.
+///
+/// No record (`bot` is null): what it may do isn't known, so only the job's own tools. A plain job isn't that: whether a
+/// job has a bot at all is [`may_use`]'s to work out, from the job.
 pub fn allows(bot: &Value, tool: &str, legacy: Option<&Legacy>, access: Option<&Value>) -> bool {
     let (cap, write) = capability_of(tool);
     if cap == "core" {
         return true;
+    }
+    if !js::truthy(Some(bot)) {
+        return false;
     }
     let a = access.filter(|a| js::truthy(Some(a))).or_else(|| bot.get("access").filter(|a| js::truthy(Some(a))));
     let Some(a) = a else {
@@ -201,6 +207,47 @@ pub fn allows(bot: &Value, tool: &str, legacy: Option<&Legacy>, access: Option<&
     };
     let m = a.get(cap).filter(|m| js::truthy(Some(m))).and_then(Value::as_str).unwrap_or("off");
     if write { m == "write" } else { m == "read" || m == "write" }
+}
+
+/// The standing bots a job works for: its own, and those of the jobs it was started by. `chain`: the job, the job that
+/// started it, and so on up. Plain jobs (the general Atlas Bot) and their agents name none: the bot's id is written into
+/// the job (`specialist`, `bot`) whenever there is one. `None`: a job in the chain is gone, so it can't be told.
+pub fn named_bots(chain: &[Value]) -> Option<Vec<&str>> {
+    if chain.last().is_none_or(|j| js::truthy(j.get("parent"))) {
+        return None;
+    }
+    let mut ids: Vec<&str> = vec![];
+    for id in chain.iter().flat_map(|j| [j.get("bot"), j.get("specialist")]).flatten().filter_map(Value::as_str) {
+        if !id.is_empty() && id != "atlas" && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Some(ids)
+}
+
+fn record<'a>(team: &'a [Value], id: &str) -> Option<&'a Value> {
+    team.iter().find(|b| b.get("id").and_then(Value::as_str) == Some(id))
+}
+
+/// A job for a bot whose record isn't in `team` (its file is damaged, or the bot was removed): what it may do isn't
+/// known, so it may do nothing and waits (R13-R1).
+pub fn record_missing(chain: &[Value], team: &[Value]) -> bool {
+    named_bots(chain).is_none_or(|ids| ids.iter().any(|id| record(team, id).is_none()))
+}
+
+/// Whether a job may use `tool`: nothing but `finish` without its bot's record; else its own access (an agent's), its
+/// bot's, or the v1 rule.
+pub fn may_use(chain: &[Value], team: &[Value], tool: &str, legacy: Option<&Legacy>) -> bool {
+    let (Some(j), Some(root), false) = (chain.first(), chain.last(), record_missing(chain, team)) else {
+        return tool == "finish";
+    };
+    let id = [j.get("specialist"), root.get("bot"), root.get("specialist")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|id| !id.is_empty());
+    let plain = json!({}); // a plain job, which has no record
+    allows(id.and_then(|id| record(team, id)).unwrap_or(&plain), tool, legacy, j.get("access"))
 }
 
 /// A day's budget: minutes, model calls and money.

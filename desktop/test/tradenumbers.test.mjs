@@ -1,0 +1,104 @@
+// Absurd numbers from a broker or the AI (R26): every number that sizes, prices, counts or limits an order must be finite
+// and sensible, or the order is refused; and closing a real position keeps working whatever else can't be read.
+// The real traderules.js, tradecore.js and brokers.js run, against a local stand-in for the brokers.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { wild, ABSURD } from './tradenumbers.mjs';
+const req = createRequire(import.meta.url);
+const T = req('../traderules.js'), brokers = req('../brokers.js'), mock = req('./fixtures/brokers.js');
+const { createTrading } = req('../tradecore.js');
+const fx = JSON.parse(fs.readFileSync(new URL('../../tools/trade-number-fixtures.json', import.meta.url), 'utf8'));
+
+test('the case a random test found: a close of 1e306 coins is refused, never sized "Infinity"', () => {
+  const c = fx.cases[0], r = T.check(c.order, c.inst, c.market, c.account, c.state, c.plan);
+  assert.equal(r.ok, false); assert.match(r.reasons[0].text, /still open.*close it in your broker's own app/);
+});
+
+test('the shared fixtures (TradeRulesTest.kt and trade.rs check the same)', () => {
+  for (const c of fx.numbers) { const x = T.numberOf(c.v); assert.deepEqual([Number.isNaN(x) ? null : x + 0, T.usable(x), T.sane(x)], [c.out, c.usable, c.sane], JSON.stringify(c.v)); }
+  for (const c of fx.rounding) assert.deepEqual([T.floorTo(c.value, c.step), T.roundTo(c.value, c.step)], [c.floor, c.round], JSON.stringify(c));
+  for (const c of fx.sendable) assert.equal(T.sendable(c.o), c.out, JSON.stringify(c.o));
+  for (const c of fx.cases) {
+    const r = T.check(c.order, c.inst, c.market, c.account, c.state, c.plan);
+    if (!c.expect.ok) assert.deepEqual(r.ok ? 'ok' : r.reasons.map((x) => x.code), c.expect.codes, c.name);
+    else { assert.equal(r.ok, true, c.name); for (const k of ['order', 'needsApproval', 'coveredByPlan', 'coveredByLimits', 'summary']) assert.deepEqual(r[k], c.expect[k], `${c.name}: ${k}`); }
+  }
+});
+
+const plain = (v) => typeof v === 'string' && /^\d+(\.\d+)?$/.test(v) && Number(v) >= 1e-12 && Number(v) <= 1e15;
+const real = (v) => { const x = typeof v === 'number' ? v : typeof v === 'string' && /^ *[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)? *$/i.test(v) ? Number(v) : NaN; return Number.isFinite(x) && x >= 1e-12 && x <= 1e15; };
+const there = (v) => v != null && v !== '';
+test('random orders with absurd numbers in any field: what passes is real, all through', () => {
+  let ok = 0, closed = 0;
+  for (const c of wild(20000, 1)) {
+    const r = T.check(c.order, c.inst, c.market, c.account, c.state, c.plan), say = () => JSON.stringify([c, r]);
+    // closing a real position at market goes through, whatever else is absurd
+    const lot = c.inst.futures ? 1 : c.inst.qtyStep;
+    if (c.order.closing && c.order.type === 'market' && !there(c.order.stopLoss) && !there(c.order.takeProfit) && real(c.order.qty) && real(lot) && Number(c.order.qty) / Number(lot) < 1e13 && Number(c.order.qty) >= Math.max(Number(lot), real(c.inst.minQty) ? Number(c.inst.minQty) : 0)
+      && !(real(c.inst.minNotional) && Number(c.order.qty) * 70000 * 2 >= 0 && !c.inst.futures && Number(c.inst.minNotional) > Number(c.order.qty) * 60000)) { if (r.ok) closed++; else assert.deepEqual(r.reasons.map((x) => x.code), ['too_small'], say()); }
+    if (!r.ok) { assert.ok(r.reasons.length && r.reasons.every((x) => x.text && !/NaN|Infinity|undefined/.test(x.text.replace(/\(.*?\)/g, ''))), say()); continue; }
+    ok++;
+    const o = r.order;
+    assert.ok(plain(o.qty), say()); assert.ok(real(c.order.qty) || real(c.order.notional), say());
+    assert.ok(Number(o.qty) <= (there(c.order.qty) ? Number(c.order.qty) : Infinity) * (1 + 1e-9), say());
+    for (const [k, asked] of [['price', o.type === 'limit'], ['stop', o.type === 'stop'], ['stopLoss', there(c.order.stopLoss)], ['takeProfit', there(c.order.takeProfit)]]) assert.ok(asked ? plain(o[k]) : o[k] == null, `${k} ${say()}`);
+    assert.ok(!/NaN|Infinity|e\+/.test(r.summary), say());
+    const covered = r.coveredByPlan || r.coveredByLimits; if (covered) assert.ok(real(r.estUsd), say());
+    if (covered && !o.closing) { const s = r.coveredByPlan ? c.plan : c.state.standing; assert.ok(o.closing || real(c.inst.futures ? s.maxContracts : s.maxOrderUsd), say()); }
+    if (o.closing) continue;
+    assert.ok(real(r.estUsd), say()); if (r.worstCaseUsd != null) assert.ok(Number.isFinite(r.worstCaseUsd), say());
+    assert.ok(c.inst.futures ? Number(o.qty) <= T.limitsFor(c.account).maxContracts : r.estUsd <= T.limitsFor(c.account).maxOrderUsd + 1e-6, say());
+    if (c.account.mode === 'live') assert.ok(Math.abs(T.numberOf(c.state.equity)) <= 1e15 && Math.abs(T.numberOf(c.state.dayStartEquity)) <= 1e15, say());
+  }
+  assert.ok(ok > 4000 && closed > 800, `${ok} passed, ${closed} real closes`);
+});
+
+/** A trading core on the stand-in brokers, whose answers go through [change](path, json) first. */
+async function world(broker, change) {
+  const srv = await mock.start(); const a = broker === 'bybit' ? { id: 'a1', name: 'Demo', broker, mode: 'paper' } : { id: 'a3', name: 'Practice', broker, mode: 'paper', remoteId: 465 };
+  let data = { accounts: [a] };
+  const fetched = async (url, o) => { const r = await fetch(url, o); const j = await r.json(); const t = change(new URL(url).pathname, j) ?? j; return new Response(typeof t === 'string' ? t : JSON.stringify(t), { status: r.status }); };
+  const tr = createTrading({ store: { get: () => data, set: (d) => { data = d; } }, secretFor: () => (broker === 'bybit' ? { key: 'k1', secret: 's1' } : { userName: 'jane', apiKey: 'pk1' }), makeBroker: (x, s) => brokers.make({ ...x, base: srv.base }, s, { fetch: fetched }),
+    audit: () => {}, now: () => Date.parse('2026-11-12T10:00:00Z'), local: () => ({ day: '2026-11-12', minuteOfDay: 600, isoDay: 4 }) });
+  return { srv, tr, run: (n, args) => tr.run(n, args), data: () => data };
+}
+const coin = (f) => (p, j) => { if (p.endsWith('/wallet-balance')) f(j.result.list[0].coin[0], j.result.list[0]); };
+
+test('all the way to the broker: an absurd holding is never sold, and he is told the position is still open', async () => {
+  for (const v of ['1e306', '1e309', 'NaN', '0x10', '1,000', '-1', '', 1e306]) {
+    const w = await world('bybit', coin((c) => { c.walletBalance = v; c.usdValue = '134'; }));
+    try { const r = await w.run('trade_close', { symbol: 'BTCUSDT' }); assert.equal(w.srv.log.length, 0, `${v}: ${r.out}`); assert.match(r.out, /still open|nothing of BTCUSDT free/i, `${v}: ${r.out}`); } finally { w.srv.close(); }
+  }
+  // even when its value can't be read: it's still a position, not "no open position"
+  const w = await world('bybit', coin((c) => { c.usdValue = '1e309'; }));
+  try { assert.match((await w.run('trade_close', { symbol: 'BTCUSDT' })).out, /^Sent/); assert.equal(w.srv.log[0].qty, '0.002000'); } finally { w.srv.close(); }
+});
+
+test('all the way to the broker: a real position closes although the price and the equity can\'t be read', async () => {
+  const w = await world('bybit', (p, j) => { if (p.endsWith('/tickers')) Object.assign(j.result.list[0], { bid1Price: '1e309', ask1Price: 'x', lastPrice: '-1' }); coin((c, a) => { a.totalEquity = '1e309'; })(p, j); });
+  try { assert.match((await w.run('trade_close', { symbol: 'BTCUSDT' })).out, /^Sent/); assert.equal(w.srv.log.length, 1);
+    const r = await w.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', notional: 50 }); assert.match(r.out, /^Not done/); assert.equal(w.srv.log.length, 1); assert.equal(w.data().days.a1.dayStartEquity, null); } finally { w.srv.close(); }
+});
+
+test('all the way to the broker: absurd prices, equity, lot sizes and point values open nothing', async () => {
+  const bybit = [(p, j) => { if (p.endsWith('/tickers')) j.result.list[0].ask1Price = '1e309'; }, coin((c, a) => { a.totalEquity = '1e306'; }),
+    ...['basePrecision', 'minOrderQty', 'minOrderAmt'].map((k) => (p, j) => { if (p.endsWith('/instruments-info')) j.result.list[0].lotSizeFilter[k] = '1e309'; })];
+  for (const f of bybit) { const w = await world('bybit', f); try { const r = await w.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', notional: 50 }); assert.equal(w.srv.log.length, 0, r.out); assert.match(r.out, /^Not done/); } finally { w.srv.close(); } }
+  for (const [k, v] of [['tickValue', '1e309'], ['tickValue', 1e-300], ['tickSize', 0], ['tickSize', '0x1']]) {
+    const w = await world('projectx', (p, j) => { if (p.endsWith('/Contract/search')) for (const c of j.contracts) c[k] = v; });
+    try { const r = await w.run('trade_order', { symbol: 'NQ', side: 'buy', qty: 1, stop_loss: 20990 }); assert.equal(w.srv.log.length, 0, `${k} ${v}: ${r.out}`); assert.match(r.out, /^Not done/); } finally { w.srv.close(); }
+  }
+});
+
+test('what the AI asks for: an unreadable size, price or plan number sends nothing', async () => {
+  const w = await world('bybit', () => {});
+  try {
+    for (const v of ABSURD.filter((x) => x != null && x !== '' && x !== 5e-324)) for (const k of ['qty', 'stop_loss', 'limit']) {
+      const r = await w.run('trade_order', { symbol: 'BTCUSDT', side: 'buy', type: 'limit', limit: 66000, qty: 0.0005, stop_loss: 65000, [k]: v }); assert.match(r.out, /^Not done/, `${k} ${JSON.stringify(v)}: ${r.out}`);
+    }
+    for (const k of ['max_orders', 'max_order_usd', 'max_contracts', 'hours']) assert.match((await w.run('trade_plan', { summary: 's', [k]: '1,000' })).out, /isn't a number/);
+    assert.equal(w.srv.log.length, 0);
+  } finally { w.srv.close(); }
+});

@@ -189,6 +189,9 @@ for (let i = 0; i < N(1); i++) {
   if (rnd() < 0.15) inst.pointValue = pick(WILD);
   if (rnd() < 0.15) { account.limits = account.limits || {}; account.limits[pick(['maxOrderUsd', 'maxContracts', 'maxDailyLossUsd', 'maxOpenPositions', 'maxOrdersPerDay'])] = pick(WILD); }
   if (rnd() < 0.05) Object.assign(market, { bid: 1e300, ask: 1e300, last: 1e300 });
+  // and absurd numbers anywhere else (R26)
+  const ODD = [1e306, -1e306, 5e-324, 0, -1, '1e309', 'NaN', '0x10', '1,000', ' 5 ', '1e-7', true, [5], 1e16, 9e14];
+  if (rnd() < 0.25) { const [o, k] = pick([[order, 'qty'], [order, 'notional'], [order, 'limit'], [order, 'stopLoss'], [order, 'takeProfit'], [inst, 'tickSize'], [inst, 'qtyStep'], [inst, 'minQty'], [inst, 'minNotional'], [market, 'ask'], [market, 'bid'], [state, 'equity'], [state, 'dayStartEquity'], [state, 'ordersToday']]); o[k] = pick(ODD); }
   const r = TR.check(order, inst, market, account, state, plan);
   emit('trade.check', { order, inst, market, account, state, plan }, () => (r.ok ? { ok: true, order: r.order, needsApproval: r.needsApproval, coveredByPlan: r.coveredByPlan, coveredByLimits: r.coveredByLimits, estUsd: r.estUsd, worstCaseUsd: r.worstCaseUsd, summary: r.summary } : { ok: false, reasons: r.reasons }));
   const v = pick([0.00123456789, '10', 67000.155, -2.5, 'x', 1e-7, 99.995, '0.125']); const step = pick(['0.000001', '0.25', 0.01, '1', 0, 'x', 1e-7]);

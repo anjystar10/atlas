@@ -101,13 +101,15 @@ object Crew {
         if (recordMissing(j, job, record)) return tool == "finish"
         var root = j; var n = 0
         while (n++ < 50) root = root.parent?.let(job) ?: break
-        return allows((j.specialist ?: root.bot)?.let(record), tool, legacy, j.access)
+        // (JSONObject(): a plain job, which has no record)
+        return allows((j.specialist ?: root.bot ?: root.specialist)?.let(record) ?: JSONObject(), tool, legacy, j.access)
     }
 
     internal fun allowsKt(bot: JSONObject?, tool: String, legacy: ((JSONObject?, String) -> Boolean)? = null, access: JSONObject? = null): Boolean {
         val u = capabilityOfKt(tool)
         if (u.cap == "core") return true
-        val a = access ?: bot?.optJSONObject("access")
+        if (bot == null) return false   // no record: what it may do isn't known (a plain job isn't that: see mayUse)
+        val a = access ?: bot.optJSONObject("access")
         if (a == null) return legacy?.invoke(bot, tool) ?: true
         val m = a.optString(u.cap, "off").ifEmpty { "off" }
         return if (u.write) m == "write" else m == "read" || m == "write"

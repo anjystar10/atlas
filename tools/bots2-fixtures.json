@@ -1564,6 +1564,188 @@
     "trading": "read"
    },
    "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "web_search",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "read_page",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "browser_read",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "browser_click",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "browser_fill_login",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "vault_list",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "make_document",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "run_command",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "look_at_screen",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "read_log",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "set_reminder",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "email_read",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "email_send",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "trade_quote",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "trade_order",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "trade_stop_all",
+   "access": null,
+   "out": true
+  },
+  {
+   "botIndex": null,
+   "tool": "project_read",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "project_run",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "calendar_events",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "phone_alarm",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "on_laptop",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "mcp__github__create_issue",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "call_api",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "update_plan",
+   "access": null,
+   "out": true
+  },
+  {
+   "botIndex": null,
+   "tool": "finish",
+   "access": null,
+   "out": true
+  },
+  {
+   "botIndex": null,
+   "tool": "spawn_agent",
+   "access": null,
+   "out": true
+  },
+  {
+   "botIndex": null,
+   "tool": "verdict",
+   "access": null,
+   "out": true
+  },
+  {
+   "botIndex": null,
+   "tool": "some_new_tool",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "",
+   "access": null,
+   "out": false
+  },
+  {
+   "botIndex": null,
+   "tool": "trade_order",
+   "access": {
+    "trading": "write"
+   },
+   "out": false
   }
  ],
  "narrowAccess": [
@@ -2941,6 +3123,2414 @@
     "dryRun": true,
     "plan": []
    }
+  }
+ ],
+ "team": [
+  {
+   "id": "off",
+   "access": {
+    "trading": "off",
+    "web": "write"
+   }
+  },
+  {
+   "id": "on",
+   "access": {
+    "trading": "write"
+   }
+  },
+  {
+   "id": "v1"
+  }
+ ],
+ "mayUse": [
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain",
+   "chain": [
+    {}
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "plain, named atlas",
+   "chain": [
+    {
+     "bot": "atlas"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a plain job",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {}
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot",
+   "chain": [
+    {
+     "bot": "off",
+     "specialist": "off"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an old job",
+   "chain": [
+    {
+     "specialist": "on"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "a bot from before access maps",
+   "chain": [
+    {
+     "bot": "v1"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent of a bot",
+   "chain": [
+    {
+     "parent": "p"
+    },
+    {
+     "bot": "off"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": false,
+   "out": true
+  },
+  {
+   "name": "an agent with less",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "web": "read"
+     }
+    },
+    {
+     "bot": "on"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": false,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "no record",
+   "chain": [
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "no record, with an access of its own",
+   "chain": [
+    {
+     "bot": "gone",
+     "access": {
+      "trading": "write"
+     }
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "an agent whose bot has no record",
+   "chain": [
+    {
+     "parent": "p",
+     "access": {
+      "trading": "write"
+     }
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "a helper bot under one with no record",
+   "chain": [
+    {
+     "parent": "p",
+     "specialist": "on"
+    },
+    {
+     "bot": "gone"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "the job that started it is gone",
+   "chain": [
+    {
+     "parent": "p"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "a bot whose starter is gone",
+   "chain": [
+    {
+     "parent": "p",
+     "bot": "on"
+    }
+   ],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "trade_order",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "trade_quote",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "web_search",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "note",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "finish",
+   "v1": true,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "some_new_tool",
+   "v1": true,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "trade_order",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "trade_quote",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "web_search",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "note",
+   "v1": false,
+   "missing": true,
+   "out": false
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "finish",
+   "v1": false,
+   "missing": true,
+   "out": true
+  },
+  {
+   "name": "nothing",
+   "chain": [],
+   "tool": "some_new_tool",
+   "v1": false,
+   "missing": true,
+   "out": false
   }
  ]
 }

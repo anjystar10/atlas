@@ -87,8 +87,9 @@ function createTrading(deps) {
   async function send(a, verdict, assessed, args) {
     // the one place an order leaves Atlas
     // the price it fills at: a stop entry fills at its stop, so its brackets are measured from there (as check() measured the risk)
-    const o = { ...verdict.order, refPrice: verdict.order.type === 'limit' ? verdict.order.price : verdict.order.type === 'stop' ? verdict.order.stop : assessed.market[verdict.order.side === 'buy' ? 'ask' : 'bid'] || assessed.market.last };
+    const o = { ...verdict.order, refPrice: verdict.order.type === 'limit' ? verdict.order.price : verdict.order.type === 'stop' ? verdict.order.stop : R.numberOf(assessed.market[verdict.order.side === 'buy' ? 'ask' : 'bid'] || assessed.market.last) };
     const tag = 'atlas-' + now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    if (!R.sendable(o)) throw new BrokerError(`A number in this order can't be right, so nothing was sent.${o.closing ? " The position is still open: close it in your broker's own app if you need to." : ''}`, 'refused');
     // closing only lowers risk, so it never waits for the disk; it doesn't count as a trade
     const takeBack = o.closing ? null : reserve(a, verdict.coveredByPlan);
     let res;
@@ -186,6 +187,8 @@ function createTrading(deps) {
     }
     const a = pick(args.account);
     const L = R.limitsFor(a);
+    // a number that can't be read would fall back to the most the account allows
+    for (const k of ['max_orders', 'max_order_usd', 'max_contracts', 'hours']) if (args[k] != null && args[k] !== '' && !R.usable(R.numberOf(args[k]))) return { out: `Error: ${k} isn't a number that can be used.` };
     const p = {
       id: 'p' + now().toString(36), accountId: a.id, summary: String(args.summary || '').slice(0, 1200),
       symbols: (args.symbols || []).map((x) => String(x).toUpperCase()).slice(0, 10), sides: (args.sides || []).filter((x) => x === 'buy' || x === 'sell'),

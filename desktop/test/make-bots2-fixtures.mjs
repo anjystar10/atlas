@@ -70,6 +70,17 @@ const fx = {
 const norm = fx.normalizeBot.map((x) => x.out);
 for (const b of norm) for (const t of tools) fx.allows.push({ botIndex: norm.indexOf(b), tool: t, access: null, out: C.allows(b, t, () => true) });
 fx.allows.push({ botIndex: 1, tool: 'trade_order', access: { trading: 'read' }, out: C.allows(norm[1], 'trade_order', null, { trading: 'read' }) });
+// no record (null) is never "every tool" (R26); and what a job may use, worked out from the jobs that started it
+for (const t of tools) { fx.allows.push({ botIndex: null, tool: t, access: null, out: C.allows(null, t, () => true) }); }
+fx.allows.push({ botIndex: null, tool: 'trade_order', access: { trading: 'write' }, out: C.allows(null, 'trade_order', () => true, { trading: 'write' }) });
+const team = [{ id: 'off', access: { trading: 'off', web: 'write' } }, { id: 'on', access: { trading: 'write' } }, { id: 'v1' }];
+const chains = { plain: [{}], 'plain, named atlas': [{ bot: 'atlas' }], 'an agent of a plain job': [{ parent: 'p' }, {}], 'a bot': [{ bot: 'off', specialist: 'off' }], 'an old job': [{ specialist: 'on' }], 'a bot from before access maps': [{ bot: 'v1' }],
+  'an agent of a bot': [{ parent: 'p' }, { bot: 'off' }], 'an agent with less': [{ parent: 'p', access: { web: 'read' } }, { bot: 'on' }], 'no record': [{ bot: 'gone' }], 'no record, with an access of its own': [{ bot: 'gone', access: { trading: 'write' } }],
+  'an agent whose bot has no record': [{ parent: 'p', access: { trading: 'write' } }, { bot: 'gone' }], 'a helper bot under one with no record': [{ parent: 'p', specialist: 'on' }, { bot: 'gone' }], 'the job that started it is gone': [{ parent: 'p' }],
+  'a bot whose starter is gone': [{ parent: 'p', bot: 'on' }], nothing: [] };
+fx.team = team; fx.mayUse = [];
+for (const [name, chain] of Object.entries(chains)) for (const v1 of [true, false]) for (const tool of ['trade_order', 'trade_quote', 'web_search', 'note', 'finish', 'some_new_tool'])
+  fx.mayUse.push({ name, chain, tool, v1, missing: C.recordMissing(chain, team), out: C.mayUse(chain, team, tool, () => v1) });
 for (const n of fx.narrowAccess) n.out = C.narrowAccess(n.parent, n.child);
 for (const b of fx.budgetCheck) b.out = C.budgetCheck(b.budget, b.u);
 for (const m of fx.moneyAllowed) m.out = C.moneyAllowed(m.budget, m.u, m.amount);
