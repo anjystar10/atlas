@@ -27,6 +27,8 @@ class TradingBrokersTest {
     private var equity = "634"
     private var ask = "67000.1"
     private var nqTick = """"tickSize":0.25,"tickValue":5"""
+    /** The answers to the next orders and closes, first to last (null: a good one). */
+    private val canned = ArrayDeque<Pair<Int, String>?>()
 
     @Before fun start() {
         srv = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -57,6 +59,7 @@ class TradingBrokersTest {
             val body = ex.body
             val path = ex.requestURI.path; val query = ex.requestURI.rawQuery ?: ""
             fun send(code: Int, s: String) { ex.code = code; ex.out = s }
+            if (path in listOf("/v5/order/create", "/api/Order/place", "/api/Position/closeContract")) canned.removeFirstOrNull()?.let { return@run send(it.first, it.second) }
             fun ok(result: String) = send(200, """{"retCode":0,"retMsg":"OK","result":$result}""")
             if (path.startsWith("/v5/")) {
                 if (!path.startsWith("/v5/market/")) {
@@ -84,6 +87,7 @@ class TradingBrokersTest {
                 "/api/Account/search" -> send(200, """{"accounts":[{"id":465,"name":"PRAC-V2-1","balance":50000,"canTrade":true}],"success":true,"errorCode":0}""")
                 "/api/Contract/search" -> send(200, """{"contracts":[$nq],"success":true,"errorCode":0}""")
                 "/api/Position/searchOpen" -> send(200, """{"positions":$pxPositions,"success":true,"errorCode":0}""")
+                "/api/Position/closeContract" -> send(200, """{"success":true,"errorCode":0}""")
                 "/api/Order/searchOpen" -> send(200, """{"orders":[],"success":true,"errorCode":0}""")
                 "/api/Order/place" -> {
                     if ((b.has("stopLossBracket") || b.has("takeProfitBracket")) && !bracketsMode) return@run send(200, """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Brackets need Auto OCO"}""")
@@ -92,6 +96,29 @@ class TradingBrokersTest {
                 else -> send(404, """{"success":false,"errorCode":404}""")
             }
         }
+    }
+
+    private val fx by lazy { JSONObject(java.io.File(generateSequence(java.io.File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }.first { java.io.File(it, "tools/order-answer-fixtures.json").exists() }, "tools/order-answer-fixtures.json").readText()) }
+    private fun codes(k: String) = fx.getJSONArray(k).let { a -> List(a.length()) { a.getInt(it) } }
+    private val spot get() = JSONObject().put("symbol", "BTCUSDT").put("side", "buy").put("type", "market").put("qty", "0.001").put("stopLoss", JSONObject.NULL).put("takeProfit", JSONObject.NULL)
+    private val nq get() = JSONObject().put("symbol", "NQZ6").put("side", "buy").put("type", "market").put("qty", "1").put("refPrice", 21000.0).put("stopLoss", JSONObject.NULL).put("takeProfit", JSONObject.NULL)
+    private fun failing(vararg answers: Pair<Int, String>?, f: () -> Unit): Trading.TradeError { canned.clear(); canned.addAll(answers); try { f() } catch (e: Trading.TradeError) { return e }; throw AssertionError("it went through: ${answers.toList()}") }
+
+    /** "I don't know" is never taken for a refusal (R13-R10). */
+    @Test fun anAnswerThatMeansItMayExistIsUnsure() {
+        val by = Trading.Bybit("k1", "s1", base); val p = Trading.ProjectX("jane", "pk1", base, 465)
+        for ((k, unsure) in listOf("bybitUnsure" to true, "bybitRefused" to false)) for (c in codes(k)) assertEquals("$c", unsure, failing(200 to """{"retCode":$c,"retMsg":"m"}""") { by.place(spot, "t") }.unsure)
+        for ((k, unsure) in listOf("projectxUnsure" to true, "projectxRefused" to false)) for (c in codes(k)) assertEquals("$c", unsure, failing(200 to """{"success":false,"errorCode":$c}""") { p.place(nq, "t") }.unsure)
+        fx.getJSONArray("answers").let { a -> for (i in 0 until a.length()) { val c = a.getJSONObject(i); val r = c.getInt("http") to c.getString("body")
+            assertEquals("$c", c.getBoolean("unsure"), (if (c.getString("broker") == "bybit") failing(r, r) { by.place(spot, "t") } else failing(r, r) { p.place(nq, "t") }).unsure) } }
+        for (r in listOf(200 to """{"success":false,"errorCode":5}""", 200 to "{}", 502 to "")) assertTrue("$r", failing(r) { p.closeContract("CON.F.US.ENQ.Z26") }.unsure)
+    }
+
+    @Test fun anEntryWhoseStopLossIsntThereIsNeverDescribedAsSafe() {
+        val p = Trading.ProjectX("jane", "pk1", base, 465); val no = 200 to """{"success":false,"errorCode":2}"""; val lost = 504 to ""; val o = nq.put("stopLoss", "20990")
+        failing(no, lost) { p.place(o, "t") }.let { assertTrue(it.unsure); assertTrue(it.message!!, it.message!!.contains("stop loss is NOT in place")) }
+        failing(no, null, lost, lost) { p.place(o, "t") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("couldn't confirm closing")) }
+        failing(no, null, lost) { p.place(o, "t") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("closed the position")) }
     }
 
     @Test fun bybitSignsReadsAndPlacesPlainSpot() {

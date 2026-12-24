@@ -32,6 +32,17 @@ class AutonomyTest {
     }
     private val policies: List<AutonomyRules.Policy?> by lazy { fx.getJSONArray("policies").let { a -> List(a.length()) { policy(a.optJSONObject(it)) } } }
 
+    /** The other device's offer in plain words: the same lines as on the PC (R13-R11). */
+    @Test fun whatAnOfferWouldAllowIsSaidLineByLine() {
+        var dir = File(System.getProperty("user.dir")).absoluteFile; while (!File(dir, "tools/offer-fixtures.json").exists()) dir = dir.parentFile
+        val f = JSONObject(File(dir, "tools/offer-fixtures.json").readText()); val cases = f.getJSONArray("cases")
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i); val a = c.getJSONObject("offered"); val b = c.getJSONObject("here")
+            val lines = AutonomyRules.allowsMore(policy(a)!!, policy(b)!!, strs(a.optJSONArray("rules")), strs(b.optJSONArray("rules")), { BotExtras.Rules.label(it) }, { f.getJSONObject("bots").optString(it ?: "") })
+            assertEquals(c.getString("what"), strs(c.getJSONArray("lines")), lines)
+        }
+    }
+
     @Test fun kindTableMatches() {
         val k = fx.getJSONObject("kinds")
         val ids = k.keys().asSequence().toSet()
