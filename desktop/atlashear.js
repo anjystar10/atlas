@@ -28,14 +28,14 @@ function pickModel(vramMb) {
   return null;
 }
 const venvPython = (venv) => (process.platform === 'win32' ? path.join(venv, 'Scripts', 'python.exe') : path.join(venv, 'bin', 'python'));
-/** The install, as the commands it runs. */
-function installPlan(python, venvDir, model) {
+/** The install, as the commands it runs. The model goes into a plain folder: the usual cache makes links, which Windows refuses to most accounts (found on his laptop, 2026-12-24). */
+function installPlan(python, venvDir, model, modelDir) {
   const py = venvPython(venvDir);
   return [
     { label: 'Making Atlas Hearing its own Python environment', cmd: python.cmd, args: [...python.args, '-m', 'venv', venvDir] },
     { label: 'Installing PyTorch for your graphics card (about 2.5 GB)', cmd: py, args: ['-m', 'pip', 'install', '-q', '--retries', '20', '--timeout', '60', 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', TORCH_INDEX] },
     { label: 'Installing Qwen3-ASR', cmd: py, args: ['-m', 'pip', 'install', '-q', '--retries', '20', '--timeout', '60', PACKAGE] },
-    { label: `Downloading the hearing model (${model.size})`, cmd: py, args: ['-c', `from huggingface_hub import snapshot_download as d; d(${JSON.stringify(model.id)}, revision=${JSON.stringify(REVISIONS[model.id])})`] },
+    { label: `Downloading the hearing model (${model.size})`, cmd: py, args: ['-c', `from huggingface_hub import snapshot_download as d; d(${JSON.stringify(model.id)}, revision=${JSON.stringify(REVISIONS[model.id])}, local_dir=${JSON.stringify(modelDir)})`] },
   ];
 }
 /** How long to wait for a recording's words before the cloud is asked instead: a few seconds, and more for a long one. */
@@ -53,6 +53,7 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
   const home = path.join(dataDir, 'atlas-hearing'), venv = path.join(home, 'venv'), py = venvPython(venv);
   const script = path.join(appDir, 'hear-server', 'server.py').replace('app.asar', 'app.asar.unpacked');
   const cfgFile = path.join(home, 'config.json');
+  const modelDir = (id) => path.join(home, String(id).split('/').pop());
   const st = { phase: 'unknown', step: '', error: null, gpu: null, model: null, port: 0, ready: false, installing: false, languages: [], device: null };
   let proc = null, token = '', wanted = false, crashes = 0, poll = null;
 
@@ -81,7 +82,7 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
     if (!st.model) throw new Error('Atlas Hearing needs an NVIDIA graphics card with 3 GB of memory or more.');
     st.installing = true; st.error = null; fs.mkdirSync(home, { recursive: true });
     try {
-      for (const s of installPlan(d.python, venv, st.model)) {
+      for (const s of installPlan(d.python, venv, st.model, modelDir(st.model.id))) {
         st.step = s.label; tell();
         const r = await run(s.cmd, s.args, 6 * 60 * 60_000);   // his internet can be slow
         if (!r.ok) throw new Error(`${s.label} failed: ${r.out.trim().split('\n').slice(-3).join(' ').slice(0, 300)}`);
@@ -112,7 +113,7 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
     st.port = 0; st.ready = false; st.error = null; st.phase = 'installed';
     // the token goes through the environment (a command line can be read by any program); the server stops by itself
     // when its input closes, so it never outlives Atlas and keeps the graphics card
-    const p = proc = launch(py, [script, '--model', readCfg().model || MODELS.large, '--port', '0', '--until-stdin-closes'],
+    const p = proc = launch(py, [script, '--model', modelDir(readCfg().model || MODELS.large), '--port', '0', '--until-stdin-closes'],
       { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ATLAS_HEAR_TOKEN: token, HF_HUB_OFFLINE: '1', PYTHONUTF8: '1' } });
     // it says which port Windows gave it, so the token and his voice never go to another program that took one first
     let said = ''; let why = null;

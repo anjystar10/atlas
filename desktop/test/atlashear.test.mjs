@@ -73,7 +73,7 @@ test('a recording from the phone is put together from its slices, whatever their
 
 test('the model that fits his card, and an install that stays in its own folder', () => {
   assert.equal(H.pickModel(6144).id, 'Qwen/Qwen3-ASR-1.7B'); assert.equal(H.pickModel(4096).size, '0.6B'); assert.equal(H.pickModel(2048), null);
-  const plan = H.installPlan({ cmd: 'py', args: ['-3.12'] }, 'C:/A/atlas-hearing/venv', H.pickModel(6144)); for (const s of plan.slice(1)) assert.match(s.cmd, /atlas-hearing/); assert.ok(plan[2].args.includes(H.PACKAGE));
+  const plan = H.installPlan({ cmd: 'py', args: ['-3.12'] }, 'C:/A/atlas-hearing/venv', H.pickModel(6144), 'C:/A/atlas-hearing/Qwen3-ASR-1.7B'); assert.match(plan[3].args.join(' '), /local_dir="C:\/A\/atlas-hearing\/Qwen3-ASR-1.7B"/, 'no links: Windows refuses them'); for (const s of plan.slice(1)) assert.match(s.cmd, /atlas-hearing/); assert.ok(plan[2].args.includes(H.PACKAGE));
   assert.ok(H.waitMs(100_000) < 9_000); assert.equal(H.waitMs(99e6), 45_000);
   assert.deepEqual(H.reading(200, { text: 'a' }), { ok: true, text: 'a', language: null, unsure: true, ms: 0 }, 'an answer that does not say is unsure');
   assert.match(fs.readFileSync(new URL('../hear-server/server.py', import.meta.url), 'utf8'), new RegExp(H.REVISIONS[H.MODELS.large])); assert.match(plan[3].args.join(' '), new RegExp(H.REVISIONS[H.MODELS.large])); assert.ok(plan[1].args.includes('torch==2.6.0'));
@@ -88,7 +88,7 @@ test('its token is never on the command line, it dies with Atlas, and it is aske
   const seen = []; let ready = false;
   const { a, runs } = world(async (url, o) => { seen.push([url, o]); return url.endsWith('/health') ? { status: 200, json: async () => ({ ready, languages: ['en'] }) } : { status: 200, json: async () => ({ text: 'hi', language: 'en', unsure: false }) }; });
   a.start(); a.start(); assert.equal(runs.length, 1); await a.health(); assert.equal(seen.length, 0, 'asked before it said which port is its own'); await null; const { args, o } = runs[0], token = o.env.ATLAS_HEAR_TOKEN;
-  assert.ok(token.length >= 40); assert.ok(!args.join(' ').includes(token)); assert.ok(args.includes('--until-stdin-closes')); assert.equal(o.stdio[0], 'pipe');
+  assert.ok(token.length >= 40); assert.ok(!args.join(' ').includes(token)); assert.ok(args.includes('--until-stdin-closes')); assert.match(args[args.indexOf('--model') + 1], /atlas-hearing.Qwen3-ASR-1\.7B$/); assert.equal(o.stdio[0], 'pipe');
   assert.equal((await a.hear('AAAA', '', 'en')).loading, true); await a.health(); assert.equal(a.status().ready, false);
   ready = true; await a.health(); assert.equal((await a.hear('AAAA', 'Atlas', 'en')).text, 'hi'); assert.match(seen.at(-1)[0], /^http:\/\/127\.0\.0\.1:50123\/hear$/); assert.ok(JSON.parse(seen.at(-1)[1].body).wait_ms > 5000); assert.equal(seen.at(-1)[1].headers['X-Atlas-Token'], token);
   assert.equal((await a.hear('x'.repeat(H.MAX_WAV_B64 + 1), '', 'en')).ok, false); a.stop(); assert.ok(runs[0].p.killed); assert.equal(a.status().ready, false); assert.equal((await a.hear('AAAA', '', 'en')).ok, false);
