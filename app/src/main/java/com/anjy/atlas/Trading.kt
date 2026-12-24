@@ -72,7 +72,7 @@ object Trading {
     private fun stopped(d: JSONObject, stop: JSONObject): JSONObject = JSONObject(d.toString()).apply {
         put("killed", true).put("killedAt", stop.optLong("killedAt").takeIf { it > 0 } ?: System.currentTimeMillis()).put("killReason", stop.optString("killReason"))
         put("plans", JSONObject()).put("standing", JSONObject())
-        if (stop.optBoolean("cancel")) put("cancelOrders", true)
+        stop.opt("cancel")?.let { put("cancelOrders", it); remove("cancelTried") }   // when it was pressed: orders placed later stay
         stop.optString("stopId").takeIf { it.isNotEmpty() }?.let { put("stopId", it).put("stops", TradeRules.addStop(d.optJSONArray("stops"), it)) }
     }
     /** The stop that couldn't go into trading.json, or null. One that can't be read counts as a stop. */
@@ -87,6 +87,7 @@ object Trading {
         val stop = waitingStop(ctx)
         if (r.problem != null) {
             val closed = JSONObject().put("accounts", JSONArray()).put("killed", true).put("killReason", "the trading settings could not be read")
+            if (stop != null) lookAgain(ctx.applicationContext)   // also one found after a restart (R13-R12)
             return if (stop != null) stopped(closed, stop) else closed
         }
         var d = r.value ?: JSONObject().put("accounts", JSONArray())
@@ -94,10 +95,10 @@ object Trading {
         val id = stop?.optString("stopId") ?: ""; val had = d.optJSONArray("stops")
         if (stop != null && !(id.isNotEmpty() && had != null && (0 until had.length()).any { had.opt(it) == id })) {
             d = stopped(d, stop)
-            try { settings(ctx).write(d) } catch (_: Exception) { pendingStop = stop; data = d; if (d.optBoolean("cancelOrders")) finishSoon(ctx); return d }
+            try { settings(ctx).write(d) } catch (_: Exception) { pendingStop = stop; data = d; if (d.has("cancelOrders")) finishSoon(ctx); return d }
         }
         if (stop != null) forgetStop(ctx)
-        data = d; if (d.optBoolean("cancelOrders")) finishSoon(ctx)
+        data = d; if (d.has("cancelOrders")) finishSoon(ctx)
         d
     }
     /** Saves the settings; an error says so in plain words (its own hold paths). */
@@ -120,18 +121,21 @@ object Trading {
     /** The stop switch: always takes hold. False: it couldn't be saved anywhere, so it only holds until Atlas closes. */
     private fun putStop(ctx: Context, stop: JSONObject): Boolean = synchronized(lock) {
         state(ctx)
-        if (data == null && waitingStop(ctx)?.optBoolean("cancel") == true) stop.put("cancel", true)
+        if (data == null && !stop.has("cancel")) waitingStop(ctx)?.opt("cancel")?.let { stop.put("cancel", it) }
         data?.let { d -> val n = stopped(d, stop); data = n; try { settings(ctx).write(n); return true } catch (_: Exception) {} }
         pendingStop = stop; lookAgain(ctx.applicationContext)
         try { stopNote(ctx).write(stop); true } catch (_: Exception) { false }
     }
+    /** Atlas has just started: a stop that was still waiting goes on (it looks again, and cancels), though nobody uses trading. */
+    fun wake(ctx: Context) { state(ctx) }
     @Volatile private var lookingFor: Context? = null
+    @Volatile private var lookMs = 5_000L
     /** Looks again by itself while a stop waits to go in (its open orders are cancelled then). */
     private fun lookAgain(app: Context) {
         if (lookingFor === app) return
         lookingFor = app
         kotlin.concurrent.thread(isDaemon = true, name = "atlas-stop") {
-            while (lookingFor === app) { Thread.sleep(5_000); if (lookingFor !== app) break; if (pendingStop == null || data != null) lookingFor = null else state(app) }
+            while (lookingFor === app) { Thread.sleep(lookMs); if (lookingFor !== app) break; if (data != null) lookingFor = null else state(app) }
         }
     }
     /** What came of the open orders after a stop that had to wait, until trading is turned back on. */
@@ -139,13 +143,22 @@ object Trading {
     private fun finishSoon(ctx: Context) {
         kotlin.concurrent.thread(isDaemon = true, name = "atlas-stop-orders") { try { finishStop(ctx) } catch (e: Exception) { Log.w(TAG, "the open orders after a stop (${SecretStore.why(e)})") } }
     }
-    /** A stop that came while the settings couldn't be read has just gone into them: its open orders are cancelled now, once. */
+    private var finishing = false
+    /**
+     * A stop that came while the settings couldn't be read has just gone into them: the orders that were open when he pressed
+     * it are cancelled now. cancelOrders holds that time and stays until it's done, so closing Atlas halfway loses nothing;
+     * cancelTried says it was begun, so a second try leaves alone what it can't tell the age of. (R13-R12)
+     */
     private fun finishStop(ctx: Context) {
-        synchronized(lock) {
-            if (problem(ctx) != null || !state(ctx).optBoolean("cancelOrders")) return
-            count(ctx) { it.remove("cancelOrders") }   // first, so it can't run twice
+        val (before, first) = synchronized(lock) {
+            if (finishing || problem(ctx) != null) return
+            val s = state(ctx); val at = s.opt("cancelOrders") ?: return
+            finishing = true
+            Pair((at as? Number)?.toLong() ?: s.optLong("killedAt").takeIf { it > 0 } ?: System.currentTimeMillis(), !s.optBoolean("cancelTried") && count(ctx) { it.put("cancelTried", true) })
         }
-        val (notes, warn) = cancelOpen(ctx)
+        val (notes, warn) = try {
+            cancelOpen(ctx, before, undated = first).also { synchronized(lock) { if (state(ctx).has("cancelOrders")) count(ctx) { it.remove("cancelOrders"); it.remove("cancelTried") } } }
+        } finally { synchronized(lock) { finishing = false } }
         audit(ctx, "*", "", "stop_all", null, "stopped", note = (listOf("the settings could be read again") + warn + notes).joinToString("; "))
         val orders = if (notes.isNotEmpty()) notes.joinToString("; ") + "." else if (warn.isEmpty()) "There were no open orders to cancel." else null
         val said = (warn + listOfNotNull(orders, "Trading stays stopped until you turn it back on.")).joinToString(" ")
@@ -163,7 +176,7 @@ object Trading {
         val aside = try { file.keepAside() } catch (e: Exception) { throw TradeError("Atlas couldn't keep a copy of the damaged trading settings (${SecretStore.why(e)}), so nothing was changed.") }
         val d = stopped(JSONObject().put("accounts", accounts), stop).put("aside", aside)
         save(ctx, d); data = d; problem = null; forgetStop(ctx)
-        if (d.optBoolean("cancelOrders")) finishSoon(ctx)
+        if (d.has("cancelOrders")) finishSoon(ctx)
     }
     /** Why the accounts and limits can't be used just now (a sentence), or null. */
     fun problem(ctx: Context): String? { state(ctx); return problem?.let { why(it) } }
@@ -303,7 +316,7 @@ object Trading {
     }
 
     /** Throws while the settings can't be read: it can't be known what would be turned on. */
-    fun resume(ctx: Context) { edit(ctx) { it.remove("aside"); it.remove("cancelOrders"); it.put("killed", false).put("resumedAt", System.currentTimeMillis()) }; stopResult = null; audit(ctx, "*", "", "resume", result = "resumed", note = "by the user") }
+    fun resume(ctx: Context) { edit(ctx) { it.remove("aside"); it.remove("cancelOrders"); it.remove("cancelTried"); it.put("killed", false).put("resumedAt", System.currentTimeMillis()) }; stopResult = null; audit(ctx, "*", "", "resume", result = "resumed", note = "by the user") }
 
     // ---- the audit log, in the Library (bot/Trading/trading-log.csv)
     private val COLS = listOf("at", "account", "mode", "action", "symbol", "side", "qty", "type", "price", "stopLoss", "takeProfit", "result", "orderId", "note")
@@ -353,6 +366,8 @@ object Trading {
     /** Bybit V5, spot only (no margin): bybit-exchange.github.io/docs/v5 . PAPER = Demo Trading. */
     internal class Bybit(val key: String, val secret: String, val base: String) : Broker {
         private var offset = 0L
+        /** Its clock minus ours, from its last answer: for when an order was placed. */
+        private var ahead = 0L
         private val insts = ConcurrentHashMap<String, JSONObject>()
         private fun call(method: String, path: String, params: Map<String, Any?>, signed: Boolean, retried: Boolean = false): JSONObject {
             val ts = (System.currentTimeMillis() + offset).toString(); val recv = "5000"
@@ -366,13 +381,15 @@ object Trading {
             if (signed) { headers["X-BAPI-API-KEY"] = key; headers["X-BAPI-TIMESTAMP"] = ts; headers["X-BAPI-RECV-WINDOW"] = recv; headers["X-BAPI-SIGN"] = TradeRules.hmacHex(secret, TradeRules.bybitPayload(ts, key, recv, toSign)) }
             val h = http(url, method, headers, body)
             if (h.code == 401 || h.code == 403) throw TradeError("Bybit turned down the API key (check it, its permissions and its IP restriction).")
+            if (OrderAnswer.fault(h.code)) throw TradeError("Bybit had a problem of its own (HTTP ${h.code}).", unsure = true)
             val j = json(h, "Bybit")
-            val rc = j.optInt("retCode", -1)
+            (j.opt("time") as? Number)?.let { ahead = it.toLong() - System.currentTimeMillis() }
+            val rc = (j.opt("retCode") as? Number)?.toInt()
             if (rc == 10002 && !retried) {
                 try { val t = json(http("$base/v5/market/time", "GET", emptyMap(), null), "Bybit"); offset = t.optLong("time", System.currentTimeMillis()) - System.currentTimeMillis() } catch (_: Exception) {}
                 return call(method, path, params, signed, true)
             }
-            if (rc != 0) throw TradeError("Bybit said: ${j.optString("retMsg").ifEmpty { "error" }} (code $rc).")
+            if (rc != 0) throw TradeError("Bybit said: ${j.optString("retMsg").ifEmpty { "error" }} (code $rc).", unsure = !OrderAnswer.bybitRefused(rc))
             return j.optJSONObject("result") ?: JSONObject()
         }
         override fun inst(symbol: String): JSONObject {
@@ -396,7 +413,8 @@ object Trading {
                 else if (usd > 1) positions.put(JSONObject().put("symbol", c.optString("coin") + "USDT").put("size", c.optString("walletBalance")).put("free", (c.optString("walletBalance").toDoubleOrNull() ?: 0.0) - (c.optString("locked").toDoubleOrNull() ?: 0.0)).put("usd", usd)) } }
             val orders = JSONArray()
             call("GET", "/v5/order/realtime", mapOf("category" to "spot"), true).optJSONArray("list")?.let { a -> for (i in 0 until a.length()) { val o = a.getJSONObject(i)
-                orders.put(JSONObject().put("id", o.optString("orderId")).put("symbol", o.optString("symbol")).put("side", o.optString("side").lowercase()).put("type", o.optString("orderType").lowercase()).put("qty", o.optString("qty")).put("price", o.optString("price"))) } }
+                orders.put(JSONObject().put("id", o.optString("orderId")).put("symbol", o.optString("symbol")).put("side", o.optString("side").lowercase()).put("type", o.optString("orderType").lowercase()).put("qty", o.optString("qty")).put("price", o.optString("price"))
+                    .also { x -> o.optString("createdTime").toLongOrNull()?.takeIf { it > 0 }?.let { x.put("at", it - ahead) } }) } }   // at: by this phone's clock
             // an equity that couldn't be read is left out (optDouble: NaN, as on the PC): read as 0 it started the day at $0,
             // and the daily loss limit never stopped anything that day (NaN itself can't go in a JSONObject)
             return JSONObject().put("cash", cash).put("positions", positions).put("orders", orders)
@@ -440,8 +458,13 @@ object Trading {
             val h = http(base + path, "POST", mapOf("Content-Type" to "application/json", "accept" to "text/plain", "Authorization" to "Bearer $token"), body.toString())
             if (h.code == 401 && !retried) { token = null; return call(path, body, true) }
             if (h.code == 429) throw TradeError("The prop firm says too many requests; wait a little and try again.")
-            val j = json(h, "The prop firm")
-            if (!j.optBoolean("success", true) || j.optInt("errorCode", 0) != 0) throw PxError("The prop firm said: ${j.optString("errorMessage").ifEmpty { "error" }} (code ${j.optInt("errorCode")}).", j.optInt("errorCode"))
+            if (h.code == 401) throw TradeError("The prop firm turned down the sign-in.")
+            if (OrderAnswer.fault(h.code)) throw TradeError("The prop firm had a problem of its own (HTTP ${h.code}).", unsure = true)
+            val j = json(h, "The prop firm"); val code = (j.opt("errorCode") as? Number)?.toInt()
+            if (!j.optBoolean("success", !OrderAnswer.pxSends(path)) || (code ?: 0) != 0) {
+                val said = "The prop firm said: ${j.optString("errorMessage").ifEmpty { "error" }} (code $code)."
+                if (OrderAnswer.pxRefused(path, code)) throw PxError(said, code ?: 0) else throw TradeError(said, unsure = true)
+            }
             return j
         }
         private fun safe(path: String, body: JSONObject): JSONObject = try { call(path, body) } catch (e: PxError) { throw TradeError(e.message ?: "error") }
@@ -477,7 +500,8 @@ object Trading {
                 positions.put(JSONObject().put("symbol", byId[x.optString("contractId")] ?: x.optString("contractId")).put("contractId", x.optString("contractId")).put("size", x.optInt("size")).put("type", x.optInt("type")).put("avgPrice", x.optDouble("averagePrice"))) } }
             val orders = JSONArray(); safe("/api/Order/searchOpen", JSONObject().put("accountId", id)).optJSONArray("orders")?.let { o -> for (i in 0 until o.length()) { val x = o.getJSONObject(i)
                 orders.put(JSONObject().put("id", x.optString("id")).put("symbol", byId[x.optString("contractId")] ?: x.optString("contractId")).put("side", if (x.optInt("side") == 0) "buy" else "sell")
-                    .put("type", TYPE.entries.firstOrNull { it.value == x.optInt("type") }?.key ?: x.optString("type")).put("qty", x.optString("size")).put("price", x.opt("limitPrice")?.takeIf { it != JSONObject.NULL } ?: x.opt("stopPrice"))) } }
+                    .put("type", TYPE.entries.firstOrNull { it.value == x.optInt("type") }?.key ?: x.optString("type")).put("qty", x.optString("size")).put("price", x.opt("limitPrice")?.takeIf { it != JSONObject.NULL } ?: x.opt("stopPrice"))
+                    .also { r -> try { r.put("at", java.time.OffsetDateTime.parse(x.optString("creationTimestamp")).toInstant().toEpochMilli()) } catch (_: Exception) {} }) } }
             // (a balance that couldn't be read is left out: NaN can't go in a JSONObject, and closing must still work)
             return JSONObject().put("positions", positions).put("orders", orders)
                 .also { o -> a.optDouble("balance").takeIf { it.isFinite() }?.let { o.put("equity", it).put("cash", it) } }
@@ -500,12 +524,16 @@ object Trading {
             // entry may not fill for a while, and a stop or target resting without its position would open one the other way
             if (o.optString("type") != "market") throw TradeError("This prop firm account doesn't take a stop loss or target attached to an order (it's in Position Brackets mode), so a limit or stop entry can't carry its protection. Nothing was placed. Use a market order, or turn on Auto OCO Brackets in the platform's Risk Settings.")
             // brackets refused (Position Brackets mode): the entry, then a protective stop as its own order
-            val entry = safe("/api/Order/place", body()).optString("orderId"); val notes = mutableListOf<String>()
+            val entry = try { safe("/api/Order/place", body()).optString("orderId") }
+                catch (e: TradeError) { throw if (e.unsure && !o.isNull("stopLoss")) TradeError("${e.message} If it did go through, its stop loss is NOT in place.", unsure = true) else e }
+            val notes = mutableListOf<String>()
             val opp = 1 - side; val size = o.optString("qty").toDouble().toInt()
             if (!o.isNull("stopLoss")) {
                 try { call("/api/Order/place", JSONObject().put("accountId", id).put("contractId", c.optString("id")).put("type", 4).put("side", opp).put("size", size).put("limitPrice", JSONObject.NULL).put("stopPrice", o.optString("stopLoss").toDouble()).put("trailPrice", JSONObject.NULL).put("customTag", "$tag-sl")); notes.add("stop placed as its own order") }
-                catch (e: Exception) { try { call("/api/Position/closeContract", JSONObject().put("accountId", id).put("contractId", c.optString("id"))) } catch (_: Exception) {}
-                    throw TradeError("The entry filled but the protective stop was refused (${e.message}), so Atlas closed the position straight away.", traded = true) }
+                catch (e: Exception) { val closed = try { call("/api/Position/closeContract", JSONObject().put("accountId", id).put("contractId", c.optString("id"))); true } catch (_: Exception) { false }
+                    val then = if (closed) "so Atlas closed the position straight away. Check that no stop order is left open."
+                        else "and Atlas couldn't confirm closing the position either. It may be open with no stop loss: check it at your broker now."
+                    throw TradeError("The entry filled but the protective stop wasn't confirmed (${e.message}), $then", traded = true) }
             }
             if (!o.isNull("takeProfit")) try { call("/api/Order/place", JSONObject().put("accountId", id).put("contractId", c.optString("id")).put("type", 1).put("side", opp).put("size", size).put("limitPrice", o.optString("takeProfit").toDouble()).put("stopPrice", JSONObject.NULL).put("trailPrice", JSONObject.NULL).put("customTag", "$tag-tp")); notes.add("take profit placed as its own order") } catch (e: Exception) { notes.add("take profit could not be placed: ${e.message}") }
             return entry to notes
@@ -759,9 +787,10 @@ object Trading {
     /** The stop switch: no new orders anywhere, open orders cancelled. Only the user can turn trading back on. */
     fun stopAll(ctx: Context, reason: String): Res {
         // a new stop, with its own id: the other device stops too (sync kind "tradestop", TradeRules.stopFromOther)
-        val stopId = "stop-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(8)}"
+        val at = System.currentTimeMillis()
+        val stopId = "stop-$at-${java.util.UUID.randomUUID().toString().take(8)}"
         val blind = problem(ctx) != null   // no accounts to be seen: their open orders are cancelled when the settings read again
-        val saved = putStop(ctx, JSONObject().put("killedAt", System.currentTimeMillis()).put("killReason", reason.take(200)).put("stopId", stopId).also { if (blind) it.put("cancel", true) })
+        val saved = putStop(ctx, JSONObject().put("killedAt", at).put("killReason", reason.take(200)).put("stopId", stopId).also { if (blind) it.put("cancel", at) })
         try { Sync.syncSoon(ctx, 500) } catch (_: Exception) {}   // the other device hears it straight away
         val warn = mutableListOf<String>()
         if (!saved) warn.add("The stop couldn't be saved, so it only holds until Atlas closes: press it again after a restart.")
@@ -773,14 +802,20 @@ object Trading {
         return Res("Trading is STOPPED on every account. ${if (w != null) "$w " else ""}${if (notes.isNotEmpty()) notes.joinToString("; ") + ". " else ""}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.", warn = w)
     }
     private fun plainly(e: Exception) = if (e is TradeError) e.message else SecretStore.why(e)
-    /** Cancels every open order that only adds risk. first: what was done; second: what wasn't cancelled. */
-    private fun cancelOpen(ctx: Context): Pair<List<String>, List<String>> {
+    /**
+     * Cancels every open order that only adds risk. first: what was done; second: what wasn't cancelled. [before]: only those
+     * placed by then; a later one is his own (Atlas sends none while stopped). [undated]: also those whose broker gives no time.
+     */
+    private fun cancelOpen(ctx: Context, before: Long? = null, undated: Boolean = true): Pair<List<String>, List<String>> {
         val notes = mutableListOf<String>(); val warn = mutableListOf<String>()
         for (a in accounts(ctx)) try {
             val b = broker(ctx, a); val acct = b.account(); val o = acct.optJSONArray("orders"); val positions = acct.optJSONArray("positions")
             for (i in 0 until (o?.length() ?: 0)) { val x = o!!.getJSONObject(i)
                 // an open position's stop loss and target stay: stopping must never strip a position of its protection
                 if (TradeRules.protectsPosition(x, positions)) { notes.add("${a.optString("name")} #${x.optString("id")} kept (it guards the open ${x.optString("symbol")} position)"); continue }
+                val at = x.optLong("at")
+                if (before != null && at > before) { warn.add("${a.optString("name")}: order #${x.optString("id")} was placed after the stop, so Atlas left it open. Cancel it at your broker if you don't want it."); continue }
+                if (!undated && at <= 0) { warn.add("${a.optString("name")}: order #${x.optString("id")} is still open, and Atlas can't tell whether it's from before the stop. Check it at your broker."); continue }
                 try { b.cancel(x.optString("id"), x.optString("symbol")); notes.add("${a.optString("name")} #${x.optString("id")} cancelled") } catch (e: Exception) { warn.add("${a.optString("name")}: order #${x.optString("id")} was NOT cancelled (${plainly(e)}) Cancel it at your broker.") } }
         } catch (e: Exception) { warn.add("${a.optString("name")}: open orders couldn't be cancelled (${plainly(e)}) Check them at your broker.") }
         return notes to warn

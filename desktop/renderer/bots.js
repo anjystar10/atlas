@@ -240,7 +240,7 @@ export function createBots(deps) {
     return null;
   };
   /** A job for a bot whose record isn't there (its file is damaged, or the bot was removed): what it may do isn't known, so nothing (R13-R1). */
-  const recordMissing = (j) => { if (!ex) return false; const ids = namedBots(j); return !ids || [...ids].some((id) => !ex.data.specialists.some((s) => s.id === id)); };
+  const recordMissing = (j) => { if (!ex) return false; const ids = namedBots(j); return !ids || [...ids].some((id) => !ex.data.specialists.some((s) => s.id === id && !s.remade)); };   // remade: a built-in bot whose settings were lost (botx.js, R13-R9)
   /** May this job use [tool]? Its standing bot's access (v1 bots: their tool groups), narrowed for an agent by its own. */
   const mayUse = (j, name) => (!recordMissing(j) || name === 'finish') && crewAllows(specialistOf(j), name, ex ? (b, t) => ex.allows(b, t) : null, j.access || null);
   const treeSize = (j) => { const r = rootOf(j); const seen = new Set(); const walk = (x) => { for (const id of x.children || []) { const k = job(id); if (k && !seen.has(id)) { seen.add(id); walk(k); } } }; walk(r); return seen.size; };
@@ -457,7 +457,7 @@ export function createBots(deps) {
     }
   }
 
-  const NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself if they come back; otherwise stop it.";
+  const NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself once they're back, or once you choose on the bot's page what it may do; otherwise stop it.";
   /** Waits, without a tool or an AI call, until its bot's record is there. */
   function holdJob(j) {
     j.retryAt = now() + 60000; j.current = null;

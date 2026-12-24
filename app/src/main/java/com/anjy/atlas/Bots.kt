@@ -317,7 +317,7 @@ object Bots {
     /** Whether this job may use [tool]: its own access (an agent's), else its standing bot's, else the v1 tool groups (Crew.allows). */
     private fun allowed(j: BotJob, tool: String): Boolean = Crew.mayUse(j, tool, { job(it) }, { BotExtras.specialistById(it) }) { b, t -> BotExtras.Rules.toolAllowed(b, t) }
     private fun recordMissing(j: BotJob) = Crew.recordMissing(j, { job(it) }) { BotExtras.specialistById(it) }
-    private const val NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself if they come back; otherwise stop it."
+    private const val NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself once they're back, or once you choose on the bot's page what it may do; otherwise stop it."
     /** Waits, without a tool or an AI call, until its bot's record is there. */
     private fun hold(j: BotJob) {
         j.retryAt = System.currentTimeMillis() + 60_000; j.current = null
