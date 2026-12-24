@@ -117,7 +117,7 @@ object Reminders {
      * One round. Whatever fails, the rest still happens: a reminder that can't be saved rings all the same (once), the
      * alarm for the next one is set, and Atlas looks again. When nothing could be read, the alarm already set stays.
      */
-    internal fun round(ctx: Context, phone: Phone, now: Long, looked: Int = 0, rungBefore: List<String> = emptyList()): Unit = synchronized(roundLock) {
+    internal fun round(ctx: Context, phone: Phone, now: Long, looked: Int = 0, rungBefore: List<String> = emptyList(), @Suppress("UNUSED_PARAMETER") byAlarm: Boolean = false): Unit = synchronized(roundLock) {
         rungBefore.forEach { r -> r.substringBefore(':').toLongOrNull()?.let { rung[r.substringAfter(':')] = it } }
         val due = mutableListOf<Due>(); val rings = mutableListOf<String>()
         var next: Long? = null; var known = false
