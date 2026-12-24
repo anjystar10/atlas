@@ -36,6 +36,10 @@ Extra, free voices King Anjy can hear, download, choose and delete. **His own vo
 - **The memory arena stays on:** twice as fast for about 250 MB more, and the process is closed when quiet.
 - **Nothing in the section looks better than his own voice** (2026-12-24): no highlighted button, George isn't first, and the text says these
   are extras. The short list is what's here, then the best by Kokoro's own grades. Stop Using goes back without deleting.
+- **His own voice always comes back** (R21-R11). `setEngine` in `renderer/voice.js` is the only place that changes the voice service, and it
+  notes the one he had when it changes to a downloaded voice. Stop Using and Delete give back exactly that one. If the downloaded voice
+  fails or is gone, that one speaks first, and no other downloaded voice takes its place. Natural Voice turned off meanwhile stays off.
+- **Long texts are cut up gently:** other work runs between two pieces (at most about 35 ms without a break, measured).
 - **Downloading isn't choosing.** Until he presses Use, a downloaded voice speaks only if every cloud voice fails, before Windows' voice.
 - **"Anjy" is said AN-jee** (like Angie), in the list he can edit. The unknown-word network guessed the same.
 - **No Piper voices for now** (R21-R6): every one was trained on a real person's recordings, two on a base built from a named reader.
