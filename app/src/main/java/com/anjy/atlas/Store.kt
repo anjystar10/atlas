@@ -227,6 +227,11 @@ object Store {
         s.tasks.size
     }
 
+    // PROOF ONLY: 2f333d59 asked nothing before an ordinary restore, and this before the other
+    class RestoreAsk(val title: String, val words: String, val button: String, val setAside: Boolean)
+    fun askRestore(ctx: Context, @Suppress("UNUSED_PARAMETER") text: String): RestoreAsk { val why = notice(ctx)
+        return if (why == null) RestoreAsk("", "", "", false) else RestoreAsk("Restore Anyway?", "$why If it stays like this, you can restore this backup: the file Atlas can't use is moved aside and kept, and anything newer than the backup is only in there (and on your PC, if it's linked).", "", true) }
+
     /** Also when that can't be told just now. */
     private fun maybeLinked(ctx: Context) = try { Sync.linked(ctx) || Secrets.codeUnreadable(ctx) } catch (_: Exception) { true }
 
