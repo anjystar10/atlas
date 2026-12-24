@@ -4104,6 +4104,26 @@ deletions. All of it read. The trading stop and the bots' access aren't in this 
 REVIEWED sync part of fix-settings-files 63c3211f: 5 open (SY-R5 medium; SY-R3 in part, SY-R4, SY-R6, SY-R7 low). No high finding is left.
 Verdict: **ship after SY-R5**, which is one line. For later: SY-R3, SY-R4, SY-R6, SY-R7. `fix-state-file` at `49da651b`: ship, on the same condition.
 
+### SY-R5 at `afa0de53`, and the 0.12.6 candidate `v126-trial` at `33fff2ca` (2026-12-25): fixed, only lows left
+
+- **SY-R5: fixed, closed.** The change is the one line, plus a test. The test passes on the candidate (all 27 of `synckill.test.mjs`, run here) and fails on `997ee594`, which has the test alone (run here).
+- **The candidate itself:** my random PC mix on `33fff2ca`: 160 runs with 489 losses, 682 kills, 365 rounds with files held, 455 broken connections. Nothing deleted that nobody deleted, nothing he deleted came back, nothing lost, both devices the same at
+  the end. Its `sync.js` differs from the reviewed one only in taking keys out of records as they arrive, and in noting when a link began.
+- The candidate has everything of `fix-state-file` `49da651b` except one line of the report.
+
+### SY-R8 (low): the first sync after updating sends every bots' conversation once more
+
+- The fingerprints saved by 0.12.5 counted `links: null`. They don't match the new ones, so at the first sync each conversation looks edited just now and is sent, once. After that it's quiet.
+- **That one send can undo what the phone did** to a conversation after the PC's last sync, for example while the PC was off or updating. **Run**, with a disk made by real 0.12.5 code and then started on the candidate: a conversation deleted on the phone in that time came back in 6 of 8 tries, and a new title was lost in 6 of 8. Reminders, memories and skills: 0 of 8. In quiet rounds nothing but conversations was sent, and nothing was deleted.
+- Why low: it happens once, only to bots' conversations changed on the phone in that window, and he can delete them again. 0.12.5 does the same all the time.
+- Fix, one line in `sync.js`, after `local` is made: for a `thread` whose saved `sent` equals `fp({ ...json, links: null })`, set `sent` to the new fingerprint. **Tried:** nothing is sent after the update, 0 of 8 and 0 of 8, and 60 more random runs clean. It only helps in the first version that carries the SY-R5 fix, so it belongs in 0.12.6 or not at all.
+- Status: open.
+
+**Not checked:** CI on `33fff2ca` and `afa0de53` (GitHub's request limit was used up; look before releasing), the phone's tests on the candidate, two real devices.
+
+REVIEWED fix-thread-resend afa0de53: 1 open (SY-R8 low). REVIEWED sync part of v126-trial 33fff2ca: 6 open, all low (SY-R3 in part, SY-R4, SY-R6 to SY-R8, R27-R11).
+Verdict: **ship**, once CI on the candidate is green. SY-R8's line is worth taking along if anything else still changes.
+
 ## 0.14.0: the candidate (`rewrite-014`)
 
 Reviewed at `d821189d`, 2026-12-24. **Read in full:** every hand-made merge change (each merge compared with git's own automatic one), everything
