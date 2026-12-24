@@ -55,7 +55,7 @@ object Voice {
     @Volatile private var localNotedAt = 0L
     /** The same for a voice on this phone (George) that failed or was too slow, whoever speaks instead. True when it's the one that failed. */
     private fun noteLocal(app: Context, who: String): Boolean {
-        val why = LocalVoice.problem ?: return false; val name = LocalVoice.used(app)?.name ?: return false
+        val why = LocalVoice.problem ?: return false; val name = LocalVoice.chosen(app)?.name ?: return false
         if (System.currentTimeMillis() - localNotedAt < 30 * 60_000L) return true
         localNotedAt = System.currentTimeMillis()
         main.post { try { android.widget.Toast.makeText(app, "$name couldn't speak ($why), so $who spoke.", android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
@@ -124,7 +124,9 @@ object Voice {
     private fun other(ctx: Context): String? = LaptopVoice.choose(engines(ctx) - LocalVoice.ID, Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
     fun setEngine(ctx: Context, eng: String) {
         if (eng == LocalVoice.ID) return
+        val on = natural(ctx)
         LocalVoice.use(ctx, null)   // another voice was picked: the one on the phone stays downloaded, but doesn't speak
+        Store.setFlag(ctx, "voice_natural", on)
         Store.putString(ctx, "voice_engine", eng)
         if (LaptopVoice.available(ctx)) Store.setFlag(ctx, "voice_laptop_off", eng != LaptopVoice.ID)
     }
@@ -166,7 +168,7 @@ object Voice {
      */
     fun speak(ctx: Context, text: String, onDone: (() -> Unit)? = null) {
         val app = ctx.applicationContext
-        val say = clean(text)
+        var say = clean(text)
         hush()
         val mine = ++gen
         if (say.isEmpty()) { onDone?.let { main.post(it) }; return }
@@ -174,6 +176,7 @@ object Voice {
         val finish = { ended(app, mine); onDone?.invoke(); Unit }
         // (a voice on the phone speaks only English: another language goes to the voices that know it)
         val eng = engine(app).let { if (it == LocalVoice.ID && !VoiceRules.english(say, Hear.lastLanguage)) other(app) else it }
+        if (eng == LocalVoice.ID) say = clean(VoiceNumbers.keepSigns(text))
         if (eng == null) { noteFallback(app); main.post { if (mine == gen) system(app, say, mine, finish) }; return }
         speakParts(app, eng, pieces(eng, say), mine, finish)
     }
@@ -290,7 +293,7 @@ object Voice {
                     var f: File? = null
                     for (e in (listOf(eng) + listOfNotNull(other(app)) + engines(app)).distinct()) {
                         if (mine != gen) break
-                        if (e == LocalVoice.ID && (eng != e || !LocalVoice.available(app))) continue   // it can't keep up, or it isn't its language
+                        if (e == LocalVoice.ID && (eng != e || !LocalVoice.available(app) || !VoiceRules.english(parts[i], null))) continue   // it can't keep up, or it isn't its language
                         f = try { speechFile(app, e, parts[i], parts.getOrNull(i - 1), parts.getOrNull(i + 1)) } catch (ex: Exception) {
                             if (mine != gen) return@Thread   // hushed, not failed
                             Log.w(TAG, "natural voice failed ($e)", ex)

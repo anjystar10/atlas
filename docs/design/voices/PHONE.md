@@ -18,16 +18,23 @@ George (Kokoro `bm_george`) is the suggested one. Nothing here is approved for r
 
 ## Decisions (2026-12-24)
 
-- **ONNX Runtime 1.22.0 from Maven (MIT), not sherpa-onnx's Android library.** sherpa-onnx's library with speech in it links espeak-ng,
-  which is GPL-3: Atlas would have to be GPL-3 too. Its two arm64 libraries are also a little bigger (20.3 MB
-  unpacked, by `rewrite-p5`'s measurement, against 18.3 MB). 1.22.0 is the smallest recent
-  version (6.6 MB packed; 1.32.0 is 13.7 MB). The build stops if the Maven file's SHA-256 changes (`checkOnnx`).
+- **ONNX Runtime 1.31.1 from Maven (MIT), the PC's version, not sherpa-onnx's Android library.** sherpa-onnx's library with speech in it
+  links espeak-ng, which is GPL-3: Atlas would have to be GPL-3 too. The version decides the speed. George on a real ARM processor
+  (Neoverse N2 server, 4 threads, no arena), time to make speech as a share of its length:
+
+  | 1.20.1 | 1.22.0 | 1.23.2 | 1.24.3 | 1.27.0 | 1.28 to 1.30 | **1.31.1** | 1.32.0 |
+  |---|---|---|---|---|---|---|---|
+  | 0.46 | 0.69 | 0.69 | 0.72 | 0.75 | 0.95 (another machine) | **0.16** | 0.16 |
+
+  1.22.0 would have been 6.3 MB smaller and too slow. The Maven file is pinned by SHA-256 (`checkOnnx` stops the build); its SHA-1 is the
+  one Maven publishes. Only arm64 goes into his APK; x86_64 is for the emulator builds.
+- **The memory arena stays off** (the PC keeps it on): on ARM it was only about 10 % faster and took 200 MB more (630 against 420 MB).
 - **Sounds without espeak-ng**, the same way as the PC: misaki's dictionaries (Apache-2.0) and, for unknown words, Peter Reid's small
   model (Apache-2.0), whose arithmetic is written out in `VoiceGuess.kt`. Names Atlas must say right are in `VoicePhonemes.NAMES`.
 - **Its own process.** A crash or a lack of memory there can't close Atlas, and ending it frees everything.
-- **Piper voices too:** they are about half the size and much lighter to run, for a phone that finds Kokoro too slow.
-
-- **The list and the samples are the PC side's files**, unchanged. A voice's sample ("Hear") is in the app (0.5 MB for all sixteen), so it
+- **Only Kokoro voices.** The four Piper voices worked here too and were 15 times faster, but each was trained on a real person's recordings, so
+  they left the list (R21-R6), and their code left the phone.
+- **The list and the samples are the PC side's files**, unchanged. A voice's sample ("Hear") is in the app (0.5 MB for all twelve), so it
   plays before anything is downloaded and never costs data.
 - **English only.** These voices read other languages as if they were English, so a reply after a question in another language, or in
   another script, goes to the voices he had before.
@@ -41,11 +48,11 @@ George (Kokoro `bm_george`) is the suggested one. Nothing here is approved for r
 - **Speaking:** the first clause alone (16 to 90 letters), then a sentence or two at a time, each made while the last one plays. The voice
   loads when he starts talking, not when the answer is ready. Stopping reaches down into the engine.
 - **When it can't:** too slow (a piece takes over twice as long to make as to say, or two in a row take longer), 8 s without a first
-  sound, too hot (Android's "severe"), short of memory, or it stopped. Another voice says the rest, a short message says why, Me → Voices
+  sound, 20 s without loading or a later piece (the frozen process is then ended), too hot (Android's "severe"), short of memory, or it stopped. Another voice says the rest, a short message says why, Me → Voices
   shows it, and it's tried again after 10 minutes.
 - **Battery and heat:** 2 to 4 threads that sleep while waiting. The process ends 60 s after the last word, or as the screen goes off,
   unless Atlas is speaking. A bot's voice memo made with the screen off uses another voice, or is left out if there is none.
-- **Who gets it:** Kokoro voices need a phone with 4 GB (Android calls it 3.5 or more), Piper voices 3 GB, and a 64-bit processor. Others
+- **Who gets it:** a phone with 4 GB (Android calls it 3.5 or more) and a 64-bit processor. Others
   read why, and see no Download.
 
 ## What King Anjy should measure (his phone, not an emulator)

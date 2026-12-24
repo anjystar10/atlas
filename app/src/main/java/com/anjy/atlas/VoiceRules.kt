@@ -10,6 +10,7 @@ object VoiceRules {
 
     private val CLAUSE = Regex("""[,;:.!?…]["'”’)]*\s""")
     private val JOIN = Regex("""\s(?=(?:and|but|because|so|which|while|when|if|then)\s)""")
+    private val TITLE = Regex("""(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.\s$""", RegexOption.IGNORE_CASE)
     /** The shortest opening worth saying alone (a word or two by itself sounds clipped), and the longest. */
     private const val FIRST_MIN = 16
     private const val FIRST_MAX = 90
@@ -22,26 +23,22 @@ object VoiceRules {
      */
     fun pieces(text: String): List<String> {
         val t = text.trim(); if (t.isEmpty()) return emptyList()
-        fun cut(r: Regex, min: Int, max: Int) = r.findAll(t).map { it.range.last + 1 }.firstOrNull { it in min..max }
+        fun cut(r: Regex, min: Int, max: Int) = r.findAll(t).map { it.range.last + 1 }.firstOrNull { it in min..max && !TITLE.containsMatchIn(t.substring(0, it)) && VoiceNumbers.safeCut(t, it) }
         val at = if (t.length <= FIRST_MAX / 2) null else cut(CLAUSE, FIRST_MIN, 60) ?: cut(JOIN, 30, FIRST_MAX) ?: cut(CLAUSE, 60, FIRST_MAX)
         if (at == null || t.length - at < 4) return Speech.chunks(t, SECOND, REST)
         return listOf(t.substring(0, at).trim()) + Speech.chunks(t.substring(at).trim(), SECOND, REST)
     }
 
-    /** Why a phone can't run [engine]'s voices, or null. (Android counts a "4 GB" phone as about 3,700 MB.) */
-    fun unfit(engine: String, ramMb: Long, abi: String): String? {
-        val need = if (engine == "piper") 2_600L else 3_500L
-        return when {
-            abi != "arm64-v8a" && abi != "x86_64" -> "This phone's processor is too old for voices that run on the phone."
-            ramMb in 1 until need -> "This phone has ${gb(ramMb)} of memory and this voice needs a phone with ${if (engine == "piper") 3 else 4} GB: it would push your other apps out."
-            else -> null
-        }
+    /** Why a phone can't run these voices, or null. (Android counts a "4 GB" phone as about 3,700 MB.) */
+    fun unfit(ramMb: Long, abi: String): String? = when {
+        abi != "arm64-v8a" && abi != "x86_64" -> "This phone's processor is too old for voices that run on the phone."
+        ramMb in 1 until 3_500 -> "This phone has ${"%.1f".format(java.util.Locale.US, ramMb / 1024.0)} GB of memory and this voice needs a phone with 4 GB: it would push your other apps out."
+        else -> null
     }
-    private fun gb(mb: Long) = "%.1f GB".format(java.util.Locale.US, mb / 1024.0).replace(".0 ", " ")
-    /** Why not right now, or null: little free memory, or the phone is hot ([thermal] as Android counts it: 3 is "severe"). */
-    fun notNow(engine: String, freeMb: Long, lineMb: Long, thermal: Int): String? = when {
+    /** Why not right now, or null: little free memory (loaded and speaking it takes up to about 420 MB), or the phone is hot ([thermal] as Android counts it: 3 is "severe"). */
+    fun notNow(freeMb: Long, lineMb: Long, thermal: Int): String? = when {
         thermal >= 3 -> "the phone is too hot"
-        freeMb >= 0 && freeMb < lineMb + (if (engine == "piper") 250 else 600) -> "the phone is short of memory"
+        freeMb >= 0 && freeMb < lineMb + 600 -> "the phone is short of memory"
         else -> null
     }
 
@@ -59,8 +56,9 @@ object VoiceRules {
             return r > 2.0 || late >= 2
         }
     }
-    /** How long to wait for the first piece (once the voice is loaded) and for later ones, by their length. */
-    fun waitMs(first: Boolean, chars: Int) = if (first) 8_000L else maxOf(8_000L, chars * 200L)   // speech runs at about 70 ms a letter
+    /** How long to wait for a piece once the voice is loaded, by its length (speech runs at about 70 ms a letter): a hung engine is given up on. */
+    fun waitMs(first: Boolean, chars: Int) = if (first) 8_000L else (chars * 200L).coerceIn(8_000L, 20_000L)
+    const val LOAD_WAIT_MS = 20_000L
 
     /**
      * What the voice made (-1..1) as 16-bit sound: the silence at both ends cut to a breath ([after] ms at the end, so sentences don't
@@ -88,10 +86,10 @@ object VoiceRules {
     /** The pause after a piece, by how it ends. */
     fun pauseMs(text: String) = when (text.trimEnd('"', '”', ')', '\'', '’', ' ').lastOrNull()) { '.', '!', '?', '…' -> 260; ',', ';', ':' -> 120; else -> 40 }
 
-    /** These voices only speak English: whether [text] is, going by its letters and the language last heard ([heard]: "en", "yo", null). */
+    private val LATIN = setOf(Character.UnicodeScript.LATIN, Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
+    /** These voices only speak English: whether [text] is, going by its letters (one word in another alphabet is enough: they'd leave it out in silence) and the language last heard ([heard]: "en", "yo", null). */
     fun english(text: String, heard: String?): Boolean {
         if (heard != null && !heard.lowercase().startsWith("en")) return false
-        val letters = text.filter { it.isLetter() }; if (letters.isEmpty()) return true
-        return letters.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN } >= letters.length * 0.9
+        return text.codePoints().allMatch { !Character.isLetter(it) || Character.UnicodeScript.of(it) in LATIN }
     }
 }

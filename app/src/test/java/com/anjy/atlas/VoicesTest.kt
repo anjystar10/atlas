@@ -38,6 +38,9 @@ class VoicesTest {
         assertTrue("no part for Windows is fetched", list.voices.flatMap { it.files }.none { it.path.endsWith(".dll") || it.path.endsWith(".node") })
         for (v in list.voices) for (end in listOf(".onnx", "_gold.json", "_silver.json", ".safetensors")) assertNotNull("${v.id} $end", v.files.firstOrNull { it.path.endsWith(end) })
         for (p in list.voices.flatMap { it.files }) { assertFalse(p.url, "/main/" in p.url || "/master/" in p.url || "latest" in p.url); assertTrue(p.sha.length == 64) }
+        assertTrue("R21-R6: only the voices King Anjy agreed to", list.voices.all { it.engine == "kokoro" })
+        assertTrue("who made it, with a licence and its address", list.voices.all { v -> v.credits.size == 3 && v.credits.all { "Licence: " in it && "https://" in it } && v.credits.any { "Koniwa" in it && "SIWIS" in it } })
+        for (f in listOf("Apache-2.0.txt", "onnxruntime-MIT.txt")) assertTrue(f, listOf("src/main/assets/licenses", "app/src/main/assets/licenses").any { File(it, f).length() > 1000 })
         assertTrue("every licence allows it", list.voices.all { it.licence in setOf("Apache-2.0", "MIT", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0") })
     }
     @Test fun everyVoiceHasASampleInTheApp() {
@@ -108,8 +111,28 @@ class VoicesTest {
         val ben = StandInServer.voice("ben", StandInServer.part("b.bin", big), shared); net.files["b.bin"] = big; val both = VoiceList("anna", listOf(anna, ben))
         for (v in both.voices) net.fetch(store).run(v, { false }) {}
         assertEquals("the shared part came once", 1, net.asked.count { it.startsWith("model.onnx") })
-        store.delete(anna, both); assertTrue(store.ready(ben)); assertFalse(store.ready(anna))
-        store.delete(ben, both); assertTrue(names().toString(), names().isEmpty())
+        assertTrue(store.delete(anna, both)); assertTrue(store.ready(ben)); assertFalse(store.ready(anna))
+        assertTrue(store.delete(ben, both)); assertTrue(names().toString(), names().isEmpty())
+    }
+    /** R21-R1: a part that can't be removed leaves the voice's own file, so its Delete button stays. */
+    @Test fun aDeleteThatFailsCanBePressedAgain() {
+        net.fetch(store).run(anna, { false }) {}; val all = VoiceList("anna", listOf(anna))
+        val stuck = store.file(shared).also { it.delete(); it.mkdirs(); File(it, "held").writeText("x") }   // (a folder with something in it can't be deleted)
+        assertFalse(store.delete(anna, all)); assertTrue("Delete stays", store.started(anna))
+        stuck.deleteRecursively(); assertTrue(store.delete(anna, all)); assertFalse(store.started(anna)); assertTrue(names().isEmpty())
+    }
+    /** And what a damaged voice leaves behind can be freed. */
+    @Test fun whatNoVoiceNeedsCanBeFreed() {
+        val ben = StandInServer.voice("ben", StandInServer.part("b.bin", big), shared); val both = VoiceList("anna", listOf(anna, ben))
+        net.fetch(store).run(anna, { false }) {}; assertEquals(0L, store.leftover(both))
+        store.file(own).delete(); assertEquals(shared.size, store.leftover(both)); store.freeLeftover(both); assertEquals(0L, store.leftover(both)); assertTrue(names().isEmpty())
+    }
+    /** R21-R2: what one voice has fetched of a shared part doesn't make the others look begun. */
+    @Test fun aSharedPartHalfHereBelongsToTheOneHePressed() {
+        val ben = StandInServer.voice("ben", StandInServer.part("b.bin", big), shared); net.slow = 5; var here = 0L
+        try { net.fetch(store).run(anna, { here > 150_000 }) { here = it } } catch (_: VoiceFetch.Stopped) {}
+        assertTrue(store.started(anna)); assertFalse(store.started(ben))
+        store.delete(ben, VoiceList("anna", listOf(anna, ben))); assertTrue("his part is still there", store.begun(anna) > 0)
     }
     @Test fun filesOfVoicesNoLongerListedGo() {
         net.fetch(store).run(anna, { false }) {}; val stray = File(root, "voices/0123-old.onnx").apply { writeText("x") }
@@ -140,11 +163,13 @@ class VoicesTest {
         val long = "Rain is likely in the morning, and it should clear by noon. ".repeat(12).trim()
         assertEquals("not a word is lost", long, VoiceRules.pieces(long).joinToString(" ")); assertTrue(VoiceRules.pieces(long).all { it.length <= 230 })
         assertTrue(VoiceRules.pieces("  ").isEmpty())
+        assertFalse("never cut after a title", VoiceRules.pieces("Your meeting with Dr. Bello is at nine tomorrow morning, so I set an alarm for you.")[0].endsWith("Dr."))
+        assertFalse("nor inside a date", VoiceNumbers.safeCut("on 24 December 2026", 6)); assertTrue(VoiceNumbers.safeCut("Good evening, Anjy. All is well.", 20))
     }
     @Test fun aPhoneThatIsTooSmallIsToldWhy() {
-        assertNull(VoiceRules.unfit("kokoro", 7_500, "arm64-v8a")); assertTrue(VoiceRules.unfit("kokoro", 2_800, "arm64-v8a")!!.contains("2.7 GB")); assertNull(VoiceRules.unfit("piper", 2_800, "arm64-v8a"))
-        assertNotNull(VoiceRules.unfit("piper", 8_000, "armeabi-v7a"))
-        assertNull(VoiceRules.notNow("kokoro", 2_000, 200, 0)); assertNotNull(VoiceRules.notNow("kokoro", 700, 200, 0)); assertNotNull(VoiceRules.notNow("kokoro", 5_000, 200, 3))
+        assertNull(VoiceRules.unfit(7_500, "arm64-v8a")); assertTrue(VoiceRules.unfit(2_800, "arm64-v8a")!!.contains("2.7 GB")); assertNotNull(VoiceRules.unfit(8_000, "armeabi-v7a"))
+        assertNull(VoiceRules.notNow(2_000, 200, 0)); assertNotNull(VoiceRules.notNow(700, 200, 0)); assertNotNull(VoiceRules.notNow(5_000, 200, 3))
+        assertTrue("a hung engine is given up on within 20 s", (0..2000).all { VoiceRules.waitMs(false, it) in 8_000L..20_000L } && VoiceRules.waitMs(true, 90) == 8_000L && VoiceRules.LOAD_WAIT_MS == 20_000L)
         assertTrue((0..16).all { VoiceRules.threads(it) in 2..4 })
     }
     @Test fun aVoiceThatCannotKeepUpIsLetGo() {
@@ -160,22 +185,24 @@ class VoicesTest {
         assertEquals(0, x.first().toInt()); assertEquals(0, VoiceRules.pcm(FloatArray(5000), rate, 200).size)
     }
     @Test fun anotherLanguageIsLeftToOtherVoices() {
-        assertTrue(VoiceRules.english("Good morning.", null)); assertTrue(VoiceRules.english("Good morning.", "en-GB")); assertFalse(VoiceRules.english("Bonjour.", "fr")); assertFalse(VoiceRules.english("Доброе утро", null)); assertTrue(VoiceRules.english("21:30", null))
+        assertTrue(VoiceRules.english("Good morning.", null)); assertTrue(VoiceRules.english("Good morning.", "en-GB")); assertFalse(VoiceRules.english("Bonjour.", "fr")); assertFalse(VoiceRules.english("Доброе утро", null)); assertTrue(VoiceRules.english("21:30 — 5 µs, café", null))
+        assertFalse("one word of another alphabet is enough", VoiceRules.english("They say Привет in the morning there, and it means hello.", null)); assertFalse(VoiceRules.english("こんにちは。", "en"))
     }
 
     // ---------------------------------------------------------------- numbers into words
 
-    @Test fun numbersAreSaidAsPeopleSayThem() {
-        for ((written, said) in listOf(
-            "It costs £1,250.50." to "It costs one thousand two hundred and fifty pounds fifty.", "$3.5 million" to "three point five million dollars", "£1" to "one pound", "₦20k" to "twenty thousand naira", "$0.75" to "seventy-five cents",
-            "at 21:30" to "at twenty-one thirty", "at 9:05 pm." to "at nine oh five P.M..", "at 7:00" to "at seven o'clock", "by 6pm" to "by six P.M.", "2026-12-23" to "the twenty-third of December twenty twenty-six",
-            "on 23 December" to "on the twenty-third of December", "December 1st" to "December the first", "in 1905 and 2005" to "in nineteen oh five and two thousand and five", "the 1990s" to "the nineteen nineties",
-            "version 0.12.5" to "version zero point twelve point five", "3.14" to "three point one four", "1,000,001" to "one million and one", "5-10 minutes" to "five to ten minutes", "21st" to "twenty-first",
-            "42%" to "forty-two percent", "8 GB" to "eight gigabytes", "1 km" to "one kilometre", "-4" to "minus four", "GPT4" to "GPT four", "Dr. Bello" to "Doctor Bello", "007" to "zero zero seven", "08012345678" to "zero eight zero one two three four five six seven eight",
-            "e.g. tea" to "for example, tea", "R&D" to "R and D",
-        )) assertEquals(written, said, VoiceNumbers.words(written))
+    /** The PC's own cases (desktop/voices/say.js is held to the same file), so both devices say the same. */
+    @Test fun numbersAreSaidAsOnThePc() {
+        val rows = org.json.JSONArray(File(tools, "voice-say.json").readText()); val wrong = StringBuilder()
+        for (i in 0 until rows.length()) { val (written, said) = rows.getJSONArray(i).let { it.getString(0) to it.getString(1) }; val got = VoiceNumbers.words(written); if (got != said) wrong.append("\n$written\n  should be: $said\n  is:        $got") }
+        assertTrue("${rows.length()} cases", rows.length() > 90); assertEquals("", wrong.toString())
+        assertFalse(VoiceNumbers.words("3x 7.5km 12:61 99999999999999999999 007 v2 A4 1st 5/7 #9").any { it.isDigit() })
     }
-
+    @Test fun tidyingForTheEarKeepsWhatASignMeans() {
+        fun said(t: String) = VoiceNumbers.words(Plain.spokenKt(VoiceNumbers.keepSigns(t)))
+        assertEquals("BTC sixty thousand dollars to sixty-two thousand dollars.", said("BTC $60,000–$62,000.")); assertEquals("In five to ten minutes, about two dollars.", said("In 5–10 minutes, ~$2."))
+        assertEquals("Buy below, not above. Sell if more than sixty-four thousand dollars.", said("Buy below – not above. Sell if > $64,000."))
+    }
     // ---------------------------------------------------------------- words into sounds
 
     private fun dict(s: String) = VoicePhonemes.Dict(s.toByteArray())
@@ -200,7 +227,7 @@ class VoicesTest {
     }
     @Test fun lettersNamesAndUnknownWords() {
         assertEquals("pˌiːdˌiːˈɛf", say.say("PDF")); assertEquals("pˌiːdˌiːˈɛfs", say.say("PDFs")); assertEquals("ʧɪdˈiːnmə", say.say("Chidinma")); assertEquals("<ˈZorblax>", say.say("Zorblax"))
-        assertEquals("wˈɛl nˈQn", say.say("well-known")); assertEquals("", say.say("🙂")); assertEquals("ˌAˈɛm", say.say("A.M."))
+        assertEquals("wˈɛl nˈQn", say.say("well-known")); assertEquals("", say.say("🙂")); assertFalse("no sound for another alphabet, so the voice refuses it", say.say("Привет.").any { it.isLetter() }); assertEquals("ˌAˈɛm", say.say("A.M.")); assertEquals("sˈɪti ˌA ˈɛm, pˌiː ˈɛm.", say.say("city a m, p m."))
     }
     @Test fun theUsersOwnNamesComeFirst() {
         val own = VoiceRules.names("Anjy = AHN-jee\n\nnonsense\n Siobhan = shi-VAWN \nGlo = glow\nx =")
@@ -217,10 +244,5 @@ class VoicesTest {
         for ((w, p) in VoicePhonemes.NAMES) { assertEquals("$w $p", p.length, VoicePhonemes.ids(p).size); assertEquals(w, w.lowercase()) }
         assertArrayEquals(longArrayOf(92, 156, 135, 46, 4), VoicePhonemes.ids("ɡˈʊd."))
         assertTrue(runCatching { dict("<html>not found</html>") }.isFailure)
-    }
-    @Test fun piperVoicesGetTheirOwnSigns() {
-        assertEquals("ɡləʊ, dʒˈɔɪ, æt, weə", VoicePhonemes.piper("ɡlQ, ʤˈY, at, wɛː", true)); assertEquals("ɡloʊ, mˈiːt, kˈɑː", VoicePhonemes.piper("ɡlO, mˈit, kˈɑ", false))
-        val ids = mapOf("^" to 1L, "$" to 2L, "a" to 14L, "ɪ" to 74L, "aɪ" to 161L, "t" to 32L)
-        assertArrayEquals("a double sound is one", longArrayOf(1, 0, 161, 0, 32, 0, 2), VoicePhonemes.piperIds("It", true, ids))
     }
 }

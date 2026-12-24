@@ -19,27 +19,30 @@ internal fun MainActivity.voicesCard(): View {
     val c = card(); val list = try { LocalVoice.list(this) } catch (e: Exception) { c.addView(text("The list of voices couldn't be read (${e.message}).", 14f, MISS)); return c }
     val store = LocalVoice.store(this); val used = LocalVoice.used(this)
     c.addView(text(used?.let { "Atlas Speaks with ${it.name}" } ?: "Voices on This Phone", 18f, FG, HEAD))
-    c.add(text("They need no key, and no internet once they're here. Nothing downloads until you press Download.", 14f, MUTED), 4)
+    c.add(text("They need no key, and no internet once they're here. English only: other languages go to your other voices. Nothing downloads until you press Download.", 14f, MUTED), 4)
     LocalVoice.problem?.takeIf { used != null }?.let { c.add(text("${used!!.name} couldn't speak last time: $it. Your other voices speak for a while, then Atlas tries again.", 14f, MISS), 8) }
         ?: LocalVoice.speed?.takeIf { used != null }?.let { c.add(text("Last time, $it.", 13f, MUTED), 6) }
     if (used != null) {
         val names = LocalVoice.names(this)
         c.add(secondary(if (names.isEmpty()) "Teach It Names" else "Names It Knows (${names.size})") { teachNames() }, 12)
     }
-    val unfit = list.voices.distinctBy { it.engine }.associate { it.engine to LocalVoice.unfit(this, it) }
-    val mine = list.voices.filter { it.id == list.default || started(store, it) || LocalVoice.job?.id == it.id }.sortedByDescending { it.id == list.default }
+    val unfit = LocalVoice.unfit(this)
+    val mine = list.voices.filter { it.id == list.default || store.started(it) || LocalVoice.job?.id == it.id }.sortedByDescending { it.id == list.default }
     (if (showAll) mine + (list.voices - mine.toSet()) else mine).forEachIndexed { i, v ->
         c.add(View(this).apply { setBackgroundColor(LINE) }, if (i == 0) 14 else 12, MATCH, dp(1))
         c.add(voiceRow(v, list, store, used, unfit), 12)
     }
     val more = list.voices.size - mine.size
     if (more > 0) c.add(secondary(if (showAll) "Fewer Voices" else "More Voices ($more)") { showAll = !showAll; render(keepScroll = true) }, 14)
+    val left = LocalVoice.leftover(this)
+    if (left > 0) c.add(secondary("Free ${VoiceFetch.mb(left)} Left by Voices You Deleted") { LocalVoice.freeLeftover(this); render(keepScroll = true) }, 10)
+    c.add(secondary("Who Made These Voices") {
+        sheet(null, "Who Made These Voices", list.voices.flatMap { it.credits }.distinct().joinToString("\n\n") + "\n\nONNX Runtime by Microsoft runs them. Licence: MIT.\n\nTurning words into sounds follows Misaki by hexgrad. Licence: Apache-2.0.\n\nThe licences are in the app in full.", primaryLabel = "Close")
+    }, 10)
     return c
 }
 
-private fun started(st: VoiceStore, v: VoiceList.Item) = st.has(v.files[0]) || try { st.part(v.files[0]).exists() } catch (_: Exception) { false }
-
-private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: VoiceStore, used: VoiceList.Item?, tooSmall: Map<String, String?>): View {
+private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: VoiceStore, used: VoiceList.Item?, tooSmall: String?): View {
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val ready = store.ready(v); val inUse = used?.id == v.id; val job = LocalVoice.job; val mineJob = job?.id == v.id
     val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -51,7 +54,7 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
     else if (ready && v.id == list.default) top.addView(text("Suggested", 13f, ACCENT, SEMI))
     col.addView(top)
 
-    val unfit = if (ready) null else tooSmall[v.engine]
+    val unfit = if (ready) null else tooSmall
     val missing = store.missing(v); val begun = store.begun(v)
     if (mineJob) {
         val line = text("", 13f, MUTED); val bar = Progress(this)
@@ -67,7 +70,7 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
         })
     } else if (unfit != null) col.add(text(unfit, 13f, MUTED), 6)
     else if (!ready) col.add(text(when {
-        begun > 0 && started(store, v) -> "${VoiceFetch.mb(begun)} of ${VoiceFetch.mb(missing)} is here. It goes on from there."
+        begun > 0 && store.started(v) -> "${VoiceFetch.mb(begun)} of ${VoiceFetch.mb(missing)} is here. It goes on from there."
         else -> VoiceFetch.mb(missing) + (if (missing < v.size) ", since it shares the rest with a voice you have" else "") + if (LocalVoice.metered(this)) ". You're on mobile data; Wi-Fi is better." else "."
     }, 13f, MUTED), 6)
     LocalVoice.said[v.id]?.let { col.add(text(it, 13f, MISS), 6) }
@@ -78,7 +81,7 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
         mineJob -> row.add(secondary("Cancel") { LocalVoice.cancel() })
         inUse -> row.add(secondary("Stop Using") { LocalVoice.use(this, null); showBanner("Atlas's other voices speak again."); render(keepScroll = true) })
         ready -> row.add((if (v.id == list.default && used == null) primary("Use") { useVoice(v) } else secondary("Use") { useVoice(v) }).apply { contentDescription = "Use ${v.name}" })
-        unfit == null && job == null -> (if (begun > 0 && started(store, v)) "Continue" else "Download").let { word ->
+        unfit == null && job == null -> (if (begun > 0 && store.started(v)) "Continue" else "Download").let { word ->
             row.add((if (v.id == list.default) primary(word) { fetchVoice(v, missing - begun) } else secondary(word) { fetchVoice(v, missing - begun) }).apply { contentDescription = "$word ${v.name}" })
         }
     }
@@ -87,8 +90,8 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
     col.add(keys, 10)
     // who made it, and Delete beside it, smaller and apart from the keys above
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    val delete = !mineJob && started(store, v)
-    if (showAll || delete) foot.addView(text(v.credit + if (v.licence in v.credit) "" else " Licence: ${v.licence}.", 12f, MUTED), LinearLayout.LayoutParams(0, WRAP, 1f))
+    val delete = job == null && store.started(v)   // (a download may share its files)
+    if (delete) foot.addView(text(v.credit, 12f, MUTED), LinearLayout.LayoutParams(0, WRAP, 1f))
     if (delete) foot.addView(secondary("Delete") { deleteVoice(v, inUse) }.apply { contentDescription = "Delete ${v.name}" }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(12) })
     if (foot.childCount > 0) col.add(foot, 10)
     return col

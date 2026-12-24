@@ -13,7 +13,6 @@ import android.os.Message
 import android.os.Messenger
 import android.os.Process
 import android.util.Log
-import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -29,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class VoiceService : Service() {
     /** One voice, loaded: letters in, sound out. */
-    private class Loaded(val id: String, val rate: Int, val words: VoicePhonemes, val session: OrtSession, val british: Boolean, val style: FloatArray?, val ids: Map<String, Long>, val scales: FloatArray)
+    private class Loaded(val id: String, val words: VoicePhonemes, val session: OrtSession, val style: FloatArray)
 
     private val work = Executors.newSingleThreadExecutor { Thread(it, "atlas-voice") }
     private var voice: Loaded? = null
@@ -47,18 +46,19 @@ class VoiceService : Service() {
     private fun handle(m: Message) {
         val to = m.replyTo; val id = m.arg1; val d = m.data
         when (m.what) {
+            HELLO -> try { to?.send(Message.obtain(null, DONE, id, 0).apply { data = Bundle().apply { putInt("pid", Process.myPid()) } }) } catch (_: Exception) {}
             CANCEL -> { dropped.set(maxOf(id, dropped.get())); synchronized(lock) { try { running?.setTerminate(true) } catch (_: Exception) {} } }
             LOAD, SPEAK -> work.execute {
-                val r = Bundle()
+                val r = Bundle().apply { putInt("pid", Process.myPid()) }
                 try {
                     if (m.what == SPEAK && id <= dropped.get()) throw IllegalStateException("stopped")   // (loading goes on: the next thing said needs it)
                     val t0 = System.nanoTime(); val v = load(d); r.putLong("loadMs", (System.nanoTime() - t0) / 1_000_000)
                     if (m.what == SPEAK) {
                         val t1 = System.nanoTime(); val text = d.getString("text") ?: ""
-                        val pcm = VoiceRules.pcm(speak(v, text, names(d), id), v.rate, VoiceRules.pauseMs(text))
+                        val pcm = VoiceRules.pcm(speak(v, text, names(d), id), RATE, VoiceRules.pauseMs(text))
                         if (pcm.isEmpty()) throw IllegalStateException("it made no sound")
                         File(d.getString("out")!!).writeBytes(pcm)
-                        r.putInt("rate", v.rate); r.putLong("ms", (System.nanoTime() - t1) / 1_000_000)
+                        r.putInt("rate", RATE); r.putLong("ms", (System.nanoTime() - t1) / 1_000_000)
                     }
                 } catch (t: Throwable) { Log.w(TAG, "voice", t); if (t is Damaged) r.putString("damaged", t.file.path); r.putString("error", if (m.what == SPEAK && id <= dropped.get()) "stopped" else t.message?.take(200) ?: t.javaClass.simpleName) }
                 try { to?.send(Message.obtain(null, DONE, id, 0).apply { data = r }) } catch (_: Exception) {}
@@ -81,14 +81,8 @@ class VoiceService : Service() {
             setMemoryPatternOptimization(false); setCPUArenaAllocator(false)   // no two sentences are alike, so nothing is kept for next time
         }
         val session = OrtEnvironment.getEnvironment().createSession(file(".onnx").path, o)
-        val v = if (d.getString("engine") == "piper") {
-            val c = JSONObject(file(".onnx.json").readText()); val map = c.getJSONObject("phoneme_id_map"); val inf = c.getJSONObject("inference")
-            Loaded(id, c.getJSONObject("audio").getInt("sample_rate"), words, session, british, null, map.keys().asSequence().associateWith { map.getJSONArray(it).getLong(0) },
-                floatArrayOf(inf.getDouble("noise_scale").toFloat(), inf.getDouble("length_scale").toFloat(), inf.getDouble("noise_w").toFloat()))
-        } else {
-            val b = ByteBuffer.wrap(file(".bin").readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-            Loaded(id, 24000, words, session, british, FloatArray(b.remaining()).also { b.get(it) }, emptyMap(), FloatArray(0))
-        }
+        val b = ByteBuffer.wrap(file(".bin").readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        val v = Loaded(id, words, session, FloatArray(b.remaining()).also { b.get(it) })
         voice = v
         return v
     }
@@ -96,7 +90,7 @@ class VoiceService : Service() {
     private fun names(d: Bundle): Map<String, String> = d.getBundle("names")?.let { b -> b.keySet().associateWith { b.getString(it) ?: "" } } ?: emptyMap()
 
     private fun speak(v: Loaded, text: String, names: Map<String, String>, id: Int): FloatArray {
-        var left = v.words.say(text, names); if (left.isEmpty()) throw IllegalStateException("there was nothing to say")
+        var left = v.words.say(text, names); if (left.none { it.isLetter() }) throw IllegalStateException("there was nothing to say")
         val out = mutableListOf<FloatArray>()
         while (left.isNotEmpty()) {   // (a piece is short enough nearly always; the voice takes so many sounds at once)
             val cut = if (left.length <= VoicePhonemes.MAX) left.length else left.lastIndexOf(' ', VoicePhonemes.MAX - 1).let { if (it < 100) VoicePhonemes.MAX else it }
@@ -113,15 +107,10 @@ class VoiceService : Service() {
         fun floats(name: String, x: FloatArray, vararg shape: Long) { inputs[name] = OnnxTensor.createTensor(env, FloatBuffer.wrap(x), shape) }
         val opts = OrtSession.RunOptions()
         try {
-            if (v.style != null) {
-                val ids = VoicePhonemes.ids(sounds); if (ids.isEmpty()) throw IllegalStateException("there was nothing to say")
-                val row = (ids.size - 1).coerceIn(0, v.style.size / 256 - 1)   // the voice has a row of numbers for each length
-                longs("input_ids", longArrayOf(0) + ids + 0L, 1, ids.size + 2L)
-                floats("style", v.style.copyOfRange(row * 256, row * 256 + 256), 1, 256); floats("speed", floatArrayOf(1f), 1)
-            } else {
-                val ids = VoicePhonemes.piperIds(sounds, v.british, v.ids)
-                longs("input", ids, 1, ids.size.toLong()); longs("input_lengths", longArrayOf(ids.size.toLong()), 1); floats("scales", v.scales, 3)
-            }
+            val ids = VoicePhonemes.ids(sounds); if (ids.isEmpty()) throw IllegalStateException("there was nothing to say")
+            val row = (ids.size - 1).coerceIn(0, v.style.size / 256 - 1)   // the voice has a row of numbers for each length
+            longs("input_ids", longArrayOf(0) + ids + 0L, 1, ids.size + 2L)
+            floats("style", v.style.copyOfRange(row * 256, row * 256 + 256), 1, 256); floats("speed", floatArrayOf(1f), 1)
             synchronized(lock) { if (id <= dropped.get()) throw IllegalStateException("stopped"); running = opts }
             v.session.run(inputs, opts).use { r -> val b = (r[0] as OnnxTensor).floatBuffer; return FloatArray(b.remaining()).also { b.get(it) } }
         } finally { synchronized(lock) { running = null; opts.close() }; inputs.values.forEach { it.close() } }
@@ -129,6 +118,7 @@ class VoiceService : Service() {
 
     companion object {
         private const val TAG = "AtlasVoiceProc"
-        const val LOAD = 1; const val SPEAK = 2; const val CANCEL = 3; const val DONE = 10
+        const val RATE = 24000
+        const val LOAD = 1; const val SPEAK = 2; const val CANCEL = 3; const val HELLO = 4; const val DONE = 10
     }
 }

@@ -77,6 +77,9 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
             val t = toks[i]
             if (t.isBlank()) { out[i] = " "; continue }
             if (!t.any { it.isLetter() }) { out[i] = t.filter { it in PUNCT }.also { p -> if (p.any { it in ";:,.!?—…" }) after = After(null, false) }; continue }
+            // "a m" and "p m", as VoiceNumbers writes the halves of the day
+            if (t == "m" && toks.getOrNull(i - 1) == " " && toks.getOrNull(i - 2) in HALF) { out[i] = "ˈɛm"; after = After(true, false); continue }
+            if (t in HALF && toks.getOrNull(i + 1) == " " && toks.getOrNull(i + 2) == "m") { out[i] = if (t == "a") "ˌA" else "pˌiː".let { p -> if (british) p else american(p) }; after = After(t == "a", false); continue }
             fun near(step: Int): String? { var k = i + step; while (k in toks.indices) { if (!toks[k].isBlank()) return toks[k].lowercase(); k += step }; return null }
             val ps = word(t, near(-1), near(1), after)
             out[i] = ps
@@ -194,6 +197,7 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
         private val SPLIT = Regex("""\p{Lu}+(?=\p{Lu}\p{Ll})|\p{Lu}?\p{Ll}+(?:'\p{L}+)?|\p{Lu}+(?:'\p{L}+)?|\p{L}+""")
         private val DOUBLED = Regex("([bcdgklmnprstvxz])\\1ing$|cking$")
         private val DOUBLED_ED = Regex("([bdgklmnprt])\\1ed$")
+        private val HALF = setOf("a", "p")
         private val HAVE = "have has had having already just never".split(' ').toSet()
         private val BE = "is are was were be been being am get got it's that's very so too quite".split(' ').toSet()
         private val VERB_BEFORE = "to will would can could should must may might shall let's don't doesn't didn't won't can't cannot couldn't wouldn't shouldn't i you we they please i'll you'll we'll they'll he'll she'll it'll".split(' ').toSet()
@@ -254,29 +258,6 @@ class VoicePhonemes(private val gold: Dict, private val silver: Dict, private va
             m['ʊ'] = 135; m['ʋ'] = 136; m['ʌ'] = 138; m['ɣ'] = 139; m['ɤ'] = 140; m['χ'] = 142; m['ʎ'] = 143; m['ʒ'] = 147; m['ʔ'] = 148; m['ˈ'] = 156; m['ˌ'] = 157; m['ː'] = 158; m['ʰ'] = 162; m['ʲ'] = 164; m['↓'] = 169; m['→'] = 171; m['↗'] = 172; m['↘'] = 173; m['ᵻ'] = 177
             m
         }
-        /** The same sounds as a Piper voice was taught them, which is espeak-ng's way of writing them down. */
-        internal fun piper(sounds: String, british: Boolean): String {
-            var t = sounds
-            for ((from, to) in if (british) PIPER_GB else PIPER_US) t = t.replace(from, to)
-            for ((from, to) in PIPER) t = t.replace(from, to)
-            return t
-        }
-        private val PIPER_GB = listOf("ɛː" to "eə", "O" to "əʊ", "Q" to "əʊ", "T" to "t")
-        private val PIPER_US = listOf("əɹ" to "ɚ", "ɜɹ" to "ɜː", "ɑ" to "ɑː", "ɔ" to "ɔː", "ˈi" to "ˈiː", "ˌi" to "ˌiː", "u" to "uː", "O" to "oʊ", "Q" to "oʊ", "T" to "ɾ")
-        private val PIPER = listOf("a" to "æ", "A" to "eɪ", "I" to "aɪ", "W" to "aʊ", "Y" to "ɔɪ", "ʤ" to "dʒ", "ʧ" to "tʃ", "ᵊ" to "ə", "…" to ".", "—" to ",", "“" to "", "”" to "", "\"" to "")
-
-        /** As numbers from the voice's own .json file, a sound of two signs first where it has one ("aɪ"). Piper wants a blank between any two, a start and an end. */
-        fun piperIds(sounds: String, british: Boolean, ids: Map<String, Long>): LongArray {
-            val t = piper(sounds, british); val out = mutableListOf(ids["^"] ?: 1L, 0L); var i = 0
-            while (i < t.length) {
-                val two = if (i + 1 < t.length) ids[t.substring(i, i + 2)] else null
-                (two ?: ids[t.substring(i, i + 1)])?.let { out.add(it); out.add(0L) }
-                i += if (two != null) 2 else 1
-            }
-            out.add(ids["$"] ?: 2L)
-            return out.toLongArray()
-        }
-
         /** The longest run of sounds the voice takes at once. */
         const val MAX = 510
         fun ids(sounds: String): LongArray = sounds.mapNotNull { IDS[it]?.toLong() }.toLongArray()

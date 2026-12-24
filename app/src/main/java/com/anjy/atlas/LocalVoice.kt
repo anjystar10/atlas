@@ -45,21 +45,23 @@ object LocalVoice {
     fun store(ctx: Context) = VoiceStore(File(ctx.noBackupFilesDir, "voices"))
     fun item(ctx: Context, id: String?) = list(ctx).voices.firstOrNull { it.id == id }
 
-    /** Why this phone can't run [v], in a sentence, or null. */
-    fun unfit(ctx: Context, v: VoiceList.Item): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.unfit(v.engine, if (roomy) 0 else p.totalRamMb, p.abi) }
+    /** Why this phone can't run these voices, in a sentence, or null. */
+    fun unfit(ctx: Context): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.unfit(if (roomy) 0 else p.totalRamMb, p.abi) }
     /** The emulator has less memory than any phone this is offered on: its test sets this once it has seen the refusal. */
     internal var roomy = false
 
     // ---------------------------------------------------------------- which one speaks
 
     /** The voice the user pressed Use on, if all of it is here. A downloaded voice is never used by itself. */
-    fun used(ctx: Context): VoiceList.Item? = try {
-        Store.getString(ctx, "voice_local")?.takeIf { it.isNotEmpty() }?.let { item(ctx, it) }?.takeIf { store(ctx).ready(it) }
-    } catch (e: Exception) { Log.w(TAG, "voices", e); null }
+    fun used(ctx: Context): VoiceList.Item? = try { chosen(ctx)?.takeIf { store(ctx).ready(it) } } catch (e: Exception) { Log.w(TAG, "voices", e); null }
+    /** The same, even if a file of it has gone missing or bad. */
+    fun chosen(ctx: Context): VoiceList.Item? = try { Store.getString(ctx, "voice_local")?.takeIf { it.isNotEmpty() }?.let { item(ctx, it) } } catch (e: Exception) { null }
     fun use(ctx: Context, id: String?) {
         Store.putString(ctx, "voice_local", id ?: "")
         restUntil = 0L; problem = null
-        if (id != null) Store.setFlag(ctx, "voice_natural", true) else release()
+        // Natural Voice off means the phone's own voice, so Use turns it on; going back puts it back as it was
+        if (id != null) { if (!Voice.natural(ctx)) { Store.setFlag(ctx, "voice_local_was_off", true); Store.setFlag(ctx, "voice_natural", true) } }
+        else { if (Store.getFlag(ctx, "voice_local_was_off", false)) { Store.setFlag(ctx, "voice_local_was_off", false); Store.setFlag(ctx, "voice_natural", false) }; release() }
     }
     @Volatile private var restUntil = 0L
     /** Why it last couldn't speak, for Me; and how fast it was ("2.4 s of speech took 1.1 s to make"). */
@@ -82,12 +84,15 @@ object LocalVoice {
     private var seq = 0
     private var pace = VoiceRules.Pace()
     private var app: Context? = null
+    /** The number of the voice's process, to end it by force if it hangs. */
+    @Volatile private var pid = 0
     /** The tests' way to be patient with a slow emulator. */
     internal var patience = 1.0
 
-    private val replies = Messenger(Handler(Looper.getMainLooper()) { m -> waiting.remove(m.arg1)?.complete(m.data); true })
+    private val replies = Messenger(Handler(Looper.getMainLooper()) { m -> pid = m.data?.getInt("pid") ?: 0; waiting.remove(m.arg1)?.complete(m.data); true })
     private val conn = object : ServiceConnection {
-        override fun onServiceConnected(n: ComponentName?, b: IBinder?) { synchronized(this@LocalVoice) { val m = Messenger(b); remote = m; binding?.complete(m) } }
+        override fun onServiceConnected(n: ComponentName?, b: IBinder?) { synchronized(this@LocalVoice) { val m = Messenger(b); remote = m; binding?.complete(m)
+            try { m.send(Message.obtain(null, VoiceService.HELLO, 0, 0).apply { replyTo = replies }) } catch (_: Exception) {} } }
         override fun onServiceDisconnected(n: ComponentName?) {
             Log.w(TAG, "the voice's process died"); release()
             waiting.keys.toList().forEach { waiting.remove(it)?.completeExceptionally(IllegalStateException("it stopped; the phone may have run out of memory")) }
@@ -110,6 +115,12 @@ object LocalVoice {
         try { a.unbindService(conn) } catch (_: Exception) {}
         try { a.unregisterReceiver(dark) } catch (_: Exception) {}
     }
+    /** It hangs: ended by force, so the next try starts afresh and nothing goes on working the battery. */
+    private fun kill() {
+        val p = pid; release(); pid = 0
+        if (p > 0) android.os.Process.killProcess(p)
+        waiting.keys.toList().forEach { waiting.remove(it)?.completeExceptionally(IllegalStateException("it stopped")) }
+    }
     /** For the tests, and Health: whether a voice is in memory. */
     val loaded: Boolean @Synchronized get() = binding != null
 
@@ -127,18 +138,18 @@ object LocalVoice {
     /** Someone started talking to Atlas, so an answer is coming: the voice loads meanwhile. Returns at once. */
     fun getReady(ctx: Context) {
         val a = ctx.applicationContext
-        Thread { try { if (Voice.natural(a) && available(a) && refusal(a, used(a)!!) == null) request(a, VoiceService.LOAD, used(a)!!, Bundle()) } catch (e: Exception) { Log.w(TAG, "getting ready", e) } }.start()
+        Thread { try { if (Voice.natural(a) && available(a) && refusal(a) == null) request(a, VoiceService.LOAD, used(a)!!, Bundle()) } catch (e: Exception) { Log.w(TAG, "getting ready", e) } }.start()
     }
-    private fun refusal(ctx: Context, v: VoiceList.Item): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.notNow(v.engine, if (loaded || roomy) -1 else p.availRamMb, p.lowRamLineMb, p.thermal) }
+    private fun refusal(ctx: Context): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.notNow(if (loaded || roomy) -1 else p.availRamMb, p.lowRamLineMb, p.thermal) }
 
     /** One piece of speech, as (rate, 16-bit mono sound). [first]: it opens a reply. Blocking. */
     fun speech(ctx: Context, text: String, first: Boolean): Pair<Int, ByteArray> {
         val v = used(ctx) ?: throw IllegalStateException("no voice is downloaded")
         val out = File(ctx.cacheDir, "voice-${System.nanoTime()}.pcm"); var id = 0
         try {
-            refusal(ctx, v)?.let { throw IllegalStateException(it) }
+            refusal(ctx)?.let { throw IllegalStateException(it) }
             if (first) pace = VoiceRules.Pace()
-            request(ctx, VoiceService.LOAD, v, Bundle()).second.get(LOAD_WAIT_MS, TimeUnit.MILLISECONDS).let { r ->
+            request(ctx, VoiceService.LOAD, v, Bundle()).second.get((VoiceRules.LOAD_WAIT_MS * minOf(patience, 3.0)).toLong(), TimeUnit.MILLISECONDS).let { r ->
                 // a file that went bad since it came is removed, so the voice counts as not downloaded and can be fetched again
                 r.getString("damaged")?.let { bad -> store(ctx).let { st -> v.files.filter { st.file(it).path == bad }.forEach { st.file(it).delete() } }; said[v.id] = "One of its files was damaged, so it was removed. Download it again." }
                 r.getString("error")?.let { throw IllegalStateException(it) }
@@ -155,12 +166,11 @@ object LocalVoice {
         } catch (e: InterruptedException) { throw e }
         catch (e: Exception) {
             val why = when (e) { is TimeoutException -> "it took too long to answer"; is ExecutionException -> e.cause?.message; else -> e.message } ?: e.javaClass.simpleName
-            if (id != 0) call(VoiceService.CANCEL, id)
+            if (e is TimeoutException) kill() else if (id != 0) call(VoiceService.CANCEL, id)
             rest(why)
             throw IllegalStateException(why)
         } finally { out.delete() }
     }
-    private const val LOAD_WAIT_MS = 20_000L
     private fun rest(why: String) { problem = why; restUntil = System.currentTimeMillis() + REST_MS }
     @Synchronized private fun call(what: Int, id: Int) { try { remote?.send(Message.obtain(null, what, id, 0)) } catch (_: Exception) {} }
 
@@ -192,7 +202,7 @@ object LocalVoice {
         val a = ctx.applicationContext; val j = Job(v.id); job = j; said.remove(v.id)
         Thread({
             try {
-                unfit(a, v)?.let { throw VoiceFetch.Failed(it) }
+                unfit(a)?.let { throw VoiceFetch.Failed(it) }
                 val st = store(a); st.tidy(list(a))
                 fetcher(st).run(v, { j.stop }) { j.here = it }
             } catch (_: VoiceFetch.Stopped) {}
@@ -202,9 +212,13 @@ object LocalVoice {
     }
     fun cancel() { job?.stop = true }
 
-    /** Deletes a voice. If it was the one in use, the voices from before speak again. */
-    fun delete(ctx: Context, v: VoiceList.Item) {
+    /** Deletes a voice. If it was the one in use, the voices from before speak again. Not while something downloads: it may share its files. */
+    @Synchronized fun delete(ctx: Context, v: VoiceList.Item) {
+        if (job != null) return
         if (Store.getString(ctx, "voice_local") == v.id) { Voice.hush(); use(ctx, null) }
-        store(ctx).delete(v, list(ctx)); said.remove(v.id)
+        if (store(ctx).delete(v, list(ctx))) said.remove(v.id) else said[v.id] = "Not all of it could be removed. Press Delete again in a moment."
     }
+    /** What's left of voices that are gone, in bytes, and the way to be rid of it. */
+    fun leftover(ctx: Context) = if (job != null) 0L else store(ctx).leftover(list(ctx))
+    @Synchronized fun freeLeftover(ctx: Context) { if (job == null) store(ctx).freeLeftover(list(ctx)) }
 }

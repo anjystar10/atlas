@@ -27,7 +27,8 @@ class VoiceList(val default: String, val voices: List<Item>) {
     }
     class Item(val id: String, val name: String, val accent: String, val man: Boolean, val british: Boolean, val engine: String, val about: String, val licence: String, val credit: String,
         /** Everything it needs, its own files first; the rest is shared with others. */
-        val files: List<Part>, /** A few seconds of it, among the app's own files. */ val sample: String? = null) {
+        val files: List<Part>, /** A few seconds of it, among the app's own files. */ val sample: String? = null,
+        /** Who made it and what it needs, each with its licence and where to read it. */ val credits: List<String> = listOf(credit)) {
         val size get() = files.sumOf { it.size }
         fun file(end: String) = files.first { it.path.endsWith(end) }
     }
@@ -46,11 +47,12 @@ class VoiceList(val default: String, val voices: List<Item>) {
             }
             val parts = o.getJSONObject("parts")
             val all = each(o.getJSONArray("voices")) { v ->
+                fun thanks(o: JSONObject) = o.getJSONObject("licence").let { "${o.getString("credit")} Licence: ${it.getString("id")}, ${it.getString("url")}" }
                 val need = v.getJSONArray("needs").let { a -> (0 until a.length()).map { parts.getJSONObject(a.getString(it)) } }
                     .filter { p -> p.getJSONArray("platforms").let { a -> (0 until a.length()).any { a.getString(it) == "android" } } }
                 Item(v.getString("id"), v.getString("name"), v.getString("accent"), v.optString("gender") == "man", v.getString("language") == "en-GB", v.getString("engine"), v.getString("about"),
-                    v.getJSONObject("licence").getString("id"), v.getString("credit"), files(v.getJSONArray("files")) + need.flatMap { files(it.getJSONArray("files")) }, v.optJSONObject("sample")?.getString("path")?.let { require(NAME.matches(it)) { "a sample in the list of voices is wrong: $it" }; "voice-samples/$it" })
-            }.filter { it.engine == "kokoro" || it.engine == "piper" }
+                    v.getJSONObject("licence").getString("id"), v.getString("credit"), files(v.getJSONArray("files")) + need.flatMap { files(it.getJSONArray("files")) }, v.optJSONObject("sample")?.getString("path")?.let { require(NAME.matches(it)) { "a sample in the list of voices is wrong: $it" }; "voice-samples/$it" }, (listOf(v) + need).map(::thanks))
+            }.filter { it.engine == "kokoro" }   // (the engine this version has)
             return VoiceList(o.getString("default"), all)
         }
     }
@@ -72,6 +74,8 @@ class VoiceStore(private val dir: File) {
     fun part(p: VoiceList.Part) = place(p.file + ".part")
     fun has(p: VoiceList.Part) = try { file(p).length() == p.size } catch (_: IOException) { false }
     fun ready(v: VoiceList.Item) = v.files.all(::has)
+    /** Whether the user began to fetch [v]: some of its own file is here. (What it shares with another voice says nothing about it.) */
+    fun started(v: VoiceList.Item) = try { has(v.files[0]) || part(v.files[0]).exists() } catch (_: IOException) { false }
     /** How much of [v] is still to come, and how much of a stopped download is kept. */
     fun missing(v: VoiceList.Item) = v.files.filterNot(::has).sumOf { it.size }
     fun begun(v: VoiceList.Item) = v.files.filterNot(::has).sumOf { try { minOf(part(it).length(), it.size) } catch (_: IOException) { 0L } }
@@ -92,11 +96,21 @@ class VoiceStore(private val dir: File) {
         return true
     }
 
-    /** Removes [v] and what only it needed; what another voice in [list] that is here (or half here) uses stays. */
-    fun delete(v: VoiceList.Item, list: VoiceList) {
-        val kept = list.voices.filter { it.id != v.id && (has(it.files[0]) || part(it.files[0]).exists()) }.flatMap { it.files }.map { it.file }.toSet()
-        for (p in v.files) if (p.file !in kept) { drop(p); try { file(p).delete() } catch (_: IOException) {} }
+    /**
+     * Removes [v] and what only it needed; what another voice the user has (or has begun) uses stays. The shared parts go first and [v]'s
+     * own file last, and only if they went: whatever goes wrong, its Delete button stays. False: something couldn't be removed.
+     */
+    fun delete(v: VoiceList.Item, list: VoiceList): Boolean {
+        val kept = list.voices.filter { it.id != v.id && started(it) }.flatMap { it.files }.map { it.file }.toSet()
+        return v.files.drop(1).filter { it.file !in kept }.all(::remove) && remove(v.files[0])
     }
+    private fun remove(p: VoiceList.Part) = try { listOf(part(p), file(p)).all { !it.exists() || it.delete() } } catch (_: IOException) { false }
+
+    /** Bytes no voice of the user's needs any more: the model, after a voice's own file was damaged and went. There's a button to free them. */
+    fun leftover(list: VoiceList): Long { val kept = list.voices.filter(::started).flatMap { it.files }.flatMap { listOf(it.file, it.file + ".part") }.toSet()
+        return dir.listFiles()?.filter { it.isFile && it.name !in kept }?.sumOf { it.length() } ?: 0L }
+    fun freeLeftover(list: VoiceList) = list.voices.filterNot(::started).forEach { delete(it, list) }
+
     /** Files of voices an update took off the list: nobody could delete them any more. */
     fun tidy(list: VoiceList) {
         val known = list.voices.flatMap { it.files }.flatMap { listOf(it.file, it.file + ".part") }.toSet()

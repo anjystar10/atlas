@@ -46,8 +46,8 @@ object VoicesOnDevice {
             fun fresh() = main { home.render(keepScroll = true) }
 
             // ---- a phone with too little memory (this emulator is one) is told so, and can't download
-            if (LocalVoice.unfit(ctx, george) != null) {
-                check("too little memory: it says why and offers no download", shows("needs a phone with 4 GB") && main { find("Download George") } == null, LocalVoice.unfit(ctx, george)); up(); picture("voices-small-phone")
+            if (LocalVoice.unfit(ctx) != null) {
+                check("too little memory: it says why and offers no download", shows("needs a phone with 4 GB") && main { find("Download George") } == null, LocalVoice.unfit(ctx)); up(); picture("voices-small-phone")
             }
             LocalVoice.roomy = true; fresh()
 
@@ -70,6 +70,8 @@ object VoicesOnDevice {
 
             // ---- George himself, stopped once on the way
             tap("Download George"); check("the download runs", until(30_000) { (LocalVoice.job?.here ?: 0) > 8_000_000 }, LocalVoice.said); up(); picture("voices-downloading")
+            LocalVoice.download(ctx, list.voices[1]) {}; check("one download at a time", LocalVoice.job?.id == george.id && !store.started(list.voices[1]), LocalVoice.job?.id)
+            check("no Delete while one runs, and pressing it anyway does nothing", main { find("Delete George") } == null && run { LocalVoice.delete(ctx, george); store.started(george) && LocalVoice.job != null }, null)
             tap("Cancel"); until(10_000) { LocalVoice.job == null }; val kept = store.begun(george)
             check("Cancel stops it; what came is kept but is no voice", kept > 0 && !store.ready(george) && LocalVoice.used(ctx) == null, kept); fresh(); up(); picture("voices-stopped")
             check("Continue is offered", tap("Continue George"), main { views().map { it.text } }.takeLast(60))
@@ -79,6 +81,8 @@ object VoicesOnDevice {
 
             // ---- speaking
             LocalVoice.patience = 20.0   // the emulator is no phone: slow is fine here, and measured
+            Store.setFlag(ctx, "voice_natural", false); LocalVoice.use(ctx, george.id); check("Use turns Natural Voice on", Voice.engine(ctx) == LocalVoice.ID, Voice.engine(ctx))
+            LocalVoice.use(ctx, null); check("and going back leaves it as it was", !Voice.natural(ctx) && Voice.engine(ctx) == null, null); Store.setFlag(ctx, "voice_natural", true)
             LocalVoice.use(ctx, george.id)
             val lines = listOf("Good evening, Anjy.", "I've cleared your inbox and moved the meeting to Thursday at 21:30.", "The laptop costs £1,250.50, which Chidinma says is a fair price for sixteen gigabytes.")
             var best = Double.MAX_VALUE
@@ -92,9 +96,10 @@ object VoicesOnDevice {
                 check("George says line ${i + 1}: not silent, not clipped, a sensible length", rms in 0.02..0.4 && peak in 3_000..32_000 && flat == 0 && s in line.length * 0.035..line.length * 0.15, "rms $rms, peak $peak, flat $flat, $s s")
                 if (i > 0) best = minOf(best, ms / 1000.0 / s)
             }
+            note("the engine's most memory so far: ${memory()} MB")
             note("making speech takes ${"%.2f".format(best)} of its length here")
 
-            // every other voice on the list: fetched, made to speak (these are the clips behind Hear), and deleted. On one Android only: it's 400 MB
+            // every other voice on the list: fetched, made to speak (these are the clips behind Hear), and deleted. On one Android only: one fetch each
             if (android.os.Build.VERSION.SDK_INT >= 34) for (v in list.voices) {
                 val r = runCatching {
                     VoiceFetch(store).run(v, { false }) {}; LocalVoice.use(ctx, v.id)
@@ -116,6 +121,17 @@ object VoicesOnDevice {
             val long = "This sentence is on purpose as long as a sentence can be, with a good many words in it, so that making it takes the engine a while, and then a little while more, before it is done."
             val thread = Thread { try { LocalVoice.speech(ctx, long, false) } catch (_: Exception) {} }; val t2 = SystemClock.elapsedRealtime(); thread.start(); SystemClock.sleep(300); LocalVoice.hush(); thread.join(30_000)
             note("a piece called off after 300 ms ended after ${SystemClock.elapsedRealtime() - t2} ms"); check("being stopped isn't a failure", LocalVoice.available(ctx), LocalVoice.problem)
+
+            // R21-R5: another alphabet is refused, so the next voice gets it; it isn't a failure of his
+            check("he refuses what he has no sounds for", runCatching { LocalVoice.speech(ctx, "Привет.", true) }.exceptionOrNull() != null, null); LocalVoice.use(ctx, george.id)
+            // R21-R3: the engine hangs (its process is frozen): it's given up on within its limit, ended, and the next voice says the same piece
+            LocalVoice.patience = 1.0; LocalVoice.speech(ctx, "Good evening.", true)
+            fun pid() = ctx.getSystemService(ActivityManager::class.java).runningAppProcesses?.firstOrNull { it.processName.endsWith(":voice") }?.pid
+            val frozen = pid(); android.os.Process.sendSignal(frozen!!, 19); LocalVoice.use(ctx, george.id); val t3 = SystemClock.elapsedRealtime(); var over = false
+            main { Voice.speak(ctx, "Good evening again, Anjy.") { over = true } }
+            check("a hung voice is given up on, and its process ended", until(25_000) { !LocalVoice.available(ctx) } && until(3_000) { pid() != frozen }, "${LocalVoice.problem}, ${pid()}"); val gave = SystemClock.elapsedRealtime() - t3
+            check("and Atlas doesn't stay silent for good", until(30_000) { over } && Voice.lastSpoke?.startsWith("George") == false, "${Voice.lastSpoke}"); note("a frozen engine was given up on after $gave ms; then ${Voice.lastSpoke} spoke")
+            LocalVoice.use(ctx, george.id); LocalVoice.patience = 20.0; check("and he speaks again afterwards", runCatching { LocalVoice.speech(ctx, "Good evening.", true) }.isSuccess, LocalVoice.problem)
 
             // too slow: another voice takes over, it's said, and he rests
             LocalVoice.patience = 0.0001
@@ -139,6 +155,7 @@ object VoicesOnDevice {
             wear("dark"); up(); picture("voices-more"); tap("Fewer Voices")
             check("Delete asks first", tap("Delete George") && shows("Delete George?") && store.ready(george), null); picture("voices-delete")
             tap("Delete"); SystemClock.sleep(500)
+            check("nothing is left over", LocalVoice.leftover(ctx) == 0L, null)
             check("deleted: nothing of him is left, and the voices from before speak", !store.ready(george) && File(ctx.noBackupFilesDir, "voices").list().isNullOrEmpty() && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, File(ctx.noBackupFilesDir, "voices").list()?.toList())
             wear(look)
         } finally { main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.roomy = false; LocalVoice.release() }
