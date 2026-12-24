@@ -54,11 +54,11 @@ export function row(v, ui, inUse, downloading) {
   // also for what's left of a voice that couldn't be deleted whole
   if (!v.busy && v.frees > 0 && !downloading) btn('Delete', 'danger', async () => {
     if (!(await sheet({ title: `Delete ${v.name}?`, body: `This frees ${MB(v.frees)}. ${inUse ? 'Atlas goes back to the voice it had before. ' : ''}You can download it again any time.`, primary: 'Delete', danger: true }))) return;
-    if (pref('voice_device', '') === v.id) voice.stopDevice(); await ask('remove');   // (also when it's chosen but silent, Natural Voice being off)
+    if (pref('voiceDevice', '') === v.id) voice.stopDevice(); await ask('remove');
   });
   return r;
 }
-export function use(v, ui) { voice.setEngine('device', v.id); voice.preview('device', v.id); ui.render(true); }
+export function use(v, ui) { voice.useDevice(v.id); voice.preview('device', v.id); ui.render(true); }
 
 /** Draws the Voices section into [col]. */
 export function renderVoices(col, ui) {
@@ -79,7 +79,7 @@ export function renderVoices(col, ui) {
     const typing = card.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA' ? document.activeElement : null;
     const st = voice.device.status; const list = card.querySelector('.list'), keep = typing && card.querySelector('.names');
     if (!st) { card.replaceChildren(h('<p class="muted" style="margin:0">Looking at your voices…</p>')); return; }
-    const used = voice.deviceChosen() ? voice.current('device').id : null;
+    const used = (voice.deviceInUse() || {}).id || null;
     // a download moving along changes one line and one bar; the buttons (and the one he has focused) stay as they are
     const shape = JSON.stringify([showAll, used, st.speed, st.voices.map((v) => [v.installed, v.busy, v.stopped, v.frees > 0, v.problem])]);
     if (list && card.dataset.shape === shape) {

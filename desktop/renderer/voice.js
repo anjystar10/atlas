@@ -67,14 +67,24 @@ if (host && host.voices) { refreshDevice(); try { host.on('voices-changed', refr
 let deviceRest = 0;
 const restDevice = () => { deviceRest = Date.now() + 5 * 60_000; };
 export const wakeDevice = () => { deviceRest = 0; };
-/** He has pressed Use on a downloaded voice and it's still here (it may be resting after a failure). */
-export const deviceChosen = () => pref('voiceEngine', '') === 'device' && pref('voiceNatural', true) && deviceHere();
-/** Can a downloaded voice speak? Once he has chosen one, only that very one: another never takes its place by itself. */
-const deviceHere = () => (pref('voiceEngine', '') === 'device' ? device.here.some((v) => v.id === pref('voice_device', '')) : device.here.length > 0);
+/**
+ * The downloaded voice he pressed Use on and hasn't stopped ('voiceDevice'), if it's still here; else null. It's kept apart
+ * from his own voice's settings, and nothing about a downloaded voice ever changes those: his own voice is what is left when
+ * this is empty. Without it no downloaded voice speaks, not even when the others fail (King Anjy's voice is settled, R21-R14).
+ */
+export const deviceInUse = () => { const id = pref('voiceDevice', ''); return (id && device.here.find((v) => v.id === id)) || null; };
+const deviceReady = () => !!deviceInUse() && Date.now() >= deviceRest;
+/** The downloaded voice he last used, if it's still here: what the chip "On This PC" goes back to. None used yet: no chip. */
+export const deviceLast = () => device.here.find((v) => v.id === pref('voice_device', '')) || null;
+export function useDevice(id) { if (!device.here.some((v) => v.id === id)) return; setPref('voice_device', id); setPref('voiceDevice', id); wakeDevice(); }
+/** Back to his own voice, whose settings were never touched. */
+export function stopDevice() { if (pref('voiceDevice', '')) { hush(); setPref('voiceDevice', ''); } }
 /** Signs that plainSpoken would drop or soften, kept for the ear: "5–10", "5%-6%", "~$450", a line that starts with "> 70" or ">= $64,000" (a condition far
  * more often than a quotation that opens with a number). */
-export const forEar = (text) => String(text || '').replace(/(\d(?:\s?[kKmMbB%])?)–(?=[$£€₦¥₹]?\d)/g, '$1-').replace(/([$£€₦¥₹]\s?\d[\d.,]*(?:\s?[kKmMbB])?) – (?=[$£€₦¥₹]\d)/g, '$1-').replace(/(\d(?:\s?[kKmMbB%])?) – (?=[$£€₦¥₹]?\d)/g, '$1 - ')
-  .replace(/(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)/g, '$1 times ').replace(/(\d[kKmMbB]?)—(?=[$£€₦¥₹]?\d)/g, '$1-')
+export const forEar = (text) => String(text || '')
+  // an en dash next to a number (or a long one squeezed between two) becomes a figure dash, which plainSpoken leaves alone and say.js knows
+  .replace(/(?<=[\p{L}\d$£€₦¥₹%)]\s?)–(?=\s?[+-]?(?:[$£€₦¥₹]|[A-Z]{3,4} ?)?\s?\.?\d)/gu, '\u2012').replace(/(?<=[\d$£€₦¥₹%kKmMbBn])—(?=[$£€₦¥₹]?\d)/g, '\u2012')
+  .replace(/(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)/g, '$1 times ')
   .replace(/[~∼](?=\s?[$£€₦¥₹]?\d)/g, 'about ').replace(/^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)>=[ \t]*/gm, '$1at least ').replace(/^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)>[ \t]*(?=[+-]?[$£€₦¥₹]?\.?\d)/gm, '$1more than ');
 /** How names are said, as he wrote them in Me → Voices: one per line, "Anjy = AN-jee". */
 export const NAMES_DEFAULT = 'Anjy = AN-jee';
@@ -86,41 +96,29 @@ export function parseNames(text) {
 }
 /** Gets the downloaded voice ready while he's still talking or Atlas is thinking, so the answer starts sooner. */
 export function warmUp() { if (engine() === 'device') deviceAsk('warm', current('device').id).catch(() => {}); }
-/** The natural voices that can speak right now, best first (none when Natural Voice is off). */
-export const engines = () => (!pref('voiceNatural', true) ? [] : ENGINES.filter((e) => (e === 'atlas' ? local.ready : e === 'device' ? deviceHere() && Date.now() >= deviceRest : keyFor(e))));
+/** His own natural voices that can speak right now, best first (none when Natural Voice is off). */
+const ownEngines = () => (!pref('voiceNatural', true) ? [] : ENGINES.filter((e) => (e === 'atlas' ? local.ready : e !== 'device' && keyFor(e))));
+/** Every voice that can speak right now: his own, and a downloaded one only while he uses it. */
+export const engines = () => [...ownEngines(), ...(deviceReady() ? ['device'] : [])];
+/** The chips under Voice Service: his own, and "On This PC" once he has used a downloaded voice. */
+export const choices = () => [...ownEngines(), ...(deviceLast() ? ['device'] : [])];
 /**
- * Which voice speaks: Atlas Voice whenever it's running (unless the user picked another voice while it was there),
- * else the one chosen in Me → Voice if it can speak, else the best that can; null: Windows' voice. A downloaded voice
- * speaks first only once he has pressed Use on it; before that it only stands in when the others fail.
+ * Which of his own voices speaks: Atlas Voice whenever it's running (unless the user picked another voice while it was
+ * there), else the one chosen in Me → Voice if it can speak, else the best that can; null: Windows' voice.
  */
 export function chooseEngine(have, pick, localOff) {
-  if (pick === 'device' && have.includes('device')) return 'device';
   if (have.includes('atlas') && (pick === 'atlas' || !localOff)) return 'atlas';
-  return have.includes(pick) ? pick : have.find((e) => e !== 'atlas' && e !== 'device') || (have.includes('atlas') ? 'atlas' : null);
+  return have.includes(pick) ? pick : have.find((e) => e !== 'atlas') || have[0] || null;
 }
-export function engine() {
-  const have = engines(), pick = pref('voiceEngine', '');
-  return pick === 'device' && !have.includes('device') ? ownEngine() : chooseEngine(have, pick, pref('voiceLocalOff', false));
+const ownEngine = () => chooseEngine(ownEngines(), pref('voiceEngine', ''), pref('voiceLocalOff', false));
+export const engine = () => (deviceReady() ? 'device' : ownEngine());
+export function setEngine(e) {
+  if (e === 'device') { const v = deviceLast(); if (v) useDevice(v.id); return; }
+  stopDevice(); setPref('voiceEngine', e); if (local.ready) setPref('voiceLocalOff', e !== 'atlas');
 }
-/** His own voice while a downloaded one is chosen: [voice service, Atlas Voice turned down, Natural Voice on], as they were before. */
-function before() { try { const w = JSON.parse(pref('voiceBefore', '')); if (Array.isArray(w)) return w; } catch {} return ['', false, true]; }
-/** The service that speaks in his own voice when the downloaded one can't (null: Windows' voice, if Natural Voice was off). */
-function ownEngine() { const [pick, off, natural] = before(); return natural === false ? null : chooseEngine(engines().filter((e) => e !== 'device'), pick, off); }
-/**
- * Every way of choosing a voice service comes through here. Changing to a downloaded voice ([id], or the one last used)
- * first notes the voice he had, so stopDevice, or a failure, goes back to exactly that one.
- */
-export function setEngine(e, id) {
-  if (e !== 'device') { setPref('voiceEngine', e); if (local.ready) setPref('voiceLocalOff', e !== 'atlas'); return; }
-  if (pref('voiceEngine', '') !== 'device') setPref('voiceBefore', JSON.stringify([pref('voiceEngine', ''), pref('voiceLocalOff', false), pref('voiceNatural', true)]));
-  const v = id || (current('device') || {}).id; if (v) setPref('voice_device', v);
-  setPref('voiceNatural', true); setPref('voiceEngine', 'device'); wakeDevice();
-}
-/** Back to exactly the voice he had. Natural Voice stays off if he has turned it off since. */
-export function stopDevice() {
-  if (pref('voiceEngine', '') !== 'device') return;
-  const [pick, off, natural] = before(); hush(); setPref('voiceEngine', pick); setPref('voiceLocalOff', !!off); setPref('voiceNatural', natural !== false && pref('voiceNatural', true));
-}
+/** The Natural Voice switch. Turning it off asks for Windows' voice, so a downloaded one stops too. */
+export const naturalOn = () => pref('voiceNatural', true) || !!deviceInUse();
+export function setNatural(on) { if (!on) stopDevice(); setPref('voiceNatural', !!on); }
 /** The "AI system" finish on every spoken reply (on unless switched off). */
 export const finishOn = () => pref('voiceFinish', true);
 export const setFinish = (on) => setPref('voiceFinish', !!on);
@@ -128,7 +126,7 @@ export const setFinish = (on) => setPref('voiceFinish', !!on);
 export const sir = () => pref('voiceSir', false);
 export const setSir = (on) => setPref('voiceSir', !!on);
 export const voices = (eng = engine()) => (eng === 'device' ? device.here.map((v) => ({ id: v.id, label: v.name, about: `${v.accent}, ${v.about.toLowerCase()}` })) : eng === 'atlas' ? LOCAL_VOICES : eng === 'openai' ? OPENAI_VOICES : eng === 'elevenlabs' ? ELEVEN_VOICES : GEMINI_VOICES);
-export const current = (eng = engine()) => voices(eng).find((v) => v.id === pref('voice_' + (eng || 'gemini'), 'atlas')) || voices(eng)[0];
+export const current = (eng = engine()) => (eng === 'device' && (deviceInUse() || deviceLast()) ? voices(eng).find((v) => v.id === (deviceInUse() || deviceLast()).id) : null) || voices(eng).find((v) => v.id === pref('voice_' + (eng || 'gemini'), 'atlas')) || voices(eng)[0];
 // busy: from the moment Atlas is asked to speak until it has finished or been hushed (so also while the voice is fetched)
 export const state = { speaking: false, busy: false, lastSpoke: null, lastProblem: null, engines: {} };
 const stamp = () => new Date().toTimeString().slice(0, 5);
@@ -137,7 +135,7 @@ export const notices = { show: null };
 let notedAt = 0;
 /** Once every few hours: the system voice spoke instead of a natural one, and why (before, this happened silently). */
 function noteFallback() {
-  if (!pref('voiceNatural', true) || Date.now() - notedAt < 3 * 60 * 60_000) return;
+  if (!naturalOn() || Date.now() - notedAt < 3 * 60 * 60_000) return;
   notedAt = Date.now();
   const msg = fallbackNote(state.lastProblem);
   console.warn('[AtlasVoice] fallback to Windows voice:', state.lastProblem || 'no natural voice');
@@ -163,7 +161,7 @@ export async function speak(text, onDone) {
   if (eng === 'device') deviceBusy = true;
   let parts = eng === 'device' ? await deviceAsk('parts', say).catch(() => null) : null, off = false, recut = false;
   // if a downloaded voice fails, his own voice is the first to take over; if that was Windows', nothing comes between
-  const own = eng === 'device' ? ownEngine() : null, order = eng !== 'device' ? [eng, ...engines().filter((x) => x !== eng)] : own ? [eng, own, ...engines().filter((x) => x !== eng && x !== own)] : [eng];
+  const own = ownEngine(), order = [...new Set([eng, own, ...ownEngines()])].filter(Boolean);
   if (mine !== gen) return;
   if (!parts || !parts.length) parts = chunks(say, NATURAL_FIRST, NATURAL_REST);
   // each piece from the chosen voice; if it fails, the next natural voice there's a key for says that piece
@@ -598,7 +596,7 @@ export async function testAll() {
   const lines = [];
   for (const e of ENGINES) {
     if (mine !== gen) break;
-    const missing = e === 'atlas' ? (local.ready ? null : 'not set up or not running (Set Up below)') : e === 'device' ? (device.here.length ? null : 'none downloaded yet (Me → Voices)') : (poolKeys(e).some((k) => !k.bad) ? null : 'no key added');
+    const missing = e === 'atlas' ? (local.ready ? null : 'not set up or not running (Set Up below)') : e === 'device' ? (deviceInUse() ? null : 'no downloaded voice in use (Me → Voices)') : (poolKeys(e).some((k) => !k.bad) ? null : 'no key added');
     if (missing) { lines.push(`${engineName(e)}: ${missing}`); continue; }
     try {
       const clip = await speechClip(e, `This is ${engineName(e)}, speaking for Atlas.`);
@@ -614,4 +612,4 @@ export async function testAll() {
   if (mine === gen) { state.busy = false; state.speaking = false; }
   return lines.join('\n');
 }
-export function preview(eng, id) { if (eng === 'device') wakeDevice(); setPref('voice_' + eng, id); speak("Good day. I'm Atlas. This is how I sound. What can I do for you?"); }
+export function preview(eng, id) { setPref('voice_' + eng, id); speak("Good day. I'm Atlas. This is how I sound. What can I do for you?"); }

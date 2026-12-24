@@ -50,6 +50,26 @@ test('numbers, times, money and conditions are said the way a person says them (
   for (const [written, said] of pairs) assert.equal(say.toWords(written), said, written);
   assert.ok(!/[\d<>=≤≥≈±$£€₦%]/.test(say.toWords('3x 7.5km 12:61 99999999999999999999 007 v2 A4 1st 5/7 #9 <5 $1.2.3 €,5 $$5 5%% ₦ 1:2:3:4')), 'no digit or sign is ever left for the voice');
 });
+test('every shape of a range of sums is said rightly: both dashes, with and without spaces, every place for k, million and the sign', () => {
+  // the expected words come from this table alone, not from say.js
+  const money = [['$', 'dollars'], ['£', 'pounds'], ['€', 'euros'], ['₦', 'naira'], ['¥', 'yen'], ['₹', 'rupees'], ['USD', 'dollars'], ['GBP', 'pounds'], ['EUR', 'euros'], ['NGN', 'naira']];
+  const scales = [['k', 'thousand'], [' thousand', 'thousand'], [' million', 'million'], ['bn', 'billion'], ['M', 'million']], numbers = [['60', 'sixty', '62', 'sixty-two'], ['1.5', 'one point five', '2', 'two'], ['1,200', 'one thousand two hundred', '1,500', 'one thousand five hundred']];
+  const ear = (t) => say.toWords(plainSpoken(voice.forEar(t))).replace(/\.$/, ''); let n = 0;
+  for (const [sign, word] of money) for (const [sc, scale] of scales) for (const [a, aw, b, bw] of numbers) for (const dash of ['-', '–', ' - ', ' – ']) for (const first of [false, true]) for (const second of [false, true]) for (const place of ['both', 'first', 'second', 'after both', 'after first', 'after second']) {
+    if (!first && !second && sc !== 'k') continue;   // (the scale isn't in it)
+    const spaced = dash.includes(' '), code = sign.length > 1, after = place.startsWith('after'), both = place.endsWith('both'), has1 = both || place.endsWith('first'), has2 = both || place.endsWith('second');
+    const side = (x, s, has) => (!has ? x + s : after ? x + s + (code ? ' ' : '') + sign : sign + (code ? ' ' : '') + x + s), written = `${side(a, first ? sc : '', has1)}${dash}${side(b, second ? sc : '', has2)}`;
+    const s1 = first || second ? ' ' + scale : '', s2 = second ? ' ' + scale : '', cents = a === '1.5' && both && !s1 && !['¥'].includes(sign);
+    let want;
+    const full = (x, s) => (cents && x === aw ? { dollars: 'one dollar and fifty cents', pounds: 'one pound and fifty pence', euros: 'one euro and fifty cents', naira: 'one naira and fifty kobo', rupees: 'one rupee and fifty paise' }[word] : `${x}${s} ${word}`);
+    if (both) want = `${full(aw, s1)} ${first && !second && dash === ' - ' ? 'minus' : 'to'} ${full(bw, s2)}`;
+    else if (first && !second && spaced) continue;   // "$60k – 62": no range, tested below
+    else want = `${aw}${second ? '' : s1} to ${bw}${s2} ${word}`;
+    assert.equal(say.toWords(written), want, written); assert.equal(ear(written), want, 'as a reply: ' + written); n++;
+  }
+  assert.ok(n > 5000, String(n));
+  for (const [sign, word] of money.slice(0, 6)) { assert.equal(ear(`${sign}60k – 62`), `sixty thousand ${word}, sixty-two`.replace(',', ' —')); assert.equal(ear(`Sold at ${sign}64,000 – 3 left`), `Sold at sixty-four thousand ${word} — three left`); assert.equal(ear(`${sign}100-20=${sign}80`), `one hundred ${word} minus twenty ${word} equals eighty ${word}`); }
+});
 test('cutting a reply into pieces never changes what is said', () => {
   const long = pairs.map(([w]) => w).join(' and also '), dense = 'It opened at $60,000-$62,000 on 24 December 2026 at 7:05 pm in Lagos then moved 2.4% to $64,231.07 by 9:00 while Dr. Bello watched from 5 km away with 1,204 others';
   for (const t of [long, dense, dense.repeat(3), 'a b '.repeat(400)]) {
