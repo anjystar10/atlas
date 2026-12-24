@@ -60,13 +60,15 @@ object Store {
 
     private fun load(ctx: Context): AtlasState {
         cached?.let { return it }
-        val f = file(ctx); val r = f.read()
-        var unread = r.problem == SettingsFile.Problem.UNREAD
-        if (r.problem == SettingsFile.Problem.DAMAGED) try { aside = f.keepAside(); Sync.forgetProgress(ctx) } catch (e: Exception) { unread = true }   // no copy, no write
-        if (r.problem != null && !(unread && closed)) Log.w(TAG, "atlas-state.json: ${r.problem} (${r.why}); kept as it is")
-        closed = unread
-        if (unread) return AtlasState(lastId(ctx))   // not kept: the next use reads the file again
-        return (r.value?.let { fromJson(it) } ?: AtlasState()).also { cached = it }
+        val f = android.util.AtomicFile(java.io.File(ctx.filesDir, "atlas-state.json"))
+        val s = try {
+            if (f.baseFile.exists()) fromJson(JSONObject(String(f.readFully(), Charsets.UTF_8))) else AtlasState()
+        } catch (e: Exception) {
+            try { f.baseFile.copyTo(java.io.File(ctx.filesDir, "atlas-state.unreadable-${System.currentTimeMillis()}.json"), true) } catch (_: Exception) {}
+            AtlasState()
+        }
+        cached = s
+        return s
     }
 
     /** This phone's id as the last sync noted it, so the other device doesn't see a new phone while the file can't be read. */
@@ -76,7 +78,8 @@ object Store {
 
     private fun save(ctx: Context, s: AtlasState) {
         // a change that couldn't be saved doesn't stay in memory either: the next use reads what is really there
-        try { file(ctx).write(toJson(s)) } catch (e: Exception) { cached = null; throw e }
+        val f = android.util.AtomicFile(java.io.File(ctx.filesDir, "atlas-state.json")); val out = f.startWrite()
+        try { out.write(toJson(s).toString().toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
     }
 
     // ---- small settings, the way Stoa's UI code reads and writes them ----
