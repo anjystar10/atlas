@@ -168,8 +168,12 @@ fn main() {
     ]);
     // The Skia renderer is the one we ship (ARCHITECTURE.md §4.4); naming the style keeps the std widgets (only
     // AboutSlint today) the same on Windows and Linux instead of following each OS.
-    let config =
-        slint_build::CompilerConfiguration::new().with_style("fluent-dark".into()).with_library_paths(libraries);
+    // a developer's build also knows each part by name, so the tests can find a button and press it (tests/ui.rs)
+    let release = std::env::var("PROFILE").is_ok_and(|p| p == "release");
+    let config = slint_build::CompilerConfiguration::new()
+        .with_style("fluent-dark".into())
+        .with_library_paths(libraries)
+        .with_debug_info(!release);
     if let Err(e) = slint_build::compile_with_config(&root_file, config) {
         // build scripts report through cargo's protocol: a panic here is the documented way to fail the build
         panic!("the Slint UI didn't compile: {e}");
