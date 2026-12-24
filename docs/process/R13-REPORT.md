@@ -276,6 +276,8 @@ after damage.
 | `184d0584` (branch `fix-state-file-red2`) | the new tests on `9d584f9f`'s own logic | [51595963307](https://github.com/anjystar10/atlas/actions/runs/51595963307) | **red as intended:** 516 tests, 11 failed (5 of `RemindersTest`, 6 of `StateFileTest`) |
 | `d5523da3` (branch `fix-state-file-red3`) | R7's and R8's tests on `7b3d90fa`'s own code | [51631243568](https://github.com/anjystar10/atlas/actions/runs/51631243568) | **red as intended:** 535 tests, 11 failed: 5 of `SyncAfterDamageTest`, 3 of `RemindersTest`, 2 of `StateFileTest`; and one of R13's trading tests (`aStopPressedWhile…`), seen only this once and not explained for certain |
 | `b2332fe9` | the fix of R7 and R8, on `Sync.kt` as it was, so the branch is safe without sync's half | [51631232888](https://github.com/anjystar10/atlas/actions/runs/51631232888) | green, both jobs |
+| `5c81abe4` (branch `fix-state-file-red4`) | R9's and R10's tests on `2f333d59`'s own code | [51637076887](https://github.com/anjystar10/atlas/actions/runs/51637076887) | **red as intended:** 547 tests, 4 failed, all `SyncAfterDamageTest` |
+| `b6f52c3d` | the question before a restore, and the unlinked phone's id | [51637067082](https://github.com/anjystar10/atlas/actions/runs/51637067082) | green, both jobs |
 | `580d95c9` | the first round's fix | [51595801046](https://github.com/anjystar10/atlas/actions/runs/51595801046) | green, both jobs |
 
 The new test that passes on both is `ifSyncsPlaceCantBeDeleted…`: it guards what the old code already did (a new id).
