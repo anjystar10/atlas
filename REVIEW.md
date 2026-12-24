@@ -4148,6 +4148,16 @@ Verdict: **ship after SY-R5**, which is one line. For later: SY-R3, SY-R4, SY-R6
 REVIEWED fix-thread-resend afa0de53: 1 open (SY-R8 low). REVIEWED sync part of v126-trial 33fff2ca: 6 open, all low (SY-R3 in part, SY-R4, SY-R6 to SY-R8, R27-R11).
 Verdict: **ship**, once CI on the candidate is green. SY-R8's line is worth taking along if anything else still changes.
 
+### SY-R8 at `29097bef` (2026-12-25): fixed, closed
+
+- The line in `sync.js` does the same as my recipe: only for conversations, and only when the saved note is exactly the old fingerprint of what is here now. A conversation really changed here still goes out as an edit.
+- **Run on `29097bef`:** my update test, with a disk made by real 0.12.5 code: nothing is sent after the update, and what the phone deleted or renamed meanwhile stays, 0 of 8 undone (before: 6 of 8). 50 random runs clean. The builder's test fails without the line and passes with it. `Compile check` 51684754149 is green.
+- **The candidate** is now `c8aebb13` and has it. Against `33fff2ca`, only this line and its test changed in the sync files; the rest is version numbers, notes, and one line in `erase.js`, which I didn't review. All 28 simulator tests pass on it. Its `Compile check` 51684816073 is green, both jobs.
+- CI at `33fff2ca` (51683072280) and `afa0de53` (51683063658), which I couldn't read before, is green too.
+
+REVIEWED fix-thread-resend 29097bef: 0 open. REVIEWED sync part of v126-trial c8aebb13: 5 open, all low (SY-R3 in part, SY-R4, SY-R6, SY-R7, R27-R11).
+Verdict: **ship.**
+
 ## 0.14.0: the candidate (`rewrite-014`)
 
 Reviewed at `d821189d`, 2026-12-24. **Read in full:** every hand-made merge change (each merge compared with git's own automatic one), everything
