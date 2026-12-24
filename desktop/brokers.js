@@ -5,7 +5,7 @@
 // The network is passed in (fetch), so tests run against a local copy of each API.
 'use strict';
 const crypto = require('crypto');
-const { bybitPayload, numberOf, sane, given } = require('./traderules');
+const { bybitPayload, numberOf, sane, given, heldMatch } = require('./traderules');
 const { mask } = require('./keyecho');   // a broker's words reach the chat, the trading log and a notification: never with a key in them
 
 class BrokerError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
@@ -54,6 +54,10 @@ const equityOf = (v) => (v != null && v !== '' && !sane(numberOf(v)) ? String(v)
 // ================================================================ Bybit (spot)
 
 const BYBIT = { paper: 'https://api-demo.bybit.com', live: 'https://api.bybit.com', testnet: 'https://api-testnet.bybit.com' };
+
+const STABLE = new Set(['USDT', 'USDC', 'USD', 'DAI', 'FDUSD']);
+/** A list that must be in a broker's answer: one that is missing isn't an empty one, or "you hold nothing" could be said while he holds something (R26-R13). */
+function whole(list, who, what) { if (!Array.isArray(list)) throw new BrokerError(`${who} sent an incomplete answer (no ${what}), so Atlas can't tell what is open. Try again in a moment.`, 'bad_reply'); return list; }
 
 function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) {
   let offset = 0;   // the server's clock minus ours, learnt when Bybit says our time is off
@@ -111,14 +115,13 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
     /** equity in USD, the coins held (as positions: anything worth more than $1 other than dollars) and open orders. */
     async account() {
       const w = await call('GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }, true);
-      const acct = (w.list || [])[0] || {};
-      const coins = (acct.coin || []).map((c) => ({ coin: c.coin, amount: numberOf(c.walletBalance), free: freeOf(c), usd: numberOf(c.usdValue), pnl: Number(c.unrealisedPnl || 0) }));
-      const stable = new Set(['USDT', 'USDC', 'USD', 'DAI', 'FDUSD']);
-      const positions = coins.filter((c) => !stable.has(c.coin) && (c.usd > 1 || (Number.isNaN(c.usd) && c.amount !== 0)))   // (one whose value can't be read is still held)
+      const acct = whole(w.list, 'Bybit', 'wallet')[0] || {};
+      const coins = whole(acct.coin, 'Bybit', 'list of coins').map((c) => ({ coin: c.coin, amount: numberOf(c.walletBalance), free: freeOf(c), usd: numberOf(c.usdValue), pnl: Number(c.unrealisedPnl || 0) }));
+      const positions = coins.filter((c) => !STABLE.has(c.coin) && (c.usd > 1 || (Number.isNaN(c.usd) && c.amount !== 0)))   // (one whose value can't be read is still held)
        .map((c) => ({ symbol: c.coin + 'USDT', size: c.amount, free: c.free, usd: c.usd }));
       const o = await call('GET', '/v5/order/realtime', { category: 'spot' }, true);
-      const orders = (o.list || []).map((x) => ({ id: x.orderId, symbol: x.symbol, side: String(x.side).toLowerCase(), type: String(x.orderType).toLowerCase(), qty: x.qty, price: x.price, status: x.orderStatus, at: Number(x.createdTime) > 0 ? Number(x.createdTime) - ahead : null }));   // at: by this PC's clock
-      return { equity: equityOf(acct.totalEquity), cash: coins.filter((c) => stable.has(c.coin)).reduce((a, c) => a + c.usd, 0), coins, positions, orders };
+      const orders = whole(o.list, 'Bybit', 'list of open orders').map((x) => ({ id: x.orderId, symbol: x.symbol, side: String(x.side).toLowerCase(), type: String(x.orderType).toLowerCase(), qty: x.qty, price: x.price, status: x.orderStatus, at: Number(x.createdTime) > 0 ? Number(x.createdTime) - ahead : null }));   // at: by this PC's clock
+      return { equity: equityOf(acct.totalEquity), cash: coins.filter((c) => STABLE.has(c.coin)).reduce((a, c) => a + c.usd, 0), coins, positions, orders };
     },
     async place(o, tag) {
       if (o.type === 'stop') throw new BrokerError('Stop entry orders aren\'t supported on Bybit spot here. Use a market or limit order with a stop loss.', 'unsupported');
@@ -133,10 +136,10 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
     async cancel(id, symbol) { await call('POST', '/v5/order/cancel', { category: 'spot', symbol: String(symbol).toUpperCase(), orderId: String(id) }, true); return true; },
     /** A closing order for everything held of [symbol] (sell the free balance). */
     async closeOrder(symbol) {
-      const a = await this.account(); const s = String(symbol).toUpperCase();
-      const pos = a.coins.find((c) => c.coin + 'USDT' === s);   // (also one its broker values at 0, which the positions leave out)
-      if (!pos || pos.amount === 0) return null;
-      return { symbol: s, side: 'sell', qty: pos.free, type: 'market', closing: true };
+      const a = await this.account();   // (coins, not positions: also one its broker values at 0, which the positions leave out)
+      const held = a.coins.filter((c) => !STABLE.has(c.coin) && c.amount !== 0).map((c) => ({ symbol: c.coin + 'USDT', free: c.free }));
+      const m = heldMatch(symbol, held); if (!('at' in m)) return { ...m, held: a.positions.map((p) => p.symbol) };
+      return { symbol: held[m.at].symbol, side: 'sell', qty: held[m.at].free, type: 'market', closing: true };
     },
     async history(days = 7) {
       const r = await call('GET', '/v5/execution/list', { category: 'spot', limit: 50, startTime: now() - Math.min(days, 7) * 86400000 }, true);
@@ -149,6 +152,8 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
 
 const PX_TYPE = { limit: 1, market: 2, stop: 4 };
 const PX_SIDE = { buy: 0, sell: 1 };
+/** What he is told when the account doesn't take an attached stop loss, and what he can do. */
+const BRACKETS_OFF = 'This prop firm account doesn\'t take a stop loss or target with an order yet, so nothing was sent. Turn on "Auto OCO Brackets" on the prop firm\'s trading platform (Settings, then Risk Settings), then try again.';
 
 function projectx({ userName, apiKey, base = 'https://api.topstepx.com', accountId, fetch: f = fetch, now = () => Date.now() }) {
   let token = null, tokenAt = 0;
@@ -216,13 +221,16 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       const nameOf = (cid) => byId.get(cid) || String(cid);
       return {
         equity: equityOf(a.balance), cash: numberOf(a.balance), canTrade: a.canTrade,
-        positions: (pos.positions || []).map((p) => ({ symbol: nameOf(p.contractId), contractId: p.contractId, size: p.size, avgPrice: p.averagePrice, type: p.type })),
-        orders: (ord.orders || []).map((o) => ({ id: o.id, symbol: nameOf(o.contractId), contractId: o.contractId, side: o.side === 0 ? 'buy' : o.side === 1 ? 'sell' : '', type: Object.keys(PX_TYPE).find((k) => PX_TYPE[k] === o.type) || String(o.type), qty: o.size, price: o.limitPrice ?? o.stopPrice, status: o.status, at: Date.parse(o.creationTimestamp) || null })),
+        positions: whole(pos.positions, 'The prop firm', 'list of positions').map((p) => ({ symbol: nameOf(p.contractId), contractId: p.contractId, size: p.size, avgPrice: p.averagePrice, type: p.type })),
+        orders: whole(ord.orders, 'The prop firm', 'list of open orders').map((o) => ({ id: o.id, symbol: nameOf(o.contractId), contractId: o.contractId, side: o.side === 0 ? 'buy' : o.side === 1 ? 'sell' : '', type: Object.keys(PX_TYPE).find((k) => PX_TYPE[k] === o.type) || String(o.type), qty: o.size, price: o.limitPrice ?? o.stopPrice, status: o.status, at: Date.parse(o.creationTimestamp) || null })),
       };
     },
-    /** Entry plus its protection. Brackets (stop loss / take profit in ticks) only work in the account's Auto OCO mode;
-     *  otherwise a separate stop order guards the position, and if even that fails the position is closed at once. */
-    async place(o, tag, still) {
+    /**
+     * An order with its stop loss and target attached (brackets, in ticks). They only go with an account in Auto OCO Brackets mode;
+     * in the other one, the default, nothing is sent. The stop and target never go as orders of their own: nothing would cancel
+     * them once the position is gone, and one that fills then opens a new position with no stop (R26-R11).
+     */
+    async place(o, tag) {
       const id = acct(), c = await contract(o.symbol), tick = Number(c.tickSize);
       const body = { accountId: id, contractId: c.id, type: PX_TYPE[o.type], side: PX_SIDE[o.side], size: Number(o.qty), limitPrice: o.type === 'limit' ? Number(o.price) : null, stopPrice: o.type === 'stop' ? Number(o.stop) : null, trailPrice: null, customTag: tag };
       const ref = numberOf(o.refPrice);
@@ -231,37 +239,18 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       if (o.takeProfit) body.takeProfitBracket = { ticks: ticks(o.takeProfit), type: PX_TYPE.limit };
       try { const j = await call('/api/Order/place', body); return { id: j.orderId, tag }; }
       catch (e) {
-        if (!(e.pxCode === 2 && (body.stopLossBracket || body.takeProfitBracket))) throw e;
-        // the stop and target can only go as their own orders. That is safe once a market entry has filled; a limit or stop
-        // entry may not fill for a while, and a stop or target resting without its position would open one the other way
-        if (o.type !== 'market') throw new BrokerError("This prop firm account doesn't take a stop loss or target attached to an order (it's in Position Brackets mode), so a limit or stop entry can't carry its protection. Nothing was placed. Use a market order, or turn on Auto OCO Brackets in the platform's Risk Settings.", 'refused');
+        if (e.pxCode === 2 && (body.stopLossBracket || body.takeProfitBracket) && /bracket/i.test(e.message)) throw new BrokerError(BRACKETS_OFF, 'refused');
+        throw e;
       }
-      // brackets refused (Position Brackets mode): entry, then a protective stop (and the target) as their own orders
-      delete body.stopLossBracket; delete body.takeProfitBracket;
-      // a tag of its own: they must be unique across the account, and whether the refused order's still counts isn't documented
-      body.customTag = tag + '-2';
-      let entry;
-      if (still) still();   // he may have pressed Stop while the first try was being turned down
-      try { entry = await call('/api/Order/place', body); }
-      catch (e) { if (o.stopLoss && (e.code === 'network' || e.code === 'bad_reply')) e.message += ' If it did go through, its stop loss is NOT in place.'; throw e; }
-      const notes = [];
-      const opp = o.side === 'buy' ? PX_SIDE.sell : PX_SIDE.buy;
-      if (o.stopLoss) {
-        try { await call('/api/Order/place', { accountId: id, contractId: c.id, type: PX_TYPE.stop, side: opp, size: Number(o.qty), limitPrice: null, stopPrice: Number(o.stopLoss), trailPrice: null, customTag: tag + '-sl' }); notes.push('stop placed as its own order'); }
-        catch (e) {
-          let closed = true; try { await call('/api/Position/closeContract', { accountId: id, contractId: c.id }); } catch { closed = false; }
-          throw new BrokerError(`The entry filled but the protective stop wasn't confirmed (${e.message}), ${closed ? 'so Atlas closed the position straight away. Check that no stop order is left open.' : "and Atlas couldn't confirm closing the position either. It may be open with no stop loss: check it at your broker now."}`, 'unprotected');
-        }
-      }
-      if (o.takeProfit) { try { await call('/api/Order/place', { accountId: id, contractId: c.id, type: PX_TYPE.limit, side: opp, size: Number(o.qty), limitPrice: Number(o.takeProfit), stopPrice: null, trailPrice: null, customTag: tag + '-tp' }); notes.push('take profit placed as its own order'); } catch (e) { notes.push('take profit could not be placed: ' + e.message); } }
-      return { id: entry.orderId, tag: body.customTag, notes };
     },
     async cancel(orderId) { await call('/api/Order/cancel', { accountId: acct(), orderId: Number(orderId) }); return true; },
     async closeOrder(symbol) {
-      const a = await this.account(); const c = await contract(symbol);
-      const p = a.positions.find((x) => x.contractId === c.id);
-      if (!p) return null;
-      return { symbol: c.name, side: p.type === 2 ? 'buy' : 'sell', qty: String(p.size), type: 'market', closing: true, closeContract: c.id };
+      const a = await this.account(), held = [];
+      // each by its own name: a month he still holds may not be the active one any more
+      for (const p of a.positions) if (numberOf(p.size) !== 0) held.push({ ...p, symbol: (await contract(p.contractId)).name });
+      const m = heldMatch(symbol, held); if (!('at' in m)) return { ...m, held: held.map((p) => p.symbol) };
+      const p = held[m.at];
+      return { symbol: p.symbol, side: p.type === 2 ? 'buy' : 'sell', qty: String(p.size), type: 'market', closing: true, closeContract: p.contractId };
     },
     async closeContract(contractId) { await call('/api/Position/closeContract', { accountId: acct(), contractId }); return true; },
     async history(days = 7) {

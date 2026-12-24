@@ -11,16 +11,16 @@ import { changed, uid } from './store.js';
 const host = window.atlasHost;
 const data = { threads: [] };
 const local = { since: 0, seen: {} };   // this PC only: missions older than [since] aren't pulled in; when each conversation was last read
-let loaded = false, ready = false, saving = Promise.resolve();
+let loaded = false, ready = false, saving = Promise.resolve(), unsaved = false, then = [];   // unsaved: the last save failed; then: what to do once what is here now is on the disk
 const listeners = new Set();
 const now = () => Date.now();
 const persist = () => {
   if (!ready) return saving;
   const text = JSON.stringify({ v: 2, threads: data.threads, local });
-  saving = saving.then(() => host.write('threads.json', text)).then(() => { unsaved = false; }, (e) => { unsaved = true; console.error('threads: save failed', e && e.constructor && e.constructor.name); });
+  const run = then; then = [];
+  saving = saving.then(() => host.write('threads.json', text)).then(() => { unsaved = false; for (const f of run) f(); }, (e) => { unsaved = true; then = [...run, ...then]; console.error('threads: save failed', e && e.constructor && e.constructor.name); });
   return saving;
 };
-let unsaved = false;   // the last save failed
 /** On the disk when this answers (a save that failed is tried again); it throws when it isn't. */
 async function saved() { await saving; if (unsaved) await persist(); if (unsaved) throw new Error("Atlas couldn't save your bots' conversations just now."); }
 function emit(thread, message) {
@@ -63,7 +63,7 @@ export function create(title, botIds) {
 }
 export function rename(id, title) { const t = get(id); if (!t) return; t.title = String(title || '').trim().slice(0, 80) || t.title; touch(t); }
 export function setParticipants(id, botIds) { const t = get(id); if (!t) return; Object.assign(t, cleanThread({ ...t, participants: botIds }, now()), { links: t.links }); touch(t); }
-export function remove(id) { const i = data.threads.findIndex((t) => t.id === id); if (i < 0) return; data.threads.splice(i, 1); persist(); emit(null, null); sync.noteDeleted('thread', [id]); sync.syncSoon(); }
+export function remove(id) { const i = data.threads.findIndex((t) => t.id === id); if (i < 0) return; data.threads.splice(i, 1); then.push(() => sync.noteDeleted('thread', [id])); persist(); emit(null, null); sync.syncSoon(); }
 function touch(t) { t.updatedAt = now(); persist(); emit(t, null); sync.syncSoon(); }
 
 // ------------------------------------------------------------------ read marks and badges (this PC)

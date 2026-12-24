@@ -12,6 +12,24 @@ object VoiceRules {
      */
     fun pick(have: List<String>, chosen: String?, laptopOff: Boolean) = if (LocalVoice.ID in have) LocalVoice.ID else LaptopVoice.choose(have, chosen, laptopOff)
 
+    /**
+     * Questions sent to the voice's process and not answered yet. None may outlive the process: an answer that can never come would count as
+     * "still at work", and the voice would never be put away (R21-R18).
+     */
+    class Asked<T> {
+        private val open = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.CompletableFuture<T>>()
+        val none get() = open.isEmpty()
+        /** Asks with [send]; if that fails, nothing stays open. */
+        fun ask(id: Int, send: () -> Unit): java.util.concurrent.CompletableFuture<T> {
+            val f = java.util.concurrent.CompletableFuture<T>(); open[id] = f
+            try { send() } catch (e: Exception) { open.remove(id); throw e }
+            return f
+        }
+        fun answer(id: Int, with: T) { open.remove(id)?.complete(with) }
+        /** The process is gone: everyone waiting is told [why]. */
+        fun drop(why: Exception) = open.keys.toList().forEach { open.remove(it)?.completeExceptionally(why) }
+    }
+
     /** At most this many of the phone's cores work on speech, however many it has: more is little faster and much hotter. */
     const val MAX_THREADS = 4
     fun threads(bigCores: Int) = bigCores.coerceIn(2, MAX_THREADS)

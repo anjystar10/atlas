@@ -7,7 +7,7 @@ import { World, rng } from './fixtures/syncsim/sim.mjs';
 
 const KINDS = ['memory', 'task', 'chat', 'skill', 'routine', 'specialist', 'thread'];
 const pair = async (o = {}) => { const w = new World(o), a = await w.dev('a-pc', { off: o.off || 0 }), b = await w.dev('b-phone'); await a.sync(); await b.sync(); return [w, a, b]; };
-const same = async (w, why) => { const [x, ...rest] = await Promise.all(w.devs.map((d) => d.do('get'))); for (const y of rest) assert.deepEqual(y, x, why); return x; };
+const same = async (w, why = 'both the same') => { const [x, ...rest] = await Promise.all(w.devs.map((d) => d.do('get'))); for (const y of rest) assert.deepEqual(y, x, why); return x; };
 
 test('killed at any step between the pull and the save: everything is still there, on both devices, and what he deleted is gone', async () => {
   const run = async (n) => {
@@ -50,6 +50,16 @@ test('what he deleted stays deleted when sync\'s place is lost before it was sen
     if (how === 'data') await a.lose(); else await a.restart((f) => a.resetPlace(f)); await w.settle(2); const g = await same(w);
     for (const k of Object.keys(KEEP)) { assert.equal(g[k][ids[k]], undefined, `${k}, ${how}, ${tried}`); assert.equal(Object.keys(g[k]).length, 1, k); } assert.equal(w.del.length, 4); await w.end();
   }
+});
+
+test('a deletion that couldn\'t be saved is not told to the phone: after a restart it is back here, and still there', async () => {
+  const [w, a, b] = await pair(), ids = {}, KS = { memory: 'state.json', task: 'state.json', skill: 'botx.json', routine: 'botx.json', thread: 'threads.json' };
+  for (const k of Object.keys(KS)) { ids[k] = await a.do('add', k, k, 'x'); } ids.chat = await a.do('add', 'chat', 'c', 'x'); await w.settle(1);
+  for (const f of ['state.json', 'botx.json', 'threads.json', 'chat.json']) a.held.add(f); for (const k of Object.keys(KS)) await a.do('del', k, ids[k]); await a.do('newChat'); await a.do('flush'); await a.sync();
+  assert.deepEqual(JSON.parse(a.files.get('sync-gone.json') || '{}'), {}, 'nothing noted'); a.held.clear(); await a.restart((f) => a.resetPlace(f), { flush: false }); await w.settle(2); let g = await same(w); for (const [k, id] of Object.entries(ids)) assert.ok(g[k][id] !== undefined, k); assert.deepEqual(w.del, []);
+  // held for a moment only: noted once it's saved
+  for (const f of ['state.json', 'botx.json', 'threads.json', 'chat.json']) a.held.add(f); for (const k of Object.keys(KS)) await a.do('del', k, ids[k]); await a.do('newChat'); await a.do('flush'); a.held.clear(); await a.sync(); await w.settle(1);
+  g = await same(w); for (const [k, id] of Object.entries(ids)) assert.equal(g[k][id], undefined, k); assert.equal(new Set(w.del.map((x) => x.k)).size, 6); await w.end();
 });
 
 test('a clock an hour slow: his edit that wasn\'t sent yet isn\'t replaced by the older copy (SY-R3)', async () => {

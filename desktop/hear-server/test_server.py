@@ -336,7 +336,7 @@ def test_a_caller_that_stopped_waiting_does_not_hold_the_model(model, monkeypatc
     def t(wav_, hint, name, deadline): seen.append(deadline - time.monotonic()); raise server.TookTooLong()
     monkeypatch.setattr(server, "transcribe", t)
     assert server.hear({"audio": b64(wav(1.0)), "wait_ms": 3000})[0] == 504
-    assert 0 < seen[0] <= 3.0 and not server.lock.locked()
+    assert 0 < seen[0] <= 3.001 and not server.lock.locked()   # (now + 3 - now can come out a hair over 3)
 
 
 def test_odd_requests_are_400_not_500(model):

@@ -394,6 +394,24 @@ function stopFromOther(state, rec) {
 /** The stops this device has had, with [id] added (the last few). */
 function addStop(stops, id) { return [...(Array.isArray(stops) ? stops : []).filter((x) => x !== id), id].slice(-STOPS_KEPT); }
 
+// ---------------------------------------------------------------- which position he means (R26-R13)
+/**
+ * The position asked for by [asked], among those held ([{symbol, contractId?}]): { at } (its place), { many: [symbols] } when
+ * more than one fits, or { none: true }. A coin goes by its own name or its dollar pair ("BTC", "BTC/USDT"), a future by its
+ * root in any month held ("NQ" finds NQH6, never MNQH6) or by its contract id.
+ */
+function heldMatch(asked, held) {
+  const list = Array.isArray(held) ? held : [], id = String(asked == null ? '' : asked).trim().toUpperCase(), plain = (x) => x.toUpperCase().replace(/[^A-Z0-9]/g, ''), key = plain(id);
+  if (!key) return { none: true };
+  const exact = list.findIndex((p) => plain(String(p.symbol)) === key || (given(p.contractId) && String(p.contractId).toUpperCase() === id));
+  if (exact >= 0) return { at: exact };
+  const fits = list.map((p, i) => i).filter((i) => {
+    const sym = plain(String(list[i].symbol));
+    return given(list[i].contractId) ? sym.startsWith(key) && /^[FGHJKMNQUVXZ][0-9]{1,2}$/.test(sym.slice(key.length)) : sym === key + 'USDT' || (key.endsWith('USD') && sym === key + 'T');
+  });
+  return fits.length === 1 ? { at: fits[0] } : fits.length ? { many: fits.map((i) => String(list[i].symbol)) } : { none: true };
+}
+
 // ---------------------------------------------------------------- orders that guard an open position
 /**
  * Whether an open order guards an open futures position: in the same contract, on the other side of it (its stop loss or
@@ -422,4 +440,4 @@ function guardOf(order, positions) {
 /** Whether an order must be left alone: it guards a position, or may. */
 function protectsPosition(order, positions) { return guardOf(order, positions) !== 'no'; }
 
-module.exports = { given, unknownArgs, askedOrder, planOf, planText, numberOf, sane, usable, sendable, guardOf, protectsPosition, stopIdOf, stopRecord, stopFromOther, addStop, symbolAllowed, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo, roundTo, decimalsOf, inHours, starts, rollDay, lossToday, check, planCovers, standingCovers, summary, bybitPayload, money };
+module.exports = { given, unknownArgs, askedOrder, planOf, planText, numberOf, sane, usable, sendable, heldMatch, guardOf, protectsPosition, stopIdOf, stopRecord, stopFromOther, addStop, symbolAllowed, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo, roundTo, decimalsOf, inHours, starts, rollDay, lossToday, check, planCovers, standingCovers, summary, bybitPayload, money };

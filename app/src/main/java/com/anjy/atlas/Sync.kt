@@ -356,7 +356,8 @@ object Sync {
              * to bring in. If Atlas is killed before the place is saved, the next sync knows by it that those came from the
              * cloud, and doesn't send them back as edits made here.
              */
-            fun saveState(taking: JSONObject? = null) = onDisk { Conversation.saved(ctx); kinds.values.forEach { it.saved?.invoke(ctx) }; savePlace(ctx, began) {
+            fun saveData() { Conversation.saved(ctx); kinds.values.forEach { it.saved?.invoke(ctx) } }
+            fun saveState(taking: JSONObject? = null) = onDisk { saveData(); savePlace(ctx, began) {
                 val rec = JSONArray(); recent.forEach { (t, r) -> rec.put(JSONArray().put(t).put(r)) }
                 JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
                     .put("sent", sent).put("dirty", dirty).put("device", me).put("skew", skew).put("base", base).put("said", said)
@@ -379,6 +380,8 @@ object Sync {
                 val here = byKey[k]?.let { fp(it.json) }
                 if (t.isNull(k)) { if (here == null) { sent.remove(k); dirty.remove(k) } } else if (here == t.optString(k)) { sent.put(k, here); dirty.remove(k) }
             } }
+            // everything in that list is on the disk now, and what he deleted before it is noted: else a New Chat would read as messages that only scrolled away
+            onDisk { saveData() }
             val gone = readGone(ctx)
             // deletions were noted by this phone's clock: in cloud time, like every other edit (a slow clock's New Chat must not lose to the message)
             val goneAt = gone.mapValues { minOf(now, it.value + skew) }

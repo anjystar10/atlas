@@ -502,6 +502,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
         "trade.planText" => {
             json!(trade::plan_text(&x["plan"], &text(x, "label"), x["now"].as_f64().unwrap_or(f64::NAN)))
         }
+        "trade.held" => trade::held_match(&x["asked"], &x["held"]),
         "trade.rollDay" => trade::roll_day(&x["state"], &text(x, "day"), &x["equity"]),
         "trade.hmac" => json!(trade::hmac_sha256_hex(text(x, "key").as_bytes(), text(x, "data").as_bytes())),
         // ---------------------------------------------------------------- sync

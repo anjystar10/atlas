@@ -46,14 +46,13 @@ export function lists(r, now = Date.now()) {
     ['Your bots', `${many(r.bots, 'bot')}, ${many(r.jobs, 'job')}, and the websites they are signed in to`],
     ['Keys and sign-ins', `${many(r.keys, 'AI key')}, ${many(r.signins, 'saved sign-in')}${r.email ? ', your email account' : ''}${r.connections ? ', ' + many(r.connections, 'connection') : ''}`],
     ['Trading', r.trading ? many(r.trading, 'account') + ' with their keys, plans and limits, and the history of your trades. Nothing changes at the broker' : 'no account set up; any history of your trades'],
-    ['What Atlas learned from you', 'The words and the voice you taught it, how you talk, kept recordings, and a hearing model tuned on your voice, if there is one'],
+    ['What Atlas learned from you', 'The words and the voice you taught it, how you talk, kept recordings, and any hearing model tuned on your voice in Atlas\'s own folder'],
     ['Settings', 'How Atlas looks and sounds, and which voice you picked'],
   ];
   const stays = [
     link.device, link.cloud,
     ['What Atlas needs to work', r.engines ? `${size(r.engines)}: its hearing, its voice and the voices you downloaded. Nothing of yours is in them, so nothing has to be downloaded or set up again` : 'Atlas itself. It opens again as new'],
     ...(r.coins ? [['Your coins on Bybit', 'They are yours and stay on Bybit. Atlas only forgets the account']] : []),
-    ...(r.recordings.length ? [['Recordings of your voice for tuning', `They aren't in Atlas's own folder, so delete them yourself if you want them gone: ${r.recordings.join(', ')}`]] : []),
     ['Voices Atlas made in your AI accounts', 'Delete them at that service'],
   ];
   return { goes, stays, warn: link.warn };
@@ -70,7 +69,7 @@ export function eraseCard(col, kit) {
 /** Right after an erase, once. */
 export async function afterErase(toast) {
   let d = null; try { d = await host.erase('done'); } catch {}
-  if (d && !d.error) toast(d.filesLeft ? 'Atlas is new again. Some files in Documents (Atlas Bot or Atlas Projects) were open in another program, so they are still there.' : 'Atlas is new again. What it knew about you is erased from this PC, and what it needs to work is still here.', 9000);
+  if (d && !d.error) toast(d.filesLeft ? 'Atlas is new again. Some files you had ticked (in Documents, or the recordings of your voice) were open in another program, so they are still there.' : 'Atlas is new again. What it knew about you is erased from this PC, and what it needs to work is still here.', 9000);
 }
 
 async function start(kit) {
@@ -78,7 +77,7 @@ async function start(kit) {
   const { h, esc } = kit;
   const o = h('<div class="overlay erase" role="dialog" aria-modal="true" aria-label="Erase Atlas"><div class="card sheet erase-box"></div></div>'), box = o.firstElementChild;
   document.body.appendChild(o);
-  let id = null, timer = 0, ended = false, wide = false, projects = false, copied = '';
+  let id = null, timer = 0, ended = false, wide = false, projects = false, voice = true, spoken = false, copied = '';
   const end = () => { if (ended) return; ended = true; open = false; clearTimeout(timer); document.removeEventListener('keydown', esc1, true); o.remove(); if (id) host.erase('stop', id).catch(() => {}); };
   function esc1(e) { if (e.key === 'Escape' && !box.querySelector('[data-final]')) { e.preventDefault(); e.stopImmediatePropagation(); end(); } }
   document.addEventListener('keydown', esc1, true);
@@ -92,7 +91,7 @@ async function start(kit) {
     if (kit.sync) { try { await kit.sync(); } catch {} } if (ended) return;   // so that the page can say what has gone up and who was there
     const r = await ask('look'); if (ended) { if (r.id) host.erase('stop', r.id).catch(() => {}); return; }
     if (r.error) { box.querySelector('p').textContent = r.error; return; }
-    id = r.id; const { goes, stays, warn } = lists(r), code = kit.code ? kit.code() : null, waits = [...(kit.busy() ? ['Atlas is answering you. Wait until it is done, or press Stop.'] : []), ...r.waits];
+    id = r.id; spoken = r.recordings.length > 0; const { goes, stays, warn } = lists(r), code = kit.code ? kit.code() : null, waits = [...(kit.busy() ? ['Atlas is answering you. Wait until it is done, or press Stop.'] : []), ...r.waits];
     const col = (t, rows, cls) => `<div class="erase-col ${cls}"><h3>${t}</h3>${rows.map(([a, b]) => `<div class="erase-row"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div>`;
     box.innerHTML = `<h2>Erase Atlas</h2><p class="muted">Atlas on this PC forgets everything about you. What it needs to work stays, so there is nothing to download again. This can't be undone.</p>
       <div class="erase-cols">${col('What goes', goes, 'goes')}${col('What stays', stays, 'stays')}</div>
@@ -101,6 +100,7 @@ async function start(kit) {
       <div class="erase-opt"><div class="grow"><b>Save a copy first</b><span id="ecopy">A file you can open and read: chats, reminders, memories, the Log, bots and settings. Atlas takes out the keys, passwords and link code it knows, so keep those yourself. One shorter than 6 characters can stay, so look it over before you share it. Atlas can't load it back in yet.</span></div><button class="btn" data-k="copy">Save a Copy…</button></div>
       ${r.files.files ? `<label class="erase-opt"><input type="checkbox" id="efiles"${wide ? ' checked' : ''}><div class="grow"><b>Also delete the files in Documents → Atlas Bot</b><span>${r.files.more ? 'More than ' : ''}${many(r.files.files, 'file')}, ${size(r.files.bytes)}: what your bots made and what you attached. Left alone unless you tick this, but for the history of your trades, which goes anyway.</span></div></label>` : ''}
       ${r.projects.files ? `<label class="erase-opt"><input type="checkbox" id="eprojects"${projects ? ' checked' : ''}><div class="grow"><b>Also delete your projects in Documents → Atlas Projects</b><span>${r.projects.more ? 'More than ' : ''}${many(r.projects.files, 'file')}, ${size(r.projects.bytes)}: the software you built with Atlas. Left alone unless you tick this.</span></div></label>` : ''}
+      ${r.recordings.length ? `<label class="erase-opt"><input type="checkbox" id="evoice"${voice ? ' checked' : ''}><div class="grow"><b>Recordings of your voice, and hearing models trained on it</b>${r.recordings.map((x) => `<span class="erase-line">${esc(x.label)}: ${many(x.files, 'file')}, ${size(x.bytes)}${x.stays.length ? `. Stays, because Atlas doesn't know it: ${esc(x.stays.join(', '))}${x.more ? ` and ${x.more} more` : ''}` : ''}</span>`).join('')}<span>They are outside Atlas's own folder. They go too, unless you untick this.</span></div></label>` : ''}
       <div id="ewaits">${waitsHtml(waits)}</div>
       <div class="actions"><button class="btn" data-k="no" data-safe>Cancel</button>${waits.length ? '<button class="btn" data-k="again">Check Again</button>' : `<button class="btn primary" data-k="on" data-yes="erase:on:${esc(id)}">Continue</button>`}</div>`;
     if (copied) box.querySelector('#ecopy').textContent = copied;
@@ -119,10 +119,11 @@ async function start(kit) {
     });
     box.querySelector('[data-k=no]').focus({ preventScroll: true }); box.scrollTop = 0;   // what goes is what he sees first
   }
-  const keep = () => { const f = box.querySelector('#efiles'); if (f) wide = f.checked; const p = box.querySelector('#eprojects'); if (p) projects = p.checked; };
+  const keep = () => { const f = box.querySelector('#efiles'); if (f) wide = f.checked; const p = box.querySelector('#eprojects'); if (p) projects = p.checked; const v = box.querySelector('#evoice'); voice = v ? v.checked : voice; };
 
   function second(problem) {
-    box.innerHTML = `<h2>Type ${WORD}</h2><p class="muted">Then Windows Hello checks that it's you, and you get ten seconds to change your mind.${wide || projects ? ` ${[wide && 'The files in Documents → Atlas Bot', projects && 'your projects in Documents → Atlas Projects'].filter(Boolean).join(' and ').replace(/^y/, 'Y')} go too.` : ''}</p>
+    const told = voice && spoken;
+    box.innerHTML = `<h2>Type ${WORD}</h2><p class="muted">Then Windows Hello checks that it's you, and you get ten seconds to change your mind.${wide || projects || told ? ` ${[told && 'The recordings of your voice and models trained on it', wide && 'The files in Documents → Atlas Bot', projects && 'your projects in Documents → Atlas Projects'].filter(Boolean).join(', ').replace(/^y/, 'Y')} go too.` : ''}</p>
       <input class="field erase-word" id="eword" autocomplete="off" spellcheck="false" aria-label="Type ${WORD}" placeholder="${WORD}">
       <div id="ewaits">${problem ? waitsHtml([problem]) : ''}</div>
       <div class="actions"><button class="btn" data-k="no" data-safe>Cancel</button><button class="btn erase-red" data-k="go" data-yes="erase:go:${esc(id)}" disabled>Erase Atlas</button></div>`;
@@ -134,7 +135,7 @@ async function start(kit) {
       const word = w.value; w.disabled = true; go.disabled = true;
       if (kit.busy()) return second('Atlas is answering you. Wait until it is done, or press Stop.');
       go.textContent = 'Checking…'; const wait = box.querySelector('#ewaits'); wait.innerHTML = '<p class="small muted">Windows asks for your face, your finger or your PIN.</p>';
-      const r = await ask('go', id, word, wide, projects); if (ended) return;
+      const r = await ask('go', id, word, wide, projects, told);   // (only what the page has named) if (ended) return;
       if (r.ok) count(r.ms); else second(r.error);
     });
   }
