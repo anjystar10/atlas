@@ -244,6 +244,7 @@ for (let i = 0; i < N(0.4); i++) {
   const nb = C.normalizeBot(b, 1, 'g');
   const access = maybe(0.3, () => ({ [pick(['web', 'trading', 'email'])]: pick(['read', 'write', 'off']) }));
   emit('bots.allows', { bot: nb, tool, access: access || null }, () => C.allows(nb, tool, () => true, access || null));
+  emit('bots.allows', { bot: b, tool, access: access || null }, () => C.allows(b, tool, () => true, access || null));   // as it came, unreadable or not
   const bud = maybe(0.6, () => ({ callsPerDay: num(), minutesPerDay: num(), moneyPerDay: num() })) || null; const u = { day: 'd', calls: int(0, 400), ms: int(0, 8e6), money: int(0, 60), extraCalls: maybe(0.3, () => int(0, 10)), extraMs: maybe(0.3, () => int(0, 1e6)) };
   emit('bots.budget', { budget: bud, u }, () => C.budgetCheck(bud, u));
   const amount = num();

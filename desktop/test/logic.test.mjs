@@ -1105,6 +1105,8 @@ test('bots v2: crew.js gives every answer in tools/bots2-fixtures.json (the phon
   const bots = F.normalizeBot.map((c) => c.out);
   for (const c of F.allows) assert.equal(C.allows(c.botIndex == null ? null : bots[c.botIndex], c.tool, () => true, c.access), c.out, `${c.botIndex} ${c.tool}`);
   for (const c of F.mayUse) assert.equal(C.mayUse(c.chain, F.team, c.tool, () => c.v1), c.out, `${c.name} ${c.tool}`);
+  for (const c of F.accessOf) assert.equal(C.allows(c.bot, c.tool, () => true, c.access), c.out, `${c.what} ${c.tool} ${!!c.access}`);
+  for (const c of F.startAccess) assert.deepEqual(C.startAccess(c.bot), c.out);
   for (const c of F.narrowAccess) assert.deepEqual(C.narrowAccess(c.parent, c.child), c.out);
   for (const c of F.budgetCheck) assert.deepEqual(C.budgetCheck(c.budget, c.u), c.out);
   for (const c of F.moneyAllowed) assert.equal(C.moneyAllowed(c.budget, c.u, c.amount), c.out);
