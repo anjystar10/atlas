@@ -69,13 +69,16 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 
 `BOARD.md` and `REVIEW.md` hold the details. Check them against GitHub before relying on this.
 
-**Published: 0.12.4** (`057b462`, 2026-12-23, with King Anjy's yes); before it 0.12.3 (`e4ce0de`, 2026-12-22).
+**Published: 0.12.5** (`9e0219b`, 2026-12-24, with King Anjy's yes); before it 0.12.4 (`057b462`, 2026-12-23) and 0.12.3 (`e4ce0de`).
+
+**A swarm is running since 2026-12-24, 01:50** (his word: swarm). He has approved the work, not a release of any of it.
 
 | Next release | State | What it needs |
 |---|---|---|
-| **0.12.5** the new look on both devices (R20), approved by King Anjy on 2026-12-23 | PC half on `ui-mind` (`eb5f8af`, CI green, not reviewed); phone half on `ui-mind-phone`, being built | Merge `main` (0.12.4) into it, review, pictures from the emulator, version and changelog, his yes |
-| **0.13.0** storage, sync and trading shadow in Rust on the phone (R19) | Branch `rewrite-013`, reviewed at `1e10912`: "ship after R19-R1" | R19-R1 (medium: a power cut after a sync can lose records on the PC) and R19-R2..R4; a half-done fix is **uncommitted** in the laptop's `atlas-r013` worktree. Merge 0.12.4 and 0.12.5; `build.gradle.kts` will conflict on `testInstrumentationRunner` (keep both on-device tests running). He backs up first |
-| **0.14.0** brain and bots | Bots (`rewrite-p4` `7c1ec12`): reviewed, ship with the phone switch off. Brain (`rewrite-p3` `b25c7e5`): the version before it passed review | The brain's last commit **doesn't compile its phone tests** (`RustBrainTest.kt:529`, a nullable String), although it says DONE. It conflicts with `rewrite-p2` in `Cargo.lock` and `atlas-ffi`. Add `RustBrain.status` to `RustParts.lines` |
+| **0.12.6** (proposed) voices, hearing, safer settings files, Erase Atlas, keys never shown | `voices-pc`, `voices-phone`, `hearing`, `fix-settings-files`, `erase-atlas`, `fix-key-echo`: being built | A review of each, one joined branch, pictures, his ear for George, his yes |
+| **0.13.0** storage, sync and trading shadow in Rust on the phone (R19) | `rewrite-013`: R19-R1 to R4 fixed at `295c187`, 0.12.5 merged in | `DONE`, a review, his yes; he backs up first |
+| **0.14.0** brain, bots and voice engines | `rewrite-014`: being put together from `rewrite-p3`, `-p4`, `-p5` and `-glob`, all reviewed on 2026-12-24 | P3-R19 (medium), then review |
+| **The new Windows app** | `rewrite-win`: joins `rewrite-p7-int`, `-ui-a`, `-ui-b` and 0.12.5 | R10-R15, P7-R8, P7-R9; no real approvals before R10-R15 is closed |
 
 **Voice** (`rewrite-p5` `8fa3941`): fixes for P5-R7 and P5-R8 pushed, CI green, needs a last review. The new engine heard
 "Hey Atlas" in 1 of 5 test clips, so the old one (Vosk) stays. Later it needs about 10 minutes of his recordings.
@@ -104,10 +107,10 @@ nothing is pushed yet. Its next job should be the compile error in `rewrite-p3`.
 
 **Ready, not started:** R13 (settings files overwritten after a read error).
 
-**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
+**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
 exist to show tests failing.
 
-**Only he can check:** 0.12.2's encrypted storage, 0.12.3's approvals and 0.12.4's file rules on his own devices, `phase-2.md`'s phone checks,
+**Only he can check:** 0.12.2's encrypted storage, 0.12.3's approvals, 0.12.4's file rules and 0.12.5's look, battery use and first alarm on his own devices, `phase-2.md`'s phone checks,
 and a demo-account trading run before the two-week shadow period counts.
 
 **Decisions waiting for King Anjy** (the default holds until he answers):
