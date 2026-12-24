@@ -116,6 +116,9 @@ class EraseActivity : Activity() {
     private fun pill(label: String, fill: Int?, ink: Int) = TextView(this).apply {
         text = label; textSize = 16f; typeface = Type.medium(this@EraseActivity); gravity = Gravity.CENTER; minHeight = dp(54); setPadding(dp(20), dp(14), dp(20), dp(14)); setTextColor(ink); isClickable = true; isFocusable = true
         background = Finish(fill ?: p.surface, -1f, dark, resources.displayMetrics.density, glass = fill == null)
+        // where the keyboard is: a line around the pill, not Android's square
+        defaultFocusHighlightEnabled = false
+        foreground = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setStroke(dp(2), p.accentInk) }) }
     }
     private fun away(label: String = "Cancel", main: Boolean = false) = OwnScreen.always(pill(label, if (main) p.main else null, if (main) p.mainInk else p.fg)).apply { setOnClickListener { finish() } }
     private fun page(title: String, note: String) { col.removeAllViews(); col.put(text(title, Type.TITLE, p.fg, Type.semi(this))); col.put(text(note, Type.BODY, p.muted), 8) }
