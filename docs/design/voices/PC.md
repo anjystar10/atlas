@@ -14,9 +14,47 @@ Free voices King Anjy can hear, download, choose and delete. They run on this PC
   this engine from the voice itself, saying the same line, so he hears a voice before downloading it, with no internet.
 - A Kokoro voice file is 510 x 256 little-endian float32 (one style row per phoneme count).
 
+## How it works (`desktop/voices/`)
+
+| File | Job |
+|---|---|
+| `say.js` | Written text to spoken words (numbers, times, money, dates), then into pieces: a short first one, each next one ready in time |
+| `g2p.js` | Words to sounds: Misaki's dictionaries, endings, words said by use ("to record", "a record"), his list of names |
+| `engine.js` | Kokoro and Piper on ONNX Runtime (two files of it), pauses between pieces |
+| `worker.js` | A process of its own: checks every file against the list again, loads one voice, makes one piece at a time |
+| `shelf.js` | Downloads: resume, checksum, disk space, never in the program folder; a part appears only when all of it is right |
+| `index.js` | The manager: one download at a time, one voice loaded, closed two minutes after it goes quiet |
+| `../renderer/voicesui.js` | The section in Me |
+
+## Decisions (2026-12-24)
+
+- **No espeak-ng** (GPL-3). Kokoro's own Misaki dictionaries (Apache-2.0) are ported to JavaScript, with Peter Reid's small network
+  (Apache-2.0) for unknown words. Piper's voices learned espeak's sounds, so Misaki's are translated to them.
+- **ONNX Runtime 1.31.1, only its DLL and Node binding** (32 MB, signed by Microsoft), downloaded with the first voice. 1.20 also
+  demands DirectML (18 MB); 1.16 can't read the model; 1.24 was three times slower with it.
+- **The memory arena stays on:** twice as fast for about 250 MB more, and the process is closed when quiet.
+- **Downloading isn't choosing.** Until he presses Use, a downloaded voice speaks only if every cloud voice fails, before Windows' voice.
+- **"Anjy" is said AN-jee** (like Angie), in the list he can edit. The unknown-word network guessed the same.
+- **Left out of Piper:** alan (all rights reserved); ryan, hfc, semaine, l2arctic (non-commercial); lessac and what's built on it or on
+  ryan; sam (its page adds usage terms, and GitHub finds no licence); jenny (its own terms, not checked); cori, bryce, norman,
+  john, kristin and ljspeech, which are recognisably one named or self-identified reader.
+
+## Measurements (his laptop, i7-12700H, 4 threads, other agents running)
+
+| What | Result |
+|---|---|
+| First sound, voice ready | 0.35 to 0.7 s; 1.3 to 1.4 s when the first clause is one long number |
+| First sound, voice not loaded | 2.1 to 2.4 s (it's loaded while he talks or Atlas thinks, so this is rarely heard) |
+| Kokoro speed | 3.3 to 4.5 times faster than speech; Piper about 29 times |
+| Waiting between pieces in a 24 s reply | about 0.2 s in all |
+| Going quiet when interrupted | 0.2 ms; the next reply starts after about 1 s |
+| Memory | about 490 MB at the peak in the voice process; none once closed |
+| Processor | 4 of 20 threads while making speech, about a quarter of the speaking time |
+| Installer | about 0.5 MB more, nearly all of it samples |
+
 ## Not done / Next
 
-- Built and working in scripts: reading text aloud (`desktop/voices/say.js`), pronunciation (`g2p.js`), the engine
-  (`engine.js`, `worker.js`), downloads (`shelf.js`), the manager (`index.js`), the section in Me (`renderer/voicesui.js`).
-- Next: tests (`desktop/test/voices.test.mjs`), a run in the real Electron, pictures in dark and light, measurements,
-  George's four WAV samples, CI.
+- He compares George's plain and improved samples by ear (`docs/design/voices/george/`, on his laptop only).
+- Not run in the app: a Piper voice speaking (its engine was run by script), the whole 134 MB first download in one go, and a damaged
+  file found at the moment of speaking (each is covered by tests, not by a real run).
+- The larger versions of Kokoro haven't been compared. Only English is read properly.
