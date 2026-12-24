@@ -1,0 +1,139 @@
+name: Hear lab
+
+# Atlas Hearing (desktop/hear-server): the server's own tests, then the REAL Qwen3-ASR models written down on CPU
+# runners against spoken test lines, with and without the names hint. Results go to the hear-lab-results branch.
+# The clips are machine voices: this proves the engine, the hint and the confidence score work. How well it hears
+# King Anjy needs his own recordings (tools/hearlab/README.md).
+on:
+  push:
+    branches: [hear-engine]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q numpy pytest librosa
+      - name: The server's own tests
+        run: cd desktop/hear-server && python -m pytest test_server.py -q
+
+  clips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Voices to read the test lines
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q espeak-ng > /dev/null
+          pip install -q numpy
+          pip install -q piper-tts==1.2.0 || echo "piper not available"
+          mkdir -p voices
+          for v in en_US-lessac-medium en_GB-alan-medium; do
+            lang=${v%%-*}; name=$(echo $v | cut -d- -f2); q=$(echo $v | cut -d- -f3)
+            base="https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/${lang%%_*}/$lang/$name/$q"
+            curl -sSfL -o voices/$v.onnx "$base/$v.onnx" && curl -sSfL -o voices/$v.onnx.json "$base/$v.onnx.json" || rm -f voices/$v.onnx
+          done
+          ls -la voices
+      - run: python tools/hearlab/make_clips.py voices clips && ls -la clips
+      - uses: actions/upload-artifact@v4
+        with: { name: clips, path: clips, retention-days: 3 }
+
+  model:
+    needs: clips
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        size: ['0.6B', '1.7B']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room for the model
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install Qwen3-ASR (CPU)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q sox libsox-fmt-all ffmpeg > /dev/null
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q qwen-asr==0.0.6 jiwer whisper-normalizer
+          pip list 2>/dev/null | grep -i -E "^(torch|transformers|qwen|numpy|librosa) " || true
+      - uses: actions/download-artifact@v4
+        with: { name: clips, path: clips }
+      - name: Start Atlas Hearing with the real model
+        run: |
+          mkdir -p out
+          nohup python desktop/hear-server/server.py --model Qwen/Qwen3-ASR-${{ matrix.size }} --port 47900 --token lab-token > out/server.log 2>&1 &
+          for i in $(seq 1 180); do
+            h=$(curl -s -H "X-Atlas-Token: lab-token" http://127.0.0.1:47900/health || true)
+            echo "$h" | grep -q '"ready": true' && break
+            echo "$h" | grep -q '"error": "' && { echo "$h"; cat out/server.log; exit 1; }
+            sleep 10
+          done
+          echo "$h" | tee out/health.json
+          echo "$h" | grep -q '"ready": true' || { cat out/server.log; exit 1; }
+      - name: What the server refuses
+        run: |
+          set -x
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47900/health)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Atlas-Token: lab-token' -H 'Content-Type: application/json' -d '{"audio":"","language":"yo"}' http://127.0.0.1:47900/hear)" = 422
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Atlas-Token: lab-token' -H 'Content-Type: application/json' -d '{"audio":"bm90IGEgd2F2"}' http://127.0.0.1:47900/hear)" = 400
+      - name: Score without the names hint
+        run: python tools/hearlab/score.py clips out --token lab-token --tag ${{ matrix.size }}-nohint
+      - name: Score with the names hint
+        run: python tools/hearlab/score.py clips out --token lab-token --hint-file tools/hearlab/hint.txt --tag ${{ matrix.size }}-hint
+      - name: Score with the language left to the model
+        run: python tools/hearlab/score.py clips out --token lab-token --hint-file tools/hearlab/hint.txt --language auto --tag ${{ matrix.size }}-hint-auto
+      - name: The run must hold up
+        run: |
+          python - <<'PY'
+          import json, sys
+          size = "${{ matrix.size }}"
+          bad = []
+          for tag in (f"{size}-nohint", f"{size}-hint", f"{size}-hint-auto"):
+              s = json.load(open(f"out/{tag}.json"))["summary"]
+              print(tag, json.dumps(s))
+              if s["failed_requests"]: bad.append(f"{tag}: {s['failed_requests']} failed requests")
+              if s["clips"] < 12: bad.append(f"{tag}: only {s['clips']} spoken clips")
+              if s["wer"] > 0.25: bad.append(f"{tag}: word error rate {s['wer']}")
+          silence = [r for r in json.load(open(f"out/{size}-hint.json"))["rows"] if r["clip"] == "_silence"]
+          if not silence or silence[0]["heard"].strip(): bad.append(f"silence was heard as {silence and silence[0]['heard']!r}")
+          sys.exit("\n".join(bad) if bad else 0)
+          PY
+      - name: Keep the server's log
+        if: always()
+        run: tail -n 80 out/server.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'result-${{ matrix.size }}', path: out, retention-days: 3 }
+
+  publish:
+    needs: [unit, clips, model]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { pattern: 'result-*', path: out, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: clips, path: out/clips }
+      - name: Publish to the hear-lab-results branch
+        run: |
+          cd out
+          { echo "# Hear lab results from ${GITHUB_SHA::7}"; echo; echo "Jobs: unit ${{ needs.unit.result }}, clips ${{ needs.clips.result }}, model ${{ needs.model.result }}"; echo;
+            for f in *-nohint.md *-hint.md *-hint-auto.md; do [ -f "$f" ] && { cat "$f"; echo; }; done; } > RESULTS.md
+          git init -q && git checkout -q -b hear-lab-results
+          git config user.name atlas-ci && git config user.email atlas-ci@users.noreply.github.com
+          git add -A && git commit -q -m "Hear lab results from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" hear-lab-results
