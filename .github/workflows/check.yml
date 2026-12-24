@@ -62,6 +62,14 @@ jobs:
       # real shortcuts, read by the real Electron
       - run: npm run test:shortcut
         working-directory: desktop
+      # Erase Atlas, pressed through in the real app on made-up data: it closes, starts again and is new
+      - run: npm run test:erase
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: erase-pictures-pc
+          path: desktop/test/erase-shots
       # and everything else that needs no screen
       - run: npm test
         working-directory: desktop

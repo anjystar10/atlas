@@ -123,6 +123,9 @@ contextBridge.exposeInMainWorld('atlasHost', {
     stopFromOther: (rec) => ipcRenderer.invoke('trade:stopFromOther', rec),
   },
   // <<< trading
+  // >>> erase atlas (erase.js): the page's steps; every rule is kept in the main process
+  erase: (op, ...args) => ipcRenderer.invoke('erase', op, ...args),
+  // <<< erase atlas
   // >>> atlas voice
   atlasVoice: {
     status: () => ipcRenderer.invoke('voice:status'),

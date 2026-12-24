@@ -17,6 +17,11 @@ let win = null, orbWin = null, tray = null, quitting = false;
 // only one Atlas: a second start just brings the first one forward (and this copy stops before making any windows)
 // test hook (only with ATLAS_DATA set): keep this run's data in its own folder
 if (process.env.ATLAS_DATA) app.setPath('userData', process.env.ATLAS_DATA);
+// >>> erase atlas (erase.js): an erase that was interrupted is finished here, before anything of Atlas's is opened
+const erase = require('./erase');
+erase.atStart({ app, dialog });
+erase.guard(ipcMain);
+// <<< erase atlas
 const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) app.exit(0);
 app.on('second-instance', () => showMain());
@@ -498,6 +503,14 @@ ipcMain.handle('voice:stop', (e) => { if (fromMain(e)) voiceLocal().stop(); retu
 ipcMain.handle('voice:speak', async (e, text, language) => { if (!fromMain(e)) throw new Error('not allowed'); return voiceLocal().speak(String(text || ''), String(language || '')); });
 app.on('will-quit', () => { if (atlasVoice) atlasVoice.stop(); });
 // <<< atlas voice
+
+// >>> erase atlas: Me's last button (erase.js); only the main window's page may ask, and no tool leads here
+erase.wire({ app, ipcMain, dialog, safeStorage, shield, win: () => win, secrets, trade, voice: () => atlasVoice, stopAll: () => {
+  quitting = true;
+  for (const stop of [() => atlasVoice && atlasVoice.stop(), () => connections && connections.close(), () => mailbox && mailbox.close(), () => remote.stopInput(), () => tray && tray.destroy()]) { try { stop(); } catch {} }
+  for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch {} }
+} });
+// <<< erase atlas
 
 // >>> attachments: atlasfile://f/?p=<path> plays an attached video from disk (for taking stills), Atlas Bot folder only
 const { protocol } = require('electron');
