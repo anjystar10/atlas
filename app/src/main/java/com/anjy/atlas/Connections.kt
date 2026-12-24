@@ -172,7 +172,7 @@ object Connections {
 
     internal class Reply(val code: Int, val type: String?, val body: String, val session: String?)
 
-    internal fun http(url: String, method: String, headers: Map<String, String>, body: String?, timeoutMs: Int = 60_000): Reply {
+    internal fun http(url: String, method: String, headers: Map<String, String>, body: String?, timeoutMs: Int = 60_000, asked: Boolean = false): Reply {
         val con = URL(url).openConnection() as HttpURLConnection
         try {
             con.requestMethod = method; con.instanceFollowRedirects = false
@@ -187,7 +187,7 @@ object Connections {
                 String(buf.toByteArray(), Charsets.UTF_8)
             } ?: ""
             // a service that shows the token it was sent: never into the chat, whether the call worked or not (review P3-R20)
-            val secrets = KeyEcho.secretsIn(url, headers)
+            val secrets = KeyEcho.secretsIn(url, headers, asked)
             return Reply(code, con.contentType, if (code in 200..299) KeyEcho.maskExact(text, secrets) else KeyEcho.mask(text, secrets), con.getHeaderField("Mcp-Session-Id"))
         } finally { con.disconnect() }
     }
@@ -282,10 +282,10 @@ object Connections {
         headers.putAll(headersOf(ctx, name))
         if (body != null && m != "GET" && headers.keys.none { it.equals("content-type", true) }) headers["Content-Type"] = "application/json"
         return try {
-            val r = http(url, m, headers, if (m == "GET") null else body)
+            val r = http(url, m, headers, if (m == "GET") null else body, asked = true)
             val text = "HTTP ${r.code}\n${r.body}"
             if (text.length > McpWire.MAX_OUT) text.take(McpWire.MAX_OUT) + "\n(cut short: the answer was longer)" else text
-        } catch (e: IOException) { "Error: couldn't reach ${a.name}: ${KeyEcho.mask(e.message ?: e.javaClass.simpleName, KeyEcho.secretsIn(url, headers))}" }
+        } catch (e: IOException) { "Error: couldn't reach ${a.name}: ${KeyEcho.mask(e.message ?: e.javaClass.simpleName, KeyEcho.secretsIn(url, headers, asked = true))}" }
     }
 
     // ---------------------------------------------------------------- what the AI gets
