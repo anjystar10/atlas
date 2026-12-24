@@ -154,11 +154,11 @@ function measure(fs, p, most = 60_000) {
 /** The page's numbers, read from what is really saved. prefs: the settings with the secrets in (secrets.js); signins: how many. */
 function look({ fs = nodeFs, root, docs, prefs = {}, signins = 0 }) {
   const j = (n) => readJson(fs, path.join(root, n)), st = j('state.json') || {}, bots = j('bots.json'), botx = j('botx.json') || {}, conn = j('connections.json') || {}, trade = j('trading.json') || {};
-  const keys = prefs.keys && typeof prefs.keys === 'object' ? Object.values(prefs.keys) : [], voice = measure(fs, path.join(root, 'atlas-voice'));
+  const keys = prefs.keys && typeof prefs.keys === 'object' ? Object.values(prefs.keys) : [], voice = ['atlas-voice', 'voices'].map((n) => measure(fs, path.join(root, n))).reduce((a, m) => a + m.bytes, 0);
   const bf = botFolder(fs, docs);
   return { messages: len(j('chat.json')), reminders: len(st.tasks), memories: len(st.memories), log: len(st.log), bots: len(botx.specialists), jobs: len(Array.isArray(bots) ? bots : bots && bots.jobs),
     keys: keys.reduce((a, k) => a + len(k), 0), signins, email: !!(j('email.json') || {}).email, connections: len(conn.servers) + len(conn.apis), trading: len(trade.accounts),
-    voices: voice.bytes, linked: !!prefs.syncCode, files: bf ? measure(fs, bf) : { files: 0, bytes: 0, more: false } };
+    voices: voice, linked: !!prefs.syncCode, files: bf ? measure(fs, bf) : { files: 0, bytes: 0, more: false } };
 }
 
 // ------------------------------------------------------------------ what has to wait

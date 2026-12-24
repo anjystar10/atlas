@@ -37,9 +37,9 @@ class EraseRulesTest {
         val consts = Regex("const val (\\w+) = \"([^\"]+)\"").findAll(text).associate { it.groupValues[1] to it.groupValues[2] }
         fun name(raw: String): String? = if (raw.startsWith("\"")) raw.trim('"').replace(Regex("\\$\\{.*|\\$\\w+"), "123") else consts[raw]
         val arg = "(\"[^\"]*(?:\\{[^}]*}[^\"]*)*\"|[A-Z_]+)"; val out = mutableSetOf<String>()
-        for (m in Regex("(filesDir|cacheDir)\\s*,\\s*$arg").findAll(text)) name(m.groupValues[2])?.let { out.add((if (m.groupValues[1] == "filesDir") "files/" else "cache/") + it) }
+        for (m in Regex("\\b(filesDir|cacheDir|noBackupFilesDir)\\s*,\\s*$arg").findAll(text)) name(m.groupValues[2])?.let { out.add(mapOf("filesDir" to "files/", "cacheDir" to "cache/", "noBackupFilesDir" to "no_backup/").getValue(m.groupValues[1]) + it) }
         for (m in Regex("getSharedPreferences\\($arg").findAll(text)) name(m.groupValues[1])?.let { out.add("shared_prefs/$it.xml") }
-        for (m in Regex("SealedFile\\(FilesDisk\\([^)]*\\), $arg").findAll(text)) name(m.groupValues[1])?.let { out.add("files/$it") }
+        for (m in Regex("[A-Z]\\w*File\\(FilesDisk\\([^)]*\\), $arg").findAll(text)) name(m.groupValues[1])?.let { out.add("files/$it") }
         return out
     }
     @Test fun theListKnowsEveryFileAtlasKeeps() {
@@ -47,7 +47,7 @@ class EraseRulesTest {
         val missing = seen.filter { (n, _) -> generateSequence(n) { it.substringBeforeLast('/', "").ifEmpty { null } }.none { EraseRules.known(it) != null } }
         assertEquals("add these to EraseRules.STORES", emptyList<Pair<String, String>>(), missing)
         assertTrue("the scan sees the ways the app saves things: ${seen.size}", seen.size > 25)
-        for (line in listOf("File(ctx.filesDir, \"new-store.json\")", "ctx.getSharedPreferences(\"new-store\", 0)", "SealedFile(FilesDisk(ctx.applicationContext.filesDir), \"new-store.json\", box)", "const val F = \"new-store.json\"; File(app.filesDir, F)")) assertEquals(line, 1, names(line).count { EraseRules.known(it) == null })
+        for (line in listOf("File(ctx.filesDir, \"new-store.json\")", "ctx.getSharedPreferences(\"new-store\", 0)", "SealedFile(FilesDisk(ctx.applicationContext.filesDir), \"new-store.json\", box)", "File(ctx.noBackupFilesDir, \"new-store\")", "const val F = \"new-store.json\"; File(app.filesDir, F)")) assertEquals(line, 1, names(line).count { EraseRules.known(it) == null })
     }
     @Test fun andWhatIsntAFile() {
         // a third alarm, a new job, a database or another folder has to be told to Erase.kt

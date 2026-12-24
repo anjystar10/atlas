@@ -134,7 +134,7 @@ object Erase {
         val state = obj("atlas-state.json"); val conn = obj("connections.json")
         Found(arr(text(ctx, "chat.json")) + chats(ctx).values.sumOf { arr(it) }, count(state, "tasks"), count(state, "memories"), count(state, "log"), count(obj("botx.json"), "specialists"), arr(text(ctx, "bots.json")), size(File(ctx.filesDir, "bot")),
             secretsIn(ctx, Secrets.FILE).filter { Secrets.isPoolName(it.first) }.sumOf { (_, v) -> if (v.trimStart().startsWith("[")) arr(v) else 1 }, try { Vault.all(ctx).size } catch (_: Exception) { 0 }, obj("email.json")?.optString("email").isNullOrEmpty().not(),
-            count(conn, "servers") + count(conn, "apis"), count(obj("trading.json"), "accounts"), size(File(ctx.filesDir, "models")).second + ctx.filesDir.listFiles().orEmpty().filter { it.name.startsWith("vosk-") }.sumOf { size(it).second },
+            count(conn, "servers") + count(conn, "apis"), count(obj("trading.json"), "accounts"), size(File(ctx.filesDir, "models")).second + size(File(ctx.noBackupFilesDir, "voices")).second + ctx.filesDir.listFiles().orEmpty().filter { it.name.startsWith("vosk-") }.sumOf { size(it).second },
             Sync.linked(ctx), try { saved(ctx).let { l -> l.size to l.sumOf { it.second } } } catch (_: Exception) { 0 to 0L })
     }
 

@@ -36,7 +36,7 @@ object EraseRules {
         listOf("files/atlas-state.json", "files/atlas-state.unreadable-*", "files/chat.json", "files/chats", "files/attachments", "files/bot", "files/bots.json", "files/botx.json", "files/threads.json",
             "files/crew-usage.json", "files/triggers-state.json", "files/trading.json", "files/connections.json", "files/models", "files/vosk-*", "files/wake-tail.pcm", "files/hotword-sensitivity.txt", "files/hotword-off.txt",
             "shared_prefs/autonomy.xml", "shared_prefs/avatar.xml", "shared_prefs/model.xml", "shared_prefs/device.xml", "shared_prefs/atlas_perms.xml", "shared_prefs/atlas_channels.xml", "shared_prefs/atlas_self.xml",
-            "cache/updates", "cache/snap", "cache/speech-*", "cache/vosk-model.zip", "app_webview").map { Store(it, Step.DATA) }
+            "cache/updates", "cache/snap", "cache/speech-*", "cache/vosk-model.zip", "app_webview", "no_backup/voices", "no_backup/hearing").map { Store(it, Step.DATA) }
 
     /** The line of [STORES] for [path] (under the data folder), or null. Half-written files and Android's own spare copies go with their file. */
     fun known(path: String): Store? { val p = path.removeSuffix(".tmp").removeSuffix(".bak").removeSuffix(".new"); return STORES.firstOrNull { it.re.matches(p) } }
