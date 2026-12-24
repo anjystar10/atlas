@@ -209,18 +209,19 @@ object MailText {
 
     // ---------------------------------------------------------------- what went wrong
 
-    fun friendlyError(e: Throwable?, preset: Preset?): String {
+    /** [secrets]: the password it signed in with, which a server's answer may quote back. */
+    fun friendlyError(e: Throwable?, preset: Preset?, secrets: List<String?> = emptyList()): String {
         var msg = ""; var t: Throwable? = e; var n = 0
         var names = ""   // every exception in the chain (a mail error often wraps the network one)
         while (t != null && n++ < 5) { msg += " " + (t.message ?: ""); names += " " + t.javaClass.simpleName; t = t.cause }
         val name = names.trim()
-        msg = msg.trim()
+        msg = msg.trim()   // understood as it came: a password can be a word like "password"
         if (name.contains("AuthenticationFailedException") || Regex("AUTHENTICATIONFAILED|Invalid credentials|authentication failed|LOGIN failed|Application-specific password|535|Username and Password not accepted|AUTHENTICATE failed", I).containsMatchIn(msg))
             return "${preset?.name ?: "The mail server"} turned down the password. ${preset?.help ?: "Check the address and password."}"
         if (Regex("UnknownHost|Unable to resolve host|No address associated", I).containsMatchIn(msg + name)) return "Couldn't find the mail server. Check the server name, or your internet connection."
         if (Regex("ConnectException|SocketTimeout|timed? ?out|Connection refused|Connection reset|Network is unreachable", I).containsMatchIn(msg + name)) return "Couldn't reach the mail server. Check your internet connection (and the server name and port)."
         if (Regex("certificate|SSLHandshake|CertPath", I).containsMatchIn(msg + name)) return "The mail server's security certificate didn't check out, so Atlas didn't connect."
         if (Regex("Mailbox doesn't exist|NONEXISTENT|Unknown Mailbox|no such mailbox|folder not found", I).containsMatchIn(msg)) return "That folder doesn't exist on the mail server."
-        return if (msg.isNotEmpty()) "The mail server said: ${msg.take(200)}" else "Something went wrong with the mail server."
+        return if (msg.isNotEmpty()) "The mail server said: ${KeyEcho.mask(msg, secrets).take(200)}" else "Something went wrong with the mail server."
     }
 }

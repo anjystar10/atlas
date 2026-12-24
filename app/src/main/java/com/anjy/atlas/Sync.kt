@@ -525,8 +525,10 @@ object Sync {
     }
 
     /** Merges records from the other device into this one (and waits until they're in). Returns the ones that couldn't be taken in. */
-    private fun apply(ctx: Context, changes: List<Triple<String, String, JSONObject?>>): Set<String> {
+    private fun apply(ctx: Context, came: List<Triple<String, String, JSONObject?>>): Set<String> {
         val failed = HashSet<String>()
+        val keys = try { Providers.everyKey(ctx) } catch (_: Exception) { emptyList() }
+        val changes = came.map { (kind, id, rec) -> Triple(kind, id, KeyEcho.cleanIncoming(kind, rec, keys)) }
         val chat = changes.filter { it.first == "chat" }
         if (chat.isNotEmpty()) {
             val done = java.util.concurrent.CountDownLatch(1)

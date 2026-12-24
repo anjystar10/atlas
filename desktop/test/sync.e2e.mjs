@@ -67,6 +67,22 @@ async function cloudHas(kind, id) {
 }
 const state = async () => JSON.parse(files.get('sync-state.json') || '{}');
 
+test('a key an older phone let through is taken out as it arrives, and nothing goes back and forth because of it (review R24-R4)', async () => {
+  const KEY = 'made-up-key-q7Zt4mXvB2nRk9LsWd3F'; const was = store.db.prefs.keys; store.db.prefs.keys = { c_1: [{ key: KEY }] };
+  const bots = {}; sync.registerKind('specialist', { list: () => ({ ...bots }), apply: (id, rec) => { if (rec) bots[id] = rec; else delete bots[id]; } });
+  try {
+    await phoneSends('chat', 'said', { id: 'said', user: false, text: `Mistral turned the key down: ${KEY}`, source: 'Atlas', at: now(), steps: [`tried ${KEY}`], files: 0 });
+    await phoneSends('chat', 'mine', { id: 'mine', user: true, text: `my key is ${KEY}`, source: 'You', at: now(), steps: [], files: 0 });
+    await phoneSends('specialist', 'bot', { id: 'bot', prompt: `use ${KEY}`, log: [{ at: 1, text: `Couldn't finish: (${KEY})` }], updatedAt: now() });
+    await sync.runOnce();
+    const said = store.db.chat.find((m) => m.id === 'said'); assert.equal(said.text, 'Mistral turned the key down: [key]'); assert.deepEqual(said.steps, ['tried [key]']);
+    assert.equal(store.db.chat.find((m) => m.id === 'mine').text, `my key is ${KEY}`, 'his own words stay');
+    assert.equal(bots.bot.log[0].text, "Couldn't finish: ([key])"); assert.equal(bots.bot.prompt, `use ${KEY}`, 'what he set up stays');
+    const rev = cloud.rev; for (let i = 0; i < 3; i++) await sync.runOnce();
+    assert.equal(cloud.rev, rev, 'nothing is sent back');
+  } finally { store.db.prefs.keys = was; store.db.chat.splice(0); }
+});
+
 test('a memory from the phone arrives; one from the PC goes up', async () => {
   await phoneSends('memory', 'm1', { id: 'm1', text: 'My chess goal is 1500', at: now() - 1000 });
   store.db.state.memories.push({ id: 'p1', text: 'Gym at 7', at: now() });

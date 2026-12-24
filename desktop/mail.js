@@ -56,6 +56,8 @@ function createMail(deps) {
   const parsed = new Map();               // the last few messages read, by id (for attachments and replies)
   let unread = { n: null, at: 0 };
 
+  /** What went wrong, in plain words, never with the password the server was sent (some quote it back). */
+  const said = (e, p) => { let pass = ''; try { pass = account && account.pass ? deps.decrypt(account.pass) : ''; } catch {} return T.friendlyError(e, p, [pass]); };
   const preset = () => (account ? { ...T.presetFor(account.email), ...(account.provider ? { name: account.providerName || T.presetFor(account.email).name } : {}) } : null);
   function publicAccount() {
     if (!account) return null;
@@ -352,8 +354,9 @@ function createMail(deps) {
       saveAccount();
       return { ok: true, unread: n, account: publicAccount() };
     } catch (e) {
+      const error = e.plain ? e.message : said(e, p);   // while the new account, and its password, is still the current one
       await close(); account = old;
-      return { error: e.plain ? e.message : T.friendlyError(e, p) };
+      return { error };
     }
   }
   async function forget() {
@@ -384,7 +387,7 @@ function createMail(deps) {
         default: return { error: 'unknown email operation' };
       }
     } catch (e) {
-      return { error: e && e.plain ? e.message : T.friendlyError(e, preset()) };
+      return { error: e && e.plain ? e.message : said(e, preset()) };
     }
   }
 

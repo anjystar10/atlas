@@ -150,8 +150,10 @@ object Email {
     private val sealer by lazy { SealedText(AndroidKeys.box(StoreKeys.EMAIL)) }
     /** Throws [SealedText.Locked] (a safe message) when the Keystore refuses. */
     private fun encrypt(s: String): String = sealer.seal(s)
+    /** The password last sent to a mail server, only to take it out of what a server says ([KeyEcho]); in memory, as the open connection's is. */
+    @Volatile private var sent: String? = null
     /** The saved password; a [Plain] error (kept as it is, nothing replaced) when it can't be unlocked just now. */
-    private fun decrypt(s: String): String = try { sealer.open(s) } catch (e: SealedText.Locked) {
+    private fun decrypt(s: String): String = try { sealer.open(s).also { sent = it } } catch (e: SealedText.Locked) {
         Log.i(TAG, "the saved password couldn't be unlocked (${e.message}); kept as it is")
         throw Plain("Atlas couldn't unlock the saved app password just now (it's kept). Try again in a moment; if it keeps happening, connect your email again in Me → Email.")
     }
@@ -506,14 +508,15 @@ object Email {
             SetupResult(true, "Connected. $n unread in the inbox.", n)
         } catch (e: Exception) {
             mutex.withLock { closeNow() }; account = old; loaded = was
-            Log.w(TAG, "setup failed", e)
-            SetupResult(false, if (e is Plain) e.message ?: "" else MailText.friendlyError(e, p))
+            Log.w(TAG, "setup failed: ${KeyEcho.trace(e, listOf(sent))}")
+            SetupResult(false, if (e is Plain) e.message ?: "" else MailText.friendlyError(e, p, listOf(sent)))
         }
     }
     suspend fun forget(ctx: Context) {
         mutex.withLock { closeNow() }
         synchronized(drafts) { drafts.clear() }; unread = null to 0L
         withContext(Dispatchers.IO) { saveAccount(ctx, null) }
+        sent = null
     }
 
     // ---------------------------------------------------------------- what needs an OK
@@ -594,6 +597,6 @@ object Email {
             }
         } catch (e: Plain) { Tools.Result("Error: ${e.message}")
         } catch (e: OwnFiles.Refused) { Tools.Result("Error: ${e.message}")
-        } catch (e: Exception) { Log.w(TAG, "${c.name} failed", e); Tools.Result("Error: ${MailText.friendlyError(e, MailText.presetFor(acct.email))}") }
+        } catch (e: Exception) { Log.w(TAG, "${c.name} failed: ${KeyEcho.trace(e, listOf(sent))}"); Tools.Result("Error: ${MailText.friendlyError(e, MailText.presetFor(acct.email), listOf(sent))}") }
     }
 }

@@ -13,6 +13,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { app } = require('electron');
 const own = require('./ownfolder');
+const { mask } = require('./keyecho');
 
 const MB = 1024 * 1024;
 const INLINE_MAX = 14 * MB;
@@ -217,7 +218,11 @@ function req(url, opts, body) {
     if (body && typeof body.pipe === 'function') body.pipe(r); else r.end(body);
   });
 }
+/** Uploads and returns the file's address. What goes wrong is told to the model and the chat, so never with the key in it. */
 async function geminiUpload(key, p, mime, name, onProgress = () => {}) {
+  try { return await uploadNow(key, p, mime, name, onProgress); } catch (e) { throw new Error(mask((e && e.message) || e, [key])); }
+}
+async function uploadNow(key, p, mime, name, onProgress) {
   const st = fs.statSync(p); const id = `${crypto.createHash('sha1').update(key).digest('hex')}|${p}|${st.size}|${st.mtimeMs}`;
   const was = uploaded.get(id); if (was && Date.now() - was.at < 24 * 3600e3) return was.uri;
   if (st.size > UPLOAD_MAX) throw new Error("over Gemini's 2 GB limit");
@@ -225,11 +230,11 @@ async function geminiUpload(key, p, mime, name, onProgress = () => {}) {
   const s = await req(`${G}/upload/v1beta/files`, { method: 'POST', headers: { 'x-goog-api-key': key, 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
     'X-Goog-Upload-Header-Content-Length': String(st.size), 'X-Goog-Upload-Header-Content-Type': mime, 'Content-Type': 'application/json' } }, JSON.stringify({ file: { display_name: String(name).slice(0, 120) } }));
   const to = s.headers['x-goog-upload-url'];
-  if (s.status >= 300 || !to) throw new Error(`Gemini wouldn't take the upload (${s.status}) ${s.text.slice(0, 200)}`);
+  if (s.status >= 300 || !to) throw new Error(`Gemini wouldn't take the upload (${s.status}) ${mask(s.text, [key]).slice(0, 200)}`);
   const rs = fs.createReadStream(p, { highWaterMark: 1 * MB }); let done = 0;
   rs.on('data', (c) => { done += c.length; onProgress(done, st.size); });
   const u = await req(to, { method: 'POST', headers: { 'Content-Length': String(st.size), 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' } }, rs);
-  if (u.status >= 300) throw new Error(`the upload to Gemini failed (${u.status}) ${u.text.slice(0, 200)}`);
+  if (u.status >= 300) throw new Error(`the upload to Gemini failed (${u.status}) ${mask(u.text, [key]).slice(0, 200)}`);
   let file = JSON.parse(u.text).file || {};
   const until = Date.now() + 10 * 60e3;
   while (file.state === 'PROCESSING') {

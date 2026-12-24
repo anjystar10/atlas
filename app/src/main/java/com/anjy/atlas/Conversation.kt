@@ -71,7 +71,7 @@ object Conversation {
         try {
             val f = file(ctx)
             if (!f.baseFile.exists()) return
-            val a = JSONArray(String(f.readFully(), Charsets.UTF_8))
+            val a = JSONArray(KeyEcho.cleanSaved(ctx, String(f.readFully(), Charsets.UTF_8)))   // a key an older Atlas let through
             for (i in 0 until a.length()) messages.add(fromRecord(a.getJSONObject(i)))
             // the model picks up from the last few exchanges
             rebuildHistory()

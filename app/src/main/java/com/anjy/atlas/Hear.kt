@@ -219,7 +219,7 @@ object Hear {
      * The OpenAI-style transcription endpoint (OpenAI, Groq): a multipart form with the sound file. [newer]: OpenAI's
      * gpt-transcribe, which takes the expected names as `keywords` and the language as `languages` (a list).
      */
-    private fun whisper(url: String, key: String, model: String, wav: ByteArray, hint: String, lang: String?, service: String, newer: Boolean = false, verbose: Boolean = false): String {
+    internal fun whisper(url: String, key: String, model: String, wav: ByteArray, hint: String, lang: String?, service: String, newer: Boolean = false, verbose: Boolean = false): String {
         val boundary = "atlas" + System.nanoTime()
         val out = ByteArrayOutputStream()
         fun field(name: String, value: String) = out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
@@ -235,10 +235,10 @@ object Hear {
         val con = try { java.net.URL(url).openConnection() as java.net.HttpURLConnection } catch (e: Exception) { throw Gemini.Failure("Couldn't reach $service.", offline = true) }
         try {
             con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 10_000; con.readTimeout = 30_000
-            con.setRequestProperty("Authorization", "Bearer $key"); con.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            KeyEcho.header(con, "Authorization", "Bearer $key") { Gemini.Failure("That $service key isn't valid: it $it", code = 400) }; con.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             con.setFixedLengthStreamingMode(out.size())
             val code = try { con.outputStream.use { out.writeTo(it) }; con.responseCode } catch (e: java.io.IOException) { throw Gemini.Failure("Couldn't reach $service.", offline = true) }
-            if (code !in 200..299) throw Gemini.Failure(Providers.explain("$service hearing", code, con.errorStream?.use { String(it.readBytes()) } ?: ""), code = code)
+            if (code !in 200..299) throw Gemini.Failure(Providers.explain("$service hearing", code, con.errorStream?.use { String(it.readBytes()) } ?: "", listOf(key)), code = code)
             return con.inputStream.use { String(it.readBytes()) }   // the whole answer: [Speech.heardFrom] reads it
         } finally { con.disconnect() }
     }

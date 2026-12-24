@@ -327,7 +327,7 @@ object Trading {
         val con = URL(url).openConnection() as HttpURLConnection
         try {
             con.requestMethod = method; con.connectTimeout = 15_000; con.readTimeout = 15_000
-            headers.forEach { (k, v) -> con.setRequestProperty(k, v) }
+            headers.forEach { (k, v) -> KeyEcho.header(con, k, v) { TradeError("The API key $it") } }
             if (body != null) { con.doOutput = true; con.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) } }
             val code = con.responseCode
             val text = (if (code < 400) con.inputStream else con.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -372,7 +372,7 @@ object Trading {
                 try { val t = json(http("$base/v5/market/time", "GET", emptyMap(), null), "Bybit"); offset = t.optLong("time", System.currentTimeMillis()) - System.currentTimeMillis() } catch (_: Exception) {}
                 return call(method, path, params, signed, true)
             }
-            if (rc != 0) throw TradeError("Bybit said: ${j.optString("retMsg").ifEmpty { "error" }} (code $rc).")
+            if (rc != 0) throw TradeError("Bybit said: ${KeyEcho.mask(j.optString("retMsg").ifEmpty { "error" }, listOf(key, secret))} (code $rc).")
             return j.optJSONObject("result") ?: JSONObject()
         }
         override fun inst(symbol: String): JSONObject {
@@ -431,7 +431,7 @@ object Trading {
         private val TYPE = mapOf("limit" to 1, "market" to 2, "stop" to 4)
         private fun login() {
             val j = json(http("$base/api/Auth/loginKey", "POST", mapOf("Content-Type" to "application/json", "accept" to "text/plain"), JSONObject().put("userName", userName).put("apiKey", apiKey).toString()), "The prop firm")
-            if (!j.optBoolean("success") || j.optString("token").isEmpty()) throw TradeError("The prop firm turned down the sign-in: ${j.optString("errorMessage").ifEmpty { "check the username (not the email) and the API key" }}.")
+            if (!j.optBoolean("success") || j.optString("token").isEmpty()) throw TradeError("The prop firm turned down the sign-in: ${KeyEcho.mask(j.optString("errorMessage"), listOf(apiKey, j.optString("token"))).ifEmpty { "check the username (not the email) and the API key" }}.")
             token = j.optString("token"); tokenAt = System.currentTimeMillis()
         }
         class PxError(msg: String, val pxCode: Int) : Exception(msg)
@@ -441,7 +441,7 @@ object Trading {
             if (h.code == 401 && !retried) { token = null; return call(path, body, true) }
             if (h.code == 429) throw TradeError("The prop firm says too many requests; wait a little and try again.")
             val j = json(h, "The prop firm")
-            if (!j.optBoolean("success", true) || j.optInt("errorCode", 0) != 0) throw PxError("The prop firm said: ${j.optString("errorMessage").ifEmpty { "error" }} (code ${j.optInt("errorCode")}).", j.optInt("errorCode"))
+            if (!j.optBoolean("success", true) || j.optInt("errorCode", 0) != 0) throw PxError("The prop firm said: ${KeyEcho.mask(j.optString("errorMessage").ifEmpty { "error" }, listOf(apiKey, token))} (code ${j.optInt("errorCode")}).", j.optInt("errorCode"))
             return j
         }
         private fun safe(path: String, body: JSONObject): JSONObject = try { call(path, body) } catch (e: PxError) { throw TradeError(e.message ?: "error") }

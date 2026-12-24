@@ -6,6 +6,7 @@
 'use strict';
 const crypto = require('crypto');
 const { bybitPayload } = require('./traderules');
+const { mask } = require('./keyecho');   // a broker's words reach the chat, the trading log and a notification: never with a key in them
 
 class BrokerError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 
@@ -44,7 +45,7 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
       try { const t = await readJson(await f(base + '/v5/market/time', { signal: AbortSignal.timeout(10000) })); offset = Number(t.time || t.result && t.result.timeNano / 1e6) - now(); } catch {}
       return call(method, path, params, signed, true);
     }
-    if (j.retCode !== 0) throw new BrokerError(`Bybit said: ${j.retMsg || 'error'} (code ${j.retCode}).`, j.retCode === 10003 || j.retCode === 10004 || j.retCode === 10005 ? 'auth' : 'refused');
+    if (j.retCode !== 0) throw new BrokerError(`Bybit said: ${mask(j.retMsg || 'error', [key, secret])} (code ${j.retCode}).`, j.retCode === 10003 || j.retCode === 10004 || j.retCode === 10005 ? 'auth' : 'refused');
     return j.result || {};
   }
   const insts = new Map();
@@ -114,7 +115,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
     try { r = await f(base + '/api/Auth/loginKey', { method: 'POST', headers: { 'Content-Type': 'application/json', accept: 'text/plain' }, body: JSON.stringify({ userName, apiKey }), signal: AbortSignal.timeout(15000) }); }
     catch (e) { throw new BrokerError(`Couldn't reach ${base} (${e.cause && e.cause.code || e.name || e.message}).`, 'network'); }
     const j = await readJson(r);
-    if (!j.success || !j.token) throw new BrokerError(`The prop firm turned down the sign-in: ${j.errorMessage || 'check the username (not the email) and the API key'}.`, 'auth');
+    if (!j.success || !j.token) throw new BrokerError(`The prop firm turned down the sign-in: ${mask(j.errorMessage, [apiKey, j.token]) || 'check the username (not the email) and the API key'}.`, 'auth');
     token = j.token; tokenAt = now();
   }
   async function call(path, body, retried = false) {
@@ -125,7 +126,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
     if (r.status === 401 && !retried) { token = null; return call(path, body, true); }
     if (r.status === 429) throw new BrokerError('The prop firm says too many requests; wait a little and try again.', 'busy');
     const j = await readJson(r);
-    if (j.success === false || (j.errorCode && j.errorCode !== 0)) { const e = new BrokerError(`The prop firm said: ${j.errorMessage || 'error'} (code ${j.errorCode}).`, 'refused'); e.pxCode = j.errorCode; throw e; }
+    if (j.success === false || (j.errorCode && j.errorCode !== 0)) { const e = new BrokerError(`The prop firm said: ${mask(j.errorMessage || 'error', [apiKey, token])} (code ${j.errorCode}).`, 'refused'); e.pxCode = j.errorCode; throw e; }
     return j;
   }
   const contracts = new Map();
