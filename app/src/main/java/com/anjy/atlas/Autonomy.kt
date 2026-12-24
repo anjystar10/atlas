@@ -60,6 +60,7 @@ object Autonomy {
     fun setLevel(ctx: Context, level: String, byTap: Boolean): String? {
         val (ok, why) = AutonomyRules.canChangeLevel(level(ctx), level, byTap, consentYes = !byTap && Situation.wantsLevel())
         if (!ok) return why
+        BotExtras.notice()?.takeIf { BotExtras.isClosed() }?.let { return it }
         BotExtras.editPolicy { it.put("level", level) }
         return null
     }
@@ -77,6 +78,7 @@ object Autonomy {
     fun grant(ctx: Context, kind: String, scope: String, botId: String? = null, missionId: String? = null): String? {
         val (g, err) = AutonomyRules.makeGrant(kind, scope, botId, missionId, today(), System.currentTimeMillis())
         if (g == null) return err
+        BotExtras.notice()?.takeIf { BotExtras.isClosed() }?.let { return it }
         BotExtras.editPolicy { p ->
             val now = policyOf(p).grants
             p.put("grants", JSONArray(AutonomyRules.addGrant(now, g, today()).map { grantJson(it) }))

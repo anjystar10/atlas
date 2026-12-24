@@ -447,7 +447,7 @@ impl Store {
                     if imported { Attach::Reimported } else { Attach::Imported }
                 } else {
                     if meta_get(&conn, "unreadable_hash")?.as_deref() != Some(hash.as_str()) {
-                        copy_aside(path, now);
+                        copy_aside(path, now)?;
                         meta_set(&conn, "unreadable_hash", &hash)?;
                     }
                     if !imported {
@@ -522,7 +522,7 @@ impl Store {
                 // someone else's file, unreadable: keep a copy before the mirror replaces it with a readable one
                 let hash = sha1_hex(&b);
                 if meta_get(&conn, "unreadable_hash")?.as_deref() != Some(hash.as_str()) {
-                    copy_aside(&path, now_ms());
+                    copy_aside(&path, now_ms())?;
                     meta_set(&conn, "unreadable_hash", &hash)?;
                 }
             }
@@ -1087,12 +1087,11 @@ fn verify(conn: &Connection, doc: &Value) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Copies an unreadable file aside, as the phone's `Store` does (`atlas-state.unreadable-<ms>.json`); never moves it.
-fn copy_aside(path: &Path, now: i64) {
+/// Copies a damaged file aside (`atlas-state.unreadable-<ms>.json`); never moves it. No copy, no write: when it can't
+/// be copied, the caller stops, and the file stays as it is (the rule of the phone's `SettingsFile`, R13).
+fn copy_aside(path: &Path, now: i64) -> Result<(), Failure> {
     let dest = path.with_file_name(format!("atlas-state.unreadable-{now}.json"));
-    if let Err(e) = std::fs::copy(path, &dest) {
-        tracing::warn!(target: "atlas::store", error = %e, "couldn't copy the unreadable legacy file aside");
-    }
+    std::fs::copy(path, &dest).map(|_| ()).map_err(|e| bug("couldn't copy the damaged legacy file aside", e))
 }
 
 /// Writes through a temporary file, fsync, rename: a crash leaves the old file or the new one, never half of one.
@@ -1237,6 +1236,26 @@ mod tests {
         // a file someone else wrote still wins
         std::fs::write(&file, with_tasks(1).to_string()).unwrap();
         assert_eq!(store_in(&dir).attach_legacy(&file, 3).unwrap().action, Attach::Reimported);
+    }
+
+    /// R13's rule for this file: a damaged one that can't be copied aside (a full disk) is never written over.
+    #[test]
+    fn a_damaged_file_that_cant_be_copied_is_left_alone() {
+        let dir = tmp("no-copy");
+        let file = dir.join("atlas-state.json");
+        std::fs::write(&file, with_tasks(2).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        s.save_legacy_state(&with_tasks(3)).unwrap();
+        std::fs::write(&file, b"{\"tasks\": [{\"id\": \"t0\", \"ti").unwrap();
+        let blocked = dir.join("atlas-state.unreadable-7.json");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(s.attach_legacy(&file, 7).is_err());
+        assert!(std::fs::read(&file).unwrap().ends_with(b"\"ti"), "the damaged file is untouched");
+        std::fs::remove_dir(&blocked).unwrap();
+        assert_eq!(s.attach_legacy(&file, 7).unwrap().action, Attach::KeptStoreFileUnreadable);
+        assert!(std::fs::read(&blocked).unwrap().ends_with(b"\"ti"), "kept aside first");
+        assert_eq!(s.list_records("task").unwrap().len(), 3, "and the store lost nothing");
     }
 
     /// R19-R2: once the phone's old code writes the file itself, no mirror may land on top of it.

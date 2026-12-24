@@ -77,6 +77,9 @@ object Sync {
         return true
     }
 
+    /** Something that syncs was lost here (its file was damaged): what's missing wasn't deleted, so the other device is never told to delete it. */
+    fun forgetProgress(ctx: Context) { File(ctx.filesDir, "sync-state.json").delete(); loadedFor = null }
+
     fun unlink(ctx: Context) {
         Secrets.put(ctx, "sync_code", ""); File(ctx.filesDir, "sync-state.json").delete(); lastResult = null; SyncJob.cancel(ctx)
         problem = null; others = emptyList(); pendingCount = 0; tooBigCount = 0; parkedCount = 0; loadedFor = null

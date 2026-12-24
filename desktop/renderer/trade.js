@@ -82,6 +82,7 @@ if (host && host.trading) {
     tools: () => TOOLS,
     run: async (call) => (NAMES.has(call.name) ? runChat(call) : null),
     brief: () => {
+      if (last && last.unread) return `Trading: ${last.notice}`;
       if (!last || !last.accounts || !last.accounts.length) return null;
       const parts = last.accounts.map((a) => `${a.name} ${a.mode === 'live' ? 'LIVE' : 'PAPER'}${a.today ? `, ${a.today.ordersToday || 0}/${a.limits.maxOrdersPerDay} trades today` : ''}${a.plan && a.plan.confirmed ? ', plan active' : ''}`);
       return `Trading${last.killed ? ' (STOPPED: the stop switch is on)' : ''}: ${parts.join('; ')}. "Stop all trading" → trade_stop_all.`;
@@ -129,8 +130,8 @@ export function renderTrading(col, ui) {
   if (d.accounts.length) card.appendChild(list);
   const actions = h('<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"></div>');
   const add = h('<button class="btn primary">Connect an Account</button>'); add.onclick = () => accountSheet(null, ui); actions.appendChild(add);
-  if (d.killed) { const on = h('<button class="btn">Turn Trading Back On</button>'); on.onclick = async () => { if (await host.trading.resume()) { await refresh(); toast('Trading is back on'); render(true); } }; actions.appendChild(on); }
-  else if (d.accounts.length) { const stop = h('<button class="btn danger" data-safe>Stop All Trading</button>'); stop.onclick = async () => { if (await sheet({ title: 'Stop All Trading?', body: 'Open orders are cancelled and no new orders go out, on every account, until you turn trading back on here. Open positions stay as they are.', primary: 'Stop Trading', danger: true })) { await host.trading.run('trade_stop_all', { reason: 'the user, in Me → Trading' }); await refresh(); toast('Trading stopped'); render(true); } }; actions.appendChild(stop); }
+  if (d.killed && !d.unread) { const on = h('<button class="btn">Turn Trading Back On</button>'); on.onclick = async () => { if (await host.trading.resume()) { await refresh(); toast('Trading is back on'); render(true); } }; actions.appendChild(on); }
+  else if (d.accounts.length || d.unread) { const stop = h('<button class="btn danger" data-safe>Stop All Trading</button>'); stop.onclick = async () => { if (await sheet({ title: 'Stop All Trading?', body: 'Open orders are cancelled and no new orders go out, on every account, until you turn trading back on here. Open positions stay as they are.', primary: 'Stop Trading', danger: true })) { await host.trading.run('trade_stop_all', { reason: 'the user, in Me → Trading' }); await refresh(); toast('Trading stopped'); render(true); } }; actions.appendChild(stop); }
   card.appendChild(actions);
 }
 
@@ -225,6 +226,6 @@ async function limitsSheet(a, ui) {
       symbols: v('symbols').value.split(',').map((s) => s.trim()).filter(Boolean), hours: start && end ? { start, end, days: [] } : null };
     if (fut) next.maxContracts = Number(v('maxContracts').value); else next.maxOrderUsd = Number(v('maxOrderUsd').value);
     if (v('allowDerivatives').type === 'checkbox') next.allowDerivatives = v('allowDerivatives').checked;
-    await host.trading.limits(a.id, next); return true;
+    const r = await host.trading.limits(a.id, next); if (r && r.error) { toast(r.error); return false; } return true;
   } }) && (await refresh(), toast('Limits saved'), render(true));
 }

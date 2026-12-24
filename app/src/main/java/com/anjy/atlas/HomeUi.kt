@@ -107,9 +107,11 @@ internal fun MainActivity.fillHome(p: MindPage) {
         .map { (tid, t) -> Triple(tid, t.optString("title").ifEmpty { t.optString("text") }.take(100), if (t.optString("state") in BotRules.WAITING_ON_USER) "Your PC asked you something, but it isn't online now" else "On your PC: ${t.optString("line").ifEmpty { "working" }}") }.toList()
     val noBrain = !Conversation.online(this) && !ModelManager.ready && ModelManager.modelName(this) == null
     p.title.text = HomeList.greeting(Instant.ofEpochMilli(now).atZone(Engine.zone).hour) + (if (name.isEmpty()) "" else ", $name") + ".\n" + HomeList.countLine(items.size)
-    if (!p.drawn.isNew(listOf(items, pc, noBrain))) return
+    val unread = Store.notice(this)
+    if (!p.drawn.isNew(listOf(items, pc, noBrain, unread))) return
     p.list.removeAllViews()
     fun add(v: View) = p.list.addView(v, LinearLayout.LayoutParams(MATCH, WRAP))
+    if (unread != null) add(plainRow("Reminders and memories", unread, noteColor = WARM))
     for (it in items) add(when (it.kind) {
         HomeList.Kind.APPROVAL -> plainRow(it.title, it.note).apply { addView(approvalKeys(it.id, it.token), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }) }
         HomeList.Kind.PC -> plainRow(it.title, it.note, noteColor = WARM) { pcPage(it.id) }

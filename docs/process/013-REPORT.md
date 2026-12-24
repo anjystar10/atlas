@@ -123,8 +123,9 @@ it are still on the phone.
 Without the fixes: [Compile check 51479720875](https://github.com/anjystar10/atlas/actions/runs/51479720875) and
 [Rust core 51479754147](https://github.com/anjystar10/atlas/actions/runs/51479754147), red as they should be. With them, on
 `d877963`: [Compile check](https://github.com/anjystar10/atlas/actions/runs/51479712882) and
-[Rust core](https://github.com/anjystar10/atlas/actions/runs/51479713110), green. The other half of R19-R2 (a failed write
-around the mirror, and the reviewer's lost edit) has tests that pass, but they weren't run without the fix.
+[Rust core](https://github.com/anjystar10/atlas/actions/runs/51479713110), green. The other half of R19-R2 was run
+without its fix on the PC only: after a failed write the store answers `Reimported` instead of `Current` (the reviewer's lost
+edit), and a mirror is written after the old code took over.
 
 **The two-finger crash.** `TouchOnDevice.kt` runs in the installed app on emulators. Branch `rewrite-013-touchproof` is this code
 at `0424021` with only the fix's three lines taken out of `stoa_Views.kt` (never merge it).

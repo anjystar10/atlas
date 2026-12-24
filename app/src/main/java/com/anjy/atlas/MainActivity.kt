@@ -1827,10 +1827,10 @@ class MainActivity : Activity() {
                     if (txt.isEmpty()) { showBanner("Nothing to remember there.", MUTED); return@launch }
                     val saved = withContext(Dispatchers.IO) {
                         val same = Store.read(this@MainActivity) { s -> s.memories.any { it.text.trim().equals(txt, ignoreCase = true) } }
-                        if (!same) { Store.edit(this@MainActivity) { Engine.remember(it, txt, System.currentTimeMillis()) }; ModelManager.markStale() }
-                        !same
+                        if (!same) try { Store.edit(this@MainActivity) { Engine.remember(it, txt, System.currentTimeMillis()) }; ModelManager.markStale() } catch (e: Exception) { return@withContext Store.words(e) }
+                        if (same) "Already remembered." else "Remembered."
                     }
-                    showBanner(if (saved) "Remembered." else "Already remembered.")
+                    showBanner(saved)
                 }
                 "Ask Again" -> ask?.let { u -> sendMessage(u.text, media = u.media.filter { it.file.exists() }) }
             }
@@ -2129,7 +2129,7 @@ class MainActivity : Activity() {
 
     private fun forgetSheet(m: com.anjy.atlas.core.Memory) {
         sheet(null, "Forget This?", m.text, primaryLabel = "Forget", primaryColor = MISS, onPrimary = {
-            Store.edit(this@MainActivity) { Engine.forget(it, m.id, System.currentTimeMillis()) }; ModelManager.markStale(); render(keepScroll = true)
+            change { Engine.forget(it, m.id, System.currentTimeMillis()) }; ModelManager.markStale(); render(keepScroll = true)
         }, secondaryLabel = "Keep")
     }
 
@@ -2138,11 +2138,11 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val reschedule = { scope.launch(Dispatchers.IO) { Reminders.tickAndSchedule(applicationContext) }; render(keepScroll = true) }
         acts.add("Edit" to { body.post { editTask(t) } })
-        if (t.status == "planned") acts.add("Cancel It" to { Store.edit(this) { Engine.cancel(it, t.id, now) }; reschedule() })
+        if (t.status == "planned") acts.add("Cancel It" to { change { Engine.cancel(it, t.id, now) }; reschedule() })
         acts.add("Delete" to {
             body.post {
                 sheet(null, "Delete This?", t.title, primaryLabel = "Delete", primaryColor = MISS, onPrimary = {
-                    Store.edit(this) { Engine.delete(it, t.id, now) }; reschedule()
+                    change { Engine.delete(it, t.id, now) }; reschedule()
                 }, secondaryLabel = "Keep")
             }
         })
@@ -2180,7 +2180,7 @@ class MainActivity : Activity() {
                 }
                 scope.launch(Dispatchers.IO) { Reminders.tickAndSchedule(applicationContext) }
                 render(keepScroll = true)
-            } catch (e: Exception) { keepSheet = true; showBanner(e.message ?: "Couldn't save.", MISS) }
+            } catch (e: Exception) { keepSheet = true; showBanner(Store.words(e), MISS) }
         }, secondaryLabel = "Cancel")
     }
 
@@ -2260,7 +2260,8 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val t = Plain.memory(v)
                 if (t.isEmpty()) return@setOnClickListener
-                Store.edit(this@MainActivity) { Engine.remember(it, t, System.currentTimeMillis()) }; ModelManager.markStale()
+                if (!change { Engine.remember(it, t, System.currentTimeMillis()) }) return@setOnClickListener
+                ModelManager.markStale()
                 haptic(); showBanner("Remembered."); render(keepScroll = true)
             }
             pressFx()
@@ -2624,7 +2625,7 @@ class MainActivity : Activity() {
         val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val downloading = HotwordFiles.downloadState
         vc.addView(switchRow(null, "“Hey Atlas” (beta)", st.wakeWord && micOk && HotwordFiles.ready(this), enabled = downloading == null) { on ->
-            if (!on) { Store.edit(this) { it.settings.wakeWord = false }; AvatarService.refresh(this); body.postDelayed({ if (tab == 2) render(keepScroll = true) }, 600); return@switchRow }
+            if (!on) { change { it.settings.wakeWord = false }; AvatarService.refresh(this); body.postDelayed({ if (tab == 2) render(keepScroll = true) }, 600); return@switchRow }
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_WAKE); return@switchRow
             }
@@ -2648,7 +2649,7 @@ class MainActivity : Activity() {
             }, 8)
             vc.add(text("For a noisy room or when it misses you. Look-alike words (“at last”) may wake it now and then.", 13f, MUTED), 6)
         }
-        vc.add(switchRow(null, "Speak Replies", st.speakReplies) { on -> Store.edit(this) { it.settings.speakReplies = on } }, 8)
+        vc.add(switchRow(null, "Speak Replies", st.speakReplies) { on -> if (!change { it.settings.speakReplies = on }) render(keepScroll = true) }, 8)
         vc.add(text("Spoken questions always get a spoken answer.", 13f, MUTED), 6)
         vc.add(switchRow(null, "Natural Voice", Voice.natural(this)) { on -> Store.setFlag(this, "voice_natural", on); render(keepScroll = true) }, 10)
         val eng = Voice.engine(this)
@@ -2868,7 +2869,7 @@ class MainActivity : Activity() {
             }, 14)
         } else {
             av.addView(switchRow(null, "Atlas On Screen", st.avatarOn) { on ->
-                Store.edit(this) { it.settings.avatarOn = on }
+                if (!change { it.settings.avatarOn = on }) { render(keepScroll = true); return@switchRow }
                 if (on || st.wakeWord) AvatarService.refresh(this) else AvatarService.stop(this)
             })
             av.add(text("Drag it anywhere. Tap it to talk; tap again to stop.", 13f, MUTED), 8)
@@ -2881,7 +2882,7 @@ class MainActivity : Activity() {
         you.add(settingRow("Name", st.name.ifBlank { "Not set" }) {
             var v = st.name
             sheet(null, "Your Name", "Atlas greets you by it.", content = field("Name", v) { v = it }, primaryLabel = "Save", onPrimary = {
-                Store.edit(this) { it.settings.name = v.trim().take(40) }; ModelManager.markStale(); render(keepScroll = true)
+                change { it.settings.name = v.trim().take(40) }; ModelManager.markStale(); render(keepScroll = true)
             }, secondaryLabel = "Cancel")
         })
         you.add(switchRow(null, "Reduce Motion", Prefs.reduceMotion(this)) { on ->
@@ -2924,7 +2925,7 @@ class MainActivity : Activity() {
         rel.add(text("On OPPO phones, also allow background activity and auto-launch in App Info → Battery, or Android may stop Atlas in the background.", 13f, MUTED), 10)
         rel.add(secondary("Test an Alarm in 1 Minute") {
             val now = System.currentTimeMillis()
-            Store.edit(this) { Engine.create(it, "Atlas test alarm", now, now + 60_000, 5) }
+            if (!change { Engine.create(it, "Atlas test alarm", now, now + 60_000, 5) }) return@secondary
             scope.launch(Dispatchers.IO) { Reminders.tickAndSchedule(applicationContext) }
             showBanner("Lock the phone. It should ring in a minute.")
         }, 14)
@@ -2949,9 +2950,11 @@ class MainActivity : Activity() {
         // linked, the Log is on the PC too (Your Devices says they share it): don't say it lives only here
         bk.addView(text((if (Sync.linked(this)) "Your Log is on this phone and, through the encrypted sync, on your PC." else "Your Log lives only on this phone.") +
             " The backup doesn't include your keys.", 15f, MUTED))
+        Store.notice(this)?.let { bk.add(text(it, 15f, WARM), 10) }
         val bkr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         bkr.addView(secondary("Copy Backup") {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Atlas backup", Store.exportJson(this)))
+            val all = try { Store.exportJson(this) } catch (e: Exception) { showBanner(Store.words(e), MISS); return@secondary }
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Atlas backup", all))
             showBanner("Backup copied")
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
         bkr.addView(secondary("Restore") {
@@ -2982,7 +2985,7 @@ class MainActivity : Activity() {
     private fun enableWake() {
         Store.putString(this, "hotwordCrash", "")
         if (HotwordFiles.ready(this)) {
-            Store.edit(this) { it.settings.wakeWord = true }; AvatarService.refresh(this)
+            change { it.settings.wakeWord = true }; AvatarService.refresh(this)
             body.postDelayed({ if (tab == 2) render(keepScroll = true) }, 1500)
             return
         }
@@ -2997,7 +3000,7 @@ class MainActivity : Activity() {
                 } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
             }
             if (err != null) showBanner("Couldn't get the Hey Atlas model: $err", MISS)
-            else { Store.edit(this@MainActivity) { it.settings.wakeWord = true }; AvatarService.refresh(this@MainActivity); showBanner("Hey Atlas is ready", DONE) }
+            else if (change { it.settings.wakeWord = true }) { AvatarService.refresh(this@MainActivity); showBanner("Hey Atlas is ready", DONE) }
             if (tab == 2) render(keepScroll = true)
             body.postDelayed({ if (tab == 2) render(keepScroll = true) }, 1500)
         }
@@ -3026,8 +3029,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun saveSetting(change: (com.anjy.atlas.core.Settings) -> Unit) {
-        Store.edit(this) { change(it.settings) }
+    /** Changes what Atlas keeps (reminders, memories, settings). False when it couldn't be saved, and the user is told why. */
+    private fun change(block: (AtlasState) -> Unit): Boolean =
+        try { Store.edit(this, block); true } catch (e: Exception) { showBanner(Store.words(e), MISS); false }
+
+    private fun saveSetting(set: (com.anjy.atlas.core.Settings) -> Unit) {
+        change { set(it.settings) }
         scope.launch(Dispatchers.IO) { Reminders.tickAndSchedule(applicationContext) }
         render(keepScroll = true)
     }

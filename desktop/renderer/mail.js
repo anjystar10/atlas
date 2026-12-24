@@ -37,7 +37,7 @@ export const owns = (name) => NAMES.has(name);
 export const state = { account: null, unread: null, drafts: new Map() };
 export async function refresh(fresh = false) {
   if (!host || !host.mail) return state;
-  const s = await host.mail('status'); state.account = s.account || null;
+  const s = await host.mail('status'); state.account = s.account || null; state.notice = s.notice || null;
   if (state.account && !state.account.webmail) { const u = await host.mail('unread', { fresh }); if (u && typeof u.ok === 'number') state.unread = u.ok; }
   else state.unread = null;
   return state;

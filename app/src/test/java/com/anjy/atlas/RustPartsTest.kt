@@ -76,7 +76,7 @@ class RustPartsTest {
     private fun restart() {
         RustStore.closeForTests(); RustParts.restartForTests()
         Store::class.java.getDeclaredField("cached").apply { isAccessible = true }.set(null, null)
-        Store::class.java.getDeclaredField("unsaved").apply { isAccessible = true }.set(null, false)
+        for ((f, v) in mapOf("closed" to false, "aside" to null)) Store::class.java.getDeclaredField(f).apply { isAccessible = true }.set(null, v)
         if (::ctx.isInitialized) RustParts.init(ctx)
     }
     private fun memory(id: String) = JSONObject().put("id", id).put("text", "text of $id").put("createdAt", 5)
@@ -108,6 +108,43 @@ class RustPartsTest {
         Store.settle(ctx)
         assertEquals(listOf("m0", "m1"), oldCodeSees())
         assertTrue(file().readText().contains("text of m0"))
+    }
+
+    /** R13's rule for atlas-state.json with the store on: neither the store, its mirror, the import nor the old code writes over it. */
+    @Test fun aFileThatCantBeReadIsNeverWrittenOverAndTheStoreComesBack() {
+        for (imported in listOf(false, true)) {
+            if (imported) { fromPc("m1"); Store.settle(ctx) }
+            restart(); counts["n_store"] = "0"
+            val before = file().readBytes()
+            assertTrue(file().setReadable(false)); assertFalse("this test needs a file it can't read (is it running as root?)", file().canRead())
+            try {
+                repeat(5) { assertEquals(0, Store.read(ctx) { it.memories.size }) }
+                assertNotNull("he is told", Store.notice(ctx))
+                assertThrows(Store.Unread::class.java) { fromPc("m2") }
+                assertThrows(Store.Unread::class.java) { Store.settle(ctx) }
+                assertThrows(Store.Unread::class.java) { Sync.records(ctx) }
+                assertThrows(IllegalStateException::class.java) { Sync.writeState(ctx, JSONObject()) }
+                RustStore.flush(ctx)
+                assertNotNull("no way back to the old code either", RustParts.setWanted(ctx, false))
+            } finally { file().setReadable(true) }
+            assertTrue("imported $imported: byte for byte what it was", before.contentEquals(file().readBytes()))
+            assertEquals("one fallback, not one per use", "1", counts["n_store"])
+            assertEquals(if (imported) listOf("m0", "m1") else listOf("m0"), Store.read(ctx) { s -> s.memories.map { it.id } })
+            assertNull(Store.notice(ctx)); assertNull("on the store again", RustStore.problem(ctx))
+            RustStore.fallbacks.set(0)
+        }
+    }
+
+    /** An edit the file never got (Atlas died before the mirror) is still in the store when the file can be read again. */
+    @Test fun anEditOnlyTheStoreHasSurvivesAFileThatCantBeRead() {
+        fromPc("m1"); Store.settle(ctx); restart()
+        val old = file().readBytes()
+        com.anjy.atlas.rust.AtlasStore.open(File(dir, "atlas.db").path, file().path).putRecord("memory", "m3", memory("m3").toString(), 5)
+        assertTrue(file().setReadable(false))
+        try { assertThrows(Store.Unread::class.java) { fromPc("m4") } } finally { file().setReadable(true) }
+        assertTrue(file().readBytes().contentEquals(old))
+        assertEquals(listOf("m0", "m1", "m3"), Store.read(ctx) { s -> s.memories.map { it.id } })
+        RustStore.fallbacks.set(0)
     }
 
     @Test fun switchingBackWaitsUntilTheOldCodesFileIsCurrent() {
