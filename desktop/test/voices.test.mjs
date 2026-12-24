@@ -407,7 +407,7 @@ test("Gemini, George, Natural Voice off, Emma, Stop Using: Windows' voice, which
 test('no chip and no choice before a downloaded voice has been used; then it is that one, never the first in the list', () => {
   start('gemini'); assert.ok(!voice.choices().includes('device')); voice.setEngine('device'); assert.equal(voice.deviceInUse(), null); assert.equal(pref('voiceEngine'), 'gemini');
   voice.useDevice('emma'); voice.stopDevice(); assert.ok(voice.choices().includes('device')); voice.setEngine('device'); assert.equal(voice.deviceInUse().id, 'emma'); assert.equal(voice.current('device').id, 'emma');
-  here('george'); assert.equal(voice.deviceInUse(), null, 'when it is gone, another never takes its place'); assert.ok(!voice.choices().includes('device')); voice.useDevice('nobody'); assert.equal(voice.deviceInUse(), null);
+  here('george'); assert.equal(voice.deviceInUse(), null, 'when it is gone, another never takes its place'); assert.ok(!voice.choices().includes('device')); voice.useDevice('nobody'); assert.equal(voice.deviceInUse(), null); assert.equal(pref('voice_device'), 'emma', 'a voice that is not here is not remembered either');
 });
 test('a voice deleted and downloaded again does not speak by itself; deleting another one changes nothing', async () => {
   const o = start('gemini'); ui.use(v('george'), o); await click('Delete', 'emma', o, false); assert.equal(voice.deviceInUse().id, 'george'); await click('Delete', 'george', o); here('emma'); here('george', 'emma'); assert.equal(voice.deviceInUse(), null); assert.equal(o.asked.filter(([op]) => op === 'remove').length, 2);
@@ -461,12 +461,13 @@ test('the next natural voice takes the rest in its own longer pieces, and the fa
 });
 test('when it fails, HIS voice is asked first, not the first in the list; if his was Windows\' voice, nothing comes between', () => withKeys(async () => {
   const asked = []; host.fetch = async (u) => { asked.push(/elevenlabs/.test(u) ? 'elevenlabs' : /google/.test(u) ? 'gemini' : u); return { status: 500, text: '{}' }; };
-  const run = async (engine, natural) => { const s = speaker(() => 'the voice stopped working'); start(engine, true, natural); here('one'); voice.useDevice('one'); asked.length = 0; windows.length = 0; await s.speak('Done.'); return asked[0]; };
+  const run = async (engine, natural) => { const s = speaker(() => 'the voice stopped working'), fake = host.voices; start(engine, true, natural); here('one'); host.voices = fake; voice.useDevice('one'); asked.length = 0; windows.length = 0; await s.speak('Done.'); return asked[0]; };
   assert.equal(await run('gemini', true), 'gemini'); assert.equal(await run('elevenlabs', true), 'elevenlabs'); assert.equal(await run('gemini', false), undefined); assert.deepEqual(windows, ['Done.']);
 }));
 test("when all his own voices fail, Windows' voice speaks, never a downloaded one he isn't using", () => withKeys(async () => {
   host.fetch = async () => ({ status: 500, text: '{}' }); const s = speaker(() => null);
-  for (const used of [false, true]) { start('gemini', true); here('one'); if (used) { voice.useDevice('one'); voice.stopDevice(); } windows.length = 0; s.ops.length = 0; await s.speak('Done.'); assert.deepEqual(windows, ['Done.']); assert.ok(!s.ops.includes('say') && !s.ops.includes('warm')); }
+  const fake = host.voices; for (const used of [false, true]) { start('gemini', true); here('one'); host.voices = fake; if (used) { voice.useDevice('one'); voice.stopDevice(); } windows.length = 0; s.ops.length = 0; assert.deepEqual(voice.engines(), ['elevenlabs', 'gemini'], 'nor does it count as one of his'); await s.speak('Done.'); assert.deepEqual(windows, ['Done.']); assert.deepEqual(s.ops, []); }
+  voice.useDevice('one'); await s.speak('Done.'); assert.ok(s.ops.includes('say'), '(and this test would see it)'); voice.stopDevice(); s.ops.length = 0;
   voice.warmUp(); assert.ok(!s.ops.includes('warm')); assert.match(src('renderer/app.js'), /if \(eng === 'device'\) return 'Error: a downloaded voice is speaking, and only the user chooses those/);
 }));
 test('hushing while a long text is still being cut stops the cutting', async () => {
