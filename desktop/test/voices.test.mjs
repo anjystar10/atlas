@@ -247,10 +247,21 @@ test('with the real list: while George arrives, and after he is stopped, the ele
   v.cancel('kokoro-bm_george'); go(); assert.equal(await d, false);
   for (const x of others()) assert.equal(x.stopped, false); const g = v.status().voices[0]; assert.equal(g.stopped, true); assert.match(ui.standing(g), /^Stopped at 24 MB/);
 });
+test('cutting up a long text leaves the app awake, and a stop ends it', async () => {
+  const t = 'It opened at $60,000-$62,000 on 24 December 2026 at 7:05 pm, moved 2.4% to $64,231.07 by 9:00. '.repeat(200); let turns = 0, on = true; (function tick() { turns++; if (on) setImmediate(tick); })();
+  const p = await say.piecesGently(t); on = false; assert.deepEqual(p, say.pieces(t)); assert.ok(turns >= p.length, `other work ran ${turns} times in ${p.length} pieces`);
+  await assert.rejects(say.piecesGently(t, () => true), /stopped/); assert.ok(!/[^s]pieces\(/.test(src('voices/index.js')), 'the main process only cuts gently');
+  const m = await manager(talker), v2 = m.make(), cutting = v2.parts(t); v2.stop(); await assert.rejects(cutting, /stopped/); m.s.close();
+});
+test('after a delete, done or refused, a downloaded voice can speak again', async () => {
+  let refuse = false; const clear = (dir) => { if (refuse && dir.endsWith('engine-x') && !dir.includes('incoming')) throw Object.assign(new Error('x'), { code: 'EPERM' }); fs.rmSync(dir, { recursive: true, force: true }); };
+  const m = await ready(talker, { clear, wait: async () => {} }); refuse = true; await assert.rejects(m.v.remove('one'), /Press Delete again/); assert.equal((await m.v.say('one', 'hello')).rate, 24000);
+  refuse = false; await m.v.remove('one'); await m.v.download('one'); assert.equal((await m.v.say('one', 'hello')).rate, 24000); m.v.close(); m.s.close();
+});
 test('a long text for this voice is made in pieces and joined, not cut short', async () => {
   const m = await ready(talker), r = await m.v.say('one', 'One two three four five six seven eight nine ten. '.repeat(20));
   const said = m.procs[0].sent.filter((x) => x.say).map((x) => x.say); assert.ok(said.length > 5); assert.equal(r.pcm.length, 96_000 * said.length); assert.deepEqual(said.map((x) => x.last), said.map((_, i) => i === said.length - 1));
-  const long = m.v.parts('Word after word. '.repeat(3000)); assert.equal(long.at(-1), 'The rest is on your screen.'); m.v.close(); m.s.close();
+  const long = await m.v.parts('Word after word. '.repeat(3000)); assert.equal(long.at(-1), 'The rest is on your screen.'); m.v.close(); m.s.close();
 });
 test('the waiting line: a stop drops what was asked for before it, and nothing after', () => {
   const made = [], later = []; const wait = (fn) => later.push(fn), line = createLine((m) => { made.push(m.id); return m; }, () => {}, { soon: wait, breath: wait });
@@ -360,6 +371,32 @@ test('Use, then Delete, gives back exactly the voice he had, also when Natural V
     assert.deepEqual([pref('voiceEngine'), pref('voiceLocalOff'), pref('voiceNatural')], before);
   }
 });
+// his own voice is settled: every way into a downloaded voice notes it, and every way out gives back exactly that one
+const brain = await import('../renderer/brain.js');
+const here = (...ids) => { voice.device.status = { voices: ids.map((id) => v(id, { installed: true, frees: 1 })) }; };
+const start = (engine, off = false, natural = true) => { voice.hush(); for (const k of ['voiceBefore', 'voice_device']) delete db.prefs[k]; setPref('voiceEngine', engine); setPref('voiceLocalOff', off); setPref('voiceNatural', natural); here('george', 'emma'); return page(); };
+const now = () => [pref('voiceEngine'), pref('voiceLocalOff'), pref('voiceNatural')];
+const click = async (label, id, o, inUse = true) => { press(buttons(ui.row(v(id, { installed: true, frees: 1 }), o, inUse, false))[label]); await settle(); };
+test('Gemini, then the chip "On This PC", then Stop Using or Delete: Gemini', async () => {
+  for (const out of ['Stop Using', 'Delete']) { const o = start('gemini', true); voice.setEngine('device'); assert.equal(pref('voiceEngine'), 'device'); assert.equal(pref('voice_device'), 'george'); await click(out, 'george', o); assert.deepEqual(now(), ['gemini', true, true], out); }
+  assert.match(src('renderer/app.js'), /c\.onclick = \(\) => \{ voice\.setEngine\(e\); render\(true\); \}/, 'the chip comes in through setEngine');
+  for (const f of fs.readdirSync(path.join(root, 'renderer')).filter((x) => x.endsWith('.js') && x !== 'voice.js')) assert.ok(!/setPref\('voice(Engine|LocalOff|Before)'/.test(src('renderer/' + f)), f + ' changes the voice past setEngine');
+});
+test('George through Use from Gemini, then ElevenLabs, then the chip, then Stop Using: ElevenLabs', async () => {
+  const o = start('gemini'); ui.use(v('george'), o); voice.setEngine('elevenlabs'); voice.setEngine('device'); voice.setEngine('device'); ui.use(v('emma'), o); await click('Stop Using', 'emma', o); assert.deepEqual(now(), ['elevenlabs', false, true]);
+});
+test('Atlas Voice, or a choice he never made, comes back as it was; choosing a downloaded voice does not turn Atlas Voice down', async () => {
+  voice.local.ready = true;
+  try { for (const [e, off] of [['atlas', false], ['', false], ['gemini', true]]) { const o = start(e, off); const was = voice.engine(); voice.setEngine('device'); assert.equal(voice.engine(), 'device'); assert.equal(pref('voiceLocalOff'), off); await click('Stop Using', 'george', o); assert.deepEqual(now(), [e, off, true]); assert.equal(voice.engine(), was); } } finally { voice.local.ready = false; }
+});
+test('Natural Voice turned off meanwhile stays off; Delete still forgets the choice, so a later download does not speak by itself', async () => {
+  const o = start('gemini'); ui.use(v('george'), o); setPref('voiceNatural', false); assert.equal(voice.deviceChosen(), false); await click('Delete', 'george', o, false); assert.deepEqual(now(), ['gemini', false, false]);
+  const p = start('gemini'); ui.use(v('george'), p); await click('Delete', 'emma', p, false); assert.equal(pref('voiceEngine'), 'device', 'deleting another voice changes nothing'); voice.hush();
+});
+test('when the chosen voice is gone, another downloaded one never takes its place: his own does', () => {
+  start('', false); voice.local.ready = true; try { voice.setEngine('device', 'george'); here('emma'); assert.equal(voice.engine(), 'atlas'); assert.equal(voice.deviceChosen(), false); } finally { voice.local.ready = false; }
+  start('', false, false); voice.setEngine('device', 'george'); here('emma'); assert.equal(voice.engine(), null, "it was Windows' voice");
+});
 test('Stop Using goes back to his own voice and deletes nothing', async () => {
   setPref('voiceEngine', 'gemini'); setPref('voiceLocalOff', false); setPref('voiceNatural', true); const o = page(); voice.device.status = { voices: [v('one', { installed: true, frees: 1 })] };
   ui.use(v('one'), o); voice.hush(); o.asked.length = 0; press(buttons(ui.row(v('one', { installed: true, frees: 1 }), o, true, false))['Stop Using']); await settle();
@@ -374,7 +411,7 @@ globalThis.Audio = class { play() { sounds++; setTimeout(() => this.onended && t
 URL.createObjectURL = () => 'blob:x'; let freed = 0; URL.revokeObjectURL = () => { freed++; };
 const REPLY = 'Good evening, Anjy. You have three reminders tonight: call Tunde at seven, and pay the water bill. The price is $60,000-$62,000 now, and it was lower this morning. Shall I read you the news?';
 function speaker(fail) {
-  const said = [], ops = []; setPref('voiceNatural', true); setPref('voiceEngine', 'device'); setPref('voiceFinish', false); voice.wakeDevice(); voice.device.status = { voices: [v('one', { installed: true })] }; windows.length = 0;
+  const said = [], ops = []; setPref('voiceNatural', true); setPref('voiceEngine', 'device'); setPref('voiceFinish', false); voice.device.status = { voices: [v('one', { installed: true })] }; voice.setEngine('device', 'one'); windows.length = 0;
   host.voices = async (op, ...a) => { ops.push(op); if (op === 'parts') return { ok: say.pieces(a[0]) }; if (op !== 'say') return { ok: true }; const why = await fail(said.length, a[1]); if (why) return { error: why }; said.push(a[1]); return { ok: { pcm: new Uint8Array(4800), rate: 24000 } }; };
   return { said, ops, speak: (t) => new Promise((done) => { voice.speak(t, done); }) };
 }
@@ -391,6 +428,13 @@ test('the next natural voice takes the rest in its own longer pieces, and the fa
   const other = []; host.atlasVoice = { speak: async (t) => { other.push(t); return { pcm: new Uint8Array(4800), rate: 24000 }; }, status: async () => null };
   const s = speaker((n) => (n === 1 ? 'x' : null)); voice.local.ready = true; await s.speak(REPLY); voice.local.ready = false;
   assert.equal(s.said.length, 1); assert.equal([...s.said, ...other].join(' '), REPLY); assert.ok(other.length < say.pieces(REPLY).length - 1); assert.equal(s.ops.filter((x) => x === 'say').length, 2); assert.deepEqual(windows, []);
+});
+test('when it fails, HIS voice is asked first, not the first in the list; if his was Windows\' voice, nothing comes between', async () => {
+  brain.addKey('gemini', 'g'.repeat(39)); brain.addKey('elevenlabs', 'e'.repeat(39)); const asked = []; host.fetch = async (u) => { asked.push(/elevenlabs/.test(u) ? 'elevenlabs' : /google/.test(u) ? 'gemini' : u); return { status: 500, text: '{}' }; };
+  const run = async (engine, natural) => { const s = speaker(() => 'the voice stopped working'); start(engine, true, natural); here('one'); voice.setEngine('device', 'one'); asked.length = 0; windows.length = 0; await s.speak('Done.'); return asked[0]; };
+  assert.equal(await run('gemini', true), 'gemini'); assert.equal(await run('elevenlabs', true), 'elevenlabs'); assert.equal(await run('gemini', false), undefined); assert.deepEqual(windows, ['Done.']);
+  start('gemini', true); voice.setEngine('device', 'george'); here('emma'); assert.equal(voice.engine(), 'gemini', 'and when the downloaded one is gone, his speaks from the start');
+  for (const k of ['gemini', 'elevenlabs']) for (const e of brain.keys(k)) brain.removeKey(k, e.key);
 });
 test('an answer in another language goes, as written, to a voice that can say it, and this one stays ready for the next', async () => {
   const s = speaker((_n, t) => (/[А-я]/.test(t) ? 'this voice only speaks English' : null)); await s.speak('Привет, Анджи. У вас 3 встречи.'); assert.equal(windows.join(' '), 'Привет, Анджи. У вас 3 встречи.');

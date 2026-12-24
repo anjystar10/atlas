@@ -46,7 +46,7 @@ export function row(v, ui, inUse, downloading) {
     r.querySelector('.grow').appendChild(h(`<div class="vbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((v.got / v.total) * 100)}"><i style="width:${((v.got / v.total) * 100).toFixed(1)}%"></i></div>`));
     btn('Stop', '', () => ask('cancel'));
   } else if (v.installed) {
-    if (inUse) btn('Stop Using', '', () => { stopUsing(); ui.render(true); }); else btn('Use', '', () => use(v, ui));
+    if (inUse) btn('Stop Using', '', () => { voice.stopDevice(); ui.render(true); }); else btn('Use', '', () => use(v, ui));
   } else {
     btn(v.stopped ? 'Carry On' : 'Download', '', () => ask('download'));
     if (v.stopped && !downloading) btn('Discard', '', () => ask('discard'));   // (its files may be the ones arriving now)
@@ -54,19 +54,11 @@ export function row(v, ui, inUse, downloading) {
   // also for what's left of a voice that couldn't be deleted whole
   if (!v.busy && v.frees > 0 && !downloading) btn('Delete', 'danger', async () => {
     if (!(await sheet({ title: `Delete ${v.name}?`, body: `This frees ${MB(v.frees)}. ${inUse ? 'Atlas goes back to the voice it had before. ' : ''}You can download it again any time.`, primary: 'Delete', danger: true }))) return;
-    if (inUse) stopUsing(); await ask('remove');
+    if (pref('voice_device', '') === v.id) voice.stopDevice(); await ask('remove');   // (also when it's chosen but silent, Natural Voice being off)
   });
   return r;
 }
-export function use(v, ui) {
-  if (pref('voiceEngine', '') !== 'device') setPref('voiceBefore', JSON.stringify([pref('voiceEngine', ''), pref('voiceLocalOff', false), pref('voiceNatural', true)]));
-  setPref('voiceNatural', true); setPref('voiceEngine', 'device'); voice.preview('device', v.id); ui.render(true);
-}
-/** Back to exactly the voice that spoke before he pressed Use. */
-export function stopUsing() {
-  let was = ['', false, true]; try { was = JSON.parse(pref('voiceBefore', '')) || was; } catch {}
-  voice.hush(); setPref('voiceEngine', was[0]); setPref('voiceLocalOff', !!was[1]); setPref('voiceNatural', was[2] !== false);
-}
+export function use(v, ui) { voice.setEngine('device', v.id); voice.preview('device', v.id); ui.render(true); }
 
 /** Draws the Voices section into [col]. */
 export function renderVoices(col, ui) {

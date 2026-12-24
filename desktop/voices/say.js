@@ -77,13 +77,15 @@ function sayMoney(t) {
   const one = `(?:${pre}|${post})`, none = Array(6);
   const read = (g) => (g[4] !== undefined ? { cur: g[1] || g[2], sign: g[0] || g[3], a: plainAmount(g[4]), sc: g[5] } : { cur: g[9] || g[10], sign: g[6], a: plainAmount(g[7]), sc: g[8] });
   const said = (m) => money(m.sign, m.a, m.sc, m.cur), worth = (m) => size(m.a, m.sc) * (m.sign === '-' ? -1 : 1);
+  // with spaces round the dash and only one sign, it's a range only if it could be one: "$64,000 – 3 left" ends a thought
+  const apart = (x, y) => y > x && y <= x * 100;
   // a range goes up, is written close together, or has a longer dash; "$100 - $20 fee" and "$100-$20=$80" are subtractions
   const joined = (dash, x, y, after) => (/^\s*=/.test(after) || (/\s/.test(dash) && dash.includes('-') && worth(y) < worth(x)) ? ' minus ' : ' to ');
   const not = '(?<![\\w.,])', dash = '(\\s?[-–—]\\s?)', every = (re, fn) => { t = t.replace(new RegExp(re, 'gi'), fn); };
   every(`${not}${one}${dash}${one}`, (...m) => { const x = read(m.slice(1, 12)), y = read(m.slice(13, 24)); if (y.sc && !x.sc && Number(x.a) > 0 && Number(x.a) < Number(y.a)) x.sc = y.sc;   // $60-$62k: both are thousands
     const at = m[24], whole = m[25]; return ` ${said(x)}${joined(m[12], x, y, whole.slice(at + m[0].length))}${said(y)}`; });
-  every(`${not}${pre}${dash}${amt}${scale}(?![\\d%:]|\\s?percent|[-–]\\d|\\s?[${SIGNS}]|\\s?(?:${CODES})\\b)`, (...m) => { const x = read(m.slice(1, 7)), b = plainAmount(m[8]); if (/\s/.test(m[7]) && m[7].includes('-') && size(b, m[9]) < size(x.a, x.sc)) return m[0]; return ` ${x.sign === '-' ? 'minus ' : ''}${amountWords(x.a)}${scaleWord(x.sc, m[9])} to ${money('', b, m[9], x.cur)}`; });
-  every(`${not}${amt}${scale}${dash}${one}`, (...m) => { const y = read(m.slice(4, 15)); return ` ${amountWords(plainAmount(m[1]))}${scaleWord(m[2], y.sc)} to ${said(y)}`; });
+  every(`${not}${pre}${dash}${amt}${scale}(?![\\d%:]|\\s?percent|[-–]\\d|\\s?[${SIGNS}]|\\s?(?:${CODES})\\b)`, (...m) => { const x = read(m.slice(1, 7)), b = plainAmount(m[8]); if (/\s/.test(m[7]) && !apart(size(x.a, x.sc), size(b, m[9]))) return m[0]; return ` ${x.sign === '-' ? 'minus ' : ''}${amountWords(x.a)}${scaleWord(x.sc, m[9])} to ${money('', b, m[9], x.cur)}`; });
+  every(`${not}${amt}${scale}${dash}${one}`, (...m) => { const y = read(m.slice(4, 15)); if (/\s/.test(m[3]) && !apart(size(plainAmount(m[1]), m[2] || y.sc), worth(y))) return m[0]; return ` ${amountWords(plainAmount(m[1]))}${scaleWord(m[2], y.sc)} to ${said(y)}`; });
   every(`(?<=[A-Za-z)])-(?=[${SIGNS}])`, ', ');   // a hyphen that belongs to the word before it is no minus: "Rent-$500"
   every(pre, (...m) => ' ' + said(read(m.slice(1, 7))));
   every(`${not}${post}`, (...m) => ' ' + said(read([...none, ...m.slice(1, 6)])));
@@ -126,6 +128,7 @@ function toWords(text) {
     .replace(/\s?(?:>>|≫)\s?/g, ' much more than ').replace(/\s?(?:<<|≪)\s?/g, ' much less than ').replace(/\s?<\s?/g, ' less than ').replace(/\b(?:Me|Settings|Menu|Start Menu|File|Edit|Tools|Preferences|Control Panel)(?:\s>\s[A-Z][\w']*(?:\s(?=[A-Z][\w']*\s>)[A-Z][\w']*)*)+/g, (m) => m.replace(/\s>\s/g, ', ')).replace(/\s?>\s?/g, ' more than ').replace(/\s?[≈≅∼]\s?/g, ' about ')
     .replace(/×/g, ' times ').replace(/÷/g, ' divided by ');
   t = t.replace(/(?<=[\w%)])\s?\/\s?([+-])(?=\s?[$£€₦¥₹]?\s?\.?\d)/g, (_m, s) => (s === '-' ? ', minus ' : ', plus '));   // +5%/-3%
+  t = t.replace(/(?<=[\dkKmMbB%])\+(?=\s|[.,;:!?)]|$)/g, ' plus').replace(/\b([A-F])\+(?=\s|[.,;:!?)]|$)/g, '$1 plus');   // 18+, 5+ people, A+
   t = t.replace(/(?<=[\d%)])\+(?=[$£€₦¥₹]?\.?\d)/g, ' plus ').replace(/(?<=\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)/g, ' times ');
   t = t.replace(/[αβγδλμπσΩω](?!\p{L})/gu, (c) => ({ α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', λ: 'lambda', μ: 'mu', π: 'pi', σ: 'sigma', Ω: 'omega', ω: 'omega' })[c]);
   t = t.replace(/\b24\/7\b/g, 'twenty-four seven');
@@ -169,7 +172,7 @@ function toWords(text) {
   t = t.replace(/(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?°\s?([CF])?\b/g, (_m, s, n, u) => `${s === '-' ? 'minus ' : ''}${number(n)} degrees${u ? (u === 'C' ? ' Celsius' : ' Fahrenheit') : ''}`);
   // ranges: 5-10, 2024–2026; and what's taken away: 5% - 3% = 2%
   t = t.replace(/(\d\s?%?)\s?[–-]\s?(?=\d[\d,.]*\s?%?\s?=)/g, '$1 minus ');
-  t = t.replace(/(?<![\w.-])(\d[\d,.]*\s?%?)\s?[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)/g, '$1 to $2');
+  t = t.replace(/(?<![\w.-])(\d[\d,.]*(?:\s?%)?)(\s?)[–-]\s?(\d[\d,.]*%?)(?!\w*[A-Za-z]-|-\d)/g, (m, a, sp, b) => { const n = (x) => parseFloat(x.replace(/,/g, '')); return sp && n(b) <= n(a) ? `${a} — ${b}` : `${a} to ${b}`; });   // ("Sold 5 – 3 left" is no range)
   t = t.replace(/(?<![\w.])([+-]?)(\d[\d,]*(?:\.\d+)?)\s?%/g, (_m, s, n) => `${s === '-' ? 'minus ' : s === '+' ? 'plus ' : ''}${number(n)} percent`);
   t = t.replace(/(?<![\w.])(-?)(\d[\d,]*(?:\.\d+)?)\s?(km\/h|kmh|kwh|khz|mhz|ghz|mbps|bps|mph|km|cm|mm|kg|mg|lbs?|ml|kb|mb|gb|tb|ms|secs?|mins?|hrs?|hz|kw|ft|mi)\b/gi, (_m, s, n, u) => `${s ? 'minus ' : ''}${number(n)} ${unit(u, n === '1')}`);
   t = t.replace(/(?<![\w.])(\d[\d,]*(?:\.\d+)?)(m|g|l|s|h|w)\b/g, (_m, n, u) => `${number(n)} ${unit(u, n === '1')}`);
@@ -207,8 +210,8 @@ function safeCut(text, n) {
   if (n > 80) a = a.slice(a.indexOf(' ') + 1); if (n + 80 < text.length) b = b.replace(/\s\S*$/, '');
   return `${bare(a)} ${bare(b)}`.trim() === bare(a + b);
 }
-function pieces(text, first = 60, rest = 160) {
-  const out = []; let left = String(text || '').replace(/\s+/g, ' ').trim(), before = 0;
+function* cut(text, first = 60, rest = 160) {
+  const out = [], push = (p) => { out.push(p); return p; }; let left = String(text || '').replace(/\s+/g, ' ').trim(), before = 0;
   while (left) {
     const limit = out.length ? Math.min(rest, Math.max(45, Math.round(before * 2.5))) : first, far = Math.max(110, limit * 1.3);
     const view = left.slice(0, 420), spoken = (n) => toWords(left.slice(0, n)).length;
@@ -216,17 +219,22 @@ function pieces(text, first = 60, rest = 160) {
     const ends = [...view.matchAll(/[.!?…]["')\]]*\s|[。！？؟۔।]\s?/g)].filter((m) => !/(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.$/iu.test(view.slice(0, m.index + 1))).map((m) => m.index + m[0].length);
     const clauses = [...view.matchAll(/[,;:—–]\s|\s-\s|[、，；：،]\s?/g)].map((m) => m.index + m[0].length).filter((n) => n >= 18);
     const whole = left.length <= 420 ? spoken(left.length) : Infinity;
-    if (whole <= limit && (out.length || whole < 30)) { out.push(left); break; }
+    if (whole <= limit && (out.length || whole < 30)) { yield push(left); break; }
     const can = (n, most) => n < left.length && spoken(n) <= most && safeCut(left, n), fits = (n) => can(n, limit);
-    let cut = (out.length ? ends.findLast(fits) ?? clauses.findLast(fits) : ends.find((n) => n >= 6 && fits(n)) ?? clauses.find(fits)) ?? -1;
-    if (cut < 0 && whole <= limit) { out.push(left); break; }
+    let at = (out.length ? ends.findLast(fits) ?? clauses.findLast(fits) : ends.find((n) => n >= 6 && fits(n)) ?? clauses.find(fits)) ?? -1;
+    if (at < 0 && whole <= limit) { yield push(left); break; }
     // nothing to breathe at: go on to the next place there is, a little further, before cutting between two words
-    if (cut < 0) cut = [...ends, ...clauses].sort((a, b) => a - b).find((n) => can(n, far)) ?? -1;
-    if (cut < 0 && whole <= far) { out.push(left); break; }
-    if (cut < 0) { const gaps = [...view.matchAll(/\s/g)].map((m) => m.index + 1); cut = gaps.findLast(fits) ?? gaps.find((n) => n > 40 && safeCut(left, n)) ?? Math.min(limit, left.length); }
-    const piece = left.slice(0, cut).trim(); before = toWords(piece).length; if (piece) out.push(piece); left = left.slice(cut).trim();
+    if (at < 0) at = [...ends, ...clauses].sort((a, b) => a - b).find((n) => can(n, far)) ?? -1;
+    if (at < 0 && whole <= far) { yield push(left); break; }
+    if (at < 0) { const gaps = [...view.matchAll(/\s/g)].map((m) => m.index + 1); at = gaps.findLast(fits) ?? gaps.find((n) => n > 40 && safeCut(left, n)) ?? Math.min(limit, left.length); }
+    const piece = left.slice(0, at).trim(); before = toWords(piece).length; if (piece) yield push(piece); left = left.slice(at).trim();
   }
+}
+const pieces = (text, first, rest) => [...cut(text, first, rest)];
+/** The same, letting other work in between two pieces: a long text full of sums takes seconds, and the app must stay awake. [stopped]: give up? */
+async function piecesGently(text, stopped = () => false) {
+  const out = []; for (const p of cut(text)) { out.push(p); await new Promise((r) => setImmediate(r)); if (stopped()) throw new Error('stopped'); }
   return out;
 }
 
-module.exports = { toWords, pieces, cardinal, ordinal, year, number };
+module.exports = { toWords, pieces, piecesGently, cardinal, ordinal, year, number };

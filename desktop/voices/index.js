@@ -5,7 +5,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const { toWords, pieces } = require('./say');
+const { toWords, piecesGently } = require('./say');
 const shelves = require('./shelf');
 
 const QUIET = 120_000, LIMIT = 20_000, LEAVE = 8_000, THREADS = 4, LONGEST = 20_000;
@@ -61,16 +61,16 @@ function create({ dataDir, listFile, samplesDir, programDirs, spawn, onChange = 
   }
   /** Speech for [text], as written: { pcm, rate }. Longer than one piece (this voice standing in for another): made in pieces and joined. */
   async function say(id, text, { last = true, rate = 1, names = {} } = {}) {
-    const mine = run, all = pieces(text), got = []; if (!all.length) throw new Error('there is nothing to say'); await warm(id);
+    const mine = run, all = await piecesGently(text, () => mine !== run), got = []; if (!all.length) throw new Error('there is nothing to say'); await warm(id);
     for (const [i, t] of all.entries()) { if (mine !== run || !proc) throw new Error('stopped'); got.push(await one(id, toWords(t), last && i === all.length - 1, rate, names, mine)); }
     return got.length === 1 ? got[0] : { pcm: new Uint8Array(Buffer.concat(got.map((g) => g.pcm))), rate: got[0].rate };
   }
   /** Stops at once: nothing more is made, and what's being made is thrown away. */
   function stop() { const old = run++; for (const w of waiting.values()) w.reject(new Error('stopped')); waiting = new Map(); if (proc) { proc.postMessage({ stop: old }); rest(); } }
   /** A reply as pieces of its own text. A very long one is read up to a point, and that is said aloud. */
-  function parts(text) {
-    const t = String(text || ''); if (t.length <= LONGEST) return pieces(t);
-    return [...pieces(t.slice(0, LONGEST).replace(/\S*$/, '')), 'The rest is on your screen.'];
+  async function parts(text) {
+    const mine = run, t = String(text || ''), gently = (x) => piecesGently(x, () => mine !== run); if (t.length <= LONGEST) return gently(t);
+    return [...(await gently(t.slice(0, LONGEST).replace(/\S*$/, ''))), 'The rest is on your screen.'];
   }
 
   // ---- what the section in Me shows
