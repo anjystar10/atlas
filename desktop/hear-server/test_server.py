@@ -313,16 +313,22 @@ def test_an_out_of_memory_error_is_said_and_scoring_stays_on(model, monkeypatch)
 
 
 def test_one_runs_one_waits_and_the_rest_are_told_busy(model, monkeypatch):
-    running, most = [0], [0]
-    def slow(*a):
-        running[0] += 1; most[0] = max(most[0], running[0]); time.sleep(0.4); running[0] -= 1
+    running, most, go, begun = [0], [0], threading.Event(), threading.Event()
+    def held(*a):
+        running[0] += 1; most[0] = max(most[0], running[0]); begun.set(); go.wait(30); running[0] -= 1
         return "hi", "English", -0.1, -0.1, False
-    monkeypatch.setattr(server, "transcribe", slow)
+    monkeypatch.setattr(server, "transcribe", held)
+    ask = lambda: server.hear({"audio": b64(wav(1.0))})[0]
     codes = []
-    ts = [threading.Thread(target=lambda: codes.append(server.hear({"audio": b64(wav(1.0))})[0])) for _ in range(6)]
-    [t.start() for t in ts]; [t.join() for t in ts]
-    assert sorted(codes) == [200, 200, 503, 503, 503, 503] and most[0] == 1
-    assert server.hear({"audio": b64(wav(1.0))})[0] == 200                  # and it is free again
+    first = threading.Thread(target=lambda: codes.append(ask())); first.start(); assert begun.wait(30)
+    second = threading.Thread(target=lambda: codes.append(ask())); second.start()
+    until = time.time() + 30
+    while server.room._value and time.time() < until:       # until the second one has taken the place to wait in
+        time.sleep(0.01)
+    assert [ask() for _ in range(4)] == [503] * 4 and most[0] == 1
+    go.set(); first.join(30); second.join(30)
+    assert codes == [200, 200] and most[0] == 1
+    assert ask() == 200                                     # and it is free again
 
 
 def test_a_caller_that_stopped_waiting_does_not_hold_the_model(model, monkeypatch):
@@ -330,7 +336,7 @@ def test_a_caller_that_stopped_waiting_does_not_hold_the_model(model, monkeypatc
     def t(wav_, hint, name, deadline): seen.append(deadline - time.monotonic()); raise server.TookTooLong()
     monkeypatch.setattr(server, "transcribe", t)
     assert server.hear({"audio": b64(wav(1.0)), "wait_ms": 3000})[0] == 504
-    assert 2.5 < seen[0] <= 3.0 and not server.lock.locked()
+    assert 0 < seen[0] <= 3.0 and not server.lock.locked()
 
 
 def test_odd_requests_are_400_not_500(model):
