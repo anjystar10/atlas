@@ -191,17 +191,47 @@ Third round, R13-R9 to R13-R13:
 - "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits, and goes on by
   itself once the file is free. If it never is, you can set the file aside and start."
 
-## 9. `atlas-state.json` (branch `fix-state-file`)
+## 10. `atlas-state.json` (branch `fix-state-file`)
 
 Reminders, memories, the Log and settings, the first line of §4's list. Built on this branch, now at
-`300ed5b8` (its re-review is still to come).
+`d6b0acf2` (R13-R1 to R13-R13 answered; its re-review is still to come).
 
 - **While the file can't be read** nothing is written: a change, a restore, a backup and sync are refused in plain words (an
-  empty list would read as "all deleted" on the PC). Home, Me and the AI say so. Reminders are looked at again every minute. It
-  comes back by itself.
-- **A damaged file** is copied to `unopened/` first; no copy, no write. Sync starts afresh. He is told for a week, also after a
-  restart.
+  empty list would read as "all deleted" on the PC). Home, Me and the AI say so. It comes back by itself. The settings last
+  known hold meanwhile (`state-notes.json`), so the orb doesn't appear for someone who turned it off.
+- **A damaged file** is copied to `unopened/` first; no copy, no write. A file with one of its four parts missing counts as
+  damaged too. Sync starts afresh, as the same phone. He is told until he puts the message away or the records are back (a
+  restore, or a sync), for a week at most.
 - **A change that couldn't be saved** doesn't stay in memory, and tapping a switch then shows why instead of crashing.
 
-Tests: `StateFileTest`, the real `Store` on real files. Branch `fix-state-file-red` (never merge) is 0.12.5's own reading and
-writing with these tests. Not tested: the new lines on a screen, and the one-minute look at reminders (read through only).
+### The review's findings (R27-R1 to R27-R6)
+
+| Finding | Answer |
+|---|---|
+| R1: the phone woken every minute, for good | The looks wait 1, 2, 5, 15, then 60 minutes, and start again at 1 once it reads, when he opens Atlas, or when a reminder's own alarm goes off. They are no alarm clock, so Android doesn't show one. The count travels in the alarm itself: it holds when Android closes Atlas in between. |
+| R2: "not known" for a week, also when all is back | `Store.notice` is only for a file that can't be used now. `Store.damage` is the message about damage, and it ends as above. A search that finds nothing says so. |
+| R3: one failed save ended the chain of alarms | `Reminders.round`: what is due rings whether or not it could be saved, and only once (what rang is remembered, also in the alarm). The next one's alarm is set in any case. A sound or notification that fails stops nothing else. A daily reminder rings every day, even if nothing can be saved for days. |
+| R4: a missing part wasn't seen as damage | All four parts are required, with the right types. A backup may still be older or the web build's. |
+| R5: a new device after damage | The id is noted by Atlas itself, so this also works on a phone that was never linked. It is used only once sync's place is certainly deleted; otherwise the phone gets a new id, as before, and nothing reads as deleted. |
+| R6: smaller things | An answer that wasn't saved is said, and the pop-up or notification stays; no celebration. The last settings hold. A damaged file that can't be copied has its own words. Restore offers to move a file that can't be used aside, after he confirms. The tests now cover the looks, and check first for the overwriting. |
+
+Limit: while the file can't be read, Atlas can't know what is due, so after the first tries a reminder can come up to an hour
+late. An alarm set before the trouble still goes off, and starts the looks at one minute again.
+
+Tests: `StateFileTest` and `RemindersTest`, the real `Store` and `Reminders.round` on real files. Branches `fix-state-file-red`
+and `fix-state-file-red2` (never merge) are the old logic with these tests. Not tested on a phone: the alarms as Android runs
+them, the pop-up, the notification and the messages on screen, a storage that is really full, and a sync between two devices
+after damage.
+
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `184d0584` (branch `fix-state-file-red2`) | the new tests on `9d584f9f`'s own logic | [51595963307](https://github.com/anjystar10/atlas/actions/runs/51595963307) | **red as intended:** 516 tests, 11 failed (5 of `RemindersTest`, 6 of `StateFileTest`) |
+| `580d95c9` | the fix | [51595801046](https://github.com/anjystar10/atlas/actions/runs/51595801046) | green, both jobs |
+
+The new test that passes on both is `ifSyncsPlaceCantBeDeleted…`: it guards what the old code already did (a new id).
+On the old logic the look test fails at its first check because the old code used the reminder's own alarm for its looks, not
+because it never looked.
+
+Open, in `Sync.kt` (R13's code, not changed here): `saveState` checks `forgets` and then writes. If a file were found damaged
+exactly between those two, sync's old place could be put back; the phone's new id used to cover for that, and with the kept
+id it no longer does. Checking `forgets` once more after the write, and resetting the place if it changed, closes it.
