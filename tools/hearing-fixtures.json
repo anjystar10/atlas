@@ -78,6 +78,18 @@
     { "first": "go to ottopilot", "second": "go to autopilot", "trust": "sure", "out": "unsure" }
   ],
   "approves": [
+    { "text": "send it to everyone but Bob", "trust": "typed", "yes": false, "always": false },
+    { "text": "send it to everyone but Bob", "trust": "sure", "yes": false, "always": false },
+    { "text": "send it to Anna not Bob", "trust": "typed", "yes": false, "always": false },
+    { "text": "send it to Anna not Bob", "trust": "sure", "yes": false, "always": false },
+    { "text": "yes, without Bob", "trust": "typed", "yes": false, "always": false },
+    { "text": "yes, without Bob", "trust": "sure", "yes": false, "always": false },
+    { "text": "ok, I won't include Bob", "trust": "typed", "yes": false, "always": false },
+    { "text": "ok, I won't include Bob", "trust": "sure", "yes": false, "always": false },
+    { "text": "yes, and don't forget to cc John", "trust": "typed", "yes": true, "always": false },
+    { "text": "yes, and don't forget to cc John", "trust": "sure", "yes": true, "always": false },
+    { "text": "Yes!\n\nActually no", "trust": "typed", "yes": false, "always": false },
+    { "text": "yes\nnot Bob", "trust": "typed", "yes": false, "always": false },
     { "text": "yes but not Bob", "trust": "typed", "yes": false, "always": false },
     { "text": "yes but not Bob", "trust": "sure", "yes": false, "always": false },
     { "text": "yes but skip that one", "trust": "typed", "yes": false, "always": false },

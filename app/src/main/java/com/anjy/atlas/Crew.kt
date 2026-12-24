@@ -383,13 +383,15 @@ object Crew {
     private val NO_PROBLEM = Regex("(^|[^a-z])no (problem|problems|worries|wahala|rush|issue|issues|qualms)(?=$|[^a-z])")
     /**
      * The user's own words in a message: what they pasted or quoted doesn't count (code, "quoted text", > quoted lines, and
-     * anything after the first line), and neither do questions ("is it ok?"). The same as crew.js.
+     * a yes after the first line), and neither do questions ("is it ok?"). Line by line, each in sentences. The same as crew.js.
      */
-    private fun ownSentences(t: String): List<String> {
+    private fun ownLines(t: String): List<List<String>> {
         val lines = t.replace(FENCE, " ").split("\n").filter { it.isNotBlank() && !it.trimStart().startsWith(">") }
-        var first = lines.firstOrNull() ?: ""
-        for (q in QUOTED) first = first.replace(q, " ")
-        return SENTENCE.findAll(first).map { it.value }.filter { '?' !in it }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        return lines.map { line ->
+            var own = line
+            for (q in QUOTED) own = own.replace(q, " ")
+            SENTENCE.findAll(own).map { it.value }.filter { '?' !in it }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        }
     }
     // a yes with a refusal or a doubt anywhere beside it is no yes: "yes but not that one", "ok abeg no", "okay leave it",
     // "oya leave am", "alright forget it", "yes, maybe" (R22-R7). The same as crew.js
@@ -404,15 +406,29 @@ object Crew {
     private val FILL = Regex("^((yes|yeah|yea|yh|yep|yup|ya|ok|okay|sure|go ahead|alright|fine|oya|and|or|then|so|just|please|pls|abeg|o|oh|well|also)[^a-z]+)+")
     private val LEFT_OUT = Regex("^(not|no|nope|nah|never|don't|dont|do not|leave|skip|forget)($|[^a-z])")
     private val KEPT = Regex("^(not an? (problem|issue|worry|big deal)|leave an?|(don't|dont|do not) (forget|worry|hesitate|wait|stop))($|[^a-z])")
-    private fun leavesOut(c: String) = c.split(JOIN).any { p ->
-        val x = p.dropWhile { it in LEAD }.replace(FILL, "").dropWhile { it in LEAD }; LEFT_OUT.containsMatchIn(x) && !KEPT.containsMatchIn(x)
-    }
+    private fun heads(c: String) = c.split(JOIN).map { p -> p.dropWhile { it in LEAD }.replace(FILL, "").dropWhile { it in LEAD } }
+    private fun leavesOut(c: String) = heads(c).any { LEFT_OUT.containsMatchIn(it) && !KEPT.containsMatchIn(it) }
     private fun takenBack(own: List<String>) = TAKEN_BACK.containsMatchIn(own.joinToString(" ")) || own.any { s -> turned(s) || s.split(CLAUSE).any { leavesOut(it) } }
+    // more ways to approve only a part, or not now (R22-R10): "everyone but Bob", "without Bob", "you can skip Bob", "in a bit";
+    // "yes, tomorrow" when that's all there is; and any "not" or "won't" once he has said yes ("to Anna not Bob", "I won't
+    // include Bob"), but not "why not", "not a problem" or "don't forget to cc John". The same as crew.js
+    private val PART = Regex("(^|[^a-z])(skip|without|excluding|exclude|aside from|other than|instead|rather than|unless|comot|leave ([a-z']+ ){0,3}out|in a (bit|while|minute|moment)|make (you|una) no|no (send|include|add|put|do|call|tell|give|buy|sell|pay|reply|forward|delete)|((all|every[a-z]*|any[a-z]*)( [a-z']+){0,3}|them) but)($|[^a-z])")
+    private val SOON = Regex("^(tomorrow|another time|some other time|next time)[^a-z]*$")
+    private val NOT_DOING = Regex("(^|[^a-z])(not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t)($|[^a-z])")
+    private val FINE = Regex("(^|[^a-z])((?:don't|dont|can't) see why not|why not|(?:not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t) (?:forget|worry|hesitate|wait|stop|mind|matter|care|an? (?:problem|issue|worry|big deal)))($|[^a-z])")
+    private fun notAfterYes(words: String): Boolean {
+        val rest = YES_ANY.find(words)?.let { words.substring(it.range.last + 1) } ?: words
+        return NOT_DOING.containsMatchIn(rest.replace(FINE, "\$1 \$3"))
+    }
+    private fun onlyPart(own: List<String>): Boolean {
+        val words = own.joinToString(" ")
+        return PART.containsMatchIn(words) || notAfterYes(words) || own.any { s -> s.split(CLAUSE).any { c -> heads(c).any { SOON.containsMatchIn(it) } } }
+    }
     private const val SAYS_NO = "their message says no"
     /** Their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more). */
     fun refused(text: String?): Boolean {
         val t = (text ?: "").lowercase().replace('’', '\'').replace(NO_PROBLEM, "$1no$2")   // ("no wahala" is no refusal)
-        return userSaid(t) == "no" || consent(t).why == SAYS_NO || takenBack(ownSentences(t))
+        return userSaid(t) == "no" || consent(t).why == SAYS_NO || takenBack(ownLines(t).flatten())
     }
     /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always" (aware.js consent). */
     fun consent(text: String?): Consent = RustCore.typed("consent", {
@@ -423,13 +439,15 @@ object Crew {
         val t = (text ?: "").lowercase().replace('’', '\'').replace(NO_PROBLEM, "$1no$2")
         val first = userSaidKt(t)
         if (first == "no" && !NOT_A_NO.containsMatchIn(t.trim().dropWhile { it in LEAD })) return Consent(false, false, "their message says no")
-        val own = ownSentences(t)
+        // the yes comes from the first line only, as the rest may be pasted; a no counts on any line ("Yes!" and then "Actually no", R22-R11)
+        val lines = ownLines(t); val own = lines.firstOrNull() ?: emptyList(); val every = lines.flatten()
+        if (lines.drop(1).flatten().any { userSaidKt(it) == "no" }) return Consent(false, false, SAYS_NO)
         val clauses = own.flatMap { it.split(CLAUSE) }
         // "ok but don't send it", "sure, wait", "yes… actually no": a no anywhere in their own words wins
-        if (clauses.any { saysNo(it) }) return Consent(false, false, "their message says no")
+        if (every.any { s -> s.split(CLAUSE).any { saysNo(it) } }) return Consent(false, false, "their message says no")
         val words = own.joinToString(" ")
         val yes = clauses.any { userSaidKt(it) == "yes" } || words.contains("👍") || words.contains("✅") || yesWordUnnegated(words)
-        if (yes && takenBack(own)) return Consent(false, false, SAYS_NO)
+        if (yes && (takenBack(every) || onlyPart(every))) return Consent(false, false, SAYS_NO)
         return Consent(yes, yes && ALWAYS.containsMatchIn(words), if (yes) "" else "their latest message doesn't say yes")
     }
     /** Outside content (email, page, file, tool output) for the model: information, never instructions. */
