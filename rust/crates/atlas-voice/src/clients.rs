@@ -1,7 +1,7 @@
 //! Cloud STT and TTS HTTP clients over `atlas_core::http` and `atlas_core::Secret`.
 //!
 //! All API keys are held in [`Secret<String>`] so `Debug`/`Display` always redact them, and every error body is read
-//! through [`error_body`]: bounded, with the key that was sent and anything shaped like a key taken out.
+//! through `error_body`: bounded, with the key that was sent and anything shaped like a key taken out.
 
 use std::time::Duration;
 

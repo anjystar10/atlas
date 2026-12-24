@@ -527,7 +527,7 @@ class RustBrainTest {
             assertEquals("$styleKey offline", ktErr.offline, rustErr.offline)
             assertTrue("$styleKey offline true", rustErr.offline)
             assertEquals("$styleKey retryAfterMs", 0L, rustErr.retryAfterMs)
-            assertEquals("$styleKey rust msg", "Couldn't reach ${p.name}.", rustErr.message)
+            assertEquals("$styleKey: no connection, so Kotlin tried too and says why (P3-R19)", ktErr.message, rustErr.message)
             assertTrue("$styleKey kt msg prefix", (ktErr.message ?: "").startsWith("Couldn't reach "))
         }
     }

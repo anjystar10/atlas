@@ -159,7 +159,7 @@ object RustTrade {
         return (mask(r, hide) as JSONObject).toString()
     }
     private fun mask(v: Any?, hide: List<String>): Any? = when (v) {
-        is String -> hide.fold(v) { t, k -> t.replace(k, "[secret]").replace(k.replace("/", "\\/"), "[secret]") }
+        is String -> hide.fold(KeyEcho.mask(v, hide)) { t, k -> t.replace(k, KeyEcho.MASK).replace(k.replace("/", "\\/"), KeyEcho.MASK) }   // as the chat shows it (P3-R20), so both engines read the same words
         is JSONObject -> JSONObject().also { o -> v.keys().forEach { k -> o.put(k, mask(v.opt(k), hide)) } }
         is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(mask(v.opt(i), hide)) }
         else -> v

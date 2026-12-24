@@ -209,7 +209,7 @@ class RustTradeShadowTest {
         assertEquals(setOf("trade_order", "trade_close", "trade_cancel", "trade_plan", "trade_stop_all"), made.map { JSONObject(it).optString("tool") }.toSet())
 
         // no secret, in any record or in what the shadow keeps on the phone
-        assertTrue("the echoed keys were in the replies", made.any { it.contains("bad key [secret]") })
+        assertTrue("the echoed keys were in the replies", made.any { it.contains("bad key [key]") })
         val kept = File(dir, "bot/Trading").listFiles { f -> f.name.startsWith("trading-shadow") }!!.map { it.readText() }
         for (text in made + kept) for (f in fakes + fakes.map { it.replace("/", "\\/") } + fakes.map { it.replace("/", "\\\\/") } + "X-BAPI" + "Bearer")
             assertFalse("${f.take(8)}… is in: ${text.take(200)}", text.contains(f))
