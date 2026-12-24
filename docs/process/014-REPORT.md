@@ -1,0 +1,58 @@
+# Report: the 0.14.0 candidate
+
+Branch `rewrite-014`: 0.13.0's candidate (`rewrite-013` `4b7fc5df`), phase 3 (`rewrite-p3` `2e69431`, the brain), phase 5
+(`rewrite-p5` `8fa3941`, the voice helpers), phase 4 (`rewrite-p4` `7c1ec12`, the bots runtime), the faster `glob_match`
+(`9ac979a`) and `fix-key-echo` (P3-R20 in the shipped apps). Nothing was pushed to `main` or `v08`, no release build was
+started, the live database wasn't touched, and no version or `CHANGELOG.json` was changed.
+
+**In one line:** the voice helpers around speech run on the new engine; the calls to the AI services can too, behind a
+switch that is **off until King Anjy turns it on**; the bots runtime is in the app but stays off.
+
+## 1. The review's findings, answered
+
+| Finding | What was wrong | Now | Proof |
+|---|---|---|---|
+| P3-R19 (medium) | If the new engine couldn't connect (a certificate it refuses, a Wi-Fi that needs the phone's proxy), the brain stopped and blamed the network | When no connection was made, nothing was sent, and the old code tries at once. It's counted when the old code gets an answer. For ten minutes after that the old code goes first, so a wait isn't sat out on every message. Anything that may have arrived is never sent again | `only_a_request_that_never_left_is_marked_not_sent_p3r19`; `RustBrainTest` (`…_p3r19`); `HttpsOnDevice.kt` on Android 13 and 14 |
+| P3-R20 (low) | A key with no known prefix was shown whole when a service quoted it | The exact key that was sent is taken out, whole or in pieces, in Rust, Kotlin and the PC app | `tools/key-echo-fixtures.json`, the same cases for all three |
+| P3-R21 (low while nothing streams) | A finished streamed answer could be thrown away; Stop could leave a tool call with its arguments missing; a retry repeated words already shown | It stops reading at the end; a stopped or cut-off call is never run; once words were shown a failure is final | `…_p3r21` (four cases) |
+| P3-R22 (low) | A raw line break inside a tool's text emptied the whole call | It's read as Android reads it. Arguments Rust still can't read go to Android's reader as they came | `a_raw_line_break_in_a_tools_text_arrives_p3r22` |
+| P5-R9 (low) | "1 of 5" was written as a result | "3 of 10 over two runs, one synthetic voice", and what that is worth | `docs/rewrite/phase-5.md` |
+| P5-R10 (low) | No way back to the old voice helpers | "Use the New Engine" covers the voice too; the brain has its own switch, "New Engine for Thinking", off. Both have a line in Me → About | `theVoiceAndTheBrainHaveTheirWayBack` |
+
+Every Rust test above fails with its fix undone (tried, all at once).
+
+## 2. How it was put together
+
+- `atlas-core` and the workspace `Cargo.toml` are `rewrite-013`'s. One file is new in `atlas-core`: `echo.rs` (P3-R20).
+- `atlas-ffi` has every phase's lines; cargo added to 013's lock file.
+- `Bots.kt` (phase 4 against 0.12.4's file guard): the pictures a bot makes are written through `OwnFiles` in both runtimes.
+
+## 3. Changelog notes (for the main session)
+
+**For King Anjy:**
+
+- If an AI service, a broker or your mail server repeats your key or password in an error message, Atlas now takes it out
+  before showing or saving the message. Before, that only worked for keys with a known beginning, like Gemini's.
+- Splitting replies for speech, tidying up what was heard and finishing the sound now run on Atlas's new engine on your phone.
+- You can let Atlas think through its new engine: Me → About → New Engine for Thinking. It's off until you turn it on.
+  If it can't connect, the old code steps in at once, and Me → About counts it.
+
+**Abilities (for Atlas):**
+
+- "In Me → About you can switch my thinking to the new engine, or back. It's off unless you turned it on, and it changes
+  the next time I start."
+
+## 4. Not checked
+
+- The brain on the new engine with a real key and a real service. The emulator check uses a made-up key and example.com.
+- A Wi-Fi that needs a proxy, for real. The tests break the TLS handshake instead.
+- How spoken replies sound on his phone: one listen.
+- The bots runtime on a device. Its switch stays off.
+- With no internet at all, both ways are tried, so a connection that hangs (rather than being refused) takes up to twice as long to be called offline.
+
+## 5. Not done / Next
+
+1. Merge `rewrite-013` again when it moves, and `main` after 0.13.0 is out.
+2. King Anjy turns "New Engine for Thinking" on for a few days, then reads the count in Me → About.
+3. Phase 4: the bots runtime in the deep rig with its switch on (`docs/rewrite/phase-4.md`, Not done).
+4. Streaming isn't wired to the phone yet. P3-R21 is ready for whoever does it.
