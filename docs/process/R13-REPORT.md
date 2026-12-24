@@ -1,7 +1,7 @@
 # Report: R13, settings files are never written over after a read error
 
-Branch `fix-settings-files`, from `main` 4081e30, with `origin/v125` (0.12.5: 0.12.3's approval rules, 0.12.4's own-folder
-rules, the phone's new look) merged in. Nothing was pushed to `main` or `v08`, `build.yml` and `desktop.yml` were never
+Branch `fix-settings-files`, from `main` 4081e30, with `origin/main` (0.12.5 as published, plus docs) merged in. Reviewed at
+`f16f1caf` (`REVIEW.md` on `rewrite-review`, section R13: 8 findings, all answered in §9). Nothing was pushed to `main` or `v08`, `build.yml` and `desktop.yml` were never
 started, and no version or `CHANGELOG.json` was changed. Nothing here is approved for release.
 
 The same rule as R12 (`R12-REPORT.md`), for files that aren't encrypted: **never write over what couldn't be read.**
@@ -26,7 +26,8 @@ doesn't hold in memory either (a higher limit, a bolder permission).
 
 Not the PC code. `179b019` put the tests for both devices in first; the phone's fix wasn't written, so 7 phone tests failed in
 the Compile check ([51222124095](https://github.com/anjystar10/atlas/actions/runs/51222124095)). The phone half is the fix.
-The Compile check doesn't run the PC's `settingsfile.test.mjs` at all (only `desktop.yml` runs `npm test`): those results are local.
+The PC's own tests do run in CI on every branch push: `check.yml`'s `pc-input` job ends with `npm test`, `settingsfile.test.mjs`
+among them. (An earlier version of this report said they didn't. That was wrong.)
 
 ## 3. What was fixed
 
@@ -36,7 +37,7 @@ The Compile check doesn't run the PC's `settingsfile.test.mjs` at all (only `des
 | `connections.json`, phone | connections and what each may do | the same | §1 |
 | `connections.json`, PC | the same, and sealed tokens | since R12 not written over, but needed a restart, and a damaged one could never be replaced | §1, tried again every 5 s too |
 | `botx.json`, phone | what bots may do without asking, bots' budgets, routines | written over **at start** | closed: asks before everything, nothing syncs (so nothing reads as deleted on the PC), looks again each minute |
-| `botx.json` and every other file the page keeps, PC | the same; also tasks, chat, settings | read as empty, then written over | the page waits for the file; after 2 s he is asked to Try Again or Quit. A damaged one is kept aside, and he is told |
+| `botx.json` and every other file the page keeps, PC | the same; also tasks, chat, settings | read as empty, then written over | the page waits for the file; after 2 s he is asked, and Atlas keeps trying behind the question (§9, R5). A damaged one is kept aside, and he is told |
 | `email.json`, both | the email account | read as none; setting up again wrote over it | §1 |
 
 A damaged `botx.json` starts again at Careful (asks before everything), and sync starts afresh so the other device isn't
@@ -63,7 +64,10 @@ They hold no limits, accounts, permissions or connections.
 
 ## 5. Evidence
 
-- **PC** (local, node): `settingsfile.test.mjs`, 32 tests. The same file against 0.12.5's own `trading.js`, `tradecore.js`,
+- **PC, after the review** (on `f16f1ca`'s own code, then on the fix): `botgate.test.mjs` (R1, R4, and R2's first half; new) 9 of 11
+  fail, then pass; `heldsync.test.mjs` (R2, with the real `sync.js`, `botwire.js` and `threads.js`; new) fails with his bots sent as deleted,
+  then passes; `settingsfile.test.mjs` is now 41 tests, 14 of which fail there. The flush test passes on both: the flush was there, only untested.
+- **PC, first round** (local, node): `settingsfile.test.mjs`, then 32 tests. The same file against 0.12.5's own `trading.js`, `tradecore.js`,
   `mcp.js` and `mail.js`: **29 fail**. With the fix: 32 pass. (The 3 that pass on both: the stand-ins check, and the 2 on
   the page's files, which test code that didn't exist before, so they were never red.)
 - Also passing: `sealedfile` 16, `trade` 14, `secrets` 21, `secrets-renderer` 6, `approvals` 10, `ownfolder` 13, `autonomy` 16,
@@ -85,8 +89,33 @@ Two existing tests were changed:
 - The PC app itself was not started: the Try Again / Quit question and the "was damaged" message in `main.js` were only read
   through; the code under them is tested.
 - `logic.test.mjs` ends with an error on this PC because Electron isn't installed in this folder; its 45 tests pass.
-- `npm test` as a whole was not run (it includes `selfapprove.win.test.mjs`, which is off limits here).
+- `npm test` as a whole ran only in CI. Here every file in it ran by itself, except `selfapprove.win.test.mjs`, which is off limits.
 - Changes to bots made on the phone while `botx.json` can't be read are dropped when it comes back; the notice says so.
+
+## 9. The review's findings
+
+| Id | Answer |
+|---|---|
+| **R13-R1** (high) | A job whose bot's record isn't there gets no tools, asks no AI and waits, saying why. It carries on by itself within a minute once the record is back. Checked before an approved action, at every step, for the tools offered, and for each tool used. On the PC `botx.json` is read before any job starts, and Atlas is at Careful until then |
+| **R13-R2** (medium) | Skills, bots, routines, permissions, threads and the view of this PC's jobs answer null until read, so sync leaves them alone. Nothing unread is saved either |
+| **R13-R3** (medium) | What a stop couldn't do is shown in all four places: a sheet in Me → Trading (both), and the notification for the tray and the phone's button. A stop that had to wait looks again every 5 s; when it goes in, the open orders are cancelled, once, and the result is shown |
+| **R13-R4** (medium) | The strict choices are dated when they're made, so an older copy loses and they go to the other device. A looser copy that is newer is only offered ("Allow the Same Here"). His tap there, or picking a level, ends it. Kept over a restart |
+| **R13-R5** (medium) | Atlas keeps trying each second behind the question, which closes once the file reads. "Set It Aside and Start" moves the file to `unopened/`, for all but `secrets.json`. Esc and a closing question only mean Try Again; Atlas's own clicks and keys don't answer it (`guardDialogs`) |
+| **R13-R6** (low) | Hours need start and end as H:MM and days as a list of 1 to 7. Anything else is damage: no order |
+| **R13-R7** (low) | The order is counted on disk first; if that fails, nothing is sent. A clear refusal takes it back. No answer, or "filled, then closed", stays counted. A stop, or the day's last trade, that comes in meanwhile stops the order |
+| **R13-R8** (low) | Forget writes over nothing it couldn't read. Errors carry a class name, never a path. Turn Trading Back On says why it didn't. "Kept aside" notices survive a restart until seen. A sync under way when a file turns out lost starts over. Comment corrected; the flush has a test |
+
+**How plain jobs are told apart from a bot's:** by the job itself. Atlas writes the bot's id into a job when it starts it. A job counts
+as plain only if neither it nor any job that started it names a bot (or names `atlas`, the general one). If the job that started it
+is gone, that can't be known, so it gets nothing. Asking for a bot by a name Atlas doesn't have is now an error; before, it
+started a plain job with every tool.
+
+**Also changed:** a job of a bot he has removed now waits, where before it carried on without limits.
+
+**Not covered**
+- For `secrets.json` and `prefs.json` the question comes before the window and tray exist, so there is no Stop button until it's answered or the file reads.
+- After damage the strict choices reach the other device too, and replace what it allowed. That is what "until he chooses again" asks for.
+- The Rust rewrite has the same "no record means every tool" rule in its bots code. It isn't touched here; it needs the same fix.
 
 ## 7. CI
 
@@ -99,7 +128,17 @@ Compile check (compiles the app, runs every phone unit test; its `pc-input` job 
 | `5a38ca8` | the fix | [51478871590](https://github.com/anjystar10/atlas/actions/runs/51478871590) | red: one test found a real slip in `botx.json`'s defaults |
 | `031539a` | that slip fixed (last code commit) | [51479760942](https://github.com/anjystar10/atlas/actions/runs/51479760942) | green, both jobs |
 
-The `DONE` commit after it changes only this report and merges v125's roadmap. Its own run is the one to check.
+The first `DONE` commit, `f16f1ca`, was green on both jobs ([51480821772](https://github.com/anjystar10/atlas/actions/runs/51480821772)).
+
+Second round, after the review:
+
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `2f3610a` (branch `fix-settings-files-red`) | the new phone tests on `f16f1ca`'s own code | [51486623679](https://github.com/anjystar10/atlas/actions/runs/51486623679) | **red as intended:** 498 tests, 10 failed, all `SettingsFilesTest`: R1, R3, R4 (2), R6, R7 (3) and R8 (2) |
+| `6c12f83` | the PC half | [51485016812](https://github.com/anjystar10/atlas/actions/runs/51485016812) | green |
+| `2bf3140` | both halves (last code commit) | [51486617481](https://github.com/anjystar10/atlas/actions/runs/51486617481) | green, both jobs |
+
+The `DONE` commit after it changes only this report and merges main's docs.
 
 ## 8. For the changelog
 
@@ -107,9 +146,12 @@ The `DONE` commit after it changes only this report and merges v125's roadmap. I
   leaves the file alone, places no order until it can read it, tells you, and carries on by itself once it can."
 - "If that file is ever damaged, Atlas keeps the damaged copy and starts again with trading stopped, until you check your
   limits and turn it back on."
+- "If your bots' permissions file is ever damaged, Atlas asks before everything until you choose again on that device."
 - "The same goes for your connections, your email account, and what your bots may do without asking. If Atlas can't read what
   your bots may do, it asks before everything."
 - "Stop All Trading works even while the settings can't be read, and still holds after a restart."
-- "If an order went out but today's count couldn't be saved, Atlas says it was sent, instead of showing an error."
-- "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits and asks you, instead of starting
-  empty."
+- "Every order is counted before it's sent, so your trades-a-day limit holds even if Atlas closes at the wrong moment."
+- "If a stop couldn't cancel your open orders, Atlas tells you wherever you pressed it, and cancels them as soon as it can."
+- "A bot whose settings are missing does nothing and waits. Before, it could use every tool."
+- "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits, and goes on by
+  itself once the file is free. If it never is, you can set the file aside and start."
