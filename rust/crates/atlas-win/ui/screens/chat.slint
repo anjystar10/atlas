@@ -24,7 +24,7 @@ import { Theme, Motion } from "@shell/theme.slint";
 import { Glass, Btn, Icons } from "@shell/widgets.slint";
 import { Orb } from "@shell/orb.slint";
 import { Shell, OrbFrames } from "@shell/globals.slint";
-import { Round, Sheet } from "chat/kit.slint";
+import { Round, Sheet, Undim } from "chat/kit.slint";
 
 // Onest with the reply's line spacing (1.6) built in: StyledText has no line-height of its own
 // (chat/fonts/make_reading_fonts.py says why and how).
@@ -721,6 +721,8 @@ component Listening inherits Rectangle {
 // ------------------------------------------------------------------------------------------------------ the page
 
 export component ChatScreen inherits Rectangle {
+    // the sidebar dims with a sheet, and lights up again after it
+    Undim { sheet: root.sheet; }
     property <[ChatMsg]> chat: ChatData.messages;
     property <bool> busy: ChatData.busy;
     accessible-role: groupbox;

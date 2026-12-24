@@ -7,8 +7,9 @@
 // only these screens use.
 
 import { Theme, Motion } from "../../shell/theme.slint";
-import { Glass, Btn, Switch, YesBtn } from "../../shell/widgets.slint";
-import { Shell } from "../../shell/globals.slint";
+import { Glass, Btn, Switch } from "../../shell/widgets.slint";
+// shared with every other screen, so they live in the shell
+export { Sheet, Undim, Tag, SecretField } from "../../shell/kit.slint";
 
 // .card: glass with the 20 px padding every card has. Put the card's rows inside; they stack top to bottom.
 export component Card inherits Glass {
@@ -71,28 +72,6 @@ export component SectionLabel inherits VerticalLayout {
         font-size: Theme.t-label;
         color: Theme.muted;
         letter-spacing: 0.3px;
-    }
-}
-
-// .tag (and .tag.ok / .bad / .accent / .warn): a small pill that names a state.
-export component Tag inherits Rectangle {
-    in property <string> text;
-    in property <string> tone;
-    min-width: t.preferred-width + 20px;
-    height: 24px;
-    border-radius: 12px;
-    background: Theme.glass;
-    border-width: 1px;
-    border-color: Theme.rim-low;
-    accessible-role: AccessibleRole.text;
-    accessible-label: root.text;
-    t := Text {
-        text: root.text;
-        font-family: Theme.sans;
-        font-size: Theme.t-caption;
-        font-weight: 600;
-        color: tone == "ok" ? Theme.done : tone == "bad" ? Theme.danger : tone == "accent" ? Theme.accent-ink
-            : tone == "warn" ? Theme.warm : Theme.muted;
     }
 }
 
@@ -343,44 +322,6 @@ export component TextArea inherits Rectangle {
     }
 }
 
-// A field for a secret (an API key, a password): the letters are hidden, and the screen empties it once it has
-// handed the value to the service, so it never stays in the window longer than it must.
-export component SecretField inherits Rectangle {
-    in-out property <string> text;
-    in property <string> placeholder;
-    in property <bool> mono: true;
-    border-radius: Theme.r-field;
-    background: Theme.field;
-    border-width: 1px;
-    border-color: input.has-focus ? Theme.accent : Theme.rim-low;
-    drop-shadow-color: input.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
-    drop-shadow-spread: input.has-focus ? 3px : 0px;
-    height: 48px;
-    Text {
-        x: 16px;
-        visible: input.text == "";
-        text: root.placeholder;
-        color: Theme.faint;
-        font-family: Theme.sans;
-        font-size: Theme.t-body;
-        vertical-alignment: center;
-        height: parent.height;
-    }
-    input := TextInput {
-        x: 16px;
-        width: parent.width - 32px;
-        height: parent.height;
-        text <=> root.text;
-        input-type: password;
-        single-line: true;
-        vertical-alignment: center;
-        color: Theme.fg;
-        font-family: root.mono ? Theme.mono : Theme.sans;
-        font-size: Theme.t-body;
-        accessible-label: root.placeholder;
-    }
-}
-
 // The label over a field inside a sheet ("Name", "API key").
 export component FieldLabel inherits Text {
     font-family: Theme.sans;
@@ -525,125 +466,6 @@ export component TapSettingRow inherits HorizontalLayout {
 export component BackBtn inherits Btn {
     ghost: true;
     small: true;
-}
-
-// .overlay + .card.sheet: a dialog over the page, which the dimmed page behind makes the one thing to answer. The
-// sheet's own fields go inside; the buttons are `primary` and `secondary` (empty: none). Clicking outside or Esc
-// is `dismiss` (close, nothing done), which is not always the same as the secondary button (Pre-Approve's
-// secondary is "Turn Off", which must never happen by a stray click outside).
-export component Sheet inherits Rectangle {
-    in property <string> title;
-    in property <string> body;
-    in property <string> primary: "OK";
-    in property <string> secondary: "Cancel";
-    in property <bool> danger: false;
-    // a line under the fields that the service filled in ("Checking…", "That key was turned down")
-    in property <string> status;
-    in property <string> status-tone: "muted";
-    // what a yes here is a yes to: enough to tell this question from the next one in the same place
-    in property <string> key: title + ":" + body;
-    callback yes();
-    callback no();
-    callback dismiss();
-    // the sidebar and the title strip dim with it; the page undims them when no sheet is left (Undim)
-    init => {
-        Shell.dim = true;
-        scope.focus();
-    }
-    background: #03030C8C;
-    accessible-role: none;
-    property <length> box-w: min(520px, root.width * 0.92);
-    property <length> box-h: min(root.height * 0.86, lay.preferred-height);
-    // everything sits inside it, so Escape dismisses the sheet from wherever the focus is in it. It takes no clicks: the
-    // first one outside has to reach what lies under the sheet's edges
-    scope := FocusScope {
-        focus-on-click: false;
-        key-pressed(e) => {
-            if (e.text == Key.Escape) {
-                root.dismiss();
-                return accept;
-            }
-            return reject;
-        }
-        // the page behind can't be clicked through the dim
-        TouchArea {
-            clicked => { root.dismiss(); }
-        }
-        // Slint has no backdrop blur for an element, so the pane is the theme's surface (nearly solid) under the glass
-        // sheen: the page behind stays dim and unreadable, as the blurred overlay makes it in the PC app
-        Rectangle {
-            x: (root.width - root.box-w) / 2;
-            y: (root.height - root.box-h) / 2;
-            width: root.box-w;
-            height: root.box-h;
-            border-radius: Theme.r-card;
-            background: Theme.surface.with-alpha(0.96);
-            drop-shadow-color: #00000080;
-            drop-shadow-blur: 60px;
-            drop-shadow-offset-y: 20px;
-        }
-        Glass {
-            x: (root.width - root.box-w) / 2;
-            y: (root.height - root.box-h) / 2;
-            width: root.box-w;
-            height: root.box-h;
-            raised: false;
-            // clicks inside the sheet stay in the sheet
-            TouchArea { }
-            Flickable {
-                content-height: lay.preferred-height;
-                lay := VerticalLayout {
-                    height: self.preferred-height;
-                    alignment: start;
-                    padding: 24px;
-                    spacing: 10px;
-                    Text {
-                        text: root.title;
-                        font-family: Theme.serif;
-                        font-weight: 600;
-                        font-size: Theme.t-title;
-                        color: Theme.fg;
-                        wrap: word-wrap;
-                        accessible-role: AccessibleRole.text;
-                    }
-                    if root.body != "": Text {
-                        text: root.body;
-                        font-family: Theme.sans;
-                        font-size: Theme.t-body;
-                        color: Theme.muted;
-                        wrap: word-wrap;
-                    }
-                    @children
-                    if root.status != "": Line {
-                        text: root.status;
-                        tone: root.status-tone;
-                    }
-                    HorizontalLayout {
-                        padding-top: 8px;
-                        spacing: 8px;
-                        alignment: end;
-                        if root.secondary != "": Btn {
-                            text: root.secondary;
-                            clicked => { root.no(); }
-                        }
-                        if root.primary != "": YesBtn {
-                            text: root.primary;
-                            primary: !root.danger;
-                            danger: root.danger;
-                            key: "sheet:" + root.key;
-                            yes => { root.yes(); }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// Put one in a screen: when its last sheet closes, the rest of the window lights up again.
-export component Undim {
-    in property <string> sheet;
-    changed sheet => { Shell.dim = root.sheet != ""; }
 }
 
 // A page that scrolls: the centred column, 780 px at most (.column in style.css), whose rows keep their own heights

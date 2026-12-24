@@ -163,7 +163,7 @@ impl Screen for HomeScreen {
             return;
         }
         let (d, s) = (ui.global::<HomeData>(), &ctx.services);
-        let now = jiff::Zoned::now();
+        let now = jiff::ZonedDateTime::now();
         d.set_greeting(greeting(now.hour()).into());
         let lines = lines(s, now.timestamp().as_millisecond() as f64);
         d.set_count(home::count_line(lines.len()).into());

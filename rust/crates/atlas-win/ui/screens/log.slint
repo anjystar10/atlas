@@ -14,7 +14,7 @@ import { Theme, Motion } from "@shell/theme.slint";
 import { Glass, Btn, Switch, Field, Title, Sub, Eyebrow, Icons } from "@shell/widgets.slint";
 import { Page } from "@shell/kit.slint";
 import { Shell } from "@shell/globals.slint";
-import { Sheet, Area, Tag, BlockBtn, Choice } from "chat/kit.slint";
+import { Sheet, Area, Tag, BlockBtn, Choice, Undim } from "chat/kit.slint";
 
 // An entry, already in words: its tag (`label`, coloured by `tone`: ok, accent, warn, bad or muted), whether it's
 // a memory or a reminder that's still planned, and whether it's settled (done, skipped, cancelled: drawn muted).
@@ -122,6 +122,8 @@ component EntryList inherits Glass {
 }
 
 export component LogScreen inherits Rectangle {
+    // the sidebar dims with a sheet, and lights up again after it
+    Undim { sheet: LogData.editing ? "edit" : root.sheet; }
     // what's open on top of the page: "" (nothing), "task", "forget", "delete"
     property <string> sheet;
     property <LogItem> chosen;

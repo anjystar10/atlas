@@ -10,7 +10,7 @@ import { Theme } from "@shell/theme.slint";
 import { Btn, YesBtn } from "@shell/widgets.slint";
 import { Orb } from "@shell/orb.slint";
 import { Shell } from "@shell/globals.slint";
-import { Sheet } from "chat/kit.slint";
+import { Sheet, Undim } from "chat/kit.slint";
 
 // A line of the list.
 export struct HomeRow {
@@ -169,6 +169,7 @@ component PartLabel inherits Rectangle {
 }
 
 export component HomeScreen inherits Rectangle {
+    Undim { sheet: root.asking ? "ask" : ""; }
     // the request being shown whole
     property <HomeRow> asked;
     property <bool> asking;
@@ -239,7 +240,6 @@ export component HomeScreen inherits Rectangle {
                 ask => {
                     root.asked = r;
                     root.asking = true;
-                    Shell.dim = true;
                 }
             }
             if HomeData.rows.length == 0: Text {
@@ -274,13 +274,9 @@ export component HomeScreen inherits Rectangle {
         key: "home-whole:" + root.asked.id + ":" + root.asked.request;
         primary-clicked => {
             root.asking = false;
-            Shell.dim = false;
             // if the job waits on something else by now, this answers nothing
             HomeData.approve(root.asked.id, root.asked.request, true);
         }
-        closed => {
-            root.asking = false;
-            Shell.dim = false;
-        }
+        closed => { root.asking = false; }
     }
 }

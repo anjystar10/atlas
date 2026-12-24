@@ -173,6 +173,7 @@ mod tests {
     #[test]
     fn consent_controls_have_no_accessible_invoke() {
         let kit = unix(include_str!("../../ui/screens/bots/kit.slint"));
+        let sheets = unix(include_str!("../../ui/shell/kit.slint"));
         let shell = unix(include_str!("../../ui/shell/widgets.slint"));
         let hud = unix(include_str!("../../ui/shell/hud.slint"));
         for (file, part) in [
@@ -184,7 +185,14 @@ mod tests {
             let body = file[at..].split("\n}\n").next().unwrap_or("");
             assert!(body.contains("accessible-action-default => { }"), "{part}");
         }
-        assert!(kit.contains("if root.primary != \"\": YesBtn {"), "a sheet's yes");
+        // a sheet's yes is that button unless the sheet says it isn't a yes, and only the chat, Log and Me sheets may
+        assert!(sheets.contains("if root.primary != \"\" && (root.danger || root.guarded): YesBtn {"), "a sheet's yes");
+        assert!(sheets.contains("in property <bool> guarded: true;"), "guarded unless told otherwise");
+        for page in ["bots", "trade", "link", "projects", "email"] {
+            let path = format!("{}/ui/screens/{page}.slint", env!("CARGO_MANIFEST_DIR"));
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            assert!(!text.is_empty() && !text.contains("guarded:"), "{page}: its sheets all ask for a yes");
+        }
         let bots = unix(include_str!("../../ui/screens/bots.slint"));
         assert!(bots.contains("YesBtn {\n            text: \"Allow Once\";"));
         assert!(bots.contains("for w in root.wider: YesBtn {"));

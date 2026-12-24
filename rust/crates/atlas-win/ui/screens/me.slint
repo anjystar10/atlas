@@ -22,7 +22,7 @@ import { Theme, Motion } from "@shell/theme.slint";
 import { Glass, Btn, Switch, Field, Title, Sub, Eyebrow } from "@shell/widgets.slint";
 import { Page, PageHead, Section, LookSettings, SystemCard, AboutAtlas } from "@shell/kit.slint";
 import { Shell } from "@shell/globals.slint";
-import { Sheet, Area, Tag, BlockBtn, Choice, SecretField, AskRow } from "chat/kit.slint";
+import { Sheet, Area, Tag, BlockBtn, Choice, SecretField, AskRow, Undim } from "chat/kit.slint";
 
 // A chip: an AI service, a voice service or a language.
 export struct MeChip { id: string, name: string, note: string }
@@ -266,6 +266,8 @@ component Card inherits Glass {
 }
 
 export component MeScreen inherits Rectangle {
+    // the sidebar dims with a sheet, and lights up again after it
+    Undim { sheet: MeData.report != "" ? "report" : root.sheet; }
     // what's open on top: "", "more", "model", "name", "remove-key", "voices"
     property <string> sheet;
     property <int> key-index;
@@ -339,6 +341,7 @@ export component MeScreen inherits Rectangle {
                 SecretField {
                     horizontal-stretch: 1;
                     placeholder: MeData.key-hint;
+                    mono: false;
                     text <=> MeData.new-key;
                     accepted(k) => { MeData.add-key(k); }
                 }
@@ -519,6 +522,7 @@ export component MeScreen inherits Rectangle {
                 SecretField {
                     horizontal-stretch: 1;
                     placeholder: "ElevenLabs key (optional)";
+                    mono: false;
                     text <=> MeData.eleven-key;
                     accepted(k) => { MeData.add-eleven-key(k); }
                 }

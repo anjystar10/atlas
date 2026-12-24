@@ -3,7 +3,9 @@
 // every screen of R7 can import it (a screen's own file can't be imported back: Slint has no import cycles).
 
 import { Theme, Motion } from "@shell/theme.slint";
-import { Glass, Btn, YesBtn } from "@shell/widgets.slint";
+import { Keys, Sheet as ShellSheet } from "@shell/kit.slint";
+// shared with every other screen, so they live in the shell
+export { Tag, SecretField, Undim } from "@shell/kit.slint";
 
 // .round / .round.go: a circular button, 44 px. `go` is the lit one (the theme's gradient and its glow); `solid`
 // fills the icon instead of drawing its outline (the stop square).
@@ -52,141 +54,17 @@ export component Round inherits Rectangle {
     }
 }
 
-// Tab reaches it, Enter or Space presses it (a held key counts once), and a ring shows where you are. The gate sees
-// these presses like any other, so a key that may be a bot's is refused there.
-component Keys inherits FocusScope {
-    callback pressed();
-    in property <length> radius;
-    focus-on-click: false;
-    key-pressed(e) => {
-        if (e.text == Key.Return || e.text == " ") {
-            if (!e.repeat) {
-                root.pressed();
-            }
-            return accept;
-        }
-        return reject;
-    }
-    if root.has-focus: Rectangle {
-        x: -4px;
-        y: -4px;
-        width: root.width + 8px;
-        height: root.height + 8px;
-        border-radius: root.radius + 4px;
-        border-width: 2px;
-        border-color: Theme.accent-ink;
-    }
-}
-
-// A sheet (style.css .overlay + .sheet): the page dims and a glass card asks or shows something. Put extra content
-// (a form, a list of buttons) inside; the primary and secondary buttons sit at the bottom right when named. With
-// `danger` the primary button is red-lettered and guarded; `guarded` guards it without the red: the answer is then the
-// shell's yes button (YesArea), which only a person who has had time to read the question can press. Escape closes it.
-export component Sheet inherits Rectangle {
-    in property <string> title;
-    in property <string> body;
-    in property <string> primary;
-    in property <bool> danger;
-    // asks before something is deleted, but isn't red (a new chat clears the conversation)
-    in property <bool> guarded;
-    in property <string> secondary;
-    // what a yes here is a yes to: enough to tell this question from the next one in the same place
-    in property <string> key: "sheet:" + title + ":" + body;
+// The shell's sheet as these screens use it: one way out (`closed`: the second button, Escape, a click outside), and an
+// ordinary first button unless it is `danger` or `guarded`.
+export component Sheet inherits ShellSheet {
     callback primary-clicked();
     callback closed();
-    accessible-role: groupbox;
-    accessible-label: title;
-    opacity: 0;
-    // .overlay { animation: fade .18s }
-    init => {
-        self.opacity = 1;
-        scope.focus();
-    }
-    animate opacity { duration: Motion.reduce ? 0ms : 180ms; }
-    background: #03030C8C;
-    // everything sits inside it, so Escape closes the sheet from wherever the focus is in it
-    scope := FocusScope {
-        focus-on-click: false;
-        key-pressed(e) => {
-            if (e.text == Key.Escape) {
-                root.closed();
-                return accept;
-            }
-            return reject;
-        }
-        // a click outside the card closes it
-        TouchArea {
-            clicked => { root.closed(); }
-        }
-        // under the glass: Electron blurs the page behind the card; here the card has a ground of its own instead, so
-        // nothing behind it reads through
-        Rectangle {
-            x: card.x;
-            y: card.y;
-            width: card.width;
-            height: card.height;
-            border-radius: Theme.r-card;
-            background: Theme.surface;
-        }
-        card := Glass {
-            width: min(520px, root.width * 0.92);
-            height: min(lay.preferred-height, root.height * 0.86);
-            x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
-            // the card itself swallows clicks
-            TouchArea { }
-            lay := VerticalLayout {
-                padding: 24px;
-                spacing: 8px;
-                Text {
-                    text: root.title;
-                    font-family: Theme.serif;
-                    font-weight: 600;
-                    font-size: Theme.t-title;
-                    color: Theme.fg;
-                    wrap: word-wrap;
-                }
-                if root.body != "": Text {
-                    text: root.body;
-                    font-family: Theme.sans;
-                    font-size: Theme.t-body;
-                    line-height-factor: 1.5 / 1.3;
-                    color: Theme.muted;
-                    wrap: word-wrap;
-                }
-                @children
-                if root.primary != "" || root.secondary != "": HorizontalLayout {
-                    padding-top: 10px;
-                    spacing: 8px;
-                    alignment: end;
-                    if root.secondary != "": Btn {
-                        text: root.secondary;
-                        clicked => { root.closed(); }
-                        Keys {
-                            radius: 23px;
-                            pressed => { root.closed(); }
-                        }
-                    }
-                    if root.primary != "" && !root.danger && !root.guarded: Btn {
-                        text: root.primary;
-                        primary: true;
-                        clicked => { root.primary-clicked(); }
-                        Keys {
-                            radius: 23px;
-                            pressed => { root.primary-clicked(); }
-                        }
-                    }
-                    if root.primary != "" && (root.danger || root.guarded): YesBtn {
-                        text: root.primary;
-                        primary: !root.danger;
-                        danger: root.danger;
-                        key: root.key;
-                        yes => { root.primary-clicked(); }
-                    }
-                }
-            }
-        }
-    }
+    secondary: "";
+    primary: "";
+    guarded: false;
+    yes => { root.primary-clicked(); }
+    no => { root.closed(); }
+    dismiss => { root.closed(); }
 }
 
 // textarea.field: a text area that grows with what you write (min 64 px), 17 px with lines 1.45 apart,
@@ -231,68 +109,6 @@ export component Area inherits Rectangle {
     }
     public function focus-in() {
         input.focus();
-    }
-}
-
-// .field with a mask: for keys. What's typed shows as dots; the field never shows a key back.
-export component SecretField inherits Rectangle {
-    in-out property <string> text;
-    in property <string> placeholder;
-    in property <bool> mono;
-    callback accepted(string);
-    border-radius: Theme.r-field;
-    background: Theme.field;
-    border-width: 1px;
-    border-color: input.has-focus ? Theme.accent : Theme.rim-low;
-    drop-shadow-color: input.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
-    drop-shadow-spread: input.has-focus ? 3px : 0px;
-    height: 48px;
-    Text {
-        x: 16px;
-        width: parent.width - 32px;
-        height: parent.height;
-        visible: input.text == "";
-        text: root.placeholder;
-        color: Theme.faint;
-        font-family: Theme.sans;
-        font-size: Theme.t-body;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    input := TextInput {
-        x: 16px;
-        width: parent.width - 32px;
-        height: parent.height;
-        text <=> root.text;
-        input-type: password;
-        single-line: true;
-        vertical-alignment: center;
-        color: Theme.fg;
-        font-family: root.mono ? Theme.mono : Theme.sans;
-        font-size: Theme.t-body;
-        selection-background-color: Theme.select;
-        accessible-label: root.placeholder;
-        accepted => { root.accepted(self.text); }
-    }
-}
-
-// .tag: a small pill on the right of a row (ok green, accent, warm, bad red, or muted).
-export component Tag inherits Rectangle {
-    in property <string> text;
-    in property <string> tone;
-    height: 24px;
-    width: t.preferred-width + 20px;
-    border-radius: 12px;
-    background: Theme.glass;
-    border-width: 1px;
-    border-color: Theme.rim-low;
-    t := Text {
-        text: root.text;
-        font-family: Theme.sans;
-        font-weight: 600;
-        font-size: Theme.t-caption;
-        color: root.tone == "ok" ? Theme.done : root.tone == "accent" ? Theme.accent-ink : root.tone == "warn" ? Theme.warm
-            : root.tone == "bad" ? Theme.danger : Theme.muted;
     }
 }
 

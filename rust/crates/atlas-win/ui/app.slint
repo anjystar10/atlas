@@ -151,6 +151,14 @@ export component AppWindow inherits Window {
         }
     }
 
+    // a sheet that closes takes the focus with it: give the keys back to the window, so Escape and the rest work at once
+    property <bool> dimmed: Shell.dim;
+    changed dimmed => {
+        if (!root.dimmed) {
+            keys.focus();
+        }
+    }
+
     // ---- keys that work everywhere in the window (hud.js onKey)
     keys := FocusScope {
         key-pressed(event) => {
