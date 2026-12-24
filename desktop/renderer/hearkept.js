@@ -30,7 +30,6 @@ export function bar({ retry, send, toast }) {
     if (!k) { if (el) el.remove(); el = null; return; }
     if (!el) {
       el = document.createElement('div'); el.className = 'card'; el.id = 'hearkept'; el.setAttribute('role', 'status');
-      el.style.cssText = 'position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:60;display:flex;gap:12px;align-items:center;max-width:560px;padding:12px 16px';
       el.innerHTML = '<span class="grow"></span><button class="btn danger" data-k="del">Delete</button><button class="btn primary" data-k="again">Try Again</button>';
       el.onclick = async (e) => {
         const what = e.target.closest && e.target.closest('[data-k]')?.dataset.k, now = list().at(-1); if (!what || !now || busy) return;
