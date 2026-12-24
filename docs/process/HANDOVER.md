@@ -80,14 +80,13 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 | **0.14.0** brain, bots and voice engines | `rewrite-014`: being put together from `rewrite-p3`, `-p4`, `-p5` and `-glob`, all reviewed on 2026-12-24 | P3-R19 (medium), then review |
 | **The new Windows app** | `rewrite-win`: joins `rewrite-p7-int`, `-ui-a`, `-ui-b` and 0.12.5 | R10-R15, P7-R8, P7-R9; no real approvals before R10-R15 is closed |
 
-**0.12.6, before it can go out** (written 2026-12-24; check `REVIEW.md` for what has closed since):
+**0.12.6, before it can go out** (written 2026-12-25; check `REVIEW.md` for what has closed since):
 
-1. The sync repair (SY-R1 and R23-R9, high: a PC closed in the middle of a sync could delete his records everywhere) is in `v126-trial` since `75ce3a7f`, but
-   nobody has reviewed it yet. The changelog's line about losing data rests on it: no release without that review.
-2. A reviewer's look at the answers to what was still open: R21-R18 (phone voices, fixed on `voices-phone` `a89e0316`, not joined yet), R23-R8 (Erase),
-   R27-R9 (restore) and R26's findings. The changelog's prop firm line (no order without its attached stop loss) is true only once `fix-trade-numbers`
-   with R26-R11 to R26-R13 is joined: at `663cae01` the old way, a separate stop after the entry, is still there.
-3. Merge `v126-release-notes`, read each changelog line against the joined code once more, and set the entry's `date` to the day it goes out.
+1. **SY-R5 (medium) must be fixed first.** The review of the sync repair at `63c3211f` says "ship after SY-R5", one line in `desktop/renderer/threads.js`: the PC
+   keeps sending bots' conversations again, which can undo a deletion or new title made on the phone. `1f0b6374` doesn't have the fix.
+2. A reviewer's look at two fixes that came after the last review: R21-R18 (phone voices, `a89e0316`) and R23-R11 (Erase, the recordings of his voice, `7de60e41`).
+3. `v126-release-notes` holds `v126-trial` at `1f0b6374`. If more is joined, merge it, read each changelog line against the code again, and set the entry's
+   `date` to the day it goes out.
 4. CI green on that exact commit: Compile check, Files on device, Erase on device; then `build.yml` on the release branch and its smoke test (§4).
 5. **King Anjy's yes.** Tell him first that the phone app grows by about 14.7 MB (29.2 to 43.9 MB). Release both devices together: a 0.12.5 device that
    loses its data can still delete it on the other one.
@@ -131,7 +130,6 @@ and a demo-account trading run before the two-week shadow period counts.
 | Decision | Default |
 |---|---|
 | Bots' commands (R16-R4): ask only when the job has read outside content (the main session's advice), ask every time and show the whole command (the builder's and reviewer's advice), or leave it? | As today |
-| Prop firm: if an entry fills but its stop is refused, does the trade count toward the daily limit? The main session advises yes | No, as today |
 | Everything in `docs/ROADMAP.md` §7 | As listed there |
 
 Until 0.12.3 is on both devices: he should answer a bot's request with the Allow button on the device that is asking, and
