@@ -22,6 +22,8 @@ import javax.crypto.spec.SecretKeySpec
  * the pieces already written down (by the frame they start at), so trying again doesn't send them a second time.
  */
 class Recording(val pcm: ByteArray, val loud: BooleanArray, val speechMs: Int, val done: MutableMap<Int, Speech.Transcript> = mutableMapOf()) {
+    /** The laptop doesn't know the language spoken here: it isn't sent this recording's other pieces ([LaptopHear.Unsupported]). */
+    @Volatile var notForLaptop = false
     val seconds: Int get() = loud.size * Speech.FRAME_MS / 1000
     fun bytes(): ByteArray {
         val words = JSONObject().apply { done.forEach { (at, t) -> put("$at", JSONObject().put("text", t.text).put("language", t.language ?: JSONObject.NULL).put("unsure", t.unsure).put("trust", t.trust.name)) } }.toString().toByteArray()
