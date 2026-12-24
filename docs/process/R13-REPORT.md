@@ -203,7 +203,8 @@ had the same fault when a save failed. A kill in between read as "he deleted the
   The place also notes what a page is *about* to bring in (`taking`), so after a kill the next sync knows those came from the cloud. Without
   it, they'd look like edits made here and beat a newer edit from the other device.
 - **SY-R2, both devices:** a reset first moves the deletions not sent yet to `sync-gone.json`; if the old place can't be read, it isn't dropped until
-  it can. Deleting a reminder, memory, skill, bot, routine or conversation is also noted there at once.
+  it can. Deleting a reminder, memory, skill, bot, routine or conversation is also noted there, once it's saved here:
+  one that couldn't be saved would be back here after a restart, and gone from the other device. The same now holds for New Chat.
 - **SY-R3:** a reminder this device edited is compared by the cloud's clock. Memories and bots don't say which device edited them, so with a wrong
   clock those can still lose to the wrong copy. Run on the PC; the phone has the same code, not run.
 - **SY-R4, not done:** after New Chat and then a loss, messages older than the synced part come back. The other device still has them and sends them
@@ -260,8 +261,8 @@ Fifth round, R13-R17 to R13-R19, the stop, and SY-R1 to SY-R3:
 |---|---|---|---|
 | `6d0130c` | the phone's stop tests on the old code | [51634101412](https://github.com/anjystar10/atlas/actions/runs/51634101412) | **red as intended:** 2 failed |
 | `1e637e4` | the apostrophe put back | [51635712775](https://github.com/anjystar10/atlas/actions/runs/51635712775) | **red as intended:** "Home was never drawn" |
-| the commit before `DONE` | the phone's SY tests on the code before them | in the branch's runs | red as intended |
-| `a08a894` | everything (last code commit) | in the branch's runs | |
+| `348d6f5` | the phone's SY tests on the code before them | in the branch's runs | red as intended |
+| the `DONE` commit | everything | in the branch's runs | |
 
 ## 8. For the changelog
 
