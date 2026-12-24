@@ -1,0 +1,41 @@
+/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/torch/nn/utils/weight_norm.py:145: FutureWarning: `torch.nn.utils.weight_norm` is deprecated in favor of `torch.nn.utils.parametrizations.weight_norm`.
+  WeightNorm.apply(module, name, dim)
+Downloading: "https://github.com/tarepan/SpeechMOS/zipball/v1.2.0" to /home/runner/.cache/torch/hub/v1.2.0.zip
+Downloading: "https://github.com/tarepan/SpeechMOS/releases/download/v1.0.0/utmos22_strong_step7459_v1.pt" to /home/runner/.cache/torch/hub/checkpoints/utmos22_strong_step7459_v1.pt
+  0%|          | 0.00/392M [00:00<?, ?B/s]  2%|▏         | 6.00M/392M [00:00<00:06, 62.7MB/s] 10%|▉         | 38.0M/392M [00:00<00:01, 222MB/s]  15%|█▌        | 59.1M/392M [00:00<00:01, 210MB/s] 20%|██        | 79.2M/392M [00:00<00:01, 205MB/s] 27%|██▋       | 106M/392M [00:00<00:01, 230MB/s]  33%|███▎      | 130M/392M [00:00<00:01, 239MB/s] 39%|███▉      | 153M/392M [00:00<00:01, 188MB/s] 46%|████▌     | 180M/392M [00:00<00:01, 212MB/s] 52%|█████▏    | 203M/392M [00:01<00:00, 218MB/s] 58%|█████▊    | 226M/392M [00:01<00:00, 225MB/s] 67%|██████▋   | 262M/392M [00:01<00:00, 267MB/s] 74%|███████▍  | 292M/392M [00:01<00:00, 272MB/s] 82%|████████▏ | 320M/392M [00:01<00:00, 276MB/s] 88%|████████▊ | 347M/392M [00:01<00:00, 218MB/s] 94%|█████████▍| 370M/392M [00:01<00:00, 213MB/s]100%|██████████| 392M/392M [00:01<00:00, 228MB/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+(node:3981) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Loaded the voice encoder model on cpu in 0.00 seconds.
+02:14:25 {'name': 'qwen-clone-D', 'seconds': 11.04, 'mos_raw': 4.51, 'mos_mastered': 4.469, 'mos_finished': 4.388, 'wer': 0.031, 'heard': "Right, I've had a look. And it's good news. Stoa's build finished about 10 minutes ago  and every test passed. There's one small problem though. Want to hear it now or later?", 'words_per_min': 173.9}
+(node:4459) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:14:33 {'name': 'qwen-design-D1', 'seconds': 16.32, 'mos_raw': 4.426, 'mos_mastered': 4.384, 'mos_finished': 4.221, 'wer': 0.021, 'heard': "Morning, Anji. So I had a look at that thing you asked about, and honestly, it's better  than I expected. There are two small problems, nothing serious, and I've already fixed one  of them. Want the quick version now, or shall I save it for after your coffee?", 'words_per_min': 176.5}
+(node:4925) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:14:42 {'name': 'qwen-design-D2', 'seconds': 16.24, 'mos_raw': 4.47, 'mos_mastered': 4.438, 'mos_finished': 4.341, 'wer': 0.021, 'heard': "Morning Angie, so I had a look at that thing you asked about and honestly, it's better than I expected  There are two small problems nothing serious, and I've already fixed one of them  Want the quick version now or shall I save it for after your coffee?", 'words_per_min': 177.3}
+(node:5392) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:14:50 {'name': 'qwen-design-D3', 'seconds': 15.36, 'mos_raw': 4.414, 'mos_mastered': 4.307, 'mos_finished': 4.149, 'wer': 0.021, 'heard': "Morning, Angie. So, I had a look at that thing you asked about, and honestly, it's better  than I expected. There are two small problems, nothing serious, and I've already fixed one  of them. Want the quick version now, or shall I save it for after your coffee?", 'words_per_min': 187.5}
+(node:5859) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:14:59 {'name': 'qwen-design-D4', 'seconds': 16.16, 'mos_raw': 4.43, 'mos_mastered': 4.336, 'mos_finished': 4.187, 'wer': 0.021, 'heard': "Morning, Anji.  So I had a look at that thing you asked about, and honestly,  it's better than I expected.  There are two small problems, nothing serious, and  I've already fixed one of them.  Want the quick version now, or shall I save it for after your coffee?", 'words_per_min': 178.2}
+02:15:01 | sample | UTMOS raw | mastered | finished | WER | words/min | similarity | sec |
+|---|---|---|---|---|---|---|---|
+| qwen-clone-D | 4.51 | 4.469 | 4.388 | 0.031 | 173.9 | 0.962 | 11.04 |
+| qwen-design-D2 | 4.47 | 4.438 | 4.341 | 0.021 | 177.3 |  | 16.24 |
+| qwen-design-D1 | 4.426 | 4.384 | 4.221 | 0.021 | 176.5 |  | 16.32 |
+| qwen-design-D4 | 4.43 | 4.336 | 4.187 | 0.021 | 178.2 |  | 16.16 |
+| qwen-design-D3 | 4.414 | 4.307 | 4.149 | 0.021 | 187.5 |  | 15.36 |
+
+score exit code: 0

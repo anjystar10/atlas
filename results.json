@@ -1,0 +1,53 @@
+[
+ {
+  "name": "qwen-clone-D",
+  "seconds": 11.04,
+  "mos_raw": 4.51,
+  "mos_mastered": 4.469,
+  "mos_finished": 4.388,
+  "wer": 0.031,
+  "heard": "Right, I've had a look. And it's good news. Stoa's build finished about 10 minutes ago  and every test passed. There's one small problem though. Want to hear it now or later?",
+  "words_per_min": 173.9,
+  "similarity_to_design": 0.962
+ },
+ {
+  "name": "qwen-design-D2",
+  "seconds": 16.24,
+  "mos_raw": 4.47,
+  "mos_mastered": 4.438,
+  "mos_finished": 4.341,
+  "wer": 0.021,
+  "heard": "Morning Angie, so I had a look at that thing you asked about and honestly, it's better than I expected  There are two small problems nothing serious, and I've already fixed one of them  Want the quick version now or shall I save it for after your coffee?",
+  "words_per_min": 177.3
+ },
+ {
+  "name": "qwen-design-D1",
+  "seconds": 16.32,
+  "mos_raw": 4.426,
+  "mos_mastered": 4.384,
+  "mos_finished": 4.221,
+  "wer": 0.021,
+  "heard": "Morning, Anji. So I had a look at that thing you asked about, and honestly, it's better  than I expected. There are two small problems, nothing serious, and I've already fixed one  of them. Want the quick version now, or shall I save it for after your coffee?",
+  "words_per_min": 176.5
+ },
+ {
+  "name": "qwen-design-D4",
+  "seconds": 16.16,
+  "mos_raw": 4.43,
+  "mos_mastered": 4.336,
+  "mos_finished": 4.187,
+  "wer": 0.021,
+  "heard": "Morning, Anji.  So I had a look at that thing you asked about, and honestly,  it's better than I expected.  There are two small problems, nothing serious, and  I've already fixed one of them.  Want the quick version now, or shall I save it for after your coffee?",
+  "words_per_min": 178.2
+ },
+ {
+  "name": "qwen-design-D3",
+  "seconds": 15.36,
+  "mos_raw": 4.414,
+  "mos_mastered": 4.307,
+  "mos_finished": 4.149,
+  "wer": 0.021,
+  "heard": "Morning, Angie. So, I had a look at that thing you asked about, and honestly, it's better  than I expected. There are two small problems, nothing serious, and I've already fixed one  of them. Want the quick version now, or shall I save it for after your coffee?",
+  "words_per_min": 187.5
+ }
+]
