@@ -58,7 +58,7 @@ pub struct Options {
     /// Less motion for this run, whatever is saved (measurements).
     pub less_motion: bool,
     /// The HUD without its three rings (measurements).
-    pub no_rings: bool,
+    pub no_rings: i32,
     /// Skip the tray and the global hotkey (screenshots on a headless machine).
     pub no_system: bool,
 }
@@ -72,7 +72,7 @@ impl Default for Options {
             page: None,
             ephemeral: false,
             less_motion: false,
-            no_rings: false,
+            no_rings: 1,
             no_system: false,
         }
     }
@@ -293,7 +293,7 @@ impl App {
         apply_theme(&ui, &prefs.palette, !prefs.light);
         shell.set_swatches(swatches(!prefs.light));
         ui.global::<Motion>().set_reduce(prefs.reduce_motion || options.less_motion);
-        ui.global::<Motion>().set_rings(!options.no_rings);
+        ui.global::<Motion>().set_rings(options.no_rings);
         ui.global::<Term>().set_lines(ModelRc::from(term.clone()));
         let cards = Rc::new(RefCell::new(Rows::<CardRow, HudCard>::default()));
         ui.set_cards(cards.borrow().model());

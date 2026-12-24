@@ -102,7 +102,7 @@ export global Motion {
     // you asked for less movement (Me → Look): one still frame, redrawn only when something changes
     in-out property <bool> reduce: false;
     // false only while measuring what the HUD's rings cost (`--no-rings`, ci/measure-laptop.ps1)
-    in-out property <bool> rings: true;
+    in-out property <int> rings: 1;
     // seconds since start, advanced by the window's timer
     in-out property <float> t: 0;
     // how far the orb's light has flowed: faster while Atlas listens or works, so a change never jumps

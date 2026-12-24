@@ -1,0 +1,26 @@
+# throwaway: which part of the HUD's rings makes memory grow on the graphics path (P7-R2). Never merged.
+name: rings experiment
+on:
+  push:
+    branches: ['win-rings-exp']
+permissions:
+  contents: read
+jobs:
+  rings:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: rust } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, key: atlas-win-exp, cache-on-failure: true }
+      - run: cargo build -p atlas-win --release --locked
+      - shell: pwsh
+        run: |
+          foreach ($m in 1, 0, 2, 3, 4, 5, 6, 7) {
+            $p = Start-Process target/release/atlas.exe -ArgumentList '--ephemeral','--hud','--demo','--renderer','gpu','--rings',"$m" -PassThru
+            [void]$p.Handle; $r = @()
+            foreach ($s in 1..16) { Start-Sleep 1; $p.Refresh(); if ($s % 3 -eq 1) { $r += [int]($p.PrivateMemorySize64/1MB) } }
+            "mode ${m}: MB committed at 1,4,7,10,13,16 s: $($r -join ' ')   cpu $([int]$p.TotalProcessorTime.TotalSeconds) s"
+            Stop-Process -Id $p.Id -Force; Start-Sleep 1
+          }

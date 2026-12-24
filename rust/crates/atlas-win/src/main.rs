@@ -56,7 +56,7 @@ fn main() -> ExitCode {
             "--ephemeral" => options.ephemeral = true,
             "--renderer" => draw = args.next().and_then(|n| Draw::from_name(&n)),
             "--less-motion" => options.less_motion = true,
-            "--no-rings" => options.no_rings = true,
+            "--rings" => options.no_rings = args.next().and_then(|n| n.parse().ok()).unwrap_or(1),
             _ => {}
         }
     }

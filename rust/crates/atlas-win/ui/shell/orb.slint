@@ -117,16 +117,19 @@ component Ring {
     in property <bool> dashed;
 
     // the ring's normal, and how much of it lies in the picture's plane
-    property <float> nx: cos(ax * 1rad) * sin(ay * 1rad);
-    property <float> ny: -sin(ax * 1rad);
-    property <float> nz: cos(ax * 1rad) * cos(ay * 1rad);
+    property <float> bx: Motion.rings == 6 ? 0.7 : ax;
+    property <float> by: Motion.rings == 6 ? 0.5 : ay;
+    property <float> nx: cos(bx * 1rad) * sin(by * 1rad);
+    property <float> ny: -sin(bx * 1rad);
+    property <float> nz: cos(bx * 1rad) * cos(by * 1rad);
     property <float> flat: sqrt(nx * nx + ny * ny);
     property <angle> major: flat < 0.0001 ? 0deg : atan2(ny, nx) + 90deg;
 
     // the ellipse, drawn from the ring's own first point, so dashes stay fixed on the ring while it turns
-    property <float> px: r * cos(ay * 1rad);
-    property <string> arc: " A " + r + " " + max(abs(nz) * r, 0.5) + " " + (major / 1deg) + " 0 " + (nz > 0 ? 1 : 0) + " ";
-    property <string> outline: "M " + (500 + px) + " 500" + arc + (500 - px) + " 500" + arc + (500 + px) + " 500";
+    property <float> rr: Motion.rings == 6 ? 300 : r;
+    property <float> px: rr * cos(by * 1rad);
+    property <string> arc: " A " + rr + " " + max(abs(nz) * rr, 0.5) + " " + (major / 1deg) + " 0 " + (nz > 0 ? 1 : 0) + " ";
+    property <string> outline: "M " + (500 + px) + " 500" + arc + (500 - px) + " 500" + (Motion.rings == 7 ? "" : arc + (500 + px) + " 500");
 
     // the gradient: towards the near edge, and `m` = the short axis as a share of the gradient's length
     property <angle> toward: nz > 0 ? major : major + 180deg;
@@ -148,30 +151,52 @@ component Ring {
         { a: tint.with-alpha(lit(0.06, 0.22, glow, 0.1, f0)), b: tint.with-alpha(lit(0.06, 0.22, glow, 0.1, f1)), w: 4px },
         { a: tint.with-alpha(lit(0.14, 0.8, 0.75 + 0.25 * glow, 0.2, f0)), b: tint.with-alpha(lit(0.14, 0.8, 0.75 + 0.25 * glow, 0.2, f1)), w: w * 1.15 },
     ];
-    for p in passes: Rectangle {
+    if Motion.rings == 5: Rectangle {
+        width: root.width;
+        height: root.height;
+        transform-rotation: root.major;
+        Rectangle {
+            width: root.width;
+            height: root.height;
+            transform-scale-x: root.r / 300 * 100%;
+            transform-scale-y: max(abs(root.nz), 0.01) * root.r / 300 * 100%;
+            for p in passes: Path {
+                width: root.width;
+                height: root.height;
+                viewbox-width: 1000;
+                viewbox-height: 1000;
+                commands: "M 800 500 A 300 300 0 0 1 200 500 A 300 300 0 0 1 800 500";
+                fill: transparent;
+                stroke: @linear-gradient(180deg, p.a 20%, p.b 80%);
+                stroke-width: p.w;
+            }
+        }
+    }
+    for p[i] in passes: Rectangle {
+        visible: Motion.rings != 5 && (Motion.rings != 4 || i == 2);
         if !root.dashed: RingPass {
             width: root.width;
             height: root.height;
             outline: root.outline;
-            stroke: @linear-gradient(root.toward, p.a far, p.b near);
+            stroke: Motion.rings == 3 ? p.b : @linear-gradient(root.toward, p.a far, p.b near);
             stroke-width: p.w;
         }
         if root.dashed: DashedPass {
             width: root.width;
             height: root.height;
             outline: root.outline;
-            stroke: @linear-gradient(root.toward, p.a far, p.b near);
+            stroke: Motion.rings == 3 ? p.b : @linear-gradient(root.toward, p.a far, p.b near);
             stroke-width: p.w;
         }
     }
-    if f1 > 0.72 && !dashed: RingPass {
+    if f1 > 0.72 && Motion.rings != 5 && !dashed: RingPass {
         width: root.width;
         height: root.height;
         outline: root.outline;
         stroke: @linear-gradient(root.toward, #ffffff00 hot, #ffffff near);
         stroke-width: root.w * 1.5;
     }
-    if f1 > 0.72 && dashed: DashedPass {
+    if f1 > 0.72 && Motion.rings != 5 && dashed: DashedPass {
         width: root.width;
         height: root.height;
         outline: root.outline;
@@ -315,7 +340,7 @@ export component HudCore inherits Rectangle {
     }
 
     // three gyroscope rings in 3D: bright where they face you, faint behind
-    if Motion.rings: Ring {
+    if Motion.rings != 0: Ring {
         width: side;
         height: side;
         r: R * 1.0;
@@ -327,7 +352,7 @@ export component HudCore inherits Rectangle {
         lvl: L;
         dashed: false;
     }
-    if Motion.rings: Ring {
+    if Motion.rings != 0: Ring {
         width: side;
         height: side;
         r: R * 1.17;
@@ -339,7 +364,7 @@ export component HudCore inherits Rectangle {
         lvl: L;
         dashed: false;
     }
-    if Motion.rings: Ring {
+    if Motion.rings != 0: Ring {
         width: side;
         height: side;
         r: R * 1.33;
@@ -349,7 +374,7 @@ export component HudCore inherits Rectangle {
         w: 1.1px;
         glow: glow;
         lvl: L;
-        dashed: true;
+        dashed: Motion.rings != 2;
     }
 
     // a bright bead travelling round each ring (its point on the turned circle, in front or behind)
