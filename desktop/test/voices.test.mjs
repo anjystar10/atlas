@@ -264,27 +264,27 @@ test('only the operations on the list are answered', async () => {
   assert.match(src('main.js'), /utilityProcess\.fork\([^\n]*stdio: 'ignore'/, 'nothing the voice process prints is kept');
 });
 
-test('the voice process itself refuses files that don\'t match the list, before any of them is run', async () => {
+test('the voice process itself refuses files that don\'t match the list, before any of them is run', async (t) => {
   const dir = tmp(), code = path.join(dir, 'onnxruntime_binding.node');
   fs.writeFileSync(code, 'not the file on the list');
-  const { fork } = await import('node:child_process'); const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore' });
+  const { fork } = await import('node:child_process'); const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore' }); t.after(() => p.kill());
   const said = await new Promise((ok) => { p.on('message', ok); p.send({ load: { files: [{ item: 'engine-x', file: code, sha256: sha('the real one') }], kind: 'kokoro', engineDir: dir, modelDir: dir } }); });
   p.kill(); assert.equal(said.failed, 'load'); assert.equal(said.damaged, 'engine-x');
 });
 
 /** The real worker.js in a process of its own, with a stand-in for the runtime: 40 ms of work and half a second of sound a piece. */
-async function standIn() {
+async function standIn(t) {
   const { fork } = await import('node:child_process'), dir = tmp(), put = (n, b) => { fs.writeFileSync(path.join(dir, n), b); return { item: 'x', file: path.join(dir, n), sha256: sha(fs.readFileSync(path.join(dir, n))) }; };
   const stub = path.join(dir, 'stub.js'); fs.writeFileSync(stub, `require('module')._extensions['.node'] = (m) => { m.exports = { initOrtOnce() {}, InferenceSession: class { loadModel() {} run() { const t = Date.now() + 40; while (Date.now() < t); return { waveform: { data: new Float32Array(12000).fill(0.5) } }; } } }; };`);
   const head = Buffer.alloc(8); head.writeBigUInt64LE(2n); const vocab = Object.fromEntries([...new Set(Object.values(gold).flatMap((x) => (typeof x === 'string' ? [...x] : Object.values(x).flatMap((y) => [...y]))))].concat([' ', '.', ',']).map((c, i) => [c, i + 1]));
   const files = [put('onnxruntime_binding.node', 'x'), put('model_quantized.onnx', 'x'), put('tokenizer.json', JSON.stringify({ model: { vocab } })), put('v.bin', Buffer.alloc(510 * 256 * 4)), put('gb_gold.json', JSON.stringify(gold)), put('gb_silver.json', '{}'), put('oov_gb.safetensors', Buffer.concat([head, Buffer.from('{}')]))];
-  const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore', execArgv: ['--require', stub] }), got = []; let wake = () => {}; p.on('message', (m) => { got.push(m); wake(); });
+  const p = fork(path.join(root, 'voices', 'worker.js'), { stdio: 'ignore', execArgv: ['--require', stub] }), got = []; let wake = () => {}; t.after(() => p.kill()); p.on('message', (m) => { got.push(m); wake(); });
   const until = async (fn) => { while (!fn()) await new Promise((r) => { wake = r; }); };
   p.send({ load: { files, threads: 1, engineDir: dir, modelDir: dir, voiceFile: path.join(dir, 'v.bin'), say: 'gb', sayDir: dir } }); await until(() => got.length); assert.equal(got[0].ready, true, JSON.stringify(got[0])); got.length = 0;
   return { got, until, send: (m) => p.send(m), say: (id, run, text) => p.send({ say: { id, run, text, names: {}, speed: 1, last: true } }), kill: () => p.kill() };
 }
-test('the voice process, really running: it speaks, refuses words it has no sounds for, and obeys a stop', async () => {
-  const w = await standIn();
+test('the voice process, really running: it speaks, refuses words it has no sounds for, and obeys a stop', async (t) => {
+  const w = await standIn(t);
   w.say(1, 1, 'Good evening.'); await w.until(() => w.got.length === 1); assert.equal(w.got[0].piece, 1); assert.ok(w.got[0].pcm.length || Object.keys(w.got[0].pcm).length);
   w.say(2, 1, 'Good evening, 世界.'); w.say(3, 1, 'Привет.'); await w.until(() => w.got.length === 3); for (const m of w.got.slice(1)) assert.match(m.error, /only speaks English/);
   w.got.length = 0; for (let i = 10; i < 20; i++) w.say(i, 2, 'Good evening.'); await w.until(() => w.got.length >= 1); w.send({ stop: 2 }); w.say(99, 3, 'Good evening.'); await w.until(() => w.got.some((m) => m.piece === 99));
