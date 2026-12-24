@@ -3016,14 +3016,14 @@ Pass at `e8893d91` (`DONE`), 2026-12-24, against `origin/main` (0.12.5 plus docs
 - **Run, real engine:** `EPERM … unlink …\engine-win-x64\onnxruntime.dll`. The voice's own file was gone; engine, model and dictionaries stayed. The row then says Download, so nothing offers to free the rest. 1.5 s later the same call worked.
 - It happens within two minutes of speaking, and pressing Use speaks.
 - Fix: make `remove` wait for the process's `exit` (with a limit), then delete, with `maxRetries`. Delete shared parts before the voice's own folder, so a failure leaves the Delete button.
-- Status: open.
+- Status: fixed at `687ffc6d`.
 
 ### R21-R2 (medium): while George downloads, eleven other voices say "Stopped", and Discard on any of them throws his download away
 
 - `shelf.js:41` counts bytes of shared parts as the other voice's own; `voicesui.js:14`, `19` and `54-55` turn that into "Stopped at…", Carry On and Discard. `index.js:69`, `discard` checks only for a job under the same id.
 - **Run, with the real list:** during George's download, Fable, Lewis, Emma and eight more showed "Stopped at 24 MB of 102 MB · Carry On, Discard". Discard on Emma emptied `incoming`, and George failed with `ENOENT`. After a stopped download the same eleven rows appear.
 - Fix: refuse `discard` while anything downloads; count as waiting only what a voice he pressed Download on left behind (remember its id).
-- Status: open.
+- Status: fixed at `687ffc6d`.
 
 ### R21-R3 (medium): a voice that hangs keeps Atlas silent, for two minutes or for good
 
@@ -3031,7 +3031,7 @@ Pass at `e8893d91` (`DONE`), 2026-12-24, against `origin/main` (0.12.5 plus docs
 - If making a piece hangs, only the same 120 s timer ends it.
 - **Run with a process that never answers** (`quiet` 1.5 s): hung while loading, still waiting after 5 s; hung while making, gave up at 1.5 s, which is 120 s as shipped.
 - Fix: reject `ready` in `close()`, and give loading and each piece a limit of their own (about 20 s) that ends the process.
-- Status: open.
+- Status: fixed at `687ffc6d`.
 
 ### R21-R4 (medium): some sums and conditions are said wrongly
 
@@ -3047,7 +3047,7 @@ Run through `plainSpoken`, then `toWords`:
 
 - He trades by ear with this. The cloud voices get the written text and aren't affected.
 - Fix, in `say.js`: a hyphen between two sums is "to"; `<`, `>`, `≤`, `≥`, `≈` and `±` get words before symbols are dropped; accept the sign after the number. Add these rows to the tests.
-- Status: open.
+- Status: fixed at `687ffc6d` for these cases; what is left is R21-R9.
 
 ### R21-R5 (medium): a reply in another alphabet is lost, and counts as spoken
 
@@ -3055,7 +3055,7 @@ Run through `plainSpoken`, then `toWords`:
 - **Run, real engine:** Japanese, Arabic and Russian sentences become ".", ". ." and ", ?". "." gives a quarter-second blip, over the 200-byte check, so it's marked "worked" and no other voice is tried. A cloud voice says these today.
 - French and Yoruba are read with English sounds; `PC.md` says so, the section in Me doesn't.
 - Fix: fail the piece when it has letters but no sounds, and pass the written text to the next voice. Say "English only" in the section.
-- Status: open.
+- Status: fixed at `687ffc6d`.
 
 ### R21-R6 (medium, decision for King Anjy): two Piper voices are built on a named real person's voice, and the list doesn't say so
 
@@ -3064,7 +3064,7 @@ Run through `plainSpoken`, then `toWords`:
 - All four Piper voices are one real, consenting speaker each (open datasets: CC BY, CC BY-SA, CC0). None is described as imitating anyone.
 - The Kokoro voices: no description names or imitates a person. The model's page says part of its training sound came from closed companies' speech models; whose voices is not stated.
 - Smallest fix, and the default: leave Alba and Kathleen out (the phone's list too). Otherwise name the base voice in the credit and let him decide.
-- Status: open.
+- Status: closed by the default at `687ffc6d` (all four Piper voices are out).
 
 ### R21-R7 (medium): several protections have no test that can fail
 
@@ -3075,7 +3075,7 @@ One removed at a time, with `voices`, `voicefix`, `atlasvoice` and `newlook` run
 - The size limits have the checksum behind them, so those matter less.
 - `voices.test.mjs:2` says `test/voices.e2e.js` runs the model. That file isn't in the branch, so no test runs the engine.
 - Fix: test the section with a small page stand-in (Delete asks, carries `data-yes`, restores the voice), `hush()` with a fake `host.voices`, and two downloads at once. Add the e2e file or drop the sentence.
-- Status: open.
+- Status: fixed at `687ffc6d`.
 
 ### R21-R8 (low): smaller things
 
@@ -3088,7 +3088,7 @@ One removed at a time, with `voices`, `voicefix`, `atlasvoice` and `newlook` run
 - Also misread: "5m ago" (metres), "1:30:45" (seconds dropped), "(555) 123-4567" (as sums), "$5-10" (five dollars ten).
 - `parts` cuts a reply at 20,000 characters without saying so. The worst text I found held the main process for 0.8 s.
 - unpkg sent the whole 32 MB DLL when asked for its end, so that file starts again after a stop.
-- Status: open.
+- Status: answered at `687ffc6d`, except that a long piece can't be cut short.
 
 ### What holds
 
@@ -3108,6 +3108,61 @@ One removed at a time, with `voices`, `voicefix`, `atlasvoice` and `newlook` run
 
 REVIEWED voices-pc e8893d918e1c49f920bad03e88c468846d586342: 8 open (R21-R1 to R21-R7 medium; R21-R8 low)
 Verdict: ship after R21-R1 to R21-R7. R21-R6 needs his choice, or the default.
+
+### R21 at `687ffc6d` (`DONE`), 2026-12-24: R21-R1 to R21-R7 are fixed, one new medium
+
+The whole difference from `e8893d91` read (what came from `main` left out). The real engine was run twice, with no window and no sound: the branch's own `test/voices.e2e.js`, and my own script.
+
+- **R21-R1: fixed.** Run, real engine: George deleted right after speaking (it took 11 ms), with Emma there: only his file went and Emma still spoke. The branch's own test deletes the last voice and nothing is left.
+- **R21-R2: fixed.** Run, real list: while George downloads, and after he is stopped, the others only say "102 MB to download". Discard, Delete and Download on Emma are refused meanwhile. Discard on Emma afterwards left George's bytes alone, and he carried on to the end.
+- **R21-R3: fixed.** Run through the real manager and `voice.js`, with the limit shortened: hung while loading, in the first piece, in the third, answering just after the limit, and crashing. Each time the other voice began at that very piece; nothing was said twice or lost. As shipped the wait is 20 s, or 40 s if loading and the first piece are both slow.
+- **R21-R4: the reported cases are fixed.** What is left is R21-R9.
+- **R21-R5: fixed.** Run, real engine: Japanese, Arabic, Russian, Korean, Hindi and "Good evening, 世界." are refused in milliseconds, and the text goes to the next voice as written.
+- **R21-R6: closed by the default.** All four Piper voices and their samples are out.
+- **R21-R7: fixed.** 47 removals: 33 caught, among them every one about Delete, `hush()`, one download at a time, stalls and the full disk. The 14 left are in R21-R10.
+- **R21-R8: answered,** except that a long piece still can't be cut short. The next words came after 0.96 s here.
+
+**An update doesn't change his voice** (asked for today). I ran the published `voice.js` and this one side by side: 384 combinations of voices and choices, and 216 of saved settings, each with and without a downloaded voice. The same voice was chosen every time. Only Use, or picking "On This PC" among the voices, makes a downloaded voice the main one. If his own voice fails, a downloaded one now says that reply before Windows' voice does; the next reply tries his own first again.
+Heart, Bella and Nicole are in the list, their samples play, and each downloaded whole from the builder's copies. George is still first in the section with the highlighted Download button; nothing is chosen by that.
+
+### R21-R9 (medium): some sums and conditions are still said wrongly, one because of a case both devices share
+
+Run through `forEar`, `plainSpoken` and `toWords`, as a real reply goes:
+
+| Written | Said |
+|---|---|
+| `the euro is at 1.085 €` | one **thousand** and eighty-five euros |
+| `1.085-1.090 €` | one point zero eight five to one thousand and ninety euros |
+| `$60-$62k` | **sixty dollars** to sixty-two thousand dollars |
+| `$1.2-$1.5M` | one dollar and twenty cents to one point five million dollars |
+| `>= $64,000: sell` at the start of a line | **equals** sixty-four thousand dollars |
+| `> 70: sell` at the start of a line | seventy: sell |
+| `+5%/-3%` | plus five percent -three percent; the hyphen has no sound, so the **minus is lost** |
+| `support $64,000 – $62,000` | sixty-four thousand dollars **minus** sixty-two thousand dollars |
+| `Price > Target` | Price, Target |
+| `$100-5%` | one hundred to five dollars percent |
+
+- **The wrong shared case** in `tools/voice-say.json`: `["1.234 €","one thousand two hundred and thirty-four euros"]`. Atlas writes English, where 1.234 is a decimal, and `1.234 EUR` and `€1.234` are already said that way. It should be `"one point two three four euros"`. `1.234,56 €` and `1.234.567 €` are right as they are, since they can only be read one way. In `say.js:51`, drop the `signAfter` part.
+- `$60-62k` is in the file and right; `$60-$62k` isn't in it. When only the second sum has k, m or bn and the first is the smaller number, give the first the same one.
+- `voice.js` `forEar`: keep `>=` and `>` before any number at the start of a line, not only `>` before money or a percentage. A quote mark followed by a number is rarer in Atlas's answers than a condition.
+- A sign after `/` is "plus" or "minus". An en dash between two sums is always "to"; `-` stays as it is. The menu rule (`Me > Voice`) needs a known first word (Me, Settings, Open …), or it swallows conditions between two capitalised words.
+- Add all ten rows to the file, so the phone gets them too.
+- Status: open.
+
+### R21-R10 (low): smaller things
+
+- **No test fails** without these. In the voice process: refusing words it has no sounds for, and obeying a stop (only the test run by hand covers them, and CI doesn't run it). In `index.js`: ignoring a process already given up on, the check for a stop between pieces, and closing before the same voice is downloaded again. Also: ending the process when Atlas quits, clearing the "stopped" note after a finished download, the two limits in `engine.js`, a server that answers 200 to a resume, the size check, a bad part name, a bad sample name, freeing an unused clip. The first two are worth a CI test with a stand-in model.
+- If he starts talking in the moment a voice is being deleted, the process starts again and holds the files. Run: "Press Delete again in a moment", and the second press worked. `warm` could refuse while a delete runs.
+- Said oddly: `1 000 000` and `5 000 naira` (digit by digit), `$500USD`, `Oct 5-7` and `5-7 October`, `3m users` (metres), `-$200 - -$100` (minus minus).
+- `$20*3` is said "two hundred and three dollars": `plainSpoken` drops the `*`, and today's voices get the same text. Old, but it's money.
+- Status: open.
+
+**What I ran:** 7 PC test files (95 tests, all pass), over 200 written sums, ranges, times and conditions, the engine twice, 47 removals. **CI at this exact commit:** `Compile check` 51490425514 is green. The branch merges into `main` at `71d8bccd` without conflicts.
+
+**Not tested by anyone:** how a downloaded voice sounds to him, the first 134 MB download from the real servers in one go, a really full disk, a real crash of the engine, the installed app, battery and heat.
+
+REVIEWED voices-pc 687ffc6d96fa935cf151806aa7bd6a04587b5a57: 2 open (R21-R9 medium; R21-R10 low)
+Verdict: ship after R21-R9.
 
 ## R28 local hearing
 
