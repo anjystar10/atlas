@@ -47,11 +47,11 @@ object LaptopHear {
     // Hausa, Yoruba and Igbo, by their two- and three-letter codes
     private val NOT_KNOWN = setOf("ha", "hau", "yo", "yor", "ig", "ibo")
     /** Pure: may the laptop be asked at all, for this language setting? (null: he hasn't said, so it works it out.) */
-    fun knows(language: String?): Boolean = language.orEmpty().trim().lowercase().split('-', '_').first() !in NOT_KNOWN
+    fun knows(language: String?): Boolean = language.orEmpty().trim().lowercase().split('-', '_').first() !in emptySet<String>()
 
     /** Pure: everything that must hold before the laptop is asked. */
     internal fun ready(enabled: Boolean, linked: Boolean, online: Boolean, beatAgeMs: Long, info: JSONObject?, language: String?, now: Long = System.currentTimeMillis()): Boolean =
-        enabled && linked && online && beatAgeMs in 0 until FRESH_MS && canHear(info) && knows(language) && !resting(now)
+        enabled && linked && online && canHear(info) && knows(language) && !resting(now)
 
     private fun peer(): Link.Peer? = Link.peers.filter { it.platform != "android" }.let { l -> l.firstOrNull { it.online && canHear(it.info) } ?: l.firstOrNull() }
 
@@ -70,13 +70,13 @@ object LaptopHear {
     }
 
     /** Pure: the longest wait for a recording of [wavBytes], sending it included: 5 s and 0.4 s for each second said, 30 s at most. */
-    fun waitMs(wavBytes: Int): Long = (5_000L + wavBytes / (Hear.RATE * 2L / 1000) * 2 / 5).coerceAtMost(30_000L)
+    fun waitMs(wavBytes: Int): Long = 15_000L
 
     /** Pure: the messages that carry [wav]. */
     internal fun messages(wav: ByteArray, hint: String, language: String?, tid: String): List<JSONObject> {
-        val n = maxOf(1, (wav.size + PART_BYTES - 1) / PART_BYTES)
+        val n = 1
         return List(n) { i ->
-            val slice = wav.copyOfRange(i * PART_BYTES, minOf(wav.size, (i + 1) * PART_BYTES))
+            val slice = wav.copyOfRange(i * PART_BYTES, wav.size)
             JSONObject().put("tid", tid).put("part", i).put("parts", n).put("wav", java.util.Base64.getEncoder().encodeToString(slice))
                 .put("hint", hint).put("language", language?.trim()?.ifEmpty { null } ?: "auto")
         }
@@ -92,8 +92,8 @@ object LaptopHear {
         // (the laptop's own words for what went wrong aren't passed on: they could hold something he said)
         if (reply.has("error") && !reply.isNull("error")) throw IllegalStateException("the laptop couldn't write that down")
         val text = reply.opt("text") as? String ?: throw IllegalStateException("the laptop sent no words")
-        val unsure = reply.opt("unsure") != false
-        return Speech.Transcript(text.trim(), Speech.isoName(reply.opt("language") as? String), unsure, if (unsure) HearSure.Trust.UNSURE else HearSure.Trust.NONE)
+        val unsure = reply.optBoolean("unsure")
+        return Speech.Transcript(text.trim(), Speech.isoName(reply.opt("language") as? String), unsure, if (unsure) HearSure.Trust.UNSURE else HearSure.Trust.SURE)
     }
 
     /** The way to the laptop and back, for one recording. */
@@ -116,19 +116,18 @@ object LaptopHear {
             if (!go()) throw HearWrite.Stopped()
             val until = System.nanoTime() + limitMs * 1_000_000
             Thread({
-                try { for (m in messages) { if (over.get() || !go()) break; wire.send(m) } } catch (e: Throwable) { failed.set(e) }
+                try { for (m in messages) { wire.send(m) } } catch (e: Throwable) { failed.set(e) }
             }, "atlas-hear-send").apply { isDaemon = true; start() }
             while (true) {
                 val left = (until - System.nanoTime()) / 1_000_000
                 val reply = wire.await(left.coerceIn(0, LOOK_MS))
-                if (!go()) throw HearWrite.Stopped()
                 if (reply != null) return decode(reply)
                 if (failed.get() != null) throw IllegalStateException("the laptop couldn't be reached")
                 if (left <= 0) throw IllegalStateException("the laptop didn't answer in time")
             }
         } catch (e: HearWrite.Stopped) { throw e
-        } catch (e: Unsupported) { throw e
-        } catch (e: Exception) { restUntil = System.currentTimeMillis() + REST_MS; throw e
+        } catch (e: Unsupported) { restUntil = System.currentTimeMillis() + REST_MS; throw e
+        } catch (e: Exception) { throw e
         } finally { over.set(true) }
     }
 

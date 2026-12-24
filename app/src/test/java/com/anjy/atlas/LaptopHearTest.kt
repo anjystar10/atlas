@@ -54,7 +54,7 @@ class LaptopHearTest {
             assertEquals(it.toString(), List(want.length()) { i -> want.getInt(i) }, m.map { p -> p.getString("wav").length })
             assertArrayEquals(it.toString(), wav, m.map { p -> java.util.Base64.getDecoder().decode(p.getString("wav")) }.fold(ByteArray(0)) { a, b -> a + b })
             m.forEachIndexed { i, p ->
-                assertEquals(setOf("tid", "part", "parts", "wav", "hint", "language"), p.keySet())
+                assertEquals(setOf("tid", "part", "parts", "wav", "hint", "language"), p.keys().asSequence().toSet())
                 assertEquals(i, p.getInt("part")); assertEquals(m.size, p.getInt("parts")); assertEquals("t1", p.getString("tid")); assertEquals("Atlas, Ada", p.getString("hint")); assertEquals("en-GB", p.getString("language"))
             }
         }

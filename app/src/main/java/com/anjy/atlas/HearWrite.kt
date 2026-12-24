@@ -25,7 +25,7 @@ object HearWrite {
                 val t = ask(i)
                 if (unsure.isEmpty() && (t.text.isBlank() || !t.unsure)) return t
                 if (t.text.isBlank()) return best()
-                if (t.unsure && (id == LaptopHear.ID || id == "groq")) { unsure.add(t); continue }   // the next one's opinion too
+                if (t.unsure && id == "groq") { unsure.add(t); continue }   // the next one's opinion too
                 if (unsure.isEmpty()) return t
                 return if (t.unsure && id != "openai") best() else unsure.foldRight(t) { u, r -> HearSure.settle(u, r) }
             } catch (e: Stopped) { throw e } catch (e: Exception) { if ((last as? Gemini.Failure)?.offline != true) last = e }
