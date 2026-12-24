@@ -85,6 +85,9 @@ These are not up for trade-offs. A milestone that breaks one of them isn't done.
     [PROGRESS.md](rewrite/PROGRESS.md) and this file.
 12. **The new desktop app and approvals** (your rule, 2026-12-22). It handles no real approvals until review finding R10-R15 is
     closed: a click must always count for the button it was on. Until then its approvals stay on stand-in data.
+13. **Rust moves along with everything else (King Anjy, 2026-12-24).** Fixes and features don't wait for the rewrite, and the rewrite doesn't
+   wait for them: each release's work goes into the Rust branches straight away, and new shared logic is written once, in the Rust core,
+   wherever that part of the core already ships. Where it doesn't ship yet, the shared fixtures keep Kotlin, JS and Rust identical.
 
 ## 3. How I run this without being prompted
 
@@ -129,9 +132,6 @@ you still say yes to each release.
 
 ### When I stop and ask you (and only then)
 
-- **Rust moves along with everything else (King Anjy, 2026-12-24).** Fixes and features don't wait for the rewrite, and the rewrite doesn't
-  wait for them: each release's work goes into the Rust branches straight away, and new shared logic is written once, in the Rust core,
-  wherever that part of the core already ships. Where it doesn't ship yet, the shared fixtures keep Kotlin, JS and Rust identical.
 - A decision from §7 comes up. Each one already has a default, so work never stalls waiting for an answer.
 - Something can't be undone: the live database, money, signing paperwork, or deleting your data.
 - Something needs your hands, ears or accounts: checking a build on your phone, recording "Hey Atlas", a listening
