@@ -74,7 +74,7 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
     val row = mutableListOf<View>()
     row.add(secondary(if (playing == v.id) "Stop" else "Hear") { hear(v) }.apply { contentDescription = "Hear ${v.name}" })
     when {
-        mineJob -> row.add(OwnScreen.always(secondary("Cancel") { LocalVoice.cancel() }))
+        mineJob -> row.add(secondary("Cancel") { LocalVoice.cancel() })
         inUse -> row.add(secondary("Stop Using") { LocalVoice.use(this, null); showBanner("Atlas's other voices speak again."); render(keepScroll = true) })
         ready -> row.add((if (v.id == list.default && used == null) primary("Use") { useVoice(v) } else secondary("Use") { useVoice(v) }).apply { contentDescription = "Use ${v.name}" })
         unfit == null && job == null -> (if (begun > 0 && started(store, v)) "Continue" else "Download").let { word ->
