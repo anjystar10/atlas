@@ -3288,21 +3288,21 @@ Only the difference from `687ffc6d`, all of it read. The real engine was run twi
 - Through the Use button it was right every time, and so was the chip when he had never picked a voice service himself.
 - The section promises "Stop Using goes back to it", and his voice is settled, so this must hold from both ways in.
 - Fix: note the voice in `setEngine` when it changes to `device` from something else, and let `use` call that. Add both rows as a test.
-- Status: open.
+- Status: fixed at `f825c544`.
 
 ### R21-R12 (low): a long, dense text freezes the app while it is cut into pieces
 
 - `say.js` `pieces` runs in the main process and turns the text into words again for every place it might cut. This came with `687ffc6d`; I missed it there.
 - **Run:** an ordinary reply of 400 to 4,000 characters takes 20 to 110 ms. Text full of dates and sums: 0.4 s at 2,000 and 4.5 s at 20,000. Nothing but `>` signs: 1.9 s at 4,000 and 8.8 s at 20,000. Nothing else in Atlas is answered meanwhile, Stop included.
 - Fix: let other work in between pieces (`await` a `setImmediate`), or cut in the voice process.
-- Status: open.
+- Status: fixed at `f825c544`.
 
 ### R21-R13 (low): smaller things
 
 - A dash that ends a thought is taken for a range when a number follows: "Sold 1 BTC at $64,000 – 3 left" is "sixty-four thousand to three dollars left", and "Profit $500 – 2 wins" is "five hundred to two dollars wins". With spaces around the dash, call it a range only when the second number is larger or has its own sign.
 - "5+ people" and "18+" lose the plus.
 - No test fails when `removing` is never cleared after a delete; no downloaded voice could then speak until Atlas restarts.
-- Status: open.
+- Status: fixed at `f825c544`.
 
 **What I ran:** 7 PC test files (103 tests, all pass), about 120 written sums and conditions, timings, Stop Using from both ways in, the engine twice, 21 removals (18 caught). **CI at this exact commit:** `Compile check` 51596084078 is green. It merges into `main` at `71d8bccd` without conflicts.
 
@@ -3310,6 +3310,53 @@ Only the difference from `687ffc6d`, all of it read. The real engine was run twi
 
 REVIEWED voices-pc 99506df432a1df9b7b122e9e0420a9418af8d96c: 3 open (R21-R11 medium; R21-R12, R21-R13 low)
 Verdict: ship after R21-R11.
+
+### R21 at `f825c544` (`DONE`), 2026-12-24: R21-R11 to R21-R13 are fixed; one way to an unchosen voice is left, and one new wrong sum
+
+Only the difference from `99506df4`, all of it read. The engine's own files haven't changed, so it wasn't run again.
+
+- **R21-R11: fixed.** Both reported cases go back to the right voice. I also ran 20,000 random walks through Use, the chip, the other services, Natural Voice, Atlas Voice starting and stopping, and voices coming and going: 9,823 times Stop Using, and the voice service was the one he had every time. No downloaded voice took another's place. If the chosen one fails, his own is asked first.
+- **R21-R12: fixed.** The longest stretch without a break was 25 ms, for the same texts that froze the app for up to 8.8 s. The first word of such a text still waits until all of it is cut (3.6 s for 20,000 characters full of sums).
+- **R21-R13: fixed,** but see R21-R15.
+
+### R21-R14 (medium): a downloaded voice he never chose can still speak, although the section says it can't
+
+- `voice.js` `speak`: when a service other than `device` speaks, `order` is that one, then every other in `engines()`, and that includes any downloaded voice.
+- **Run:** George downloaded, Use never pressed, Atlas Voice and the cloud voices failing: George said the reply. The same after Use and then Stop Using. In 0.12.5 Windows' voice says it.
+- It was planned (`PC.md`: "speaks only if every cloud voice fails"), and I described it at `687ffc6d` without objecting. But the section now says "one only speaks if you press Use", and he has since settled his voice.
+- **Two smaller ways:**
+  - Gemini, Use George, Natural Voice off (so Windows' voice speaks), Use Emma, Stop Using: Gemini, not Windows' voice. `setEngine` doesn't note Natural Voice when a downloaded voice was already chosen.
+  - The chip "On This PC", with two voices downloaded and none ever used, takes the first in the list. He sees its name only afterwards.
+- Fix: leave `device` out of `order` unless `voiceEngine` is `device`. In `setEngine`, if Natural Voice is off, write that into `voiceBefore` too. Show the chip only once a downloaded voice has been used, or let it open the section. If the stand-in should stay, that is King Anjy's choice, and the sentence must say so.
+- Status: open.
+
+### R21-R15 (medium): a range with spaces and one "million" or "k" is now said wrongly
+
+- New in this commit: `apart` in `say.js` compares 1.5 with 2,000,000, because the first sum hasn't been given the second one's scale yet.
+- **Run, right at `99506df4`:**
+
+| Written | Said now |
+|---|---|
+| `$1.5 - 2 million`, `$1.5 – 2 million` | one dollar and fifty cents — two million |
+| `$60 – 62k` | sixty dollars — sixty-two thousand |
+| `£1.2 – 1.5bn` | one pound and twenty pence — one point five billion |
+
+- Fix: in the rule for `pre dash amt`, compare with `m[9]` when the first sum has no scale of its own, as the rule below it already does with `y.sc`. Add the three rows to `tools/voice-say.json`; the phone follows the same rules, so check it there too.
+- Status: open.
+
+### R21-R16 (low): smaller things
+
+- "He has $5 – $3 more" is still "five dollars to three dollars more", and "Won 3 – $200 up" is "three to two hundred dollars up".
+- Two removals no test catches: `deviceBusy` set before the pieces are cut (without it, hushing Atlas doesn't stop the cutting), and `stopDevice` doing nothing when no downloaded voice is chosen (without it, deleting a voice he once used could bring back an older service). The second deserves a test.
+- Settings after Use say `voiceEngine: device`. 0.12.5 doesn't know that, so after going back to it he gets its default voice until he picks one.
+- Status: open.
+
+**What I ran:** 7 PC test files (111 tests, all pass), the walks above, about 60 written sums, the longest break for six texts, 17 removals (15 caught). **CI at this exact commit:** `Compile check` 51627630585 is green. It merges into `main` at `71d8bccd` without conflicts.
+
+**Not tested by anyone:** the same as at `99506df4`.
+
+REVIEWED voices-pc f825c544fc3db278d9e977602137eee5fc7fc273: 3 open (R21-R14, R21-R15 medium; R21-R16 low)
+Verdict: ship after R21-R14 and R21-R15.
 
 ## R28 local hearing
 
