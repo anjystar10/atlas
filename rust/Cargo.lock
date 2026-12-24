@@ -547,6 +547,7 @@ version = "0.0.1"
 dependencies = [
  "atlas-rules",
  "global-hotkey",
+ "i-slint-backend-testing",
  "jiff",
  "png",
  "ring",

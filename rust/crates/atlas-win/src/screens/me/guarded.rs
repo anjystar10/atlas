@@ -17,7 +17,7 @@ guarded! {
         asks fn add_key(&self, key: &str) -> Result<String, String> => Err(String::new());
         reads fn key_url(&self) -> Option<String>;
         asks fn try_key(&self, i: usize) -> String => String::new();
-        asks fn remove_key(&self, i: usize);
+        asks fn remove_key(&self, i: usize, masked: &str) -> Result<(), String> => Err(String::new());
         asks fn use_shown(&self);
         asks fn set_model(&self, model: &str) -> Result<(), String> => Err(String::new());
         asks if (on || what != "speak_replies") fn set(&self, what: &str, on: bool);

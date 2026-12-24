@@ -160,13 +160,12 @@ impl Screen for MeScreen {
             fill(&ui, &s.snapshot());
         });
         let (s, weak) = (settings.clone(), ui.as_weak());
-        d.on_remove_key(move |i| {
-            if let Ok(i) = usize::try_from(i) {
-                s.remove_key(i);
+        d.on_remove_key(move |i, masked| {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Err(why) = s.remove_key(usize::try_from(i).unwrap_or(usize::MAX), &masked) {
+                toast(&ui, &why);
             }
-            if let Some(ui) = weak.upgrade() {
-                fill(&ui, &s.snapshot());
-            }
+            fill(&ui, &s.snapshot());
         });
         let (s, weak) = (settings.clone(), ui.as_weak());
         d.on_use_shown(move || {

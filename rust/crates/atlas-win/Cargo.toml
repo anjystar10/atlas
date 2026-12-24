@@ -87,6 +87,10 @@ version = "0.17"
 [build-dependencies]
 slint-build = "=1.19.1"
 
+[dev-dependencies]
+# Slint's own test backend: the real window without a screen, for tests/ui.rs (the version Slint itself names)
+i-slint-backend-testing = "=1.19.1"
+
 [lints]
 workspace = true
 

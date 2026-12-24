@@ -60,6 +60,7 @@ guarded! {
         reads fn thread(&self, id: &str) -> Option<Thread>;
         narrows fn seen(&self, thread: &str);
         reads fn details(&self, bot: &str) -> Option<Details>;
+        // gate: Crew::remove_trigger only takes away a way for a bot to start by itself
         narrows fn remove_trigger(&self, bot: &str, trigger: &str);
         reads fn templates(&self) -> Vec<Template>;
         reads fn draft(&self, template: &str, editing: &str) -> Draft;

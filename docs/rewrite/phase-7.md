@@ -138,7 +138,7 @@ which wraps every service before the window or a screen gets it:
 
 | Asks first (refused while locked, with a notice) | Never asks |
 |---|---|
-| `Bots::approve(_, true)`, `Bots::answer`, `Chat::send`, `Commands::run`, `Log::remember`, `Link::start_link`, `Projects::add`, `Mail::add` | `Bots::approve(_, false)`, `Chat::stop` / `new_chat`, `/stop`, `Trade::stop_all`, all of `Voice`, everything that only reads |
+| `Bots::approve(_, _, true)`, `Bots::answer`, `Chat::send`, `Chat::new_chat`, `Commands::run`, `Log::remember`, `Link::start_link`, `Projects::add`, `Mail::add` | `Bots::approve(_, _, false)`, `Chat::stop`, `/stop`, `Trade::stop_all`, all of `Voice`, everything that only reads |
 
 - **Screens:** `ctx.services` asks by itself. For **each service trait of your own**, write one `guarded!` block (see
   its doc comment in `gate.rs`) that marks every method `reads`, `asks`, `narrows` or `stops`, and wrap the service

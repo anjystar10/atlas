@@ -17,9 +17,8 @@ use super::desk::{
     StandingForm, TradeDesk,
 };
 
-/// A question answers only after it has been on screen this long, so the second click of a double click can't say yes
-/// to a sheet that just appeared under the pointer.
-pub const READ_FIRST: Duration = Duration::from_millis(500);
+/// A question asked this recently was asked by the same click that opened the page, so it isn't a stale one.
+const JUST_ASKED: Duration = Duration::from_millis(500);
 
 /// Which sheet is over the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -182,7 +181,7 @@ pub struct TradeModel {
     status: (String, &'static str),
     remotes: Vec<RemoteAccount>,
     confirm: Confirm,
-    // when that question appeared (see READ_FIRST)
+    // when that question appeared (see JUST_ASKED)
     asked: Option<Instant>,
 }
 
@@ -439,17 +438,14 @@ impl TradeModel {
 
     /// The page was opened. A question left up when you went elsewhere is answered "no" first: it's stale.
     pub fn opened(&mut self) -> Effect {
-        let fresh = self.asked.is_some_and(|t| t.elapsed() < READ_FIRST);
+        let fresh = self.asked.is_some_and(|t| t.elapsed() < JUST_ASKED);
         if self.sheet == Sheet::Confirm && !fresh { self.dismiss() } else { Effect::default() }
     }
 
-    /// The sheet's primary button. `ticket`: the question the sheet was drawn with; `now`: when you clicked. A yes to
-    /// a question that isn't the current one, or that has only just appeared, is ignored.
-    pub fn yes(&mut self, f: &Fields, ticket: &str, now: Instant) -> Effect {
-        if self.sheet == Sheet::Confirm
-            && (ticket != self.confirm.ticket
-                || self.asked.is_none_or(|t| now.saturating_duration_since(t) < READ_FIRST))
-        {
+    /// The sheet's primary button. `ticket`: the question the sheet was drawn with. A yes to a question that isn't the
+    /// current one is ignored. (That you had time to read it is the button's own rule, for every yes: `src/steady.rs`.)
+    pub fn yes(&mut self, f: &Fields, ticket: &str) -> Effect {
+        if self.sheet == Sheet::Confirm && ticket != self.confirm.ticket {
             return Effect::default();
         }
         let id = self.account.clone().unwrap_or_default();
@@ -535,6 +531,10 @@ impl TradeModel {
                     if self.sheet == Sheet::None {
                         return Effect { toast: Some(t), clear_secrets: true, ..Effect::default() };
                     }
+                }
+                // no sheet to say it in ("Turn Trading Back On" has none): it still has to be said
+                if self.sheet == Sheet::None {
+                    return Effect { toast: Some(t), ..Effect::default() };
                 }
                 self.say(t, "bad");
                 Effect::default()
@@ -629,10 +629,10 @@ mod tests {
     use super::super::mock::MockDesk;
     use super::*;
 
-    /// Your click, a second after the sheet appeared, on the question it shows.
+    /// Your click on the question the sheet shows.
     fn yes(m: &mut TradeModel, f: &Fields) -> Effect {
         let ticket = m.view().confirm.ticket;
-        m.yes(f, &ticket, Instant::now() + Duration::from_secs(1))
+        m.yes(f, &ticket)
     }
 
     fn model() -> (Arc<MockDesk>, TradeModel) {
@@ -853,19 +853,25 @@ mod tests {
     }
 
     #[test]
-    fn a_double_click_or_an_old_ticket_never_answers_a_question() {
+    fn an_old_ticket_never_answers_a_question() {
         let (d, mut m) = model();
         m.resume();
         let first = m.view().confirm.ticket;
-        // the second click of a double click lands at once: ignored
-        m.yes(&Fields::default(), &first, Instant::now());
         m.resume();
         let second = m.view().confirm.ticket;
         assert_ne!(first, second);
         // a yes meant for the earlier question: ignored, however late
-        m.yes(&Fields::default(), &first, Instant::now() + Duration::from_secs(5));
+        m.yes(&Fields::default(), &first);
         assert_eq!(m.view().sheet, Sheet::Confirm);
         assert!(!d.calls().iter().any(|c| c.starts_with("confirm") && c.ends_with("true")), "{:?}", d.calls());
+    }
+
+    /// R8-R9: the page has closed every sheet by the time the core answers, so the reason goes to a toast.
+    #[test]
+    fn turning_trading_back_on_says_why_when_it_is_refused() {
+        let (_, mut m) = model();
+        let fx = m.outcome(Outcome::Refused("Today's loss limit is used up.".into()));
+        assert_eq!(fx.toast.as_deref(), Some("Today's loss limit is used up."));
     }
 
     #[test]

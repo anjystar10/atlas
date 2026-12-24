@@ -181,6 +181,33 @@ mod tests {
         assert_eq!(find("no-such-theme").map(|p| p.id), Some(default_id()));
     }
 
+    /// P7-R11: signs none of the embedded fonts has show as an empty box (seen on the laptop). They are drawn instead
+    /// (`Arrow`, `Star` in widgets.slint) or written with one the fonts have.
+    #[test]
+    fn no_text_uses_a_sign_the_fonts_dont_have() {
+        fn walk(dir: &std::path::Path, wrong: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, wrong);
+                    continue;
+                }
+                if !p.extension().is_some_and(|x| x == "slint" || x == "rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&p).unwrap_or_default();
+                let bad = |l: &&str| l.contains(['\u{25b8}', '\u{25be}', '\u{2605}', '\u{22ef}', '\u{2713}']);
+                let code = text.lines().filter(|l| !l.trim_start().starts_with("//")).filter(bad);
+                wrong.extend(code.map(|l| format!("{}: {}", p.display(), l.trim())));
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut wrong = Vec::new();
+        walk(&root.join("ui"), &mut wrong);
+        walk(&root.join("src"), &mut wrong);
+        assert_eq!(wrong, Vec::<String>::new());
+    }
+
     #[test]
     fn colours_parse_strictly() {
         assert_eq!(parse_color("#ff8000"), Some(Rgb(255, 128, 0)));

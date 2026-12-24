@@ -8,7 +8,7 @@
 // The window only draws what it's given and reports what you do (callbacks); Rust decides (src/app.rs).
 
 import { Theme, Hud, Motion } from "shell/theme.slint";
-import { Shell, OrbFrames, Term } from "shell/globals.slint";
+import { Shell, OrbFrames, Term, Steady } from "shell/globals.slint";
 import { Sidebar } from "shell/sidebar.slint";
 import { HudScreen } from "shell/hud.slint";
 import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability } from "shell/types.slint";
@@ -16,7 +16,7 @@ import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability } from 
 // the page when its file exists and the shell's placeholder otherwise (docs/rewrite/phase-7.md "Screens").
 import { ScreenHost } from "@generated/screens.slint";
 
-export { Theme, Hud, Motion, Shell, OrbFrames, Term, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability }
+export { Theme, Hud, Motion, Shell, OrbFrames, Term, Steady, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability }
 
 // The window's own buttons when it has no system frame (Windows): minimise, maximise, close, as the Electron
 // app's title bar overlay shows them.
@@ -98,7 +98,8 @@ export component AppWindow inherits Window {
     // ---- what you did (Rust acts on it)
     callback listen();
     callback hud-tool(string);
-    callback approve(string, bool);
+    // the job, the request its card showed, and yes or no
+    callback approve(string, string, bool);
     // true: taken; false: refused for now, so the line stays in the input
     callback term-submit(string) -> bool;
     callback hide-to-tray();
@@ -165,7 +166,10 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (root.hud && event.text == " " && !root.term-open) {
-                root.listen();
+                // held down, it is still one press
+                if (!event.repeat) {
+                    root.listen();
+                }
                 return accept;
             }
             return reject;
@@ -211,7 +215,7 @@ export component AppWindow inherits Window {
             right-room: root.frameless ? 150px : 24px;
             tool(k) => { root.hud-tool(k); }
             talk => { root.listen(); }
-            approve(id, ok) => { root.approve(id, ok); }
+            approve(id, request, ok) => { root.approve(id, request, ok); }
             term-submit(t) => { return root.term-submit(t); }
             term-close => {
                 root.term-open = false;

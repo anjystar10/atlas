@@ -213,6 +213,12 @@ export component LookSettings inherits VerticalLayout {
         on: root.reduce-motion;
         toggled(v) => { Shell.set-reduce-motion(v); }
     }
+    SettingRow {
+        title: "Draw on the Processor";
+        note: "Takes much less memory than the graphics chip, and more of the processor while the HUD moves. From the next start.";
+        on: Shell.on-processor;
+        toggled(v) => { Shell.set-on-processor(v); }
+    }
 }
 
 // What works on this computer and what doesn't, said plainly (a green dot works; a warm one says what's missing).

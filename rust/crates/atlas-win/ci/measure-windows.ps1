@@ -15,8 +15,10 @@ $env:ATLAS_LAUNCH_NS = [string]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(
 # covered ones. (Not Notepad: started from a script it doesn't open maximised.)
 $hide = if ($env:COVER) { @() } else { @('--hide-after', "$hideAt") }
 $p = Start-Process -FilePath (Resolve-Path $Bin) -ArgumentList (@('--ephemeral') + $hide + $Extra) -PassThru
-function Mem($p) { $p.Refresh(); $c = Get-Counter "\Process($($p.ProcessName))\Working Set - Private" -ErrorAction SilentlyContinue
-  $priv = if ($c) { $c.CounterSamples[0].CookedValue / 1MB } else { $p.PrivateMemorySize64 / 1MB }
+function Mem($p) { $p.Refresh(); # by process number: a name would also find another Atlas (R14-R2)
+  $c = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$($p.Id)"
+  if (-not $c) { throw "Windows has no memory counter for process $($p.Id)" }
+  $priv = $c.WorkingSetPrivate / 1MB
   return @([math]::Round($priv, 1), [math]::Round($p.WorkingSet64 / 1MB, 1)) }
 function Cpu($p, $s) { $p.Refresh(); $a = $p.TotalProcessorTime.TotalMilliseconds; Start-Sleep -Seconds $s; $p.Refresh()
   $b = $p.TotalProcessorTime.TotalMilliseconds; return [math]::Round(($b - $a) / ($s * 10), 2) }

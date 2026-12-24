@@ -25,7 +25,7 @@ use slint::{
 
 use slint::winit_030::{
     EventResult, WinitWindowAccessor,
-    winit::event::WindowEvent,
+    winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent},
     winit::keyboard::{Key, NamedKey},
 };
 
@@ -34,13 +34,16 @@ use crate::mock::{MockAtlas, Scenario};
 use crate::orb::{self, OrbFrame};
 use crate::platform::{hotkey, system};
 use crate::prefs::Prefs;
-use crate::services::{Event, Hub, Message, Services};
+use crate::rows::{Rows, keep};
+use crate::services::{Event, Hub, Job, Message, Services};
 use crate::shell::{Ctx, Screen};
+use crate::steady;
 use crate::theme::{self, Rgb};
 use crate::{AppWindow, AtlasTray, Capability, HudCard, Motion, OrbFrames, Shell, Swatch, Term, TermLine, Theme};
 
 /// How the app was started.
 #[derive(Clone, Debug)]
+#[allow(clippy::struct_excessive_bools)] // command-line switches
 pub struct Options {
     /// `--hidden`: start in the tray (start-with-the-system mode).
     pub hidden: bool,
@@ -52,13 +55,26 @@ pub struct Options {
     pub page: Option<String>,
     /// Don't save preferences (screenshots and measurements).
     pub ephemeral: bool,
+    /// Less motion for this run, whatever is saved (measurements).
+    pub less_motion: bool,
+    /// The HUD without its three rings (measurements).
+    pub no_rings: bool,
     /// Skip the tray and the global hotkey (screenshots on a headless machine).
     pub no_system: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { hidden: false, scenario: Scenario::Fresh, hud: None, page: None, ephemeral: false, no_system: false }
+        Self {
+            hidden: false,
+            scenario: Scenario::Fresh,
+            hud: None,
+            page: None,
+            ephemeral: false,
+            less_motion: false,
+            no_rings: false,
+            no_system: false,
+        }
     }
 }
 
@@ -123,6 +139,35 @@ pub struct App {
     #[allow(dead_code)]
     hotkey: Option<hotkey::Guard>,
     busy_frames_started: Rc<Cell<bool>>,
+    cards: Rc<RefCell<Rows<CardRow, HudCard>>>,
+}
+
+/// What a card of the HUD is made from: a job, or the conversation's own work (`chat`), told as one.
+#[derive(Clone, PartialEq)]
+struct CardRow {
+    job: Job,
+    chat: bool,
+}
+
+impl CardRow {
+    fn show(&self, shown: Option<&HudCard>) -> HudCard {
+        let j = &self.job;
+        HudCard {
+            id: j.id.as_str().into(),
+            request: j.request.as_str().into(),
+            label: j.label.as_str().into(),
+            time: j.time.as_str().into(),
+            title: j.title.as_str().into(),
+            step: j.step.as_str().into(),
+            lit: i32::from(j.lit),
+            counts: keep(shown.map(|s| s.counts.clone()), j.counts.iter().map(SharedString::from).collect()),
+            waiting: j.waiting,
+            approval: j.approval,
+            question: j.question.as_str().into(),
+            state: j.state.as_str().into(),
+            chat: self.chat,
+        }
+    }
 }
 
 fn color(c: Rgb) -> Color {
@@ -241,13 +286,23 @@ impl App {
         shell.set_system_name(system::name().into());
         shell.set_hud(prefs.hud);
         shell.set_start_with_system(system::starts_with_system());
+        shell.set_on_processor(prefs.on_processor);
         if let Some(p) = &options.page {
             shell.set_page(p.clone().into());
         }
         apply_theme(&ui, &prefs.palette, !prefs.light);
         shell.set_swatches(swatches(!prefs.light));
-        ui.global::<Motion>().set_reduce(prefs.reduce_motion);
+        ui.global::<Motion>().set_reduce(prefs.reduce_motion || options.less_motion);
+        ui.global::<Motion>().set_rings(!options.no_rings);
         ui.global::<Term>().set_lines(ModelRc::from(term.clone()));
+        let cards = Rc::new(RefCell::new(Rows::<CardRow, HudCard>::default()));
+        ui.set_cards(cards.borrow().model());
+        let weak = ui.as_weak();
+        steady::wire(&ui, move || {
+            if let Some(ui) = weak.upgrade() {
+                show_notice(&ui, "Nothing was allowed. Look again, then press.");
+            }
+        });
 
         let mut app = Self {
             ui,
@@ -261,6 +316,7 @@ impl App {
             options,
             hotkey: None,
             busy_frames_started: Rc::new(Cell::new(false)),
+            cards,
         };
 
         // ---- tray and hotkey (not on a headless screenshot run)
@@ -342,6 +398,7 @@ impl App {
             term_shown: self.term_shown.clone(),
             busy_frames_started: self.busy_frames_started.clone(),
             vis: self.vis.clone(),
+            cards: self.cards.clone(),
         };
         HANDLE.with(|h| *h.borrow_mut() = Some(me));
         hub.connect(Arc::new(move |ev: Event| {
@@ -446,6 +503,17 @@ impl App {
             });
         }
         {
+            let (weak, prefs, save) = (weak.clone(), prefs.clone(), save.clone());
+            shell.on_set_on_processor(move |on| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<Shell>().set_on_processor(on);
+                    show_notice(&ui, "Atlas draws that way from its next start");
+                }
+                prefs.borrow_mut().on_processor = on;
+                save(&prefs.borrow());
+            });
+        }
+        {
             let weak = weak.clone();
             shell.on_set_start_with_system(move |on| {
                 let result = system::set_start_with_system(on);
@@ -466,7 +534,7 @@ impl App {
         ui.on_listen(move || voice.listen());
         let bots = s.bots.clone();
         // Only your own click reaches here (ROADMAP §2 rule 1): the window never approves on its own.
-        ui.on_approve(move |id, allow| bots.approve(id.as_str(), allow));
+        ui.on_approve(move |id, request, allow| bots.approve(id.as_str(), request.as_str(), allow));
         {
             let (chat, commands, term) = (s.chat.clone(), s.commands.clone(), self.term.clone());
             ui.on_term_submit(move |text| {
@@ -474,19 +542,18 @@ impl App {
                 if line.is_empty() {
                     return true;
                 }
-                // a refused line stays in the input, so you can send it again
-                let taken = !crate::hooks::locked() || line.starts_with('/');
                 if line.eq_ignore_ascii_case("/stop") {
                     crate::hooks::stop_screen_control();
                 }
+                // a refused line stays in the input, so you can send it again
                 if line == "/clear" {
                     term.set_vec(Vec::new());
+                    true
                 } else if line.starts_with('/') {
-                    commands.run(line);
+                    commands.run(line)
                 } else {
-                    chat.send(line, false);
+                    chat.send(line, false)
                 }
-                taken
             });
         }
         {
@@ -547,6 +614,7 @@ impl App {
                         if ui.get_hud() {
                             app.refresh_hud(&ui);
                         }
+                        crate::shots::a_second_passed(app.vis.drawn.get().unwrap_or(0));
                         #[cfg(windows)]
                         crate::covered::check();
                         if app.vis.notice_stall(!ui.global::<Motion>().get_reduce()) {
@@ -615,8 +683,19 @@ impl App {
         let vis = self.vis.clone();
         #[cfg(windows)]
         let weak = self.ui.as_weak();
-        self.ui.window().on_winit_window_event(move |_, ev| {
+        let pointer = Cell::new((0.0, 0.0));
+        self.ui.window().on_winit_window_event(move |window, ev| {
+            #[allow(clippy::cast_possible_truncation)] // a place on the screen
+            let press_at = |(x, y): (f64, f64)| {
+                let scale = f64::from(window.scale_factor());
+                steady::pointer_down(steady::Place { x: (x / scale) as f32, y: (y / scale) as f32 });
+            };
             match ev {
+                WindowEvent::CursorMoved { position, .. } => pointer.set((position.x, position.y)),
+                WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                    press_at(pointer.get());
+                }
+                WindowEvent::Touch(t) if t.phase == TouchPhase::Started => press_at((t.location.x, t.location.y)),
                 WindowEvent::Occluded(o) => {
                     vis.occluded.set(*o);
                     set_live(vis.live());
@@ -736,6 +815,7 @@ fn show_window(ui: &AppWindow, vis: &Rc<Visibility>) {
     // the OS window may be a new one after hiding: the next redraw counts from nothing and watches that one
     vis.drawn.set(None);
     vis.drawn_before.set(None);
+    steady::clear();
     ui.window().set_minimized(false);
     ui.window().with_winit_window(|w| {
         w.focus_window();
@@ -770,6 +850,9 @@ fn bring_forward(ui: &AppWindow) {
 
 /// Sets `Motion.live` from winit's event filter, which isn't handed our component.
 fn set_live(live: bool) {
+    if !live {
+        steady::clear(); // what can't be seen hasn't been read
+    }
     LIVE_SETTER.with(|f| {
         if let Some(set) = f.borrow().as_ref() {
             set(live);
@@ -778,6 +861,9 @@ fn set_live(live: bool) {
 }
 
 fn update_live(ui: &AppWindow, vis: &Visibility) {
+    if !vis.live() {
+        steady::clear(); // what can't be seen hasn't been read
+    }
     ui.global::<Motion>().set_live(vis.live());
 }
 
@@ -817,6 +903,7 @@ struct AppHandle {
     term_shown: Rc<Cell<usize>>,
     busy_frames_started: Rc<Cell<bool>>,
     vis: Rc<Visibility>,
+    cards: Rc<RefCell<Rows<CardRow, HudCard>>>,
 }
 
 /// Sets `Motion.live`.
@@ -952,41 +1039,29 @@ impl AppHandle {
         meta.push(if s.link.linked() { "PHONE LINKED".to_owned() } else { "PHONE NOT LINKED".to_owned() });
         ui.set_hud_meta(meta.join("  ·  ").into());
 
-        let mut cards: Vec<HudCard> = Vec::new();
+        let mut cards: Vec<CardRow> = Vec::new();
         if s.chat.busy() {
             let asked = messages.iter().rev().find(|m| m.user).map(|m| spoken_line(&m.text, 60)).unwrap_or_default();
-            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-            let lit = ((now_ms() / 180) % 16) as i32;
-            cards.push(HudCard {
+            let job = Job {
                 id: "chat".into(),
                 label: "ATLAS // ACTIVE".into(),
-                time: String::new().into(),
-                title: if asked.is_empty() { "YOUR REQUEST".into() } else { asked.to_uppercase().into() },
-                step: s.chat.status().unwrap_or_else(|| "Thinking".into()).into(),
-                lit,
-                counts: strings(&[]),
+                time: String::new(),
+                title: if asked.is_empty() { "YOUR REQUEST".into() } else { asked.to_uppercase() },
+                step: s.chat.status().unwrap_or_else(|| "Thinking".into()),
+                lit: u8::try_from((now_ms() / 180) % 16).unwrap_or(0),
+                counts: Vec::new(),
                 waiting: false,
                 approval: false,
-                question: SharedString::new(),
+                request: String::new(),
+                question: String::new(),
                 state: "running".into(),
-                chat: true,
-            });
+            };
+            cards.push(CardRow { job, chat: true });
         }
-        cards.extend(jobs.into_iter().map(|j| HudCard {
-            id: j.id.into(),
-            label: j.label.into(),
-            time: j.time.into(),
-            title: j.title.into(),
-            step: j.step.into(),
-            lit: i32::from(j.lit),
-            counts: strings(&j.counts),
-            waiting: j.waiting,
-            approval: j.approval,
-            question: j.question.into(),
-            state: j.state.into(),
-            chat: false,
-        }));
-        ui.set_cards(ModelRc::new(VecModel::from(cards)));
+        cards.extend(jobs.into_iter().map(|job| CardRow { job, chat: false }));
+        // changed in place: a card made anew each second takes its buttons away from under a press
+        let same = |a: &CardRow, b: &CardRow| a.chat == b.chat && a.job.id == b.job.id;
+        self.cards.borrow_mut().set(cards, same, CardRow::show);
     }
 }
 

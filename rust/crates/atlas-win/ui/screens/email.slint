@@ -2,7 +2,7 @@
 // Everything it shows comes from EmailData, which src/screens/email.rs fills.
 
 import { Theme } from "../shell/theme.slint";
-import { Btn, Field } from "../shell/widgets.slint";
+import { Btn, Field, Arrow } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
 import { Card, Line, Serif, Sheet, SecretField, FieldLabel, BackBtn, ScrollPage, Undim, PageTitle } from "bots/kit.slint";
 
@@ -117,8 +117,13 @@ export component EmailScreen inherits Rectangle {
             // <details><summary>: the server settings, folded away until you need them
             HorizontalLayout {
                 alignment: start;
+                spacing: 6px;
+                Arrow {
+                    y: (parent.height - self.height) / 2;
+                    open: root.servers;
+                }
                 Text {
-                    text: (root.servers ? "▾ " : "▸ ") + "Other provider? Server settings";
+                    text: "Other provider? Server settings";
                     font-family: Theme.sans;
                     font-size: Theme.t-label;
                     color: Theme.muted;

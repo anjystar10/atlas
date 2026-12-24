@@ -141,8 +141,9 @@ pub trait MeSettings {
     fn key_url(&self) -> Option<String>;
     /// Try key `i` of the shown service again.
     fn try_key(&self, i: usize) -> String;
-    /// Remove key `i` of the shown service.
-    fn remove_key(&self, i: usize);
+    /// Remove a key of the shown service: the one that was at `i` and showed as `masked` when you were asked. If it
+    /// isn't there any more, nothing is removed (`Err`, in words).
+    fn remove_key(&self, i: usize, masked: &str) -> Result<(), String>;
     /// Think with the shown service.
     fn use_shown(&self);
     /// The shown service's model.
@@ -496,17 +497,24 @@ impl MeSettings for StandIn {
         "The stand-in can't test keys: the real brain comes with the next update.".into()
     }
 
-    fn remove_key(&self, i: usize) {
+    fn remove_key(&self, i: usize, masked: &str) -> Result<(), String> {
         let mut st = self.st.borrow_mut();
         let id = st.shown.clone();
-        if let Some(k) = st.keys.iter_mut().find(|k| k.0 == id) {
-            if i < k.1.len() {
-                k.1.remove(i);
-            }
-            if k.1.is_empty() && st.active.as_deref() == Some(id.as_str()) {
-                st.active = None;
-            }
+        let gone = || Err("That key isn't there any more, so nothing was removed.".to_owned());
+        let Some(k) = st.keys.iter_mut().find(|k| k.0 == id) else { return gone() };
+        let at = if k.1.get(i).is_some_and(|m| m == masked) {
+            i
+        } else {
+            // the list changed while the question was up: only a key that can't be mistaken for another
+            let same: Vec<usize> = (0..k.1.len()).filter(|&j| k.1[j] == masked).collect();
+            let [only] = same[..] else { return gone() };
+            only
+        };
+        k.1.remove(at);
+        if k.1.is_empty() && st.active.as_deref() == Some(id.as_str()) {
+            st.active = None;
         }
+        Ok(())
     }
 
     fn use_shown(&self) {
@@ -600,6 +608,28 @@ mod tests {
         assert_eq!(s.keys, vec![Key { masked: "AIza••••x9Q2".into(), status: "In use".into(), tone: "ok" }]);
         // nowhere in what the page gets is the key
         assert!(!format!("{s:?}").contains(key));
+    }
+
+    /// UIA-R3: the question was about one key; the list changed while it was up.
+    #[test]
+    fn removing_a_key_takes_the_one_you_were_asked_about_or_none() {
+        let me = StandIn::default();
+        for k in ["AIzaSyDUMMYKEY0123456789aaaa", "AIzaSyDUMMYKEY0123456789bbbb", "AIzaSyDUMMYKEY0123456789cccc"] {
+            assert!(me.add_key(k).is_ok());
+        }
+        let left = || me.snapshot().keys.into_iter().map(|k| k.masked).collect::<Vec<_>>();
+        let [a, b, c] = ["AIza••••aaaa", "AIza••••bbbb", "AIza••••cccc"];
+        assert!(me.remove_key(0, a).is_ok());
+        // you were asked about b when it was the second; it is the first now
+        assert!(me.remove_key(1, b).is_ok());
+        assert_eq!(left(), [c]);
+        // asked about a key that is gone: the one in its place stays
+        assert!(me.remove_key(0, a).is_err());
+        assert_eq!(left(), [c]);
+        // two that look the same, and neither where it was: better none than the wrong one
+        assert!(me.add_key("AIzaSyDUMMYKEY9876543210cccc").is_ok());
+        assert!(me.remove_key(7, c).is_err());
+        assert_eq!(left(), [c, c]);
     }
 
     #[test]

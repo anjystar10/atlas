@@ -7,15 +7,11 @@
 //! window calls from your click on an open approval card.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use super::crew::{Access, Bot, Choice, Crew, Details, Draft, Kind, Mission, Template, TriggerDraft};
 use super::guard::Refusal;
-
-/// An approval card answers only after it has been on screen this long.
-pub const READ_FIRST: Duration = Duration::from_millis(500);
 
 /// Where you are on the page.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -352,8 +348,8 @@ pub struct BotsModel {
     picked: Vec<String>,
     trigger_kind: String,
     trigger_source: String,
-    // when each open approval was first on screen (see READ_FIRST)
-    shown: RefCell<HashMap<String, Instant>>,
+    // the open approvals the page has been given to show
+    shown: RefCell<HashSet<String>>,
 }
 
 impl BotsModel {
@@ -487,15 +483,14 @@ impl BotsModel {
     }
 
     /// Your click on an approval card: Allow Once (`scope` empty), a wider OK, or Deny. It answers only the request
-    /// the card showed (`approval`), only while that is what the mission waits on, and only once the card has been on
-    /// screen for [`READ_FIRST`] (so a double click can't answer the card that takes its place).
-    pub fn approve(&mut self, mission: &str, approval: &str, allow: bool, scope: &str, now: Instant) -> Effect {
-        let read = self.shown.borrow().get(approval).is_some_and(|t| now.saturating_duration_since(*t) >= READ_FIRST);
+    /// the card showed (`approval`), and only while that is what the mission waits on. (That you had time to read it, in
+    /// its place, is the button's own rule, for every yes: `src/steady.rs`.)
+    pub fn approve(&mut self, mission: &str, approval: &str, allow: bool, scope: &str) -> Effect {
+        let shown = self.shown.borrow().contains(approval);
         let open = self.crew.mission(mission).and_then(|m| m.approval).is_some_and(|(_, a)| {
             a.open && a.id == approval && (scope.is_empty() || !allow || a.wider.iter().any(|(s, _)| s == scope))
         });
-        // a denial needs no reading time: it always goes through
-        if (read || !allow) && open {
+        if (shown || !allow) && open {
             return settle(self.crew.approve(mission, approval, allow, if allow { scope } else { "" }));
         }
         Effect::default()
@@ -992,17 +987,11 @@ impl BotsModel {
                     v.mission.as_ref().is_some_and(|m| m.tone == "accent" || m.agents.iter().any(|a| a.dot == "live"));
             }
         }
-        // note when each open approval first showed, and forget the ones that are gone
+        // what can be allowed from here: nothing the page wasn't given
         let cards = v.conversation.messages.iter().filter(|m| m.approval && m.open).map(|m| m.approval_id.clone());
         let page =
             v.mission.iter().filter_map(|m| m.approval.as_ref()).filter(|(_, a)| a.open).map(|(_, a)| a.id.clone());
-        let on: Vec<String> = cards.chain(page).collect();
-        let mut shown = self.shown.borrow_mut();
-        shown.retain(|id, _| on.contains(id));
-        for id in on {
-            shown.entry(id).or_insert_with(Instant::now);
-        }
-        drop(shown);
+        self.shown.replace(cards.chain(page).collect());
         v
     }
 
@@ -1024,11 +1013,6 @@ mod tests {
         (c, m)
     }
 
-    /// A click a second from now: the card has been read.
-    fn later() -> Instant {
-        Instant::now() + Duration::from_secs(1)
-    }
-
     /// Runs where the real gate is closed: see `CLOSED` in bots/guard.rs.
     #[cfg(not(debug_assertions))]
     #[test]
@@ -1039,7 +1023,7 @@ mod tests {
         let i = Input::default();
         m.open_row("inbox", false, &i);
         let _ = m.view();
-        assert_eq!(m.approve("m-mail", "a-1", true, "", later()), Effect::default(), "quiet");
+        assert_eq!(m.approve("m-mail", "a-1", true, ""), Effect::default(), "quiet");
         assert!(m.view().conversation.messages.iter().any(|x| x.open), "the card still waits for you");
         m.open_info("research", &i);
         let before = m.view().details;
@@ -1065,7 +1049,7 @@ mod tests {
         m.open_row("research", false, &i);
         m.stop_here();
         m.open_row("inbox", false, &i);
-        m.approve("m-mail", "a-1", false, "", Instant::now());
+        m.approve("m-mail", "a-1", false, "");
         assert_eq!(c.calls(), vec!["stop m-research", "approve m-mail false "]);
     }
 
@@ -1074,13 +1058,11 @@ mod tests {
         let (c, mut m) = model();
         m.open_row("inbox", false, &Input::default());
         let _ = m.view();
-        // too soon (a double click): nothing
-        m.approve("m-mail", "a-1", true, "", Instant::now());
         // the bot moved on before the card was redrawn: the click on the old card answers nothing
         c.ask_instead("m-mail", "a-2", "Delete 40 emails");
-        m.approve("m-mail", "a-1", true, "", later());
+        m.approve("m-mail", "a-1", true, "");
         // and the new request can't be answered before it has been shown
-        m.approve("m-mail", "a-2", true, "", later());
+        m.approve("m-mail", "a-2", true, "");
         assert!(c.calls().is_empty(), "{:?}", c.calls());
     }
 
@@ -1170,15 +1152,15 @@ mod tests {
             ["For Today", "For This Bot", "Whole Plan"]
         );
         // a scope the card doesn't offer is refused
-        m.approve("m-mail", "a-1", true, "forever", later());
+        m.approve("m-mail", "a-1", true, "forever");
         assert!(c.calls().is_empty(), "{:?}", c.calls());
-        m.approve("m-mail", "a-1", false, "today", later());
+        m.approve("m-mail", "a-1", false, "today");
         assert_eq!(c.calls(), vec!["approve m-mail false "]);
         // answered: the card is closed and says so; a second click does nothing
         let card = m.view().conversation.messages.into_iter().find(|x| x.approval).unwrap_or_default();
         assert!(!card.open);
         assert_eq!(card.answered, "You denied it.");
-        m.approve("m-mail", "a-1", true, "", later());
+        m.approve("m-mail", "a-1", true, "");
         assert_eq!(c.calls().len(), 1);
     }
 
@@ -1322,7 +1304,7 @@ mod tests {
         assert_eq!(mi.now, "Needs your OK");
         assert!(mi.approval.as_ref().is_some_and(|a| a.1.open));
         assert!(!v.breathing);
-        m.approve("m-mail", "a-1", true, "today", later());
+        m.approve("m-mail", "a-1", true, "today");
         assert_eq!(c.calls(), vec!["approve m-mail true today"]);
         m.mission_key("pause", &i);
         assert!(m.view().mission.unwrap_or_default().paused);

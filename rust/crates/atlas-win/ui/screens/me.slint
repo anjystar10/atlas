@@ -88,7 +88,8 @@ export global MeData {
     callback add-key(string);
     callback get-key();
     callback try-key(int);
-    callback remove-key(int);
+    // its place in the list, and how it showed when you were asked
+    callback remove-key(int, string);
     callback use-shown();
     callback set-model(string) -> bool;
     callback set(string, bool);
@@ -268,6 +269,7 @@ export component MeScreen inherits Rectangle {
     // what's open on top: "", "more", "model", "name", "remove-key", "voices"
     property <string> sheet;
     property <int> key-index;
+    property <string> key-masked;
     property <string> typed;
     accessible-role: groupbox;
     accessible-label: "Me";
@@ -398,6 +400,7 @@ export component MeScreen inherits Rectangle {
                                 danger: true;
                                 clicked => {
                                     root.key-index = i;
+                                    root.key-masked = k.masked;
                                     root.sheet = "remove-key";
                                 }
                             }
@@ -751,13 +754,14 @@ export component MeScreen inherits Rectangle {
         width: root.width;
         height: root.height;
         title: "Remove This Key?";
-        body: root.key-index < MeData.keys.length ? MeData.keys[root.key-index].masked : "";
+        // the key you were asked about, whatever the list does meanwhile
+        body: root.key-masked;
         primary: "Remove";
         danger: true;
         secondary: "Cancel";
         primary-clicked => {
             root.sheet = "";
-            MeData.remove-key(root.key-index);
+            MeData.remove-key(root.key-index, root.key-masked);
         }
         closed => { root.sheet = ""; }
     }

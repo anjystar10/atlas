@@ -1036,7 +1036,10 @@ export component ChatScreen inherits Rectangle {
                     // Enter sends, Shift+Enter is a new line, Esc stops a reply
                     capture-key-pressed(e) => {
                         if (e.text == Key.Return && !e.modifiers.shift && !e.modifiers.control && !e.modifiers.alt) {
-                            root.submit();
+                            // held down, it is still one Enter
+                            if (!e.repeat) {
+                                root.submit();
+                            }
                             return accept;
                         }
                         if (e.text == Key.Escape && root.busy) {

@@ -5,9 +5,9 @@
 // click on an open card.
 
 import { Theme, Motion } from "../shell/theme.slint";
-import { Btn, Field, Title } from "../shell/widgets.slint";
+import { Btn, Field, Title, YesBtn, Star } from "../shell/widgets.slint";
 import { Shell } from "../shell/globals.slint";
-import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, TapBtn, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, Undim, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
+import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, Undim, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
 
 // A row of the list: a bot or a group chat (src/screens/bots/model.rs Row).
 export struct CrewRow { id: string, group: bool, name: string, icon: string, orb: bool, dot: string, about: string, status: string, tone: string, last: string, ago: string, badge: string, badge-warn: bool, icons: [string] }
@@ -216,11 +216,9 @@ component ListRow inherits RowButton {
                 color: Theme.fg;
                 overflow: elide;
             }
-            if r.orb: Text {
-                text: "★";
-                font-size: 13px;
-                color: Theme.warm;
-                vertical-alignment: center;
+            if r.orb: Star {
+                y: (parent.height - self.height) / 2;
+                accessible-role: AccessibleRole.image;
                 accessible-label: "Your chief of staff";
             }
             Rectangle { horizontal-stretch: 1; }
@@ -271,9 +269,14 @@ component ApprovalKeys inherits VerticalLayout {
     in property <string> mission;
     in property <string> approval;
     in property <[CrewChoice]> wider;
+    // the part of the window the page shows: a button scrolled out of it isn't in view
+    in property <length> view-top;
+    in property <length> view-bottom: 100000px;
+    property <bool> in-view: !Shell.dim && keys-row.absolute-position.y >= root.view-top
+        && keys-row.absolute-position.y + keys-row.height <= root.view-bottom;
     spacing: 8px;
     padding-top: 12px;
-    HorizontalLayout {
+    keys-row := HorizontalLayout {
         spacing: 8px;
         Btn {
             text: "Deny";
@@ -281,16 +284,20 @@ component ApprovalKeys inherits VerticalLayout {
             clicked => { BotsData.approve(root.mission, root.approval, false, ""); }
         }
         Rectangle { horizontal-stretch: 1; }
-        for w in root.wider: TapBtn {
+        for w in root.wider: YesBtn {
             text: w.label;
             small: true;
-            clicked => { BotsData.approve(root.mission, root.approval, true, w.id); }
+            key: "allow:" + root.mission + ":" + root.approval + ":" + w.id;
+            in-view: root.in-view;
+            yes => { BotsData.approve(root.mission, root.approval, true, w.id); }
         }
-        TapBtn {
+        YesBtn {
             text: "Allow Once";
             small: true;
             primary: true;
-            clicked => { BotsData.approve(root.mission, root.approval, true, ""); }
+            key: "allow:" + root.mission + ":" + root.approval;
+            in-view: root.in-view;
+            yes => { BotsData.approve(root.mission, root.approval, true, ""); }
         }
     }
     Line {
@@ -302,6 +309,8 @@ component ApprovalKeys inherits VerticalLayout {
 // One message of a conversation.
 component MessageView inherits VerticalLayout {
     in property <CrewMsg> m;
+    in property <length> view-top;
+    in property <length> view-bottom;
     // your words: a bubble on the right (.msg.you), at most 78 % of the column. The bubble is placed by hand inside a
     // plain box so its width (from the words) never feeds back into the column's layout.
     if m.you: VerticalLayout {
@@ -393,6 +402,8 @@ component MessageView inherits VerticalLayout {
                     mission: m.mission;
                     approval: m.approval-id;
                     wider: m.wider;
+                    view-top: root.view-top;
+                    view-bottom: root.view-bottom;
                 }
                 if !m.open: VerticalLayout {
                     padding-top: 6px;
@@ -645,12 +656,7 @@ export component BotsScreen inherits Rectangle {
                                 color: Theme.fg;
                                 overflow: elide;
                             }
-                            if BotsData.c-orb: Text {
-                                text: "★";
-                                font-size: 13px;
-                                color: Theme.warm;
-                                vertical-alignment: center;
-                            }
+                            if BotsData.c-orb: Star { y: (parent.height - self.height) / 2; }
                             Rectangle { horizontal-stretch: 1; }
                         }
                         Line {
@@ -683,7 +689,7 @@ export component BotsScreen inherits Rectangle {
                     }
                     if !BotsData.c-direct: Btn {
                         y: (parent.height - self.height) / 2;
-                        text: "⋯";
+                        text: "•••";
                         accessible-role: button;
                         accessible-label: "Group chat settings";
                         clicked => { BotsData.group-settings(); }
@@ -742,7 +748,11 @@ export component BotsScreen inherits Rectangle {
                         small: false;
                         horizontal-alignment: center;
                     }
-                    for m in BotsData.c-messages: MessageView { m: m; }
+                    for m in BotsData.c-messages: MessageView {
+                        m: m;
+                        view-top: feed.absolute-position.y;
+                        view-bottom: feed.absolute-position.y + feed.height;
+                    }
                 }
             }
             // .convcompose: @mentions for a group, the box, Send, and "separate task" while it works
@@ -1304,7 +1314,7 @@ export component BotsScreen inherits Rectangle {
     }
 
     // =========================================================== a mission's work page
-    if BotsData.place == "mission": ScrollPage {
+    if BotsData.place == "mission": work := ScrollPage {
         HorizontalLayout {
             padding-top: 4px;
             padding-bottom: 14px;
@@ -1350,6 +1360,8 @@ export component BotsScreen inherits Rectangle {
                     mission: BotsData.m-id;
                     approval: BotsData.m-approval-id;
                     wider: BotsData.m-wider;
+                    view-top: work.absolute-position.y;
+                    view-bottom: work.absolute-position.y + work.height;
                 }
                 if !BotsData.m-approval-open: VerticalLayout {
                     padding-top: 6px;
@@ -1487,18 +1499,28 @@ export component BotsScreen inherits Rectangle {
         if BotsData.m-report != "": SectionLabel { text: "REPORT"; }
         if BotsData.m-report != "": Serif { text: BotsData.m-report; }
         if BotsData.m-plan.length > 0: SectionLabel { text: "PLAN"; }
-        // .botplan: ✓ done (muted, the tick green), ○ to do
+        // .botplan: a green tick when done, a ring to do
         for p in BotsData.m-plan: HorizontalLayout {
             padding-top: 5px;
             padding-bottom: 5px;
             padding-left: 2px;
             spacing: 10px;
-            Text {
+            // drawn: none of the fonts has these two signs
+            Rectangle {
                 width: 18px;
-                text: p.done ? "✓" : "○";
-                font-family: Theme.sans;
-                font-weight: 600;
-                color: p.done ? Theme.done : Theme.muted;
+                Path {
+                    x: 1px;
+                    y: 4px;
+                    width: 12px;
+                    height: 12px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: p.done ? "M5 12l5 5L19 7" : "M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12z";
+                    stroke: p.done ? Theme.done : Theme.muted;
+                    stroke-width: p.done ? 2px : 1.4px;
+                    stroke-line-cap: round;
+                    fill: transparent;
+                }
             }
             Text {
                 horizontal-stretch: 1;

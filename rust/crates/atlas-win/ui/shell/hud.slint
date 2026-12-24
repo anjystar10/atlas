@@ -7,6 +7,7 @@
 import { Theme, Hud, Motion } from "theme.slint";
 import { HudCore } from "orb.slint";
 import { HudCard, TermLine } from "types.slint";
+import { YesArea } from "widgets.slint";
 import { TerminalBody } from "@generated/screens.slint";
 
 // .hud-btn: a squared, hairline button in the HUD's mono type. `lit` while its panel is open; `alert` for what
@@ -17,21 +18,17 @@ export component HudBtn inherits Rectangle {
     in property <bool> lit: false;
     in property <bool> alert: false;
     in property <bool> muted: false;
+    // a part laid over it (HudYes's) has the pointer
+    in property <bool> hovered: false;
     callback clicked();
     accessible-role: button;
     accessible-label: text;
-    // ALLOW is for your own hand only: other programs (and Atlas's own screen control) can press buttons through
-    // the accessibility tree, so that way in is closed for it. Screen readers still read it; click it to allow.
-    accessible-action-default => {
-        if (!root.alert) {
-            clicked();
-        }
-    }
+    accessible-action-default => { clicked(); }
     height: 26px;
     width: lay.preferred-width;
     border-radius: 2px;
     border-width: 1px;
-    border-color: alert ? Hud.alert : muted ? #FF5D6C : lit || ta.has-hover ? Hud.ice : Hud.line;
+    border-color: alert ? Hud.alert : muted ? #FF5D6C : lit || ta.has-hover || hovered ? Hud.ice : Hud.line;
     background: alert ? Hud.alert : lit ? #7FD9FF29 : ta.has-hover ? #7FD9FF1F : #0A1220B3;
     drop-shadow-color: lit ? #7FD9FF59 : transparent;
     drop-shadow-blur: lit ? 12px : 0px;
@@ -66,6 +63,31 @@ export component HudBtn inherits Rectangle {
     }
 }
 
+// ALLOW: the HUD's yes button (see YesArea). It is for your own hand only: other programs, and Atlas's own screen
+// control, can press buttons through the accessibility tree, so that way in is closed. Screen readers still read it.
+component HudYes inherits HudBtn {
+    in property <string> key;
+    in property <bool> in-view: true;
+    callback yes();
+    alert: true;
+    accessible-action-default => { }
+    hovered: area.has-hover;
+    area := YesArea {
+        key: root.key;
+        in-view: root.in-view;
+        yes => { root.yes(); }
+    }
+    if area.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Hud.ice;
+    }
+}
+
 // The bracket corners on cards and panels: short ice lines at the top left and bottom right (hud.css ::before).
 component Corners inherits Rectangle {
     in property <color> c: Hud.ice;
@@ -79,7 +101,9 @@ component Corners inherits Rectangle {
 // segments of progress, and the counts. A card that needs you turns the accent and offers DENY / ALLOW.
 component Card inherits Rectangle {
     in property <HudCard> card;
-    callback approve(string, bool);
+    // where the cards' room ends (the terminal or the bottom strip begins): an ALLOW below it isn't in view
+    in property <length> floor: 100000px;
+    callback approve(string, string, bool);
     property <color> tone: card.waiting ? Hud.alert : card.state == "failed" ? Hud.bad : card.state == "completed" ? Hud.ok : Hud.ice;
     height: lay.preferred-height;
     background: Hud.panel;
@@ -167,12 +191,13 @@ component Card inherits Rectangle {
             alignment: end;
             HudBtn {
                 text: "DENY";
-                clicked => { root.approve(card.id, false); }
+                clicked => { root.approve(card.id, card.request, false); }
             }
-            HudBtn {
+            allow := HudYes {
                 text: "ALLOW";
-                alert: true;
-                clicked => { root.approve(card.id, true); }
+                key: "allow:" + card.id + ":" + card.request;
+                in-view: allow.absolute-position.y + allow.height <= root.floor;
+                yes => { root.approve(card.id, card.request, true); }
             }
         }
     }
@@ -297,7 +322,7 @@ export component Terminal inherits Rectangle {
             padding-right: 24px;
             spacing: 10px;
             Text {
-                text: "atlas ▸";
+                text: "atlas ›";
                 vertical-alignment: center;
                 font-family: Theme.mono;
                 font-size: 13px;
@@ -350,7 +375,7 @@ export component HudScreen inherits Rectangle {
     in property <length> right-room: 0px;      // space kept free for the window's own buttons
     callback tool(string);
     callback talk();
-    callback approve(string, bool);
+    callback approve(string, string, bool);
     callback term-submit(string) -> bool;
     callback term-close();
 
@@ -487,7 +512,8 @@ export component HudScreen inherits Rectangle {
         alignment: start;
         for c in root.cards: Card {
             card: c;
-            approve(id, ok) => { root.approve(id, ok); }
+            floor: root.term-open ? (root.term-full ? 64px : root.height - 46px - root.height * 0.46) : root.height - 46px;
+            approve(id, request, ok) => { root.approve(id, request, ok); }
         }
     }
 

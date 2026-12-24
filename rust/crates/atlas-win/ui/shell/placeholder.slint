@@ -83,7 +83,7 @@ export component PlaceholderScreen inherits Page {
 }
 
 // The terminal's lines, as the shell draws them until a `ui/screens/terminal.slint` takes over (hud.css .tl-*):
-// your words after an amber `you ▸`, Atlas's after an ice `atlas ▸`, steps dim, commands violet, errors red.
+// your words after an amber `you ›`, Atlas's after an ice `atlas ›`, steps dim, commands violet, errors red.
 export component PlaceholderTerminal inherits Flickable {
     content-height: log.preferred-height + 24px;
     // follow the newest line: keep the view at the bottom as lines arrive
@@ -96,7 +96,7 @@ export component PlaceholderTerminal inherits Flickable {
         for l in Term.lines: HorizontalLayout {
             spacing: 8px;
             if l.kind == "you" || l.kind == "atlas": Text {
-                text: l.kind == "you" ? "you ▸" : "atlas ▸";
+                text: l.kind == "you" ? "you ›" : "atlas ›";
                 font-family: Theme.mono;
                 font-size: 13px;
                 color: l.kind == "you" ? Hud.alert : Hud.ice;

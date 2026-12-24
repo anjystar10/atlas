@@ -30,13 +30,26 @@ export global Shell {
     in property <[Swatch]> swatches;
     in property <string> palette: "midnight";
     in property <bool> start-with-system;
+    in property <bool> on-processor;
     callback pick-palette(string);
     callback set-light(bool);
     callback set-hud(bool);
     callback set-reduce-motion(bool);
     callback set-start-with-system(bool);
+    // which renderer draws, from the next start (src/renderer.rs)
+    callback set-on-processor(bool);
     // what works on this system and what doesn't (the global hotkey on Wayland, toasts on Linux…), said plainly
     in property <[Capability]> capabilities;
+}
+
+// How long each yes button has been in its place (src/steady.rs decides; YesArea in widgets.slint reports).
+export global Steady {
+    // ten times a second: what the button says yes to, where its middle is, and whether it can be seen there
+    callback look(string, length, length, bool);
+    // the mouse went down on it
+    callback down(string);
+    // it was pressed (the last value: with the mouse). Does that count?
+    callback press(string, length, length, bool, bool) -> bool;
 }
 
 // The orb's frames (src/orb.rs), shared by every orb on screen so they are rendered once.

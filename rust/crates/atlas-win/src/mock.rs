@@ -30,6 +30,7 @@ struct MockJob {
     plan_len: usize,
     sources: usize,
     started: Instant,
+    /// The request waiting for an OK: its id.
     approval: Option<String>,
     state: &'static str,
 }
@@ -87,7 +88,7 @@ impl MockAtlas {
                     plan_len: 3,
                     sources: 0,
                     started: ago(102),
-                    approval: Some("Send the reply to Ada about Thursday’s meeting".into()),
+                    approval: Some("demo-mail-1".into()),
                     state: "awaiting_approval",
                 },
                 MockJob {
@@ -206,10 +207,10 @@ impl Chat for MockAtlas {
         self.lock().messages.clone()
     }
 
-    fn send(&self, text: &str, _spoken: bool) {
+    fn send(&self, text: &str, _spoken: bool) -> bool {
         let text = text.trim().to_owned();
         if text.is_empty() {
-            return;
+            return true;
         }
         {
             let mut st = self.lock();
@@ -238,6 +239,7 @@ impl Chat for MockAtlas {
             hub.emit(Event::Chat);
             hub.emit(Event::Busy(false));
         });
+        true
     }
 
     fn stop(&self) {
@@ -287,6 +289,7 @@ impl Bots for MockAtlas {
                     counts: vec![format!("{}/{} STEPS", j.plan_done, j.plan_len), format!("{} SOURCES", j.sources)],
                     waiting,
                     approval: waiting,
+                    request: j.approval.clone().unwrap_or_default(),
                     question: String::new(),
                     state: j.state.to_owned(),
                 }
@@ -321,21 +324,23 @@ impl Bots for MockAtlas {
         ]
     }
 
-    fn approve(&self, job: &str, allow: bool) {
-        {
-            let mut st = self.lock();
-            if let Some(j) = st.jobs.iter_mut().find(|j| j.id == job) {
-                j.approval = None;
-                if allow {
-                    j.plan_done = j.plan_len;
-                    j.step = "Sent (mock: nothing left this PC)".into();
-                    j.state = "completed";
-                } else {
-                    j.step = "You said no; it won't send".into();
-                    j.state = "failed";
-                }
-            }
+    fn approve(&self, job: &str, request: &str, allow: bool) {
+        let mut st = self.lock();
+        let Some(j) = st.jobs.iter_mut().find(|j| j.id == job && j.approval.as_deref() == Some(request)) else {
+            drop(st);
+            self.hub.emit(Event::Notice("That request isn't waiting any more, so nothing was answered".into()));
+            return;
+        };
+        j.approval = None;
+        if allow {
+            j.plan_done = j.plan_len;
+            j.step = "Sent (mock: nothing left this PC)".into();
+            j.state = "completed";
+        } else {
+            j.step = "You said no; it won't send".into();
+            j.state = "failed";
         }
+        drop(st);
         self.hub.emit(Event::Jobs);
     }
 
@@ -500,7 +505,7 @@ impl Log for MockAtlas {
 }
 
 impl Commands for MockAtlas {
-    fn run(&self, line: &str) {
+    fn run(&self, line: &str) -> bool {
         let line = line.trim();
         let word = line.trim_start_matches('/').split_whitespace().next().unwrap_or("").to_lowercase();
         self.term(TermKind::Cmd, format!("› {line}"));
@@ -555,6 +560,7 @@ impl Commands for MockAtlas {
             }
             _ => self.term(TermKind::Err, format!("Unknown command /{word}. Try /help.")),
         }
+        true
     }
 }
 
@@ -616,7 +622,12 @@ mod tests {
     #[test]
     fn only_an_approval_call_changes_a_waiting_job() {
         let (m, _) = world(Scenario::Busy);
-        m.approve("demo-mail", false);
+        // a request it isn't waiting on (P7-R9): nothing
+        m.approve("demo-mail", "demo-mail-0", true);
+        m.approve("demo-mail", "", true);
+        assert!(m.jobs()[0].waiting);
+        let request = m.jobs()[0].request.clone();
+        m.approve("demo-mail", &request, false);
         let j = m.jobs().into_iter().find(|j| j.id == "demo-mail");
         assert!(j.is_some_and(|j| !j.waiting && j.state == "failed"));
     }

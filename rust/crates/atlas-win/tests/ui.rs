@@ -1,0 +1,345 @@
+//! # Clicks and keys in the real window, without a screen
+//!
+//! The whole window runs here on Slint's own test backend: no display, no event loop, time that moves when the test says
+//! so. Mouse and key events go in at the bottom, as the window system would send them, and the services write down what
+//! comes out. For what only a real window system can show (where a press lands), see `gate_app.rs`.
+//!
+//! Each case names the finding in REVIEW.md it holds closed.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)] // a test
+
+use std::sync::{Arc, Mutex};
+use std::thread::sleep;
+use std::time::Duration;
+
+use atlas_win::app::{App, Options};
+use atlas_win::mock::{MockAtlas, Scenario};
+use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services, Voice};
+use atlas_win::{BotsData, ChatData, Shell, steady};
+use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
+
+/// Services that write down what reaches them. The chat takes what it is given but doesn't have it in the conversation
+/// yet, as a slow one would.
+#[derive(Default)]
+struct Notes {
+    answers: Mutex<Vec<(String, bool)>>,
+    sent: Mutex<Vec<String>>,
+    listened: Mutex<u32>,
+    second: Mutex<u32>,
+}
+
+impl Notes {
+    fn answers(&self) -> Vec<(String, bool)> {
+        std::mem::take(&mut *self.answers.lock().unwrap())
+    }
+}
+
+impl Bots for Notes {
+    fn jobs(&self) -> Vec<Job> {
+        vec![Job {
+            id: "pay".into(),
+            label: "TRADER // NEEDS YOU".into(),
+            // a real job's clock: the card says something new every time it is read
+            time: self.second.lock().unwrap().to_string(),
+            title: "SEND 500 DOLLARS".into(),
+            step: "Waiting for your OK".into(),
+            lit: 4,
+            counts: vec!["1/2 STEPS".into()],
+            waiting: true,
+            approval: true,
+            request: "p-1".into(),
+            question: String::new(),
+            state: "awaiting_approval".into(),
+        }]
+    }
+    fn bots(&self) -> Vec<Bot> {
+        Vec::new()
+    }
+    fn approve(&self, _job: &str, request: &str, allow: bool) {
+        self.answers.lock().unwrap().push((request.to_owned(), allow));
+    }
+    fn answer(&self, _job: &str, _text: &str) {}
+    fn summary(&self) -> Option<String> {
+        None
+    }
+}
+
+impl Chat for Notes {
+    fn messages(&self) -> Vec<Message> {
+        Vec::new()
+    }
+    fn send(&self, text: &str, _spoken: bool) -> bool {
+        self.sent.lock().unwrap().push(text.to_owned());
+        true
+    }
+    fn stop(&self) {}
+    fn new_chat(&self) {}
+    fn busy(&self) -> bool {
+        false
+    }
+    fn status(&self) -> Option<String> {
+        None
+    }
+    fn brain(&self) -> Option<String> {
+        None
+    }
+}
+
+impl Voice for Notes {
+    fn listen(&self) {
+        *self.listened.lock().unwrap() += 1;
+    }
+    fn cancel(&self) {}
+    fn hush(&self) {}
+    fn muted(&self) -> bool {
+        false
+    }
+    fn set_muted(&self, _muted: bool) {}
+    fn speaking(&self) -> bool {
+        false
+    }
+}
+
+struct World {
+    app: App,
+    notes: Arc<Notes>,
+}
+
+impl World {
+    /// A window with these services, on this page (or the HUD). `scenario`: with the stand-in's chat instead.
+    fn new(page: Option<&str>, scenario: Option<Scenario>) -> Self {
+        let hub = Hub::new();
+        let notes = Arc::new(Notes::default());
+        let mut services: Services = MockAtlas::new(scenario.unwrap_or(Scenario::Fresh), hub.clone()).services();
+        services.bots = notes.clone();
+        services.voice = notes.clone();
+        if scenario.is_none() {
+            services.chat = notes.clone();
+        }
+        let options = Options {
+            hud: Some(page.is_none()),
+            page: page.map(str::to_owned),
+            ephemeral: true,
+            no_system: true,
+            ..Options::default()
+        };
+        let app = App::with_services(options, &hub, services).unwrap();
+        app.ui.window().set_size(LogicalSize::new(1180.0, 820.0));
+        app.start();
+        let w = Self { app, notes };
+        w.pass(200);
+        w
+    }
+
+    /// `ms` go by, on Slint's clock (timers, animations) and on the wall's (the yes button's rule).
+    fn pass(&self, ms: u64) {
+        for _ in 0..ms.div_ceil(50) {
+            mock_elapsed_time(Duration::from_millis(50));
+            sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn event(&self, e: WindowEvent) {
+        self.app.ui.window().dispatch_event(e);
+    }
+
+    fn press(&self, position: LogicalPosition) {
+        self.event(WindowEvent::PointerMoved { position });
+        // what the app's own ear on winit's events does
+        steady::pointer_down(steady::Place { x: position.x, y: position.y });
+        self.event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+    }
+
+    fn release(&self, position: LogicalPosition) {
+        self.event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    }
+
+    fn click(&self, position: LogicalPosition) {
+        self.press(position);
+        self.release(position);
+    }
+
+    fn key(&self, text: impl Into<SharedString>) {
+        let text = text.into();
+        self.event(WindowEvent::KeyPressed { text: text.clone() });
+        self.event(WindowEvent::KeyReleased { text });
+    }
+
+    fn typed(&self, words: &str) {
+        for c in words.chars() {
+            self.key(c);
+        }
+    }
+
+    fn find(&self, label: &str) -> Option<ElementHandle> {
+        ElementHandle::find_by_accessible_label(&self.app.ui, label).next()
+    }
+
+    /// The middle of the part with this label.
+    fn at(&self, label: &str) -> LogicalPosition {
+        let e = self.find(label).unwrap_or_else(|| panic!("nothing on screen is called {label:?}"));
+        let (p, s) = (e.absolute_position(), e.size());
+        LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0)
+    }
+}
+
+/// P7-R8: a second goes by, and the jobs are read again, while the button is held down.
+fn a_press_survives_a_new_reading_of_the_jobs() {
+    let w = World::new(None, None);
+    w.pass(900);
+    for (label, allow) in [("DENY", false), ("ALLOW", true), ("DENY", false)] {
+        let at = w.at(label);
+        w.press(at);
+        *w.notes.second.lock().unwrap() += 1;
+        w.app.refresh(&Event::Jobs);
+        w.pass(150);
+        w.release(at);
+        assert_eq!(w.notes.answers(), [("p-1".to_owned(), allow)], "a click on {label} was lost");
+    }
+    // P7-R9, in the window: the second click of two doesn't count, on ALLOW; DENY never waits
+    w.pass(900);
+    w.click(w.at("ALLOW"));
+    w.click(w.at("ALLOW"));
+    assert_eq!(w.notes.answers().len(), 1);
+    w.click(w.at("DENY"));
+    w.click(w.at("DENY"));
+    assert_eq!(w.notes.answers().len(), 2);
+    // nor can another program press ALLOW through the accessibility tree
+    w.pass(900);
+    w.find("ALLOW").unwrap().invoke_accessible_default_action();
+    assert!(w.notes.answers().is_empty());
+    // the terminal comes up over the lower half and covers nothing here; full, it covers the cards
+    w.app.ui.set_term_open(true);
+    w.app.ui.set_term_full(true);
+    w.pass(200);
+    w.app.ui.set_term_open(false);
+    w.click(w.at("ALLOW"));
+    assert!(w.notes.answers().is_empty(), "it was covered a moment ago");
+}
+
+/// P7-R11: Space held down in the HUD is one press.
+fn holding_space_listens_once() {
+    let w = World::new(None, None);
+    w.app.ui.invoke_focus_keys();
+    w.event(WindowEvent::KeyPressed { text: " ".into() });
+    for _ in 0..5 {
+        w.event(WindowEvent::KeyPressRepeated { text: " ".into() });
+    }
+    w.event(WindowEvent::KeyReleased { text: " ".into() });
+    assert_eq!(*w.notes.listened.lock().unwrap(), 1);
+}
+
+/// R8-R8: a click in the text to place the cursor leaves the typing there, and Enter sends one message.
+fn a_message_to_a_bot_is_typed_and_sent() {
+    let w = World::new(Some("bots"), None);
+    let d = w.app.ui.global::<BotsData>();
+    d.invoke_open_row("research".into(), false);
+    w.pass(100);
+    let before = d.get_c_messages().row_count();
+    let field = w.at("Message Research Bot");
+    w.click(field);
+    w.typed("hello");
+    w.click(field);
+    w.typed(" you");
+    let words = d.get_composer();
+    assert!(words.contains("hello") && words.contains("you"), "the typing went elsewhere: {words:?}");
+    w.key(Key::Return);
+    w.event(WindowEvent::KeyPressRepeated { text: Key::Return.into() });
+    assert_eq!(d.get_composer(), "", "Enter didn't send");
+    let messages = d.get_c_messages();
+    assert_eq!(messages.row_count(), before + 1);
+    let last = messages.row_data(before).unwrap();
+    assert!(last.you && last.text == words, "{last:?}");
+    // the list is the same object as before: nothing on the page was built anew
+    assert!(messages == d.get_c_messages());
+}
+
+/// R8-R7: a message arrives, and the bots' list is read again, while Deny is held down.
+fn a_press_on_a_bots_card_survives_too() {
+    let w = World::new(Some("bots"), None);
+    let d = w.app.ui.global::<BotsData>();
+    d.invoke_open_row("inbox".into(), false);
+    w.pass(900);
+    // too soon after the card moved, or at the second click of two, Allow Once does nothing; the card stays open
+    let open = || d.get_c_messages().iter().any(|m| m.open);
+    assert!(open());
+    let at = w.at("Allow Once");
+    w.app.ui.global::<Shell>().set_dim(true);
+    w.pass(150);
+    w.app.ui.global::<Shell>().set_dim(false);
+    w.click(at);
+    assert!(open(), "it was under a sheet a moment ago");
+    let at = w.at("Deny");
+    w.press(at);
+    w.app.refresh(&Event::Jobs);
+    w.pass(150);
+    w.release(at);
+    assert!(!open(), "a click on Deny was lost");
+}
+
+/// R8-R9: the first click outside a sheet closes it, and so does Escape, at once.
+fn a_sheet_closes_at_the_first_click_outside_and_on_escape() {
+    let w = World::new(Some("bots"), None);
+    let d = w.app.ui.global::<BotsData>();
+    d.invoke_open_row("t-launch".into(), true);
+    w.pass(100);
+    let outside = LogicalPosition::new(300.0, 780.0);
+    for close in [&(|| w.click(outside)) as &dyn Fn(), &|| w.key(Key::Escape)] {
+        d.invoke_group_settings();
+        w.pass(100);
+        assert_eq!(d.get_sheet(), "group");
+        close();
+        w.pass(50);
+        assert_eq!(d.get_sheet(), "");
+    }
+}
+
+/// UIA-R3: Escape closes the chat's sheets. P7-R9: their yes waits like every other.
+fn the_new_chat_sheet_closes_on_escape_and_its_yes_waits() {
+    let w = World::new(Some("chat"), Some(Scenario::Conversation));
+    let sheet = "Start a New Chat?";
+    w.click(w.at("New chat"));
+    w.pass(100);
+    assert!(w.find(sheet).is_some());
+    w.key(Key::Escape);
+    w.pass(100);
+    assert!(w.find(sheet).is_none(), "Escape didn't close it");
+    w.click(w.at("New chat"));
+    w.pass(300);
+    let yes = w.at("New Chat");
+    w.click(yes);
+    w.pass(100);
+    assert!(w.find(sheet).is_some(), "0.3 s is too soon to have read it");
+    w.pass(1000);
+    w.click(yes);
+    w.pass(100);
+    assert!(w.find(sheet).is_none(), "a calm yes counts");
+}
+
+/// UIA-R2: Enter held down, or pressed twice before the conversation has the words, is one message.
+fn the_same_words_go_out_once() {
+    let w = World::new(Some("chat"), None);
+    w.click(w.at("Ask Atlas"));
+    w.typed("yes");
+    assert_eq!(w.app.ui.global::<ChatData>().get_draft(), "yes");
+    w.event(WindowEvent::KeyPressed { text: Key::Return.into() });
+    w.event(WindowEvent::KeyPressRepeated { text: Key::Return.into() });
+    w.event(WindowEvent::KeyReleased { text: Key::Return.into() });
+    w.key(Key::Return);
+    assert_eq!(*w.notes.sent.lock().unwrap(), ["yes"]);
+}
+
+/// One test, one thread: the window's state belongs to the thread it was made on.
+#[test]
+fn clicks_and_keys() {
+    init_no_event_loop();
+    a_press_survives_a_new_reading_of_the_jobs();
+    holding_space_listens_once();
+    a_message_to_a_bot_is_typed_and_sent();
+    a_press_on_a_bots_card_survives_too();
+    a_sheet_closes_at_the_first_click_outside_and_on_escape();
+    the_new_chat_sheet_closes_on_escape_and_its_yes_waits();
+    the_same_words_go_out_once();
+}

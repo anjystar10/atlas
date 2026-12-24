@@ -315,7 +315,7 @@ export component HudCore inherits Rectangle {
     }
 
     // three gyroscope rings in 3D: bright where they face you, faint behind
-    Ring {
+    if Motion.rings: Ring {
         width: side;
         height: side;
         r: R * 1.0;
@@ -327,7 +327,7 @@ export component HudCore inherits Rectangle {
         lvl: L;
         dashed: false;
     }
-    Ring {
+    if Motion.rings: Ring {
         width: side;
         height: side;
         r: R * 1.17;
@@ -339,7 +339,7 @@ export component HudCore inherits Rectangle {
         lvl: L;
         dashed: false;
     }
-    Ring {
+    if Motion.rings: Ring {
         width: side;
         height: side;
         r: R * 1.33;

@@ -35,7 +35,7 @@ pub mod view;
 use std::cell::RefCell;
 use std::process::Child;
 use std::rc::{Rc, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, StyledText, Timer, TimerMode, VecModel};
 
@@ -69,7 +69,7 @@ struct Flow {
     text: String,
 }
 
-/// Something you sent that the service hasn't taken yet. A send can be refused (the shell locks sends, approvals and
+/// Something you sent that isn't in the conversation yet. A send can be refused (the shell locks sends, approvals and
 /// settings while Atlas's own screen control is at work), and a refusal says nothing here: the words simply stay in the
 /// ask bar. They're cleared only when they show up in the conversation.
 #[derive(Clone, Debug)]
@@ -77,6 +77,16 @@ struct Sent {
     text: String,
     /// How many messages there were before.
     before: usize,
+    at: Instant,
+}
+
+/// How long the same words can't be sent again while the conversation still doesn't have them (a slow service). After
+/// that you may well mean it.
+const ON_THEIR_WAY: Duration = Duration::from_secs(5);
+
+/// These words are on their way already: the second click of a double click, or a second Enter.
+fn on_their_way(sent: Option<&Sent>, text: &str, now: Instant) -> bool {
+    sent.is_some_and(|s| s.text == text && now.saturating_duration_since(s.at) < ON_THEIR_WAY)
 }
 
 /// Whether the service took what you sent: it's in the conversation now, after what was there before.
@@ -124,11 +134,16 @@ impl Screen for ChatScreen {
             if text.is_empty() {
                 return;
             }
-            // the ask bar lets go of the words when the conversation has them (`sync`), not before
-            if let Some(st) = state.upgrade() {
-                st.borrow_mut().sent = Some(Sent { text: text.clone(), before: chat.messages().len() });
+            let Some(st) = state.upgrade() else { return };
+            let now = Instant::now();
+            if on_their_way(st.borrow().sent.as_ref(), &text, now) {
+                return;
             }
-            chat.send(&text, false);
+            // the ask bar lets go of the words when the conversation has them (`sync`), not before
+            st.borrow_mut().sent = Some(Sent { text: text.clone(), before: chat.messages().len(), at: now });
+            if !chat.send(&text, false) {
+                st.borrow_mut().sent = None;
+            }
         });
         let voice = s.voice.clone();
         data.on_listen(move || voice.listen());
@@ -136,13 +151,8 @@ impl Screen for ChatScreen {
         data.on_cancel_listen(move || voice.cancel());
         let chat = s.chat.clone();
         data.on_stop(move || chat.stop());
-        // a new chat deletes the conversation, so it asks here (the shell's gate lets it through)
-        let (chat, gate) = (s.chat.clone(), ctx.gate.clone());
-        data.on_new_chat(move || {
-            if gate.open() {
-                chat.new_chat();
-            }
-        });
+        let chat = s.chat.clone();
+        data.on_new_chat(move || chat.new_chat());
 
         let (log, weak) = (s.log.clone(), ui.as_weak());
         let state = Rc::downgrade(&self.state);
@@ -703,11 +713,22 @@ pub(crate) mod tests {
     #[test]
     fn words_leave_the_ask_bar_only_when_the_service_took_them() {
         let old = vec![msg(true, "hello"), msg(false, "Hi")];
-        let sent = Sent { text: "hello".into(), before: old.len() };
+        let sent = Sent { text: "hello".into(), before: old.len(), at: Instant::now() };
         assert!(!taken(&old, &sent), "the same words from before don't count");
         let mut now = old.clone();
         now.push(msg(true, "hello"));
         assert!(taken(&now, &sent));
+    }
+
+    /// UIA-R2: with a chat that adds the message a moment later, a double click on Send is still one message.
+    #[test]
+    fn the_same_words_are_not_sent_twice_while_on_their_way() {
+        let now = Instant::now();
+        let sent = Sent { text: "yes".into(), before: 0, at: now };
+        assert!(on_their_way(Some(&sent), "yes", now + Duration::from_millis(150)));
+        assert!(!on_their_way(Some(&sent), "no", now), "other words are another message");
+        assert!(!on_their_way(None, "yes", now), "refused, or already in the conversation");
+        assert!(!on_their_way(Some(&sent), "yes", now + ON_THEIR_WAY), "a service that lost them can be asked again");
     }
 
     #[test]

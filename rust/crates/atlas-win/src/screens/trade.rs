@@ -21,7 +21,6 @@ pub mod model;
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -198,7 +197,7 @@ impl Screen for TradeScreen {
         d.on_yes(move |ticket| {
             let Some(ui) = weak.upgrade() else { return };
             let f = fields(&ui.global::<TradeData>());
-            let fx = model.borrow_mut().yes(&f, ticket.as_str(), Instant::now());
+            let fx = model.borrow_mut().yes(&f, ticket.as_str());
             apply(&ui, &model.borrow(), fx);
         });
         d.on_opened(wire(ui, m, |m, _| m.opened()));

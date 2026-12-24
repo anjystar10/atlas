@@ -18,10 +18,10 @@ pub mod model;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString};
 
+use crate::rows::{Rows, keep};
 use crate::services::Event;
 use crate::shell::{Ctx, ExtraScene, Screen};
 use crate::{
@@ -29,7 +29,7 @@ use crate::{
     CrewTemplate, CrewTrigger, Shell,
 };
 
-use self::model::{BotsModel, Effect, Input, Row, plain, trigger_kinds};
+use self::model::{BotsModel, Effect, Input, Msg, Row, plain, trigger_kinds};
 
 /// The screen, for the shell's registry.
 #[must_use]
@@ -44,80 +44,118 @@ pub struct BotsScreen {
     model: OnceCell<Rc<RefCell<BotsModel>>>,
     // bumped to ask the conversation to show its newest message
     latest: Rc<Cell<i32>>,
+    lists: Rc<Lists>,
+}
+
+/// The page's lists that change while bots work. They stay the same objects for the life of the window and change row by
+/// row: a list made anew takes its buttons away from under a press, Deny as well as Allow (REVIEW.md R8-R7).
+#[derive(Default)]
+struct Lists {
+    bots: RefCell<Rows<Row, CrewRow>>,
+    groups: RefCell<Rows<Row, CrewRow>>,
+    messages: RefCell<Rows<Msg, CrewMsg>>,
+}
+
+impl Lists {
+    fn connect(&self, d: &BotsData<'_>) {
+        d.set_bots(self.bots.borrow().model());
+        d.set_groups(self.groups.borrow().model());
+        d.set_c_messages(self.messages.borrow().model());
+    }
 }
 
 impl BotsScreen {
     /// A page over `crew` (wave 2: `atlas-agents`; until then [`mock::MockCrew`]).
     #[must_use]
     pub fn new(crew: Arc<dyn crew::Crew>) -> Self {
-        Self { crew, model: OnceCell::new(), latest: Rc::new(Cell::new(0)) }
+        Self { crew, model: OnceCell::new(), latest: Rc::new(Cell::new(0)), lists: Rc::default() }
     }
 }
 
-fn model_of<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::new(VecModel::from(v))
+fn strings(v: Vec<String>) -> Vec<SharedString> {
+    v.into_iter().map(SharedString::from).collect()
 }
 
-fn strings(v: Vec<String>) -> ModelRc<SharedString> {
-    model_of(v.into_iter().map(SharedString::from).collect())
+fn choices(v: Vec<crew::Choice>) -> Vec<CrewChoice> {
+    v.into_iter().map(|c| CrewChoice { id: c.id.into(), label: c.label.into(), on: c.on }).collect()
 }
 
-fn choices(v: Vec<crew::Choice>) -> ModelRc<CrewChoice> {
-    model_of(v.into_iter().map(|c| CrewChoice { id: c.id.into(), label: c.label.into(), on: c.on }).collect())
+fn access(v: Vec<crew::Access>) -> Vec<CrewAccess> {
+    v.into_iter().map(|a| CrewAccess { cap: a.cap.into(), label: a.label.into(), level: a.level.into() }).collect()
 }
 
-fn access(v: Vec<crew::Access>) -> ModelRc<CrewAccess> {
-    model_of(
-        v.into_iter().map(|a| CrewAccess { cap: a.cap.into(), label: a.label.into(), level: a.level.into() }).collect(),
-    )
+fn missions(v: Vec<crew::MissionRow>) -> Vec<CrewMission> {
+    v.into_iter()
+        .map(|m| CrewMission {
+            id: m.id.into(),
+            who: m.who.into(),
+            goal: m.goal.into(),
+            line: m.line.into(),
+            tone: m.tone.into(),
+            dot: m.dot.into(),
+            ago: m.ago.into(),
+            depth: i32::try_from(m.depth).unwrap_or(0),
+        })
+        .collect()
 }
 
-fn missions(v: Vec<crew::MissionRow>) -> ModelRc<CrewMission> {
-    model_of(
-        v.into_iter()
-            .map(|m| CrewMission {
-                id: m.id.into(),
-                who: m.who.into(),
-                goal: m.goal.into(),
-                line: m.line.into(),
-                tone: m.tone.into(),
-                dot: m.dot.into(),
-                ago: m.ago.into(),
-                depth: i32::try_from(m.depth).unwrap_or(0),
-            })
-            .collect(),
-    )
-}
-
-fn row(r: Row) -> CrewRow {
+fn row(r: &Row, shown: Option<&CrewRow>) -> CrewRow {
     CrewRow {
-        id: r.id.into(),
+        id: r.id.as_str().into(),
         group: r.group,
-        name: r.name.into(),
-        icon: r.icon.into(),
+        name: r.name.as_str().into(),
+        icon: r.icon.as_str().into(),
         orb: r.orb,
-        dot: r.dot.into(),
-        about: r.about.into(),
-        status: r.status.into(),
-        tone: r.tone.into(),
-        last: r.last.into(),
-        ago: r.ago.into(),
-        badge: r.badge.into(),
+        dot: r.dot.as_str().into(),
+        about: r.about.as_str().into(),
+        status: r.status.as_str().into(),
+        tone: r.tone.as_str().into(),
+        last: r.last.as_str().into(),
+        ago: r.ago.as_str().into(),
+        badge: r.badge.as_str().into(),
         badge_warn: r.badge_warn,
-        icons: strings(r.icons),
+        icons: keep(shown.map(|s| s.icons.clone()), strings(r.icons.clone())),
     }
+}
+
+fn message(x: &Msg, shown: Option<&CrewMsg>) -> CrewMsg {
+    CrewMsg {
+        you: x.you,
+        note: x.note,
+        name: x.name.as_str().into(),
+        icon: x.icon.as_str().into(),
+        orb: x.orb,
+        label: x.label.as_str().into(),
+        ago: x.ago.as_str().into(),
+        text: plain(&x.text).into(),
+        asks: x.asks,
+        awaiting: x.awaiting,
+        approval: x.approval,
+        approval_id: x.approval_id.as_str().into(),
+        open: x.open,
+        answered: x.answered.as_str().into(),
+        wider: keep(shown.map(|s| s.wider.clone()), choices(x.wider.clone())),
+        see_work: x.see_work,
+        mission: x.mission.as_str().into(),
+    }
+}
+
+/// The same message, whatever has become of it since (answered, a minute older). Messages have no id of their own; two
+/// that say the same are told apart by their order.
+fn same_message(a: &Msg, b: &Msg) -> bool {
+    (a.you, &a.name, &a.mission, &a.approval_id, &a.text) == (b.you, &b.name, &b.mission, &b.approval_id, &b.text)
 }
 
 /// Copies the model's view into the window.
-fn show(ui: &AppWindow, m: &BotsModel) {
+fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     let v = m.view();
     let d = ui.global::<BotsData>();
     d.set_place(v.place.as_str().into());
     d.set_sheet(v.sheet.id().into());
     d.set_status(v.status.as_str().into());
     d.set_breathing(v.breathing);
-    d.set_bots(model_of(v.bots.into_iter().map(row).collect()));
-    d.set_groups(model_of(v.groups.into_iter().map(row).collect()));
+    lists.bots.borrow_mut().set(v.bots, |a, b| a.id == b.id, row);
+    lists.groups.borrow_mut().set(v.groups, |a, b| a.id == b.id, row);
 
     let conv = v.conversation;
     d.set_c_direct(conv.direct);
@@ -127,34 +165,11 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     d.set_c_dot(conv.dot.into());
     d.set_c_line(conv.line.into());
     d.set_c_tone(conv.tone.into());
-    d.set_c_icons(strings(conv.icons));
+    d.set_c_icons(keep(Some(d.get_c_icons()), strings(conv.icons)));
     d.set_c_busy(conv.busy);
-    d.set_c_messages(model_of(
-        conv.messages
-            .into_iter()
-            .map(|x| CrewMsg {
-                you: x.you,
-                note: x.note,
-                name: x.name.into(),
-                icon: x.icon.into(),
-                orb: x.orb,
-                label: x.label.into(),
-                ago: x.ago.into(),
-                text: plain(&x.text).into(),
-                asks: x.asks,
-                awaiting: x.awaiting,
-                approval: x.approval,
-                approval_id: x.approval_id.into(),
-                open: x.open,
-                answered: x.answered.into(),
-                wider: choices(x.wider),
-                see_work: x.see_work,
-                mission: x.mission.into(),
-            })
-            .collect(),
-    ));
+    lists.messages.borrow_mut().set(conv.messages, same_message, message);
     d.set_c_empty(conv.empty.into());
-    d.set_c_mentions(strings(conv.mentions));
+    d.set_c_mentions(keep(Some(d.get_c_mentions()), strings(conv.mentions)));
     d.set_c_placeholder(conv.placeholder.into());
     d.set_c_show_fresh(conv.show_fresh);
     d.set_c_gone(conv.gone.into());
@@ -171,7 +186,7 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     let (live_id, live_goal) = det.live.unwrap_or_default();
     d.set_i_live_id(live_id.into());
     d.set_i_live_goal(live_goal.into());
-    d.set_i_triggers(model_of(
+    d.set_i_triggers(keep(Some(d.get_i_triggers()), 
         det.triggers
             .into_iter()
             .map(|t| CrewTrigger {
@@ -184,25 +199,25 @@ fn show(ui: &AppWindow, m: &BotsModel) {
             .collect(),
     ));
     d.set_i_awake(det.awake.into());
-    d.set_i_skills(model_of(
+    d.set_i_skills(keep(Some(d.get_i_skills()), 
         det.skills.into_iter().map(|(t, n)| CrewItem { title: t.into(), note: n.into() }).collect(),
     ));
     d.set_i_usage(det.usage.line.into());
     d.set_i_usage_pct(det.usage.pct);
     d.set_i_usage_ok(det.usage.ok);
-    d.set_i_presets(choices(det.presets));
-    d.set_i_notes(strings(det.notes));
-    d.set_i_missions(missions(det.missions));
-    d.set_i_actions(model_of(
+    d.set_i_presets(keep(Some(d.get_i_presets()), choices(det.presets)));
+    d.set_i_notes(keep(Some(d.get_i_notes()), strings(det.notes)));
+    d.set_i_missions(keep(Some(d.get_i_missions()), missions(det.missions)));
+    d.set_i_actions(keep(Some(d.get_i_actions()), 
         det.actions.into_iter().map(|(a, w, dry)| CrewAction { ago: a.into(), what: w.into(), dry }).collect(),
     ));
     d.set_i_instructions(det.instructions.into());
-    d.set_i_access(access(det.access));
-    d.set_i_homes(choices(det.homes));
+    d.set_i_access(keep(Some(d.get_i_access()), access(det.access)));
+    d.set_i_homes(keep(Some(d.get_i_homes()), choices(det.homes)));
     d.set_i_paused(det.paused);
 
     d.set_n_editing(if v.editing.is_empty() { SharedString::new() } else { v.draft.name.as_str().into() });
-    d.set_n_templates(model_of(
+    d.set_n_templates(keep(Some(d.get_n_templates()), 
         v.templates
             .into_iter()
             .map(|(t, on)| CrewTemplate {
@@ -214,12 +229,12 @@ fn show(ui: &AppWindow, m: &BotsModel) {
             })
             .collect(),
     ));
-    d.set_n_asks(strings(v.draft.asks.clone()));
-    d.set_n_setup(strings(v.draft.setup.clone()));
-    d.set_n_presets(choices(v.presets));
-    d.set_n_homes(choices(v.homes));
-    d.set_n_access(access(v.draft.access));
-    d.set_members(choices(v.members));
+    d.set_n_asks(keep(Some(d.get_n_asks()), strings(v.draft.asks.clone())));
+    d.set_n_setup(keep(Some(d.get_n_setup()), strings(v.draft.setup.clone())));
+    d.set_n_presets(keep(Some(d.get_n_presets()), choices(v.presets)));
+    d.set_n_homes(keep(Some(d.get_n_homes()), choices(v.homes)));
+    d.set_n_access(keep(Some(d.get_n_access()), access(v.draft.access)));
+    d.set_members(keep(Some(d.get_members()), choices(v.members)));
 
     let mi = v.mission.unwrap_or_default();
     d.set_m_id(mi.id.into());
@@ -234,7 +249,7 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     d.set_m_approval_id(ap.id.into());
     d.set_m_approval_open(ap.open);
     d.set_m_approval_answered(if ap.answered.is_empty() { "Answered.".into() } else { ap.answered.into() });
-    d.set_m_wider(choices(ap.wider.into_iter().map(|(id, label)| crew::Choice { id, label, on: false }).collect()));
+    d.set_m_wider(keep(Some(d.get_m_wider()), choices(ap.wider.into_iter().map(|(id, label)| crew::Choice { id, label, on: false }).collect())));
     d.set_m_question(mi.question.into());
     d.set_m_review(mi.review.into());
     d.set_m_can_pause(mi.can_pause && !mi.done);
@@ -244,8 +259,8 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     let (chk, tone, notes) = mi.checker.unwrap_or_default();
     d.set_m_checker(chk.into());
     d.set_m_checker_tone(tone.into());
-    d.set_m_checker_notes(strings(notes));
-    d.set_m_agents(missions(mi.agents));
+    d.set_m_checker_notes(keep(Some(d.get_m_checker_notes()), strings(notes)));
+    d.set_m_agents(keep(Some(d.get_m_agents()), missions(mi.agents)));
     let made = match mi.made.len() {
         0 => String::new(),
         many if many > 8 => format!("{} and {} more", mi.made[..8].join(", "), many - 8),
@@ -253,8 +268,8 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     };
     d.set_m_made(made.into());
     d.set_m_report(plain(&mi.report).into());
-    d.set_m_plan(model_of(mi.plan.into_iter().map(|(t, done)| CrewStep { text: t.into(), done }).collect()));
-    d.set_m_steps(strings(mi.steps));
+    d.set_m_plan(keep(Some(d.get_m_plan()), mi.plan.into_iter().map(|(t, done)| CrewStep { text: t.into(), done }).collect()));
+    d.set_m_steps(keep(Some(d.get_m_steps()), strings(mi.steps)));
     d.set_m_earlier(if mi.earlier > 0 {
         format!("and {} earlier steps", mi.earlier).into()
     } else {
@@ -263,9 +278,9 @@ fn show(ui: &AppWindow, m: &BotsModel) {
     d.set_m_cost(mi.cost.into());
 
     d.set_about(v.about.into());
-    d.set_t_kinds(choices(trigger_kinds(&v.trigger_kind)));
+    d.set_t_kinds(keep(Some(d.get_t_kinds()), choices(trigger_kinds(&v.trigger_kind))));
     d.set_t_kind(v.trigger_kind.into());
-    d.set_t_fields(strings(v.trigger_fields));
+    d.set_t_fields(keep(Some(d.get_t_fields()), strings(v.trigger_fields)));
     d.set_t_source(v.trigger_source.into());
 }
 
@@ -285,7 +300,7 @@ fn input(d: &BotsData<'_>) -> Input {
     }
 }
 
-fn apply(ui: &AppWindow, m: &BotsModel, fx: Effect, latest: &Cell<i32>) {
+fn apply(ui: &AppWindow, m: &BotsModel, fx: Effect, latest: &Cell<i32>, lists: &Lists) {
     let d = ui.global::<BotsData>();
     if let Some(t) = fx.composer {
         d.set_composer(t.into());
@@ -308,7 +323,7 @@ fn apply(ui: &AppWindow, m: &BotsModel, fx: Effect, latest: &Cell<i32>) {
         d.set_t_goal(SharedString::new());
         d.set_f_answer(SharedString::new());
     }
-    show(ui, m);
+    show(ui, m, lists);
     if fx.to_latest {
         latest.set(latest.get().wrapping_add(1));
         d.set_c_latest(latest.get());
@@ -324,6 +339,7 @@ struct Wire {
     ui: slint::Weak<AppWindow>,
     model: Rc<RefCell<BotsModel>>,
     latest: Rc<Cell<i32>>,
+    lists: Rc<Lists>,
 }
 
 impl Wire {
@@ -332,7 +348,7 @@ impl Wire {
         let Some(ui) = self.ui.upgrade() else { return };
         let inp = input(&ui.global::<BotsData>());
         let fx = step(&mut self.model.borrow_mut(), &inp);
-        apply(&ui, &self.model.borrow(), fx, &self.latest);
+        apply(&ui, &self.model.borrow(), fx, &self.latest, &self.lists);
     }
 }
 
@@ -345,7 +361,8 @@ impl Screen for BotsScreen {
         let d = ui.global::<BotsData>();
         // everything the page does goes through the gate: only your own hand approves (bots/guard.rs)
         let m = self.model.get_or_init(|| Rc::new(RefCell::new(BotsModel::new(ctx.gate.wrap(self.crew.clone())))));
-        let w = Wire { ui: ui.as_weak(), model: m.clone(), latest: self.latest.clone() };
+        self.lists.connect(&d);
+        let w = Wire { ui: ui.as_weak(), model: m.clone(), latest: self.latest.clone(), lists: self.lists.clone() };
         macro_rules! on {
             ($set:ident, [$($a:ident),*], $step:expr) => {{
                 let w = w.clone();
@@ -365,7 +382,7 @@ impl Screen for BotsScreen {
         on!(on_mention, [name], move |m, i| m.mention(name.as_str(), i));
         // approvals: only from your click on an open card (the model checks it's open)
         on!(on_approve, [mission, id, allow, scope], move |m, _| {
-            m.approve(mission.as_str(), id.as_str(), allow, scope.as_str(), Instant::now())
+            m.approve(mission.as_str(), id.as_str(), allow, scope.as_str())
         });
         on!(on_open_mission, [id], move |m, i| m.open_mission(id.as_str(), i));
         on!(on_pick, [id], move |m, _| m.pick(id.as_str()));
@@ -390,7 +407,7 @@ impl Screen for BotsScreen {
         if matches!(event, Event::All | Event::Jobs) {
             let d = ui.global::<BotsData>();
             let before = d.get_c_messages().row_count();
-            show(ui, &m.borrow());
+            show(ui, &m.borrow(), &self.lists);
             // a new message in the open conversation brings it into view
             if d.get_c_messages().row_count() > before {
                 self.latest.set(self.latest.get().wrapping_add(1));

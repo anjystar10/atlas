@@ -11,6 +11,7 @@ use crate::platform::system;
 
 /// How this PC shows Atlas.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // switches on the Me page
 pub struct Prefs {
     /// HUD mode (the Electron app's default on the PC) or the classic window.
     pub hud: bool,
@@ -20,11 +21,13 @@ pub struct Prefs {
     pub light: bool,
     /// Less motion: the orb and the core hold still.
     pub reduce_motion: bool,
+    /// Draw on the processor even with a graphics chip (from the next start; `crate::renderer`).
+    pub on_processor: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { hud: true, palette: crate::theme::default_id(), light: false, reduce_motion: false }
+        Self { hud: true, palette: crate::theme::default_id(), light: false, reduce_motion: false, on_processor: false }
     }
 }
 
@@ -51,6 +54,9 @@ impl Prefs {
         if let Some(b) = v.get("reduceMotion").and_then(Value::as_bool) {
             p.reduce_motion = b;
         }
+        if let Some(b) = v.get("onProcessor").and_then(Value::as_bool) {
+            p.on_processor = b;
+        }
         p
     }
 
@@ -61,7 +67,7 @@ impl Prefs {
         if std::fs::create_dir_all(&dir).is_err() {
             return;
         }
-        let v = json!({ "hud": self.hud, "palette": self.palette, "light": self.light, "reduceMotion": self.reduce_motion });
+        let v = json!({ "hud": self.hud, "palette": self.palette, "light": self.light, "reduceMotion": self.reduce_motion, "onProcessor": self.on_processor });
         let tmp = dir.join("prefs.json.tmp");
         if std::fs::write(&tmp, v.to_string()).is_ok() {
             let _ = std::fs::rename(&tmp, dir.join("prefs.json"));

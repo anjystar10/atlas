@@ -199,6 +199,8 @@ export component TradeScreen inherits Rectangle {
         secondary: TradeData.secondary;
         status: TradeData.status;
         status-tone: TradeData.status-tone;
+        // a confirm is known by the core's own ticket: the next question in the same place is another one
+        key: TradeData.sheet + ":" + TradeData.title + ":" + TradeData.confirm-ticket;
         yes => { TradeData.yes(TradeData.confirm-ticket); }
         no => { TradeData.no(); }
         dismiss => { TradeData.dismiss(); }

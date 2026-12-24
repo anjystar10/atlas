@@ -7,6 +7,8 @@
 //! - `--page <id>`: open this page of the classic window (chat, log, bots, me, trade, link, projects, email);
 //! - `--demo`: mock data with bots at work and a conversation (the HUD screenshot suite's data);
 //! - `--screenshots <folder>`: write the screenshot suite and exit (src/shots.rs);
+//! - `--renderer cpu|gpu|auto`: draw this way, whatever is saved (src/renderer.rs);
+//! - `--less-motion`, `--no-rings`: the HUD holding still, or without its rings (ci/measure-laptop.ps1);
 //! - `--hide-after <s>` / `--quit-after <s>`: test hooks for the measurement scripts (hide to the tray, or quit,
 //!   after that many seconds).
 //!
@@ -21,6 +23,8 @@ use std::time::{Duration, Instant};
 use atlas_win::AppWindow;
 use atlas_win::app::{App, Options, show_from_anywhere};
 use atlas_win::mock::Scenario;
+use atlas_win::prefs::Prefs;
+use atlas_win::renderer::Draw;
 use slint::ComponentHandle;
 
 /// The pages a notification may open.
@@ -36,7 +40,7 @@ fn main() -> ExitCode {
         return code;
     }
     let mut options = Options::default();
-    let mut shots = None;
+    let (mut shots, mut draw) = (None, None);
     let (mut hide_after, mut quit_after) = (None, None);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -50,11 +54,15 @@ fn main() -> ExitCode {
             "--hide-after" => hide_after = seconds(args.next()),
             "--quit-after" => quit_after = seconds(args.next()),
             "--ephemeral" => options.ephemeral = true,
+            "--renderer" => draw = args.next().and_then(|n| Draw::from_name(&n)),
+            "--less-motion" => options.less_motion = true,
+            "--no-rings" => options.no_rings = true,
             _ => {}
         }
     }
 
-    if atlas_win::renderer::choose().is_err() {
+    let saved = || if !options.ephemeral && Prefs::load().on_processor { Draw::Cpu } else { Draw::Auto };
+    if atlas_win::renderer::choose(draw.unwrap_or_else(saved)).is_err() {
         return ExitCode::FAILURE;
     }
     if let Some(dir) = shots {

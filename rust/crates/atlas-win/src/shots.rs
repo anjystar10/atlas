@@ -56,6 +56,14 @@ pub fn first_frame_drawn() {
     append(&path, &line.to_string());
 }
 
+/// With `ATLAS_FRAMES=<file>`: a line for each second the window could be seen, with the frames drawn so far. A
+/// measurement of a moving HUD is worth nothing if it had stopped moving (REVIEW.md R14-R1).
+pub fn a_second_passed(drawn: u64) {
+    if let Some(path) = std::env::var_os("ATLAS_FRAMES") {
+        append(Path::new(&path), &drawn.to_string());
+    }
+}
+
 fn append(path: &Path, line: &str) {
     use std::io::Write as _;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -188,12 +196,12 @@ pub fn run_suite(dir: &Path) -> Result<Vec<PathBuf>, String> {
             return;
         };
         let options = Options {
-            hidden: false,
             scenario: scene.scenario,
             hud: Some(scene.hud),
             page: Some(scene.page.to_owned()),
             ephemeral: true,
             no_system: true,
+            ..Options::default()
         };
         let app = match App::new(options) {
             Ok(a) => a,

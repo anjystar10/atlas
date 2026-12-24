@@ -3,7 +3,7 @@
 //! The shell owns the HUD's terminal: the pane, the input, the commands, and the list of lines (`Term.lines`, each a
 //! kind and its text). This screen only draws them (docs/rewrite/phase-7.md "The terminal"), the way hud.js does:
 //!
-//! - `you ▸` in amber and `atlas ▸` in ice, as part of the line, so a long line wraps back to the left edge;
+//! - `you ›` in amber and `atlas ›` in ice, as part of the line, so a long line wraps back to the left edge;
 //! - Atlas's replies as Markdown, one line per paragraph, list item or heading (hud.css shows them inline, in the
 //!   terminal's colours: links ice, code lilac), without the chat's cards of rows;
 //! - everything else exactly as typed, spaces kept (`/status` and `/bots` line their columns up with spaces).
@@ -69,7 +69,7 @@ impl TerminalScreen {
     /// Draws the shell's list of lines (again, if the shell replaced it or the theme's colours changed).
     fn wire(&self, ui: &AppWindow) {
         let lines = ui.global::<Term>().get_lines();
-        // `you ▸` is in the theme's accent (hud.css --h-alert), `atlas ▸` in the HUD's ice
+        // `you ›` is in the theme's accent (hud.css --h-alert), `atlas ›` in the HUD's ice
         let prompts =
             Prompts { you: hex(ui.global::<Theme>().get_accent_ink()), atlas: hex(ui.global::<Hud>().get_ice()) };
         if self.wired.borrow().as_ref().is_some_and(|(l, p)| *l == lines && *p == prompts) {
@@ -103,7 +103,7 @@ fn verbatim(text: &str) -> String {
 }
 
 fn prompt(word: &str, color: &str) -> String {
-    format!("<font color=\"{color}\">{word} ▸</font>\u{a0} ")
+    format!("<font color=\"{color}\">{word} ›</font>\u{a0} ")
 }
 
 /// The Markdown source of a line.
@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn prompts_are_part_of_the_line() {
         let src = source("you", "what is the state of VR right now", &prompts());
-        assert!(src.starts_with("<font color=\"#efc77c\">you ▸</font>"));
+        assert!(src.starts_with("<font color=\"#efc77c\">you ›</font>"));
         assert!(ok(&src), "{src}");
         let reply = source("atlas", "Meta still dominates: the **Quest 3S** at $299.", &prompts());
         assert!(reply.contains("**Quest 3S**"));

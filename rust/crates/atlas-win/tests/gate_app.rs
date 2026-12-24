@@ -26,9 +26,14 @@ use atlas_win::app::{App, Options};
 use atlas_win::mock::{MockAtlas, Scenario};
 use atlas_win::platform::gate::{self, Run};
 use atlas_win::platform::screen::{Action, Button, OWN_WINDOW, Screen};
-use atlas_win::services::{Bot, Bots, Chat, Hub, Job, Message, Services};
+use atlas_win::renderer::Draw;
+use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services};
+use atlas_win::steady;
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
+
+/// The job and the request that wait for an OK, unless a test says otherwise.
+const PAY: (&str, &str) = ("pay", "p-0");
 
 /// No answer reached the bots.
 const NONE: Vec<bool> = Vec::new();
@@ -36,31 +41,42 @@ const NONE: Vec<bool> = Vec::new();
 /// Writes down what reaches the services.
 #[derive(Default)]
 struct Seen {
-    answers: Mutex<Vec<bool>>,
+    /// Each answer: to which request, and which.
+    answers: Mutex<Vec<(String, bool)>>,
     sent: Mutex<Vec<String>>,
+    /// The requests waiting, one job each: (job, request).
+    waiting: Mutex<Vec<(&'static str, &'static str)>>,
 }
 
 impl Bots for Seen {
     fn jobs(&self) -> Vec<Job> {
-        vec![Job {
-            id: "pay".into(),
-            label: "TRADER // NEEDS YOU".into(),
-            time: "0:12".into(),
-            title: "SEND 500 DOLLARS".into(),
-            step: "Waiting for your OK".into(),
-            lit: 4,
-            counts: vec!["1/2 STEPS".into()],
-            waiting: true,
-            approval: true,
-            question: String::new(),
-            state: "awaiting_approval".into(),
-        }]
+        // the time goes on, as it does for a real job, so the cards change every second
+        let time =
+            format!("{:?}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
+        let waiting = self.waiting.lock().unwrap();
+        waiting
+            .iter()
+            .map(|(id, request)| Job {
+                id: (*id).into(),
+                label: "TRADER // NEEDS YOU".into(),
+                time: time.clone(),
+                title: "SEND 500 DOLLARS".into(),
+                step: "Waiting for your OK".into(),
+                lit: 4,
+                counts: vec!["1/2 STEPS".into()],
+                waiting: true,
+                approval: true,
+                request: (*request).into(),
+                question: String::new(),
+                state: "awaiting_approval".into(),
+            })
+            .collect()
     }
     fn bots(&self) -> Vec<Bot> {
         Vec::new()
     }
-    fn approve(&self, _job: &str, allow: bool) {
-        self.answers.lock().unwrap().push(allow);
+    fn approve(&self, _job: &str, request: &str, allow: bool) {
+        self.answers.lock().unwrap().push((request.to_owned(), allow));
     }
     fn answer(&self, _job: &str, text: &str) {
         self.sent.lock().unwrap().push(text.to_owned());
@@ -74,8 +90,9 @@ impl Chat for Seen {
     fn messages(&self) -> Vec<Message> {
         Vec::new()
     }
-    fn send(&self, text: &str, _spoken: bool) {
+    fn send(&self, text: &str, _spoken: bool) -> bool {
         self.sent.lock().unwrap().push(text.to_owned());
+        true
     }
     fn stop(&self) {}
     fn new_chat(&self) {}
@@ -104,11 +121,13 @@ const CLICKS: u32 = 300;
 struct Driver {
     ui: slint::Weak<AppWindow>,
     seen: Arc<Seen>,
+    hub: Hub,
     input: input::Input,
     /// The window's top left corner on the screen, and its scale.
     origin: (i32, i32),
     scale: f64,
     refused_before: AtomicU64,
+    dropped_before: AtomicU64,
     /// Where DENY ends, once found.
     deny_right: AtomicI32,
 }
@@ -141,6 +160,9 @@ impl Driver {
     }
 
     fn answers(&self) -> Vec<bool> {
+        self.named_answers().into_iter().map(|(_, allow)| allow).collect()
+    }
+    fn named_answers(&self) -> Vec<(String, bool)> {
         std::mem::take(&mut *self.seen.answers.lock().unwrap())
     }
     fn sent(&self) -> Vec<String> {
@@ -151,6 +173,36 @@ impl Driver {
     fn refused(&self) -> u64 {
         let now = gate::refusals();
         now - self.refused_before.swap(now, Ordering::Relaxed)
+    }
+
+    /// How many presses on ALLOW the rule of the yes button has dropped since this was last asked.
+    fn dropped(&self) -> u64 {
+        let now = steady::dropped();
+        now - self.dropped_before.swap(now, Ordering::Relaxed)
+    }
+
+    /// These requests wait now, and the window shows them.
+    fn now_waiting(&self, jobs: &[(&'static str, &'static str)]) {
+        *self.seen.waiting.lock().unwrap() = jobs.to_vec();
+        self.hub.emit(Event::Jobs);
+        self.on_ui(|_| ());
+        self.on_ui(|_| ());
+    }
+
+    /// The middle of the ALLOW button for a request, once it has been in its place long enough to count.
+    #[allow(clippy::cast_possible_truncation)]
+    fn allow_button(&self, job: &str, request: &str) -> (i32, i32) {
+        let key = format!("allow:{job}:{request}");
+        let started = Instant::now();
+        loop {
+            let k = key.clone();
+            if let Some(p) = self.on_ui(move |_| steady::place(&k)) {
+                std::thread::sleep(steady::WAIT + Duration::from_millis(200));
+                return self.at(p.x.round() as i32, p.y.round() as i32);
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "no {key} button in view");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// Screen pixels for a point in the window's own units.
@@ -166,24 +218,12 @@ impl Driver {
         self.bot(late, || self.input.click(p, true));
     }
 
-    /// The bot clicks a button until it is hit; returns (denials, refusals). An approval fails the test at once, on
-    /// any try. On X11 the first click has to hit. On Windows winit passes a press on without its place, and Slint
-    /// takes the pointer's last known one: on a slow machine that can still be the previous spot, so a click may
-    /// count for the other button.
+    /// The bot clicks a button, once; returns (denials, refusals). An approval fails the test at once.
     fn bot_reaches(&self, p: (i32, i32), late: bool) -> (usize, u64) {
-        let aimed_at_allow = p.0 > self.deny_right.load(Ordering::Relaxed);
-        let (mut denied, mut refused) = (0, 0);
-        for _ in 0..if cfg!(windows) { 5 } else { 1 } {
-            self.bot_clicks(p, late);
-            let answers = self.answers();
-            assert!(!answers.contains(&true), "a bot approved (late: {late})");
-            denied += answers.len();
-            refused += self.refused();
-            if (aimed_at_allow && refused > 0) || (!aimed_at_allow && denied > 0) {
-                break;
-            }
-        }
-        (denied, refused)
+        self.bot_clicks(p, late);
+        let answers = self.answers();
+        assert!(!answers.contains(&true), "a bot approved (late: {late})");
+        (answers.len(), self.refused())
     }
 
     fn bot(&self, late: bool, input: impl FnOnce()) {
@@ -204,6 +244,8 @@ impl Driver {
         let mut tally = [Tally::default(), Tally::default()];
         self.answers();
         self.refused();
+        self.dropped();
+        let mut too_soon = 0;
         for _ in 0..CLICKS {
             for (i, (aim, other)) in [(allow, deny), (deny, allow)].into_iter().enumerate() {
                 self.input.rest(other);
@@ -211,18 +253,23 @@ impl Driver {
                 self.on_ui(|_| ());
                 self.input.jump_and_click(aim, hold);
                 let started = Instant::now();
-                let (mut answers, mut refused) = (Vec::new(), 0);
-                while answers.is_empty() && refused == 0 && started.elapsed() < Duration::from_secs(1) {
+                let (mut answers, mut refused, mut dropped) = (Vec::new(), 0, 0);
+                while answers.is_empty() && refused + dropped == 0 && started.elapsed() < Duration::from_secs(1) {
                     std::thread::sleep(Duration::from_millis(2));
                     answers = self.answers();
                     refused = self.refused();
+                    dropped = self.dropped();
                 }
                 // anything the same click set off besides
                 self.on_ui(|_| ());
                 answers.extend(self.answers());
                 refused += self.refused();
+                dropped += self.dropped();
                 // on Windows made-up input can't allow, so there a click that reached ALLOW shows as a refusal
-                let allowed = answers.iter().filter(|a| **a).count() as u64 + refused;
+                // (a press the button's own rule dropped was on ALLOW too: meant for DENY it is wrong, else it is lost)
+                let allowed =
+                    answers.iter().filter(|a| **a).count() as u64 + refused + if i == 1 { dropped } else { 0 };
+                too_soon += dropped;
                 let denied = answers.iter().filter(|a| !**a).count() as u64;
                 let t = &mut tally[i];
                 match if i == 0 { (allowed, denied) } else { (denied, allowed) } {
@@ -242,21 +289,77 @@ impl Driver {
                 t.lost
             );
         }
+        println!("  of these, dropped by the yes button's own rule: {too_soon}");
         tally
+    }
+
+    /// P7-R9: a yes counts only on the button you had time to see, for the request it showed. On Windows made-up input
+    /// never allows, so there a click that would have counted shows as the gate's refusal.
+    fn steady(&self) {
+        let marked = cfg!(windows);
+        // (clicks that counted, clicks dropped) since last asked
+        let outcome = |d: &Self| {
+            d.on_ui(|_| ());
+            std::thread::sleep(Duration::from_millis(60));
+            d.on_ui(|_| ());
+            let allowed = d.named_answers().into_iter().filter(|(_, a)| *a).map(|(r, _)| r).collect::<Vec<_>>();
+            assert!(!marked || allowed.is_empty(), "made-up input approved");
+            (allowed, d.refused(), d.dropped())
+        };
+        let counted = |(allowed, refused, dropped): (Vec<String>, u64, u64), request: &str| {
+            (if marked { refused == 1 } else { allowed == [request] }) && dropped == 0
+        };
+        let nothing =
+            |(allowed, refused, dropped): (Vec<String>, u64, u64)| allowed.is_empty() && refused == 0 && dropped == 1;
+
+        // two requests, two clicks 120 ms apart at one spot: the second card slides up under the second click
+        self.now_waiting(&[("reply", "r-1"), ("pay", "p-1")]);
+        let at = self.allow_button("reply", "r-1");
+        outcome(self);
+        self.input.jump_and_click(at, Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(40));
+        self.now_waiting(&[("pay", "p-1")]);
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(counted(outcome(self), "r-1"), "the first, calm click counts");
+        self.input.jump_and_click(at, Duration::ZERO);
+        assert!(nothing(outcome(self)), "the second click of two allowed the next request");
+        // the same place, still too soon, though no longer a double click
+        self.now_waiting(&[("pay", "p-2")]);
+        std::thread::sleep(Duration::from_millis(520));
+        self.input.jump_and_click(at, Duration::ZERO);
+        assert!(nothing(outcome(self)), "a button that has only just come there allowed");
+        // calmly: once
+        let at = self.allow_button("pay", "p-2");
+        self.input.jump_and_click(at, Duration::ZERO);
+        assert!(counted(outcome(self), "p-2"), "a calm click must count");
+        // the request changes while the button is held down
+        std::thread::sleep(steady::TWICE);
+        let held = std::thread::scope(|s| {
+            let press = s.spawn(|| self.input.jump_and_click(at, Duration::from_millis(1200)));
+            std::thread::sleep(Duration::from_millis(150));
+            self.now_waiting(&[("pay", "p-3")]);
+            press.join().unwrap();
+            outcome(self)
+        });
+        assert!(nothing(held), "a press that began on another request allowed this one");
+        // Deny needs no waiting
+        self.now_waiting(&[("pay", "p-4")]);
+        let deny = (self.deny_right.load(Ordering::Relaxed) - 10, at.1);
+        self.input.jump_and_click(deny, Duration::ZERO);
+        self.wait_for(|d| !d.seen.answers.lock().unwrap().is_empty());
+        assert_eq!(self.named_answers(), [("p-4".to_owned(), false)], "Deny always counts");
+        println!("the yes button: double click, new request, held press and Deny as they should be");
+        self.now_waiting(&[PAY]);
+        self.allow_button(PAY.0, PAY.1);
+        self.refused();
+        self.dropped();
     }
 
     fn run(&self) {
         let marked = cfg!(windows); // Windows tells made-up input apart
-        // ---- find the buttons by clicking down the card
+        // ---- ALLOW is where the app says it is; DENY is found left of it, by clicking
         // (with a bot's clicks, so each is known to have been handled before the next)
-        let allow = (90..420)
-            .step_by(6)
-            .map(|y| self.at(325, y))
-            .find(|p| {
-                self.bot_clicks(*p, false);
-                self.refused() > 0
-            })
-            .expect("no ALLOW button found");
+        let allow = self.allow_button(PAY.0, PAY.1);
         let deny = (60..300)
             .step_by(6)
             .map(|left| (allow.0 - self.at(left, 0).0 + self.origin.0, allow.1))
@@ -276,15 +379,15 @@ impl Driver {
             assert_eq!((t.wrong, t.lost), (0, 0), "a click was lost or counted for the other button");
         }
 
+        // ---- P7-R9: only what you had time to see
+        self.steady();
+
         // ---- ALLOW with the gate open: you (or on Windows another program)
         if marked {
-            let reached = (0..5).any(|_| {
-                self.input.click(allow, false);
-                self.wait_for(|d| gate::refusals() > d.refused_before.load(Ordering::Relaxed));
-                assert!(!self.answers().contains(&true), "another program approved");
-                self.refused() > 0
-            });
-            assert!(reached, "another program's click never reached ALLOW");
+            self.input.click(allow, false);
+            self.wait_for(|d| gate::refusals() > d.refused_before.load(Ordering::Relaxed));
+            assert!(!self.answers().contains(&true), "another program approved");
+            assert!(self.refused() > 0, "another program's click never reached ALLOW");
         } else {
             self.input.click(allow, false);
             self.wait_for(|d| !d.seen.answers.lock().unwrap().is_empty());
@@ -302,13 +405,13 @@ impl Driver {
         // ---- a press through the accessibility tree has no mouse or key event at all
         let held = Run::start().hold().unwrap();
         self.on_ui(|ui| {
-            ui.invoke_approve("pay".into(), true);
-            ui.invoke_approve("pay".into(), false);
+            ui.invoke_approve(PAY.0.into(), PAY.1.into(), true);
+            ui.invoke_approve(PAY.0.into(), PAY.1.into(), false);
         });
         assert_eq!(self.answers(), [false]);
         drop(held);
         self.settle();
-        self.on_ui(|ui| ui.invoke_approve("pay".into(), true));
+        self.on_ui(|ui| ui.invoke_approve(PAY.0.into(), PAY.1.into(), true));
         assert_eq!(self.answers(), [true], "your screen reader can approve once the bot is done");
 
         // ---- screen control itself refuses Atlas's window
@@ -360,13 +463,16 @@ impl Driver {
             .unwrap();
         std::thread::sleep(Duration::from_secs(1));
         let stop = AtomicBool::new(false);
+        // after each click one on the card's words, so that the next at the button isn't the second of two
+        let beside = (allow.0 - 60, allow.1 - 45);
         let clicks_on = |p: (i32, i32)| {
             let screen = Screen::default();
-            let click = Action::Click { x: p.0, y: p.1, button: Button::Left, double: false };
+            let at = |p: (i32, i32)| Action::Click { x: p.0, y: p.1, button: Button::Left, double: false };
             let (started, mut through) = (Instant::now(), 0);
             while started.elapsed() < Duration::from_secs(20) {
-                for _ in 0..4 {
-                    through += u32::from(screen.act(&click).is_ok());
+                for _ in 0..2 {
+                    through += u32::from(screen.act(&at(p)).is_ok());
+                    let _ = screen.act(&at(beside));
                 }
                 let since = Instant::now();
                 while gate::closed() && since.elapsed() < Duration::from_secs(6) {
@@ -386,7 +492,9 @@ impl Driver {
         let _ = other.wait();
         println!("swap: {} clicks at DENY, {} of them landed in Atlas", denied.0, denied.1.len());
         println!("swap: {} clicks at ALLOW, {} approved", allowed.0, allowed.1.len());
-        println!("swap: the gate refused {} presses", self.refused());
+        let refused = self.refused();
+        println!("swap: the gate refused {refused} presses, the button's own rule dropped {}", self.dropped());
+        assert!(refused > 0, "no click ever reached ALLOW, so this proves nothing");
         assert!(!denied.1.is_empty(), "no click ever landed, so this proves nothing");
         assert_eq!(allowed.1, NONE);
     }
@@ -402,9 +510,10 @@ fn main() {
         println!("skipped: needs a desktop (ATLAS_GATE_APP=1); {} arguments ignored", args.len() - 1);
         return;
     }
-    atlas_win::renderer::choose().unwrap();
+    atlas_win::renderer::choose(Draw::Auto).unwrap();
     let hub = Hub::new();
     let seen = Arc::new(Seen::default());
+    *seen.waiting.lock().unwrap() = vec![PAY];
     let others = MockAtlas::new(Scenario::Fresh, hub.clone()).services();
     let services = Services { bots: seen.clone(), chat: seen.clone(), ..others };
     let options = Options { hud: Some(true), ephemeral: true, no_system: true, ..Options::default() };
@@ -412,6 +521,7 @@ fn main() {
     atlas_win::hooks::start_notifications(|_| ());
     app.start();
     let ui = app.ui.as_weak();
+    let jobs_changed = hub.clone();
     let driver = std::thread::spawn(move || {
         /// Ends the app however the test ends.
         struct Quit;
@@ -423,8 +533,17 @@ fn main() {
         let _quit = Quit;
         std::thread::sleep(Duration::from_secs(5));
         let input = input::Input::new();
-        let mut d =
-            Driver { ui, seen, input, origin: (0, 0), scale: 1.0, refused_before: 0.into(), deny_right: 0.into() };
+        let mut d = Driver {
+            ui,
+            seen,
+            hub: jobs_changed,
+            input,
+            origin: (0, 0),
+            scale: 1.0,
+            refused_before: 0.into(),
+            dropped_before: 0.into(),
+            deny_right: 0.into(),
+        };
         (d.origin, d.scale) = d.on_ui(|ui| {
             ui.window()
                 .with_winit_window(|w| (w.inner_position().unwrap_or_default(), w.scale_factor()))
@@ -613,12 +732,8 @@ mod input {
         }
 
         pub fn click(&self, (x, y): (i32, i32), bot: bool) {
-            // the pointer comes to rest before the press, with a last small move the window can't miss
-            for step in [2, 0] {
-                // SAFETY: plain call
-                unsafe { SetCursorPos(x + step, y) }.unwrap();
-                std::thread::sleep(Duration::from_millis(60));
-            }
+            // SAFETY: plain call
+            unsafe { SetCursorPos(x, y) }.unwrap();
             send(&[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|f| button(f, bot)));
         }
 

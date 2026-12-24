@@ -165,9 +165,10 @@ pub fn guard(s: Services, gate: &Gate) -> Services {
 guarded! {
     impl Chat for Arc {
         reads fn messages(&self) -> Vec<Message>;
-        asks fn send(&self, text: &str, spoken: bool);
+        asks fn send(&self, text: &str, spoken: bool) -> bool => false;
         stops fn stop(&self);
-        narrows fn new_chat(&self);
+        // it deletes the conversation
+        asks fn new_chat(&self);
         reads fn busy(&self) -> bool;
         reads fn status(&self) -> Option<String>;
         reads fn brain(&self) -> Option<String>;
@@ -178,7 +179,7 @@ guarded! {
     impl Bots for Arc {
         reads fn jobs(&self) -> Vec<Job>;
         reads fn bots(&self) -> Vec<Bot>;
-        asks if (allow) fn approve(&self, job: &str, allow: bool);
+        asks if (allow) fn approve(&self, job: &str, request: &str, allow: bool);
         asks fn answer(&self, job: &str, text: &str);
         reads fn summary(&self) -> Option<String>;
     }
@@ -239,7 +240,7 @@ guarded! {
 
 guarded! {
     impl Commands for Arc {
-        asks if (!harmless(line)) fn run(&self, line: &str);
+        asks if (!harmless(line)) fn run(&self, line: &str) -> bool => false;
     }
 }
 
@@ -257,19 +258,23 @@ mod tests {
     /// Methods that must do nothing while the gate is closed, as `Trait::method`, with a call that must be refused.
     type Call = (&'static str, fn(&Services));
     const ASKS: &[Call] = &[
-        ("Chat::send", |s| s.chat.send("yes", false)),
-        ("Bots::approve", |s| s.bots.approve("j", true)),
+        ("Chat::send", |s| {
+            s.chat.send("yes", false);
+        }),
+        ("Chat::new_chat", |s| s.chat.new_chat()),
+        ("Bots::approve", |s| s.bots.approve("j", "r", true)),
         ("Bots::answer", |s| s.bots.answer("j", "yes")),
         ("Link::start_link", |s| s.link.start_link()),
         ("Log::remember", |s| s.log.remember("x")),
-        ("Commands::run", |s| s.commands.run("yes")),
+        ("Commands::run", |s| {
+            s.commands.run("yes");
+        }),
         ("Projects::add", |s| s.projects.add()),
         ("Mail::add", |s| s.mail.add()),
     ];
     /// Methods that stop or narrow: they must work while the gate is closed.
     const ALWAYS: &[Call] = &[
         ("Chat::stop", |s| s.chat.stop()),
-        ("Chat::new_chat", |s| s.chat.new_chat()),
         ("Voice::cancel", |s| s.voice.cancel()),
         ("Voice::hush", |s| s.voice.hush()),
         ("Voice::set_muted", |s| s.voice.set_muted(true)),
@@ -292,8 +297,9 @@ mod tests {
         fn messages(&self) -> Vec<Message> {
             vec![]
         }
-        fn send(&self, _: &str, _: bool) {
+        fn send(&self, _: &str, _: bool) -> bool {
             self.hit("Chat::send");
+            true
         }
         fn stop(&self) {
             self.hit("Chat::stop");
@@ -318,7 +324,7 @@ mod tests {
         fn bots(&self) -> Vec<Bot> {
             vec![]
         }
-        fn approve(&self, _: &str, allow: bool) {
+        fn approve(&self, _: &str, _: &str, allow: bool) {
             self.hit(if allow { "Bots::approve" } else { "deny" });
         }
         fn answer(&self, _: &str, _: &str) {
@@ -371,8 +377,9 @@ mod tests {
         }
     }
     impl Commands for Spy {
-        fn run(&self, line: &str) {
+        fn run(&self, line: &str) -> bool {
             self.hit(if line == "/stop" { "/stop" } else { "Commands::run" });
+            true
         }
     }
     impl Trade for Spy {
@@ -465,6 +472,17 @@ mod tests {
         }
     }
 
+    /// P7-R11: the terminal clears a line only when it was taken, and the gate that refused it is the one that says so.
+    #[test]
+    fn a_refused_line_is_not_taken() {
+        let w = world();
+        assert!(!w.services.chat.send("yes", false));
+        assert!(!w.services.commands.run("/new"));
+        w.locked.store(false, Ordering::SeqCst);
+        assert!(w.services.chat.send("yes", false));
+        assert!(w.services.commands.run("/new"));
+    }
+
     #[test]
     fn stop_deny_and_cancel_work_with_the_gate_closed() {
         let w = world();
@@ -472,8 +490,8 @@ mod tests {
             call(&w.services);
             assert_eq!(w.spy.take(), vec![(*name).to_owned()], "{name} must never ask the gate");
         }
-        w.services.bots.approve("j", false);
-        w.services.commands.run("/stop");
+        w.services.bots.approve("j", "r", false);
+        assert!(w.services.commands.run("/stop"));
         assert_eq!(w.spy.take(), vec!["deny".to_owned(), "/stop".to_owned()]);
         assert_eq!(w.notices.load(Ordering::SeqCst), 0);
         // Stop and Stop All Trading also end the screen control
@@ -543,12 +561,13 @@ mod tests {
         }
     }
 
-    /// Method names that sound like approving, spending or widening. Marked anything but `asks`, they need a reason
+    /// Method names that sound like approving, spending, widening or deleting. Marked anything but `asks`, they need a reason
     /// in a comment, so a wrong mark is a sentence a reviewer can disagree with, not one quiet word.
     const RISKY: &[&str] = &[
-        "accept", "act", "add", "allow", "answer", "approve", "carry_on", "confirm", "connect", "control", "delete",
-        "enable", "give", "grant", "install", "link", "new_link", "order", "pay", "place", "post", "remember",
-        "resume", "run", "save", "send", "set", "share", "start", "submit", "toggle", "trade", "try_key", "use",
+        "accept", "act", "add", "allow", "answer", "approve", "carry_on", "clear", "confirm", "connect", "control",
+        "delete", "enable", "forget", "give", "grant", "install", "link", "new", "order", "pay", "place", "post",
+        "remember", "remove", "reset", "resume", "run", "save", "send", "set", "share", "start", "submit", "toggle",
+        "trade", "try_key", "use",
     ];
 
     /// What's wrong with the decisions about the traits in these files. A `pub trait` that isn't a service says so

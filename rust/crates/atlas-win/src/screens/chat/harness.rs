@@ -141,12 +141,12 @@ fn world(w: World, hub: &Hub) -> Services {
 
 fn options(scene: &Scene) -> Options {
     Options {
-        hidden: false,
         scenario: Scenario::Fresh,
         hud: Some(scene.hud),
         page: Some(scene.page.to_owned()),
         ephemeral: true,
         no_system: true,
+        ..Options::default()
     }
 }
 
@@ -261,7 +261,9 @@ impl Chat for Locked {
     fn messages(&self) -> Vec<Message> {
         self.0.messages()
     }
-    fn send(&self, _text: &str, _spoken: bool) {}
+    fn send(&self, _text: &str, _spoken: bool) -> bool {
+        false
+    }
     fn stop(&self) {
         self.0.stop();
     }

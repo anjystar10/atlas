@@ -7,7 +7,7 @@
 // only these screens use.
 
 import { Theme, Motion } from "../../shell/theme.slint";
-import { Glass, Btn, Switch } from "../../shell/widgets.slint";
+import { Glass, Btn, Switch, YesBtn } from "../../shell/widgets.slint";
 import { Shell } from "../../shell/globals.slint";
 
 // .card: glass with the 20 px padding every card has. Put the card's rows inside; they stack top to bottom.
@@ -307,29 +307,35 @@ export component TextArea inherits Rectangle {
         font-size: Theme.t-read;
         wrap: word-wrap;
     }
-    input := TextInput {
-        x: 16px;
-        y: 12px;
-        width: parent.width - 32px;
-        text <=> root.text;
-        single-line: false;
-        wrap: word-wrap;
-        color: Theme.fg;
-        font-family: Theme.serif;
-        font-size: Theme.t-read;
-        selection-background-color: Theme.select;
-        accessible-label: root.placeholder;
-        edited => { root.edited(self.text); }
-    }
+    // around the text, not beside it: a key reaches only the focused input and what it is inside of, and a click in the
+    // text has to stay the text's own
     FocusScope {
-        // only Enter is ours (to send); every other key goes on to the text input underneath
-        enabled: root.send-on-enter && input.has-focus;
-        key-pressed(e) => {
-            if (e.text == Key.Return && !e.modifiers.shift) {
-                root.enter();
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(e) => {
+            // only Enter is ours (to send); every other key goes on to the text
+            if (root.send-on-enter && e.text == Key.Return && !e.modifiers.shift && !e.modifiers.control && !e.modifiers.alt) {
+                // held down, it is still one Enter
+                if (!e.repeat) {
+                    root.enter();
+                }
                 return accept;
             }
             return reject;
+        }
+        input := TextInput {
+            x: 16px;
+            y: 12px;
+            width: parent.width - 32px;
+            text <=> root.text;
+            single-line: false;
+            wrap: word-wrap;
+            color: Theme.fg;
+            font-family: Theme.serif;
+            font-size: Theme.t-read;
+            selection-background-color: Theme.select;
+            accessible-label: root.placeholder;
+            edited => { root.edited(self.text); }
         }
     }
     public function focus-input() {
@@ -466,36 +472,8 @@ export component Check inherits HorizontalLayout {
     }
 }
 
-// A button only a person presses: an approval, a sheet's yes. Screen readers read its name and role, and Tab then
-// Enter or Space presses it, but it does nothing for the accessibility tree's "invoke", which any program (Atlas's
-// own PC control included) could call. A held key doesn't repeat the press.
-export component TapBtn inherits Btn {
-    accessible-action-default => { }
-    keys := FocusScope {
-        focus-on-click: false;
-        key-pressed(e) => {
-            if (e.text == Key.Return || e.text == " ") {
-                if (!e.repeat) {
-                    root.clicked();
-                }
-                return accept;
-            }
-            return reject;
-        }
-    }
-    if keys.has-focus: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: root.width + 6px;
-        height: root.height + 6px;
-        border-radius: self.height / 2;
-        border-width: 2px;
-        border-color: Theme.accent-ink;
-    }
-}
-
-// The kit's SettingRow for a switch that gives something away (your keys, control of this PC): like TapBtn, only a
-// person's click or key flips it.
+// The kit's SettingRow for a switch that gives something away (your keys, control of this PC): like the
+// shell's YesBtn, only a person's click or key flips it.
 export component TapSettingRow inherits HorizontalLayout {
     in property <string> title;
     in property <string> note;
@@ -562,18 +540,24 @@ export component Sheet inherits Rectangle {
     // a line under the fields that the service filled in ("Checking…", "That key was turned down")
     in property <string> status;
     in property <string> status-tone: "muted";
+    // what a yes here is a yes to: enough to tell this question from the next one in the same place
+    in property <string> key: title + ":" + body;
     callback yes();
     callback no();
     callback dismiss();
     // the sidebar and the title strip dim with it; the page undims them when no sheet is left (Undim)
-    init => { Shell.dim = true; }
+    init => {
+        Shell.dim = true;
+        scope.focus();
+    }
     background: #03030C8C;
     accessible-role: none;
-    // the page behind can't be clicked through the dim
-    TouchArea {
-        clicked => { root.dismiss(); }
-    }
-    FocusScope {
+    property <length> box-w: min(520px, root.width * 0.92);
+    property <length> box-h: min(root.height * 0.86, lay.preferred-height);
+    // everything sits inside it, so Escape dismisses the sheet from wherever the focus is in it. It takes no clicks: the
+    // first one outside has to reach what lies under the sheet's edges
+    scope := FocusScope {
+        focus-on-click: false;
         key-pressed(e) => {
             if (e.text == Key.Escape) {
                 root.dismiss();
@@ -581,70 +565,73 @@ export component Sheet inherits Rectangle {
             }
             return reject;
         }
-    }
-    // Slint has no backdrop blur for an element, so the pane is the theme's surface (nearly solid) under the glass
-    // sheen: the page behind stays dim and unreadable, as the blurred overlay makes it in the PC app
-    property <length> box-w: min(520px, root.width * 0.92);
-    property <length> box-h: min(root.height * 0.86, lay.preferred-height);
-    Rectangle {
-        x: (root.width - root.box-w) / 2;
-        y: (root.height - root.box-h) / 2;
-        width: root.box-w;
-        height: root.box-h;
-        border-radius: Theme.r-card;
-        background: Theme.surface.with-alpha(0.96);
-        drop-shadow-color: #00000080;
-        drop-shadow-blur: 60px;
-        drop-shadow-offset-y: 20px;
-    }
-    Glass {
-        x: (root.width - root.box-w) / 2;
-        y: (root.height - root.box-h) / 2;
-        width: root.box-w;
-        height: root.box-h;
-        raised: false;
-        // clicks inside the sheet stay in the sheet
-        TouchArea { }
-        Flickable {
-            content-height: lay.preferred-height;
-            lay := VerticalLayout {
-                height: self.preferred-height;
-                alignment: start;
-                padding: 24px;
-                spacing: 10px;
-                Text {
-                    text: root.title;
-                    font-family: Theme.serif;
-                    font-size: Theme.t-title;
-                    color: Theme.fg;
-                    wrap: word-wrap;
-                    accessible-role: AccessibleRole.text;
-                }
-                if root.body != "": Text {
-                    text: root.body;
-                    font-family: Theme.sans;
-                    font-size: Theme.t-body;
-                    color: Theme.muted;
-                    wrap: word-wrap;
-                }
-                @children
-                if root.status != "": Line {
-                    text: root.status;
-                    tone: root.status-tone;
-                }
-                HorizontalLayout {
-                    padding-top: 8px;
-                    spacing: 8px;
-                    alignment: end;
-                    if root.secondary != "": Btn {
-                        text: root.secondary;
-                        clicked => { root.no(); }
+        // the page behind can't be clicked through the dim
+        TouchArea {
+            clicked => { root.dismiss(); }
+        }
+        // Slint has no backdrop blur for an element, so the pane is the theme's surface (nearly solid) under the glass
+        // sheen: the page behind stays dim and unreadable, as the blurred overlay makes it in the PC app
+        Rectangle {
+            x: (root.width - root.box-w) / 2;
+            y: (root.height - root.box-h) / 2;
+            width: root.box-w;
+            height: root.box-h;
+            border-radius: Theme.r-card;
+            background: Theme.surface.with-alpha(0.96);
+            drop-shadow-color: #00000080;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 20px;
+        }
+        Glass {
+            x: (root.width - root.box-w) / 2;
+            y: (root.height - root.box-h) / 2;
+            width: root.box-w;
+            height: root.box-h;
+            raised: false;
+            // clicks inside the sheet stay in the sheet
+            TouchArea { }
+            Flickable {
+                content-height: lay.preferred-height;
+                lay := VerticalLayout {
+                    height: self.preferred-height;
+                    alignment: start;
+                    padding: 24px;
+                    spacing: 10px;
+                    Text {
+                        text: root.title;
+                        font-family: Theme.serif;
+                        font-size: Theme.t-title;
+                        color: Theme.fg;
+                        wrap: word-wrap;
+                        accessible-role: AccessibleRole.text;
                     }
-                    if root.primary != "": TapBtn {
-                        text: root.primary;
-                        primary: !root.danger;
-                        danger: root.danger;
-                        clicked => { root.yes(); }
+                    if root.body != "": Text {
+                        text: root.body;
+                        font-family: Theme.sans;
+                        font-size: Theme.t-body;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    @children
+                    if root.status != "": Line {
+                        text: root.status;
+                        tone: root.status-tone;
+                    }
+                    HorizontalLayout {
+                        padding-top: 8px;
+                        spacing: 8px;
+                        alignment: end;
+                        if root.secondary != "": Btn {
+                            text: root.secondary;
+                            clicked => { root.no(); }
+                        }
+                        if root.primary != "": YesBtn {
+                            text: root.primary;
+                            primary: !root.danger;
+                            danger: root.danger;
+                            key: "sheet:" + root.key;
+                            yes => { root.yes(); }
+                        }
                     }
                 }
             }

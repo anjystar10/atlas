@@ -173,15 +173,21 @@ mod tests {
     #[test]
     fn consent_controls_have_no_accessible_invoke() {
         let kit = unix(include_str!("../../ui/screens/bots/kit.slint"));
-        for part in ["export component TapBtn inherits Btn {", "export component TapSettingRow inherits"] {
-            let at = kit.find(part).unwrap_or_else(|| panic!("{part} is gone"));
-            let body = kit[at..].split("\n}\n").next().unwrap_or("");
+        let shell = unix(include_str!("../../ui/shell/widgets.slint"));
+        let hud = unix(include_str!("../../ui/shell/hud.slint"));
+        for (file, part) in [
+            (&shell, "export component YesBtn inherits Btn {"),
+            (&hud, "component HudYes inherits HudBtn {"),
+            (&kit, "export component TapSettingRow inherits"),
+        ] {
+            let at = file.find(part).unwrap_or_else(|| panic!("{part} is gone"));
+            let body = file[at..].split("\n}\n").next().unwrap_or("");
             assert!(body.contains("accessible-action-default => { }"), "{part}");
         }
-        assert!(kit.contains("if root.primary != \"\": TapBtn {"), "a sheet's yes");
+        assert!(kit.contains("if root.primary != \"\": YesBtn {"), "a sheet's yes");
         let bots = unix(include_str!("../../ui/screens/bots.slint"));
-        assert!(bots.contains("TapBtn {\n            text: \"Allow Once\";"));
-        assert!(bots.contains("for w in root.wider: TapBtn {"));
+        assert!(bots.contains("YesBtn {\n            text: \"Allow Once\";"));
+        assert!(bots.contains("for w in root.wider: YesBtn {"));
         assert!(!include_str!("../../ui/screens/link.slint").contains(" SettingRow {"));
     }
 }

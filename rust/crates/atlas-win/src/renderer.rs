@@ -5,6 +5,10 @@
 //! at 340 % of a core and 240 MB that way. Skia's own CPU renderer repaints only what changed and needs a tenth of
 //! that, so without a real chip Atlas picks it. The Electron app makes the same check for its orb
 //! (`desktop/renderer/orb.js`, `Orb.software`). `SLINT_BACKEND` still overrides the choice.
+//!
+//! With a real chip neither is plainly better (REVIEW.md P7-R2, R14-R1): the chip's path holds hundreds of MB, the
+//! processor's a tenth of that but more processor time while the HUD moves. So it is a setting ([`Draw`]), and
+//! `ci/measure-laptop.ps1` measures both.
 
 use slint::winit_030::winit::event::StartCause;
 use slint::winit_030::winit::event_loop::ActiveEventLoop;
@@ -26,13 +30,50 @@ impl CustomApplicationHandler for Passes {
     }
 }
 
+/// Which renderer to use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Draw {
+    /// The graphics chip if there is a real one, the processor otherwise.
+    #[default]
+    Auto,
+    /// The processor, whatever the PC has (Me → Look, "Draw on the Processor").
+    Cpu,
+    /// The graphics chip, even a simulated one (for measuring).
+    Gpu,
+}
+
+impl Draw {
+    /// "cpu", "gpu" or "auto" (the `--renderer` option).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "auto" => Some(Self::Auto),
+            "cpu" => Some(Self::Cpu),
+            "gpu" => Some(Self::Gpu),
+            _ => None,
+        }
+    }
+
+    fn on_processor(self) -> bool {
+        match self {
+            Self::Cpu => true,
+            Self::Gpu => false,
+            #[cfg(windows)]
+            Self::Auto => !imp::has_graphics_chip(),
+            #[cfg(not(windows))]
+            Self::Auto => false,
+        }
+    }
+}
+
 /// Sets up the window system and chooses the renderer. Call once, before the first window; without it the gate
 /// can't tell when input has been read, so don't start the app if it fails.
-pub fn choose() -> Result<(), slint::PlatformError> {
+pub fn choose(draw: Draw) -> Result<(), slint::PlatformError> {
     // names not set here come from `SLINT_BACKEND`, if it's set
     let selector = slint::BackendSelector::new().with_winit_custom_application_handler(Passes);
     #[cfg(windows)]
-    let selector = if std::env::var_os("SLINT_BACKEND").is_none() && !imp::has_graphics_chip() {
+    let selector = selector.with_winit_event_loop_builder(crate::presses::event_loop());
+    let selector = if std::env::var_os("SLINT_BACKEND").is_none() && draw.on_processor() {
         selector.backend_name("winit".into()).renderer_name("skia-software".into())
     } else {
         selector

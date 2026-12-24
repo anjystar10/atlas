@@ -149,11 +149,12 @@ pub struct Message {
 pub trait Chat: Send + Sync {
     /// The conversation so far, oldest first.
     fn messages(&self) -> Vec<Message>;
-    /// Send what you typed or said. Returns at once; the reply arrives as [`Event::Chat`] / [`Event::Busy`].
-    fn send(&self, text: &str, spoken: bool);
+    /// Send what you typed or said. Returns at once: whether it was taken (if not, keep the words so they can be sent
+    /// again). The reply arrives as [`Event::Chat`] / [`Event::Busy`].
+    fn send(&self, text: &str, spoken: bool) -> bool;
     /// Stop the reply being written.
     fn stop(&self);
-    /// Start a new conversation.
+    /// Start a new conversation. This one is deleted.
     fn new_chat(&self);
     /// Atlas is thinking.
     fn busy(&self) -> bool;
@@ -184,6 +185,8 @@ pub struct Job {
     pub waiting: bool,
     /// Waiting for an OK (DENY / ALLOW).
     pub approval: bool,
+    /// The request that waits for that OK, by its own id: never the same for two requests, even of one job.
+    pub request: String,
     /// Waiting for an answer to this question.
     pub question: String,
     /// running, completed, failed…
@@ -213,8 +216,10 @@ pub trait Bots: Send + Sync {
     fn jobs(&self) -> Vec<Job>;
     /// Your team.
     fn bots(&self) -> Vec<Bot>;
-    /// Your answer to an approval. Only ever called from your own click or key (ROADMAP §2 rule 1).
-    fn approve(&self, job: &str, allow: bool);
+    /// Your answer to the approval `request` of a job. Only ever called from your own click or key (ROADMAP §2 rule 1).
+    /// It answers that request and no other: if the job is waiting on another one by now, or on none, nothing
+    /// happens and an [`Event::Notice`] says so.
+    fn approve(&self, job: &str, request: &str, allow: bool);
     /// Your answer to a bot's question.
     fn answer(&self, job: &str, text: &str);
     /// A line for the HUD's meta strip ("1 WORKING · 1 NEEDS YOU"), if any.
@@ -347,8 +352,8 @@ pub trait Log: Send + Sync {
 /// The terminal's slash commands (`/help`, `/status`, `/bots`…): the answer is lines of text, worked out by the
 /// service, never by the UI. Anything else you type goes to [`Chat::send`].
 pub trait Commands: Send + Sync {
-    /// Runs `/word arg`. Output arrives as [`Event::Terminal`].
-    fn run(&self, line: &str);
+    /// Runs `/word arg`: whether it was taken. Output arrives as [`Event::Terminal`].
+    fn run(&self, line: &str) -> bool;
 }
 
 /// Everything the window talks to, in one bundle.

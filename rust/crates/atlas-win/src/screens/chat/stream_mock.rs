@@ -120,10 +120,10 @@ impl Chat for StreamingChat {
         lock(&self.state).messages.clone()
     }
 
-    fn send(&self, text: &str, _spoken: bool) {
+    fn send(&self, text: &str, _spoken: bool) -> bool {
         let text = text.trim();
         if text.is_empty() {
-            return;
+            return true;
         }
         {
             let mut st = lock(&self.state);
@@ -181,6 +181,7 @@ impl Chat for StreamingChat {
             hub.emit(Event::Chat);
             hub.emit(Event::Busy(false));
         });
+        true
     }
 
     fn stop(&self) {
