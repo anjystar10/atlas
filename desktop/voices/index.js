@@ -15,7 +15,7 @@ function create({ dataDir, listFile, samplesDir, programDirs, spawn, onChange = 
   const list = shelves.readList(listFile);
   const shelf = shelves.create({ home: path.join(dataDir, 'voices'), list, programDirs, get, space, wait, clear });
   const jobs = new Map(), problems = new Map();
-  let proc = null, loaded = null, ready = null, giveUp = null, gone = Promise.resolve(), waiting = new Map(), nextId = 1, run = 1, timer = null, speed = null;
+  let proc = null, loaded = null, ready = null, giveUp = null, gone = Promise.resolve(), waiting = new Map(), nextId = 1, run = 1, timer = null, speed = null; const made = { secs: 0, ms: 0 };
 
   // ---- the voice process
   /** Ends it, and tells everyone waiting for it why. Answers when Windows has really let go of its files (or after [leave] ms). */
@@ -43,7 +43,8 @@ function create({ dataDir, listFile, samplesDir, programDirs, spawn, onChange = 
         if (m.failed === 'load') { if (m.damaged) shelf.drop(m.damaged); return trouble(id, m.damaged ? 'a file was damaged; download it again' : m.error); }
         const n = m.piece ?? m.failed, w = waiting.get(n); if (!w) return; waiting.delete(n);
         if (m.failed) return w.reject(new Error(m.error));
-        const secs = m.pcm.length / 2 / m.rate; if (secs > 1) speed = { voice: id, times: Math.round((secs / (m.ms / 1000)) * 10) / 10 };
+        made.secs += m.pcm.length / 2 / m.rate; made.ms += m.ms; if (made.secs > 60) { made.secs /= 2; made.ms /= 2; }   // (the last minute or so counts, not one piece)
+        if (made.secs > 1) speed = { voice: id, times: Math.round((made.secs / (made.ms / 1000)) * 10) / 10 };
         rest(); w.resolve({ pcm: m.pcm, rate: m.rate });
       });
       p.on('exit', () => { if (p === proc) trouble(id, 'the voice stopped working'); });
