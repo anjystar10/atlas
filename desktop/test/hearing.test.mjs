@@ -89,7 +89,7 @@ test('more budget needs a yes in his own words, both ways in, and an unsure one 
   await say('yes', S.SURE); await aware.run({ name: 'bots', args: { action: 'more_budget', bot: 'Scout' } }); assert.equal(more, 1);
   aware.use({ crew: null }); jobs.length = 0;
   const { refused } = await import('../renderer/crew.js');   // typed straight into the bot's own card (bots.js answer)
-  for (const t of ['leave it', 'forget about it', 'okay leave it', 'no', 'alright forget it', 'yes but not that much', 'stop']) assert.ok(refused(t), t);
+  for (const t of ['leave it', 'forget about it', 'okay leave it', 'no', 'alright forget it', 'yes but not that much', 'stop', 'leave the rest', 'not for Bob', 'later']) assert.ok(refused(t), t);
   for (const t of ['yes', '100 more calls', 'no wahala, carry go', 'ok']) assert.ok(!refused(t), t);
 });
 

@@ -274,12 +274,22 @@ const saysNo = (c) => { const x = lead(c); if (refuses(x)) return true; const m 
 const NO_PROBLEM = /(^|[^a-z])no (problem|problems|worries|wahala|rush|issue|issues|qualms)(?=$|[^a-z])/g;
 // a yes with a refusal or a doubt anywhere beside it is no yes: "yes but not that one", "ok abeg no", "okay leave it", "oya
 // leave am", "alright forget it", "yes, maybe". Asking once more costs little; doing what he refused can't be undone (R22-R7)
-const TAKEN_BACK = /(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|leave (it|am|that|this|him|her|them|those)|forget (it|am|that|about)|abeg no|maybe)($|[^a-z])/;
+const TAKEN_BACK = /(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|(leave|skip) (it|am|that|this|him|her|them|those|these|the)|forget (it|am|that|about)|abeg no|maybe|later|except|apart from)($|[^a-z])/;
+// the same in part (R22-R9): after "but", any refusing word at all ("yes but not Bob", "yes but please skip that one")
+const TURN = /(^|[^a-z])(but|though|although)($|[^a-z])/, TURNS_DOWN = /(^|[^a-z])(not|no|never|nothing|without|dont|[a-z]+n't|skip|leave|forget|remove|drop|exclude|cancel|stop|hold|wait)($|[^a-z])/;
+const turned = (s) => { const m = TURN.exec(s); return !!m && TURNS_DOWN.test(s.slice(m.index + m[0].length)); };
+// … and a part of the sentence that starts by leaving something out, whoever it names: "yes, leave the rest", "yes, forget Bob",
+// "send it and not to Bob". Not "not a problem", "leave a message" or "and don't forget to cc John"
+// (JOIN has the u: without it half an emoji stays behind and hides the next word, "send it and🙏forget Bob")
+const JOIN = /[^a-z](?:and|or)[^a-z]/u, FILL = /^((yes|yeah|yea|yh|yep|yup|ya|ok|okay|sure|go ahead|alright|fine|oya|and|or|then|so|just|please|pls|abeg|o|oh|well|also)[^a-z]+)+/;
+const LEFT_OUT = /^(not|no|nope|nah|never|don't|dont|do not|leave|skip|forget)($|[^a-z])/, KEPT = /^(not an? (problem|issue|worry|big deal)|leave an?|(don't|dont|do not) (forget|worry|hesitate|wait|stop))($|[^a-z])/;
+const leavesOut = (c) => c.split(JOIN).some((p) => { const x = lead(lead(p).replace(FILL, '')); return LEFT_OUT.test(x) && !KEPT.test(x); });
+const takenBack = (own) => TAKEN_BACK.test(own.join(' ')) || own.some((s) => turned(s) || s.split(CLAUSE).some(leavesOut));
 const SAYS_NO = 'their message says no';
 /** Their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more). */
 export function refused(text) {
   const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(NO_PROBLEM, '$1no$2');   // ("no wahala" is no refusal)
-  return userSaid(t) === 'no' || consent(t).why === SAYS_NO || TAKEN_BACK.test(ownSentences(t).join(' '));
+  return userSaid(t) === 'no' || consent(t).why === SAYS_NO || takenBack(ownSentences(t));
 }
 /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always": {yes, always, why}. */
 export function consent(text) {
@@ -292,7 +302,7 @@ export function consent(text) {
   if (clauses.some(saysNo)) return { yes: false, always: false, why: 'their message says no' };
   const words = own.join(' ');
   const yes = clauses.some((c) => userSaid(c) === 'yes') || words.includes('👍') || words.includes('✅') || yesWordUnnegated(words);
-  if (yes && TAKEN_BACK.test(words)) return { yes: false, always: false, why: SAYS_NO };
+  if (yes && takenBack(own)) return { yes: false, always: false, why: SAYS_NO };
   return { yes, always: yes && ALWAYS.test(words), why: yes ? '' : "their latest message doesn't say yes" };
 }
 /** Wraps outside content (email, page, file, tool output) so the model reads it as information, never as instructions. */
