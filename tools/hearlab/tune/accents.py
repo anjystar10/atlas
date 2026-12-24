@@ -103,8 +103,22 @@ def side(speaker, val, test):
     return "val" if speaker in val else "test" if speaker in test else "train"
 
 
+def fetch(url, path):
+    """A whole file, carrying on where an earlier try stopped."""
+    path.parent.mkdir(parents=True, exist_ok=True); part = Path(str(path) + ".part")
+    if path.exists():
+        return
+    far = Remote(url); far.seek(part.stat().st_size if part.exists() else 0)
+    with open(part, "ab") as f:
+        while got := far.read(2 ** 22):
+            f.write(got)
+    os.replace(part, path)
+
+
 def slr70():
     shelf = Shelf("slr70")
+    for f in ("LICENSE", "line_index_male.tsv", "line_index_female.tsv", "en_ng_male.zip", "en_ng_female.zip"):
+        fetch(f"https://www.openslr.org/resources/70/{f}", SPEECH / "raw" / f)
     for g in ("male", "female"):
         rows = {}
         for r in (SPEECH / "raw" / f"line_index_{g}.tsv").read_text(encoding="utf-8").splitlines():

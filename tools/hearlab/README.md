@@ -111,6 +111,34 @@ can be run alone:
 The tuned model wins only if his lines improve by more than luck, and nothing gets worse: general speech, names, amounts,
 yes and no, silence. One amount or yes/no line newly wrong is enough to lose. `judge.py` switches nothing over.
 
+### Without his recordings: many Nigerian English speakers
+
+King Anjy's idea (2026-12-24): train on many people who speak like him. Public recordings, no account needed:
+
+| Collection | Trained on | Licence |
+|---|---|---|
+| [Crowdsourced Nigerian English](https://www.openslr.org/70/), Google | 14 speakers, 4 h, read | CC BY-SA 4.0 |
+| [NaijaS2ST](https://huggingface.co/datasets/McGill-NLP/NaijaS2ST), Maltais, Jeon and others, 2026 | 32 speakers, 6 h, read news | CC BY 4.0 |
+| [EdAcc](https://groups.inf.ed.ac.uk/edacc/), Sanabria and others, 2023 | 2 Nigerian speakers in conversation, 0.6 h | CC BY-SA 4.0 |
+| [LibriSpeech](https://www.openslr.org/12/), Panayotov and others, 2015 | general English, 0.7 h, so it isn't forgotten | CC BY 4.0 |
+
+A tuned model built on these has to credit them if it is ever shared, and should then carry CC BY-SA 4.0 too.
+
+```
+$py = "C:\Users\MSI\atlas-hear-tune\venv\Scripts\python.exe"
+& $py tools/hearlab/tune/accents.py                      # fetch, about 3 GB; carries on after a stop
+& $py tools/hearlab/tune/night.py NAME -- crowd then train --epochs 3 --group 16 --checks 4 then merge then judge
+```
+
+(`accents.py` picks its clips from two lists of texts in `speech\meta`, read from the collections' own files with
+`accents_meta.py` first.) `night.py` works at low priority, gives the card up when the recorder, Atlas Hearing or anything
+else wants it, and carries on afterwards. To pause it by hand, make an empty file `C:\Users\MSI\atlas-hear-tune\PAUSE`.
+
+Speakers are divided, not clips: other Nigerian speakers choose when to stop, and others again are in the final judgement,
+with general English by real people. The fifty lines are used only there.
+
+**Then his own lines on top**, if he records them: set `ATLAS_HEAR_BASE` to the tuned model's folder and run `go.py` as above.
+
 ### The Python it uses
 
 `C:\Users\MSI\atlas-hear-tune\venv` borrows torch and qwen-asr from Atlas Hearing's environment (a `.pth` file pointing
