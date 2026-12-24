@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
 /** The last thing in Me. */
 internal fun MainActivity.eraseCard() {
     body.add(secondary("Erase Atlas…") { EraseActivity.open(this) }.apply { setTextColor(MISS) }, 28)
-    body.add(text("Takes Atlas on this phone back to how it was when you installed it. It shows you everything first.", 13f, MUTED).apply { gravity = Gravity.CENTER }, 10)
+    body.add(text("Atlas on this phone forgets everything about you, and keeps what it needs to work. It shows you everything first.", 13f, MUTED).apply { gravity = Gravity.CENTER }, 10)
 }
 
 /**
@@ -128,7 +128,7 @@ class EraseActivity : Activity() {
     private fun size(b: Long) = when { b < 1_000_000 -> "${maxOf(1, b / 1000)} KB"; b < 1_000_000_000 -> "${b / 1_000_000} MB"; else -> "%.1f GB".format(java.util.Locale.US, b / 1e9) }
 
     private fun whenSaid(ms: Long): String { val d = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()); val t = "%02d:%02d".format(java.util.Locale.US, d.hour, d.minute)
-        return if (d.toLocalDate() == java.time.LocalDate.now()) "today at $t" else "on ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK)} at $t" }
+        return if (d.toLocalDate() == java.time.LocalDate.now()) "today at $t" else "on ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK)}${if (d.toLocalDate() < java.time.LocalDate.now().minusDays(300)) " ${d.year}" else ""} at $t" }
 
     // ------------------------------------------------------------------ 1. what goes, what stays
 
@@ -143,7 +143,7 @@ class EraseActivity : Activity() {
         }
     }
     private fun first(f: Erase.Found, waits: List<String>) {
-        page("Erase Atlas", "Atlas on this phone goes back to how it was when you installed it. This can't be undone.")
+        page("Erase Atlas", "Atlas on this phone forgets everything about you. What it needs to work stays, so there is nothing to download again. This can't be undone.")
         fun rows(title: String, ink: Int, l: List<Pair<String, String>>) = card().also { c -> c.put(text(title, Type.LABEL, ink, Type.semi(this))); l.forEach { (a, b) -> c.put(text(a, Type.BODY, p.fg, Type.medium(this)), 10); c.put(text(b, Type.LABEL, p.muted), 1) } }
         val link = EraseRules.linkWords(f.link, System.currentTimeMillis(), ::whenSaid)
         col.put(rows("What goes", p.fg, listOf(
@@ -152,12 +152,14 @@ class EraseActivity : Activity() {
             "Your bots" to "${many(f.bots, "bot")}, ${many(f.jobs, "job")}, and the websites they are signed in to",
             "The files your bots made" to if (f.botFiles.first == 0) "none" else "${many(f.botFiles.first, "file")}, ${size(f.botFiles.second)}. On a phone they are kept inside Atlas, so they go too: first save the ones you want from Bots → Library",
             "Keys and sign-ins" to many(f.keys, "AI key") + ", " + many(f.signIns, "saved sign-in") + (if (f.email) ", your email account" else "") + (if (f.connections > 0) ", " + many(f.connections, "connection") else ""),
-            "Trading setup" to if (f.trading == 0) "none set up" else "${many(f.trading, "account")} and their limits. Nothing changes at the broker",
-            "Voices, models and settings" to if (f.voices == 0L) "how Atlas looks and sounds" else "${size(f.voices)} of downloads, and how Atlas looks and sounds",
+            "Trading" to if (f.trading == 0) "no account set up" else "${many(f.trading, "account")} with their keys, plans and limits, and the history of your trades. Nothing changes at the broker",
+            "What Atlas learned from you" to "The words you taught it, how you talk, and kept recordings",
+            "Settings" to "How Atlas looks and sounds, and which voice you picked",
         )), 18)
         col.put(rows("What stays", p.accentInk, listOf(
             link.device, link.cloud,
-            "Atlas itself" to "It opens again as new. The permissions you gave it in Android stay until you change them there",
+            "What Atlas needs to work" to (if (f.voices == 0L) "Atlas itself" else "${size(f.voices)}: the voices you downloaded, the wake word and the offline model. Nothing has to be downloaded again") + ". The permissions you gave it in Android stay until you change them there",
+            *(if (f.coins) arrayOf("Your coins on Bybit" to "They are yours and stay on Bybit. Atlas only forgets the account") else emptyArray()),
             "Voices Atlas made in your AI accounts" to "Delete them at that service",
         )), 12)
         link.warn.forEach { col.put(text(it, Type.BODY, warm), 14) }

@@ -18,7 +18,7 @@ clean() {
   sleep 9; local left; left=$(adb shell "grep -rl MADE-UP $D /data/user_de/0/$PKG /sdcard/Android/data/$PKG/files/MADE* 2>/dev/null; ls -d $D/.erasing $D/files/bot/job1 $D/files/models/atlas-model.part $D/app_webview/Cookies $D/files/vault.enc 2>/dev/null" | tr -d '\r')
   if [ -n "$left" ]; then echo "FAIL $1: left behind: $left"; bad=1; else echo "ok   $1: nothing is left"; fi
   [ -n "$(adb shell pidof $PKG)" ] && echo "ok   $1: Atlas runs" || { echo "FAIL $1: Atlas isn't running"; bad=1; }
-  run -e step look -e pictures "${2:-1}" | tee -a $OUT/log.txt | grep -q "ERASE STEP OK" && echo "ok   $1: no key, alarm, job or link is left; the pictures he saved: ${2:-1}" || { echo "FAIL $1: a key, alarm, job, link or picture is wrong"; bad=1; }
+  run -e step look -e pictures "${2:-1}" | tee -a $OUT/log.txt | grep -q "ERASE STEP OK" && echo "ok   $1: no key, alarm, job or link is left, and the models and the voice still work; the pictures he saved: ${2:-1}" || { echo "FAIL $1: a key, alarm, job, link or picture is wrong"; bad=1; }
 }
 press() { # theme: through the page inside a test, with Cancel in the countdown
   adb logcat -c; run -e step press -e theme "$1" > "$OUT/press-$1.txt" & local job=$!

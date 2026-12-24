@@ -9,7 +9,7 @@ const from = path.join(import.meta.dirname, '..'), G = [
   ['erase.js', 't - me.beat > BEAT_MS || !d.visible()', 't - me.beat > BEAT_MS'], ['erase.js', 't - me.beat > BEAT_MS || !d.visible()', '!d.visible()'],
   ['erase.js', "        if (!d.visible()) return drop(\"Atlas's window was put away, so nothing was erased.\");\n        me.step = 'erasing'", "        me.step = 'erasing'", 'put away during the last check'],
   ['erase.js', 'if (w.length || c) return drop(w[0] || c);', 'if (w.length) return drop(w[0]);', 'the copy again at the end'], ['erase.js', 'if (w.length || c) return drop(w[0] || c);', 'if (c) return drop(c);', 'bots and trades again at the end'],
-  ['erase.js', 'if (within(up, root) || (bots && within(up, bots)))', 'if (bots && within(up, bots))'], ['erase.js', 'if (within(up, root) || (bots && within(up, bots)))', 'if (within(up, root))'],
+  ['erase.js', 'if (within(up, root) || mine.some((d) => within(up, d)))', 'if (mine.some((d) => within(up, d)))'], ['erase.js', 'if (within(up, root) || mine.some((d) => within(up, d)))', 'if (within(up, root))'],
   ['erase.js', "if (channel === 'erase') return { erasing: true }; throw new Error(BUSY);", '', 'every channel refused once it is certain'], ['erase.js', 'if (flow && flow.active() && HANDS.has(channel)', 'if (false && HANDS.has(channel)'],
   ['erase.js', "if (flow) flow.cancel('Your phone", "if (false) flow.cancel('Your phone"], ['erase.js', "'voice:install', 'hear:install', 'hear:start'", "'voice:install'"],
   ['hello.js', 'm && m[1] === id ? m[2]', 'm ? m[2]'], ['erase.js', "if (said !== 'Verified')", 'if (!said)'], ["erase.js", "if (can !== 'Available')", 'if (false)'],
@@ -24,15 +24,21 @@ const from = path.join(import.meta.dirname, '..'), G = [
   ['erase.js', "$_.ProcessName -like 'python*' -and", '$false -and', 'the real Python'],
   ['erase.js', 'if (now() - remoteAt() < REMOTE_MS)', 'if (false)'], ['erase.js', '  if (shielded()) out.push', '  if (false) out.push'], ['erase.js', 'if (!w || w.isDestroyed() || e.sender !== w.webContents)', 'if (!w)'],
   ['erase.js', "if (v.problem) locked.add(what);", '', 'R23-R6: a vault that does not open'], ['erase.js', "join('[\\\\s-]*')", "join('')", 'R23-R6: other spaces'],
+  // what stays, and what doesn't (2026-12-24)
+  ['erasekeep.js', 'if (all.some(([r]) => LEARNED.test(r))) return { gone: null };', '', 'a model that learned from him'], ['erasekeep.js', 'mtimeMs / 1000 - 1 <= at', 'mtimeMs > 0', 'a model written over'], ['erasekeep.js', 'else if (ok) ok = MODEL_FILE.test(r);', '', 'an unknown file in a model'], ['erasekeep.js', "if (n !== 'config.json' || k !== 'file') gone.push(n);", '', 'an unknown file in an engine'],
+  ['erasekeep.js', "if (!VENV.has(m.toLowerCase()) ||", 'if (false ||'], ['erasekeep.js', "=== has.get(m) ? good : bad", '>= 0 ? good : bad', 'an unknown file among the voices'], ['erasekeep.js', "if (!has || kind(fs, path.join(dir, n)) !== 'dir') { gone.push(n); continue; }", 'if (!has) continue;', 'half downloads and other folders'], ['erasekeep.js', 'can.includes(was.model) ? was.model : can[0]', 'was.model'],
+  ['erase.js', 'if (p.config) { try {', 'if (false) { try {', 'the config written again'], ['erase.js', 'left.push(...p.gone,', 'left.push(', 'looked at again at the end'], ['erase.js', 'if (!removeTradingLog({', 'if (false && !removeTradingLog({'], ['erase.js', "['Atlas Projects', ticked.projects === true]", "['Atlas Projects', true]"],
+  ['erase.js', "const coins = a.broker === 'bybit' &&", 'const coins = true ||'], ['erase.js', ' && !/(^|; )\\S+ -/.test(pos[1])', ''], ['erase.js', "|| ord[1] !== 'none') out.push", ') out.push', 'open orders'],
+  ['eraselist.js', "s.keep && n !== String(name) ?", 'false ?'], ['erase.js', "nodeFs.existsSync(path.join(root, n)))) holders(root);", 'false)) holders(root);', 'the engine stopped first'],
   ['renderer/erase.js', 'data-yes="erase:go:${esc(id)}"', ''], ['renderer/erase.js', 'if (e.isTrusted && !b.disabled) fn(b);', 'if (!b.disabled) fn(b);'], ['renderer/erase.js', 'await kit.sync();', ''], ['renderer/erase.js', 'recent = o && now - o.seen <= RECENT', 'recent = !!o', 'R23-R1: a device not seen for long'],
 ];
 const to = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-erase-guards-')), skip = new Set(['node_modules', 'dist', 'erase-shots']);
 const only = process.argv[2]; let bad = 0, done = 0;
-const run = (dir) => new Promise((r) => { const p = spawn(process.execPath, ['--no-warnings', '--test', 'test/erase.test.mjs'], { cwd: dir, stdio: 'ignore', env: { ...process.env, NODE_TEST_CONTEXT: undefined } }); p.on('close', r); });
+const run = (dir, show) => new Promise((r) => { const p = spawn(process.execPath, ['--no-warnings', '--test', 'test/erase.test.mjs'], { cwd: dir, windowsHide: true, stdio: show ? 'inherit' : 'ignore', env: { ...process.env, NODE_TEST_CONTEXT: undefined } }); p.on('close', r); });
 try {
   const work = G.map((g, i) => [i, g]).filter(([i]) => !only || only.split(',').includes(String(i))), hand = async (k) => {
     const dir = path.join(to, 'w' + k); fs.cpSync(from, dir, { recursive: true, filter: (f) => !skip.has(path.basename(f)) });
-    if (k === 0 && (await run(dir)) !== 0) throw new Error('the tests fail with every guard in place');
+    if (k === 0 && (await run(dir, true)) !== 0) throw new Error('the tests fail with every guard in place');
     for (let w; (w = work.shift());) {
       const [i, [f, a, b, name]] = w, at = path.join(dir, f), was = fs.readFileSync(at, 'utf8');
       if (was.split(a).length < 2) { bad++; console.log(`FAIL ${i}: not in ${f} any more: ${a}`); continue; }
@@ -43,3 +49,4 @@ try {
   await hand(0); await Promise.all([1, 2].map(hand).concat(hand(3)));
 } finally { fs.rmSync(to, { recursive: true, force: true }); }
 console.log(`${done} guards taken away, ${bad} unnoticed`); process.exit(bad ? 1 : 0);
+

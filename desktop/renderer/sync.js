@@ -28,7 +28,8 @@ export function normalize(c) {
 }
 export async function link(c) {
   const n = normalize(c); if (!n) return false;
-  setPref('syncCode', n); await host.write('sync-state.json', '{}'); await host.write('sync-gone.json', '{}');
+  setPref('syncCode', n); setPref('linkBegan', Date.now());   // (since when: a device last seen before this may be this one from before an erase, renderer/erase.js linkWords)
+  await host.write('sync-state.json', '{}'); await host.write('sync-gone.json', '{}');
   Object.assign(status, { problem: null, others: [], pending: 0, tooBig: 0, waiting: 0 });
   syncSoon(0); return true;
 }

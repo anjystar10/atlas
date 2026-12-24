@@ -57,6 +57,7 @@
       "ownfolder.js",
       "erase.js",
       "eraselist.js",
+      "erasekeep.js",
       "hello.js",
       "botbrowser.js",
       "botfiles.js",

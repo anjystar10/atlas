@@ -46,6 +46,7 @@ object Erase {
         val done = try {
             stopHelpers(base)
             check(EraseRules.own(data, base.packageName)) { "not Atlas's folder" }
+            EraseRules.voiceFiles = voiceFiles(base)
             EraseRules.finish(data, others(base), { android(base, it) })
         } catch (e: Exception) { Log.w(TAG, "stopped: ${e.javaClass.simpleName}"); false }
         Log.i(TAG, if (done) "done" else "not finished")
@@ -61,6 +62,8 @@ object Erase {
     /** What is in the way, by name, and what helps with that (R23-R7). */
     private fun stuckWords(data: File, app: String): String = if (!EraseRules.own(data, app)) "Atlas's folder isn't what it should be (${data.path}), so Atlas deletes nothing more. It won't open half-erased. Uninstalling Atlas removes everything that is left."
         else EraseRules.leftovers(data).let { l -> (if (l.isEmpty()) "Something went wrong while erasing." else "These couldn't be deleted yet: ${l.joinToString()}.") + " Restart the phone, then open Atlas: it finishes by itself. It won't open half-erased." }
+    /** Atlas's own list of voices, as the files they are kept in. Without it none can be told from something else, and they go. */
+    private fun voiceFiles(ctx: Context): Map<String, Long> = try { VoiceList.of(ctx.assets.open("voices.json").use { String(it.readBytes()) }).voices.flatMap { it.files }.associate { it.file to it.size } } catch (e: Exception) { Log.w(TAG, "no list of voices: ${e.javaClass.simpleName}"); emptyMap() }
     /** Ends this process on the spot: nothing it still holds in memory is written any more. */
     internal fun leave() { Process.killProcess(Process.myPid()); Runtime.getRuntime().halt(0) }
 
@@ -74,6 +77,8 @@ object Erase {
             EraseRules.Step.KEYS -> tryTo { val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }; ks.aliases().toList().forEach { a -> tryTo { ks.deleteEntry(a) } } }
             EraseRules.Step.OUTSIDE -> { ticked = true; tryTo { saved(ctx).forEach { (uri, _) -> ctx.contentResolver.delete(uri, null, null) } } }
             EraseRules.Step.SYSTEM -> {
+                // the offline model stays, so its record does too (Brain.kt asks for it), without the name the file had when he picked it
+                if (File(ctx.filesDir, "models/atlas-model.gguf").isFile) ctx.getSharedPreferences("model", Context.MODE_PRIVATE).edit().clear().putString("name", "Offline model").commit()
                 val am = ctx.getSystemService(AlarmManager::class.java)
                 if (Build.VERSION.SDK_INT >= 34) tryTo { am.cancelAll() }
                 for ((code, i) in alarms(ctx)) tryTo { PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let { am.cancel(it); it.cancel() } }
@@ -105,7 +110,7 @@ object Erase {
     }
 
     /** What the first screen says: what is erased, and what is still there of what it had saved for him. */
-    internal fun freshWords(ticked: Boolean, left: Int): String = "Atlas is new again. What it kept in its own storage on this phone is erased." + when {
+    internal fun freshWords(ticked: Boolean, left: Int): String = "Atlas is new again. What it knew about you is erased from its own storage on this phone, and what it needs to work is still here." + when {
         left == 0 -> ""; ticked -> " $left of the pictures and downloads it had saved couldn't be deleted: look in Pictures/Atlas and Download/Atlas."; else -> " The pictures and downloads it had saved are still in Pictures/Atlas and Download/Atlas." }
     /** Right after an erase, once: the first screen says so. */
     fun afterErase(app: Application) {
@@ -127,7 +132,7 @@ object Erase {
     // ------------------------------------------------------------------ what is there, what is in the way, the copy
 
     class Found(val messages: Int, val reminders: Int, val memories: Int, val log: Int, val bots: Int, val jobs: Int, val botFiles: Pair<Int, Long>, val keys: Int, val signIns: Int, val email: Boolean,
-                val connections: Int, val trading: Int, val voices: Long, val link: EraseRules.Link, val saved: Pair<Int, Long>, /** Which they were, so that a copy put among them is noticed. */ val savedAt: Set<Uri>)
+                val connections: Int, val trading: Int, val coins: Boolean, val voices: Long, val link: EraseRules.Link, val saved: Pair<Int, Long>, /** Which they were, so that a copy put among them is noticed. */ val savedAt: Set<Uri>)
 
     private fun size(f: File): Pair<Int, Long> { var n = 0; var b = 0L; f.walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }.forEach { if (it.isFile) { n++; b += it.length() } }; return n to b }
     private fun text(ctx: Context, name: String): String? { val f = AtomicFile(File(ctx.filesDir, name)); return if (f.baseFile.exists() || File(f.baseFile.path + ".bak").exists()) String(f.readFully(), Charsets.UTF_8) else null }
@@ -141,7 +146,7 @@ object Erase {
         val mine = try { saved(ctx) } catch (_: Exception) { emptyList() }; val state = obj("atlas-state.json"); val conn = obj("connections.json")
         Found(arr(text(ctx, "chat.json")) + chats(ctx).values.sumOf { arr(it) }, count(state, "tasks"), count(state, "memories"), count(state, "log"), count(obj("botx.json"), "specialists"), arr(text(ctx, "bots.json")), size(File(ctx.filesDir, "bot")),
             secretsIn(ctx, Secrets.FILE).filter { Secrets.isPoolName(it.first) }.sumOf { (_, v) -> if (v.trimStart().startsWith("[")) arr(v) else 1 }, try { Vault.all(ctx).size } catch (_: Exception) { 0 }, obj("email.json")?.optString("email").isNullOrEmpty().not(),
-            count(conn, "servers") + count(conn, "apis"), count(obj("trading.json"), "accounts"), size(File(ctx.filesDir, "models")).second + size(File(ctx.noBackupFilesDir, "voices")).second + ctx.filesDir.listFiles().orEmpty().filter { it.name.startsWith("vosk-") }.sumOf { size(it).second },
+            count(conn, "servers") + count(conn, "apis"), count(obj("trading.json"), "accounts"), obj("trading.json")?.optJSONArray("accounts")?.let { a -> (0 until a.length()).any { a.optJSONObject(it)?.optString("broker") == "bybit" } } == true, size(File(ctx.filesDir, "models")).second + size(File(ctx.noBackupFilesDir, "voices")).second + ctx.filesDir.listFiles().orEmpty().filter { it.name.startsWith("vosk-") }.sumOf { size(it).second },
             link(ctx), mine.size to mine.sumOf { it.second }, mine.map { it.first }.toSet())
     }
 
@@ -149,7 +154,7 @@ object Erase {
     private fun link(ctx: Context): EraseRules.Link {
         val s = Sync.status(ctx); val now = System.currentTimeMillis(); val lastAt = minOf(s.lastAt, now)
         val after = listOf("atlas-state.json", "chat.json", "bots.json", "botx.json", "threads.json").any { File(ctx.filesDir, it).lastModified() > lastAt + 5_000 }
-        return EraseRules.Link(s.linked, Secrets.codeUnreadable(ctx), s.others.map { it.platform to (it.seenMs - Sync.cloudSkew).coerceIn(0, now) }, lastAt, s.pending, after)
+        return EraseRules.Link(s.linked, Secrets.codeUnreadable(ctx), s.others.map { it.platform to (it.seenMs - Sync.cloudSkew).coerceIn(0, now) }, lastAt, s.pending, after, Store.getString(ctx, "link_began")?.toLongOrNull() ?: 0L, s.tooBig)
     }
 
     /** What has to wait, in plain words. What can't be checked is in the way. */
@@ -163,7 +168,7 @@ object Erase {
         if (Conversation.busy) out.add("Atlas is answering you. Wait until it is done, or press Stop.")
         out.addAll(withContext(Dispatchers.IO) {
             val accounts = try { text(ctx, "trading.json")?.let { JSONObject(it) }.let { d -> if (d == null || !d.has("accounts")) emptyList() else d.getJSONArray("accounts").let { a -> List(a.length()) { a.getJSONObject(it) } } } } catch (_: Exception) { null }
-            accounts?.mapNotNull { a -> EraseRules.tradeWait(a.optString("name"), Trading.run(ctx, "trade_account", JSONObject().put("account", a.optString("id"))).out.orEmpty()) }?.distinct() ?: listOf(EraseRules.CANT_TRADE)
+            accounts?.mapNotNull { a -> EraseRules.tradeWait(a.optString("name"), Trading.run(ctx, "trade_account", JSONObject().put("account", a.optString("id"))).out.orEmpty(), a.optString("broker") == "bybit") }?.distinct() ?: listOf(EraseRules.CANT_TRADE)
         })
         if (Remote.controlled()) out.add("Your laptop is controlling this phone. Only you, with the phone in your hand, can erase Atlas here.")
         if (OwnScreen.shut()) out.add("Atlas is using the screen. Wait until it is done.")
