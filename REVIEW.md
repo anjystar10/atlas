@@ -4141,7 +4141,7 @@ All the changed code and tests read. King Anjy decided during this pass that dow
 
 - **R1:** fixed for what it named, in every state I tried: never linked, linked alone, never synced, synced long ago, offline, changes waiting, the code locked, the other device perhaps erased. What is left is R23-R8.
 - **R2:** fixed on both devices. "Nothing was erased" is said only when the marker is certainly gone; the same broken restart now leaves no marker and all the data.
-- **R3:** fixed. The branch's own list of 49 guards, taken away one at a time, was still running here when this was written: 36 noticed, 0 not. On the phone many of the new checks only compare the source's text, which shows a line is there, not that it works.
+- **R3:** fixed. The branch's own list of 49 guards, taken away one at a time here: all 49 noticed. On the phone many of the new checks only compare the source's text, which shows a line is there, not that it works.
 - **R4, R5, R6, R7:** fixed, each with a test.
 
 ### The three questions of this pass
