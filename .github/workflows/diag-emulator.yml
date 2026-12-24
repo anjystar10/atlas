@@ -3,18 +3,45 @@ name: Emulator life
 on: { push: { branches: ['diag-emulator'] } }
 permissions: { contents: read }
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      LLAMA_CPP_REF: 9e2a04a439edc49f08c5acdafefae19dfa25a658
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: ggml-org/llama.cpp, ref: '${{ env.LLAMA_CPP_REF }}', path: llama.cpp }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: NDK, CMake, Rust targets, cargo-ndk
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
+          cd rust
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: A throwaway signing key (never the user's), and the APK
+        run: |
+          keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass measure-only -keypass measure-only \
+            -dname "CN=measure" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
+          ATLAS_KEYSTORE_PASSWORD=measure-only ./gradlew --no-daemon -q :app:assembleDebug :app:assembleDebugAndroidTest -Patlas.abis=arm64-v8a,x86_64
+      - run: mkdir -p out && cp app/build/outputs/apk/debug/app-debug.apk out/a.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: out, retention-days: 3 }
   life:
-    strategy: { fail-fast: false, matrix: { include: [ { apk: new, n: 1 }, { apk: new, n: 2 }, { apk: new, n: 3 }, { apk: new, n: 4 }, { apk: new, n: 5 }, { apk: old, n: 1 }, { apk: old, n: 2 }, { apk: old, n: 3 }, { apk: old, n: 4 }, { apk: old, n: 5 } ] } }
+    needs: build
+    strategy: { fail-fast: false, matrix: { off: [none, nofade, fadefix, noground, nostill], n: [1, 2, 3] } }
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
-      - name: The APK
-        run: |
-          mkdir -p apk
-          if [ "${{ matrix.apk }}" = old ]; then git fetch -q --depth 1 origin releases && git show FETCH_HEAD:Atlas.apk > apk/a.apk && git show FETCH_HEAD:latest.json | head -4
-          else git fetch -q --depth 1 origin apk-builds && git show FETCH_HEAD:Atlas-latest.apk > apk/a.apk && git show FETCH_HEAD:built-from.txt; fi
-          ls -l apk; free -m; nproc; which gdb || (sudo apt-get update -q && sudo apt-get install -yq gdb) | tail -1
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: apk }
+      - run: which gdb || (sudo apt-get update -q && sudo apt-get install -yq gdb) | tail -1
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -27,7 +54,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash tools/emulator_life.sh apk/a.apk
+          script: OFF=${{ matrix.off }} bash tools/emulator_life.sh apk/a.apk
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "diag-${{ matrix.apk }}-${{ matrix.n }}", path: diag, retention-days: 3 }
+        with: { name: "diag-${{ matrix.off }}-${{ matrix.n }}", path: diag, retention-days: 3 }

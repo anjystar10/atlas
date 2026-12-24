@@ -160,7 +160,7 @@ class MainActivity : Activity() {
     internal fun dialogTheme() = if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
 
     /** Behind every page and behind the phone's own bars: one pool of light (Backdrop). */
-    private fun ground() = Backdrop.drawable(BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool)
+    private fun ground(): android.graphics.drawable.Drawable = if (Diag.has("noground")) android.graphics.drawable.ColorDrawable(BG) else Backdrop.drawable(BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool)
     private fun ground0(w: Float, h: Float) = Backdrop.pool(w, h, BG, dark, (if (dark) Palette.DARK else Palette.LIGHT).pool)
     private fun clearBars() { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT; window.isNavigationBarContrastEnforced = false }
 

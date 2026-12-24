@@ -33,7 +33,7 @@ internal class MindStill(context: Context, private val owner: MindView) : View(c
 
     fun changed() { if (width > 0 && height > 0) ask() }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { all.set(0f, 0f, w.toFloat(), h.toFloat()); changed() }
-    override fun onDraw(c: Canvas) { picture?.let { c.drawBitmap(it, null, all, paint) } }
+    override fun onDraw(c: Canvas) { if (!Diag.has("nostill")) picture?.let { c.drawBitmap(it, null, all, paint) } }
 
     private fun ask() {
         val state = owner.showing(); val want = "$width|$height|${owner.day}|$state|${MindData.shapeOf(Mind.parts)}"

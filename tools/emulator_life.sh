@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the smoke test up to the offline chat, while a watcher catches the emulator freezing and writes down its threads.
-A=$(type -P adb); APK=$1; mkdir -p diag; cp "$APK" apk/Atlas-latest.apk
+A=$(type -P adb); APK=$1; "$A" root >/dev/null; sleep 3; "$A" wait-for-device; "$A" shell setprop debug.atlas.off "${OFF:-none}"; echo "off: $("$A" shell getprop debug.atlas.off)"; mkdir -p diag; cp "$APK" apk/Atlas-latest.apk
 sudo sysctl -q kernel.yama.ptrace_scope=0
 Q=$(pgrep -f qemu-system | head -1); sudo prlimit --core=unlimited --pid $Q; sudo sysctl -q kernel.core_pattern=/tmp/core.%p; echo "qemu $Q"
 ( while true; do "$A" logcat -v time 2>/dev/null >> diag/logcat.txt; sleep 1; done ) & LC=$!

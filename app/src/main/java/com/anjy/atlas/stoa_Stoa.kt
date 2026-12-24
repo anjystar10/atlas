@@ -45,17 +45,24 @@ object Backdrop {
 
 /** The page fades into its own ground above the tab bar, and is quite gone behind it. [pool]: the ground of a window this size. */
 class GroundFade(ctx: android.content.Context, private val pool: (Float, Float) -> Shader) : android.view.View(ctx) {
-    private val p = Paint(); private var made = ""
+    private val p = Paint(); private var made = ""; private var g0: Shader? = null; private var m0: Shader? = null
     /** The colours changed. */
     fun renew() { made = ""; invalidate() }
     override fun onDraw(c: Canvas) {
+        if (Diag.has("nofade")) return
         val root = parent as android.view.View; val now = "$width $height $top ${root.width} ${root.height}"
         if (now != made) {
             made = now
             val ground = pool(root.width.toFloat(), root.height.toFloat()).apply { val m = android.graphics.Matrix(); getLocalMatrix(m); m.postTranslate(-left.toFloat(), -top.toFloat()); setLocalMatrix(m) }
             val gone = (1f - 72 * resources.displayMetrics.density / height).coerceIn(0.1f, 1f)   // (where the tab bar begins)
             val mask = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(0, withAlpha(Color.BLACK, 205), Color.BLACK, Color.BLACK), floatArrayOf(0f, gone * 0.7f, gone, 1f), Shader.TileMode.CLAMP)
+            g0 = ground; m0 = mask
             p.shader = android.graphics.ComposeShader(ground, mask, android.graphics.PorterDuff.Mode.DST_IN)
+        }
+        if (Diag.has("fadefix")) {
+            val w = width.toFloat(); val h = height.toFloat(); val n = c.saveLayer(0f, 0f, w, h, null)
+            c.drawRect(0f, 0f, w, h, Paint().apply { shader = g0 }); c.drawRect(0f, 0f, w, h, Paint().apply { shader = m0; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) })
+            c.restoreToCount(n); return
         }
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
     }
