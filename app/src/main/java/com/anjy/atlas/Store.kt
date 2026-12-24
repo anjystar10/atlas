@@ -54,6 +54,7 @@ object Store {
             f.finishWrite(out)
         } catch (e: Exception) {
             f.failWrite(out)
+            cached = null   // a change that couldn't be saved doesn't stay in memory either
             throw e
         }
     }

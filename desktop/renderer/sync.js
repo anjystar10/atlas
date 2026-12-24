@@ -424,7 +424,7 @@ async function runInner() {
           if (!parked[k] || (Number(parked[k].rev) || 0) <= rev) parked[k] = r;
           seen[k] = rev; continue;
         }
-        if (!replay) delete parked[k];                               // a newer copy came: the parked one is old news
+        delete parked[k];                                            // dealt with now (or a newer copy came: the parked one is old news)
         let rec = null; if (!r.deleted) { try { rec = JSON.parse(await decrypt(c, r.payload)); } catch { seen[k] = rev; continue; } }
         seen[k] = rev;
         if (r.kind === 'device') { if (r.id !== me) { if (rec) devices[r.id] = rec; else delete devices[r.id]; } continue; }
@@ -463,7 +463,6 @@ async function runInner() {
     const ready = Object.keys(parked).filter((k) => known(kindOf(k)) && !skip.includes(kindOf(k)));
     if (ready.length) {
       const rows = ready.map((k) => parked[k]).sort((a, b) => (Number(a.rev) || 0) - (Number(b.rev) || 0));
-      for (const k of ready) delete parked[k];
       await takeIn(rows, true);
     }
     let pos = cursor, top = cursor;
