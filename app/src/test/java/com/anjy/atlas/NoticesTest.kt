@@ -35,4 +35,31 @@ class NoticesTest {
         assertEquals(listOf("Erase.kt"), others.filterValues { Regex("(nm|NotificationManager::class\\.java\\))\\??\\.notify\\(").containsMatchIn(it) }.keys.toList())
         assertEquals(emptyList<String>(), others.filterValues { Regex("(nm|NotificationManager::class\\.java\\))\\??\\.cancel\\(").containsMatchIn(it) }.keys.toList())
     }
+    @Test fun everyNumberIsItsOwn() {
+        val cards = Notices.One.entries.map { it.id } + Notices.Each.entries.map { it.id }; assertEquals(cards.size, cards.toSet().size)
+        assertEquals(Notices.Each.entries.size, Notices.Each.entries.map { it.tag }.toSet().size)
+        val taps = Notices.Tap.entries.map { it.code } + Notices.TapEach.entries.map { it.code } + Notices.ALARMS; assertEquals(taps.size, taps.toSet().size)
+        assertTrue(src.getValue("Reminders.kt").contains("PendingIntent.getBroadcast(ctx, 0,")); assertTrue(src.getValue("BotExtras.kt").contains("PendingIntent.getBroadcast(app, 77,"))
+        // each is used in one place only, so nothing else can take it over
+        val others = src.filterKeys { it != "Notices.kt" }.values.joinToString("\n")
+        for (t in Notices.Tap.entries.map { "Tap.$it" } + Notices.TapEach.entries.map { "TapEach.$it" }) assertEquals(t, 1, Regex("Notices\\.$t\\b").findAll(others).count())
+        for (e in Notices.Each.entries) assertTrue("$e", others.contains("Notices.Each.$e"))
+        for (o in Notices.One.entries) assertEquals("$o in one file", 1, src.filterKeys { it != "Notices.kt" }.values.count { Regex("(show\\(\\w+, |startForeground\\(|notify\\()Notices\\.One\\.$o\\b").containsMatchIn(it) })
+    }
+    @Test fun idsThatLookAlikeStayApart() {
+        assertEquals("the two Java can't tell apart by number", "Aa".hashCode(), "BB".hashCode())
+        for (e in Notices.Each.entries) assertTrue(e.tagOf("Aa") != e.tagOf("BB"))
+        // a card 0.12.5 left goes with its new one, but never one of today's: a bot's old number could be the update's
+        val id = generateSequence(0) { it + 1 }.map { "bot-$it" }.first { 5100 + (it.hashCode() and 0xFFF) == Notices.One.UPDATE.id }
+        assertEquals(null, Notices.oldNumber(Notices.Each.BOT, id)); assertEquals("Aa".hashCode(), Notices.oldNumber(Notices.Each.REMINDER, "Aa")); assertEquals(null, Notices.oldNumber(Notices.Each.UNDO, "Aa"))
+    }
+    @Test fun anAnswerIsForTheRequestItsCardShowed() {
+        // Android tells two buttons apart by the identifier, never by what they carry
+        val n = src.getValue("Notices.kt"); assertEquals(2, Regex("tap: TapEach, key: String, i: Intent\\): PendingIntent = PendingIntent\\.get\\w+\\(ctx, tap\\.code, Intent\\(i\\)\\.setIdentifier\\(key\\), FLAGS\\)").findAll(n).count())
+        for ((f, line) in listOf(
+            "Bots.kt" to "Notices.TapEach.BOT_ANSWER, j.id + \" \" + shown,", "LinkTasks.kt" to "Notices.TapEach.LAPTOP_ANSWER, \"\$tid \${shown ?: \"\"}\",", "Remote.kt" to "Notices.TapEach.CONTROL_ANSWER, \"\$sid \$from\",",
+            "Remote.kt" to "if (asking[sid]?.optString(\"from\") != from) return", "Autonomy.kt" to "act(ctx, ACTION_APPROVE_ALL, it.joinToString(), refs = it)", "Autonomy.kt" to "act(ctx, ACTION_ALWAYS, kind, kind)",
+            "ScreenGate.kt" to "Notices.TapEach.SCREEN_ANSWER, ask,", "ScreenGate.kt" to "if (of == ask) { d.complete(ok); answer = null }",
+        )) assertTrue("$f: $line", src.getValue(f).contains(line))
+    }
 }

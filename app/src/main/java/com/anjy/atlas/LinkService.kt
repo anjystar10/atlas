@@ -18,7 +18,6 @@ import android.util.Log
 class LinkService : Service() {
     companion object {
         private const val CH = "atlas_link_live"
-        private const val ID = 77_002
         fun start(ctx: Context) {
             try { ctx.startForegroundService(Intent(ctx, LinkService::class.java)) } catch (e: Exception) { Log.w("AtlasLink", "service not started", e) }
         }
@@ -36,14 +35,14 @@ class LinkService : Service() {
         if (nm.getNotificationChannel(CH) == null)
             nm.createNotificationChannel(NotificationChannel(CH, "Device link", NotificationManager.IMPORTANCE_LOW).apply { description = "Shows while your laptop can reach or is controlling this phone" })
         val who = Remote.who()
-        val open = PendingIntent.getActivity(this, 7702, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val open = Notices.screen(this, Notices.Tap.LINK_OPEN, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         val b = Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_stat).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
         if (who.isNotEmpty()) {
-            val stop = PendingIntent.getBroadcast(this, 7703, Intent(this, LinkReceiver::class.java).setAction(LinkReceiver.STOP), PendingIntent.FLAG_IMMUTABLE)
+            val stop = Notices.button(this, Notices.Tap.LINK_STOP, Intent(this, LinkReceiver::class.java).setAction(LinkReceiver.STOP))
             b.setContentTitle("${who.joinToString(", ")} is controlling this phone").setContentText("Tap Stop to end it now.")
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build()).setColorized(true).setColor(Palette.NIGHT.warm)
         } else b.setContentTitle("Reachable from your laptop").setContentText("Your laptop can send Atlas tasks and ask to control this phone. Turn off in Me → Your Devices.")
-        try { startForeground(ID, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+        try { startForeground(Notices.One.LINK.id, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
         catch (e: Exception) { Log.w("AtlasLink", "startForeground", e); stopSelf(); return START_NOT_STICKY }
         if (!Link.reachable(this) && !Remote.controlled()) { stopSelf(); return START_NOT_STICKY }
         Link.ensure()

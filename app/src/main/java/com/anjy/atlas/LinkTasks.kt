@@ -83,13 +83,13 @@ object LinkTasks {
         val tid = m.optString("tid"); val o = outbox(); val t = o.optJSONObject(tid) ?: return
         when (m.optString("k")) {
             "task_ack" -> t.put("state", "running").put("title", m.optString("title").ifEmpty { t.optString("text") })
-            "task_update" -> { if (m.optString("state") != t.optString("state")) t.put("askedAt", System.currentTimeMillis()); t.put("state", m.optString("state")).put("line", m.optString("line")); app.getSystemService(NotificationManager::class.java).cancel(tid.hashCode()) }   // answered there: the question here goes
+            "task_update" -> { if (m.optString("state") != t.optString("state")) t.put("askedAt", System.currentTimeMillis()); t.put("state", m.optString("state")).put("line", m.optString("line")); Notices.cancel(app, Notices.Each.LAPTOP, tid) }   // answered there: the question here goes
             "task_approval" -> { asked(t, m); notifyApproval(tid, t) }
             "task_done" -> {
                 o.remove(tid); save("link_out", o)
                 val title = t.optString("title").ifEmpty { t.optString("text") }
                 main.post { Conversation.postFromBot(app, "**From your laptop:** $title\n\n${m.optString("report").ifEmpty { if (m.optBoolean("ok")) "Done." else "It couldn't finish." }}") }
-                notify(tid.hashCode(), if (m.optBoolean("ok")) "Your laptop finished" else "Your laptop couldn't finish", title.take(120), null)
+                notify(Notices.Each.LAPTOP, tid, if (m.optBoolean("ok")) "Your laptop finished" else "Your laptop couldn't finish", title.take(120), null)
                 return
             }
         }
@@ -134,7 +134,7 @@ object LinkTasks {
         t.put("state", if (allow) "running" else "denied").remove("approval")
         val said = ApprovalId.reply(tid, allow, t); t.remove("detail"); t.remove("req"); t.remove("fp"); o.put(tid, t); save("link_out", o)
         Link.sendAsync(to, "task_decide", said)
-        app.getSystemService(NotificationManager::class.java).cancel(tid.hashCode())
+        Notices.cancel(app, Notices.Each.LAPTOP, tid)
         return true
     }
 
@@ -220,25 +220,24 @@ object LinkTasks {
     }
     private fun notifyApproval(tid: String, t: JSONObject) {
         val what = t.optString("approval"); val detail = t.optString("detail"); val shown = token(t)
-        fun act(allow: Boolean) = PendingIntent.getBroadcast(app, (tid + allow).hashCode(),
-            Intent(app, LinkReceiver::class.java).setAction(if (allow) LinkReceiver.ALLOW else LinkReceiver.DENY).putExtra("tid", tid).putExtra("shown", shown).setIdentifier(shown),   // its own: a newer request can't change an old button
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        fun act(allow: Boolean) = Notices.button(app, Notices.TapEach.LAPTOP_ANSWER, "$tid ${shown ?: ""}",
+            Intent(app, LinkReceiver::class.java).setAction(if (allow) LinkReceiver.ALLOW else LinkReceiver.DENY).putExtra("tid", tid).putExtra("shown", shown))   // its own: a newer request can't change an old button
         val whole = ApprovalId.fits(what, detail)
         val text = (if (detail.isEmpty()) what else "$what\n$detail").take(ApprovalId.NOTE_MAX) + when {
             shown == null -> "\nTo allow this from here, update Atlas on both devices. Or allow it on the laptop."
             !whole -> "…\nOpen Me → Your Devices to read all of it and answer."
             else -> ""
         }
-        notify(tid.hashCode(), "Your laptop needs your OK", text, listOfNotNull(if (whole && shown != null) "Allow" to act(true) else null, "Deny" to act(false)))
+        notify(Notices.Each.LAPTOP, tid, "Your laptop needs your OK", text, listOfNotNull(if (whole && shown != null) "Allow" to act(true) else null, "Deny" to act(false)))
     }
-    internal fun notify(id: Int, title: String, body: String, actions: List<Pair<String, PendingIntent>>?, ongoing: Boolean = false) {
+    internal fun notify(each: Notices.Each, key: String, title: String, body: String, actions: List<Pair<String, PendingIntent>>?, ongoing: Boolean = false) {
         if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         channel()
-        val open = PendingIntent.getActivity(app, 7701, Intent(app, MainActivity::class.java).putExtra("tab", "me").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val open = Notices.screen(app, Notices.Tap.LAPTOP_OPEN, Intent(app, MainActivity::class.java).putExtra("tab", "me").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         val b = android.app.Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
             .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(!ongoing).setOngoing(ongoing)
         actions?.forEach { (label, pi) -> b.addAction(android.app.Notification.Action.Builder(null, label, pi).build()) }
-        app.getSystemService(NotificationManager::class.java).notify(id, b.build())
+        Notices.show(app, each, key, b.build())
     }
 }
 
@@ -254,7 +253,7 @@ class LinkReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     ALLOW, DENY -> LinkTasks.answer(intent.getStringExtra("tid") ?: "", intent.action == ALLOW, intent.getStringExtra("shown"))
-                    CTRL_ALLOW, CTRL_DENY -> Remote.consent(intent.getStringExtra("sid") ?: "", intent.action == CTRL_ALLOW)
+                    CTRL_ALLOW, CTRL_DENY -> Remote.consent(intent.getStringExtra("sid") ?: "", intent.action == CTRL_ALLOW, intent.getStringExtra("from"))
                     STOP -> Remote.stopAll("Stopped on the phone.")
                 }
             } finally { pending.finish() }

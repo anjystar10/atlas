@@ -52,6 +52,7 @@ class FilesOnDevice : Instrumentation() {
             File(pdfs, "said.txt").writeText(said.joinToString("\n"))
             File(pdfs, "check.pdf").outputStream().use { o -> DocPdf.write(ctx, said[0], said.joinToString("\n\n") { "## $it\n\n$it\n\n- $it" } + "\n\n| ${said[1]} | ${said[3]} |\n|---|---|\n| ${said[2]} | ${said[4]} |", "Today", o) }
             check("a PDF to read back", File(pdfs, "check.pdf").length() > 1000, pdfs.list()?.toList())
+            NoticesOnDevice.run(this, ::check)
             TapsOnDevice.run(this, ::check)
             VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)
             HearingOnDevice.run(this, ::check)   // R22: a kept recording, its sheet and its Delete
