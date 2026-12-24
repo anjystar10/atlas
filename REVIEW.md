@@ -3727,7 +3727,7 @@ Verdict: **don't ship as it is. Ship after 014-R1.** 014-R2 to 014-R4 must be cl
 
 ## R23: Erase Atlas (`erase-atlas`)
 
-First and full pass over `9e0219ba..5b6a0732`, 2026-12-24. All changed code and tests read; of the 23 pictures I looked at two. The PC's tests and my own hostile ones ran only on made-up folders in the temporary folder. Nothing was erased for real, and the live cloud wasn't touched.
+First and full pass over `9e0219ba..5b6a0732`, 2026-12-24. All changed code and tests read; of the 26 pictures I looked at two. The PC's tests and my own hostile ones ran only on made-up folders in the temporary folder. Nothing was erased for real, and the live cloud wasn't touched.
 
 ### R23-R1 (medium): the page promises another device keeps everything, when all it knows is that this one has a sync code
 
