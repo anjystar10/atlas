@@ -58,7 +58,11 @@ const fx = {
     'k', 'kk.', 'yea', 'yh', 'ofc', 'of course', 'absolutely', 'please do',
     'ok no', "ok don't", 'ok wait', 'yes wait', 'sure not now', 'of course not', 'absolutely not', 'oya no', 'no o', 'no abeg', "don't send am", 'make you no do am',
     'no send am', 'sharp drop in btc, what now', 'k8s is down', 'please do not', 'no no wahala',
-    'yes but not that one', 'ok abeg no', 'okay leave it', 'oya leave am', 'alright forget it', 'yes, maybe', 'yes, not him', 'yes o', 'yes abeg', 'oya', 'yes, not a problem', 'abeg no wahala, do it'].map((t) => ({ text: t, out: C.consent(t) })),
+    'yes but not that one', 'ok abeg no', 'okay leave it', 'oya leave am', 'alright forget it', 'yes, maybe', 'yes, not him', 'yes o', 'yes abeg', 'oya', 'yes, not a problem', 'abeg no wahala, do it',
+    // a yes that refuses a part (R22-R9), and what only looks like one
+    'yes but not Bob', 'yes but skip that one', 'yes, leave the rest', 'okay later', 'yes, forget Bob', 'Yes, but please don’t include Bob', 'yes to Anna, not Bob', 'ok, send it and not to Bob',
+    "yes and don't send Bob's", 'yes, except Bob', 'yes please skip Bob', 'yes, everyone apart from Bob', 'sure, do it later', 'yes but without the attachment', 'oya, forget Tunde', 'yes and no', 'ok though leave Bob',
+    'yes, leave a message', 'sure, not a problem', "ok and don't worry", 'yes but hurry', 'yes but use the blue one', 'ok, translate it', 'yes, send Bob the notes', 'go ahead and send it', 'yes, I forgot, go ahead'].map((t) => ({ text: t, out: C.consent(t) })),
   dryRunSkips: [['web_search', false], ['browser_click', true], ['email_send', false], ['email_read', false], ['trade_order', false], ['trade_quote', false], ['make_document', false], ['mcp__x__y', false], ['browser_fill_login', false]]
     .map(([t, n]) => ({ tool: t, needsApproval: n, out: C.dryRunSkips(t, n) })),
   missionDefaults: [
