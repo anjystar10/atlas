@@ -19,7 +19,8 @@ internal fun MainActivity.voicesCard(): View {
     val c = card(); val list = try { LocalVoice.list(this) } catch (e: Exception) { c.addView(text("The list of voices couldn't be read (${e.message}).", 14f, MISS)); return c }
     val store = LocalVoice.store(this); val used = LocalVoice.used(this)
     c.addView(text(used?.let { "Atlas Speaks with ${it.name}" } ?: "Voices on This Phone", 18f, FG, HEAD))
-    c.add(text("They need no key, and no internet once they're here. English only: other languages go to your other voices. Atlas keeps the voice it has until you press Use, and nothing downloads until you press Download.", 14f, MUTED), 4)
+    c.add(text(if (used != null) "On this phone, with no key and no internet. English only: other languages go to your other voices."
+        else "They need no key, no internet once downloaded, and speak English only. Atlas keeps the voice it has until you press Use.", 14f, MUTED), 4)
     LocalVoice.problem?.takeIf { used != null }?.let { c.add(text("${used!!.name} couldn't speak last time: $it. Your other voices speak for a while, then Atlas tries again.", 14f, MISS), 8) }
         ?: LocalVoice.speed?.takeIf { used != null }?.let { c.add(text("Last time, $it.", 13f, MUTED), 6) }
     if (used != null) {
