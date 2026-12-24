@@ -49,8 +49,8 @@ class VoicesTest {
         assertTrue(File("build.gradle.kts").takeIf { it.exists() }?.readText()?.contains("tools/voice-samples") != false)
     }
     @Test fun aPartForAnotherPlatformIsLeftOut() {
-        fun json(platforms: String, path: String = "x.bin", url: String = "https://a.test/x.bin") = """{"format":1,"default":"v","parts":{"p":{"platforms":[$platforms],"files":[{"path":"q.dll","url":"https://a.test/q","size":5,"sha256":"${"a".repeat(64)}"}]}},
-            "voices":[{"id":"v","name":"V","accent":"British","gender":"man","language":"en-GB","engine":"kokoro","about":"","needs":["p"],"files":[{"path":"$path","url":"$url","size":5,"sha256":"${"b".repeat(64)}"}],"licence":{"id":"MIT"},"credit":""}]}"""
+        fun json(platforms: String, path: String = "x.bin", url: String = "https://a.test/x.bin") = """{"format":1,"default":"v","parts":{"p":{"licence":{"id":"MIT","url":"https://a.test/l"},"credit":"","platforms":[$platforms],"files":[{"path":"q.dll","url":"https://a.test/q","size":5,"sha256":"${"a".repeat(64)}"}]}},
+            "voices":[{"id":"v","name":"V","accent":"British","gender":"man","language":"en-GB","engine":"kokoro","about":"","needs":["p"],"files":[{"path":"$path","url":"$url","size":5,"sha256":"${"b".repeat(64)}"}],"licence":{"id":"MIT","url":"https://a.test/l"},"credit":""}]}"""
         assertEquals(1, VoiceList.of(json("\"windows\"")).voices[0].files.size)
         assertEquals(2, VoiceList.of(json("\"windows\",\"android\"")).voices[0].files.size)
         for (bad in listOf(json("", path = "../x"), json("", path = ".x"), json("", url = "http://a.test/x"))) assertTrue(runCatching { VoiceList.of(bad) }.isFailure)
@@ -227,7 +227,7 @@ class VoicesTest {
     }
     @Test fun lettersNamesAndUnknownWords() {
         assertEquals("pˌiːdˌiːˈɛf", say.say("PDF")); assertEquals("pˌiːdˌiːˈɛfs", say.say("PDFs")); assertEquals("ʧɪdˈiːnmə", say.say("Chidinma")); assertEquals("<ˈZorblax>", say.say("Zorblax"))
-        assertEquals("wˈɛl nˈQn", say.say("well-known")); assertEquals("", say.say("🙂")); assertFalse("no sound for another alphabet, so the voice refuses it", say.say("Привет.").any { it.isLetter() }); assertEquals("ˌAˈɛm", say.say("A.M.")); assertEquals("sˈɪti ˌA ˈɛm, pˌiː ˈɛm.", say.say("city a m, p m."))
+        assertEquals("wˈɛl nˈQn", say.say("well-known")); assertEquals("", say.say("🙂")); assertFalse("no sound for another alphabet, so the voice refuses it", say.say("Привет.").any { it.isLetter() }); assertEquals("jˌuːkˈA", say.say("U.K.")); assertEquals("sˈɪti ˌA ˈɛm, pˌiː ˈɛm.", say.say("city a m, p m."))
     }
     @Test fun theUsersOwnNamesComeFirst() {
         val own = VoiceRules.names("Anjy = AHN-jee\n\nnonsense\n Siobhan = shi-VAWN \nGlo = glow\nx =")

@@ -151,7 +151,7 @@ object VoiceNumbers {
         // dates: 2026-12-24, 24/12/2026 (day first, unless only month-first makes sense), 24 Dec 2026, Dec 24
         on("""\b(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?Z?)?\b""") { g -> val m = g[2].toInt(); if (m in 1..12 && g[3].toInt() in 1..31) date(g[3], MONTHS[m - 1], g[1]) + (if (g[4].isEmpty()) "" else " at " + clock(g[4], g[5], "")) else g[0] }
         on("""\b(\d{1,2})([/.-])(\d{1,2})\2(\d{4})\b""") { g -> val a = g[1].toInt(); val b = g[3].toInt(); if (b in 1..12 && a in 1..31) date(g[1], MONTHS[b - 1], g[4]) else if (a in 1..12 && b in 1..31) date(g[3], MONTHS[a - 1], g[4]) else g[0] }
-        on("""\b(?:the )?(\d{1,2})(?:st|nd|rd|th)?(?: of)? $MON\b\.?(?:,? (\d{4})\b)?""") { g -> if (g[1].toInt() in 1..31) date(g[1], month(g[2]), g[3]) else g[0] }
+        on("""\b(?:the )?(\d{1,2})(?:st|nd|rd|th)?(?: of)? $MON\b(?:\.(?=\s+[a-z\d]))?(?:,? (\d{4})\b)?""") { g -> if (g[1].toInt() in 1..31) date(g[1], month(g[2]), g[3]) else g[0] }
         on("""\b$MON\.? (\d{1,2})(?:st|nd|rd|th)?\b(?![:.,]\d)(?:,? (\d{4})\b)?""") { g -> if (g[2].toInt() in 1..31) month(g[1]) + " the " + ordinal(g[2]) + (if (g[3].isEmpty()) "" else ", " + year(g[3])) else g[0] }
         on("""\b(1[1-9]|20)(\d0)s\b""") { g -> below100(g[1].toInt()) + if (g[2] == "00") " hundreds" else " " + below100(g[2].toInt()).let { if (it.endsWith("y")) it.dropLast(1) + "ies" else it } }
 
@@ -208,7 +208,7 @@ object VoiceNumbers {
 
     /** The whole job: written text in, words and punctuation out. */
     fun words(text: String): String {
-        var t = " " + Normalizer.normalize(text, Normalizer.Form.NFKC).replace(Regex("[\u2018\u2019\u02BC]"), "'").replace(Regex("[\u201C\u201D]"), "\"").replace('\u2212', '-').replace(Regex("\\s+"), " ") + " "
+        var t = " " + Normalizer.normalize(text.replace(Regex("[½¼¾⅓⅔]")) { " " + it.value }, Normalizer.Form.NFKC).replace(Regex("[\u2018\u2019\u02BC]"), "'").replace(Regex("[\u201C\u201D]"), "\"").replace('\u2212', '-').replace(Regex("\\s+"), " ") + " "
         for (step in steps) t = step(t)
         return t.trim()
     }
