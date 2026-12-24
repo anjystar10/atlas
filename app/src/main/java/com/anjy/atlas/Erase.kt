@@ -79,8 +79,8 @@ object Erase {
             else -> {}
         }
     }
-    /** The three alarms Atlas sets: the next reminder (Reminders.schedule), the next routine (BotExtras.schedule) and the end of a kept recording (HearKept.later). EraseRulesTest knows when a fourth is added. */
-    internal fun alarms(ctx: Context) = listOf(0 to Intent(ctx, AlarmReceiver::class.java).setAction(Reminders.ACTION_TICK), 77 to Intent(ctx, RoutineReceiver::class.java), HearKept.NOTE to Intent(ctx, HearKeptReceiver::class.java))
+    /** The four alarms Atlas sets: the next reminder and a second look at one that could not be saved (Reminders.kt pending), the next routine (BotExtras.schedule) and the end of a kept recording (HearKept.later). EraseRulesTest knows when a fifth is added. */
+    internal fun alarms(ctx: Context) = listOf(0 to Intent(ctx, AlarmReceiver::class.java).setAction(Reminders.ACTION_TICK), 0 to Intent(ctx, AlarmReceiver::class.java).setAction(Reminders.ACTION_LOOK), 77 to Intent(ctx, RoutineReceiver::class.java), HearKept.NOTE to Intent(ctx, HearKeptReceiver::class.java))
 
     /** The pictures and downloads Atlas put in the phone's own folders for him (Pictures/Atlas, Download/Atlas), with their sizes. Only what this Atlas made. */
     fun saved(ctx: Context): List<Pair<Uri, Long>> = listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "Pictures/Atlas/", MediaStore.Downloads.EXTERNAL_CONTENT_URI to "Download/Atlas/").flatMap { (where, dir) ->

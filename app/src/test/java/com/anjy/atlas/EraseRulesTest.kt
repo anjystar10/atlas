@@ -50,11 +50,13 @@ class EraseRulesTest {
         for (line in listOf("File(ctx.filesDir, \"new-store.json\")", "ctx.getSharedPreferences(\"new-store\", 0)", "SealedFile(FilesDisk(ctx.applicationContext.filesDir), \"new-store.json\", box)", "File(ctx.noBackupFilesDir, \"new-store\")", "const val F = \"new-store.json\"; File(app.filesDir, F)")) assertEquals(line, 1, names(line).count { EraseRules.known(it) == null })
     }
     @Test fun andWhatIsntAFile() {
-        // a fourth alarm, a new job, a database or another folder has to be told to Erase.kt
+        // a fifth alarm, a new job, a database or another folder has to be told to Erase.kt
         assertEquals(setOf("Reminders.kt", "BotExtras.kt", "HearKept.kt"), src.filterValues { Regex("\\.(setAlarmClock|setExact\\w*|setAndAllowWhileIdle|setRepeating|setInexactRepeating|setWindow)\\(").containsMatchIn(it) }.keys)
         for (bad in listOf("openOrCreateDatabase", "SQLiteOpenHelper", "openFileOutput", "getDir(", "obbDir", "WorkManager.")) assertEquals(bad, emptySet<String>(), src.filterKeys { it != "EraseRules.kt" }.filterValues { bad in it }.keys)
         assertEquals(setOf("BotBrowser.kt", "ImageGen.kt", "Erase.kt"), src.filterValues { Regex("MediaStore\\.(Downloads|Images\\.Media)\\.(DISPLAY_NAME|EXTERNAL_CONTENT_URI)").containsMatchIn(it) }.keys)
-        assertTrue(src.getValue("Reminders.kt").contains("PendingIntent.getBroadcast(ctx, 0, Intent(ctx, AlarmReceiver::class.java).setAction(ACTION_TICK)")); assertTrue(src.getValue("BotExtras.kt").contains("PendingIntent.getBroadcast(app, 77, Intent(app, RoutineReceiver::class.java)"))
+        val rem = src.getValue("Reminders.kt"); assertTrue(Regex("PendingIntent\\.getBroadcast\\(ctx, 0,\\s+Intent\\(ctx, AlarmReceiver::class\\.java\\)\\.setAction\\(action\\)").containsMatchIn(rem))
+        val acts = Regex("= pending\\((ACTION_\\w+)").findAll(rem).map { it.groupValues[1] }.toSet(); assertEquals(setOf("ACTION_TICK", "ACTION_LOOK"), acts); for (x in acts) assertTrue(x, src.getValue("Erase.kt").contains("setAction(Reminders.$x)"))
+        assertTrue(src.getValue("BotExtras.kt").contains("PendingIntent.getBroadcast(app, 77, Intent(app, RoutineReceiver::class.java)"))
         assertTrue(src.getValue("HearKept.kt").contains("PendingIntent.getBroadcast(app, NOTE, Intent(app, HearKeptReceiver::class.java)")); assertTrue(src.getValue("Erase.kt").contains("HearKept.NOTE to Intent(ctx, HearKeptReceiver::class.java)"))
     }
 
