@@ -39,6 +39,7 @@ class EraseRulesTest {
         val arg = "(\"[^\"]*(?:\\{[^}]*}[^\"]*)*\"|[A-Z_]+)"; val out = mutableSetOf<String>()
         for (m in Regex("\\b(filesDir|cacheDir|noBackupFilesDir)\\s*,\\s*$arg").findAll(text)) name(m.groupValues[2])?.let { out.add(mapOf("filesDir" to "files/", "cacheDir" to "cache/", "noBackupFilesDir" to "no_backup/").getValue(m.groupValues[1]) + it) }
         for (m in Regex("getSharedPreferences\\($arg").findAll(text)) name(m.groupValues[1])?.let { out.add("shared_prefs/$it.xml") }
+        for (m in Regex("FilesDisk\\([^)]*\\)\\.(?:read|write)\\($arg").findAll(text)) name(m.groupValues[1])?.let { out.add("files/$it") }
         for (m in Regex("[A-Z]\\w*File\\(FilesDisk\\([^)]*\\), $arg").findAll(text)) name(m.groupValues[1])?.let { out.add("files/$it") }
         return out
     }
