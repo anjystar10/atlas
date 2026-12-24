@@ -3627,6 +3627,56 @@ same there (only R13's files and `Sync.forgetProgress` differ). Line numbers are
 REVIEWED fix-state-file f5e89795: 6 open (R27-R1 to R27-R3 medium; R27-R4 to R27-R6 low). The same six are open at `9d584f9f`.
 Verdict: **ship after R27-R1 to R27-R3**, and only with an R13 whose own open findings (R13-R9 to R13-R11) are closed.
 
+### R27 again at `7b3d90fa` (2026-12-24): R1 to R4 and most of R6 fixed, and keeping the id (R5) loses data
+
+Range: `9d584f9f..7b3d90fa`, without R13's own files; contains `d6b0acf2`. All of it read. `Compile check` 51625697416 is green. Own run 51627264984
+(branch `review-r27-probe2`, deleted): the real `Sync.runOnce`, `Store` and `Reminders.round` against a pretend cloud. For that run only, the link
+code was fixed, the chat was left out, and the network call was replaced.
+
+| Finding | Status |
+|---|---|
+| R27-R1 | **fixed**: 1, 2, 5, 15, then 60 minutes, not as an alarm clock; the count travels in the alarm |
+| R27-R2 | **fixed**: "not known" only while the file can't be used; the damage message ends with a restore, a sync that brings records, or his tap |
+| R27-R3 | **the chain is fixed**: what is due rings and the next alarm is set when saving fails. "Rings once" isn't: R27-R8 |
+| R27-R4 | **fixed**: all four parts are required |
+| R27-R5 | **reopened as R27-R7.** My suggestion to keep the id was wrong |
+| R27-R6 | **fixed**, except that the confirmed restore has R27-R7's problem |
+
+### R27-R7 (high): after damage, the next syncs delete the phone's own reminders and memories on the PC too
+
+- `Store.kt:119-125` starts the new state with the old id. `Sync.kt:371` passes over every cloud record sent by this same id ("our own, coming back") **and notes it as sent**. It isn't on the phone, so the next sync takes it for deleted and tells the cloud, and so the PC.
+- **Run:** two memories made on the phone and synced; the state file cut off; Atlas started again; four syncs. Both memories are gone from the phone and **deleted in the cloud**. That is every reminder and memory last changed on the phone, and nobody has to do anything for it to happen.
+- **Control:** the same test with a new id, as at `9d584f9f`: both come back and nothing is deleted. That sync's place is certainly deleted doesn't help: the loss comes after it, from the first new sync.
+- The damaged copy in `unopened/` stays, but he has no way to use it.
+- **The confirmed restore loses data the same way** (`importJson(setAside = true)`), because a backup carries the same id. **Run:** a memory newer than the backup is deleted in the cloud. A new id after damage doesn't cure this one.
+- **Also run:** damage, a sync, then a normal restore of an older backup deletes a memory made on the PC. With a new id it didn't, because the restore then counted as a fresh start.
+- **R13 has the same path, by reading:** `BotExtras.kt:389` resets sync's place for a damaged `botx.json` while the id stays, so skills, bots and routines last changed on that device go the same way. The PC has the same line (`desktop/renderer/sync.js`, "our own, coming back"). It needs a test there.
+- Fix, in both parts:
+  1. In `takeIn`, on both apps: a live record from this device that isn't here, and has no deletion waiting, is **taken in**, never noted as sent. That must also hold when the first pull stops between two pages.
+  2. Every restore resets sync's place, as `moveAside` does.
+  - Until part 1 is in, go back to a new id after damage. R27-R5 was only a low.
+- Add the three tests above, with a pretend cloud. `StateFileTest` checks the id and the deleted file, but never runs a sync, so it can't see this.
+- Status: open.
+
+### R27-R8 (medium): a reminder that couldn't be saved rings again each time Atlas starts
+
+- `Reminders.kt`: what has rung is kept in memory and in the two alarms. A round started any other way, after Android closed Atlas, knows neither: opening Atlas (`MainActivity.kt:908`), a restart of the phone, a sync, or an answer given from the pop-up.
+- **Run:** a failed save, it rings; Atlas closed and opened two minutes later: it rings again. This goes on for six hours after its time (`STALE_MS`), once per start, with the full alarm for an important one.
+- If the answer can't be saved either, the pop-up starts ringing again while he answers it.
+- Fix: note what rang somewhere that doesn't need new space, such as a small file made in advance and written in place. If that fails too, ring again only when Atlas was started by an alarm, and otherwise show it quietly.
+- Status: open.
+
+### What holds
+
+- **Five protections removed one at a time, each caught by the builder's tests:** what the alarm carries, the next alarm after a failed save, the check that sync's place is gone, the four parts, and putting the old file back when a restore fails.
+- **By reading:** a failed sound or notification stops nothing else. A round that can't read leaves the alarm already set. A daily reminder keeps coming while nothing can be saved. No lock is taken in the opposite order. A refused answer keeps the pop-up open with the reason. The set-aside restore needs his own tap on a sheet that says what it does.
+- `saveState`'s gap in `Sync.kt` is left to `fix-settings-files`, as agreed. The fix there (at `4c65d70e`) leaves the "our own, coming back" line as it was, so it doesn't close R27-R7.
+
+**Not tested by anyone:** a real phone (alarms, pop-up, notifications, the new messages), a really full disk, two real devices after damage.
+
+REVIEWED fix-state-file 7b3d90fa: 2 open (R27-R7 high, R27-R8 medium)
+Verdict: **don't ship.** `7b3d90fa` can delete his reminders and memories on both devices after one damaged file. Ship after R27-R7 and R27-R8. `rewrite-013` and `rewrite-014` must not take this commit yet.
+
 ## 0.14.0: the candidate (`rewrite-014`)
 
 Reviewed at `d821189d`, 2026-12-24. **Read in full:** every hand-made merge change (each merge compared with git's own automatic one), everything
