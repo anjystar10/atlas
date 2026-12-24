@@ -38,7 +38,9 @@ struct StoreHost {
 impl StoreHost {
     fn open(dir: &std::path::Path, device_id: &str) -> Self {
         let store = Store::open(dir.join("atlas.db")).unwrap();
-        store.set_legacy_field("deviceId", &serde_json::json!(device_id)).unwrap();
+        // as the phone's first save: always all four parts (a file without one of them is damaged)
+        let new = json!({"schema": 1, "deviceId": device_id, "settings": {}, "tasks": [], "log": [], "memories": []});
+        store.save_legacy_state(&new).unwrap();
         Self { store, device_id: device_id.to_owned(), state_path: dir.join("sync-state.json") }
     }
 
