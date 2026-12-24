@@ -21,9 +21,13 @@ function readList(file) {
 
 /** SHA-256 of a file, read in pieces. */
 const hashFile = (file) => new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(file, { highWaterMark: 1 << 20 }).on('data', (b) => h.update(b)).on('error', rej).on('end', () => res(h.digest('hex'))); });
+/** Windows holds on to a file for a moment after its program ends, or while an antivirus looks at it: try for a few seconds. */
+const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY']);
+const patience = (wait) => async (fn) => { for (let i = 0; ; i++) { try { return fn(); } catch (e) { if (!BUSY.has(e.code) || i >= 9) throw e; await wait(300); } } };
 const inside = (child, parent) => { const r = path.relative(path.resolve(parent), path.resolve(child)); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
 
-function create({ home, list, programDirs = [], get = fetch, space = (dir) => { const s = fs.statfsSync(dir); return s.bavail * s.bsize; }, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+function create({ home, list, programDirs = [], get = fetch, space = (dir) => { const s = fs.statfsSync(dir); return s.bavail * s.bsize; }, wait = (ms) => new Promise((r) => setTimeout(r, ms)), stall = STALL, clear = (dir) => fs.rmSync(dir, { recursive: true, force: true }) }) {
+  const patiently = patience(wait);
   if (programDirs.some((d) => d && inside(home, d))) throw new Error("Voices can't be kept in the app's program folder.");
   const incoming = path.join(home, 'incoming');
   const voice = (id) => { const v = list.voices.find((x) => x.id === id); if (!v) throw new Error('There is no such voice.'); return v; };
@@ -51,7 +55,7 @@ function create({ home, list, programDirs = [], get = fetch, space = (dir) => { 
       try {
         if (from < f.size) {
           const ctl = new AbortController(), stop = () => ctl.abort(); signal.addEventListener('abort', stop, { once: true });
-          let timer = setTimeout(stop, STALL);
+          let timer = setTimeout(stop, stall);
           try {
             const r = await get(f.url, { signal: ctl.signal, headers: from ? { Range: `bytes=${from}-` } : {} });
             if (!r.ok) throw Object.assign(new Error(`the server answered ${r.status}`), { final: r.status === 404 || r.status === 410 });
@@ -59,7 +63,7 @@ function create({ home, list, programDirs = [], get = fetch, space = (dir) => { 
             const out = fs.openSync(tmp, from ? 'a' : 'w');
             try {
               for await (const chunk of r.body) {
-                clearTimeout(timer); timer = setTimeout(stop, STALL);
+                clearTimeout(timer); timer = setTimeout(stop, stall);
                 from += chunk.length; if (from > f.size) throw Object.assign(new Error('it is larger than it should be'), { damaged: true });
                 fs.writeSync(out, chunk); onBytes();
               }
@@ -87,30 +91,45 @@ function create({ home, list, programDirs = [], get = fetch, space = (dir) => { 
     if (space(home) < left + SPARE) throw new Error(`There isn't enough disk space: this needs ${Math.ceil((left + SPARE) / 1e6)} MB free.`);
     let last = 0, moved = 0;
     const tell = (force) => { const now = Date.now(); if (force || now - last > 250) { last = now; onProgress({ got: moved + got(items.filter((it) => !there(it))), total: all }); } };
-    tell(true);
+    setWanted(id, true); tell(true);
     for (const it of items) {
       for (const f of it.files) await fetchFile(it, f, signal, () => tell(false));
       if (signal.aborted) throw stopped();
-      fs.rmSync(dirOf(it.id), { recursive: true, force: true });
-      fs.renameSync(path.join(incoming, it.id), dirOf(it.id)); moved += it.files.reduce((a, f) => a + f.size, 0); tell(true);
+      try { await patiently(() => { clear(dirOf(it.id)); fs.renameSync(path.join(incoming, it.id), dirOf(it.id)); }); } catch (e) { if (BUSY.has(e.code)) throw new Error('Windows is still using some of its files. Press Carry On in a moment.'); throw e; } moved += it.files.reduce((a, f) => a + f.size, 0); tell(true);
     }
+    setWanted(id, false);
   }
-  /** Throws away what a stopped download left behind (parts another voice already has are not in there). */
-  function discard(id) { for (const it of itemsOf(voice(id))) fs.rmSync(path.join(incoming, it.id), { recursive: true, force: true }); }
-  /** Removes a voice, and the parts no other downloaded voice needs. */
-  function remove(id) {
-    const v = voice(id); discard(id); fs.rmSync(dirOf(v.id), { recursive: true, force: true });
-    const kept = new Set(list.voices.filter((o) => o.id !== id && there({ id: o.id, files: o.files })).flatMap((o) => o.needs));
-    for (const n of v.needs) if (!kept.has(n)) fs.rmSync(dirOf(n), { recursive: true, force: true });
+  /** The voices he pressed Download on that haven't arrived: only those are "stopped", though others share their parts. */
+  const wantedFile = path.join(incoming, 'wanted.json');
+  const wanted = () => { try { const w = JSON.parse(fs.readFileSync(wantedFile, 'utf8')); return Array.isArray(w) ? w.filter((id) => list.voices.some((v) => v.id === id)) : []; } catch { return []; } };
+  const setWanted = (id, on) => { const w = wanted().filter((x) => x !== id); if (on) w.push(id); fs.mkdirSync(incoming, { recursive: true }); fs.writeFileSync(wantedFile, JSON.stringify(w)); };
+  /** Throws away what a stopped download left behind, except parts another stopped download is waiting for. */
+  function discard(id) {
+    const v = voice(id); if (wanted().includes(id)) setWanted(id, false);
+    const others = new Set(wanted().flatMap((o) => itemsOf(voice(o)).map((it) => it.id)));
+    for (const it of itemsOf(v)) if (!others.has(it.id)) clear(path.join(incoming, it.id));
   }
-  /** Bytes deleting this voice would give back. */
-  const frees = (id) => { const v = voice(id), kept = new Set(list.voices.filter((o) => o.id !== id && there({ id: o.id, files: o.files })).flatMap((o) => o.needs)); return total(itemsOf(v).filter((it) => it.id === id || !kept.has(it.id))); };
+  /** The folders that belong to this voice alone now: shared parts first, its own last, so a delete that fails half-way can be pressed again. */
+  function alone(id) {
+    const v = voice(id), kept = new Set(list.voices.filter((o) => o.id !== id && fs.existsSync(dirOf(o.id))).flatMap((o) => o.needs));
+    return [...v.needs.filter((n) => !kept.has(n)), v.id].map(dirOf).filter((d) => fs.existsSync(d));
+  }
+  const weigh = (dir) => fs.readdirSync(dir).reduce((a, f) => a + Math.max(0, sizeOf(path.join(dir, f))), 0);
+  /** Bytes deleting this voice gives back; 0 when nothing of it is here. */
+  const frees = (id) => (fs.existsSync(dirOf(voice(id).id)) ? alone(id).reduce((a, d) => a + weigh(d), 0) : 0);
+  /** Removes a voice, and the parts no other voice here needs. */
+  async function remove(id) {
+    try {
+      await patiently(() => discard(id));
+      for (const d of alone(id)) await patiently(() => clear(d));
+    } catch { throw new Error('Windows is still using some of its files. Press Delete again in a moment.'); }
+  }
   /** Forgets one part that turned out damaged, so it's downloaded again and never half used. */
   const drop = (itemId) => { if (ID.test(itemId)) fs.rmSync(dirOf(itemId), { recursive: true, force: true }); };
   /** The files of a voice with their checksums, code first, for the check right before use. */
   const filesOf = (id) => itemsOf(voice(id)).flatMap((it) => it.files.map((f) => ({ item: it.id, file: path.join(dirOf(it.id), f.path), sha256: f.sha256 })));
 
-  return { voice, itemsOf, installed, need, download, discard, remove, frees, drop, filesOf, dirOf };
+  return { voice, itemsOf, installed, need, download, discard, remove, frees, drop, wanted, filesOf, dirOf };
 }
 
 module.exports = { create, readList, hashFile, inside };

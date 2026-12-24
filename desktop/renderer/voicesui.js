@@ -11,12 +11,12 @@ let showAll = false, drawn = null, playing = null, hooked = false;
 export function standing(v, inUse) {
   if (v.busy) return v.got >= v.total ? 'Checking the files…' : `Downloading: ${MB(v.got)} of ${MB(v.total)}`;
   if (v.installed) return inUse ? "Atlas's voice now" : 'On this PC, ready to use';
-  if (v.waiting > 0) return `Stopped at ${MB(v.waiting)} of ${MB(v.size)}`;
+  if (v.stopped) return v.waiting > 0 ? `Stopped at ${MB(v.waiting)} of ${MB(v.size)}` : 'Stopped before it began';
   return `${MB(v.size)} to download`;
 }
 /** Which voices to show before "Show All": the ones here or on their way, George, and the best few. */
 export function shortList(voices, def) {
-  const top = voices.filter((v) => v.installed || v.busy || v.waiting > 0 || v.id === def);
+  const top = voices.filter((v) => v.installed || v.busy || v.stopped || v.frees > 0 || v.id === def);
   for (const v of [...voices].sort((a, b) => rank(a.grade) - rank(b.grade))) { if (top.length >= 5) break; if (!top.includes(v)) top.push(v); }
   return voices.filter((v) => top.includes(v)).sort((a, b) => (b.id === def) - (a.id === def) || b.installed - a.installed);
 }
@@ -33,7 +33,7 @@ async function hear(v, button, ui) {
   } catch (e) { hush(); ui.toast("The sample couldn't be played: " + e.message); }
 }
 
-function row(v, ui, inUse, def) {
+export function row(v, ui, inUse, def, downloading) {
   const { h, esc, toast, sheet } = ui;
   const r = h(`<div class="item voice" data-voice="${esc(v.id)}"><div class="grow"><div class="t">${esc(v.name)}</div><div class="m">${esc(v.accent)} ${esc(v.gender)} · ${esc(v.about)}</div>
     <div class="m stand ${v.problem ? 'bad' : inUse ? 'accent' : ''}">${esc(v.problem ? "Didn't work: " + v.problem : standing(v, inUse))}</div></div><div class="row acts"></div></div>`);
@@ -46,24 +46,25 @@ function row(v, ui, inUse, def) {
     btn('Stop', '', () => ask('cancel'));
   } else if (v.installed) {
     if (!inUse) btn('Use', v.id === def ? 'primary' : '', () => use(v, ui));
-    btn('Delete', 'danger', async () => {
-      if (!(await sheet({ title: `Delete ${v.name}?`, body: `This frees ${MB(v.frees)}. ${inUse ? "Atlas goes back to the voice it had before. " : ''}You can download it again any time.`, primary: 'Delete', danger: true }))) return;
-      if (inUse) stopUsing(); await ask('remove');
-    });
   } else {
-    btn(v.waiting > 0 ? 'Carry On' : 'Download', v.id === def ? 'primary' : '', () => ask('download'));
-    if (v.waiting > 0) btn('Discard', '', () => ask('discard'));
+    btn(v.stopped ? 'Carry On' : 'Download', v.id === def ? 'primary' : '', () => ask('download'));
+    if (v.stopped && !downloading) btn('Discard', '', () => ask('discard'));   // (its files may be the ones arriving now)
   }
+  // also for what's left of a voice that couldn't be deleted whole
+  if (!v.busy && v.frees > 0 && !downloading) btn('Delete', 'danger', async () => {
+    if (!(await sheet({ title: `Delete ${v.name}?`, body: `This frees ${MB(v.frees)}. ${inUse ? 'Atlas goes back to the voice it had before. ' : ''}You can download it again any time.`, primary: 'Delete', danger: true }))) return;
+    if (inUse) stopUsing(); await ask('remove');
+  });
   return r;
 }
-function use(v, ui) {
-  if (voice.engine() !== 'device') setPref('voiceBefore', JSON.stringify([pref('voiceEngine', ''), pref('voiceLocalOff', false)]));
+export function use(v, ui) {
+  if (pref('voiceEngine', '') !== 'device') setPref('voiceBefore', JSON.stringify([pref('voiceEngine', ''), pref('voiceLocalOff', false), pref('voiceNatural', true)]));
   setPref('voiceNatural', true); setPref('voiceEngine', 'device'); voice.preview('device', v.id); ui.render(true);
 }
 /** Back to exactly the voice that spoke before he pressed Use. */
-function stopUsing() {
-  let was = ['', false]; try { was = JSON.parse(pref('voiceBefore', '')) || was; } catch {}
-  voice.hush(); setPref('voiceEngine', was[0]); setPref('voiceLocalOff', !!was[1]);
+export function stopUsing() {
+  let was = ['', false, true]; try { was = JSON.parse(pref('voiceBefore', '')) || was; } catch {}
+  voice.hush(); setPref('voiceEngine', was[0]); setPref('voiceLocalOff', !!was[1]); setPref('voiceNatural', was[2] !== false);
 }
 
 /** Draws the Voices section into [col]. */
@@ -85,9 +86,9 @@ export function renderVoices(col, ui) {
     const typing = card.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA' ? document.activeElement : null;
     const st = voice.device.status; const list = card.querySelector('.list'), keep = typing && card.querySelector('.names');
     if (!st) { card.replaceChildren(h('<p class="muted" style="margin:0">Looking at your voices…</p>')); return; }
-    const used = voice.engine() === 'device' ? voice.current('device').id : null;
+    const used = voice.deviceChosen() ? voice.current('device').id : null;
     // a download moving along changes one line and one bar; the buttons (and the one he has focused) stay as they are
-    const shape = JSON.stringify([showAll, used, st.speed, st.voices.map((v) => [v.installed, v.busy, v.waiting > 0, v.problem])]);
+    const shape = JSON.stringify([showAll, used, st.speed, st.voices.map((v) => [v.installed, v.busy, v.stopped, v.frees > 0, v.problem])]);
     if (list && card.dataset.shape === shape) {
       for (const v of st.voices) { const r = v.busy && card.querySelector(`[data-voice="${v.id}"]`); if (!r) continue; const pc = (v.got / v.total) * 100, bar = r.querySelector('.vbar'); r.querySelector('.stand').textContent = standing(v, false); bar.setAttribute('aria-valuenow', Math.round(pc)); bar.firstElementChild.style.width = pc.toFixed(1) + '%'; }
       return;
@@ -95,16 +96,19 @@ export function renderVoices(col, ui) {
     card.dataset.shape = shape;
     const now = st.voices.find((v) => v.id === used);
     const head = h(`<div class="voices-head"><div style="font:400 22px var(--serif)">${now ? esc(now.name) + ' is speaking for Atlas' : 'Free voices for Atlas'}</div>
-      <p class="muted" style="margin:4px 0 8px">They run on this PC: no key, no cost, and no internet once downloaded. What Atlas says stays here. ${now ? 'If it ever fails, your other voice takes over.' : 'The voice you have now stays until you press Use.'}</p></div>`);
-    const l = h('<div class="list"></div>'); for (const v of showAll ? st.voices : shortList(st.voices, st.default)) l.appendChild(row(v, ui, v.id === used, st.default));
+      <p class="muted" style="margin:4px 0 8px">English only. They run on this PC: no key, no cost, and no internet once downloaded. What they say stays here. ${now ? 'If it ever fails, or the answer is in another language, your other voice takes over.' : 'The voice you have now stays until you press Use.'}</p></div>`);
+    const l = h('<div class="list"></div>'); for (const v of showAll ? st.voices : shortList(st.voices, st.default)) l.appendChild(row(v, ui, v.id === used, st.default, st.downloading));
     const foot = h('<div class="voices-foot"></div>');
     const more = h(`<button class="btn sm ghost">${showAll ? 'Show Fewer' : `Show All ${st.voices.length}`}</button>`); more.onclick = () => { showAll = !showAll; draw(); }; foot.appendChild(more);
     foot.appendChild(h(`<p class="small muted" style="margin:8px 0 0">${st.speed ? `On this PC, speech is made about ${st.speed.times} times faster than it's spoken.` : 'On a laptop like this one, speaking usually starts within a second of the answer being ready, or about two if Atlas has been quiet for a while.'} It uses about half a gigabyte of memory while speaking, and gives it back two minutes later.${st.voices.some((v) => v.installed) ? '' : ' The first download brings the shared parts; after it, most voices are under 1 MB each.'}</p>`));
     const lic = h('<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">Who made these voices</summary><div class="small muted" style="margin-top:6px"></div></details>');
-    for (const c of st.credits) lic.lastElementChild.appendChild(h(`<div style="margin-top:4px">${esc(c)}</div>`));
+    for (const c of st.credits) { const d = h(`<div style="margin-top:4px">${esc(c.text)} <a href="#">${esc(c.licence)}</a></div>`); d.lastElementChild.onclick = (e) => { e.preventDefault(); host.openExternal(c.url); }; lic.lastElementChild.appendChild(d); }
     foot.appendChild(lic);
     // while he's typing a name, only what's above the box is drawn again
     if (keep) { list.replaceWith(l); card.querySelector('.voices-head').replaceWith(head); card.querySelector('.voices-foot').replaceWith(foot); return; }
-    const n = names(); n.className = 'names'; card.replaceChildren(head, l, foot, n);
+    // the keyboard keeps its place, and an open list of credits stays open
+    const at = card.contains(document.activeElement) ? document.activeElement : null, spot = at && at.closest('[data-voice]')?.dataset.voice, label = at && at.textContent, open = !!card.querySelector('details[open]');
+    const n = names(); n.className = 'names'; card.replaceChildren(head, l, foot, n); if (open) lic.open = true;
+    if (spot) { const bs = [...card.querySelectorAll(`[data-voice="${spot}"] button`)]; (bs.find((b) => b.textContent === label) || bs.at(-1))?.focus({ preventScroll: true }); }
   }
 }

@@ -103,6 +103,10 @@ function network(buf, letters, sounds) {
 const LETTERS = { gb: "____AIQWYabdfhijklmnpstuvwz'-.BCDEFGHJKLMNOPRSTUVXZcegoqrxy", us: "____AIOWYbdfhijklmnpstuvwz'-.BCDEFGHJKLMNPQRSTUVXZacegoqrxy" };
 const SOUNDS = { gb: '____AIQWYabdfhijklmnpstuvwzðŋɑɒɔəɛɜɡɪɹʃʊʌʒʤʧˈˌːθᵊ', us: '____AIOWYbdfhijklmnpstuvwzæðŋɑɔəɛɜɡɪɹɾʃʊʌʒʔʤʧˈˌθᵊᵻ' };
 
+// letters that aren't English ones: those with an English neighbour (Hausa's ɓ, Danish ø), and other alphabets
+const SPECIAL = { ø: 'o', œ: 'oe', æ: 'ae', ß: 'ss', ł: 'l', đ: 'd', ð: 'th', þ: 'th', ı: 'i', ŋ: 'ng', ɓ: 'b', ɗ: 'd', ƙ: 'k', ƴ: 'y', ɛ: 'e', ɔ: 'o' };
+const FOREIGN = /[^\p{Script=Latin}\p{Script=Inherited}'.-]/u;
+
 // ---- "how it's said": AN-jee, /ˈanʤi/, or simply a word that sounds the same (Angie)
 const SAID = [['tch', 'ʧ'], ['igh', 'I'], ['eye', 'I'], ['eer', 'ɪə', 'ɪɹ'], ['air', 'ɛː', 'ɛɹ'], ['ear', 'ɪə', 'ɪɹ'], ['ee', 'iː', 'i'], ['ea', 'iː', 'i'], ['oo', 'uː', 'u'], ['ay', 'A'], ['ai', 'A'], ['ei', 'A'], ['oh', 'Q', 'O'], ['oa', 'Q', 'O'], ['ow', 'W'], ['ou', 'W'], ['oy', 'Y'], ['oi', 'Y'], ['aw', 'ɔː', 'ɔ'], ['ah', 'ɑː', 'ɑ'],
   ['uh', 'ʌ'], ['eh', 'ɛ'], ['ih', 'ɪ'], ['ar', 'ɑː', 'ɑɹ'], ['or', 'ɔː', 'ɔɹ'], ['er', 'ɜː', 'ɜɹ'], ['ur', 'ɜː', 'ɜɹ'], ['ir', 'ɜː', 'ɜɹ'], ['sh', 'ʃ'], ['ch', 'ʧ'], ['th', 'θ'], ['zh', 'ʒ'], ['ph', 'f'], ['ng', 'ŋ'], ['ck', 'k'], ['kh', 'k'], ['gh', 'ɡ'], ['qu', 'kw'],
@@ -203,7 +207,7 @@ function create({ gold, silver, oov, british }) {
     const bits = w.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z']+/g) || [w];
     if (bits.length > 1 && bits.every((b) => b.length > 1)) { const ps = bits.map((b) => word(b, b === b.toUpperCase() ? 'NNP' : 'NN', ctx) || guess(b, ctx)); if (ps.every(Boolean)) return ps[0] + ps.slice(1).map((p) => applyStress(p, -0.5)).join(''); }
     const poss = /^(.+)'s$/.exec(w); if (poss) return addS(guess(poss[1], ctx));
-    const ascii = w.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z'.-]/g, '');   // café, Ọlá
+    const ascii = [...w].map((c) => SPECIAL[c.toLowerCase()] || c).join('').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z'.-]/g, '');   // café, Ọlá
     if (!ascii) return '';
     if (ascii !== w) { const p = word(ascii, 'NN', ctx); if (p) return p; }
     if (!guessed.has(ascii)) { if (guessed.size > 500) guessed.clear(); let p = net ? net(ascii) : spell(ascii) || ''; if (p && !p.includes(PRIMARY)) p = p.includes(SECONDARY) ? p.replace(SECONDARY, PRIMARY) : anyVowel(p) ? restress(PRIMARY + p) : p; guessed.set(ascii, p); }
@@ -218,8 +222,8 @@ function create({ gold, silver, oov, british }) {
     return respell(t, british) || null;
   }
 
-  /** [text] in plain words (say.js) → sounds. names: { "anjy": "AN-jee" }. */
-  function phonemes(text, names = {}) {
+  /** [text] in plain words (say.js) → sounds. names: { "anjy": "AN-jee" }. Words it has no sounds for (another alphabet) go in [lost]. */
+  function phonemes(text, names = {}, lost = []) {
     const said = new Map(Object.entries({ ...COMMON, ...names }).map(([n, how]) => [n.toLowerCase(), saidAs(how)]).filter(([, p]) => p));
     let t = String(text);
     const toks = t.match(/[\p{L}\p{M}]+(?:\.[\p{L}](?![\p{L}]))+\.?|[\p{L}\p{M}]+(?:['-][\p{L}\p{M}]+)*'?|[^\s\p{L}\p{M}]|\s+/gu) || [];
@@ -243,7 +247,8 @@ function create({ gold, silver, oov, british }) {
       else if (letter) ps = gold[k.toUpperCase()];
       else ps = word(shouting ? k.toLowerCase() : k, tag, ctx);
       if (ps == null && k.includes('-')) { const bits = k.split('-').filter(Boolean); ps = bits.map((b, n) => { const p = said.get(b.toLowerCase()) || word(b, b.length > 1 && b === b.toUpperCase() ? 'NNP' : 'NN', n < bits.length - 1 ? { vowel: undefined } : ctx) || guess(b, ctx); return n && bits.length === 2 ? applyStress(p, -0.5) : p; }).join(' '); }
-      if (ps == null) ps = guess(k, ctx);
+      if (ps == null) ps = FOREIGN.test(k) ? '' : guess(k, ctx);
+      if (!ps && /[\p{L}]/u.test(k)) lost.push(k);
       out[i] = ps;
       const first = [...ps].find((c) => VOWELS.includes(c) || CONSONANTS.includes(c)); if (first) ctx = { vowel: VOWELS.includes(first) };
     }

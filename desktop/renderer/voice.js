@@ -63,6 +63,15 @@ export const device = { status: null, get here() { return ((this.status && this.
 export async function deviceAsk(op, ...args) { const r = await host.voices(op, ...args); if (r.error) throw new Error(r.error); return r.ok; }
 export async function refreshDevice() { try { device.status = await deviceAsk('status'); } catch { device.status = null; } return device.status; }
 if (host && host.voices) { refreshDevice(); try { host.on('voices-changed', refreshDevice); } catch {} }
+// after it hung or crashed, a downloaded voice is left alone for a few minutes, so the next replies don't wait for it too
+let deviceRest = 0;
+const restDevice = () => { deviceRest = Date.now() + 5 * 60_000; };
+export const wakeDevice = () => { deviceRest = 0; };
+/** He has pressed Use on a downloaded voice and it's still here (it may be resting after a failure). */
+export const deviceChosen = () => pref('voiceEngine', '') === 'device' && device.here.length > 0;
+/** Signs that plainSpoken would drop or soften, kept for the ear: "5–10", "5%-6%", "~$450", a line that starts with "> $64,000". */
+export const forEar = (text) => String(text || '').replace(/(\d\s?%)\s?[-–]\s?(?=\d)/g, '$1 to ').replace(/(\d\s?[kKmMbB]?)\s?–\s?(?=[$£€₦¥₹]?\d)/g, '$1-').replace(/(\d[kKmMbB]?)—(?=[$£€₦¥₹]?\d)/g, '$1-')
+  .replace(/[~∼](?=\s?[$£€₦¥₹]?\d)/g, 'about ').replace(/^([ \t]*(?:[-*•][ \t]+)?)>[ \t]?(?=[$£€₦¥₹]\d|\d[\d.,]*\s?%)/gm, '$1more than ');
 /** How names are said, as he wrote them in Me → Voices: one per line, "Anjy = AN-jee". */
 export const NAMES_DEFAULT = 'Anjy = AN-jee';
 export const saidNames = () => pref('voiceNames', NAMES_DEFAULT);
@@ -74,7 +83,7 @@ export function parseNames(text) {
 /** Gets the downloaded voice ready while he's still talking or Atlas is thinking, so the answer starts sooner. */
 export function warmUp() { if (engine() === 'device') deviceAsk('warm', current('device').id).catch(() => {}); }
 /** The natural voices that can speak right now, best first (none when Natural Voice is off). */
-export const engines = () => (!pref('voiceNatural', true) ? [] : ENGINES.filter((e) => (e === 'atlas' ? local.ready : e === 'device' ? device.here.length > 0 : keyFor(e))));
+export const engines = () => (!pref('voiceNatural', true) ? [] : ENGINES.filter((e) => (e === 'atlas' ? local.ready : e === 'device' ? device.here.length > 0 && Date.now() >= deviceRest : keyFor(e))));
 /**
  * Which voice speaks: Atlas Voice whenever it's running (unless the user picked another voice while it was there),
  * else the one chosen in Me → Voice if it can speak, else the best that can; null: Windows' voice. A downloaded voice
@@ -121,13 +130,12 @@ export function hush() { gen++; state.speaking = false; state.busy = false; if (
  */
 export async function speak(text, onDone) {
   hush(); const mine = gen;
-  const say = plainSpoken(text); if (!say) { onDone && onDone(); return; }
+  const eng = engine(), say = plainSpoken(eng === 'device' ? forEar(text) : text); if (!say) { onDone && onDone(); return; }
   state.busy = true;
   const finish = () => { if (mine !== gen) return; state.busy = false; state.speaking = false; onDone && onDone(); };
-  const eng = engine();
   if (!eng) { noteFallback(); return systemSpeak(chunks(say), finish, mine); }
   // a downloaded voice makes speech in small pieces, the first very short (voices/say.js), and needs no request limit
-  let parts = eng === 'device' ? await deviceAsk('parts', say).catch(() => null) : null;
+  let parts = eng === 'device' ? await deviceAsk('parts', say).catch(() => null) : null, off = false, recut = false;
   if (mine !== gen) return;
   if (!parts || !parts.length) parts = chunks(say, NATURAL_FIRST, NATURAL_REST);
   // each piece from the chosen voice; if it fails, the next natural voice there's a key for says that piece
@@ -135,8 +143,13 @@ export async function speak(text, onDone) {
     let error = null;
     for (const e of [eng, ...engines().filter((x) => x !== eng)]) {
       if (mine !== gen) break;
+      if (off && e === 'device') continue;   // it failed in this reply: the others say the rest
       try { const clip = await speechClip(e, parts[i], parts[i - 1], parts[i + 1]); if (mine !== gen) { free(clip); break; } state.engines[e] = `worked ${stamp()}`; return { clip, used: e }; }
-      catch (err) { if (mine !== gen) break; error = err; state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`; }
+      catch (err) {
+        if (mine !== gen) break; error = err;
+        if (e === 'device') { off = true; if (!/only speaks English/.test(err.message)) restDevice(); }
+        state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`;
+      }
     }
     return { error: error || new Error('stopped') };
   };
@@ -146,6 +159,8 @@ export async function speak(text, onDone) {
     if (mine !== gen) { free(got.clip); return; }
     if (got.error) { noteFallback(); return systemSpeak(parts.slice(i), finish, mine); }
     if (i === 0) { if (got.used === eng) state.lastProblem = null; state.lastSpoke = `${current(got.used).label} (${engineName(got.used)})`; }
+    // the downloaded voice gave up here and another said this piece: it says the rest too, in the longer pieces it's used to
+    if (off && !recut && parts.length > i + 1) { recut = true; parts = [...parts.slice(0, i + 1), ...chunks(parts.slice(i + 1).join(' '), NATURAL_REST, NATURAL_REST)]; }
     next = i + 1 < parts.length ? fetchPart(i + 1) : null;
     const ok = await play(got.clip, mine, got.used);
     if (mine !== gen) { if (next) next.then((n) => free(n.clip)); return; }
@@ -571,4 +586,4 @@ export async function testAll() {
   if (mine === gen) { state.busy = false; state.speaking = false; }
   return lines.join('\n');
 }
-export function preview(eng, id) { setPref('voice_' + eng, id); speak("Good day. I'm Atlas. This is how I sound. What can I do for you?"); }
+export function preview(eng, id) { if (eng === 'device') wakeDevice(); setPref('voice_' + eng, id); speak("Good day. I'm Atlas. This is how I sound. What can I do for you?"); }

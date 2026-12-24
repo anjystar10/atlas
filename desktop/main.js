@@ -507,15 +507,7 @@ const voiceShelf = () => voices || (voices = require('./voices').create({
   spawn: () => utilityProcess.fork(path.join(__dirname, 'voices', 'worker.js'), [], { serviceName: 'Atlas Voice', stdio: 'ignore' }),
   onChange: () => { if (win && !win.isDestroyed()) win.webContents.send('voices-changed'); },
 }));
-const VOICE_OPS = {
-  status: (v) => v.status(), sample: (v, id) => v.sample(id), download: (v, id) => v.download(id), cancel: (v, id) => v.cancel(id), discard: (v, id) => v.discard(id), remove: (v, id) => v.remove(id),
-  parts: (v, text) => v.parts(String(text || '').slice(0, 20_000)), warm: (v, id) => v.warm(id), stop: (v) => v.stop(),
-  say: (v, id, text, o) => v.say(id, String(text || ''), { last: !(o && o.last === false), rate: o && o.rate, names: o && o.names && typeof o.names === 'object' ? o.names : {} }),
-};
-ipcMain.handle('voices', async (e, op, ...args) => {
-  if (!fromMain(e) || !Object.prototype.hasOwnProperty.call(VOICE_OPS, op)) return { error: 'not allowed' };
-  try { return { ok: await VOICE_OPS[op](voiceShelf(), ...args) }; } catch (err) { return { error: err.message }; }
-});
+ipcMain.handle('voices', (e, op, ...args) => (fromMain(e) ? require('./voices').answer(voiceShelf, op, args) : { error: 'not allowed' }));
 app.on('will-quit', () => { if (voices) voices.close(); });
 // <<< voices
 

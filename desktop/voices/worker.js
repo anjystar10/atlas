@@ -7,8 +7,9 @@ const path = require('path');
 const crypto = require('crypto');
 const port = process.parentPort || { on: (_e, fn) => process.on('message', (data) => fn({ data })), postMessage: (m) => process.send(m) };   // (a plain Node child in tests)
 const g2p = require('./g2p');
+const { createLine } = require('./line');
 
-let model = null, sounds = null, queue = [], busy = false;
+let model = null, sounds = null;
 const read = (dir, name) => fs.readFileSync(path.join(dir, name));
 
 /** Every file is checked against Atlas's own list again right before it's used: the two that are code first of all. */
@@ -20,25 +21,19 @@ function check(files) {
 }
 function load(o) {
   check(o.files);
-  const engine = require('./engine');
-  const t = Date.now();
-  model = o.kind === 'kokoro' ? engine.kokoro(o) : engine.piper(o);
+  model = require('./engine').kokoro(o);
   sounds = g2p.create({ gold: JSON.parse(read(o.sayDir, `${o.say}_gold.json`)), silver: JSON.parse(read(o.sayDir, `${o.say}_silver.json`)), oov: read(o.sayDir, `oov_${o.say}.safetensors`), british: o.say === 'gb' });
-  port.postMessage({ ready: true, ms: Date.now() - t });
+  port.postMessage({ ready: true });
 }
-function say(m) {
-  const t = Date.now(), { finishPiece } = require('./engine');
-  const ps = sounds.phonemes(m.text, m.names || {});
-  const pcm = ps ? finishPiece(model.run(ps, m.speed || 1), model.rate, ps[ps.length - 1], m.last) : new Int16Array(0);
-  port.postMessage({ piece: m.id, pcm: new Uint8Array(pcm.buffer), rate: model.rate, ms: Date.now() - t });
+function make(m) {
+  const t = Date.now(), { finishPiece } = require('./engine'), lost = [], ps = sounds.phonemes(m.text, m.names || {}, lost);
+  if (lost.length) throw new Error('this voice only speaks English');   // a voice that can say it takes over
+  const pcm = /[^\s.,;:!?…—()"]/.test(ps) ? finishPiece(model.run(ps, m.speed || 1), model.rate, ps[ps.length - 1], m.last) : new Int16Array(model.rate / 10);
+  return { piece: m.id, pcm: new Uint8Array(pcm.buffer), rate: model.rate, ms: Date.now() - t };
 }
-function next() {
-  if (busy || !queue.length) return; busy = true; const m = queue.shift();
-  try { say(m); } catch (e) { port.postMessage({ failed: m.id, error: e.message }); }
-  busy = false; setImmediate(next);   // (a stop that came in meanwhile is read before the next piece)
-}
+const line = createLine(make, (m) => port.postMessage(m));
 port.on('message', ({ data }) => {
   if (data.load) { try { load(data.load); } catch (e) { port.postMessage({ failed: 'load', error: e.message, damaged: e.damaged || null }); } }
-  if (data.stop) queue = queue.filter((m) => m.run > data.stop);
-  if (data.say) { queue.push(data.say); setImmediate(next); }
+  if (data.stop) line.stop(data.stop);
+  if (data.say) line.add(data.say);
 });

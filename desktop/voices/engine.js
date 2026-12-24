@@ -1,4 +1,4 @@
-// Runs a voice model: Kokoro or Piper, on this PC's processor, through Microsoft's ONNX Runtime.
+// Runs Kokoro, the voice model, on this PC's processor, through Microsoft's ONNX Runtime.
 // Only two files of the runtime are used (onnxruntime.dll and its small Node binding), downloaded with the first voice;
 // the big npm package isn't in the installer. Loaded in Atlas's voice process (worker.js), never in the app itself.
 'use strict';
@@ -20,39 +20,15 @@ const floats = (file) => { const b = fs.readFileSync(file); return new Float32Ar
 
 function kokoro({ engineDir, modelDir, voiceFile, threads }) {
   const vocab = JSON.parse(fs.readFileSync(path.join(modelDir, 'tokenizer.json'), 'utf8')).model.vocab;
-  const s = session(engineDir, path.join(modelDir, 'model_quantized.onnx'), threads); let style = floats(voiceFile);
+  const s = session(engineDir, path.join(modelDir, 'model_quantized.onnx'), threads), style = floats(voiceFile);
   return {
-    rate: 24000, max: 500,
-    setVoice(file) { style = floats(file); },
+    rate: 24000,
     run(sounds, speed) {
-      const ids = [...sounds].map((c) => vocab[c]).filter((i) => i !== undefined).slice(0, 508); if (!ids.length) return new Float32Array(0);
+      const ids = [...sounds].map((c) => vocab[c]).filter((i) => i !== undefined); if (!ids.length) return new Float32Array(0);
+      if (ids.length > 508) throw new Error('that piece is too long to say');   // (never cut short without a word: another voice says it)
       const at = Math.min(ids.length, 509) * 256;
       const r = s.run({ input_ids: new Tensor('int64', BigInt64Array.from([0, ...ids, 0].map(BigInt)), [1, ids.length + 2]), style: new Tensor('float32', style.slice(at, at + 256), [1, 256]), speed: new Tensor('float32', Float32Array.of(speed), [1]) }, { waveform: null }, {});
       return r.waveform.data;
-    },
-  };
-}
-
-/** Kokoro's sounds in the spelling Piper's voices learned (espeak's), one symbol each. */
-function piperSounds(sounds, british, map) {
-  let s = sounds.replace(/T/g, 'ɾ').replace(/ᵊ/g, 'ə').replace(/ʤ/g, 'dʒ').replace(/ʧ/g, 'tʃ').replace(/—|…/g, ',');
-  if (british) s = s.replace(/a/g, 'æ').replace(/ɛː/g, 'eə').replace(/əː/g, 'ɜː').replace(/Q/g, 'əʊ').replace(/O/g, 'əʊ');
-  else s = s.replace(/ɜɹ/g, 'ɜː').replace(/əɹ/g, 'ɚ').replace(/ɑ/g, 'ɑː').replace(/ɔ/g, 'ɔː').replace(/u/g, 'uː').replace(/([ˈˌ])i/g, '$1iː').replace(/O/g, 'oʊ').replace(/Q/g, 'oʊ');
-  s = s.replace(/A/g, 'eɪ').replace(/I/g, 'aɪ').replace(/W/g, 'aʊ').replace(/Y/g, 'ɔɪ');
-  const out = []; const cs = [...s];
-  for (let i = 0; i < cs.length; i++) { const two = cs[i] + (cs[i + 1] || ''); if (map[two]) { out.push(two); i++; } else if (map[cs[i]]) out.push(cs[i]); }
-  return out;
-}
-function piper({ engineDir, model, british, threads }) {
-  const c = JSON.parse(fs.readFileSync(model + '.json', 'utf8')), map = c.phoneme_id_map, inf = c.inference;
-  const s = session(engineDir, model, threads); const pad = map._[0];
-  return {
-    rate: c.audio.sample_rate, max: 400,
-    run(sounds, speed) {
-      const ids = [map['^'][0], pad]; for (const p of piperSounds(sounds, british, map)) ids.push(map[p][0], pad); ids.push(map.$[0]);
-      const r = s.run({ input: new Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]), input_lengths: new Tensor('int64', BigInt64Array.of(BigInt(ids.length)), [1]),
-        scales: new Tensor('float32', Float32Array.of(inf.noise_scale, inf.length_scale / speed, inf.noise_w), [3]) }, { output: null }, {});
-      return r.output.data;
     },
   };
 }
@@ -73,4 +49,4 @@ function finishPiece(x, rate, endsWith, last) {
   return out;
 }
 
-module.exports = { kokoro, piper, piperSounds, finishPiece };
+module.exports = { kokoro, finishPiece };

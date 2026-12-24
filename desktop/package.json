@@ -13,6 +13,7 @@
     "test:hud": "electron --no-sandbox test/hud.shots.js",
     "test:shortcut": "electron --no-sandbox test/shortcut.e2e.js",
     "test:shield": "electron --no-sandbox test/shield.e2e.js",
+    "test:voices": "electron --no-sandbox test/voices.e2e.js",
     "test:mail": "node --no-warnings test/mail.e2e.js",
     "test:browser": "electron --no-sandbox test/browser.e2e.js && electron --no-sandbox test/botjob.e2e.js && electron --no-sandbox test/files.e2e.js",
     "test:mcp": "node --no-warnings test/mcp.e2e.js",
