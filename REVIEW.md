@@ -4585,6 +4585,11 @@ Verdict: **ship, once both workflows are green on `ce7782ff`** or on a later com
 REVIEWED fix-trade-numbers 8e1a3ce4: 2 open (R26-R14, R26-R15 low)
 Verdict: **ship, once both workflows are green on `8e1a3ce4`.** A `DONE` commit after it that changes only the report needs no new review.
 
+**`DONE` is `a3d9d2e9`** (checked 2026-12-25): it adds only the report to `8e1a3ce4`, and every CI job is green on it ([51681722702](https://github.com/anjystar10/atlas/actions/runs/51681722702), Rust [51681724171](https://github.com/anjystar10/atlas/actions/runs/51681724171)).
+
+REVIEWED fix-trade-numbers a3d9d2e9: 2 open (R26-R14, R26-R15 low)
+Verdict on R26: **ship.** The branch also carries R13's sync change at `63c3211f`, whose own verdict is "ship after SY-R5": release them together only with that fixed.
+
 ## R29: every notification and every button has its own number (`fix-notification-ids`)
 
 Pass at `164cd8dd` on `v126-trial`, 2026-12-24: `be0d97d3` with the two fixes of `8539b32a`. Read: `Notices.kt`, the whole change, and every receiver behind a button with an answer. Nothing was run here; the phone's tests ran in CI.
