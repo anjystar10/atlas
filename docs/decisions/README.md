@@ -5,6 +5,22 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2026-12-24 · Atlas hears on the laptop first, the cloud is the backup (R28)
+- **Decision (King Anjy):** Qwen3-ASR on the laptop's graphics card goes first, then the cloud speech models, then Android's
+  recogniser. Hausa, Yoruba and Igbo still go to the cloud. **Why:** it's free, most of what he says stays on his own devices, and it
+  scores better than Whisper on public tests. **Alternatives:** cloud first, as before; a paid service, more accurate but
+  not free. **Cost:** it uses the graphics card, and with the laptop off Atlas is back on the cloud. **Checked the same day** on
+  fifty lines in his own voice: 11.8% of words wrong, against 13.7% for Whisper large-v3 (the numbers and their limits: ROADMAP M4). Its confidence
+  score didn't tell right from wrong, so no approval rests on it. Detail: ROADMAP M4; `desktop/hear-server/README.md`.
+- **Also decided the same day:** it is fine-tuned on his own voice, on his own laptop, and used only if it wins a test it was never trained on.
+
+### 2026-12-24 · The voice is settled: Atlas's current voice stays
+- **Decision (King Anjy):** keep the current voice, and no more voice work or fine-tuning unless he asks. This replaces
+  "George, for now" (2026-12-23). **Backups:** K1, an original Qwen3-TTS design (`tools/voicelab` at `cfb8d98`, seed 2124),
+  and Kokoro's Lewis. Heart, Bella and Nicole stay in the Voices list. **Why:** he listened to the new designs and
+  is satisfied with the voice he has. **Cost:** K1 needs the graphics card that hearing uses, so Lewis, which runs on the
+  processor, is the backup that always works. Detail: ROADMAP M4.
+
 ### 2026-12-24 · An unsure hearing approves nothing, and no words are lost (R22, steps 1 and 2)
 - **Decision:** every spoken message carries how surely it was heard, and that is checked where approvals are decided,
   not only told to the AI. Heard surely: a yes counts as before. Heard badly: it never does; Atlas asks again and names

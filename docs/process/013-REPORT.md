@@ -1,12 +1,10 @@
 # Report: the 0.13.0 candidate
 
-Branch `rewrite-013`: 0.12.5 (`v125` `9e0219b`, the new look and 0.12.4), phase 2 (`rewrite-p2` `a7c7a3e`) and phase 6
-(`rewrite-p6` `0d4fd00`), plus the changes in §1 and the answers to the review of `1e10912` in §1b. Nothing was pushed to `main` or `v08`, no release build was started, the live database wasn't
-touched, and no version or `CHANGELOG.json` was changed.
+Branch `rewrite-013`: 0.12.6 as joined on `v126-trial` (`c8aebb1`), phase 2 (`rewrite-p2`) and phase 6 (`rewrite-p6`), plus the
+changes below. Nothing was pushed to `main` or `v08`, no release build was started, the live database wasn't touched.
 
-> **Not ready for release.** Through `fix-state-file`, this branch holds R13 at `300ed5b` (`fix-settings-files`). Its second review
-> left 5 findings open (R13-R9 to R11 medium, R12 and R13 low), and its builder is fixing them. Merge the final
-> `fix-settings-files` here first (the trading shadow may have to follow it again). This branch also needs its own new review.
+> **Not ready for release.** This branch needs its own new, independent review: the sync engine and `Trading.kt` have changed a lot
+> since the last one (`1e10912`). It can only follow 0.12.6.
 
 **In one line:** the phone's storage, sync and Device Link now run on the new Rust engine, with the old code ready behind
 each of them; trading is checked by the new engine, but the old code still does all of it.
@@ -43,13 +41,7 @@ Found by the R13 builder in 0.12.5's `Store.kt`: if `atlas-state.json` couldn't 
 the next change wrote that emptiness over everything. The new engine alone didn't close it: when it couldn't use the file, the
 old code took over and did the same.
 
-- **For 0.12.5's code alone:** branch `fix-state-file`, built on `fix-settings-files` (now `300ed5b`, R13), because it already has the
-  rule and its `SettingsFile`. It can ship before 0.13.0, but only with or after R13.
-- **Here:** that branch is merged, so this candidate now also contains R13 (see the top).
-- **R13 changed trading, so the shadow follows it:** an order is counted before it goes out and taken back only if it certainly
-  didn't go through (one that filled and was closed again counts), and the stop says first what it couldn't cancel. A run the
-  phone itself stops (a count that couldn't be saved, a stop pressed meanwhile) isn't recorded. The Rust sync also stops when a
-  file turns out damaged halfway, as the Kotlin one does.
+- The Kotlin half ships with 0.12.6 (`fix-state-file`). Here the Rust store follows the same rule.
 
 | The file | What happens now |
 |---|---|
@@ -59,6 +51,33 @@ old code took over and did the same.
 
 One gap is left: if the database can't be opened **and** the old file is missing, Atlas starts empty. The sync's own check keeps
 that from deleting anything on the PC.
+
+## 1d. On top of 0.12.6: what Rust had to follow
+
+**Sync** (`engine.rs`), the same rules as `Sync.kt` and `sync.js`:
+- A record this phone sent that is missing here is taken back in, never deleted, also when the first sync stops between two pages.
+- Deletions that wait survive a reset of sync's place, and one that was sent without an answer still counts.
+- What a page is about to bring in is noted first. If Atlas is killed there, it isn't sent back as his own edit.
+- His own edits go by the cloud's clock. Records that couldn't be taken in are kept until they are in.
+- Both engines read and save sync's place through the same two functions on the phone, after the chat, the bots' files and the
+  store are on the disk. If something is found damaged halfway, the sync stops and starts over.
+
+**The store:** a state file with one of its four parts missing is damage, and is never imported.
+
+**The trading shadow** (`atlas-trade`), R13 and R26:
+- A broker's "I don't know" is never a no (`answer.rs`, held to the shared codes). Unreadable amounts are never 0.
+- A list missing from an answer is an error. A close finds what he holds by its own name, and needs no price.
+- `sendable` runs on the order right before it would be sent. That also refuses the "Infinity" order an earlier version of this report warned about.
+- An order whose stop loss can't be attached isn't sent, and nothing is sent instead.
+- A run the phone itself stops (a count that couldn't be saved, a stop pressed meanwhile) isn't recorded.
+
+**Found on the way**
+- **Unit tests could have reached the live cloud.** Rust has its own HTTPS client, which the tests' pretend cloud doesn't cover.
+  Outside the real app, the Rust sync and Device Link now refuse the live address (`RustParts.inApp`).
+- **R13-R18 was missing in Rust**, whose rule the phone uses: an old bot limited to "web" kept its file tools. Fixed in 0.12.6 too.
+
+**Still written three times** (PC, phone, Rust): the sync engine, sync's encryption, Device Link, the trading checks, the trading
+tools, the broker clients with what their errors mean, the damaged-file rules, and the shared rules (`atlas-rules`).
 
 ## 2. Changelog notes (for the main session)
 
@@ -90,7 +109,7 @@ Nothing here can be proven on an emulator. Do them in this order.
 
 **Before installing:** Me → Backup → Copy Backup, and save it somewhere outside Atlas.
 
-1. **Your data.** Install over 0.12.5 and open Atlas. Your chats, reminders, memories, Log and settings are all there.
+1. **Your data.** Install over 0.12.6 and open Atlas. Your chats, reminders, memories, Log and settings are all there.
    Me → About says "Storage: new engine".
 2. **Sync.** Add a memory on the phone and see it on the PC, then the other way round. Then switch both to airplane mode,
    change something different on each, and go back online. Both changes are on both devices.
@@ -120,11 +139,6 @@ it are still on the phone.
   [run 51220656082](https://github.com/anjystar10/atlas/actions/runs/51220656082). The new engine takes 3,608,163 bytes of
   the app. It is 0.4 MB over the 2 MB budget; the decision to accept 0.2 MB over was made for phase 2 alone. Not measured
   again after the merge with 0.12.5 (the changes since are small, and 0.12.5's own fonts and pictures aren't part of it).
-- **New, found by the trade engine's random test, older than this work and not fixed here:** if Bybit answered with an
-  absurd holding (about 10^306 coins), an order that *closes* a position would be sized "Infinity" instead of refused. The
-  rule (`floorTo` / `check`) is the same on the PC (`traderules.js`) and in the shared Rust rules. Bybit should
-  refuse such an order, but money paths should fail closed before that. It needs its own item, because the fix changes live trading
-  code on both devices. Until then `every_money_path_fails_closed` can turn CI red by chance (run 51479754147, Windows).
 - **The brain (phase 3) isn't in this candidate.** Its line for Me → About goes into `RustParts.lines`.
 - **Shared rules used while the engine is still loading come from the old copy and aren't counted.** That is by design
   since phase 1: both copies give the same answer.
@@ -136,7 +150,25 @@ it are still on the phone.
   (`ScrollCaptureConnection`, a null callback). There is no Atlas line in the crash and Atlas doesn't use that feature, so it
   looks like a bug in Android; its cause wasn't looked into further.
 
-## 5. Proof (from the logs, 2026-12-23 and 24)
+## 5. Proof
+
+**On 0.12.6's joined code, `9e9265b`** (what came after changes only the PC, the version and documents):
+
+| Check | Result |
+|---|---|
+| [Compile check](https://github.com/anjystar10/atlas/actions/runs/51681964215): the phone's unit tests and the PC's tests | green |
+| [Rust core](https://github.com/anjystar10/atlas/actions/runs/51681964162) | green |
+| [Emulators](https://github.com/anjystar10/atlas/actions/runs/51681964161), Android 13 and 14: import, second start, an edit after a rollback, HTTPS, two fingers | pass |
+
+- **The loss tests run on three set-ups:** the Kotlin sync, the Rust sync, and the Rust sync with the Rust store (`SyncLostTest`). They
+  kill Atlas at every use of a file, block files, and lose sync's place.
+- **In Rust alone** (`tests/loss.rs`): the same cases, plus 60 random runs with two devices. Ten rules were taken out one at a time;
+  each time a test failed.
+- **The trading shadow** decides as the real `Trading.kt` in every run of `RustTradeShadowTest`. The recorded broker answers
+  (`tools/trade-recorded.json`) were updated by hand and pass on both the Kotlin and the Rust clients.
+
+**The older parts below were proven on earlier commits, as each says.**
+
 
 **On `b0fbbc0`** (0.12.5, the state file and the older R13; the final code is below):
 
@@ -199,7 +231,8 @@ test found none on 14 and the one in §4 on 15.
 
 ## 6. Not done / Next
 
-- Merge R13's final fixes (R13-R9 to R13; first into `fix-state-file`, then here) and run CI again.
-- A new review of this branch.
-- The "Infinity" rule in §4, as its own item.
+- Files and taps on the emulators, on the commit that carries this report.
+- The independent review.
+- For later, low, in both apps and so in Rust too: SY-R3 in part, SY-R4, SY-R6, SY-R7 (`REVIEW.md`).
+- The app's size after 0.12.6 hasn't been measured (§4 has the last figure).
 - §3, on his own devices.

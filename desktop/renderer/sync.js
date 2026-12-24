@@ -384,6 +384,8 @@ async function runInner() {
     const madeAt = (j) => { const t = ownTime(j); return t && Math.min(now, j.deviceId === me ? t + skew : t); };
     const byKey = {}, local = {};
     for (const r of recs) { const k = r.kind + ':' + r.id; byKey[k] = r; local[k] = { fp: await fp(r.json), ownTime: madeAt(r.json) }; }
+    // 0.12.5 noted a bots' conversation with an empty `links`: the same one, not an edit made now, which would undo what the phone did meanwhile (SY-R8)
+    for (const k of Object.keys(local)) if (kindOf(k) === 'thread' && sent[k] && sent[k] !== local[k].fp && sent[k] === await fp({ ...byKey[k].json, links: null })) sent[k] = local[k].fp;
     // the last sync stopped between bringing these in and noting it
     for (const [k, t] of Object.entries(st.taking || {})) if (t === null ? !(k in local) : k in local && local[k].fp === t) { if (t === null) delete sent[k]; else sent[k] = t; delete dirty[k]; }
     // everything in that list is on the disk now, and what he deleted before it is noted: else a New Chat would read as messages that only scrolled away

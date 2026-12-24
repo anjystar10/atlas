@@ -75,10 +75,23 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 
 | Next release | State | What it needs |
 |---|---|---|
-| **0.12.6** (proposed) voices, hearing, safer settings files, Erase Atlas, keys never shown | `voices-pc`, `voices-phone`, `hearing`, `fix-settings-files`, `erase-atlas`, `fix-key-echo`: being built | A review of each, one joined branch, pictures, his ear for George, his yes |
+| **0.12.6** hearing on the laptop, extra voices, Erase Atlas, safer files, sync, trading and notifications | Joined on `v126-trial`; version, changelog and his test list ([TEST-0.12.6.md](TEST-0.12.6.md)) on `v126-release-notes` | The list under this table, then his yes |
 | **0.13.0** storage, sync and trading shadow in Rust on the phone (R19) | `rewrite-013`: R19-R1 to R4 fixed at `295c187`, 0.12.5 merged in | `DONE`, a review, his yes; he backs up first |
 | **0.14.0** brain, bots and voice engines | `rewrite-014`: being put together from `rewrite-p3`, `-p4`, `-p5` and `-glob`, all reviewed on 2026-12-24 | P3-R19 (medium), then review |
 | **The new Windows app** | `rewrite-win`: joins `rewrite-p7-int`, `-ui-a`, `-ui-b` and 0.12.5 | R10-R15, P7-R8, P7-R9; no real approvals before R10-R15 is closed |
+
+**0.12.6, before it can go out** (written 2026-12-25; check `REVIEW.md` for what has closed since):
+
+1. SY-R5 (medium: the PC kept sending bots' conversations again) is fixed in `v126-trial` at `33fff2ca`; its review must say so before the release.
+2. A reviewer's look at two fixes that came after the last review: R21-R18 (phone voices, `a89e0316`) and R23-R11 (Erase, the recordings of his voice, `7de60e41`).
+3. `v126-release-notes` holds `v126-trial` at `33fff2ca`. If more is joined, merge it, read each changelog line against the code again, and set the entry's
+   `date` to the day it goes out.
+4. CI green on that exact commit: Compile check, Files on device, Erase on device; then `build.yml` on the release branch and its smoke test (§4).
+5. **King Anjy's yes.** Tell him first that the phone app grows by about 14.7 MB (29.2 to 43.9 MB). Release both devices together: a 0.12.5 device that
+   loses its data can still delete it on the other one.
+
+**After it is out:** make "Published" above say 0.12.6 with its commit and date, take 0.12.6 out of the table, tick the Voices section, Erase Atlas and
+"Atlas hears on the laptop first" in the roadmap (its training goes on), and update the board.
 
 **Voice** (`rewrite-p5` `8fa3941`): fixes for P5-R7 and P5-R8 pushed, CI green, needs a last review. The new engine heard
 "Hey Atlas" in 1 of 5 test clips, so the old one (Vosk) stays. Later it needs about 10 minutes of his recordings.
@@ -105,12 +118,10 @@ bot, inbox or broker is connected.
 **Antigravity:** R14 and R15 (`rewrite-glob` `9ac979a`) are done and need review. It has claimed R11a (parity checklist);
 nothing is pushed yet. Its next job should be the compile error in `rewrite-p3`.
 
-**Ready, not started:** R13 (settings files overwritten after a read error).
-
-**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
+**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `fix-state-file-red`, `fix-state-file-red2`, `fix-state-file-red3`, `fix-state-file-red4`, `fix-trade-numbers-red`, `voices-phone-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
 exist to show tests failing.
 
-**Only he can check:** 0.12.2's encrypted storage, 0.12.3's approvals, 0.12.4's file rules and 0.12.5's look, battery use and first alarm on his own devices, `phase-2.md`'s phone checks,
+**Only he can check:** 0.12.2's encrypted storage, 0.12.3's approvals, 0.12.4's file rules and 0.12.5's look, battery use and first alarm on his own devices, 0.12.6's list (`TEST-0.12.6.md`), `phase-2.md`'s phone checks,
 and a demo-account trading run before the two-week shadow period counts.
 
 **Decisions waiting for King Anjy** (the default holds until he answers):
@@ -118,7 +129,6 @@ and a demo-account trading run before the two-week shadow period counts.
 | Decision | Default |
 |---|---|
 | Bots' commands (R16-R4): ask only when the job has read outside content (the main session's advice), ask every time and show the whole command (the builder's and reviewer's advice), or leave it? | As today |
-| Prop firm: if an entry fills but its stop is refused, does the trade count toward the daily limit? The main session advises yes | No, as today |
 | Everything in `docs/ROADMAP.md` §7 | As listed there |
 
 Until 0.12.3 is on both devices: he should answer a bot's request with the Allow button on the device that is asking, and
