@@ -1,6 +1,7 @@
 # Report: R26, absurd numbers from a broker or the AI
 
-Branch `fix-trade-numbers`, from `fix-settings-files` 300ed5b8 (R13), so it ships with or after R13. Nothing here is approved
+Branch `fix-trade-numbers`, from `fix-settings-files` (R13), with its work up to `2574648f` (R13-R9 to R13-R16) merged in. It
+ships with or after R13. Nothing here is approved
 for release. No order was placed, not even a demo one: every broker in the tests is a stand-in on this machine.
 
 ## 1. The bug
@@ -52,18 +53,26 @@ refuses it all the same, because it couldn't show him truthfully what he is sayi
 ## 4. "No record means every tool" in the Rust rules
 
 `allows` with no bot record is now no (only the job's own tools), in Rust, on the PC and on the phone. `may_use` and
-`record_missing` are R13-R1's rule for a whole job, with 180 shared cases (`bots2-fixtures.json`: `mayUse`). On the PC the rule
-moved from `bots.js` to `crew.js`, so the fixtures come from the code that runs.
+`record_missing` are R13-R1's rule for a whole job, with 252 shared cases (`bots2-fixtures.json`: `mayUse`). On the PC the rule
+moved from `bots.js` to `crew.js`, so the fixtures come from the code that runs. A built-in bot remade after its settings were
+lost (`remade`, R13-R9) counts as having no record, in Rust too.
+
+**R13-R14 in Rust.** `access_of`, `start_access`, `allows` and `normalize_bot` follow the PC and the phone, on the same shared cases
+(`accessOf`, `startAccess`): access that can't be read or is missing means nothing; null (the built-in bots) means their tools, but
+no orders until he turns Trading on; an empty list means nothing. An agent needs both its own access and its bot's. An empty
+record now means "nothing" too, so a plain job is a case of its own in `may_use`, no longer an empty record.
 
 **What the bots runtime must do** (`atlas-agents`, on `rewrite-p4` and `rewrite-014`; not touched here):
 1. `work.rs` `may_use` (line 88) passes `Value::Null` for a plain job. That now means "no record", so **plain jobs would lose their
-   tools**. Pass `json!({})` for a plain job, or call `bots::may_use(chain, team, tool, legacy)`, with the chain being the job, the
+   tools**. An empty record means nothing as well. Call `bots::may_use(chain, team, tool, legacy)`, with the chain being the job, the
    job that started it, and so on up.
 2. It looks only at the job's own bot (and, on the phone, the root's). Every bot named in the chain must have its record. If a
    job in the chain is gone, nothing is allowed.
 3. When the record is missing, only `finish` is allowed. Today it allows every core tool, `spawn_agent` and `delegate` too.
 4. `bots_ready` ends the job for good when its bot isn't there. The apps make it wait, and it carries on if the record comes back.
-5. `work.rs` line 1010: `narrow_access(Null, …)` starts from the default access. Only a plain job may do that.
+5. `work.rs` line 1010: `narrow_access(Null, …)` starts from the default access. Only a plain job may do that; for a bot, pass
+   `access_of(record)`.
+6. When a bot is refused an order because Trading is off for it, say it in the apps' words (`TRADING_OFF` in `crew.js`).
 
 **What the trading engine must do** (`atlas-trade`, on `rewrite-013`; not touched here):
 1. Call `trade::sendable` on the order just before it is sent, with `refPrice`.
@@ -78,10 +87,15 @@ moved from `bots.js` to `crew.js`, so the fixtures come from the code that runs.
   (`properties.rs`; the two older trade properties have a fixed seed now too). The differential test (PC against Rust) also gets
   absurd numbers.
 - **All the way to a stand-in broker** (PC and phone): absurd holdings, prices, equity, steps and point values.
-- **Red first (PC, here):** all 7 tests in `tradenumbers.test.mjs` fail on R13's code and pass now.
+- **Red first:** the new tests on R13's own rules (`d6b0acf2`; branch `fix-trade-numbers-red`, never merge).
+  - PC (run here, on 300ed5b8): all 7 tests in `tradenumbers.test.mjs` fail.
+  - Phone: 9 tests fail, among them the found case, the random orders and the broker clients.
+  - Rust: 245 of 822 number cases and 191 of 686 bot cases differ; the found case and the random orders fail.
+  - R13-R14's Rust half was not run red by itself: its cases came in after that run.
 - **Existing fixtures that changed** (4 cases of `trade-fixtures.json`): two closing orders with no usable size get the new reasons
   (`nothing_free`, `bad_holding`); an endless price is refused earlier; a LIVE close without a price goes through, and asks.
-  RED
+- **What CI caught:** a smallest order of 10^300 can be read, so it still kept him in a position. The random test had accepted
+  "too small" as an answer. Fixed on all three sides, the test no longer accepts it, and it has two written cases.
 
 ## 6. Not verified
 
@@ -91,7 +105,14 @@ moved from `bots.js` to `crew.js`, so the fixtures come from the code that runs.
 
 ## 7. CI
 
-RUNS
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `f1b7ab9` (red branch) | the new tests on the phone's old rules | [51626220480](https://github.com/anjystar10/atlas/actions/runs/51626220480) | **red as intended:** 513 tests, 9 failed |
+| `32307b7` (red branch) | the new tests on Rust's old rules | [51627118138](https://github.com/anjystar10/atlas/actions/runs/51627118138) | **red as intended** |
+| `762ceb5` | R26 with R13 up to `d6b0acf2` | [51625882209](https://github.com/anjystar10/atlas/actions/runs/51625882209), Rust [51625884081](https://github.com/anjystar10/atlas/actions/runs/51625884081) | green, every job |
+| `760c8d4` | with R13-R14 to R13-R16, Rust's half included (last code commit) | COMPILE, Rust [51628038034](https://github.com/anjystar10/atlas/actions/runs/51628038034) | RESULT |
+
+`rust.yml` doesn't start by itself on this branch's name, so it was started by hand. The `DONE` commit changes only this report.
 
 ## 8. For the changelog
 
