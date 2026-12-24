@@ -3504,7 +3504,7 @@ Against `origin/main` (0.12.5 plus docs). All changed code read, the tests and e
 - **Natural Voice off by the AI's settings tool** also ends his use of the downloaded voice, and on again doesn't bring it back.
 - **After a question in another language,** typed English answers go to his own voice until English is heard again (`Hear.lastLanguage`).
 - **The APK grows by 14.7 MB** (29.2 to 43.9), nearly all ONNX Runtime. `PHONE.md` says so, with a way to 6 MB. King Anjy should hear it before the release.
-- `cb8ecab9` says it plainly: the recordings that were checked came from an engine two builds older.
+- The recordings a speech recogniser checked came from an earlier build, with ONNX Runtime 1.22.0 (`PHONE.md` now says so). The ones made with 1.31.1 were only measured (length, loudness, clipping).
 - Status: open, for a later release.
 
 **Protections removed:** by the builder, on `voices-phone-red`; I read those runs. On the computer 17, 9 and 8 tests failed; on the emulators the checks for two downloads at once, a frozen engine, a piece called off, idle, screen off, a file gone bad, Delete asking, a deleted choice and another voice taking over. Neither `voices-phone-red` nor `voices-phone-arm` is merged.
