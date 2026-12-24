@@ -50,7 +50,8 @@ class SyncAfterDamageTest {
 
     private fun remember(what: String) = Store.edit(ctx) { Engine.remember(it, what, System.currentTimeMillis()).id }
     private fun memories() = Store.read(ctx) { s -> s.memories.map { it.text }.sorted() }
-    private fun sync(times: Int = 1) = repeat(times) { val r = Sync.runOnce(ctx); assertTrue(r, r.startsWith("Synced")) }
+    /** The first sync after damage may be the one that finds it: it then stops, and asks for another. */
+    private fun sync(times: Int = 1) = repeat(times) { var r = Sync.runOnce(ctx); if (r == "Syncing again.") r = Sync.runOnce(ctx); assertTrue(r, r.startsWith("Synced")) }
     private fun fromPc(id: String, text: String) = System.currentTimeMillis().let { t ->
         cloud.put(JSONObject().put("kind", "memory").put("id", id).put("updated_ms", t).put("device", "the-pc")
             .put("payload", Sync.encrypt(code, JSONObject().put("id", id).put("text", text).put("createdAt", t).toString())))
@@ -79,8 +80,8 @@ class SyncAfterDamageTest {
     @Test fun alsoWhenTheFirstPullAfterItStopsHalfWay() {
         val all = (1..501).map { "Memory $it" }
         Store.edit(ctx) { s -> all.forEach { Engine.remember(s, it, System.currentTimeMillis()) } }
-        sync(2); damage()
-        cloud.pullsLeft = 1; assertFalse(Sync.runOnce(ctx).startsWith("Synced"))
+        sync(2); damage(); assertEquals(emptyList<String>(), memories())   // found by Atlas itself, before any sync
+        cloud.pullsLeft = 1; assertFalse(Sync.runOnce(ctx).startsWith("Synced")); assertEquals("half of it came", 500, memories().size)
         cloud.pullsLeft = Int.MAX_VALUE; restart(); sync(3)
         nothingLost(*all.toTypedArray())
     }

@@ -108,7 +108,7 @@ class OwnFilesTest {
         for ((f, n) in mapOf("BotFiles.kt" to 3, "BotBrowser.kt" to 0, "Email.kt" to 0, "Bots.kt" to 0, "Tools.kt" to 0, "AttachSend.kt" to 0, "Aware.kt" to 0, "Messages.kt" to 0, "PhoneData.kt" to 0)) assertEquals(f, n, count(f))
         // everything else that writes files, with names Atlas makes itself. A new file here: does the AI choose the name? Then it goes through OwnFiles
         val own = setOf("Attach.kt", "BotMirror.kt", "Brain.kt", "ChatArchive.kt", "Connections.kt", "Hear.kt", "Hotword.kt", "HotwordFiles.kt", "HotwordService.kt", "ImageGen.kt", "KeystoreKeys.kt",
-            "MainActivity.kt", "OwnFiles.kt", "SnapProvider.kt", "Store.kt", "Sync.kt", "Trading.kt", "Updater.kt", "Voice.kt", "BotFiles.kt", "Email.kt")
+            "MainActivity.kt", "OwnFiles.kt", "Reminders.kt" /* one fixed name: reminders-rung.txt */, "SnapProvider.kt", "Store.kt", "Sync.kt", "Trading.kt", "Updater.kt", "Voice.kt", "BotFiles.kt", "Email.kt")
         assertEquals(emptyList<String>(), src.walk().filter { it.extension == "kt" && writes.containsMatchIn(it.readText()) && it.name !in own }.map { it.name }.toList())
     }
 
