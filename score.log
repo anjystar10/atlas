@@ -1,0 +1,47 @@
+/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/torch/nn/utils/weight_norm.py:145: FutureWarning: `torch.nn.utils.weight_norm` is deprecated in favor of `torch.nn.utils.parametrizations.weight_norm`.
+  WeightNorm.apply(module, name, dim)
+Downloading: "https://github.com/tarepan/SpeechMOS/zipball/v1.2.0" to /home/runner/.cache/torch/hub/v1.2.0.zip
+Downloading: "https://github.com/tarepan/SpeechMOS/releases/download/v1.0.0/utmos22_strong_step7459_v1.pt" to /home/runner/.cache/torch/hub/checkpoints/utmos22_strong_step7459_v1.pt
+  0%|          | 0.00/392M [00:00<?, ?B/s]  5%|▍         | 18.4M/392M [00:00<00:02, 192MB/s] 11%|█         | 44.0M/392M [00:00<00:01, 236MB/s] 17%|█▋        | 66.5M/392M [00:00<00:01, 223MB/s] 23%|██▎       | 90.6M/392M [00:00<00:01, 234MB/s] 29%|██▉       | 114M/392M [00:00<00:01, 236MB/s]  35%|███▍      | 136M/392M [00:00<00:01, 200MB/s] 40%|███▉      | 156M/392M [00:00<00:01, 129MB/s] 47%|████▋     | 183M/392M [00:01<00:01, 160MB/s] 53%|█████▎    | 208M/392M [00:01<00:01, 184MB/s] 59%|█████▊    | 230M/392M [00:01<00:01, 163MB/s] 64%|██████▍   | 250M/392M [00:01<00:00, 166MB/s] 69%|██████▉   | 270M/392M [00:01<00:00, 175MB/s] 74%|███████▎  | 289M/392M [00:01<00:00, 172MB/s] 78%|███████▊  | 306M/392M [00:01<00:00, 170MB/s] 84%|████████▍ | 330M/392M [00:01<00:00, 190MB/s] 89%|████████▉ | 350M/392M [00:02<00:00, 194MB/s] 94%|█████████▍| 369M/392M [00:02<00:00, 191MB/s] 99%|█████████▉| 388M/392M [00:02<00:00, 142MB/s]100%|██████████| 392M/392M [00:02<00:00, 174MB/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+(node:3514) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Loaded the voice encoder model on cpu in 0.00 seconds.
+02:22:14 {'name': 'spread-E', 'seconds': 14.96, 'mos_raw': 4.455, 'mos_mastered': 4.38, 'mos_finished': 4.283, 'wer': 0.02, 'heard': "Good evening, Anji. I've loaded the business.  Revenue's up for the third quarter running.  The investors are calling, and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet, or will we be gloating from the sofa tonight?", 'words_per_min': 196.5}
+(node:3993) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:22:22 {'name': 'spread-F', 'seconds': 13.04, 'mos_raw': 4.411, 'mos_mastered': 4.336, 'mos_finished': 4.194, 'wer': 0.02, 'heard': "Good evening, Anji. I've loaded the business.  Revenue's up for the third quarter running,  the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet,  or will we be gloating from the sofa tonight?", 'words_per_min': 225.5}
+(node:4461) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:22:31 {'name': 'spread-G', 'seconds': 16.64, 'mos_raw': 4.439, 'mos_mastered': 4.389, 'mos_finished': 4.206, 'wer': 0.02, 'heard': "Good evening, Anji. I've loaded the business.  Revenue's up for the third quarter running, the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet, or will we be gloating from the sofa tonight?", 'words_per_min': 176.7}
+(node:4929) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:22:39 {'name': 'spread-H', 'seconds': 13.52, 'mos_raw': 4.397, 'mos_mastered': 4.3, 'mos_finished': 4.196, 'wer': 0.02, 'heard': "Good evening, Angie. I've loaded the business.  Revenue's up for the third quarter running,  the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet,  or will we be gloating from the sofa tonight?", 'words_per_min': 217.5}
+(node:5394) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:22:47 {'name': 'spread-I', 'seconds': 14.16, 'mos_raw': 4.274, 'mos_mastered': 4.17, 'mos_finished': 3.971, 'wer': 0.02, 'heard': "Good evening, Anji. I've loaded the business.  Revenue's up for the third quarter running, the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet, or will we be gloating from the sofa tonight?", 'words_per_min': 207.6}
+(node:5860) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/atlas/atlas/desktop/renderer/finish.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/atlas/atlas/desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+02:22:55 {'name': 'spread-J', 'seconds': 15.2, 'mos_raw': 4.41, 'mos_mastered': 4.352, 'mos_finished': 4.224, 'wer': 0.02, 'heard': "Good evening, Angie. I've loaded the business. Revenues up for the third quarter running,  the investors are calling, and the press keeps asking how a student pulled this off. I told  them you were busy. Shall I prepare the jet, or will we be gloating from the sofa tonight?", 'words_per_min': 193.4}
+02:22:55 | sample | UTMOS raw | mastered | finished | WER | words/min | similarity | sec |
+|---|---|---|---|---|---|---|---|
+| spread-E | 4.455 | 4.38 | 4.283 | 0.02 | 196.5 |  | 14.96 |
+| spread-J | 4.41 | 4.352 | 4.224 | 0.02 | 193.4 |  | 15.2 |
+| spread-G | 4.439 | 4.389 | 4.206 | 0.02 | 176.7 |  | 16.64 |
+| spread-H | 4.397 | 4.3 | 4.196 | 0.02 | 217.5 |  | 13.52 |
+| spread-F | 4.411 | 4.336 | 4.194 | 0.02 | 225.5 |  | 13.04 |
+| spread-I | 4.274 | 4.17 | 3.971 | 0.02 | 207.6 |  | 14.16 |
+
+score exit code: 0

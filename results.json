@@ -1,0 +1,62 @@
+[
+ {
+  "name": "spread-E",
+  "seconds": 14.96,
+  "mos_raw": 4.455,
+  "mos_mastered": 4.38,
+  "mos_finished": 4.283,
+  "wer": 0.02,
+  "heard": "Good evening, Anji. I've loaded the business.  Revenue's up for the third quarter running.  The investors are calling, and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet, or will we be gloating from the sofa tonight?",
+  "words_per_min": 196.5
+ },
+ {
+  "name": "spread-J",
+  "seconds": 15.2,
+  "mos_raw": 4.41,
+  "mos_mastered": 4.352,
+  "mos_finished": 4.224,
+  "wer": 0.02,
+  "heard": "Good evening, Angie. I've loaded the business. Revenues up for the third quarter running,  the investors are calling, and the press keeps asking how a student pulled this off. I told  them you were busy. Shall I prepare the jet, or will we be gloating from the sofa tonight?",
+  "words_per_min": 193.4
+ },
+ {
+  "name": "spread-G",
+  "seconds": 16.64,
+  "mos_raw": 4.439,
+  "mos_mastered": 4.389,
+  "mos_finished": 4.206,
+  "wer": 0.02,
+  "heard": "Good evening, Anji. I've loaded the business.  Revenue's up for the third quarter running, the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet, or will we be gloating from the sofa tonight?",
+  "words_per_min": 176.7
+ },
+ {
+  "name": "spread-H",
+  "seconds": 13.52,
+  "mos_raw": 4.397,
+  "mos_mastered": 4.3,
+  "mos_finished": 4.196,
+  "wer": 0.02,
+  "heard": "Good evening, Angie. I've loaded the business.  Revenue's up for the third quarter running,  the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet,  or will we be gloating from the sofa tonight?",
+  "words_per_min": 217.5
+ },
+ {
+  "name": "spread-F",
+  "seconds": 13.04,
+  "mos_raw": 4.411,
+  "mos_mastered": 4.336,
+  "mos_finished": 4.194,
+  "wer": 0.02,
+  "heard": "Good evening, Anji. I've loaded the business.  Revenue's up for the third quarter running,  the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet,  or will we be gloating from the sofa tonight?",
+  "words_per_min": 225.5
+ },
+ {
+  "name": "spread-I",
+  "seconds": 14.16,
+  "mos_raw": 4.274,
+  "mos_mastered": 4.17,
+  "mos_finished": 3.971,
+  "wer": 0.02,
+  "heard": "Good evening, Anji. I've loaded the business.  Revenue's up for the third quarter running, the investors are calling,  and the press keeps asking how a student pulled this off.  I told them you were busy.  Shall I prepare the jet, or will we be gloating from the sofa tonight?",
+  "words_per_min": 207.6
+ }
+]
