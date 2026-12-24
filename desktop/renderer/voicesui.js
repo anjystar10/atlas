@@ -99,9 +99,9 @@ export function renderVoices(col, ui) {
     const l = h('<div class="list"></div>'); for (const v of showAll ? st.voices : shortList(st.voices, st.default)) l.appendChild(row(v, ui, v.id === used, st.default));
     const foot = h('<div class="voices-foot"></div>');
     const more = h(`<button class="btn sm ghost">${showAll ? 'Show Fewer' : `Show All ${st.voices.length}`}</button>`); more.onclick = () => { showAll = !showAll; draw(); }; foot.appendChild(more);
-    foot.appendChild(h(`<p class="small muted" style="margin:8px 0 0">${st.speed ? `On this PC, speech is made about ${st.speed.times} times faster than it's spoken.` : 'On a laptop like this one, speaking starts about half a second after the answer is ready, or about two seconds if Atlas has been quiet for a while.'} It uses about half a gigabyte of memory while speaking, and gives it back two minutes later.</p>`));
+    foot.appendChild(h(`<p class="small muted" style="margin:8px 0 0">${st.speed ? `On this PC, speech is made about ${st.speed.times} times faster than it's spoken.` : 'On a laptop like this one, speaking usually starts within a second of the answer being ready, or about two if Atlas has been quiet for a while.'} It uses about half a gigabyte of memory while speaking, and gives it back two minutes later.${st.voices.some((v) => v.installed) ? '' : ' The first download brings the shared parts; after it, most voices are under 1 MB each.'}</p>`));
     const lic = h('<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">Who made these voices</summary><div class="small muted" style="margin-top:6px"></div></details>');
-    for (const c of new Set(st.voices.map((v) => v.credit))) lic.lastElementChild.appendChild(h(`<div style="margin-top:4px">${esc(c)}</div>`));
+    for (const c of st.credits) lic.lastElementChild.appendChild(h(`<div style="margin-top:4px">${esc(c)}</div>`));
     foot.appendChild(lic);
     // while he's typing a name, only what's above the box is drawn again
     if (keep) { list.replaceWith(l); card.querySelector('.voices-head').replaceWith(head); card.querySelector('.voices-foot').replaceWith(foot); return; }

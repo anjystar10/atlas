@@ -53,7 +53,7 @@ function create({ dataDir, listFile, samplesDir, programDirs, spawn, onChange = 
 
   // ---- what the section in Me shows
   function status() {
-    return { default: list.default, speed, voices: list.voices.map((v) => {
+    return { default: list.default, speed, credits: [...new Set([...Object.values(list.parts).filter((p) => p.platforms.includes('windows')), ...list.voices].map((x) => `${x.credit} Licence: ${x.licence.id}.`))], voices: list.voices.map((v) => {
       const here = shelf.installed(v.id), n = here ? { total: 0, got: 0 } : shelf.need(v.id), job = jobs.get(v.id);
       return { id: v.id, name: v.name, accent: v.accent, gender: v.gender, about: v.about, engine: v.engine, grade: v.grade, credit: v.credit, licence: v.licence, installed: here, size: n.total, waiting: n.got, frees: here ? shelf.frees(v.id) : 0,
         busy: !!job, got: job ? job.got : n.got, total: job ? job.total : n.total, problem: problems.get(v.id) || null, sample: !!v.sample };

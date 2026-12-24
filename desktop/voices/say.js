@@ -86,7 +86,7 @@ function toWords(text) {
   // dates: 2026-12-24, 24/12/2026 (day first, unless only month-first makes sense), 24 Dec 2026, Dec 24
   t = t.replace(/\b(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?Z?)?\b/g, (m, y, mo, d, h, mi) => (+mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31 ? date(d, +mo, y) + (h ? ' at ' + clock(h, mi) : '') : m));
   t = t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (m, a, b, y) => (+b >= 1 && +b <= 12 && +a <= 31 ? date(a, +b, y) : +a >= 1 && +a <= 12 && +b <= 31 ? date(b, +a, y) : m));
-  t = t.replace(new RegExp(`\\b(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MON}\\b\\.?(?:,? (\\d{4})\\b)?`, 'g'), (m, d, mo, y) => (+d >= 1 && +d <= 31 ? date(d, MONTHS.indexOf(monthName(mo)) + 1, y) : m));
+  t = t.replace(new RegExp(`\\b(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MON}\\b(?:\\.(?=\\s+[a-z\\d]))?(?:,? (\\d{4})\\b)?`, 'g'), (m, d, mo, y) => (+d >= 1 && +d <= 31 ? date(d, MONTHS.indexOf(monthName(mo)) + 1, y) : m));
   t = t.replace(new RegExp(`\\b${MON}\\.? (\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.,]\\d)(?:,? (\\d{4})\\b)?`, 'g'), (m, mo, d, y) => (+d >= 1 && +d <= 31 ? `${monthName(mo)} the ${ordinal(d)}${y ? ', ' + year(y) : ''}` : m));
 
   t = t.replace(/\b(1[1-9]|20)(\d0)s\b/g, (_m, a, b) => (b === '00' ? below100(+a) + ' hundreds' : below100(+a) + ' ' + (+b === 10 ? 'tens' : below100(+b).replace(/y$/, 'ies'))));
@@ -134,19 +134,24 @@ function toWords(text) {
 }
 
 /**
- * Pieces to make and play one after another. The first is a short clause, so the voice starts quickly. Each one after may
- * be at most two and a half times as long as the one before, so it's ready before that one has been said (this PC makes
+ * Pieces to make and play one after another. The first is a short clause, so the voice starts quickly. Each one after is
+ * about two and a half times as long as the one before at most, so it's ready before that one has been said (this PC makes
  * speech about four times faster than it plays); later ones are whole sentences up to [rest] characters.
  */
 function pieces(text, first = 60, rest = 190) {
   const out = []; let left = String(text || '').trim();
   while (left) {
     const limit = out.length ? Math.min(rest, Math.max(45, Math.round(out[out.length - 1].length * 2.5))) : first;
-    if (left.length <= limit) { out.push(left); break; }
+    if (left.length <= limit && (out.length || left.length < 30)) { out.push(left); break; }
     const w = left.slice(0, limit + 1); let cut = -1;
-    // as many whole sentences as fit (never ending on a title such as "Dr."), else a clause, else a word
-    for (const m of w.matchAll(/[.!?…]["')]*\s/g)) if (!/(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.$/iu.test(w.slice(0, m.index + 1))) cut = m.index + m[0].length;
-    if (cut < 0 || (out.length === 0 && cut < 12)) for (const m of w.matchAll(/[,;:—–]\s/g)) if (m.index >= 18) { cut = m.index + m[0].length; if (out.length === 0) break; }
+    // the first piece is the first sentence, or its first clause; later ones are as many whole sentences as fit, else clauses
+    const ends = (str) => [...str.matchAll(/[.!?…]["')]*\s/g)].filter((m) => !/(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.$/iu.test(str.slice(0, m.index + 1))).map((m) => m.index + m[0].length);
+    const clauses = (str) => [...str.matchAll(/[,;:—–]\s/g)].map((m) => m.index + m[0].length).filter((n) => n >= 18);
+    const s = ends(w), c = clauses(w);
+    if (!out.length) cut = s.find((n) => n >= 6) ?? c[0] ?? -1; else cut = s.at(-1) ?? c.at(-1) ?? -1;
+    if (cut < 0 && left.length <= limit) { out.push(left); break; }
+    // nothing to breathe at: go on to the next place there is, a little further, before cutting between two words
+    if (cut < 0) { const far = left.slice(0, Math.max(110, Math.round(limit * 1.3))) + ' '; cut = [...ends(far), ...clauses(far)].sort((a, b) => a - b)[0] ?? -1; if (cut > left.length) cut = left.length; }
     if (cut < 0) { const sp = w.lastIndexOf(' '); cut = sp > 0 ? sp + 1 : limit; }
     out.push(left.slice(0, cut).trim()); left = left.slice(cut).trim();
   }

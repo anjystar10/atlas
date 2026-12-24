@@ -62,7 +62,7 @@ if (host && host.atlasVoice) {
 export const device = { status: null, get here() { return ((this.status && this.status.voices) || []).filter((v) => v.installed); } };
 export async function deviceAsk(op, ...args) { const r = await host.voices(op, ...args); if (r.error) throw new Error(r.error); return r.ok; }
 export async function refreshDevice() { try { device.status = await deviceAsk('status'); } catch { device.status = null; } return device.status; }
-if (host && host.voices) refreshDevice();
+if (host && host.voices) { refreshDevice(); try { host.on('voices-changed', refreshDevice); } catch {} }
 /** How names are said, as he wrote them in Me → Voices: one per line, "Anjy = AN-jee". */
 export const NAMES_DEFAULT = 'Anjy = AN-jee';
 export const saidNames = () => pref('voiceNames', NAMES_DEFAULT);
