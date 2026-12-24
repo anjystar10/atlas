@@ -3361,7 +3361,7 @@ Verdict: ship after R28-R12 to R28-R15, and after a run on his card.
 - **With no cloud key, noise can still become a message** made of hint words. It is unsure, so it approves nothing.
 - **When the laptop is unsure and the cloud hears nobody, his words are dropped** without a word to him. Right for noise, wrong for quiet speech. Show "I didn't catch that".
 - The two faults above that no test catches.
-- Status: open.
+- Status: partly fixed on `hear-local` `6e8ce2c3`; two parts open (see below).
 
 **What I ran:** 61 server tests pass, 1 skipped; 39 PC tests pass in those three files; 11 faults in the server and 12 in the PC half.
 
@@ -3373,6 +3373,44 @@ Verdict: ship after R28-R12 to R28-R15, and after a run on his card.
 
 REVIEWED hear-local d1c064643bfa88894370c7c2f3428e17df6adbf9: 1 open (R28-R17 low)
 Verdict: ship once Compile check 51595918151 is green.
+
+### The phone half: `hear-local-phone` at `27db7d33`, against the PC at `6e8ce2c3`
+
+2026-12-24. All changed code and its tests read. The Kotlin wasn't run by me: the results are from CI. [Compile check 51597583629](https://github.com/anjystar10/atlas/actions/runs/51597583629) is green on this commit. On the commit before it, which leaves the rules out on purpose, exactly four tests failed: Cancel, the slow network, the early answer, and sending only what is missing. That is what they are for.
+
+**What was asked**
+
+| Question | Answer |
+|---|---|
+| The messages | They match. Slices are 900,000 characters at most and join without padding in the middle; a 60 s piece makes 3, and the PC takes 4. `busy`, `unsupported` and `unsure` mean the same on both sides. A missing or odd `unsure` is unsure on both |
+| Never SURE | Holds: only NONE or UNSURE. After an unsure laptop, a cloud service's own "sure" can count, but not for a yes, "always" or "all" that only it heard |
+| A no is never lost | Holds, with one gap that approves nothing (R28-R18) |
+| Cancel | Seen within a tenth of a second. No further slice goes out, the cloud isn't asked, and the laptop isn't rested. A slice already being sent finishes |
+| Rest | Two minutes after a failure or a timeout; none for busy or an unknown language. "Try Again" clears it |
+| Laptop only, no cloud key | Works. Busy is asked again after 2 s and 5 s; then the recording is kept and the phone's own hearing takes over for two minutes |
+| Yoruba, Hausa, Igbo | Chosen as the language: never sent to the laptop. On "Any" with the switch on: the cloud, if there is a key |
+| Logging | None in `LaptopHear.kt`, and the laptop's error text isn't passed on. The sound goes out in one place, over the encrypted link |
+| A sleeping laptop | One wait: 5.8 s for 2 s of speech, 30 s at most, sending included. Later pieces skip it. It drops out by itself about 75 s after its last sign of life |
+
+### R28-R18 (low): smaller things on the phone, and one in a PC test
+
+- **One no can be dropped.** With the laptop unsure and only Gemini behind it, also unsure: if only Gemini heard "no", `HearWrite.kt:37` keeps the laptop's words. They are unsure, so nothing is approved. `voice.js` does the same. Fix, both: when `refused(second)` and not `refused(first)`, return the second as unsure. By reading.
+- **A recording can reach the laptop after everybody stopped waiting.** Messages stay in the relay for up to ten minutes, encrypted, so a laptop that wakes may write down an old one for nobody. Have the PC drop a `hear_req` whose `at` is over a minute old, allowing for clocks that differ.
+- **Two switches.** "I Also Speak Yoruba, Hausa or Igbo" is separate on each device. Sync it, or say so.
+- **Data and slow networks.** The sound is encoded twice, so a minute is about 3.4 MB instead of 1.9 MB. A long piece on a slow mobile connection will use up its wait and then be sent again to the cloud. Consider the laptop only on Wi-Fi for long pieces.
+- **A server test sometimes fails.** Hear lab 51596769141 on `6e8ce2c3` is red: `test_it_stops_when_atlas_is_gone` expects "listening" first, but `main()` starts loading before printing it, so "scoring unavailable" can come first. Atlas reads the lines in any order, so the app isn't affected. It didn't happen in 12 tries here. The same test is in Compile check, so it can turn that red too. Fix: print "listening" before starting the load.
+- Status: open.
+
+### R28-R17, checked at `6e8ce2c3`
+
+- Fixed: only Python 3.12 is accepted, and both faults no test caught are now caught (run). 41 PC tests in the three files pass. [Compile check 51596769102](https://github.com/anjystar10/atlas/actions/runs/51596769102) is green.
+- Still open, low, on both devices: with no cloud key, noise can become a message made of hint words; and when the laptop is unsure and the cloud hears nobody, his words are dropped without a word to him.
+
+**Not tested by anyone, as far as I know:** the phone and the PC together over the real relay, a laptop really going to sleep, mobile data, his voice. The two branches merge without conflicts, but nothing has been built or tested on the merged code.
+
+REVIEWED hear-local-phone 27db7d33c83aa7df36361888e3f0579e72dc1879: 1 open (R28-R18 low)
+REVIEWED hear-local 6e8ce2c3c3157c09c9b72fe969cdbd44288e6df6: 1 open (R28-R17 low, two parts left), plus the test in R28-R18
+Verdict: ship both, after Compile check is green on the merged code and one real recording has gone from the phone to the laptop and back.
 
 ## R27: the phone's `atlas-state.json` is never written over after a read error (`fix-state-file`)
 
