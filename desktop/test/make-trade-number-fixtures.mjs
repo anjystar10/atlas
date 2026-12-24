@@ -4,7 +4,7 @@
 // Run after changing traderules.js on purpose: node test/make-trade-number-fixtures.mjs
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { wild } from './tradenumbers.mjs';
+import { wild, guards } from './tradenumbers.mjs';
 const T = createRequire(import.meta.url)('../traderules.js');
 
 const spot = { tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1 };
@@ -80,6 +80,7 @@ const out = {
     .map((v) => { const x = T.numberOf(v); return { v, out: Number.isNaN(x) ? null : Object.is(x, -0) ? 0 : x, usable: T.usable(x), sane: T.sane(x) }; }),
   rounding: [['1e306', '0.001'], [1e306, '1'], ['0.3', '0'], ['0.3', '-1'], ['0.3', 'x'], ['0.3', '0x1'], ['0.3', '1e309'], ['0.3', '1e-300'], ['0.0067123', '5e-7'], ['1.5', '5E-1'], ['12.5', '1e1'], ['9e14', '0.001'], ['1e13', '1'], ['10000000000001', '1'], ['123456789012.34', '0.1'], ['NaN', '1'], ['1,000', '1'], ['5', ' 0.5 '], [1e-300, '0.01'], ['-2.5', '1']]
     .map(([value, step]) => ({ value, step, floor: T.floorTo(value, step), round: T.roundTo(value, step) })),
+  guards: guards(150, 7).map(([order, positions]) => ({ order: clean(order), positions: clean(positions), out: T.guardOf(clean(order), clean(positions)) })),
   sendable: [{ type: 'market', qty: '0.5' }, { type: 'market', qty: 'Infinity' }, { type: 'market', qty: '1e+21' }, { type: 'market', qty: '0' }, { type: 'market', qty: '0.000' }, { type: 'market', qty: '-1' }, { type: 'market', qty: 1 }, { type: 'market' }, { type: 'market', qty: '9999999999999999' },
     { type: 'limit', qty: '1', price: '5.25' }, { type: 'limit', qty: '1', price: null }, { type: 'limit', qty: '1', price: 'NaN' }, { type: 'stop', qty: '1', stop: '5' }, { type: 'stop', qty: '1' }, { type: 'market', qty: '1', stopLoss: '4', refPrice: 5 }, { type: 'market', qty: '1', stopLoss: '4' },
     { type: 'market', qty: '1', stopLoss: '4', refPrice: 1e306 }, { type: 'market', qty: '1', takeProfit: 'x', refPrice: 5 }, { type: 'market', qty: '1', takeProfit: '9', refPrice: '5' }].map((o) => ({ o, out: T.sendable(o) })),

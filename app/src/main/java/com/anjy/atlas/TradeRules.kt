@@ -399,19 +399,31 @@ object TradeRules {
      * Whether an open order guards an open futures position: in the same contract, on the other side of it (its stop loss or
      * its target). Cancelling it would leave the position without its protection, so the stop switch keeps it and a LIVE
      * cancel refuses it. [positions]: {symbol, size, type: 1 long | 2 short} (spot holdings have no type). Same as the PC.
+     *
+     * "yes", "no", or "unsure": a futures position is there in that contract, but its size or direction, or the order's side,
+     * can't be read, so the order may be its protection. It's kept then too, and he's told (R26): an order left open can be
+     * cancelled later, a position that lost its stop loss can't be helped.
      */
+    fun guardOf(order: JSONObject?, positions: JSONArray?): String {
+        val sym = order?.optString("symbol").orEmpty().trim().uppercase(); val side = order?.optString("side").orEmpty().lowercase()
+        if (sym.isEmpty() || positions == null) return "no"
+        var unsure = false
+        for (i in 0 until positions.length()) {
+            val p = positions.optJSONObject(i) ?: continue
+            if (p.optString("symbol").trim().uppercase() != sym || !(given(p.opt("type")) || given(p.opt("contractId")))) continue
+            val size = numberOf(p, "size"); val t = numberOf(p, "type")
+            if (size == 0.0) continue   // read, and closed
+            val guard = when (t) { 1.0 -> "sell"; 2.0 -> "buy"; else -> null }; val sided = side == "buy" || side == "sell"
+            if (guard != null && sided && side != guard) continue   // on the position's own side: it adds to it
+            if (guard != null && sided && sane(size)) return "yes"
+            unsure = true
+        }
+        return if (unsure) "unsure" else "no"
+    }
+    /** Whether an order must be left alone: it guards a position, or may. */
     fun protectsPosition(order: JSONObject?, positions: JSONArray?): Boolean =
         RustCore.rule("trade.protects", RustCore.args("order" to order, "positions" to positions), { RustCore.bool(it) }) { protectsPositionKt(order, positions) }
-    internal fun protectsPositionKt(order: JSONObject?, positions: JSONArray?): Boolean {
-        val sym = order?.optString("symbol").orEmpty().trim().uppercase(); val side = order?.optString("side").orEmpty().lowercase()
-        if (sym.isEmpty() || positions == null) return false
-        return (0 until positions.length()).any { i ->
-            val p = positions.optJSONObject(i) ?: return@any false
-            val type = p.opt("type"); val t = if (type is Number) type.toDouble() else type?.toString()?.toDoubleOrNull() ?: Double.NaN
-            val size = p.opt("size").let { if (it is Number) it.toDouble() else it?.toString()?.toDoubleOrNull() ?: Double.NaN }
-            p.optString("symbol").trim().uppercase() == sym && abs(size) > 0 && ((t == 1.0 && side == "sell") || (t == 2.0 && side == "buy"))
-        }
-    }
+    internal fun protectsPositionKt(order: JSONObject?, positions: JSONArray?): Boolean = guardOf(order, positions) != "no"
 
     // ---------------------------------------------------------------- Bybit request signing (bybit-exchange.github.io/docs/v5/guide)
 

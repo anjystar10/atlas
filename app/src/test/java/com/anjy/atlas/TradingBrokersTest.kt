@@ -185,6 +185,10 @@ class TradingBrokersTest {
         val acct = b.account(); assertEquals("1e309", acct.get("equity"))
         val buy = TradeRules.check(JSONObject("""{"symbol":"BTCUSDT","side":"buy","notional":50}"""), b.inst("BTCUSDT"), b.quote("BTCUSDT"), account, state, null)
         assertEquals(listOf("no_price"), buy.reasons.map { it.code })
+        for ((size, type) in listOf("\"x\"" to "1", "1e306" to "1", "1" to "\"x\"", "null" to "1", "1" to "0")) {
+            pxPositions = """[{"contractId":"CON.F.US.ENQ.Z26","size":$size,"type":$type}]"""; val p = Trading.ProjectX("jane", "pk1", base, 465); p.inst("NQ")
+            assertEquals("$size $type", "unsure", TradeRules.guardOf(JSONObject("""{"symbol":"NQZ6","side":"sell"}"""), p.account().getJSONArray("positions")))
+        }
         for (t in listOf(""""tickSize":0,"tickValue":5""", """"tickSize":0.25,"tickValue":"1e309"""", """"tickSize":0.25,"tickValue":1e-300""")) {
             nqTick = t; val p = Trading.ProjectX("jane", "pk1", base, 465)
             val v = TradeRules.check(JSONObject("""{"symbol":"NQZ6","side":"buy","qty":1,"stopLoss":20990}"""), p.inst("NQ"), JSONObject("""{"ask":21000}"""), account, state, null)
