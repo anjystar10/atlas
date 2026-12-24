@@ -347,7 +347,27 @@ scratch crate outside the repo (`H1`…`H13` below name them); none of them is i
 
 | 2026-12-22 pass 2 (full, after `DONE`) | `5367efa` | `cargo test -p atlas-brain -p atlas-ffi`: 47 pass here. I undid 15 Rust fixes one at a time: 14 were caught; the 15th (the brain's cleartext check) survived because p2's client refuses too, and is caught with both removed. I can't run the Kotlin tests here: read, and green in CI |
 
-**REVIEWED rewrite-p3 5367efa: 3 open** (P3-R12, R17, R18, all low; 0 high, 0 medium). Verdict: ship; the lows can follow.
+| 2026-12-24 pass 3 (`5367efa..2e69431` read in full, then keys, streaming, approvals and untrusted text again across the branch) | `2e69431` | `cargo test -p atlas-brain`: 49 pass here. R12 and R17 undone one at a time: both caught. CI green (Rust core 51117894620, Compile check 51117894575); the Kotlin tests I read, not ran. Ten hostile tests from outside the repo. R12, R17, R18 fixed; 4 new |
+
+**REVIEWED rewrite-p3 2e69431: 4 open** (P3-R19 medium; P3-R20, R21, R22 low). Verdict: **ship after P3-R19.** It was already there at
+`5367efa`, when I said "ship"; I missed it then, although the same fault had been filed against p2 (P2-R15).
+
+REVIEWED rewrite-p3 5367efa: 3 open (P3-R12, R17, R18, all low). Verdict then: ship. Replaced by the line above.
+
+What holds at `2e69431` (run here unless it says read):
+- *Key switching.* Four keys, answers 401, 402, 429 x4, 200: sent k1, k2, k3 x4, k4, each request with its own key only; k1 set aside, k2
+  rests 6 h, k3 rests 2 min. A key with a line break or an odd character in it is refused before sending and isn't in the error.
+- *Streams that stop halfway* are an error, never a finished answer.
+- *Approvals (read).* This branch decides none. It changes no approval file, and it merges into `main` (0.12.4) and `v125` without a
+  conflict, so 0.12.3's rule stays as `main` has it. Arguments reach Kotlin as JSON that the request's fingerprint
+  (`ApprovalId.canonical`) reads independently of field order. The read/write marks aren't enforced anywhere yet.
+- *Web and email text (read).* Tool results stay tool results in all three dialects; nothing turns one into the user's words.
+
+**Before 0.14.0 can include it:** P3-R19; then the merge. The conflicts with `rewrite-013` (which contains p2) are `Cargo.lock`, `atlas-ffi`'s
+`Cargo.toml` and `lib.rs`, **and `atlas-core/src/http.rs`**. Take 013's `http.rs` whole: p3's is an older copy of it (`b4746fd`), and
+taking p3's would undo P2-R15 and P2-R17. Keep both sides' lines in `atlas-ffi`; take 013's lock and let cargo add to it. I tried it
+in a scratch copy, never pushed: `rewrite-013` `295c187` + p3 + p5 + glob compiles (`cargo check -p atlas-ffi --all-targets`) and atlas-brain's 49 tests pass on it. The
+Kotlin side of that merge hasn't been compiled: CI must do it. Then one real HTTPS call from the brain on the emulator (P3-R19).
 
 The red Rust core run on `5367efa` is `atlas-rules`' `any_glob_is_just_a_match_or_not` over its 5 s limit (6.3 s), not
 p3's code; the commit changes only phase-3.md, and `42b7024` (same code) was green. `atlas-core/src/http.rs` is
@@ -573,7 +593,7 @@ findings" was written before any p3 review.
 - Fix: `classify_access` = `capability_of` (plus the core tools); keep order and duplicates in
   `from_gemini_declarations` (push, don't replace); test against the phone's real declarations (exported to a fixture).
   Note for M2: `read_page` and `web_search` are "read" but can carry data out in a URL.
-- Status: partly fixed, low, open: duplicates and unknown tools are right (caught), but every `CORE` bot tool now reads as Read (run here: `spawn_agent`, `delegate`, `bot_remember`, `bot_forget`, `trade_stop_all`, `finish`; before the fix they were Write). `capability_of` returns `("core", false)` meaning "always allowed", not "changes nothing"; Kotlin's `readOnly` (`Bots.kt:829`) excludes core for this reason. Fix: `("core", _) => Write`. My earlier fix text was unclear on this.
+- Status: fixed in `b25c7e5`: every core bot tool is Write. Undone here: caught.
 
 ### P3-R13 (low): smaller wording and parsing differences from 0.12
 
@@ -635,7 +655,7 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
   "Couldn't reach X: …" for the rest, so a user whose own server is off is told their internet is off.
 - Fix: "No internet connection." only for a DNS failure, "Couldn't reach {service}." otherwise (`offline: true` in
   both). Add a refused-connection case to the parity suite.
-- Status: open.
+- Status: fixed in `b25c7e5`: "No internet connection." only when the name doesn't resolve. Undone here: caught by two tests.
 
 ### P3-R18 (low): what the fixes claim but no test shows
 
@@ -647,6 +667,55 @@ Each is in the default (Rust) path; each is a small fix plus a parity case in P3
   possibly before the user's own services are loaded, which would lose their flag for that run.
 - P3-R5: no workflow runs `make-brain-stub-fixtures.py --check`, so the fixture can drift from stub.py.
 - P3-R14: no workflow builds `fuzz/`.
+- Status: fixed in `b25c7e5` / `2e69431`. The tests count requests after a failure, read the saved switch back, and refuse a mistyped
+  service; both CI steps ran (log of 51117894620). The fuzz step only builds and starts the target (`-runs=0`): it fuzzes nothing.
+
+### P3-R19 (medium): if Rust can't make a connection on the phone, the brain stops, blames the network, and never tries Kotlin
+
+- `atlas-brain/src/http.rs` `map_transport_failure`, `atlas-ffi/src/p3.rs` `brain_call_turn`, `RustBrain.kt` `callTurnWith`: every
+  transport failure becomes `CallFailed`, and only `NotSent` lets Kotlin try. `NotSent` is raised only for bad JSON or an unknown style. So
+  a refused certificate, no CA files found, a client that won't build, or Wi-Fi that needs a proxy (Android's own client uses the
+  phone's proxy setting, Rust's doesn't) ends in "Couldn't reach Gemini." although today's Kotlin code would get through. It isn't counted as a fallback.
+- Run here: a server that breaks the TLS handshake, so nothing of the request was sent, gives
+  `CallFailure { message: "Couldn't reach OpenAI.", code: 0, offline: true }`, which becomes `CallFailed`. The router then retries for 17 s
+  and hands back "offline".
+- The same fault as P2-R15, with a bigger effect: every cloud answer, not just sync. p2's CI has since made real HTTPS requests from the APK on Android 13
+  and 14, so the CA files work there; that lowers the odds, not the effect. The brain itself has never made an HTTPS call on Android
+  (its tests use plain HTTP on 127.0.0.1).
+- Fix: after merging p2's `http.rs`, call `try_send_idle` and map `SendError::NotSent` to `BrainError::NotSent`, so Kotlin tries once and it is
+  counted only when Kotlin gets through (as `SyncHandover` does). A cleartext or invalid address must stay `CallFailed`. Tests: the broken
+  handshake above gives one Kotlin call; a failure after sending gives none. On the emulator: one HTTPS call through `brainCallTurn`.
+- Until then the way back exists but is hidden: "brain_kotlin = all" through chat, which needs a working brain. It belongs beside 013's switch in Me.
+- Status: open.
+
+### P3-R20 (low): a key with no telling shape is shown whole when a service quotes it back
+
+- `types.rs` `explain_common`, `gemini.rs` `explain_in_zone`: errors are cleaned by key *shape* (`sk-`, `AIza`…). Mistral, Cohere and custom
+  services' keys have none. Run here: a 401 saying "Incorrect API key provided: <32 letters and digits>" puts the whole key in the
+  message; the same with `sk-…` or `AIza…` shows `[key]`. That message goes in the chat, which is saved and synced.
+- **Today's apps do the same** (`KeyRouter.scrubKeys`, `brain.js` `scrubKeys`; read, same pattern), so it isn't new in Rust. I don't know of a service that
+  quotes a full key back; most mask it.
+- Fix: `handle_http_error` and `body_error`'s caller know the key that was sent: replace that exact text with `[key]` first. The same line in both shipped apps.
+- Status: open.
+
+### P3-R21 (low while nothing streams; medium for whoever wires it): three faults in `call_stream`
+
+Nothing calls it yet: it isn't exported to the phone. Run here against a stand-in:
+- *A finished answer is thrown away* if the server keeps the connection open after `[DONE]`: "OpenAI took too long to answer." once the idle
+  limit passes (120 s by default), then a retry. Fix: stop reading at `Done`.
+- *Stop, or the length limit, in the middle of a tool call* returns that call with its arguments emptied: `send_message {}`, `file_write {}`. Fix: when
+  cancelled, return no calls; when arguments don't parse, return an error.
+- *A retry repeats the text.* A stream cut after "The meeting is" and tried again gives the listener "The meeting isThe meeting is at five.",
+  which would be read aloud. Fix: tell the listener to start over, or don't retry once text has been shown.
+- Status: open.
+
+### P3-R22 (low): a line break inside a tool's text empties the whole call
+
+- `openai.rs` `parse_response`: `serde_json` refuses a raw line break or tab inside a string, and `unwrap_or_else` turns that into `{}`. Run here:
+  `{"text":"line one⏎line two"}` gives `{}`. Android's `JSONTokener.nextString` accepts it (from its source, not run), so today the text
+  arrives. The phone's unit tests can't show this: they use a different `org.json`. Phase-3.md records strictness about quotes, not this.
+- Who sends it: small models on the user's own server, or weaker OpenAI-style services; the big ones send valid JSON. An emptied call normally fails safely.
+- Fix: if strict parsing fails, escape raw control characters inside strings and parse once more; otherwise give the model an error it can act on, not `{}`.
 - Status: open.
 
 ## p5: voice engines (`rewrite-p5`, board R6)
@@ -662,7 +731,17 @@ Reviewer 2. Review range: Antigravity's `9eabd9f..c6ea6b6` on top of `57d7a9e` (
 
 | 2026-12-22 pass 2 (full, after `DONE`) | `3dba373` | `cargo test -p atlas-voice -p atlas-engines`: 13 pass here; 6 fixes undone one at a time, all 6 caught. CI green (Voice engines, Rust core, Compile check). `atlas-core/src/http.rs` identical to `rewrite-p2`'s |
 
-**REVIEWED rewrite-p5 3dba373: 2 open** (P5-R7 medium, P5-R8 low). Verdict: ship after P5-R7, which needs only an
+| 2026-12-24 pass 3 (`3dba373..8fa3941` read in full) | `8fa3941` | `cargo test -p atlas-voice -p atlas-engines`: 13 pass here. CI green (Rust core 51051357773, Compile check 51051357671, Voice engines 51051357938, whose log I read). R7 and R8 fixed; 2 new lows, neither about safety |
+
+**REVIEWED rewrite-p5 8fa3941: 2 open** (P5-R9, P5-R10, both low). Verdict: **ship.** Vosk stays the wake word: nothing in the app reads
+`useSherpaWakeWord` (only tests do), the APK is built without the sherpa feature, and `VoskLegacy` is the default. What does change for him: the text
+and audio helpers around speech (splitting replies, fixing misheard words, checking Vosk's result) run in Rust by default.
+
+**Before 0.14.0 can include it:** only the merge. Against `rewrite-013` it conflicts in `Cargo.lock`, `Cargo.toml`, `atlas-core` (`Cargo.toml`, `lib.rs`,
+`http.rs`) and `atlas-ffi/Cargo.toml`. Take 013's side for all of `atlas-core` and the workspace file (p5 has older copies), both sides' lines for `atlas-ffi`. Tried in
+the same scratch merge as p3: it compiles. The Kotlin side still needs CI, and spoken replies one listen on his phone.
+
+Earlier: REVIEWED rewrite-p5 3dba373: 2 open (P5-R7 medium, P5-R8 low). Verdict then: ship after P5-R7, which needs only an
 honest record, not new engine work. Nothing the user runs changes: Vosk stays the wake word and the engines are off.
 
 What's right: Vosk stays the wake engine (`useSherpaWakeWord = false`, `WakeBackendChoice::VoskLegacy`) until
@@ -766,7 +845,7 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
 - Fix: put the four runs and their settings in phase-5.md (Proof, and Not done), say plainly that "Hey Atlas" isn't
   shown to work with sherpa-onnx yet, and add a "Hey Atlas" step that reports hits out of N varied clips without
   failing the job. `tools/hotword_eval` on real recordings stays the gate for replacing Vosk.
-- Status: open.
+- Status: fixed in `811aabd`: the four runs and their settings are recorded, the doc says plainly it isn't shown to work, and the measurement is back without failing the job. What the number is worth: P5-R9.
 
 ### P5-R8 (low): loose ends in the pinning
 
@@ -776,6 +855,25 @@ hotword_eval; every wired Kotlin function keeps its `*Kt` copy with counted fall
   `build.rs`'s copy. Cover it, or have `build.rs` read one shared list.
 - `build.rs`'s header says `ATLAS_SHERPA_ONNX_NO_LINK=1` can "run layout unit tests without downloading libraries". On
   Linux here `cargo test --features sherpa-onnx` with it fails to link (undefined `SherpaOnnx…` symbols).
+- Status: fixed in `811aabd`: all four archives are checked (seen in the CI log), the test also covers `build.rs`, the comment is right.
+
+### P5-R9 (low): "1 of 5" isn't a result: the same code scored 2 of 5 nine minutes later
+
+- `phase-5.md` gives 1/5 (run 51049687280, `811aabd`). Run 51051357938 on the `DONE` commit, which has the same code, heard **2/5**: the clip at speed
+  1.00 went from miss to hit. Piper adds random noise, so each run tests different audio.
+- What it's worth: it proves the engine *can* hear the phrase and gives no reason to trust it. It can't say how good it is, or that Vosk is better:
+  five clips, one synthetic American voice, no Vosk score on the same clips, and no count of false alarms for this phrase. The phrase's pieces
+  (`▁HE Y ▁AT LA S`) are also picked by taking the longest match, not by the model's own tokenizer; if the two differ, the test itself lowers the score. I
+  haven't checked whether they do.
+- Fix: write both runs down as "3 of 10, varies per run". Before any decision: the same recordings of real voices, his included, through both
+  engines, with false alarms per hour (`tools/hotword_eval`), and the model's tokenizer.
+- Status: open.
+
+### P5-R10 (low): the way back to the Kotlin voice helpers can't be reached
+
+- `RustVoice.forceKotlin` is only ever set by tests, and isn't saved. If a Rust helper gives a wrong answer without failing, nothing falls back and he
+  can't switch it off. The same as P2-R16, which 013 answered with `RustParts`' switches and Me → About.
+- Fix, at the merge: add "voice" (and p3's "brain") to `RustParts.SWITCHES` and its lines.
 - Status: open.
 
 ## ui-a: desktop screens A (`rewrite-ui-a`, board R7)
@@ -2465,3 +2563,57 @@ Reviewed at `ddd9cf0a`, 2026-12-24, against the joined version `12938044`.
 
 REVIEWED v125 ddd9cf0a: 0 new; the one open finding is R20-R10's lost graphics context (low, for a later version)
 Verdict: ship. `main` has one roadmap commit (`be50f1d6`) that `v125` lacks; merging it changes nothing that is built.
+
+## R15: a faster `glob_match` (`rewrite-glob`)
+
+| When (UTC) | Head | Result |
+|---|---|---|
+| 2026-12-24 pass 1 (full) | `9ac979a` | One function in `atlas-rules/src/triggers.rs` and its test, both read in full. No findings. CI green (Rust core 51055980975, Compile check 51055980946) |
+
+**REVIEWED rewrite-glob 9ac979a: 0 open.** Verdict: **ship.** It merges into `main`, `rewrite-p2` and `rewrite-013` without a conflict, so 0.14.0 needs nothing more.
+
+How "identical" was checked, with both real versions built side by side outside the repo:
+- **5,175,637 pairs, old against new: no difference** (1,322,600 of them matches). Every pattern up to 6 long over `a b * ?` against every
+  text up to 6; every pattern up to 5 with line breaks; 3 million random pairs, half of them patterns made from the text so that they
+  match; Unicode whose length changes with case (İ, ß, ẞ, ﬁ, final sigma), emoji, combining marks, odd spaces and NUL; empty ones; texts up to 200,000 characters.
+- **400,000 more against the real `globMatch` in `trigrules.js`: no difference.** That is the behaviour both have to match.
+- **The comparison can fail:** four deliberate mistakes in the new code were each found.
+- Not proven for every input; the reasoning also holds (neither wildcard crosses a line end, and taking the first place each fixed piece fits is safe).
+
+Speed on patterns made to be slow, 20,000 characters: 0.04 to 42 ms new, 99 to 167 ms old. The limit in the test wasn't raised and the test wasn't shrunk.
+
+## R14: the real Windows test (`rewrite-wintest`, report only)
+
+Read: `docs/rewrite/WINTEST.md` at `65afcf5`, against the scripts it used (`measure-windows.ps1`, `check.py` at `c1cb9f4`). I didn't repeat the measurements
+(he was asleep, and they open windows) and didn't compare its screenshots.
+
+**REVIEWED rewrite-wintest 65afcf5: 3 open** (R14-R1 medium, R14-R2, R14-R3 low). Verdict: keep it as a record; **don't choose the renderer from it yet.**
+
+Sound: on his laptop's graphics chip the app takes far more than 80 MB (HUD 640 to 1,200 MB; the chip's own counter says 583 to 588 MB) and its first frame takes
+0.7 to 0.9 s warm. Several independent counters agree, so P7-R2 stands. The two tests that fail on Windows line endings are explained correctly.
+
+### R14-R1 (medium): it recommends the software renderer without its price: about a whole processor core
+
+- Section 5 praises `winit-skia-software` for memory and first frame. The report's own timeline (4.3) shows it using 3,141 → 7,438 ms of processor
+  time between t=2 s and t=6 s: **about 107 % of one core** while the HUD moves, against about 23 % on the graphics chip. On a laptop that is heat, fan and battery.
+- The table hides it: `hud-sw` "CPU shown" is 0.0 %. An animated HUD can't cost nothing, and `rewrite-ui-b`'s same row says 36.1 %. In that run the HUD had
+  probably stopped drawing (the timeline also stands still from t=6 s, before the hide at 10 s).
+- Fix: measure both renderers again on the current `rewrite-p7`, HUD visibly moving, three runs each, with processor use beside memory.
+- Status: open.
+
+### R14-R2 (low): the "private memory" column for `rewrite-p7` can't be right
+
+- The software run shows 22.0 MB private in memory but only 10.9 MB committed. The first is part of the second, so it can't be larger. The script looks the
+  process up by *name* (`\Process(atlas)`), and Windows ignores case, so his installed Atlas may be what was measured. I couldn't confirm which process it was.
+- The report's explanation, that this counter hides the graphics memory, may therefore be wrong too. The total figures are read by process number and are fine.
+- Fix: look it up by process id, and fail instead of falling back to a different figure under the same name.
+- Status: open.
+
+### R14-R3 (low): three conclusions go further than the numbers
+
+- "Memory jumps on hide or cover": its timeline has the jump (379 → 905 MB) by t=6 s, before the hide at 10 s. It grows while shown.
+- "Covered-window detection misses `hud-covered`" on p7: that row says 0.0 %. Only p7's classic window (2.7 %) and the older `rewrite-ui-b` (47.5 %, 9.1 %) support it.
+  p7 has since fixed this (`dc164df`), so it needs a new run, not a new fix.
+- "Under 300 ms" in software uses the time since `main`; `check.py`, and the graphics figures quoted beside it, use the time since launch. By that measure `hud-sw` on p7 took 347 ms and misses the target.
+- The main table is one run per row, on commits that are now old.
+- Status: open.
