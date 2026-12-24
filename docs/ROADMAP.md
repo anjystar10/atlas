@@ -390,7 +390,8 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
     `tools/voicelab` at commit `cfb8d98` (branch `voice-lab-spread`), take `K1`, seed 2124.
   - **The backup that always runs: Lewis** (Kokoro), on the processor. K1 needs the graphics card that hearing uses.
   - **Heart, Bella and Nicole** (Kokoro) stay in the Voices list.
-- [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices:** a list of free voices to hear, download, choose and
+- [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices** (in 0.12.6, prepared, waiting for his yes: twelve Kokoro voices, none
+  put forward, and Atlas's own voice stays until he presses Use; the phone app grows by about 14.7 MB)**:** a list of free voices to hear, download, choose and
   delete, with one good calm voice as the default. They run on the device, with no key and no internet once downloaded.
   - **Engine:** sherpa-onnx, already coming for the wake word. First choice Kokoro (Apache-2.0; about 90 MB in its small form,
     many voices in one download, four of them British men); then Piper voices (about 60 MB each).
@@ -413,7 +414,16 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
   2. **The cloud speech models**, when the laptop is off, busy or fails. **Hausa, Yoruba and Igbo always go to the cloud**:
      Qwen3-ASR doesn't know them.
   3. **Android's own recogniser**, last, on the phone.
-  - **The check:** fifty lines in his own voice, Qwen3-ASR against Whisper. So far it has only been tested on computer-made voices.
+  - **The check, done on 2026-12-24:** fifty lines in his own voice, both models run on his laptop. **Slightly better, and close:**
+
+    | Model | Words wrong | Lines perfect |
+    |---|---|---|
+    | Qwen3-ASR (the laptop's) | 11.8% | 33 of 50 |
+    | Whisper large-v3 (the model Groq uses) | 13.7% | 23 of 50 |
+
+    Part of Whisper's gap is only spelling, such as "6.30" for "six thirty". Qwen3-ASR got every yes, no and stop right; Whisper wrote
+    "No." as "NOOB". Groq's own service wasn't tested, only the same model. So he can turn it on; it stays optional, and training goes on.
+  - **In 0.12.6** (prepared, waiting for his yes): Me → Voice → Set Up Hearing on the PC, and the phone through the Device Link.
   - **Measured on his laptop (RTX 3060, 6 GB):** 37 s to load, 4.8 GB of the card, about half a second for a sentence, 1.6% of words wrong
     and every name right on the computer-made voices.
   - **Fine-tuned on his own voice (King Anjy, 2026-12-24):** 300 lines he records train a small add-on on his own laptop. It replaces the
@@ -560,7 +570,7 @@ built.
 - [ ] **The living map, later (King Anjy, 2026-12-23: "this isn't a bad idea, we'll just find a way to integrate it into Atlas later").**
   Nobody works on it until he says so. One way in: a view he opens from the Mind to explore everything Atlas keeps, not a replacement
   for the Mind or Home. Design: `docs/design/living-map.html`.
-- [ ] **Erase Atlas: one button that resets it completely (asked for by King Anjy, 2026-12-23), after 0.12.5, on both devices.** At the
+- [ ] **Erase Atlas: one button that resets it completely (asked for by King Anjy, 2026-12-23), after 0.12.5, on both devices.** In 0.12.6 (prepared, waiting for his yes). At the
   very bottom of Me. It erases the chat, memories, reminders, Log, bots, keys, sign-ins, trading setup, voices and settings on that device.
   - **Only he can do it:** Atlas's AI, bots, web pages, the other device and voice can never start it or press anything in it.
   - **Guardrails, in order:** a page that lists what goes and what stays, with real numbers; an offer to save a backup first, which is
