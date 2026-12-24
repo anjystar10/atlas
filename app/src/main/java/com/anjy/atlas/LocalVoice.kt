@@ -32,8 +32,6 @@ import java.util.concurrent.TimeoutException
  */
 object LocalVoice {
     const val ID = "local"
-    /** Set while a voice here is used by someone who had Natural Voice off: Stop Using puts that back. */
-    const val WAS_OFF = "voice_local_was_off"
     private const val TAG = "AtlasLocalVoice"
     /** The voice is put away this long after it last spoke: long enough for a conversation, short enough that it costs nothing after. */
     const val IDLE_MS = 60_000L
@@ -54,16 +52,15 @@ object LocalVoice {
 
     // ---------------------------------------------------------------- which one speaks
 
-    /** The voice the user pressed Use on, if all of it is here. A downloaded voice is never used by itself. */
+    /** The voice the user pressed Use on, if all of it is here. A downloaded voice never speaks by itself, not even when every other voice fails. Its
+     *  setting is its own: Use, Stop Using and Delete touch none of his others (0.12.5, if he goes back to it, finds them as they were). */
     fun used(ctx: Context): VoiceList.Item? = try { chosen(ctx)?.takeIf { store(ctx).ready(it) } } catch (e: Exception) { Log.w(TAG, "voices", e); null }
     /** The same, even if a file of it has gone missing or bad. */
     fun chosen(ctx: Context): VoiceList.Item? = try { Store.getString(ctx, "voice_local")?.takeIf { it.isNotEmpty() }?.let { item(ctx, it) } } catch (e: Exception) { null }
     fun use(ctx: Context, id: String?) {
         Store.putString(ctx, "voice_local", id ?: "")
         restUntil = 0L; problem = null
-        // Natural Voice off means the phone's own voice, so Use turns it on; going back puts it back as it was
-        if (id != null) { if (!Voice.natural(ctx)) { Store.setFlag(ctx, WAS_OFF, true); Store.setFlag(ctx, "voice_natural", true) } }
-        else { if (Store.getFlag(ctx, WAS_OFF, false)) { Store.setFlag(ctx, WAS_OFF, false); Store.setFlag(ctx, "voice_natural", false) }; release() }
+        if (id == null) release()
     }
     @Volatile private var restUntil = 0L
     /** Why it last couldn't speak, for Me; and how fast it was ("2.4 s of speech took 1.1 s to make"). */
@@ -140,7 +137,7 @@ object LocalVoice {
     /** Someone started talking to Atlas, so an answer is coming: the voice loads meanwhile. Returns at once. */
     fun getReady(ctx: Context) {
         val a = ctx.applicationContext
-        Thread { try { if (Voice.natural(a) && available(a) && refusal(a) == null) request(a, VoiceService.LOAD, used(a)!!, Bundle()) } catch (e: Exception) { Log.w(TAG, "getting ready", e) } }.start()
+        Thread { try { if (available(a) && refusal(a) == null) request(a, VoiceService.LOAD, used(a)!!, Bundle()) } catch (e: Exception) { Log.w(TAG, "getting ready", e) } }.start()
     }
     private fun refusal(ctx: Context): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.notNow(if (loaded || roomy) -1 else p.availRamMb, p.lowRamLineMb, p.thermal) }
 
