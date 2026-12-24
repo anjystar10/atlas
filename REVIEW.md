@@ -2864,3 +2864,106 @@ I removed them one at a time and ran `keyecho.test.mjs`, then the survivors mark
 
 REVIEWED fix-key-echo 330bd789f52490a6c0fedd81a52d9ed5196148cc: 7 open (R24-R1 to R24-R3 medium; R24-R4 to R24-R7 low)
 Verdict: ship after R24-R1 to R24-R3.
+
+## R21: the Voices section, the PC half (`voices-pc`)
+
+Pass at `e8893d91` (`DONE`), 2026-12-24, against `origin/main` (0.12.5 plus docs). All changed code read. "Run" means the branch's own modules; the real engine was run once, in Electron without a window, from the builder's packaged `app.asar` (its `voices/` files are identical to this commit), with the files he had already downloaded and no sound.
+
+### R21-R1 (medium): deleting a voice that has just spoken fails, and 134 MB stays with no button to remove it
+
+- `voices/index.js:70`, `remove`: `close()` only asks the voice process to end, and `shelf.remove` deletes at once, while Windows still holds `onnxruntime.dll`.
+- **Run, real engine:** `EPERM … unlink …\engine-win-x64\onnxruntime.dll`. The voice's own file was gone; engine, model and dictionaries stayed. The row then says Download, so nothing offers to free the rest. 1.5 s later the same call worked.
+- It happens within two minutes of speaking, and pressing Use speaks.
+- Fix: make `remove` wait for the process's `exit` (with a limit), then delete, with `maxRetries`. Delete shared parts before the voice's own folder, so a failure leaves the Delete button.
+- Status: open.
+
+### R21-R2 (medium): while George downloads, eleven other voices say "Stopped", and Discard on any of them throws his download away
+
+- `shelf.js:41` counts bytes of shared parts as the other voice's own; `voicesui.js:14`, `19` and `54-55` turn that into "Stopped at…", Carry On and Discard. `index.js:69`, `discard` checks only for a job under the same id.
+- **Run, with the real list:** during George's download, Fable, Lewis, Emma and eight more showed "Stopped at 24 MB of 102 MB · Carry On, Discard". Discard on Emma emptied `incoming`, and George failed with `ENOENT`. After a stopped download the same eleven rows appear.
+- Fix: refuse `discard` while anything downloads; count as waiting only what a voice he pressed Download on left behind (remember its id).
+- Status: open.
+
+### R21-R3 (medium): a voice that hangs keeps Atlas silent, for two minutes or for good
+
+- `index.js:21`: `close()` rejects the pieces being waited for, but not `ready`. If loading hangs, the quiet timer ends the process after 120 s and `say()` never answers, so no other voice takes over.
+- If making a piece hangs, only the same 120 s timer ends it.
+- **Run with a process that never answers** (`quiet` 1.5 s): hung while loading, still waiting after 5 s; hung while making, gave up at 1.5 s, which is 120 s as shipped.
+- Fix: reject `ready` in `close()`, and give loading and each piece a limit of their own (about 20 s) that ends the process.
+- Status: open.
+
+### R21-R4 (medium): some sums and conditions are said wrongly
+
+Run through `plainSpoken`, then `toWords`:
+
+| Written | Said |
+|---|---|
+| `$60,000-$62,000` | sixty thousand dollars **minus** sixty-two thousand dollars |
+| `Buy if BTC < $60,000, sell if > $64,000` | Buy if BTC sixty thousand dollars, sell if sixty-four thousand dollars |
+| `≤ 2%`, `≈ $450` | two percent, four hundred and fifty dollars |
+| `20€` | twenty |
+| `1.234,56 €` | one point two three four,fifty-six |
+
+- He trades by ear with this. The cloud voices get the written text and aren't affected.
+- Fix, in `say.js`: a hyphen between two sums is "to"; `<`, `>`, `≤`, `≥`, `≈` and `±` get words before symbols are dropped; accept the sign after the number. Add these rows to the tests.
+- Status: open.
+
+### R21-R5 (medium): a reply in another alphabet is lost, and counts as spoken
+
+- `g2p.js:207` gives no sounds for non-Latin letters, but the punctuation stays, so `worker.js:32` makes a clip from "." alone.
+- **Run, real engine:** Japanese, Arabic and Russian sentences become ".", ". ." and ", ?". "." gives a quarter-second blip, over the 200-byte check, so it's marked "worked" and no other voice is tried. A cloud voice says these today.
+- French and Yoruba are read with English sounds; `PC.md` says so, the section in Me doesn't.
+- Fix: fail the piece when it has letters but no sounds, and pass the written text to the next voice. Say "English only" in the section.
+- Status: open.
+
+### R21-R6 (medium, decision for King Anjy): two Piper voices are built on a named real person's voice, and the list doesn't say so
+
+- At the pinned revision, the cards of **Alba** and **Kathleen** say: finetuned from `hifi_tts_92`, "the voice of Cori Samuel". `voices.json` and the credits say only "the Hi-Fi TTS base voice". `PC.md` left out the voice `cori` because it is recognisably one named reader.
+- They aren't meant to sound like her: each was trained on to another speaker. Whether any of her is left can't be told from the cards; nobody has compared them by ear.
+- All four Piper voices are one real, consenting speaker each (open datasets: CC BY, CC BY-SA, CC0). None is described as imitating anyone.
+- The Kokoro voices: no description names or imitates a person. The model's page says part of its training sound came from closed companies' speech models; whose voices is not stated.
+- Smallest fix, and the default: leave Alba and Kathleen out (the phone's list too). Otherwise name the base voice in the credit and let him decide.
+- Status: open.
+
+### R21-R7 (medium): several protections have no test that can fail
+
+One removed at a time, with `voices`, `voicefix`, `atlasvoice` and `newlook` run each time.
+
+- **Can fail (good):** the checksum on download and again before use, throwing damage away, disk space, https only, keeping shared parts, closing when quiet, `stop`, real presses only, Use needed before it speaks.
+- **Nothing failed** when I removed: the question before Delete; its 700 ms rule (`danger`); going back to the old voice on Delete; `hush()` stopping the voice; the worker dropping queued pieces; one download at a time; no Delete during a download; `close()` before Delete; the stall limit; the size limits; the full-disk message; the check in `main.js` that an operation is on the list; no output kept from the voice process.
+- The size limits have the checksum behind them, so those matter less.
+- `voices.test.mjs:2` says `test/voices.e2e.js` runs the model. That file isn't in the branch, so no test runs the engine.
+- Fix: test the section with a small page stand-in (Delete asks, carries `data-yes`, restores the voice), `hush()` with a fake `host.voices`, and two downloads at once. Add the e2e file or drop the sentence.
+- Status: open.
+
+### R21-R8 (low): smaller things
+
+- `index.js:42` listens for `exit` only. Electron 33 also emits `error` on a fatal V8 error; with no listener, that throws in the main process. By reading. Add one.
+- Interrupting a long piece: the next words came after 3.7 s here (the notes say about 1 s), on a busy laptop. The piece being made can't be cut short.
+- Any change of state redraws the list, so the keyboard loses its place after Download or Stop, and "Who made these voices" closes. By reading.
+- If Natural Voice was off, Use turns it on and Delete doesn't turn it off again, though it promises the voice he had before.
+- `shelf.js:95`: moving a finished part into place isn't tried again if antivirus holds a file; he'd see a raw `EPERM`.
+- Credits: the Kokoro page asks for credit to Koniwa (CC BY 3.0) and SIWIS (CC BY 4.0), missing here. The section names licences without a link. `g2p.js` is a port of Apache-2.0 code, and no copy of that licence comes with it.
+- Also misread: "5m ago" (metres), "1:30:45" (seconds dropped), "(555) 123-4567" (as sums), "$5-10" (five dollars ten).
+- `parts` cuts a reply at 20,000 characters without saying so. The worst text I found held the main process for 0.8 s.
+- unpkg sent the whole 32 MB DLL when asked for its end, so that file starts again after a stop.
+- Status: open.
+
+### What holds
+
+- **Downloads:** every address answers with the listed size where one is given. For the 19 large Hugging Face files the listed SHA-256 is the one Hugging Face publishes. HTML instead of a file, a file too large, a 500, junk left by a stopped download and odd ids were all refused or recovered from. Nothing half finished reaches the folder in use.
+- **Native code:** both files match the list and carry a valid Microsoft signature. They are loaded only in the voice process, after the checksums. Starting it from inside `app.asar` works.
+- **Who may ask:** one new channel, `voices`, for Atlas's own window only, with ten fixed operations. The page's security policy and permissions are unchanged. No AI tool reaches it, and Atlas's data folder is closed to the AI's file tools (`ownfolder.js`).
+- **Cloning:** no operation takes a recording.
+- **Licences** at their source: Kokoro, Misaki and both unknown-word models Apache-2.0; ONNX Runtime MIT; Piper voices as listed. espeak-ng isn't used.
+- **Private text:** nothing spoken is written to disk or logs, by reading.
+- **Memory:** 284 MB after one sentence, 572 MB at the peak after a long one. The process is closed two minutes after the last sound, also in the tray.
+- **Today's voices:** unchanged until he presses Use. 0.12.5 ignores the new settings, so going back works; the voices folder stays.
+- **Installer:** samples 0.5 MB, plus the list.
+
+**What I ran:** 8 PC test files (80 tests, all pass), hostile tests of the text, the manager, the shelf and the list, the engine once, 33 removals. **CI at this exact commit:** `Compile check` 51485132228 is green, with the full PC tests on Windows.
+
+**Not tested by anyone:** how any voice sounds to him, a Piper voice speaking in the app, the first 134 MB download in one go, a really full disk, a real crash of the engine, the installed app, battery and heat.
+
+REVIEWED voices-pc e8893d918e1c49f920bad03e88c468846d586342: 8 open (R21-R1 to R21-R7 medium; R21-R8 low)
+Verdict: ship after R21-R1 to R21-R7. R21-R6 needs his choice, or the default.
