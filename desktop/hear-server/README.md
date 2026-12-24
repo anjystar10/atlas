@@ -34,8 +34,8 @@ with Atlas Voice's `qwen-tts`.
 
 ```
 py -3.12 -m venv hear-venv
-hear-venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
-hear-venv\Scripts\python -m pip install qwen-asr==0.0.6
+hear-venv\Scripts\python -m pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+hear-venv\Scripts\python -m pip install qwen-asr==0.0.6 -c desktop\hear-server\constraints.txt
 hear-venv\Scripts\python desktop\hear-server\server.py --model Qwen/Qwen3-ASR-1.7B --port 47900 --token <a random token>
 ```
 

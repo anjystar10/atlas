@@ -385,11 +385,139 @@ def start_real(*args, env=None):
     return p
 
 
-def test_it_stops_when_atlas_is_gone():
-    p = start_real("--until-stdin-closes", env={"ATLAS_HEAR_TOKEN": "t" * 20})
+def test_it_stops_when_atlas_is_gone(tmp_path):
+    p = start_real("--until-stdin-closes", env={"ATLAS_HEAR_TOKEN": "t" * 20, "PYTHONPATH": stand_ins(tmp_path)})
     assert p.stdout.readline().startswith(b"listening ")
+    assert any(line.startswith(b"ready ") for line in iter(p.stdout.readline, b""))
+    time.sleep(0.5)
+    assert p.poll() is None                       # it stays while Atlas is there
     p.stdin.close()
-    assert p.wait(timeout=20) in (0, 3)          # 3: it had already stopped because the model couldn't load
+    assert p.wait(timeout=20) == 0
+
+
+def test_without_the_graphics_card_it_refuses_instead_of_filling_the_memory(tmp_path):
+    p = start_real("--until-stdin-closes", env={"ATLAS_HEAR_TOKEN": "t" * 20, "PYTHONPATH": stand_ins(tmp_path, cuda=False)})
+    out = p.stdout.read()
+    assert b"graphics card can't be used" in out and p.wait(timeout=20) == 3
+
+
+def test_the_pinned_model_is_the_one_loaded(tmp_path):
+    p = start_real("--until-stdin-closes", "--model", "Qwen/Qwen3-ASR-1.7B", env={"ATLAS_HEAR_TOKEN": "t" * 20, "PYTHONPATH": stand_ins(tmp_path)})
+    p.stdout.readline(); p.stdout.readline(); p.stdin.close(); p.wait(timeout=20)
+    assert (tmp_path / "asked.txt").read_text() == "Qwen/Qwen3-ASR-1.7B " + server.REVISIONS["Qwen/Qwen3-ASR-1.7B"]
+
+
+def stand_ins(d, cuda=True):
+    """Made-up torch, huggingface_hub and qwen_asr, so the real server process starts here without a model."""
+    (d / "torch.py").write_text(f"""
+import contextlib, numpy as np
+class cuda:
+    is_available = staticmethod(lambda: {cuda})
+    empty_cache = staticmethod(lambda: None)
+bfloat16 = float32 = bool = None
+""")
+    (d / "huggingface_hub.py").write_text(f"def snapshot_download(m, revision=None):\n    open(r'{d / 'asked.txt'}', 'w').write(f'{{m}} {{revision}}')\n    return m\n")
+    (d / "qwen_asr.py").write_text("""
+class R: text, language = 'hi', 'English'
+class Qwen3ASRModel:
+    @classmethod
+    def from_pretrained(cls, *a, **k): return cls()
+    def transcribe(self, **k): return [R()]
+""")
+    return str(d)
+
+
+class T(np.ndarray):
+    """Enough of a torch tensor for scored()."""
+    def float(self): return self
+    def to(self, *a): return self
+
+
+def tensor(x):
+    return np.asarray(x).view(T)
+
+
+@pytest.fixture
+def real_steps(monkeypatch):
+    """scored() itself, against a made-up model that writes the pieces it is given with the scores it is given."""
+    import contextlib, types
+    torch = types.ModuleType("torch")
+    torch.log_softmax = lambda s, dim: tensor(np.asarray(s) - np.log(np.exp(np.asarray(s)).sum()))
+    torch.stack = lambda xs: np.array([float(x) for x in xs])
+    torch.full = lambda shape, v, dtype=None, device=None: np.full(shape, v)
+    torch.bool, torch.inference_mode = bool, contextlib.nullcontext
+    tr = types.ModuleType("transformers")
+    tr.LogitsProcessor = tr.StoppingCriteria = object
+    tr.LogitsProcessorList = tr.StoppingCriteriaList = list
+    q, qi, qu = (types.ModuleType(n) for n in ("qwen_asr", "qwen_asr.inference", "qwen_asr.inference.utils"))
+    qu.parse_asr_output = lambda raw, user_language=None: (user_language or "English", "Yes. Yes." if raw.count("Yes.") > 20 else raw.split("<asr_text>")[-1])
+    for n, m in {"torch": torch, "transformers": tr, "qwen_asr": q, "qwen_asr.inference": qi, "qwen_asr.inference.utils": qu}.items():
+        monkeypatch.setitem(sys.modules, n, m)
+    words = {1: "language", 2: "English", 3: "<asr_text>", 4: "Yes.", 5: "do", 9: "<end>"}
+
+    class Inputs(dict):
+        def to(self, *a): return self
+
+    class Model:
+        device, dtype, asked = None, None, {}
+
+        def generate(self, **k):
+            self.asked = k
+            ids = []
+            for i, p in self.writes:
+                row = np.full(10, -30.0); row[i] = np.log(p); row[0] = np.log(1 - p + 1e-9)
+                k["logits_processor"][0](tensor([ids]), tensor([row]))
+                ids.append(i)
+                if len(ids) >= k["max_new_tokens"] or k["stopping_criteria"][0](np.array([ids]), None).any():
+                    break
+            return types.SimpleNamespace(sequences=np.array([[7, 7, *ids]]))
+
+    class Whole:
+        max_new_tokens = 1024
+        model = Model()
+        processor = types.SimpleNamespace(tokenizer=types.SimpleNamespace(all_special_ids=[9], convert_ids_to_tokens=lambda ids: [words[i] for i in ids]),
+                                          batch_decode=lambda s, **k: [" ".join(words[int(i)] for i in s[0] if int(i) != 9)])
+        def _build_text_prompt(self, context, force_language): return context
+
+    m = Whole()
+    call_ = lambda **k: Inputs(input_ids=np.zeros((1, 2), dtype=int))
+    m.processor = type("P", (), {"tokenizer": m.processor.tokenizer, "batch_decode": staticmethod(m.processor.batch_decode), "__call__": lambda self, **k: call_(**k)})()
+    return m
+
+
+def test_scored_reads_the_words_scores_and_not_the_language_tag(real_steps):
+    real_steps.model.writes = [(1, 0.55), (2, 0.55), (3, 0.55), (4, 0.9), (5, 0.8), (9, 0.6)]
+    text, names, conf, low, doubt = server.scored(real_steps, np.zeros(16000), "", None)
+    assert text.strip() == "Yes. do" and doubt is False
+    assert conf == pytest.approx((np.log(0.9) + np.log(0.8)) / 2, abs=1e-3) and low == pytest.approx(np.log(0.8), abs=1e-3)
+    assert real_steps.model.asked["do_sample"] is False
+
+
+def test_scored_says_when_it_looped_or_was_cut_off(real_steps):
+    real_steps.model.writes = [(4, 0.99)] * 40 + [(9, 0.99)]
+    assert server.scored(real_steps, np.zeros(16000 * 20), "", "English")[4] is True          # looped
+    real_steps.model.writes = [(4, 0.99), (5, 0.99)]
+    assert server.scored(real_steps, np.zeros(16000), "", "English")[4] is True               # never finished
+
+
+def test_scored_stops_when_the_caller_has_given_up(real_steps):
+    real_steps.model.writes = [(4, 0.99), (9, 0.99)]
+    with pytest.raises(server.TookTooLong):
+        server.scored(real_steps, np.zeros(16000), "", "English", time.monotonic() - 1)
+
+
+def test_a_silent_connection_is_closed(http, monkeypatch):
+    assert server.Handler.timeout == 30
+    monkeypatch.setattr(server.Handler, "timeout", 0.5)
+    s = socket.create_connection(("127.0.0.1", int(http.rsplit(":", 1)[1])), timeout=5)
+    assert s.recv(10) == b""
+    s.close()
+
+
+def test_a_language_it_worked_out_itself_is_doubtful_unless_it_is_english(model, monkeypatch):
+    for names, asked, want in [("Portuguese", None, True), ("", "auto", True), ("English", None, False), ("Portuguese", "pt", False)]:
+        monkeypatch.setattr(server, "transcribe", lambda *a, n=names: ("bawo ni", n, -0.01, -0.01, False))
+        assert server.hear({"audio": b64(wav(1.0)), "language": asked})[1]["unsure"] is want
 
 
 def test_it_will_not_start_without_a_token():

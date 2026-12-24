@@ -68,7 +68,7 @@
       "atlasvoice.js",
       "voice-server/**/*",
       "atlashear.js",
-      "hear-server/server.py",
+      "hear-server/{server.py,constraints.txt}",
       "renderer/**/*",
       "build/icon.png",
       "!node_modules/@modelcontextprotocol/sdk/dist/esm/**",
@@ -83,7 +83,7 @@
     ],
     "asarUnpack": [
       "voice-server/**/*",
-      "hear-server/server.py"
+      "hear-server/{server.py,constraints.txt}"
     ],
     "win": {
       "target": [

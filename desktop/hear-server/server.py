@@ -119,7 +119,7 @@ def echoes(text, hint):
     (Measured in hear-lab: given noise and a hint, the model writes the hint out, and is CONFIDENT about it, so the
     score does not catch this. One hint word alone is left alone: saying just "Atlas" is real speech.)"""
     said, known = [w for w in norm(text).split() if w not in JOINERS], set(norm(hint).split())
-    return len(said) >= 2 and all(w in known for w in said)
+    return len(said) >= 2 and all(w in known or w.removesuffix("s") in known for w in said)
 
 
 def judge(text, seconds, confidence, hint=""):
@@ -318,7 +318,10 @@ def hear(req):
     finally:
         room.release()
     got = answer(text, names, seconds, conf, (time.time() - t) * 1000, hint, low)
-    got["unsure"] = bool(got["text"]) and (got["unsure"] or bool(doubt) or conf is None)
+    # left to work out the language, it writes Yoruba, Hausa and Igbo down as some language it knows: anything but
+    # English is then doubtful, and the caller has a cloud model listen too
+    guessed = name is None and got["language"] != "en"
+    got["unsure"] = bool(got["text"]) and (got["unsure"] or bool(doubt) or conf is None or guessed)
     return 200, got
 
 

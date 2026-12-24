@@ -899,6 +899,7 @@ function renderMe(page) {
   chipRow('Speaking Speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], voice.speed(), (k) => voice.setSpeed(k));
   vc.appendChild(settingRow('Keep Listening', pref('keepTalking', true), (on) => setPref('keepTalking', on), "After Atlas answers a spoken question it listens again, so you can just keep talking. Say “that's all” or stay quiet to stop."));
   chipRow('Language You Speak', voice.LANGUAGES, voice.language() || 'auto', (k) => voice.setLanguage(k), 'Telling Atlas the language makes it hear names and accents better. “Any” lets it work it out (Atlas then answers in the language you speak).');
+  if (voice.localEars.status && voice.localEars.status.phase === 'installed') vc.appendChild(settingRow('I Also Speak Yoruba, Hausa or Igbo', voice.alsoSpeaks(), (on) => { voice.setAlsoSpeaks(on); render(true); }, 'This laptop\'s hearing doesn\'t know them. With the language on “Any”, the cloud speech services hear you instead.'));
   vc.appendChild(settingRow('Give Me Time to Finish', voice.patient(), (on) => { voice.setPatient(on); render(true); }, `Atlas waits much longer through pauses before it takes it you've finished: for a stammer, a slow or careful way of speaking, or thinking mid-sentence. You can talk for up to 10 minutes at once. It also learns your pace by itself (now ${(voice.endSilenceMs() / 1000).toFixed(1)} s).`));
   { const wr = h(`<div style="margin-top:14px">Words Atlas Should Know</div>`); vc.appendChild(wr);
     const ta = h(`<textarea class="field" rows="3" style="width:100%;margin-top:8px" placeholder="One per line: names, places, words from your work"></textarea>`); ta.value = voice.taughtWords().join('\n');
@@ -1184,6 +1185,7 @@ brain.ui.setting = async (name, value) => {
 
 async function main() {
   await store.load();
+  voice.startEars();   // the laptop's own hearing, if it's set up and not switched off
   voice.retagCaches().catch(() => {});   // remembered voices named by a key's fingerprint, not its last characters (0.12.1)
   await bots.init();
   await extras.init();
@@ -1307,9 +1309,9 @@ function atlasHearCard(vc) {
   const show = (st) => {
     if (!st) return;
     const card = st.gpu ? `${st.gpu.name}, ${(st.gpu.vramMb / 1024).toFixed(1)} GB` : 'your graphics card', on = voice.localEarsOn();
-    const cloud = 'If it can\'t, the cloud speech services do, as before. Hausa, Yoruba and Igbo always go to them.';
+    const cloud = 'If it can\'t, or isn\'t sure, a cloud speech service listens too. It doesn\'t know Hausa, Yoruba or Igbo: choose that language below, or turn on the switch for them.';
     note.textContent = st.installing ? `Installing: ${st.step}… (this takes a while; you can keep using Atlas)`
-      : st.phase === 'installed' ? (!on ? 'Installed, and switched off: the cloud speech services hear you.' : st.ready ? `Running (${String(st.installedModel || '').split('/').pop()}). What you say is written down here first and doesn't leave this laptop. ${cloud}`
+      : st.phase === 'installed' ? (!on ? 'Installed, and switched off: the cloud speech services hear you.' : st.ready ? `Running (${String(st.installedModel || '').split('/').pop()}). What you say is written down here first. ${cloud}`
         : st.error ? `It couldn't start: ${st.error}` : st.running ? 'Loading the model into the graphics card…' : 'Installed, not running.')
       : st.phase === 'can-install' ? `Atlas can write down what you say right here, free, on ${card}: ${st.model ? st.model.why : ''}. One click installs it (about 7 GB to download, once). ${cloud}`
       : st.phase === 'no-python' ? 'This needs Python 3.10–3.12 (python.org, 3.12 recommended). Install it, then come back here.'

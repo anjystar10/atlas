@@ -29,15 +29,17 @@ function pickModel(vramMb) {
 }
 const venvPython = (venv) => (process.platform === 'win32' ? path.join(venv, 'Scripts', 'python.exe') : path.join(venv, 'bin', 'python'));
 /** The install, as the commands it runs. The model goes into a plain folder: the usual cache makes links, which Windows refuses to most accounts (found on his laptop, 2026-12-24). */
-function installPlan(python, venvDir, model, modelDir) {
+function installPlan(python, venvDir, model, modelDir, pins) {
   const py = venvPython(venvDir);
   return [
     { label: 'Making Atlas Hearing its own Python environment', cmd: python.cmd, args: [...python.args, '-m', 'venv', venvDir] },
     { label: 'Installing PyTorch for your graphics card (about 2.5 GB)', cmd: py, args: ['-m', 'pip', 'install', '-q', '--retries', '20', '--timeout', '60', 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', TORCH_INDEX] },
-    { label: 'Installing Qwen3-ASR', cmd: py, args: ['-m', 'pip', 'install', '-q', '--retries', '20', '--timeout', '60', PACKAGE] },
+    { label: 'Installing Qwen3-ASR', cmd: py, args: ['-m', 'pip', 'install', '-q', '--retries', '20', '--timeout', '60', PACKAGE, '-c', pins] },
     { label: `Downloading the hearing model (${model.size})`, cmd: py, args: ['-c', `from huggingface_hub import snapshot_download as d; d(${JSON.stringify(model.id)}, revision=${JSON.stringify(REVISIONS[model.id])}, local_dir=${JSON.stringify(modelDir)})`] },
   ];
 }
+/** What this was tested with: the exact version of everything Qwen3-ASR brings along. */
+const constraints = (appDir) => path.join(appDir, 'hear-server', 'constraints.txt').replace('app.asar', 'app.asar.unpacked');
 /** How long to wait for a recording's words before the cloud is asked instead: a few seconds, and more for a long one. */
 const waitMs = (b64Length) => Math.min(45_000, 6_000 + Math.round((b64Length * 3 / 4 / 32_000) * 500));
 /** The server's answer as { ok, ... } for the page: an error object can't cross from the main process whole. */
@@ -82,7 +84,7 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
     if (!st.model) throw new Error('Atlas Hearing needs an NVIDIA graphics card with 3 GB of memory or more.');
     st.installing = true; st.error = null; fs.mkdirSync(home, { recursive: true });
     try {
-      for (const s of installPlan(d.python, venv, st.model, modelDir(st.model.id))) {
+      for (const s of installPlan(d.python, venv, st.model, modelDir(st.model.id), constraints(appDir))) {
         st.step = s.label; tell();
         const r = await run(s.cmd, s.args, 6 * 60 * 60_000);   // his internet can be slow
         if (!r.ok) throw new Error(`${s.label} failed: ${r.out.trim().split('\n').slice(-3).join(' ').slice(0, 300)}`);
@@ -99,7 +101,6 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
       const r = await get(`http://127.0.0.1:${st.port}/health`, { headers: { 'X-Atlas-Token': token }, signal: AbortSignal.timeout(3000) });
       const o = await r.json(), was = st.ready;
       st.ready = !!o.ready; st.error = o.error || null; st.device = o.device || null; st.languages = Array.isArray(o.languages) ? o.languages : [];
-      if (st.ready) crashes = 0;
       if (st.ready || st.error) { clearInterval(poll); poll = null; }
       if (st.ready !== was || st.error) tell();
     } catch {}
@@ -145,7 +146,9 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
     try {
       const r = await get(`http://127.0.0.1:${st.port}/hear`, { method: 'POST', signal: AbortSignal.timeout(waitMs(wav.length)),
         headers: { 'Content-Type': 'application/json', 'X-Atlas-Token': token }, body: JSON.stringify({ audio: wav, hint: String(hint || '').slice(0, 2000), language: String(language || 'auto').slice(0, 20), wait_ms: waitMs(wav.length) - 500 }) });
-      return reading(r.status, await r.json().catch(() => null));
+      const got = reading(r.status, await r.json().catch(() => null));
+      if (got.ok) crashes = 0;   // it works: a model that dies on every recording is not started for ever
+      return got;
     } catch (e) { return { ok: false, status: 0, error: e && e.name === 'TimeoutError' ? 'it took too long' : 'it stopped answering' }; }
   }
 

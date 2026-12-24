@@ -73,7 +73,7 @@ test('a recording from the phone is put together from its slices, whatever their
 
 test('the model that fits his card, and an install that stays in its own folder', () => {
   assert.equal(H.pickModel(6144).id, 'Qwen/Qwen3-ASR-1.7B'); assert.equal(H.pickModel(4096).size, '0.6B'); assert.equal(H.pickModel(2048), null);
-  const plan = H.installPlan({ cmd: 'py', args: ['-3.12'] }, 'C:/A/atlas-hearing/venv', H.pickModel(6144), 'C:/A/atlas-hearing/Qwen3-ASR-1.7B'); assert.match(plan[3].args.join(' '), /local_dir="C:\/A\/atlas-hearing\/Qwen3-ASR-1.7B"/, 'no links: Windows refuses them'); for (const s of plan.slice(1)) assert.match(s.cmd, /atlas-hearing/); assert.ok(plan[2].args.includes(H.PACKAGE));
+  const plan = H.installPlan({ cmd: 'py', args: ['-3.12'] }, 'C:/A/atlas-hearing/venv', H.pickModel(6144), 'C:/A/atlas-hearing/Qwen3-ASR-1.7B', 'pins.txt'); assert.equal(plan[2].args.at(-1), 'pins.txt'); assert.match(plan[3].args.join(' '), /local_dir="C:\/A\/atlas-hearing\/Qwen3-ASR-1.7B"/, 'no links: Windows refuses them'); for (const s of plan.slice(1)) assert.match(s.cmd, /atlas-hearing/); assert.ok(plan[2].args.includes(H.PACKAGE));
   assert.ok(H.waitMs(100_000) < 9_000); assert.equal(H.waitMs(99e6), 45_000);
   assert.deepEqual(H.reading(200, { text: 'a' }), { ok: true, text: 'a', language: null, unsure: true, ms: 0 }, 'an answer that does not say is unsure');
   assert.match(fs.readFileSync(new URL('../hear-server/server.py', import.meta.url), 'utf8'), new RegExp(H.REVISIONS[H.MODELS.large])); assert.match(plan[3].args.join(' '), new RegExp(H.REVISIONS[H.MODELS.large])); assert.ok(plan[1].args.includes('torch==2.6.0'));
@@ -96,4 +96,36 @@ test('its token is never on the command line, it dies with Atlas, and it is aske
 test('if it dies it is no longer called ready', async () => {
   const { a, runs } = world(async () => ({ status: 200, json: async () => ({ ready: true, languages: [] }) })); a.start(); await null; await a.health(); assert.equal(a.status().ready, true);
   runs[0].p.stdout.emit('data', 'load failed: OutOfMemoryError: no room\n'); runs[0].p.emit('exit', 1); assert.match(a.status().error, /no room/); assert.equal(a.status().ready, false); assert.equal(a.status().running, false); a.stop();
+});
+
+test('unsure here and unsure or silent there: the next one listens, a noise becomes nothing, a no stays', async () => {
+  fresh({ groq: entry('gsk_test_0123456789'), openai: entry('sk-test-0123456789') }); laptop = async () => ({ ok: true, text: 'open stower', language: 'en', unsure: true });
+  service = (u) => (u.includes('groq') ? groqSays('open store', -1.5)() : { ok: true, status: 200, text: JSON.stringify({ text: 'open Stoa', logprobs: [{ token: 'open', logprob: -0.1 }] }) });
+  assert.equal(await talk(), 'open Stoa'); assert.equal(calls.length, 2);
+  fresh(); laptop = async () => ({ ok: true, text: 'Atlas, Stoa', language: 'en', unsure: true }); service = groqSays(''); assert.equal(await talk(), '');
+  fresh(); laptop = async () => ({ ok: true, text: "no, don't", language: 'en', unsure: true }); service = groqSays(''); assert.equal(await talk(), "no, don't");
+});
+test('he also speaks Yoruba, Hausa or Igbo: on Any the cloud hears him, and a language he chose still counts', async () => {
+  fresh(); voice.setAlsoSpeaks(true); assert.equal(await talk(), 'from the cloud'); assert.equal(asked.length, 0);
+  db.prefs.hearLang = 'en'; assert.equal(await talk(), 'hello'); fresh({}); assert.equal(await talk(), 'hello', 'with no cloud key the laptop is better than nothing'); voice.setAlsoSpeaks(false);
+});
+test('switched off, the model is not loaded when Atlas starts', async () => {
+  let n = 0; window.atlasHost.atlasHear.start = async () => { n++; return { ready: false }; }; db.prefs.hearLocal = false; await voice.startEars(); assert.equal(n, 0); db.prefs.hearLocal = true; await voice.startEars(); assert.equal(n, 1);
+  const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8'); assert.match(main, /'hear:status', \(e\) => \{ if \(!fromMain\(e\)\) return null; return hearLocal\(\)\.status\(\); \}/);
+  for (const c of ['install', 'start', 'stop', 'hear', 'detect']) assert.match(main.slice(main.indexOf(`'hear:${c}'`)).slice(0, 160), /fromMain\(e\)/, c);
+});
+test('the phone is told exactly how sure this laptop was, and never answered while it is switched off', async () => {
+  const Q = await import('../renderer/hearreq.js'); const out = []; let on = true, r = { ok: true, text: 'yes', language: 'en', unsure: false };
+  const req = Q.createHearReq({ ready: () => on, hear: async () => r, reply: async (to, o) => out.push([to, o]) }), m = { from: 'ph', tid: 't', part: 0, parts: 1, wav: 'AAAA' };
+  await req(m); assert.deepEqual(out.pop(), ['ph', { tid: 't', text: 'yes', language: 'en', unsure: false }]);
+  for (const u of [true, undefined, 'no']) { r = { ok: true, text: 'yes', unsure: u }; await req(m); assert.equal(out.pop()[1].unsure, true); }
+  r = { ok: false, loading: true, error: 'x' }; await req(m); assert.equal(out.pop()[1].busy, true); r = { ok: false, unsupported: true, error: 'x' }; await req(m); assert.equal(out.pop()[1].unsupported, true);
+  on = false; r = { ok: true, text: 'yes', unsure: false }; await req(m); assert.equal(out.pop()[1].text, undefined);
+});
+test('the server is a real file outside the packed app, with its pins', () => {
+  const b = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).build, f = 'hear-server/{server.py,constraints.txt}'; assert.ok(b.files.includes(f) && b.asarUnpack.includes(f));
+  assert.match(fs.readFileSync(new URL('../hear-server/constraints.txt', import.meta.url), 'utf8'), /^transformers==4\.57\.6$/m);
+  let cmd; const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ah-')), exe = path.join(dir, 'atlas-hearing/venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'); fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, ''); fs.writeFileSync(path.join(dir, 'atlas-hearing/config.json'), '{"installed":true}');
+  const a = H.create({ dataDir: dir, appDir: path.join('R', 'app.asar'), launch: (_c, args) => { cmd = args; const p = new EventEmitter(); p.stdout = new EventEmitter(); p.stdin = { end() {} }; p.kill = () => {}; return p; } }); a.start(); a.stop();
+  assert.match(cmd[0], /app\.asar\.unpacked.hear-server.server\.py$/); assert.equal(cmd[cmd.indexOf('--port') + 1], '0');
 });

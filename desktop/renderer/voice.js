@@ -10,6 +10,7 @@ import { plainSpoken } from './plain.js';
 import { UNSURE, whole, settle, late, geminiTrust, laptopTrust } from './hearsure.js';
 import { LONGEST_MS, FRAME_MS, FULL, AGAIN, cue, pieces, voicedMs, joinAll } from './hearlong.js';
 import * as KEPT from './hearkept.js';
+import { refused } from './crew.js';
 const host = window.atlasHost;
 
 // An original voice with a butler's manner (not a copy of any actor or character's voice).
@@ -363,16 +364,21 @@ const RATE = 16000, FRAME = RATE * 20 / 1000;
 export const localEars = { ready: false, status: null, restUntil: 0 };
 const earsNow = (st) => { localEars.status = st || null; localEars.ready = !!(st && st.ready); };
 export async function refreshEars() { try { earsNow(host.atlasHear ? await host.atlasHear.status() : null); } catch { localEars.ready = false; } return localEars; }
-if (host && host.atlasHear) { refreshEars(); setInterval(refreshEars, 15_000); try { host.on('hear-local', earsNow); } catch {} }
+if (host && host.atlasHear) { refreshEars(); const t = setInterval(refreshEars, 15_000); if (t && t.unref) t.unref(); try { host.on('hear-local', earsNow); } catch {} }
 export const localEarsOn = () => pref('hearLocal', true);
 export const setLocalEars = (on) => setPref('hearLocal', !!on);
+/** Loads the model when Atlas starts, unless he switched it off (then the graphics card stays free). Called once his settings are read. */
+export async function startEars() { if (host.atlasHear && localEarsOn()) { try { earsNow(await host.atlasHear.start()); } catch {} } }
+/** He also speaks Yoruba, Hausa or Igbo, which the laptop's model doesn't know and can't tell apart: with the language on Any, the cloud hears him. */
+export const alsoSpeaks = () => pref('hearAlso', false);
+export const setAlsoSpeaks = (on) => setPref('hearAlso', !!on);
 /** Does the laptop's model know [lang]? (Hausa, Yoruba and Igbo it doesn't: they go to the cloud.) '' (any) is left to the model. */
 export const laptopKnows = (lang, known) => { const l = String(lang || '').toLowerCase().split(/[-_]/)[0]; return !l || l === 'auto' || (known || []).includes(l); };
 const cloudEars = () => ['groq', 'openai', 'gemini'].map((id) => [id, readyKey(id)]).filter(([, k]) => k && k !== 'local');
 /** What can write down what's said, in order: this laptop first (King Anjy, 2026-12-24), then the cloud models there are keys for: [id, key]. */
 const ears = () => {
   const cloud = cloudEars();
-  const here = localEars.ready && localEarsOn() && laptopKnows(language(), (localEars.status || {}).languages) && (Date.now() >= localEars.restUntil || !cloud.length);
+  const here = localEars.ready && localEarsOn() && !(alsoSpeaks() && !language() && cloud.length) && laptopKnows(language(), (localEars.status || {}).languages) && (Date.now() >= localEars.restUntil || !cloud.length);
   return here ? [['laptop', null], ...cloud] : cloud;
 };
 /** Who hears right now, for Me → Voice. */
@@ -515,14 +521,21 @@ async function writeDown(rec, go = () => true) {
 }
 /** The first speech model that manages it; when this laptop or Whisper is unsure, the next one listens too and the sure one is kept. */
 async function writePiece(b64, h, go) {
-  let last = null, unsure = null;
+  let last = null, unsure = null, from = null;
   for (const [id, key] of ears()) {
     if (!go()) throw new Error('Cancelled.');
     try {
       const t = id === 'laptop' ? await transcribeLaptop(b64, h) : id === 'gemini' ? await transcribeGemini(key, b64, h) : heardFrom(await transcribeWhisper(id, key, b64, h, go));
-      if (unsure) return t.text && !(t.unsure && id !== 'openai') ? settle(unsure, t) : unsure;
+      if (unsure && t.text && !(t.unsure && id !== 'openai')) return settle(unsure, t);
+      if (unsure && from !== 'laptop') return unsure;
+      if (unsure) {   // this laptop wasn't sure
+        if (refused(unsure.text)) return unsure;   // a no is never lost
+        if (!t.text) return t;   // the second heard nobody: the first wrote words for a noise
+        if (id === 'groq') { unsure = t; from = id; }   // neither is sure: the next one listens too
+        continue;
+      }
       if (!t.text || !t.unsure || (id !== 'groq' && id !== 'laptop')) return t;
-      unsure = t;
+      unsure = t; from = id;
     } catch (e) { if (last && last.passing) continue; last = e instanceof SyntaxError ? new Error("Couldn't make out the words (the speech service sent back something unreadable).") : e; }   // an HTML error page, not a parser's message
   }
   if (unsure) return unsure;
