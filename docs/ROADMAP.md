@@ -556,6 +556,10 @@ built.
   - **One structure with a shape:** the kinds grow as lobes around the Mind at the centre, so it reads as one brain, not a loose cloud.
   - **Everything cool we find joins it** (his words: "we're implementing everything, anything we can find just to make it look cool"): the 3D
     places of version 2, the globe, and the Workshop that builds things in 3D are all reached by flying out from it.
+  - **He saw the brain on 2026-12-24 and likes it, and wants neural network structures too:** a living web of neurons opens first, the brain is
+    one tap away, and one turns into the other.
+  - **No 3D version is ever thrown away** (King Anjy, 2026-12-24): each gets its own purpose. They're all kept in `docs/design/3d/`, with a
+    proposal of what each is for.
   - Shown to him as a mock-up first; lighter than version 2 (which used about 50% of one core in the test window, an empty page 30%).
 - [ ] **The living map, later (King Anjy, 2026-12-23: "this isn't a bad idea, we'll just find a way to integrate it into Atlas later").**
   Nobody works on it until he says so. One way in: a view he opens from the Mind to explore everything Atlas keeps, not a replacement

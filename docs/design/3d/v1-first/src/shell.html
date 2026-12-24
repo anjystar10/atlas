@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Atlas HUD in 3D</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Onest;src:url(data:font/ttf;base64,/*FONT*/) format('truetype');font-weight:100 900}
+:root{color-scheme:dark;--ink:#EEF0FF;--dim:#A9B0D6;--ice:#B4C4FF;--line:rgba(160,172,255,.2);--gold:#FFC861;--panel:#0b0e26}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:#04050E;color:var(--ink);font:15px/1.45 Onest,system-ui,sans-serif;overflow:hidden;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}h2,p,ul{margin:0;padding:0}[hidden]{display:none!important}
+#view{position:fixed;inset:0 0 58px;overflow:hidden;background:radial-gradient(80% 75% at 50% 44%,#0E1138 0,#070919 52%,#04050E 100%)}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#top{position:absolute;left:28px;top:22px;pointer-events:none}#top b{font-size:23px;font-weight:600;line-height:1.1;display:block}#top span{color:var(--dim)}
+#back{position:absolute;right:24px;top:20px;height:38px;padding:0 18px;border-radius:19px;border:1px solid var(--line);background:#10132ce0;font-weight:500}#back:hover{border-color:var(--ice)}#back small{color:var(--dim);font-size:13px;margin-left:8px}
+#view::before{content:'';position:absolute;z-index:1;pointer-events:none;inset:0 auto 0 0;width:520px;background:linear-gradient(90deg,rgba(4,5,16,.86),rgba(4,5,16,.62) 50%,transparent);opacity:0;transition:opacity .8s}#view.flat.inside::before{opacity:1}#view>:not(canvas){z-index:2}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lb{position:absolute;left:0;top:0;border:0;border-radius:9px;background:rgba(5,7,24,.5);padding:2px 9px 3px;text-align:center;font-weight:600;font-size:15px;line-height:1.25;white-space:nowrap;opacity:0;transition:opacity .35s;will-change:transform}
+.lb.on{opacity:1;pointer-events:auto}.lb small{display:block;font-weight:400;font-size:14px;color:#D3D9F8}.lb.gold{color:var(--gold)}.lb.quiet{font-weight:500;font-size:14px;color:#C4CCF4}
+#info{position:absolute;left:28px;bottom:26px;width:316px}
+#info.in{animation:in .6s .15s cubic-bezier(.2,.8,.2,1) both}@keyframes in{from{opacity:0;transform:translateX(-18px)}}
+#info h2{font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1.05;margin-bottom:8px}#info p{color:#C6CDF1;text-wrap:pretty}
+#info ul{list-style:none;margin-top:14px}#info li button{display:block;width:100%;text-align:left;border:0;background:none;border-top:1px solid var(--line);padding:9px 10px 9px 0;transition:padding .2s}
+#info li button:hover{color:#fff}#info li button[aria-pressed=true]{padding-left:12px;box-shadow:inset 2px 0 var(--c,#fff)}#info li b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#info li span{display:block;color:var(--dim);font-size:14px}#info li .g{color:var(--gold)}
+#info .more{font-size:14px;color:var(--dim);margin-top:8px}
+#say{position:absolute;left:50%;translate:-50% 0;bottom:26px;width:min(760px,60vw);text-align:center;pointer-events:none;text-shadow:0 0 22px #04050E,0 0 7px #04050E}
+#say div{font-size:26px;font-weight:500;line-height:1.22;text-wrap:balance}#say span{display:block;color:var(--dim);font-size:15px;margin-top:5px}#say.you div{color:#C9D2FA}
+#view.inside #say{left:calc(50% + 172px);width:min(620px,calc(100% - 420px))}
+/* the approval: flat, solid, still. Nothing is ever drawn over it and it never moves. */
+#view>#card{z-index:9}#card{position:absolute;left:28px;top:92px;width:316px;padding:16px 18px 18px;border-radius:16px;background:#14121f;border:1.5px solid var(--gold);z-index:9}
+#card h3{margin:0 0 10px;font-size:14px;font-weight:600;color:var(--gold)}#card b{display:block;font-size:18px;font-weight:600;line-height:1.25}#card p{color:#D9DDF5;margin:8px 0 14px;border-left:2px solid #ffffff30;padding-left:12px}
+#card div{display:grid;grid-template-columns:1fr 1fr;gap:10px}#card button{height:42px;border-radius:21px;border:1px solid #ffffff38;background:#23243a;font-weight:600}#card .y{background:var(--gold);border-color:var(--gold);color:#221700}
+#bar{position:fixed;inset:auto 0 0;height:58px;background:#0b0d1c;border-top:1px solid var(--line);display:flex;align-items:center;gap:4px;padding:0 16px;font-size:14px}
+#bar button{height:36px;border:0;border-radius:10px;background:none;color:var(--dim);padding:0 10px;white-space:nowrap}#bar button:hover{color:#fff}#bar [aria-pressed=true]{background:#ffffff1c;color:#fff}#bar #play{background:#EEF0FF;color:#0b0d1c;font-weight:600;padding:0 15px;margin-right:6px}
+#bar i{width:1px;height:24px;background:var(--line);margin:0 6px;flex:none}#bar em{margin-left:auto;font-style:normal;color:#8E96C2;font-size:13px;white-space:nowrap}
+@media(max-width:1330px){#bar{padding:0 8px;gap:0;font-size:13px}#bar button{padding:0 7px}#bar i{margin:0 4px}#bar #play{padding:0 11px}#bar em{font-size:0}#bar em::after{content:'Sample data';font-size:13px}}
+@media(max-height:640px){#info li:nth-child(n+4){display:none}#info h2{font-size:27px}}
+@media(prefers-reduced-motion:reduce){#info.in{animation:none}.lb{transition:none}}
+</style>
+</head>
+<body>
+<main id="view">
+<canvas id="c" tabindex="0" aria-label="Atlas in 3D. The Mind is in the middle; every structure around it is a part of Atlas. Keys 1 to 7 fly to one, arrows move between them, Escape comes back."></canvas>
+<div id="labels"></div>
+<div id="top"><b>Atlas</b><span id="st" role="status">Ready</span></div>
+<button id="back" hidden>Back to Atlas<small>Esc</small></button>
+<section id="info" hidden aria-live="polite"></section>
+<div id="say" aria-live="polite"><div></div><span></span></div>
+<section id="card" hidden aria-label="Atlas needs your OK"><h3>Needs your OK</h3><b>Inbox bot wants to send an email to Ada</b><p>Thursday works for me. See you at 3.</p><div><button id="no">Deny</button><button id="yes" class="y">Allow</button></div></section>
+</main>
+<nav id="bar" aria-label="Mock-up controls"></nav>
+<script>
+/*JS*/
+</script>
+</body>
+</html>
