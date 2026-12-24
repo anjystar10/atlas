@@ -3,7 +3,7 @@
 // This process only does what a web page can't: files on disk, the network without browser limits, notifications,
 // the floating orb, and controlling the PC (see pc.js).
 'use strict';
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');
@@ -17,6 +17,11 @@ let win = null, orbWin = null, tray = null, quitting = false;
 // only one Atlas: a second start just brings the first one forward (and this copy stops before making any windows)
 // test hook (only with ATLAS_DATA set): keep this run's data in its own folder
 if (process.env.ATLAS_DATA) app.setPath('userData', process.env.ATLAS_DATA);
+// >>> erase atlas (erase.js): an erase that was interrupted is finished here, before anything of Atlas's is opened
+const erase = require('./erase');
+erase.atStart({ app, dialog });
+erase.guard(ipcMain);
+// <<< erase atlas
 const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) app.exit(0);
 app.on('second-instance', () => showMain());
@@ -134,12 +139,14 @@ const { asideCopies } = require('./sealedfile');
 // >>> secrets (secrets.js): the AI keys and the sync code live in secrets.json, encrypted by Windows for this user
 // (safeStorage / DPAPI). The page still reads and writes one prefs.json: the secrets are put back in when it reads, and
 // split out again when it writes, so prefs.json on disk never holds one. Unlocked once, when the app is ready.
+const { cleanSaved } = require('./keyecho');
 const secrets = require('./secrets').createSecrets({ file, fs, safeStorage, log: (line) => console.log('[secrets] ' + line) });
 ipcMain.handle('secrets:status', (e) => (fromMain(e) ? secrets.status() : null));
 // <<< secrets
 
 // Atlas's own files only: a plain file name inside its data folder (no folders, no ".."); never secrets.json
 const okName = (name) => typeof name === 'string' && /^[\w-][\w.-]*$/.test(name) && !name.includes('..') && !secrets.isOwnFile(name);
+const SAVED_WORDS = { 'chat.json': null, 'bots.json': null, 'threads.json': null, 'bot-mirror.json': null, 'botx.json': 'log' };   // of botx.json only the bots' logs: the rest is what he set up himself
 // The page starts from what it reads here and writes its own copy from then on: a file that's there but can't be read is
 // waited for, never taken for "nothing saved" (settingsfile.js, R13). Among them botx.json: what bots may do without asking.
 const settingsFiles = require('./settingsfile');
@@ -159,51 +166,33 @@ const pageFiles = settingsFiles.createPageFiles({ fs, dir: DATA(), log: (l) => c
   },
   lost: (name, copy) => {
     // what's missing here was lost, not deleted: sync starts afresh instead of telling the phone to delete its copies
-    if (['botx.json', 'threads.json', 'chat.json'].includes(name)) try { pageFiles.reset('sync-state.json'); } catch {}
+    if (['botx.json', 'threads.json', 'chat.json'].includes(name)) pageFiles.reset('sync-state.json');
     if (PAGE_FILE[name]) dialog.showMessageBox({ type: 'warning', buttons: ['OK'], title: 'Atlas', message: `Atlas starts without ${PAGE_FILE[name]}.`,
       detail: `The file was damaged or couldn't be read. Atlas kept it (unopened\\${copy} in its data folder) and started a new one.${name === 'botx.json' ? ' Until you choose again in Me, Atlas asks before everything.' : ''}` }).catch(() => {});
   } });
 ipcMain.handle('store:read', async (e, name) => {
   if (!fromMain(e) || !okName(name)) return null;
   if (name === 'prefs.json') { await pageFiles.bytes(name); return secrets.readPrefs(); }
-  return pageFiles.read(name);
+  const text = await pageFiles.read(name);
+  // an older Atlas may have saved a key a service quoted back in an error (review P3-R20)
+  return name in SAVED_WORDS ? cleanSaved(text, secrets.aiKeys(), SAVED_WORDS[name]) : text;
 });
 ipcMain.handle('store:write', (e, name, text) => {
   if (!fromMain(e) || !okName(name)) throw new Error('bad name');
   pageFiles.mayWrite(name);
   if (pageFiles.stale(name)) return true;   // sync's place from before a file was lost: it would tell the phone to delete what's missing here
   if (name === 'prefs.json') return secrets.writePrefs(String(text));
-  writeAtomic(name, String(text)); return true;
+  writeAtomic(name, String(text)); pageFiles.written(name); return true;
 });
 
 // ------------------------------------------------------------------ network without browser limits (CORS) for AI services
 
+const { netFetch } = require('./netfetch');
 ipcMain.handle('net:fetch', async (e, url, opts = {}) => {
   if (!fromMain(e) || !/^https?:\/\//i.test(String(url))) return { status: 0, ok: false, error: 'not allowed' };
   // test hook (only with ATLAS_LINK_RELAY set): the Device Link and sync talk to a local stand-in for the cloud
   if (process.env.ATLAS_LINK_RELAY && /\/rest\/v1\/rpc\/(link_|sync_claim)/.test(String(url))) url = process.env.ATLAS_LINK_RELAY + String(url).replace(/^.*\/rpc\//, '/rpc/');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.timeout || 120000);
-  try {
-    const init = { method: opts.method || 'GET', headers: opts.headers || {}, signal: ctrl.signal };
-    if (opts.body != null) init.body = opts.bodyBase64 ? Buffer.from(opts.body, 'base64') : opts.body;
-    if (opts.form) {
-      const fd = new FormData();
-      for (const [k, v] of Object.entries(opts.form)) {
-        if (v && typeof v === 'object' && v.base64) fd.append(k, new Blob([Buffer.from(v.base64, 'base64')], { type: v.type }), v.name || 'file');
-        else if (Array.isArray(v)) v.forEach((x) => fd.append(k, String(x)));   // a list: the same field once per item (e.g. keywords[])
-        else fd.append(k, String(v));
-      }
-      init.body = fd;
-    }
-    const r = await fetch(url, init);
-    const buf = Buffer.from(await r.arrayBuffer());
-    const type = r.headers.get('content-type') || '';
-    const binary = opts.binary || /^(audio|image|video)\//.test(type) || type.includes('octet-stream');
-    return { status: r.status, ok: r.ok, type, retryAfter: r.headers.get('retry-after'), text: binary ? null : buf.toString('utf8'), base64: binary ? buf.toString('base64') : null };
-  } catch (err) {
-    return { status: 0, ok: false, error: err.name === 'AbortError' ? 'timed out' : (err.cause && err.cause.code) || err.message };
-  } finally { clearTimeout(timer); }
+  return netFetch(url, opts);
 });
 
 // ------------------------------------------------------------------ the window, notifications, focus
@@ -529,6 +518,38 @@ ipcMain.handle('voice:stop', (e) => { if (fromMain(e)) voiceLocal().stop(); retu
 ipcMain.handle('voice:speak', async (e, text, language) => { if (!fromMain(e)) throw new Error('not allowed'); return voiceLocal().speak(String(text || ''), String(language || '')); });
 app.on('will-quit', () => { if (atlasVoice) atlasVoice.stop(); });
 // <<< atlas voice
+
+// >>> voices: free voices he downloads and Atlas speaks with on this PC (voices/): asked only by Atlas's own window
+let voices = null;
+const beside = (...p) => (app.isPackaged ? path.join(process.resourcesPath, ...p) : path.join(__dirname, '..', 'tools', ...p));
+const voiceShelf = () => voices || (voices = require('./voices').create({
+  dataDir: DATA(), listFile: beside('voices.json'), samplesDir: beside('voice-samples'), programDirs: [__dirname, path.dirname(process.execPath)],
+  spawn: () => utilityProcess.fork(path.join(__dirname, 'voices', 'worker.js'), [], { serviceName: 'Atlas Voice', stdio: 'ignore' }),
+  onChange: () => { if (win && !win.isDestroyed()) win.webContents.send('voices-changed'); },
+}));
+ipcMain.handle('voices', (e, op, ...args) => (fromMain(e) ? require('./voices').answer(voiceShelf, op, args) : { error: 'not allowed' }));
+app.on('will-quit', () => { if (voices) voices.close(); });
+// <<< voices
+
+// >>> atlas hearing: speech written down on this laptop's graphics card (atlashear.js); optional, one click
+let atlasHear = null;
+const hearLocal = () => atlasHear || (atlasHear = require('./atlashear').create({ dataDir: DATA(), appDir: __dirname, onChange: (st) => { if (win && !win.isDestroyed()) win.webContents.send('hear-local', st); } }));
+ipcMain.handle('hear:status', (e) => { if (!fromMain(e)) return null; return hearLocal().status(); });
+ipcMain.handle('hear:detect', async (e) => { if (!fromMain(e)) return null; try { return await hearLocal().detect(); } catch (err) { return { phase: 'failed', error: err.message }; } });
+ipcMain.handle('hear:install', async (e) => { if (!fromMain(e)) return { error: 'not allowed' }; try { return await hearLocal().install(); } catch (err) { return { ...hearLocal().status(), error: err.message }; } });
+ipcMain.handle('hear:start', (e) => (fromMain(e) ? hearLocal().start() : null));
+ipcMain.handle('hear:stop', (e) => { if (fromMain(e)) hearLocal().stop(); return true; });
+ipcMain.handle('hear:hear', (e, wav, hint, language) => (fromMain(e) ? hearLocal().hear(wav, hint, language) : { ok: false, status: 403, error: 'not allowed' }));
+app.on('will-quit', () => { if (atlasHear) atlasHear.stop(); });
+// <<< atlas hearing
+
+// >>> erase atlas: Me's last button (erase.js); only the main window's page may ask, and no tool leads here
+erase.wire({ app, ipcMain, dialog, safeStorage, shield, win: () => win, secrets, trade, voice: () => atlasVoice, hear: () => atlasHear, stopAll: () => {
+  quitting = true;
+  for (const stop of [() => atlasVoice && atlasVoice.stop(), () => voices && voices.close(), () => atlasHear && atlasHear.stop(), () => connections && connections.close(), () => mailbox && mailbox.close(), () => remote.stopInput(), () => tray && tray.destroy()]) { try { stop(); } catch {} }
+  for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch {} }
+} });
+// <<< erase atlas
 
 // >>> attachments: atlasfile://f/?p=<path> plays an attached video from disk (for taking stills), Atlas Bot folder only
 const { protocol } = require('electron');

@@ -122,7 +122,8 @@ class TradeRulesTest {
             assertEquals("$name: asks", e.getBoolean("needsApproval"), v.needsApproval)
             assertEquals("$name: plan", e.getBoolean("coveredByPlan"), v.coveredByPlan)
             assertEquals("$name: limits", e.getBoolean("coveredByLimits"), v.coveredByLimits)
-            assertEquals("$name: est", e.getDouble("estUsd"), v.estUsd, 1e-9 * maxOf(1.0, Math.abs(v.estUsd)))
+            // (null: a value that can't be known, NaN, as JSON writes it)
+            if (e.isNull("estUsd")) assertTrue("$name: est", v.estUsd.isNaN()) else assertEquals("$name: est", e.getDouble("estUsd"), v.estUsd, 1e-9 * maxOf(1.0, Math.abs(v.estUsd)))
             if (e.isNull("worstCaseUsd")) assertEquals(name, null, v.worstCaseUsd) else assertEquals("$name: worst", e.getDouble("worstCaseUsd"), v.worstCaseUsd!!, 1e-9 * maxOf(1.0, e.getDouble("worstCaseUsd")))
             assertEquals("$name: summary", e.getString("summary"), v.summary)
         }
@@ -134,5 +135,91 @@ class TradeRulesTest {
             val c = cases.getJSONObject(i)
             assertEquals(c.toString(), c.getBoolean("want"), TradeRules.protectsPosition(c.optJSONObject("order"), c.optJSONArray("positions")))
         }
+    }
+
+    // ---------------------------------------------------------------- absurd numbers from a broker or the AI (R26)
+
+    private val absurd: JSONObject by lazy {
+        var dir: File? = File("").absoluteFile
+        while (dir != null && !File(dir, "tools/trade-number-fixtures.json").exists()) dir = dir.parentFile
+        JSONObject(File(dir!!, "tools/trade-number-fixtures.json").readText())
+    }
+    private fun all(k: String) = absurd.getJSONArray(k).let { a -> List(a.length()) { a.getJSONObject(it) } }
+
+    @Test fun numbersAreReadLikeOnThePc() {
+        for (c in all("numbers")) {
+            val x = TradeRules.numberOf(c.opt("v"))
+            if (c.isNull("out")) assertTrue(c.toString(), x.isNaN()) else assertEquals(c.toString(), c.getDouble("out"), x, 0.0)
+            assertEquals(c.toString(), c.getBoolean("usable"), TradeRules.usable(x)); assertEquals(c.toString(), c.getBoolean("sane"), TradeRules.sane(x))
+        }
+        for (c in all("rounding")) {
+            val v = TradeRules.numberOf(c.opt("value"))
+            assertEquals(c.toString(), if (c.isNull("floor")) null else c.getString("floor"), TradeRules.floorTo(v, c.opt("step")))
+            assertEquals(c.toString(), if (c.isNull("round")) null else c.getString("round"), TradeRules.roundTo(v, c.opt("step")))
+        }
+        for (c in all("sendable")) assertEquals(c.toString(), c.getBoolean("out"), TradeRules.sendable(c.getJSONObject("o")))
+    }
+
+    /** An order that may guard a position that can't be read is left alone. */
+    @Test fun ordersThatMayGuardAPositionLikeThePc() {
+        for (c in all("guards")) {
+            assertEquals(c.toString(), c.getString("out"), TradeRules.guardOf(c.getJSONObject("order"), c.optJSONArray("positions")))
+            assertEquals(c.toString(), c.getString("out") != "no", TradeRules.protectsPosition(c.getJSONObject("order"), c.optJSONArray("positions")))
+        }
+    }
+
+    @Test fun ordersWithAbsurdNumbersMatchThePc() {
+        for (c in all("cases")) {
+            val name = c.getString("name"); val e = c.getJSONObject("expect")
+            for (v in listOf(run(c, TradeRules::check), run(c, TradeRules::checkKt))) {
+                assertEquals(name, if (e.getBoolean("ok")) "ok" else e.getJSONArray("codes").toString(), if (v.ok) "ok" else org.json.JSONArray(v.reasons.map { it.code }).toString())
+                if (!v.ok) continue
+                val eo = e.getJSONObject("order"); val o = v.order!!
+                for (k in listOf("symbol", "side", "type", "qty", "price", "stop", "stopLoss", "takeProfit")) assertEquals("$name: $k", if (eo.isNull(k)) "null" else eo.getString(k), if (o.isNull(k)) "null" else o.getString(k))
+                assertEquals(name, listOf(e.getBoolean("needsApproval"), e.getBoolean("coveredByPlan"), e.getBoolean("coveredByLimits")), listOf(v.needsApproval, v.coveredByPlan, v.coveredByLimits))
+                assertEquals(name, e.getString("summary"), v.summary)
+            }
+        }
+    }
+    private fun run(c: JSONObject, check: (JSONObject, JSONObject, JSONObject, JSONObject, JSONObject, JSONObject?) -> TradeRules.Verdict) =
+        check(c.getJSONObject("order"), c.getJSONObject("inst"), c.getJSONObject("market"), c.getJSONObject("account"), c.getJSONObject("state"), c.optJSONObject("plan"))
+
+    /** The case a random test found: an absurd holding was sized "Infinity". */
+    @Test fun closingAnAbsurdHoldingIsRefusedAndSaysItIsStillOpen() {
+        val v = run(all("cases")[0], TradeRules::checkKt)
+        assertFalse(v.ok); assertTrue(v.reasons[0].text, v.reasons[0].text.contains("still open") && v.reasons[0].text.contains("your broker's own app"))
+    }
+
+    /** Random orders with absurd numbers in any field, from a fixed seed (a red run is never bad luck): what passes is real. */
+    @Test fun whateverIsAbsurdWhatPassesIsReal() {
+        val rnd = java.util.Random(20261224); val nul = JSONObject.NULL
+        val odd = listOf<Any>(1e306, -1e306, 5e-324, 1e-300, 0, -1, "1e309", "NaN", "Infinity", "0x10", "1,000", "", "abc", "5d", "0x1p3", true, nul, org.json.JSONArray().put(5), 1e16, 9e14)
+        fun n(good: Any): Any = if (rnd.nextInt(8) == 0) odd[rnd.nextInt(odd.size)] else good
+        fun given(o: JSONObject, k: String) = !o.isNull(k) && o.opt(k) != ""
+        fun real(v: Any?) = v is String && Regex("[0-9]+(\\.[0-9]+)?").matches(v) && TradeRules.usable(v.toDouble())
+        var passed = 0; var closed = 0
+        repeat(6000) {
+            val type = listOf("market", "market", "limit", "stop")[rnd.nextInt(4)]; val closing = rnd.nextBoolean()
+            val o = JSONObject().put("symbol", "BTCUSDT").put("side", if (rnd.nextBoolean()) "buy" else "sell").put("type", type).put("closing", closing).put("qty", n(0.001))
+            if (type != "market") o.put(type, n(67000)); if (rnd.nextInt(3) == 0) o.put("stopLoss", n(66000)); if (rnd.nextInt(3) == 0) o.put("takeProfit", n(68000))
+            val inst = JSONObject().put("tickSize", n("0.01")).put("qtyStep", n("0.000001")).put("minQty", n("0.000048")).put("minNotional", n("1")).put("pointValue", n(1))
+            val market = JSONObject().put("bid", n(66999)).put("ask", n(67001)).put("last", n(67000))
+            val a = JSONObject().put("id", "a").put("name", "A").put("mode", if (rnd.nextBoolean()) "live" else "paper").put("limits", JSONObject().put("maxOrderUsd", n(1000)).put("maxDailyLossUsd", n(1000)).put("maxOpenPositions", n(5)).put("maxOrdersPerDay", n(20)))
+            val st = JSONObject().put("dayStartEquity", n(50000)).put("equity", n(49990)).put("ordersToday", n(1)).put("minuteOfDay", 600).put("isoDay", 1).put("now", 1000)
+            val plan = JSONObject().put("accountId", "a").put("confirmed", true).put("maxOrders", n(5)).put("used", n(0)).put("maxOrderUsd", n(100)).put("expiresAt", n(5000))
+            val v = TradeRules.checkKt(o, inst, market, a, st, plan); val all = "$o $inst $market $a $st $plan ${v.order} ${v.reasons.map { it.code }}"
+            val step = TradeRules.numberOf(inst.opt("qtyStep")); val qty = TradeRules.numberOf(o.opt("qty"))
+            if (closing && type == "market" && !given(o, "stopLoss") && !given(o, "takeProfit") && qty == 0.001 && step == 0.000001) {
+                val tooSmall = TradeRules.numberOf(inst.opt("minQty")).let { TradeRules.usable(it) && it > qty } || TradeRules.numberOf(inst.opt("minNotional")).let { TradeRules.usable(it) && it > 60 }
+                assertTrue("a real position couldn't be closed: $all", v.ok || tooSmall); closed++
+            }
+            if (!v.ok) { assertTrue(all, v.reasons.isNotEmpty()); return@repeat }
+            passed++; val x = v.order!!
+            assertTrue(all, real(x.opt("qty")))
+            for ((k, must) in listOf("price" to (type == "limit"), "stop" to (type == "stop"), "stopLoss" to given(o, "stopLoss"), "takeProfit" to given(o, "takeProfit"))) assertTrue("$k $all", if (must) real(x.opt(k)) else x.isNull(k))
+            assertTrue(all, TradeRules.usable(v.estUsd) || (closing && !v.coveredByPlan && !v.coveredByLimits))
+            assertFalse(v.summary, Regex("NaN|Infinity|E[0-9]").containsMatchIn(v.summary))
+        }
+        assertTrue("$passed passed, $closed real closes", passed > 800 && closed > 300)
     }
 }

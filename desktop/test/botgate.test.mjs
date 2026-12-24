@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import { createBots } from '../renderer/bots.js';
 import { createExtras } from '../renderer/botx.js';
 import * as A from '../renderer/autonomy.js';
+import { autonomyCard } from '../renderer/autonomyui.js';
+import { DEFAULT_SPECIALISTS, categoryLabel, specialistPrompt } from '../renderer/botx.js';
+import { startAccess } from '../renderer/crew.js';
+import fs from 'node:fs';
 
 const NOACCESS = { trading: 'off', web: 'write', other: 'off' };
 const BOTX = { seeded: true, skills: [], routines: [], policy: { level: 'autopilot', modes: {}, rules: [], updatedAt: 5 }, specialists: [{ id: 'sp1', name: 'Scout', v: 2, access: NOACCESS, budget: { minutesPerDay: 60, callsPerDay: 60, moneyPerDay: 0 }, updatedAt: 5 }] };
@@ -90,7 +94,7 @@ test('after damage the strict choices hold: an older copy loses, a looser newer 
   await w.extras.idle();
   // kept over a restart, then his tap
   const again = world({ botx: () => w.saves.filter((x) => x[0] === 'botx').at(-1)[1], jobs: [] }); await again.start(); assert.equal(again.extras.autonomy.level(), 'careful'); assert.ok(again.extras.autonomy.held().offered);
-  again.extras.autonomy.useOffered(); assert.equal(again.extras.autonomy.level(), 'autopilot'); assert.equal(again.extras.autonomy.held(), null);
+  assert.equal(again.extras.autonomy.useOffered(again.extras.autonomy.offer().key), true); assert.equal(again.extras.autonomy.level(), 'autopilot'); assert.equal(again.extras.autonomy.held(), null);
   // choosing a level here ends it too; from then on sync works as always
   assert.equal(au.setLevel('balanced', { byTap: true }), null); assert.equal(au.held(), null); w.extras.applySynced('botpolicy', 'me', { ...phone, updatedAt: w.now + 9 }); assert.equal(au.level(), 'autopilot');
 });
@@ -101,4 +105,88 @@ test('looser: anything Atlas could newly do', () => {
   for (const d of [{ level: 'balanced' }, { level: undefined }, { modes: { command: 'allow' } }, { rules: [] }, { grants: [{ kind: 'x', scope: 'always' }] }, { recipients: ['a', 'b'] }]) assert.equal(A.looser({ ...base, ...d }, base), true, JSON.stringify(d));
   assert.equal(A.looser({ ...base, modes: {} }, { ...base, modes: { command: 'deny' } }), true); assert.equal(A.looser({ ...base, modes: { command: 'deny' } }, base), false);
   assert.equal(A.looser({ ...base, level: 'autopilot', botLevels: {} }, { ...base, level: 'autopilot', botLevels: { b: 'careful' } }), true);
+});
+
+// ------------------------------------------------------------------ the built-in bots, made again after damage (R13-R9)
+
+const LOST = () => JSON.stringify({ policy: { level: 'careful', updatedAt: 9 }, local: { held: { aside: 'botx.json.1' } } });
+const FIN = 'sp-finance', off = (b) => Object.values(b.access).every((v) => v === 'off');
+test('after damage a built-in bot does nothing until he chooses again: what he had turned off for it is not known', async () => {
+  for (const d of DEFAULT_SPECIALISTS) {
+    const w = world({ botx: LOST, jobs: [saved({ bot: d.id, specialist: d.id })] }); await w.start();
+    assert.deepEqual(w.ran, [], d.id); assert.equal(w.sessions, 0); assert.equal(w.bots.job('j1').state, 'waiting_retry'); assert.match(w.bots.job('j1').error, /once you choose on the bot's page/);
+    const b = w.extras.data.specialists.find((x) => x.id === d.id); assert.ok(off(b)); assert.equal(b.name, d.name);
+    // choosing a level is about Atlas, not this bot; nor does a new name, a budget or Atlas's own change to it say what it may do
+    w.extras.autonomy.setLevel('autopilot', { byTap: true }); w.extras.updateBot(d.id, { role: 'x' }); w.extras.updateBot(d.id, { budget: { callsPerDay: 5 }, access: { ...b.access } }); w.extras.saveSpecialist({ id: d.id, groups: [] });
+    w.now += 61000; w.bots.pump(); await w.settle(); assert.equal(w.sessions, 0, 'still waits');
+    // also after a restart
+    await w.extras.idle(); const again = world({ botx: () => w.saves.filter((x) => x[0] === 'botx').at(-1)[1], jobs: [saved({ bot: d.id, specialist: d.id })] }); await again.start(); assert.equal(again.sessions, 0);
+    // his choice: it works, with that and nothing else
+    w.extras.updateBot(d.id, { access: { ...b.access, web: 'read' } }); w.now += 61000; w.bots.pump(); await w.settle();
+    assert.equal(w.bots.job('j1').state, 'completed'); assert.deepEqual(w.ran, []); assert.ok(w.offered[0].includes('web_search') && !w.offered[0].includes('trade_order')); assert.equal(w.extras.data.specialists.find((x) => x.id === d.id).remade, undefined);
+  }
+  // a first start, with nothing lost, is as it always was
+  const w = world({ botx: () => null, jobs: [] }); await w.start(); assert.ok(w.extras.data.specialists.every((b) => !b.remade && !b.access));
+});
+
+test('a remade built-in bot takes its real settings from the other device, and never replaces them there', async () => {
+  const w = world({ botx: LOST, jobs: [] }); await w.start(); const mine = () => w.extras.data.specialists.find((x) => x.id === FIN), real = { id: FIN, name: 'Finance Bot', v: 2, access: { web: 'write', trading: 'off' }, updatedAt: 3 };
+  w.extras.updateBot(FIN, { role: 'x' });
+  assert.equal(w.extras.applySynced('specialist', FIN, { ...real, access: undefined, updatedAt: 0 }), 'kept-mine', 'one never edited there says nothing about here'); assert.ok(mine().remade);
+  const remade = structuredClone(mine()); assert.equal(remade.updatedAt, 0);
+  assert.equal(w.extras.applySynced('specialist', FIN, real), undefined); assert.equal(mine().access.web, 'write'); assert.ok(!mine().remade);
+  assert.equal(w.extras.applySynced('specialist', FIN, { ...remade, updatedAt: 99 }), 'kept-mine'); assert.equal(mine().access.web, 'write');
+});
+
+// ------------------------------------------------------------------ "Allow the Same Here" (R13-R11)
+
+test('the offer says in plain words exactly what would be allowed', () => {
+  const F = JSON.parse(fs.readFileSync(new URL('../../tools/offer-fixtures.json', import.meta.url), 'utf8'));
+  for (const c of F.cases) { assert.deepEqual(A.allowsMore(c.offered, c.here, categoryLabel, (id) => F.bots[id] || id), c.lines, c.what); assert.equal(A.looser(c.offered, c.here), c.lines.length > 0, c.what); }
+});
+
+test('his tap takes the offer he was shown and no other, on a button that a double click can\'t press', async () => {
+  const w = world({ botx: LOST, jobs: [] }); await w.start(); const au = w.extras.autonomy, offer = (modes, at) => w.extras.applySynced('botpolicy', 'me', { level: 'careful', modes, updatedAt: at });
+  const draw = () => { const rows = [], toasts = [], el = (html) => ({ html, btn: {}, appendChild() {}, querySelector() { return this.btn; } }); const h = (html) => { const x = el(html); rows.push(x); return x; }; autonomyCard(el(''), { h, esc: String, render() {}, toast: (t) => toasts.push(t) }, au); return { row: rows.find((x) => /Allow the Same Here/.test(x.html)), toasts }; };
+  offer({ command: 'allow' }, 50); const one = draw(); assert.match(one.row.html, /<li>Without asking you: Run a command that changes things<\/li>/);
+  const key = (r) => (r.html.match(/<button class="btn" data-yes="(same:[^"]+)"/) || [])[1]; assert.ok(key(one.row));
+  offer({ command: 'allow', delete: 'allow' }, 60);   // a sync, before he taps
+  one.row.btn.onclick(); assert.equal(w.extras.mode('command'), 'ask'); assert.equal(w.extras.mode('delete'), 'ask'); assert.ok(au.held()); assert.match(one.toasts[0], /nothing was allowed/);
+  assert.equal(au.useOffered(), false); const two = draw(); assert.notEqual(key(two.row), key(one.row)); assert.match(two.row.html, /Delete or overwrite/);
+  two.row.btn.onclick(); assert.equal(w.extras.mode('delete'), 'allow'); assert.equal(au.held(), null); assert.equal(draw().row, undefined);
+});
+
+test('app.js reads botx.json before any job starts', async () => {
+  const src = fs.readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8'); const body = src.slice(src.indexOf('async function main() {') + 23); const upTo = body.slice(0, body.indexOf('await extras.init();'));
+  const order = [], say = (n, ms = 0) => async () => { if (ms) await new Promise((r) => setTimeout(r, ms)); order.push(n); };
+  await new (Object.getPrototypeOf(async () => {}).constructor)('store', 'voice', 'extras', 'bots', upTo)({ load: say('store') }, { startEars: async () => {}, retagCaches: async () => {} }, { load: say('botx.json', 10) }, { init: say('jobs') });
+  assert.deepEqual(order, ['store', 'botx.json', 'jobs']);
+});
+
+// ------------------------------------------------------------------ a record whose access can't be read, or isn't there (R13-R14)
+
+const UNREADABLE = { text: { access: 'write' }, 'a number': { access: 7 }, 'an empty list': { access: [] }, 'nothing but an id': {}, 'v2 without one': { v: 2, name: 'Scout', groups: ['web'] } };
+for (const how of ['read from the file', 'arrived by sync']) test(`a bot whose access can't be told may use nothing, with an agent's own access too (${how})`, async () => {
+  for (const [what, x] of Object.entries(UNREADABLE)) for (const more of [{}, { access: { trading: 'write' } }]) {
+    const rec = { id: 'sp1', updatedAt: 5, ...x }, w = world({ botx: () => JSON.stringify({ ...BOTX, specialists: how === 'arrived by sync' ? [] : [rec] }), jobs: [saved(more)] });
+    await w.extras.load(); if (how === 'arrived by sync') w.extras.applySynced('specialist', 'sp1', rec); await w.bots.init(); await w.settle();
+    assert.deepEqual(w.ran, [], what); assert.ok(w.offered.length && !w.offered.flat().includes('trade_order') && !w.offered.flat().includes('web_search'), what); assert.equal(w.bots.job('j1').state, 'completed');
+  }
+});
+
+test('a bot chosen for on an older Atlas, which kept the remade mark, works here (R13-R15)', async () => {
+  const w = world({ botx: LOST, jobs: [saved({ bot: FIN, specialist: FIN })] }); await w.start(); const mine = () => w.extras.data.specialists.find((x) => x.id === FIN), there = structuredClone(mine());
+  assert.equal(w.extras.applySynced('specialist', FIN, { ...there, name: 'New Name', updatedAt: 50 }), undefined); assert.ok(mine().remade, 'nothing chosen there: it still waits');
+  assert.equal(w.extras.applySynced('specialist', FIN, { ...there, access: { ...there.access, web: 'read' }, updatedAt: 60 }), undefined);
+  assert.equal(mine().remade, undefined); w.now += 61000; w.bots.pump(); await w.settle(); assert.equal(w.bots.job('j1').state, 'completed'); assert.deepEqual(w.ran, []);
+});
+
+test('a built-in bot places no orders until he turns Trading on for it, and says so in plain words (R13-R14)', async () => {
+  const OFF = 'Trading is off for this bot. Turn it on in Bots.';
+  const w = world({ botx: () => null, jobs: [saved({ bot: FIN, specialist: FIN })] }); await w.start(); const fin = () => w.extras.data.specialists.find((x) => x.id === FIN);
+  assert.equal(fin().access, null); assert.deepEqual(w.ran, []); assert.ok(w.offered[0].includes('web_search') && !w.offered[0].includes('trade_order'), 'its other tools are as they were');
+  assert.ok(w.bots.job('j1').steps.includes(OFF)); assert.ok(specialistPrompt(fin()).includes(`"${OFF}"`)); assert.ok(specialistPrompt({ ...fin(), groups: [] }).includes(OFF));
+  // turned on, from what the page shows him: orders, and none of the kinds of tool it never had
+  w.extras.updateBot(FIN, { access: { ...startAccess(fin()), trading: 'write' } }); assert.equal(fin().access.device, 'off'); assert.equal(fin().access.web, 'write'); assert.ok(!specialistPrompt(fin()).includes(OFF));
+  w.bots.deploy('trade', '', { specialist: FIN }); await w.settle(); assert.deepEqual(w.ran, ['trade_order']);
 });

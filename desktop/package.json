@@ -9,10 +9,13 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --no-warnings --test test/packaging.test.mjs test/android-packaging.test.mjs test/logic.test.mjs test/sync.e2e.mjs test/link.test.mjs test/aware.test.mjs test/trade.test.mjs test/accuracy.test.mjs test/themes.test.mjs test/attach.test.mjs test/finish.test.mjs test/atlasvoice.test.mjs test/bots2.e2e.test.mjs test/triggers.test.mjs test/templates.test.mjs test/uishape.test.mjs test/selfaware.test.mjs test/hud.test.mjs test/autonomy.test.mjs test/voicefix.test.mjs test/botsdebug.test.mjs test/pcmain3.test.mjs test/pccore.test.mjs test/secrets.test.mjs test/secrets-renderer.test.mjs test/sealedfile.test.mjs test/settingsfile.test.mjs test/botgate.test.mjs test/heldsync.test.mjs test/selfapprove.test.mjs test/selfapprove.win.test.mjs test/approvals.test.mjs test/ownfolder.test.mjs test/newlook.test.mjs test/localoffer.test.mjs",
+    "test": "node --no-warnings --test test/packaging.test.mjs test/android-packaging.test.mjs test/logic.test.mjs test/sync.e2e.mjs test/link.test.mjs test/aware.test.mjs test/trade.test.mjs test/accuracy.test.mjs test/themes.test.mjs test/attach.test.mjs test/finish.test.mjs test/atlasvoice.test.mjs test/bots2.e2e.test.mjs test/triggers.test.mjs test/templates.test.mjs test/uishape.test.mjs test/selfaware.test.mjs test/hud.test.mjs test/autonomy.test.mjs test/voicefix.test.mjs test/botsdebug.test.mjs test/pcmain3.test.mjs test/pccore.test.mjs test/secrets.test.mjs test/secrets-renderer.test.mjs test/sealedfile.test.mjs test/settingsfile.test.mjs test/botgate.test.mjs test/heldsync.test.mjs test/selfapprove.test.mjs test/selfapprove.win.test.mjs test/approvals.test.mjs test/ownfolder.test.mjs test/newlook.test.mjs test/localoffer.test.mjs test/keyecho.test.mjs test/voices.test.mjs test/hearing.test.mjs test/erase.test.mjs test/tradenumbers.test.mjs test/orderanswer.test.mjs test/atlashear.test.mjs test/synclost.test.mjs",
     "test:hud": "electron --no-sandbox test/hud.shots.js",
     "test:shortcut": "electron --no-sandbox test/shortcut.e2e.js",
+    "test:erase-guards": "node --no-warnings test/erase.guards.mjs",
+    "test:erase": "node --no-warnings test/erase.e2e.mjs",
     "test:shield": "electron --no-sandbox test/shield.e2e.js",
+    "test:voices": "electron --no-sandbox test/voices.e2e.js",
     "test:mail": "node --no-warnings test/mail.e2e.js",
     "test:browser": "electron --no-sandbox test/browser.e2e.js && electron --no-sandbox test/botjob.e2e.js && electron --no-sandbox test/files.e2e.js",
     "test:mcp": "node --no-warnings test/mcp.e2e.js",
@@ -42,6 +45,8 @@
     "files": [
       "main.js",
       "secrets.js",
+      "keyecho.js",
+      "netfetch.js",
       "sealedfile.js",
       "settingsfile.js",
       "attach.js",
@@ -50,6 +55,9 @@
       "pcguard.js",
       "inputshield.js",
       "ownfolder.js",
+      "erase.js",
+      "eraselist.js",
+      "hello.js",
       "botbrowser.js",
       "botfiles.js",
       "sheets.js",
@@ -67,7 +75,10 @@
       "mailtext.js",
       "selfhost.js",
       "atlasvoice.js",
+      "voices/**/*",
       "voice-server/**/*",
+      "atlashear.js",
+      "hear-server/{server.py,constraints.txt}",
       "renderer/**/*",
       "build/icon.png",
       "!node_modules/@modelcontextprotocol/sdk/dist/esm/**",
@@ -78,10 +89,19 @@
       {
         "from": "../CHANGELOG.json",
         "to": "CHANGELOG.json"
+      },
+      {
+        "from": "../tools/voices.json",
+        "to": "voices.json"
+      },
+      {
+        "from": "../tools/voice-samples",
+        "to": "voice-samples"
       }
     ],
     "asarUnpack": [
-      "voice-server/**/*"
+      "voice-server/**/*",
+      "hear-server/{server.py,constraints.txt}"
     ],
     "win": {
       "target": [

@@ -98,6 +98,85 @@ fn trade_rules_match_every_case() {
     r.done("trade");
 }
 
+/// The absurd numbers (R26): `tools/trade-number-fixtures.json`, made from desktop/traderules.js.
+#[test]
+fn absurd_numbers_match_every_case() {
+    let fx = fixture("trade-number-fixtures.json");
+    let mut r = Report::default();
+    for c in cases(&fx, "numbers") {
+        let x = t::number_of(Some(&c["v"]));
+        let got = if x.is_nan() { Value::Null } else { json!(x) };
+        r.eq(
+            &format!("number {}", c["v"]),
+            &json!([c["out"], c["usable"], c["sane"]]),
+            &json!([got, t::usable(x), t::sane(x)]),
+        );
+    }
+    for c in cases(&fx, "rounding") {
+        r.eq(&format!("floorTo {c}"), &c["floor"], &json!(t::floor_to(&c["value"], &c["step"])));
+        r.eq(&format!("roundTo {c}"), &c["round"], &json!(t::round_to(&c["value"], &c["step"])));
+    }
+    for c in cases(&fx, "guards") {
+        let got = match t::guard_of(&c["order"], &c["positions"]) {
+            t::Guard::No => "no",
+            t::Guard::Yes => "yes",
+            t::Guard::Unsure => "unsure",
+        };
+        r.eq(&format!("guards {c}"), &c["out"], &json!(got));
+    }
+    for c in cases(&fx, "sendable") {
+        r.eq(&format!("sendable {}", c["o"]), &c["out"], &json!(t::sendable(&c["o"])));
+    }
+    for c in cases(&fx, "cases") {
+        let (e, name) = (&c["expect"], c["name"].as_str().unwrap());
+        match t::check(&c["order"], &c["inst"], &c["market"], &c["account"], &c["state"], &c["plan"]) {
+            Err(reasons) => {
+                let codes: Vec<&str> = reasons.iter().map(|x| x.code).collect();
+                r.eq(name, e, &json!({ "ok": false, "codes": codes }));
+            }
+            Ok(x) => {
+                let cents = |v: Option<f64>| v.filter(|v| v.is_finite());
+                for (k, g) in [("estUsd", cents(Some(x.est_usd))), ("worstCaseUsd", cents(x.worst_case_usd))] {
+                    let same = match (e[k].as_f64(), g) {
+                        (Some(a), Some(b)) => (a - b).abs() < 0.0051,
+                        (None, None) => true,
+                        _ => false,
+                    };
+                    r.check(same, || format!("  {name}: {k} want {} got {g:?}", e[k]));
+                }
+                let mut want = e.clone();
+                want["estUsd"] = Value::Null;
+                want["worstCaseUsd"] = Value::Null;
+                r.eq(name, &want, &json!({ "ok": true, "order": x.order, "needsApproval": x.needs_approval, "coveredByPlan": x.covered_by_plan,
+                    "coveredByLimits": x.covered_by_limits, "estUsd": null, "worstCaseUsd": null, "summary": x.summary }));
+            }
+        }
+    }
+    r.done("absurd numbers");
+}
+
+/// The case a random test found (`every_money_path_fails_closed` in atlas-trade): an absurd holding was sized "Infinity".
+#[test]
+fn closing_an_absurd_holding_is_refused_and_says_it_is_still_open() {
+    let (inst, market) =
+        (json!({ "tickSize": "0.01", "qtyStep": "0.000001" }), json!({ "bid": 67000, "ask": 67001, "last": 67000 }));
+    let (account, state) = (json!({ "id": "a", "name": "A", "mode": "paper" }), json!({ "openSymbols": ["BTCUSDT"] }));
+    let close = |qty: Value| {
+        t::check(
+            &json!({ "symbol": "BTCUSDT", "side": "sell", "qty": qty, "closing": true }),
+            &inst,
+            &market,
+            &account,
+            &state,
+            &Value::Null,
+        )
+    };
+    let refused = close(json!(1e306)).unwrap_err();
+    assert_eq!(refused[0].code, "bad_holding");
+    assert!(refused[0].text.contains("still open") && refused[0].text.contains("your broker's own app"));
+    assert_eq!(close(json!("0.002")).unwrap().order["qty"], json!("0.002000"), "a real one still closes");
+}
+
 #[test]
 fn a_new_day_resets_the_count_and_the_starting_equity() {
     let s = json!({ "day": "2026-11-11", "dayStartEquity": 1000, "ordersToday": 2, "killed": true });

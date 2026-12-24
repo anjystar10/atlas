@@ -199,11 +199,11 @@ class AssistActivity : Activity() {
         voice?.cancel()
         listening = true
         greet.visibility = View.VISIBLE
-        greet.text = "Listening…"
+        greet.text = HearLong.OPENING
         said.visibility = View.GONE; answer.visibility = View.GONE; steps.visibility = View.GONE
         mind.state = MindState.LISTENING
         voice = Hear.open(this, afterWake = afterWake,
-            onPartial = { t -> said.visibility = View.VISIBLE; said.setTextColor(FG); said.text = t },
+            onPartial = { t -> if (HearLong.isCue(t)) greet.text = t else { said.visibility = View.VISIBLE; said.setTextColor(FG); said.text = t } },
             onLevel = { l -> mind.level = l },
             onDone = { t ->
                 listening = false; mind.level = 0f

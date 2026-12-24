@@ -20,7 +20,7 @@ const bugs = {
   'no-empty': ['warn', { allowEmptyCatch: true }],
 };
 export default [
-  { ignores: ['node_modules/**', 'dist/**', 'test/**', 'voice-server/**', 'renderer/fonts/**'] },
+  { ignores: ['node_modules/**', 'dist/**', 'test/**', 'voice-server/**', 'hear-server/**', 'renderer/fonts/**'] },
   { ...js.configs.recommended, files: ['**/*.js'] },
   // the main process and its helpers: CommonJS on Node (Electron's main)
   { files: ['*.js', 'scripts/**/*.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'commonjs', globals: { ...globals.node } }, rules: bugs },

@@ -43,7 +43,7 @@ class ApprovalIdTest {
     @Test fun aLateOrTappedYesAnswersOnlyWhatItWasGivenFor() {
         assertEquals(listOf("shown"), Situation.heard("Yes, allow it.", can = listOf("shown")))
         assertEquals("said while Atlas worked, sent once it had finished", emptyList<String>(), Situation.heard("yes", spoken = true, can = emptyList()))
-        val c = src("Conversation.kt"); assertTrue(c.contains("live.add(Said(t, can))")); assertTrue(c.contains("Situation.heard(text.trim(), spoken, can)")); assertTrue(c.contains("can = late.map { it.can }.reduce"))
+        val c = src("Conversation.kt"); assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust))")); assertTrue(c.contains("Situation.heard(text.trim(), spoken, can, trust)")); assertTrue(c.contains("can = late.map { it.can }.reduce"))
         assertTrue(src("AvatarService.kt").contains("spoken = talking, can = listOfNotNull(panelShows))")); assertTrue(src("Hear.kt").contains("Situation.listening()"))
     }
 

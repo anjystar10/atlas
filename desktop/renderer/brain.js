@@ -2,8 +2,9 @@
 // one runs out, and the tools: the Log, the web, its own settings, and the PC itself.
 import { db, pref, setPref, saveChat, changed, OPEN, findTask, createTask, updateTask, respond, cancelTask, deleteTask, remember, forget, secretUnreadable, secretReplaced } from './store.js';
 import { plainReply, plainMemory } from './plain.js';
+import { mask, secretsIn } from './keyecho.js';   // a key a service quotes back
 import { manner, heardNote } from './speech.js';
-import { lastHeard } from './voice.js';
+import { lastHeard, trustFor } from './voice.js';
 import * as fitRules from './fit.js';
 import * as conn from './connect.js';   // connections: MCP servers and web APIs
 import { PROJECTS_PROMPT, projectLabel } from './projects.js';   // >>> projects (the tools come through the capability registry) <<<
@@ -171,9 +172,11 @@ export class Failure extends Error { constructor(msg, code = 0, offline = false)
  * key's problem line, synced and logged. The same rule as KeyRouter.scrubKeys on the phone (review R12).
  */
 export const scrubKeys = (text) => String(text).replace(/(?<![\w-])(?:sk-|sk_|gsk_|xai-|AIza)[-\w*]+|[-\w]*\*{3,}[-\w*]*/g, '[key]');
-function explain(service, code, body) { return scrubKeys(explainRaw(service, code, body)); }
-function explainRaw(service, code, body) {
+/** [secrets]: what the request was sent with, taken out word for word (keyecho.js) before anything is cut short. */
+function explain(service, code, body, secrets) { return scrubKeys(explainRaw(service, code, mask(body, secrets), secrets)); }
+function explainRaw(service, code, body, secrets) {
   let msg = ''; try { const o = JSON.parse(body); msg = (o.error && (o.error.message || o.error)) || o.message || ''; if (typeof msg !== 'string') msg = JSON.stringify(msg); } catch {}
+  msg = mask(msg, secrets);   // again, now that JSON's own escapes are undone
   if (code === 401 || code === 403) return `${service} turned the key down: ${(msg || 'not authorised').slice(0, 160)}`;
   if (code === 400) return keyProblem(msg) && /invalid|not valid/i.test(msg) ? `That ${service} key isn't valid.` : `${service} didn't accept the request: ${(msg || 'bad request').slice(0, 180)}`;
   if (code === 404) return `${service} doesn't know that model: ${msg.slice(0, 160)}`;
@@ -182,10 +185,13 @@ function explainRaw(service, code, body) {
   if (code >= 500) return `${service} is having trouble right now (${code}).`;
   return `${service} error ${code}: ${(msg || body || '').slice(0, 160)}`;
 }
+/** What was wrong with a key, for its line in Me (an older Atlas may have kept the key itself in it). */
+export const problemOf = (e) => mask(e.problem || '', [e.key]).slice(0, 70);
 async function post(url, headers, body, service, timeout = 180000) {
   const r = await host.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), timeout });
-  if (r.status === 0) throw new Failure(r.error === 'timed out' ? `${service} took too long to answer.` : `Couldn't reach ${service}${r.error ? ' (' + r.error + ')' : ''}.`, 0, true);
-  if (!r.ok) { const f = new Failure(explain(service, r.status, r.text || ''), r.status); f.retryAfterMs = retryHint(r.text, r.retryAfter); f.body = String(r.text || '').slice(0, 2000); throw f; }
+  const secrets = secretsIn(url, headers);
+  if (r.status === 0) throw new Failure(r.error === 'timed out' ? `${service} took too long to answer.` : `Couldn't reach ${service}${r.error ? ' (' + scrubKeys(mask(r.error, secrets)) + ')' : ''}.`, 0, true);
+  if (!r.ok) { const f = new Failure(explain(service, r.status, r.text || '', secrets), r.status); f.retryAfterMs = retryHint(r.text, r.retryAfter); f.body = mask(r.text || '', secrets).slice(0, 2000); throw f; }
   try { return JSON.parse(r.text); } catch { throw new Failure(`${service} sent back something unreadable.`); }
 }
 
@@ -429,7 +435,7 @@ async function webSearch(q) {
 function strip(s) { return String(s).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/[ \t ]+/g, ' ').trim(); }
 async function readPage(url) {
   const u = /^https?:\/\//.test(url) ? url : 'https://' + url;
-  const r = await host.fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atlas', Accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' }, timeout: 25000 });
+  const r = await host.fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atlas', Accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' }, timeout: 25000, page: true });
   if (!r.ok) return `Couldn't read that page (${r.status || r.error}).`;
   if (r.text == null) return `That link is a ${r.type} file, not a page.`;
   const doc = new DOMParser().parseFromString(r.text, 'text/html');
@@ -606,7 +612,7 @@ ${brief ? `\nWhat's going on right now (for you; don't read it out):\n${brief}\n
 export async function send(text, { spoken = false, attachments = [], can = null } = {}) {
   const q = (text || '').trim() || (attachments.length ? (attachments.some((x) => x.kind === 'video') ? "What's in this video?" : attachments.some((x) => x.kind === 'image') ? "What's in this picture?" : 'Have a look at this.') : '');
   if (!q) return null;
-  aware.heard((text || '').trim(), { spoken, can });   // only what the user actually typed or said can approve things (aware.consent)
+  aware.heard((text || '').trim(), { spoken, can, ...(spoken && !can ? { trust: trustFor(text) } : {}) });   // only what the user actually typed or said can approve things (aware.consent)
   const hist = history();
   const user = { id: crypto.randomUUID(), user: true, text: q, source: 'You', at: Date.now(), steps: [], media: attachments.map((x) => ({ kind: x.kind, name: x.name, thumb: x.thumb || null })) };
   const reply = { id: crypto.randomUUID(), user: false, text: '', source: 'Atlas', at: Date.now() + 1, steps: [], pending: true };

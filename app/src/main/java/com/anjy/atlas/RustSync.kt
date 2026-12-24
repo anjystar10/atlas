@@ -12,7 +12,6 @@ import com.anjy.atlas.rust.SyncRecord
 import com.anjy.atlas.rust.SyncSnapshot
 import com.anjy.atlas.rust.syncRunOnce
 import org.json.JSONObject
-import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -40,11 +39,13 @@ object RustSync {
 
     /** The phone's side of a sync, for the core. */
     internal class Host(val ctx: Context) : SyncHost {
-        private val began = Sync.forgets
-        override fun settle() {
-            try { Store.settle(ctx) } catch (e: Exception) { throw StoreException.Failed(e.message ?: e.javaClass.simpleName) }
-            // a file turned out damaged since this sync began: what's missing wasn't deleted, so its old place isn't put back
-            if (Sync.forgets != began) throw StoreException.Failed("a damaged file was set aside; Atlas syncs again from the start")
+        private val began = Sync.begin()
+        override fun place(): String = Sync.place(ctx).toString()
+        override fun older(): List<String> = try { Sync.olderToo(ctx).toList() } catch (e: Exception) { throw StoreException.Failed("the records couldn't be read") }
+        override fun savePlace(text: String) {
+            try { Sync.saveAll(ctx, began) { text } } catch (e: Exception) { throw StoreException.Failed(e.message ?: e.javaClass.simpleName) }
+            // something was lost here since this sync began: what's missing wasn't deleted, so its place wasn't saved
+            if (Sync.begin() != began) throw StoreException.Failed("something here was damaged and set aside; Atlas syncs again from the start")
         }
 
         override fun records(): SyncSnapshot {
@@ -84,7 +85,6 @@ object RustSync {
             val app = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
             val cfg = SyncConfig(
                 baseUrl = Sync.URL_BASE, apiKey = Sync.KEY, me = me,
-                statePath = File(ctx.filesDir, "sync-state.json").path,
                 platform = "android", name = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(), app = app,
                 registered = Sync.kinds.keys.toList(),
                 implicit = Sync.kinds.filterValues { it.absentMeansDeleted }.keys.toList(),

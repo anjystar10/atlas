@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -50,7 +50,6 @@ impl StoreHost {
         RunConfig {
             code: Secret::from(CODE),
             me: self.device_id.clone(),
-            state_path: self.state_path.clone(),
             presence,
             registered: vec![],
             implicit: vec![],
@@ -70,8 +69,21 @@ impl StoreHost {
 }
 
 impl Host for StoreHost {
-    fn settle(&self) -> Result<(), String> {
-        self.store.flush_mirror().map(|_| ()).map_err(|e| e.words())
+    fn older(&self) -> Result<HashSet<String>, String> {
+        let mut keys = HashSet::new();
+        for (id, _) in self.store.list_records("log").map_err(|e| e.words())? {
+            keys.insert(format!("log:{id}"));
+        }
+        Ok(keys)
+    }
+
+    fn place(&self) -> String {
+        std::fs::read_to_string(&self.state_path).unwrap_or_default()
+    }
+
+    fn save_place(&self, text: &str) -> Result<(), String> {
+        self.store.flush_mirror().map_err(|e| e.words())?;
+        engine::write_atomic(&self.state_path, text).map_err(|e| e.to_string())
     }
 
     fn records(&self) -> Result<Snapshot, String> {
@@ -198,7 +210,13 @@ fn two_sqlite_store_devices_sync_and_mirror_cleanly() {
 struct FullDisk(StoreHost);
 
 impl Host for FullDisk {
-    fn settle(&self) -> Result<(), String> {
+    fn older(&self) -> Result<HashSet<String>, String> {
+        self.0.older()
+    }
+    fn place(&self) -> String {
+        self.0.place()
+    }
+    fn save_place(&self, _: &str) -> Result<(), String> {
         Err("the disk is full".into())
     }
     fn records(&self) -> Result<Snapshot, String> {
@@ -302,9 +320,17 @@ impl Power {
 struct Phone<'a>(&'a StoreHost, &'a Power);
 
 impl Host for Phone<'_> {
-    fn settle(&self) -> Result<(), String> {
+    fn older(&self) -> Result<HashSet<String>, String> {
+        self.0.older()
+    }
+    fn place(&self) -> String {
+        self.0.place()
+    }
+    fn save_place(&self, text: &str) -> Result<(), String> {
         self.1.step()?;
-        self.0.settle()?;
+        self.0.store.flush_mirror().map_err(|e| e.words())?;
+        self.1.step()?; // the records are saved, the place isn't yet
+        engine::write_atomic(&self.0.state_path, text).map_err(|e| e.to_string())?;
         self.1.step()
     }
     fn records(&self) -> Result<Snapshot, String> {

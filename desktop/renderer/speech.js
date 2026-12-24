@@ -1,5 +1,7 @@
 // The parts of hearing and speaking that are plain logic (no microphone, no network), so they can be tested.
 // The phone has the same rules in Speech.kt; keep the two in step.
+import { trustOf, unsureTokens, fixName, UNSURE } from './hearsure.js';
+import { LONGEST_MS, easyPause } from './hearlong.js';
 
 export const FRAME_MS = 20;
 
@@ -9,17 +11,18 @@ export const FRAME_MS = 20;
  * waits for a real pause before finishing.
  */
 export class Endpointer {
-  constructor({ endSilenceMs = 1300, noSpeechMs = 7000, maxMs = 60000, minVoice = 0.012 } = {}) {
-    Object.assign(this, { endSilenceMs, noSpeechMs, maxMs, minVoice, frames: 0, floor: -1, recent: 0, speaking: false, speechMs: 0, startFrame: -1, quietMs: 0,
-      runMs: 0, lastRunMs: 0, pauses: [], voiceLevel: 0, voicedFrames: 0, pausing: false });
+  constructor({ endSilenceMs = 1300, noSpeechMs = 7000, maxMs = LONGEST_MS, minVoice = 0.012, byItself = false } = {}) {
+    Object.assign(this, { byItself, endSilenceMs, noSpeechMs, maxMs, minVoice, frames: 0, floor: -1, recent: 0, speaking: false, speechMs: 0, startFrame: -1, quietMs: 0,
+      runMs: 0, lastRunMs: 0, pauses: [], voiceLevel: 0, voicedFrames: 0, pausing: false, loud: false, full: false });
   }
   get threshold() { return Math.max((this.floor < 0 ? 0.004 : this.floor) * 3, this.minVoice); }
   /** Longer after a short false start or a stammered fragment, and after very little speech ("um"). */
-  get needMs() { return this.speechMs < 700 || (this.lastRunMs > 0 && this.lastRunMs < 350 && this.speechMs < 2500) ? Math.floor(this.endSilenceMs * 3 / 2) : this.endSilenceMs; }
+  get needMs() { return Math.min(this.usualMs, this.byItself ? easyPause(this.frames * FRAME_MS) : Infinity); }
+  get usualMs() { return this.speechMs < 700 || (this.lastRunMs > 0 && this.lastRunMs < 350 && this.speechMs < 2500) ? Math.floor(this.endSilenceMs * 3 / 2) : this.endSilenceMs; }
   feed(rms) {
     this.frames++;
     if (this.floor < 0) this.floor = Math.min(rms, 0.02);
-    const loud = rms > this.threshold;
+    const loud = rms > this.threshold; this.loud = loud;
     if (!loud) this.floor += (rms - this.floor) * (rms < this.floor ? 0.2 : 0.02);
     else if (!this.speaking && this.frames > 150 && this.speechMs === 0) this.floor += (Math.min(rms, 0.05) - this.floor) * 0.01;
     this.recent = ((this.recent << 1) | (loud ? 1 : 0)) & 0xff;
@@ -33,7 +36,8 @@ export class Endpointer {
     if (this.speaking && loud) { this.speechMs += FRAME_MS; this.voicedFrames++; this.voiceLevel += (rms - this.voiceLevel) / this.voicedFrames; }
     this.pausing = this.speaking && this.speechMs >= 200 && this.quietMs >= 700 && this.quietMs < this.needMs;
     const ms = this.frames * FRAME_MS;
-    if (ms >= this.maxMs) return this.speechMs > 0 ? 'done' : 'nothing';
+    if (ms >= this.maxMs) this.full = true;   // the most at once: he's told (hearlong.js)
+    if (this.full) return this.speechMs > 0 ? 'done' : 'nothing';
     if (this.speaking && this.speechMs >= 200 && this.quietMs >= this.needMs) return 'done';
     if (this.speaking && this.speechMs < 200 && this.quietMs >= this.endSilenceMs) { this.speaking = false; this.speechMs = 0; this.startFrame = -1; this.pauses = []; return 'going'; }
     if (!this.speaking && this.speechMs === 0 && ms >= this.noSpeechMs) return 'nothing';
@@ -67,12 +71,12 @@ export function isoName(lang) {
   if (/^[a-z]{2}([-_][a-z]{2,4})?$/.test(l)) return l.slice(0, 2);
   return LANG_NAMES[l] || null;
 }
-/** What a speech model wrote down, its language and whether it was unsure (the same rules as the phone's Speech.heardFrom). */
+/** What a speech model wrote down, its language, whether it was unsure, and how far to trust it (hearsure.js; the same rules as the phone's Speech.heardFrom). */
 export function heardFrom(json) {
   const o = typeof json === 'string' ? JSON.parse(json) : json;
   const text = String(o.text || '').trim();
   let lang = String(o.language || '').trim() || ((o.languages || [])[0] || {}).code || null;
-  let unsure = false;
+  let unsure = unsureTokens(o);
   const segs = Array.isArray(o.segments) ? o.segments : [];
   if (segs.length) {
     let weight = 0, lp = 0, rep = false, silent = true;
@@ -83,7 +87,7 @@ export function heardFrom(json) {
     }
     unsure = (weight > 0 && lp / weight < -0.7) || rep || silent;
   }
-  return { text, language: isoName(lang), unsure };
+  return { text, language: isoName(lang), unsure, trust: unsure ? UNSURE : trustOf(o) };
 }
 /** What the speech model noticed, for Atlas's instructions (the same words as the phone's Speech.heardNote). */
 export const heardNote = (language, unsure) =>
@@ -137,19 +141,20 @@ export function chunks(text, first = 140, rest = 320) {
 }
 
 const GHOSTS = new Set(['thank you', 'thanks for watching', 'thank you for watching', 'you', 'bye', 'okay', 'thanks', 'so', 'the', 'uh', 'um', 'hmm', 'subtitles by the amara.org community', 'please subscribe']);
-const HEY = /^(hey|hi|ok|okay|yo)[ ,]+(at last|atlus|atlass|alas|atlis|atless|at las|outlast|atlas's)\b[,.!]?/i;
-const NAME = /\b(atlus|atlass|atlis)\b/gi;
 const bare = (s) => s.toLowerCase().replace(/^[.!?, …]+|[.!?, …]+$/g, '');
 
-/** What was heard, tidied: nothing when it's only what a speech model invents for silence, or the hint echoed back. */
-export function fixHeard(text, speechMs = 10000, hint = '') {
+/**
+ * What was heard, tidied: nothing when it's only what a speech model invents for silence, or the hint echoed back.
+ * A short "Okay" is a real answer, so it's dropped only when the engine itself was unsure of it ([trust], hearsure.js).
+ */
+export function fixHeard(text, speechMs = 10000, hint = '', trust = null) {
   let t = String(text || '').trim().replace(/^"+|"+$/g, '').trim();
   if (!t) return '';
   const b = bare(t);
   if (!b) return '';
-  if (speechMs < 700 && GHOSTS.has(b)) return '';
+  if (speechMs < 700 && GHOSTS.has(b) && (b !== 'okay' || trust === UNSURE)) return '';
   if (hint.trim() && b === bare(hint)) return '';
-  t = t.replace(HEY, (_m, hey) => hey[0].toUpperCase() + hey.slice(1) + ' Atlas,').replace(NAME, 'Atlas');
+  t = fixName(t);   // "hey at last what's the time" → "Hey Atlas, …"; "okay, at last we can" stays (hearsure.js)
   return t.replace(/\s+/g, ' ').replace(',,', ',').trim().replace(/,+$/, '');
 }
 

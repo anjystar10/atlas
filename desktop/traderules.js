@@ -23,21 +23,46 @@ function limitsFor(account) {
   return { ...base, ...((account && account.limits) || {}) };
 }
 
+// ---------------------------------------------------------------- numbers from a broker or the AI
+//
+// Every number that sizes, prices, counts or limits an order is read here, the same way on the phone and in the Rust core
+// (tools/trade-fixtures.json: numbers), and must be finite and sensible; otherwise the order is refused in plain words.
+
+/** A JSON number, or a plain decimal as text ("0.5", "-3", "1e-8"). Anything else is NaN: "1,000", "0x10", "1e309", "NaN", true, []. */
+const NUMBER = /^ *[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)? *$/;
+function numberOf(v) {
+  const x = typeof v === 'number' ? v : typeof v === 'string' && NUMBER.test(v) ? Number(v) : NaN;
+  return Number.isFinite(x) ? x : NaN;
+}
+/** Something is there: not null, "" or NaN (how a number that is missing arrives). */
+const given = (v) => v != null && v !== '' && !Number.isNaN(v);
+/** Above this a price, a size or an amount of money can't be real (and cents are no longer exact); nor below NUMBER_MIN. */
+const NUMBER_MAX = 1e15, NUMBER_MIN = 1e-12;
+const sane = (x) => Math.abs(x) <= NUMBER_MAX;                    // (NaN: false)
+const usable = (x) => x >= NUMBER_MIN && x <= NUMBER_MAX;         // a price, size, step, point value or limit
+/** A limit inside a plan or pre-approval: NaN (which nothing is ever inside) unless it's a real one. */
+const limitOf = (v) => (usable(numberOf(v)) ? numberOf(v) : NaN);
+/** The most steps a size or price may be: up to here (steps × step) is exact to its last decimal, on every device. */
+const STEPS_MAX = 1e13;
+
 // ---------------------------------------------------------------- exact decimals (prices and sizes as strings)
 
-function decimalsOf(step) { const s = String(step); const i = s.indexOf('.'); return i < 0 ? 0 : s.length - i - 1; }
+/** The decimals a step is written with ("0.001" → 3, "5e-7" → 7). */
+function decimalsOf(step) { const m = /^ *\+?[0-9]*\.?([0-9]*)(?:[eE]([+-]?[0-9]+))? *$/.exec(String(step)); return m ? Math.max(0, m[1].length - Number(m[2] || 0)) : 0; }
 /** value rounded DOWN to a multiple of step (sizes: never more than asked), as a plain decimal string. */
 function floorTo(value, step) {
-  const d = decimalsOf(step), st = Number(step), v = Number(value);
-  if (!(st > 0) || !Number.isFinite(v)) return null;
+  const d = decimalsOf(step), st = numberOf(step), v = numberOf(value);
+  if (!usable(st) || !sane(v) || d > 100) return null;
   const n = Math.floor(v / st + 1e-9);
+  if (!(Math.abs(n) <= STEPS_MAX)) return null;
   return (n * st).toFixed(d);
 }
 /** value rounded to the NEAREST multiple of step (prices), as a plain decimal string. */
 function roundTo(value, step) {
-  const d = decimalsOf(step), st = Number(step), v = Number(value);
-  if (!(st > 0) || !Number.isFinite(v)) return null;
+  const d = decimalsOf(step), st = numberOf(step), v = numberOf(value);
+  if (!usable(st) || !sane(v) || d > 100) return null;
   const n = Math.round(v / st);
+  if (!(Math.abs(n) <= STEPS_MAX)) return null;
   return (n * st).toFixed(d);
 }
 const money = (x) => (Number.isFinite(Number(x)) ? '$' + (Math.round(Number(x) * 100) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : 'an unknown amount');
@@ -65,7 +90,7 @@ function inHours(hours, minuteOfDay, isoDay) {
 }
 
 /** A new day: start equity is now, order count back to 0. [day] is the user's local date 'YYYY-MM-DD'. */
-const known = (x) => x != null && x !== '' && Number.isFinite(Number(x));
+const known = (x) => sane(numberOf(x));
 /** (No equity could be read when the day began: the first real reading that day starts it, so the loss limit still counts.) */
 function rollDay(state, day, equity) {
   if (state.day === day) return known(state.dayStartEquity) || !known(equity) ? { ...state } : { ...state, dayStartEquity: Number(equity) };
@@ -73,7 +98,7 @@ function rollDay(state, day, equity) {
 }
 function lossToday(state, equity) {
   if (state.dayStartEquity == null || equity == null) return 0;
-  return Math.max(0, Number(state.dayStartEquity) - Number(equity));
+  return Math.max(0, numberOf(state.dayStartEquity) - numberOf(equity));
 }
 
 // ---------------------------------------------------------------- the check
@@ -89,11 +114,14 @@ function lossToday(state, equity) {
  */
 // What the risk engine relies on must be a real number, finite and above 0: a point value or an account limit that
 // isn't one refuses the order instead of switching that check off (NaN would make every "is it over?" false).
-const positive = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const positive = (v) => typeof v === 'number' && usable(v);
 /** The account limits an opening order is checked against that aren't readable numbers (their names). */
 function badLimits(L, futures) {
   return [futures ? 'maxContracts' : 'maxOrderUsd', 'maxOpenPositions', 'maxOrdersPerDay', 'maxDailyLossUsd'].filter((k) => !positive(L[k]));
 }
+
+/** What he sees when a position can't be closed from here, and what he can do: he must never be left thinking it's closed. */
+const CLOSE_YOURSELF = "Nothing was sent, so the position is still open. Try again in a moment; if it stays like this, close it in your broker's own app.";
 
 function check(order, inst, market, account, state, plan) {
   const L = limitsFor(account), live = account.mode === 'live';
@@ -114,29 +142,52 @@ function check(order, inst, market, account, state, plan) {
   if (!closing && !(pv > 0)) no('bad_instrument', "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.");
 
   // the price this order will (roughly) fill at
-  const ref = type === 'limit' ? Number(order.limit) : type === 'stop' ? Number(order.stop) : Number(side === 'buy' ? (market.ask || market.last) : (market.bid || market.last));
-  const finitePos = (x) => Number.isFinite(x) && x > 0;
-  if (type === 'limit' && !finitePos(Number(order.limit))) no('price_needed', 'A limit order needs a limit price.');
-  if (type === 'stop' && !finitePos(Number(order.stop))) no('price_needed', 'A stop order needs a stop price.');
-  if (!reasons.some((r) => r.code === 'price_needed') && !finitePos(ref)) no('no_price', "There's no current price for this symbol, so the order can't be sized or checked.");
+  const first = side === 'buy' ? market.ask : market.bid;   // none (or 0): the last price; one that can't be read is never replaced
+  let ref = type === 'limit' ? numberOf(order.limit) : type === 'stop' ? numberOf(order.stop) : numberOf(given(first) && numberOf(first) !== 0 ? first : market.last);
+  if (type === 'limit' && !usable(ref)) no('price_needed', 'A limit order needs a limit price.');
+  if (type === 'stop' && !usable(ref)) no('price_needed', 'A stop order needs a stop price.');
+  // (closing at market needs no price: it goes through without a value shown, and a LIVE one still asks)
+  if (!reasons.some((r) => r.code === 'price_needed') && !usable(ref) && !(closing && type === 'market')) no('no_price', "There's no current price for this symbol, so the order can't be sized or checked.");
   if (reasons.length) return { ok: false, reasons };
+  if (!usable(ref)) ref = NaN;   // (closing at market: its value is shown as unknown)
 
   // size
   let qty;
-  if (order.qty != null && order.qty !== '') qty = Number(order.qty);
-  else if (order.notional != null && order.notional !== '') qty = futures ? NaN : Number(order.notional) / ref;
-  if (!finitePos(qty)) { no('size', futures ? 'Say how many contracts.' : 'Say how much: a quantity, or an amount in dollars.'); return { ok: false, reasons }; }
+  if (given(order.qty)) qty = numberOf(order.qty);
+  else if (given(order.notional)) qty = futures ? NaN : numberOf(order.notional) / ref;
+  if (closing && qty >= 0 && qty < NUMBER_MIN) { no('nothing_free', `There's nothing of ${sym} free to close: it may all be held by your open orders. Cancel those first, then close it.`); return { ok: false, reasons }; }
+  if (closing && !usable(qty)) { no('bad_holding', `The size of your ${sym} position can't be read, or can't be right. ${CLOSE_YOURSELF}`); return { ok: false, reasons }; }
+  if (!usable(qty)) { no('size', futures ? 'Say how many contracts.' : 'Say how much: a quantity, or an amount in dollars.'); return { ok: false, reasons }; }
   const step = futures || inst.integerQty ? 1 : inst.qtyStep;
   const q = floorTo(qty, step);
+  if (q == null) {   // the lot size can't be read, or the size is more lots than can be counted exactly
+    if (closing) no('bad_holding', `The size of your ${sym} position, or its lot size, can't be right. ${CLOSE_YOURSELF}`);
+    else if (!usable(numberOf(step))) no('bad_instrument', "This instrument's lot size isn't a readable number, so the order can't be sized.");
+    else no('size', "That size can't be right, so nothing was sent.");
+    return { ok: false, reasons };
+  }
   const qn = Number(q);
   const estUsd = qn * ref * pv;
-  if (!(qn > 0) || (inst.minQty && qn < Number(inst.minQty) - 1e-12)) no('too_small', `That's below the smallest order for ${sym} (${inst.minQty || step}).`);
-  else if (!futures && inst.minNotional && estUsd < Number(inst.minNotional) - 1e-9) no('too_small', `That's below the smallest order value for ${sym} (${money(inst.minNotional)}).`);
-  else if (!closing && !finitePos(estUsd)) no('unknown_size', "The order's value can't be worked out, so it can't be checked against this account's limits.");
-  const price = type === 'limit' ? roundTo(order.limit, inst.tickSize) : null;
-  const stopPx = type === 'stop' ? roundTo(order.stop, inst.tickSize) : null;
-  const sl = order.stopLoss != null && order.stopLoss !== '' ? roundTo(order.stopLoss, inst.tickSize) : null;
-  const tp = order.takeProfit != null && order.takeProfit !== '' ? roundTo(order.takeProfit, inst.tickSize) : null;
+  const least = (v) => (!given(v) ? 0 : known(v) ? numberOf(v) : NaN);
+  const minQty = least(inst.minQty), minNotional = futures ? 0 : least(inst.minNotional);
+  // (closing: a smallest size that can't be right is left to the broker, so it never keeps him in a position)
+  if (!closing && !(minQty >= 0 && minNotional >= 0)) no('bad_instrument', "This instrument's smallest order isn't a readable number, so the order can't be checked.");
+  else if (!(qn > 0) || qn < minQty - 1e-12) no('too_small', `That's below the smallest order for ${sym} (${inst.minQty || step}).`);
+  else if (estUsd < minNotional - 1e-9) no('too_small', `That's below the smallest order value for ${sym} (${money(minNotional)}).`);
+  else if (!closing && !usable(estUsd)) no('unknown_size', "The order's value can't be worked out, so it can't be checked against this account's limits.");
+  // a price that was asked for and can't be read refuses the order: it must never go out without its stop loss or its limit
+  const px = (wanted, v, what) => {
+    if (!wanted) return null;
+    const p = usable(numberOf(v)) ? roundTo(v, inst.tickSize) : null;
+    if (p != null && usable(Number(p))) return p;
+    if (usable(numberOf(v)) && !usable(numberOf(inst.tickSize))) { if (!reasons.some((r) => r.code === 'bad_instrument')) no('bad_instrument', "This instrument's price step isn't a readable number, so the order's prices can't be set."); }
+    else no('bad_price', `The ${what} isn't a price that can be used, so nothing was sent.`);
+    return null;
+  };
+  const price = px(type === 'limit', order.limit, 'limit price');
+  const stopPx = px(type === 'stop', order.stop, 'stop price');
+  const sl = px(given(order.stopLoss), order.stopLoss, 'stop loss');
+  const tp = px(given(order.takeProfit), order.takeProfit, 'take profit');
   if (sl != null && ((side === 'buy' && Number(sl) >= ref) || (side === 'sell' && Number(sl) <= ref))) no('stop_side', `The stop loss (${sl}) is on the wrong side of the price (${ref}).`);
   if (tp != null && ((side === 'buy' && Number(tp) <= ref) || (side === 'sell' && Number(tp) >= ref))) no('tp_side', `The take profit (${tp}) is on the wrong side of the price (${ref}).`);
   // Bybit spot takes a stop loss / take profit only with a limit order (its docs): on a market order it would not protect anything
@@ -156,10 +207,13 @@ function check(order, inst, market, account, state, plan) {
     if (live && futures && sl == null) no('needs_stop', 'A LIVE futures order needs a stop loss, so the most it can lose is known.');
     const open = (state.openSymbols || []).map((s) => String(s).toUpperCase());
     if (!open.includes(sym) && open.length >= L.maxOpenPositions) no('positions', `There are already ${open.length} open positions; this account allows ${L.maxOpenPositions}.`);
-    if ((state.ordersToday || 0) >= L.maxOrdersPerDay) no('orders_today', `That would be more than ${L.maxOrdersPerDay} trades today, the daily limit for this account.`);
+    const today = given(state.ordersToday) ? numberOf(state.ordersToday) : 0;
+    if (!(today >= 0 && today < L.maxOrdersPerDay)) no('orders_today', `That would be more than ${L.maxOrdersPerDay} trades today, the daily limit for this account.`);
     // LIVE: an equity that couldn't be read would make today's loss look like 0, so the loss limit would never stop it
     const lost = lossToday(state, state.equity);
-    if (live && !(known(state.dayStartEquity) && known(state.equity))) no('no_equity', "Couldn't read this account's equity, so today's loss can't be checked against the daily limit. Try again in a moment.");
+    // (PAPER may go without one, but not with one that can't be right)
+    const unread = (x) => (live || given(x)) && !known(x);
+    if (unread(state.dayStartEquity) || unread(state.equity)) no('no_equity', "Couldn't read this account's equity, so today's loss can't be checked against the daily limit. Try again in a moment.");
     else if (lost >= L.maxDailyLossUsd - 1e-9) no('daily_loss', `Today's loss is ${money(lost)}, at the daily limit of ${money(L.maxDailyLossUsd)}. No new trades until tomorrow.`);
     else if (stopRisk != null && lost + stopRisk > L.maxDailyLossUsd + 1e-9) no('risk_exceeds', `If this goes wrong it could lose ${money(worst)}; with ${money(lost)} lost today that passes the daily limit of ${money(L.maxDailyLossUsd)}. Use a smaller size or a tighter stop.`);
   }
@@ -180,27 +234,28 @@ function check(order, inst, market, account, state, plan) {
 function standingCovers(standing, account, o, estUsd, worst, futures, state) {
   const s = standing;
   if (!s || !s.enabled || s.accountId !== account.id) return false;
-  if (!(Number.isFinite(estUsd) && estUsd > 0)) return false;   // a value that can't be worked out is never pre-approved
-  if (!(Number(s.expiresAt) > 0) || state.now == null || state.now > Number(s.expiresAt)) return false;
+  if (!usable(estUsd)) return false;   // a value that can't be worked out is never pre-approved
+  if (!(numberOf(s.expiresAt) > 0) || !(numberOf(state.now) <= numberOf(s.expiresAt))) return false;
   const syms = Array.isArray(s.symbols) ? s.symbols.map((x) => String(x).toUpperCase()).filter(Boolean) : [];
   if (!syms.length || !syms.some((x) => symbolAllowed(o.symbol, x))) return false;
   if (o.closing) return true;   // closing or reducing a position on an allowed instrument only lowers the risk
-  if (futures ? !(Number(o.qty) <= Number(s.maxContracts || 0)) : !(estUsd <= Number(s.maxOrderUsd || 0) + 1e-9)) return false;
+  if (futures ? !(Number(o.qty) <= limitOf(s.maxContracts)) : !(estUsd <= limitOf(s.maxOrderUsd) + 1e-9)) return false;
   if (worst == null) return false;   // a loss with no cap is never pre-approved
   const lost = lossToday(state, state.equity);
-  return lost + worst <= Number(s.maxDailyLossUsd || 0) + 1e-9;
+  return lost + worst <= limitOf(s.maxDailyLossUsd) + 1e-9;
 }
 
 /** The user confirmed a plan: LIVE orders inside it don't ask again (still inside every account limit). */
 function planCovers(plan, account, o, estUsd, futures, state) {
   if (!plan || plan.accountId !== account.id || !plan.confirmed) return false;
-  if (!(Number.isFinite(estUsd) && estUsd > 0)) return false;   // nor covered by a plan
-  if (state.now != null && plan.expiresAt && state.now > plan.expiresAt) return false;
-  if ((plan.used || 0) >= (plan.maxOrders || 0)) return false;
+  if (!usable(estUsd)) return false;   // nor covered by a plan
+  // (what can't be read in a plan never covers anything: each test asks "is it inside?", which NaN never is)
+  if (given(state.now) && given(plan.expiresAt) && numberOf(plan.expiresAt) !== 0 && !(numberOf(state.now) <= numberOf(plan.expiresAt))) return false;
+  const used = given(plan.used) ? numberOf(plan.used) : 0;
+  if (!(used >= 0 && used < limitOf(plan.maxOrders))) return false;
   if (Array.isArray(plan.symbols) && plan.symbols.length && !plan.symbols.some((s) => symbolAllowed(o.symbol, s))) return false;
   if (Array.isArray(plan.sides) && plan.sides.length && !plan.sides.includes(o.side)) return false;
-  if (futures ? Number(o.qty) > Number(plan.maxContracts || 0) : estUsd > Number(plan.maxOrderUsd || 0) + 1e-9) return false;
-  return true;
+  return futures ? Number(o.qty) <= limitOf(plan.maxContracts) : estUsd <= limitOf(plan.maxOrderUsd) + 1e-9;
 }
 
 function summary(account, o, ref, estUsd, worst, futures) {
@@ -212,6 +267,13 @@ function summary(account, o, ref, estUsd, worst, futures) {
   if (o.takeProfit) parts.push(`Take profit ${o.takeProfit}.`);
   parts.push(o.closing ? 'This closes or reduces a position.' : worst == null ? 'Worst case: no stop, so the loss isn\'t capped.' : o.stopLoss ? `Worst case: about ${money(worst)} lost if the stop is hit (more if the price jumps past it).` : `Worst case: the whole ${money(worst)} if the price went to zero; there's no stop.`);
   return parts.join(' ');
+}
+
+/** The last look before a checked order goes to a broker: every number in it is a plain decimal above 0. */
+function sendable(o) {
+  const ok = (v) => typeof v === 'string' && /^[0-9]+(\.[0-9]+)?$/.test(v) && usable(Number(v));
+  return ok(o.qty) && [[o.type === 'limit', o.price], [o.type === 'stop', o.stop], [false, o.stopLoss], [false, o.takeProfit]].every(([must, v]) => (v == null ? !must : ok(v))) &&
+    ((o.stopLoss == null && o.takeProfit == null) || usable(numberOf(o.refPrice)));
 }
 
 // ---------------------------------------------------------------- Bybit request signing (bybit-exchange.github.io/docs/v5/guide)
@@ -255,12 +317,27 @@ function addStop(stops, id) { return [...(Array.isArray(stops) ? stops : []).fil
  * Whether an open order guards an open futures position: in the same contract, on the other side of it (its stop loss or
  * its target). Cancelling it would leave the position without its protection, so the stop switch keeps it and a LIVE
  * cancel refuses it. positions: [{symbol, size, type: 1 long | 2 short}] (spot holdings have no type: never guarded here).
+ *
+ * 'yes', 'no', or 'unsure': a futures position is there in that contract, but its size or direction, or the order's side,
+ * can't be read, so the order may be its protection. It's kept then too, and he's told (R26): an order left open can be
+ * cancelled later, a position that lost its stop loss can't be helped.
  */
-function protectsPosition(order, positions) {
+function guardOf(order, positions) {
   const sym = String((order && order.symbol) || '').trim().toUpperCase(), side = String((order && order.side) || '').toLowerCase();
-  if (!sym) return false;
-  return (Array.isArray(positions) ? positions : []).some((p) => p && String(p.symbol || '').trim().toUpperCase() === sym && Math.abs(Number(p.size)) > 0 &&
-    ((Number(p.type) === 1 && side === 'sell') || (Number(p.type) === 2 && side === 'buy')));
+  if (!sym) return 'no';
+  let unsure = false;
+  for (const p of Array.isArray(positions) ? positions : []) {
+    if (!p || String(p.symbol || '').trim().toUpperCase() !== sym || !(given(p.type) || given(p.contractId))) continue;
+    const size = numberOf(p.size), t = numberOf(p.type);
+    if (size === 0) continue;   // read, and closed
+    const guard = t === 1 ? 'sell' : t === 2 ? 'buy' : null, sided = side === 'buy' || side === 'sell';
+    if (guard && sided && side !== guard) continue;   // on the position's own side: it adds to it
+    if (guard && sided && sane(size)) return 'yes';
+    unsure = true;
+  }
+  return unsure ? 'unsure' : 'no';
 }
+/** Whether an order must be left alone: it guards a position, or may. */
+function protectsPosition(order, positions) { return guardOf(order, positions) !== 'no'; }
 
-module.exports = { protectsPosition, stopIdOf, stopRecord, stopFromOther, addStop, symbolAllowed, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo, roundTo, decimalsOf, inHours, rollDay, lossToday, check, planCovers, standingCovers, summary, bybitPayload, money };
+module.exports = { numberOf, sane, usable, sendable, guardOf, protectsPosition, stopIdOf, stopRecord, stopFromOther, addStop, symbolAllowed, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo, roundTo, decimalsOf, inHours, rollDay, lossToday, check, planCovers, standingCovers, summary, bybitPayload, money };

@@ -198,14 +198,14 @@ object Connections {
 
     // ---------------------------------------------------------------- MCP over HTTP
 
-    private class Reply(val code: Int, val type: String?, val body: String, val session: String?)
+    internal class Reply(val code: Int, val type: String?, val body: String, val session: String?)
 
-    private fun http(url: String, method: String, headers: Map<String, String>, body: String?, timeoutMs: Int = 60_000): Reply {
+    internal fun http(url: String, method: String, headers: Map<String, String>, body: String?, timeoutMs: Int = 60_000, asked: Boolean = false): Reply {
         val con = URL(url).openConnection() as HttpURLConnection
         try {
             con.requestMethod = method; con.instanceFollowRedirects = false
             con.connectTimeout = 15_000; con.readTimeout = timeoutMs
-            headers.forEach { (k, v) -> con.setRequestProperty(k, v) }
+            headers.forEach { (k, v) -> KeyEcho.header(con, k, v) { IOException("the header $k $it") } }
             if (body != null) { con.doOutput = true; con.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) } }
             val code = con.responseCode
             // answers are capped: a runaway stream can't fill the phone's memory
@@ -214,7 +214,9 @@ object Connections {
                 while (true) { val n = s.read(chunk); if (n < 0) break; total += n; if (total > 8_000_000) break; buf.write(chunk, 0, n) }
                 String(buf.toByteArray(), Charsets.UTF_8)
             } ?: ""
-            return Reply(code, con.contentType, text, con.getHeaderField("Mcp-Session-Id"))
+            // a service that shows the token it was sent: never into the chat, whether the call worked or not (review P3-R20)
+            val secrets = KeyEcho.secretsIn(url, headers, asked)
+            return Reply(code, con.contentType, if (code in 200..299) KeyEcho.maskExact(text, secrets) else KeyEcho.mask(text, secrets), con.getHeaderField("Mcp-Session-Id"))
         } finally { con.disconnect() }
     }
 
@@ -238,10 +240,16 @@ object Connections {
         if (r.code !in 200..299) throw McpError("The server answered ${r.code}: ${r.body.take(160)}")
         r.session?.let { s.session = it }
         if (id == null) return null
+        return resultOf(r, id, KeyEcho.secretsIn(s.url, headersOf(ctx, s.name)))
+    }
+    /** What a server answered to request [id]; its error in its own words, without [secrets]. */
+    internal fun resultOf(r: Reply, id: Int, secrets: List<String>): JSONObject {
         val answer = McpWire.answerFor(r.type, r.body, id) ?: throw McpError("The server's answer couldn't be read.")
-        answer.optJSONObject("error")?.let { throw McpError(it.optString("message", "The server reported an error.").take(300)) }
+        answer.optJSONObject("error")?.let { throw McpError(KeyEcho.mask(it.optString("message", "The server reported an error."), secrets).take(300)) }
         return answer.optJSONObject("result") ?: JSONObject()
     }
+    /** What a tool said, as the chat gets it: without [secrets], and without pieces of them when it failed. */
+    internal fun wordsOf(out: McpWire.Out, secrets: List<String>): String = if (out.error) "Error: ${KeyEcho.mask(out.text, secrets)}" else KeyEcho.maskExact(out.text, secrets)
 
     private fun nextId(): Int = synchronized(lock) { rpcId++ }
 
@@ -302,10 +310,10 @@ object Connections {
         headers.putAll(headersOf(ctx, name))
         if (body != null && m != "GET" && headers.keys.none { it.equals("content-type", true) }) headers["Content-Type"] = "application/json"
         return try {
-            val r = http(url, m, headers, if (m == "GET") null else body)
+            val r = http(url, m, headers, if (m == "GET") null else body, asked = true)
             val text = "HTTP ${r.code}\n${r.body}"
             if (text.length > McpWire.MAX_OUT) text.take(McpWire.MAX_OUT) + "\n(cut short: the answer was longer)" else text
-        } catch (e: IOException) { "Error: couldn't reach ${a.name}: ${e.message ?: e.javaClass.simpleName}" }
+        } catch (e: IOException) { "Error: couldn't reach ${a.name}: ${KeyEcho.mask(e.message ?: e.javaClass.simpleName, KeyEcho.secretsIn(url, headers, asked = true))}" }
     }
 
     // ---------------------------------------------------------------- what the AI gets
@@ -403,14 +411,15 @@ object Connections {
             try {
                 val args = McpWire.coerceArgs(e.schema, a) as? JSONObject ?: a
                 val out = callTool(ctx, s, e.tool, args)
-                if (out.error) return@withContext Tools.Result("Error: ${out.text}")
+                val words = wordsOf(out, KeyEcho.secretsIn(s.url, headersOf(ctx, s.name)))
+                if (out.error) return@withContext Tools.Result(words)
                 val media = out.imageBase64?.let { b64 ->
                     try {
                         val f = File(Attach.dir(ctx), "${UUID.randomUUID()}.${if (out.imageMime?.contains("jpeg") == true) "jpg" else "png"}")
                         f.writeBytes(Base64.decode(b64, Base64.DEFAULT)); listOf(Attach.Item(f.path, out.imageMime ?: "image/png", "picture"))
                     } catch (_: Exception) { null }
                 } ?: emptyList()
-                Tools.Result(out.text, "Used ${e.server}: ${e.tool.replace(Regex("[_-]+"), " ")}", media = media)
+                Tools.Result(words, "Used ${e.server}: ${e.tool.replace(Regex("[_-]+"), " ")}", media = media)
             } catch (x: Exception) {
                 s.status = "error"; s.error = (x.message ?: x.javaClass.simpleName).take(200); changed()
                 Tools.Result("Error: ${s.error}")

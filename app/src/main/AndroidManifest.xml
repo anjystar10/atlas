@@ -177,6 +177,14 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+        <!-- Me, the last button: Erase Atlas. Only the button on that page opens it (EraseActivity.open). -->
+        <activity
+            android:name=".EraseActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
         <!-- The Bots tab's pages: a bot's own conversation or a group chat, a bot's details, New Bot, New Group -->
         <activity
             android:name=".CrewActivity"
@@ -212,6 +220,7 @@
         </service>
         <receiver android:name=".BotReceiver" android:exported="false" />
         <receiver android:name=".AutonomyReceiver" android:exported="false" />
+        <receiver android:name=".HearKeptReceiver" android:exported="false" />
         <!-- Device Link: your laptop reaching this phone (tasks, and controlling it once you allow) while Atlas is closed -->
         <service
             android:name=".LinkService"
@@ -249,6 +258,12 @@
             android:name=".ModelService"
             android:exported="false"
             android:process=":brain" />
+
+        <!-- A voice downloaded to the phone speaks from its own process: it can't close Atlas, and ends when it isn't needed. -->
+        <service
+            android:name=".VoiceService"
+            android:exported="false"
+            android:process=":voice" />
 
         <!-- Phone control: lets Atlas read the screen and tap, type and scroll when the user asks it to. -->
         <service

@@ -30,6 +30,8 @@ class StateFileTest {
     private fun set(name: String, value: Any?) { try { Store::class.java.getDeclaredField(name).apply { isAccessible = true }.set(null, value) } catch (_: NoSuchFieldException) {} }
     /** Atlas starts again: nothing in memory. */
     private fun restart() { RustStore.closeForTests(); set("cached", null); set("closed", false) }
+    private var back = 0
+    private val whenBack = Store.whenBack
     @Before fun up() {
         dir = Files.createTempDirectory("atlas-state").toFile()
         ctx = object : ContextWrapper(null) {
@@ -37,9 +39,10 @@ class StateFileTest {
             override fun getApplicationContext(): Context = this
         }
         RustStore.forceKotlin = true   // the old code by itself; with the store: RustPartsTest
+        Store.whenBack = { back++ }
         restart()
     }
-    @After fun down() { state.setReadable(true); restart(); RustStore.forceKotlin = false; dir.deleteRecursively() }
+    @After fun down() { state.setReadable(true); restart(); RustStore.forceKotlin = false; Store.whenBack = whenBack; dir.deleteRecursively() }
 
     private fun unreadable(body: () -> Unit) {
         assertTrue(state.setReadable(false)); assertFalse("this test needs a file it can't read (is it running as root?)", state.canRead())
@@ -54,6 +57,8 @@ class StateFileTest {
         File(dir, "sync-state.json").writeText("""{"device":"this-phone","cursor":7}""")
         unreadable {
             assertEquals(emptyList<String>(), memories())
+            runCatching { remember("x") }   // first of all: does it write over the file? (the rest says how it refuses)
+            state.setReadable(true); assertArrayEquals("not written over", before, state.readBytes()); state.setReadable(false)
             assertEquals("the PC doesn't see a new phone", "this-phone", Store.read(ctx) { it.deviceId })
             assertNotNull("he is told", Store.notice(ctx))
             assertThrows(Store.Unread::class.java) { remember("x") }
@@ -73,17 +78,19 @@ class StateFileTest {
     }
 
     @Test fun aDamagedFileIsKeptAsideBeforeAnythingReplacesIt() {
-        for ((what, text) in mapOf("cut off" to saved.dropLast(40), "empty" to "", "zeroed by a power cut" to "\u0000".repeat(200), "a list" to "[]", "no reminders list" to """{"memories":[]}""", "a reminder that isn't one" to """{"tasks":[7]}""")) {
+        for ((what, text) in mapOf("cut off" to saved.dropLast(40), "empty" to "", "zeroed by a power cut" to "\u0000".repeat(200), "a list" to "[]", "no reminders list" to """{"memories":[]}""",
+            "a section's name changed" to saved.replace("memories", "memoriez"), "no settings" to saved.replace("\"settings\"", "\"x\""), "the Log isn't a list" to saved.replace("\"log\":[]", "\"log\":{}"), "a reminder that isn't one" to """{"tasks":[7]}""")) {
             restart(); File(dir, "unopened").deleteRecursively()
             state.writeText(text); val before = state.readBytes()
             File(dir, "sync-state.json").writeText("""{"device":"this-phone","cursor":7}""")
             assertEquals(what, emptyList<String>(), memories())
-            assertTrue(what, Store.notice(ctx)!!.contains("damaged"))
+            assertTrue(what, Store.damage(ctx)!!.contains("damaged"))
+            assertNull("$what: what's here now is known", Store.notice(ctx))
             remember("new")
             assertArrayEquals(what, before, aside().single().readBytes())
             assertFalse("$what: what's missing here wasn't deleted, so sync starts afresh", File(dir, "sync-state.json").exists())
             restart(); assertEquals(what, listOf("new"), memories())
-            assertTrue("$what: he is told after a restart too", Store.notice(ctx)!!.contains("damaged"))
+            assertTrue("$what: he is told after a restart too", Store.damage(ctx)!!.contains("damaged"))
         }
     }
 
@@ -111,5 +118,85 @@ class StateFileTest {
         assertEquals(listOf("Likes tea"), memories())
         block.delete(); remember("y")
         assertEquals(listOf("Likes tea", "y"), memories())
+    }
+
+    private val broken get() = saved.dropLast(40)
+    private val memory = JSONObject("""{"id":"m2","text":"from the PC","createdAt":6}""")
+
+    @Test fun afterDamageTheListIsKnownAndHeIsToldOnceUntilTheRecordsAreBack() {
+        fun damaged() { restart(); File(dir, "unopened").deleteRecursively(); File(dir, "state-notes.json").delete(); state.writeText(broken); memories(); assertNotNull(Store.damage(ctx)) }
+        damaged()
+        assertFalse(Tools.logContext(ctx), Tools.logContext(ctx).startsWith("Not known"))
+        assertTrue("the AI hears of it all the same", Tools.logContext(ctx).contains("older entries may be missing"))
+        assertTrue(Tools.readLog(ctx, "dentist", 10), Tools.readLog(ctx, "dentist", 10).startsWith("Nothing in the Log matches \"dentist\"."))
+        Store.dismissDamage(ctx)
+        assertNull("he put it away", Store.damage(ctx)); restart(); assertNull("also after a restart", Store.damage(ctx))
+        assertFalse(Tools.logContext(ctx).contains("missing"))
+
+        damaged(); assertEquals(1, Store.importJson(ctx, saved))
+        assertNull("a restore brought them back", Store.damage(ctx)); assertNull(Store.notice(ctx))
+        assertEquals("Nothing in the Log matches \"dentist\".", Tools.readLog(ctx, "dentist", 10))
+
+        damaged(); Store.merge(ctx, listOf(Triple("memory", "m1", null)))
+        assertNotNull("a deletion brings nothing back", Store.damage(ctx))
+        Store.merge(ctx, listOf(Triple("memory", "m2", memory)))
+        assertNull("sync brought them back", Store.damage(ctx))
+    }
+
+    @Test fun whileItCantBeReadTheListIsNotKnown() {
+        state.writeText(saved)
+        unreadable {
+            assertTrue(Tools.logContext(ctx).startsWith("Not known right now"))
+            assertFalse(Tools.readLog(ctx, "dentist", 10).contains("matches"))
+        }
+    }
+
+    /** Not the old id, however well known: with it, sync deletes on the PC what was lost here (SyncAfterDamageTest runs that sync). */
+    @Test fun afterDamageItIsANewPhone() {
+        state.writeText(saved); memories(); restart()
+        File(dir, "sync-state.json").writeText("""{"device":"this-phone","cursor":7}"""); state.writeText(broken)
+        assertFalse("this-phone" == Store.read(ctx) { it.deviceId })
+        assertFalse(File(dir, "sync-state.json").exists())
+    }
+
+    @Test fun ifSyncsPlaceCantBeDeletedItBecomesANewPhoneSoNothingReadsAsDeleted() {
+        state.writeText(saved); memories(); restart(); state.writeText(broken)
+        File(dir, "sync-state.json/x").apply { parentFile!!.mkdirs(); writeText("a folder with something in it can't be deleted") }
+        assertFalse("this-phone" == Store.read(ctx) { it.deviceId })
+    }
+
+    @Test fun whileItCantBeReadTheLastSettingsHold() {
+        state.writeText(saved); Store.edit(ctx) { it.settings.avatarOn = false; it.settings.wakeWord = true; it.settings.sound = false }
+        restart()
+        unreadable { Store.read(ctx) { assertFalse("the orb stays off", it.settings.avatarOn); assertTrue("Hey Atlas stays on", it.settings.wakeWord); assertFalse(it.settings.sound) } }
+        File(dir, "state-notes.json").delete(); restart()
+        unreadable { Store.read(ctx) { assertFalse("not known: nothing appears by itself", it.settings.avatarOn); assertFalse(it.settings.wakeWord) } }
+        assertEquals(0, back); Store.read(ctx) { assertTrue(it.settings.wakeWord) }
+        assertEquals("the orb and Hey Atlas are brought in line", 1, back)
+    }
+
+    @Test fun aDamagedFileThatCantBeCopiedSaysSo() {
+        state.writeText(broken); File(dir, "unopened").writeText("a file where the folder should be")
+        val e = assertThrows(Store.Unread::class.java) { remember("x") }
+        assertTrue(e.message, e.message!!.contains("damaged") && e.message!!.contains("storage"))
+        assertEquals(e.message, Store.notice(ctx))
+    }
+
+    @Test fun aRestoreHeConfirmsMovesAFileThatNeverReadsAside() {
+        state.writeText(saved); val before = state.readBytes()
+        File(dir, "sync-state.json").writeText("""{"device":"this-phone","cursor":7}""")
+        val backup = saved.replace("tea", "coffee")
+        assertTrue(state.setReadable(false))
+        assertThrows(Store.Unread::class.java) { Store.importJson(ctx, backup) }
+        // it can't be saved: the old file goes back where it was
+        val block = File(dir, "atlas-state.json.new").apply { assertTrue(mkdirs()) }
+        assertTrue(runCatching { Store.importJson(ctx, backup, setAside = true) }.isFailure)
+        assertTrue(state.exists()); assertEquals(emptyList<File>(), aside()); block.delete()
+        assertEquals(1, Store.importJson(ctx, backup, setAside = true))
+        aside().single().let { it.setReadable(true); assertArrayEquals("kept, byte for byte", before, it.readBytes()) }
+        assertNull(Store.notice(ctx)); assertNull(Store.damage(ctx))
+        restart(); assertEquals(listOf("Likes coffee"), memories())
+        assertFalse("a new phone to sync", "this-phone" == Store.read(ctx) { it.deviceId })
+        assertFalse("what the backup lacks wasn't deleted, so sync starts afresh", File(dir, "sync-state.json").exists())
     }
 }

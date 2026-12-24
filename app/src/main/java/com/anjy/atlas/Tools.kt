@@ -124,7 +124,8 @@ object Tools {
 
     /** Context for the model: what's in the Log right now. */
     fun logContext(ctx: Context): String = Store.read(ctx) { s ->
-        val sb = StringBuilder(Store.notice(ctx)?.let { "Not known right now: tell the user this if it matters: $it\n" } ?: "")
+        val sb = StringBuilder(Store.notice(ctx)?.let { "Not known right now: tell the user this if it matters: $it\n" }
+            ?: Store.damage(ctx)?.let { "What's listed here is right, but older entries may be missing: tell the user this if it matters: $it\n" } ?: "")
         val open = s.tasks.filter { it.status in Engine.OPEN }.sortedWith(compareBy({ it.startAt == null }, { it.startAt }))
         sb.append("Open reminders:")
         if (open.isEmpty()) sb.append(" none")
@@ -164,7 +165,8 @@ object Tools {
         val q = query?.trim()?.lowercase().orEmpty()
         val hits = lines.filter { q.isEmpty() || q.split(' ').filter { w -> w.length > 1 }.all { w -> w in it.text.lowercase() } }
             .sortedByDescending { it.time }.take(limit)
-        if (hits.isEmpty()) Store.notice(ctx) ?: (if (q.isEmpty()) "The Log is empty." else "Nothing in the Log matches \"$query\".")
+        if (hits.isEmpty()) Store.notice(ctx) ?: ((if (q.isEmpty()) "The Log is empty." else "Nothing in the Log matches \"$query\".") +
+            (Store.damage(ctx)?.let { " Older entries may be missing: $it" } ?: ""))
         else "Log (${hits.size} of ${lines.size} entries, newest first):\n" + hits.joinToString("\n") { it.text }
     }
 

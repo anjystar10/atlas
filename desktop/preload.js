@@ -123,6 +123,9 @@ contextBridge.exposeInMainWorld('atlasHost', {
     stopFromOther: (rec) => ipcRenderer.invoke('trade:stopFromOther', rec),
   },
   // <<< trading
+  // >>> erase atlas (erase.js): the page's steps; every rule is kept in the main process
+  erase: (op, ...args) => ipcRenderer.invoke('erase', op, ...args),
+  // <<< erase atlas
   // >>> atlas voice
   atlasVoice: {
     status: () => ipcRenderer.invoke('voice:status'),
@@ -133,11 +136,24 @@ contextBridge.exposeInMainWorld('atlasHost', {
     speak: (text, language) => ipcRenderer.invoke('voice:speak', text, language),
   },
   // <<< atlas voice
+  // >>> voices: downloaded voices on this PC (voices/). An answer is { ok } or { error }.
+  voices: (op, ...args) => ipcRenderer.invoke('voices', op, ...args),
+  // <<< voices
+  // >>> atlas hearing
+  atlasHear: {
+    status: () => ipcRenderer.invoke('hear:status'),
+    detect: () => ipcRenderer.invoke('hear:detect'),
+    install: () => ipcRenderer.invoke('hear:install'),
+    start: () => ipcRenderer.invoke('hear:start'),
+    stop: () => ipcRenderer.invoke('hear:stop'),
+    hear: (wav, hint, language) => ipcRenderer.invoke('hear:hear', wav, hint, language),
+  },
+  // <<< atlas hearing
   // >>> connections
   conn: (op, ...args) => ipcRenderer.invoke('conn', op, ...args),
   // <<< connections
   on: (channel, fn) => {
-    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'window-shown'];
+    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'voices-changed', 'hear-local', 'window-shown'];
     if (!ok.includes(channel)) return;
     ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   }

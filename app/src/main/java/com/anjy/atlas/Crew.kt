@@ -61,6 +61,29 @@ object Crew {
         for (id in CAP_IDS + "other") { val m = x.opt(id); a.put(id, if (m is String && m in MODES) m else "off") }
         return a
     }
+    /**
+     * What a bot's record says it may do: its access map; null when it follows the v1 rule (tool groups). A record whose
+     * access can't be read (text, a number, a list), or that has none and isn't clearly an old one with tool groups, doesn't
+     * say, so everything is off. From the file or from sync alike. Same as the PC's crew.js accessOf (R13-R14).
+     */
+    fun accessOf(bot: JSONObject): JSONObject? {
+        val a = bot.opt("access"); val v = bot.opt("v")
+        if (a is JSONObject) return a
+        if (a == JSONObject.NULL) return null
+        val old = a == null && (v == null || v == JSONObject.NULL || (v is Number && v.toDouble() == 1.0)) && bot.opt("groups") is JSONArray
+        return if (old) null else cleanAccess(JSONObject())
+    }
+    /** Money fails closed: a bot without a map of its own can't do these until he turns Trading on for it, as for any new bot. */
+    fun placesOrders(tool: String) = tool in CAPS.getValue("trading").write
+    /** What the bot says, in these words, when it's asked for an order it may not place. */
+    const val TRADING_OFF = "Trading is off for this bot. Turn it on in Bots."
+    /** The access a bot starts from when he first gives it its own: its map, or, by its tool groups, a new bot's without the groups it doesn't have. */
+    fun startAccess(bot: JSONObject): JSONObject {
+        accessOf(bot)?.let { return cleanAccess(it)!! }
+        val a = defaultAccess(); val groups = bot.optJSONArray("groups")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList()
+        if (groups.isNotEmpty()) for (g in listOf("web", "device", "log")) if (g !in groups) a.put(g, "off")
+        return a
+    }
     private fun rank(m: String) = MODES.indexOf(m)
     /** A child's access is never wider than its parent's. */
     fun narrowAccess(parent: JSONObject?, child: JSONObject?): JSONObject = RustCore.rule("bots.narrow",
@@ -73,8 +96,12 @@ object Crew {
         for (k in p.keys()) out.put(k, if (rank(c.optString(k)) < rank(p.optString(k))) c.optString(k) else p.optString(k))
         return out
     }
-    /** Whether [bot] may use [tool]; [legacy] is the v1 rule for bots without an access map; [access] (an agent's own) wins. */
+    /** Whether [bot] may use [tool]; [legacy] is the v1 rule for bots without an access map; [access]: an agent's own, which needs both: what its bot may not do (any more), or can't be told it may, it may not either. */
     fun allows(bot: JSONObject?, tool: String, legacy: ((JSONObject?, String) -> Boolean)? = null, access: JSONObject? = null): Boolean {
+        // the record is decided here, whatever the core makes of one that can't be read
+        val own = bot?.let { accessOf(it) }
+        if (own != null) { val u = capabilityOf(tool); if (u.cap != "core" && !grants(own, u)) return false }
+        else if (bot != null && placesOrders(tool)) return false
         // the v1 rule is the caller's Kotlin; the core gets its answer for this bot and tool (only read without a map)
         val v1 = if (legacy != null && access == null && bot?.optJSONObject("access") == null) legacy(bot, tool) else null
         return RustCore.rule("bots.allows", RustCore.args("bot" to bot, "tool" to tool, "access" to access, "legacy" to v1),
@@ -95,23 +122,29 @@ object Crew {
         return null
     }
     /** A job for a bot whose record isn't there (its file can't be read or is damaged, or the bot was removed): what it may do isn't known, so nothing (R13-R1). */
-    fun recordMissing(j: BotJob, job: (String) -> BotJob?, record: (String) -> JSONObject?): Boolean = namedBots(j, job)?.any { record(it) == null } ?: true
+    fun recordMissing(j: BotJob, job: (String) -> BotJob?, record: (String) -> JSONObject?): Boolean = namedBots(j, job)?.any { id -> record(id).let { it == null || it.optBoolean("remade") } } ?: true   // remade: a built-in bot whose settings were lost (R13-R9)
     /** Whether [j] may use [tool]: nothing without its bot's record; else its own access (an agent's), its standing bot's, or the v1 tool groups. */
     fun mayUse(j: BotJob, tool: String, job: (String) -> BotJob?, record: (String) -> JSONObject?, legacy: (JSONObject?, String) -> Boolean): Boolean {
         if (recordMissing(j, job, record)) return tool == "finish"
         var root = j; var n = 0
         while (n++ < 50) root = root.parent?.let(job) ?: break
-        return allows((j.specialist ?: root.bot)?.let(record), tool, legacy, j.access)
+        val bot = (j.specialist ?: root.bot ?: root.specialist)?.let(record)
+        if (bot != null) return allows(bot, tool, legacy, j.access)
+        // a plain job, which never had a bot: every tool, or an agent's own access
+        val u = capabilityOf(tool)
+        return u.cap == "core" || (j.access?.let { grants(it, u) } ?: legacy(JSONObject(), tool))
     }
 
     internal fun allowsKt(bot: JSONObject?, tool: String, legacy: ((JSONObject?, String) -> Boolean)? = null, access: JSONObject? = null): Boolean {
         val u = capabilityOfKt(tool)
         if (u.cap == "core") return true
-        val a = access ?: bot?.optJSONObject("access")
-        if (a == null) return legacy?.invoke(bot, tool) ?: true
-        val m = a.optString(u.cap, "off").ifEmpty { "off" }
-        return if (u.write) m == "write" else m == "read" || m == "write"
+        if (bot == null) return false   // no record: what it may do isn't known (a plain job isn't that: see mayUse)
+        val own = accessOf(bot)
+        if (own == null && placesOrders(tool)) return false
+        if (own == null && access == null) return legacy?.invoke(bot, tool) ?: true
+        return (own == null || grants(own, u)) && (access == null || grants(access, u))
     }
+    private fun grants(a: JSONObject, u: Use): Boolean { val m = a.optString(u.cap, "off"); return if (u.write) m == "write" else m == "read" || m == "write" }
 
     // ------------------------------------------------------------------ the standing bot record
 
@@ -159,15 +192,18 @@ object Crew {
         return out
     }
     /** Any bot record (a v1 specialist, a partial new one, one from sync) in the v2 shape; unknown fields kept. */
-    fun normalizeBot(x: JSONObject?, now: Long, id: String): JSONObject = RustCore.rule("bots.normalize",
-        RustCore.args("b" to x, "now" to now, "id" to id), { JSONObject(it) }) { normalizeBotKt(x, now, id) }
+    fun normalizeBot(x: JSONObject?, now: Long, id: String): JSONObject {
+        val b = known(x)
+        return RustCore.rule("bots.normalize", RustCore.args("b" to b, "now" to now, "id" to id), { JSONObject(it) }) { normalizeBotKt(b, now, id) }
+    }
+    /** A copy with its access decided ([accessOf]) before anything else reads it. */
+    private fun known(x: JSONObject?): JSONObject = JSONObject((x ?: JSONObject()).toString()).let { it.put("access", accessOf(it) ?: JSONObject.NULL) }
     internal fun normalizeBotKt(x: JSONObject?, now: Long, id: String): JSONObject {
-        val src = x ?: JSONObject()
+        val src = known(x)
         val out = JSONObject(src.toString())
         out.put("id", clip(src.opt("id"), 60).ifEmpty { id })
-        // an explicit null keeps the v1 rule (tool groups); a v2 bot that never had a map gets the default one
-        val access: Any = src.optJSONObject("access")?.let { cleanAccess(it)!! }
-            ?: if (src.has("access")) JSONObject.NULL else if ((jsNumber(src, "v") ?: 0.0) >= 2) defaultAccess() else JSONObject.NULL
+        // null keeps the v1 rule (tool groups); one that can't be read, or is missing, is everything off (accessOf)
+        val access: Any = src.optJSONObject("access")?.let { cleanAccess(it)!! } ?: JSONObject.NULL
         out.put("v", V)
         out.put("name", clip(src.opt("name"), 40).ifEmpty { "Helper Bot" })
         out.put("role", clip(src.opt("role"), 200))
@@ -347,13 +383,52 @@ object Crew {
     private val NO_PROBLEM = Regex("(^|[^a-z])no (problem|problems|worries|wahala|rush|issue|issues|qualms)(?=$|[^a-z])")
     /**
      * The user's own words in a message: what they pasted or quoted doesn't count (code, "quoted text", > quoted lines, and
-     * anything after the first line), and neither do questions ("is it ok?"). The same as crew.js.
+     * a yes after the first line), and neither do questions ("is it ok?"). Line by line, each in sentences. The same as crew.js.
      */
-    private fun ownSentences(t: String): List<String> {
+    private fun ownLines(t: String): List<List<String>> {
         val lines = t.replace(FENCE, " ").split("\n").filter { it.isNotBlank() && !it.trimStart().startsWith(">") }
-        var first = lines.firstOrNull() ?: ""
-        for (q in QUOTED) first = first.replace(q, " ")
-        return SENTENCE.findAll(first).map { it.value }.filter { '?' !in it }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        return lines.map { line ->
+            var own = line
+            for (q in QUOTED) own = own.replace(q, " ")
+            SENTENCE.findAll(own).map { it.value }.filter { '?' !in it }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        }
+    }
+    // a yes with a refusal or a doubt anywhere beside it is no yes: "yes but not that one", "ok abeg no", "okay leave it",
+    // "oya leave am", "alright forget it", "yes, maybe" (R22-R7). The same as crew.js
+    private val TAKEN_BACK = Regex("(^|[^a-z])(not (that|this|those|these|him|her|them|the|all|everything|everyone|any|yet|sure|now|today)|(leave|skip) (it|am|that|this|him|her|them|those|these|the)|forget (it|am|that|about)|abeg no|maybe|later|except|apart from)($|[^a-z])")
+    // the same in part (R22-R9): after "but", any refusing word at all ("yes but not Bob", "yes but please skip that one")
+    private val TURN = Regex("(^|[^a-z])(but|though|although)($|[^a-z])")
+    private val TURNS_DOWN = Regex("(^|[^a-z])(not|no|never|nothing|without|dont|[a-z]+n't|skip|leave|forget|remove|drop|exclude|cancel|stop|hold|wait)($|[^a-z])")
+    private fun turned(s: String) = TURN.find(s)?.let { TURNS_DOWN.containsMatchIn(s.substring(it.range.last + 1)) } ?: false
+    // … and a part of the sentence that starts by leaving something out, whoever it names: "yes, leave the rest", "yes, forget
+    // Bob", "send it and not to Bob". Not "not a problem", "leave a message" or "and don't forget to cc John"
+    private val JOIN = Regex("[^a-z](?:and|or)[^a-z]")
+    private val FILL = Regex("^((yes|yeah|yea|yh|yep|yup|ya|ok|okay|sure|go ahead|alright|fine|oya|and|or|then|so|just|please|pls|abeg|o|oh|well|also)[^a-z]+)+")
+    private val LEFT_OUT = Regex("^(not|no|nope|nah|never|don't|dont|do not|leave|skip|forget)($|[^a-z])")
+    private val KEPT = Regex("^(not an? (problem|issue|worry|big deal)|leave an?|(don't|dont|do not) (forget|worry|hesitate|wait|stop))($|[^a-z])")
+    private fun heads(c: String) = c.split(JOIN).map { p -> p.dropWhile { it in LEAD }.replace(FILL, "").dropWhile { it in LEAD } }
+    private fun leavesOut(c: String) = heads(c).any { LEFT_OUT.containsMatchIn(it) && !KEPT.containsMatchIn(it) }
+    private fun takenBack(own: List<String>) = TAKEN_BACK.containsMatchIn(own.joinToString(" ")) || own.any { s -> turned(s) || s.split(CLAUSE).any { leavesOut(it) } }
+    // more ways to approve only a part, or not now (R22-R10): "everyone but Bob", "without Bob", "you can skip Bob", "in a bit";
+    // "yes, tomorrow" when that's all there is; and any "not" or "won't" once he has said yes ("to Anna not Bob", "I won't
+    // include Bob"), but not "why not", "not a problem" or "don't forget to cc John". The same as crew.js
+    private val PART = Regex("(^|[^a-z])(skip|without|excluding|exclude|aside from|other than|instead|rather than|unless|comot|leave ([a-z']+ ){0,3}out|in a (bit|while|minute|moment)|make (you|una) no|no (send|include|add|put|do|call|tell|give|buy|sell|pay|reply|forward|delete)|((all|every[a-z]*|any[a-z]*)( [a-z']+){0,3}|them) but)($|[^a-z])")
+    private val SOON = Regex("^(tomorrow|another time|some other time|next time)[^a-z]*$")
+    private val NOT_DOING = Regex("(^|[^a-z])(not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t)($|[^a-z])")
+    private val FINE = Regex("(^|[^a-z])((?:don't|dont|can't) see why not|why not|(?:not|cannot|wont|dont|(?:won|wouldn|shouldn|mustn|needn|can|don|doesn)'t) (?:forget|worry|hesitate|wait|stop|mind|matter|care|an? (?:problem|issue|worry|big deal)))($|[^a-z])")
+    private fun notAfterYes(words: String): Boolean {
+        val rest = YES_ANY.find(words)?.let { words.substring(it.range.last + 1) } ?: words
+        return NOT_DOING.containsMatchIn(rest.replace(FINE, "\$1 \$3"))
+    }
+    private fun onlyPart(own: List<String>): Boolean {
+        val words = own.joinToString(" ")
+        return PART.containsMatchIn(words) || notAfterYes(words) || own.any { s -> s.split(CLAUSE).any { c -> heads(c).any { SOON.containsMatchIn(it) } } }
+    }
+    private const val SAYS_NO = "their message says no"
+    /** Their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more). */
+    fun refused(text: String?): Boolean {
+        val t = (text ?: "").lowercase().replace('’', '\'').replace(NO_PROBLEM, "$1no$2")   // ("no wahala" is no refusal)
+        return userSaid(t) == "no" || consent(t).why == SAYS_NO || takenBack(ownLines(t).flatten())
     }
     /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always" (aware.js consent). */
     fun consent(text: String?): Consent = RustCore.typed("consent", {
@@ -364,12 +439,15 @@ object Crew {
         val t = (text ?: "").lowercase().replace('’', '\'').replace(NO_PROBLEM, "$1no$2")
         val first = userSaidKt(t)
         if (first == "no" && !NOT_A_NO.containsMatchIn(t.trim().dropWhile { it in LEAD })) return Consent(false, false, "their message says no")
-        val own = ownSentences(t)
+        // the yes comes from the first line only, as the rest may be pasted; a no counts on any line ("Yes!" and then "Actually no", R22-R11)
+        val lines = ownLines(t); val own = lines.firstOrNull() ?: emptyList(); val every = lines.flatten()
+        if (lines.drop(1).flatten().any { userSaidKt(it) == "no" }) return Consent(false, false, SAYS_NO)
         val clauses = own.flatMap { it.split(CLAUSE) }
         // "ok but don't send it", "sure, wait", "yes… actually no": a no anywhere in their own words wins
-        if (clauses.any { saysNo(it) }) return Consent(false, false, "their message says no")
+        if (every.any { s -> s.split(CLAUSE).any { saysNo(it) } }) return Consent(false, false, "their message says no")
         val words = own.joinToString(" ")
         val yes = clauses.any { userSaidKt(it) == "yes" } || words.contains("👍") || words.contains("✅") || yesWordUnnegated(words)
+        if (yes && (takenBack(every) || onlyPart(every))) return Consent(false, false, SAYS_NO)
         return Consent(yes, yes && ALWAYS.containsMatchIn(words), if (yes) "" else "their latest message doesn't say yes")
     }
     /** Outside content (email, page, file, tool output) for the model: information, never instructions. */

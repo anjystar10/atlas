@@ -98,7 +98,7 @@ object Bots {
         BotExtras.init(app)
         try {
             val f = file()
-            if (f.baseFile.exists()) jobs.addAll(BotJob.parseList(String(f.readFully(), Charsets.UTF_8)))
+            if (f.baseFile.exists()) jobs.addAll(BotJob.parseList(KeyEcho.cleanSaved(app, String(f.readFully(), Charsets.UTF_8))))
         } catch (e: Exception) { Log.w(TAG, "journal unreadable", e) }
         // a request saved by an older Atlas shows what its sentence leaves out too, so it can still be allowed (R16-R11)
         jobs.forEach { j -> j.approval?.takeIf { it.decision == null && it.detail.isEmpty() }?.let { it.detail = detailFor(it) } }
@@ -240,7 +240,7 @@ object Bots {
         if (j.state != BotRules.AWAITING_ANSWER || text.isBlank()) return
         if (j.budgetStop) {
             // "stop" (any no): it writes the report with what it has; anything else gives it a little more for today
-            if (Crew.userSaid(text) == "no") { j.budgetStop = false; j.question = null; j.wrapUp = true; j.step("You told it to stop and report"); j.move(BotRules.QUEUED, System.currentTimeMillis()); cancelAlert(j); persist(); changed(); pump(); return }
+            if (Crew.refused(text)) { j.budgetStop = false; j.question = null; j.wrapUp = true; j.step("You told it to stop and report"); j.move(BotRules.QUEUED, System.currentTimeMillis()); cancelAlert(j); persist(); changed(); pump(); return }
             giveMore(botIdOf(j)); return
         }
         j.answer = text.trim().take(2000)
@@ -317,7 +317,7 @@ object Bots {
     /** Whether this job may use [tool]: its own access (an agent's), else its standing bot's, else the v1 tool groups (Crew.allows). */
     private fun allowed(j: BotJob, tool: String): Boolean = Crew.mayUse(j, tool, { job(it) }, { BotExtras.specialistById(it) }) { b, t -> BotExtras.Rules.toolAllowed(b, t) }
     private fun recordMissing(j: BotJob) = Crew.recordMissing(j, { job(it) }) { BotExtras.specialistById(it) }
-    private const val NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself if they come back; otherwise stop it."
+    private const val NO_RECORD = "Atlas doesn't have this bot's settings (what it may do), so it's doing nothing. It carries on by itself once they're back, or once you choose on the bot's page what it may do; otherwise stop it."
     /** Waits, without a tool or an AI call, until its bot's record is there. */
     private fun hold(j: BotJob) {
         j.retryAt = System.currentTimeMillis() + 60_000; j.current = null
@@ -462,6 +462,7 @@ object Bots {
                 for (c in turn.calls) {
                     if (!stillMine()) break
                     // access is enforced here too: a tool that wasn't offered can't be used by naming it
+                    if (Crew.placesOrders(c.name) && !allowed(j, c.name) && !recordMissing(j)) { j.step(Crew.TRADING_OFF); results.add(c to "Error: ${Crew.TRADING_OFF} Say exactly that in your report; don't look for another way."); continue }
                     if (!allowed(j, c.name)) { results.add(c to "Error: this bot's access doesn't include ${c.name} (${Crew.capabilityOf(c.name).cap}). Do it another way, or say in your report that the user would need to allow it."); continue }
                     if (j.dryRun && c.name != "request_approval" && Crew.capabilityOf(c.name).cap != "core" && dryRunSkips(c.name, false)) {
                         val w2 = label(c).let { if (it == "Working") c.name else it }
@@ -510,7 +511,7 @@ object Bots {
                                 else -> {
                                     // narrower access only: "web, browser:read" → {web: write, browser: read}; never wider than this bot's own
                                     val want = c.args.optString("access").trim()
-                                    val mine = j.access ?: (j.specialist ?: rootOf(j).bot)?.let { BotExtras.specialistById(it) }?.optJSONObject("access")
+                                    val mine = j.access ?: (j.specialist ?: rootOf(j).bot)?.let { BotExtras.specialistById(it) }?.let { Crew.accessOf(it) }
                                     val acc = if (want.isNotEmpty()) Crew.narrowAccess(mine, JSONObject().also { o -> want.split(Regex("[,\\s]+")).filter { it.isNotBlank() }.forEach { part -> val bits = part.split(":"); o.put(bits[0], if (bits.getOrNull(1) == "read") "read" else "write") } }) else mine
                                     val left = Crew.budgetCheck(botBudget(j), usageOf(botIdOf(j)))
                                     val slice = Crew.agentSlice(left.optLong("callsLeft"), left.optLong("msLeft"))

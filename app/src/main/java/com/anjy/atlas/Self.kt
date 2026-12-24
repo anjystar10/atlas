@@ -25,7 +25,7 @@ object Self {
             "alarm_sound (on/off) — now ${onOff(s.sound)}",
             "your_name (text): what Atlas calls the user — now ${s.name.ifBlank { "not set" }}",
             "speaking_speed (slow/normal/fast): how fast Atlas talks — now ${Voice.speed(ctx)}",
-            "hearing (auto/phone): auto = a speech model writes down what's said when there's a key for one (most accurate); phone = always the phone's own recognition — now ${Hear.mode(ctx)}, using ${Hear.describe(ctx)}",
+            "hearing (auto/phone): auto = a speech model writes down what's said: Qwen3-ASR on the linked laptop first, then a cloud one there's a key for (most accurate); phone = always the phone's own recognition — now ${Hear.mode(ctx)}, using ${Hear.describe(ctx)}",
             "keep_listening (on/off): after a spoken answer, listen again without a tap — now ${onOff(Hear.handsFree(ctx))}",
             "listen_language (a language code like en, en-GB, fr, yo, or auto): the language the user speaks — now ${Hear.language(ctx) ?: "auto"}",
             "dont_switch (on/off): stay on the chosen AI service instead of moving to another when it fails or runs out (other keys of the same service still take over) — now ${onOff(KeyRouter.dontSwitch(ctx))}"
@@ -45,7 +45,7 @@ object Self {
         return try {
             when (name) {
                 "speak_replies" -> { val b = needFlag(); Store.edit(ctx) { it.settings.speakReplies = b }; "Replies will ${if (b) "" else "no longer "}be read aloud." }
-                "natural_voice" -> { val b = needFlag(); Store.setFlag(ctx, "voice_natural", b); if (b && Voice.engine(ctx) == null) "Natural voice is on, but it needs a Gemini or OpenAI key to work." else "Natural voice ${onOff(b)}." }
+                "natural_voice" -> { val b = needFlag(); Voice.setNatural(ctx, b); if (b && Voice.engine(ctx) == null) "Natural voice is on, but it needs a Gemini or OpenAI key to work." else "Natural voice ${onOff(b)}." }
                 "voice" -> Voice.choose(ctx, v)
                 "theme" -> {
                     // "the gold theme" is a colour theme, not a mode

@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -65,7 +65,6 @@ impl Device {
         RunConfig {
             code: Secret::from(CODE),
             me: format!("{}-device", self.name),
-            state_path: self.dir.join("sync-state.json"),
             presence,
             registered: self.registered.clone(),
             implicit: vec![],
@@ -94,8 +93,16 @@ fn rand_tag() -> u64 {
 }
 
 impl Host for Device {
-    fn settle(&self) -> Result<(), String> {
-        Ok(()) // everything is in memory
+    fn older(&self) -> Result<HashSet<String>, String> {
+        Ok(HashSet::new()) // nothing here is ever too old
+    }
+
+    fn place(&self) -> String {
+        std::fs::read_to_string(self.dir.join("sync-state.json")).unwrap_or_default()
+    }
+
+    fn save_place(&self, text: &str) -> Result<(), String> {
+        engine::write_atomic(&self.dir.join("sync-state.json"), text).map_err(|e| e.to_string())
     }
 
     fn records(&self) -> Result<Snapshot, String> {

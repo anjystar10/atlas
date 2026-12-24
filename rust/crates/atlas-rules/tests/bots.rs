@@ -26,7 +26,7 @@ fn bots_v2_match_every_case() {
     }
     let legacy = |_: &Value, _: &str| true;
     for c in cases(&fx, "allows") {
-        let bot = &norm[c["botIndex"].as_u64().unwrap() as usize];
+        let bot = c["botIndex"].as_u64().map_or(&Value::Null, |i| &norm[i as usize]);
         let tool = c["tool"].as_str().unwrap();
         let got = if c["access"].is_null() {
             b::allows(bot, tool, Some(&legacy), None)
@@ -34,6 +34,23 @@ fn bots_v2_match_every_case() {
             b::allows(bot, tool, None, Some(&c["access"]))
         };
         r.eq(&format!("allows {c}"), &c["out"], &json!(got));
+    }
+    // access that can't be read, or isn't there (R13-R14)
+    for c in cases(&fx, "accessOf") {
+        let access = Some(&c["access"]).filter(|a| !a.is_null());
+        let got = b::allows(&c["bot"], c["tool"].as_str().unwrap(), Some(&legacy), access);
+        r.eq(&format!("accessOf {} {} {}", c["what"], c["tool"], c["access"]), &c["out"], &json!(got));
+    }
+    for c in cases(&fx, "startAccess") {
+        r.eq(&format!("startAccess {c}"), &c["out"], &b::start_access(&c["bot"]));
+    }
+    let team = cases(&fx, "team");
+    for c in cases(&fx, "mayUse") {
+        let (chain, v1) = (c["chain"].as_array().unwrap(), c["v1"].as_bool().unwrap());
+        let legacy = move |_: &Value, _: &str| v1;
+        let name = format!("mayUse {} {} {v1}", c["name"], c["tool"]);
+        r.eq(&name, &c["out"], &json!(b::may_use(chain, team, c["tool"].as_str().unwrap(), Some(&legacy))));
+        r.eq(&name, &c["missing"], &json!(b::record_missing(chain, team)));
     }
     for c in cases(&fx, "narrowAccess") {
         r.eq(&format!("narrowAccess {c}"), &c["out"], &b::narrow_access(&c["parent"], &c["child"]));

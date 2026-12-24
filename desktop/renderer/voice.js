@@ -3,10 +3,15 @@
 // Speaking: the same natural voices as on the phone (Atlas's designed ElevenLabs voice, Gemini's, OpenAI's), with the
 // same "AI system" finish (finish.js), else the best English voice Windows has (which plays as Windows makes it).
 import { keyFor, readyKey, byId, modelOf, keys as poolKeys, scrubKeys } from './brain.js';
-import { applyPcm } from './finish.js';
+import { applyPcm, LIGHT } from './finish.js';
+import { mask } from './keyecho.js';
 import { pref, setPref, savePrefs, db, secretUnreadable } from './store.js';
 import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote } from './speech.js';
 import { plainSpoken } from './plain.js';
+import { UNSURE, whole, settle, late, geminiTrust, laptopTrust } from './hearsure.js';
+import { LONGEST_MS, FRAME_MS, FULL, AGAIN, cue, pieces, voicedMs, joinAll } from './hearlong.js';
+import * as KEPT from './hearkept.js';
+import { refused } from './crew.js';
 const host = window.atlasHost;
 
 // An original voice with a butler's manner (not a copy of any actor or character's voice).
@@ -45,8 +50,8 @@ export const ELEVEN_DESIGN = 'A refined British man in his mid-forties with a cr
 const ELEVEN_SEED = 1096043603, ELEVEN = 'https://api.elevenlabs.io/v1';
 export const ELEVEN_VOICES = [{ id: 'atlas', label: 'Atlas', about: 'designed for Atlas: British, calm, refined', voice: '', style: '' }];
 /** The natural voices, best first. "atlas" is Atlas Voice: Atlas's own designed voice on this laptop's graphics card. */
-export const ENGINES = ['atlas', 'elevenlabs', 'gemini', 'openai'];
-export const engineName = (e) => ({ atlas: 'Atlas Voice', elevenlabs: 'ElevenLabs', gemini: 'Gemini', openai: 'OpenAI' }[e] || 'Windows');
+export const ENGINES = ['atlas', 'elevenlabs', 'gemini', 'openai', 'device'];
+export const engineName = (e) => ({ device: 'On This PC', atlas: 'Atlas Voice', elevenlabs: 'ElevenLabs', gemini: 'Gemini', openai: 'OpenAI' }[e] || 'Windows');
 export const LOCAL_VOICES = [{ id: 'atlas', label: 'Atlas', about: "Atlas's own designed voice, on this laptop", voice: '', style: '' }];
 // Atlas Voice's state, from the main process (atlasvoice.js): kept fresh here so choosing a voice never waits
 export const local = { ready: false, status: null };
@@ -58,26 +63,75 @@ if (host && host.atlasVoice) {
   refreshLocal(); setInterval(refreshLocal, 15_000);
   try { host.on('voice-local', (st) => { local.status = st; local.ready = !!(st && st.ready); }); } catch {}
 }
-/** The natural voices that can speak right now, best first (none when Natural Voice is off). */
-export const engines = () => (!pref('voiceNatural', true) ? [] : ENGINES.filter((e) => (e === 'atlas' ? local.ready : keyFor(e))));
+// Downloaded voices (voices/ in the main process, voicesui.js in Me): which are here, and asking for them
+export const device = { status: null, get here() { return ((this.status && this.status.voices) || []).filter((v) => v.installed); } };
+export async function deviceAsk(op, ...args) { const r = await host.voices(op, ...args); if (r.error) throw new Error(r.error); return r.ok; }
+export async function refreshDevice() { try { device.status = await deviceAsk('status'); } catch { device.status = null; } return device.status; }
+if (host && host.voices) { refreshDevice(); try { host.on('voices-changed', refreshDevice); } catch {} }
+// after it hung or crashed, a downloaded voice is left alone for a few minutes, so the next replies don't wait for it too
+let deviceRest = 0;
+const restDevice = () => { deviceRest = Date.now() + 5 * 60_000; };
+export const wakeDevice = () => { deviceRest = 0; };
 /**
- * Which voice speaks: Atlas Voice whenever it's running (unless the user picked another voice while it was there),
- * else the one chosen in Me → Voice if it can speak, else the best that can; null: Windows' voice.
+ * The downloaded voice he pressed Use on and hasn't stopped ('voiceDevice'), if it's still here; else null. It's kept apart
+ * from his own voice's settings, and nothing about a downloaded voice ever changes those: his own voice is what is left when
+ * this is empty. Without it no downloaded voice speaks, not even when the others fail (King Anjy's voice is settled, R21-R14).
+ */
+export const deviceInUse = () => { const id = pref('voiceDevice', ''); return (id && device.here.find((v) => v.id === id)) || null; };
+const deviceReady = () => !!deviceInUse() && Date.now() >= deviceRest;
+/** The downloaded voice he last used, if it's still here: what the chip "On This PC" goes back to. None used yet: no chip. */
+export const deviceLast = () => device.here.find((v) => v.id === pref('voice_device', '')) || null;
+export function useDevice(id) { if (!device.here.some((v) => v.id === id)) return; setPref('voice_device', id); setPref('voiceDevice', id); wakeDevice(); }
+/** Back to his own voice, whose settings were never touched. */
+export function stopDevice() { if (pref('voiceDevice', '')) { hush(); setPref('voiceDevice', ''); } }
+/** Signs that plainSpoken would drop or soften, kept for the ear: "5–10", "5%-6%", "~$450", a line that starts with "> 70" or ">= $64,000" (a condition far
+ * more often than a quotation that opens with a number). */
+export const forEar = (text) => String(text || '')
+  // an en dash next to a number (or a long one squeezed between two) becomes a figure dash, which plainSpoken leaves alone and say.js knows
+  .replace(/(?<=[\p{L}\d$£€₦¥₹%)]\s?)–(?=\s?[+-]?(?:[$£€₦¥₹]|[A-Z]{3,4} ?)?\s?\.?\d)/gu, '\u2012').replace(/(?<=[\d$£€₦¥₹%kKmMbBn])—(?=[$£€₦¥₹]?\d)/g, '\u2012')
+  .replace(/(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)/g, '$1 times ')
+  .replace(/[~∼](?=\s?[$£€₦¥₹]?\d)/g, 'about ').replace(/^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)>=[ \t]*/gm, '$1at least ').replace(/^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)>[ \t]*(?=[+-]?[$£€₦¥₹]?\.?\d)/gm, '$1more than ');
+/** How names are said, as he wrote them in Me → Voices: one per line, "Anjy = AN-jee". */
+export const NAMES_DEFAULT = 'Anjy = AN-jee';
+export const saidNames = () => pref('voiceNames', NAMES_DEFAULT);
+export function parseNames(text) {
+  const out = {};
+  for (const line of String(text || '').split('\n').slice(0, 200)) { const m = /^\s*([^=]{1,40}?)\s*=\s*(.{1,60}?)\s*$/.exec(line); if (m) out[m[1].toLowerCase()] = m[2]; }
+  return out;
+}
+/** Gets the downloaded voice ready while he's still talking or Atlas is thinking, so the answer starts sooner. */
+export function warmUp() { if (engine() === 'device') deviceAsk('warm', current('device').id).catch(() => {}); }
+/** His own natural voices that can speak right now, best first (none when Natural Voice is off). */
+const ownEngines = () => (!pref('voiceNatural', true) ? [] : ENGINES.filter((e) => (e === 'atlas' ? local.ready : e !== 'device' && keyFor(e))));
+/** Every voice that can speak right now: his own, and a downloaded one only while he uses it. */
+export const engines = () => [...ownEngines(), ...(deviceReady() ? ['device'] : [])];
+/** The chips under Voice Service: his own, and "On This PC" once he has used a downloaded voice. */
+export const choices = () => [...ownEngines(), ...(deviceLast() ? ['device'] : [])];
+/**
+ * Which of his own voices speaks: Atlas Voice whenever it's running (unless the user picked another voice while it was
+ * there), else the one chosen in Me → Voice if it can speak, else the best that can; null: Windows' voice.
  */
 export function chooseEngine(have, pick, localOff) {
   if (have.includes('atlas') && (pick === 'atlas' || !localOff)) return 'atlas';
   return have.includes(pick) ? pick : have.find((e) => e !== 'atlas') || have[0] || null;
 }
-export const engine = () => chooseEngine(engines(), pref('voiceEngine', ''), pref('voiceLocalOff', false));
-export const setEngine = (e) => { setPref('voiceEngine', e); if (local.ready) setPref('voiceLocalOff', e !== 'atlas'); };
+const ownEngine = () => chooseEngine(ownEngines(), pref('voiceEngine', ''), pref('voiceLocalOff', false));
+export const engine = () => (deviceReady() ? 'device' : ownEngine());
+export function setEngine(e) {
+  if (e === 'device') { const v = deviceLast(); if (v) useDevice(v.id); return; }
+  stopDevice(); setPref('voiceEngine', e); if (local.ready) setPref('voiceLocalOff', e !== 'atlas');
+}
+/** The Natural Voice switch. Turning it off asks for Windows' voice, so a downloaded one stops too. */
+export const naturalOn = () => pref('voiceNatural', true) || !!deviceInUse();
+export function setNatural(on) { if (!on) stopDevice(); setPref('voiceNatural', !!on); }
 /** The "AI system" finish on every spoken reply (on unless switched off). */
 export const finishOn = () => pref('voiceFinish', true);
 export const setFinish = (on) => setPref('voiceFinish', !!on);
 /** Spoken replies may address the user as "sir" now and then. */
 export const sir = () => pref('voiceSir', false);
 export const setSir = (on) => setPref('voiceSir', !!on);
-export const voices = (eng = engine()) => (eng === 'atlas' ? LOCAL_VOICES : eng === 'openai' ? OPENAI_VOICES : eng === 'elevenlabs' ? ELEVEN_VOICES : GEMINI_VOICES);
-export const current = (eng = engine()) => voices(eng).find((v) => v.id === pref('voice_' + (eng || 'gemini'), 'atlas')) || voices(eng)[0];
+export const voices = (eng = engine()) => (eng === 'device' ? device.here.map((v) => ({ id: v.id, label: v.name, about: `${v.accent}, ${v.about.toLowerCase()}` })) : eng === 'atlas' ? LOCAL_VOICES : eng === 'openai' ? OPENAI_VOICES : eng === 'elevenlabs' ? ELEVEN_VOICES : GEMINI_VOICES);
+export const current = (eng = engine()) => (eng === 'device' && (deviceInUse() || deviceLast()) ? voices(eng).find((v) => v.id === (deviceInUse() || deviceLast()).id) : null) || voices(eng).find((v) => v.id === pref('voice_' + (eng || 'gemini'), 'atlas')) || voices(eng)[0];
 // busy: from the moment Atlas is asked to speak until it has finished or been hushed (so also while the voice is fetched)
 export const state = { speaking: false, busy: false, lastSpoke: null, lastProblem: null, engines: {} };
 const stamp = () => new Date().toTimeString().slice(0, 5);
@@ -86,7 +140,7 @@ export const notices = { show: null };
 let notedAt = 0;
 /** Once every few hours: the system voice spoke instead of a natural one, and why (before, this happened silently). */
 function noteFallback() {
-  if (!pref('voiceNatural', true) || Date.now() - notedAt < 3 * 60 * 60_000) return;
+  if (!naturalOn() || Date.now() - notedAt < 3 * 60 * 60_000) return;
   notedAt = Date.now();
   const msg = fallbackNote(state.lastProblem);
   console.warn('[AtlasVoice] fallback to Windows voice:', state.lastProblem || 'no natural voice');
@@ -95,8 +149,8 @@ function noteFallback() {
 export const speed = () => speedOf(pref('voiceSpeed', 'normal'));
 export const setSpeed = (v) => { const sp = speedOf(v); setPref('voiceSpeed', sp); return sp; };
 
-let audio = null, gen = 0;
-export function hush() { gen++; state.speaking = false; state.busy = false; if (audio) { try { audio.pause(); } catch {} audio = null; } try { speechSynthesis.cancel(); } catch {} }
+let audio = null, gen = 0, deviceBusy = false;
+export function hush() { gen++; state.speaking = false; state.busy = false; if (audio) { try { audio.pause(); } catch {} audio = null; } try { speechSynthesis.cancel(); } catch {} if (deviceBusy) { deviceBusy = false; deviceAsk('stop').catch(() => {}); } }
 
 /**
  * Says [text]. A long reply is spoken in pieces (a short first one, so the voice starts quickly; the next is fetched
@@ -104,19 +158,29 @@ export function hush() { gen++; state.speaking = false; state.busy = false; if (
  */
 export async function speak(text, onDone) {
   hush(); const mine = gen;
-  const say = plainSpoken(text); if (!say) { onDone && onDone(); return; }
+  const eng = engine(), say = plainSpoken(eng === 'device' ? forEar(text) : text); if (!say) { onDone && onDone(); return; }
   state.busy = true;
   const finish = () => { if (mine !== gen) return; state.busy = false; state.speaking = false; onDone && onDone(); };
-  const eng = engine();
   if (!eng) { noteFallback(); return systemSpeak(chunks(say), finish, mine); }
-  const parts = chunks(say, NATURAL_FIRST, NATURAL_REST);
+  // a downloaded voice makes speech in small pieces, the first very short (voices/say.js), and needs no request limit
+  if (eng === 'device') deviceBusy = true;
+  let parts = eng === 'device' ? await deviceAsk('parts', say).catch(() => null) : null, off = false, recut = false;
+  // if a downloaded voice fails, his own voice is the first to take over; if that was Windows', nothing comes between
+  const own = ownEngine(), order = [...new Set([eng, own, ...ownEngines()])].filter(Boolean);
+  if (mine !== gen) return;
+  if (!parts || !parts.length) parts = chunks(say, NATURAL_FIRST, NATURAL_REST);
   // each piece from the chosen voice; if it fails, the next natural voice there's a key for says that piece
   const fetchPart = async (i) => {
     let error = null;
-    for (const e of [eng, ...engines().filter((x) => x !== eng)]) {
+    for (const e of order) {
       if (mine !== gen) break;
-      try { const clip = await speechClip(e, parts[i], parts[i - 1], parts[i + 1]); state.engines[e] = `worked ${stamp()}`; return { clip, used: e }; }
-      catch (err) { error = err; state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`; }
+      if (off && e === 'device') continue;   // it failed in this reply: the others say the rest
+      try { const clip = await speechClip(e, parts[i], parts[i - 1], parts[i + 1]); if (mine !== gen) { free(clip); break; } state.engines[e] = `worked ${stamp()}`; return { clip, used: e }; }
+      catch (err) {
+        if (mine !== gen) break; error = err;
+        if (e === 'device') { off = true; if (!/only speaks English/.test(err.message)) restDevice(); }
+        state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`;
+      }
     }
     return { error: error || new Error('stopped') };
   };
@@ -126,6 +190,8 @@ export async function speak(text, onDone) {
     if (mine !== gen) { free(got.clip); return; }
     if (got.error) { noteFallback(); return systemSpeak(parts.slice(i), finish, mine); }
     if (i === 0) { if (got.used === eng) state.lastProblem = null; state.lastSpoke = `${current(got.used).label} (${engineName(got.used)})`; }
+    // the downloaded voice gave up here and another said this piece: it says the rest too, in the longer pieces it's used to
+    if (off && !recut && parts.length > i + 1) { recut = true; parts = [...parts.slice(0, i + 1), ...chunks(parts.slice(i + 1).join(' '), NATURAL_REST, NATURAL_REST)]; }
     next = i + 1 < parts.length ? fetchPart(i + 1) : null;
     const ok = await play(got.clip, mine, got.used);
     if (mine !== gen) { if (next) next.then((n) => free(n.clip)); return; }
@@ -140,7 +206,7 @@ export const enginePace = (eng) => (eng === 'atlas' ? 0.86 : 1);
 function play(clip, mine, eng) {
   return new Promise((resolve) => {
     const a = new Audio(clip); audio = a;
-    try { a.playbackRate = rate(speed()) * enginePace(eng); a.preservesPitch = true; } catch {}
+    try { a.playbackRate = eng === 'device' ? 1 : rate(speed()) * enginePace(eng); a.preservesPitch = true; } catch {}
     const end = (ok) => { free(clip); if (audio === a) audio = null; state.speaking = false; resolve(ok); };
     a.onended = () => end(true); a.onerror = () => end(false);
     a.onpause = () => { if (mine !== gen) end(true); };
@@ -171,10 +237,20 @@ function systemSpeak(parts, finish, mine) {
 /** One piece of speech from [eng], finished, as a playable WAV clip. */
 async function speechClip(eng, text, before, after) {
   const v = current(eng);
-  const { pcm, rate: hz } = eng === 'atlas' ? await localSpeech(text) : eng === 'elevenlabs' ? await elevenSpeech(text, before, after) : eng === 'openai' ? await openAiSpeech(text, v) : await geminiSpeech(text, v);
+  const { pcm, rate: hz } = eng === 'device' ? await deviceSpeech(text, v, !after) : eng === 'atlas' ? await localSpeech(text) : eng === 'elevenlabs' ? await elevenSpeech(text, before, after) : eng === 'openai' ? await openAiSpeech(text, v) : await geminiSpeech(text, v);
   if (!pcm || pcm.length < 200) throw new Error(`${engineName(eng)} sent no audio`);
-  return URL.createObjectURL(new Blob([wav(finishOn() ? applyPcm(pcm, hz) : pcm, hz)], { type: 'audio/wav' }));
+  // a downloaded voice comes with its own pauses, so the finish may not add its tail between two pieces
+  const sound = !finishOn() ? pcm : eng !== 'device' ? applyPcm(pcm, hz) : after ? applyPcm(pcm, hz, LIGHT).subarray(0, pcm.length) : applyPcm(pcm, hz, LIGHT);
+  return URL.createObjectURL(new Blob([wav(sound, hz)], { type: 'audio/wav' }));
 }
+/** A downloaded voice: 16-bit PCM from Atlas's voice process. The speed is made by the voice itself, which sounds better than stretching. */
+async function deviceSpeech(text, v, last) {
+  deviceBusy = true;
+  const r = await deviceAsk('say', v.id, text, { last, rate: rate(speed()) * DEVICE_PACE, names: parseNames(saidNames()) });
+  return { pcm: r.pcm instanceof Uint8Array ? r.pcm : new Uint8Array(r.pcm), rate: r.rate };
+}
+/** A touch slower than the model's own pace: calmer, and numbers are easier to follow. */
+export const DEVICE_PACE = 0.95;
 /** Atlas Voice on this laptop: 16-bit PCM straight from the local voice server (main process). */
 export async function localSpeech(text) {
   const r = await host.atlasVoice.speak(text, lastHeard && lastHeard.language ? languageName(lastHeard.language) : 'English');
@@ -188,13 +264,14 @@ export function languageName(code) {
 }
 const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 /** ElevenLabs' errors come as {"detail": {"message": …}}. */
-function elevenError(r) {
+function elevenError(r, key) {
   let msg = ''; try { const o = JSON.parse(r.text || '{}'); msg = (o.detail && (o.detail.message || (Array.isArray(o.detail) && o.detail[0] && o.detail[0].msg))) || (typeof o.detail === 'string' ? o.detail : ''); } catch {}
+  msg = mask(msg, [key]);
   const e = new Error(scrubKeys(`ElevenLabs ${r.status || r.error}${msg ? ': ' + String(msg).slice(0, 160) : ''}`)); e.code = r.status || 0; return e;
 }
 async function elevenPost(key, url, body, binary) {
   const r = await host.fetch(url, { method: 'POST', binary, headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body), timeout: 90000 });
-  if (!r.ok) { if (binary && !r.text && r.base64) try { r.text = atob(r.base64); } catch {} throw elevenError(r); }
+  if (!r.ok) { if (binary && !r.text && r.base64) try { r.text = atob(r.base64); } catch {} throw elevenError(r, key); }
   return r;
 }
 /** Atlas's designed voice on this key: made the first time (design → create), then remembered with the key it belongs to. */
@@ -319,7 +396,7 @@ async function geminiSpeechWith(key, text, v) {
   }
   if (!r.ok) {
     let msg = ''; try { msg = (JSON.parse(r.text || '{}').error || {}).message || ''; } catch {}
-    throw Object.assign(new Error(`Gemini voice: ${r.status || r.error}${msg ? ' ' + String(msg).slice(0, 160) : ''}`), { code: r.status || 0 });
+    throw Object.assign(new Error(scrubKeys(`Gemini voice: ${r.status || r.error}${msg ? ' ' + mask(msg, [key]).slice(0, 160) : ''}`)), { code: r.status || 0 });
   }
   let best = null;
   (function walk(x) { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') for (const [k, val] of Object.entries(x)) { if (k === 'data' && typeof val === 'string' && val.length > (best ? best.length : 200)) best = val; else walk(val); } })(JSON.parse(r.text));
@@ -356,8 +433,39 @@ async function openAiSpeech(text, v) {
 // ------------------------------------------------------------------ listening
 
 const RATE = 16000, FRAME = RATE * 20 / 1000;
-/** The speech models that can write down what's said, fastest first: [id, key]. */
-const ears = () => ['groq', 'openai', 'gemini'].map((id) => [id, readyKey(id)]).filter(([, k]) => k && k !== 'local');
+/** Atlas Hearing on this laptop's graphics card (atlashear.js): kept fresh here so listening never waits to find out. */
+export const localEars = { ready: false, status: null, restUntil: 0 };
+const earsNow = (st) => { localEars.status = st || null; localEars.ready = !!(st && st.ready); };
+export async function refreshEars() { try { earsNow(host.atlasHear ? await host.atlasHear.status() : null); } catch { localEars.ready = false; } return localEars; }
+if (host && host.atlasHear) { refreshEars(); const t = setInterval(refreshEars, 15_000); if (t && t.unref) t.unref(); try { host.on('hear-local', earsNow); } catch {} }
+export const localEarsOn = () => pref('hearLocal', true);
+export const setLocalEars = (on) => setPref('hearLocal', !!on);
+/** Loads the model when Atlas starts, unless he switched it off (then the graphics card stays free). Called once his settings are read. */
+export async function startEars() { if (host.atlasHear && localEarsOn()) { try { earsNow(await host.atlasHear.start()); } catch {} } }
+/** He also speaks Yoruba, Hausa or Igbo, which the laptop's model doesn't know and can't tell apart: with the language on Any, the cloud hears him. */
+export const alsoSpeaks = () => pref('hearAlso', false);
+export const setAlsoSpeaks = (on) => setPref('hearAlso', !!on);
+/** Does the laptop's model know [lang]? (Hausa, Yoruba and Igbo it doesn't: they go to the cloud.) '' (any) is left to the model. */
+export const laptopKnows = (lang, known) => { const l = String(lang || '').toLowerCase().split(/[-_]/)[0]; return !l || l === 'auto' || (known || []).includes(l); };
+const cloudEars = () => ['groq', 'openai', 'gemini'].map((id) => [id, readyKey(id)]).filter(([, k]) => k && k !== 'local');
+/** What can write down what's said, in order: this laptop first (King Anjy, 2026-12-24), then the cloud models there are keys for: [id, key]. */
+const ears = () => {
+  const cloud = cloudEars();
+  const here = localEars.ready && localEarsOn() && !(alsoSpeaks() && !language() && cloud.length) && laptopKnows(language(), (localEars.status || {}).languages) && (Date.now() >= localEars.restUntil || !cloud.length);
+  return here ? [['laptop', null], ...cloud] : cloud;
+};
+/** Who hears right now, for Me → Voice. */
+export const hearingBy = () => ears().map(([id]) => ({ laptop: 'this laptop', groq: 'Groq', openai: 'OpenAI', gemini: 'Gemini' }[id]));
+/** One piece written down on this laptop. A failure rests it for two minutes, so the next sentences don't each wait for it. */
+async function transcribeLaptop(b64, h) {
+  const r = await host.atlasHear.hear(b64, h, language() || 'auto');
+  if (!r || !r.ok) {
+    if (!(r && (r.unsupported || r.loading))) localEars.restUntil = Date.now() + 120_000;
+    throw Object.assign(new Error(`Couldn't make out the words on this laptop (${(r && r.error) || 'no answer'}).`), { passing: !cloudEars().length });
+  }
+  const trust = laptopTrust(r);
+  return { text: r.text.trim(), language: r.language, unsure: trust === UNSURE, trust };
+}
 // how this person talks, learned as they do (the same rules as the phone): their pace, how loud, words to expect
 export const talkPace = () => Pace.parse(pref('hearPace', ''));
 export const patient = () => pref('hearPatient', false);
@@ -370,8 +478,11 @@ function learn(ep) {
   if (ep.pauses.length) setPref('hearPace', talkPace().learn(ep.pauses).save());
   if (ep.voiceLevel > 0) { const [l = 0, n = 0] = String(pref('hearLevel', '') || '').split(',').map(Number); setPref('hearLevel', `${l + (ep.voiceLevel - l) / (Math.min(n || 0, 20) + 1)},${(n || 0) + 1}`); }
 }
-/** What the last thing heard was like: its language and whether the speech model was unsure (Atlas's instructions take these in). */
-export const lastHeard = { language: null, unsure: false, at: 0 };
+/** What the last thing heard was like: its language, whether the speech model was unsure (Atlas's instructions take these in), and how far to trust it (hearsure.js). */
+export const lastHeard = { language: null, unsure: false, at: 0, text: null, trust: UNSURE };
+const note = (text, got, trust) => Object.assign(lastHeard, { text, trust, language: got.language || (language().slice(0, 2).toLowerCase() || null), unsure: got.unsure || trust === UNSURE, at: Date.now() });
+/** How far a spoken message can be trusted: only the words just heard have a trust of their own; anything else is unsure. */
+export const trustFor = (text, now = Date.now()) => (lastHeard.text != null && String(text || '').trim() === lastHeard.text.trim() && now - lastHeard.at < 60000 ? lastHeard.trust : UNSURE);
 
 /** Names and words Atlas should expect to hear, so they're spelled right. */
 export function hint() {
@@ -385,16 +496,19 @@ export function hint() {
 }
 
 /**
- * Listens until you stop talking (or [stop]() is called). Calls onLevel(0..1) as you speak and onState('writing')
- * while a speech model writes it down, then resolves to the words heard ('' for silence). Throws with a sentence
- * for the user when it can't.
+ * Listens until you stop talking (or [stop]() is called), up to ten minutes. Calls onLevel(0..1) as you speak,
+ * onCue(line) when the line to show changes (hearlong.js; the first once sound really comes in) and onState('writing', line)
+ * while a speech model writes it down, then resolves to the words heard ('' for silence, or after [cancel]()). Throws with a
+ * sentence for the user when it can't; if it was the writing down that failed, the recording is kept (hearkept.js).
+ * [byItself]: Atlas opened the microphone, not him (hearlong.js easyPause).
  */
-export function listen({ onLevel = () => {}, onState = () => {}, onPause = () => {}, maxMs = 60000 } = {}) {
+export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {}, maxMs = LONGEST_MS, byItself = false } = {}) {
+  warmUp();
   // stopped before the microphone was even ready (Cancel straight away): don't start recording at all
-  let stopped = false;
+  let stopped = false, cancelled = false;
   let stopFn = () => { stopped = true; };
   const done = (async () => {
-    if (!ears().length) throw new Error('To hear you, Atlas needs a Groq, Gemini or OpenAI key (Me → Brain).');
+    if (!ears().length) throw new Error('To hear you, Atlas needs a Groq, Gemini or OpenAI key (Me → Brain), or its own hearing on this laptop (Me → Voice).');
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
     catch (e) {
@@ -405,7 +519,7 @@ export function listen({ onLevel = () => {}, onState = () => {}, onPause = () =>
       throw new Error("Atlas can't use the microphone. Check Windows Settings → Privacy → Microphone.");
     }
     if (stopped) { stream.getTracks().forEach((t) => t.stop()); return ''; }
-    let ctx = null; const ep = new Endpointer({ maxMs, endSilenceMs: endSilenceMs(), minVoice: minVoiceFor(voiceLevel()) }); const pcm = []; let verdict = 'going'; let cued = false;
+    let ctx = null; const ep = new Endpointer({ maxMs, byItself, endSilenceMs: endSilenceMs(), minVoice: minVoiceFor(voiceLevel()) }); const pcm = [], loud = []; let verdict = 'going'; let shownCue = null;
     try {
       ctx = new AudioContext({ sampleRate: RATE });
       const src = ctx.createMediaStreamSource(stream);
@@ -421,42 +535,94 @@ export function listen({ onLevel = () => {}, onState = () => {}, onPause = () =>
           let o = 0;
           for (; o + FRAME <= all.length && verdict === 'going'; o += FRAME) {
             const f = all.subarray(o, o + FRAME); let sum = 0; for (const v of f) sum += v * v; const rms = Math.sqrt(sum / FRAME);
-            pcm.push(f.slice()); verdict = ep.feed(rms);
-            if (ep.pausing !== cued) { cued = ep.pausing; onPause(cued); }   // a long pause: show "still listening"
+            pcm.push(pcm16(f)); verdict = ep.feed(rms); loud.push(ep.loud);
             shown += (Math.min(1, rms * 9) - shown) * 0.5;
           }
+          const c = cue(pcm.length * FRAME_MS, ep.pausing, byItself); if (verdict === 'going' && c !== shownCue) { shownCue = c; onCue(c); }   // "Listening…" with the first sound that arrives, never before; "Still listening…" in a long pause or a long talk
           carry = all.slice(o); onLevel(shown);
           if (verdict !== 'going') resolve();
         };
       });
     } finally { stream.getTracks().forEach((t) => t.stop()); try { ctx && ctx.close(); } catch {} onLevel(0); }
-    if (verdict === 'nothing' || ep.speechMs < 150) return '';
+    if (cancelled || verdict === 'nothing' || ep.speechMs < 150) return '';
     // only the part with the voice in it (and a little either side) is sent
     const from = Math.max(0, ep.startFrame - 15);
-    const b64 = wavBase64(pcm.slice(from));
-    onState('writing');
-    // the first speech model that manages it; when it's unsure, the next one listens too and the sure one is kept
-    const h = hint(); let last = null, unsure = null, got = null;
-    for (const [id, key] of ears()) {
-      try {
-        const t = id === 'gemini' ? { text: await transcribeGemini(key, b64, h), language: null, unsure: false } : heardFrom(await transcribeWhisper(id, key, b64, h));
-        if (!t.unsure || !t.text) { got = !t.text && unsure ? unsure : t; break; }
-        if (!unsure) { unsure = t; continue; }
-        got = unsure; break;
-      } catch (e) { last = e instanceof SyntaxError ? new Error("Couldn't make out the words (the speech service sent back something unreadable).") : e; }   // an HTML error page, not a parser's message
+    onState('writing', ep.full ? FULL : null);
+    const rec = { pcm: pcm.slice(from), loud: loud.slice(from), speechMs: ep.speechMs };
+    let got;
+    for (let i = 0; ; i++) {
+      try { got = await writeDown(rec, () => !cancelled); break; }
+      catch (e) {
+        if (cancelled) return '';
+        if (e.passing && i < RETRY_MS.length) { onState('writing', AGAIN); await new Promise((r) => setTimeout(r, RETRY_MS[i])); if (cancelled) return ''; continue; }
+        KEPT.keep(rec, rec.pcm.length * FRAME_MS / 1000);
+        throw new Error(`${e.message} I kept the recording, so you needn't say it again.`);
+      }
     }
-    got = got || unsure;
-    if (!got) throw last || new Error("Couldn't make out the words.");
-    const text = fixHeard(got.text, ep.speechMs, h);
-    if (text) { learn(ep); Object.assign(lastHeard, { language: got.language || (language().slice(0, 2).toLowerCase() || null), unsure: got.unsure, at: Date.now() }); }
-    return text;
+    if (cancelled) return '';
+    if (got.text) { learn(ep); note(got.text, got, got.trust); }
+    return got.text;
   })();
-  return { done, stop: () => stopFn() };
+  return { done, stop: () => stopFn(), cancel: () => { cancelled = true; stopFn(); }, get cancelled() { return cancelled; } };
+}
+/** A service that couldn't be reached or was busy is asked again after these waits, before the recording is kept. */
+const RETRY_MS = [2000, 5000];
+
+/** A kept recording written down now; only the pieces still missing are sent. Its words count as unsure (hearsure.js late). */
+export async function retryKept(id) {
+  const rec = KEPT.get(id); if (!rec) throw new Error('That recording is gone.');
+  const got = late(await writeDown(rec));
+  KEPT.drop(id);
+  if (got.text) note(got.text, got, got.trust);
+  return got.text;
 }
 
+/**
+ * A recording's words, piece by piece when it's long (hearlong.js): { text, language, unsure, trust }. What each piece
+ * said stays with the recording ([rec].done), so trying again sends only the pieces still missing. [go]: false once he
+ * has pressed Cancel; it's asked before anything is sent.
+ */
+async function writeDown(rec, go = () => true) {
+  const { pcm, loud, speechMs } = rec, done = (rec.done = rec.done || {});
+  const h = hint(), parts = [], heard = [];
+  for (const p of pieces(loud)) {
+    const t = done[p.from] || (done[p.from] = await writePiece(wavBase64(pcm.slice(p.from, p.to)), h, go));
+    heard.push(t); parts.push({ text: fixHeard(t.text, voicedMs(loud, p), h, t.trust), voiced: p.voiced });
+  }
+  const { text, doubt } = joinAll(parts);
+  const trust = whole(heard.map((t) => t.trust), doubt, speechMs);
+  return { text: fixHeard(text, speechMs, h, trust), language: (heard.find((t) => t.language) || {}).language || null, unsure: doubt || heard.some((t) => t.unsure), trust };
+}
+/** The first speech model that manages it; when this laptop or Whisper is unsure, the next one listens too and the sure one is kept. */
+async function writePiece(b64, h, go) {
+  let last = null, unsure = null, from = null;
+  for (const [id, key] of ears()) {
+    if (!go()) throw new Error('Cancelled.');
+    try {
+      const t = id === 'laptop' ? await transcribeLaptop(b64, h) : id === 'gemini' ? await transcribeGemini(key, b64, h) : heardFrom(await transcribeWhisper(id, key, b64, h, go));
+      if (unsure && t.text && !(t.unsure && id !== 'openai')) return settle(unsure, t);
+      if (unsure && from !== 'laptop') return unsure;
+      if (unsure) {   // this laptop wasn't sure
+        if (refused(unsure.text)) return unsure;   // a no is never lost
+        if (refused(t.text)) return { ...t, unsure: true, trust: UNSURE };   // nor one only the second heard
+        if (!t.text) return t;   // the second heard nobody: the first wrote words for a noise
+        if (id === 'groq') { unsure = t; from = id; }   // neither is sure: the next one listens too
+        continue;
+      }
+      if (!t.text || !t.unsure || (id !== 'groq' && id !== 'laptop')) return t;
+      unsure = t; from = id;
+    } catch (e) { if (last && last.passing) continue; last = e instanceof SyntaxError ? new Error("Couldn't make out the words (the speech service sent back something unreadable).") : e; }   // an HTML error page, not a parser's message
+  }
+  if (unsure) return unsure;
+  throw last || new Error("Couldn't make out the words.");
+}
+/** An error from a service; [passing]: it may work in a moment (not reached, busy, its own fault). */
+const failed = (name, r) => Object.assign(new Error(`Couldn't make out the words (${name} ${r.status || r.error}).`), { passing: !r.status || r.status === 408 || r.status === 429 || r.status >= 500 });
+
+const pcm16 = (f) => { const out = new Int16Array(f.length); for (let i = 0; i < f.length; i++) out[i] = Math.max(-1, Math.min(1, f[i])) * 32767; return out; };
 function wavBase64(frames) {
-  const n = frames.length * FRAME; const bytes = new Uint8Array(n * 2); const dv = new DataView(bytes.buffer); let o = 0;
-  for (const f of frames) for (const v of f) { dv.setInt16(o, Math.max(-1, Math.min(1, v)) * 32767, true); o += 2; }
+  const bytes = new Uint8Array(frames.length * FRAME * 2); const dv = new DataView(bytes.buffer); let o = 0;
+  for (const f of frames) for (const v of f) { dv.setInt16(o, v, true); o += 2; }
   const w = wav(bytes, RATE); let bin = '';
   for (let i = 0; i < w.length; i += 0x8000) bin += String.fromCharCode.apply(null, w.subarray(i, i + 0x8000));
   return btoa(bin);
@@ -468,9 +634,10 @@ async function transcribeGemini(key, b64, h) {
   const r = await host.fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, timeout: 45000,
     body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }, { inline_data: { mime_type: 'audio/wav', data: b64 } }] }],
       generationConfig: { temperature: 0, ...(model.startsWith('gemini-3') ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) } }) });
-  if (!r.ok) throw new Error(`Couldn't make out the words (Gemini ${r.status || r.error}).`);
+  if (!r.ok) throw failed('Gemini', r);
   const c = (JSON.parse(r.text).candidates || [])[0];
-  return ((c && c.content && c.content.parts) || []).map((p) => (p.thought ? '' : p.text || '')).join('').trim();
+  const trust = geminiTrust(c);
+  return { text: ((c && c.content && c.content.parts) || []).map((p) => (p.thought ? '' : p.text || '')).join('').trim(), language: null, unsure: trust === UNSURE, trust };
 }
 /** The OpenAI-style transcription endpoint (Groq's Whisper, OpenAI). */
 /** The language you speak ("en", "en-GB", "fr"…), or '' to let the speech model work it out. */
@@ -483,34 +650,36 @@ const whisperLang = () => { const l = language().slice(0, 2).toLowerCase(); retu
 // OpenAI's newest speech model takes the expected names as keywords and the language as a list; older ones follow.
 // A model OpenAI turns down is skipped from then on (until Atlas restarts).
 const OPENAI_EARS = ['gpt-transcribe', 'gpt-4o-mini-transcribe', 'whisper-1'];
-let openAiSkip = 0;
+let openAiSkip = 0, openAiScores = true;
 /** The form for one transcription request (exported for the tests). */
-export function transcribeForm(model, h, lang, file) {
+export function transcribeForm(model, h, lang, file, scores = true) {
   const newer = model === 'gpt-transcribe';
-  const f = { model, response_format: model.startsWith('whisper-large') ? 'verbose_json' : 'json', ...(newer ? {} : { temperature: '0' }), ...(h ? { prompt: h } : {}) };
+  const f = { model, response_format: model.startsWith('whisper') ? 'verbose_json' : 'json', ...(newer ? {} : { temperature: '0' }), ...(h ? { prompt: h } : {}) };
   if (newer) {
     const kw = h ? h.split(', ').map((w) => w.trim()).filter(Boolean).slice(0, 30) : [];
     if (kw.length) f['keywords[]'] = kw;
     if (lang) f['languages[]'] = [lang];
   } else if (lang) f.language = lang;
+  if (scores && !model.startsWith('whisper')) f['include[]'] = ['logprobs'];   // how sure it was of each word (Whisper's own scores come with verbose_json)
   f.file = file;
   return f;
 }
-async function transcribeWhisper(id, key, b64, h) {
+async function transcribeWhisper(id, key, b64, h, go = () => true) {
   const groq = id === 'groq';
   const url = groq ? 'https://api.groq.com/openai/v1/audio/transcriptions' : 'https://api.openai.com/v1/audio/transcriptions';
-  const call = (model) => host.fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key }, timeout: 30000,
-    form: transcribeForm(model, h, whisperLang(), { base64: b64, type: 'audio/wav', name: 'speech.wav' }) });
+  const call = (model, scores = true) => { if (!go()) throw new Error('Cancelled.'); return host.fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key }, timeout: 30000,
+    form: transcribeForm(model, h, whisperLang(), { base64: b64, type: 'audio/wav', name: 'speech.wav' }, scores) }); };
   let r;
   if (groq) r = await call('whisper-large-v3');   // the full model: 10.3% word error rate against turbo's 12% (Groq's figures)
   else {
     for (let i = Math.min(openAiSkip, OPENAI_EARS.length - 1); ; i++) {
-      r = await call(OPENAI_EARS[i]);
+      r = await call(OPENAI_EARS[i], openAiScores);
+      if (r.status === 400 && openAiScores) { const plain = await call(OPENAI_EARS[i], false); if (plain.ok) openAiScores = false; r = plain; }   // an account that can't have the scores still gets the words
       if (r.ok || !(r.status === 404 || r.status === 400) || i >= OPENAI_EARS.length - 1) break;
       openAiSkip = i + 1;
     }
   }
-  if (!r.ok) throw new Error(`Couldn't make out the words (${groq ? 'Groq' : 'OpenAI'} ${r.status || r.error}).`);
+  if (!r.ok) throw failed(groq ? 'Groq' : 'OpenAI', r);
   return r.text;   // the whole answer: heardFrom reads the words, the language and how sure it was
 }
 
@@ -524,7 +693,7 @@ export async function testAll() {
   const lines = [];
   for (const e of ENGINES) {
     if (mine !== gen) break;
-    const missing = e === 'atlas' ? (local.ready ? null : 'not set up or not running (Set Up below)') : (poolKeys(e).some((k) => !k.bad) ? null : 'no key added');
+    const missing = e === 'atlas' ? (local.ready ? null : 'not set up or not running (Set Up below)') : e === 'device' ? (deviceInUse() ? null : 'no downloaded voice in use (Me → Voices)') : (poolKeys(e).some((k) => !k.bad) ? null : 'no key added');
     if (missing) { lines.push(`${engineName(e)}: ${missing}`); continue; }
     try {
       const clip = await speechClip(e, `This is ${engineName(e)}, speaking for Atlas.`);
