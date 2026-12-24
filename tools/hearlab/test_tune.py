@@ -278,6 +278,8 @@ def test_dress_keeps_the_words_and_the_base_models_writing(norm):
     assert d("I WORK IN A VETERINARY CLINIC IN ABUJA", "I work in a military clinic in Abuja.") == "I work in a veterinary clinic in Abuja."
     assert d("Emem looks good", "Imam looks good.") == "Emem looks good."
     assert d("Four boys lurk outside his house.", "For boys look outside.") == "Four boys lurk outside his house."
+    assert d("HAVE YOU EATEN THAT BEFORE", "Before, when I was.") == "Have you eaten that before."
+    assert d("IT'S A GAMERS KIND OF A MOVIE I THINK", "Mask kind of a movie, I think.") == "It's a gamers kind of a movie, I think."
     for said, heard in (("DO NOT SEND IT TO HIM", "Do send it."), ("TWENTY ONE THOUSAND NAIRA", "Twenty thousand naira.")):
         assert norm(d(said, heard)) == norm(said)
 

@@ -17,6 +17,7 @@ import numpy as np
 import accents, common, guard, prepare
 from common import RATE, seeded, stop
 
+AT_ONCE = 8                 # clips the base model listens to together: measured to fit the card
 SOURCES = ("slr70", "naijas2st", "edacc", "libri")
 VAL_EACH, TEST_EACH = {"slr70": 110, "naijas2st": 110, "edacc": 60}, {"slr70": 130, "naijas2st": 130, "edacc": 120}
 
@@ -29,18 +30,21 @@ def dress(said, heard, norm):
     """The words that were said, written the way the base model writes: its capitals, punctuation and digits wherever it
     heard the same thing."""
     a, b = said.split(), heard.split(); out = []
+    shouted = said.isupper()                                 # a transcript in capitals says nothing about names
     if norm(said) == norm(heard):
         return heard.strip()
     for op, i, j, k, l in difflib.SequenceMatcher(None, [key(w) for w in a], [key(w) for w in b], autojunk=False).get_opcodes():
         mine, its = a[i:j], b[k:l]
         if op == "equal" or (op == "replace" and (norm(" ".join(mine)) == norm(" ".join(its)) or key("".join(mine)) == key("".join(its)))):
+            if k == 0 and out and its[0] != "I" and not its[0].startswith("I'") and (shouted or not a[i][:1].isupper()):
+                its = [its[0][0].lower() + its[0][1:]] + its[1:]          # its first word isn't ours: no capital
             out += its[:-1] + [its[-1].rstrip(".?!") if l == len(b) and j < len(a) else its[-1]]   # its last word, not ours
         elif op in ("replace", "delete"):
-            mine = [w.lower() if w.isupper() and len(w) > 1 else w for w in mine]
+            mine = [w.lower() if shouted and w != "I" and not w.startswith("I'") else w for w in mine]
             if its and mine[-1][-1:].isalnum() and its[-1][-1:] in ".,?!":
                 mine[-1] += its[-1][-1]
             out += mine
-    s = " ".join(out)
+    s = " ".join(out).rstrip(",;: ")
     if s and s[0].islower() and heard[:1].isupper():
         s = s[0].upper() + s[1:]
     if s and s[-1].isalnum() and heard.strip()[-1:] in tuple(".?!"):
@@ -78,15 +82,20 @@ def listen(rows, path):
     if left:
         common.card_free_or_stop(); common.gently()
         import torch, time
-        m = common.load_base(); t = time.time()
+        m = common.load_base(); m.max_inference_batch_size = AT_ONCE; t = time.time()
+        left.sort(key=lambda r: r["seconds"])                # clips of a length together: less padding
         with open(path, "a", encoding="utf-8") as f:
-            for n, r in enumerate(left, 1):
+            for n in range(0, len(left), AT_ONCE):
+                some = left[n:n + AT_ONCE]
                 with torch.inference_mode():
-                    h = m.transcribe(audio=(common.read_audio(r["audio"]), RATE), context=common.HINT, language="English")[0].text
-                k = f"{r['source']}/{r['id']}"; heard[k] = h
-                f.write(json.dumps({"id": k, "heard": h}, ensure_ascii=False) + "\n"); f.flush()
-                if n % 250 == 0:
-                    print(f"listened to {n} of {len(left)}, about {(time.time() - t) / n * (len(left) - n) / 60:.0f} minutes left", flush=True)
+                    got = m.transcribe(audio=[(common.read_audio(r["audio"]), RATE) for r in some], context=[common.HINT] * len(some),
+                                       language=["English"] * len(some))
+                for r, h in zip(some, got):
+                    k = f"{r['source']}/{r['id']}"; heard[k] = h.text
+                    f.write(json.dumps({"id": k, "heard": h.text}, ensure_ascii=False) + "\n")
+                f.flush(); n += len(some)
+                if n % (AT_ONCE * 25) == 0:
+                    print(f"listened to {n} of {len(left)}, {(time.time() - t) / 60:.0f} minutes", flush=True)
                 if (why := common.card_wanted(torch.cuda.memory_reserved())):
                     print(f"{why} Stopped; run the same command to carry on."); raise SystemExit(4)
     return heard
