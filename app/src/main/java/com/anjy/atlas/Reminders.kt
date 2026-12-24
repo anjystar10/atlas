@@ -79,12 +79,40 @@ object Reminders {
      * Ring anything that's due now, then set the system alarm for the next one. Safe to call any time, off the main thread.
      * While the reminders can't be read, one may be due: it looks again every minute.
      */
-    fun tickAndSchedule(ctx: Context) {
-        try { tick(ctx) } catch (e: Store.Unread) { schedule(ctx, System.currentTimeMillis() + 60_000) }
+    fun tickAndSchedule(ctx: Context) = round(ctx, object : Phone {
+        override fun alarm(at: Long?, rung: List<String>) = schedule(ctx, at)
+        override fun lookAgain(at: Long?, looked: Int, rung: List<String>) {}
+        override fun ring(due: List<Due>, saved: Boolean) = Reminders.ring(ctx, due.map { it.id })
+        override fun ping(due: Due) = Reminders.ping(ctx, due.id)
+    }, System.currentTimeMillis())
+
+    // PROOF ONLY: the old logic, line for line, behind the seam the new tests use
+    internal class Due(val id: String, val title: String)
+    internal interface Phone {
+        fun alarm(at: Long?, rung: List<String>)
+        fun lookAgain(at: Long?, looked: Int, rung: List<String>)
+        fun ring(due: List<Due>, saved: Boolean)
+        fun ping(due: Due)
+    }
+    internal fun answer(ctx: Context, id: String, action: String?, now: Long, skipped: String): String? {
+        try {
+            Store.edit(ctx) { s ->
+                when (action) {
+                    ACTION_SNOOZE -> Engine.respond(s, id, "delay", now, startAt = now + 10 * Engine.MIN)
+                    ACTION_SKIP -> Engine.respond(s, id, "skipped", now, reason = skipped)
+                    else -> Engine.respond(s, id, "done", now)
+                }
+            }
+        } catch (e: Exception) { Log.e("AtlasAlarms", "reminder button", e) }
+        return null
+    }
+    @Suppress("UNUSED_PARAMETER")
+    internal fun round(ctx: Context, phone: Phone, now: Long, looked: Int = 0, rungBefore: List<String> = emptyList()) {
+        try { tick(ctx, phone, now) } catch (e: Store.Unread) { phone.alarm(now + 60_000, emptyList()) }
+        catch (e: Exception) { Log.e("AtlasAlarms", "tick failed", e) }   // what AlarmReceiver did
     }
 
-    private fun tick(ctx: Context) {
-        val now = System.currentTimeMillis()
+    private fun tick(ctx: Context, phone: Phone, now: Long) {
         val due = mutableListOf<String>()
         val next = Store.edit(ctx) { s ->
             s.tasks.filter { it.status == "planned" && it.remindedAt == null && it.startAt != null && it.startAt!! <= now + 30_000 }.forEach { t ->
@@ -98,10 +126,11 @@ object Reminders {
         }
         if (due.isNotEmpty()) {
             val important = Store.read(ctx) { s -> due.filter { id -> s.tasks.firstOrNull { it.id == id }?.priority == "high" } }
-            if (important.isNotEmpty()) ring(ctx, important)
-            (due - important.toSet()).forEach { ping(ctx, it) }
+            fun d(id: String) = Due(id, Store.read(ctx) { s -> s.tasks.first { it.id == id }.title })
+            if (important.isNotEmpty()) phone.ring(important.map(::d), true)
+            (due - important.toSet()).forEach { phone.ping(d(it)) }
         }
-        schedule(ctx, next)
+        phone.alarm(next, emptyList())
     }
 
     private fun schedule(ctx: Context, at: Long?) {

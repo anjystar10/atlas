@@ -43,6 +43,10 @@ object Store {
         return FilesDisk(ctx.filesDir).list(SealedFile.PARKED_DIR).filter { it.startsWith("atlas-state.json.") }
             .maxByOrNull { it.substringAfterLast('.').toLongOrNull() ?: 0 }?.takeIf { (it.substringAfterLast('.').toLongOrNull() ?: 0) > week }
     }
+    // PROOF ONLY: the names the new tests use, answered by the old code
+    @Volatile internal var whenBack: (Context) -> Unit = {}
+    fun damage(ctx: Context): String? = notice(ctx)
+    fun dismissDamage(@Suppress("UNUSED_PARAMETER") ctx: Context) {}
     /** Why [e] stopped a change, in words for the user. */
     fun words(e: Exception): String = if (e is java.io.IOException) "Atlas couldn't save that. Your phone's storage may be full." else e.message ?: "Atlas couldn't save that."
 
@@ -143,7 +147,7 @@ object Store {
         cached = s
     }
 
-    fun importJson(ctx: Context, text: String): Int = synchronized(lock) {
+    fun importJson(ctx: Context, text: String, @Suppress("UNUSED_PARAMETER") setAside: Boolean = false): Int = synchronized(lock) {
         val s = fromJson(JSONObject(text))
         open(ctx)   // a restore replaces what's saved, but never a file that only can't be read now
         save(ctx, s)
