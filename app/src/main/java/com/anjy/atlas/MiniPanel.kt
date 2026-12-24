@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 
 /**
  * The "Hey Atlas" mini panel: a card over the bottom of whatever app is open (about a third of the screen), not the
- * whole app. A small orb and what Atlas is doing at the top, your words as they're heard, Atlas's reply (short, with
+ * whole app. A small Atlas Mind and what Atlas is doing at the top, your words as they're heard, Atlas's reply (short, with
  * light formatting), Allow / Deny when something waits on you, and a bar to keep talking or type. Swipe it down, tap
  * outside it or press Back to put it away; the work carries on. "Open Atlas" opens the full app, and only that does.
  *
@@ -54,12 +54,12 @@ class MiniPanel(
         mode != "light" && !(mode == "system" && !systemDark)
     }
     private val pal = if (dark) Palette.DARK else Palette.LIGHT
-    private val body = font(R.font.geist_regular)
-    private val med = font(R.font.geist_medium)
-    private val semi = font(R.font.geist_semibold)
+    private val body = font(R.font.onest_regular)
+    private val med = font(R.font.onest_medium)
+    private val semi = font(R.font.onest_semibold)
 
-    val orb = OrbView(ctx).apply { still = Prefs.reduceMotion(ctx) }
-    private val status = TextView(ctx).apply { setTextColor(pal.muted); textSize = 13f; typeface = med; letterSpacing = 0.02f }
+    val mind = MindView(ctx, day = !dark)
+    private val status = TextView(ctx).apply { setTextColor(pal.muted); textSize = 15f; typeface = med }
     private val heard = TextView(ctx).apply { setTextColor(pal.muted); textSize = 15f; typeface = med; visibility = View.GONE; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.START }
     private val reply = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     /** The reply scrolls once it's taller than about 40% of the screen, so the panel never covers more than ~60%. */
@@ -77,6 +77,7 @@ class MiniPanel(
         }
         private val gate = OwnScreen.Gate()
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            AllowTap.heard(ev)
             if (gate.drops(this, ev)) return true   // not the user's finger
             if (ev.actionMasked != MotionEvent.ACTION_OUTSIDE) onTouched()
             return super.dispatchTouchEvent(ev)
@@ -119,10 +120,10 @@ class MiniPanel(
         val handle = View(ctx).apply { background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(Color.argb(if (dark) 70 else 60, Color.red(pal.fg), Color.green(pal.fg), Color.blue(pal.fg))) } }
         card.addView(handle, LinearLayout.LayoutParams(dp(38), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
 
-        // the top: the orb, what Atlas is doing, Open Atlas
+        // the top: the Mind, what Atlas is doing, Open Atlas
         val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(orb, LinearLayout.LayoutParams(dp(44), dp(44)))
-        top.addView(status, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
+        top.addView(mind, LinearLayout.LayoutParams(dp(68), dp(68)))
+        top.addView(status, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(4) })
         val open = TextView(ctx).apply {
             text = "Open Atlas"; setTextColor(pal.accentInk); textSize = 13f; typeface = semi
             setPadding(dp(12), dp(7), dp(12), dp(8)); contentDescription = "Open the Atlas app"
@@ -137,8 +138,8 @@ class MiniPanel(
         card.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(6) })
         // something waiting on you: what it is, and Allow / Deny
         card.addView(waiting, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        chips.addView(chip("Allow", true) { onAnswer(true) })
-        chips.addView(OwnScreen.always(chip("Deny", false) { onAnswer(false) }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
+        chips.addView(OwnScreen.always(chip("Deny", false) { onAnswer(false) }))
+        chips.addView(AllowTap.guard(chip("Allow", true) {}, { asks }) { onAnswer(true) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
         card.addView(chips, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         // the bar: the mic (keep talking) and a field to type in
@@ -186,10 +187,10 @@ class MiniPanel(
 
     private fun chip(label: String, primary: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
         text = label; textSize = 14f; typeface = semi; setPadding(dp(18), dp(8), dp(18), dp(9))
-        setTextColor(if (primary) Color.WHITE else pal.fg)
+        setTextColor(if (primary) Palette.NEEDS_INK else pal.fg)
         background = GradientDrawable().apply {
             cornerRadius = dp(99).toFloat()
-            if (primary) colors = intArrayOf(pal.primaryTop, pal.primaryBottom) else { setColor(pal.surface2); setStroke(dp(1), pal.line) }
+            if (primary) setColor(Palette.NEEDS) else { setColor(pal.surface2); setStroke(dp(1), pal.line) }
         }
         isClickable = true; setOnClickListener { onClick() }
     }
@@ -260,7 +261,7 @@ class MiniPanel(
         try {
             Markdown.parse(md, st).take(12).forEach { b ->
                 val tv = TextView(ctx).apply {
-                    setTextColor(pal.fg); textSize = 16f; typeface = body; setLineSpacing(0f, 1.22f); setTextIsSelectable(false)
+                    setTextColor(pal.fg); textSize = 16f; typeface = body; setLineSpacing(0f, 1.06f); setTextIsSelectable(false)
                     text = when (b) { is Markdown.Prose -> b.text; is Markdown.Code -> b.text }
                     if (b is Markdown.Code) { typeface = Typeface.MONOSPACE; textSize = 13f }
                 }
@@ -273,7 +274,10 @@ class MiniPanel(
     }
 
     /** Something waiting on your OK (null: nothing): what it is, with Allow / Deny. */
-    fun waitingOn(what: String?) {
+    /** Which request the two buttons are about (ApprovalId.token). */
+    private var asks: String? = null
+    fun waitingOn(what: String?, request: String? = null) {
+        asks = request
         waiting.visibility = if (what == null) View.GONE else View.VISIBLE
         chips.visibility = waiting.visibility
         waiting.text = what?.let { "Waiting for your OK: $it" } ?: ""

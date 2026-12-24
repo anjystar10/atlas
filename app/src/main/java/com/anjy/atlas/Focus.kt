@@ -138,7 +138,7 @@ class FocusActivity : Activity() {
     private lateinit var sub: TextView
     private lateinit var pauseBtn: TextView
     private lateinit var breakBtn: TextView
-    private lateinit var orb: OrbView
+    private lateinit var mind: MindView
     private var plannedChimed = false
     /** Whether the last update showed a break, so its end can chime. */
     private var wasOnBreak = false
@@ -155,29 +155,24 @@ class FocusActivity : Activity() {
         }
         val s = Focus.state(this) ?: run { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val bg = Palette.NIGHT.bg
-        window.statusBarColor = bg; window.navigationBarColor = bg
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
         // Back does nothing here: the session ends with End
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { hint() }
 
-        val serif = font(R.font.newsreader_regular, Typeface.SERIF)
-        val light = font(R.font.newsreader_light, Typeface.SERIF)
-        val med = font(R.font.geist_medium, Typeface.DEFAULT)
-        val semi = font(R.font.geist_semibold, Typeface.DEFAULT_BOLD)
-        val body = font(R.font.geist_regular, Typeface.DEFAULT)
+        val med = font(R.font.onest_medium, Typeface.DEFAULT)
+        val semi = font(R.font.onest_semibold, Typeface.DEFAULT_BOLD)
+        val body = font(R.font.onest_regular, Typeface.DEFAULT)
         val d = resources.displayMetrics.density
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(24), dp(28), dp(24), dp(28)) }
-        col.addView(TextView(this).apply { text = "DOING IT NOW"; setTextColor(Palette.NIGHT.faint); textSize = 12f; typeface = semi; letterSpacing = 0.18f; gravity = Gravity.CENTER })
-        col.addView(TextView(this).apply { text = s.title; setTextColor(Palette.NIGHT.fg); textSize = 30f; typeface = serif; gravity = Gravity.CENTER; setLineSpacing(0f, 1.05f) },
+        col.addView(TextView(this).apply { text = "Doing it now"; setTextColor(Palette.NIGHT.muted); textSize = 15f; typeface = med; gravity = Gravity.CENTER })
+        col.addView(TextView(this).apply { text = s.title; setTextColor(Palette.NIGHT.fg); textSize = 28f; typeface = semi; gravity = Gravity.CENTER; setLineSpacing(0f, 0.88f) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        col.addView(TextView(this).apply { text = "No distractions. Just this."; setTextColor(Palette.NIGHT.muted); textSize = Type.READ; typeface = serif; gravity = Gravity.CENTER },
+        col.addView(TextView(this).apply { text = "No distractions. Just this."; setTextColor(Palette.NIGHT.muted); textSize = Type.READ; typeface = body; gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        orb = OrbView(this).apply { energy = 0.25f; still = Prefs.reduceMotion(this@FocusActivity) }
-        col.addView(orb, LinearLayout.LayoutParams(dp(150), dp(150)))
-        timer = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 64f; typeface = light; gravity = Gravity.CENTER; letterSpacing = -0.01f; fontFeatureSettings = "tnum"  /* digits of equal width: the time doesn't jiggle as it counts */
+        mind = MindView(this)
+        col.addView(mind, (resources.configuration.screenHeightDp * 0.26f).toInt().coerceIn(90, 230).let { LinearLayout.LayoutParams(dp(it), dp(it)) })
+        timer = TextView(this).apply { setTextColor(Palette.NIGHT.fg); textSize = 60f; typeface = med; includeFontPadding = false; gravity = Gravity.CENTER; letterSpacing = -0.01f; fontFeatureSettings = "tnum"  /* digits of equal width: the time doesn't jiggle as it counts */
             fontFeatureSettings = "tnum" }
         col.addView(timer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         sub = TextView(this).apply { setTextColor(Palette.NIGHT.muted); textSize = 14f; typeface = med; gravity = Gravity.CENTER }
@@ -196,19 +191,18 @@ class FocusActivity : Activity() {
         row.addView(breakBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
         col.addView(row, LinearLayout.LayoutParams(-1, -2))
         val end = TextView(this).apply {
-            text = "End"; textSize = 22f; typeface = semi; gravity = Gravity.CENTER; setTextColor(Palette.NIGHT.onPrimary)
-            setPadding(dp(16), dp(22), dp(16), dp(23)); background = Finish(Palette.NIGHT.primaryBottom, -1f, true, d)
+            text = "End"; textSize = 22f; typeface = semi; gravity = Gravity.CENTER; setTextColor(Palette.NIGHT.mainInk)
+            setPadding(dp(16), dp(22), dp(16), dp(23)); background = Finish(Palette.NIGHT.main, -1f, true, d)
             elevation = dp(10).toFloat(); outlineSpotShadowColor = Palette.NIGHT.accent; outlineAmbientShadowColor = Palette.NIGHT.accent
             isClickable = true; setOnClickListener { finishSession() }; pressFx()
             contentDescription = "End the session"
         }
         col.addView(end, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        val root = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Palette.NIGHT.glowTop, bg, Palette.NIGHT.glowBottom))
-        }
+        col.clipToPadding = false   // (the big button's glow was cut off square)
+        val root = FrameLayout(this)
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins -> val b = ins.getInsets(WindowInsets.Type.systemBars()); v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsets.CONSUMED }
@@ -242,7 +236,7 @@ class FocusActivity : Activity() {
         wasOnBreak = onBreak
         timer.text = if (onBreak) fmt(s.breakUntil - now) else fmt(s.worked(now))
         timer.alpha = if (s.paused && !onBreak) 0.55f else 1f
-        orb.energy = if (s.paused) 0f else 0.25f
+        mind.state = if (s.paused) MindState.IDLE else MindState.WORKING
         val planned = s.plannedMin?.let { it * 60_000L }
         sub.text = when {
             onBreak -> "On a break. It ends by itself."

@@ -11,7 +11,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 
-/** R16: the AI's hands never touch Atlas's own screens, panel, orb or notification buttons (OwnScreen.kt). */
+/** R16: the AI's hands never touch Atlas's own screens, panel, Mind or notification buttons (OwnScreen.kt). */
 class OwnScreenTest {
     private val me = "com.anjy.atlas"
     private val ui = OwnScreen.SYSTEM_UI
@@ -127,7 +127,7 @@ class OwnScreenTest {
         assertFalse(ok(s(false, false, approve))); assertFalse("nothing marked there", ok(s(false)))
         assertFalse("Approve over Stop", ok(s(false, false, stop, s(false, false, approve))))
         // what carries the mark, in the source
-        val marked = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { Regex("OwnScreen\\.always\\((?:button|chip|secondary|text)\\(\"([^\"]+)\"").findAll(it.readText()).map { m -> m.groupValues[1] } }.toSet()
+        val marked = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { Regex("OwnScreen\\.always\\((?:button|chip|secondary|text|pill)\\(\"([^\"]+)\"").findAll(it.readText()).map { m -> m.groupValues[1] } }.toSet()
         assertEquals(setOf("Deny", "Stop", "Pause", "Stop Now", "Stop All Trading", "Undo"), marked)
     }
 
@@ -152,10 +152,34 @@ class OwnScreenTest {
         assertFalse(src("Remote.kt").contains("OwnScreen.refusal"))
     }
 
+    /** R18: Uninstall and Clear Data for Atlas in Android's own screens would delete all it has. */
+    @Test fun atlasCannotBeRemovedOrWipedFromAndroidsScreens() {
+        val settings = "com.android.settings"; val installer = "com.google.android.packageinstaller"
+        fun no(pkg: String, says: String, vararg page: String) = OwnScreen.removalRefusal(pkg, listOf(says), page.toList() + says, "Atlas") { listOf("Atlas", "Instagram", "Maps") }
+        for (b in listOf("Uninstall", "Force stop", "Clear data", "CLEAR STORAGE", "Clear app data", "Manage space", "Disable")) assertNotNull(b, no(settings, b, "App info", "Atlas"))
+        assertNotNull(no(installer, "OK", "Atlas", "Do you want to uninstall this app?")); assertNotNull(no("com.oppo.launcher", "Uninstall", "Uninstall “Atlas”?"))
+        assertNotNull("the dialog over its page", no(settings, "Delete", "Atlas", "Delete app data?")); assertNotNull("its row in the list", no(settings, "Atlas 212 MB", "Apps", "Instagram"))
+        assertNotNull("nothing says which app", no(settings, "Uninstall", "App info")); assertNotNull(no(settings, "Erase all data (factory reset)", "Reset options"))
+        for (b in listOf("Uninstall", "Clear data")) assertNull("another app", no(settings, b, "App info", "Instagram"))
+        assertNull(no(installer, "OK", "Instagram", "Do you want to uninstall this app?")); assertNull(no(settings, "Wi-Fi", "Atlas", "Settings")); assertNull(no(settings, "OK", "Set time zone?"))
+        assertNull("a name that only starts the same", no(settings, "Uninstall", "Maps", "Atlassian")); assertNull("not Android's screen", no("com.whatsapp", "Delete", "Atlas", "Clear data"))
+        assertNull("opening apps", no("com.oppo.launcher", "Atlas", "Maps"))
+        val s = src("PhoneControl.kt"); assertTrue(s.contains("?: removal(s, n, own)")); assertTrue(s.contains("if (press) OwnScreen.guarded(removal(s, n, t))"))
+    }
+
+    /** R20-R8: a rule that knows its own screen (Stop on the talking screen) must not keep that screen in memory. For real: TapsOnDevice.kt. */
+    @Test fun whatWorksAtAllTimesIsKeptOnTheViewItself() {
+        val s = src("OwnScreen.kt"); assertTrue(s.contains("v.setTag(R.id.does_less, now)")); assertFalse(Regex("(Map|Set|List)<View\\b").containsMatchIn(s)); assertFalse(Regex("(Map|Set|List)<View\\b").containsMatchIn(src("AllowTap.kt")))
+    }
+
     @Test fun approvingButtonsAndAtlasWindowsAskFirst() {
         for (f in listOf("BotService.kt", "Autonomy.kt", "LinkTasks.kt", "ScreenGate.kt")) assertTrue(f, src(f).contains("OwnScreen.buttonsShut()"))
         assertTrue(src("AvatarService.kt").contains("if (OwnScreen.shut() || OwnScreen.wasShut(ev.downTime)) return")); assertTrue(src("MiniPanel.kt").contains("if (gate.drops(this, ev)) return true"))
         assertTrue("the Always Allow dialog", src("BotActivity.kt").contains("OwnScreen.show(d)"))
         assertTrue(src("AtlasApp.kt").contains("OwnScreen.watch(this)"))
+        // Home, Chat and the talking screen are pages of MainActivity's own window, which AtlasApp's watch covers; nothing here opens a window of its own
+        for (f in listOf("HomeUi.kt", "TalkUi.kt", "MindView.kt", "MindGl.kt")) assertFalse(f, Regex("WindowManager|\\.addView\\([^\\n]*WindowManager|PopupWindow|Dialog\\(").containsMatchIn(src(f)))
+        assertTrue("Deny works at all times", src("HomeUi.kt").contains("OwnScreen.always(pill(\"Deny\")")); assertTrue("Stop too, but not Talk", src("TalkUi.kt").contains("OwnScreen.always(key) { keyKind == \"stop\" }"))
+        assertFalse("Allow is never let through", src("HomeUi.kt").contains("OwnScreen.always(pill(\"Allow\""))
     }
 }

@@ -31,7 +31,8 @@ class BotActivity : Activity() {
     private val MUTED = Palette.NIGHT.muted
     private val ACCENT = Palette.NIGHT.accentInk
     private val GOOD = Palette.NIGHT.done
-    private val WARN = Palette.NIGHT.warm
+    /** Gold: it needs the user. */
+    private val WARN = Palette.NEEDS
     private val BAD = Palette.NIGHT.danger
     private val SURFACE = Palette.NIGHT.surface2
 
@@ -42,10 +43,11 @@ class BotActivity : Activity() {
     /** What's typed in the answer or new-job box, kept when the page redraws. */
     private var draft = ""
 
-    private val serif by lazy { font(R.font.newsreader_regular, Typeface.SERIF) }
-    private val med by lazy { font(R.font.geist_medium, Typeface.DEFAULT) }
-    private val semi by lazy { font(R.font.geist_semibold, Typeface.DEFAULT_BOLD) }
-    private val body by lazy { font(R.font.geist_regular, Typeface.DEFAULT) }
+    /** Titles. */
+    private val titleFace by lazy { font(R.font.onest_semibold, Typeface.DEFAULT_BOLD) }
+    private val med by lazy { font(R.font.onest_medium, Typeface.DEFAULT) }
+    private val semi by lazy { font(R.font.onest_semibold, Typeface.DEFAULT_BOLD) }
+    private val body by lazy { font(R.font.onest_regular, Typeface.DEFAULT) }
     private val mono by lazy { font(R.font.geist_mono, Typeface.MONOSPACE) }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
@@ -57,16 +59,13 @@ class BotActivity : Activity() {
         super.onCreate(savedInstanceState)
         Bots.init(applicationContext)
         jobId = intent?.getStringExtra(EXTRA_ID)
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { finish() }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(32)) }
         scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
         val root = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Palette.NIGHT.glowTop, BG, Palette.NIGHT.glowBottom))
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
         }
+        Backdrop.night(this, root)
         setContentView(root)
         window.setDecorFitsSystemWindows(false)
         root.setOnApplyWindowInsetsListener { v, ins ->
@@ -103,7 +102,7 @@ class BotActivity : Activity() {
     }
 
     private fun text(s: CharSequence, size: Float, color: Int = FG, face: Typeface = body) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.25f)
+        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.09f)
     }
 
     private fun add(v: View, top: Int = 0) = col.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
@@ -113,10 +112,10 @@ class BotActivity : Activity() {
         background = Finish(SURFACE, dp(20).toFloat(), true, resources.displayMetrics.density, glass = true)
     }
 
-    private fun button(label: String, primary: Boolean = false, onTap: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 15f; typeface = if (primary) semi else med; gravity = Gravity.CENTER
-        setTextColor(if (primary) Palette.NIGHT.onPrimary else FG); setPadding(dp(14), dp(13), dp(14), dp(14))
-        background = Finish(if (primary) Palette.NIGHT.primaryBottom else SURFACE, -1f, true, resources.displayMetrics.density, glass = !primary)
+    private fun button(label: String, primary: Boolean = false, needs: Boolean = false, onTap: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 15f; typeface = if (primary || needs) semi else med; gravity = Gravity.CENTER
+        setTextColor(if (needs) Palette.NEEDS_INK else if (primary) Palette.NIGHT.mainInk else FG); setPadding(dp(14), dp(13), dp(14), dp(14))
+        background = Finish(if (needs) Palette.NEEDS else if (primary) Palette.NIGHT.main else SURFACE, -1f, true, resources.displayMetrics.density, glass = !primary && !needs)
         isClickable = true; setOnClickListener { onTap() }; pressFx()
     }
 
@@ -127,8 +126,8 @@ class BotActivity : Activity() {
 
     private fun header(title: String) {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("‹", 30f, FG, serif).apply { setPadding(dp(4), 0, dp(14), dp(4)); contentDescription = "Back"; isClickable = true; setOnClickListener { finish() } })
-        top.addView(text(title, 26f, FG, serif), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(text("‹", 30f, FG, titleFace).apply { setPadding(dp(4), 0, dp(14), dp(4)); contentDescription = "Back"; isClickable = true; setOnClickListener { finish() } })
+        top.addView(text(title, 26f, FG, titleFace), LinearLayout.LayoutParams(0, -2, 1f))
         add(top)
     }
 
@@ -171,7 +170,7 @@ class BotActivity : Activity() {
         val all = Bots.visible()
         if (all.isEmpty()) {
             add(card().apply {
-                addView(text("No bots yet", 18f, FG, serif))
+                addView(text("No bots yet", 18f, FG, titleFace))
                 addView(text("Ask Atlas for something bigger, like “research the best phone under $300 for photos and send me a report”, or say “send a bot to…”.", 14f, MUTED),
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             }, 16)
@@ -179,7 +178,7 @@ class BotActivity : Activity() {
         }
         all.forEach { j ->
             val c = card().apply { isClickable = true; setOnClickListener { open(j) }; pressFx() }
-            c.addView(text(j.goal, 17f, FG, serif).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
+            c.addView(text(j.goal, 17f, FG, titleFace).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
             val line = listOfNotNull(BotRules.label(j.state), if (j.state == BotRules.RUNNING) j.current else null,
                 if (j.plan.isNotEmpty()) "plan ${j.plan.count { it.done }}/${j.plan.size}" else null).joinToString(" · ")
             c.addView(text(line, 13f, stateColor(j.state), med).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
@@ -196,7 +195,7 @@ class BotActivity : Activity() {
 
     private fun detail(j: BotJob) {
         header("Atlas Bot")
-        add(text(j.goal, 24f, FG, serif), 8)
+        add(text(j.goal, 24f, FG, titleFace), 8)
         if (j.details.isNotBlank()) add(text(j.details, 14f, MUTED).apply { maxLines = 6; ellipsize = android.text.TextUtils.TruncateAt.END }, 6)
         val now = when (j.state) {
             BotRules.RUNNING -> "${BotRules.label(j.state)}: ${j.current ?: "Thinking"}"
@@ -220,14 +219,14 @@ class BotActivity : Activity() {
             BotRules.AWAITING_APPROVAL -> j.approval?.let { a ->
                 add(card().apply {
                     addView(text("It wants to:", 13f, WARN, semi))
-                    addView(text(a.what, 17f, FG, serif), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                    addView(text(a.what, 17f, FG, titleFace), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
                     if (a.detail.isNotEmpty()) addView(text(a.detail, 14f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                     val shown = ApprovalId.token(a)   // exactly what this card shows
                     fun allow(always: Boolean) { if (!Bots.approve(j.id, true, always = always, shown = shown)) android.widget.Toast.makeText(this@BotActivity, ApprovalId.CHANGED, android.widget.Toast.LENGTH_LONG).show() }
                     // Allow once, or always allow this kind of action (the standing choice in Me → Bot Permissions)
                     val kind = a.category?.let { BotExtras.Rules.label(it) }
                     if (kind != null) addView(text("Kind: $kind", 12f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-                    addView(row(OwnScreen.always(button("Deny") { Bots.approve(j.id, false) }), button("Allow Once", primary = true) { allow(false) }),
+                    addView(row(OwnScreen.always(button("Deny") { Bots.approve(j.id, false) }), AllowTap.guard(button("Allow Once", needs = true) {}, { shown }) { allow(false) }),
                         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
                     // only where "always" can really be given (never money or the always-ask kinds: Bots.approve and AutonomyRules.makeGrant refuse them),
                     // named by the kind the grant is made for, so the promise is true
@@ -237,19 +236,20 @@ class BotActivity : Activity() {
                             .setMessage("Bots won't ask again before: ${AutonomyRules.kindLabel(ak).lowercase()}. You can change this in Me → Permissions.")
                             .setPositiveButton("Always Allow") { _, _ -> allow(true) }.setNegativeButton("Cancel", null).create()
                         OwnScreen.show(d)
+                        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.let { AllowTap.guard(it, { shown }) { allow(true); d.dismiss() } }
                     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }, 14)
             }
             BotRules.AWAITING_ANSWER -> {
                 add(card().apply {
                     addView(text("It asks:", 13f, WARN, semi))
-                    addView(text(j.question ?: "", 17f, FG, serif), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                    addView(text(j.question ?: "", 17f, FG, body), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
                 }, 14)
                 add(input("Your answer") { Bots.answer(j.id, it) }, 10)
             }
             BotRules.NEEDS_REVIEW -> add(card().apply {
                 addView(text("Atlas was closed while the bot was doing: ${j.pending ?: "a step"}. It may or may not have happened. Check, then carry on or stop.", 15f, FG))
-                addView(row(OwnScreen.always(button("Stop") { Bots.stop(j.id) }), button("Carry On", primary = true) { Bots.carryOn(j.id) }),
+                addView(row(OwnScreen.always(button("Stop") { Bots.stop(j.id) }), AllowTap.guard(button("Carry On", primary = true) {}, { j.id }) { Bots.carryOn(j.id) }),
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
             }, 14)
         }
@@ -270,12 +270,12 @@ class BotActivity : Activity() {
         // its helpers (specialist bots it handed parts to)
         val kids = Bots.helpers(j.id)
         if (kids.isNotEmpty()) {
-            add(text("HELPERS", 12f, MUTED, semi).apply { letterSpacing = 0.14f }, 22)
+            add(text("Helpers", 14f, MUTED, semi), 22)
             kids.forEach { k ->
                 val who = k.specialist?.let { BotExtras.specialist(it)?.optString("name") }
                 add(card().apply {
                     isClickable = true; setOnClickListener { open(k) }; pressFx()
-                    addView(text(k.goal, 15f, FG, serif).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    addView(text(k.goal, 15f, FG, titleFace).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
                     addView(text(listOfNotNull(who, BotRules.label(k.state)).joinToString(" · "), 12f, stateColor(k.state), med), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
                 }, 8)
             }
@@ -292,7 +292,7 @@ class BotActivity : Activity() {
         // files the bot made or downloaded: kept with the job; open, share, or save to the phone's Downloads
         val got = BotBrowser.files(this, j.id)
         if (got.isNotEmpty()) {
-            add(text("FILES", 12f, MUTED, semi).apply { letterSpacing = 0.14f }, 22)
+            add(text("Files", 14f, MUTED, semi), 22)
             got.forEach { f ->
                 add(card().apply {
                     addView(text(f.name, 15f, FG, med).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
@@ -319,11 +319,11 @@ class BotActivity : Activity() {
 
         // the report
         j.report?.let { r ->
-            add(text("REPORT", 12f, MUTED, semi).apply { letterSpacing = 0.14f }, 22)
-            val st = Markdown.Style(serif, Type.serifSemi(this), Type.serifMedium(this), mono, FG, MUTED, ACCENT, Color.argb(40, 255, 255, 255), resources.displayMetrics.density, Type.READ, italic = Type.serifItalic(this))
+            add(text("Report", 14f, MUTED, semi), 22)
+            val st = Markdown.Style(body, Type.semi(this), Type.semi(this), mono, FG, MUTED, ACCENT, Color.argb(40, 255, 255, 255), resources.displayMetrics.density, Type.READ)
             Markdown.parse(r, st).forEach { b ->
                 when (b) {
-                    is Markdown.Prose -> add(text(b.text, Type.READ, FG, serif).apply { setLineSpacing(0f, Type.LEAD_READ); setTextIsSelectable(true)
+                    is Markdown.Prose -> add(text(b.text, Type.READ, FG, body).apply { setLineSpacing(0f, Type.LEAD_READ); setTextIsSelectable(true)
                         movementMethod = android.text.method.LinkMovementMethod.getInstance() }, 8)
                     is Markdown.Code -> add(text(b.text, 13.5f, FG, mono).apply { setPadding(dp(12), dp(10), dp(12), dp(10))
                         background = Finish(SURFACE, dp(12).toFloat(), true, resources.displayMetrics.density, glass = true); setTextIsSelectable(true) }, 8)
@@ -333,7 +333,7 @@ class BotActivity : Activity() {
 
         // the plan
         if (j.plan.isNotEmpty()) {
-            add(text("PLAN", 12f, MUTED, semi).apply { letterSpacing = 0.14f }, 22)
+            add(text("Plan", 14f, MUTED, semi), 22)
             j.plan.forEach { p ->
                 val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 r.addView(text(if (p.done) "✓" else "○", 15f, if (p.done) GOOD else MUTED, semi), LinearLayout.LayoutParams(dp(26), -2))
@@ -344,7 +344,7 @@ class BotActivity : Activity() {
 
         // what it did
         if (j.steps.isNotEmpty()) {
-            add(text("WHAT IT DID", 12f, MUTED, semi).apply { letterSpacing = 0.14f }, 22)
+            add(text("What it did", 14f, MUTED, semi), 22)
             val shown = j.steps.takeLast(15)
             if (j.steps.size > shown.size) add(text("and ${j.steps.size - shown.size} earlier steps", 13f, MUTED), 6)
             shown.forEach { add(text("· $it", 14f, MUTED), 6) }

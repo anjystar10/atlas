@@ -64,7 +64,7 @@ class ThemesTest {
                 }
             }
         }
-        assertTrue(kt.contains("DEFAULT = \"MIDNIGHT\""))
+        assertTrue(kt.contains("DEFAULT = \"INDIGO\""))
     }
 
     @Test fun inkOnPicksTheReadableInk() {

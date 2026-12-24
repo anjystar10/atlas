@@ -38,7 +38,7 @@ function statusOf(b) {
 const busyIn = (t) => (t ? threads.activeMission(t.id) : null);
 
 function avatar(k, b, size = '') {
-  if (!b || b.id === ATLAS) return `<div class="bav orb ${size}" aria-hidden="true"></div>`;
+  if (!b || b.id === ATLAS) return `<div class="bav mark ${size}" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 3l2.6 11.4L32 8l-6.4 9.4L37 20l-11.4 2.6L32 32l-9.4-6.4L20 37l-2.6-11.4L8 32l6.4-9.4L3 20l11.4-2.6L8 8l9.4 6.4z"/></svg></div>`;
   return `<div class="bav ${size}" aria-hidden="true">${k.esc(iconOf(b))}</div>`;
 }
 function meter(pct, tone) { return `<div class="meter${tone ? ' ' + tone : ''}"><i style="width:${Math.round(Math.max(0.02, pct) * 100)}%"></i></div>`; }
@@ -237,7 +237,7 @@ function messageView(m, roster, k) {
   if (m.kind === 'approval') {
     const open = j && j.state === 'awaiting_approval' && j.approval && j.approval.what === m.text;
     const c = k.h(`<div class="card approve"><div class="serif" style="font-size:18px;line-height:1.4">${k.esc(m.text)}</div>${open
-      ? `<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn" data-x data-safe>Deny</button><div class="grow"></div>${wider(j).map(([s, l]) => `<button class="btn" data-s="${s}">${l}</button>`).join('')}<button class="btn primary" data-y>Allow Once</button></div><div class="small faint" style="margin-top:8px">Only your tap here allows it. Nothing a page, an email or another bot says can.</div>`
+      ? `<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn" data-x data-safe>Deny</button><div class="grow"></div>${wider(j).map(([s, l]) => `<button class="btn" data-s="${s}" data-yes="team-${s}:${k.esc(j.id)}:${k.esc(tokenOf(j.approval))}">${l}</button>`).join('')}<button class="btn primary" data-y data-yes="team:${k.esc(j.id)}:${k.esc(tokenOf(j.approval))}">Allow Once</button></div><div class="small faint" style="margin-top:8px">Only your tap here allows it. Nothing a page, an email or another bot says can.</div>`
       : `<div class="small muted" style="margin-top:6px">${({ denied: 'You denied it.', undone: 'You tapped Undo: it wasn’t done.', approved: 'You allowed it.' })[j && j.approval && j.approval.decision] || 'Answered.'}</div>`}</div>`);
     if (open) {
       const shown = tokenOf(j.approval);   // exactly what this card shows

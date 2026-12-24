@@ -64,10 +64,20 @@ object Markdown {
     }
 
     /** Extra space above a line (paragraph and heading rhythm). */
-    private class SpaceAbove(private val px: Int) : LineHeightSpan {
+    private class SpaceAbove(px: Int) : LineHeightSpan {
+        private val ascent = Raise(px); private val top = Raise(px)
         override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
-            if ((text as? Spanned)?.getSpanStart(this) == start) { fm.ascent -= px; fm.top -= px }
+            val first = (text as? Spanned)?.getSpanStart(this) == start
+            fm.ascent = ascent.of(first, fm.ascent); fm.top = top.of(first, fm.top)
         }
+    }
+    /**
+     * Raises the first line of a paragraph by [px]. Android can hand the next line the numbers as the last one left them,
+     * so a paragraph's second line got the space too; there it is taken off again.
+     */
+    internal class Raise(private val px: Int) {
+        private var was = 0; private var on = false
+        fun of(first: Boolean, now: Int): Int = if (first) { was = now; on = true; now - px } else if (on && now == was - px) was else now
     }
 
     private val FENCE = Regex("""^\s*```\s*([\w+-]*)\s*$""")

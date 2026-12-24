@@ -2,6 +2,45 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+    "version": "0.12.5",
+    "versionCode": 34,
+    "date": "2026-12-24",
+    "released": true,
+    "notes": [
+      "**A new look on your phone and PC.** The old orb is gone. The Atlas Mind takes its place: every named point on it is something real in your Atlas, such as a memory, a reminder, a bot or a device. Gold means something needs you.",
+      "**Home is now the first page.** It shows what needs you at the top: requests waiting for your OK, reminders for the next day and jobs that finished today. Chat has its own page.",
+      "On your PC, the HUD is a button at the top now, not a setting.",
+      "On your phone, talking to Atlas opens a full screen, and the Log opens from Home.",
+      "A new font, Onest, everywhere, also in the PDFs and pages your bots make. A colour theme you picked yourself stays.",
+      "**An Allow counts only when you've had time to see it.** If it had only just appeared or moved, nothing is allowed and Atlas asks you to press again. A double press can't allow two requests.",
+      "**No AI connected? On your PC, Atlas looks for models already on it** (Ollama and LM Studio) and asks before using one. If you say Not Now, it asks again only when there's a new model.",
+      "On your PC, Atlas uses less of the processor while you're not talking to it, and draws nothing while it's closed to the tray or minimised."
+    ],
+    "abilities": [
+      "My home page shows what needs the user first, and I look like a mind made of what is really in their Atlas; gold means something needs them.",
+      "On the PC, when no AI is connected, I can offer a model that is already on it (Ollama or LM Studio). I use it only after the user presses Use It.",
+      "The user opens my HUD on the PC with the HUD button at the top of the window."
+    ]
+  },
+  {
+    "version": "0.12.4",
+    "versionCode": 33,
+    "date": "2026-12-23",
+    "released": true,
+    "notes": [
+      "Atlas's AI can no longer change, move, delete or open anything in Atlas's own settings, data or program folders with its file tools, even if you let it save files without asking. Before, a web page or email that tricked it could have used that to change what Atlas may do on its own.",
+      "That holds however the folder is spelled or linked to. If Atlas can't tell where something leads, it leaves it alone and says so.",
+      "On your PC, Atlas's AI can't start Atlas's own uninstaller when it opens an app, a file or a shortcut.",
+      "Atlas's AI opens a web shortcut only if it clearly leads to a web page, an email or a game. You can still open any shortcut yourself.",
+      "On your phone, Atlas's AI won't press Uninstall or Clear Data for Atlas. This knows English screens only for now.",
+      "On your phone, files that bots make, download or save from an email can only land in that job's own folder.",
+      "Commands you approve on your PC can still change any file, so read them before you say yes."
+    ],
+    "abilities": [
+      "I can save and change files for you, but never in my own settings, data or program folders: only you change those, in the app."
+    ]
+  },
+  {
    "version": "0.12.3",
    "versionCode": 32,
    "date": "2026-12-22",

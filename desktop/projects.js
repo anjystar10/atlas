@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 const rules = require('./projectrules');
+const own = require('./ownfolder');   // a project (or a link in one) could lead into Atlas's own folders: checked where it really leads
 const el = (() => { try { const e = require('electron'); return typeof e === 'object' ? e : {}; } catch { return {}; } })();
 
 const MANIFEST = '.atlas-project.json';
@@ -32,9 +33,9 @@ function dirOf(name) {
 }
 function readManifest(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')); } catch { return null; } }
 function writeManifest(dir, m) {
-  const f = path.join(dir, MANIFEST), tmp = f + '.tmp';
+  const tmp = path.join(dir, MANIFEST + '.tmp');
   m.history = (m.history || []).slice(-80);
-  fs.writeFileSync(tmp, JSON.stringify(m, null, 2), 'utf8'); fs.renameSync(tmp, f);
+  const at = own.write(tmp, JSON.stringify(m, null, 2)); fs.renameSync(at, path.join(path.dirname(at), MANIFEST));
 }
 function note(dir, what, extra = {}) {
   const m = readManifest(dir); if (!m) return;
@@ -200,7 +201,10 @@ async function check(name, args = {}) {
 }
 
 /** Runs one project tool. { out, step?, needs?, made? }. Without [approved], something risky comes back as { needs } instead of running. */
-async function run(name, args = {}, { approved = false, library = null } = {}) {
+async function run(name, args = {}, opts = {}) {
+  try { return await runTool(name, args, opts); } catch (e) { if (e instanceof own.Refused) return { out: 'Error: ' + e.message }; throw e; }
+}
+async function runTool(name, args, { approved = false, library = null }) {
   if (!NAMES.includes(name)) return { out: 'Error: there is no such project tool.' };
   if (name === 'project_list') {
     const l = list();
@@ -212,6 +216,7 @@ async function run(name, args = {}, { approved = false, library = null } = {}) {
     const n = rules.projectName(args.name);
     if (!n) return { out: 'Error: give the project a name.' };
     const dir = path.join(base(), n);
+    own.place(dir);
     const existed = fs.existsSync(dir);
     fs.mkdirSync(dir, { recursive: true });
     if (!readManifest(dir)) writeManifest(dir, { name: n, goal: String(args.goal || '').slice(0, 4000), stack: String(args.stack || '').slice(0, 200), run: '', check: '', status: 'started', createdAt: Date.now(), updatedAt: Date.now(), history: [{ at: Date.now(), what: 'Started the project' }] });
@@ -221,16 +226,19 @@ async function run(name, args = {}, { approved = false, library = null } = {}) {
   }
   const dir = existing(args.project);
   if (!dir) return { out: `Error: there's no project called "${args.project}". Start it with project_new (project_list shows the ones that exist).` };
+  own.place(dir);
   const pname = path.basename(dir);
   switch (name) {
     case 'project_files': {
       const sub = args.path ? rules.relPath(args.path) : null;
       if (args.path && !sub) return { out: 'Error: that path is outside the project.' };
+      if (sub) own.place(path.join(dir, ...sub));
       return { out: `Files in ${pname}${sub ? '/' + sub.join('/') : ''}:\n` + tree(dir, sub ? sub.join('/') : '') };
     }
     case 'project_read': {
       const f = inside(dir, args.path); if (!f) return { out: 'Error: that path is outside the project.' };
       if (!fs.existsSync(f) || !fs.statSync(f).isFile()) return { out: `Error: ${args.path} doesn't exist (project_files lists what's there).` };
+      const no = own.readRefusal(f); if (no) return { out: 'Error: ' + no };
       const buf = fs.readFileSync(f);
       if (buf.includes(0)) return { out: `${args.path} is a binary file (${buf.length} bytes); it can't be read as text.` };
       const text = buf.toString('utf8'), from = Math.max(0, Number(args.from) || 0);
@@ -241,20 +249,20 @@ async function run(name, args = {}, { approved = false, library = null } = {}) {
       const f = inside(dir, args.path); if (!f) return { out: 'Error: that path is outside the project.' };
       const text = String(args.text ?? '');
       if (Buffer.byteLength(text) > MAX_WRITE) return { out: 'Error: that is too long for one file (2 MB at most).' };
-      fs.mkdirSync(path.dirname(f), { recursive: true });
       const existed = fs.existsSync(f);
-      fs.writeFileSync(f, text, 'utf8');
+      own.write(f, text);
       return { out: `${existed ? 'Replaced' : 'Wrote'} ${args.path} (${text.split('\n').length} lines).`, step: (existed ? 'Rewrote ' : 'Wrote ') + args.path };
     }
     case 'project_patch': {
       const f = inside(dir, args.path); if (!f) return { out: 'Error: that path is outside the project.' };
       if (!fs.existsSync(f)) return { out: `Error: ${args.path} doesn't exist; write it with project_write.` };
+      const no = own.readRefusal(f); if (no) return { out: 'Error: ' + no };
       const text = fs.readFileSync(f, 'utf8'), find = String(args.find ?? ''), repl = String(args.replace ?? '');
       if (!find) return { out: 'Error: give the exact text to find.' };
       const n = text.split(find).length - 1;
       if (!n) return { out: `Error: that exact text isn't in ${args.path}. Read the file again (project_read) and copy the text exactly, including spaces.` };
       if (n > 1 && !args.all) return { out: `Error: that text appears ${n} times in ${args.path}. Include more of the surrounding lines so it's unique, or set all=true to change every one.` };
-      fs.writeFileSync(f, args.all ? text.split(find).join(repl) : text.replace(find, () => repl), 'utf8');
+      own.write(f, args.all ? text.split(find).join(repl) : text.replace(find, () => repl));
       return { out: `Changed ${n > 1 ? n + ' places' : 'one place'} in ${args.path}.`, step: 'Edited ' + args.path };
     }
     case 'project_run': {
@@ -322,7 +330,8 @@ async function run(name, args = {}, { approved = false, library = null } = {}) {
           const r = rel ? rel + '/' + e.name : e.name;
           if (e.isDirectory()) { if (SKIP.has(e.name) && e.name !== 'bin') { skipped++; continue; } walk(path.join(d, e.name), r); continue; }
           if (!e.isFile() || e.name.endsWith('.tmp') || (!rel && e.name === MANIFEST)) continue;
-          const f = path.join(d, e.name), size = fs.statSync(f).size;
+          const f = path.join(d, e.name), st = fs.statSync(f), size = st.size;
+          if (st.nlink > 1 && own.readRefusal(f)) { skipped++; continue; }   // a second name for one of Atlas's own files
           if (total + size > MAX_ZIP) { skipped++; continue; }
           total += size; files.push({ name: path.basename(dir) + '/' + r, data: fs.readFileSync(f) });
         }
@@ -335,9 +344,10 @@ async function run(name, args = {}, { approved = false, library = null } = {}) {
       return { out: `Zipped ${files.length} files (${Math.round(zip.length / 1024)} KB) to ${made.name} in the Library${skipped ? ` (left out ${skipped} things like node_modules, .git and the Python environment, which can be rebuilt)` : ''}.`, step: 'Zipped the project to the Library', made: made.name };
     }
     case 'project_delete': {
+      const no = own.removeRefusal(dir); if (no) return { out: 'Error: ' + no };
       if (!approved) return { needs: `Delete the whole project "${pname}" from Documents\\Atlas Projects`, category: 'delete', out: '' };
       const a = apps.get(dir); if (a) { killTree(a.child); apps.delete(dir); }
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(own.place(dir), { recursive: true, force: true });   // the real place, checked just now (links inside are removed, not followed)
       return { out: `Deleted the project ${pname}.`, step: 'Deleted the project ' + pname };
     }
     default: return { out: 'Error: there is no such project tool.' };

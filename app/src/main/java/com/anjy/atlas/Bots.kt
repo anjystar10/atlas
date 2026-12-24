@@ -655,7 +655,8 @@ object Bots {
             else Tools.run(app, c)
         }
         // pictures the bot made go into its job folder (listed on the job page)
-        r.media.forEach { m -> try { val d = BotBrowser.jobDir(app, j.id).apply { mkdirs() }; m.file.copyTo(java.io.File(d, m.file.name), overwrite = true) } catch (e: Exception) { Log.w(TAG, "picture", e) } }
+        r.media.forEach { m -> try { val to = java.io.File(BotBrowser.jobDir(app, j.id), m.file.name)
+            if (to.canonicalFile != m.file.canonicalFile) m.file.inputStream().use { from -> OwnFiles.write(app.filesDir, to) { from.copyTo(it) } } } catch (e: Exception) { Log.w(TAG, "picture", e) } }
         j.pending = null; j.toolCalls++
         j.step(r.step ?: what)
         if (c.name == "read_page") c.args.optString("url").trim().takeIf { it.startsWith("http") && it !in j.sources }?.let { j.sources.add(it); if (j.sources.size > 40) j.sources.removeAt(0) }

@@ -39,9 +39,9 @@ class Finish(private val color: Int, private val radius: Float, private val dark
             c.drawRoundRect(r, rad, rad, p)
             // a soft sheen across the upper half
             val inset = 1.2f * density
-            val sh = RectF(r.left + inset, r.top + inset, r.right - inset, r.top + r.height() * 0.5f)
+            val sh = RectF(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset)   // (the button's own curve; half as tall, its corners stuck out past the button's)
             val shRad = (rad - inset).coerceAtLeast(0f)
-            p.shader = LinearGradient(0f, sh.top, 0f, sh.bottom, Color.argb(if (pressed) 8 else if (dark) 16 else 44, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
+            p.shader = LinearGradient(0f, sh.top, 0f, r.top + r.height() * 0.5f, Color.argb(if (pressed) 8 else if (dark) 16 else 44, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
             c.drawRoundRect(sh, shRad, shRad, p)
             p.shader = null
             // the rim: bright on top; along the bottom it catches a little coloured light, as real glass does
@@ -65,9 +65,9 @@ class Finish(private val color: Int, private val radius: Float, private val dark
         c.drawRoundRect(r, rad, rad, p)
         // the sheen: a clear pane catching the light over the upper half
         val inset = 1.6f * density
-        val sh = RectF(r.left + inset, r.top + inset, r.right - inset, r.top + r.height() * 0.56f)
+        val sh = RectF(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset)
         val shRad = (rad - inset).coerceAtLeast(0f)
-        p.shader = LinearGradient(0f, sh.top, 0f, sh.bottom, Color.argb(if (pressed) 30 else if (light) 120 else 64, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f, sh.top, 0f, r.top + r.height() * 0.56f, Color.argb(if (pressed) 30 else if (light) 120 else 64, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
         c.drawRoundRect(sh, shRad, shRad, p)
         p.shader = null
         // the rim: bright along the top, a darker line along the bottom, so the edge reads as glass

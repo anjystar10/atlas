@@ -59,6 +59,12 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
+      - name: Rust for Android (the APK carries the core since 0.12.0)
+        working-directory: rust
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
       - name: Unlock the signing key
         # same as build.yml: the key is committed only encrypted; the password is the ATLAS_KEYSTORE_PASSWORD secret
         env:
