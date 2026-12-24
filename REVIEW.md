@@ -2718,21 +2718,21 @@ Pass at `dd15b1a`, 2026-12-24, against `origin/main` (0.12.5 plus docs). All cha
 - `desktop/renderer/speech.js` and `Speech.kt:294`, `fixHeard`: a lone "Okay" under 700 ms is now dropped only when its trust is `unsure`. Whisper counts as `sure` down to an average of -0.7 and up to 0.59 "no speech", and a `sure` "okay" is a yes.
 - **Run:** a 300 ms sound answered `Okay.` (-0.6, no speech 0.5) while an email waited for his OK: the email was sent. The same sound on `origin/main` gives nothing. The scores are mine; how often Whisper gives such ones for a cough isn't measured.
 - Fix: keep the word, but when `speechMs < 700` and the text is one of `GHOSTS`, make its trust at best `none` (a lone "okay" doesn't approve there). In `writeDown`, on both devices.
-- Status: open.
+- Status: fixed in `1f259d1`.
 
 ### R22-R2 (medium): the silence after a long talk can be sent as a piece of its own, and what Whisper invents for it is added to his words
 
 - `hearlong.js` `pieces`, `voice.js` `writeDown`; `HearLong.kt`, `Hear.kt:210-216`. When speech ends just before 55 s, the longest pause is the silence at the end, so the last piece holds no voice. Each piece is tidied as if it had 10 s of speech, so "Thank you" and "Okay" stay.
 - **Run:** 54.6 s of speech, then silence: 2 requests, text `words he said Okay.`, trust `sure`, and `consent()` says yes.
 - Fix: don't send a piece with under 150 ms of voice (count its `loud` frames), and give `fixHeard` the piece's own voiced time. Add the case to the fixtures.
-- Status: open.
+- Status: fixed in `1f259d1`.
 
 ### R22-R3 (medium): Cancel still sends the sound, in the HUD and during a long talk
 
 - **HUD:** `hud.js:148`, Escape sets `cancelled` on the object and calls `stop()`, not `cancel()`. Run: 1 request sent; and when the service refused, the cancelled recording was kept, with an error. `exit()` (line 124) also calls `stop()`. Only the classic window's button was fixed.
 - **Long talk, both devices:** `writeDown` doesn't look at `cancelled` between pieces. Run: Cancel at piece 2 of a 5-minute talk, and all 6 pieces were sent. By reading, the phone does the same.
 - Fix: `listenCtl.cancel()` in both HUD places, and check for Cancel before every piece.
-- Status: open.
+- Status: fixed in `1f259d1`.
 
 ### R22-R4 (medium): Delete on a kept recording isn't protected
 
@@ -2741,7 +2741,7 @@ Pass at `dd15b1a`, 2026-12-24, against `origin/main` (0.12.5 plus docs). All cha
 - Phone, `HearKept.kt`, `offer`: Delete is the second button. `sheet` guards only the first one with `AllowTap`, and marks the second as "does less" (`secondaryLess = true`), so `OwnScreen` also lets the AI's own touches press it.
 - Fix: `data-yes="kept:<id>"`; on the phone `secondaryLess = false` and `AllowTap.guard` on that button.
 - By reading.
-- Status: open.
+- Status: fixed in `1f259d1`.
 
 ### R22-R5 (medium): several guards on an approval have no test that can fail
 
@@ -2752,13 +2752,13 @@ I removed protections one at a time and ran `hearing`, `voicefix`, `aware` and `
 - **Phone:** `Situation.consent()`, the level, the scores and the joins are really run, and that is enough for them. A forgotten trust falls back to unsure, so source checks are enough for that wiring.
   Not enough: `Hear.retryKept` (a kept yes counts as unsure) has no test, not even on its source; `writeDown` and `transcribe` have none for trust either.
 - Fix: run `listen()` on the PC with Gemini, two engines, and two pieces of which one is unsure. On the phone, move the part of `writeDown` that combines trust into a pure function, test it, and test `retryKept`'s trust.
-- Status: open.
+- Status: fixed in `1f259d1`.
 
 ### R22-R6 (low): a second engine can add "always" or "all", or lose a no
 
 - `hearsure.js` and `HearSure.kt`, `secondOpinion` compares only whether both heard a yes. Run, second engine `sure`: "yes" then "yes, always" stays `sure`; "yes to Paul" then "yes to all" stays `sure`; "no" then "now" is `sure`, and the no is gone.
 - Fix: unsure when only the second heard "always", "all" or a level; keep the first engine's words when only they say no.
-- Status: open.
+- Status: fixed in `1f259d1`.
 
 ### R22-R7 (low): Nigerian and mixed answers
 
@@ -2766,7 +2766,7 @@ I removed protections one at a time and ran `hearing`, `voicefix`, `aware` and `
 - **Agreement that never counts with Gemini** (`plainYes`): "yes o", "yes abeg", "oya". It fails safe, and "yes", a tap or typing works, but he'd be asked again.
 - Right already: "yeah no", "no yes", "sure no", "abeg no", "make you no do am", "no wahala".
 - Fix: add "not that/this/him…", "leave it/am", "forget it" and "abeg no" to the refusals in every copy, with fixtures; allow "o", "oh", "abeg" and "oya" in `plainYes`.
-- Status: open.
+- Status: fixed in `1f259d1`.
 
 ### R22-R8 (low): long recordings, cost and keeping
 
@@ -2774,7 +2774,7 @@ I removed protections one at a time and ran `hearing`, `voicefix`, `aware` and `
 - **A television can hold the microphone open for 10 minutes** (60 s before), and all of it is sent. By reading; on the phone this includes listening while Atlas works.
 - **Listening while Atlas works also keeps failed recordings** (`AvatarService.listenAlongside`), and only three are kept, so background talk can push out what he said. Pass `keep = false` there.
 - **The phone's 30 minutes** use `Handler.postDelayed`, whose clock stops in deep sleep, so the encrypted file can stay longer until Atlas next looks. It can't be opened after 30 minutes. Use an alarm.
-- Status: open.
+- Status: fixed in `1f259d1`.
 
 ### What holds
 
@@ -2790,6 +2790,38 @@ I removed protections one at a time and ran `hearing`, `voicefix`, `aware` and `
 
 REVIEWED hearing dd15b1ac6a66bded3cf38cab367540675fee8142: 8 open (R22-R1 to R22-R5 medium; R22-R6 to R22-R8 low)
 Verdict: ship after R22-R1 to R22-R5.
+
+### R22 at `6f4e5b1` (2026-12-24): the eight are answered, one new and small
+
+The difference from `dd15b1a` read in full, the builder's last two commits (tests, notes, stylesheet, two pictures) included. Same method: the real PC modules, made-up microphone and services. The phone by reading and CI.
+
+- **R22-R1:** the 300 ms "Okay." no longer approves; Atlas asks again and names the email. A short "yes" still counts.
+- **R22-R2:** 54.6 s of speech then silence: 1 request, nothing added.
+- **R22-R3:** `cancel()` sends nothing, and the HUD's Escape and `exit()` now call it. Cancel at piece 2 of a long talk: 2 requests, not 6.
+- **R22-R4:** Delete carries `data-yes` on the PC. On the phone it is under `AllowTap` and no longer open to the AI's touches. On an Android 13 emulator, a tap the moment it appeared deleted nothing and a later one did.
+- **R22-R5:** I removed 18 protections again, among them each one that nothing noticed last time. 17 made `hearing.test.mjs` fail; the 18th is a second check of the same thing. On the phone the deciding is now in `HearWrite.kt`, which `HearingTest` really runs, `late` (a kept yes is unsure) included.
+- **R22-R6:** "always" or "all" heard only by the second engine is unsure; a no heard only by the first is kept.
+- **R22-R7:** all five refusals are refusals now, typed too; "yes o", "yes abeg" and "oya" count with Gemini. The three copies (PC, Kotlin, Rust) share fixtures.
+- **R22-R8:** ten minutes with one busy answer: 13 requests, not 36. The rest by reading.
+
+### R22-R9 (low): a few partial refusals still count as a yes
+
+- `crew.js`, `Crew.kt`, `consent.rs`, `TAKEN_BACK`. Run, typed or heard surely: "yes but not Bob", "yes but skip that one", "yes, leave the rest", "okay later", "yes, forget Bob". The same in 0.12.5, and the AI must also read them as a yes.
+- Fix, whenever convenient: after "but" or "except", treat any "not", "skip" or "leave" as a refusal; add "later". Not needed for release.
+- Status: open.
+
+### Checked
+
+- All PC test files but `selfapprove.win.test.mjs`: 372 of 372. The approval rules of 0.12.3 to 0.12.5 still pass.
+- On `1f259d1` [Compile check 51487166424](https://github.com/anjystar10/atlas/actions/runs/51487166424) and [Rust core 51487167361](https://github.com/anjystar10/atlas/actions/runs/51487167361) are green. The phone's app code and the Rust are the same at `6f4e5b1`; only tests changed.
+- The on-device run on `1f259d1` [failed on Android 14](https://github.com/anjystar10/atlas/actions/runs/51487172690): the test tapped outside Atlas's window, before the button was laid out as far as I can tell. `6f4e5b1` changes that test.
+  **Its new runs, [51583280069](https://github.com/anjystar10/atlas/actions/runs/51583280069) and [51583282489](https://github.com/anjystar10/atlas/actions/runs/51583282489), weren't finished when this was written. They must be green before this is merged.**
+- I looked at both pictures: plain words, the new look, nothing cut off. The PC's shows the bar over a stand-in page; nobody has seen it over the HUD.
+
+**Still not tested by anyone:** a real microphone, real services and their real scores, calls, Bluetooth, another app taking the microphone, the screen going off, the phone's memory with ten minutes recorded.
+
+REVIEWED hearing 6f4e5b1191e7030ec561cec1a49419ce5f09bef9: 1 open (R22-R9 low)
+Verdict: ship, once the two runs above are green.
 
 ## R24: a key a service quotes back is never shown or saved (`fix-key-echo`)
 
