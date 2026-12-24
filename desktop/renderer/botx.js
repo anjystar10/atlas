@@ -6,7 +6,7 @@
 
 // ------------------------------------------------------------------ approvals: kinds of risky action
 
-import { normalizeBot, addLog as crewAddLog, defaultAccess, cleanBudget, cleanAccess, accessOf } from './crew.js';
+import { normalizeBot, addLog as crewAddLog, defaultAccess, cleanBudget, cleanAccess, accessOf, allows as crewAllows, TRADING_OFF } from './crew.js';
 import * as A from './autonomy.js';   // >>> autonomy: when Atlas acts on its own and when it asks
 export const CATEGORIES = [
   { id: 'message', label: 'Send a message or email' },
@@ -260,6 +260,7 @@ export function specialistPrompt(sp) {
   if (!sp) return '';
   let s = `\n\nYou are ${sp.name}${sp.role ? ` (${sp.role})` : ''}, one of the user's standing bots: a worker with its own job, memory and work log.`;
   if (sp.instructions) s += `\nYour standing instructions: ${sp.instructions}`;
+  if (!crewAllows(sp, 'trade_order')) s += `\nYou can't place, change or cancel trading orders. If the job asks for one, don't look for another way and don't hand it to another bot: say in your report, in these words, "${TRADING_OFF}"`;
   if (sp.notes && sp.notes.length) s += `\nYour own notes from earlier jobs (keep what's still true in mind; fix them with bot_remember / bot_forget):\n` + sp.notes.map((n) => '- ' + n).join('\n');
   const log = (sp.log || []).slice(-8);
   if (log.length) s += `\nYour recent work (newest last):\n` + log.map((e) => `- ${new Date(e.at).toISOString().slice(0, 10)}: ${e.text}`).join('\n');

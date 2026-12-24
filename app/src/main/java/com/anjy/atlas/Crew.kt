@@ -73,6 +73,17 @@ object Crew {
         val old = a == null && (v == null || v == JSONObject.NULL || (v is Number && v.toDouble() == 1.0)) && bot.opt("groups") is JSONArray
         return if (old) null else cleanAccess(JSONObject())
     }
+    /** Money fails closed: a bot without a map of its own can't do these until he turns Trading on for it, as for any new bot. */
+    fun placesOrders(tool: String) = tool in CAPS.getValue("trading").write
+    /** What the bot says, in these words, when it's asked for an order it may not place. */
+    const val TRADING_OFF = "Trading is off for this bot. Turn it on in Bots."
+    /** The access a bot starts from when he first gives it its own: its map, or, by its tool groups, a new bot's without the groups it doesn't have. */
+    fun startAccess(bot: JSONObject): JSONObject {
+        accessOf(bot)?.let { return cleanAccess(it)!! }
+        val a = defaultAccess(); val groups = bot.optJSONArray("groups")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList()
+        if (groups.isNotEmpty()) for (g in listOf("web", "device", "log")) if (g !in groups) a.put(g, "off")
+        return a
+    }
     private fun rank(m: String) = MODES.indexOf(m)
     /** A child's access is never wider than its parent's. */
     fun narrowAccess(parent: JSONObject?, child: JSONObject?): JSONObject = RustCore.rule("bots.narrow",
@@ -90,6 +101,7 @@ object Crew {
         // the record is decided here, whatever the core makes of one that can't be read
         val own = bot?.let { accessOf(it) }
         if (own != null) { val u = capabilityOf(tool); if (u.cap != "core" && !grants(own, u)) return false }
+        else if (bot != null && placesOrders(tool)) return false
         // the v1 rule is the caller's Kotlin; the core gets its answer for this bot and tool (only read without a map)
         val v1 = if (legacy != null && access == null && bot?.optJSONObject("access") == null) legacy(bot, tool) else null
         return RustCore.rule("bots.allows", RustCore.args("bot" to bot, "tool" to tool, "access" to access, "legacy" to v1),
@@ -123,6 +135,7 @@ object Crew {
         val u = capabilityOfKt(tool)
         if (u.cap == "core") return true
         val own = bot?.let { accessOf(it) }
+        if (bot != null && own == null && placesOrders(tool)) return false
         if (own == null && access == null) return legacy?.invoke(bot, tool) ?: true
         return (own == null || grants(own, u)) && (access == null || grants(access, u))
     }

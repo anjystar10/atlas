@@ -629,7 +629,7 @@
    "botIndex": 0,
    "tool": "trade_order",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 0,
@@ -1325,7 +1325,7 @@
    "botIndex": 4,
    "tool": "trade_order",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "botIndex": 4,
@@ -5238,7 +5238,7 @@
    },
    "tool": "trade_order",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "what": "an old one",
@@ -5254,7 +5254,7 @@
     "trading": "write",
     "web": "write"
    },
-   "out": true
+   "out": false
   },
   {
    "what": "an old one",
@@ -5384,7 +5384,7 @@
    },
    "tool": "trade_order",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "what": "an old one that says so",
@@ -5401,7 +5401,7 @@
     "trading": "write",
     "web": "write"
    },
-   "out": true
+   "out": false
   },
   {
    "what": "an old one that says so",
@@ -5536,7 +5536,7 @@
    },
    "tool": "trade_order",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "what": "an old one with no group ticked",
@@ -5550,7 +5550,7 @@
     "trading": "write",
     "web": "write"
    },
-   "out": true
+   "out": false
   },
   {
    "what": "an old one with no group ticked",
@@ -5665,7 +5665,7 @@
    },
    "tool": "trade_order",
    "access": null,
-   "out": true
+   "out": false
   },
   {
    "what": "null, a built-in bot",
@@ -5683,7 +5683,7 @@
     "trading": "write",
     "web": "write"
    },
-   "out": true
+   "out": false
   },
   {
    "what": "null, a built-in bot",
@@ -5816,6 +5816,125 @@
     "web": "write"
    },
    "out": true
+  }
+ ],
+ "startAccess": [
+  {
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ]
+   },
+   "out": {
+    "web": "write",
+    "browser": "write",
+    "accounts": "write",
+    "files": "write",
+    "device": "off",
+    "log": "off",
+    "email": "write",
+    "trading": "read",
+    "projects": "write",
+    "phone": "write",
+    "link": "write",
+    "connections": "write",
+    "other": "write"
+   }
+  },
+  {
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": []
+   },
+   "out": {
+    "web": "write",
+    "browser": "write",
+    "accounts": "write",
+    "files": "write",
+    "device": "write",
+    "log": "write",
+    "email": "write",
+    "trading": "read",
+    "projects": "write",
+    "phone": "write",
+    "link": "write",
+    "connections": "write",
+    "other": "write"
+   }
+  },
+  {
+   "bot": {
+    "id": "o",
+    "name": "Old",
+    "groups": [
+     "web"
+    ],
+    "v": 2,
+    "access": null
+   },
+   "out": {
+    "web": "write",
+    "browser": "write",
+    "accounts": "write",
+    "files": "write",
+    "device": "off",
+    "log": "off",
+    "email": "write",
+    "trading": "read",
+    "projects": "write",
+    "phone": "write",
+    "link": "write",
+    "connections": "write",
+    "other": "write"
+   }
+  },
+  {
+   "bot": {
+    "v": 2,
+    "access": {
+     "trading": "write",
+     "web": "read"
+    }
+   },
+   "out": {
+    "web": "read",
+    "browser": "off",
+    "accounts": "off",
+    "files": "off",
+    "device": "off",
+    "log": "off",
+    "email": "off",
+    "trading": "write",
+    "projects": "off",
+    "phone": "off",
+    "link": "off",
+    "connections": "off",
+    "other": "off"
+   }
+  },
+  {
+   "bot": {
+    "v": 2,
+    "access": "write"
+   },
+   "out": {
+    "web": "off",
+    "browser": "off",
+    "accounts": "off",
+    "files": "off",
+    "device": "off",
+    "log": "off",
+    "email": "off",
+    "trading": "off",
+    "projects": "off",
+    "phone": "off",
+    "link": "off",
+    "connections": "off",
+    "other": "off"
+   }
   }
  ]
 }

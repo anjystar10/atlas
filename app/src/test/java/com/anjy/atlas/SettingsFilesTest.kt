@@ -411,6 +411,16 @@ class SettingsFilesTest {
         }
     }
 
+    /** A built-in bot places no orders until he turns Trading on for it, and says so (R13-R14). */
+    @Test fun aBuiltInBotPlacesNoOrdersUntilTradingIsTurnedOn() {
+        botsAfresh(); fun fin() = BotExtras.specialistById("sp-finance")!!; val off = "Trading is off for this bot. Turn it on in Bots."
+        fun may(tool: String, own: JSONObject? = null) = Crew.mayUse(BotJob("j", "g", "", 1).apply { bot = "sp-finance"; specialist = "sp-finance"; access = own }, tool, { null }, { BotExtras.specialistById(it) }) { b, t -> BotExtras.Rules.toolAllowed(b, t) }
+        assertTrue(fin().isNull("access")); for (t in listOf("trade_order", "trade_close", "trade_cancel", "trade_plan")) { assertFalse(t, may(t)); assertFalse(t, may(t, JSONObject().put("trading", "write"))) }
+        for (t in listOf("web_search", "trade_quote", "trade_stop_all", "browser_open")) assertTrue(t, may(t)); assertFalse(may("tap")); assertTrue(BotExtras.Rules.specialistPrompt(fin()).contains("\"$off\""))
+        bots("keep", JSONObject(fin().toString()).put("access", Crew.startAccess(fin()).put("trading", "write")))
+        assertTrue(may("trade_order")); assertFalse("none of the kinds it never had", may("tap")); assertFalse(BotExtras.Rules.specialistPrompt(fin()).contains(off))
+    }
+
     /** "Allow the Same Here" takes the offer that was on screen, and no other (R13-R11). */
     @Test fun theOfferTakenIsTheOneThatWasShown() {
         val f = File(dir, "botx.json"); f.writeText("{"); botsAfresh(); val at = System.currentTimeMillis() + 60_000

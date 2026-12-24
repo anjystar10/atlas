@@ -7,7 +7,7 @@
 // This file has no imports from the app: createBots() takes everything it needs (the model, the tools, saving,
 // notifications), so the whole loop can be tested in Node with a fake model. botwire.js connects it to the app.
 
-import { parsePlanTree, planText, planProgress, missionDefaults, allows as crewAllows, accessOf, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
+import { parsePlanTree, planText, planProgress, missionDefaults, allows as crewAllows, accessOf, TRADING_OFF, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
   dryRunSkips, userSaid, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
 import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired } from './autonomy.js';   // >>> autonomy
 
@@ -835,6 +835,7 @@ export function createBots(deps) {
           if (c.name === 'request_approval') { await askApproval(j, { what: (deps.plainReply(String(a.action || '')) || 'Go ahead with the next step').slice(0, 300), tool: null, args: null, decision: null }); return; }
           if (!toolNames.has(c.name)) { results.push({ call: c, out: `Error: there's no tool called ${c.name}.` }); continue; }
           // access is enforced here too: a tool that wasn't offered can't be used by naming it
+          if (!mayUse(j, c.name) && !recordMissing(j) && capabilityOf(c.name).cap === 'trading' && capabilityOf(c.name).write) { step(j, TRADING_OFF); results.push({ call: c, out: `Error: ${TRADING_OFF} Say exactly that in your report; don't look for another way.` }); continue; }
           if (!mayUse(j, c.name)) { results.push({ call: c, out: `Error: this bot's access doesn't include ${c.name} (${capabilityOf(c.name).cap}). Do it another way, or say in your report that the user would need to allow it.` }); continue; }
           const raw = await needFor(c.name, a, j, c);
           if (!mine()) return;

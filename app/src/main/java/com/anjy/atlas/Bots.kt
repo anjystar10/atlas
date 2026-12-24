@@ -462,6 +462,7 @@ object Bots {
                 for (c in turn.calls) {
                     if (!stillMine()) break
                     // access is enforced here too: a tool that wasn't offered can't be used by naming it
+                    if (Crew.placesOrders(c.name) && !allowed(j, c.name) && !recordMissing(j)) { j.step(Crew.TRADING_OFF); results.add(c to "Error: ${Crew.TRADING_OFF} Say exactly that in your report; don't look for another way."); continue }
                     if (!allowed(j, c.name)) { results.add(c to "Error: this bot's access doesn't include ${c.name} (${Crew.capabilityOf(c.name).cap}). Do it another way, or say in your report that the user would need to allow it."); continue }
                     if (j.dryRun && c.name != "request_approval" && Crew.capabilityOf(c.name).cap != "core" && dryRunSkips(c.name, false)) {
                         val w2 = label(c).let { if (it == "Working") c.name else it }

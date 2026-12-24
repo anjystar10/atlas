@@ -75,6 +75,7 @@ const records = { 'a map': { v: 2, access: map }, 'an empty map': { v: 2, access
   true: { v: 2, access: true }, false: { ...old, access: false }, 'an empty list': { v: 2, access: [] }, 'a list': { ...old, access: ['trading'] }, 'only an id': { id: 'x' }, nothing: {}, 'v2 without one': { id: 'x', v: 2, name: 'X' }, 'v2 without one, with groups': { ...old, v: 2 }, 'an unreadable version': { ...old, v: 'x' }, 'groups that are no list': { ...old, groups: 'web' },
   'an old one': old, 'an old one that says so': { ...old, v: 1 }, 'an old one with no group ticked': { ...old, groups: [] }, 'null, a built-in bot': { ...old, v: 2, access: null } };
 fx.accessOf = Object.entries(records).flatMap(([what, bot]) => ['trade_order', 'trade_quote', 'web_search', 'some_new_tool', 'finish'].flatMap((tool) => [null, { trading: 'write', web: 'write' }].map((access) => ({ what, bot, tool, access, out: C.allows(bot, tool, () => true, access) }))));
+fx.startAccess = [records['an old one'], records['an old one with no group ticked'], records['null, a built-in bot'], records['a map'], records.text].map((bot) => ({ bot, out: C.startAccess(bot) }));
 fx.allows.push({ botIndex: 1, tool: 'trade_order', access: { trading: 'read' }, out: C.allows(norm[1], 'trade_order', null, { trading: 'read' }) });
 for (const n of fx.narrowAccess) n.out = C.narrowAccess(n.parent, n.child);
 for (const b of fx.budgetCheck) b.out = C.budgetCheck(b.budget, b.u);

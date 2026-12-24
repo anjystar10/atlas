@@ -64,6 +64,15 @@ export function accessOf(bot) {
   if (typeof a === 'object' && !Array.isArray(a)) return a;
   return a === undefined && (bot.v == null || bot.v === 1) && Array.isArray(bot.groups) ? null : cleanAccess({});
 }
+/** What the bot says, in these words, when it's asked for an order it may not place. */
+export const TRADING_OFF = 'Trading is off for this bot. Turn it on in Bots.';
+/** The access a bot starts from when he first gives it its own: its map, or, by its tool groups, a new bot's without the groups it doesn't have. */
+export function startAccess(bot) {
+  const own = accessOf(bot); if (own) return cleanAccess(own);
+  const a = defaultAccess(), groups = Array.isArray(bot.groups) ? bot.groups : [];
+  if (groups.length) for (const g of ['web', 'device', 'log']) if (!groups.includes(g)) a[g] = 'off';
+  return a;
+}
 const rank = (m) => MODES.indexOf(m);
 /** A child's access is never wider than its parent's. */
 export function narrowAccess(parent, child) {
@@ -82,6 +91,7 @@ export function allows(bot, tool, legacy = null, access = null) {
   const { cap, write } = capabilityOf(tool);
   if (cap === 'core') return true;
   const own = bot ? accessOf(bot) : null;
+  if (bot && !own && cap === 'trading' && write) return false;   // money fails closed: as for any new bot, not until he turns Trading on for it
   if (!own && !access) return legacy ? !!legacy(bot, tool) : true;
   return [own, access].every((a) => { const m = a ? a[cap] || 'off' : 'write'; return write ? m === 'write' : m === 'read' || m === 'write'; });
 }

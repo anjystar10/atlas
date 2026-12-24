@@ -309,6 +309,7 @@ object BotExtras {
             val role = sp.optString("role")
             var s = "\n\nYou are working as ${sp.optString("name")}${if (role.isNotEmpty()) " ($role)" else ""}, one of the user's specialist bots."
             sp.optString("instructions").takeIf { it.isNotEmpty() }?.let { s += "\nYour standing instructions: $it" }
+            if (!Crew.allows(sp, "trade_order")) s += "\nYou can't place, change or cancel trading orders. If the job asks for one, don't look for another way and don't hand it to another bot: say in your report, in these words, \"${Crew.TRADING_OFF}\""
             val notes = sp.optJSONArray("notes")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList()
             if (notes.isNotEmpty()) s += "\nYour own notes from earlier jobs (keep what's still true in mind; fix them with bot_remember / bot_forget):\n" + notes.joinToString("\n") { "- $it" }
             return s

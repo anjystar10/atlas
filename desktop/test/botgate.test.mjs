@@ -7,7 +7,8 @@ import { createBots } from '../renderer/bots.js';
 import { createExtras } from '../renderer/botx.js';
 import * as A from '../renderer/autonomy.js';
 import { autonomyCard } from '../renderer/autonomyui.js';
-import { DEFAULT_SPECIALISTS, categoryLabel } from '../renderer/botx.js';
+import { DEFAULT_SPECIALISTS, categoryLabel, specialistPrompt } from '../renderer/botx.js';
+import { startAccess } from '../renderer/crew.js';
 import fs from 'node:fs';
 
 const NOACCESS = { trading: 'off', web: 'write', other: 'off' };
@@ -178,4 +179,14 @@ test('a bot chosen for on an older Atlas, which kept the remade mark, works here
   assert.equal(w.extras.applySynced('specialist', FIN, { ...there, name: 'New Name', updatedAt: 50 }), undefined); assert.ok(mine().remade, 'nothing chosen there: it still waits');
   assert.equal(w.extras.applySynced('specialist', FIN, { ...there, access: { ...there.access, web: 'read' }, updatedAt: 60 }), undefined);
   assert.equal(mine().remade, undefined); w.now += 61000; w.bots.pump(); await w.settle(); assert.equal(w.bots.job('j1').state, 'completed'); assert.deepEqual(w.ran, []);
+});
+
+test('a built-in bot places no orders until he turns Trading on for it, and says so in plain words (R13-R14)', async () => {
+  const OFF = 'Trading is off for this bot. Turn it on in Bots.';
+  const w = world({ botx: () => null, jobs: [saved({ bot: FIN, specialist: FIN })] }); await w.start(); const fin = () => w.extras.data.specialists.find((x) => x.id === FIN);
+  assert.equal(fin().access, null); assert.deepEqual(w.ran, []); assert.ok(w.offered[0].includes('web_search') && !w.offered[0].includes('trade_order'), 'its other tools are as they were');
+  assert.ok(w.bots.job('j1').steps.includes(OFF)); assert.ok(specialistPrompt(fin()).includes(`"${OFF}"`)); assert.ok(specialistPrompt({ ...fin(), groups: [] }).includes(OFF));
+  // turned on, from what the page shows him: orders, and none of the kinds of tool it never had
+  w.extras.updateBot(FIN, { access: { ...startAccess(fin()), trading: 'write' } }); assert.equal(fin().access.device, 'off'); assert.equal(fin().access.web, 'write'); assert.ok(!specialistPrompt(fin()).includes(OFF));
+  w.bots.deploy('trade', '', { specialist: FIN }); await w.settle(); assert.deepEqual(w.ran, ['trade_order']);
 });
