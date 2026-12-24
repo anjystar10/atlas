@@ -3,26 +3,6 @@ on: { push: { branches: [voices-phone-arm] } }
 permissions: { contents: read }
 env: { LLAMA_CPP_REF: 9e2a04a439edc49f08c5acdafefae19dfa25a658 }
 jobs:
-  apk:
-    strategy: { fail-fast: false, matrix: { ref: [721b5427f1423f89ea37780ab415b62a6e41e453, 9e0219ba279e6a115bb311f5f5e15afc35cf795a] } }
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: '${{ matrix.ref }}' }
-      - uses: actions/checkout@v4
-        with: { repository: ggml-org/llama.cpp, ref: '${{ env.LLAMA_CPP_REF }}', path: llama.cpp }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-      - run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
-          cd rust; rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal; rustup target add aarch64-linux-android; cargo install cargo-ndk --version 4.1.2 --locked
-      - run: |
-          keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass measure-only -keypass measure-only -dname "CN=measure" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
-          ATLAS_KEYSTORE_PASSWORD=measure-only ./gradlew --no-daemon -q :app:assembleDebug
-          A=app/build/outputs/apk/debug/app-debug.apk; echo "SIZE ${{ matrix.ref }} $(stat -c %s $A)"; unzip -lv $A | grep -E "onnx|voice|lib/|Apache|MIT" | sed 's/^/ENTRY /'
   trimmed:
     runs-on: ubuntu-latest
     timeout-minutes: 170
@@ -37,5 +17,5 @@ jobs:
           curl -sL https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model_quantized.onnx -o m/a.onnx
           python -c "import onnxruntime as o; s=o.SessionOptions(); s.optimized_model_filepath='m/b.onnx'; o.InferenceSession('m/a.onnx',s)"
           python ort/tools/python/create_reduced_build_config.py -f ONNX m ops.config; cat ops.config
-          python ort/tools/ci_build/build.py --build_dir out --config MinSizeRel --android --android_abi arm64-v8a --android_api 24 --android_sdk_path "$ANDROID_HOME" --android_ndk_path "$ANDROID_HOME/ndk/29.0.13113456" --build_shared_lib --include_ops_by_config ops.config --disable_ml_ops --skip_tests --parallel --cmake_generator Ninja > b.log 2>&1 || { tail -40 b.log; exit 1; }
+          python ort/tools/ci_build/build.py --build_dir out --config MinSizeRel --android --android_abi arm64-v8a --android_api 24 --android_sdk_path "$ANDROID_HOME" --android_ndk_path "$ANDROID_HOME/ndk/29.0.13113456" --build_shared_lib --include_ops_by_config ops.config --disable_ml_ops --skip_tests --compile_no_warning_as_error --cmake_extra_defines onnxruntime_BUILD_UNIT_TESTS=OFF --parallel --cmake_generator Ninja > b.log 2>&1 || { tail -40 b.log; exit 1; }
           f=$(find out -name libonnxruntime.so | head -1); "$ANDROID_HOME"/ndk/29.0.13113456/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip $f; gzip -9 -k -c $f > s.gz; echo "TRIMMED $(stat -c %s $f) packed $(stat -c %s s.gz)"
