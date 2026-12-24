@@ -34,6 +34,7 @@ object HearWrite {
                     if (!Crew.refused(first.text) || Crew.refused(t.text)) unsure = t
                     laptops = false; continue
                 }
+                if (laptops && t.unsure && Crew.refused(t.text)) return t   // a no is never lost, whoever heard it
                 return if (t.text.isBlank() || (t.unsure && id != "openai")) first else HearSure.settle(first, t)
             } catch (e: Stopped) { throw e } catch (e: Exception) { if ((last as? Gemini.Failure)?.offline != true) last = e }
         }

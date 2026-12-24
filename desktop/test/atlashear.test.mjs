@@ -105,6 +105,11 @@ test('unsure here and unsure or silent there: the next one listens, a noise beco
   fresh(); laptop = async () => ({ ok: true, text: 'Atlas, Stoa', language: 'en', unsure: true }); service = groqSays(''); assert.equal(await talk(), '');
   fresh(); laptop = async () => ({ ok: true, text: "no, don't", language: 'en', unsure: true }); service = groqSays(''); assert.equal(await talk(), "no, don't");
 });
+test('a no that only Gemini heard is kept too', async () => {
+  fresh({ gemini: entry('AIza_test_0123456789') }); laptop = async () => ({ ok: true, text: 'go on', language: 'en', unsure: true });
+  service = () => ({ ok: true, status: 200, text: JSON.stringify({ candidates: [{ content: { parts: [{ text: "no, don't" }] }, avgLogprobs: -1.5 }] }) });
+  assert.equal(await talk(), "no, don't"); assert.equal(voice.trustFor("no, don't"), 'unsure');
+});
 test('he also speaks Yoruba, Hausa or Igbo: on Any the cloud hears him, and a language he chose still counts', async () => {
   fresh(); voice.setAlsoSpeaks(true); assert.equal(await talk(), 'from the cloud'); assert.equal(asked.length, 0);
   db.prefs.hearLang = 'en'; assert.equal(await talk(), 'hello'); fresh({}); assert.equal(await talk(), 'hello', 'with no cloud key the laptop is better than nothing'); voice.setAlsoSpeaks(false);
@@ -121,6 +126,7 @@ test('the phone is told exactly how sure this laptop was, and never answered whi
   for (const u of [true, undefined, 'no']) { r = { ok: true, text: 'yes', unsure: u }; await req(m); assert.equal(out.pop()[1].unsure, true); }
   r = { ok: false, loading: true, error: 'x' }; await req(m); assert.equal(out.pop()[1].busy, true); r = { ok: false, unsupported: true, error: 'x' }; await req(m); assert.equal(out.pop()[1].unsupported, true);
   on = false; r = { ok: true, text: 'yes', unsure: false }; await req(m); assert.equal(out.pop()[1].text, undefined);
+  on = true; await req({ ...m, at: Date.now() - Q.TOO_OLD_MS - 1000 }); assert.equal(out.length, 0, 'an old recording was written down for nobody'); await req({ ...m, at: Date.now() - 20_000 }); assert.equal(out.length, 1);
 });
 test('the server is a real file outside the packed app, with its pins', () => {
   const b = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).build, f = 'hear-server/{server.py,constraints.txt}'; assert.ok(b.files.includes(f) && b.asarUnpack.includes(f));
