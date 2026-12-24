@@ -45,6 +45,9 @@ object VoicesOnDevice {
             fun up() { main { find(george.name)?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, -it.height * 8, it.width, it.height * 14), true) } } }
             fun fresh() = main { home.render(keepScroll = true) }
 
+            check("no voice is put forward: a closed list, and his own voice speaks", main { list.voices.none { find(it.name) != null } } && LocalVoice.used(ctx) == null, main { views().map { it.text } }.takeLast(60)); picture("voices-closed")
+            check("the list opens", tap("See the Voices (${list.voices.size})") && main { list.voices.all { find("Hear ${it.name}") != null } }, null)
+
             // ---- a phone with too little memory (this emulator is one) is told so, and can't download
             if (LocalVoice.unfit(ctx) != null) {
                 check("too little memory: it says why and offers no download", shows("needs a phone with 4 GB") && main { find("Download George") } == null, LocalVoice.unfit(ctx)); up(); picture("voices-small-phone")

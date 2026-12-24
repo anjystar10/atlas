@@ -65,6 +65,7 @@ class VoicesTest {
         val src = listOf("src/main/java/com/anjy/atlas", "app/src/main/java/com/anjy/atlas").map(::File).first { it.isDirectory }
         val writes = src.walkTopDown().filter { it.name.endsWith(".kt") }.flatMap { f -> Regex("(putString|setFlag)\\([^\\n]*\"voice_local\"").findAll(f.readText()).map { f.name } }.toList()
         assertEquals(listOf("LocalVoice.kt"), writes)
+        assertFalse("no voice is put forward over his", File(src, "VoicesUi.kt").readText().let { ".default" in it || "George" in it || "primary(" in it })
         for (name in listOf("Heart", "Bella", "Nicole")) assertTrue("$name stays on the list", list.voices.any { it.name == name })
     }
     @Test fun aPartForAnotherPlatformIsLeftOut() {

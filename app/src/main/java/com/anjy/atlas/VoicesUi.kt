@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 private var showAll = false
 private var playing: String? = null
 
-/** The voices this card lists before "More Voices": the default, and any the user has. */
+/** Before "See the Voices" or "More Voices" this lists only what the user has. */
 internal fun MainActivity.voicesCard(): View {
     val c = card(); val list = try { LocalVoice.list(this) } catch (e: Exception) { c.addView(text("The list of voices couldn't be read (${e.message}).", 14f, MISS)); return c }
     val store = LocalVoice.store(this); val used = LocalVoice.used(this)
@@ -28,13 +28,14 @@ internal fun MainActivity.voicesCard(): View {
         c.add(secondary(if (names.isEmpty()) "Teach It Names" else "Names It Knows (${names.size})") { teachNames() }, 12)
     }
     val unfit = LocalVoice.unfit(this)
-    val mine = list.voices.filter { it.id == list.default || store.started(it) || LocalVoice.job?.id == it.id }.sortedByDescending { it.id == list.default }
-    (if (showAll) mine + (list.voices - mine.toSet()) else mine).forEachIndexed { i, v ->
+    // his own first, then by name: none is put forward over the voice Atlas already has (King Anjy, 2026-12-24)
+    val mine = list.voices.filter { store.started(it) || LocalVoice.job?.id == it.id || LocalVoice.said.containsKey(it.id) }.sortedBy { it.name }
+    (if (showAll) mine + (list.voices - mine.toSet()).sortedBy { it.name } else mine).forEachIndexed { i, v ->
         c.add(View(this).apply { setBackgroundColor(LINE) }, if (i == 0) 14 else 12, MATCH, dp(1))
         c.add(voiceRow(v, list, store, used, unfit), 12)
     }
     val more = list.voices.size - mine.size
-    if (more > 0) c.add(secondary(if (showAll) "Fewer Voices" else "More Voices ($more)") { showAll = !showAll; render(keepScroll = true) }, 14)
+    if (more > 0) c.add(secondary(if (showAll) "Fewer Voices" else if (mine.isEmpty()) "See the Voices ($more)" else "More Voices ($more)") { showAll = !showAll; render(keepScroll = true) }, 14)
     val left = LocalVoice.leftover(this)
     if (left > 0) c.add(secondary("Free ${VoiceFetch.mb(left)} Left by Voices You Deleted") { LocalVoice.freeLeftover(this); render(keepScroll = true) }, 10)
     c.add(secondary("Who Made These Voices") {
