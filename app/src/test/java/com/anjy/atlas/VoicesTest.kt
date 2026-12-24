@@ -214,12 +214,15 @@ class VoicesTest {
     @Test fun numbersAreSaidAsOnThePc() {
         val rows = org.json.JSONArray(File(tools, "voice-say.json").readText()); val wrong = StringBuilder()
         for (i in 0 until rows.length()) { val (written, said) = rows.getJSONArray(i).let { it.getString(0) to it.getString(1) }; val got = VoiceNumbers.words(written); if (got != said) wrong.append("\n$written\n  should be: $said\n  is:        $got") }
-        assertTrue("${rows.length()} cases", rows.length() > 90); assertEquals("", wrong.toString())
-        assertFalse(VoiceNumbers.words("3x 7.5km 12:61 99999999999999999999 007 v2 A4 1st 5/7 #9").any { it.isDigit() })
+        assertTrue("${rows.length()} cases", rows.length() > 120); assertEquals("", wrong.toString())
+val left = VoiceNumbers.words("3x 7.5km 12:61 99999999999999999999 007 v2 A4 1st 5/7 #9 <5 $1.2.3 €,5 $$5 5%% ₦ 1:2:3:4")
+        assertFalse("no digit or sign is ever left for the voice: $left", left.any { it.isDigit() || it in "<>=≤≥≈±$£€₦%" })
     }
     @Test fun tidyingForTheEarKeepsWhatASignMeans() {
         fun said(t: String) = VoiceNumbers.words(Plain.spokenKt(VoiceNumbers.keepSigns(t)))
         assertEquals("BTC sixty thousand dollars to sixty-two thousand dollars.", said("BTC $60,000–$62,000.")); assertEquals("In five to ten minutes, about two dollars.", said("In 5–10 minutes, ~$2."))
+        for ((t, w) in listOf(">= 70: sell" to "at least seventy: sell.", "> $64,000: sell\n- > 70: wait" to "more than sixty-four thousand dollars: sell. more than seventy: wait.", "$20*3" to "twenty dollars times three.", "support $64,000 – $62,000" to "support sixty-four thousand dollars to sixty-two thousand dollars.",
+            "+5%/-3%" to "plus five percent, minus three percent.", "1.085-1.090 €" to "one point zero eight five to one point zero nine zero euros.", "$100-5%" to "one hundred dollars minus five percent.")) assertEquals(t, w, said(t))
         assertEquals("Buy below, not above. Sell if more than sixty-four thousand dollars.", said("Buy below – not above. Sell if > $64,000."))
     }
     // ---------------------------------------------------------------- words into sounds
