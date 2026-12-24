@@ -4,8 +4,9 @@ Branch `rewrite-013`: 0.12.5 (`v125` `9e0219b`, the new look and 0.12.4), phase 
 (`rewrite-p6` `0d4fd00`), plus the changes in §1 and the answers to the review of `1e10912` in §1b. Nothing was pushed to `main` or `v08`, no release build was started, the live database wasn't
 touched, and no version or `CHANGELOG.json` was changed.
 
-> **Before any release:** through `fix-state-file`, this branch holds R13 at `300ed5b` (`fix-settings-files`), whose fixes haven't
-> been reviewed again yet. Any later fix there has to be merged here too, and this branch needs its own new review.
+> **Not ready for release.** Through `fix-state-file`, this branch holds R13 at `300ed5b` (`fix-settings-files`). Its second review
+> left 5 findings open (R13-R9 to R11 medium, R12 and R13 low), and its builder is fixing them. Merge the final
+> `fix-settings-files` here first (the trading shadow may have to follow it again). This branch also needs its own new review.
 
 **In one line:** the phone's storage, sync and Device Link now run on the new Rust engine, with the old code ready behind
 each of them; trading is checked by the new engine, but the old code still does all of it.
@@ -137,7 +138,7 @@ it are still on the phone.
 
 ## 5. Proof (from the logs, 2026-12-23 and 24)
 
-**On `b0fbbc0`** (0.12.5, the state file and the older R13; the runs on the final code are in the `DONE` commit's checks):
+**On `b0fbbc0`** (0.12.5, the state file and the older R13; the final code is below):
 
 - [Compile check](https://github.com/anjystar10/atlas/actions/runs/51484114960): green on its second attempt. The first failed in one
   Windows test, "another app coming to the front ends it": its second window never came to the front, so the test stopped
@@ -146,6 +147,11 @@ it are still on the phone.
 - [Emulators](https://github.com/anjystar10/atlas/actions/runs/51484114908), Android 13 and 14: import, second start, an edit after a
   rollback, HTTPS and the two-finger swipe pass on both.
 - [Files and taps](https://github.com/anjystar10/atlas/actions/runs/51488054180), Android 13 and 14: pass.
+
+**On `6b9d3dc`**, the final code (`DONE` changes only this report): [Compile check](https://github.com/anjystar10/atlas/actions/runs/51583763281),
+[Rust core](https://github.com/anjystar10/atlas/actions/runs/51583763168) and
+[files and taps](https://github.com/anjystar10/atlas/actions/runs/51583816782) on Android 13 and 14: green. Storage, HTTPS and touch run on the
+`DONE` commit itself.
 
 **The state file.** With 0.12.5's own reading and writing, 4 of `StateFileTest`'s 5 tests fail
 ([51483667976](https://github.com/anjystar10/atlas/actions/runs/51483667976), red as it should be); on `fix-state-file` they pass
@@ -193,7 +199,7 @@ test found none on 14 and the one in §4 on 15.
 
 ## 6. Not done / Next
 
-- R13's second review; merge what it changes (first into `fix-state-file`, then here) and run CI again.
+- Merge R13's final fixes (R13-R9 to R13; first into `fix-state-file`, then here) and run CI again.
 - A new review of this branch.
 - The "Infinity" rule in §4, as its own item.
 - §3, on his own devices.
