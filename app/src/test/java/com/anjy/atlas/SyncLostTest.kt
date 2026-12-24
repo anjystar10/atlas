@@ -24,6 +24,8 @@ open class SyncLostTest {
     protected open fun engines() {}
     /** Where a new [name] is written first: a folder there, and it can't be saved. */
     protected open fun blocks(name: String) = "$name.new"
+    /** Reminders and memories are saved in atlas-state.json itself, so blocking it means they aren't saved. */
+    protected open val fileIsTheStore = true
     private lateinit var dir: File
     private lateinit var ctx: Context
     private lateinit var cloud: PretendCloud
@@ -137,8 +139,16 @@ open class SyncLostTest {
             if (tried) { cloud.pullsLeft = 0; assertFalse(Sync.runOnce(ctx).startsWith("Synced")); cloud.pullsLeft = Int.MAX_VALUE } else try { Sync.noteDeleted(ctx, "memory", listOf(id)) } catch (_: RuntimeException) {}   // (noted, then a sync is asked for, which a JVM test can't)
             Sync.forgetProgress(ctx); sync(3); assertEquals("$tried", listOf("chess"), memories()); assertEquals("$tried", listOf("memory:$id"), deleted())
         }
+        // one that couldn't be saved is not noted: it would be back here after a restart, and gone from the PC
+        down(); up(); File(dir, "botx.json").writeText("""{"skills":[${skill("s1")}],"routines":[],"specialists":[],"policy":{"level":"careful"},"seeded":true}"""); remember("tea"); sync(2); val tea = Store.read(ctx) { it.memories.single().id }
+        val gone = File(dir, "sync-gone.json"); val blocked = listOf("botx.json.new", "atlas-state.json.new").map { File(dir, it).also { b -> assertTrue(b.mkdir()) } }
+        fun removeSkill() = try { BotExtras.removeSkill("s1") } catch (_: RuntimeException) {}
+        removeSkill(); if (fileIsTheStore) try { Store.edit(ctx) { Engine.forget(it, tea, System.currentTimeMillis()) }; Sync.noteDeleted(ctx, "memory", listOf(tea)) } catch (_: Exception) {}
+        assertFalse("nothing is noted", gone.exists()); blocked.forEach { assertTrue(it.delete()) }; startAgain(); Sync.forgetProgress(ctx); sync(3)
+        assertEquals(listOf("tea"), memories()); assertEquals(listOf("s1"), BotExtras.skills.map { it.getString("id") }); assertEquals(emptyList<String>(), deleted())
+        removeSkill(); assertTrue("once it's saved, it is", gone.readText().contains("skill:s1")); sync(2); assertEquals(listOf("skill:s1"), deleted())
         val src = generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }.first { File(it, "tools/offer-fixtures.json").exists() }
-        for (f in listOf("Tools.kt", "MainActivity.kt")) { val t = File(src, "app/src/main/java/com/anjy/atlas/$f").readText(); assertEquals(f, Regex("Engine\\.(forget|delete)\\(").findAll(t).count(), Regex("Sync\\.noteDeleted\\(").findAll(t).count()) }
+        for (f in listOf("Tools.kt", "MainActivity.kt")) { val t = File(src, "app/src/main/java/com/anjy/atlas/$f").readText(); assertEquals(f, Regex("Engine\\.(forget|delete)\\(").findAll(t).count(), Regex("Engine\\.(forget|delete)\\([^\n]*Sync\\.noteDeleted\\(").findAll(t).count()) }   // on the same line after the save, which throws when it fails
     }
 
     @Test fun aDamagedBotsFileGetsItsSkillsAndBotsBack() {
@@ -164,4 +174,5 @@ open class RustSyncLostTest : SyncLostTest() {
 class RustStoreLostTest : RustSyncLostTest() {
     override fun engines() { super.engines(); RustParts.forTests = true }
     override fun blocks(name: String) = if (name == "atlas-state.json") "$name.tmp" else super.blocks(name)
+    override val fileIsTheStore = false   // (the database has them; the file only follows)
 }
