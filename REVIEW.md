@@ -4006,3 +4006,121 @@ I broke 28 protections of the PC one at a time in a copy and ran `erase.test.mjs
 
 REVIEWED erase-atlas 5b6a0732: 7 open (R23-R1 to R23-R3 medium; R23-R4 to R23-R7 low)
 Verdict: **ship after R23-R1, R23-R2 and R23-R3.** R23-R4 is one line and should go in with them.
+
+## R26: numbers from brokers, the AI, files and him (`fix-trade-numbers`)
+
+First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their own review). During the review the builder pushed `6c5c4128`; I read what it changes, and it closes R26-R6. "Run" means the real code against stand-in brokers on this machine or in CI. No real broker, demo account or key was used.
+
+**What the branch set out to fix is fixed.** A stop loss that can't be read ("65,000", "$65000", "65k", "0x10", 0, -5, true, a list, full-width digits) now refuses the order on the PC, on the phone and in Rust. The findings below are other ways to the same harm. All but R26-R9 are as old as 0.12.5; none is a step back from it.
+
+### R26-R1 (high): on the phone, the plan he approves says "(Buy only)" and then lets a LIVE sell go without asking
+
+- `Trading.kt` `plan` (657bf452: about lines 757-770). The saved plan keeps only sides written exactly "buy" or "sell"; the text he approves is made from the list as the AI wrote it. An empty list means any side.
+- **Run in CI** (real `Trading`, stand-in broker): `sides: ["Buy"]`, LIVE. The sheet said "Up to 3 order(s) (Buy only)". After the yes, a LIVE market **sell** went out with no question.
+- The PC drops "Buy" too, but its text then names no side. On the phone, `symbols` sent as text instead of a list is dropped the same way, so the plan covers every symbol (the sheet names none). The PC answers that with an error.
+- Fix, both devices: read sides without regard to case; a side or symbol list that can't be read refuses the plan; make the text from the saved plan only.
+- Status: open.
+
+### R26-R2 (high): an order still goes out without the stop loss or limit the AI gave, when it's in another field
+
+- `tradecore.js:148` and `check` in `traderules.js`; the same in `Trading.kt` `order` and `trade.rs`. `stop` is only looked at when the type is "stop", `limit` only when it's "limit". Otherwise they're dropped without a word. So are unknown names such as `stopLoss`.
+- **Run on the PC:**
+
+| Asked | Sent |
+|---|---|
+| NQ buy 1, `stop: 20990`, no type (PAPER) | market buy, no stop |
+| BTC market buy, `stop: 65000`, inside a LIVE plan | LIVE market buy, no stop, no question |
+| BTC limit buy with `stop: 65000` | limit buy, no stop |
+| `type: market, limit: 60000` | market buy at 67,000 |
+| `stopLoss: 20990` | market buy, no stop |
+
+- The phone does the same with `stop` and `limit` (run in CI). LIVE futures are safe: without `stop_loss` they're refused.
+- This makes the changelog line "An order never goes out without the stop loss you asked for" untrue.
+- Fix: refuse when `stop` or `limit` is given and the type doesn't use it, and when an argument isn't one the tool has. Say which. Shared cases for all three.
+- Status: open.
+
+### R26-R3 (medium): the size limit trusts one price, so an order far over it passes
+
+- `check`: the value is size × the limit price, or × the asking price alone. **Run on the PC**, LIVE account with a $100 limit:
+  - Sell 1 BTC at limit 50, market 67,000: counted as "$50" and sent without asking, inside a plan. With a stop loss at 51 the pre-approved limits let it through too. A sell limit below the market fills at the market.
+  - Asking price 0.67, last price 67,000: "$50" became 74.6 BTC, inside a plan.
+- Fix: count a sell at the higher of its limit and the market, and refuse when bid, ask and last are far apart (say 20%).
+- Status: open.
+
+### R26-R4 (medium): absurd numbers between 10^-12 and 10^15 still pass
+
+- **Point value.** A prop firm's tick value of 1e-9 (really 5): a LIVE NQ order whose stop is 1,000 points away was shown as "Worst case: about $0.00" and went out on the pre-approved limits. With the real value it's $20,000 against a daily limit of $500, and refused. The report's §1 lists this as fixed; only values under 10^-12 are.
+- **Price step.** A step of 100000 turned a limit of 66,000 into 100,000. The value was still worked out from 66,000.
+- Fix: refuse a futures contract worth less than, say, $100, and a tick value under a cent. Refuse when rounding moves a price by more than 1%, and work out the value from the price that is sent.
+- Status: open.
+
+### R26-R5 (medium): with no price at all, a position can't be closed, and he isn't told it's still open
+
+- `assess` in `tradecore.js` and `Trading.kt`: `quote()` throws when there is no price (no bars in 20 minutes, an empty list), before the rules are asked. Only an *unreadable* price was handled.
+- **Run on both devices:** the answer is "Error: No recent price for NQZ6 (the market may be closed)." Nothing was closed. The report's §3 says closing goes through whatever else can't be read.
+- The same when the settings can't be saved: `assess` saves the day's equity first. The comment "closing … never waits for the disk" isn't true.
+- Fix: for a close, a failed quote is "no price", and a failed save doesn't stop it. Any error while closing ends with "the position is still open".
+- Status: open.
+
+### R26-R6 (medium): a stop cancelled the stop loss of a position whose size couldn't be read
+
+- `protectsPosition`, named in the report as outside the item. **Run on the PC at `657bf452`:** a long NQ position with size "x", "1,0" or null: Stop, and a LIVE "cancel all", both cancelled its stop loss.
+- Status: **fixed in `6c5c4128`**. My cases now keep the order and tell him. PC run here; the phone and Rust read, and green in CI.
+
+### R26-R7 (low): closing on Bybit can sell more than he holds, or miss a holding
+
+- `brokers.js` `account`, `Trading.kt` `Bybit.account`: a `locked` below 0 is added to what is free. `locked: "-5"` with 0.002 BTC held sent a sell of 5.002 BTC. A LIVE close on pre-approved limits doesn't ask. Bybit should refuse it, since these orders are plain spot; not tried.
+- A coin whose value is reported as 0 still gives "there's no open position".
+- Fix: free is never more than held; a `locked` below 0 is unreadable; a value of 0 with coins held is still a position.
+- Status: open.
+
+### R26-R8 (low): what he changes while the broker is answering isn't seen by the last check
+
+- The account and its limits are read before three broker calls. **Run on the PC:** limits lowered to $10 during the price call, and a $50 order went; the account removed, and it went. The phone reads the same (not run).
+- A stop pressed while the order is being checked is seen. One pressed while a prop firm turns down the attached stop loss isn't: the entry then goes out on its own, with its stop loss.
+- Fix: in `reserve`, look the account up again and refuse if it's gone or its `updatedAt` changed; ask about the stop once more before the second entry.
+- Status: open.
+
+### R26-R9 (low): protections that no test holds
+
+- **Phone:** I removed four at once and CI stayed green ([51632769254](https://github.com/anjystar10/atlas/actions/runs/51632769254)): the last look (`sendable`) in `send`; an absurd equity never starting the day; the refusal of unreadable plan numbers; an unreadable `locked`.
+- **PC:** 44 removed one at a time. 10 were not noticed. Four matter: the call to `sendable`, an absurd equity never starting (or staying as) the day's start, an unreadable `locked`, and a pre-approval checked without the time. The others are covered by a second check.
+- Fix: a test for each. For `sendable`, a stand-in rule that lets a bad order through.
+- Status: open.
+
+### R26-R10 (low): smaller things
+
+- An empty symbol passes the rules. Bybit then answers with its whole list, and the order is checked against the first coin's price. Refuse it.
+- `limit: 0` without a type is a market order on the PC; the phone refuses it. `qty` and `notional` together: `notional` is dropped without a word.
+- "65.000" is read as 65. That can't be told apart; the order says "Stop loss 65.00".
+- An equity of 0 read once in the morning starts the day, so today's loss stays 0 until midnight.
+- Phone, Limits sheet, by reading: an emptied field goes back to the default (PAPER: $1,000 loss a day) and says "Limits saved". The PC makes it 1.
+- The Kotlin copy differs from the PC in 11 of 4,266 orders: ten in wording or far decimals, and `type: 0`, which it refuses. Nothing passes there that the PC refuses.
+- `mayUse`: a child job marked "atlas" under a restricted bot counts as a plain job and may use everything. Nothing writes that today. Take the first name that isn't "atlas".
+- Status: open.
+
+### What holds
+
+- **The same answers on all three.** 78 more numbers, 600 more roundings and 3,900 more orders, made from the PC's rules: no difference in Rust ([51632775673](https://github.com/anjystar10/atlas/actions/runs/51632775673)); the Kotlin copy as above ([51632755874](https://github.com/anjystar10/atlas/actions/runs/51632755874), red on purpose).
+- **Misreading.** Commas, spaces inside, currency signs, trailing text, hexadecimal, other alphabets' digits, line ends, invisible characters: all refused. " 65000 " and "6.5e4" are read, rightly.
+- **LIVE asks** when the value, the plan or the pre-approval can't be read, and for a close without a price, also with pre-approved limits on. A tap is still checked with fresh numbers.
+- **`bots.rs`:** no record means only the job's own tools, as on the PC. Read, with its shared cases green.
+
+### 0.12.5, in use today
+
+**It has the dropped stop loss.** Run on its real PC code; the phone's code reads the same.
+- **How:** the AI sends the stop loss as text Atlas can't read, such as "65,000" or "$65000", or Bybit sends an unreadable price step. Atlas drops the stop loss and places the order. R26-R2's way is there too.
+- **Where it goes without a question:** PAPER, and LIVE Bybit limit orders inside a plan he confirmed or his pre-approved limits.
+- **Where it doesn't:** LIVE futures without a readable stop loss are refused. A LIVE order that asks shows "there's no stop".
+- **Until the update:** turn pre-approved LIVE trades off and confirm no LIVE plan. On each LIVE question look for "Stop loss" with the right price, and say no if it reads "there's no stop" or "Stop loss 0.00". After a PAPER order, look for the same line. On the phone, don't rely on a plan's "(Buy only)".
+
+### What I ran, and what I didn't
+
+- PC: `tradenumbers`, `trade`, `orderanswer` pass on both commits, `settingsfile` and `logic` on `657bf452`; about 75 cases of my own on it and on 0.12.5. CI on `657bf452` and `6c5c4128` is green, both workflows.
+- Read in full: the changed app code and `trade.rs`, `bots.rs`. **Only skimmed:** the new tests in `properties.rs` and `CrewTest.kt`, and the big fixture files.
+- My two throwaway branches are deleted.
+- **Nobody has tested:** a real broker, not even a demo account; a real phone or emulator; how often an AI really writes a stop loss as "65,000" or puts it in `stop`; what Bybit does with an order for no symbol or for more than he holds; the phone's own broker code with R26-R4's numbers.
+
+REVIEWED fix-trade-numbers 657bf452: 10 open (R26-R1, R26-R2 high; R26-R3 to R26-R6 medium; R26-R7 to R26-R10 low)
+At `6c5c4128`: 9 open (R26-R6 fixed).
+Verdict: **ship after R26-R1 to R26-R5.** It's better than 0.12.5 in every case I tried, so work that waits for it can build on it now.
