@@ -3284,13 +3284,13 @@ Verdict: don't ship as it is; ship after R28-R1 to R28-R9.
 
 - `voice.js:366` starts a `setInterval` that keeps Node running. All 12 tests in `atlashear.test.mjs` pass, then the process stays. **Run:** still there after 60 s. **CI:** Compile check 51585315285 on this commit was cancelled when its `pc-input` job reached 25 minutes. I link the two by the symptom; I didn't read that job's log.
 - Fix: `setInterval(refreshEars, 15_000).unref?.()` (in the page it's a number, so nothing changes).
-- Status: open.
+- Status: fixed on `hear-local` `d1c06464`.
 
 ### R28-R13 (medium): switched off, it loads itself onto the graphics card again at the next start
 
 - `main.js:506`: the first `hear:status` starts the server, and `voice.js:366` asks for it at every launch without looking at `hearLocal`. So after Turn Off, the next launch fills 4.7 GB of the card while Me → Voice says "switched off". By reading.
 - Fix: call `start()` from the page, only when `localEarsOn()`, and let `hear:status` only report. Test: preference off, no start.
-- Status: open.
+- Status: fixed on `hear-local` `d1c06464`.
 
 ### R28-R14 (medium): with the language on "Any", Yoruba, Hausa and Igbo are written down as something else
 
@@ -3299,7 +3299,7 @@ Verdict: don't ship as it is; ship after R28-R1 to R28-R9.
 - **Simplest safe fix, in two parts:**
   1. With "Any", an answer whose language isn't English (or is null, with text) counts as unsure, so `writePiece` already asks the cloud. English stays local and fast. Other languages cost one cloud request.
   2. Speech it mistakes for English isn't caught by that. Add one switch beside the card, "I also speak Yoruba, Hausa or Igbo to Atlas"; when on, "Any" goes to the cloud first. Default off, and correct the sentence on the card.
-- Status: open.
+- Status: fixed on `hear-local` `d1c06464`.
 
 ### R28-R15 (medium): protections that still have no test that can fail
 
@@ -3308,7 +3308,7 @@ Verdict: don't ship as it is; ship after R28-R1 to R28-R9.
 - Not settled: the restart limit, stopping on quit, and the main-window check on `hear:hear`. Only `link` timing tests failed there, on a very busy laptop.
 - **Caught:** the bind address, the lock, the body limit, the token, the exclusive port, keeping scoring on after out-of-memory; and on the PC the second opinion, the rest, the switch, the language list, never "sure", an answer that doesn't say, the stdin flag, the revision, `wait_ms`.
 - Fix first: `scored()` with a small stand-in model, `hearReq` with an unsure answer, the unpacked file, and the stdin test with a load that succeeds (stand-in modules on `PYTHONPATH`; it must exit with 0).
-- Status: open.
+- Status: fixed on `hear-local` `d1c06464`; what is left is in R28-R17.
 
 ### R28-R16 (low): smaller things
 
@@ -3320,7 +3320,7 @@ Verdict: don't ship as it is; ship after R28-R1 to R28-R9.
 - **Atlas Voice:** its 1.7B model is also offered for a 6 GB card, and both can't fit. On this laptop it isn't set up (no `config.json`), so nothing breaks today. Refuse the second one with a reason.
 - **The model is stored in the shared Hugging Face folder,** not Atlas's own, so removing Atlas's folder leaves 4.7 GB.
 - **The Python tests** run only in Hear lab, on two branches. Add them to `check.yml` before merging.
-- Status: open.
+- Status: fixed on `hear-local` `d1c06464`; what is left is in R28-R17.
 
 ### What holds, PC half
 
@@ -3336,6 +3336,43 @@ Verdict: don't ship as it is; ship after R28-R1 to R28-R9.
 
 REVIEWED hear-local bf4dd51d: 7 open (R28-R12 to R28-R15 medium; R28-R8 remainder, R28-R10 remainder and R28-R16 low; R28-R9 continues as R28-R15)
 Verdict: ship after R28-R12 to R28-R15, and after a run on his card.
+
+### Third pass: `hear-local` at `d1c06464`, only what changed since `bf4dd51d`
+
+2026-12-24. All of that change read, except that the list of pinned versions was only looked over. The graphics card wasn't used, as asked.
+
+| Finding | Now |
+|---|---|
+| R12 tests never end | Fixed. Run: `atlashear`, `hearing` and `packaging` finish in about a second; taking the fix out hangs them again |
+| R13 switched off, yet loaded | Fixed: `hear:status` only reports, and the page starts it only when it's on |
+| R14 "Any" | Fixed as suggested: anything but English is doubted and a cloud service listens too, the switch for Yoruba, Hausa and Igbo sends "Any" to the cloud, and the card's text is right. Speech in them that the model takes for English is caught only with the switch on |
+| R15 tests | Fixed: 21 of 23 faults were caught (below) |
+| R16, R8, R10 smaller things | Fixed, except the two below |
+| New: model folder without links | Right: the same fixed version, in Atlas's own folder |
+| New: Turn Off left Python running | Right: closing its input ends it. Run: the tests start the real server with stand-in modules, and it exits with 0 |
+| New: loading hung on standard input | Right: the input is moved aside before anything waits on it. Run: undoing either half makes a test fail |
+
+- **Found and already fixed:** `check.yml` at `b5fd8ecb` and `75f664fa` had `working-directory` twice in one step, so Compile check failed at 0 s and `npm test` had lost its folder. `d1c06464` puts both right.
+- **Faults not caught:** taking `startEars()` out of `app.js` (the model would never load by itself), and setting the crash count back to 0 when the model is ready.
+
+### R28-R17 (low): what is left
+
+- **Python 3.10 and 3.11 can't install it.** `atlashear.js` accepts them, but `numpy` 2.5.5, `scipy` 1.18.1 and `networkx` 3.7 in the pins have no build for them (checked with pip). His laptop has 3.12, which is tried first. Accept only 3.12 here, and say so on the card.
+- **With no cloud key, noise can still become a message** made of hint words. It is unsure, so it approves nothing.
+- **When the laptop is unsure and the cloud hears nobody, his words are dropped** without a word to him. Right for noise, wrong for quiet speech. Show "I didn't catch that".
+- The two faults above that no test catches.
+- Status: open.
+
+**What I ran:** 61 server tests pass, 1 skipped; 39 PC tests pass in those three files; 11 faults in the server and 12 in the PC half.
+
+**Told to me, not checked by me:** the main session's run on the RTX 3060: 36.7 s to load, 4.8 GB, 8.3 s for a 55 s piece, 1.6% of words wrong on machine voices, and the card free again after Turn Off.
+
+**Not finished when this was written:** Compile check [51595918151](https://github.com/anjystar10/atlas/actions/runs/51595918151) and Hear lab 51595918074, both queued. No Compile check has passed on this branch since these changes.
+
+**Not tested by anyone, as far as I know:** his own voice, real Yoruba, Hausa or Igbo, the installed app, the whole install from the button, phone and PC together.
+
+REVIEWED hear-local d1c064643bfa88894370c7c2f3428e17df6adbf9: 1 open (R28-R17 low)
+Verdict: ship once Compile check 51595918151 is green.
 
 ## R27: the phone's `atlas-state.json` is never written over after a read error (`fix-state-file`)
 
