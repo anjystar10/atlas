@@ -508,6 +508,7 @@ object Email {
         mutex.withLock { closeNow() }
         synchronized(drafts) { drafts.clear() }; unread = null to 0L
         withContext(Dispatchers.IO) { saveAccount(ctx, null) }
+        sent = null
     }
 
     // ---------------------------------------------------------------- what needs an OK

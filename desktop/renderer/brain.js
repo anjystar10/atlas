@@ -185,6 +185,8 @@ function explainRaw(service, code, body, secrets) {
   if (code >= 500) return `${service} is having trouble right now (${code}).`;
   return `${service} error ${code}: ${(msg || body || '').slice(0, 160)}`;
 }
+/** What was wrong with a key, for its line in Me (an older Atlas may have kept the key itself in it). */
+export const problemOf = (e) => mask(e.problem || '', [e.key]).slice(0, 70);
 async function post(url, headers, body, service, timeout = 180000) {
   const r = await host.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), timeout });
   const secrets = secretsIn(url, headers);

@@ -3,7 +3,7 @@
 // secrets (tokens, environment values), which are stored encrypted on this PC and are not synced.
 'use strict';
 
-const { mask, maskExact, secretsIn } = require('./keyecho');   // a token a service quotes back
+const { mask, maskExact, secretsIn, programSecrets } = require('./keyecho');   // a token a service quotes back
 const { checkConnections } = require('./settingsfile');
 
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
@@ -148,7 +148,9 @@ function createConnections(deps) {
     const o = opened(s);
     if (!o.ok) { st.status = 'error'; st.error = LOCKED; changed(); return; }
     const sec = o.v;
-    st.secrets = [...secretsIn(s.url, sec.headers), ...secretsIn('', sec.env)];
+    // taken out of everything it says; [doubtful]: out of its errors only (see programSecrets)
+    const own = programSecrets(sec.env, s.args);
+    st.secrets = [...secretsIn(s.url, sec.headers), ...own.sure]; st.doubtful = [...st.secrets, ...own.maybe];
     const open = async (make) => {
       const client = new sdk.Client({ name: 'atlas', version: '1' }, { capabilities: {} });
       const transport = make();
@@ -168,17 +170,17 @@ function createConnections(deps) {
       } else {
         c = await open(() => {
           const t = new sdk.Stdio.StdioClientTransport({ command: s.command, args: s.args || [], env: { ...sdk.Stdio.getDefaultEnvironment(), ...(sec.env || {}) }, stderr: 'pipe', ...(s.cwd ? { cwd: s.cwd } : {}) });
-          if (t.stderr) t.stderr.on('data', (d) => { st.stderr = (st.stderr + d).slice(-600); });
+          if (t.stderr) t.stderr.on('data', (d) => { st.stderr += d; if (st.stderr.length > 4000) st.stderr = st.stderr.slice(-4000).replace(/^\S+/, ''); /* never from the middle of a word: it may be a key */ });
           return t;
         });
       }
       if (live.get(name) !== st) { try { await c.client.close(); } catch {} return list(); }   // removed or restarted meanwhile
       st.client = c.client; st.transport = c.transport;
-      c.client.onclose = () => { if (live.get(name) === st && st.status === 'connected') { st.status = 'error'; st.error = 'The connection closed.' + (st.stderr ? ' ' + mask(st.stderr.trim().split('\n').pop(), st.secrets) : ''); st.tools = []; changed(); } };
+      c.client.onclose = () => { if (live.get(name) === st && st.status === 'connected') { st.status = 'error'; st.error = 'The connection closed.' + (st.stderr ? ' ' + mask(st.stderr.trim().split('\n').pop(), st.doubtful) : ''); st.tools = []; changed(); } };
       st.tools = await readTools(c.client);
       st.status = 'connected';
     } catch (e) {
-      if (live.get(name) === st) { st.status = 'error'; st.error = explain(e, st.stderr, st.secrets); }
+      if (live.get(name) === st) { st.status = 'error'; st.error = explain(e, st.stderr, st.doubtful); }
     }
     changed();
     return list();
@@ -228,9 +230,9 @@ function createConnections(deps) {
         else if (c.type === 'resource_link') text += (text ? '\n' : '') + `(link: ${c.uri})`;
       }
       if (!text && r.structuredContent) text = JSON.stringify(r.structuredContent);
-      if (r.isError) return { error: cap(mask(text, st.secrets) || 'The tool reported an error.') };
+      if (r.isError) return { error: cap(mask(text, st.doubtful) || 'The tool reported an error.') };
       return { out: cap(maskExact(text, st.secrets) || (image ? '(a picture)' : 'Done.')), image };
-    } catch (e) { return { error: mask((e && e.message) || e, st.secrets).slice(0, 400) }; }
+    } catch (e) { return { error: mask((e && e.message) || e, st.doubtful).slice(0, 400) }; }
   }
 
   // ---- plain web APIs

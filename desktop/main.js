@@ -142,7 +142,7 @@ ipcMain.handle('secrets:status', (e) => (fromMain(e) ? secrets.status() : null))
 // Atlas's own files only: a plain file name inside its data folder (no folders, no ".."); never secrets.json
 const okName = (name) => typeof name === 'string' && /^[\w-][\w.-]*$/.test(name) && !name.includes('..') && !secrets.isOwnFile(name);
 // words an older Atlas may have saved with a key in them, quoted back by a service in an error (review P3-R20)
-const SAVED_WORDS = ['chat.json', 'bots.json', 'threads.json', 'bot-mirror.json'];
+const SAVED_WORDS = { 'chat.json': null, 'bots.json': null, 'threads.json': null, 'bot-mirror.json': null, 'botx.json': 'log' };   // of botx.json only the bots' logs: the rest is what he set up himself
 // The page starts from what it reads here and writes its own copy from then on: a file that's there but can't be read is
 // waited for, never taken for "nothing saved" (settingsfile.js, R13). Among them botx.json: what bots may do without asking.
 const settingsFiles = require('./settingsfile');
@@ -165,7 +165,7 @@ ipcMain.handle('store:read', async (e, name) => {
   if (!fromMain(e) || !okName(name)) return null;
   if (name === 'prefs.json') { await pageFiles.bytes(name); return secrets.readPrefs(); }
   const text = await pageFiles.read(name);
-  return text && SAVED_WORDS.includes(name) ? cleanSaved(text, secrets.aiKeys()) : text;
+  return name in SAVED_WORDS ? cleanSaved(text, secrets.aiKeys(), SAVED_WORDS[name]) : text;
 });
 ipcMain.handle('store:write', (e, name, text) => {
   if (!fromMain(e) || !okName(name)) throw new Error('bad name');

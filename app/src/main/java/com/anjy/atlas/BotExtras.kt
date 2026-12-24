@@ -357,7 +357,7 @@ object BotExtras {
         policy = if (r.problem != null) strictPolicy() else emptyPolicy()
         if (unread) return
         skills.clear(); routines.clear(); specialists.clear()
-        r.value?.let { d ->
+        r.value?.let { KeyEcho.cleanSaved(app, it, only = "log") }?.let { d ->   // a key an older Atlas let through
             skills.addAll(d.optJSONArray("skills").objs()); routines.addAll(d.optJSONArray("routines").objs()); specialists.addAll(d.optJSONArray("specialists").objs())
             policy = emptyPolicy().also { e -> d.optJSONObject("policy")?.let { p -> p.keys().forEach { k -> e.put(k, p.get(k)) } } }
             seeded = d.optBoolean("seeded")

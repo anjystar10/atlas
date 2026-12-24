@@ -164,7 +164,7 @@ function parseIds(v) { const list = Array.isArray(v) ? v : String(v || '').split
 
 /** [secrets]: the password it signed in with, which a server's answer may quote back. */
 function friendlyError(err, preset, secrets = []) {
-  const msg = mask((err && (err.responseText || err.response || err.message)) || err || '', secrets);
+  const msg = String((err && (err.responseText || err.response || err.message)) || err || '');   // understood as it came: a password can be a word like "password"
   const code = err && (err.code || err.serverResponseCode);
   if ((err && err.authenticationFailed) || /AUTHENTICATIONFAILED|Invalid credentials|authentication failed|LOGIN failed|Application-specific password|535|Username and Password not accepted|AUTHENTICATE failed/i.test(msg) || code === 'EAUTH') {
     return `${preset && preset.name ? preset.name : 'The mail server'} turned down the password. ${preset && preset.help ? preset.help : 'Check the address and password.'}`;
@@ -173,7 +173,7 @@ function friendlyError(err, preset, secrets = []) {
   if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || code === 'ECONNRESET' || /timed? ?out|ETIMEDOUT|socket hang up/i.test(msg)) return "Couldn't reach the mail server. Check your internet connection (and the server name and port).";
   if (/certificate|self.signed|CERT_/i.test(msg)) return "The mail server's security certificate didn't check out, so Atlas didn't connect.";
   if (/Mailbox doesn't exist|NONEXISTENT|Unknown Mailbox|no such mailbox/i.test(msg)) return "That folder doesn't exist on the mail server.";
-  return msg ? `The mail server said: ${msg.slice(0, 200)}` : 'Something went wrong with the mail server.';
+  return msg ? `The mail server said: ${mask(msg, secrets).slice(0, 200)}` : 'Something went wrong with the mail server.';
 }
 
 // ---------------------------------------------------------------- lines for the model

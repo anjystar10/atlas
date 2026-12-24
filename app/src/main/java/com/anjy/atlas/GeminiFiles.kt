@@ -19,14 +19,14 @@ object GeminiFiles {
 
     class Failed(msg: String) : Exception(msg)
 
-    /** Uploads [f] and returns its file uri for a file_data part. [progress]: bytes sent, total. [check] throws to stop. */
-    fun upload(key: String, f: File, mime: String, name: String, progress: (Long, Long) -> Unit = { _, _ -> }, check: () -> Unit = {}): String {
+    /** Uploads [f] and returns its file uri for a file_data part. [base]: Google, or a stand-in in the tests. [progress]: bytes sent, total. [check] throws to stop. */
+    fun upload(key: String, f: File, mime: String, name: String, progress: (Long, Long) -> Unit = { _, _ -> }, check: () -> Unit = {}, base: String = BASE): String {
         val id = "${key.hashCode()}|${f.path}|${f.length()}|${f.lastModified()}"
         done[id]?.let { (uri, at) -> if (System.currentTimeMillis() - at < 24 * 3600_000L) return uri }
         val size = f.length()
         if (size > AttachRules.UPLOAD_MAX) throw Failed("Over Gemini's 2 GB limit.")
         // 1. start: say what's coming, get the address to send it to
-        val start = (URL("$BASE/upload/v1beta/files").openConnection() as HttpURLConnection).apply {
+        val start = (URL("$base/upload/v1beta/files").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true; connectTimeout = 20_000; readTimeout = 60_000
             KeyEcho.header(this, "x-goog-api-key", key) { Failed("That Gemini key $it") }
             setRequestProperty("X-Goog-Upload-Protocol", "resumable")
@@ -59,7 +59,7 @@ object GeminiFiles {
         while (file.optString("state", "ACTIVE") == "PROCESSING") {
             if (System.currentTimeMillis() > until) throw Failed("Gemini is still processing the file after 10 minutes.")
             check(); Thread.sleep(3000)
-            val g = (URL("$BASE/v1beta/${file.optString("name")}").openConnection() as HttpURLConnection).apply {
+            val g = (URL("$base/v1beta/${file.optString("name")}").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000; readTimeout = 60_000; KeyEcho.header(this, "x-goog-api-key", key) { Failed("That Gemini key $it") }
             }
             try { if (g.responseCode in 200..299) file = JSONObject(g.inputStream.bufferedReader().use { it.readText() }) } finally { g.disconnect() }
