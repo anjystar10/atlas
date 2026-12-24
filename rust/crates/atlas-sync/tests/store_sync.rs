@@ -69,6 +69,10 @@ impl StoreHost {
 }
 
 impl Host for StoreHost {
+    fn settle(&self) -> Result<(), String> {
+        self.store.flush_mirror().map(|_| ()).map_err(|e| e.words())
+    }
+
     fn records(&self) -> Result<Snapshot, String> {
         let mut out = Vec::new();
         for kind in ["task", "memory", "log"] {
@@ -187,4 +191,85 @@ fn two_sqlite_store_devices_sync_and_mirror_cleanly() {
 
     let _ = std::fs::remove_dir_all(&dir_a);
     let _ = std::fs::remove_dir_all(&dir_b);
+}
+
+/// A device whose records can't be put on the disk just now (a full disk).
+struct FullDisk(StoreHost);
+
+impl Host for FullDisk {
+    fn settle(&self) -> Result<(), String> {
+        Err("the disk is full".into())
+    }
+    fn records(&self) -> Result<Snapshot, String> {
+        self.0.records()
+    }
+    fn apply(&self, changes: Vec<Change>) -> Result<Applied, String> {
+        self.0.apply(changes)
+    }
+    fn gone(&self) -> HashMap<String, i64> {
+        self.0.gone()
+    }
+    fn drop_gone(&self, keys: Vec<String>) {
+        self.0.drop_gone(keys);
+    }
+}
+
+/// R19-R1 (the reviewer's reproduction). A power cut right after a sync takes back whatever only the database's log
+/// (`-wal`) held. The sync state survives it, and says this device has the records it just took in. They must still be
+/// somewhere the device reads at its next start, or the next sync takes them for deleted by the user and deletes them in
+/// the cloud and on the other device. Checked for the store and for the file alone, which is what the phone's old code
+/// starts from.
+#[test]
+fn records_lost_after_a_sync_are_never_taken_for_deleted() {
+    for old_code in [false, true] {
+        let (pc_dir, ph_dir, after) = (tmp_dir("pc"), tmp_dir("ph"), tmp_dir("after"));
+        let cloud = Pretend::new();
+        let pc = StoreHost::open(&pc_dir, "pc");
+        let ph = StoreHost::open(&ph_dir, "phone");
+        ph.store.set_mirror_delay(None); // the mirror's own two seconds never pass in this test
+        ph.store.attach_legacy(&ph_dir.join("atlas-state.json"), 1).unwrap();
+        let own = json!({"id": "own", "title": "mine", "updatedAt": 1500});
+        ph.store.put_record("task", "own", &own, 1500, "phone").unwrap();
+        ph.store.flush_mirror().unwrap();
+        assert!(engine::run_once(&cloud, &ph, &ph.cfg()).problem.is_none());
+        let checkpoint = rusqlite::Connection::open(ph_dir.join("atlas.db")).unwrap();
+        checkpoint.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+
+        for i in 0..5 {
+            let id = format!("t{i}");
+            pc.store.put_record("task", &id, &json!({"id": id, "title": "x", "updatedAt": 2000}), 2000, "pc").unwrap();
+        }
+        assert!(engine::run_once(&cloud, &pc, &pc.cfg()).problem.is_none());
+        // the phone takes in the PC's five, and sends an edit of its own
+        let edit = json!({"id": "own2", "title": "mine too", "updatedAt": 2500});
+        ph.store.put_record("task", "own2", &edit, 2500, "phone").unwrap();
+        let r = engine::run_once(&cloud, &ph, &ph.cfg());
+        assert_eq!((r.got, r.problem), (5, None));
+
+        // the power goes: the log's tail is gone, the files are there
+        let kept: &[&str] = if old_code { &["atlas-state.json"] } else { &["atlas.db", "atlas-state.json"] };
+        for f in kept.iter().chain(&["sync-state.json"]) {
+            std::fs::copy(ph_dir.join(f), after.join(f)).unwrap();
+        }
+        let store = Store::open(after.join("atlas.db")).unwrap();
+        let ph = StoreHost { store, device_id: "phone".into(), state_path: after.join("sync-state.json") };
+        ph.store.attach_legacy(&after.join("atlas-state.json"), 2).unwrap();
+        assert_eq!(ph.view().len(), 7, "old code: {old_code}: the phone still has everything");
+        assert!(engine::run_once(&cloud, &ph, &ph.cfg()).problem.is_none());
+        assert!(engine::run_once(&cloud, &pc, &pc.cfg()).problem.is_none());
+        assert_eq!(pc.view().len(), 7, "old code: {old_code}: nothing was deleted on the PC");
+    }
+}
+
+/// R19-R1: when the records can't be put on the disk, the state that would describe them isn't written either.
+#[test]
+fn the_sync_state_never_gets_ahead_of_records_that_couldnt_be_saved() {
+    let cloud = Pretend::new();
+    let pc = StoreHost::open(&tmp_dir("pc"), "pc");
+    pc.store.put_record("task", "t", &json!({"id": "t", "title": "x", "updatedAt": 2000}), 2000, "pc").unwrap();
+    assert!(engine::run_once(&cloud, &pc, &pc.cfg()).problem.is_none());
+    let ph = FullDisk(StoreHost::open(&tmp_dir("ph"), "phone"));
+    let r = engine::run_once(&cloud, &ph, &ph.0.cfg());
+    assert!(r.problem.unwrap().text.contains("the disk is full"));
+    assert!(!ph.0.state_path.exists(), "no state was written");
 }

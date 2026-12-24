@@ -19,6 +19,10 @@ struct CliHost {
 }
 
 impl Host for CliHost {
+    fn settle(&self) -> Result<(), String> {
+        self.store.flush_mirror().map(|_| ()).map_err(|e| e.words())
+    }
+
     fn records(&self) -> Result<Snapshot, String> {
         let mut out = Vec::new();
         for kind in ["task", "memory", "log"] {

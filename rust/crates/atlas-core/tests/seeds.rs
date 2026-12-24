@@ -197,9 +197,33 @@ fn measure_bytes_per_change_and_search_over_10k() {
         "MEASURE: records=10001 legacy_file_bytes_per_change={file_bytes} wal_bytes_per_change={wal_bytes} \
          save_ms={save_ms:.1} fts_rare_best_ms={best:.2} fts_common_ms={common_ms:.2}"
     );
+    println!("MEASURE: {}", cost_of_full(&dir));
     // the ROADMAP's bar is 50 ms on the emulator; on a desktop debug build it is far below
     assert!(best < 50.0, "{best} ms");
     assert!(wal_bytes < file_bytes as u64 / 10, "one row, not the file: {wal_bytes} vs {file_bytes}");
+}
+
+/// What `synchronous = FULL` adds to a save (R19-R1): the same small commit, 200 times each way, alternating, with SQLite's
+/// own setting as the only difference. Milliseconds per commit: median and 95th percentile.
+fn cost_of_full(dir: &Path) -> String {
+    let c = rusqlite::Connection::open(dir.join("cost.db")).unwrap();
+    c.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT NOT NULL);").unwrap();
+    let body = "x".repeat(400);
+    let mut ms = [Vec::new(), Vec::new()];
+    for i in 0..400 {
+        let which = i % 2;
+        c.execute_batch(["PRAGMA synchronous = NORMAL;", "PRAGMA synchronous = FULL;"][which]).unwrap();
+        let t = Instant::now();
+        c.execute("INSERT INTO t(body) VALUES (?1)", [&body]).unwrap();
+        ms[which].push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    for v in &mut ms {
+        v.sort_by(f64::total_cmp);
+    }
+    format!(
+        "commit_ms normal p50={:.2} p95={:.2}, full p50={:.2} p95={:.2}",
+        ms[0][100], ms[0][190], ms[1][100], ms[1][190]
+    )
 }
 
 /// A WAL checkpoint through a second connection (the store's own is busy only inside calls).

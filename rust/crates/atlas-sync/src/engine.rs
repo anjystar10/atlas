@@ -92,6 +92,12 @@ pub trait Host {
     fn gone(&self) -> HashMap<String, i64>;
     /// Forgets recorded deletions that the cloud now has.
     fn drop_gone(&self, keys: Vec<String>);
+    /// Called right before every write of the sync state, which says which records this device has: everything
+    /// [`Host::records`] gave and [`Host::apply`] took in must be on the disk, everywhere this device could start from
+    /// next time (the phone's store *and* the file its old code reads). A record the state knows but the device lost
+    /// reads as "the user deleted it", and is deleted on every device (R19-R1). An `Err` stops the sync before the
+    /// state is written, so nothing is lost. There is no default: a host that forgot this would lose data silently.
+    fn settle(&self) -> Result<(), String>;
     /// This device's clock, in milliseconds since 1970 (the phone's `System.currentTimeMillis`).
     fn wall_ms(&self) -> i64 {
         std::time::SystemTime::now()
@@ -300,7 +306,9 @@ impl State {
 }
 
 /// Writes `text` to `path` through a temporary file and a rename (`Sync.writeAtomic`), with an fsync before the
-/// rename so a power cut can't leave an empty file behind the new name.
+/// rename so a power cut can't leave an empty file behind the new name. The folder is synced before the rename too:
+/// every file renamed into place earlier (the phone's old code saves its records that way) is on the disk under its
+/// name before this one is.
 pub fn write_atomic(path: &PathBuf, text: &str) -> std::io::Result<()> {
     use std::io::Write as _;
     let tmp = path.with_extension("json.tmp");
@@ -308,6 +316,10 @@ pub fn write_atomic(path: &PathBuf, text: &str) -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
+    }
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        std::fs::File::open(dir)?.sync_all()?;
     }
     std::fs::rename(&tmp, path)
 }
@@ -331,6 +343,13 @@ pub fn run_once(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig) -> Outcome 
             out
         }
     }
+}
+
+/// Writes the sync state, after the records it describes are safely on the disk ([`Host::settle`]). The one place the
+/// state is written, so the order can't be missed.
+fn save_state(host: &dyn Host, cfg: &RunConfig, st: &State, skew: i64) -> Result<(), Stop> {
+    host.settle().map_err(|e| Stop::Other(format!("this device's data couldn't be saved ({e})")))?;
+    st.save(&cfg.state_path, &cfg.me, skew, cfg.boot_base_ms)
 }
 
 #[allow(clippy::too_many_lines)] // one sync, in the order Sync.kt runs it: splitting it would hide that order
@@ -396,7 +415,7 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
     rules::stamp(&mut st.sent, &mut st.dirty, &local, &gone_at, f(now), st.first, &skip, &cfg.implicit);
     st.devices.insert(me.to_owned(), presence.clone());
     if !st.first {
-        st.save(&cfg.state_path, me, skew, base)?; // an edit made offline keeps the time it was noticed
+        save_state(host, cfg, st, skew)?; // an edit made offline keeps the time it was noticed
     }
 
     // 2. take in what the other device changed, unless this device's own unsent edit is newer
@@ -589,7 +608,7 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
         }
         pos = page_top;
         top = top.max(pos);
-        st.save(&cfg.state_path, me, skew, base)?;
+        save_state(host, cfg, st, skew)?;
         if n < PAGE {
             break;
         }
@@ -697,11 +716,11 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
             st.dirty.shift_remove(k);
         }
         put += n;
-        st.save(&cfg.state_path, me, skew, base)?;
+        save_state(host, cfg, st, skew)?;
     }
     st.too_big.retain(|k, _| by_key.contains_key(k));
     st.last_at = host.wall_ms();
-    st.save(&cfg.state_path, me, skew, base)?;
+    save_state(host, cfg, st, skew)?;
     let done: Vec<String> = gone
         .keys()
         .filter(|k| !st.dirty.contains_key(*k) && !skip_set.contains(k.split(':').next().unwrap_or_default()))

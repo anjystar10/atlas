@@ -18,9 +18,11 @@
 //!    fingerprint: the same canonical JSON + SHA-1 that sync uses) and as a whole. Any difference rolls back.
 //! 3. **A mirror keeps the file current** ([`Store::flush_mirror`]): after a change, the document is rebuilt from the
 //!    rows and written atomically (temporary file, fsync, rename), at most [`MIRROR_DELAY`] later so a burst of edits
-//!    is one write. The phone also flushes when Atlas leaves the screen.
-//! 4. **Whoever wrote the file last wins.** The store remembers the hash of the bytes it last mirrored. If the file
-//!    no longer has that hash, someone else wrote it (the previous Atlas after a rollback, the Kotlin fallback), so it
+//!    is one write. The phone also flushes when Atlas leaves the screen, and before every write of the sync state: that
+//!    state says which records this device has, so a file that is behind it would read as "the user deleted these".
+//! 4. **Whoever wrote the file last wins.** The store remembers the hash of the bytes it last mirrored, and while it
+//!    writes a new mirror also the hash of that one (noted *before* the file is replaced, so its own file is never taken
+//!    for someone else's, whatever fails in between). If the file has neither hash, someone else wrote it (the previous Atlas after a rollback, the Kotlin fallback), so it
 //!    is newer than the store: it is imported again, and the mirror never writes over it. Edits the store had not
 //!    mirrored yet are kept aside first (`atlas-state.store-<ms>.json`).
 //!
@@ -175,7 +177,7 @@ fn now_ms() -> i64 {
 }
 
 impl Store {
-    /// Opens (or creates) the database at `path`: WAL, `synchronous=NORMAL`, migrations applied.
+    /// Opens (or creates) the database at `path`: WAL, `synchronous=FULL`, migrations applied.
     pub fn open(path: impl AsRef<Path>) -> Result<Store, Failure> {
         let conn = Connection::open(path.as_ref()).map_err(|e| bug("open", e))?;
         Store::init(conn)
@@ -188,10 +190,12 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Store, Failure> {
         // WAL: a commit appends to the log instead of rewriting pages in place, and readers never block the writer.
-        // NORMAL: a commit survives the app being killed; only a power cut can lose the last few (the mirror and
-        // the import's "whoever wrote last wins" rule cover that window).
+        // FULL: every commit is forced to the disk before it counts as saved, as 0.12's file was. NORMAL would let a
+        // power cut take the last commits back while the sync state (forced to the disk at once) already says this
+        // device has those records: the next sync would read that as "the user deleted them" and delete them on the
+        // other device too (R19-R1).
         conn.execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
         )
         .map_err(|e| bug("pragmas", e))?;
         migrate(&conn)?;
@@ -220,6 +224,11 @@ impl Store {
     /// SQLite's journal mode ("wal").
     pub fn journal_mode(&self) -> Result<String, Failure> {
         self.lock()?.query_row("PRAGMA journal_mode", [], |r| r.get(0)).map_err(|e| bug("journal mode", e))
+    }
+
+    /// SQLite's `synchronous` setting on this store's own connection (2 is FULL: every commit is forced to the disk).
+    pub fn synchronous(&self) -> Result<i64, Failure> {
+        self.lock()?.query_row("PRAGMA synchronous", [], |r| r.get(0)).map_err(|e| bug("synchronous", e))
     }
 
     /// The schema version the database is at.
@@ -417,7 +426,7 @@ impl Store {
             }
             Some(bytes) => {
                 let hash = sha1_hex(&bytes);
-                let ours = meta_get(&conn, "mirror_hash")?.as_deref() == Some(hash.as_str());
+                let ours = is_own_mirror(&conn, &hash)?;
                 if imported && ours {
                     Attach::Current
                 } else if let Some(doc) = parse_state(&bytes) {
@@ -489,12 +498,16 @@ impl Store {
     pub fn flush_mirror(&self) -> Result<Mirror, Failure> {
         let Some(path) = self.inner.legacy.lock().ok().and_then(|l| l.clone()) else { return Ok(Mirror::NotAttached) };
         let conn = self.lock()?;
+        // asked again under the store's lock: once `stop_mirror` has returned, no mirror is on its way
+        if !self.inner.legacy.lock().ok().is_some_and(|l| l.is_some()) {
+            return Ok(Mirror::NotAttached);
+        }
         if meta_get(&conn, "mirror_dirty")?.as_deref() != Some("1") {
             return Ok(Mirror::Clean);
         }
-        let last = meta_get(&conn, "mirror_hash")?;
+        let mut on_disk = None; // the hash of the mirror that is there now
         match std::fs::read(&path) {
-            Ok(b) if last.as_deref() != Some(sha1_hex(&b).as_str()) => {
+            Ok(b) if !is_own_mirror(&conn, &sha1_hex(&b))? => {
                 if parse_state(&b).is_some() {
                     drop(conn);
                     tracing::warn!(target: "atlas::store", "the legacy file was written by someone else: importing it");
@@ -508,16 +521,40 @@ impl Store {
                     meta_set(&conn, "unreadable_hash", &hash)?;
                 }
             }
-            Ok(_) => {}
+            Ok(b) => on_disk = Some(sha1_hex(&b)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(bug("couldn't check the legacy file", e)),
         }
         let doc = export_doc(&conn)?;
         let bytes = serde_json::to_vec(&doc).map_err(|e| bug("serialize the mirror", e))?;
+        // the new hash is noted before the file is replaced, next to the one of the file that is there: whatever fails
+        // from here on, the file is recognised as the store's own (R19-R2)
+        let hash = sha1_hex(&bytes);
+        let tx = conn.unchecked_transaction().map_err(|e| bug("begin", e))?;
+        if let Some(h) = &on_disk {
+            meta_set(&tx, "mirror_hash", h)?;
+        }
+        meta_set(&tx, "mirror_next", &hash)?;
+        tx.commit().map_err(|e| bug("commit the mirror's hash", e))?;
         write_atomic(&path, &bytes)?;
-        meta_set(&conn, "mirror_hash", &sha1_hex(&bytes))?;
-        meta_set(&conn, "mirror_dirty", "0")?;
+        let tx = conn.unchecked_transaction().map_err(|e| bug("begin", e))?;
+        meta_set(&tx, "mirror_hash", &hash)?;
+        meta_set(&tx, "mirror_next", "")?;
+        meta_set(&tx, "mirror_dirty", "0")?;
+        tx.commit().map_err(|e| bug("commit the mirror", e))?;
         Ok(Mirror::Written(bytes.len()))
+    }
+
+    /// The caller writes the file itself from now on (the phone's Kotlin path took over): the store stops mirroring
+    /// until it is attached again. When this returns, no mirror is being written, so an older document can't land on
+    /// top of the caller's (R19-R2).
+    pub fn stop_mirror(&self) {
+        // the store's lock is held for the whole of a mirror write; a poisoned one stops every mirror by itself
+        let conn = self.inner.conn.lock();
+        if let Ok(mut l) = self.inner.legacy.lock() {
+            *l = None;
+        }
+        drop(conn);
     }
 
     /// Changes one top-level field of the legacy document that isn't a list or the settings (e.g. `deviceId`).
@@ -528,8 +565,10 @@ impl Store {
         let conn = self.lock()?;
         let mut skel = skeleton(&conn)?;
         skel.insert(key.to_owned(), value.clone());
-        meta_set(&conn, "legacy.skeleton", &Value::Object(skel).to_string())?;
-        meta_set(&conn, "mirror_dirty", "1")?;
+        let tx = conn.unchecked_transaction().map_err(|e| bug("begin", e))?;
+        meta_set(&tx, "legacy.skeleton", &Value::Object(skel).to_string())?;
+        meta_set(&tx, "mirror_dirty", "1")?;
+        tx.commit().map_err(|e| bug("commit", e))?;
         drop(conn);
         self.schedule_mirror();
         Ok(())
@@ -629,6 +668,11 @@ fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<(), Failure> {
     )
     .map(|_| ())
     .map_err(|e| bug("meta set", e))
+}
+
+/// Whether a file with this hash is the store's own mirror: the last one written, or the one that was being written.
+fn is_own_mirror(conn: &Connection, hash: &str) -> Result<bool, Failure> {
+    Ok([meta_get(conn, "mirror_hash")?, meta_get(conn, "mirror_next")?].iter().any(|h| h.as_deref() == Some(hash)))
 }
 
 fn is_legacy_kind(kind: &str) -> bool {
@@ -982,6 +1026,7 @@ fn import(conn: &mut Connection, doc: &Value, file_hash: &str, path: &Path, now:
     meta_set(&tx, "import_fingerprint", &fingerprint(doc))?;
     // the file is exactly the store now: it counts as the last mirror, so the store won't write it again needlessly
     meta_set(&tx, "mirror_hash", file_hash)?;
+    meta_set(&tx, "mirror_next", "")?;
     meta_set(&tx, "mirror_dirty", "0")?;
     tx.commit().map_err(|e| bug("commit import", e))
 }
@@ -1026,9 +1071,11 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| bug("mirror write", e))?;
     drop(f);
     std::fs::rename(&tmp, path).map_err(|e| bug("mirror rename", e))?;
-    // the rename itself is durable once the directory is synced (best effort: not every platform allows it)
-    if let Some(dir) = path.parent().and_then(|d| std::fs::File::open(d).ok()) {
-        let _ = dir.sync_all();
+    // the rename itself is on the disk once the folder is synced. Without that, a power cut could bring the older file
+    // back after the store has noted the new one's hash, and the store would take it for someone else's
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| bug("mirror folder sync", e))?;
     }
     Ok(())
 }
@@ -1067,6 +1114,75 @@ mod tests {
                "log": [{"id": "l1", "at": 5, "title": "done"}],
                "memories": [{"id": "m1", "text": "café au lait", "createdAt": 1}],
                "futureTopLevel": [1, 2, 3]})
+    }
+
+    /// R19-R1: read back from the store's own connection, since the setting belongs to a connection, not to the file.
+    #[test]
+    fn every_commit_is_forced_to_the_disk() {
+        let dir = tmp("sync-full");
+        assert_eq!(store_in(&dir).synchronous().unwrap(), 2, "FULL");
+        assert_eq!(store_in(&dir).synchronous().unwrap(), 2, "and when it's opened again");
+    }
+
+    fn with_tasks(n: usize) -> Value {
+        json!({"schema": 1, "deviceId": "d", "settings": {"name": "A"}, "log": [], "memories": [],
+               "tasks": (0..n).map(|i| json!({"id": format!("t{i}"), "title": format!("Task {i}")})).collect::<Vec<_>>()})
+    }
+
+    /// R19-R2 (the reviewer's reproduction, for every write around the mirror): a write that fails there must not make
+    /// the store take its own file for someone else's and import it over the next edit.
+    #[test]
+    fn a_failed_note_around_the_mirror_never_undoes_the_next_edit() {
+        for (tag, when) in [
+            ("before", "NEW.key = 'mirror_next' AND NEW.value <> ''"),
+            ("after", "NEW.key = 'mirror_dirty' AND NEW.value = '0'"),
+            ("hash", "NEW.key = 'mirror_hash'"),
+        ] {
+            let dir = tmp(tag);
+            let file = dir.join("atlas-state.json");
+            std::fs::write(&file, with_tasks(2).to_string()).unwrap();
+            let s = store_in(&dir);
+            s.attach_legacy(&file, 1).unwrap();
+            s.save_legacy_state(&with_tasks(3)).unwrap();
+            let other = Connection::open(dir.join("atlas.db")).unwrap();
+            other
+                .execute_batch(&format!(
+                    "CREATE TRIGGER bad_u BEFORE UPDATE ON meta WHEN {when} BEGIN SELECT RAISE(ABORT, 'disk full'); END;
+                     CREATE TRIGGER bad_i BEFORE INSERT ON meta WHEN {when} BEGIN SELECT RAISE(ABORT, 'disk full'); END;"
+                ))
+                .unwrap();
+            assert!(s.flush_mirror().is_err(), "{tag}: the failure is reported");
+            other.execute_batch("DROP TRIGGER bad_u; DROP TRIGGER bad_i;").unwrap();
+            // Atlas starts again right then: its own file is still its own
+            drop(s);
+            let s = store_in(&dir);
+            assert_eq!(s.attach_legacy(&file, 2).unwrap().action, Attach::Current, "{tag}");
+            s.save_legacy_state(&with_tasks(4)).unwrap();
+            assert!(matches!(s.flush_mirror().unwrap(), Mirror::Written(_)), "{tag}");
+            assert_eq!(s.list_records("task").unwrap().len(), 4, "{tag}: the edit after the failure is still there");
+            let on_disk: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            assert_eq!(on_disk["tasks"].as_array().unwrap().len(), 4, "{tag}");
+            // and a file someone else wrote is still theirs
+            std::fs::write(&file, with_tasks(1).to_string()).unwrap();
+            assert_eq!(s.attach_legacy(&file, 3).unwrap().action, Attach::Reimported, "{tag}");
+        }
+    }
+
+    /// R19-R2: once the phone's old code writes the file itself, no mirror may land on top of it.
+    #[test]
+    fn a_stopped_mirror_never_writes_over_the_old_codes_file() {
+        let dir = tmp("stopped");
+        let file = dir.join("atlas-state.json");
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        s.save_legacy_state(&with_tasks(2)).unwrap();
+        s.stop_mirror();
+        assert_eq!(s.flush_mirror().unwrap(), Mirror::NotAttached);
+        assert!(!file.exists());
+        std::fs::write(&file, with_tasks(3).to_string()).unwrap();
+        assert_eq!(s.flush_mirror().unwrap(), Mirror::NotAttached);
+        assert_eq!(s.attach_legacy(&file, 2).unwrap().action, Attach::Reimported, "the file the old code wrote wins");
+        assert_eq!(s.list_records("task").unwrap().len(), 3);
     }
 
     #[test]

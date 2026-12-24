@@ -141,6 +141,12 @@ impl AtlasStore {
         })
     }
 
+    /// The phone's old code writes `atlas-state.json` itself from now on: no mirror is written after this returns, until
+    /// the store is attached again.
+    pub fn stop_mirror(&self) {
+        self.store.stop_mirror();
+    }
+
     /// Records matching every word of `query`, best first; `kind` narrows it ("memory", "chat"…).
     pub fn search(&self, query: String, kind: Option<String>, limit: u32) -> Result<Vec<StoreSearchHit>, StoreError> {
         let hits = self.store.search(&query, kind.as_deref(), limit as usize).map_err(|e| failed(&e))?;
@@ -264,6 +270,9 @@ pub trait SyncHost: Send + Sync {
     fn gone(&self) -> Vec<SyncGone>;
     /// Forgets recorded deletions the cloud now has.
     fn drop_gone(&self, keys: Vec<String>);
+    /// Called right before every write of `sync-state.json`: the records it describes must be on the disk, in the store
+    /// and in `atlas-state.json`. An error stops the sync before the state is written.
+    fn settle(&self) -> Result<(), StoreError>;
 }
 
 /// What one sync needs besides the records and the link code (which is its own argument, never in a record: a record
@@ -340,6 +349,10 @@ fn parse_obj(text: &str) -> Result<Value, String> {
 }
 
 impl atlas_sync::engine::Host for HostBridge {
+    fn settle(&self) -> Result<(), String> {
+        self.0.settle().map_err(|e| e.to_string())
+    }
+
     fn records(&self) -> Result<atlas_sync::engine::Snapshot, String> {
         let s = self.0.records().map_err(|e| e.to_string())?;
         let mut records = Vec::with_capacity(s.records.len());

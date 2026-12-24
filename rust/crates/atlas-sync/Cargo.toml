@@ -20,6 +20,8 @@ ring = { version = "0.17", default-features = false, features = ["std"] }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# the power-cut test empties the store's log, to take away what only it held
+rusqlite.workspace = true
 proptest.workspace = true
 
 [lints]

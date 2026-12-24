@@ -94,6 +94,10 @@ fn rand_tag() -> u64 {
 }
 
 impl Host for Device {
+    fn settle(&self) -> Result<(), String> {
+        Ok(()) // everything is in memory
+    }
+
     fn records(&self) -> Result<Snapshot, String> {
         let records = self
             .recs
