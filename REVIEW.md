@@ -2617,3 +2617,94 @@ Sound: on his laptop's graphics chip the app takes far more than 80 MB (HUD 640 
 - "Under 300 ms" in software uses the time since `main`; `check.py`, and the graphics figures quoted beside it, use the time since launch. By that measure `hud-sw` on p7 took 347 ms and misses the target.
 - The main table is one run per row, on commits that are now old.
 - Status: open.
+
+## R13: settings files are never written over after a read error (`fix-settings-files`)
+
+| When (UTC) | Head | Result |
+|---|---|---|
+| 2026-12-24 pass 1 (full) | `f16f1caf`, against `main` 9e0219b (0.12.5) | All changed code and tests read. 8 findings: 1 high, 4 medium, 3 low. CI green ([51480821772](https://github.com/anjystar10/atlas/actions/runs/51480821772)) |
+
+`trading.json` itself holds up well: I found no order while it's unread or damaged by the file's own rules, and no lost stop. What's open is around it.
+None of R1 to R5 is a step back from 0.12.5: the old code had the same gaps or worse ones. But they're the cases this branch says it covers.
+
+### R13-R1 (high): when `botx.json` is held or damaged, a bot loses its restrictions and can trade
+
+- **Where:** `desktop/renderer/bots.js:224,229`; `app.js:1186-1187`; phone `Bots.kt:318` with `BotExtras.kt` `take()`. The access rule: "no bot record" means "every tool" (`crew.js:73`, `Crew.kt:87`).
+- **How it fails:** a bot's access and budget live in its record in `botx.json`. A job that was running or queued when Atlas closed carries on at the next start.
+  - PC, file held: `bots.init()` starts the jobs *before* `extras.init()` waits for the file. Until it reads, there's no record, and the level is Balanced, not Careful.
+  - Phone, file held: there's no record for as long as it can't be read. Both devices, file damaged: the record is gone.
+  - "Asks before everything" doesn't cover this: trade tools ask only for LIVE orders outside his pre-approved limits. So a bot whose Trading is Off can place PAPER orders, and LIVE ones inside pre-approved limits, without asking. Account limits still hold.
+- **Reproduced** (real `bots.js` and `botx.js`, stand-in tools): a bot with trading off, job interrupted. Held: `trade_order` ran, level "balanced". Damaged: it ran, level "careful". File read first: not offered, not run. The phone is from reading the code.
+- **Smallest fix:** on both devices, a job that names a bot whose record isn't there gets no tools and waits, saying why. On the PC also load `extras` before `bots`, and start `createExtras` at Careful until the file is read. A test for held and damaged.
+- Status: open.
+
+### R13-R2 (medium): on the PC, a sync while `botx.json` or `threads.json` is waited for deletes his bots on the phone
+
+- **Where:** `botwire.js:119` (always answers with a list, even before the file is read); `threads.js:29,210` (`loaded` is set before the read). The phone does it right: `synced()` answers null.
+- **How it fails:** an empty list reads as "all deleted". The page can sync while it waits: Stop All Trading in the tray does it after 0.5 s (`trade.js:92`), a bot saving a skill after 1.5 s, and a routine that came due does it while `threads.json` is waited for.
+- **Reproduced** with the real `sync.js` and `botx.js` and a pretend cloud: the bot's record became `{"deleted":true}`. It goes back up once the PC reads the file, but newer edits from the phone can be lost, and if he picks Quit they stay deleted on the phone.
+- **Smallest fix:** `list` answers null until the file has been read, for these four kinds and for threads.
+- Status: open.
+
+### R13-R3 (medium): Stop pressed while the settings can't be read says only "Trading stopped", and open orders stay open
+
+- **Where:** `desktop/renderer/trade.js:134`; tray `main.js:559`; phone `TradingUi.kt:60`, `TradingExtras.kt:75`. All four throw the answer away.
+- The stop holds. But "open orders couldn't be cancelled: check them at your broker" and "it only holds until Atlas closes: press it again after a restart" reach only the chat. On the PC the question before it even promises "Open orders are cancelled".
+- Once the file reads again, the stop goes in, but nobody cancels those orders. Checked: no broker is contacted after recovery.
+- **Smallest fix:** show the notes from the answer in all four places (a notification for the tray and the phone's notification button). Better: cancel the open orders when the waiting stop goes in.
+- Status: open.
+
+### R13-R4 (medium): after damage, "Atlas asks before everything until you choose again" isn't true when the devices are linked
+
+- **Where:** `main.js:148,159`; `BotExtras.kt:340,357`. The strict policy has no edit time (0), so the other device's copy always wins.
+- **Reproduced:** Careful became Autopilot with an "always allow commands" permission after one sync, with no tap. Usually those are his own latest choices, but one he tightened here and that hadn't synced comes back loose.
+- **Smallest fix:** give the strict policy the current time, so it holds (and goes to the other device) until he chooses. Or say plainly that the choices came back from the other device.
+- Status: open.
+
+### R13-R5 (medium): Try Again or Quit: Atlas stays shut after the file is free, and there's no way past a file that never reads
+
+- **Where:** `settingsfile.js` `createPageFiles.until`; `main.js:149,546`.
+- While the question is open nothing tries again. If a scan holds a file for 3 s at Windows start and he's away, bots, reminders and sync wait for his click, though the file was free a second later. For `secrets.json` and `prefs.json` there's no window or tray yet either, so no Stop.
+- A file that never reads (a bad sector, lost access rights) means Try Again for ever or Quit, even for `threads.json`. Before, Atlas opened.
+- What's fine: 2 s covers an ordinary lock (tried with a real Windows lock of 0.7 s: `EBUSY`, no question). Enter means Try Again, Esc means Quit, neither changes a file. Input from Atlas's AI doesn't count (`guardDialogs`).
+- **Smallest fix:** keep trying behind the question and close it once the file reads (`signal` in `showMessageBox`). Name the folder in the text, and offer "Set It Aside and Start" (a rename, never a delete) for all but `secrets.json`.
+- Status: open.
+
+### R13-R6 (low): damaged trading hours count as "any time"
+
+- `settingsfile.js:66`, `SettingsFile.kt:84` check only that `hours` is an object; `inHours` (`traderules.js:63`) then allows every hour. `{"start":"xx",…}`, `{}` and `{"start":9}` each let an order through. Atlas never writes these itself, so it takes damage that is still valid JSON.
+- Fix: need `start` and `end` as H:MM and `days` as a list, on both devices.
+- Status: open.
+
+### R13-R7 (low): an order whose count couldn't be saved is forgotten after a restart
+
+- In the same run it's right: the count holds, and no further order goes out until a save works (each check saves first). After a restart that one order isn't counted, nor against a plan. One extra per failed save and restart: with a limit of 3 I got 8 through by failing the save and restarting each time.
+- Fix: save the count before sending and take it back if the broker refuses, or keep a note beside the file as the stop does.
+- Status: open.
+
+### R13-R8 (low): smaller things
+
+- `mail.js:359`: Forget writes over an `email.json` that couldn't be read, and over a damaged one without a copy. The page doesn't offer Forget then, so only a direct call gets there.
+- A failed save during an order shows "something went wrong (EPERM: operation not permitted, rename 'C:\Users\…')" (`tradecore.js:285`): not plain, and the path goes to the AI. On the PC, Turn Trading Back On does nothing and says nothing when it can't be saved.
+- The "kept aside" notices for bots (phone) and connections (both) live in memory: after a restart he's never told.
+- Phone: if `botx.json` turns out damaged in the middle of a sync, that sync carries on with the old position and can still send the deletions (`BotExtras.kt:354`). Very narrow.
+- `SettingsFile.kt:9` says it covers `crew-usage.json`; it doesn't. The flush to disk has no test: removing it leaves all green.
+- Status: open.
+
+### Answers to what was asked
+
+- **Does CI run the PC tests? Yes, on every branch.** The report is wrong here. `settingsfile.test.mjs` is in `package.json`'s list, and `check.yml:66` (job `pc-input`) runs `npm test`. This commit's log: 393 pass, 0 fail, the settings tests among them.
+- **Recovery:** the real contents come back and nothing stale is written over them, also when the file turns readable between the check and the save. A full disk or a refused rename leaves the old file whole.
+- **`unopened/`:** on the PC inside Atlas's own folder, so 0.12.4's rule keeps the AI's file tools out; not synced. Tokens in the copies are as sealed as in the original (plain only if Windows couldn't encrypt when they were saved). `prefs.json` is never copied.
+- **The two changed tests** weaken nothing. `sealedfile`: still refused while unread, and the old token is checked after recovery. `OwnFilesTest`: `Email.kt` now writes through `FilesDisk`, under a fixed name.
+- **The "not fixed" list:** none blocks. `atlas-state.json` is the one to do next (branch `fix-state-file` exists). `crew-usage.json` holds the day's use against bots' budgets, so it does touch a limit, though not a trading one.
+
+### What I ran
+
+- By file: `settingsfile` 32, `sealedfile` 16, `secrets` 21, `secrets-renderer` 6, `trade` 14, `approvals` 10, `autonomy` 16, `ownfolder` 13, `packaging` 2, `uishape` 5: all pass.
+- **Can the tests fail?** With 0.12.5's four modules, 29 of 32 fail, as reported. I also removed protections one at a time; each made at least one test fail: refusing a closed answer, refusing every tool while closed, `trading-stop.json`, counting without failing the order, disk before memory, the copy before replacing, and `mayWrite`. Only the flush isn't covered.
+- My own tests outside the repo: the reproductions above, saves and renames that fail, a real Windows lock.
+- **Nobody has tested:** the phone on a device or emulator (I read the Kotlin; its tests ran only in CI), the PC app itself with the question on screen, a real power cut, or how the new lines look.
+
+REVIEWED fix-settings-files f16f1caf: 8 open (R13-R1 high; R13-R2 to R13-R5 medium; R13-R6 to R13-R8 low)
+Verdict: **ship after R13-R1 to R13-R5.** R1 first.
