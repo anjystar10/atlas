@@ -9,7 +9,7 @@
 //!   turns it into an ordinary move and Slint hands that over before the press. If the place was already right, winit
 //!   drops the repeat.
 //! - **Time.** If Atlas hangs for a moment, a click made in haste is read late and would look calm (R25-R1). [`made`]
-//!   gives the time Windows wrote on the message.
+//!   gives the time Windows wrote on the press.
 
 #![allow(unsafe_code)] // one look at the message winit is about to dispatch, one SendMessageW, the system's clock
 
@@ -20,14 +20,18 @@ use slint::winit_030::winit::event_loop::EventLoop;
 use slint::winit_030::winit::platform::windows::EventLoopBuilderExtWindows;
 use slint::winit_030::{EventLoopBuilder, SlintEvent};
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::UI::WindowsAndMessaging::{MSG, SendMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    MSG, SendMessageW, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_POINTERDOWN, WM_SYSKEYDOWN, WM_TOUCH,
+};
 
 thread_local! {
-    /// The time on the message being handled (milliseconds since Windows started, as `GetTickCount` counts).
+    /// The time on the last press of a key, a button or a finger (milliseconds since Windows started, as `GetTickCount`
+    /// counts). Not on whatever message is being handled: winit hands a key on with the `WM_CHAR` that follows it, and
+    /// that one gets its time when Atlas gets round to the key.
     static TIME: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
-/// winit's event loop, with every press and release of the left button brought to its own place, and every message's time
+/// winit's event loop, with every press and release of the left button brought to its own place, and every press's time
 /// noted.
 #[must_use]
 pub fn event_loop() -> EventLoopBuilder {
@@ -35,7 +39,9 @@ pub fn event_loop() -> EventLoopBuilder {
     builder.with_msg_hook(|msg| {
         // SAFETY: winit passes the MSG it has just taken from the queue, alive for the length of this call
         let msg = unsafe { &*msg.cast::<MSG>() };
-        TIME.set(Some(msg.time));
+        if matches!(msg.message, WM_LBUTTONDOWN | WM_KEYDOWN | WM_SYSKEYDOWN | WM_POINTERDOWN | WM_TOUCH) {
+            TIME.set(Some(msg.time));
+        }
         if matches!(msg.message, WM_LBUTTONDOWN | WM_LBUTTONUP) {
             // SAFETY: a move for the same window on its own thread, with the press's own buttons and place
             unsafe { SendMessageW(msg.hwnd, WM_MOUSEMOVE, Some(msg.wParam), Some(msg.lParam)) };
@@ -52,7 +58,8 @@ fn age(time: u32, clock: u32) -> Duration {
     Duration::from_millis(if ms > u32::MAX / 2 { 0 } else { ms.into() })
 }
 
-/// When the message being handled was made. `None`: no message was seen yet, or it is older than `Instant` can say.
+/// When the press being handled was made. If it is one this file doesn't know of, that is the time of an earlier one, so it
+/// counts as too early rather than calm. `None`: nothing was pressed yet, or longer ago than `Instant` can say.
 #[must_use]
 pub fn made(now: Instant) -> Option<Instant> {
     let time = TIME.get()?;
