@@ -118,7 +118,7 @@ object LocalVoice {
         val id = synchronized(this) { ++seq }
         waiting[id] = f
         more.putString("voice", v.id); more.putString("engine", v.engine); more.putBoolean("british", v.british)
-        more.putStringArrayList("files", ArrayList(v.files.map { st.file(it).path })); more.putInt("threads", VoiceRules.threads(DeviceProfiler.read(ctx).bigCores))
+        more.putStringArrayList("files", ArrayList(v.files.map { st.file(it).path })); more.putStringArrayList("shas", ArrayList(v.files.map { it.sha })); more.putInt("threads", VoiceRules.threads(DeviceProfiler.read(ctx).bigCores))
         m.send(Message.obtain(null, what, id, 0).apply { data = more; replyTo = replies })
         main.removeCallbacks(idle); main.postDelayed(idle, IDLE_MS)
         return id to f
@@ -138,7 +138,11 @@ object LocalVoice {
         try {
             refusal(ctx, v)?.let { throw IllegalStateException(it) }
             if (first) pace = VoiceRules.Pace()
-            request(ctx, VoiceService.LOAD, v, Bundle()).second.get(LOAD_WAIT_MS, TimeUnit.MILLISECONDS).getString("error")?.let { throw IllegalStateException(it) }
+            request(ctx, VoiceService.LOAD, v, Bundle()).second.get(LOAD_WAIT_MS, TimeUnit.MILLISECONDS).let { r ->
+                // a file that went bad since it came is removed, so the voice counts as not downloaded and can be fetched again
+                r.getString("damaged")?.let { bad -> store(ctx).let { st -> v.files.filter { st.file(it).path == bad }.forEach { st.file(it).delete() } }; said[v.id] = "One of its files was damaged, so it was removed. Download it again." }
+                r.getString("error")?.let { throw IllegalStateException(it) }
+            }
             val (n, f) = request(ctx, VoiceService.SPEAK, v, Bundle().apply { putString("text", text); putString("out", out.path); putBundle("names", Bundle().apply { names(ctx).forEach { (n, how) -> putString(n, how) } }) }); id = n
             val r = f.get((VoiceRules.waitMs(first, text.length) * patience).toLong(), TimeUnit.MILLISECONDS)
             r.getString("error")?.let { throw if (it == "stopped") InterruptedException(it) else IllegalStateException(it) }

@@ -33,6 +33,8 @@ class VoiceService : Service() {
 
     private val work = Executors.newSingleThreadExecutor { Thread(it, "atlas-voice") }
     private var voice: Loaded? = null
+    private class Damaged(val file: File) : IllegalStateException("one of its files is damaged")
+    private val checked = HashSet<File>()
     /** Everything up to this request is called off. */
     private val dropped = AtomicInteger(0)
     @Volatile private var running: OrtSession.RunOptions? = null
@@ -58,7 +60,7 @@ class VoiceService : Service() {
                         File(d.getString("out")!!).writeBytes(pcm)
                         r.putInt("rate", v.rate); r.putLong("ms", (System.nanoTime() - t1) / 1_000_000)
                     }
-                } catch (t: Throwable) { Log.w(TAG, "voice", t); r.putString("error", if (m.what == SPEAK && id <= dropped.get()) "stopped" else t.message?.take(200) ?: t.javaClass.simpleName) }
+                } catch (t: Throwable) { Log.w(TAG, "voice", t); if (t is Damaged) r.putString("damaged", t.file.path); r.putString("error", if (m.what == SPEAK && id <= dropped.get()) "stopped" else t.message?.take(200) ?: t.javaClass.simpleName) }
                 try { to?.send(Message.obtain(null, DONE, id, 0).apply { data = r }) } catch (_: Exception) {}
             }
         }
@@ -68,6 +70,8 @@ class VoiceService : Service() {
         val id = d.getString("voice")!!
         voice?.let { if (it.id == id) return it; it.session.close(); voice = null }
         val files = d.getStringArrayList("files")!!.map { File(it) }
+        // each file once more against the list, before a byte of it is used: it may have been damaged since it came
+        files.zip(d.getStringArrayList("shas")!!).forEach { (f, want) -> if (f !in checked) { if (VoiceStore.sha(f) != want) throw Damaged(f); checked.add(f) } }
         fun file(end: String) = files.firstOrNull { it.name.endsWith(end) } ?: throw IllegalStateException("$end is missing")
         val british = d.getBoolean("british"); val guess = VoiceGuess(file(".safetensors").readBytes(), british)
         val words = VoicePhonemes(VoicePhonemes.Dict.of(file("_gold.json")), VoicePhonemes.Dict.of(file("_silver.json")), british, guess::say)

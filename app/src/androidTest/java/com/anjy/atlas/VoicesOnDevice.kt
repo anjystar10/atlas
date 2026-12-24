@@ -124,6 +124,11 @@ object VoicesOnDevice {
             // put away: the process ends, and the memory is back
             LocalVoice.release(); check("put away, its process is gone", until(8_000) { memory() == 0 }, "${memory()} MB")
 
+            // a file that went bad since the download is never used: it's removed, and Download is offered again
+            LocalVoice.use(ctx, george.id); val his = store.file(george.files[0]); val good = his.readBytes(); his.writeBytes(good.copyOf().also { it[1000] = (it[1000] + 1).toByte() })
+            check("a file that went bad is not used", runCatching { LocalVoice.speech(ctx, "Hello.", true) }.isFailure && !store.ready(george) && LocalVoice.used(ctx) == null, LocalVoice.problem)
+            fresh(); check("and it says so", shows("damaged") && main { find("Download George") ?: find("Continue George") } != null, main { views().map { it.text } }.takeLast(60)); his.writeBytes(good); LocalVoice.said.clear(); LocalVoice.release()
+
             // ---- light, more voices, deleting
             val look = Store.getString(ctx, "theme2") ?: ""
             fun wear(mode: String) { main { Store.putString(ctx, "theme2", mode); home.relook(); home.render() }; SystemClock.sleep(1500) }
