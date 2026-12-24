@@ -32,3 +32,18 @@ export function wild(count, seed) {
   }
   return out;
 }
+
+/** Open orders beside positions a broker reported, some of it unreadable: written cases first, then [count] random ones. */
+export function guards(count, seed) {
+  const rnd = random(seed), pick = (a) => a[Math.floor(rnd() * a.length)];
+  const nq = (more = {}) => ({ symbol: 'NQZ6', contractId: 'CON.F.US.ENQ.Z26', size: 1, type: 1, ...more }), order = (side, more = {}) => ({ id: '1', symbol: 'NQZ6', side, type: 'stop', ...more });
+  const out = [];
+  for (const side of ['sell', 'buy', '']) for (const p of [nq(), nq({ type: 2 }), nq({ size: 0 }), nq({ size: '0' }), nq({ size: 'x' }), nq({ size: '1e309' }), nq({ size: 1e306 }), nq({ size: '1,000' }), nq({ size: null }), nq({ size: undefined }), nq({ size: '' }), nq({ size: 'x', type: 2 }),
+    nq({ type: 0 }), nq({ type: 3 }), nq({ type: 'x' }), nq({ type: null }), nq({ size: 'x', type: 'x' }), nq({ size: 0, type: 'x' }), nq({ symbol: 'ESZ6', size: 'x' }), { symbol: 'NQZ6', size: 'x' }]) out.push([order(side), [p]]);
+  out.push([order('sell'), [nq({ size: 'x' }), nq()]], [order('sell'), [nq({ size: 0 }), nq({ size: 'x' })]], [order('sell'), []], [order('sell'), null], [order('sell', { symbol: '' }), [nq({ size: 'x' })]], [order('sell', { symbol: ' nqz6 ' }), [nq({ symbol: 'nqz6', size: '2' })]]);
+  for (let i = 0; i < count; i++) {
+    const n = (good) => (rnd() < 0.3 ? pick(ABSURD) : good);
+    out.push([order(pick(['buy', 'sell', 'SELL', '', 'x']), { symbol: pick(['NQZ6', 'ESZ6']) }), Array.from({ length: pick([0, 1, 1, 2]) }, () => (rnd() < 0.15 ? { symbol: 'NQZ6', size: n(1) } : nq({ symbol: pick(['NQZ6', 'ESZ6']), size: n(pick([1, '2', -1])), type: n(pick([1, 2])) })))]);
+  }
+  return out;
+}

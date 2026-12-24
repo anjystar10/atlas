@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { wild, ABSURD } from './tradenumbers.mjs';
+import { wild, guards, ABSURD } from './tradenumbers.mjs';
 const req = createRequire(import.meta.url);
 const T = req('../traderules.js'), brokers = req('../brokers.js'), mock = req('./fixtures/brokers.js');
 const { createTrading } = req('../tradecore.js');
@@ -20,6 +20,7 @@ test('the shared fixtures (TradeRulesTest.kt and trade.rs check the same)', () =
   for (const c of fx.numbers) { const x = T.numberOf(c.v); assert.deepEqual([Number.isNaN(x) ? null : x + 0, T.usable(x), T.sane(x)], [c.out, c.usable, c.sane], JSON.stringify(c.v)); }
   for (const c of fx.rounding) assert.deepEqual([T.floorTo(c.value, c.step), T.roundTo(c.value, c.step)], [c.floor, c.round], JSON.stringify(c));
   for (const c of fx.sendable) assert.equal(T.sendable(c.o), c.out, JSON.stringify(c.o));
+  for (const c of fx.guards) assert.deepEqual([T.guardOf(c.order, c.positions), T.protectsPosition(c.order, c.positions)], [c.out, c.out !== 'no'], JSON.stringify(c));
   for (const c of fx.cases) {
     const r = T.check(c.order, c.inst, c.market, c.account, c.state, c.plan);
     if (!c.expect.ok) assert.deepEqual(r.ok ? 'ok' : r.reasons.map((x) => x.code), c.expect.codes, c.name);
@@ -101,4 +102,31 @@ test('what the AI asks for: an unreadable size, price or plan number sends nothi
     for (const k of ['max_orders', 'max_order_usd', 'max_contracts', 'hours']) assert.match((await w.run('trade_plan', { summary: 's', [k]: '1,000' })).out, /isn't a number/);
     assert.equal(w.srv.log.length, 0);
   } finally { w.srv.close(); }
+});
+
+test('a stop never cancels an order that may guard a position it can\'t read, and says it couldn\'t be sure', async () => {
+  const real = { id: 1, accountId: 465, contractId: 'CON.F.US.ENQ.Z26', type: 1, size: 1, averagePrice: 21000 };
+  const orders = [{ id: 71, contractId: real.contractId, side: 1, type: 4, size: 1, stopPrice: 20900 }, { id: 72, contractId: real.contractId, side: 0, type: 1, size: 1, limitPrice: 20800 }];
+  const stop = async (p, o = orders) => {
+    const w = await world('projectx', (path, j) => { if (path.endsWith('/Position/searchOpen')) j.positions = [p]; });
+    try { w.srv.st.px.orders = structuredClone(o); const r = await w.run('trade_stop_all', { reason: 'test' }); return { ...r, cancelled: w.srv.log.map((x) => x.cancel).filter(Boolean) }; } finally { w.srv.close(); }
+  };
+  let r = await stop(real); assert.deepEqual(r.cancelled, [72]); assert.equal(r.warn, undefined); assert.match(r.out, /#71 kept/);
+  for (const size of ['1e309', 'x', null, 1e306, '1,000']) {
+    r = await stop({ ...real, size }); assert.deepEqual(r.cancelled, [72], `${size}: the entry goes, the stop loss stays`); assert.match(r.warn, /#71 was left open\. Atlas couldn't read your .* position, so it can't be sure/);
+  }
+  for (const type of [0, 'x', null]) { r = await stop({ ...real, type }); assert.deepEqual(r.cancelled, [], `direction ${type}: either may be the stop loss`); assert.match(r.warn, /#71.*#72/); }
+  r = await stop(real, [{ ...orders[0], side: null }]); assert.deepEqual(r.cancelled, []); assert.match(r.warn, /can't be sure/);
+  r = await stop({ ...real, size: 0 }); assert.deepEqual(r.cancelled, [71, 72], 'a position that was read as closed needs no protection');
+});
+
+test('random orders and positions: none is cancelled while a position it may guard is open or unreadable', () => {
+  const n = { yes: 0, no: 0, unsure: 0 };
+  for (const [o, ps] of guards(20000, 3)) {
+    const g = T.guardOf(o, ps); n[g]++;
+    const mine = (ps || []).filter((p) => p && o.symbol && String(p.symbol).trim().toUpperCase() === o.symbol.trim().toUpperCase() && ('contractId' in p) && T.numberOf(p.size) !== 0);
+    const may = mine.some((p) => !((T.numberOf(p.type) === 1 && o.side.toLowerCase() === 'buy') || (T.numberOf(p.type) === 2 && o.side.toLowerCase() === 'sell')));
+    assert.equal(g !== 'no', may, JSON.stringify([o, ps, g]));
+  }
+  assert.ok(n.yes > 1000 && n.no > 1000 && n.unsure > 1000, JSON.stringify(n));
 });

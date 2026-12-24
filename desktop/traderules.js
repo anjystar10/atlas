@@ -317,12 +317,27 @@ function addStop(stops, id) { return [...(Array.isArray(stops) ? stops : []).fil
  * Whether an open order guards an open futures position: in the same contract, on the other side of it (its stop loss or
  * its target). Cancelling it would leave the position without its protection, so the stop switch keeps it and a LIVE
  * cancel refuses it. positions: [{symbol, size, type: 1 long | 2 short}] (spot holdings have no type: never guarded here).
+ *
+ * 'yes', 'no', or 'unsure': a futures position is there in that contract, but its size or direction, or the order's side,
+ * can't be read, so the order may be its protection. It's kept then too, and he's told (R26): an order left open can be
+ * cancelled later, a position that lost its stop loss can't be helped.
  */
-function protectsPosition(order, positions) {
+function guardOf(order, positions) {
   const sym = String((order && order.symbol) || '').trim().toUpperCase(), side = String((order && order.side) || '').toLowerCase();
-  if (!sym) return false;
-  return (Array.isArray(positions) ? positions : []).some((p) => p && String(p.symbol || '').trim().toUpperCase() === sym && Math.abs(Number(p.size)) > 0 &&
-    ((Number(p.type) === 1 && side === 'sell') || (Number(p.type) === 2 && side === 'buy')));
+  if (!sym) return 'no';
+  let unsure = false;
+  for (const p of Array.isArray(positions) ? positions : []) {
+    if (!p || String(p.symbol || '').trim().toUpperCase() !== sym || !(given(p.type) || given(p.contractId))) continue;
+    const size = numberOf(p.size), t = numberOf(p.type);
+    if (size === 0) continue;   // read, and closed
+    const guard = t === 1 ? 'sell' : t === 2 ? 'buy' : null, sided = side === 'buy' || side === 'sell';
+    if (guard && sided && side !== guard) continue;   // on the position's own side: it adds to it
+    if (guard && sided && sane(size)) return 'yes';
+    unsure = true;
+  }
+  return unsure ? 'unsure' : 'no';
 }
+/** Whether an order must be left alone: it guards a position, or may. */
+function protectsPosition(order, positions) { return guardOf(order, positions) !== 'no'; }
 
-module.exports = { numberOf, sane, usable, sendable, protectsPosition, stopIdOf, stopRecord, stopFromOther, addStop, symbolAllowed, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo, roundTo, decimalsOf, inHours, rollDay, lossToday, check, planCovers, standingCovers, summary, bybitPayload, money };
+module.exports = { numberOf, sane, usable, sendable, guardOf, protectsPosition, stopIdOf, stopRecord, stopFromOther, addStop, symbolAllowed, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo, roundTo, decimalsOf, inHours, rollDay, lossToday, check, planCovers, standingCovers, summary, bybitPayload, money };

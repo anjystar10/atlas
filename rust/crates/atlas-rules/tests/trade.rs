@@ -116,6 +116,14 @@ fn absurd_numbers_match_every_case() {
         r.eq(&format!("floorTo {c}"), &c["floor"], &json!(t::floor_to(&c["value"], &c["step"])));
         r.eq(&format!("roundTo {c}"), &c["round"], &json!(t::round_to(&c["value"], &c["step"])));
     }
+    for c in cases(&fx, "guards") {
+        let got = match t::guard_of(&c["order"], &c["positions"]) {
+            t::Guard::No => "no",
+            t::Guard::Yes => "yes",
+            t::Guard::Unsure => "unsure",
+        };
+        r.eq(&format!("guards {c}"), &c["out"], &json!(got));
+    }
     for c in cases(&fx, "sendable") {
         r.eq(&format!("sendable {}", c["o"]), &c["out"], &json!(t::sendable(&c["o"])));
     }

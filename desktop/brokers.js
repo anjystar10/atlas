@@ -215,7 +215,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       return {
         equity: equityOf(a.balance), cash: numberOf(a.balance), canTrade: a.canTrade,
         positions: (pos.positions || []).map((p) => ({ symbol: nameOf(p.contractId), contractId: p.contractId, size: p.size, avgPrice: p.averagePrice, type: p.type })),
-        orders: (ord.orders || []).map((o) => ({ id: o.id, symbol: nameOf(o.contractId), contractId: o.contractId, side: o.side === 0 ? 'buy' : 'sell', type: Object.keys(PX_TYPE).find((k) => PX_TYPE[k] === o.type) || String(o.type), qty: o.size, price: o.limitPrice ?? o.stopPrice, status: o.status, at: Date.parse(o.creationTimestamp) || null })),
+        orders: (ord.orders || []).map((o) => ({ id: o.id, symbol: nameOf(o.contractId), contractId: o.contractId, side: o.side === 0 ? 'buy' : o.side === 1 ? 'sell' : '', type: Object.keys(PX_TYPE).find((k) => PX_TYPE[k] === o.type) || String(o.type), qty: o.size, price: o.limitPrice ?? o.stopPrice, status: o.status, at: Date.parse(o.creationTimestamp) || null })),
       };
     },
     /** Entry plus its protection. Brackets (stop loss / take profit in ticks) only work in the account's Auto OCO mode;

@@ -50,6 +50,25 @@ still counts as a position; before, the answer was "no open position".
 **A choice to know about:** a prop firm closes by contract, without a size, so an absurd size there could still be closed. Atlas
 refuses it all the same, because it couldn't show him truthfully what he is saying yes to.
 
+### Which orders a stop leaves alone
+
+A stop cancels open orders, but keeps those that guard an open position. An unreadable size used to count as "no position", so
+the position's stop loss was cancelled. `guardOf` (`guard_of` in Rust) now answers yes, no or **unsure**: a futures position is
+there in that contract, but its size or direction, or the order's side, can't be read. Unsure is kept, on a stop and on a LIVE
+cancel, and he's told wherever he pressed Stop:
+
+> Topstep: order #71 was left open. Atlas couldn't read your NQZ6 position, so it can't be sure this order isn't its stop loss or
+> target. Check it at your broker.
+
+- When only the size can't be read, an order on the position's own side is an entry, so it's still cancelled.
+- A size that was read as 0 means closed: nothing is kept.
+- The brokers' code used to turn an order side it couldn't read into "sell", and on the phone a direction into 0. Both now stay
+  unreadable. The prop firm's own "undefined" direction (0) counts as unreadable too.
+- Spot holdings are never guarded here, as before.
+
+Cases: `guards` in `tools/trade-number-fixtures.json` (66 written, 150 random). 9 generated cases in `trade-fixtures.json` changed
+from "no" to "kept": an order without a side, or a position whose direction is 3, which means nothing.
+
 ## 4. "No record means every tool" in the Rust rules
 
 `allows` with no bot record is now no (only the job's own tools), in Rust, on the PC and on the phone. `may_use` and
@@ -100,8 +119,6 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
 ## 6. Not verified
 
 - No real broker, phone or emulator.
-- `protectsPosition` (which orders a stop leaves alone) still reads a position's size the old way: an unreadable size counts as no
-  position. It sizes nothing, so it's outside this item.
 
 ## 7. CI
 

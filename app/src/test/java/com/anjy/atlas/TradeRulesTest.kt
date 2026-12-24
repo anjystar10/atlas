@@ -160,6 +160,14 @@ class TradeRulesTest {
         for (c in all("sendable")) assertEquals(c.toString(), c.getBoolean("out"), TradeRules.sendable(c.getJSONObject("o")))
     }
 
+    /** An order that may guard a position that can't be read is left alone. */
+    @Test fun ordersThatMayGuardAPositionLikeThePc() {
+        for (c in all("guards")) {
+            assertEquals(c.toString(), c.getString("out"), TradeRules.guardOf(c.getJSONObject("order"), c.optJSONArray("positions")))
+            assertEquals(c.toString(), c.getString("out") != "no", TradeRules.protectsPosition(c.getJSONObject("order"), c.optJSONArray("positions")))
+        }
+    }
+
     @Test fun ordersWithAbsurdNumbersMatchThePc() {
         for (c in all("cases")) {
             val name = c.getString("name"); val e = c.getJSONObject("expect")

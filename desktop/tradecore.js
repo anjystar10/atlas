@@ -234,6 +234,9 @@ function createTrading(deps) {
     return { out: `${label(a)}, recent fills (newest first):\n` + h.slice(0, 40).map((x) => `- ${x.time ? new Date(x.time).toLocaleString() : ''} ${x.side} ${x.qty} ${x.symbol} @ ${x.price}${x.pnl != null ? ` P&L ${x.pnl}` : ''}${x.fee ? ` fee ${x.fee}` : ''}`).join('\n') };
   }
 
+  /** An order that may guard a position Atlas can't read. */
+  const unsureGuard = (o) => `Atlas couldn't read your ${o.symbol} position, so it can't be sure this order isn't its stop loss or target. Check it at your broker.`;
+
   async function cancel(args) {
     const a = pick(args.account); const b = broker(a);
     const acct = await b.account();
@@ -242,7 +245,9 @@ function createTrading(deps) {
     const done = [];
     for (const o of which) {
       // LIVE: the stop loss or target of an open futures position isn't cancelled here (that would leave it unprotected)
-      if (a.mode === 'live' && R.protectsPosition(o, acct.positions)) { done.push(`#${o.id} (not cancelled: it guards your open ${o.symbol} position; close the position with trade_close instead)`); continue; }
+      const guard = a.mode === 'live' ? R.guardOf(o, acct.positions) : 'no';
+      if (guard === 'yes') { done.push(`#${o.id} (not cancelled: it guards your open ${o.symbol} position; close the position with trade_close instead)`); continue; }
+      if (guard === 'unsure') { done.push(`#${o.id} (not cancelled: ${unsureGuard(o)})`); continue; }
       try { await b.cancel(o.id, o.symbol); done.push('#' + o.id); } catch (e) { done.push(`#${o.id} (not cancelled: ${e.message})`); }
     }
     audit({ at: now(), account: a.name, mode: a.mode, action: 'cancel', result: 'sent', note: done.join(' ') });
@@ -295,7 +300,9 @@ function createTrading(deps) {
         const b = broker(a); const acct = await b.account();
         for (const o of acct.orders) {
           // an open position's stop loss and target stay: stopping must never strip a position of its protection
-          if (R.protectsPosition(o, acct.positions)) { notes.push(`${a.name} #${o.id} kept (it guards the open ${o.symbol} position)`); continue; }
+          const guard = R.guardOf(o, acct.positions);
+          if (guard === 'yes') { notes.push(`${a.name} #${o.id} kept (it guards the open ${o.symbol} position)`); continue; }
+          if (guard === 'unsure') { warn.push(`${a.name}: order #${o.id} was left open. ${unsureGuard(o)}`); continue; }
           if (before != null && o.at > before) { warn.push(`${a.name}: order #${o.id} was placed after the stop, so Atlas left it open. Cancel it at your broker if you don't want it.`); continue; }
           if (!undated && !(o.at > 0)) { warn.push(`${a.name}: order #${o.id} is still open, and Atlas can't tell whether it's from before the stop. Check it at your broker.`); continue; }
           try { await b.cancel(o.id, o.symbol); notes.push(`${a.name} #${o.id} cancelled`); } catch (e) { warn.push(`${a.name}: order #${o.id} was NOT cancelled (${e.message}) Cancel it at your broker.`); }

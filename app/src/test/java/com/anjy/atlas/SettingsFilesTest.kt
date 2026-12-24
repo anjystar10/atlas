@@ -32,6 +32,7 @@ class SettingsFilesTest {
     private var onPlace: (() -> Unit)? = null
     @Volatile private var onCancel: (() -> Unit)? = null
     private var open = listOf<JSONObject>()
+    private var positions = "[]"
     private val cancelled = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val trading get() = File(dir, "trading.json")
     private val connections get() = File(dir, "connections.json")
@@ -39,7 +40,7 @@ class SettingsFilesTest {
     private val broker = object : Trading.Broker {
         override fun inst(symbol: String): JSONObject { asked++; return JSONObject("""{"symbol":"BTCUSDT","futures":false,"qtyStep":"0.000001","tickSize":"0.01","minQty":"0.000001","minNotional":"1"}""") }
         override fun quote(symbol: String) = JSONObject("""{"symbol":"BTCUSDT","bid":50000,"ask":50001,"last":50000}""")
-        override fun account() = JSONObject("""{"equity":1000,"positions":[]}""").put("orders", JSONArray(open))
+        override fun account() = JSONObject().put("equity", 1000).put("positions", JSONArray(positions)).put("orders", JSONArray(open))
         override fun place(o: JSONObject, tag: String): Pair<String, List<String>> { onPlace?.invoke(); placed++; return "o1" to emptyList() }
         override fun cancel(id: String, symbol: String) { onCancel?.invoke(); if (id == "stuck") throw Trading.TradeError("busy."); cancelled.add(id) }
         override fun closeOrder(symbol: String): JSONObject? = null
@@ -72,7 +73,7 @@ class SettingsFilesTest {
         set(Trading::class.java, "book", NamedBook(SealedFile(SealedStoresTest.MemDisk(), "trading-keys.enc", box, { main, parked -> StoreMerge.byName(main, parked) { true } }, {})))
         restart()
     }
-    @After fun stop() { onPlace = null; onCancel = null; open = emptyList(); trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
+    @After fun stop() { onPlace = null; onCancel = null; open = emptyList(); positions = "[]"; trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
 
     private val account = """{"id":"a","name":"Demo","broker":"bybit","mode":"paper","updatedAt":1,"limits":{"maxOrderUsd":20,"maxDailyLossUsd":5,"maxOrdersPerDay":3,"symbols":[],"hours":null}}"""
     private fun unreadable(f: File, body: () -> Unit) {
@@ -230,6 +231,20 @@ class SettingsFilesTest {
     @Test fun aStopStillWaitingAfterARestartLooksAgainByItself() {
         open = listOf(limit("o1", 5)); blindStop { restart(); set(Trading::class.java, "lookMs", 50L); Trading.killed(ctx) }   // seen once as Atlas starts, and nobody uses trading after that
         until("it goes in by itself") { cancelled.isNotEmpty() }; assertEquals(listOf("o1"), cancelled.toList()); assertTrue(JSONObject(trading.readText()).getBoolean("killed"))
+    }
+
+    /** The real stop switch, with the stand-in broker (R26). */
+    @Test fun aStopNeverCancelsAnOrderThatMayGuardAPositionItCantRead() {
+        trading.writeText("""{"accounts":[$account]}"""); Trading.accounts(ctx)
+        open = listOf("stoploss" to "sell", "entry" to "buy").map { (id, side) -> JSONObject().put("id", id).put("symbol", "NQZ6").put("side", side).put("type", "stop").put("qty", "1") }
+        fun stop(p: String): Trading.Res { cancelled.clear(); positions = "[$p]"; return Trading.stopAll(ctx, "test") }
+        var r = stop("""{"symbol":"NQZ6","contractId":"c","size":1,"type":1}"""); assertEquals(listOf("entry"), cancelled.toList()); assertEquals(null, r.warn)
+        for (size in listOf("\"x\"", "\"1e309\"", "1e306", "null", "\"\"")) {
+            r = stop("""{"symbol":"NQZ6","contractId":"c","size":$size,"type":1}"""); assertEquals(size, listOf("entry"), cancelled.toList())
+            assertTrue(r.warn ?: "", r.warn!!.contains("#stoploss was left open. Atlas couldn't read your NQZ6 position, so it can't be sure"))
+        }
+        r = stop("""{"symbol":"NQZ6","contractId":"c","size":1,"type":0}"""); assertEquals(emptyList<String>(), cancelled.toList()); assertTrue(r.warn!!.contains("#entry"))
+        stop("""{"symbol":"NQZ6","contractId":"c","size":0,"type":1}"""); assertEquals(listOf("stoploss", "entry"), cancelled.toList())
     }
 
     @Test fun aStopThatHadToWaitNeverCancelsAnOrderPlacedAfterIt() {

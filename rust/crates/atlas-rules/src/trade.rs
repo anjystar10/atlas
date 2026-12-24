@@ -766,18 +766,56 @@ pub fn summary(account: &Value, o: &Value, est_usd: f64, worst: Option<f64>, fut
 /// or its target). Cancelling it would leave the position without its protection, so the stop switch keeps it and a
 /// LIVE cancel refuses it (`protectsPosition`, 0.11.5). `positions`: `[{symbol, size, type: 1 long | 2 short}]`; spot
 /// holdings have no type and are never guarded here.
-pub fn protects_position(order: &Value, positions: &Value) -> bool {
+///
+/// `Unsure`: a futures position is there in that contract, but its size or direction, or the order's side, can't be
+/// read, so the order may be its protection. It's kept then too, and he's told (R26): an order left open can be
+/// cancelled later, a position that lost its stop loss can't be helped.
+pub fn guard_of(order: &Value, positions: &Value) -> Guard {
     let sym = js::upper(js::trim(&js::str_or_empty(order.get("symbol"))));
     let side = js::lower(&js::str_or_empty(order.get("side")));
+    let mut found = Guard::No;
     if sym.is_empty() {
-        return false;
+        return found;
     }
-    js::arr(Some(positions)).iter().any(|p| {
-        js::truthy(Some(p))
-            && js::upper(js::trim(&js::str_or_empty(p.get("symbol")))) == sym
-            && num(p.get("size")).abs() > 0.0
-            && ((num(p.get("type")) == 1.0 && side == "sell") || (num(p.get("type")) == 2.0 && side == "buy"))
-    })
+    for p in js::arr(Some(positions)) {
+        let same = js::upper(js::trim(&js::str_or_empty(p.get("symbol")))) == sym;
+        if !same || !(given(p.get("type")) || given(p.get("contractId"))) {
+            continue;
+        }
+        let (size, direction) = (number_of(p.get("size")), number_of(p.get("type")));
+        if size == 0.0 {
+            continue; // read, and closed
+        }
+        let guard = if direction == 1.0 {
+            Some("sell")
+        } else if direction == 2.0 {
+            Some("buy")
+        } else {
+            None
+        };
+        match guard.filter(|_| side == "buy" || side == "sell") {
+            Some(g) if g != side => {} // on the position's own side: it adds to it
+            Some(_) if sane(size) => return Guard::Yes,
+            _ => found = Guard::Unsure,
+        }
+    }
+    found
+}
+
+/// Whether an open order guards an open position ([`guard_of`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Guard {
+    /// It doesn't.
+    No,
+    /// It does: leave it alone.
+    Yes,
+    /// It may, and that can't be read: leave it alone, and tell him.
+    Unsure,
+}
+
+/// Whether an order must be left alone: it guards a position, or may.
+pub fn protects_position(order: &Value, positions: &Value) -> bool {
+    guard_of(order, positions) != Guard::No
 }
 
 /// The string Bybit signs: timestamp + api key + recv window + (query string for GET | JSON body for POST).
