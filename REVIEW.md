@@ -814,7 +814,33 @@ p7 is right: `Chat::new_chat` is marked `narrows` in `gate.rs`, but it deletes t
   confirm a new chat or a delete. Today's app uses real buttons in its sheets; its switches are mouse-only too.
 - Fix: use ui-b's pattern (`TapBtn`, `TapSettingRow` in its `bots/kit.slint`): a `FocusScope` that takes Enter and
   Space, ignores a repeating key, and shows a focus ring. Keep `SheetBtn`'s 400 ms wait for keys as well (`armed`).
+- Status: fixed in `d4f9742` (read; the builder ran it with the fix off and on, I did not): `Keys` takes Enter and Space, ignores a held key, shows a ring, and still waits for `armed`.
+
+### Pass 5, at `DONE` (`1a99d17`, code `d4f9742`), 2026-12-24
+
+All four screens' code and markup read in full (`stream_mock.rs` and `harness.rs` in part). Not built or run here: the PC is short of memory.
+CI on `d4f9742` is green on Linux and Windows (run 51018140956); `1a99d17` adds only notes. Holds, by reading: keys come back only as masks; only
+`http(s)` links open; deleting, forgetting, a new chat, keys, model and switches all ask the gate; what a refusal turned away stays typed; a
+reply cut anywhere can't split a character; the flow's timer stops when nothing is left to show or the window can't be seen.
+
+### UIA-R2 (low): the same words can be sent twice
+
+- `chat.rs:122` (`on_send`), `chat.slint:1037`: Enter has no `repeat` check, and the words stay in the ask bar until the conversation has them. With
+  a real chat that adds the message a moment later, a held Enter or a double click on Send sends them again. If the words are a "yes", that is two.
+- Fix: ignore `e.repeat`; ignore a send while `sent` still holds the same text. Test: `send` twice before the chat's event arrives, one message goes out.
+- Status: open. With today's stand-in the message is there at once, so it doesn't show.
+
+### UIA-R3 (low): smaller things
+
+- **Escape doesn't close a sheet** (`chat/kit.slint:141`): nothing in it takes keys. Today's app closes on Escape.
+- **Remove This Key?** remembers the key's place in the list, not the key (`me.slint:754`, `:760`). If the list changes while the question is up, Remove takes
+  whichever key is in that place now. Pass the mask or an id, and refuse if it's gone.
+- **Three waiting times** for a guarded yes: 400 ms here, 500 ms in ui-b, none in the HUD. Today's app has one, 700 ms. Use the shell's one button (P7-R9).
+- `▸` isn't in the terminal's font either (P7-R11).
 - Status: open.
+
+REVIEWED rewrite-ui-a 1a99d17: 2 open (UIA-R2, UIA-R3, both low)
+Verdict: ship into the rewrite, on stand-in data. How far it is from the approved look: end of the p7 section.
 
 ## ui-b: desktop screens B (`rewrite-ui-b`, board R8)
 
@@ -914,7 +940,47 @@ over; a confirm closed by Esc or a click outside answers "no".
   Then show that the `approve` change above turns it red.
   Cheapest, in your own files: pin the marks as ui-a does (`43538c2`, `log/guarded.rs` and `me/guarded.rs`, with the
   `asks()` helper in `chat.rs`'s tests). It runs in ordinary CI and closes this finding.
+- Status: fixed in `ede8ece` (read): `the_marks_are_pinned` compares the word in front of every method, and each condition, in the ordinary CI run.
+
+### Pass 5, at `DONE` (`7c972b1`, code `52a2495`), 2026-12-24
+
+All five screens' code and markup read in full, except the stand-ins (`mock.rs`), skimmed. Slint 1.19.1's own source was read where a finding rests on
+it. Not built or run here: the PC is short of memory. CI on `52a2495` is green on Linux and Windows (run 51017059100); `7c972b1` adds only notes.
+R8-R1 to R8-R6 stay fixed. Holds, by reading: money decisions are the core's; an unknown mode is PAPER; an existing account's broker can't change; keys and
+passwords print as `[redacted]` and are emptied once handed over; Deny, Stop and turning things off never ask the gate.
+
+### R8-R7 (medium): an approval card can take a click meant for another, and can lose one meant for it
+
+- **"Read for 500 ms" is not "seen in this place".** `bots/model.rs:995-1003` starts the clock when the model *works out* the page, on every `Event::Jobs`, also while the
+  HUD is up or Atlas is in the tray. So a card that arrived unseen takes the first click once it comes into view. Nor does it notice a card that *moves*:
+  the conversation scrolls to its newest message by itself (`bots.slint`, `changed content-height`), so a message arriving as he presses can put another
+  card's Allow under the pointer. Both cards were "read", so it counts. The shipped app had both (R20-R1, R20-R7).
+- **Lost clicks.** `bots.rs:132` gives the page a new list of messages on every `Event::Jobs`, so Slint throws the cards away and builds new ones. A press on the old
+  button and a release on the new one is no click (P7-R8 has the code path). While a bot works, that hits Deny as well as Allow.
+- Too early a press on Allow does nothing and says nothing.
+- Fix: keep the list and change only the rows that differ, as `chat.rs` does in ui-a; use the shell's one yes button (P7-R9) and drop `READ_FIRST`.
+  Test: two open cards, move the second under the pointer, click: nothing; the same click 700 ms later: allowed.
+- Status: open. Harmless on stand-ins; must be fixed before real bots.
+
+### R8-R8 (medium): Enter doesn't send a message to a bot, and a second click in the box takes the typing away
+
+- `bots/kit.slint:282-335`, `TextArea`: its `FocusScope` lies *beside* the text input, not around it. Slint gives a key to the focused item and its parents only
+  (`i-slint-core` 1.19.1, `window.rs`, `process_key_input`), so Enter goes to the input, which adds a new line. The notes say Enter sends.
+- That `FocusScope` is also on top, and switched on once the input has the focus. A click to place the cursor therefore gives it the focus (`FocusScope::input_event`), and
+  the input loses it: what he types next goes nowhere, or to another control.
+- The same box answers a bot's question on a mission's page.
+- From source, not run. Fix: put the input inside the `FocusScope` with `capture-key-pressed`, as `chat.slint:1037` does. Test in a window: type, click in the text, type, Enter; one message.
 - Status: open.
+
+### R8-R9 (low): smaller things
+
+- **Sheets:** the first click outside does nothing, and Escape does nothing until then. The sheet's `FocusScope` lies over its `TouchArea` and takes that click (`bots/kit.slint:556-585`).
+- **"Turn Trading Back On" can be refused without a word:** `trade/model.rs:380` closes every sheet first, and a refusal's reason is only shown in a sheet. Use a toast.
+- `▸` and `▾` on the Email sheet aren't in the font (P7-R11).
+- Status: open.
+
+REVIEWED rewrite-ui-b 7c972b1: 3 open (R8-R7, R8-R8 medium; R8-R9 low)
+Verdict: ship after R8-R8, on stand-in data; R8-R7 before any real bot. How far it is from the approved look: end of the p7 section.
 
 ## p6: trading in shadow mode (`rewrite-p6`)
 
@@ -1148,7 +1214,92 @@ Update on P7-R2, `dc164df` (run 51013173354, green):
   approves, spends, resumes or changes limits, keys or permissions asks. The risk is the next method someone adds.
 - Fix: one list in the test of every method that is *not* `asks`, compared exactly, so a new `reads`, `narrows` or `stops` fails until
   someone adds it there on purpose; refuse `reads` on anything returning `Result` or an `Outcome`; match every `trait`.
+- Status: fixed in `905261c` (read): every trait is matched, and a method with a risky-sounding name that isn't `asks` fails without a written reason. The names it knows leave out `new`, `clear`, `forget` and `remove` (P7-R10).
+
+### Final pass, at `DONE` (`ba63b77`, code `905261c`), 2026-12-24
+
+The shell's code and markup read in full, with the parts of Slint 1.19.1 and winit 0.30.13 a finding rests on. Not built or run here: the PC is short of
+memory. CI on `905261c` is green on Linux and Windows (run 51015896991); `ba63b77` adds only notes. Holds, by reading: nothing reaches a service except
+through the gate; Deny and Stop never ask it; a release build without R10's real gate approves nothing; hidden or covered, no timer runs.
+
+### P7-R2 again: what most likely fills the memory, and how to prove it
+
+- **Best-supported cause: the HUD's rings, drawn as new shapes every frame.** `orb.slint` writes the outlines of three rings (four strokes each), three arcs and the
+  diagonal as new text 30 times a second. Skia keeps graphics-chip data per shape, and none of these shapes ever comes back.
+- **For it, from `WINTEST.md`:** the classic window also animates, but only fades pictures: 171.6 MB shown and 171.6 MB later. The Bots page: 255.0, then 255.1.
+  Only the HUD grows: 379 MB at 2 s, about 640 at 5 s, 661 at 8 s, 905 at 6 s in another run, 1,199 MB after 20 s.
+- **Hiding doesn't cause growth.** "Hidden" was simply measured later. But hiding frees nothing either: Slint only hides the window, and calls its `free_gpu_resources` on iOS alone.
+- **Two things `phase-7.md` says aren't shown.** "A cache that fills once, up to a fixed budget": in the laptop's timeline the drawing had stopped by 6 s (CPU time stands still at 2,609 ms), so the level part proves
+  nothing. As far as I know Skia's budget is 256 MB, and 1,199 MB is far over it. Whether it stops at all while drawing is unknown.
+- **What it doesn't explain:** the classic window's 120 MB of committed memory, with no rings. That looks like the price of Direct3D 12 itself, so **the graphics chip may never get under 80 MB**.
+- **To prove it on the laptop, three runs of 60 s, one reading a second, window in view:** (1) the HUD as it is; (2) the HUD with `"reduceMotion": true` in `prefs.json` of a separate data folder, without `--ephemeral`;
+  (3) a build with the `Ring` parts taken out. If 2 and 3 stay flat and 1 climbs, it is the rings. If 3 climbs too, look at the arcs and the full-window redraws.
+- **Smallest fix now:** the CPU renderer by default (`renderer.rs:31`, one line; `SLINT_BACKEND` still overrides). On this laptop it used 31-41 MB, showed its first frame in 159-259 ms, and took about the
+  same processor time in the HUD (36 % of a core against 22-39 %). Not measured: a full-screen HUD. The approved look removes the rings anyway (below).
+- Also: `check.py` accepts 120 MB and 1,000 ms where the targets are 80 and 300, and the graphics-chip run isn't a gate.
+- Status: **open, medium.** Explained from code and existing figures, not proven.
+
+### P7-R8 (medium): the HUD's cards are rebuilt every second, so a click on Allow or Deny can be lost
+
+- `app.rs:989`: `refresh_hud` gives the window a *new* list of cards. It runs every second (`app.slint:128`, `app.rs:548`) and on every event (`:858`), voice levels included.
+- Slint drops every card and builds new ones when the list is a new object (`i-slint-core`, `model/repeater.rs`, `model()`). A press belongs to the button it landed on; if that is
+  gone at the release, the new button never saw a press, so there is no click (`input.rs`, `handle_mouse_grab`; `TouchArea`, `Released`).
+- A person holds the button about 0.1 s, so roughly 1 click in 10 is lost while the HUD is idle. While Atlas listens, the stand-in sends 16 events a second, so nearly every one. **Deny is lost too.** It never lands on another button.
+- This is a certain way to lose clicks, and a likely cause of the 8 in 240 on Linux (R10-R15). That test sends press and release together, so I can't say it explains all eight.
+- Fix: one `VecModel` for the life of the window; compare jobs by id and change, add or remove only the rows that differ (`ui-a`'s `chat.rs`, `apply`, does this). Test: hold each press for 150 ms, 300 times on each button; none lost.
 - Status: open.
+
+### P7-R9 (medium; high the day real bots are connected): Allow has no "seen in its place" rule, and doesn't say which request it answers
+
+- `hud.slint:173` answers at once, wherever the button was a moment ago. Cards sit under each other, so when one above goes away or shrinks, the next Allow moves up, perhaps under his finger. The 0.12.5
+  candidate allowed a payment that way in a test (R20-R1), and now counts a yes only on a button in its place for 700 ms, never as the second click of two (`steady.js`).
+- `services.rs:217`, `approve(job, allow)`: the job's request can change between the drawing and the click, and the click then answers the new one. ui-b fixed this for its page (R8-R4), and both shipped apps have it (R16-R8).
+- Fix, in the shell's kit so every screen uses it: one yes button that is given the request's id and remembers the id and place (`absolute-position`) it has had for 700 ms while `Motion.live`. **At the click** it compares
+  both, and otherwise says "Nothing was allowed. Look again, then press." And `approve(job, request, allow)`, where a stale id does nothing. P7-R8 comes first: a button rebuilt every second would never be ready.
+- Tests: two requests waiting, two clicks 120 ms apart at one spot: one answer. Swap the request between drawing and click: none. A calm click: one. Deny: always.
+- Status: open.
+
+### P7-R10 (low): `Chat::new_chat` deletes the conversation but is marked `narrows`
+
+- `gate.rs:170`, and `:272`, where the test holds the mistake in place. A closed gate lets it through. Its only caller, ui-a's chat, asks the gate itself, so nothing gets past today; the next caller may not.
+- Fix: `asks`, move it to the test's `ASKS`, and add `new`, `clear`, `forget`, `remove` and `reset` to `RISKY`.
+- Status: open.
+
+### P7-R11 (low): smaller things
+
+- **Merging 0.12.5 turns a test red:** `theme.rs:164` expects `midnight` as the default theme, and 0.12.5's `themes.json` says `indigo`. The merge itself has no conflicts, on any of the four branches.
+- **`▸` shows as an empty box** in the terminal's prompt (`hud.slint:300`; seen on his laptop, `WINTEST.md`). None of the embedded fonts has it, and neither has Onest. Draw it as a small `Path`.
+- **Holding Space** in the HUD starts and stops listening over and over (`app.slint:167`). Today's app ignores a held key.
+- **`app.rs:478`** asks the gate, and `chat.send` asks again. If it opens in between, the line is sent and also stays in the box. Let `send` say whether it took it.
+- Status: open.
+
+REVIEWED rewrite-p7 ba63b77: 5 open (P7-R2, R8, R9 medium; R10, R11 low)
+Verdict: ship into the rewrite after P7-R8, on stand-in data. Not to King Anjy as his app before P7-R2 and P7-R9.
+
+### How far the new app is from the look he approved for 0.12.5
+
+Compared: `docs/design/ui-pitch/index.html` and `desktop/renderer/` on `v125` with these branches' markup and two of their pictures. **They are a faithful copy of the look he replaced.** Glass, spacing and page contents carry over. What's different:
+
+| | Approved (0.12.5) | New app today |
+|---|---|---|
+| Atlas's face | the Mind: a star, a shell and six clusters made of his own things; it can be turned, zoomed and opened | the liquid orb, and the HUD's rings |
+| First page | Home: "Good evening. Three things.", with what needs him first; Chat on its own | the chat, with the orb and three ideas; no Home |
+| Menu | Home, Chat, Bots, Log, Me, and a HUD button | Atlas, Log, Bots, Me |
+| Type | Onest | Newsreader and Geist |
+| Colour | indigo and violet; gold (`#FFC861`) only for what needs him | Midnight & Gold; gold on every main button |
+| HUD | the Mind, one large line, answers as cards, "Atlas needs you" as one gold card | rings, ticks and a mono toolbar |
+
+**The work, in order:**
+
+1. **Merge 0.12.5 and fix P7-R11's test.** Indigo, Onest and a fixed "needs you" gold in `theme.slint`; remake ui-a's reading fonts from Onest. Most of the colour and type changes here.
+2. **One kit, with the one yes button** (P7-R8, P7-R9): merge ui-a's, ui-b's and the shell's kits before restyling, so each part is changed once.
+3. **Home and Chat as two pages,** the menu and the HUD button. Port `homelist.js` with its tests.
+4. **The Mind's data and shape** in Rust (`minddata.js`, `build()`), with a fixture so both apps build the same Mind from the same things.
+5. **The Mind's drawing.** Slint can show a texture drawn with `wgpu` (feature `unstable-wgpu-30`), so the four shaders can be ported. For a PC without a graphics chip, the still picture that breathes, as today. **Measure memory here before going on:** Direct3D alone may
+   break the 80 MB target, and the CPU renderer can only show the still picture. Then King Anjy chooses: the living Mind with more memory, or the still one under 80 MB.
+6. **The HUD again,** on the Mind. The rings, ticks and `hudpaths.rs` go, and with them the suspected cause of P7-R2.
+7. **The small Mind** in the chat, the listening screen, alarms and the floating window (which the new app doesn't have yet).
+8. **The other pages** (Bots with progress bars, Log, Me, Trade, Link, Projects, Email) in the new style, then pictures beside 0.12.5 in CI, and the laptop's numbers again.
 
 ## R12: Keystore key replacement in the other secure stores (`fix-keystore-stores`)
 
@@ -1642,6 +1793,46 @@ nothing was rerun):
 - **Hard rule (King Anjy, 2026-12-22; `docs/ROADMAP.md` §2, rule 12): the new desktop app handles no real approvals until this is closed.**
   Its approvals stay on stand-in data. No build that connects it to real bots, chat, trading or Device Link approvals may ship before then.
 - Status: **open, and blocks real approvals in the new desktop app.**
+
+### Pass at `728ca18`, 2026-12-24: R10-R15 is still open
+
+Read: `platform/gate.rs`, `shell_hooks.rs`, `tests/gate_app.rs`, everything in `98209dc..728ca18`, the CI logs of run 51032135550, and the mouse code of winit 0.30.13 and Slint 1.19.1. In
+`src/platform/`, only a refusal counter in `gate.rs` changed since `98209dc`, so the rest was not read again. Nothing was built or run here.
+
+**Closed:** R10-R2 to R10-R9, R10-R12, R10-R13. R10-R10 too, once `environment: release` has a required reviewer. **Not closed:** R10-R15, and with it the proof for R10-R1 and R10-R11; and R10-R14's
+third point (the two apps disagree on whether the on-screen keyboard and the phone's remote view may approve).
+
+**The three conditions for R10-R15:**
+
+1. *Several hundred clicks without retries, every lost or misplaced one reported:* **not met.** The test aims 10 at ALLOW and 10 at DENY, tries each up to 5 times on Windows (`gate_app.rs:162-177`), and prints no count. Worse: on
+   Windows, a click aimed at DENY that lands on ALLOW is refused as made-up input, no Deny arrives, and the loop simply tries again. **So the very fault he worries about would pass unseen, and the green run says nothing about it.**
+2. *The press's own position, with a test that fails without it:* **not met.** Nothing in the app does it.
+3. *A second reviewer confirms both:* nothing to confirm yet.
+
+**Could his Deny count as Allow? The fault is real, in the toolkit; I can't show it with a real mouse.** Windows sends every press with its position. winit throws that away (`event_loop.rs:1781`), and Slint uses the last place it heard the pointer move to
+(`winitwindowadapter.rs:1749`). With a real mouse Windows delivers the last move before the press, so the two agree. They can differ when software has just moved the pointer (`SetCursorPos`): remote desktop, a shared mouse, "snap to the
+default button", some mouse tools. The gate can't help, because the click is his.
+
+**What the shipped app has learned since,** and this one lacks: a yes counts only on a button seen in its place for 700 ms, never as the second click of two (`steady.js` on `v125`). It doesn't replace the fix: with a wrong pointer position, a calm click would still pick the wrong button.
+
+**The smallest fix, in this order:**
+
+1. **The press's own place (Windows), about ten lines in `renderer.rs`.** Give `BackendSelector::with_winit_event_loop_builder` a loop with winit's `with_msg_hook`. On `WM_LBUTTONDOWN` and `WM_LBUTTONUP`, first `SendMessageW(hwnd, WM_MOUSEMOVE, wParam, lParam)` with the
+   press's own `lParam`, then return `false`. winit turns that into a move, and Slint hands the move over before the press. It covers every button in the app. If the place was already right, winit drops the repeat. Not compiled or run; check that Windows' "made-up input" mark still reads right afterwards.
+2. **Cards that aren't rebuilt under a press:** P7-R8. A certain cause of lost clicks, and a likely one for Linux's.
+3. **The 700 ms rule and the request's id:** P7-R9.
+
+**The test that would close it,** in `gate_app.rs`, on both systems, no retries:
+
+- *Place:* 300 clicks at each button. Each time rest the pointer on the **other** button, wait until the app has seen it, jump (`SetCursorPos`, no pause) and press at once. Count: right button, wrong button, lost. On Windows ALLOW shows as a refusal and DENY as an answer. Pass only with 0 wrong and 0 lost. **Run it once with the hook off: it must fail.**
+- *Lost:* 300 at each, held for 150 ms, with the HUD's one-second clock running. 0 lost. It must fail with P7-R8 unfixed.
+- *Moved:* P7-R9's cases.
+- Print the counts in every run. None in 300 means, with 95 % confidence, fewer than 1 in 100.
+
+**Until then his hard rule stands: no real approvals in the new app.**
+
+REVIEWED rewrite-p7-int 728ca18: 4 open (R10-R1, R10-R11 high, both waiting only for R10-R15; R10-R15 medium; R10-R14's third point low)
+Verdict: don't connect it to anything real. The code can join the rewrite with its approvals on stand-in data.
 
 ## R16: a bot can answer Atlas for you, in both shipped apps (`fix-self-approve`, for 0.12.3)
 
