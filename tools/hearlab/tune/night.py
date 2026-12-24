@@ -16,7 +16,16 @@ def free():
     return not common.PAUSE.exists() and not common.recording_now() and not common.atlas_wants_it() and common.card_used() <= common.OTHERS_MIB
 
 
+def stay_awake():
+    """Asks Windows not to fall asleep while this program runs. No setting is changed, and it ends with the program. Closing
+    the lid or unplugging can still put the laptop to sleep; the steps carry on afterwards."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+
+
 def main():
+    stay_awake()
     name, dash, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
     if dash != "--" or not rest:
         common.stop(__doc__)
@@ -29,6 +38,7 @@ def main():
                 time.sleep(10)
             print(f"\n== {step}, {time.strftime('%H:%M')} ==", flush=True)
             r = subprocess.run([sys.executable, "-W", "ignore", str(guard.HERE / f"{step}.py"), name, *more],
+                               stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr,   # or a hidden window swallows them
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if r.returncode == 0:
                 break

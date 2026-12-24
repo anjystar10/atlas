@@ -315,3 +315,14 @@ def test_many_people_verdict():
     assert judge.crowd_verdict("x", s) == []
     for bad in ({"wrong": [500, 560]}, {"wrong": [500, 520], "better": 10, "worse": 40}, {"slips": [9, 10]}, {"failed": 1}):
         assert judge.crowd_verdict("x", {**s, **bad})
+
+
+def test_a_one_word_test_recording(tmp_path):
+    """Measured: "Wait." (0.17 s of voice) is up to 0.8 like a piece of any long clip by somebody else."""
+    t = np.arange(3200) / 16000; word = 0.3 * np.sin(2 * np.pi * 130 * t) * np.hanning(3200)
+    tests = tmp_path / "test"; tests.mkdir(); pad = np.zeros(4000)
+    save(tests / "wait.wav", np.concatenate([pad, word, pad]))
+    hum = 0.3 * np.sin(2 * np.pi * 127 * np.arange(48000) / 16000) * (1 + 0.5 * np.sin(np.arange(48000) / 700))
+    assert guard.check_audio([save(tmp_path / "other.wav", hum)], [tests]) == 1
+    with pytest.raises(guard.Leak):
+        guard.check_audio([save(tmp_path / "copy.wav", np.concatenate([pad[:3000], 1.5 * word, pad]))], [tests])

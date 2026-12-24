@@ -145,7 +145,7 @@ def check_audio(clips, folders):
             continue
         h, x = hashlib.sha256(c.read_bytes()).digest(), loud_part(small(c))
         for p, ph, px in known:
-            if h == ph or alike(x, px) > 0.7:
+            if h == ph or alike(x, px) > (0.7 if min(len(x), len(px)) >= 2000 else 0.95):   # under half a second, chance reaches 0.8
                 bad.append(f"  {c.name} is the same recording as the test recording {p.name}"); break
     if bad:
         raise Leak("These recordings are in the test set, so nothing was trained:\n" + "\n".join(bad))
