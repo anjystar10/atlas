@@ -53,6 +53,26 @@ export function cleanAccess(x) {
   for (const id of [...CAP_IDS, 'other']) a[id] = MODES.includes(x[id]) ? x[id] : 'off';
   return a;
 }
+/**
+ * What a bot's record says it may do: its access map; null when it follows the v1 rule (tool groups). A record whose access
+ * can't be read (text, a number, a list), or that has none and isn't clearly an old one with tool groups, doesn't say, so
+ * everything is off. From the file or from sync alike. (R13-R14; the cases: "accessOf" in tools/bots2-fixtures.json)
+ */
+export function accessOf(bot) {
+  const a = bot.access;
+  if (a === null) return null;
+  if (typeof a === 'object' && !Array.isArray(a)) return a;
+  return a === undefined && (bot.v == null || bot.v === 1) && Array.isArray(bot.groups) ? null : cleanAccess({});
+}
+/** What the bot says, in these words, when it's asked for an order it may not place. */
+export const TRADING_OFF = 'Trading is off for this bot. Turn it on in Bots.';
+/** The access a bot starts from when he first gives it its own: its map, or, by its tool groups, a new bot's without the groups it doesn't have. */
+export function startAccess(bot) {
+  const own = accessOf(bot); if (own) return cleanAccess(own);
+  const a = defaultAccess(), groups = Array.isArray(bot.groups) ? bot.groups : [];
+  if (groups.length) for (const g of ['web', 'device', 'log']) if (!groups.includes(g)) a[g] = 'off';
+  return a;
+}
 const rank = (m) => MODES.indexOf(m);
 /** A child's access is never wider than its parent's. */
 export function narrowAccess(parent, child) {
@@ -62,17 +82,45 @@ export function narrowAccess(parent, child) {
   for (const k of Object.keys(p)) out[k] = rank(c[k]) < rank(p[k]) ? c[k] : p[k];
   return out;
 }
+/** Whether an access map allows it. */
+function grants(map, cap, write) { const m = map[cap] || 'off'; return write ? m === 'write' : m === 'read' || m === 'write'; }
 /**
  * Whether [bot] may use [tool]. [legacy](bot, tool): the v1 rule for bots without an access map (tool groups).
- * Bots v2 always have a map; agents carry their own (job.access) which wins when given.
+ * Bots v2 always have a map; agents carry their own too (job.access), and need both:
+ * what their bot may not do (any more), or can't be told it may, they may not either.
+ * No record ([bot] null): what it may do isn't known, so only the job's own tools. (A plain job isn't that: see mayUse.)
  */
 export function allows(bot, tool, legacy = null, access = null) {
   const { cap, write } = capabilityOf(tool);
   if (cap === 'core') return true;
-  const a = access || (bot && bot.access);
-  if (!a) return legacy ? !!legacy(bot, tool) : true;
-  const m = a[cap] || 'off';
-  return write ? m === 'write' : m === 'read' || m === 'write';
+  if (!bot) return false;
+  const own = accessOf(bot);
+  if (!own && cap === 'trading' && write) return false;   // money fails closed: as for any new bot, not until he turns Trading on for it
+  if (!own && !access) return legacy ? !!legacy(bot, tool) : true;
+  return [own, access].every((a) => !a || grants(a, cap, write));
+}
+
+/**
+ * The standing bots a job works for: its own, and those of the jobs it was started by. [chain]: the job, the job that
+ * started it, and so on up. Plain jobs (the general Atlas Bot) and their agents name none: the bot's id is written into the
+ * job (specialist, bot) whenever there is one. null: a job in the chain is gone, so it can't be told whose it was.
+ */
+export function namedBots(chain) {
+  const ids = new Set();
+  for (const j of chain) for (const id of [j.bot, j.specialist]) if (id && id !== 'atlas') ids.add(id);
+  return !chain.length || chain[chain.length - 1].parent ? null : ids;
+}
+/** A job for a bot whose record isn't in [team] (its file is damaged, or the bot was removed): what it may do isn't known (R13-R1). remade: a built-in bot whose settings were lost (botx.js, R13-R9). */
+export function recordMissing(chain, team) { const ids = namedBots(chain); return !ids || [...ids].some((id) => !team.some((b) => b.id === id && !b.remade)); }
+/** Whether a job may use [tool]: nothing but finish without its bot's record; else its own access (an agent's), its bot's, or the v1 rule. */
+export function mayUse(chain, team, tool, legacy = null) {
+  if (recordMissing(chain, team)) return tool === 'finish';
+  const j = chain[0], root = chain[chain.length - 1], id = [j.specialist, root.bot, root.specialist].find((x) => x && x !== 'atlas');   // (a job Atlas gave out under a bot is that bot's)
+  const bot = team.find((b) => b.id === id);
+  if (bot) return allows(bot, tool, legacy, j.access || null);
+  // a plain job, which never had a bot: every tool, or an agent's own access
+  const { cap, write } = capabilityOf(tool);
+  return cap === 'core' || (j.access ? grants(j.access, cap, write) : legacy ? !!legacy({}, tool) : true);
 }
 
 // ------------------------------------------------------------------ the standing bot record
@@ -106,8 +154,8 @@ export function normalizeBot(x, now, id) {
   out.instructions = clip(src.instructions, 4000);
   out.icon = clip(src.icon, 8);
   out.home = HOMES.includes(src.home) ? src.home : 'any';
-  // an explicit null keeps the v1 rule (tool groups); a v2 bot that never had a map gets the default one
-  out.access = src.access && typeof src.access === 'object' ? cleanAccess(src.access) : 'access' in src ? null : src.v >= 2 ? defaultAccess() : null;
+  // null keeps the v1 rule (tool groups); one that can't be read, or is missing, is everything off (accessOf)
+  out.access = cleanAccess(accessOf(src));
   out.groups = Array.isArray(src.groups) ? src.groups.map(String) : [];
   out.triggers = cleanTriggers(src.triggers);
   out.budget = cleanBudget(src.budget);

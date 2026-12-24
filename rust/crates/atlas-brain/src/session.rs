@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::anthropic;
 use crate::catalog::{Provider, Style};
 use crate::gemini;
-use crate::http::{post_json, post_sse};
+use crate::http::{post_json, post_sse, refs, sent_keys};
 use crate::openai;
 use crate::pool::CallFailure;
 use crate::sse::SseEvent;
@@ -170,9 +170,10 @@ impl Session {
         let mut cancelled = false;
         let mut shown = false;
         let service_name = self.service_name.clone();
-        let key = self.key.expose_secret().to_owned();
+        let keys = sent_keys(&wire.url, &header_refs);
+        let secrets = refs(&keys);
         let read = post_sse(&wire.url, &header_refs, &body, &service_name, is_gemini, idle, now_ms, zone, |mut ev| {
-            clean_error_event(&mut ev, &key);
+            clean_error_event(&mut ev, &secrets);
             let chunks = match parse_sse_event(self.style, &service_name, &ev) {
                 Ok(c) => c,
                 Err(e) => {
@@ -468,12 +469,19 @@ pub enum StreamChunk {
     Done,
 }
 
-/// Takes the key out of an error sent as a stream event (P3-R20), before its message is read and shortened.
-fn clean_error_event(ev: &mut SseEvent, key: &str) {
+/// Whether the answer ended because it got too long, in each service's word for it.
+fn ended_at_limit(finish_reason: &str) -> bool {
+    ["length", "max_tokens", "model_length", "model_context_window_exceeded"]
+        .iter()
+        .any(|w| finish_reason.eq_ignore_ascii_case(w))
+}
+
+/// Takes the keys out of an error sent as a stream event (P3-R20), before its message is read and shortened.
+fn clean_error_event(ev: &mut SseEvent, secrets: &[&str]) {
     if ev.data.contains("\"error\"")
         && let Ok(mut v) = serde_json::from_str::<Value>(&ev.data)
     {
-        atlas_core::echo::mask_error(&mut v, &[key]);
+        atlas_core::echo::mask_error(&mut v, secrets);
         ev.data = v.to_string();
     }
 }
@@ -706,6 +714,14 @@ impl StreamAccumulator {
         if !cancelled && !self.saw_end {
             return Err(CallFailure::new(format!("{service} stopped before finishing."), 0, true, 0));
         }
+        let cut_off = || {
+            let why = format!("{service} was cut off in the middle of a step, so nothing was done. Try again.");
+            CallFailure::new(why, 0, false, 0)
+        };
+        // at the length limit, the last call may have been cut before its first argument: nothing written isn't the same
+        // as nothing needed (014-R5)
+        let at_limit = ended_at_limit(&self.finish_reason);
+        let last = self.partials.keys().next_back().copied();
         let mut calls = Vec::new();
         let mut gemini_parts = self.gemini_parts;
         if cancelled {
@@ -713,13 +729,19 @@ impl StreamAccumulator {
             gemini_parts.retain(|p| p.get("functionCall").is_none());
         } else {
             calls = self.complete_calls;
+            let unsaid = |c: &ToolCall| c.args.as_object().is_none_or(Map::is_empty);
+            if at_limit && last.is_none() && calls.last().is_some_and(unsaid) {
+                return Err(cut_off());
+            }
             for (idx, partial) in self.partials {
+                if at_limit && last == Some(idx) && partial.args.trim().is_empty() {
+                    return Err(cut_off());
+                }
                 let id = partial.id.unwrap_or_else(|| format!("call_{idx}"));
                 let call = ToolCall::from_text(partial.name, &partial.args, Some(id));
                 if call.raw_args.is_some() {
                     // cut off in the middle (the length limit): never run with its arguments missing (P3-R21)
-                    let why = format!("{service} was cut off in the middle of a step, so nothing was done. Try again.");
-                    return Err(CallFailure::new(why, 0, false, 0));
+                    return Err(cut_off());
                 }
                 calls.push(call);
             }

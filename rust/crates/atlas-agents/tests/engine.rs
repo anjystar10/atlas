@@ -1026,15 +1026,18 @@ async fn silence_in_the_middle_of_a_mission_stops_it_before_the_next_step() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_mission_whose_bot_is_gone_stops_and_says_so() {
+async fn a_mission_whose_bot_is_gone_waits_and_says_so() {
     let f = Fake::new(Device::Phone, |_| turn(vec![call("web_search", json!({"query": "q"}))]));
     let w = world(f, Arc::new(MemDisk::new()), false);
     w.engine.init().await.unwrap();
     let j = w.engine.deploy("Read", "", DeployOpts { bot: Some("deleted".into()), ..opts() });
     settle(&w).await;
     let k = w.engine.job(&j.id).unwrap();
-    assert_eq!((k.state.as_str(), k.error.as_deref()), ("failed", Some("Its bot isn't there any more.")));
+    assert_eq!(k.state, "waiting_retry");
+    assert!(k.error.unwrap().starts_with("Atlas doesn't have this bot's settings"));
     assert!(ran(&w).is_empty());
+    w.engine.stop(&j.id);
+    assert_eq!(w.engine.job(&j.id).unwrap().state, "cancelled", "he can stop it");
 }
 
 #[tokio::test]

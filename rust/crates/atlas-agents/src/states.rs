@@ -71,6 +71,8 @@ pub const MAX_WORK_MS: i64 = 120 * 60_000;
 pub const ROUNDS_PER_PART: usize = 10;
 /// Failures in a row before a mission gives up.
 pub const MAX_RETRIES: i64 = 5;
+/// How long until a mission whose bot's record isn't there is looked at again, when nothing else happens.
+pub const HOLD_MS: i64 = 60_000;
 /// Finished missions kept in the journal.
 pub const KEEP_FINISHED: usize = 30;
 /// A helper's share of calls when its parent hands work to another standing bot.

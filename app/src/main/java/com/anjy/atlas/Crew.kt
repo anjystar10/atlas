@@ -61,6 +61,29 @@ object Crew {
         for (id in CAP_IDS + "other") { val m = x.opt(id); a.put(id, if (m is String && m in MODES) m else "off") }
         return a
     }
+    /**
+     * What a bot's record says it may do: its access map; null when it follows the v1 rule (tool groups). A record whose
+     * access can't be read (text, a number, a list), or that has none and isn't clearly an old one with tool groups, doesn't
+     * say, so everything is off. From the file or from sync alike. Same as the PC's crew.js accessOf (R13-R14).
+     */
+    fun accessOf(bot: JSONObject): JSONObject? {
+        val a = bot.opt("access"); val v = bot.opt("v")
+        if (a is JSONObject) return a
+        if (a == JSONObject.NULL) return null
+        val old = a == null && (v == null || v == JSONObject.NULL || (v is Number && v.toDouble() == 1.0)) && bot.opt("groups") is JSONArray
+        return if (old) null else cleanAccess(JSONObject())
+    }
+    /** Money fails closed: a bot without a map of its own can't do these until he turns Trading on for it, as for any new bot. */
+    fun placesOrders(tool: String) = tool in CAPS.getValue("trading").write
+    /** What the bot says, in these words, when it's asked for an order it may not place. */
+    const val TRADING_OFF = "Trading is off for this bot. Turn it on in Bots."
+    /** The access a bot starts from when he first gives it its own: its map, or, by its tool groups, a new bot's without the groups it doesn't have. */
+    fun startAccess(bot: JSONObject): JSONObject {
+        accessOf(bot)?.let { return cleanAccess(it)!! }
+        val a = defaultAccess(); val groups = bot.optJSONArray("groups")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList()
+        if (groups.isNotEmpty()) for (g in listOf("web", "device", "log")) if (g !in groups) a.put(g, "off")
+        return a
+    }
     private fun rank(m: String) = MODES.indexOf(m)
     /** A child's access is never wider than its parent's. */
     fun narrowAccess(parent: JSONObject?, child: JSONObject?): JSONObject = RustCore.rule("bots.narrow",
@@ -73,21 +96,55 @@ object Crew {
         for (k in p.keys()) out.put(k, if (rank(c.optString(k)) < rank(p.optString(k))) c.optString(k) else p.optString(k))
         return out
     }
-    /** Whether [bot] may use [tool]; [legacy] is the v1 rule for bots without an access map; [access] (an agent's own) wins. */
+    /** Whether [bot] may use [tool]; [legacy] is the v1 rule for bots without an access map; [access]: an agent's own, which needs both: what its bot may not do (any more), or can't be told it may, it may not either. */
     fun allows(bot: JSONObject?, tool: String, legacy: ((JSONObject?, String) -> Boolean)? = null, access: JSONObject? = null): Boolean {
+        // the record is decided here, whatever the core makes of one that can't be read
+        val own = bot?.let { accessOf(it) }
+        if (own != null) { val u = capabilityOf(tool); if (u.cap != "core" && !grants(own, u)) return false }
+        else if (bot != null && placesOrders(tool)) return false
         // the v1 rule is the caller's Kotlin; the core gets its answer for this bot and tool (only read without a map)
         val v1 = if (legacy != null && access == null && bot?.optJSONObject("access") == null) legacy(bot, tool) else null
         return RustCore.rule("bots.allows", RustCore.args("bot" to bot, "tool" to tool, "access" to access, "legacy" to v1),
             { RustCore.bool(it) }) { allowsKt(bot, tool, legacy, access) }
     }
+    /**
+     * The standing bots a job works for: its own, and those of the jobs it was started by. Plain jobs (the general Atlas Bot)
+     * and their agents name none: Bots.deploy writes the bot's id into the job whenever there is one. null: the job it was
+     * started by is gone, so it can't be told whose it was. Same as the PC's bots.js namedBots.
+     */
+    fun namedBots(j: BotJob, job: (String) -> BotJob?): Set<String>? {
+        val ids = LinkedHashSet<String>(); var r: BotJob = j
+        repeat(50) {
+            for (id in listOf(r.bot, r.specialist)) if (!id.isNullOrEmpty() && id != "atlas") ids.add(id)
+            val up = r.parent ?: return ids
+            r = job(up) ?: return null
+        }
+        return null
+    }
+    /** A job for a bot whose record isn't there (its file can't be read or is damaged, or the bot was removed): what it may do isn't known, so nothing (R13-R1). */
+    fun recordMissing(j: BotJob, job: (String) -> BotJob?, record: (String) -> JSONObject?): Boolean = namedBots(j, job)?.any { id -> record(id).let { it == null || it.optBoolean("remade") } } ?: true   // remade: a built-in bot whose settings were lost (R13-R9)
+    /** Whether [j] may use [tool]: nothing without its bot's record; else its own access (an agent's), its standing bot's, or the v1 tool groups. */
+    fun mayUse(j: BotJob, tool: String, job: (String) -> BotJob?, record: (String) -> JSONObject?, legacy: (JSONObject?, String) -> Boolean): Boolean {
+        if (recordMissing(j, job, record)) return tool == "finish"
+        var root = j; var n = 0
+        while (n++ < 50) root = root.parent?.let(job) ?: break
+        val bot = listOf(j.specialist, root.bot, root.specialist).firstOrNull { !it.isNullOrEmpty() && it != "atlas" }?.let(record)   // (a job Atlas gave out under a bot is that bot's)
+        if (bot != null) return allows(bot, tool, legacy, j.access)
+        // a plain job, which never had a bot: every tool, or an agent's own access
+        val u = capabilityOf(tool)
+        return u.cap == "core" || (j.access?.let { grants(it, u) } ?: legacy(JSONObject(), tool))
+    }
+
     internal fun allowsKt(bot: JSONObject?, tool: String, legacy: ((JSONObject?, String) -> Boolean)? = null, access: JSONObject? = null): Boolean {
         val u = capabilityOfKt(tool)
         if (u.cap == "core") return true
-        val a = access ?: bot?.optJSONObject("access")
-        if (a == null) return legacy?.invoke(bot, tool) ?: true
-        val m = a.optString(u.cap, "off").ifEmpty { "off" }
-        return if (u.write) m == "write" else m == "read" || m == "write"
+        if (bot == null) return false   // no record: what it may do isn't known (a plain job isn't that: see mayUse)
+        val own = accessOf(bot)
+        if (own == null && placesOrders(tool)) return false
+        if (own == null && access == null) return legacy?.invoke(bot, tool) ?: true
+        return (own == null || grants(own, u)) && (access == null || grants(access, u))
     }
+    private fun grants(a: JSONObject, u: Use): Boolean { val m = a.optString(u.cap, "off"); return if (u.write) m == "write" else m == "read" || m == "write" }
 
     // ------------------------------------------------------------------ the standing bot record
 
@@ -135,15 +192,18 @@ object Crew {
         return out
     }
     /** Any bot record (a v1 specialist, a partial new one, one from sync) in the v2 shape; unknown fields kept. */
-    fun normalizeBot(x: JSONObject?, now: Long, id: String): JSONObject = RustCore.rule("bots.normalize",
-        RustCore.args("b" to x, "now" to now, "id" to id), { JSONObject(it) }) { normalizeBotKt(x, now, id) }
+    fun normalizeBot(x: JSONObject?, now: Long, id: String): JSONObject {
+        val b = known(x)
+        return RustCore.rule("bots.normalize", RustCore.args("b" to b, "now" to now, "id" to id), { JSONObject(it) }) { normalizeBotKt(b, now, id) }
+    }
+    /** A copy with its access decided ([accessOf]) before anything else reads it. */
+    private fun known(x: JSONObject?): JSONObject = JSONObject((x ?: JSONObject()).toString()).let { it.put("access", accessOf(it) ?: JSONObject.NULL) }
     internal fun normalizeBotKt(x: JSONObject?, now: Long, id: String): JSONObject {
-        val src = x ?: JSONObject()
+        val src = known(x)
         val out = JSONObject(src.toString())
         out.put("id", clip(src.opt("id"), 60).ifEmpty { id })
-        // an explicit null keeps the v1 rule (tool groups); a v2 bot that never had a map gets the default one
-        val access: Any = src.optJSONObject("access")?.let { cleanAccess(it)!! }
-            ?: if (src.has("access")) JSONObject.NULL else if ((jsNumber(src, "v") ?: 0.0) >= 2) defaultAccess() else JSONObject.NULL
+        // null keeps the v1 rule (tool groups); one that can't be read, or is missing, is everything off (accessOf)
+        val access: Any = src.optJSONObject("access")?.let { cleanAccess(it)!! } ?: JSONObject.NULL
         out.put("v", V)
         out.put("name", clip(src.opt("name"), 40).ifEmpty { "Helper Bot" })
         out.put("role", clip(src.opt("role"), 200))

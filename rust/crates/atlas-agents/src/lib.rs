@@ -30,6 +30,7 @@
 // conversion being ported (it saturates in Rust, where JavaScript would keep a float).
 #![allow(clippy::many_single_char_names, clippy::struct_excessive_bools, clippy::cast_possible_truncation)]
 
+mod access;
 pub mod actions;
 pub mod askid;
 pub mod autonomy;

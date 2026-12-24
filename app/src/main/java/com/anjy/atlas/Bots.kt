@@ -355,10 +355,7 @@ object Bots {
         persist(); changed(); pump()
     }
     /** Whether this job may use [tool]: its own access (an agent's), else its standing bot's, else the v1 tool groups (Crew.allows). */
-    private fun allowed(j: BotJob, tool: String): Boolean {
-        val sp = (j.specialist ?: rootOf(j).bot)?.let { BotExtras.specialistById(it) }
-        return Crew.allows(sp, tool, { b, t -> BotExtras.Rules.toolAllowed(b, t) }, j.access)
-    }
+    private fun allowed(j: BotJob, tool: String): Boolean = Crew.mayUse(j, tool, { job(it) }, { BotExtras.specialistById(it) }) { b, t -> BotExtras.Rules.toolAllowed(b, t) }
     /** A dry run on the phone only writes down anything that changes something outside the job's own folder. */
     private fun dryRunSkips(tool: String, needsApproval: Boolean): Boolean {
         val u = Crew.capabilityOf(tool)

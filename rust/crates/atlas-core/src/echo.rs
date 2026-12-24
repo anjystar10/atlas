@@ -10,6 +10,7 @@
 //!   "ending in wxyz". Capitals never matter. Only the first [`LIMIT`] bytes are kept.
 //! - [`mask_exact`], for an answer that worked, where only a whole, long key is worth looking for.
 //! - [`mask_error`], for the error object some services put inside a 200 answer.
+//! - [`in_address`]: what is secret in a web address (a custom service's key may stand there, 014-R6).
 //!
 //! The same rules as the phone's `KeyEcho.kt` and the PC's `desktop/renderer/keyecho.js`;
 //! `tools/key-echo-fixtures.json` holds all three to the same answers. It works on characters, not bytes, so an answer
@@ -341,6 +342,109 @@ pub fn mask(text: &str, secrets: &[&str]) -> String {
     t
 }
 
+/// A name's parts that make it a secret's (`SECRET_PARTS` in `KeyEcho.kt`); whole parts only: "keywords" and "monkey" are
+/// ordinary words.
+const SECRET_PARTS: [&str; 37] = [
+    "key",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "passphrase",
+    "pass",
+    "pwd",
+    "pw",
+    "pat",
+    "auth",
+    "authorization",
+    "authentication",
+    "jwt",
+    "bearer",
+    "credential",
+    "credentials",
+    "cookie",
+    "sig",
+    "signature",
+    "apikey",
+    "appkey",
+    "authkey",
+    "accesskey",
+    "secretkey",
+    "privatekey",
+    "sessionkey",
+    "accesstoken",
+    "authtoken",
+    "apitoken",
+    "idtoken",
+    "refreshtoken",
+    "sessiontoken",
+    "clientsecret",
+    "apisecret",
+    "appsecret",
+    "apipassword",
+];
+
+/// "X-Api-Key", "access_token", "clientSecret": whether one of its parts names a secret.
+fn secret_name(name: &str) -> bool {
+    let mut spaced = String::with_capacity(name.len() + 4);
+    let mut before = ' ';
+    for c in name.chars() {
+        if c.is_ascii_uppercase() && (before.is_ascii_lowercase() || before.is_ascii_digit()) {
+            spaced.push(' ');
+        }
+        spaced.push(c.to_ascii_lowercase());
+        before = c;
+    }
+    spaced.split(|c: char| !c.is_ascii_alphanumeric()).any(|p| SECRET_PARTS.contains(&p))
+}
+
+/// A piece of a web address as it was before it was encoded; as it stands when it isn't properly encoded.
+fn unpercent(s: &str) -> String {
+    let hex = |b: Option<&u8>| b.and_then(|b| char::from(*b).to_digit(16)).and_then(|d| u8::try_from(d).ok());
+    let (bytes, mut out, mut i) = (s.as_bytes(), Vec::with_capacity(s.len()), 0);
+    while let Some(&b) = bytes.get(i) {
+        i += 1;
+        match b {
+            b'+' => out.push(b' '),
+            b'%' => {
+                let (Some(high), Some(low)) = (hex(bytes.get(i)), hex(bytes.get(i + 1))) else { return s.to_owned() };
+                out.push(high * 16 + low);
+                i += 2;
+            }
+            _ => out.push(b),
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// What is secret in a web address: its password, and a query value under a secret's name (words with a space aren't one).
+/// The same rule as `KeyEcho.secretsIn`.
+pub fn in_address(url: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some((scheme, rest)) = url.split_once("://")
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+        && let Some((who, _)) = rest.split(['/', '?', '#']).next().and_then(|host| host.rsplit_once('@'))
+    {
+        match who.split_once(':') {
+            Some((_, password)) => out.push(unpercent(password)),
+            None if who.chars().count() >= LONG => out.push(unpercent(who)),
+            None => {}
+        }
+    }
+    if let Some((_, query)) = url.split_once('?') {
+        for part in query.split('#').next().unwrap_or_default().split('&') {
+            let Some((name, value)) = part.split_once('=') else { continue };
+            let value = unpercent(value);
+            if secret_name(&unpercent(name)) && !value.contains(char::is_whitespace) {
+                out.push(value);
+            }
+        }
+    }
+    out.retain(|s| !s.trim().is_empty());
+    out
+}
+
 /// An answer that worked, with whole keys out of it (a service that shows back the request it got).
 pub fn mask_exact(text: &str, secrets: &[&str]) -> String {
     whole(text, &cores(secrets), LONG)
@@ -390,6 +494,22 @@ mod tests {
             }
         }
         assert!(ran > 30, "only {ran} cases ran");
+    }
+
+    /// The same cases as the phone and the PC, where only the address holds something.
+    #[test]
+    fn what_in_an_address_is_secret() {
+        let f: Value = serde_json::from_str(include_str!("../../../../tools/key-echo-fixtures.json")).unwrap();
+        let mut ran = 0;
+        for c in f["request"].as_array().unwrap() {
+            if c["headers"].as_object().unwrap().is_empty() {
+                assert_eq!(serde_json::json!(in_address(c["url"].as_str().unwrap())), c["out"], "{}", c["url"]);
+                ran += 1;
+            }
+        }
+        assert!(ran >= 5, "only {ran} cases ran");
+        assert_eq!(in_address("ftp://made-up-token-as-the-user@x.test/?q=100%"), ["made-up-token-as-the-user"]);
+        assert!(in_address("https://me@x.test/a@b?token=&=x").is_empty());
     }
 
     #[test]

@@ -248,8 +248,8 @@ object RustBots {
 
         // ---- the synced bots, skills and policy
         private fun list(l: List<JSONObject>): String = synchronized(l) { JSONArray().apply { l.forEach { put(JSONObject(it.toString())) } }.toString() }
-        /** null, not "none", when they can't be read: a bot without its record would have no limits. */
-        override fun bots(): String? = onMain<String?>(null) { list(BotExtras.specialists) }
+        /** null, not "none", while botx.json can't be read (it's tried again first): his bots' jobs wait for it (014-R3). */
+        override fun bots(): String? = onMain<String?>(null) { BotExtras.init(app); if (BotExtras.isClosed()) null else list(BotExtras.specialists) }
         override fun skills(): String = onMain("[]") { list(BotExtras.skills) }
         override fun skillText(skill: String): String = safe("") { BotExtras.Rules.skillText(JSONObject(skill)) }
         override fun specialistNote(botId: String, text: String, forget: Boolean): String = onMain("Error: that couldn't be saved.") { BotExtras.specialistNote(botId, text, forget) }

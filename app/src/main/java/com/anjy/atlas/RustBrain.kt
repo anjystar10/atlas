@@ -341,7 +341,7 @@ object RustBrain {
 
     // ---------------------------------------------------------------- Live HTTP turn
 
-    /** After Kotlin got through where Rust couldn't: Kotlin goes first this long, so a wait isn't sat out on every message. */
+    /** After Kotlin got through where Rust couldn't: Kotlin goes first this long, so a wait isn't sat out on every message. Then Rust is tried again, however much was said meanwhile (014-R7). */
     internal const val KOTLIN_FIRST_MS = 10 * 60_000L
     private val kotlinUntil = ConcurrentHashMap<String, Long>()
 
@@ -377,7 +377,8 @@ object RustBrain {
             recordSwitch(providerId)
             return kotlin()
         }
-        if (nowMs < (kotlinUntil[providerId] ?: 0L)) return throughKotlin(providerId, nowMs, IllegalStateException("no connection a moment ago"), kotlin)
+        // still the failure that was counted when Rust couldn't connect. If Kotlin can't either now, that was the network: Rust is next again
+        if (nowMs < (kotlinUntil[providerId] ?: 0L)) return try { kotlin() } catch (f: Gemini.Failure) { if (f.offline) kotlinUntil.remove(providerId); throw f }
         val req = try {
             BrainCallRequest(
                 style = style,

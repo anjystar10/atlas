@@ -22,6 +22,21 @@ switch that is **off until King Anjy turns it on**; the bots runtime is in the a
 
 Every Rust test above fails with its fix undone (tried, all at once).
 
+### The review at `d821189d` (2026-12-24)
+
+| Finding | Now | Proof |
+|---|---|---|
+| 014-R1 (high) | **Open.** Waits for `rewrite-013` on top of 0.12.6 | |
+| 014-R2 (medium) | A bot whose record doesn't say what it may do gets only its own bookkeeping tools and the smallest budget, and he's told. A damaged budget is the smallest. An agent whose mission is gone waits | `atlas-agents/tests/strictest.rs` |
+| 014-R3 (medium) | While `botx.json` can't be read the phone answers "I can't say", after trying it again. A bot's job waits, for as long as it takes, and carries on by itself | `strictest.rs`, `RustBotsTest.whileTheBotsFileIsHeldHisBotsJobsWait` |
+| 014-R4 (medium) | R26's `bots.rs` (`8f8bbe86`) with its shared cases, and `crew.js`, `Crew.kt` and their two call sites, because the phone asks the same Rust rule: `bots.rs` alone would have taken every tool from the general Atlas Bot in the app as it runs today. `atlas-agents` calls `may_use` and `record_missing` | the 21 tests, unchanged; `bots2-fixtures.json` on all three |
+| 014-R5 (low) | At the length limit, a last call with nothing written for its arguments is refused. The end marker and a key quoted in a stream's error have tests that can fail | `…_014r5` (three) |
+| 014-R6 (low) | What is secret in an address is masked like a key in a header, also in "that address isn't valid" | `…_014r6`, `what_in_an_address_is_secret` |
+| 014-R7 (low) | One failed connection counts once, and Rust is tried again ten minutes after it. A core that doesn't load counts for the voice. Me → About says that Hey Atlas isn't counted | `RustBrainTest`, `RustPartsTest.aVoiceWithoutTheCoreIsCountedOncePerStart` |
+
+**What this changes for him now, with every switch as it is:** a bot that goes by its old tool groups (the four built-in ones)
+can't place orders, PAPER ones included, until he turns Trading on for it. That is R13-R14's rule, which ships with 0.12.6 anyway.
+
 ## 2. How it was put together
 
 - `atlas-core` and the workspace `Cargo.toml` are `rewrite-013`'s. One file is new in `atlas-core`: `echo.rs` (P3-R20).

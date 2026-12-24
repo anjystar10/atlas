@@ -45,6 +45,13 @@ object RustVoice {
     /** Whether voice helpers should execute in Rust. */
     val enabled: Boolean get() = allowed && !forceKotlin && RustCore.enabled
 
+    /** Whether the Kotlin copy answers. When that's because the core didn't load, it's counted, once per start (014-R7). */
+    private fun off(): Boolean {
+        if (enabled) return false
+        if (allowed && !forceKotlin && RustCore.failure != null) RustParts.notLoaded("voice")
+        return true
+    }
+
     fun resetCounters() {
         fallbacks.set(0)
     }
@@ -55,7 +62,7 @@ object RustVoice {
     }
 
     fun <T> run(op: String, rust: () -> T, kotlin: () -> T): T {
-        if (!enabled) return kotlin()
+        if (off()) return kotlin()
         return try {
             rust()
         } catch (t: Throwable) {
@@ -66,7 +73,7 @@ object RustVoice {
 
     /** Compiled native engine capabilities (`atlas-engines`). */
     fun engineInfo(): VoiceEngineInfo? =
-        if (!enabled) null else try { voiceEngineInfo() } catch (t: Throwable) { recordFallback("engineInfo", t); null }
+        if (off()) null else try { voiceEngineInfo() } catch (t: Throwable) { recordFallback("engineInfo", t); null }
 
     fun finishPcm16(pcm: ByteArray, rate: Int, kotlin: () -> ByteArray): ByteArray =
         run("finishPcm16", { voiceFinishPcm16(pcm, rate.coerceAtLeast(1).toUInt()) }, kotlin)
@@ -75,7 +82,7 @@ object RustVoice {
         run("minVoiceFor", { voiceMinVoiceFor(level) }, kotlin)
 
     fun heardFrom(json: String, kotlin: () -> Speech.Transcript): Speech.Transcript {
-        if (!enabled) return kotlin()
+        if (off()) return kotlin()
         return try {
             val t = voiceHeardFrom(json)
             Speech.Transcript(t.text, t.language, t.unsure)

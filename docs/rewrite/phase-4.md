@@ -11,6 +11,7 @@ Owner: R9 (`rewrite-p4`). Oracle: the phone's `Bots.kt`, `BotJournal.kt`, `TrigR
 | `states.rs` | The states, allowed moves, crash recovery, retry waits, limits |
 | `engine.rs` | `Engine`: the journal, the workers, everything the user can do to a mission, the one timer |
 | `work.rs` | The work loop: model, tools, plan, notes, agents, delegation, approvals, dry run, checker, report |
+| `access.rs` | What a mission may use and spend, from its bot's record; the strictest when that can't be read |
 | `usage.rs` | Budgets per bot per day (`crew-usage.json`), with calls reserved before they start |
 | `autonomy.rs`, `guard.rs` | Policy in and out of the autonomy rules; which actions need an OK; Atlas's own screens refused |
 | `trigrun.rs` | The trigger watcher, on real deadlines (`triggers-state.json`) |
@@ -76,6 +77,7 @@ run and `RustBots.fallbacks` counts it. A later failed call is counted too, but 
 
 - `tests/engine.rs`: the scenarios of `logic.test.mjs`, `bots2.e2e.test.mjs` and `BotJournalTest.kt`, plus late answers,
   expiry, whole-plan grants, access, and a damaged journal.
+- `tests/strictest.rs`: records that are damaged, missing or made again, an agent whose mission is gone, a held bots file.
 - `tests/budgets.rs`: property tests for calls and for time, with parallel agents, delegation, wrap-ups, stops and extra
   allowance. Both were checked by breaking the code on purpose: 0.12's "check, call, count" gives 13 calls on an
   allowance of 11, and ignoring how many agents share the time gives 60.6 s used of 60. Time runs on a virtual clock.
@@ -131,7 +133,12 @@ These change 0.12's behaviour, all towards safety:
    A journal that can't be read right now stops the bots instead of counting as empty. If today's use can't be read, each
    bot counts as having used its day up, so you're asked instead of every budget starting again.
    The same goes for the bots and the permissions: when the app can't say, the mission waits and tries again, and every
-   action that needs an OK asks. A mission whose bot was deleted stops; in 0.12 it carried on without that bot's limits.
+   action that needs an OK asks. A mission whose bot isn't in the list, or whose own mission is gone from the journal, waits
+   too, without a tool or an AI call, however long it takes; you're told once and can stop it (014-R3, R13-R1).
+   **A record that is there but doesn't say what the bot may do** gives only the mission's own tools (plan, notes, asking
+   you, the report), the smallest budget (1 AI call, 1 minute, no money), and tells you. It can't hand the work to another
+   bot to get round that. A damaged budget is the smallest one too, not the usual 300 calls. An action you approved isn't
+   done if by then its bot may not do it (`access.rs`, 014-R2). The rule for access is the apps' own (`bots::may_use`, 014-R4).
 9. **The journal stays JSON.** Alternative: rows in p2's SQLite store. Kept because going back to the old runtime then
    needs no repair. Cost: the whole file is rewritten on each change, as today.
 10. **The PC watcher's 15-second tick is gone.** Each trigger has its own next deadline. Mail, prices and folders are still

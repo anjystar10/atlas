@@ -3,7 +3,6 @@
 //!
 //! The model asks for reading email, an order and a web search; the fake app would allow everything.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::many_single_char_names)]
-#![cfg(unix)]
 
 mod common;
 use atlas_agents::host::{Device, MemDisk};

@@ -9,9 +9,10 @@
 //! may this bot use this tool (its access map), is this a dry run, does the action need the user's OK (the runtime's
 //! own rules, then the app's facts, then the autonomy rules). Nothing the model says can change any of them.
 
+use crate::access::Access;
 use crate::askid;
 use crate::autonomy;
-use crate::engine::{DeployOpts, Inner, NoAnswer, root_of, tree_size};
+use crate::engine::{DeployOpts, Inner, root_of, tree_size};
 use crate::guard;
 use crate::host::{
     Alert, Device, Look, ModelError, Need, Provider, RunOpts, StatusFn, StepText, ToolCall, ToolOut, ToolResult, Turn,
@@ -86,40 +87,22 @@ impl Inner {
         (c.get("ok") != Some(&Value::Bool(true))).then_some(c)
     }
 
-    /// Whether this mission may use `tool`: an agent's own access, else its standing bot's, else the v1 tool groups.
-    fn may_use(&self, j: &Job, tool: &str) -> bool {
-        let sp_id = match self.cfg.device {
-            Device::Phone => j.specialist.clone().or_else(|| {
-                let st = self.lock();
-                let k = st.jobs.iter().find(|k| k.id == j.id).unwrap_or(j);
-                root_of(&st.jobs, k).bot.clone()
-            }),
-            Device::Pc => j.specialist.clone(),
-        };
-        let bot = match sp_id.filter(|id| !id.is_empty() && id != "atlas").map(|id| self.bot_record(&id)) {
-            None => Value::Null,
-            Some(Ok(Some(b))) => b,
-            // its limits aren't known (no answer, or the bot is gone): nothing but its own bookkeeping
-            Some(_) => return bots::capability_of(tool).0 == "core",
-        };
-        let host = self.host.clone();
-        let legacy = move |b: &Value, t: &str| host.legacy_allows(b, t);
-        // an agent of an older bot (tool groups, no access map) can't get past them with an access list of its own
-        let groups = j.access.is_none() || bot.is_null() || bots::allows(&bot, tool, Some(&legacy), None);
-        groups && bots::allows(&bot, tool, Some(&legacy), j.access.as_ref())
+    /// What mission `j` may use now.
+    fn access_for(&self, j: &Job) -> Access {
+        // asked before locking: the app may answer from its main thread, which may itself be waiting for this lock
+        let team = self.host.bots();
+        let st = self.lock();
+        Access::new(self.host.clone(), team, &st.jobs, j)
     }
 
-    /// Whether this mission's bots are there with their limits. `Err((why, for_good))` when not.
-    fn bots_ready(&self, id: &str) -> Result<(), (&'static str, bool)> {
-        let Some(j) = self.snapshot_of(id) else { return Ok(()) };
-        for b in [Some(self.bot_of_id(id)), j.specialist].into_iter().flatten() {
-            match self.bot_record(&b) {
-                Err(NoAnswer) => return Err(("Atlas couldn't read your bots.", false)),
-                Ok(None) if !b.is_empty() && b != "atlas" => return Err(("Its bot isn't there any more.", true)),
-                Ok(_) => {}
-            }
-        }
-        Ok(())
+    /// Whether this mission may use `tool` ([`Access::allows`]).
+    fn may_use(&self, j: &Job, tool: &str) -> bool {
+        self.access_for(j).allows(tool)
+    }
+
+    /// Whether this mission's bots are there with their limits. `Err`: why it waits.
+    pub(crate) fn bots_ready(&self, id: &str) -> Result<(), &'static str> {
+        self.snapshot_of(id).map_or(Ok(()), |j| self.access_for(&j).ready())
     }
 
     /// The tools this mission is offered: what its access allows; agents and helpers only at the allowed depth.
@@ -127,11 +110,12 @@ impl Inner {
         let dev = self.cfg.device;
         let not = prompts::not_for_bots(dev);
         let name = |d: &Value| text::field(d, "name");
+        let access = self.access_for(j);
         let mut seen: Vec<String> = Vec::new();
         let mut out: Vec<Value> = Vec::new();
         for d in self.host.tools().into_iter().chain(prompts::bot_tools(dev)) {
             let n = name(&d);
-            if n.is_empty() || n == "finish" || not.contains(&n.as_str()) || seen.contains(&n) || !self.may_use(j, &n) {
+            if n.is_empty() || n == "finish" || not.contains(&n.as_str()) || seen.contains(&n) || !access.allows(&n) {
                 continue;
             }
             seen.push(n);
@@ -213,9 +197,10 @@ pub(crate) async fn work(me: &Arc<Inner>, id: &str, token: u64) {
     me.with_job(id, |j| j.provider = Some(p.name.clone()));
     let t = Ticker::new(me, id);
     // before anything else, an approved action included
-    if let Err((why, for_good)) = me.bots_ready(id) {
-        return if for_good { fail(me, id, why) } else { wait_and_retry(me, id, why) };
+    if let Err(why) = me.bots_ready(id) {
+        return hold(me, id, why);
     }
+    tell_damaged(me, id);
     take_decisions(me, id, token).await;
     if !me.mine(id, token) {
         return;
@@ -514,30 +499,30 @@ async fn one_call(
     let Some(j) = me.snapshot_of(id) else { return Flow::Stop };
     let a = &c.args;
     let (cap, writes) = bots::capability_of(&c.name);
-    if phone {
-        // the phone checks access first, for every tool: a tool that wasn't offered can't be used by naming it
-        if !me.may_use(&j, &c.name) {
-            return Flow::Result(access_error(&c.name), None);
-        }
-        // a dry run on the phone only writes down anything that changes something outside the job's own folder
-        if j.dry_run
-            && c.name != "request_approval"
-            && cap != "core"
-            && (bots::dry_run_skips(&c.name, false) || (writes && cap != "files" && c.name != "wait"))
-        {
-            let l = me.label(c);
-            let w2 = if l == "Working" { c.name.clone() } else { l };
-            me.with_job(id, |j| {
-                j.intended.push(take(&w2, 300).to_owned());
-                j.step(format!("Would do: {}", take(&w2, 120)));
-            });
-            return Flow::Result(
-                format!(
-                    "DRY RUN: not done ({w2}). Write it down as what you would do, assume it would work, and carry on."
-                ),
-                None,
-            );
-        }
+    // the phone checks access first, for every tool: a tool that wasn't offered can't be used by naming it. The PC does the
+    // same for the mission's own tools (its others below), so nothing is started for a bot whose record just went away
+    if (phone || cap == "core") && !me.may_use(&j, &c.name) {
+        return Flow::Result(access_error(&c.name), None);
+    }
+    // a dry run on the phone only writes down anything that changes something outside the job's own folder
+    if phone
+        && j.dry_run
+        && c.name != "request_approval"
+        && cap != "core"
+        && (bots::dry_run_skips(&c.name, false) || (writes && cap != "files" && c.name != "wait"))
+    {
+        let l = me.label(c);
+        let w2 = if l == "Working" { c.name.clone() } else { l };
+        me.with_job(id, |j| {
+            j.intended.push(take(&w2, 300).to_owned());
+            j.step(format!("Would do: {}", take(&w2, 120)));
+        });
+        return Flow::Result(
+            format!(
+                "DRY RUN: not done ({w2}). Write it down as what you would do, assume it would work, and carry on."
+            ),
+            None,
+        );
     }
     let deep = j.depth < i64::try_from(bots::MAX_AGENT_DEPTH).unwrap_or(4);
     match c.name.as_str() {
@@ -1004,8 +989,7 @@ fn spawn_agent(me: &Arc<Inner>, id: &str, j: &Job, a: &Value) -> String {
     let (Ok(record), Ok(budget)) = (sp.map_or(Ok(None), |s| me.bot_record(&s)), me.budget_of(&bot)) else {
         return "Error: Atlas couldn't read this bot's limits just now, so no agent was started. Try again in a moment.".into();
     };
-    let mine: Option<Value> =
-        j.access.clone().or_else(|| record.and_then(|b| b.get("access").filter(|x| x.is_object()).cloned()));
+    let mine: Option<Value> = j.access.clone().or_else(|| record.map(|b| bots::access_of(&b)).filter(Value::is_object));
     let access = if !text::trim(&want).is_empty() {
         Some(bots::narrow_access(mine.as_ref().unwrap_or(&Value::Null), &wanted_access(&want)))
     } else if phone {
@@ -1209,6 +1193,15 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
         me.persist();
         return;
     };
+    if !me.snapshot_of(id).is_some_and(|j| me.may_use(&j, &tool)) {
+        // his yes was for this action, not for a bot whose limits changed, or can't be read, since then
+        me.with_job(id, |j| {
+            j.note(format!("The user approved: {}, but it was NOT done: this bot may not use {tool} now.", a.what));
+            j.step(format!("Not done, this bot may not do it now: {}", a.what));
+        });
+        me.persist();
+        return;
+    }
     let call = ToolCall::new(tool.clone(), args);
     if phone && let Some(was) = &a.element_label {
         // the screen (or page) must still show what the user approved
@@ -1659,6 +1652,46 @@ pub(crate) fn fail(me: &Arc<Inner>, id: &str, why: &str) {
             }
         }
         me.touch(&j);
+    }
+    me.persist();
+}
+
+/// Its bot's record isn't there: it waits, without a tool or an AI call, until it is ([`Inner::look_at_held`]). It never fails
+/// because of that, however long it takes (014-R3); the user is told once, and can stop it.
+fn hold(me: &Arc<Inner>, id: &str, why: &str) {
+    let now = me.now();
+    let r = me.with_state(id, RUNNING, |j| {
+        let first = j.error.as_deref() != Some(why);
+        if first {
+            j.error = Some(why.to_owned());
+            j.step(format!("Waiting: {why}"));
+        }
+        j.retry_at = now + states::HOLD_MS;
+        j.current = None;
+        j.move_to(WAITING_RETRY, now);
+        first.then(|| j.clone())
+    });
+    if let Some(Some(j)) = r {
+        me.notify(&j, "A bot is waiting", why, Alert::Plain);
+        me.touch(&j);
+    }
+    me.persist();
+    me.changed();
+}
+
+/// Its bot's record is there but doesn't say what it may do or spend: the user is told, once per mission.
+fn tell_damaged(me: &Arc<Inner>, id: &str) {
+    const TOLD: &str = "toldDamaged";
+    let Some(j) = me.snapshot_of(id) else { return };
+    // an agent's mission has said it already
+    let Some(why) = me.access_for(&j).damaged().filter(|_| j.parent.is_none() && !j.flag(TOLD)) else { return };
+    let j = me.with_job(id, |j| {
+        j.set_flag(TOLD, true);
+        j.step(why.clone());
+        j.clone()
+    });
+    if let Some(j) = j {
+        me.notify(&j, "A bot needs you", &why, Alert::Plain);
     }
     me.persist();
 }

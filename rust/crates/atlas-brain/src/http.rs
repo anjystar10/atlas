@@ -46,14 +46,14 @@ pub const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024 * 1024;
 ///   `"Couldn't reach {service}: Cleartext HTTP traffic to {host} not permitted"` and `offline: true`.
 pub fn validate_url(url: &str, service: &str) -> Result<reqwest::Url, CallFailure> {
     let Ok(parsed) = reqwest::Url::parse(url) else {
-        return Err(CallFailure::new(format!("The address for {service} isn't valid: {url}"), 0, false, 0));
+        return Err(invalid_address(url, service));
     };
     let scheme = parsed.scheme();
     let Some(host) = parsed.host_str() else {
-        return Err(CallFailure::new(format!("The address for {service} isn't valid: {url}"), 0, false, 0));
+        return Err(invalid_address(url, service));
     };
     if scheme != "http" && scheme != "https" {
-        return Err(CallFailure::new(format!("The address for {service} isn't valid: {url}"), 0, false, 0));
+        return Err(invalid_address(url, service));
     }
     if scheme == "http" && host != atlas_core::http::LOOPBACK_HOST {
         return Err(CallFailure::new(
@@ -129,10 +129,23 @@ fn map_unstarted(f: &atlas_core::Failure, service: &str) -> CallFailure {
     if matches!(f.kind, Kind::PermissionDenied(_)) { mapped } else { mapped.nothing_sent() }
 }
 
-/// The values in `headers` that are a key (`P3-R20`).
-fn sent_keys<'a>(headers: &[(&str, &'a str)]) -> Vec<&'a str> {
+/// What is secret in a request: the values in `headers` that are a key (`P3-R20`), and what the address holds (014-R6).
+pub(crate) fn sent_keys(url: &str, headers: &[(&str, &str)]) -> Vec<String> {
     let secret = |k: &str| ["authorization", "x-api-key", "x-goog-api-key"].iter().any(|n| k.eq_ignore_ascii_case(n));
-    headers.iter().filter(|(k, _)| secret(k)).map(|&(_, v)| v).collect()
+    let mut keys: Vec<String> = headers.iter().filter(|(k, _)| secret(k)).map(|&(_, v)| v.to_owned()).collect();
+    keys.extend(echo::in_address(url));
+    keys
+}
+
+/// The same, as the masks take them.
+pub(crate) fn refs(keys: &[String]) -> Vec<&str> {
+    keys.iter().map(String::as_str).collect()
+}
+
+/// An address Atlas can't use, as it's shown: without the key in it.
+fn invalid_address(url: &str, service: &str) -> CallFailure {
+    let shown = echo::mask(url, &refs(&echo::in_address(url)));
+    CallFailure::new(format!("The address for {service} isn't valid: {shown}"), 0, false, 0)
 }
 
 /// Reads up to the first `max_bytes` of an error response body (preserving the prefix when larger than `max_bytes`,
@@ -216,6 +229,7 @@ pub async fn post_json(
     zone: Option<&str>,
 ) -> Result<Value, CallFailure> {
     let parsed = validate_url(url, service)?;
+    let keys = sent_keys(url, headers);
     let mut req = atlas_core::http::post(parsed.as_str())
         .map_err(|f| map_unstarted(&f, service))?
         .header("Content-Type", "application/json; charset=utf-8")
@@ -230,13 +244,13 @@ pub async fn post_json(
 
     let status = resp.status().as_u16();
     if !(200..=299).contains(&status) {
-        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone, &sent_keys(headers)).await);
+        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone, &refs(&keys)).await);
     }
 
     let text = read_body_bounded(resp, idle, MAX_RESPONSE_BODY_BYTES, service).await?;
     let mut answer = serde_json::from_str::<Value>(&text)
         .map_err(|_| CallFailure::new(format!("{service} sent back something unreadable."), 0, false, 0))?;
-    echo::mask_error(&mut answer, &sent_keys(headers));
+    echo::mask_error(&mut answer, &refs(&keys));
     Ok(answer)
 }
 
@@ -255,6 +269,7 @@ pub async fn post_sse(
     mut on_event: impl FnMut(SseEvent) -> bool,
 ) -> Result<(), CallFailure> {
     let parsed = validate_url(url, service)?;
+    let keys = sent_keys(url, headers);
     let mut req = atlas_core::http::post(parsed.as_str())
         .map_err(|f| map_unstarted(&f, service))?
         .header("Content-Type", "application/json; charset=utf-8")
@@ -270,7 +285,7 @@ pub async fn post_sse(
 
     let status = resp.status().as_u16();
     if !(200..=299).contains(&status) {
-        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone, &sent_keys(headers)).await);
+        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone, &refs(&keys)).await);
     }
 
     let mut parser = SseParser::new();

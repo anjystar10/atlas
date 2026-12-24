@@ -160,6 +160,50 @@ pub fn clean_access(x: &Value) -> Option<Value> {
     Some(Value::Object(a))
 }
 
+/// Everything off.
+fn no_access() -> Value {
+    clean_access(&json!({})).unwrap_or(Value::Null)
+}
+
+/// What a bot's record says it may do: its access map; null when it follows the v1 rule (tool groups). A record whose
+/// access can't be read (text, a number, a list), or that has none and isn't clearly an old one with tool groups, doesn't
+/// say, so everything is off. From the file or from sync alike (`accessOf` in `crew.js`, R13-R14).
+pub fn access_of(bot: &Value) -> Value {
+    let old = || {
+        bot.get("v").is_none_or(|v| v.is_null() || v.as_f64() == Some(1.0))
+            && bot.get("groups").is_some_and(Value::is_array)
+    };
+    match bot.get("access") {
+        Some(a) if a.is_object() || a.is_null() => a.clone(),
+        None if old() => Value::Null,
+        _ => no_access(),
+    }
+}
+
+/// The access a bot starts from when he first gives it its own: its map, or, by its tool groups, a new bot's without the
+/// groups it doesn't have.
+pub fn start_access(bot: &Value) -> Value {
+    if let Some(own) = clean_access(&access_of(bot)) {
+        return own;
+    }
+    let mut a = default_access();
+    let groups = js::arr(bot.get("groups"));
+    if !groups.is_empty() {
+        for g in ["web", "device", "log"] {
+            if !groups.iter().any(|x| x.as_str() == Some(g)) {
+                a[g] = json!("off");
+            }
+        }
+    }
+    a
+}
+
+/// Whether an access map allows it.
+fn grants(map: &Value, cap: &str, write: bool) -> bool {
+    let m = map.get(cap).and_then(Value::as_str).unwrap_or("off");
+    m == "write" || (!write && m == "read")
+}
+
 fn rank(m: Option<&Value>) -> i64 {
     m.and_then(Value::as_str).and_then(|m| MODES.iter().position(|x| *x == m)).map_or(-1, |i| i as i64)
 }
@@ -189,18 +233,79 @@ pub fn narrow_access(parent: &Value, child: &Value) -> Value {
 pub type Legacy = dyn Fn(&Value, &str) -> bool;
 
 /// Whether `bot` may use `tool`. `legacy`: the v1 rule for bots without an access map (tool groups); `access`: an
-/// agent's own map, which wins when given.
+/// agent's own map. It needs both: what its bot may not do (any more), or can't be told it may, it may not either. A bot
+/// without a map of its own never places orders, as for any new bot, until he turns Trading on for it.
+///
+/// No record (`bot` is null): what it may do isn't known, so only the job's own tools. A plain job isn't that: whether a
+/// job has a bot at all is [`may_use`]'s to work out, from the job.
 pub fn allows(bot: &Value, tool: &str, legacy: Option<&Legacy>, access: Option<&Value>) -> bool {
     let (cap, write) = capability_of(tool);
     if cap == "core" {
         return true;
     }
-    let a = access.filter(|a| js::truthy(Some(a))).or_else(|| bot.get("access").filter(|a| js::truthy(Some(a))));
-    let Some(a) = a else {
+    if !js::truthy(Some(bot)) {
+        return false;
+    }
+    let own = Some(access_of(bot)).filter(|a| !a.is_null());
+    if own.is_none() && cap == "trading" && write {
+        return false; // money fails closed
+    }
+    let access = access.filter(|a| js::truthy(Some(a)));
+    if own.is_none() && access.is_none() {
         return legacy.is_none_or(|f| f(bot, tool));
+    }
+    own.as_ref().is_none_or(|a| grants(a, cap, write)) && access.is_none_or(|a| grants(a, cap, write))
+}
+
+/// The standing bots a job works for: its own, and those of the jobs it was started by. `chain`: the job, the job that
+/// started it, and so on up. Plain jobs (the general Atlas Bot) and their agents name none: the bot's id is written into
+/// the job (`specialist`, `bot`) whenever there is one. `None`: a job in the chain is gone, so it can't be told.
+pub fn named_bots(chain: &[Value]) -> Option<Vec<&str>> {
+    if chain.last().is_none_or(|j| js::truthy(j.get("parent"))) {
+        return None;
+    }
+    let mut ids: Vec<&str> = vec![];
+    for id in chain.iter().flat_map(|j| [j.get("bot"), j.get("specialist")]).flatten().filter_map(Value::as_str) {
+        if !id.is_empty() && id != "atlas" && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Some(ids)
+}
+
+fn record<'a>(team: &'a [Value], id: &str) -> Option<&'a Value> {
+    team.iter().find(|b| b.get("id").and_then(Value::as_str) == Some(id))
+}
+
+/// A job for a bot whose record isn't in `team` (its file is damaged, or the bot was removed): what it may do isn't
+/// known, so it may do nothing and waits (R13-R1). A built-in bot made again because its settings were lost (`remade`)
+/// counts as one (R13-R9).
+pub fn record_missing(chain: &[Value], team: &[Value]) -> bool {
+    named_bots(chain)
+        .is_none_or(|ids| ids.iter().any(|id| record(team, id).is_none_or(|b| js::truthy(b.get("remade")))))
+}
+
+/// Whether a job may use `tool`: nothing but `finish` without its bot's record; else its own access (an agent's), its
+/// bot's, or the v1 rule.
+pub fn may_use(chain: &[Value], team: &[Value], tool: &str, legacy: Option<&Legacy>) -> bool {
+    let (Some(j), Some(root), false) = (chain.first(), chain.last(), record_missing(chain, team)) else {
+        return tool == "finish";
     };
-    let m = a.get(cap).filter(|m| js::truthy(Some(m))).and_then(Value::as_str).unwrap_or("off");
-    if write { m == "write" } else { m == "read" || m == "write" }
+    let id = [j.get("specialist"), root.get("bot"), root.get("specialist")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|id| !id.is_empty() && *id != "atlas"); // (a job Atlas gave out under a bot is that bot's)
+    if let Some(bot) = id.and_then(|id| record(team, id)) {
+        return allows(bot, tool, legacy, j.get("access"));
+    }
+    // a plain job, which never had a bot: every tool, or an agent's own access
+    let (cap, write) = capability_of(tool);
+    match j.get("access").filter(|a| js::truthy(Some(a))) {
+        _ if cap == "core" => true,
+        Some(a) => grants(a, cap, write),
+        None => legacy.is_none_or(|f| f(&json!({}), tool)),
+    }
 }
 
 /// A day's budget: minutes, model calls and money.
@@ -287,13 +392,8 @@ pub fn normalize_bot(x: &Value, now: i64, id: &str) -> Value {
     put("icon", json!(clip(g("icon"), 8)));
     let home = g("home").and_then(Value::as_str).filter(|h| HOMES.contains(h)).unwrap_or("any");
     put("home", json!(home));
-    // an explicit null keeps the v1 rule (tool groups); a v2 bot that never had a map gets the default one
-    let access = match g("access") {
-        Some(a) if js::truthy(Some(a)) && (a.is_object() || a.is_array()) => clean_access(a).unwrap_or(Value::Null),
-        _ if src.get("access").is_some() => Value::Null,
-        _ if js::to_num(g("v")) >= 2.0 => default_access(),
-        _ => Value::Null,
-    };
+    // null keeps the v1 rule (tool groups); one that can't be read, or is missing, is everything off
+    let access = clean_access(&access_of(src)).unwrap_or(Value::Null);
     put("access", access);
     let groups: Vec<Value> = match g("groups") {
         Some(Value::Array(a)) => a.iter().map(|x| json!(js::to_str(Some(x)))).collect(),

@@ -7,7 +7,7 @@
 // This file has no imports from the app: createBots() takes everything it needs (the model, the tools, saving,
 // notifications), so the whole loop can be tested in Node with a fake model. botwire.js connects it to the app.
 
-import { parsePlanTree, planText, planProgress, missionDefaults, allows as crewAllows, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
+import { parsePlanTree, planText, planProgress, missionDefaults, mayUse as crewMayUse, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
   dryRunSkips, userSaid, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
 import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired } from './autonomy.js';   // >>> autonomy
 
@@ -225,8 +225,10 @@ export function createBots(deps) {
   /** The top of a mission's agent tree (whose standing bot and budget the agents share). */
   const rootOf = (j) => { let r = j, n = 0; while (r.parent && job(r.parent) && n++ < 50) r = job(r.parent); return r; };
   const botIdOf = (j) => { const r = rootOf(j); return r.bot || r.specialist || 'atlas'; };
+  /** The job, the job that started it, and so on up (crew.js namedBots). */
+  const chainOf = (j) => { const c = []; for (let r = j; r && c.length < 50; r = r.parent ? job(r.parent) : null) c.push(r); return c; };
   /** May this job use [tool]? Its standing bot's access (v1 bots: their tool groups), narrowed for an agent by its own. */
-  const mayUse = (j, name) => crewAllows(specialistOf(j), name, ex ? (b, t) => ex.allows(b, t) : null, j.access || null);
+  const mayUse = (j, name) => (ex ? crewMayUse(chainOf(j), ex.data.specialists, name, (b, t) => ex.allows(b, t)) : crewMayUse([{ access: j.access }], [], name));
   const treeSize = (j) => { const r = rootOf(j); const seen = new Set(); const walk = (x) => { for (const id of x.children || []) { const k = job(id); if (k && !seen.has(id)) { seen.add(id); walk(k); } } }; walk(r); return seen.size; };
   /** The tools this job's bot gets: only what its access allows; helpers and agents only at the allowed depth. */
   function toolsFor(j) {

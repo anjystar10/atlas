@@ -19,6 +19,7 @@
 //! now" and that mark is on disk before the action starts. After a restart, [`Engine::init`] puts running missions back
 //! in the queue, except one whose action was half-way: that one waits for the user (`needs_review`), never replayed.
 
+use crate::access;
 use crate::askid;
 use crate::autonomy;
 use crate::host::{Alert, Clock, Device, Disk, Host, Pending, keep_aside};
@@ -581,7 +582,7 @@ impl Engine {
     pub fn usage(&self, bot_id: &str) -> Value {
         let i = &self.inner;
         let u = i.usage.today(bot_id);
-        let c = atlas_rules::bots::budget_check(&i.budget_of(bot_id).unwrap_or(Value::Null), &u);
+        let c = atlas_rules::bots::budget_check(&i.budget_of(bot_id).unwrap_or_else(|_| access::smallest()), &u);
         let mut o = u.as_object().cloned().unwrap_or_default();
         if let Value::Object(c) = c {
             o.extend(c);
@@ -724,9 +725,13 @@ impl Inner {
             .cloned()
     }
 
-    /// A bot's daily budget (null: the defaults).
+    /// A bot's daily budget (null: the usual one). One that's damaged, or whose bot isn't there, is the smallest.
     pub(crate) fn budget_of(&self, bot_id: &str) -> Result<Value, NoAnswer> {
-        Ok(self.bot_record(bot_id)?.and_then(|b| b.get("budget").cloned()).unwrap_or(Value::Null))
+        Ok(match self.bot_record(bot_id)? {
+            Some(b) => access::budget_in(&b).0,
+            None if bot_id.is_empty() || bot_id == "atlas" => Value::Null,
+            None => access::smallest(),
+        })
     }
 
     // ---------------------------------------------------------------- events
@@ -1245,12 +1250,34 @@ impl Inner {
         }
     }
 
+    /// Missions waiting for their bot's record: the ones whose bot is back carry on at once, the others wait on, without
+    /// starting a worker or writing anything.
+    fn look_at_held(&self, now: i64) {
+        let held = |j: &Job| {
+            j.state == WAITING_RETRY && matches!(j.error.as_deref(), Some(access::NO_ANSWER | access::NO_RECORD))
+        };
+        let ids: Vec<String> = self.lock().jobs.iter().filter(|j| held(j)).map(|j| j.id.clone()).collect();
+        for id in ids {
+            let ready = self.bots_ready(&id).is_ok();
+            self.with_state(&id, WAITING_RETRY, |j| {
+                if ready {
+                    j.error = None;
+                    j.retry_at = 0;
+                    j.retries = 0;
+                } else if j.retry_at <= now {
+                    j.retry_at = now + states::HOLD_MS;
+                }
+            });
+        }
+    }
+
     /// Starts what can start and sets the timer for the next deadline. Called after every change.
     pub(crate) fn pump(me: &Arc<Self>) {
         if !me.lock().loaded {
             return;
         }
         let now = me.now();
+        me.look_at_held(now);
         if me.wake_parents(now) {
             me.persist();
         }

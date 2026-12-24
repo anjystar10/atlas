@@ -91,7 +91,8 @@ object RustParts {
             RustStore.problem(ctx) ?: of("store", "Storage", RustStore.storeOn(ctx)),
             of("sync", "Sync", !RustSync.forceKotlin && on(ctx, "rust_sync")),
             of("link", "Device Link", !Link.forceKotlin && on(ctx, "rust_link")),
-            of("voice", "Voice", on(ctx, VOICE) && !RustVoice.forceKotlin),
+            // the wake word runs in its own process, which keeps no counts (AtlasApp)
+            (on(ctx, VOICE) && !RustVoice.forceKotlin).let { rust -> of("voice", "Voice", rust) + if (rust) " Hey Atlas listens separately, and what happens there isn't counted." else "" },
             of("brain", "Thinking", on(ctx, BRAIN) && !RustBrain.forceKotlin) + (c?.startedPart("brain", on(ctx, BRAIN))?.let { " Counting since ${FallbackCounts.day(it)}." } ?: ""),
             if (on(ctx, BRAIN)) RustBrain.status() + "." else null,
             RustTrade.status(ctx) + ".",
