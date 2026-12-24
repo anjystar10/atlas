@@ -36,6 +36,12 @@ SQLite (bundled `rusqlite`, WAL, `synchronous=FULL`, FTS5), one row per record. 
 - **Whoever wrote the file last wins:** the store remembers the hash of the bytes it last mirrored. A file with
   another hash was written by someone else (the previous Atlas after a rollback, the Kotlin fallback): it is imported
   again, and the mirror never writes over it. An unreadable file is copied aside (`atlas-state.unreadable-<ms>.json`).
+- **What is saved stays saved** (R19-R1, R19-R2): every commit is forced to the disk (`synchronous=FULL`), and before
+  sync notes which records this phone has (`sync-state.json`), the store and `atlas-state.json` are both brought up to
+  date (`Host::settle`, `Store.settle` in Kotlin; the Kotlin sync does it too). If that fails, the sync stops and notes
+  nothing. A mirror's hash is noted before the file is replaced, so the store always knows its own file. The folder is
+  synced after the rename; where a file system refuses that (`atlas_core::disk`), the last 16 mirrors stay known, so an
+  older one that a power cut brings back is written again instead of imported.
 - **Saves write only what changed** (`save_legacy_state`): an edit, an append, a delete or an insert at the front is
   one row; the mirror follows 2 s later (one write per burst of edits) and at once when Atlas leaves the screen.
 - **Phone:** `Store.load` / `Store.save` go through `RustStore.kt` (switch `rust_store`, default on). One path per
@@ -131,6 +137,11 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 - `LinkPathTest.kt` also covers the fallback: Kotlin sends once and only when nothing was sent, offline isn't counted,
   and no message is skipped or repeated when reading moves over. In Rust, `tests/engine.rs` has a second client carry on
   after a lost connection with nothing sent twice, and `tests/transport.rs` checks what counts as "never sent".
+- **A power cut at every step** (`tests/store_sync.rs`): the disk is copied at each step of a sync, before and after every
+  request and write, and Atlas starts again from the copy, once with the store and once as the old code with the file
+  alone. Nothing is deleted on the PC. With `synchronous=FULL` alone, the old-code half still lost records there.
+- `RustPartsTest.kt` (JVM): the same order through the phone's own `Store` and both syncs, the saved fallback counts, and
+  the switch back.
 - `RustStoreTest.kt` (JVM, through UniFFI): crypto parity both ways, Rust vectors opened by `Sync.decryptKt`, all 11
   seed states read back by `Store.fromJson` as the same lists in the same order, one row per edit, mirror = state.
 
@@ -182,7 +193,16 @@ King Anjy's instructions. Reviewed by p2 at the p2 bar:
 - **2026-12-22: a save decides "changed" by a record's exact text**, not its fingerprint: 2 to 3 times cheaper, and it
   sees 1 → 1.0, which a re-import must write or its own value check would refuse the file at every start.
 
+- **2026-12-24: the records first, then the note about them** (R19-R1). Forcing the database to the disk isn't enough on
+  its own: the old code starts from the file, which could still be two seconds behind the note. Cost: a sync that
+  changed something writes the whole file once more, at once instead of within two seconds.
+- **2026-12-24: a time on the old code starts the count again** (R19-R3), from zero and from the first start with the new
+  engine back on: the two weeks have to be two weeks of the new engine.
+
 ## New concepts (for CONCEPTS.md)
+
+- **Order of writes**: when one file describes another ("this phone has these records"), the described one must be safely
+  on the disk first. Otherwise a power cut leaves a description of something that isn't there.
 
 - **A secret type**: a wrapper whose printing shows `[redacted]`, so "don't log keys" is enforced by the compiler and by review (`expose_secret` is searchable), not by memory.
 - **Connection pooling**: keeping a finished HTTPS connection open for a while so the next request skips the setup.
