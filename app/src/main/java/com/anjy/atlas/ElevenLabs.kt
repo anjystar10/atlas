@@ -102,7 +102,10 @@ object ElevenLabs {
     }
 
     /** ElevenLabs' errors come as {"detail": {"status": …, "message": …}} (or a list of problems for a bad request). */
-    internal fun explain(code: Int, body: String): String {
+    internal fun explain(code: Int, body: String): String =
+        RustVoice.elevenLabsExplain(code, body) { explainKt(code, body) }
+
+    internal fun explainKt(code: Int, body: String): String {
         val msg = try {
             val o = JSONObject(body)
             o.optJSONObject("detail")?.optString("message")?.takeIf { it.isNotBlank() }

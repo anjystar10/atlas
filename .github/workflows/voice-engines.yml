@@ -1,0 +1,143 @@
+name: Voice engines
+
+# Links and runs the real pinned sherpa-onnx v1.12.23 C API on Linux x64 and cross-links libatlas_ffi.so
+# with --features sherpa-onnx on Android arm64-v8a (P5-R1, P5-R2, P5-R3). Publishes nothing.
+on:
+  push:
+    branches: ['rewrite-p5']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-engines-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  sherpa-linux-x64:
+    name: sherpa-onnx v1.12.23 link + live engines (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        working-directory: rust
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: sherpa-linux
+          cache-on-failure: true
+      - name: Fetch SHA-256 verified sherpa-onnx v1.12.23 (linux-x64)
+        id: fetch
+        run: |
+          OUT="$(python3 rust/crates/atlas-engines/scripts/fetch_sherpa_onnx.py --target x86_64-unknown-linux-gnu --out "$RUNNER_TEMP/sherpa")"
+          echo "$OUT"
+          SHERPA_DIR="${OUT#ATLAS_SHERPA_ONNX_DIR=}"
+          echo "dir=$SHERPA_DIR" >> "$GITHUB_OUTPUT"
+      - name: Verify C struct sizes and offsets against pinned v1.12.23 header (P5-R1)
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -I "${{ steps.fetch.outputs.dir }}/include" \
+            rust/crates/atlas-engines/tests/c_layout_check.c -o "$RUNNER_TEMP/c_layout_check"
+          "$RUNNER_TEMP/c_layout_check"
+      - name: Link and run Rust layout unit tests against real library
+        working-directory: rust
+        env:
+          ATLAS_SHERPA_ONNX_DIR: ${{ steps.fetch.outputs.dir }}
+          LD_LIBRARY_PATH: ${{ steps.fetch.outputs.dir }}/lib
+        run: cargo test -p atlas-engines --features sherpa-onnx --locked --lib
+      - name: Download official test models (VAD, Whisper-tiny, KWS, Piper TTS)
+        run: |
+          mkdir -p "$RUNNER_TEMP/models/whisper" "$RUNNER_TEMP/models/kws" "$RUNNER_TEMP/models/tts"
+          curl -fsSL -o "$RUNNER_TEMP/models/silero_vad.onnx" \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+          echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  $RUNNER_TEMP/models/silero_vad.onnx" | sha256sum -c -
+          curl -fsSL -o "$RUNNER_TEMP/whisper.tar.bz2" \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.en.tar.bz2
+          echo "2bd6cf965c8bb3e068ef9fa2191387ee63a9dfa2a4e37582a8109641c20005dd  $RUNNER_TEMP/whisper.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/whisper.tar.bz2" --strip-components=1 -C "$RUNNER_TEMP/models/whisper"
+          curl -fsSL -o "$RUNNER_TEMP/kws.tar.bz2" \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+          echo "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a  $RUNNER_TEMP/kws.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/kws.tar.bz2" --strip-components=1 -C "$RUNNER_TEMP/models/kws"
+          curl -fsSL -o "$RUNNER_TEMP/tts.tar.bz2" \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-low.tar.bz2
+          echo "8fb427b8637334072ee5723d72fa418c45bfdd4b7deebeacdf2938662618c1cb  $RUNNER_TEMP/tts.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/tts.tar.bz2" --strip-components=1 -C "$RUNNER_TEMP/models/tts"
+      - name: Run live VAD, Whisper-tiny STT, Piper TTS, and KWS tests
+        working-directory: rust
+        env:
+          ATLAS_SHERPA_ONNX_DIR: ${{ steps.fetch.outputs.dir }}
+          ATLAS_SHERPA_TEST_MODELS_DIR: ${{ runner.temp }}/models
+          LD_LIBRARY_PATH: ${{ steps.fetch.outputs.dir }}/lib
+        run: |
+          set +e
+          cargo test -p atlas-engines --features sherpa-onnx --locked --test live_sherpa -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/live_sherpa.log"
+          RC=${PIPESTATUS[0]}
+          set -e
+          SUMMARY=$(grep -E '^(VAD:|STT:|TTS:|TTS->STT:|KWS )' "$RUNNER_TEMP/live_sherpa.log" | paste -sd '|' - | head -c 900 || true)
+          echo "::notice title=live_sherpa metrics::${SUMMARY:-no metrics captured}"
+          if [ "$RC" -ne 0 ]; then
+            ERR=$(grep -E 'panicked at|assertion|unexpected|failed' "$RUNNER_TEMP/live_sherpa.log" | tail -n 10 | paste -sd '|' - | head -c 500 || true)
+            echo "::error title=live_sherpa failure::${ERR:-exit $RC}"
+            exit "$RC"
+          fi
+
+  sherpa-android-arm64:
+    name: sherpa-onnx Android arm64 cross-link + size delta
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml) and arm64 Android target
+        working-directory: rust
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: sherpa-android
+          cache-on-failure: true
+      - name: cargo-ndk
+        working-directory: rust
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Fetch SHA-256 verified sherpa-onnx v1.12.23 (android)
+        id: fetch
+        run: |
+          OUT="$(python3 rust/crates/atlas-engines/scripts/fetch_sherpa_onnx.py --target aarch64-linux-android --out "$RUNNER_TEMP/sherpa-android")"
+          echo "$OUT"
+          SHERPA_DIR="${OUT#ATLAS_SHERPA_ONNX_DIR=}"
+          echo "dir=$SHERPA_DIR" >> "$GITHUB_OUTPUT"
+          ls -la "$SHERPA_DIR"
+          ls -la "$SHERPA_DIR/jniLibs/arm64-v8a"
+      - name: Cross-link libatlas_ffi.so (base vs --features sherpa-onnx)
+        working-directory: rust
+        env:
+          ATLAS_SHERPA_ONNX_DIR: ${{ steps.fetch.outputs.dir }}
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          cargo ndk -t arm64-v8a -P 33 -o "$RUNNER_TEMP/base" build --release --locked -p atlas-ffi
+          cargo ndk -t arm64-v8a -P 33 -o "$RUNNER_TEMP/sherpa" build --release --locked -p atlas-ffi --features sherpa-onnx
+          readelf -d "$RUNNER_TEMP/sherpa/arm64-v8a/libatlas_ffi.so" | grep -F 'libsherpa-onnx-c-api.so'
+          BASE_SZ=$(stat -c %s "$RUNNER_TEMP/base/arm64-v8a/libatlas_ffi.so")
+          SHERPA_SZ=$(stat -c %s "$RUNNER_TEMP/sherpa/arm64-v8a/libatlas_ffi.so")
+          DELTA=$((SHERPA_SZ - BASE_SZ))
+          echo "::notice title=Android arm64 size delta::libatlas_ffi.so default=${BASE_SZ}B, sherpa-onnx=${SHERPA_SZ}B, delta=+${DELTA}B"
+          {
+            echo "### Android arm64-v8a native sizes (sherpa-onnx v1.12.23)"
+            echo "| Artifact | bytes |"
+            echo "|---|---|"
+            echo "| libatlas_ffi.so (default) | $BASE_SZ |"
+            echo "| libatlas_ffi.so (--features sherpa-onnx) | $SHERPA_SZ |"
+            echo "| delta (libatlas_ffi.so) | +$DELTA |"
+            for f in "${{ steps.fetch.outputs.dir }}"/jniLibs/arm64-v8a/*.so; do
+              [ -f "$f" ] && echo "| $(basename "$f") | $(stat -c %s "$f") |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"

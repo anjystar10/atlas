@@ -65,14 +65,20 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
         }
 
         /** Stage one: the listener's end-of-utterance result (Vosk JSON) says "hey atlas". Partial results never count. */
-        fun listenerHeard(json: String?): Boolean {
+        fun listenerHeard(json: String?): Boolean =
+            RustVoice.hotwordCheck("listener", json) { listenerHeardKt(json) }
+
+        internal fun listenerHeardKt(json: String?): Boolean {
             if (json.isNullOrBlank()) return false
             val o = try { JSONObject(json) } catch (_: Exception) { return false }
             return o.has("text") && o.optString("text").contains(PHRASE)
         }
 
         /** Stage one, early: the listener's running guess already says "hey atlas" (so it wakes as the phrase ends, not after a pause). */
-        fun partialHeard(json: String?): Boolean {
+        fun partialHeard(json: String?): Boolean =
+            RustVoice.hotwordCheck("partial", json) { partialHeardKt(json) }
+
+        internal fun partialHeardKt(json: String?): Boolean {
             if (json.isNullOrBlank()) return false
             return try { JSONObject(json).optString("partial").contains(PHRASE) } catch (_: Exception) { false }
         }
@@ -82,7 +88,10 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
          * [sensitive]: also accept how the small model often splits the name ("at las", "atlases"), for quiet rooms
          * or accents it misses; more look-alikes get through, so it's a setting.
          */
-        fun checkPasses(json: String?, sensitive: Boolean = false): Boolean {
+        fun checkPasses(json: String?, sensitive: Boolean = false): Boolean =
+            RustVoice.hotwordCheck("check", json, sensitive) { checkPassesKt(json, sensitive) }
+
+        internal fun checkPassesKt(json: String?, sensitive: Boolean = false): Boolean {
             val t = try { JSONObject(json ?: return false).optString("text") } catch (_: Exception) { return false }
             val w = t.split(' ')
             if ("atlas" in w) return true

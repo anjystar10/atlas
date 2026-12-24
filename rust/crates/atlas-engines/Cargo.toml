@@ -7,6 +7,14 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Nothing C++ is built or linked by default, so the rest of the workspace compiles and tests without a C++ toolchain.
+default = []
+# Prebuilt sherpa-onnx C API (wake word KWS, Silero VAD, offline STT, offline TTS) for Android arm64, Windows x64, Linux.
+sherpa-onnx = []
+# Placeholder opt-in feature for the phone's offline llama.cpp binding (ARCHITECTURE.md §5).
+llama-cpp = []
+
 [dependencies]
 
 [lints]

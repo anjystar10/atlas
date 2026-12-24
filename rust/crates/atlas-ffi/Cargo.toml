@@ -20,6 +20,7 @@ required-features = ["bindgen"]
 
 [features]
 bindgen = ["uniffi/cli"]
+sherpa-onnx = ["atlas-engines/sherpa-onnx"]
 
 [dependencies]
 atlas-brain.workspace = true
@@ -29,6 +30,8 @@ atlas-sync.workspace = true
 serde_json.workspace = true
 # phase 6: trading in shadow mode (decides, never sends)
 atlas-trade.workspace = true
+atlas-voice.workspace = true
+atlas-engines.workspace = true
 uniffi.workspace = true
 
 [lints]

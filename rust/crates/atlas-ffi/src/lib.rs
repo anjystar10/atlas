@@ -18,6 +18,9 @@
 // UniFFI's scaffolding macros expand to the `extern "C"` functions JNA calls; that is this crate's whole purpose.
 #![allow(unsafe_code)]
 
+mod p5;
+pub use p5::*;
+
 uniffi::setup_scaffolding!();
 
 mod p2;
