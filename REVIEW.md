@@ -2842,7 +2842,7 @@ CI is green ([51631969468](https://github.com/anjystar10/atlas/actions/runs/5163
 - **Reproduced** with `node --check`; `d6b0acf2`'s file passes, and it's the only page script that fails. I didn't start the app.
 - **Smallest fix:** `can\'t`. With only that changed, the file parses.
 - **And a test:** check that every file in `renderer/` parses, in `npm test`, so it runs on every branch. This would have published a dead PC app with CI green.
-- Status: open.
+- Status: fixed at `63c3211f`.
 
 ### What was asked, and holds
 
@@ -2857,13 +2857,13 @@ CI is green ([51631969468](https://github.com/anjystar10/atlas/actions/runs/5163
 
 - `startAccess` (`crew.js`, `Crew.kt`) turns off web, device and Log by the old groups, but the file tools were in the old "device" group too and are now a kind of their own. So turning Trading on for Research, Planner or Finance Bot also gives it reading and writing files. The page shows "Files" as on, and before this branch it gave even more.
 - Fix: without the device group, start Files at off.
-- Status: open, for later.
+- Status: fixed at `63c3211f`.
 
 ### R13-R19 (low): it isn't only the four built-in bots
 
 - Bots he made himself with the "New Specialist" form have no access list either, so they also stop placing orders. The changelog line and the report name only the four.
 - Fix: say "and any bot you made with New Specialist".
-- Status: open, for later.
+- Status: fixed at `63c3211f`.
 
 ### What I ran
 
@@ -2873,6 +2873,63 @@ CI is green ([51631969468](https://github.com/anjystar10/atlas/actions/runs/5163
 
 REVIEWED fix-settings-files 3914095a: 3 open (R13-R17 high; R13-R18, R13-R19 low). The sync change isn't part of this verdict.
 Verdict: **don't ship this commit. Ship after R13-R17**, which is one character and a test; R13-R18 and R13-R19 can wait.
+
+### R13 at `63c3211f` (2026-12-24): R13-R17 to R13-R19 are fixed; the trading stop holds; five low findings
+
+Everything since `3914095a` read, except sync itself (`Sync.kt`, `sync.js` and their tests), which another reviewer has. By reading and from CI only: nothing was run on his laptop.
+CI: both jobs green on this commit ([51678918752](https://github.com/anjystar10/atlas/actions/runs/51678918752)): PC 446 pass, 0 fail, the page check and the sync runs too, and the phone's tests.
+
+- **R13-R17:** the page loads. With the apostrophe put back on purpose, CI's new page check failed with `crewui.js:437 Uncaught SyntaxError` ([51635712775](https://github.com/anjystar10/atlas/actions/runs/51635712775));
+  without it, it opened the real page in the real Electron: "Home says: Good afternoon. Nothing needs you.", and every tab drew ([51635731254](https://github.com/anjystar10/atlas/actions/runs/51635731254)).
+  A second test parses every script and checks that every imported name exists. Both run on every branch.
+- **R13-R18, R13-R19:** Files start off without the old device group, on both devices, and the changelog names his New Specialist bots.
+
+### The trading stop: what was asked
+
+- **Lost?** Not while Atlas can write anything at all. If the settings can't be read or written, the stop is kept in memory and in its own file, and goes in when they read again, also after a restart. If neither file can be written, it holds until Atlas closes, and he's told to press it again (R13-R22).
+- **Undone?** Only by his own Turn Trading Back On. Settings read or saved a moment later can't bring the old state back, a save made while a question was open keeps the stop, and a stop from the other device never replaces what his own still has to cancel.
+- **Delayed? For new orders, no.** While the settings can't be read nothing goes out at all, and the first read that works takes the stop in before it answers anyone. So the 5 s between two looks can't let an order through.
+  **Cancelling the open orders is what can wait:** up to 5 s after the file reads, or longer in R13-R20 and R13-R21.
+- **Something he placed by hand afterwards?** After a stop that had to wait: no, orders newer than the stop stay open and are named. The exceptions are a broker that gives no time (first try only; Bybit and ProjectX both give one) and R13-R24.
+- Both devices were tried in CI with the file becoming readable at every point while Stop is pressed (PC 12, phone 14).
+
+### R13-R20 (low): if the note of a waiting stop can't be read after a restart, its open orders are never cancelled
+
+- `trading.js` `waitingStop`/`get`, `Trading.kt` `waitingStop`/`state`. An unreadable note counts as a stop, which is right, but without the time to cancel up to. The stop goes in, the note is deleted, and nobody cancels or says so, though he was told "It cancels them once it can". Trading does stay stopped.
+- It takes a blind stop, a restart, and then the small file held or damaged while the settings read.
+- Fix: tell him to check open orders at the broker, and keep a note that couldn't be read for the next look.
+- Status: open, for later.
+
+### R13-R21 (low): on the phone, the waiting cancel needs Atlas to stay alive
+
+- The 5 s look is a thread (`Trading.kt` `lookAgain`). If he presses Stop on the notification and Android then freezes or ends Atlas, the orders at the broker wait until Atlas next starts. Atlas itself can't send anything meanwhile.
+- Fix: an alarm, as `BotExtras` uses for its next look.
+- Status: open, for later.
+
+### R13-R22 (low): a stop that couldn't be saved isn't saved later by itself
+
+- With the settings in memory and both files unwritable for a moment, the 5 s look ends at once because the settings are there (PC and phone). Nothing tries the save again, though the disk may be free a second later; a restart then forgets the stop. He is told, so it isn't silent.
+- Fix: keep looking while the stop isn't on the disk, and save it then.
+- Status: open, for later.
+
+### R13-R23 (low, first on this list): an order already on its way when he presses Stop can stay open
+
+- Known to the builder (§13 of the report), and as old as 0.12.5. The order is checked and sent; Stop asks the broker for the open orders a moment too early to see it. A LIVE limit order can then rest at the broker while Atlas says "Trading is STOPPED". The window is the broker's answer time, usually under a second. He does get "LIVE order sent".
+- Fix: when `place` returns and trading has been stopped meanwhile, cancel that order if it's still open, and say so (`tradecore.js` and `Trading.kt` `send`).
+- Status: open, for later.
+
+### R13-R24 (low): two edges of cancelling
+
+- A normal Stop cancels whatever is open when it reaches each account. With several accounts and a slow broker, an order he places by hand on the last one in those seconds goes too. Fix: give it the time of the press, as the waiting stop has.
+- If he presses Stop again just as a waiting one goes in, both cancel the same orders, and he may read "NOT cancelled" for one that is.
+- Status: open, for later.
+
+### Not tested by anyone
+
+A real phone, a real broker, the stop on screen, or a real held file on the installed app. R13-R20 to R13-R24 are from reading the code.
+
+REVIEWED fix-settings-files 63c3211f: 5 open (R13-R20 to R13-R24, all low). Sync isn't part of this verdict.
+Verdict: **ship**, once the reviewer of the sync half agrees. The five low findings are for the next version, R13-R23 first.
 
 ## R22: hearing him clearly, steps 1 and 2 (`hearing`)
 
