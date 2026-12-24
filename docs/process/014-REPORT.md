@@ -12,8 +12,9 @@ switch that is **off until King Anjy turns it on**; the bots runtime is in the a
 
 | Finding | What was wrong | Now | Proof |
 |---|---|---|---|
-| P3-R19 (medium) | If the new engine couldn't connect (a certificate it refuses, a Wi-Fi that needs the phone's proxy), the brain stopped and blamed the network | When no connection was made, nothing was sent, and the old code tries at once. It's counted when the old code gets an answer. For ten minutes after that the old code goes first, so a wait isn't sat out on every message. Anything that may have arrived is never sent again | `only_a_request_that_never_left_is_marked_not_sent_p3r19`; `RustBrainTest` (`…_p3r19`); `HttpsOnDevice.kt` on Android 13 and 14 |
+| P3-R19 (medium) | If the new engine couldn't connect (a certificate it refuses, a Wi-Fi that needs the phone's proxy), the brain stopped and blamed the network | When no connection was made, nothing was sent, and the old code tries at once. It's counted when the old code gets an answer. For ten minutes after that the old code goes first, so a wait isn't sat out on every message. Anything that may have arrived is never sent again | `only_a_request_that_never_left_is_marked_not_sent_p3r19`; `RustBrainTest` (`…_p3r19`); `HttpsOnDevice.kt` on Android 13 and 14 (run 51486590086: example.com answered the brain 405; a bad certificate sent Kotlin once and the server saw nothing) |
 | P3-R20 (low) | A key with no known prefix was shown whole when a service quoted it | The exact key that was sent is taken out, whole or in pieces, in Rust, Kotlin and the PC app | `tools/key-echo-fixtures.json`, the same cases for all three |
+| R24-R1 to R24-R7 (`fix-key-echo`, second round) | Ordinary words in an address taken for a key; forms and pieces of a key that got through; no limit on hostile text | Merged, and the same rules in Rust (`atlas-core/src/echo.rs`) | The shared cases; `an_error_is_cut_but_never_through_a_key` |
 | P3-R21 (low while nothing streams) | A finished streamed answer could be thrown away; Stop could leave a tool call with its arguments missing; a retry repeated words already shown | It stops reading at the end; a stopped or cut-off call is never run; once words were shown a failure is final | `…_p3r21` (four cases) |
 | P3-R22 (low) | A raw line break inside a tool's text emptied the whole call | It's read as Android reads it. Arguments Rust still can't read go to Android's reader as they came | `a_raw_line_break_in_a_tools_text_arrives_p3r22` |
 | P5-R9 (low) | "1 of 5" was written as a result | "3 of 10 over two runs, one synthetic voice", and what that is worth | `docs/rewrite/phase-5.md` |
@@ -26,6 +27,9 @@ Every Rust test above fails with its fix undone (tried, all at once).
 - `atlas-core` and the workspace `Cargo.toml` are `rewrite-013`'s. One file is new in `atlas-core`: `echo.rs` (P3-R20).
 - `atlas-ffi` has every phase's lines; cargo added to 013's lock file.
 - `Bots.kt` (phase 4 against 0.12.4's file guard): the pictures a bot makes are written through `OwnFiles` in both runtimes.
+
+- The trading shadow (`RustTrade.kt`) masks a quoted key as `[key]`, as the chat now does. **Whoever merges `fix-key-echo` into
+  `rewrite-013` needs that change too** (and the one line in `RustTradeShadowTest.kt`), or the shadow counts a difference that isn't one.
 
 ## 3. Changelog notes (for the main session)
 
