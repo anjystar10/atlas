@@ -545,6 +545,15 @@ built.
   cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map is not part of it
   (`docs/design/living-map.html`); see "The living map, later" below. Atlas's own cursor is part of the design and follows in the release after, because it touches
   the 0.12.3 protections.
+- [ ] **The Atlas Brain: everything Atlas knows as one 3D structure (King Anjy, 2026-12-24), first part of the 3D HUD's version 3, after 0.12.6.**
+  Inspired by the "second brain" in Zubair Trabzada's JARVIS videos: hundreds of glowing balls in colours by kind, joined by lines, floating
+  in space; you fly in, and touching or asking for one brings it and what it's linked to forward. Atlas's own version, not a copy:
+  - **Every ball is something real:** a memory, a chat, a reminder, a bot and its jobs, a trade, an app, a file, a person. Lines are real links.
+  - **It moves with Atlas:** when he asks something, light runs to the balls Atlas uses, and they come forward with their names.
+  - **One structure with a shape:** the kinds grow as lobes around the Mind at the centre, so it reads as one brain, not a loose cloud.
+  - **Everything cool we find joins it** (his words: "we're implementing everything, anything we can find just to make it look cool"): the 3D
+    places of version 2, the globe, and the Workshop that builds things in 3D are all reached by flying out from it.
+  - Shown to him as a mock-up first; lighter than version 2 (which used about 50% of one core in the test window, an empty page 30%).
 - [ ] **The living map, later (King Anjy, 2026-12-23: "this isn't a bad idea, we'll just find a way to integrate it into Atlas later").**
   Nobody works on it until he says so. One way in: a view he opens from the Mind to explore everything Atlas keeps, not a replacement
   for the Mind or Home. Design: `docs/design/living-map.html`.
