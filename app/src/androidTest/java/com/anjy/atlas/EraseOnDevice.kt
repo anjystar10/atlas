@@ -106,7 +106,9 @@ class EraseOnDevice : Instrumentation() {
         copy.readText().let { t -> if (!t.contains("MADE-UP message 100") || !t.contains("MADE-UP memory 23") || t.contains("AIzaSyMADE-UP-0001") || t.contains("MADE-UP-pass") || t.contains(Sync.code(ctx)!!)) return "the copy is wrong" }; copy.delete()
         main { (texts(a).first().parent.parent as View).scrollTo(0, 0) }; SystemClock.sleep(500); picture(a, "1-what-goes")
         main { (texts(a).first().parent.parent as View).scrollTo(0, 100_000) }; SystemClock.sleep(700); picture(a, "2-what-stays")
-        if (main { texts(a).none { it.text.contains("100 messages") } }) return "the numbers aren't real: ${main { texts(a).map { it.text } }}"
+        // what is really saved now: his 100, and any note Atlas itself wrote at a first start
+        val really = JSONArray(File(ctx.filesDir, "chat.json").readText()).length()
+        if (really < 100 || main { texts(a).none { it.text.toString() == "$really messages" } }) return "the numbers aren't real: ${main { texts(a).map { it.text } }}"
         tell(a, "tick") { it is android.widget.CheckBox }; tell(a, "continue") { it.text.toString() == "Continue" }
         if (!press(a, "Continue")) return "it has to wait: ${main { texts(a).map { it.text } }}"
         if (!until(a) { it.any { t -> t == "Type ERASE ATLAS" } }) return "no second page"
