@@ -9,11 +9,11 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Hearing from the laptop: when this phone is linked to the PC and the PC runs Atlas Hearing (Qwen3-ASR on its graphics
  * card, desktop/hear-server), the laptop writes down what he said before any cloud service is asked. The sound goes only
- * over the Device Link (end-to-end encrypted); neither it nor the words are ever logged. When the laptop is off, asleep,
- * slow or doesn't know the language, the same recording goes straight on to the next engine ([HearWrite.piece]).
+ * over the Device Link (end-to-end encrypted); neither it nor the words are ever logged. When the laptop isn't sure of
+ * what it heard, a cloud service listens too. When it is off, asleep, slow, busy or doesn't know the language, the same recording goes straight on to the next engine ([HearWrite.piece]).
  *
  * The messages: this phone sends "hear_req" {tid, part, parts, wav, hint, language}, one per slice of the WAV file; the
- * laptop answers one "hear_reply" {tid, text, language, unsure} or {tid, error, unsupported}.
+ * laptop answers one "hear_reply" {tid, text, language, unsure} or {tid, error, unsupported, busy}.
  */
 object LaptopHear {
     const val ID = "laptop"
@@ -32,6 +32,10 @@ object LaptopHear {
     /** On unless he switched it off in Me, Voice. */
     fun enabled(ctx: Context) = Store.getFlag(ctx, "hear_laptop", true)
     fun setEnabled(ctx: Context, on: Boolean) = Store.setFlag(ctx, "hear_laptop", on)
+
+    /** "I Also Speak Yoruba, Hausa or Igbo": the laptop would write those down as something else ([Hear.order]). Off unless he says so. */
+    fun alsoSpeaks(ctx: Context) = Store.getFlag(ctx, "hear_also_ng", false)
+    fun setAlsoSpeaks(ctx: Context, on: Boolean) = Store.setFlag(ctx, "hear_also_ng", on)
 
     /** After a failure the laptop rests for a while, so only one recording waits for a laptop that has gone. */
     @Volatile private var restUntil = 0L
@@ -89,6 +93,8 @@ object LaptopHear {
      */
     internal fun decode(reply: JSONObject): Speech.Transcript {
         if (reply.optBoolean("unsupported")) throw Unsupported()
+        // loading its engine, or writing something else down: like a busy cloud service, worth asking again in a moment
+        if (reply.optBoolean("busy")) throw Gemini.Failure("The laptop is busy.", code = 503)
         // (the laptop's own words for what went wrong aren't passed on: they could hold something he said)
         if (reply.has("error") && !reply.isNull("error")) throw IllegalStateException("the laptop couldn't write that down")
         val text = reply.opt("text") as? String ?: throw IllegalStateException("the laptop sent no words")
@@ -128,6 +134,7 @@ object LaptopHear {
             }
         } catch (e: HearWrite.Stopped) { throw e
         } catch (e: Unsupported) { throw e
+        } catch (e: Gemini.Failure) { throw e   // busy: it's there, so it doesn't rest
         } catch (e: Exception) { restUntil = System.currentTimeMillis() + REST_MS; throw e
         } finally { over.set(true) }
     }

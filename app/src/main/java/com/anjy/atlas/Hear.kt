@@ -92,9 +92,9 @@ object Hear {
      */
     internal fun order(laptop: Boolean, cloudInstead: Boolean = false, key: (String) -> String?): List<Pair<String, String>> {
         val cloud = ORDER.filter { it != LaptopHear.ID }.mapNotNull { id -> key(id)?.let { id to it } }
-        return if (laptop && true) listOf(LaptopHear.ID to "") + cloud else cloud
+        return if (laptop && !(cloudInstead && cloud.isNotEmpty())) listOf(LaptopHear.ID to "") + cloud else cloud
     }
-    private fun engines(ctx: Context) = order(LaptopHear.available(ctx)) { Providers.readyKey(ctx, it) }
+    private fun engines(ctx: Context) = order(LaptopHear.available(ctx), LaptopHear.alsoSpeaks(ctx) && language(ctx) == null) { Providers.readyKey(ctx, it) }
     /** Pure: is a speech model used at [now]? After everything failed, each kind is left alone until its time. */
     internal fun modelUsable(engines: List<String>, now: Long, laptopDown: Long, cloudDown: Long) =
         (LaptopHear.ID in engines && now >= laptopDown) || (engines.any { it != LaptopHear.ID } && now >= cloudDown)
