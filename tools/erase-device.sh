@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Erase Atlas on an emulator, with made-up data only (app/src/androidTest/.../EraseOnDevice.kt): pressed through with real
 # touches and Android's own PIN screen, cancelled once and then for real, and cut off after every step. What is left is
-# looked at from outside, as root. Never run it against a phone: it refuses anything but an emulator.
+# looked at from outside, as root, and Atlas has to be in front again, new. Never run it against a phone: it refuses anything but an emulator.
 set -u
 ADB_BIN=$(type -P adb); adb() { timeout 180 "$ADB_BIN" "$@"; }
 [[ "$(adb shell getprop ro.kernel.qemu; adb shell getprop ro.boot.qemu)" == *1* ]] || { echo "not an emulator"; exit 2; }
