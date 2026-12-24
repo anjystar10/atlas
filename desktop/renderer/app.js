@@ -23,6 +23,8 @@ import { allowShown } from './allow.js';
 import { watch } from './steady.js';
 import { choose, worthAsking, seenKey, offerText } from './localoffer.js';
 import * as aware from './aware.js';
+import { OPENING, LISTENING } from './hearlong.js';
+import * as KEPT from './hearkept.js';
 import { renderLibrary, refreshLibrary } from './library.js';
 import * as fitRules from './fit.js';
 import * as conn from './connect.js';   // >>> connections (MCP servers, web APIs)
@@ -590,18 +592,17 @@ async function classicListening(followUp = false) {
   if (listenCtl) { listenCtl.stop(); return; }
   voice.hush(); host.show();
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
-  const o = h(`<div class="overlay"><div class="listening"><div id="lorb"></div><div class="heard">${followUp ? 'Go on…' : 'Listening…'}</div>
+  const o = h(`<div class="overlay"><div class="listening"><div id="lorb"></div><div class="heard">${OPENING}</div>
     <div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-k="cancel">Cancel</button><button class="btn primary" data-k="done">Done</button></div></div></div>`);
   document.body.appendChild(o);
   const orb = new Mind(o.querySelector('#lorb'), { size: 300 }); orb.setState('listening');
   host.orbState({ energy: 1, listening: true });
   let cancelled = false;
   aware.listening();
-  listenCtl = voice.listen({ onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: () => { const el = o.querySelector('.heard'); if (el) el.textContent = 'One moment…'; }, onPause: (p) => { const el = o.querySelector('.heard'); if (el && el.textContent !== 'One moment…') el.textContent = p ? 'Still listening…' : 'Listening…'; } });
+  listenCtl = voice.listen({ onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: (_s, line) => { const el = o.querySelector('.heard'); if (el) el.textContent = line || 'One moment…'; }, onCue: (c) => { const el = o.querySelector('.heard'); if (el) el.textContent = c === LISTENING && followUp ? 'Go on…' : c; } });
   o.querySelector('[data-k=done]').onclick = () => listenCtl && listenCtl.stop();
-  o.querySelector('[data-k=cancel]').onclick = () => { cancelled = true; listenCtl && listenCtl.stop(); };
+  o.querySelector('[data-k=cancel]').onclick = () => { cancelled = true; listenCtl && listenCtl.cancel(); };
   try {
-    o.querySelector('.heard').textContent = 'Listening…';
     const p = listenCtl.done;
     const words = await p.then((w) => w, (e) => { throw e; });
     o.querySelector('.heard').textContent = words ? words : '';
@@ -897,7 +898,7 @@ function renderMe(page) {
   chipRow('Speaking Speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], voice.speed(), (k) => voice.setSpeed(k));
   vc.appendChild(settingRow('Keep Listening', pref('keepTalking', true), (on) => setPref('keepTalking', on), "After Atlas answers a spoken question it listens again, so you can just keep talking. Say “that's all” or stay quiet to stop."));
   chipRow('Language You Speak', voice.LANGUAGES, voice.language() || 'auto', (k) => voice.setLanguage(k), 'Telling Atlas the language makes it hear names and accents better. “Any” lets it work it out (Atlas then answers in the language you speak).');
-  vc.appendChild(settingRow('Give Me Time to Finish', voice.patient(), (on) => { voice.setPatient(on); render(true); }, `Atlas waits much longer through pauses before it takes it you've finished: for a stammer, a slow or careful way of speaking, or thinking mid-sentence. It also learns your pace by itself (now ${(voice.endSilenceMs() / 1000).toFixed(1)} s).`));
+  vc.appendChild(settingRow('Give Me Time to Finish', voice.patient(), (on) => { voice.setPatient(on); render(true); }, `Atlas waits much longer through pauses before it takes it you've finished: for a stammer, a slow or careful way of speaking, or thinking mid-sentence. You can talk for up to 10 minutes at once. It also learns your pace by itself (now ${(voice.endSilenceMs() / 1000).toFixed(1)} s).`));
   { const wr = h(`<div style="margin-top:14px">Words Atlas Should Know</div>`); vc.appendChild(wr);
     const ta = h(`<textarea class="field" rows="3" style="width:100%;margin-top:8px" placeholder="One per line: names, places, words from your work"></textarea>`); ta.value = voice.taughtWords().join('\n');
     ta.onchange = () => voice.setTaughtWords(ta.value.split('\n')); vc.appendChild(ta);
@@ -1253,6 +1254,7 @@ async function main() {
   LW.onChange(() => { if (tab === 'me') render(true, true); });
   // <<< device link
   // >>> HUD mode: on by default on the PC; the normal window is a click (Exit HUD) or Ctrl+Alt+H away, and its HUD button leads back
+  KEPT.bar({ retry: voice.retryKept, send: (words) => submit(true, words), toast });   // a recording that couldn't be written down waits here
   HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
   // <<< HUD mode
   lookForLocal(true).then(() => { if (HUD.isOn() && !local.asked) { local.asked = true; askLocal(false); } }).catch(() => {});

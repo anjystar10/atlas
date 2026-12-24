@@ -7,6 +7,7 @@ import * as brain from './brain.js';
 import * as voice from './voice.js';
 import * as sync from './sync.js';
 import * as aware from './aware.js';
+import { OPENING, LISTENING } from './hearlong.js';
 import { bots } from './botwire.js';
 import { FINAL as BOT_FINAL, summary as botSummary, tokenOf, CHANGED } from './bots.js';
 import { UPDATE_BOTH } from './approvalid.js';
@@ -260,14 +261,14 @@ export async function listen(followUp = false) {
   if (!root) return deps.classicListen(followUp);
   if (listenCtl) { listenCtl.stop(); return; }
   voice.hush(); host.show();
-  heard = ''; $('#hudheard').textContent = followUp ? 'Go on…' : 'Listening…';
+  heard = ''; $('#hudheard').textContent = OPENING;
   let ctl;
   try {
     aware.listening();
     ctl = voice.listen({
       onLevel: (l) => { micLevel = l; },
-      onState: () => { $('#hudheard').textContent = 'One moment…'; },
-      onPause: (p) => { if (!heard) $('#hudheard').textContent = p ? 'Still listening…' : 'Listening…'; },
+      onState: (_s, line) => { $('#hudheard').textContent = line || 'One moment…'; },
+      onCue: (c) => { if (!heard) $('#hudheard').textContent = c === LISTENING && followUp ? 'Go on…' : c; },
     });
   } catch (e) { deps.toast(e.message || String(e), 4000); return; }
   listenCtl = ctl; host.orbState({ energy: 1, listening: true });
