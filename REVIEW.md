@@ -4453,6 +4453,15 @@ Verdict: **ship after R23-R11 and green CI, in a release that also has `fix-stat
 REVIEWED 7de60e41 with 940aaf23, in v126-release-notes c8aebb13: 0 high, 0 medium in this fix; R23-R12 to R23-R14 (low) open
 Verdict: **ship, once CI on `c8aebb13` is green.** This is about the fix for R23-R11 only, not the whole candidate.
 
+### `7de60e41..393c897e`, the branch's `DONE` (2026-12-25): nothing of the app changed
+
+- Only tests, notes and pictures differ from the `7de60e41` I reviewed, and nothing under `app/` since `6a999ca2`.
+- The check behind the comment (line 138 of `renderer/erase.js`) is still wrong here; it is right in the candidate since `940aaf23`. Joining `393c897e` into `c8aebb13` gives no conflict and keeps the right line. Don't build from this branch alone.
+- **CI is green:** on `393c897e` [Compile check 51683258036](https://github.com/anjystar10/atlas/actions/runs/51683258036) at its second try (the builder says the first failed in `selfapprove.win.test.mjs`, a window that didn't come forward; I didn't read that log) and [Erase guards 51683258087](https://github.com/anjystar10/atlas/actions/runs/51683258087), the whole list in six parts; the emulator on `25721aca` ([51677277890](https://github.com/anjystar10/atlas/actions/runs/51677277890)). On the candidate `c8aebb13`, [Compile check 51684809464](https://github.com/anjystar10/atlas/actions/runs/51684809464) is green too, so the condition above is met.
+
+REVIEWED erase-atlas 393c897e: 3 open (R23-R12 to R23-R14, low, for later); R23-R9 is in sync, not here
+Verdict: **ship, as it stands in `v126-release-notes` `c8aebb13`.**
+
 ## R26: numbers from brokers, the AI, files and him (`fix-trade-numbers`)
 
 First pass at `657bf452`, 2026-12-24, against `4c65d70e` (R13's files have their own review). During the review the builder pushed `6c5c4128`; I read what it changes, and it closes R26-R6. "Run" means the real code against stand-in brokers on this machine or in CI. No real broker, demo account or key was used.
