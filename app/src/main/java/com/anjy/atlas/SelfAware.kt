@@ -183,7 +183,9 @@ object SelfAware {
             part("Sync and link", listOf(if (!s.linked) "not linked to another device" else "linked; last sync ${if (s.lastAt > 0) Link.ago(now - s.lastAt) else "not yet"}, ${s.pending} change${if (s.pending == 1) "" else "s"} waiting to send" + (s.problem?.let { "; problem: ${it.text}" } ?: "")) +
                 s.others.map { "${it.name.ifEmpty { it.platform }} (${it.platform}): Atlas ${it.app.ifEmpty { "?" }}, seen ${Link.ago(now - it.seenMs - Sync.cloudSkew)}" + if (it.outdated) " (needs an update to sync everything)" else "" })
         } catch (_: Exception) {}
+        RustBrain.syncFromStore(ctx)
         part("Device and models", listOf(try { DeviceGuard.line(ctx) } catch (_: Exception) { "?" }))
+        part("Rust core", listOf(RustCore.status(), RustBrain.status()))
         part("Settings", Self.describe(ctx).lines().map { it.removePrefix("- ") }.filter { it.isNotBlank() })
         val errors = withContext(Dispatchers.Main.immediate) {
             try { Conversation.messages.filter { it.source == "error" }.takeLast(3).map { "${Link.ago(now - it.at)}: ${it.text.take(140)}" } } catch (_: Exception) { emptyList() }

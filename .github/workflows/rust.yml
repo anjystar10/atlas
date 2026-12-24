@@ -43,6 +43,13 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy (warnings are errors)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Brain stub fixtures match tools/deep/stub.py (P3-R5, P3-R18)
+        working-directory: .
+        run: python3 tools/make-brain-stub-fixtures.py --check
+      - name: Build and smoke-run atlas-brain cargo-fuzz target (P3-R14, P3-R18)
+        run: |
+          cargo build --manifest-path crates/atlas-brain/fuzz/Cargo.toml --locked
+          ./crates/atlas-brain/fuzz/target/debug/sse -runs=0
 
   test:
     name: tests (${{ matrix.os }})

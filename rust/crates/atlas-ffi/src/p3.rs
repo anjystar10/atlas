@@ -1,0 +1,434 @@
+//! # Phase 3 UniFFI exports (`atlas-brain`)
+//!
+//! Thin boundary layer between Kotlin (`RustBrain.kt`) and `atlas-brain`. No business logic lives here: every function
+//! converts UniFFI records/JSON strings, calls `atlas-brain`, and maps errors cleanly to [`BrainError`].
+
+use std::time::Duration;
+
+use atlas_brain::catalog::{Provider, Style};
+use atlas_brain::pool::{CallFailure, Cause};
+use atlas_brain::session::{TurnRequest, call_turn, translate_tools_anthropic, translate_tools_openai};
+use atlas_brain::tools::{ToolAccess, classify_access};
+use atlas_brain::{Turn, catalog, gemini, openai, pool, types};
+use atlas_core::Secret;
+use serde_json::Value;
+
+/// Retry wait computed by `KeyRouter.waitFor`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BrainWait {
+    /// Delay in milliseconds.
+    pub ms: u64,
+    /// True when the wait came from the server's own hint (`Retry-After`, `retryDelay`, etc.).
+    pub asked: bool,
+}
+
+/// One tool call returned by a model.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BrainToolCall {
+    /// Function name.
+    pub name: String,
+    /// Arguments JSON object text.
+    pub args_json: String,
+    /// Optional provider call ID.
+    pub id: Option<String>,
+}
+
+/// One reply turn from a model.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BrainTurn {
+    /// Raw assistant turn JSON (preserves Gemini thought signatures, OpenAI tool_calls, etc.).
+    pub raw_content_json: String,
+    /// Trimmed assistant text.
+    pub text: String,
+    /// Tool calls requested by the model.
+    pub calls: Vec<BrainToolCall>,
+    /// Provider finish/stop reason.
+    pub finish_reason: String,
+}
+
+/// Structured failure returned by `body_error` or provider HTTP calls.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BrainCallFailure {
+    /// User-safe scrubbed error message.
+    pub message: String,
+    /// HTTP status code (0 if none).
+    pub code: u16,
+    /// True if the failure happened before receiving an HTTP response.
+    pub offline: bool,
+    /// Server-requested retry delay in milliseconds (0 if none).
+    pub retry_after_ms: u64,
+}
+
+/// Parameters for one synchronous (blocking via `atlas_core::rt::block_on`) model turn.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BrainCallRequest {
+    /// `"gemini"`, `"openai"`, or `"anthropic"`.
+    pub style: String,
+    /// Provider ID (`gemini`, `openai`, `openrouter`, `anthropic`, `custom`, ...).
+    pub provider_id: String,
+    /// Display name for user-safe error messages.
+    pub service_name: String,
+    /// API key (redacted in `Debug`, immediately wrapped in `Secret<String>`, and never logged).
+    pub api_key: String,
+    /// Model ID.
+    pub model: String,
+    /// Base URL.
+    pub base_url: String,
+    /// System prompt.
+    pub system: String,
+    /// Dialect-native message/content list as a JSON array string.
+    pub messages_json: String,
+    /// Gemini-style tool declaration JSON array string.
+    pub tools_json: String,
+    /// Per-read idle timeout in milliseconds (0 uses default 120 s).
+    pub idle_timeout_ms: u64,
+    /// Current epoch milliseconds.
+    pub now_ms: i64,
+    /// Optional IANA time zone name (e.g. `"Africa/Lagos"`).
+    pub zone: Option<String>,
+}
+
+// P3-R9 (H9): hand-written Debug so an API key never leaks into logs, assertions, or panic payloads.
+impl std::fmt::Debug for BrainCallRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrainCallRequest")
+            .field("style", &self.style)
+            .field("provider_id", &self.provider_id)
+            .field("service_name", &self.service_name)
+            .field("api_key", &"[redacted]")
+            .field("model", &self.model)
+            .field("base_url", &self.base_url)
+            .field("system", &self.system)
+            .field("messages_json", &self.messages_json)
+            .field("tools_json", &self.tools_json)
+            .field("idle_timeout_ms", &self.idle_timeout_ms)
+            .field("now_ms", &self.now_ms)
+            .field("zone", &self.zone)
+            .finish()
+    }
+}
+
+/// Error returned across UniFFI for brain calls. Not flat so `CallFailed` preserves status/offline/retry metadata
+/// and `NotSent` vs `Panicked` prevent double-sending after a request leaves (`P3-R15`).
+#[derive(Debug, PartialEq, Eq, uniffi::Error)]
+pub enum BrainError {
+    /// Provider or model returned an error (do NOT fall back to Kotlin HTTP for this; rethrow as `Gemini.Failure`).
+    CallFailed {
+        /// User-safe scrubbed message (named `msg` so UniFFI's generated Kotlin exception does not clash with `Throwable.message`).
+        msg: String,
+        /// HTTP status code (0 if none).
+        code: u16,
+        /// Whether the network call failed before getting a response.
+        offline: bool,
+        /// Server-requested wait in milliseconds (0 if none).
+        retry_after_ms: u64,
+    },
+    /// Invalid JSON or unknown dialect rejected BEFORE anything was sent (safe for Kotlin to fall back and count).
+    NotSent {
+        /// Description of the bad input.
+        why: String,
+    },
+    /// Rust runtime panicked during or after sending (count as fallback, do NOT re-send via Kotlin HTTP).
+    Panicked {
+        /// User-safe scrubbed failure message.
+        msg: String,
+    },
+}
+
+impl std::fmt::Display for BrainError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BrainError::CallFailed { msg, .. } | BrainError::Panicked { msg } => f.write_str(msg),
+            BrainError::NotSent { why } => f.write_str(why),
+        }
+    }
+}
+
+fn map_call_failure(f: CallFailure) -> BrainError {
+    BrainError::CallFailed { msg: f.message, code: f.code, offline: f.offline, retry_after_ms: f.retry_after_ms }
+}
+
+fn map_turn(t: Turn) -> BrainTurn {
+    let calls =
+        t.calls.into_iter().map(|c| BrainToolCall { name: c.name, args_json: c.args.to_string(), id: c.id }).collect();
+    BrainTurn { raw_content_json: t.raw_content.to_string(), text: t.text, calls, finish_reason: t.finish_reason }
+}
+
+fn parse_json(text: &str, what: &str) -> Result<Value, BrainError> {
+    serde_json::from_str::<Value>(text).map_err(|e| BrainError::NotSent { why: format!("invalid {what}: {e}") })
+}
+
+fn parse_style(style: &str) -> Result<Style, BrainError> {
+    match style {
+        "gemini" => Ok(Style::Gemini),
+        "openai" => Ok(Style::OpenAi),
+        "anthropic" => Ok(Style::Anthropic),
+        other => Err(BrainError::NotSent { why: format!("unknown style: {other}") }),
+    }
+}
+
+/// Guesses which provider a pasted key belongs to from its prefix (`Providers.guess`).
+#[uniffi::export]
+pub fn brain_guess_provider(key: &str) -> Option<String> {
+    catalog::guess_provider(key).map(str::to_owned)
+}
+
+/// Picks the target provider ID for a pasted key (`Providers.keyTarget`).
+/// `providers_json` is a JSON array of `{ "id": "...", "style": "gemini"|"openai"|"anthropic" }` objects.
+#[uniffi::export]
+pub fn brain_key_target(providers_json: &str, key: &str, shown_id: &str) -> String {
+    let list: Vec<Provider> =
+        serde_json::from_str::<Vec<Value>>(providers_json).ok().map_or_else(catalog::built_in, |arr| {
+            arr.into_iter()
+                .filter_map(|v| {
+                    let id = v.get("id").and_then(Value::as_str)?.to_owned();
+                    let style = match v.get("style").and_then(Value::as_str) {
+                        Some("gemini") => Style::Gemini,
+                        Some("anthropic") => Style::Anthropic,
+                        _ => Style::OpenAi,
+                    };
+                    Some(Provider {
+                        id,
+                        name: String::new(),
+                        style,
+                        base_url: String::new(),
+                        default_model: String::new(),
+                        key_url: String::new(),
+                        key_hint: String::new(),
+                        note: String::new(),
+                        custom: false,
+                    })
+                })
+                .collect()
+        });
+    catalog::key_target(&list, key, shown_id).to_owned()
+}
+
+/// Whether a 400 error message blames the API key (`KeyRouter.keyProblem`).
+#[uniffi::export]
+pub fn brain_key_problem(message: &str) -> bool {
+    pool::key_problem(message)
+}
+
+/// Masks key-shaped strings in `text` (`KeyRouter.scrubKeys` / `atlas_core::scrub::scrub`).
+#[uniffi::export]
+pub fn brain_scrub_keys(text: &str) -> String {
+    atlas_core::scrub::scrub(text).into_owned()
+}
+
+/// Classifies a failure as `"passing"`, `"key"`, or `"other"` (`KeyRouter.cause`).
+#[uniffi::export]
+pub fn brain_cause(code: u16, offline: bool, message: &str) -> String {
+    match pool::cause(code, offline, message) {
+        Cause::Passing => "passing",
+        Cause::Key => "key",
+        Cause::Other => "other",
+    }
+    .to_owned()
+}
+
+/// Extracts a server retry delay hint in milliseconds (`KeyRouter.retryHint`).
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)] // UniFFI requires owned Option<String>
+pub fn brain_retry_hint(body: Option<String>, header: Option<String>) -> u64 {
+    pool::retry_hint(body.as_deref(), header.as_deref())
+}
+
+/// Returns ms until midnight Pacific for Gemini daily quota bodies, or 0 (`KeyRouter.dailyResetMs`).
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)] // UniFFI requires owned Option<String>
+pub fn brain_daily_reset_ms(body: Option<String>, now_ms: i64) -> u64 {
+    pool::daily_reset_ms(body.as_deref(), now_ms)
+}
+
+/// Computes the retry delay and whether it came from the server's hint (`KeyRouter.waitFor`).
+#[uniffi::export]
+pub fn brain_wait_for(code: u16, retry_after_ms: u64, attempt: u32) -> BrainWait {
+    let (ms, asked) = pool::wait_for(code, retry_after_ms, attempt as usize);
+    BrainWait { ms, asked }
+}
+
+/// Returns the safe Gemini endpoint (allows loopback `http://127.0.0.1:` overrides only).
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)] // UniFFI requires owned Option<String>
+pub fn brain_gemini_endpoint(override_url: Option<String>) -> String {
+    gemini::endpoint(override_url.as_deref()).to_owned()
+}
+
+/// Builds a Gemini `generateContent` JSON request body (`Gemini.request`).
+#[uniffi::export]
+pub fn brain_gemini_request(
+    system: &str,
+    contents_json: &str,
+    tools_json: &str,
+    model: &str,
+) -> Result<String, BrainError> {
+    let contents_val = parse_json(contents_json, "contents")?;
+    let contents = contents_val
+        .as_array()
+        .ok_or_else(|| BrainError::NotSent { why: "contents must be a JSON array".to_owned() })?;
+    let tools = parse_json(tools_json, "tools")?;
+    Ok(gemini::build_request(system, contents, &tools, model).to_string())
+}
+
+/// Parses a Gemini `generateContent` JSON response (`Gemini.parse`).
+#[uniffi::export]
+pub fn brain_gemini_parse(body_json: &str) -> Result<BrainTurn, BrainError> {
+    let val = parse_json(body_json, "gemini response")?;
+    gemini::parse_response(&val).map(map_turn).map_err(map_call_failure)
+}
+
+/// Explains a Gemini HTTP error in plain scrubbed words (`Gemini.explain`).
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)] // UniFFI requires owned Option<String>
+pub fn brain_gemini_explain(code: u16, body: &str, now_ms: i64, zone: Option<String>) -> String {
+    gemini::explain_in_zone(code, body, now_ms, zone.as_deref())
+}
+
+/// Trims older screen readings inside Gemini `functionResponse` turns (`Gemini.trimScreens`).
+#[uniffi::export]
+pub fn brain_gemini_trim_screens(contents_json: &str, keep: u32) -> Result<String, BrainError> {
+    let val = parse_json(contents_json, "contents")?;
+    let arr = val.as_array().ok_or_else(|| BrainError::NotSent { why: "contents must be a JSON array".to_owned() })?;
+    Ok(Value::Array(gemini::trim_screens(arr, keep as usize)).to_string())
+}
+
+/// Converts Gemini-style tool declarations to OpenAI format (`Providers.openAiTools`).
+#[uniffi::export]
+pub fn brain_openai_tools(decl_json: &str) -> Result<String, BrainError> {
+    let val = parse_json(decl_json, "tool declarations")?;
+    translate_tools_openai(&val).map(|v| v.to_string()).map_err(map_call_failure)
+}
+
+/// Converts Gemini-style tool declarations to Anthropic format (`Providers.anthropicTools`).
+#[uniffi::export]
+pub fn brain_anthropic_tools(decl_json: &str) -> Result<String, BrainError> {
+    let val = parse_json(decl_json, "tool declarations")?;
+    translate_tools_anthropic(&val).map(|v| v.to_string()).map_err(map_call_failure)
+}
+
+/// Trims older screen readings inside OpenAI `tool` / Anthropic `tool_result` messages (`Providers.trimToolScreens`).
+#[uniffi::export]
+pub fn brain_trim_tool_screens(messages_json: &str, keep: u32) -> Result<String, BrainError> {
+    let val = parse_json(messages_json, "messages")?;
+    let arr = val.as_array().ok_or_else(|| BrainError::NotSent { why: "messages must be a JSON array".to_owned() })?;
+    Ok(Value::Array(openai::trim_tool_screens(arr, keep as usize)).to_string())
+}
+
+/// Explains an OpenAI/Anthropic HTTP error in plain scrubbed words (`Providers.explain`).
+#[uniffi::export]
+pub fn brain_provider_explain(service: &str, code: u16, body: &str) -> String {
+    types::explain_common(service, code, body)
+}
+
+/// Detects an error object inside an HTTP 200 OpenAI/OpenRouter body (`Providers.bodyError`).
+#[uniffi::export]
+pub fn brain_openai_body_error(service: &str, body_json: &str) -> Option<BrainCallFailure> {
+    let val = serde_json::from_str::<Value>(body_json).ok()?;
+    openai::body_error(service, &val).map(|f| BrainCallFailure {
+        message: f.message,
+        code: f.code,
+        offline: f.offline,
+        retry_after_ms: f.retry_after_ms,
+    })
+}
+
+/// Returns `"read"` or `"write"` for a tool name (fail-closed to `"write"`).
+#[uniffi::export]
+pub fn brain_classify_tool_access(name: &str) -> String {
+    match classify_access(name) {
+        ToolAccess::Read => "read",
+        ToolAccess::Write => "write",
+    }
+    .to_owned()
+}
+
+fn map_core_result(res: Result<Result<Turn, CallFailure>, atlas_core::Failure>) -> Result<BrainTurn, BrainError> {
+    match res {
+        Ok(Ok(turn)) => Ok(map_turn(turn)),
+        Ok(Err(f)) => Err(map_call_failure(f)),
+        Err(core_fail) => Err(BrainError::Panicked { msg: core_fail.words() }),
+    }
+}
+
+/// Executes one provider HTTP turn through `atlas-core`'s pooled client and runtime.
+#[uniffi::export]
+pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {
+    let style = parse_style(&req.style)?;
+    let messages_val = parse_json(&req.messages_json, "messages")?;
+    let messages = messages_val
+        .as_array()
+        .cloned()
+        .ok_or_else(|| BrainError::NotSent { why: "messages must be a JSON array".to_owned() })?;
+    let tools_gemini = parse_json(&req.tools_json, "tools")?;
+    let idle = if req.idle_timeout_ms == 0 {
+        atlas_brain::http::DEFAULT_IDLE_TIMEOUT
+    } else {
+        Duration::from_millis(req.idle_timeout_ms)
+    };
+    let secret_key = Secret::new(req.api_key);
+    let provider_id = req.provider_id;
+    let service_name = req.service_name;
+    let model = req.model;
+    let base_url = req.base_url;
+    let system = req.system;
+    let now_ms = req.now_ms;
+    let zone = req.zone;
+
+    let res = atlas_core::rt::block_on(async move {
+        let turn_req = TurnRequest {
+            style,
+            provider_id: &provider_id,
+            service_name: &service_name,
+            api_key: &secret_key,
+            model: &model,
+            base_url: &base_url,
+            system: &system,
+            messages: &messages,
+            tools_gemini: &tools_gemini,
+            idle,
+            now_ms,
+            zone: zone.as_deref(),
+        };
+        Ok(call_turn(&turn_req).await)
+    });
+
+    map_core_result(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brain_call_request_debug_redacts_api_key() {
+        let canary = "sk-proj-DEBUG-CANARY-123456";
+        let req = BrainCallRequest {
+            style: "openai".into(),
+            provider_id: "openai".into(),
+            service_name: "OpenAI".into(),
+            api_key: canary.into(),
+            model: "gpt-6-sol".into(),
+            base_url: "https://api.openai.com/v1".into(),
+            system: "sys".into(),
+            messages_json: "[]".into(),
+            tools_json: "[]".into(),
+            idle_timeout_ms: 0,
+            now_ms: 0,
+            zone: None,
+        };
+        let dbg = format!("{req:?}");
+        assert!(!dbg.contains(canary), "api_key leaked in BrainCallRequest Debug: {dbg}");
+        assert!(dbg.contains("[redacted]"));
+    }
+
+    #[test]
+    fn runtime_panic_maps_to_brain_error_panicked() {
+        let res = atlas_core::rt::block_on::<_, Result<Turn, CallFailure>>(async {
+            panic!("simulated panic with sk-proj-PANIC-CANARY");
+        });
+        let err = map_core_result(res).unwrap_err();
+        assert!(matches!(err, BrainError::Panicked { .. }), "expected Panicked, got {err:?}");
+        assert!(!format!("{err:?}").contains("sk-proj-PANIC-CANARY"));
+    }
+}
