@@ -640,7 +640,8 @@ object Trading {
         // the price it fills at: a stop entry fills at its stop, so its brackets are measured from there (as check() measured the risk)
         val n = v.order!!
         val quoted = TradeRules.numberOf(s.market.opt(if (n.optString("side") == "buy") "ask" else "bid")).takeIf { it > 0 } ?: TradeRules.numberOf(s.market.opt("last"))
-        val o = JSONObject(n.toString()).put("refPrice", when (n.optString("type")) { "limit" -> n.optString("price").toDouble(); "stop" -> n.optString("stop").toDouble(); else -> if (quoted.isNaN()) JSONObject.NULL else quoted })
+        val fills = when (n.optString("type")) { "limit" -> TradeRules.numberOf(n.opt("price")); "stop" -> TradeRules.numberOf(n.opt("stop")); else -> quoted }
+        val o = JSONObject(n.toString()).put("refPrice", if (fills.isNaN()) JSONObject.NULL else fills)
         if (!TradeRules.sendable(o)) throw TradeError("A number in this order can't be right, so nothing was sent." + if (o.optBoolean("closing")) " The position is still open: close it in your broker's own app if you need to." else "")
         val tag = "atlas-" + java.lang.Long.toString(System.currentTimeMillis(), 36) + "-" + (1000..9999).random()
         // closing only lowers risk, so it never waits for the disk; it doesn't count as a trade, only against its plan

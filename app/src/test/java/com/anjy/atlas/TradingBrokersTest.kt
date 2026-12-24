@@ -119,9 +119,9 @@ class TradingBrokersTest {
 
     @Test fun anEntryWhoseStopLossIsntThereIsNeverDescribedAsSafe() {
         val p = Trading.ProjectX("jane", "pk1", base, 465); val no = 200 to """{"success":false,"errorCode":2}"""; val lost = 504 to ""; val o = nq.put("stopLoss", "20990")
-        failing(no, lost) { p.place(o, "t") }.let { assertTrue(it.unsure); assertTrue(it.message!!, it.message!!.contains("stop loss is NOT in place")) }
-        failing(no, null, lost, lost) { p.place(o, "t") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("couldn't confirm closing")) }
-        failing(no, null, lost) { p.place(o, "t") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("closed the position")) }
+        failing(no, lost) { p.place(o, "t1") }.let { assertTrue(it.unsure); assertTrue(it.message!!, it.message!!.contains("stop loss is NOT in place")) }
+        failing(no, null, lost, lost) { p.place(o, "t2") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("couldn't confirm closing")) }
+        failing(no, null, lost) { p.place(o, "t3") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("closed the position")) }
     }
 
     /** Stop, while the prop firm turns down the attached stop loss: the entry isn't sent again on its own (R26-R8). */

@@ -465,9 +465,7 @@ pub fn check(
     if side != "buy" && side != "sell" {
         no("side", "Say buy or sell.".into());
     }
-    if !matches!(ty.as_str(), "market" | "limit" | "stop") {
-        no("type", "The order type must be market, limit or stop.".into());
-    } else {
+    if matches!(ty.as_str(), "market" | "limit" | "stop") {
         // a price in a field this order doesn't use was meant for something: never dropped without a word (R26-R2)
         if given(order.get("limit")) && ty != "limit" {
             no(
@@ -483,6 +481,8 @@ pub fn check(
                 ),
             );
         }
+    } else {
+        no("type", "The order type must be market, limit or stop.".into());
     }
     if given(order.get("qty")) && given(order.get("notional")) {
         no("two_sizes", "Give a quantity or an amount in dollars, not both.".into());
