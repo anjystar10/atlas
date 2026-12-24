@@ -4405,14 +4405,14 @@ Read: everything in the trading code since `6c5c4128`, on all three sides, and w
 - **Why now.** ProjectX's documentation says Position Brackets is the **default** mode. It also says a refused order "is still created", and tags must be unique. So on 0.12.5 the second try, with the same tag, was probably refused and nothing went out. The new tag makes this path work.
 - ProjectX's order page doesn't say that such orders are cancelled for him. Not tried.
 - Fix, the simplest: don't send a second try at all. Refuse, as limit and stop entries already do in that mode, and tell him to turn on Auto OCO Brackets in the platform's Risk Settings. That closes R26-R12 too, and by the documentation he loses nothing that worked before.
-- Status: open.
+- Status: fixed in `f371bff1`.
 
 ### R26-R12 (medium): the second try may be a second entry
 
 - The same place. The documentation: "The rejected order is still created and its ID is returned in `orderId`" ([Place an Order](https://gateway.docs.projectx.com/docs/api-reference/order/order-place/), read 2026-12-25). It probably means a record marked as refused, but it doesn't say so. The report says the documentation doesn't settle whether the tag counts; this sentence was missed.
 - **Run on the PC:** the stand-in answers the first try with errorCode 2 and `orderId: 777`. Atlas ignores the id and sends the entry again: two entries reached the broker, and only one stop loss.
 - Fix: as R26-R11. Or, before the second try, look that order up by its id and go on only if it's certainly refused.
-- Status: open.
+- Status: fixed in `f371bff1`.
 
 ### R26-R13 (medium): "there's no open position" when there is one
 
@@ -4427,7 +4427,7 @@ Read: everything in the trading code since `6c5c4128`, on all three sides, and w
 
 - The phone's code reads the same. The second one happens at every contract change.
 - Fix: match a coin by its name too, and a futures name to any month he holds (more than one: ask which). An answer without its list is an error, so he hears "still open". When nothing matches, say what is held.
-- Status: open.
+- Status: fixed in `f371bff1`.
 
 ### R26-R14 (low): smaller things, for later
 
@@ -4448,6 +4448,32 @@ Read: everything in the trading code since `6c5c4128`, on all three sides, and w
 
 REVIEWED fix-trade-numbers 0c6ed01f: 4 open (R26-R11 high; R26-R12, R26-R13 medium; R26-R14 low)
 Verdict: **ship after R26-R11 to R26-R13**, and with CI green on the final commit. R26-R11 and R26-R12 close together by taking the second try out.
+
+### R26 at `ce7782ff` (2026-12-25): R26-R11 to R26-R13 are fixed; only low findings are left
+
+Read: everything since `0c6ed01f` (`f371bff1`, and one line in `bots.rs` in `ce7782ff`). My cases ran on `f371bff1` ([51678708586](https://github.com/anjystar10/atlas/actions/runs/51678708586)); the trading code is the same in `ce7782ff`.
+
+- **R26-R11, R26-R12 closed.** The second try and the separate stop and target are gone on both devices. My stand-in turned the brackets down: one order reached it, nothing was left resting, it wasn't counted, and he's told to turn on Auto OCO Brackets. Another refusal shows the firm's own words.
+- **R26-R13 closed.** "BTC", "BTC/USDT", "BTC-USDT" and " BTCUSDT " close the coin. A future is found in any month he holds; with two, he's asked which. An answer without its list of coins, positions or orders is an error that ends with "still open", never "no open position". A stop with such an answer cancels nothing and says so.
+- All my earlier cases still hold. 10 of the new protections removed one at a time on the PC: 8 caught.
+
+### R26-R15 (low): smaller things, for later (with R26-R14)
+
+- **He should know:** a prop firm account in the default mode now takes no order with a stop loss from Atlas until he turns on Auto OCO Brackets. LIVE futures always need a stop loss. By ProjectX's documentation, 0.12.5 probably sent nothing there either. Put it in the changelog.
+- One position whose contract the firm's search doesn't find stops him from closing any other. Atlas says it's still open. Fix: use the position's own id as its name there.
+- A close now also needs the list of open orders, on the phone too (before, only the wallet). If that list is missing, the close is refused and he's told.
+- A new Bybit account that answers with no wallet at all would fail the connection check with "incomplete answer". Whether Bybit does that isn't known.
+- No test notices a coin of 0, or a future of size 0, being taken for a holding.
+- Status: open.
+
+### CI and what isn't tested
+
+- `f371bff1`: Rust was red ([51678480421](https://github.com/anjystar10/atlas/actions/runs/51678480421)) on 2 of 1,045 bot cases, not on trading: R13's merged change (Files stays off for a bot without the old device group) wasn't in Rust yet. `ce7782ff` adds it. The phone's tests are green on `f371bff1`.
+- **`ce7782ff` was still in the queue when I wrote this** (Compile check [51679667796](https://github.com/anjystar10/atlas/actions/runs/51679667796), Rust [51679669322](https://github.com/anjystar10/atlas/actions/runs/51679669322)).
+- **Nobody has tested:** a real broker, not even a demo account; a real phone; what ProjectX sends when he holds nothing (an empty list, or none at all: then every order there would be refused).
+
+REVIEWED fix-trade-numbers ce7782ff: 2 open (R26-R14, R26-R15 low)
+Verdict: **ship, once both workflows are green on `ce7782ff`** or on a later commit that changes only the report.
 
 ## R29: every notification and every button has its own number (`fix-notification-ids`)
 
