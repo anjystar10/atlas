@@ -2801,14 +2801,14 @@ Pass at `330bd789`, 2026-12-24, against `origin/main` (0.12.5 plus docs). All ch
 - **Run:** `/s?keywords=wireless+headphones` came back as `<h1>Results for [key]</h1><p>[key] 1, best [key]</p>`. In an answer that worked, values of 16 characters or more are hit (LinkedIn- and Amazon-style searches). 0.12.5 leaves the page alone.
 - Connections on both devices use the same rule for the address (phone by reading). The phone's own page reader (`Web.kt`) doesn't.
 - Fix: match the query name by whole parts (`key`, `api_key`, `access_token`, `sig`…, split on `-`, `_` and capitals), and skip values with a space. Add `keywords`, `author` and `monkey` to the `request` fixtures.
-- Status: open.
+- Status: fixed in `0ea272eb`.
 
 ### R24-R2 (medium): a local MCP server's password inside an address, or in its arguments, is still shown
 
 - `desktop/mcp.js:117` uses `secretsIn('', sec.env)` for environment values, which skips a value holding `://` under a name like `DATABASE_URL`, and one with letters only under a name like `GH_PAT`. `s.args` isn't looked at.
 - **Run**, a real server process that stops with an error: `Connection closed — could not connect to postgres://atlas:<made-up password>@db…`, once from the environment and once from an argument. That is the connection's error line; tool errors use the same list. Not new: 0.12.5 does it too.
 - Fix: treat every environment value of 8 characters or more as secret, plus the password inside any address in the environment or arguments, and the argument after `--token`, `--api-key` and the like.
-- Status: open.
+- Status: fixed in `0ea272eb`.
 
 ### R24-R3 (medium): most of the PC's protections have no test that can fail
 
@@ -2819,7 +2819,7 @@ I removed them one at a time and ran `keyecho.test.mjs`, then the survivors mark
 - The header test uses `…`, which Node refuses without quoting the header. A line break in the key is what Node quotes ("Headers.append: "Bearer …" is an invalid header value").
 - **Phone, by reading:** Connections, `GeminiFiles`, `Conversation.mergeFromSync`, the key's problem line, and loading chats, bots and threads have no test. `Hear` is tested only through `explain`.
 - Fix: a stand-in MCP server, a mail case through `createMail`, an upload case, the line-break key, and at least a source check on `main.js`'s two lines.
-- Status: open.
+- Status: fixed in `0ea272eb`.
 
 ### R24-R4 (low): what older versions saved is cleaned only in part
 
@@ -2827,26 +2827,26 @@ I removed them one at a time and ran `keyecho.test.mjs`, then the survivors mark
 - The PC takes in chats from a 0.12.5 phone as they are (`sync.js` `applyRecord`) and cleans them at its next start; the phone cleans them on arrival.
 - Only whole AI and voice keys of 16 characters or more that are still saved on the device are found. A refused key he has since removed, the likeliest one to have been quoted, isn't. Nor are broker keys, connection tokens and email passwords.
 - Fix: add the two files and the PC's incoming chats; say the rest plainly in the release notes.
-- Status: open.
+- Status: fixed in `0ea272eb`.
 
 ### R24-R5 (low): email errors are masked before they are understood
 
 - `mailtext.js:167`, `MailText.kt:220`. **Run:** with the made-up password "password", "Username and Password not accepted" becomes "The mail server said: Username and [key] not accepted" instead of "turned down the password". From the code, a password of 12 characters or more that contains "Password" does the same.
 - Fix: test the patterns on the raw text, and mask only what is returned.
-- Status: open.
+- Status: fixed in `0ea272eb`.
 
 ### R24-R6 (low): forms that still get through
 
 - **Run, not masked:** the key in base64, a mail sign-in's `AUTH PLAIN` text (it holds the password), a key cut short *and* in capitals, `&` written as `&amp;`, `"` written as `\"`. A password quoted in groups of four loses only its first group.
 - Masked: whole, any case, `Bearer`, URL-encoded, `\/`, split by a line break, cut at either end, dots, stars, several keys, special characters.
 - Fix: add the base64 forms (alone, and `\0user\0password`) and compare pieces without regard to case.
-- Status: open.
+- Status: fixed in `0ea272eb`.
 
 ### R24-R7 (low): a hostile error text can hold up the PC app
 
 - `runs` is slow when the text repeats most of a key. **Run:** 620 KB took 7.3 s (three keys), and 1 MB with a 3,000-character key 6.1 s, in the main process. Ordinary text is fast: 2 MB in 0.2 s.
 - Fix: mask only the first 64 KB of an error and drop the rest.
-- Status: open.
+- Status: fixed in `0ea272eb`.
 
 ### What holds
 
@@ -2864,6 +2864,49 @@ I removed them one at a time and ran `keyecho.test.mjs`, then the survivors mark
 
 REVIEWED fix-key-echo 330bd789f52490a6c0fedd81a52d9ed5196148cc: 7 open (R24-R1 to R24-R3 medium; R24-R4 to R24-R7 low)
 Verdict: ship after R24-R1 to R24-R3.
+
+### Second pass: `a9b974c1`, 2026-12-24
+
+The builder's one code commit (`0ea272eb`) read in full; the rest came from `main`. "Run" means the real PC modules with made-up keys; the phone was read, not run here.
+
+**R24-R1 to R24-R7: fixed in `0ea272eb`.** My reproductions, run again:
+
+- **R1:** `keywords=wireless+headphones` and `author=Gabriel+Garcia+Marquez` come back untouched. What is left is R24-R10.
+- **R2:** a server that quotes its environment and arguments no longer shows the address's password, in errors or in a normal answer. Folders, `production` and ports stay readable. What is left is R24-R8 and R24-R9.
+- **R3:** I removed 23 protections one at a time. 19 now fail a test, among them both `main.js` lines, MCP, mail, upload and the voices. The 4 that don't: the second mask in `explainRaw`, the upload's second step (no key is sent there), `callApi`'s exception, and dropping the half word at the start of a long stderr.
+- **R4, run** with the real `sync.js`, `botx.js` and `botmirror.js` against the repo's pretend cloud, files holding a key: each record went up once, five syncs later nothing more had been sent, and no file or cloud record held the key. An older phone's newer copy was cleaned on arrival and nothing went back. Only a bot's `log` is touched; its instructions, the rules and other fields stay as they were.
+- **R5:** "Username and Password not accepted" with the password "password" reads as a refused password again.
+- **R6:** base64, `AUTH PLAIN`, cut and in capitals, `&amp;`, `\"` and groups of four are all masked. Rarer forms remain: `&#x27;`, `\u003d` in a key under 12 characters, base64 of a password under 8 with nothing around it, and a password in base64 that is split over lines.
+- **R7:** the 620 KB text takes 0.9 s (7.3 before), the long key 0.2 s. A key at every place across the 64 KB edge, in six forms: nothing readable is left, except up to 10 characters of its base64 (7 of the key).
+
+#### R24-R8 (low): a password of digits only, or a secret that starts with `/` or `~`, is never masked for a local MCP server
+
+- `keyecho.js` `programSecrets`: `placeOrNumber(v)` returns before the name is looked at.
+- **Run:** `--password 8461937520`, and a `GH_PAT` starting with `/`, are shown whole, in errors too. `DB_PASSWORD` and `AWS_SECRET_ACCESS_KEY` are dropped the same way. A base64 secret starts with `/` about once in 64.
+- Fix: under a secret's name, skip a value only when the name also has `file`, `path` or `dir`, or the value is a real path (a second separator, or a drive).
+- Status: open.
+
+#### R24-R9 (low): short secrets still show in a normal tool answer
+
+- `maskExact` looks only for 16 characters or more, so `postgres://atlas:hunter2horse@…` stays whole in an answer that worked (run); in an error it is masked. 0.12.5 does the same. The comment on `programSecrets` ("taken out of everything it says") promises more than that.
+- `PGPASSWORD` and `OPENAI_KEY1` aren't known as secret names: masked in errors from 8 characters, otherwise not at all.
+- Fix: for `own.sure`, look from 8 characters; add `pgpassword` and drop digits at the end of a name's part. Or correct the comment.
+- Status: open.
+
+#### R24-R10 (low): a page address with `key=` or `token=` and a hyphenated phrase still blanks the page's subject
+
+- **Run:** `?key=environment-variables`, `?searchKey=mechanical-keyboards` and `?sort_key=publication_date_desc` come back as "Results for [key]". Far rarer than `keywords=`.
+- Fix: for pages the AI opens, ask for a digit in the value before counting it as secret.
+- Status: open.
+
+**Checked too:** the MCP errors mask doubtful values in pieces, so with a setting like `my-store-production` the word "production" becomes `[key]` in that server's errors, not in its normal answers. That is the builder's stated choice. Share My AI Keys' records are left alone. The phone now forgets the mail password with the account.
+
+**Ran:** 16 PC test files pass here (`keyecho`, `sync.e2e`, `logic`, `trade`, `attach`, `secrets`, `secrets-renderer`, `pccore`, `voicefix`, `pcmain3`, `packaging`, `approvals`, `bots2.e2e`, `botsdebug`, `ownfolder`, `link`). [Compile check 51490537646](https://github.com/anjystar10/atlas/actions/runs/51490537646) on this exact commit is green: 377 PC tests, and the phone's unit tests.
+
+**Not tested by anyone:** a real service that quotes a key, Android's own network code and pattern engine, a real mail server or MCP server, two real devices syncing a cleaned chat, the built PC app. The phone's cleaning of its saved files is held only by checks on its source.
+
+REVIEWED fix-key-echo a9b974c1cad4d1a7b6ce9f20013d983de08904b5: 3 open (R24-R8 to R24-R10 low)
+Verdict: ship.
 
 ## R21: the Voices section, the PC half (`voices-pc`)
 
