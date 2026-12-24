@@ -204,7 +204,7 @@ object Link {
     class Answer internal constructor(private val name: String) : AutoCloseable {
         private val latch = CountDownLatch(1)
         @Volatile private var got: JSONObject? = null
-        init { if (name.isEmpty()) waiters[name] = { m -> got = m; latch.countDown() } }
+        init { waiters[name] = { m -> got = m; latch.countDown() } }
         /** The answer, waiting up to [ms] for it; null if it hasn't come. It can be asked again. */
         fun await(ms: Long): JSONObject? { latch.await(ms, TimeUnit.MILLISECONDS); return got }
         override fun close() { waiters.remove(name) }

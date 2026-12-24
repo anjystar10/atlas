@@ -85,14 +85,14 @@ object Hear {
     /** The same when the laptop was asked too (it may be back sooner), or was all there was. */
     @Volatile private var laptopDownUntil = 0L
 
-    private val ORDER = listOf("groq", "openai", "gemini", LaptopHear.ID)   // his laptop, then the cloud, fastest first
+    private val ORDER = listOf(LaptopHear.ID, "groq", "openai", "gemini")   // his laptop, then the cloud, fastest first
     /** Pure: who is asked, in order, each with its key (the laptop needs none). */
     internal fun order(laptop: Boolean, key: (String) -> String?): List<Pair<String, String>> =
         ORDER.mapNotNull { id -> if (id == LaptopHear.ID) (if (laptop) id to "" else null) else key(id)?.let { id to it } }
     private fun engines(ctx: Context) = order(LaptopHear.available(ctx)) { Providers.readyKey(ctx, it) }
     /** Pure: is a speech model used at [now]? After everything failed, each kind is left alone until its time. */
     internal fun modelUsable(engines: List<String>, now: Long, laptopDown: Long, cloudDown: Long) =
-        now >= cloudDown && engines.any { it != LaptopHear.ID }
+        (LaptopHear.ID in engines && now >= laptopDown) || (engines.any { it != LaptopHear.ID } && now >= cloudDown)
 
     private fun connected(ctx: Context): Boolean = try {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
@@ -108,7 +108,7 @@ object Hear {
     internal fun describe(engines: List<String>): String {
         val cloud = engines.firstOrNull { it != LaptopHear.ID }?.let { "a speech model (${Providers.byId(it)?.name ?: it})" }
         val who = when {
-            engines.size > 9 -> "Qwen3-ASR on your laptop's graphics card, with " + (if (cloud != null) "$cloud as backup and the phone's own last" else "the phone's own as backup")
+            LaptopHear.ID in engines -> "Qwen3-ASR on your laptop's graphics card, with " + (if (cloud != null) "$cloud as backup and the phone's own last" else "the phone's own as backup")
             cloud != null -> "$cloud, with the phone's own as backup"
             else -> return "the phone's own speech recognition (add a Groq, OpenAI or Gemini key for sharper hearing)"
         }
