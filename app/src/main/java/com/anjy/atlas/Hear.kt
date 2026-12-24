@@ -16,10 +16,10 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 /**
- * How Atlas hears. With a Groq, OpenAI or Gemini key, Atlas records what you say itself and has a speech model
- * write it down (much more accurate with names, accents and noise than the phone's own recognition, and it's told
- * the names it should expect: yours, Atlas's, the people and things in your Log). Without one, or offline, or if
- * that fails, the phone's own speech recognition is used ([VoiceInput]), which also shows the words as you speak.
+ * How Atlas hears. With a linked laptop that runs Atlas Hearing ([LaptopHear], asked first), or a Groq, OpenAI or
+ * Gemini key, Atlas records what you say itself and has a speech model write it down (much more accurate with names,
+ * accents and noise than the phone's own recognition, and it's told the names it should expect: yours, Atlas's, the
+ * people and things in your Log). Without one, or offline, or if that fails, the phone's own speech recognition is used ([VoiceInput]), which also shows the words as you speak.
  */
 object Hear {
     private const val TAG = "AtlasHear"
@@ -76,15 +76,23 @@ object Hear {
     /** [lastUnsure] for a request made just now (within a minute), else false. */
     fun unsureNow() = lastUnsure && System.currentTimeMillis() - lastAt < 60_000
 
-    /** "auto": a speech model when there's a key for one; "phone": always the phone's own recognition. */
+    /** "auto": a speech model when the laptop runs one or there's a key for one; "phone": always the phone's own recognition. */
     fun mode(ctx: Context) = if (Store.getString(ctx, "hearing") == "phone") "phone" else "auto"
     fun setMode(ctx: Context, v: String) = Store.putString(ctx, "hearing", if (v.contains("phone", true)) "phone" else "auto")
 
     /** After a speech model failed, the phone's recognition is used for a while. */
     @Volatile private var cloudDownUntil = 0L
+    /** The same when the laptop was asked too (it may be back sooner), or was all there was. */
+    @Volatile private var laptopDownUntil = 0L
 
-    private val ORDER = listOf("groq", "openai", "gemini")   // fastest first
-    private fun engines(ctx: Context): List<Pair<String, String>> = ORDER.mapNotNull { id -> Providers.readyKey(ctx, id)?.let { id to it } }
+    private val ORDER = listOf("groq", "openai", "gemini", LaptopHear.ID)   // his laptop, then the cloud, fastest first
+    /** Pure: who is asked, in order, each with its key (the laptop needs none). */
+    internal fun order(laptop: Boolean, key: (String) -> String?): List<Pair<String, String>> =
+        ORDER.mapNotNull { id -> if (id == LaptopHear.ID) (if (laptop) id to "" else null) else key(id)?.let { id to it } }
+    private fun engines(ctx: Context) = order(LaptopHear.available(ctx)) { Providers.readyKey(ctx, it) }
+    /** Pure: is a speech model used at [now]? After everything failed, each kind is left alone until its time. */
+    internal fun modelUsable(engines: List<String>, now: Long, laptopDown: Long, cloudDown: Long) =
+        now >= cloudDown && engines.any { it != LaptopHear.ID }
 
     private fun connected(ctx: Context): Boolean = try {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
@@ -94,11 +102,20 @@ object Hear {
     /** What will do the hearing right now, for Me → Voice. */
     fun describe(ctx: Context): String {
         if (mode(ctx) == "phone") return "the phone's own speech recognition"
-        val e = engines(ctx).firstOrNull() ?: return "the phone's own speech recognition (add a Groq, OpenAI or Gemini key for sharper hearing)"
-        return "a speech model (${Providers.byId(e.first)?.name ?: e.first}), with the phone's own as backup. You can talk for up to 10 minutes at once"
+        return describe(engines(ctx).map { it.first })
+    }
+    /** Pure: the same, for these engines. */
+    internal fun describe(engines: List<String>): String {
+        val cloud = engines.firstOrNull { it != LaptopHear.ID }?.let { "a speech model (${Providers.byId(it)?.name ?: it})" }
+        val who = when {
+            engines.size > 9 -> "Qwen3-ASR on your laptop's graphics card, with " + (if (cloud != null) "$cloud as backup and the phone's own last" else "the phone's own as backup")
+            cloud != null -> "$cloud, with the phone's own as backup"
+            else -> return "the phone's own speech recognition (add a Groq, OpenAI or Gemini key for sharper hearing)"
+        }
+        return "$who. You can talk for up to 10 minutes at once"
     }
 
-    fun usesModel(ctx: Context) = mode(ctx) == "auto" && System.currentTimeMillis() >= cloudDownUntil && VoiceInput.allowed(ctx) && connected(ctx) && engines(ctx).isNotEmpty()
+    fun usesModel(ctx: Context) = mode(ctx) == "auto" && VoiceInput.allowed(ctx) && connected(ctx) && modelUsable(engines(ctx).map { it.first }, System.currentTimeMillis(), laptopDownUntil, cloudDownUntil)
 
     /**
      * Something to listen with, chosen as above. Same callbacks either way; [onPartial] also gets the lines to show
@@ -117,14 +134,16 @@ object Hear {
 
     /**
      * The speech service's connection, opened ahead of time (on "Hey Atlas", while you're still talking), so the
-     * words are written down sooner once you stop. Cheap: no audio, no charge.
+     * words are written down sooner once you stop. Cheap: no audio, no charge. With the laptop first, it also finds
+     * out whether the laptop is there, and the cloud's connection is still opened: it's the backup.
      */
     fun prewarm(ctx: Context) {
-        if (!usesModel(ctx)) return
         val app = ctx.applicationContext
+        if (mode(ctx) == "auto" && LaptopHear.wanted(ctx) && connected(ctx)) Thread { LaptopHear.lookUp(app) }.start()
+        if (!usesModel(ctx)) return
         Thread {
             try {
-                val (id, key) = engines(app).firstOrNull() ?: return@Thread
+                val (id, key) = engines(app).firstOrNull { it.first != LaptopHear.ID } ?: return@Thread
                 val url = when (id) { "groq" -> "https://api.groq.com/openai/v1/models"; "openai" -> "https://api.openai.com/v1/models"; else -> "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" }
                 val con = java.net.URL(url).openConnection() as java.net.HttpURLConnection
                 con.requestMethod = "HEAD"; con.connectTimeout = 5_000; con.readTimeout = 5_000
@@ -177,11 +196,12 @@ object Hear {
         return out
     }
 
-    /** [wav] written down by the speech models there are keys for, in order ([HearWrite.piece]). Throws when none can. */
-    private fun transcribe(ctx: Context, wav: ByteArray, hint: String, go: () -> Boolean): Speech.Transcript {
-        val all = engines(ctx)
+    /** [wav], a piece of [rec], written down by the laptop or the speech models there are keys for, in order ([HearWrite.piece]). Throws when none can. */
+    private fun transcribe(ctx: Context, rec: Recording, wav: ByteArray, hint: String, go: () -> Boolean): Speech.Transcript {
+        val all = engines(ctx).filter { it.first != LaptopHear.ID || !rec.notForLaptop }
         return HearWrite.piece(all.map { it.first }, go) { i ->
             val (id, key) = all[i]
+            if (id == LaptopHear.ID) return@piece try { LaptopHear.transcribe(ctx, wav, hint, language(ctx), go) } catch (e: LaptopHear.Unsupported) { rec.notForLaptop = true; throw e }
             try {
                 when (id) {
                     // the full large-v3 (Groq: 10.3% word error rate against 12% for turbo), with its scores and the language it heard
@@ -200,7 +220,7 @@ object Hear {
     /** A recording's words ([HearWrite.down]). */
     private fun writeDown(ctx: Context, rec: Recording, afterWake: Boolean = false, go: () -> Boolean = { true }): Speech.Transcript {
         val hint = hint(ctx)
-        return HearWrite.down(rec, hint, afterWake, go) { transcribe(ctx, Voice.wav(it, RATE), hint, go) }
+        return HearWrite.down(rec, hint, afterWake, go) { transcribe(ctx, rec, Voice.wav(it, RATE), hint, go) }
     }
     /** A service that couldn't be reached or was busy is asked again after these waits, before the recording is kept. */
     private val RETRY_MS = longArrayOf(2000, 5000)
@@ -208,8 +228,9 @@ object Hear {
     /** A kept recording written down now ("" when it held no words); only the pieces still missing are sent. Its words count as unsure ([HearSure.late]). */
     fun retryKept(ctx: Context, id: String): String {
         val rec = HearKept.open(ctx, id) ?: throw IllegalStateException("that recording is gone")
+        LaptopHear.rested(); LaptopHear.lookUp(ctx)   // he asked for it: the laptop is looked for again
         val got = try { HearSure.late(writeDown(ctx, rec)) } catch (e: Exception) { HearKept.keepAgain(ctx, id, rec); throw e }
-        HearKept.drop(ctx, id); cloudDownUntil = 0L
+        HearKept.drop(ctx, id); cloudDownUntil = 0L; laptopDownUntil = 0L
         if (got.text.isNotBlank()) note(got.text, got.language ?: iso(language(ctx)), got.unsure, got.trust)
         return got.text
     }
@@ -293,7 +314,8 @@ object Hear {
 
     /**
      * Records what's said (until you stop talking, see [Speech.Endpointer]) and has a speech model write it down.
-     * If that fails, the recording is kept, and the phone's own recognition is used for the next ten minutes.
+     * If that fails, the recording is kept, and the phone's own recognition is used for the next ten minutes
+     * (two, once the laptop is there again).
      */
     private class Ears(
         private val ctx: Context,
@@ -314,7 +336,12 @@ object Hear {
         @SuppressLint("MissingPermission")
         override fun start() {
             if (!VoiceInput.allowed(ctx)) { onError("Atlas needs the microphone. Allow it and try again."); return }
-            thread = Thread({ run() }, "atlas-ears").also { it.start() }
+            thread = Thread({
+                // while he talks, the link listens: whether the laptop is there is known by the time he stops
+                val along = LaptopHear.wanted(ctx)
+                if (along) { Link.init(ctx); Link.setActive(true) }
+                try { run() } finally { if (along) Link.setActive(false) }
+            }, "atlas-ears").also { it.start() }
         }
 
         override fun finish() { stop = true }
@@ -430,7 +457,7 @@ object Hear {
                         if (cancelled) return
                         continue
                     }
-                    cloudDownUntil = System.currentTimeMillis() + 10 * 60_000L
+                    cloudDownUntil = System.currentTimeMillis() + 10 * 60_000L; laptopDownUntil = System.currentTimeMillis() + 2 * 60_000L
                     val kept = keep && HearKept.keep(ctx, said, aside)
                     val why = if (f?.offline == true) "I couldn't reach the internet to make that out." else "I couldn't make that out just now."
                     toMain { onError(if (kept) "$why I kept the recording: try again from its notification or in Me, Voice." else "$why Say it again and I'll use the phone's own hearing.") }

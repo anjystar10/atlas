@@ -2751,6 +2751,12 @@ class MainActivity : Activity() {
         vc.add(text("Hearing", 16f, FG, MED), 14)
         vc.add(chipGroup(listOf("auto" to "Sharpest", "phone" to "Phone Only"), { it == Hear.mode(this) }) { Hear.setMode(this, it); render(keepScroll = true) }, 8)
         vc.add(text("Now: ${Hear.describe(this)}.", 13f, MUTED), 6)
+        // his laptop hears first (LaptopHear.kt)
+        if (Sync.linked(this)) {
+            vc.add(switchRow(null, "Hearing on My Laptop", LaptopHear.enabled(this)) { on -> LaptopHear.setEnabled(this, on); render(keepScroll = true) }, 10)
+            vc.add(text(if (LaptopHear.available(this)) "Your laptop writes down what you say, on its own graphics card. The sound goes there encrypted, and to a cloud service only when the laptop can't make it out or doesn't answer."
+                else "When your laptop's hearing is running, it writes down what you say before any cloud service is asked. It doesn't know Hausa, Yoruba or Igbo.", 13f, MUTED), 6)
+        }
         if (HearKept.latest(this) != null) vc.add(text("Atlas kept something you said. Tap to try again or delete it.", 15f, BLUE, MED).apply { isClickable = true; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { keptSheet() } }, 6)
         vc.add(text("Language You Speak", 16f, FG, MED), 14)
         vc.add(chipGroup(Hear.LANGUAGES, { it == (Hear.language(this) ?: "auto") }) { Hear.setLanguage(this, it); render(keepScroll = true) }, 8)

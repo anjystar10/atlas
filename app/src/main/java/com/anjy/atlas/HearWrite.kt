@@ -10,24 +10,27 @@ object HearWrite {
     class Stopped : Exception("cancelled")
 
     /**
-     * One piece, written down by the first of [engines] that manages it ([ask] throws when it can't). When Whisper
-     * (Groq) is unsure, the next engine listens too ([HearSure.settle]). [go]: false once he has pressed Cancel; it's
-     * asked before anything is sent.
+     * One piece, written down by the first of [engines] that manages it ([ask] throws when it can't). When the laptop or
+     * Whisper (Groq) is unsure, the next engine listens too, and its words are weighed against each unsure one
+     * ([HearSure.settle]). [go]: false once he has pressed Cancel; it's asked before anything is sent.
      */
     fun piece(engines: List<String>, go: () -> Boolean = { true }, ask: (Int) -> Speech.Transcript): Speech.Transcript {
         var last: Exception? = null
-        var unsure: Speech.Transcript? = null
+        val unsure = mutableListOf<Speech.Transcript>()
+        // nobody was surer: the first engine's words, unless another heard a no
+        fun best() = unsure.firstOrNull { Crew.refused(it.text) } ?: unsure.first()
         for ((i, id) in engines.withIndex()) {
             if (!go()) throw Stopped()
             try {
                 val t = ask(i)
-                val first = unsure
-                if (first != null) return if (t.text.isBlank() || (t.unsure && id != "openai")) first else HearSure.settle(first, t)
-                if (t.text.isBlank() || !t.unsure || id != "groq") return t
-                unsure = t   // a second opinion
+                if (unsure.isEmpty() && (t.text.isBlank() || !t.unsure)) return t
+                if (t.text.isBlank()) return best()
+                if (t.unsure && id == "groq") { unsure.add(t); continue }   // the next one's opinion too
+                if (unsure.isEmpty()) return t
+                return if (t.unsure && id != "openai") best() else unsure.foldRight(t) { u, r -> HearSure.settle(u, r) }
             } catch (e: Stopped) { throw e } catch (e: Exception) { if ((last as? Gemini.Failure)?.offline != true) last = e }
         }
-        return unsure ?: throw last ?: IllegalStateException("no speech model has a key")
+        return if (unsure.isNotEmpty()) best() else throw last ?: IllegalStateException("no speech model has a key")
     }
 
     /**

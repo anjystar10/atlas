@@ -173,5 +173,30 @@
     { "name": "after four, half a second", "byItself": true, "steps": [[0.1, 241000], [0.001, 520]], "out": "done" },
     { "name": "never in the middle of a word", "byItself": true, "steps": [[0.1, 400000]], "out": "going" },
     { "name": "before that, his own pace", "byItself": true, "steps": [[0.1, 100000], [0.001, 1200], [0.1, 1000]], "out": "going" }
+  ],
+  "laptopReply": [
+    { "name": "words, and no doubt: still no better than no score", "reply": { "tid": "t", "text": "yes, go ahead", "language": "en", "unsure": false }, "text": "yes, go ahead", "language": "en", "trust": "none", "approves": true, "always": false },
+    { "name": "a longer yes needs more than the laptop", "reply": { "tid": "t", "text": "yes, send Tunde fifty thousand", "language": "en", "unsure": false }, "text": "yes, send Tunde fifty thousand", "language": "en", "trust": "none", "approves": false, "always": false },
+    { "name": "always is never granted by it", "reply": { "tid": "t", "text": "yes, always allow it", "language": "en", "unsure": false }, "text": "yes, always allow it", "language": "en", "trust": "none", "approves": false, "always": false },
+    { "name": "a lone okay may be a cough", "reply": { "tid": "t", "text": "Okay.", "language": "en", "unsure": false }, "text": "Okay.", "language": "en", "trust": "none", "approves": false, "always": false },
+    { "name": "a score it sends along changes nothing", "reply": { "tid": "t", "text": "yes, send it to Ada now", "language": "en", "unsure": false, "scored": true, "confidence": -0.001, "trust": "sure" }, "text": "yes, send it to Ada now", "language": "en", "trust": "none", "approves": false, "always": false },
+    { "name": "unsure", "reply": { "tid": "t", "text": "yes", "language": "en", "unsure": true }, "text": "yes", "language": "en", "trust": "unsure", "approves": false, "always": false },
+    { "name": "it doesn't say whether it was unsure", "reply": { "tid": "t", "text": "yes", "language": "en" }, "text": "yes", "language": "en", "trust": "unsure", "approves": false, "always": false },
+    { "name": "unsure isn't a plain true or false", "reply": { "tid": "t", "text": "yes", "language": "en", "unsure": null }, "text": "yes", "language": "en", "trust": "unsure", "approves": false, "always": false },
+    { "name": "nobody spoke", "reply": { "tid": "t", "text": "", "language": null, "unsure": false }, "text": "", "language": null, "trust": "none", "approves": false, "always": false },
+    { "name": "a language it doesn't know", "reply": { "tid": "t", "error": "language not supported", "unsupported": true }, "fails": "unsupported" },
+    { "name": "it broke", "reply": { "tid": "t", "error": "out of memory", "unsupported": false }, "fails": "error" },
+    { "name": "no words and no error", "reply": { "tid": "t" }, "fails": "error" }
+  ],
+  "laptopParts": [
+    { "bytes": 44, "chars": [60] },
+    { "bytes": 675000, "chars": [900000] },
+    { "bytes": 675001, "chars": [900000, 4] },
+    { "bytes": 1920044, "chars": [900000, 900000, 760060] }
+  ],
+  "laptopLanguage": [
+    { "language": null, "asked": true, "sent": "auto" }, { "language": "en-GB", "asked": true, "sent": "en-GB" }, { "language": "en-NG", "asked": true, "sent": "en-NG" },
+    { "language": "fr", "asked": true, "sent": "fr" }, { "language": "ha", "asked": false }, { "language": "yo", "asked": false }, { "language": "ig", "asked": false },
+    { "language": "yo-NG", "asked": false }, { "language": "HA", "asked": false }, { "language": "hau", "asked": false }, { "language": "yor", "asked": false }, { "language": "ibo", "asked": false }
   ]
 }
