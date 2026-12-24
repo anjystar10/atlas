@@ -237,10 +237,10 @@ Fourth round, R13-R14 to R13-R16, sync's place and R27-R7:
 - "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits, and goes on by
   itself once the file is free. If it never is, you can set the file aside and start."
 
-## 10. `atlas-state.json` (branch `fix-state-file`)
+## 13. `atlas-state.json` (branch `fix-state-file`)
 
 Reminders, memories, the Log and settings, the first line of §4's list. Built on this branch, now at
-`d6b0acf2` (R13-R1 to R13-R13 answered; its re-review is still to come).
+`3914095a` (R13-R1 to R13-R16 answered; its re-review is still to come).
 
 - **While the file can't be read** nothing is written: a change, a restore, a backup and sync are refused in plain words (an
   empty list would read as "all deleted" on the PC). Home, Me and the AI say so. It comes back by itself. The settings last
@@ -274,7 +274,9 @@ after damage.
 | Commit | What | Run | Result |
 |---|---|---|---|
 | `184d0584` (branch `fix-state-file-red2`) | the new tests on `9d584f9f`'s own logic | [51595963307](https://github.com/anjystar10/atlas/actions/runs/51595963307) | **red as intended:** 516 tests, 11 failed (5 of `RemindersTest`, 6 of `StateFileTest`) |
-| `580d95c9` | the fix | [51595801046](https://github.com/anjystar10/atlas/actions/runs/51595801046) | green, both jobs |
+| `d5523da3` (branch `fix-state-file-red3`) | R7's and R8's tests on `7b3d90fa`'s own code | [51631243568](https://github.com/anjystar10/atlas/actions/runs/51631243568) | **red as intended:** 535 tests, 11 failed: 5 of `SyncAfterDamageTest`, 3 of `RemindersTest`, 2 of `StateFileTest`; and one of R13's trading tests (`aStopPressedWhile…`), seen only this once and not explained for certain |
+| `b2332fe9` | the fix of R7 and R8, on `Sync.kt` as it was, so the branch is safe without sync's half | [51631232888](https://github.com/anjystar10/atlas/actions/runs/51631232888) | green, both jobs |
+| `580d95c9` | the first round's fix | [51595801046](https://github.com/anjystar10/atlas/actions/runs/51595801046) | green, both jobs |
 
 The new test that passes on both is `ifSyncsPlaceCantBeDeleted…`: it guards what the old code already did (a new id).
 On the old logic the look test fails at its first check because the old code used the reminder's own alarm for its looks, not
