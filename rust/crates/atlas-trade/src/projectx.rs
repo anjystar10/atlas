@@ -344,7 +344,7 @@ impl ProjectX {
                     if let Err(e) = close {
                         caught_px(e)?;
                     }
-                    return Err(Stop::trade(format!(
+                    return Err(Stop::traded(format!(
                         "The entry filled but the protective stop was refused ({why}), so Atlas closed the position straight away."
                     )));
                 }

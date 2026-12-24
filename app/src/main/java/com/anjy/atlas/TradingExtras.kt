@@ -64,7 +64,11 @@ object TradingNotify {
     fun sent(ctx: Context, live: Boolean, summary: String) = post(ctx, 7810 + (System.currentTimeMillis() % 50).toInt(), if (live) "LIVE order sent" else "PAPER order sent", summary, true)
     /** A LIVE order got no answer after it was sent: it may have gone through (check before trying again). */
     fun unsure(ctx: Context, summary: String) = post(ctx, 7810 + (System.currentTimeMillis() % 50).toInt(), "LIVE order: no answer from the broker", "It may have gone through. Check before trying again. $summary", true)
-    fun stopped(ctx: Context) = post(ctx, 7800, "Trading stopped", "No new orders on any account. Turn trading back on in Me → Trading.", false)
+    /** [warn]: what the stop couldn't do (open orders not cancelled, or only until Atlas closes). */
+    fun stopped(ctx: Context, warn: String? = null) = post(ctx, 7800, if (warn == null) "Trading stopped" else "Trading stopped, but check this",
+        listOfNotNull(warn, "No new orders on any account. Turn trading back on in Me → Trading.").joinToString(" "), false)
+    /** What came of the open orders once a stop that had to wait went in. */
+    fun afterStop(ctx: Context, said: String) = post(ctx, 7800, "Trading stopped: open orders", said, false)
 }
 
 class TradingReceiver : BroadcastReceiver() {

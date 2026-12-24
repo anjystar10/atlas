@@ -77,8 +77,10 @@ object Sync {
         return true
     }
 
+    /** How often [forgetProgress] ran: a sync already under way then stops, instead of putting its old place back. */
+    @Volatile internal var forgets = 0; private set
     /** Something that syncs was lost here (its file was damaged): what's missing wasn't deleted, so the other device is never told to delete it. */
-    fun forgetProgress(ctx: Context) { File(ctx.filesDir, "sync-state.json").delete(); loadedFor = null }
+    fun forgetProgress(ctx: Context) { forgets++; File(ctx.filesDir, "sync-state.json").delete(); loadedFor = null }
 
     fun unlink(ctx: Context) {
         Secrets.put(ctx, "sync_code", ""); File(ctx.filesDir, "sync-state.json").delete(); lastResult = null; SyncJob.cancel(ctx)
@@ -287,6 +289,7 @@ object Sync {
         lastTry = System.currentTimeMillis()
         // rewrite phase 2: the same sync in Rust (RustSync), the Kotlin body below as its counted fallback
         val result = RustSync.runOnce(ctx, code)?.let { o -> try { afterRust(ctx, o) } finally { running = false } } ?: try {
+            val began = forgets
             val st = try { JSONObject(stateFile(ctx).readText()) } catch (_: Exception) { JSONObject() }
             var first = !st.has("cursor")
             var cursor = st.optLong("cursor", 0)
@@ -316,6 +319,7 @@ object Sync {
             cloudSkew = skew
             var said = st.optLong("said", 0)
             fun saveState() {
+                if (forgets != began) return
                 val rec = JSONArray(); recent.forEach { (t, r) -> rec.put(JSONArray().put(t).put(r)) }
                 writeState(ctx, JSONObject().put("v", 3).put("cursor", cursor).put("recent", rec).put("seen", seen).put("parked", parked)
                     .put("sent", sent).put("dirty", dirty).put("device", me).put("skew", skew).put("base", base).put("said", said)
@@ -329,6 +333,7 @@ object Sync {
                 .put("app", try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" })
                 .put("proto", SyncPlan.PROTOCOL).put("said", said)
             val (recs, skip) = records(ctx, presence)
+            if (forgets != began) { syncSoon(ctx, 1000); return "Syncing again." }   // a file turned out damaged just now: start over
             val byKey = recs.associateBy { "${it.kind}:${it.id}" }
             val gone = readGone(ctx)
             // deletions were noted by this phone's clock: in cloud time, like every other edit (a slow clock's New Chat must not lose to the message)

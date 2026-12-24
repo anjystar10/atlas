@@ -142,6 +142,10 @@ class RustTradeShadowTest {
         said(run("trade_order", """{"account":"p","symbol":"NQ","side":"buy","qty":1,"stop_loss":20990,"take_profit":21020}"""), "Sent.")
         once("px.place", 200 to """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Brackets need Auto OCO"}""")
         said(run("trade_order", """{"account":"p","symbol":"NQ","side":"buy","qty":1,"stop_loss":20990}"""), "stop placed as its own order")
+        // the entry fills, its stop is refused: closed at once, and it counts as a trade on both sides
+        once("px.place", 200 to """{"orderId":null,"success":false,"errorCode":2,"errorMessage":"Brackets need Auto OCO"}""", 200 to px(""""orderId":9002,"""), 200 to """{"success":false,"errorCode":9,"errorMessage":"No stops now"}""")
+        said(run("trade_order", """{"account":"p","symbol":"NQ","side":"buy","qty":1,"stop_loss":20990}"""), "closed the position straight away")
+        assertTrue("it counted", JSONObject(synchronized(records) { records.last() }).getJSONObject("kotlin").getJSONObject("notes").getJSONObject("counted").getBoolean("orders"))
         // LIVE: asks first, and goes only with the approval; a bot's "prepare" too
         for (o in listOf("""{"account":"bl","symbol":"BTCUSDT","side":"buy","qty":"0.0005"}""", """{"account":"pl","symbol":"NQ","side":"sell","qty":1,"stop_loss":21010}""")) {
             assertTrue(run("trade_order", o, prepare = true).ticket != null)

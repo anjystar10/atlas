@@ -285,6 +285,7 @@ fn a_prop_firm_entry_whose_brackets_are_refused() {
             &px(json!({ "orderId": 9004 })),
         ),
     ];
+    let mut refused = ex.clone();
     let summary = "PAPER · Prop: BUY 1 contract NQZ6 at market (about $420,000.00 of contract value). Stop loss 20990.00. Take profit 21020.00. Worst case: about $200.00 lost if the stop is hit (more if the price jumps past it).";
     let rec = record(
         "trade_order",
@@ -297,6 +298,24 @@ fn a_prop_firm_entry_whose_brackets_are_refused() {
     let rec = with_rust_notes(rec, &["st", "verdict"]);
     assert_eq!(differences(&rec), Vec::<String>::new());
     assert_eq!(compare(&rec.to_string()).orders, 4, "bracketed, entry, stop, target");
+
+    // the entry filled but its stop was refused: Atlas closed it at once. It was a trade, so it stays counted (R13-R7)
+    refused.pop();
+    refused.last_mut().unwrap()["reply"] =
+        json!(json!({ "success": false, "errorCode": 9, "errorMessage": "No stops now" }).to_string());
+    refused.push(post(
+        "px.closeContract",
+        "/api/Position/closeContract",
+        &json!({ "accountId": 465, "contractId": "CON.F.US.ENQ.Z26" }),
+        &px(json!({})),
+    ));
+    let mut rec = rec;
+    rec["legs"][0]["exchanges"] = json!(refused);
+    let rec = with_rust_notes(rec, &["error"]);
+    assert_eq!(fields(&rec), ["res.out"], "counted on both sides; only the made-up words above differ");
+    let mut uncounted = rec;
+    uncounted["kotlin"]["notes"]["counted"] = Value::Null;
+    assert_eq!(fields(&uncounted), ["counted", "res.out"]);
 }
 
 #[test]
@@ -355,7 +374,7 @@ fn the_stop_switch_across_accounts_with_one_unreachable() {
         json!({ "reason": "user" }),
         json!({ "accounts": [account("b", "Demo", "bybit", "paper"), account("p", "Prop", "projectx", "live")] }),
         json!([{ "account": "b", "keys": true, "cache": {}, "exchanges": ex }, { "account": "p", "keys": false, "cache": {}, "exchanges": [] }]),
-        json!({ "res": res_out("Trading is STOPPED on every account. Demo #o1 cancelled; Prop: couldn't reach it (The keys for Prop are missing; connect it again in Me → Trading.). Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading."),
+        json!({ "res": res_out("Trading is STOPPED on every account. Prop: open orders couldn't be cancelled (The keys for Prop are missing; connect it again in Me → Trading.) Check them at your broker. Demo #o1 cancelled. Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading."),
             "notes": { "stops": [{ "account": "b", "orders": [{ "id": "o1", "result": "cancelled" }] },
                 { "account": "p", "orders": [], "unreachable": true, "crash": false }] } }),
     );

@@ -219,6 +219,8 @@ pub enum Stop {
         text: String,
         /// The request may have been carried out.
         unsure: bool,
+        /// It went through all the same (it filled, and was closed again), so it counts as a trade.
+        traded: bool,
     },
     /// Any other exception in Kotlin (a number that isn't one, a NaN put into a JSONObject): `Trading.run` answers
     /// "something went wrong (…)". The text is Rust's account of it; Java's own message isn't compared.
@@ -233,12 +235,17 @@ pub enum Stop {
 impl Stop {
     /// A `TradeError` with `unsure = false`.
     pub fn trade(text: impl Into<String>) -> Stop {
-        Stop::Trade { text: text.into(), unsure: false }
+        Stop::Trade { text: text.into(), unsure: false, traded: false }
+    }
+
+    /// A `TradeError` with `traded = true` (the entry filled, then Atlas closed it).
+    pub fn traded(text: impl Into<String>) -> Stop {
+        Stop::Trade { text: text.into(), unsure: false, traded: true }
     }
 
     /// A `TradeError` with `unsure = true` (no readable answer; it may have happened).
     pub fn unsure(text: impl Into<String>) -> Stop {
-        Stop::Trade { text: text.into(), unsure: true }
+        Stop::Trade { text: text.into(), unsure: true, traded: false }
     }
 }
 

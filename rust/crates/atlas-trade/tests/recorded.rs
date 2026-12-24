@@ -89,7 +89,7 @@ fn recorded_replies_read_as_trading_kt_reads_them() {
         let want = &c["expect"];
         let ok = match (&got, want) {
             (Ok(v), w) if w.get("value").is_some() => same_json(v, &w["value"]),
-            (Err(Stop::Trade { text, unsure }), w) if w.get("error").is_some() => {
+            (Err(Stop::Trade { text, unsure, .. }), w) if w.get("error").is_some() => {
                 w["error"] == json!(text) && w["unsure"] == json!(unsure)
             }
             (Err(Stop::Crash(_)), w) => w["crash"] == json!(true),

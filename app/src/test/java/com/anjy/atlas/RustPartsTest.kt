@@ -102,6 +102,15 @@ class RustPartsTest {
         assertFalse("nothing was noted", state.exists())
     }
 
+    /** R13-R8 on the Rust sync: a file that turns out damaged in the middle of a sync stops it before anything is noted or sent. */
+    @Test fun aFileFoundDamagedDuringASyncStopsIt() {
+        val host = RustSync.Host(ctx)
+        host.settle()
+        Sync.forgetProgress(ctx)
+        assertThrows(StoreException::class.java) { host.settle() }
+        RustSync.Host(ctx).settle()                                 // the next one starts afresh
+    }
+
     @Test fun aFileSomeoneElseWroteDoesntReplaceWhatAtlasShows() {
         fromPc("m1")
         file().writeText(file().readText().replace("text of m0", "someone else's"))

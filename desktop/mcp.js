@@ -34,12 +34,12 @@ function createConnections(deps) {
   // It's tried again at each use and every few seconds, and comes back by itself; a damaged one is kept aside before a
   // new list replaces it (R13).
   let problem = 'unread';   // null once the list has been read (or replaced)
-  let aside = null, retry = null;
+  let retry = null;   // (data.aside: the copy a damaged list was kept as, until the user has seen it)
   const NOTICE = { unread: "Atlas couldn't read your saved connections just now, so nothing was changed. The file is kept as it is and tried again.",
     damaged: 'Your saved connections are damaged, so none can be used. Atlas keeps the damaged file. To go on, add your connections again.' };
   function readList() {
     let t; try { t = deps.load(); } catch { problem = 'unread'; return; }
-    try { const d = t == null ? { servers: [] } : JSON.parse(t); checkConnections(d); data = { servers: d.servers, apis: d.apis || [] }; problem = null; } catch { problem = 'damaged'; }
+    try { const d = t == null ? { servers: [] } : JSON.parse(t); checkConnections(d); data = { servers: d.servers, apis: d.apis || [], ...(typeof d.aside === 'string' ? { aside: d.aside } : {}) }; problem = null; } catch { problem = 'damaged'; }
   }
   /** Tries the list again when it couldn't be read before; once it's there, its servers come back on. */
   function again() {
@@ -56,7 +56,7 @@ function createConnections(deps) {
   const change = (f) => { const was = structuredClone(data); try { f(); persist(); } catch (e) { data = was; throw e; } };
   const persist = () => {
     if (problem === 'unread') throw new Error(NOTICE.unread);
-    if (problem === 'damaged' && deps.keepAside) { try { aside = deps.keepAside(); } catch { throw new Error("Atlas couldn't keep a copy of the damaged list of connections, so nothing was changed."); } }
+    if (problem === 'damaged' && deps.keepAside) { try { data.aside = deps.keepAside(); } catch { throw new Error("Atlas couldn't keep a copy of the damaged list of connections, so nothing was changed."); } }
     // a token kept from before the user replaced it ("held", see sealedFor) goes only once it decrypts again: by then
     // the user's newer one stands, and nothing that couldn't be read is ever deleted
     for (const rec of [...data.servers, ...data.apis]) if (Array.isArray(rec.held)) { rec.held = rec.held.filter((t) => !decrypts(t)); if (!rec.held.length) delete rec.held; }
@@ -95,7 +95,7 @@ function createConnections(deps) {
   function list() {
     again();
     return {
-      notice: problem ? NOTICE[problem] : aside ? `Your earlier list of connections was damaged and is kept aside (${aside}). Add the ones you still need again.` : null,
+      notice: problem ? NOTICE[problem] : data.aside ? `Your earlier list of connections was damaged and is kept aside (${data.aside}). Add the ones you still need again.` : null, asideNotice: !problem && !!data.aside,
       servers: data.servers.map((s) => {
         const l = live.get(s.name) || {}; const sec = secret(s);
         return { name: s.name, kind: s.kind, command: s.command || '', args: s.args || [], url: s.url || '', envKeys: Object.keys(sec.env || {}), headerKeys: Object.keys(sec.headers || {}), locked: !opened(s).ok,
@@ -277,7 +277,10 @@ function createConnections(deps) {
     } catch (e) { return { error: String((e && e.cause && e.cause.code) || (e && e.message) || e).slice(0, 300) }; }
   }
 
-  return { list, saveServer, setServer, removeServer, connect, disconnect, connectAll, close, call, saveApi, removeApi, callApi, apiUrl };
+  /** The user has seen that a damaged list was kept aside. */
+  function seen() { if (!problem && data.aside) { change(() => { delete data.aside; }); changed(); } }
+
+  return { list, seen, saveServer, setServer, removeServer, connect, disconnect, connectAll, close, call, saveApi, removeApi, callApi, apiUrl };
 }
 
 module.exports = { createConnections, NAME, kindOf };

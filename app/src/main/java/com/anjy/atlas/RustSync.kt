@@ -40,8 +40,11 @@ object RustSync {
 
     /** The phone's side of a sync, for the core. */
     internal class Host(val ctx: Context) : SyncHost {
+        private val began = Sync.forgets
         override fun settle() {
             try { Store.settle(ctx) } catch (e: Exception) { throw StoreException.Failed(e.message ?: e.javaClass.simpleName) }
+            // a file turned out damaged since this sync began: what's missing wasn't deleted, so its old place isn't put back
+            if (Sync.forgets != began) throw StoreException.Failed("a damaged file was set aside; Atlas syncs again from the start")
         }
 
         override fun records(): SyncSnapshot {

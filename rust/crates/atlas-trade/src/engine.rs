@@ -440,7 +440,7 @@ impl Engine<'_> {
         match sent {
             // no readable answer after it went out: it may be at the broker. Counted against today's limits (fail
             // closed) and reported as unknown, so it is checked rather than sent a second time
-            Err(Stop::Trade { text, unsure: true }) => {
+            Err(Stop::Trade { text, unsure: true, .. }) => {
                 self.notes.insert("counted".into(), counted);
                 Ok(format!(
                     "Not sure it went through: {text} The order was sent, so it may have been placed. {}\nDon't send it again: check trade_account (open orders and positions) first.{}",
@@ -448,7 +448,15 @@ impl Engine<'_> {
                     if lv { " This was a LIVE order with real money." } else { "" }
                 ))
             }
-            Err(e) => Err(e),
+            Err(e) => {
+                // an opening order is counted before it goes out, and taken back only when it certainly didn't go
+                // through (R13-R7); an order that filled and was closed again was a trade
+                let stays = matches!(e, Stop::Trade { traded: true, .. } | Stop::Crash(_));
+                if !closing && stays {
+                    self.notes.insert("counted".into(), counted);
+                }
+                Err(e)
+            }
             Ok((id, notes)) => {
                 self.notes.insert("counted".into(), counted);
                 let extra = if notes.is_empty() { String::new() } else { format!("\n{}", notes.join("\n")) };
@@ -617,7 +625,8 @@ impl Engine<'_> {
 
     /// `trade_stop_all`: no new orders anywhere, and every open order cancelled except those guarding a position.
     fn stop_all(&mut self) -> Result<Res, Stop> {
-        let mut parts: Vec<String> = Vec::new();
+        // what was done, and what wasn't cancelled (said first)
+        let (mut parts, mut warn): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
         let mut stops = Vec::new();
         for a in self.accounts()? {
             let name = opt_string(&a, "name");
@@ -644,7 +653,9 @@ impl Engine<'_> {
                         Err(e) => {
                             let crash = matches!(e, Stop::Crash(_));
                             let why = caught(e)?;
-                            parts.push(format!("{name} #{id} NOT cancelled ({why})"));
+                            warn.push(format!(
+                                "{name}: order #{id} was NOT cancelled ({why}) Cancel it at your broker."
+                            ));
                             orders_note.push(json!({ "id": id, "result": "failed", "crash": crash }));
                         }
                     }
@@ -655,7 +666,7 @@ impl Engine<'_> {
             if let Err(e) = leg {
                 let crash = matches!(e, Stop::Crash(_));
                 let why = caught(e)?;
-                parts.push(format!("{name}: couldn't reach it ({why})"));
+                warn.push(format!("{name}: open orders couldn't be cancelled ({why}) Check them at your broker."));
                 note["unreachable"] = json!(true);
                 note["crash"] = json!(crash);
             }
@@ -668,7 +679,8 @@ impl Engine<'_> {
         }
         self.notes.insert("stops".into(), Value::Array(stops));
         Ok(Res::out(format!(
-            "Trading is STOPPED on every account. {}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.",
+            "Trading is STOPPED on every account. {}{}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.",
+            if warn.is_empty() { String::new() } else { format!("{} ", warn.join(" ")) },
             if parts.is_empty() { String::new() } else { format!("{}. ", parts.join("; ")) }
         )))
     }

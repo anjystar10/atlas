@@ -126,6 +126,16 @@ object AutonomyRules {
     data class Decision(val act: String, val tier: String, val kind: String, val why: String)
 
     private fun rank(lv: String?) = LEVELS.indexOf(lv).coerceAtLeast(0)
+    /** Whether policy [a] lets Atlas do anything [b] doesn't. (The user's own rules are compared by the caller.) Same as the PC's autonomy.js looser. */
+    fun looser(a: Policy, b: Policy): Boolean {
+        if (rank(levelOf(a)) > rank(levelOf(b))) return true
+        if ((a.botLevels.keys + b.botLevels.keys).any { rank(effectiveLevel(a, it)) > rank(effectiveLevel(b, it)) }) return true
+        fun mode(p: Policy, k: String) = when (p.modes[k]) { "deny" -> 0; "allow" -> 2; else -> 1 }
+        if ((a.modes.keys + b.modes.keys).any { mode(a, it) > mode(b, it) }) return true
+        fun g(x: Grant) = listOf(x.kind, x.scope, x.botId, x.missionId, x.day)
+        val have = b.grants.map { g(it) }.toSet()
+        return a.grants.any { g(it) !in have } || a.recipients.any { it !in b.recipients }
+    }
     fun levelOf(p: Policy?): String = p?.level?.takeIf { it in LEVELS } ?: DEFAULT_LEVEL
     /** The level a bot works at: its own choice, but never bolder than the global level. */
     fun effectiveLevel(p: Policy?, botId: String?): String = RustCore.rule("autonomy.effectiveLevel",

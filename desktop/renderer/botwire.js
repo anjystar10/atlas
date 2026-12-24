@@ -116,7 +116,7 @@ export const extras = createExtras({
 });
 for (const kind of ['skill', 'routine', 'specialist', 'botpolicy']) {
   sync.registerKind(kind, {
-    list: () => Object.fromEntries(extras.synced().filter((x) => x.kind === kind).map((x) => [x.id, x.json])),
+    list: () => (extras.ready() ? Object.fromEntries(extras.synced().filter((x) => x.kind === kind).map((x) => [x.id, x.json])) : null),   // null: not read yet, leave them alone
     apply: (id, rec) => extras.applySynced(kind, id, rec),
   });
 }
@@ -273,12 +273,16 @@ export const trigRun = createTrigRun({
 setInterval(() => { trigRun.tick().catch((e) => console.error('triggers', e)); }, 15000);
 setTimeout(() => { trigRun.tick().catch(() => {}); }, 4000);
 brain.ui.deployBot = (goal, details, specialist) => {
-  const sp = specialist ? extras.specialist(specialist) : null;
+  const plain = !specialist || /^atlas( bot)?$/i.test(String(specialist).trim());   // the general bot, which has no record
+  const sp = plain ? null : extras.specialist(specialist);
+  if (!plain && !sp) return { error: `There's no bot called "${specialist}", so nothing was started. The team: ${extras.data.specialists.map((x) => x.name).join(', ') || 'none yet'}.` };   // never a job without that bot's limits
   return bots.deploy(goal, details, { specialist: sp ? sp.id : null });
 };
 brain.ui.saveSkill = (x) => extras.saveSkill(x);
 brain.ui.saveRoutine = (x) => {
-  const sp = x.specialist ? extras.specialist(x.specialist) : null;
+  const plain = !x.specialist || /^atlas( bot)?$/i.test(String(x.specialist).trim());
+  const sp = plain ? null : extras.specialist(x.specialist);
+  if (!plain && !sp) return { error: `There's no bot called "${x.specialist}".` };
   return extras.saveRoutine({ name: x.name, goal: x.goal, scheduleText: x.schedule, specialist: sp ? sp.id : null });
 };
 brain.ui.botTeam = () => [skillsIndex(extras.data.skills), teamIndex(extras.data.specialists)].filter(Boolean).join('\n');
