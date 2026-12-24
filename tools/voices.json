@@ -60,7 +60,8 @@
   "say-en-gb": {
    "name": "British pronunciation",
    "platforms": [
-    "windows"
+    "windows",
+    "android"
    ],
    "files": [
     {
@@ -92,7 +93,8 @@
   "say-en-us": {
    "name": "American pronunciation",
    "platforms": [
-    "windows"
+    "windows",
+    "android"
    ],
    "files": [
     {
