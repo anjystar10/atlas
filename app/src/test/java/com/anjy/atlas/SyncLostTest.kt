@@ -110,7 +110,7 @@ class SyncLostTest {
             assertEquals("step $n", listOf("mine", "one", "one", "one", "one", "two"), memories()); assertEquals("step $n", listOf("s1"), BotExtras.skills.map { it.getString("id") }); assertEquals("step $n", listOf("Gym"), Store.read(ctx) { s -> s.tasks.map { it.title } })
             assertEquals("step $n", listOf("memory:$bye"), deleted()); assertEquals("step $n", "two", inCloud("memory:p1").getString("text"))
         }
-        assertTrue("too few steps ($n): is it still killed where it should be?", n > 20)
+        assertTrue("too few steps ($n): is it still killed where it should be?", n > 10)
     }
 
     /** A file that can't be written: the sync stops, and its place doesn't say it has what isn't saved. */

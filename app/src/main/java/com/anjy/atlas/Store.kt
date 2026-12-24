@@ -48,7 +48,7 @@ object Store {
 
     private fun save(ctx: Context, s: AtlasState) {
         val f = file(ctx)
-        val out = f.startWrite()
+        val out = try { f.startWrite() } catch (e: Exception) { cached = null; throw e }
         try {
             out.write(toJson(s).toString().toByteArray(Charsets.UTF_8))
             f.finishWrite(out)
