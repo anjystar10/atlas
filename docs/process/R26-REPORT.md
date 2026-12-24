@@ -94,6 +94,8 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
 6. When a bot is refused an order because Trading is off for it, say it in the apps' words (`TRADING_OFF` in `crew.js`).
 
 **What the trading engine must do** (`atlas-trade`, on `rewrite-013`; not touched here):
+0. Ask `trade::guard_of` before cancelling. `Unsure` is kept like `Yes`, and he must be told. Pass on a position's size and
+   direction, and an order's side, as they came; don't turn what can't be read into 0 or "sell".
 1. Call `trade::sendable` on the order just before it is sent, with `refPrice`.
 2. `bybit.rs` line 219 reads an unreadable holding as 0. Pass on what it is, as both apps do now.
 3. `tools/trade-recorded.json` records what the apps did before this. It must be recorded again.
@@ -129,6 +131,10 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
 | `762ceb5` | R26 with R13 up to `d6b0acf2` | [51625882209](https://github.com/anjystar10/atlas/actions/runs/51625882209), Rust [51625884081](https://github.com/anjystar10/atlas/actions/runs/51625884081) | green, every job |
 | `760c8d4` | with R13-R14 to R13-R16, Rust's half included (last code commit) | [51628035876](https://github.com/anjystar10/atlas/actions/runs/51628035876), Rust [51628038034](https://github.com/anjystar10/atlas/actions/runs/51628038034) | Rust green, every job. PC green. The phone's tests didn't compile: a syntax slip in one merged R13 test |
 | `344774b` | that test fixed (R13's own fix, merged) | [51629030700](https://github.com/anjystar10/atlas/actions/runs/51629030700) | green, both jobs |
+| `61a28e6` (red branch) | which orders a stop leaves alone: the new tests on `657bf45`'s own rules | [51631690881](https://github.com/anjystar10/atlas/actions/runs/51631690881), Rust [51631691414](https://github.com/anjystar10/atlas/actions/runs/51631691414) | **red as intended:** phone 5 tests; Rust 68 of 972 and 9 of 921 cases |
+| `b89f8b3` | which orders a stop leaves alone (its own commit on top of the first DONE, `657bf45`) | [51631649285](https://github.com/anjystar10/atlas/actions/runs/51631649285), Rust [51631653498](https://github.com/anjystar10/atlas/actions/runs/51631653498) | green, every job |
+
+On the PC, 3 of the 9 tests in `tradenumbers.test.mjs` fail on `657bf45`'s code, the whole stop among them.
 
 `rust.yml` doesn't start by itself on this branch's name, so it was started by hand. The `DONE` commit changes only this report.
 
@@ -137,5 +143,7 @@ record now means "nothing" too, so a plain job is a case of its own in `may_use`
 - "If your broker ever sends a number that can't be right, such as an impossible balance or price, Atlas refuses the order and
   tells you, instead of trying to work with it."
 - "An order never goes out without the stop loss you asked for. If Atlas can't read it, nothing is sent."
+- "Stop All Trading never cancels an order that may be a position's stop loss. If Atlas can't read the position, it leaves the order
+  and tells you to check it at your broker."
 - "Closing a position works even when your broker's prices can't be read. If Atlas can't close it, it says the position is still
   open and what to do."
