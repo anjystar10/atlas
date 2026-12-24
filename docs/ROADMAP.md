@@ -519,8 +519,8 @@ built.
 
 **Ideas from 2026-12-23, so none is forgotten:**
 
-- [ ] **The new look (approved by you on 2026-12-23, for 0.12.5 on both devices).** The design is `docs/design/ui-pitch/` on branch
-  `ui-mind`: the Atlas Mind is Atlas's face everywhere and the old blob goes; Home shows what needs you first; Chat answers with
+- [x] **The new look** (approved by you on 2026-12-23; 0.12.5 on both devices, 2026-12-24). Still to come from it: Chat's answer cards and
+  Atlas's own cursor. The design is `docs/design/ui-pitch/`: the Atlas Mind is Atlas's face everywhere and the old blob goes; Home shows what needs you first; Chat answers with
   cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map is not part of it
   (`docs/design/living-map.html`); see "The living map, later" below. Atlas's own cursor is part of the design and follows in the release after, because it touches
   the 0.12.3 protections.
@@ -541,11 +541,11 @@ built.
   - **If it is interrupted** (power cut), Atlas finishes erasing at the next start and never opens half-erased.
   - **Tests:** on made-up data only, never his real folder: nothing is left behind, the other device loses nothing, every guardrail
     stops it alone, and the AI's tools are refused.
-- [ ] **Atlas finds local models by itself** (your idea, 2026-12-23) and asks before using one, when no AI is connected. PC: built on
-  `ui-mind` for 0.12.5 (Ollama and LM Studio). Phone: Android doesn't let an app search the whole phone for model files, so there it
+- [ ] **Atlas finds local models by itself** (your idea, 2026-12-23) and asks before using one, when no AI is connected. PC: in 0.12.5
+  (Ollama and LM Studio); a real answer from a model chosen this way is still untested. Phone: Android doesn't let an app search the whole phone for model files, so there it
   should offer the models on your linked PC through Device Link, or ask you to pick the file.
-- [ ] **A HUD button** instead of a setting. On `ui-mind`.
-- [ ] **New font: Onest** (approved 2026-12-23), instead of Newsreader and Geist.
+- [x] **A HUD button** instead of a setting (0.12.5).
+- [x] **New font: Onest** (approved 2026-12-23; 0.12.5), instead of Newsreader and Geist.
 - [ ] **A video** of the HUD being used, sent to you once the Mind is right.
 - [ ] **Watch me once:** you do a task on screen, Atlas lists the steps, then does the next one and leaves the final click to you.
 - [ ] **Reaches you, and is reachable, anywhere:** it calls or messages you when something can't wait, on whichever channel you use.
