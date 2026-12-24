@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Atlas Brain</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+@font-face{font-family:Onest;src:url(data:font/ttf;base64,/*FONT*/) format('truetype');font-weight:100 900}
+:root{color-scheme:dark;--ink:#EEF0FF;--dim:#A9B0D6;--line:rgba(160,172,255,.18);--gold:#FFC861;--glass:linear-gradient(160deg,rgba(28,32,74,.86),rgba(11,13,36,.92))}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:#04050E;color:var(--ink);font:15px/1.45 Onest,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;text-align:left}:focus-visible{outline:2px solid #fff;outline-offset:2px}canvas:focus-visible{outline:0}h2,h3,p,ul{margin:0;padding:0;font-weight:400}ul{list-style:none}[hidden]{display:none!important}
+#view{position:fixed;inset:0 0 58px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#top{position:absolute;left:28px;top:22px;pointer-events:none}#top b{font-size:23px;font-weight:600;line-height:1.1;display:block}#top span{color:var(--dim)}.gold #top span{color:var(--gold)}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}#labels button{position:absolute;left:0;top:0;opacity:0;transition:opacity .35s;pointer-events:none}#labels .on{opacity:1;pointer-events:auto}
+.lb{border-radius:9px;background:rgba(6,8,26,.74);padding:3px 9px 4px;font-weight:500;font-size:14px;line-height:1.25;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis;color:#fff;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 34%,transparent)}
+.lb small{display:block;font-weight:400;font-size:13px;color:var(--c)}.lb.big{font-size:18px;font-weight:600;max-width:340px;background:none;box-shadow:none;text-shadow:0 0 14px #04050e,0 0 4px #04050e}.lb.gold{font-size:16px;font-weight:600;color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}.lb.gold small{color:#fff}
+.co{white-space:nowrap;padding:5px 2px;display:flex;gap:8px;align-items:baseline}.co b{font-weight:600;font-size:17px;color:var(--c)}.co span{font-size:14px;color:var(--dim)}.co.left{flex-direction:row-reverse}.co:hover b{color:#fff}
+.dr{font-size:14px;color:var(--c);padding:4px 8px;border-radius:9px;opacity:0}#labels .dr.on{opacity:.8}#labels .dr:hover,.dr[aria-pressed=true]{color:#fff}
+#find{position:absolute;right:24px;top:20px;width:324px;z-index:4}#q{width:100%;height:42px;border-radius:21px;border:1px solid var(--line);background:rgba(18,21,52,.86);padding:0 44px 0 18px;outline:0}#q::placeholder{color:#98A0CC}#q:focus{border-color:#93A4FF}
+#find::after{content:'/';position:absolute;right:15px;top:10px;width:22px;height:22px;border-radius:6px;border:1px solid var(--line);color:var(--dim);font-size:13px;line-height:20px;text-align:center;pointer-events:none}
+#hits{margin-top:8px;padding:6px;border-radius:18px;background:var(--glass);border:1px solid var(--line)}#hits p{padding:9px 12px;color:var(--dim)}
+#hits button,#info li button{display:flex;gap:11px;align-items:flex-start;width:100%;padding:7px 11px;border-radius:12px}#hits button:hover,#hits [aria-selected=true],#info li button:hover{background:#ffffff14}
+.d{flex:none;width:9px;height:9px;border-radius:50%;margin-top:7px;display:inline-block}span>b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}span>small{display:block;color:var(--dim);font-size:13px;line-height:1.3}#hits button>span,#info li span{flex:1}
+#info{position:absolute;right:24px;top:76px;width:324px;max-height:calc(100% - 100px);overflow:auto;scrollbar-width:none;border-radius:22px;padding:14px 10px 12px;background:var(--glass);border:1px solid var(--line);box-shadow:inset 0 1px 0 #ffffff1f,0 24px 60px #02030c99}
+#info>p,#info>h2,#info>h3,#info>.hd{margin-left:11px;margin-right:11px}#info.in{animation:in .55s .1s cubic-bezier(.2,.8,.2,1) both}@keyframes in{from{opacity:0;transform:translateX(22px)}}
+.bk{height:32px;padding:0 13px 0 9px;border-radius:16px;background:#ffffff14;font-size:14px}.bk::before{content:'';display:inline-block;width:7px;height:7px;border:solid;border-width:0 0 1.8px 1.8px;transform:rotate(45deg) translate(1px,-1px);margin:0 7px 0 4px}.bk:hover{background:#ffffff26}
+.kd{margin-top:14px;color:var(--dim);font-size:14px;display:flex;gap:8px}#info h2{font-size:24px;font-weight:600;line-height:1.18;letter-spacing:-.01em;margin-top:3px;text-wrap:balance}.tx{margin-top:7px;color:#CBD1F2}#info h3{font-size:14px;color:var(--dim);margin-top:16px;margin-bottom:3px}.more{color:var(--dim);font-size:14px;margin-top:9px;margin-bottom:4px}
+.ask{margin:12px 11px 0;border-radius:16px;border:1.5px solid var(--gold);background:#17141f;padding:13px 14px 14px}.ask b{font-weight:600;font-size:16px;color:var(--gold)}.ask p{margin:5px 0 12px;color:#E2E4F6}.ask div{display:grid;grid-template-columns:1fr 1fr;gap:9px}.ask button{height:42px;border-radius:21px;background:#2a2b42;font-weight:600;text-align:center}.ask .y{background:var(--gold);color:#221700}
+#mode{position:absolute;left:28px;top:80px;display:flex;padding:3px;border-radius:19px;background:rgba(18,21,52,.86);border:1px solid var(--line)}#mode button{height:30px;padding:0 14px;border-radius:15px;font-size:14px;color:var(--dim)}#mode [aria-pressed=true]{background:#ffffff22;color:#fff}
+#say{position:absolute;left:50%;translate:-50% 0;bottom:24px;width:min(780px,calc(100% - 40px));text-align:center;pointer-events:none;text-shadow:0 0 22px #04050E,0 0 7px #04050E}#say div{font-size:25px;font-weight:500;line-height:1.24;text-wrap:balance}#say span{display:block;color:#B9C0E4;font-size:15px;margin-top:5px}#say.you div{color:#BFE3FF}#say.step div{font-size:20px;color:#D5DBFA}
+.open #say{left:calc(50% - 172px);width:min(620px,calc(100% - 420px))}
+#kinds{display:none}
+#bar{overflow:auto hidden;scrollbar-width:none;position:fixed;inset:auto 0 0;height:58px;background:#0a0c1c;border-top:1px solid var(--line);display:flex;align-items:center;gap:4px;padding:0 16px;font-size:14px}#bar>*{flex:none}
+#bar button{height:36px;border-radius:10px;color:var(--dim);padding:0 12px;white-space:nowrap}#bar button:hover{color:#fff}#bar [aria-pressed=true]{background:#ffffff1c;color:#fff}#bar #play{background:#EEF0FF;color:#0b0d1c;font-weight:600;padding:0 16px;margin-right:8px}#bar em{margin-left:auto;font-style:normal;color:#98A0CC;font-size:13px;padding-left:12px}
+@media(max-width:719px){#view{inset:0 0 106px}#top{left:18px;top:16px}#top b{font-size:20px}#top span{font-size:14px}#mode{left:14px;top:66px}#find{right:14px;top:14px;width:min(214px,54vw)}#find:focus-within{width:calc(100vw - 28px)}#find::after{display:none}#q{padding:0 16px}
+ #kinds{position:fixed;inset:auto 0 58px;height:48px;background:#0a0c1c;border-top:1px solid var(--line);display:flex;align-items:center;gap:2px;overflow:auto hidden;scrollbar-width:none;padding:0 10px}#kinds button{flex:none;height:36px;padding:0 11px;border-radius:18px;font-size:14px;color:#D5DBFA;display:flex;gap:7px;align-items:center}#kinds .d{margin:0}#kinds .far{color:#98A0CC}#kinds [aria-pressed=true]{background:#ffffff1c;color:#fff}
+ #info{left:10px;right:10px;width:auto;top:auto;bottom:10px;max-height:47%}#info h2{font-size:20px}@keyframes in{from{opacity:0;transform:translateY(26px)}}.lb{font-size:13px;max-width:150px;padding:2px 7px 3px}.lb.big{font-size:16px;max-width:220px}#say div{font-size:20px}#say.step div{font-size:17px}#say{bottom:14px}.open #say{display:none}#bar{padding:0 10px;gap:0}#bar button{padding:0 9px}}
+@media(prefers-reduced-motion:reduce){#info.in{animation:none}#labels button{transition:none}}
+</style>
+</head>
+<body>
+<main id="view">
+<canvas id="c" tabindex="0" aria-label="Everything Atlas knows, as a web of neurons in 3D. Keys 1 to 9 fly to a part, arrow keys turn it or move to the next thing, slash searches, Escape goes back."></canvas>
+<div id="labels"></div>
+<div id="top"><b>Atlas</b><span id="st" role="status">Ready</span></div>
+<div id="find"><input id="q" type="text" placeholder="Find anything" aria-label="Find anything" autocomplete="off" spellcheck="false"><div id="hits" hidden></div></div>
+<div id="mode" role="group" aria-label="Which shape"><button data-m="1" aria-pressed="true">Network</button><button data-m="0" aria-pressed="false">Brain</button></div>
+<section id="info" hidden aria-live="polite"></section>
+<div id="say" aria-live="polite"><div></div><span></span></div>
+</main>
+<nav id="kinds" aria-label="Parts of the brain"></nav>
+<nav id="bar" aria-label="Mock-up controls"></nav>
+<script>
+/*JS*/
+</script>
+</body>
+</html>
