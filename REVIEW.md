@@ -2929,7 +2929,7 @@ The difference from `dd15b1a` read in full, the builder's last two commits (test
 
 - `crew.js`, `Crew.kt`, `consent.rs`, `TAKEN_BACK`. Run, typed or heard surely: "yes but not Bob", "yes but skip that one", "yes, leave the rest", "okay later", "yes, forget Bob". The same in 0.12.5, and the AI must also read them as a yes.
 - Fix, whenever convenient: after "but" or "except", treat any "not", "skip" or "leave" as a refusal; add "later". Not needed for release.
-- Status: open.
+- Status: fixed in `36a8ade1` and `0c39a65b`.
 
 ### Checked
 
@@ -2943,6 +2943,40 @@ The difference from `dd15b1a` read in full, the builder's last two commits (test
 
 REVIEWED hearing 6f4e5b1191e7030ec561cec1a49419ce5f09bef9: 1 open (R22-R9 low)
 Verdict: ship, once the two runs above are green.
+
+### R22-R9, on its own branch: `consent-partial` at `0c39a65b`, 2026-12-24
+
+Only the change since `6f4e5b11`, read in full in `crew.js`, `Crew.kt` and `consent.rs`. "Run" means the real `crew.js`, old and new side by side.
+
+**R22-R9: fixed.** All five sentences are refused, typed or heard. Run on 80,000 made-up messages: no message is a yes now that wasn't one before, and no refusal is lost.
+
+- **A real yes still counts (run):** "yes o", "oya", "yes abeg", "oya send am", "no wahala, do it", "yes, no problem", "yes, leave a voicemail", "yes, and don't forget to cc John", "yes but quickly", "yes, cancel it", 👍.
+- **Asked again now, a yes before (run):** "yes, remind me later", "yes, skip the intro", "send it and leave the subject as it is", "yes, but stop at 100", "yes, not bad". The safe way round, and the builder's notes say so for "skip" and "later". To a bot asking for more budget, such words stop it instead (`refused`).
+- **All three agree.** Rust and `crew.js`: CI compared 150,000 made-up messages. Kotlin: its seven new patterns are the same text as `crew.js`'s, and I ran a Java copy of `consentKt` and `refused`, built from `Crew.kt`'s own patterns, on 120,000. They differ only where the text holds an invisible U+FEFF, which `trim` treats differently there; that is older, and Kotlin's `consent` is only the fallback.
+- **Tests:** I removed seven parts of the rule one at a time; each made a test fail. Long texts (200,000 characters) take under 0.05 s.
+
+#### R22-R10 (low): more partial refusals still count as a yes
+
+None is new; the AI must also read them as a yes. Run:
+
+- **After "but" with no refusing word:** "send it to everyone but Bob", "yes to all but Bob", "yes, anything but the invoice".
+- **"not" in the middle:** "send it to Anna not Bob".
+- **Other words:** "yes, without Bob", "yes, excluding Bob", "yes, instead of Bob use Anna", "yes, you can skip Bob", "ok, I won't include Bob", "yes, make you no send Bob", "yes but comot Bob", "okay, in a bit", "yes, tomorrow".
+- Fix: refuse on "(all|everyone|everything|anything|any|them) but", on "not" anywhere after the yes except the `KEPT` phrases, and add "without", "excluding", "other than", "instead of", "unless", "won't", "no send" and "comot".
+- Status: open.
+
+#### R22-R11 (low): a no on the second line isn't seen
+
+- `ownSentences` keeps only the first line, since the rest may be pasted. **Run:** "Yes!⏎⏎Actually no" and "yes⏎not Bob" count as a yes. The same in 0.12.5, in all three copies, and only when typed. The AI sees the whole message and must also misread it.
+- Fix: take the yes from the first line only, but let a refusal on any line that isn't quoted or code turn it down.
+- Status: open.
+
+**Ran:** `hearing`, `bots2.e2e`, `approvals`, `aware`, `voicefix`, `autonomy`, `botsdebug` and `logic` pass. On this exact commit [Compile check 51597262544](https://github.com/anjystar10/atlas/actions/runs/51597262544) (381 PC tests, the phone's unit tests) and [Rust core 51597264878](https://github.com/anjystar10/atlas/actions/runs/51597264878) are green.
+
+**Not tested by anyone:** the rule on a phone, with Android's own pattern engine; how the AI itself reads these sentences.
+
+REVIEWED consent-partial 0c39a65b18ccfb64a70f4210417e2df6c95c7562: 2 open (R22-R10, R22-R11 low)
+Verdict: ship, together with `hearing`, whose own condition above still holds.
 
 ## R24: a key a service quotes back is never shown or saved (`fix-key-echo`)
 
@@ -3037,20 +3071,20 @@ The builder's one code commit (`0ea272eb`) read in full; the rest came from `mai
 - `keyecho.js` `programSecrets`: `placeOrNumber(v)` returns before the name is looked at.
 - **Run:** `--password 8461937520`, and a `GH_PAT` starting with `/`, are shown whole, in errors too. `DB_PASSWORD` and `AWS_SECRET_ACCESS_KEY` are dropped the same way. A base64 secret starts with `/` about once in 64.
 - Fix: under a secret's name, skip a value only when the name also has `file`, `path` or `dir`, or the value is a real path (a second separator, or a drive).
-- Status: open.
+- Status: fixed in `c9beab0a`.
 
 #### R24-R9 (low): short secrets still show in a normal tool answer
 
 - `maskExact` looks only for 16 characters or more, so `postgres://atlas:hunter2horse@…` stays whole in an answer that worked (run); in an error it is masked. 0.12.5 does the same. The comment on `programSecrets` ("taken out of everything it says") promises more than that.
 - `PGPASSWORD` and `OPENAI_KEY1` aren't known as secret names: masked in errors from 8 characters, otherwise not at all.
 - Fix: for `own.sure`, look from 8 characters; add `pgpassword` and drop digits at the end of a name's part. Or correct the comment.
-- Status: open.
+- Status: fixed in `c9beab0a`.
 
 #### R24-R10 (low): a page address with `key=` or `token=` and a hyphenated phrase still blanks the page's subject
 
 - **Run:** `?key=environment-variables`, `?searchKey=mechanical-keyboards` and `?sort_key=publication_date_desc` come back as "Results for [key]". Far rarer than `keywords=`.
 - Fix: for pages the AI opens, ask for a digit in the value before counting it as secret.
-- Status: open.
+- Status: fixed in `c9beab0a`.
 
 **Checked too:** the MCP errors mask doubtful values in pieces, so with a setting like `my-store-production` the word "production" becomes `[key]` in that server's errors, not in its normal answers. That is the builder's stated choice. Share My AI Keys' records are left alone. The phone now forgets the mail password with the account.
 
@@ -3059,6 +3093,23 @@ The builder's one code commit (`0ea272eb`) read in full; the rest came from `mai
 **Not tested by anyone:** a real service that quotes a key, Android's own network code and pattern engine, a real mail server or MCP server, two real devices syncing a cleaned chat, the built PC app. The phone's cleaning of its saved files is held only by checks on its source.
 
 REVIEWED fix-key-echo a9b974c1cad4d1a7b6ce9f20013d983de08904b5: 3 open (R24-R8 to R24-R10 low)
+Verdict: ship.
+
+### Third pass: `091c2558`, 2026-12-24
+
+Only the change since `a9b974c1`, read in full. "Run" means the real PC modules with made-up keys; the phone was read, not run here.
+
+**R24-R8 to R24-R10: fixed in `c9beab0a`.**
+
+- **R8, run** through a real server process: `--password 8461937520` and a `GH_PAT` starting with `/` are masked, in errors and in normal answers. Folders, "production" and ports stay readable, and `KEY_PATH` or `TOKEN_TTL` aren't taken for secrets.
+- **R9, run:** `hunter2horse` inside an address is masked in a normal answer too. `PGPASSWORD` and `OPENAI_KEY1` count as secrets. Under 8 characters a password still shows in a normal answer and is masked in errors; the comment now says so.
+- **R10, run:** `?key=environment-variables`, `?searchKey=…`, `?sort_key=…` and `?key=wireless-headphones-2026` leave the page alone; `?key=sk_test_…` and a mixed key are still masked. A service's own address keeps the strict rule.
+
+**The price, acceptable:** in an address the AI itself writes, a key of letters only (`?access_token=onlyletters…`) now counts as words and stays. A base64 secret that starts with `/` and has a second `/` can still pass for a path when no part of it mixes capitals, small letters and digits.
+
+**Ran:** `keyecho`, `sync.e2e`, `logic`, `trade`, `attach`, `secrets`, `pccore`, `ownfolder` and `packaging` pass. [Compile check 51594673846](https://github.com/anjystar10/atlas/actions/runs/51594673846) on this exact commit is green: 378 PC tests, and the phone's unit tests. What nobody has tested is the same as in the second pass.
+
+REVIEWED fix-key-echo 091c25581e81436009b47dc66b8d4a0f57351727: 0 open
 Verdict: ship.
 
 ## R21: the Voices section, the PC half (`voices-pc`)
