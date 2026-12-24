@@ -2708,3 +2708,85 @@ None of R1 to R5 is a step back from 0.12.5: the old code had the same gaps or w
 
 REVIEWED fix-settings-files f16f1caf: 8 open (R13-R1 high; R13-R2 to R13-R5 medium; R13-R6 to R13-R8 low)
 Verdict: **ship after R13-R1 to R13-R5.** R1 first.
+
+## R22: hearing him clearly, steps 1 and 2 (`hearing`)
+
+Pass at `dd15b1a`, 2026-12-24, against `origin/main` (0.12.5 plus docs). All changed code read. "Run" means the real PC modules with a made-up microphone and made-up speech services.
+
+### R22-R1 (medium): a short noise written down as "Okay" can now approve; 0.12.5 dropped it
+
+- `desktop/renderer/speech.js` and `Speech.kt:294`, `fixHeard`: a lone "Okay" under 700 ms is now dropped only when its trust is `unsure`. Whisper counts as `sure` down to an average of -0.7 and up to 0.59 "no speech", and a `sure` "okay" is a yes.
+- **Run:** a 300 ms sound answered `Okay.` (-0.6, no speech 0.5) while an email waited for his OK: the email was sent. The same sound on `origin/main` gives nothing. The scores are mine; how often Whisper gives such ones for a cough isn't measured.
+- Fix: keep the word, but when `speechMs < 700` and the text is one of `GHOSTS`, make its trust at best `none` (a lone "okay" doesn't approve there). In `writeDown`, on both devices.
+- Status: open.
+
+### R22-R2 (medium): the silence after a long talk can be sent as a piece of its own, and what Whisper invents for it is added to his words
+
+- `hearlong.js` `pieces`, `voice.js` `writeDown`; `HearLong.kt`, `Hear.kt:210-216`. When speech ends just before 55 s, the longest pause is the silence at the end, so the last piece holds no voice. Each piece is tidied as if it had 10 s of speech, so "Thank you" and "Okay" stay.
+- **Run:** 54.6 s of speech, then silence: 2 requests, text `words he said Okay.`, trust `sure`, and `consent()` says yes.
+- Fix: don't send a piece with under 150 ms of voice (count its `loud` frames), and give `fixHeard` the piece's own voiced time. Add the case to the fixtures.
+- Status: open.
+
+### R22-R3 (medium): Cancel still sends the sound, in the HUD and during a long talk
+
+- **HUD:** `hud.js:148`, Escape sets `cancelled` on the object and calls `stop()`, not `cancel()`. Run: 1 request sent; and when the service refused, the cancelled recording was kept, with an error. `exit()` (line 124) also calls `stop()`. Only the classic window's button was fixed.
+- **Long talk, both devices:** `writeDown` doesn't look at `cancelled` between pieces. Run: Cancel at piece 2 of a 5-minute talk, and all 6 pieces were sent. By reading, the phone does the same.
+- Fix: `listenCtl.cancel()` in both HUD places, and check for Cancel before every piece.
+- Status: open.
+
+### R22-R4 (medium): Delete on a kept recording isn't protected
+
+- The bar (PC) and the sheet (phone) open by themselves, seconds after he spoke, and Delete removes the only copy at once.
+- PC, `hearkept.js`, `bar`: Delete has no `data-yes`, so the 700 ms rule (`steady.js`) doesn't cover it.
+- Phone, `HearKept.kt`, `offer`: Delete is the second button. `sheet` guards only the first one with `AllowTap`, and marks the second as "does less" (`secondaryLess = true`), so `OwnScreen` also lets the AI's own touches press it.
+- Fix: `data-yes="kept:<id>"`; on the phone `secondaryLess = false` and `AllowTap.guard` on that button.
+- By reading.
+- Status: open.
+
+### R22-R5 (medium): several guards on an approval have no test that can fail
+
+I removed protections one at a time and ran `hearing`, `voicefix`, `aware` and `approvals`.
+
+- **Can fail (good):** the check in `consent()`, asking again and naming the request, "approve all", the autonomy level, an unsure answer to a bot (both ways in), trust reaching `aware.heard`, a kept recording counting as unsure, Cancel in `listen()`, unscored parts.
+- **Nothing failed (PC)** when I: treated Gemini as `sure`; used only the first piece's trust; ignored a doubtful join; skipped `secondOpinion`; ignored "no speech" or repetition in `trustOf`; dropped the 60 s limit in `trustFor`; removed the budget check from `bots` `answer`; removed `more_budget`'s asking again (the yes is still refused there).
+- **Phone:** `Situation.consent()`, the level, the scores and the joins are really run, and that is enough for them. A forgotten trust falls back to unsure, so source checks are enough for that wiring.
+  Not enough: `Hear.retryKept` (a kept yes counts as unsure) has no test, not even on its source; `writeDown` and `transcribe` have none for trust either.
+- Fix: run `listen()` on the PC with Gemini, two engines, and two pieces of which one is unsure. On the phone, move the part of `writeDown` that combines trust into a pure function, test it, and test `retryKept`'s trust.
+- Status: open.
+
+### R22-R6 (low): a second engine can add "always" or "all", or lose a no
+
+- `hearsure.js` and `HearSure.kt`, `secondOpinion` compares only whether both heard a yes. Run, second engine `sure`: "yes" then "yes, always" stays `sure`; "yes to Paul" then "yes to all" stays `sure`; "no" then "now" is `sure`, and the no is gone.
+- Fix: unsure when only the second heard "always", "all" or a level; keep the first engine's words when only they say no.
+- Status: open.
+
+### R22-R7 (low): Nigerian and mixed answers
+
+- **Refusals that count as a yes when typed or heard surely** (`crew.js` `consent`, the same in 0.12.5): "yes but not that one", "ok abeg no", "okay leave it", "oya leave am", "alright forget it". The AI must also read them as a yes, so this is the second lock, not the only one.
+- **Agreement that never counts with Gemini** (`plainYes`): "yes o", "yes abeg", "oya". It fails safe, and "yes", a tap or typing works, but he'd be asked again.
+- Right already: "yeah no", "no yes", "sure no", "abeg no", "make you no do am", "no wahala".
+- Fix: add "not that/this/him…", "leave it/am", "forget it" and "abeg no" to the refusals in every copy, with fixtures; allow "o", "oh", "abeg" and "oya" in `plainYes`.
+- Status: open.
+
+### R22-R8 (low): long recordings, cost and keeping
+
+- **Every retry starts over.** Run: ten minutes is 12 pieces; with the last one refused as busy (429), 36 requests were sent and the recording was still kept. Keep the pieces already written down.
+- **A television can hold the microphone open for 10 minutes** (60 s before), and all of it is sent. By reading; on the phone this includes listening while Atlas works.
+- **Listening while Atlas works also keeps failed recordings** (`AvatarService.listenAlongside`), and only three are kept, so background talk can push out what he said. Pass `keep = false` there.
+- **The phone's 30 minutes** use `Handler.postDelayed`, whose clock stops in deep sleep, so the encrypted file can stay longer until Atlas next looks. It can't be opened after 30 minutes. Use an alarm.
+- Status: open.
+
+### What holds
+
+- **No way found around the check:** bots, the phone's requests, the chat's own, "approve all", always, level, budget and bots' questions all reach `consent()` or `unsureAnswer`. LIVE trades need a tap. Trust is set anew with every message, and joined messages take the worst.
+- **0.12.3's rule:** `notTold` still runs after the new check on both devices; `approvals.test.mjs` and `ApprovalIdTest` pass. A kept yes is always unsure.
+- **Gemini's unscored "yes":** acceptable. It can only answer the one request Atlas just named, and never grants always or all. A television saying "yes" right then would still count, as in 0.12.5.
+- **No lock-out:** a tap or typing always counts as certain. Asking again needs a new message each time, so it ends when he is quiet.
+- **Joins:** 200,000 made-up joins with exactly shared words: none wrong.
+- **Privacy, by reading:** kept sound isn't synced, logged or backed up; the phone's is AES-256-GCM with a key sealed by the Keystore; the PC never writes it to disk. The same services get the sound; OpenAI is also asked for scores.
+- **Tests:** all 32 PC test files (without `selfapprove.win.test.mjs`) pass here; two of them needed Electron's package from another folder. [Compile check 51482836929](https://github.com/anjystar10/atlas/actions/runs/51482836929) on this commit is green, with the phone's unit tests.
+
+**Not tested by anyone:** a real microphone, real services and their real scores, the bar and the sheet on a screen, a call or another app taking the microphone, Bluetooth, the screen going off, memory on the phone with ten minutes recorded.
+
+REVIEWED hearing dd15b1ac6a66bded3cf38cab367540675fee8142: 8 open (R22-R1 to R22-R5 medium; R22-R6 to R22-R8 low)
+Verdict: ship after R22-R1 to R22-R5.
