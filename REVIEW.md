@@ -2636,7 +2636,7 @@ None of R1 to R5 is a step back from 0.12.5: the old code had the same gaps or w
   - "Asks before everything" doesn't cover this: trade tools ask only for LIVE orders outside his pre-approved limits. So a bot whose Trading is Off can place PAPER orders, and LIVE ones inside pre-approved limits, without asking. Account limits still hold.
 - **Reproduced** (real `bots.js` and `botx.js`, stand-in tools): a bot with trading off, job interrupted. Held: `trade_order` ran, level "balanced". Damaged: it ran, level "careful". File read first: not offered, not run. The phone is from reading the code.
 - **Smallest fix:** on both devices, a job that names a bot whose record isn't there gets no tools and waits, saying why. On the PC also load `extras` before `bots`, and start `createExtras` at Careful until the file is read. A test for held and damaged.
-- Status: open.
+- Status: fixed at `300ed5b8`, except for the built-in bots (R13-R9).
 
 ### R13-R2 (medium): on the PC, a sync while `botx.json` or `threads.json` is waited for deletes his bots on the phone
 
@@ -2644,7 +2644,7 @@ None of R1 to R5 is a step back from 0.12.5: the old code had the same gaps or w
 - **How it fails:** an empty list reads as "all deleted". The page can sync while it waits: Stop All Trading in the tray does it after 0.5 s (`trade.js:92`), a bot saving a skill after 1.5 s, and a routine that came due does it while `threads.json` is waited for.
 - **Reproduced** with the real `sync.js` and `botx.js` and a pretend cloud: the bot's record became `{"deleted":true}`. It goes back up once the PC reads the file, but newer edits from the phone can be lost, and if he picks Quit they stay deleted on the phone.
 - **Smallest fix:** `list` answers null until the file has been read, for these four kinds and for threads.
-- Status: open.
+- Status: fixed at `300ed5b8`.
 
 ### R13-R3 (medium): Stop pressed while the settings can't be read says only "Trading stopped", and open orders stay open
 
@@ -2652,14 +2652,14 @@ None of R1 to R5 is a step back from 0.12.5: the old code had the same gaps or w
 - The stop holds. But "open orders couldn't be cancelled: check them at your broker" and "it only holds until Atlas closes: press it again after a restart" reach only the chat. On the PC the question before it even promises "Open orders are cancelled".
 - Once the file reads again, the stop goes in, but nobody cancels those orders. Checked: no broker is contacted after recovery.
 - **Smallest fix:** show the notes from the answer in all four places (a notification for the tray and the phone's notification button). Better: cancel the open orders when the waiting stop goes in.
-- Status: open.
+- Status: fixed at `300ed5b8`.
 
 ### R13-R4 (medium): after damage, "Atlas asks before everything until you choose again" isn't true when the devices are linked
 
 - **Where:** `main.js:148,159`; `BotExtras.kt:340,357`. The strict policy has no edit time (0), so the other device's copy always wins.
 - **Reproduced:** Careful became Autopilot with an "always allow commands" permission after one sync, with no tap. Usually those are his own latest choices, but one he tightened here and that hadn't synced comes back loose.
 - **Smallest fix:** give the strict policy the current time, so it holds (and goes to the other device) until he chooses. Or say plainly that the choices came back from the other device.
-- Status: open.
+- Status: fixed at `300ed5b8`.
 
 ### R13-R5 (medium): Try Again or Quit: Atlas stays shut after the file is free, and there's no way past a file that never reads
 
@@ -2668,19 +2668,19 @@ None of R1 to R5 is a step back from 0.12.5: the old code had the same gaps or w
 - A file that never reads (a bad sector, lost access rights) means Try Again for ever or Quit, even for `threads.json`. Before, Atlas opened.
 - What's fine: 2 s covers an ordinary lock (tried with a real Windows lock of 0.7 s: `EBUSY`, no question). Enter means Try Again, Esc means Quit, neither changes a file. Input from Atlas's AI doesn't count (`guardDialogs`).
 - **Smallest fix:** keep trying behind the question and close it once the file reads (`signal` in `showMessageBox`). Name the folder in the text, and offer "Set It Aside and Start" (a rename, never a delete) for all but `secrets.json`.
-- Status: open.
+- Status: fixed at `300ed5b8`.
 
 ### R13-R6 (low): damaged trading hours count as "any time"
 
 - `settingsfile.js:66`, `SettingsFile.kt:84` check only that `hours` is an object; `inHours` (`traderules.js:63`) then allows every hour. `{"start":"xx",…}`, `{}` and `{"start":9}` each let an order through. Atlas never writes these itself, so it takes damage that is still valid JSON.
 - Fix: need `start` and `end` as H:MM and `days` as a list, on both devices.
-- Status: open.
+- Status: fixed at `300ed5b8`.
 
 ### R13-R7 (low): an order whose count couldn't be saved is forgotten after a restart
 
 - In the same run it's right: the count holds, and no further order goes out until a save works (each check saves first). After a restart that one order isn't counted, nor against a plan. One extra per failed save and restart: with a limit of 3 I got 8 through by failing the save and restarting each time.
 - Fix: save the count before sending and take it back if the broker refuses, or keep a note beside the file as the stop does.
-- Status: open.
+- Status: fixed at `300ed5b8`.
 
 ### R13-R8 (low): smaller things
 
@@ -2689,7 +2689,7 @@ None of R1 to R5 is a step back from 0.12.5: the old code had the same gaps or w
 - The "kept aside" notices for bots (phone) and connections (both) live in memory: after a restart he's never told.
 - Phone: if `botx.json` turns out damaged in the middle of a sync, that sync carries on with the old position and can still send the deletions (`BotExtras.kt:354`). Very narrow.
 - `SettingsFile.kt:9` says it covers `crew-usage.json`; it doesn't. The flush to disk has no test: removing it leaves all green.
-- Status: open.
+- Status: fixed at `300ed5b8`.
 
 ### Answers to what was asked
 
@@ -2708,6 +2708,72 @@ None of R1 to R5 is a step back from 0.12.5: the old code had the same gaps or w
 
 REVIEWED fix-settings-files f16f1caf: 8 open (R13-R1 high; R13-R2 to R13-R5 medium; R13-R6 to R13-R8 low)
 Verdict: **ship after R13-R1 to R13-R5.** R1 first.
+
+### R13 at `300ed5b8` (2026-12-24): R13-R1 to R13-R8 are fixed, five new
+
+The whole difference from `f16f1caf` read, without main's docs. CI green on this commit ([51488141739](https://github.com/anjystar10/atlas/actions/runs/51488141739)): PC 414 pass, 0 fail, and the phone's tests.
+
+**Closed: R13-R2 to R13-R8, and R13-R1 for every bot he made himself.** My reproduction no longer gets a tool, held or damaged. I also tried a job naming its bot in only one of the two fields,
+by name instead of id, or as "ATLAS"; an agent with its own access; a helper of a helper; a parent that is gone; a loop of parents. None ran. A yes given earlier isn't used up. A waiting job can always be
+stopped, and stopping the top one stops its helpers. A renamed bot keeps its id. Routines and triggers write the id. A job sent from the other device is plain by design: it's his own request.
+What can't be told apart: a job 0.12.5 started as plain because it didn't know the bot's name. It still runs as plain.
+
+### R13-R9 (medium): the four built-in bots come back after damage with their default access
+
+- **Where:** `botx.js:293`, `BotExtras.kt:378`. After damage, Research, Planner, Developer and Finance Bot are made again, so their record is "there" and the new rule lets the job through.
+- **How it fails:** if he had turned Trading off for one of them, the default record doesn't know, and trade tools aren't in the old tool groups, so they're allowed (`botx.js` `toolAllowed`). His budget for it is gone too.
+- **Reproduced** (real `bots.js`, `botx.js`): Finance Bot, Trading off, job interrupted. File read: no trade tool. File damaged: `trade_order` ran. The phone is from reading the code. Account limits still hold.
+- **Smallest fix:** while `held` is set, remade built-in bots get Trading off (or their jobs wait) until he chooses again. Test it on both devices.
+- Status: open.
+
+### R13-R10 (medium): an answer from Bybit that means "I don't know" is taken for a refusal
+
+- **Where:** `brokers.js:47` (every other error is `refused`), `tradecore.js:12` (`REFUSED`); phone `Trading.kt:375,604`.
+- **How it fails:** some of Bybit's error codes are its own timeouts and server errors (10000, 10016, 170007, 170146): the order may exist. The trade is taken off the count, and Atlas says "Error", not "Not sure, don't send it again". That invites a second real order. The wording is as old as 0.12.5; the comment "certainly wasn't placed" is new, and wrong for these.
+- From reading the code; the codes are from memory of Bybit's list, so check them against its documentation.
+- **Smallest fix:** give those codes `bad_reply` (phone: `unsure = true`) for placing an order; so too any HTTP 5xx, for both brokers.
+- Status: open.
+
+### R13-R11 (medium): "Allow the Same Here" doesn't say what he's allowing
+
+- **Where:** `autonomyui.js:71-73`, `PermissionCenter.kt:219-224`.
+- It names only the level and the number of permissions. Kinds set to Always, a lifted Never, dropped rules and known people aren't mentioned. **Reproduced:** an offer with commands on Always reads "allows more: Careful"; after the tap, commands run without asking.
+- The tap takes whatever is offered at that moment, not what was drawn, and a sync can change it in between. The PC button has no `data-yes`, so a double click counts (the R20-R1 rule).
+- No outsider can make an offer: records come only through his own link code, and a damaged offer changed nothing before a tap.
+- **Smallest fix:** list what would be newly allowed, pass the drawn offer to `useOffered` and refuse if it changed, and add `data-yes` (phone: `AllowTap`).
+- Status: open.
+
+### R13-R12 (low): the waiting stop, at the edges
+
+- After a restart with the file still held, nothing looks again by itself: the 5 s clock starts only when Stop is pressed (`trading.js:78`, `Trading.kt` `lookAgain`). It waits for the next use of trading.
+- It cancels every open order there is by then, also ones he placed by hand at the broker after the stop, or from the other device after turning trading back on there. Orders guarding a position stay.
+- "Once" holds, except when the settings can be read but not saved: then a restart cancels again. If Atlas closes between clearing the mark and cancelling, nothing is cancelled and he isn't told.
+- Fix: start the clock whenever a stop is found waiting; cancel only orders older than the stop, where the broker gives a time.
+- Status: open. From reading the code.
+
+### R13-R13 (low): if `sync-state.json` can't be reset, the phone is still told to delete
+
+- `main.js:162` swallows a failed reset. If that file is held at the moment `botx.json` or `threads.json` turns out lost, the old place in the sync stays, and the next sync reads the missing bots as deleted.
+- Fix: in `reset`, mark the name first, answer `{}` for it while it's marked, and keep trying the write.
+- Status: open. From reading the code.
+
+### What holds
+
+- **Counting (R7):** counted on disk before sending; a failed save sends nothing; a timeout, an unreadable answer or "filled, then closed" stays counted. Past midnight a refusal never lowers the new day's count, and a new day starts at 0 with its start equity from the next reading.
+- **Strict choices (R4):** dated now, so an older copy loses, also on a 0.12.5 device at the other end, which then becomes strict too. That is safe, but he has to choose again there as well.
+- **The question (R5):** closes itself once the file reads. Esc and closing mean Try Again. Setting aside is a rename, never offered for `secrets.json`.
+- **Null lists (R2):** the kind is skipped, so an older device at the other end sees no change at all.
+
+### What I ran
+
+- By file: `settingsfile` 41, `botgate` 11, `heldsync` 1, `sealedfile` 16, `secrets` 21, `secrets-renderer` 6, `trade` 14, `approvals` 10, `autonomy` 16, `ownfolder` 13, `packaging` 2, `uishape` 5, `bots2.e2e` 4, `botsdebug` 3, `newlook` 11: all pass. My own attacks on the bot rule and the offer.
+- **21 protections removed one at a time; 14 make a test fail:** holding a job before approved actions, a lost parent, null for unread bots, threads and job views, the offer, the last-trade check, taking back only a clear refusal, cancelling once, keeping the cancel mark, the question closing itself, `secrets.json`, the hours, the flush.
+- **7 leave everything green.** Five are second layers behind one that is tested (the hold at every step, no tools offered, the check per tool, the second null check in `botwire.js`, the stop check in `reserve`). Two have no test: `app.js` reading `botx.json` before the jobs start, and "couldn't be counted, so not sent" when only that one save fails (on the PC; the phone's test has it for a failing disk).
+- **Not run:** my own order-counting and waiting-stop script. The run was stopped before it started and I didn't repeat it, so R13-R10, R13-R12 and the counting paragraph rest on reading the code and on the branch's own tests.
+- **Nobody has tested:** the phone on a device or emulator, the PC app itself with the question on screen, or how the new lines look.
+
+REVIEWED fix-settings-files 300ed5b8: 5 open (R13-R9, R13-R10, R13-R11 medium; R13-R12, R13-R13 low)
+Verdict: **ship after R13-R9, R13-R10 and R13-R11.** None is a step back from 0.12.5, so work that waits for this branch can start from it now.
 
 ## R22: hearing him clearly, steps 1 and 2 (`hearing`)
 
