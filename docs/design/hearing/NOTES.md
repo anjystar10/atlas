@@ -44,4 +44,5 @@ Branch `hearing`, from `v125` (0.12.5). Not approved for release. Shared cases: 
 
 ## Not done / Next
 - Nothing left in steps 1 and 2. Steps 3 to 9 aren't started.
-- To check on his devices: a real microphone, real services, the look of the bar (PC) and the sheet (phone).
+- No emulator run (0.12.5's release had the runners). To check on his devices: a real microphone, real services, the
+  look of the bar (PC) and the sheet (phone).
