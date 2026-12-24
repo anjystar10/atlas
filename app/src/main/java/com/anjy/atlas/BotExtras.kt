@@ -354,7 +354,7 @@ object BotExtras {
         if (r.problem == SettingsFile.Problem.DAMAGED) try { aside = f.keepAside(); Sync.forgetProgress(app) } catch (e: Exception) { unread = true }
         if (r.problem != null && !(unread && closed)) Log.w(TAG, "botx.json: ${r.problem} (${r.why}); kept as it is")
         closed = unread
-        if (r.problem != null) policy = strictPolicy()
+        policy = if (r.problem != null) strictPolicy() else emptyPolicy()
         if (unread) return
         skills.clear(); routines.clear(); specialists.clear()
         r.value?.let { d ->
