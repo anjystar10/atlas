@@ -2,7 +2,7 @@
 // page (Electron's input events, which the page can't tell from a mouse) and takes pictures. Never run by itself.
 'use strict';
 const path = require('path'), fs = require('fs');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, clipboard } = require('electron');
 const out = process.env.ATLAS_E2E, data = process.env.ATLAS_DATA;
 if (!out || !data || !data.includes('atlas-erase-e2e')) { console.log('only through erase.e2e.mjs'); process.exit(2); }
 const how = JSON.parse(fs.readFileSync(path.join(out, 'plan.json'), 'utf8'));
@@ -11,6 +11,9 @@ const say = (o) => fs.writeFileSync(path.join(out, second ? 'result.json' : 'pre
 const fail = (e) => { fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ failed: (second ? 'after: ' : '') + (e.stack || e) })); app.exit(1); };
 process.on('uncaughtException', fail); process.on('unhandledRejection', fail);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// no network at all: what the app sends to the sync cloud ends here, in a stand-in that has nothing; everything else fails as offline
+const cloud = { sync_time: () => Date.now(), sync_pull: () => [], sync_push2: () => ({ now: Date.now(), rejected: [], rev: 1 }) };
+globalThis.fetch = async (url) => { const f = cloud[String(url).split('/rpc/')[1]]; if (!how.online || !f) throw new TypeError('offline'); return new Response(JSON.stringify(f()), { status: 200, headers: { 'content-type': 'application/json' } }); };
 const names = fs.readdirSync(data);   // before anything of Atlas's runs in this start
 require('../main.js');
 if (second) names.after = fs.readdirSync(data);
@@ -29,6 +32,7 @@ app.whenReady().then(async () => {
   await press('.nav[data-tab=me]', 100); await until('!!document.querySelector("#erase-atlas")'); await sleep(1200);
   await js('document.querySelector("#erase-atlas").click(), 0'); await sleep(400); if (await js('!!document.querySelector(".erase")')) throw new Error("the page's own code opened it");
   await press('#erase-atlas'); await until('document.querySelectorAll(".erase-row").length > 5');
+  const text = await js('document.querySelector(".erase-box").innerText'); if (!how.says.every((x) => text.includes(x)) || /keeps everything|synced things back/.test(text)) throw new Error('what it says about the other device:\n' + text);
   if (how.blocked) {
     await js('document.querySelector("#ewaits").scrollIntoView(), 0'); await shot('0-has-to-wait');
     const waits = await js('document.querySelector("#ewaits").innerText'), on = await js('!!document.querySelector("[data-k=on]")'); await press('[data-k=no]');
@@ -36,15 +40,20 @@ app.whenReady().then(async () => {
   }
   if (await js('document.querySelector(".erase-box").scrollTop')) throw new Error('it opens in the middle');
   await shot('1-what-goes-and-stays');
+  await press('[data-k=link]'); await until(`document.querySelector('#elink').textContent === ${JSON.stringify(how.code)}`); await shot('7-link-code');
   await press('[data-k=copy]'); await until('/Saved and read back/.test(document.querySelector("#ecopy").textContent)'); await press('#efiles');
   await js('document.querySelector("#ewaits").scrollIntoView(), 0'); await shot('2-copy-saved');
   await press('[data-k=on]', 1000); await until('!!document.querySelector("#eword")'); await shot('3-type-it');
   const type = async (t) => { for (const c of t) { wc.sendInputEvent({ type: 'char', keyCode: c }); await sleep(30); } };
   const go = async () => { await type('ERASE ATLA'); if (!(await js('document.querySelector("[data-k=go]").disabled'))) throw new Error('it can be pressed too early'); await type('S'); await sleep(900); };
+  // pasted, it doesn't count: it has to be typed
+  const held = clipboard.readText(); clipboard.writeText('ERASE ATLAS'); await js('document.querySelector("#eword").focus(), 0'); wc.paste(); await sleep(400); clipboard.writeText(held); if (await js('document.querySelector("#eword").value')) throw new Error('it can be pasted');
   await go(); await shot('4-typed');
   await js('document.querySelector("[data-k=go]").click(), 0'); await sleep(300); if (!(await js('!!document.querySelector("#eword")'))) throw new Error("the page's own code pressed it");
   const before = Object.fromEntries(['state.json', 'secrets.json'].map((n) => [n, fs.existsSync(path.join(data, n))]));
   await press('[data-k=go]'); await until('!!document.querySelector(".erase-ring")'); await sleep(2300); await shot('5-countdown');
+  // main.js really has the guard in place: what the AI's tools go through is refused now
+  for (const s of ['atlasHost.pc("list_apps", {})', 'atlasHost.conn("call", "x", "y", {})', 'atlasHost.mail("list", {})']) { const r = await js(s); if (!/about to be erased/.test(r.error)) throw new Error(s + ' was let through: ' + JSON.stringify(r)); }
   const focus = await js('document.activeElement.dataset.k'); await press('.erase [data-k=no]', 100); await sleep(11000);   // Cancel: nothing goes
   if (fs.existsSync(path.join(data, '.erasing')) || !fs.existsSync(path.join(data, 'chat.json'))) throw new Error('Cancel did not stop it');
   await press('#erase-atlas'); await until('!!document.querySelector("[data-k=on]")'); await press('#efiles'); await press('[data-k=on]', 1000); await until('!!document.querySelector("#eword")'); await go(); await press('[data-k=go]');

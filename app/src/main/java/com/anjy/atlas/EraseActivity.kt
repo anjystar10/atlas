@@ -31,10 +31,12 @@ import android.window.OnBackInvokedDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -125,12 +127,17 @@ class EraseActivity : Activity() {
     private fun many(n: Int, one: String, more: String = one + "s") = "%,d %s".format(java.util.Locale.US, n, if (n == 1) one else more)
     private fun size(b: Long) = when { b < 1_000_000 -> "${maxOf(1, b / 1000)} KB"; b < 1_000_000_000 -> "${b / 1_000_000} MB"; else -> "%.1f GB".format(java.util.Locale.US, b / 1e9) }
 
+    private fun whenSaid(ms: Long): String { val d = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()); val t = "%02d:%02d".format(java.util.Locale.US, d.hour, d.minute)
+        return if (d.toLocalDate() == java.time.LocalDate.now()) "today at $t" else "on ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK)} at $t" }
+
     // ------------------------------------------------------------------ 1. what goes, what stays
 
     private fun first() {
         flow?.cancel(); flow = null
         page("Erase Atlas", "Looking at what is here…"); col.put(away(), 24)
         scope.launch {
+            // first a sync, so that the page can say what has gone up and who was there; it doesn't wait long for it
+            if (Sync.linked(this@EraseActivity)) { val s = async(Dispatchers.IO) { try { Sync.runOnce(applicationContext) } catch (_: Exception) {} }; withTimeoutOrNull(8_000) { s.await() } }
             val f = try { Erase.look(applicationContext) } catch (_: Exception) { page("Erase Atlas", "Atlas couldn't read what is here just now, so nothing can be erased. Try again."); col.put(away("Close"), 24); return@launch }
             found = f; first(f, try { Erase.waits(applicationContext) } catch (_: Exception) { listOf("Atlas couldn't check that nothing is at work, so it erases nothing. Try again.") })
         }
@@ -138,6 +145,7 @@ class EraseActivity : Activity() {
     private fun first(f: Erase.Found, waits: List<String>) {
         page("Erase Atlas", "Atlas on this phone goes back to how it was when you installed it. This can't be undone.")
         fun rows(title: String, ink: Int, l: List<Pair<String, String>>) = card().also { c -> c.put(text(title, Type.LABEL, ink, Type.semi(this))); l.forEach { (a, b) -> c.put(text(a, Type.BODY, p.fg, Type.medium(this)), 10); c.put(text(b, Type.LABEL, p.muted), 1) } }
+        val link = EraseRules.linkWords(f.link, System.currentTimeMillis(), ::whenSaid)
         col.put(rows("What goes", p.fg, listOf(
             "Your chats" to many(f.messages, "message"),
             "Reminders, memories and the Log" to "${many(f.reminders, "reminder")}, ${many(f.memories, "memory", "memories")}, ${many(f.log, "Log entry", "Log entries")}",
@@ -148,14 +156,23 @@ class EraseActivity : Activity() {
             "Voices, models and settings" to if (f.voices == 0L) "how Atlas looks and sounds" else "${size(f.voices)} of downloads, and how Atlas looks and sounds",
         )), 18)
         col.put(rows("What stays", p.accentInk, listOf(
-            if (f.linked) "Your PC" to "It keeps everything. This phone unlinks first, so nothing counts as deleted there" else "Your PC" to "It isn't linked to this phone, so nothing there changes",
-            "The encrypted copy in the sync cloud" to if (f.linked) "It stays. Linking this phone again brings the synced things back" else "If you ever linked this phone, it stays",
+            link.device, link.cloud,
             "Atlas itself" to "It opens again as new. The permissions you gave it in Android stay until you change them there",
             "Voices Atlas made in your AI accounts" to "Delete them at that service",
         )), 12)
+        link.warn.forEach { col.put(text(it, Type.BODY, warm), 14) }
+        Sync.code(this)?.let { code -> col.put(card().also { c ->
+            c.put(text("Your link code", Type.BODY, p.fg, Type.medium(this)))
+            val note = text("Linking again needs it, and erasing takes it off this phone. Keep it somewhere safe, away from other people.", Type.LABEL, p.muted); c.put(note, 3)
+            var shown = false
+            c.put(pill("Show the Code", null, p.fg).apply { setOnClickListener {
+                if (!shown) { shown = true; note.text = code; note.typeface = Type.mono(context); note.setTextColor(p.fg); note.setTextIsSelectable(true); text = "Copy It" }
+                else { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Atlas link code", code).apply { description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) } }); text = "Copied" }
+            } }, 12)
+        }, 12) }
         col.put(card().also { c ->
             c.put(text("Save a copy first", Type.BODY, p.fg, Type.medium(this)))
-            val n = copyNote; c.put(text(n?.first ?: "A file you can open and read: chats, reminders, memories, the Log, bots and settings. No keys, passwords or sync code are in it, so keep those yourself. Atlas can't load it back in yet.", Type.LABEL, if (n == null) p.muted else if (n.second) p.done else warm), 3)
+            val n = copyNote; c.put(text(n?.first ?: "A file you can open and read: chats, reminders, memories, the Log, bots and settings. Atlas takes out the keys, passwords and link code it knows, so keep those yourself. One shorter than 6 characters can stay, so look it over before you share it. Atlas can't load it back in yet.", Type.LABEL, if (n == null) p.muted else if (n.second) p.done else warm), 3)
             c.put(pill("Save a Copy…", null, p.fg).apply { setOnClickListener {
                 picking = true; startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "Atlas copy ${java.time.LocalDate.now()}.json"), COPY)
             } }, 12)
@@ -175,7 +192,10 @@ class EraseActivity : Activity() {
         val to = data?.data; if (code != COPY || result != RESULT_OK || to == null) return
         copyNote = "Saving…" to true; again()
         scope.launch {
-            try { copy = to to Erase.saveCopy(applicationContext, to); copyNote = "Saved and read back. Keep it somewhere safe; Atlas can't load it back in yet." to true }
+            try {
+                val (sha, shut) = Erase.saveCopy(applicationContext, to, found?.savedAt.orEmpty()); copy = to to sha
+                copyNote = "Saved and read back. Keep it somewhere safe; Atlas can't load it back in yet." + (if (shut.isEmpty()) "" else " Atlas couldn't open your ${shut.joinToString(" and ")} just now, so one of those that you wrote in a chat can still be in the copy.") to true
+            } catch (_: Erase.BadPlace) { copy = null; copyNote = "That folder can be deleted with Atlas, so the copy wouldn't last there. Pick another place." to false }
             catch (_: Exception) { copy = null; copyNote = "The copy couldn't be saved and checked, so don't rely on it. Try another place." to false }
             again()
         }
@@ -237,10 +257,13 @@ class EraseActivity : Activity() {
             while (true) {
                 when (val t = f.tick()) {
                     is EraseRules.Tick.Left -> { ring.show(t.ms); delay(150) }
-                    is EraseRules.Tick.Stopped -> { if (!isFinishing) { page("Nothing was erased", t.why); col.put(away("Close"), 24) }; return@launch }
+                    is EraseRules.Tick.Stopped -> { if (!isFinishing) { page("It stopped", t.why); col.put(away("Close"), 24) }; return@launch }
                     EraseRules.Tick.Now -> {
                         page("Erasing…", "Atlas closes now and opens again as new. If the phone goes off, it finishes the next time Atlas starts.")
-                        window.decorView.post { try { Erase.begin(this@EraseActivity, saved) } catch (_: Exception) { page("Nothing was erased", "Atlas couldn't start erasing."); col.put(away("Close"), 24) } }
+                        window.decorView.post { try { Erase.begin(this@EraseActivity, saved) }
+                            catch (_: EraseRules.NotBegun) { page("Nothing was erased", "Atlas couldn't start erasing, and took it back."); col.put(away("Close"), 24) }
+                            // too late to go back: he is told, and Atlas closes before it writes anything more
+                            catch (_: EraseRules.Certain) { page("Atlas will be erased", "Something went wrong while closing Atlas, but the erase has begun and can't be stopped any more. Atlas closes now. It erases itself the next time it starts."); window.decorView.postDelayed({ finishAndRemoveTask(); Erase.leave() }, 6_000) } }
                         return@launch
                     }
                 }

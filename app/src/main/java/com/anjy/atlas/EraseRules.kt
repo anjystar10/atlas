@@ -43,6 +43,11 @@ object EraseRules {
 
     // ------------------------------------------------------------------ deleting
 
+    /** What is in a folder; null when Android can't say. (The tests take its place.) */
+    internal var list: (File) -> Array<File>? = { it.listFiles() }
+    /** Is something there that can't be listed? Then it isn't empty as far as anyone knows, and nothing may count as erased (R23-R5). */
+    private fun shut(dir: File) = there(dir) && !link(dir) && dir.isDirectory && list(dir) == null
+
     private fun link(f: File) = Files.isSymbolicLink(f.toPath())
     /** Is there something here (a link that leads nowhere too)? */
     private fun there(f: File) = f.exists() || link(f)
@@ -50,7 +55,7 @@ object EraseRules {
     /** Deletes [f] and all it holds. A link goes as a link: what it leads to is never touched. False when something stayed. */
     fun remove(f: File): Boolean {
         if (!there(f)) return true
-        if (!link(f) && f.isDirectory) { var all = true; f.listFiles()?.forEach { if (!remove(it)) all = false }; if (!all) return false }
+        if (!link(f) && f.isDirectory) { var all = !shut(f); list(f)?.forEach { if (!remove(it)) all = false }; if (!all) return false }
         return try { Files.deleteIfExists(f.toPath()); true } catch (_: Exception) { !there(f) }
     }
 
@@ -58,10 +63,10 @@ object EraseRules {
     private val KEPT = setOf("files", "cache", "code_cache", "shared_prefs", "no_backup", "databases")
     /** Everything in [root] but [but]; true when nothing else is left. */
     private fun empty(root: File, but: String? = null): Boolean {
-        var all = true
-        root.listFiles()?.forEach { f ->
+        var all = !shut(root)
+        list(root)?.forEach { f ->
             if (f.name == but || f.name == "lib") return@forEach   // (lib: the installer's own link to the program)
-            if (f.name in KEPT && f.isDirectory && !link(f)) { f.listFiles()?.forEach { if (!remove(it)) all = false } } else if (!remove(f)) all = false
+            if (f.name in KEPT && f.isDirectory && !link(f)) { if (shut(f)) all = false; list(f)?.forEach { if (!remove(it)) all = false } } else if (!remove(f)) all = false
         }
         return all
     }
@@ -77,6 +82,17 @@ object EraseRules {
         check(tmp.readText() == text) { "not written" }
         Files.move(tmp.toPath(), File(data, MARKER).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
+    /** Takes the marker away again. True only when it's certainly gone: then nothing is erased at the next start. */
+    fun unmark(data: File): Boolean { val f = File(data, MARKER); try { Files.deleteIfExists(f.toPath()) } catch (_: Exception) {}; return !there(f) }
+    /** It could be neither gone back on nor gone on with: the next start erases (R23-R2). */
+    class Certain : Exception()
+    /** Only this may be shown as "nothing was erased": the marker is certainly not there. */
+    class NotBegun : Exception()
+    /**
+     * From the end of the countdown to Atlas's last moment. [go] ends this Atlas and starts a new one, so coming back from it at all
+     * is an error too. Throws [NotBegun] or [Certain], never anything else.
+     */
+    fun commit(mark: () -> Unit, unmark: () -> Boolean, go: () -> Unit) { try { mark(); go() } catch (_: Exception) {}; if (unmark()) throw NotBegun() else throw Certain() }
     /** Written but never confirmed: not an erase. */
     fun dropUnconfirmed(data: File) { File(data, "$MARKER.tmp").delete() }
 
@@ -86,12 +102,15 @@ object EraseRules {
      * SYSTEM). Returns whether everything is gone; when it isn't, the marker stays for the next start. [onStep]: tests stop there.
      */
     fun finish(data: File, others: List<File>, android: (Step) -> Unit, onStep: (Step) -> Unit = {}): Boolean {
+        check(underWay(data)) { "no erase was confirmed here" }
         val saved = try { JSONObject(File(data, MARKER).readText()).optBoolean("saved") } catch (_: Exception) { false }   // damaged: what he saved stays
         fun gone(step: Step): Boolean {
-            var all = true
-            for (dir in data.listFiles().orEmpty()) {
+            var all = !shut(data)
+            for (dir in list(data).orEmpty()) {
                 if (known(dir.name)?.step == step && !remove(dir)) all = false
-                if (dir.isDirectory && !link(dir)) for (f in dir.listFiles().orEmpty()) if (known(dir.name + "/" + f.name)?.step == step && !remove(f)) all = false
+                // (a folder this step has nothing in may be shut to it, but then nobody knows whether it has)
+                if (shut(dir)) all = false
+                if (dir.isDirectory && !link(dir)) for (f in list(dir).orEmpty()) if (known(dir.name + "/" + f.name)?.step == step && !remove(f)) all = false
             }
             return all
         }
@@ -108,6 +127,38 @@ object EraseRules {
             onStep(step)
         }
         return all && remove(File(data, MARKER))
+    }
+
+    /** Up to three names of what is left, for him. */
+    fun leftovers(data: File): List<String> = data.walkTopDown().onEnter { !link(it) }.filter { it != data && it.name != MARKER && (!it.isDirectory || shut(it)) }.take(3).map { it.relativeTo(data).path }.toList()
+
+    // ------------------------------------------------------------------ the other device and the cloud: what this phone really knows
+
+    /**
+     * What this phone knows about the link from its last sync, by its own clock. [others]: each other device's platform and when it last
+     * said it was there, no more: it may have been erased or unlinked since, and nobody would tell this phone. [after]: something was
+     * saved here after the last sync.
+     */
+    class Link(val linked: Boolean, val codeLocked: Boolean, val others: List<Pair<String, Long>>, val lastAt: Long, val pending: Int, val after: Boolean)
+    /** For "What stays": the other device and the cloud copy, each a title and a note; and [warn], in gold. */
+    class LinkWords(val device: Pair<String, String>, val cloud: Pair<String, String>, val warn: List<String>)
+    private const val RECENT = 7 * 86_400_000L
+    /** The same words as the PC's page (desktop/renderer/erase.js linkWords): never that another device still has everything. [time] says when. */
+    fun linkWords(l: Link, now: Long, time: (Long) -> String): LinkWords {
+        val cloud = "The encrypted copy in the sync cloud"
+        if (l.codeLocked) return LinkWords("Your other devices" to "Atlas can't open the link code saved on this phone just now", cloud to "It stays, but only the link code opens it",
+            listOf("Atlas can't open the link code saved here. Look for it in Atlas on your other device (Me → Your Devices) before you erase: without it nobody can open the cloud copy again."))
+        if (!l.linked) return LinkWords("Your other devices" to "This phone isn't linked to any, so nothing changes there", cloud to "If this phone was ever linked, that copy stays, but only the link code from then opens it", emptyList())
+        val o = l.others.filter { it.second > 0 }.maxByOrNull { it.second }?.let { it.first to minOf(it.second, now) }
+        val who = when (o?.first) { "windows" -> "Your PC"; "android" -> "Your other phone"; else -> "Your other device" }; val warn = mutableListOf<String>()
+        if (o == null) warn.add("No other device has synced. Without your link code nobody can open the cloud copy again, you included. Save the code first, or link your PC and let it sync.")
+        else if (now - o.second > RECENT) warn.add("$who hasn't synced since ${time(o.second).removePrefix("on ")}. Open Atlas there and let it sync first, or save your link code.")
+        if (l.lastAt <= 0) warn.add("This phone has never finished a sync, so what is here is not in the cloud copy. Erasing it loses it.")
+        else if (l.pending > 0 || l.after) warn.add((if (l.pending > 0) "${l.pending} ${if (l.pending == 1) "change hasn't" else "changes haven't"} gone up yet" else "Something was saved here after the last sync and may not have gone up") +
+            " (last sync: ${time(l.lastAt)}). Erasing loses ${if (l.pending > 1) "them" else "it"}. Go online and press Check Again.")
+        return LinkWords(if (o == null) "Your other devices" to "None has synced with this phone, so nothing here is certain to be anywhere else"
+            else who to "It last synced ${time(o.second)}. If Atlas there is still linked, it keeps what it has: this phone unlinks first, so nothing counts as deleted there. If you erased or unlinked it since, it doesn't",
+            cloud to "It stays, but only your link code opens it. Linking this phone again with that code brings back what was synced", warn)
     }
 
     // ------------------------------------------------------------------ what has to wait
@@ -128,9 +179,9 @@ object EraseRules {
 
     private val PRIVATE = Regex("key|token|secret|passw|code|inbox", RegexOption.IGNORE_CASE)
     private const val HIDDEN = "[taken out by Atlas]"
-    /** Finds any of [secrets] whatever its letters' case is. Short ones would match ordinary words, so 6 characters at least. */
-    private fun finder(secrets: List<String>): Regex? = secrets.map { it.trim() }.filter { it.length >= 6 }.flatMap { listOf(it, it.replace("-", "")) }.distinct().sortedByDescending { it.length }
-        .takeIf { it.isNotEmpty() }?.let { l -> Regex(l.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE) }
+    /** Finds any of [secrets], whatever its letters' case is and wherever it has spaces or dashes. Short ones would match ordinary words, so 6 characters at least (the page says so). */
+    private fun finder(secrets: List<String>): Regex? = secrets.map { it.replace(Regex("[\\s-]"), "") }.filter { it.length >= 6 }.distinct().sortedByDescending { it.length }
+        .takeIf { it.isNotEmpty() }?.let { l -> Regex(l.joinToString("|") { s -> s.toList().joinToString("[\\s-]*") { Regex.escape(it.toString()) } }, RegexOption.IGNORE_CASE) }
     private fun clean(v: Any?, re: Regex?): Any? = when (v) {
         is String -> if (re == null) v else re.replace(v) { HIDDEN }
         is JSONObject -> JSONObject().also { o -> v.keys().forEach { k -> o.put(clean(k, re) as String, clean(v.get(k), re)) } }
@@ -142,9 +193,11 @@ object EraseRules {
         val re = finder(secrets); val data = JSONObject()
         for ((n, t) in parts) data.put(n, clean(if (t.trimStart().startsWith("[")) JSONArray(t) else JSONObject(t), re))
         data.put("settings", JSONObject().also { o -> settings.filterKeys { !PRIVATE.containsMatchIn(it) && !it.startsWith("link") }.forEach { (k, v) -> o.put(k, clean(v, re) ?: JSONObject.NULL) } })
-        return JSONObject().put("what", "A copy of what was in Atlas on this phone. No keys, passwords or sync code are in it. Atlas cannot load it back in yet.")
+        return JSONObject().put("what", "A copy of what was in Atlas on this phone. Atlas took out the keys, passwords and link code it knows; one shorter than 6 characters, or one Atlas was never given, can still be where he wrote it. Atlas cannot load it back in yet.")
             .put("format", "atlas-copy").put("v", 1).put("madeAt", madeAt).put("atlas", version).put("data", data).toString(1)
     }
+    /** Is a picked place ([uri], decoded) in one of the two folders the box deletes? */
+    fun savedPlace(uri: String) = Regex("(^|[/:])(Pictures|Download)/Atlas/", RegexOption.IGNORE_CASE).containsMatchIn(uri)
     fun sha(b: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
     /** Is what was read back exactly what was written, whole, and with none of [secrets] in it? */
     fun copyGood(read: ByteArray, want: String, secrets: List<String>): Boolean = try {
