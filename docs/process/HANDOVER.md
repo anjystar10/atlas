@@ -82,10 +82,9 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 
 **0.12.6, before it can go out** (written 2026-12-25; check `REVIEW.md` for what has closed since):
 
-1. **SY-R5 (medium) must be fixed first.** The review of the sync repair at `63c3211f` says "ship after SY-R5", one line in `desktop/renderer/threads.js`: the PC
-   keeps sending bots' conversations again, which can undo a deletion or new title made on the phone. `1f0b6374` doesn't have the fix.
+1. SY-R5 (medium: the PC kept sending bots' conversations again) is fixed in `v126-trial` at `33fff2ca`; its review must say so before the release.
 2. A reviewer's look at two fixes that came after the last review: R21-R18 (phone voices, `a89e0316`) and R23-R11 (Erase, the recordings of his voice, `7de60e41`).
-3. `v126-release-notes` holds `v126-trial` at `1f0b6374`. If more is joined, merge it, read each changelog line against the code again, and set the entry's
+3. `v126-release-notes` holds `v126-trial` at `33fff2ca`. If more is joined, merge it, read each changelog line against the code again, and set the entry's
    `date` to the day it goes out.
 4. CI green on that exact commit: Compile check, Files on device, Erase on device; then `build.yml` on the release branch and its smoke test (§4).
 5. **King Anjy's yes.** Tell him first that the phone app grows by about 14.7 MB (29.2 to 43.9 MB). Release both devices together: a 0.12.5 device that

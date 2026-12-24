@@ -12,6 +12,7 @@
       "**A spoken yes must be clear.** If Atlas isn't sure it heard a yes, or you say something like “yes, but not that one”, nothing is allowed and it asks again. A no always counts.",
       "**Extra voices to download, on your phone and PC.** Hear them first, then download, use or delete them in Me → Voices. They are free, speak English only, and need no internet once downloaded. Atlas keeps the voice it has now unless you press Use.",
       "**Losing data on one device no longer deletes it on the other.** What was synced comes back from the cloud instead. Update both your phone and PC: this protects you fully only when both have 0.12.6.",
+      "A conversation with your bots that you delete or rename on your phone now stays that way. Before, your PC could bring it back or undo the new name.",
       "**Atlas no longer writes over what it can't read.** If the file with your reminders, trading limits, connections or bots is damaged, Atlas keeps a copy of it and tells you. If it was your trading settings, trading stays stopped until you turn it back on. On your phone, restoring a backup now asks first and says what will come back.",
       "On your phone, reminders ring even when Atlas can't save, for example because the storage is full.",
       "**Trading is off for the built-in bots, and for bots you make with Add a Specialist on your phone.** They place no orders, practice ones included, until you open the bot and set Trading to Act.",
