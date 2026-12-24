@@ -1,12 +1,11 @@
-name: Voice lab D
+name: Voice lab spread
 
-# Voice D for Atlas (King Anjy, 2026-12-24): a relaxed, friendly British voice instead of the formal butler.
-# Four takes of its reference clip, each on its own CPU runner, with take 1 also cloned onto a new sentence; then the
-# same scoring and mastering as the voice lab. Results go to the voice-lab-d-results branch, so the earlier
-# voice-lab-results (voices A, B, C) are left as they are. An original designed voice: no recording of a person is used.
+# Six different designed voices for Atlas, one take each, so King Anjy can point at a direction by ear (he liked none of
+# voice D's takes). Each on its own CPU runner, then scored. Results go to the voice-lab-spread-results branch.
+# Original designed voices: no recording of a person is used and no person is named.
 on:
   push:
-    branches: [voice-lab-d]
+    branches: [voice-lab-spread]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        take: [1, 2, 3, 4]
+        voice: [E, F, G, H, I, J]
     steps:
       - uses: actions/checkout@v4
       - name: Make room for the models
@@ -31,10 +30,10 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq sox libsox-fmt-all > /dev/null
           pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           pip install -q -U qwen-tts soundfile
-      - name: Design voice D, take ${{ matrix.take }}
-        run: python tools/voicelab/lab.py friend out ${{ matrix.take }}
+      - name: Design voice ${{ matrix.voice }}
+        run: python tools/voicelab/lab.py spread out ${{ matrix.voice }}
       - uses: actions/upload-artifact@v4
-        with: { name: 'd-${{ matrix.take }}', path: out, retention-days: 3 }
+        with: { name: 'd-${{ matrix.voice }}', path: out, retention-days: 3 }
 
   score:
     needs: design
@@ -55,15 +54,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: 'd-*', path: out, merge-multiple: true }
       # the clips are published before scoring, so a broken scoring tool never costs the takes themselves
-      - name: Publish the takes to the voice-lab-d-results branch
+      - name: Publish the takes to the voice-lab-spread-results branch
         run: |
           ls -la out
           publish() {
             rm -rf pub && mkdir pub && cp -r out/. pub/ && cd pub
-            git init -q && git checkout -q -b voice-lab-d-results
+            git init -q && git checkout -q -b voice-lab-spread-results
             git config user.name atlas-ci && git config user.email atlas-ci@users.noreply.github.com
-            git add -A && git commit -q -m "Voice lab D results from ${GITHUB_SHA::7} ($1)"
-            git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" voice-lab-d-results
+            git add -A && git commit -q -m "Voice lab spread results from ${GITHUB_SHA::7} ($1)"
+            git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" voice-lab-spread-results
             cd ..
           }
           declare -f publish > publish.sh

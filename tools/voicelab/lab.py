@@ -47,8 +47,40 @@ CLONE_D = ("Right, I've had a look, and it's good news. Stoa's build finished ab
            "There's one small problem, though. Want to hear it now or later?")
 
 
+# The spread (King Anjy, 2026-12-24): he liked none of the four takes of D. The sound quality was "impeccable", but
+# the delivery was too soft, breathy and lilting (D asked for "soft-edged consonants", "a gentle rise and fall" and "a
+# smile in the voice", and got them). He asked for "anything like Jarvis sounding or like you sounding". So: six
+# different voices, one take each, all firm, full-voiced and level, differing in depth, age, accent and energy, for him
+# to point at a direction by ear. Each is a list of traits. No person, actor or character is named, and no recording
+# of anyone is used.
+FIRM = ("Full chest voice with a firm, solid tone and no breathiness; steady, level intonation without lilt or "
+        "sing-song; clean close studio recording, no echo.")
+SPREAD = {
+    "E": ("Male voice, British Received Pronunciation, early forties, clear firm baritone. The composed voice of a highly "
+          "capable AI assistant: measured, precise and assured, with crisp articulation, an even unhurried pace and a "
+          "dry, understated wit. Never theatrical. " + FIRM),
+    "F": ("Male voice, modern educated British accent, early thirties, confident mid baritone. Direct, sharp and "
+          "self-assured, brisk but unhurried, matter-of-fact with a dry edge, like a brilliant young chief of staff "
+          "giving a quick update. " + FIRM),
+    "G": ("Male voice, British, mid forties, deep resonant bass-baritone. Grounded, weighty and calm, slow and "
+          "deliberate, with quiet commanding authority and a touch of dry humour. " + FIRM),
+    "H": ("Male voice, neutral American accent, mid thirties, warm firm baritone. Plain-spoken, relaxed and direct, "
+          "talking naturally to someone he respects; confident and unforced, with small natural pauses. " + FIRM),
+    "I": ("Male voice, British, late thirties, strong dark baritone. Economical and authoritative, with the composure of "
+          "an officer giving a briefing: exact, calm and dry, every word placed. " + FIRM),
+    "J": ("Male voice, British Received Pronunciation, late thirties, resonant baritone with a polished, slightly "
+          "synthetic smoothness. Cool, exact and efficient, giving a status report with perfect composure and subtle "
+          "irony; clipped, clean diction. " + FIRM),
+}
+MAIN_S = ("Good evening, Anjy. I've loaded the business. Revenue's up for the third quarter running, the investors are "
+          "calling, and the press keeps asking how a student pulled this off. I told them you were busy. "
+          "Shall I prepare the jet, or will we be gloating from the sofa tonight?")
+
+
 def ref_for(name):
     """The words a clip is meant to say, from its file name."""
+    if "spread-" in name:
+        return MAIN_S
     if "clone-D" in name:
         return CLONE_D
     if "design-D" in name:
@@ -118,6 +150,21 @@ def friend(out, take):
                                       ref_audio=f"{out}/qwen-design-D1.wav", ref_text=MAIN_D)
     save(f"{out}/qwen-clone-D.wav", wavs[0], sr)
     log(f"clone D took {time.time() - t:.0f}s")
+
+
+def spread(out, vid):
+    """One take of one voice from SPREAD, saying the line he liked."""
+    import torch
+    from qwen_tts import Qwen3TTSModel
+    torch.set_num_threads(os.cpu_count() or 4)
+    os.makedirs(out, exist_ok=True)
+    m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", device_map="cpu", dtype=torch.float32)
+    torch.manual_seed(2000 + ord(vid))
+    t = time.time()
+    wavs, sr = m.generate_voice_design(text=MAIN_S, instruct=SPREAD[vid], language="English",
+                                       do_sample=True, temperature=0.8, top_p=0.9)
+    save(f"{out}/spread-{vid}.wav", wavs[0], sr)
+    log(f"spread {vid} took {time.time() - t:.0f}s")
 
 
 def chatter(out):
@@ -218,4 +265,4 @@ def score(out):
 
 
 if __name__ == "__main__":
-    {"design": design, "friend": friend, "chatter": chatter, "kokoro": kokoro, "score": score}[sys.argv[1]](*sys.argv[2:])
+    {"design": design, "friend": friend, "spread": spread, "chatter": chatter, "kokoro": kokoro, "score": score}[sys.argv[1]](*sys.argv[2:])
