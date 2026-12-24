@@ -1,7 +1,7 @@
 # Report: the 0.13.0 candidate
 
-Branch `rewrite-013`: 0.12.3 (`v123` `3faa513`), phase 2 (`rewrite-p2` `a7c7a3e`) and phase 6 (`rewrite-p6` `0d4fd00`), plus
-the four changes below. Nothing was pushed to `main` or `v08`, no release build was started, the live database wasn't
+Branch `rewrite-013`: 0.12.5 (`v125` `9e0219b`, the new look and 0.12.4), phase 2 (`rewrite-p2` `a7c7a3e`) and phase 6
+(`rewrite-p6` `0d4fd00`), plus the changes in §1 and the answers to the review of `1e10912` in §1b. Nothing was pushed to `main` or `v08`, no release build was started, the live database wasn't
 touched, and no version or `CHANGELOG.json` was changed.
 
 **In one line:** the phone's storage, sync and Device Link now run on the new Rust engine, with the old code ready behind
@@ -17,6 +17,21 @@ each of them; trading is checked by the new engine, but the old code still does 
 | Two fingers on a page while swiping sideways | Atlas crashed when the second finger lifted. The bug is older than this work | It doesn't | `TouchOnDevice.kt`, on Android 13 and 14: it crashes without the fix and passes with it (§5) |
 
 The old code can be deleted (phase 8) after two weeks at zero. That can be read straight from Me → About.
+
+## 1b. The review's findings (R19-R1 to R4), answered
+
+| Finding | What was wrong | Now |
+|---|---|---|
+| R19-R1 (medium) | A power cut just after a sync could take the newest records off the phone while its note "I have these" stayed. The next sync then deleted them on the PC | Before each such note, the database **and** the old file are brought up to date and forced to the disk. If they can't be, the sync stops and notes nothing. The old Kotlin sync does the same |
+| R19-R2 (low) | If one small write failed, Atlas took its own file for someone else's and undid an edit | The file's fingerprint is noted before the file is replaced. When the old code takes over, the new engine stops writing first. A phone whose file system can't sync a folder still works |
+| R19-R3 (low) | "The old code hasn't had to step in" could be shown when it had | An engine that didn't load is counted, once per start, for sync, Device Link and the shared rules (storage already was). After a time on the old code, counting starts again. The trading line says "couldn't be checked", and shows the recorder's own problems |
+| R19-R4 (low) | Switching back could start the old code from an older file, without a word | The switch stays on and says why |
+
+Forcing the database to the disk was not enough by itself: with only that, the test still loses records when the old code
+starts next, because the old file may be two seconds behind.
+
+**Cost:** a sync that changed something writes the old file at once instead of within two seconds. Each saved change also
+waits for the disk (§5 has the time).
 
 ## 2. Changelog notes (for the main session)
 
@@ -45,7 +60,7 @@ Nothing here can be proven on an emulator. Do them in this order.
 
 **Before installing:** Me → Backup → Copy Backup, and save it somewhere outside Atlas.
 
-1. **Your data.** Install over 0.12.3 and open Atlas. Your chats, reminders, memories, Log and settings are all there.
+1. **Your data.** Install over 0.12.5 and open Atlas. Your chats, reminders, memories, Log and settings are all there.
    Me → About says "Storage: new engine".
 2. **Sync.** Add a memory on the phone and see it on the PC, then the other way round. Then switch both to airplane mode,
    change something different on each, and go back online. Both changes are on both devices.
@@ -71,10 +86,15 @@ it are still on the phone.
 
 ## 4. Known and not changed
 
-- **The app is about 2.3 MB bigger than 0.12.1.** Phase 2 added 2.20 MB (main session's decision: accepted) and phase 6
-  about 0.14 MB of compressed library. The candidate as a whole isn't
-  measured in this report: [run 51220656082](https://github.com/anjystar10/atlas/actions/runs/51220656082) builds `0424021`
-  and 0.12.3 to compare them (started 2026-12-23, not finished when this was written). Its summary holds the number.
+- **The app is 2.4 MB bigger than 0.12.3**: 29,419,091 → 31,821,431 bytes, so 2,402,340 more, measured on `0424021` by
+  [run 51220656082](https://github.com/anjystar10/atlas/actions/runs/51220656082). The new engine takes 3,608,163 bytes of
+  the app. It is 0.4 MB over the 2 MB budget; the decision to accept 0.2 MB over was made for phase 2 alone. Not measured
+  again after the merge with 0.12.5 (the changes since are small, and 0.12.5's own fonts and pictures aren't part of it).
+- **New, found by the trade engine's random test, older than this work and not fixed here:** if Bybit answered with an
+  absurd holding (about 10^306 coins), an order that *closes* a position would be sized "Infinity" instead of refused. The
+  rule (`floorTo` / `check`) is the same on the PC (`traderules.js`) and in the shared Rust rules. Bybit should
+  refuse such an order, but money paths should fail closed before that. It needs its own item, because the fix changes live trading
+  code on both devices. Until then `every_money_path_fails_closed` can turn CI red by chance (run 51479754147, Windows).
 - **The brain (phase 3) isn't in this candidate.** Its line for Me → About goes into `RustParts.lines`.
 - **Shared rules used while the engine is still loading come from the old copy and aren't counted.** That is by design
   since phase 1: both copies give the same answer.
@@ -88,7 +108,23 @@ it are still on the phone.
   (`ScrollCaptureConnection`, a null callback). There is no Atlas line in the crash and Atlas doesn't use that feature, so it
   looks like a bug in Android; its cause wasn't looked into further.
 
-## 5. Proof (checked again from the logs, 2026-12-23)
+## 5. Proof (from the logs, 2026-12-23 and 24)
+
+**The findings.** Branch `rewrite-013-proof` is this code with the fixes taken out and their tests left in (never merge it).
+
+| Finding | Fails without the fix | Passes with it |
+|---|---|---|
+| R19-R1 | The power is cut at every step of a sync (`store_sync.rs`): "old code true, cut at 6: a is gone on the PC". Without the fix the reviewer's case keeps 1 record of 7 | Every step, with the new engine and with the old code starting next |
+| R19-R1, the phone's Kotlin | `RustPartsTest`: the file the old code reads lacks the new record when sync writes its note | The record is in it, for both syncs; a file that can't be written stops the note |
+| R19-R2, folder sync | On Linux, a folder that refuses it: "couldn't save the sync state (Permission denied)", so no sync at all | It syncs, and an older mirror coming back loses nothing |
+| R19-R3 | An engine that didn't load isn't in the saved counts; the first day stays after a time on the old code; a failed recording isn't kept | All three are |
+| R19-R4 | The switch goes off although the file couldn't be written | It stays on and says why |
+
+Without the fixes: [Compile check 51479720875](https://github.com/anjystar10/atlas/actions/runs/51479720875) and
+[Rust core 51479754147](https://github.com/anjystar10/atlas/actions/runs/51479754147), red as they should be. With them, on
+`d877963`: [Compile check](https://github.com/anjystar10/atlas/actions/runs/51479712882) and
+[Rust core](https://github.com/anjystar10/atlas/actions/runs/51479713110), green. The other half of R19-R2 (a failed write
+around the mirror, and the reviewer's lost edit) has tests that pass, but they weren't run without the fix.
 
 **The two-finger crash.** `TouchOnDevice.kt` runs in the installed app on emulators. Branch `rewrite-013-touchproof` is this code
 at `0424021` with only the fix's three lines taken out of `stoa_Views.kt` (never merge it).
@@ -109,3 +145,8 @@ the same exception the random-touch test found in 0.11.4. The test's first versi
 **The deep test** ([run 51022185996](https://github.com/anjystar10/atlas/actions/runs/51022185996)) ran on `b5a3818`, whose app
 code is the same (later commits change only tests). On Android 14 and 15 its scripted walk found no crash; the random-touch
 test found none on 14 and the one in §4 on 15.
+
+## 6. Not done / Next
+
+- The emulator runs of this commit (storage, HTTPS, touch, bots' files and taps on Android 13 and 14).
+- Then `DONE`, and a new review.
