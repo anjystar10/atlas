@@ -286,6 +286,26 @@ test('closing Atlas halfway through, or a disk that takes no save, cancels nothi
   await full(async () => { for (let i = 0; i < 3; i++) { t.list(); await soon(); t = restart(); } }); assert.deepEqual(cancelled, []);
 });
 
+test('whenever the settings can be read again while he presses Stop, it holds, and each open order is cancelled once', async () => {
+  const read = fs.readFileSync; let went = new Set();
+  for (let n = 1; n <= 12; n++) {
+    let t = start({ accounts: [A], standing: { 'acct-1': { enabled: true } } }); open = [limit('o1', 5)]; let seen = 0, r;
+    fs.readFileSync = (p, ...a) => { if (path.basename(String(p)) === 'trading.json' && ++seen <= n) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return read(p, ...a); };
+    try { r = await t.stopAll('test'); } finally { fs.readFileSync = read; }
+    const waits = /couldn't be cancelled yet/.test(r.warn || ''); went.add(waits); assert.match(r.out, /STOPPED/); if (!waits) assert.deepEqual(cancelled, ['o1'], `${n}: it said nothing was left`);
+    assert.equal(t.list().killed, true, String(n)); await soon(); await soon(); assert.deepEqual(cancelled, ['o1'], `${n}: once`);
+    t = restart(); assert.equal(t.list().killed, true, `${n}: also after a restart`); await soon(); assert.deepEqual(cancelled, ['o1'], `${n}: and not again`); assert.doesNotMatch((await buy(t)).out, /^Sent/);
+    const d = JSON.parse(bytes()); assert.deepEqual(d.standing, {}); assert.equal(d.cancelOrders, undefined);
+  }
+  assert.equal(went.size, 2, 'both ways were tried');
+});
+
+test('trading turned back on while the open orders are still being cancelled isn\'t called stopped afterwards', async () => {
+  const t = start({ accounts: [A] }); open = [limit('o1', 5)]; await held('trading.json', () => t.stopAll('test'));
+  let go; onCancel = () => new Promise((r) => { go = r; }); t.list(); await soon(); answer = async () => ({ response: 0 }); assert.equal(await t.resume(null), true); go(); await soon();
+  assert.equal(t.list().killed, false); assert.equal(t.list().stopResult, null); assert.match((await buy(t)).out, /^Sent/);
+});
+
 test('an order that couldn\'t be counted isn\'t sent, also when only that one save fails', async () => {
   const t = start({ accounts: [A] }); const write = fs.writeFileSync; let n = 0;
   fs.writeFileSync = (p, ...a) => { if (path.basename(String(p)) === 'trading.json.tmp' && ++n === 2) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); return write(p, ...a); };
@@ -432,4 +452,14 @@ test('what is saved is on the disk before it gets its name', () => {
   const { writeAtomic } = require('../sealedfile.js'); const calls = [];
   writeAtomic({ writeFileSync: (p, d, o) => calls.push(['write', p, o && o.flush]), renameSync: (a, b) => calls.push(['rename', a, b]) }, 'x.json', '{}');
   assert.deepEqual(calls, [['write', 'x.json.tmp', true], ['rename', 'x.json.tmp', 'x.json']]);
+});
+
+test('a reset keeps the deletions sync still had to send, also when the file is held at first (SY-R2)', async () => {
+  const { keepDeletions } = require('../settingsfile.js'); const PLACE = JSON.stringify({ cursor: 9, skew: 100, dirty: { 'memory:a': { at: 1100, del: true }, 'task:b': { at: 5, fp: 'x' }, 'skill:c': { at: 900, del: true } } });
+  assert.deepEqual(JSON.parse(keepDeletions(PLACE, '{"skill:c":5000,"chat:d":1}')), { 'memory:a': 1000, 'skill:c': 5000, 'chat:d': 1 });
+  for (const none of ['{}', '{"dirty":{}}', 'half', 'null', '[]', '{"dirty":7}']) assert.equal(keepDeletions(none, '{}'), null, none); assert.deepEqual(JSON.parse(keepDeletions(PLACE, 'half')), { 'memory:a': 1000, 'skill:c': 800 });
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-page-')), f = path.join(d, 'sync-state.json'), kept = []; let held = true; fs.writeFileSync(f, PLACE);
+  const files = createPageFiles({ fs: { ...fs, readFileSync: (...a) => { if (held && a[0] === f) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return fs.readFileSync(...a); } }, dir: d, wait: async () => {}, ask: async () => 'again', before: (n, t) => kept.push([n, t]) });
+  files.reset('sync-state.json'); assert.equal(await files.read('sync-state.json'), '{}'); assert.deepEqual(kept, []); assert.equal(fs.readFileSync(f, 'utf8'), PLACE, 'not dropped before what it says is kept');
+  held = false; files.mayWrite('sync-state.json'); assert.deepEqual(kept, [['sync-state.json', PLACE]]); assert.equal(fs.readFileSync(f, 'utf8'), '{}');
 });

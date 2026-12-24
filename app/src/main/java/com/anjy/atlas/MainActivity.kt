@@ -2137,7 +2137,7 @@ class MainActivity : Activity() {
 
     private fun forgetSheet(m: com.anjy.atlas.core.Memory) {
         sheet(null, "Forget This?", m.text, primaryLabel = "Forget", primaryColor = MISS, onPrimary = {
-            change { Engine.forget(it, m.id, System.currentTimeMillis()) }; ModelManager.markStale(); render(keepScroll = true)
+            if (change { Engine.forget(it, m.id, System.currentTimeMillis()) }) Sync.noteDeleted(applicationContext, "memory", listOf(m.id)); ModelManager.markStale(); render(keepScroll = true)
         }, secondaryLabel = "Keep")
     }
 
@@ -2150,7 +2150,7 @@ class MainActivity : Activity() {
         acts.add("Delete" to {
             body.post {
                 sheet(null, "Delete This?", t.title, primaryLabel = "Delete", primaryColor = MISS, onPrimary = {
-                    change { Engine.delete(it, t.id, now) }; reschedule()
+                    if (change { Engine.delete(it, t.id, now) }) Sync.noteDeleted(applicationContext, "task", listOf(t.id)); reschedule()
                 }, secondaryLabel = "Keep")
             }
         })
@@ -2874,7 +2874,7 @@ class MainActivity : Activity() {
             row.addView(secondary("Sync Now") { scope.launch(Dispatchers.IO) { Sync.runOnce(applicationContext) } ; showBanner("Syncing…") }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(8) })
             dv.add(row, 12)
             dv.add(secondary("Unlink This Phone") {
-                sheet(null, "Unlink This Phone?", "It stops syncing. Everything stays on this phone; the PC keeps its copy.", primaryLabel = "Unlink", primaryColor = MISS, onPrimary = {
+                sheet(null, "Unlink This Phone?", "It stops syncing. Everything stays on this phone; the PC keeps its copy. Something you delete while unlinked comes back if you link again.", primaryLabel = "Unlink", primaryColor = MISS, onPrimary = {
                     Sync.unlink(this); render(keepScroll = true)
                 }, secondaryLabel = "Cancel")
             }, 8)

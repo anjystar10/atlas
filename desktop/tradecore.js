@@ -265,12 +265,11 @@ function createTrading(deps) {
   async function stopAll(args) {
     // a new stop, with its own id: the other device stops too (sync kind "tradestop", traderules.js stopFromOther)
     const stopId = `stop-${now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const blind = !!problem();   // no accounts to be seen: their open orders are cancelled when the settings read again
-    const at = now(); const saved = putStop({ killedAt: at, killReason: String(args.reason || '').slice(0, 200), stopId, ...(blind ? { cancel: at } : {}) });
+    const { saved, waits } = putStop({ killedAt: now(), killReason: String(args.reason || '').slice(0, 200), stopId }, true);
     const warn = [];
     if (!saved) warn.push("The stop couldn't be saved, so it only holds until Atlas closes: press it again after a restart.");
-    if (problem()) warn.push("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.");
-    const done = await cancelOpen(); warn.push(...done.warn);
+    if (waits) warn.push("Atlas can't read your trading settings, so open orders couldn't be cancelled yet. It cancels them once it can; until then, check them at your broker.");
+    const done = waits ? { notes: [], warn: [] } : await cancelOpen(); warn.push(...done.warn);
     audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: [args.reason, ...warn, ...done.notes].filter(Boolean).join('; ') });
     notify(warn.length ? 'Trading stopped, but check this' : 'Trading stopped', [...warn, 'No new orders on any account until you turn trading back on in Me → Trading.'].join(' '));
     return { out: `Trading is STOPPED on every account. ${warn.length ? warn.join(' ') + ' ' : ''}${done.notes.length ? done.notes.join('; ') + '. ' : ''}Open positions were left as they are, with their stop losses and targets (close them with trade_close if the user wants). Only the user can turn trading back on, in Me → Trading.`,
@@ -292,7 +291,8 @@ function createTrading(deps) {
       const { cancelOrders, cancelTried, ...rest } = store.get(); if (cancelOrders) count(rest);
     } finally { finishing = false; }
     audit({ at: now(), account: '*', mode: '', action: 'stop_all', result: 'stopped', note: ['the settings could be read again', ...done.warn, ...done.notes].join('; ') });
-    const said = [...done.warn, done.notes.length ? done.notes.join('; ') + '.' : done.warn.length ? '' : 'There were no open orders to cancel.', 'Trading stays stopped until you turn it back on.'].filter(Boolean).join(' ');
+    const stays = !!store.get().killed; if (!stays && !done.warn.length) return null;   // he has turned it back on meanwhile
+    const said = [...done.warn, done.notes.length ? done.notes.join('; ') + '.' : done.warn.length ? '' : 'There were no open orders to cancel.', stays && 'Trading stays stopped until you turn it back on.'].filter(Boolean).join(' ');
     notify(done.warn.length ? 'Trading stopped, but check this' : 'Trading stopped: open orders checked', said);
     return { said, warn: done.warn.join(' ') || null };
   }
@@ -327,10 +327,10 @@ function createTrading(deps) {
 
   /** Why the accounts and limits can't be used just now (trading.js), or null. Unreadable limits mean no order. */
   const problem = () => (store.problem ? store.problem() : null);
-  /** Puts a stop in the settings, or, when they can't be written, where it still holds. False: it couldn't be saved. */
-  const putStop = (stop) => {
-    if (store.stop) return store.stop(stop);
-    const s = store.get(); store.set({ ...s, killed: true, ...stop, plans: {}, standing: {}, stops: R.addStop(s.stops, stop.stopId) }); return true;
+  /** Puts a stop in the settings, or, when they can't be written, where it still holds (trading.js stop). */
+  const putStop = (stop, own = false) => {
+    if (store.stop) return store.stop(stop, own);
+    const s = store.get(); store.set({ ...s, killed: true, ...stop, plans: {}, standing: {}, stops: R.addStop(s.stops, stop.stopId) }); return { saved: true, waits: false };
   };
 
   async function run(name, args = {}, opts = {}) {
