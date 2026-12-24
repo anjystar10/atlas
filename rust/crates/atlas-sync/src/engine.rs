@@ -271,6 +271,9 @@ struct State {
     base: Option<i64>,
     said: i64,
     last_at: i64,
+    /// What the last sync was about to bring in (`kind:id` → fingerprint, null for a deletion) when it stopped before
+    /// its place was saved. Those came from the cloud: they aren't edits made here.
+    taking: Map<String, Value>,
 }
 
 impl State {
@@ -297,17 +300,21 @@ impl State {
             base: st.get("base").map(|v| long(Some(v))),
             said: long(st.get("said")),
             last_at: long(st.get("lastAt")),
+            taking: obj(st.get("taking")),
         }
     }
 
     /// `sync-state.json`'s text.
-    fn text(&self, me: &str, skew: i64, base: i64) -> String {
+    fn text(&self, me: &str, skew: i64, base: i64, taking: Option<&Map<String, Value>>) -> String {
         let recent: Vec<Value> = self.recent.iter().map(|(t, r)| json!([t, r])).collect();
-        let o = json!({
+        let mut o = json!({
             "v": 3, "cursor": self.cursor, "recent": recent, "seen": self.seen, "parked": self.parked,
             "sent": self.sent, "dirty": self.dirty, "device": me, "skew": skew, "base": base, "said": self.said,
             "devices": self.devices, "tooBig": self.too_big, "fresh": self.fresh, "lastAt": self.last_at,
         });
+        if let Some(t) = taking {
+            o["taking"] = Value::Object(t.clone());
+        }
         o.to_string()
     }
 }
@@ -353,7 +360,7 @@ pub fn run_once(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig) -> Outcome 
 
 /// Saves sync's place, after the records it describes ([`Host::save_place`] sees to the order). The one way it's saved.
 fn save_state(host: &dyn Host, cfg: &RunConfig, st: &State, skew: i64) -> Result<(), Stop> {
-    host.save_place(&st.text(&cfg.me, skew, cfg.boot_base_ms)).map_err(Stop::Other)
+    host.save_place(&st.text(&cfg.me, skew, cfg.boot_base_ms, None)).map_err(Stop::Other)
 }
 
 /// Marks an edit as sent without an answer yet: the cloud may have it.
@@ -420,13 +427,35 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
     for r in &recs {
         by_key.insert(key(&r.kind, &r.id), r); // a later duplicate wins, as associateBy
     }
+    // the last sync stopped between bringing these in and noting it
+    for (k, came) in std::mem::take(&mut st.taking) {
+        let here = by_key.get(&k).map(|r| fp(&r.json));
+        match (came.as_str(), here) {
+            (None, None) => {
+                st.sent.shift_remove(&k);
+                st.dirty.shift_remove(&k);
+            }
+            (Some(came), Some(here)) if came == here => {
+                st.sent.insert(k.clone(), json!(here));
+                st.dirty.shift_remove(&k);
+            }
+            _ => {}
+        }
+    }
     let gone = host.gone();
     // deletions were noted by this device's clock: in cloud time, like every other edit
     let gone_at: Vec<(String, f64)> = gone.iter().map(|(k, at)| (k.clone(), f(now.min(at + skew)))).collect();
-    let local: Vec<(String, rules::Local)> = by_key
-        .iter()
-        .map(|(k, r)| (k.clone(), rules::Local { fp: fp(&r.json), own_time: rules::own_time(&r.json) }))
-        .collect();
+    // a record's own time, by the cloud's clock when this device made the edit (SY-R3); never later than now
+    let made_at = |j: &Value| -> f64 {
+        let t = rules::own_time(j);
+        if t <= 0.0 {
+            return t;
+        }
+        let mine = j.get("deviceId").and_then(Value::as_str) == Some(me);
+        f(now).min(if mine { t + f(skew) } else { t })
+    };
+    let local: Vec<(String, rules::Local)> =
+        by_key.iter().map(|(k, r)| (k.clone(), rules::Local { fp: fp(&r.json), own_time: made_at(&r.json) })).collect();
     let kind_of = |k: &str| k.split(':').next().unwrap_or_default().to_owned();
     // kinds whose absence here means deleted, and registered kinds that don't work that way
     let deletes = |kind: &str| rules::IMPLICIT_DELETES.contains(&kind) || cfg.implicit.iter().any(|k| k == kind);
@@ -481,9 +510,36 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
         }
         Ok(!windowed || !is_older(k)?)
     };
+    let open = |r: &Value| -> Option<Value> {
+        key_.decrypt(&str_of(r.get("payload")))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(Value::is_object)
+    };
+    let skew_now = skew;
     let mut take_in = |rows: Vec<Value>, replay: bool, st: &mut State, blocked: &mut bool| -> Result<(), Stop> {
         let mut changes: Vec<Change> = Vec::new();
         let mut row_of: HashMap<String, Value> = HashMap::new();
+        // said before they come in: if this device stops before its place is saved, the next sync knows they came from
+        // the cloud, and doesn't send them back as edits made here (SY-R1)
+        let mut taking: Map<String, Value> = Map::new();
+        for r in &rows {
+            let (kind, k) = (str_of(r.get("kind")), key(&str_of(r.get("kind")), &str_of(r.get("id"))));
+            let seen = !replay && rules::already_taken(f(long_or(st.seen.get(&k), -1)), f(long(r.get("rev"))));
+            let ours = str_of(r.get("device")) == me && !st.fresh && by_key.contains_key(&k);
+            if !known.contains(kind.as_str()) || kind == "device" || seen || ours {
+                continue;
+            }
+            if bool_of(r.get("deleted")) {
+                taking.insert(k, Value::Null);
+            } else if let Some(v) = open(r) {
+                taking.insert(k, json!(fp(&v)));
+            }
+        }
+        if !taking.is_empty() {
+            let text = st.text(me, skew_now, cfg.boot_base_ms, Some(&taking));
+            host.save_place(&text).map_err(Stop::Other)?;
+        }
         for r in rows {
             let (Some(kind), Some(id)) = (r.get("kind").and_then(Value::as_str), r.get("id").and_then(Value::as_str))
             else {
@@ -508,19 +564,13 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
                 st.seen.insert(k, json!(rev));
                 continue;
             }
-            if !replay {
-                st.parked.shift_remove(&k); // a newer copy came: the parked one is old news
-            }
+            st.parked.shift_remove(&k); // dealt with now (or a newer copy came: the parked one is old news)
             let del = bool_of(r.get("deleted"));
             let from = str_of(r.get("device"));
             let plain: Option<Value> = if del {
                 None
             } else {
-                let opened = key_
-                    .decrypt(&str_of(r.get("payload")))
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-                    .filter(Value::is_object);
+                let opened = open(&r);
                 if opened.is_none() {
                     tracing::warn!(target: "atlas::sync", "a record couldn't be read (another code?)");
                     st.seen.insert(k, json!(rev));
@@ -657,9 +707,6 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
     if !ready.is_empty() {
         let mut rows: Vec<Value> = ready.iter().filter_map(|k| st.parked.get(k).cloned()).collect();
         rows.sort_by_key(|r| long(r.get("rev")));
-        for k in &ready {
-            st.parked.shift_remove(k);
-        }
         take_in(rows, true, st, &mut blocked)?;
     }
     let mut pos = st.cursor;
