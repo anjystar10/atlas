@@ -26,10 +26,11 @@ internal fun MainActivity.voicesCard(): View {
         val names = LocalVoice.names(this)
         c.add(secondary(if (names.isEmpty()) "Teach It Names" else "Names It Knows (${names.size})") { teachNames() }, 12)
     }
+    val unfit = list.voices.distinctBy { it.engine }.associate { it.engine to LocalVoice.unfit(this, it) }
     val mine = list.voices.filter { it.id == list.default || started(store, it) || LocalVoice.job?.id == it.id }.sortedByDescending { it.id == list.default }
     (if (showAll) mine + (list.voices - mine.toSet()) else mine).forEachIndexed { i, v ->
         c.add(View(this).apply { setBackgroundColor(LINE) }, if (i == 0) 14 else 12, MATCH, dp(1))
-        c.add(voiceRow(v, list, store, used), 12)
+        c.add(voiceRow(v, list, store, used, unfit), 12)
     }
     val more = list.voices.size - mine.size
     if (more > 0) c.add(secondary(if (showAll) "Fewer Voices" else "More Voices ($more)") { showAll = !showAll; render(keepScroll = true) }, 14)
@@ -38,7 +39,7 @@ internal fun MainActivity.voicesCard(): View {
 
 private fun started(st: VoiceStore, v: VoiceList.Item) = st.has(v.files[0]) || try { st.part(v.files[0]).exists() } catch (_: Exception) { false }
 
-private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: VoiceStore, used: VoiceList.Item?): View {
+private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: VoiceStore, used: VoiceList.Item?, tooSmall: Map<String, String?>): View {
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val ready = store.ready(v); val inUse = used?.id == v.id; val job = LocalVoice.job; val mineJob = job?.id == v.id
     val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -50,7 +51,7 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
     else if (ready && v.id == list.default) top.addView(text("Suggested", 13f, ACCENT, SEMI))
     col.addView(top)
 
-    val unfit = if (ready) null else LocalVoice.unfit(this, v)
+    val unfit = if (ready) null else tooSmall[v.engine]
     val missing = store.missing(v); val begun = store.begun(v)
     if (mineJob) {
         val line = text("", 13f, MUTED); val bar = Progress(this)
