@@ -110,6 +110,11 @@ Two existing tests were changed:
 | **R13-R11** (medium) | The offer is a list, one plain line for each thing that would become allowed (`allowsMore`, `tools/offer-fixtures.json`). The tap takes only the offer that was drawn; a changed one allows nothing and says so. `data-yes` on the PC, `AllowTap` on the phone |
 | **R13-R12** (low) | A stop found waiting after a restart starts the 5 s clock. It cancels orders placed up to when he pressed it, by the broker's own time; later ones stay, and he's told. The mark stays until it's done, so closing Atlas halfway loses nothing |
 | **R13-R13** (low) | A reset is noted first, in memory and in a file beside it. Until it's written, `sync-state.json` reads as empty, also after a restart. On the PC a sync already under way starts over (the phone's did) |
+| **R13-R14** (medium) | Decided in `allows` on both devices, by `accessOf`. Access that is text, a number or a list, or that is missing in a record that isn't clearly an old one with tool groups: everything off, from the file or from sync. An agent needs its bot's access as well as its own. Point 3 is its own commit (`4542e23`): a bot whose access is `null` (the built-in ones) places no orders until he turns Trading on for it, and says "Trading is off for this bot. Turn it on in Bots." (§11) |
+| **R13-R15** (low) | A synced record with any access turned on isn't `remade` |
+| **R13-R16** (low) | 110030 counts as "not sure", on both devices and in the fixtures |
+| sync's place (found by R27's builder) | On the phone, damage found between the check and the write of `sync-state.json` could bring the old place back. Both now happen under one lock, and the check is made again after the write |
+| **R27-R7** (high), sync's half | §12 |
 | the two missing tests | `botgate.test.mjs` runs the first lines of `app.js`'s own `main()`; `settingsfile.test.mjs` fails only the save that counts the order. Each fails when its protection is removed |
 
 **How plain jobs are told apart from a bot's:** by the job itself. Atlas writes the bot's id into a job when it starts it. A job counts
@@ -140,6 +145,36 @@ Read on 2026-12-24: Bybit's error list (`bybit-exchange.github.io/docs/v5/error`
 - ProjectX's documentation says `customTag` must be unique, and that an order refused for its brackets is still recorded. Atlas sends the second
   try with the same tag, so it may be refused. Nothing would be placed, so it is safe, but the fallback may not work. Not changed here.
 - The lists on screen, on either device, haven't been seen by anyone.
+
+## 11. What a bot's access means (R13-R14)
+
+- The cases are in `tools/bots2-fixtures.json`, `accessOf` (21 kinds of record) and `startAccess`; the PC and the phone both run them.
+  **Rust's `bots.rs` needs them too** (`fix-trade-numbers`). Until then the phone decides before it asks the Rust core.
+- An empty **access** list means no tools. Nothing in either app writes one. An empty list of tool **groups** still means "everything": the page
+  says so ("none ticked: everything"), and Developer Bot is made that way.
+- Changing one kind on an old-style bot's page used to give it every other kind as well. It now starts from the groups it had.
+- **He may notice:** the four built-in bots no longer place PAPER orders until he sets Trading to Act for them.
+- By design (R13-R9): after damage on one device, built-in bots he never edited turn off on the other one too, until he chooses.
+
+## 12. Data lost here is never deleted elsewhere (R27-R7)
+
+Sync passed over every cloud record this device had sent itself, and noted it as sent. After a loss with the same id, those records were
+missing here, so the next sync deleted them in the cloud and on the other device. On both devices now:
+- A live record from this device that isn't here, with no deletion waiting, is taken in. It's never noted as sent unless it really is here.
+- While catching up from nothing (also when the first pull stops between two pages), a record that is here is compared with this device's own
+  cloud copy by time. Before, an older backup went up over the newer copy.
+- A real deletion still goes through and doesn't come back: also one in a backup, one noted before the place was lost, and one of a record
+  that was sent but whose answer never came (`up` in `sync-state.json`).
+- Chat messages and Log entries that are here are left as they are: the cloud's copy of a huge message is cut short.
+
+Tests run the real sync against a pretend cloud: `synclost.test.mjs` (PC, 7) and `SyncLostTest` (phone, 5; the cloud is R27's `PretendCloud`).
+The restore side (`Store.kt`) is on `fix-state-file`.
+
+**Not covered**
+- Something deleted while the devices were unlinked comes back when they're linked again, unless it was a chat message or Log entry. Before,
+  it was deleted everywhere. That can't be told from a loss.
+- A change with no edit time of its own (a setting such as quiet hours), made here and not yet synced when the place is lost, gives way to the cloud's copy.
+- The rewrite's sync (`rust/crates/atlas-sync`) isn't written yet. When it is, it needs these rules and these tests.
 
 ## 7. CI
 
@@ -172,6 +207,15 @@ Third round, R13-R9 to R13-R13:
 | `1e7eed2` | the phone's tests, on the old code | [51592379439](https://github.com/anjystar10/atlas/actions/runs/51592379439) | **red as intended:** 507 tests, 9 failed: `SettingsFilesTest` (6), `TradingBrokersTest` (2), `AutonomyTest` (1). Three small stand-ins let it compile |
 | `3526ae7` | both halves (last code commit) | [51594897322](https://github.com/anjystar10/atlas/actions/runs/51594897322) | green, both jobs |
 
+Fourth round, R13-R14 to R13-R16, sync's place and R27-R7:
+
+| Commit | What | Run | Result |
+|---|---|---|---|
+| `ab83bf3` | the phone's new tests on `d6b0acf`'s code. The PC's: 5 fail there (locally) | [51628783170](https://github.com/anjystar10/atlas/actions/runs/51628783170) | **red as intended:** 510 tests, 6 failed |
+| `4c65d70` | R13-R14 to R13-R16 and sync's place | [51628791498](https://github.com/anjystar10/atlas/actions/runs/51628791498) | green, both jobs |
+| `cacb27b` | `SyncLostTest` without the fix. The PC's: 6 of 7 fail without it (locally) | [51630468908](https://github.com/anjystar10/atlas/actions/runs/51630468908) | **red as intended:** 515 tests, 5 failed: all of `SyncLostTest` |
+| `5b96859` | everything (last code commit) | [51630478362](https://github.com/anjystar10/atlas/actions/runs/51630478362) | green, both jobs |
+
 ## 8. For the changelog
 
 - "Your trading accounts, limits and stop switch can no longer be lost to a file that couldn't be read for a moment. Atlas
@@ -188,5 +232,7 @@ Third round, R13-R9 to R13-R13:
 - "If a broker's answer to an order isn't clear, Atlas says it isn't sure and tells you not to send it again. Before, some of these read as a
   plain error."
 - "Allow the Same Here now lists exactly what you'd be allowing."
+- "Research, Planner, Developer and Finance Bot place no orders, practice ones included, until you turn Trading on for them in Bots."
+- "If one device loses its data, everything it had synced comes back from the cloud. Before, the next sync could delete it on your other device too."
 - "On the PC, if another program is holding one of Atlas's files when it starts, Atlas waits, and goes on by
   itself once the file is free. If it never is, you can set the file aside and start."
