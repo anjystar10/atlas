@@ -250,6 +250,12 @@
             android:exported="false"
             android:process=":brain" />
 
+        <!-- A voice downloaded to the phone speaks from its own process: it can't close Atlas, and ends when it isn't needed. -->
+        <service
+            android:name=".VoiceService"
+            android:exported="false"
+            android:process=":voice" />
+
         <!-- Phone control: lets Atlas read the screen and tap, type and scroll when the user asks it to. -->
         <service
             android:name=".AtlasAccess"
