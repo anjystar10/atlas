@@ -4,7 +4,7 @@ package android.os
 // "not mocked"). Nothing posted ever runs: the tests call what they check themselves.
 
 class Looper private constructor() {
-    companion object { @JvmStatic fun getMainLooper(): Looper? = null }
+    companion object { @JvmStatic fun getMainLooper(): Looper? = null; @JvmStatic fun myLooper(): Looper? = null }
 }
 
 class Handler(@Suppress("UNUSED_PARAMETER") looper: Looper?) {

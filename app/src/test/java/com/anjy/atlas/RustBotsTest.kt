@@ -1,5 +1,7 @@
 package com.anjy.atlas
 
+import android.content.Context
+import android.content.ContextWrapper
 import com.anjy.atlas.rust.BotHost
 import com.anjy.atlas.rust.BotRuntime
 import com.anjy.atlas.rust.botApprovalToken
@@ -65,7 +67,9 @@ class RustBotsTest {
         override fun deviceId() = "phone-1"
         override fun newId() = "m" + ids.incrementAndGet()
         @Volatile var bots: String? = "[]"
-        override fun bots(): String? = bots
+        /** The app's own answer, instead of [bots]. */
+        var ask: (() -> String?)? = null
+        override fun bots(): String? = ask?.let { it() } ?: if (ask != null) null else bots
         override fun skills() = "[]"
         override fun skillText(skill: String) = ""
         override fun specialistNote(botId: String, text: String, forget: Boolean) = ""
@@ -161,6 +165,42 @@ class RustBotsTest {
             assertEquals("Atlas couldn't read your bots.", until(rt, id, BotRules.WAITING_RETRY).error)
             assertTrue(app.briefs.isEmpty()); assertTrue(app.ran.isEmpty())
         }
+    }
+
+    /**
+     * 014-R3: the phone's real answer while botx.json can't be read is "I can't say", never "there are none": his bots' jobs
+     * wait for the file, and wait too when his bot isn't in the file that comes back.
+     */
+    @Test fun whileTheBotsFileIsHeldHisBotsJobsWait() {
+        val ctx = object : ContextWrapper(null) {
+            override fun getFilesDir(): File = dir
+            override fun getApplicationContext(): Context = this
+        }
+        fun set(name: String, v: Any?) = BotExtras::class.java.getDeclaredField(name).apply { isAccessible = true }.set(null, v)
+        fun take() = BotExtras::class.java.getDeclaredMethod("take").apply { isAccessible = true }.invoke(BotExtras)
+        fun reset() { for (l in listOf(BotExtras.skills, BotExtras.routines, BotExtras.specialists)) l.clear(); set("app", ctx); set("closed", false); set("seeded", false); set("loaded", true) }
+        val phone = Class.forName("com.anjy.atlas.RustBots\$Phone").declaredConstructors.first { it.parameterCount == 1 }.apply { isAccessible = true }.newInstance(ctx) as BotHost
+        val f = File(dir, "botx.json")
+        val scout = """{"id":"s1","name":"Scout","v":2,"access":{"web":"write"},"budget":{"minutesPerDay":60,"callsPerDay":50,"moneyPerDay":0}}"""
+        f.writeText("""{"skills":[],"routines":[],"specialists":[$scout],"policy":{},"seeded":true}""")
+        assertTrue(f.setReadable(false)); assertFalse("this test needs a file it can't read (is it running as root?)", f.canRead())
+        try {
+            reset(); take()
+            assertTrue(BotExtras.isClosed()); assertNull("not \"none\"", phone.bots())
+            val app = App { b -> if (b.contains("Did it")) turn("finish", JSONObject().put("report", "ok")) else turn("web_search", JSONObject().put("query", "x")) }
+            app.ask = { phone.bots() }
+            val rt = BotRuntime(app, File(dir, "held").path, "com.anjy.atlas")
+            runBlocking { rt.init() }
+            val id = BotJob.from(JSONObject(rt.deploy("Look", "", """{"bot":"s1"}"""))).id
+            until(rt, id, BotRules.WAITING_RETRY); assertTrue(app.ran.isEmpty())
+            f.setReadable(true); take()
+            assertEquals("s1", JSONArray(phone.bots()).getJSONObject(0).getString("id"))
+            // after damage his bot isn't in the list any more: its job waits as well
+            f.writeText("{"); reset(); take()
+            assertFalse(JSONArray(phone.bots()).toString().contains("\"s1\""))
+            val later = BotJob.from(JSONObject(rt.deploy("Look again", "", """{"bot":"s1"}"""))).id
+            until(rt, later, BotRules.WAITING_RETRY); assertTrue(app.ran.isEmpty())
+        } finally { f.setReadable(true); f.delete(); reset(); set("loaded", false) }
     }
 
     @Test fun anActionTheAppCouldntCheckIsNotDone() {

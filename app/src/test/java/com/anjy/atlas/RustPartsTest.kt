@@ -209,6 +209,20 @@ class RustPartsTest {
         } finally { RustVoice.allowed = true; RustBrain.allowed = false }
     }
 
+    /** 014-R7: a core that didn't load is counted for the voice too, and he's told what isn't counted at all. */
+    @Test fun aVoiceWithoutTheCoreIsCountedOncePerStart() {
+        fun core(name: String) = RustCore::class.java.getDeclaredField(name).apply { isAccessible = true }
+        assertTrue(RustParts.lines(ctx).toString(), RustParts.lines(ctx).any { it.startsWith("Voice: new engine.") && it.contains("Hey Atlas") && it.contains("isn't counted") })
+        val was = core("loaded").get(null)
+        core("loaded").set(null, false); core("failure").set(null, "no library")
+        try {
+            repeat(3) { Speech.endsTalk("That's all, thanks."); Speech.isoName("English"); Speech.heardFrom("""{"text":"hi"}""") }
+            assertEquals("1", counts["n_voice"])
+            RustVoice.allowed = false; RustParts.restartForTests(); RustParts.init(ctx)
+            Speech.endsTalk("That's all, thanks."); assertEquals("switched off isn't a failure", "1", counts["n_voice"])
+        } finally { RustVoice.allowed = true; core("loaded").set(null, was); core("failure").set(null, null) }
+    }
+
     @Test fun theTradingLineSaysWhatCouldntBeChecked() {
         val l = RustTrade.line(JSONObject().put("matched", 5).put("rejected", 3).put("recorderFailures", 2))
         assertEquals("Trading shadow: 5 matched, 0 differed, 3 couldn't be checked, 0 without the core, 0 with the keys locked, 2 recording problems", l)

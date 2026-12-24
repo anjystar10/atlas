@@ -728,13 +728,14 @@ class RustBrainTest {
         val asked = AtomicInteger()
         assertEquals("from kotlin", throughRust(base) { asked.incrementAndGet(); turn("from kotlin") }.text)
         assertEquals(1, asked.get()); assertEquals(1, RustBrain.fallbacks.get())
-        // for a while Kotlin goes first, without Rust's failing wait, and it still counts
+        // for a while Kotlin goes first, without Rust's failing wait. That was one failure, however much he says meanwhile,
+        // and what he says doesn't put off Rust's next chance (014-R7)
         val entries = RustBrain.rustEntries.get()
-        throughRust(base, now = 1_000_000L + 60_000) { turn("again") }
-        assertEquals(entries, RustBrain.rustEntries.get()); assertEquals(2, RustBrain.fallbacks.get())
-        // then Rust gets another chance
-        throughRust(base, now = 1_000_000L + 60_000 + RustBrain.KOTLIN_FIRST_MS) { turn("later") }
-        assertEquals(entries + 1, RustBrain.rustEntries.get())
+        for (minute in 1..9) assertEquals("again", throughRust(base, now = 1_000_000L + minute * 60_000) { turn("again") }.text)
+        assertEquals(entries, RustBrain.rustEntries.get()); assertEquals(1, RustBrain.fallbacks.get())
+        // ten minutes after the failure Rust is tried again
+        throughRust(base, now = 1_000_000L + RustBrain.KOTLIN_FIRST_MS) { turn("later") }
+        assertEquals(entries + 1, RustBrain.rustEntries.get()); assertEquals(2, RustBrain.fallbacks.get())
 
         // the service answered Kotlin with a refusal: Kotlin did get through
         RustBrain.resetCounters()

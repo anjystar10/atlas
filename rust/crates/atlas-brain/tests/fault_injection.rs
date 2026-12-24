@@ -726,3 +726,105 @@ async fn a_raw_line_break_in_a_tools_text_arrives_p3r22() {
     assert_eq!(call("").args, json!({}));
     assert_eq!(call("{'text': 'x'}").raw_args.as_deref(), Some("{'text': 'x'}"), "handed on as it came");
 }
+
+/// 014-R5: cut off right after a tool's name, before its first argument. "Nothing written" isn't "no arguments needed".
+#[tokio::test]
+async fn a_tool_call_cut_before_its_first_argument_is_never_run_014r5() {
+    let open_ai = |args: &str, end: &str| {
+        let call = json!({"choices": [{"delta": {"content": "Sending", "tool_calls": [{"index": 0, "id": "c", "function": {"name": "send_message", "arguments": args}}]}}]});
+        vec![call.to_string(), json!({"choices": [{"delta": {}, "finish_reason": end}]}).to_string(), "[DONE]".into()]
+    };
+    let claude = |args: &str, end: &str| {
+        vec![
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "c", "name": "send_message"}}).to_string(),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": args}}).to_string(),
+            json!({"type": "message_delta", "delta": {"stop_reason": end}}).to_string(),
+            json!({"type": "message_stop"}).to_string(),
+        ]
+    };
+    let google = |end: &str| {
+        vec![json!({"candidates": [{"content": {"parts": [{"functionCall": {"name": "send_message", "args": {}}}]}, "finishReason": end}]}).to_string()]
+    };
+    let cases = [
+        ("openai", open_ai("", "length"), false),
+        ("openai", open_ai(" ", "length"), false),
+        ("mistral", open_ai("", "model_length"), false),
+        ("anthropic", claude("", "max_tokens"), false),
+        ("gemini", google("MAX_TOKENS"), false),
+        // a tool that needs nothing, and one that was written to its end
+        ("openai", open_ai("", "tool_calls"), true),
+        ("openai", open_ai("{}", "length"), true),
+        ("anthropic", claude("", "tool_use"), true),
+        ("gemini", google("STOP"), true),
+    ];
+    for (id, events, runs) in cases {
+        let refs: Vec<&str> = events.iter().map(String::as_str).collect();
+        let base = one_answer(sse(&refs), Duration::ZERO).await + if id == "gemini" { "/" } else { "" };
+        let r = session_at(&base, id, PLAIN_KEY).call_stream("s", Duration::from_secs(2), |_| true).await;
+        match r {
+            Ok(t) => assert!(runs && t.calls.len() == 1, "{id}: {:?} from {events:?}", t.calls),
+            Err(f) => assert!(!runs && f.message.contains("cut off"), "{id}: {f:?} from {events:?}"),
+        }
+    }
+}
+
+/// 014-R5: the service's own end marker ends it at once, not when the line has been quiet for the whole idle limit.
+#[tokio::test]
+async fn the_end_marker_ends_the_wait_014r5() {
+    let open_ai = [r#"{"choices":[{"delta":{"content":"All done."}}]}"#, "[DONE]"];
+    let claude = [
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"All done."}}"#,
+        r#"{"type":"message_stop"}"#,
+    ];
+    for (id, events) in [("openai", &open_ai), ("anthropic", &claude)] {
+        let base = one_answer(sse(events), Duration::from_secs(30)).await;
+        let mut s = session_at(&base, id, PLAIN_KEY);
+        let t =
+            tokio::time::timeout(Duration::from_secs(5), s.call_stream("s", Duration::from_secs(25), |_| true)).await;
+        assert_eq!(t.expect("still waiting after the end").unwrap().text, "All done.", "{id}");
+    }
+}
+
+/// 014-R5 (P3-R20 on a stream): an error that comes as an event doesn't say the key either.
+#[tokio::test]
+async fn a_key_quoted_in_an_error_event_isnt_said_014r5() {
+    let said = format!("no such key {PLAIN_KEY}");
+    let cases = [
+        ("openai", json!({"error": {"code": 401, "message": said}}).to_string()),
+        ("anthropic", json!({"type": "error", "error": {"message": said}}).to_string()),
+    ];
+    for (id, event) in cases {
+        let base = one_answer(sse(&[&event]), Duration::ZERO).await;
+        let f = session_at(&base, id, PLAIN_KEY).call_stream("s", Duration::from_secs(2), |_| true).await.unwrap_err();
+        assert!(f.message.contains("no such key [key]"), "{id}: {}", f.message);
+    }
+}
+
+/// 014-R6: a custom service's key can stand in its address. It's as secret as one in a header.
+#[tokio::test]
+async fn a_key_in_the_address_is_never_in_what_is_said_014r6() {
+    const IN_ADDRESS: &str = "pretend-token-Hx83Kd02LmQw95Tz";
+    let clean = |f: &atlas_brain::CallFailure, what: &str| {
+        for i in 0..=IN_ADDRESS.len() - 8 {
+            assert!(!f.message.contains(&IN_ADDRESS[i..i + 8]), "{what}: {}", f.message);
+        }
+        assert!(f.message.contains("[key]"), "{what}: {}", f.message);
+    };
+    let idle = Duration::from_secs(2);
+    let quoted = json!({"error": {"code": 401, "message": format!("bad token {IN_ADDRESS}")}}).to_string();
+    let http = |code: u16| {
+        format!("HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{quoted}", quoted.len())
+    };
+    for code in [401, 200] {
+        let base = one_answer(http(code), Duration::ZERO).await + "/v1?token=" + IN_ADDRESS;
+        let f = session_at(&base, "openai", PLAIN_KEY).call("s", idle, 0, None).await.unwrap_err();
+        clean(&f, &format!("a {code}"));
+    }
+    let base = one_answer(sse(&[&quoted]), Duration::ZERO).await + "/v1?token=" + IN_ADDRESS;
+    let f = session_at(&base, "openai", PLAIN_KEY).call_stream("s", idle, |_| true).await.unwrap_err();
+    clean(&f, "an error event");
+    // an address that isn't one is shown, without its key
+    let bad = format!("ftp://api.example.test/v1?token={IN_ADDRESS}");
+    let f = session_at(&bad, "openai", PLAIN_KEY).call("s", idle, 0, None).await.unwrap_err();
+    clean(&f, "an address that can't be used");
+}
