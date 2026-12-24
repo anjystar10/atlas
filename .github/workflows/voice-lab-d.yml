@@ -1,0 +1,67 @@
+name: Voice lab D
+
+# Voice D for Atlas (King Anjy, 2026-12-24): a relaxed, friendly British voice instead of the formal butler.
+# Four takes of its reference clip, each on its own CPU runner, with take 1 also cloned onto a new sentence; then the
+# same scoring and mastering as the voice lab. Results go to the voice-lab-d-results branch, so the earlier
+# voice-lab-results (voices A, B, C) are left as they are. An original designed voice: no recording of a person is used.
+on:
+  push:
+    branches: [voice-lab-d]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  design:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        take: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room for the models
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install Qwen3-TTS (CPU)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq sox libsox-fmt-all > /dev/null
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -U qwen-tts soundfile
+      - name: Design voice D, take ${{ matrix.take }}
+        run: python tools/voicelab/lab.py friend out ${{ matrix.take }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'd-${{ matrix.take }}', path: out, retention-days: 3 }
+
+  score:
+    needs: design
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install scoring tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q librosa soundfile jiwer faster-whisper resemblyzer
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'd-*', path: out, merge-multiple: true }
+      - name: Score, master and report
+        run: ls -la out && python tools/voicelab/lab.py score out
+      - name: Publish to the voice-lab-d-results branch
+        run: |
+          cd out
+          for f in finished/*-finished.wav; do ffmpeg -loglevel error -y -i "$f" -b:a 160k "${f%.wav}.mp3"; done
+          for f in *.wav; do ffmpeg -loglevel error -y -i "$f" -b:a 160k "${f%.wav}.mp3"; done
+          git init -q && git checkout -q -b voice-lab-d-results
+          git config user.name atlas-ci && git config user.email atlas-ci@users.noreply.github.com
+          git add -A && git commit -q -m "Voice lab D results from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" voice-lab-d-results

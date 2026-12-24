@@ -11,6 +11,7 @@ commercial use.
   python lab.py design   OUT     # Qwen3-TTS VoiceDesign 1.7B: 3 voices x 2 takes, plus a clone check (Base 1.7B)
   python lab.py chatter  OUT     # Chatterbox: re-voice each designed take with its expressive model
   python lab.py kokoro   OUT     # Kokoro-82M British male stock voices, as a baseline
+  python lab.py friend   OUT N   # voice D (a relaxed friend, not a butler): take N of its reference clip; take 1 is cloned too
   python lab.py score    OUT     # UTMOS (naturalness), Whisper word error rate, speaker similarity; master; report
 """
 import json, os, sys, time, glob, subprocess
@@ -32,6 +33,27 @@ VOICES = {
           "never rushed, with a subtle hint of irony, like a highly capable assistant giving a status report. Neutral, "
           "clean, broadcast-quality recording."),
 }
+
+# Voice D (King Anjy, 2026-12-24): a friend across the table, not a butler. Traits only; no person or character is named.
+VOICE_D = ("A British man in his late thirties with a warm, relaxed baritone and a light, modern southern English accent, "
+           "educated but not posh. He speaks the way a trusted friend talks across a table: unhurried and easy, with small "
+           "natural pauses and a gentle rise and fall, never as if reading aloud. Calm and quietly confident, with a dry, "
+           "understated sense of humour and a hint of a smile in the voice. Clear, soft-edged consonants. Close, clean "
+           "studio recording with no room echo.")
+MAIN_D = ("Morning, Anjy. So, I had a look at that thing you asked about, and honestly? It's better than I expected. "
+          "There are two small problems, nothing serious, and I've already fixed one of them. "
+          "Want the quick version now, or shall I save it for after your coffee?")
+CLONE_D = ("Right, I've had a look, and it's good news. Stoa's build finished about ten minutes ago, and every test passed. "
+           "There's one small problem, though. Want to hear it now or later?")
+
+
+def ref_for(name):
+    """The words a clip is meant to say, from its file name."""
+    if "clone-D" in name:
+        return CLONE_D
+    if "design-D" in name:
+        return MAIN_D
+    return CLONE if "clone" in name else MAIN
 
 
 def log(*a):
@@ -69,6 +91,33 @@ def design(out):
                                           ref_audio=f"{out}/qwen-design-{vid}1.wav", ref_text=MAIN)
         save(f"{out}/qwen-clone-{vid}.wav", wavs[0], sr)
         log(f"clone {vid} took {time.time() - t:.0f}s")
+
+
+def friend(out, take):
+    """Voice D: one designed take of the relaxed reference clip; take 1 is also cloned onto a new sentence."""
+    import torch
+    from qwen_tts import Qwen3TTSModel
+    torch.set_num_threads(os.cpu_count() or 4)
+    os.makedirs(out, exist_ok=True)
+    take = int(take)
+    m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", device_map="cpu", dtype=torch.float32)
+    torch.manual_seed(1000 * take + ord("D"))
+    t = time.time()
+    wavs, sr = m.generate_voice_design(text=MAIN_D, instruct=VOICE_D, language="English",
+                                       do_sample=True, temperature=0.8, top_p=0.9)
+    save(f"{out}/qwen-design-D{take}.wav", wavs[0], sr)
+    log(f"design D{take} took {time.time() - t:.0f}s")
+    if take != 1:
+        return
+    del m
+    import gc; gc.collect()
+    m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-Base", device_map="cpu", dtype=torch.float32)
+    torch.manual_seed(7)
+    t = time.time()
+    wavs, sr = m.generate_voice_clone(text=CLONE_D, language="English",
+                                      ref_audio=f"{out}/qwen-design-D1.wav", ref_text=MAIN_D)
+    save(f"{out}/qwen-clone-D.wav", wavs[0], sr)
+    log(f"clone D took {time.time() - t:.0f}s")
 
 
 def chatter(out):
@@ -127,7 +176,7 @@ def score(out):
     rows = []
     for path in sorted(glob.glob(f"{out}/*.wav")):
         name = os.path.basename(path)[:-4]
-        ref = CLONE if "clone" in name else MAIN
+        ref = ref_for(name)
         mastered = f"{fin}/{name}-mastered.wav"
         master(path, mastered)
         finished = f"{fin}/{name}-finished.wav"
@@ -162,4 +211,4 @@ def score(out):
 
 
 if __name__ == "__main__":
-    {"design": design, "chatter": chatter, "kokoro": kokoro, "score": score}[sys.argv[1]](sys.argv[2])
+    {"design": design, "friend": friend, "chatter": chatter, "kokoro": kokoro, "score": score}[sys.argv[1]](*sys.argv[2:])
