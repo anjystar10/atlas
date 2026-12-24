@@ -453,3 +453,13 @@ test('what is saved is on the disk before it gets its name', () => {
   writeAtomic({ writeFileSync: (p, d, o) => calls.push(['write', p, o && o.flush]), renameSync: (a, b) => calls.push(['rename', a, b]) }, 'x.json', '{}');
   assert.deepEqual(calls, [['write', 'x.json.tmp', true], ['rename', 'x.json.tmp', 'x.json']]);
 });
+
+test('a reset keeps the deletions sync still had to send, also when the file is held at first (SY-R2)', async () => {
+  const { keepDeletions } = require('../settingsfile.js'); const PLACE = JSON.stringify({ cursor: 9, skew: 100, dirty: { 'memory:a': { at: 1100, del: true }, 'task:b': { at: 5, fp: 'x' }, 'skill:c': { at: 900, del: true } } });
+  assert.deepEqual(JSON.parse(keepDeletions(PLACE, '{"skill:c":5000,"chat:d":1}')), { 'memory:a': 1000, 'skill:c': 5000, 'chat:d': 1 });
+  for (const none of ['{}', '{"dirty":{}}', 'half', 'null', '[]', '{"dirty":7}']) assert.equal(keepDeletions(none, '{}'), null, none); assert.deepEqual(JSON.parse(keepDeletions(PLACE, 'half')), { 'memory:a': 1000, 'skill:c': 800 });
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-page-')), f = path.join(d, 'sync-state.json'), kept = []; let held = true; fs.writeFileSync(f, PLACE);
+  const files = createPageFiles({ fs: { ...fs, readFileSync: (...a) => { if (held && a[0] === f) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return fs.readFileSync(...a); } }, dir: d, wait: async () => {}, ask: async () => 'again', before: (n, t) => kept.push([n, t]) });
+  files.reset('sync-state.json'); assert.equal(await files.read('sync-state.json'), '{}'); assert.deepEqual(kept, []); assert.equal(fs.readFileSync(f, 'utf8'), PLACE, 'not dropped before what it says is kept');
+  held = false; files.mayWrite('sync-state.json'); assert.deepEqual(kept, [['sync-state.json', PLACE]]); assert.equal(fs.readFileSync(f, 'utf8'), '{}');
+});
