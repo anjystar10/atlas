@@ -1890,7 +1890,7 @@ nothing was rerun):
   3. A reviewer who didn't build it confirms both.
 - **Hard rule (King Anjy, 2026-12-22; `docs/ROADMAP.md` §2, rule 12): the new desktop app handles no real approvals until this is closed.**
   Its approvals stay on stand-in data. No build that connects it to real bots, chat, trading or Device Link approvals may ship before then.
-- Status: **open, and blocks real approvals in the new desktop app.**
+- Status: **open, and blocks real approvals in the new desktop app.** Conditions 1 and 2 are met at `rewrite-win` `96fa9990`; what is left is R25-R1 to R25-R4 (section R25).
 
 ### Pass at `728ca18`, 2026-12-24: R10-R15 is still open
 
@@ -4360,3 +4360,98 @@ Pass at `164cd8dd` on `v126-trial`, 2026-12-24: `be0d97d3` with the two fixes of
 
 REVIEWED fix-notification-ids 164cd8dda3b9eb2935210bf18e1ce65a20e288fb (on v126-trial): 3 open (R29-R1 to R29-R3 low)
 Verdict: ship. Run the Android 13 job again first.
+
+## R25: the new Windows app, joined and repaired (`rewrite-win`)
+
+Pass at `96fa9990` (`DONE`), 2026-12-24, by a reviewer who didn't build it. All changed code since the merges (`3f01dc97..96fa9990`) read, except the font script and the binary fonts;
+`src/platform/` hasn't changed since `728ca18`, where it was last read. The four CI runs at the head are green. The branch merges with `main` without conflicts.
+My own tests ran on CI only, on branch `review-win-hostile` (not for merging): [run 51640147323](https://github.com/anjystar10/atlas/actions/runs/51640147323). Real window, real Windows and X11 input, once with the processor and once with
+Windows' simulated graphics chip. **On Windows a made-up click can't approve, so there "allowed" below means the click passed the button's own rule and only the gate's made-up-input check stopped it. His own hand would have passed. On Linux the approval really arrived.**
+
+### Can R10-R15 be closed? No. Its original fault is fixed; the wider promise isn't kept yet
+
+**What is proven, and needs no more work:**
+
+| Condition | Result |
+|---|---|
+| Several hundred clicks, no second tries, every one counted | Met. At the head: 1,200 on Windows and 1,200 on Linux, 0 wrong, 0 lost |
+| A press counts at its own place, with a test that fails without the fix | Met. I took the hook out: 595 of 600 quick clicks on Windows landed on the wrong button, and the test failed |
+| Cards aren't rebuilt under a press (P7-R8) | Met in the HUD. I made the list new each time: held clicks on DENY were lost, 60 of 300 on Windows and 37 on Linux, and the test failed |
+| The yes button's rule has a test that can fail (P7-R9) | Met for what it covers. I took the rule out: the test failed |
+| A finger | 60 taps at each button with the mouse resting on the other: all right |
+| A bot's click, key or accessibility press | Never approved, late or not |
+
+**What is missing: R25-R1 to R25-R4 below, each with its test, and a second reviewer's look at those.** The button is now right every time; the *request* isn't always the one he saw.
+
+### R25-R1 (medium; high the day real approvals are connected): a short freeze, or a slow press, allows a request he had no time to see
+
+- `steady.rs`, `pointer_down`, `press`: both use the time at which Atlas *gets round to* the click, not when it was made. `press` also asks for 0.7 s at the **release**, not at the press.
+- **Freeze, run on both systems and both renderers:** two requests; a double click about 0.2 s apart; the second request slides into place; Atlas is busy for 750, 800 or 850 ms before it reads the second click. It allowed the second request every time. That is R20-R1 again.
+  At 0 and at 1,500 ms it is refused (after 1 s without a report the button starts afresh). Enter does the same.
+- **Slow press, run:** a request comes, he presses 120 ms later and lets go after 0.7 s or 1 s: allowed. Let go after 0.1 s: refused.
+- Fix: take the press's own time (Windows: `GetMessageTime` in the hook in `presses.rs`; X11: the event's time, or refuse when the loop was away). Ask at the *press* that the button had been there 0.7 s before it, remember the answer, and at the release only check that key and place are the same. The double-click rule needs the same clock.
+  And count from the first frame *drawn* with the request, not from the first report.
+- Test: the cases above, in `gate_app.rs`.
+- Status: open.
+
+### R25-R2 (medium; high the day real approvals are connected): "in its place, in view" knows only the inside of Atlas's window
+
+- **The window moves.** Run on both: the pointer rests beside ALLOW, the window jumps 150 px, a click 60 ms later allows. Place is measured from the window's corner, so nothing "moved". Win+arrow, a screen being plugged in, or another program can do this.
+- **Something lies over the button.** Run on both: another program's window covers ALLOW, the request changes underneath, the window goes, a click 60 ms later allows a request **that was never on screen**. `covered.rs` only notices a window that hides *all* of Atlas. A second click on a pop-up's own button does it.
+- Fix: start afresh on `Moved`, `Resized` and `ScaleFactorChanged`. In each report (Windows), a button counts as seen only if `WindowFromPoint` at its middle is Atlas's window. X11 can't be asked as cheaply: say so in the notes.
+- Status: open.
+
+### R25-R3 (medium): DENY answers whatever the card shows at the release
+
+- `hud.slint`, `Card`: DENY passes `card.request` when the button comes up, and the HUD keeps one card for each *job* (`app.rs`, `same`). Run on both: pressed on `p-5`, which became `p-5-NEXT` while held; `p-5-NEXT` was denied. A screen reader's press takes the same path.
+- It can't approve anything, but it turns down something he never saw. Home is safe: a new request is a new line there. The Bots messages too (by reading); a mission's work page isn't (`bots.slint`, `m-approval-id`).
+- Fix: remember the request at the press; if it is another at the release, answer nothing and say so. Or put the request in `same`. Test: as above.
+- Status: open.
+
+### R25-R4 (medium): other ways to say yes aren't under the rule at all
+
+- **"Let Pixel 8 Control This PC"** and "Share My AI Keys" (`TapSettingRow`). Run: pressed 50 ms after the page appeared, control was given. The list of devices is also made new on every link event (`link.rs:73`): 10 of 10 presses were lost when one arrived meanwhile, so *taking control away* can be lost too. If the devices change order, the switch under the pointer is another device's.
+- **"Carry On"** after "It may or may not have happened" (`bots.slint:1426`): an ordinary button, and `carry_on(mission)` doesn't say which step. It can repeat a payment.
+- **Stop and Resume share a place.** Running: Pause, **Stop**. Paused: Stop, **Resume**. If the mission pauses by itself as he reaches for Stop, he resumes it. By reading.
+- **An answer to a bot's question** (`answer(mission, text)`, also `Bots::answer`) doesn't name the question, and what he typed stays when the question changes. A "yes" can answer the next one. By reading.
+- Fix: `YesArea` for the two switches (turning on) and Carry On; ids for the step and the question; `Rows` for the devices; keep Stop in one place.
+- Status: open.
+
+### R25-R5 (low): keys in the HUD
+
+- **ALLOW can be reached with Tab; DENY can't.** Run: Tab and Enter, seven times over, only ever found ALLOW. `Btn` and `HudBtn` take no keys, so the same goes for Deny on Home and on the Bots page.
+- **Space is the HUD's TALK key, and also presses a focused ALLOW.** Run on both: after one Tab and Enter the focus stays there; a new request came, and Space a second later allowed it. Give the focus back after an answer, and let only Enter press ALLOW.
+- Status: open.
+
+### R25-R6 (low): what only his own hand can show
+
+- On Windows no test can show a yes *arriving*: every made-up click is refused, and must be. So nobody has seen ALLOW work there. Before real approvals: ten clicks at ALLOW and DENY with his mouse and touchpad, on stand-in data.
+- R10-R14's third point is still a decision for King Anjy: may the on-screen keyboard and the phone's remote view approve? Here they can't, in today's app they can.
+- `atlas-agents` must refuse a request that isn't the one waiting. Here only the stand-in does.
+- Status: open.
+
+### The older findings, at `96fa9990`
+
+| Finding | Now |
+|---|---|
+| R10-R1, R10-R11 (high) | **Closed.** They waited only for a steady test: 0 approvals by a bot, with no second tries, in every green run |
+| R10-R15 (medium) | **Open.** The wrong-place fault is fixed and proven; the rest is R25-R1 to R25-R4 |
+| R10-R14, third point (low) | Open, in R25-R6 |
+| P7-R2 (medium) | **Open: needs his laptop.** CI's simulated chip: 165 MB, then 373, 380 after 12 s with the rings; 160 to 164 MB without them. So the rings are the growth there, and without them it is still twice the target. No real chip has been measured since |
+| P7-R8 (medium) | Fixed in the HUD, Home and Bots. The Link page isn't (R25-R4) |
+| P7-R9 (medium) | Mostly fixed; the rest is R25-R1 and R25-R2 |
+| P7-R10, P7-R11 (low) | Fixed (read; tests in both CI runs) |
+| R8-R7, R8-R8 (medium), R8-R9 (low) | Fixed; `tests/ui.rs` covers them |
+| UIA-R2, UIA-R3 (low) | Fixed |
+
+### What was asked, and holds
+
+- **The Allow buttons reach only stand-ins.** `App::new` builds `MockAtlas`; the Bots, Trade, Link, Projects, Email and Me services are mocks too, and `Cargo.toml` names none of `atlas-agents`, `atlas-trade`, `atlas-core` or `atlas-sync`.
+- **The processor isn't the default.** `Draw::Auto` takes a real graphics chip; "Draw on the Processor" is off until he turns it on.
+- **It leaves today's Atlas alone.** Its only data folder is `%APPDATA%\Atlas Native`. Nothing in it names `%APPDATA%\Atlas`, `.erasing` or any of that app's files, and CI installs, updates and removes it beside a pretend Atlas whose files stay the same.
+  For later: Erase Atlas doesn't know the new folder. It holds only looks today; when it holds his data, Erase has to cover it.
+
+**Not checked:** a real mouse, touchpad, touch screen, screen reader or graphics chip; two screens with different scales; Wayland.
+
+REVIEWED rewrite-win 96fa99900a8debb75f7098e70f64656f92db82d8: 8 open (R10-R15, P7-R2, R25-R1 to R25-R4 medium; R25-R5, R25-R6 low)
+Verdict: **good to build on, with stand-in data only. Don't connect a real approval: R10-R15 stays open** until R25-R1 to R25-R4 are fixed with tests and a second reviewer has confirmed them. Not to King Anjy as his app before P7-R2 is measured on his laptop.
