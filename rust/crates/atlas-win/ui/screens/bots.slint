@@ -1,0 +1,1653 @@
+// The Bots page, built like Grok Bot's as desktop/renderer/crewui.js draws it: the list of conversations (Atlas
+// starred at the top, your bots, group chats), a bot's own conversation (its questions, approval cards and reports
+// inline; Stop while it works), its Details, New Bot, New Group, and a mission's work page. Everything it shows
+// comes from BotsData, which src/screens/bots.rs fills from the bots runtime; approvals go back only from your
+// click on an open card.
+
+import { Theme, Motion } from "../shell/theme.slint";
+import { Btn, Field, Title } from "../shell/widgets.slint";
+import { Shell } from "../shell/globals.slint";
+import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, TapBtn, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, Undim, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
+
+// A row of the list: a bot or a group chat (src/screens/bots/model.rs Row).
+export struct CrewRow { id: string, group: bool, name: string, icon: string, orb: bool, dot: string, about: string, status: string, tone: string, last: string, ago: string, badge: string, badge-warn: bool, icons: [string] }
+
+// One of a few choices: a chip.
+export struct CrewChoice { id: string, label: string, on: bool }
+
+// A message of a conversation.
+export struct CrewMsg { you: bool, note: bool, name: string, icon: string, orb: bool, label: string, ago: string, text: string, asks: bool, awaiting: bool, approval: bool, approval-id: string, open: bool, answered: string, wider: [CrewChoice], see-work: bool, mission: string }
+
+// A trigger of a bot.
+export struct CrewTrigger { id: string, summary: string, then: string, problem: string, enabled: bool }
+
+// A mission as a row (a bot's work, a mission's agents).
+export struct CrewMission { id: string, who: string, goal: string, line: string, tone: string, dot: string, ago: string, depth: int }
+
+// Something a bot did lately.
+export struct CrewAction { ago: string, what: string, dry: bool }
+
+// What a bot may do with one kind of tool: off, read (look) or write (act).
+export struct CrewAccess { cap: string, label: string, level: string }
+
+// A line with a title and a note (skills).
+export struct CrewItem { title: string, note: string }
+
+// A ready-made bot.
+export struct CrewTemplate { id: string, icon: string, name: string, role: string, on: bool }
+
+// A step of a plan.
+export struct CrewStep { text: string, done: bool }
+
+export global BotsData {
+    // ---- where you are: home, thread, info, newbot, newgroup, mission; the sheet over it
+    in property <string> place: "home";
+    in property <string> sheet;
+    in property <string> status;
+    // live dots are on screen: the breath clock runs (only while the page can be seen)
+    in property <bool> breathing;
+    // ---- the list
+    in property <[CrewRow]> bots;
+    in property <[CrewRow]> groups;
+    // ---- a conversation
+    in property <bool> c-direct;
+    in property <string> c-title;
+    in property <string> c-icon;
+    in property <bool> c-orb;
+    in property <string> c-dot;
+    in property <string> c-line;
+    in property <string> c-tone;
+    in property <[string]> c-icons;
+    in property <bool> c-busy;
+    in property <[CrewMsg]> c-messages;
+    in property <string> c-empty;
+    in property <[string]> c-mentions;
+    in property <string> c-placeholder;
+    in property <bool> c-show-fresh;
+    in property <string> c-gone;
+    // bumped when the conversation should show its newest message
+    in property <int> c-latest;
+    in-out property <string> composer;
+    in-out property <bool> fresh;
+    // ---- a bot's Details
+    in property <string> i-name;
+    in property <string> i-icon;
+    in property <bool> i-orb;
+    in property <string> i-dot;
+    in property <string> i-role;
+    in property <string> i-status;
+    in property <string> i-tone;
+    in property <bool> i-builtin;
+    in property <string> i-live-id;
+    in property <string> i-live-goal;
+    in property <[CrewTrigger]> i-triggers;
+    in property <string> i-awake;
+    in property <[CrewItem]> i-skills;
+    in property <string> i-usage;
+    in property <float> i-usage-pct;
+    in property <bool> i-usage-ok: true;
+    in property <[CrewChoice]> i-presets;
+    in property <[string]> i-notes;
+    in property <[CrewMission]> i-missions;
+    in property <[CrewAction]> i-actions;
+    in property <string> i-instructions;
+    in property <[CrewAccess]> i-access;
+    in property <[CrewChoice]> i-homes;
+    in property <bool> i-paused;
+    // ---- New Bot / Edit Job
+    in property <string> n-editing;
+    in property <[CrewTemplate]> n-templates;
+    in property <[string]> n-asks;
+    in property <[string]> n-setup;
+    in property <[CrewChoice]> n-presets;
+    in property <[CrewChoice]> n-homes;
+    in property <[CrewAccess]> n-access;
+    in-out property <string> f-icon;
+    in-out property <string> f-name;
+    in-out property <string> f-role;
+    in-out property <string> f-instructions;
+    // ---- New Group and the group sheet
+    in property <[CrewChoice]> members;
+    in-out property <string> f-title;
+    // ---- a mission's work page
+    in property <string> m-id;
+    in property <bool> m-agent;
+    in property <string> m-goal;
+    in property <string> m-details;
+    in property <string> m-now;
+    in property <string> m-tone;
+    in property <string> m-stats;
+    in property <string> m-approval;
+    in property <string> m-approval-id;
+    in property <bool> m-approval-open;
+    in property <string> m-approval-answered;
+    in property <[CrewChoice]> m-wider;
+    in property <string> m-question;
+    in property <string> m-review;
+    in property <bool> m-can-pause;
+    in property <bool> m-paused;
+    in property <bool> m-done;
+    in property <bool> m-dry;
+    in property <string> m-checker;
+    in property <string> m-checker-tone;
+    in property <[string]> m-checker-notes;
+    in property <[CrewMission]> m-agents;
+    in property <string> m-made;
+    in property <string> m-report;
+    in property <[CrewStep]> m-plan;
+    in property <[string]> m-steps;
+    in property <string> m-earlier;
+    in property <string> m-cost;
+    in-out property <string> f-answer;
+    // ---- the Add a Trigger sheet
+    in property <string> about;
+    in property <[CrewChoice]> t-kinds;
+    in property <[string]> t-fields;
+    in property <string> t-kind;
+    in property <string> t-source;
+    in-out property <string> t-f1;
+    in-out property <string> t-f2;
+    in-out property <string> t-f3;
+    in-out property <string> t-f4;
+    in-out property <string> t-goal;
+    // ---- what you did
+    callback open-row(string, bool);
+    callback back();
+    callback new-bot();
+    callback new-group();
+    callback info-here();
+    callback work-here();
+    callback stop-here();
+    callback sum-up();
+    callback group-settings();
+    callback send();
+    callback mention(string);
+    // mission, the request the card shows, allow, how wide ("": once)
+    callback approve(string, string, bool, string);
+    callback open-mission(string);
+    callback pick(string);
+    callback start-group();
+    callback template(string);
+    callback draft-choice(string, string, string);
+    callback save-bot();
+    callback info-key(string, string);
+    callback set-access(string, string);
+    callback trigger-choice(string, string);
+    callback answer();
+    callback mission-key(string);
+    callback ask-delete-group();
+    callback yes();
+    callback dismiss();
+}
+
+// ---- small pieces of the page
+
+// The row of a bot or a group in the list (.brow).
+component ListRow inherits RowButton {
+    in property <CrewRow> r;
+    label: r.name + ", " + r.status;
+    if !r.group: AvatarDot {
+        y: (parent.height - self.height) / 2;
+        icon: r.icon;
+        orb: r.orb;
+        status: r.dot;
+        breath: Breath.value;
+    }
+    if r.group: Rectangle {
+        width: 46px;
+        AvatarStack {
+            y: (parent.height - self.height) / 2;
+            icons: r.icons;
+            live: r.dot == "live";
+            breath: Breath.value;
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: r.name;
+                font-family: Theme.sans;
+                font-weight: 500;
+                font-size: 16px;
+                color: Theme.fg;
+                overflow: elide;
+            }
+            if r.orb: Text {
+                text: "★";
+                font-size: 13px;
+                color: Theme.warm;
+                vertical-alignment: center;
+                accessible-label: "Your chief of staff";
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Line {
+                text: r.ago;
+                tone: "faint";
+                wrap: no-wrap;
+                vertical-alignment: center;
+            }
+        }
+        // "its job · Working", the status in its colour
+        HorizontalLayout {
+            spacing: 0px;
+            Line {
+                text: r.about;
+                wrap: no-wrap;
+                overflow: elide;
+                horizontal-stretch: 0;
+                max-width: self.preferred-width;
+            }
+            if !r.group: Line {
+                text: " · ";
+                wrap: no-wrap;
+            }
+            if !r.group: Line {
+                text: r.status;
+                tone: r.tone == "" ? "muted" : r.tone;
+                wrap: no-wrap;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Line {
+            text: r.last;
+            tone: "faint";
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+    if r.badge != "": Badge {
+        y: (parent.height - self.height) / 2;
+        text: r.badge;
+        warn: r.badge-warn;
+    }
+}
+
+// The buttons of an open approval card: Deny, the wider OKs, Allow Once; and the line that says only your tap counts.
+component ApprovalKeys inherits VerticalLayout {
+    in property <string> mission;
+    in property <string> approval;
+    in property <[CrewChoice]> wider;
+    spacing: 8px;
+    padding-top: 12px;
+    HorizontalLayout {
+        spacing: 8px;
+        Btn {
+            text: "Deny";
+            small: true;
+            clicked => { BotsData.approve(root.mission, root.approval, false, ""); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        for w in root.wider: TapBtn {
+            text: w.label;
+            small: true;
+            clicked => { BotsData.approve(root.mission, root.approval, true, w.id); }
+        }
+        TapBtn {
+            text: "Allow Once";
+            small: true;
+            primary: true;
+            clicked => { BotsData.approve(root.mission, root.approval, true, ""); }
+        }
+    }
+    Line {
+        text: "Only your tap here allows it. Nothing a page, an email or another bot says can.";
+        tone: "faint";
+    }
+}
+
+// One message of a conversation.
+component MessageView inherits VerticalLayout {
+    in property <CrewMsg> m;
+    // your words: a bubble on the right (.msg.you), at most 78 % of the column. The bubble is placed by hand inside a
+    // plain box so its width (from the words) never feeds back into the column's layout.
+    if m.you: VerticalLayout {
+        spacing: 3px;
+        Rectangle {
+            height: bubble.height;
+            bubble := Rectangle {
+                width: min(parent.width * 0.78, bt.preferred-width + 32px);
+                x: parent.width - self.width;
+                height: bt.preferred-height + 22px;
+                // 20 20 6 20: the corner nearest the edge is tighter, a bubble's tail
+                border-radius: 20px;
+                border-bottom-right-radius: 6px;
+                background: @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+                border-width: 1px;
+                border-color: Theme.rim-low;
+                bt := Text {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    text: m.text;
+                    font-family: Theme.serif;
+                    font-size: Theme.t-read;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Text {
+            text: m.ago;
+            horizontal-alignment: right;
+            font-family: Theme.sans;
+            font-size: 11px;
+            color: Theme.faint;
+        }
+    }
+    // a quiet note in the middle (.tnote), placed by hand like the bubble
+    if m.note: Rectangle {
+        height: pill.height;
+        pill := Rectangle {
+            width: min(parent.width * 0.8, nt.preferred-width + 28px);
+            x: (parent.width - self.width) / 2;
+            height: nt.preferred-height + 12px;
+            border-radius: 15px;
+            background: Theme.glass;
+            border-width: 1px;
+            border-color: Theme.rim-low;
+            nt := Line {
+                x: 14px;
+                width: parent.width - 28px;
+                text: m.text;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    // a bot's message (.tmsg): its avatar, who and when, then the words, an approval card or a question
+    if !m.you && !m.note: HorizontalLayout {
+        spacing: 10px;
+        padding-right: 48px;
+        Avatar {
+            icon: m.icon;
+            orb: m.orb;
+            size: 32px;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 0px;
+                Line {
+                    text: m.name;
+                    tone: "fg";
+                    strong: true;
+                    wrap: no-wrap;
+                }
+                Line {
+                    text: (m.label != "" ? " · " + m.label : "") + " · " + m.ago;
+                    wrap: no-wrap;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if m.approval: Card {
+                warm: true;
+                pad: 14px;
+                Serif {
+                    text: m.text;
+                    size: 18px;
+                }
+                if m.open: ApprovalKeys {
+                    mission: m.mission;
+                    approval: m.approval-id;
+                    wider: m.wider;
+                }
+                if !m.open: VerticalLayout {
+                    padding-top: 6px;
+                    Line { text: m.answered; }
+                }
+            }
+            if !m.approval: HorizontalLayout {
+                spacing: 12px;
+                // .reply.asks: a warm rule down the left of a question
+                if m.asks: Rectangle {
+                    width: 2px;
+                    background: Theme.warm;
+                }
+                Serif {
+                    horizontal-stretch: 1;
+                    text: m.text;
+                }
+            }
+            if m.awaiting: Line {
+                text: "Reply below to answer.";
+                tone: "faint";
+            }
+            if m.see-work: HorizontalLayout {
+                alignment: start;
+                Btn {
+                    text: "See its work ›";
+                    ghost: true;
+                    small: true;
+                    clicked => { BotsData.open-mission(m.mission); }
+                }
+            }
+        }
+    }
+}
+
+// A mission as a row: its dot, goal and line (.brow with an inline .sdot), indented by its depth in a tree.
+component MissionItem inherits RowButton {
+    in property <CrewMission> mi;
+    label: mi.goal;
+    pad: 10px;
+    clicked => { BotsData.open-mission(mi.id); }
+    Rectangle {
+        width: 9px + mi.depth * 22px;
+        Dot {
+            x: parent.width - 9px;
+            y: 7px;
+            inline: true;
+            status: mi.dot;
+            breath: Breath.value;
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text {
+            text: mi.who != "" ? mi.who + " · " + mi.goal : mi.goal;
+            font-family: Theme.sans;
+            font-size: Theme.t-body;
+            color: Theme.fg;
+            overflow: elide;
+        }
+        Line {
+            text: mi.line;
+            tone: mi.tone == "" ? "muted" : mi.tone;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+    if mi.ago != "": Line {
+        text: mi.ago;
+        tone: "faint";
+        wrap: no-wrap;
+    }
+}
+
+// The Off / Look / Act grid (.accgrid).
+component AccessGrid inherits VerticalLayout {
+    in property <[CrewAccess]> rows;
+    callback set(string, string);
+    for a[i] in root.rows: VerticalLayout {
+        if i > 0: Hairline { }
+        HorizontalLayout {
+            padding-top: 9px;
+            padding-bottom: 9px;
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: a.label;
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.fg;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                for lv in [{ id: "off", t: "Off" }, { id: "read", t: "Look" }, { id: "write", t: "Act" }]: ChoiceChip {
+                    text: lv.t;
+                    small: true;
+                    on: a.level == lv.id;
+                    clicked => { root.set(a.cap, lv.id); }
+                }
+            }
+        }
+    }
+}
+
+// A wrapping row of chips (.chips): Slint's layouts don't wrap, so the chips flow in rows of at most `per`. Each row
+// walks all the items and shows only its own; the others are empty slots with no size and no gap.
+component Chips inherits VerticalLayout {
+    in property <[CrewChoice]> items;
+    in property <int> per: 3;
+    in property <bool> small;
+    callback picked(string);
+    spacing: 8px;
+    for row in Math.ceil(root.items.length / root.per): HorizontalLayout {
+        spacing: 0px;
+        alignment: start;
+        for c[i] in root.items: HorizontalLayout {
+            padding-right: i >= row * root.per && i < (row + 1) * root.per - 1 ? 8px : 0px;
+            if i >= row * root.per && i < (row + 1) * root.per: ChoiceChip {
+                text: c.label;
+                on: c.on;
+                small: root.small;
+                clicked => { root.picked(c.id); }
+            }
+        }
+    }
+}
+
+export component BotsScreen inherits Rectangle {
+    Undim { sheet: BotsData.sheet; }
+    BreathTimer {
+        wanted: BotsData.breathing && Shell.page == "bots";
+    }
+
+    // =========================================================== the list
+    if BotsData.place == "home": ScrollPage {
+        // .crewhead: the title and its line, New Group and New Bot
+        HorizontalLayout {
+            padding-top: 8px;
+            padding-bottom: 18px;
+            spacing: 16px;
+            PageTitle {
+                horizontal-stretch: 1;
+                title: "Bots";
+                sub: "Your team. Each bot has its own conversation: tell it what you need, and it works in the background and reports back here.";
+            }
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 20px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Btn {
+                        text: "New Group";
+                        clicked => { BotsData.new-group(); }
+                    }
+                    Btn {
+                        text: "New Bot";
+                        primary: true;
+                        clicked => { BotsData.new-bot(); }
+                    }
+                }
+            }
+        }
+        Card {
+            pad: 6px;
+            gap: 2px;
+            accessible-role: list;
+            for r in BotsData.bots: ListRow {
+                r: r;
+                clicked => { BotsData.open-row(r.id, false); }
+            }
+        }
+        if BotsData.bots.length <= 1: VerticalLayout {
+            padding: 6px;
+            padding-top: 10px;
+            Line { text: "No other bots yet. New Bot makes one in a tap: a trader, an inbox checker, a reel poster, a researcher… or describe your own."; }
+        }
+        SectionLabel { text: "GROUP CHATS"; }
+        if BotsData.groups.length == 0: Card {
+            pad: 18px;
+            Line {
+                text: "You and several bots in one conversation: @mention one to give it the job, and they hand work to each other. New Group starts one.";
+                small: false;
+            }
+        }
+        if BotsData.groups.length > 0: Card {
+            pad: 6px;
+            gap: 2px;
+            for g in BotsData.groups: ListRow {
+                r: g;
+                clicked => { BotsData.open-row(g.id, true); }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 18px;
+            alignment: start;
+            Btn {
+                text: "Projects ›";
+                ghost: true;
+                clicked => { Shell.navigate("projects"); }
+            }
+        }
+        Rectangle { height: 30px; }
+    }
+
+    // =========================================================== a conversation
+    if BotsData.place == "thread": conv := Rectangle {
+        property <length> col-w: min(780px, root.width - 80px);
+        VerticalLayout {
+            x: (conv.width - conv.col-w) / 2;
+            width: conv.col-w;
+            padding-top: 8px;
+            padding-bottom: 16px;
+            spacing: 14px;
+            // .convhead: back, who, where it stands, Stop while it works, Work, Details (or Sum Up and ⋯)
+            Card {
+                pad: 0px;
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    BackBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "‹ Bots";
+                        clicked => { BotsData.back(); }
+                    }
+                    if BotsData.c-direct: AvatarDot {
+                        y: (parent.height - self.height) / 2;
+                        icon: BotsData.c-icon;
+                        orb: BotsData.c-orb;
+                        status: BotsData.c-dot;
+                        breath: Breath.value;
+                    }
+                    if !BotsData.c-direct: AvatarStack {
+                        y: (parent.height - self.height) / 2;
+                        icons: BotsData.c-icons;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: BotsData.c-title;
+                                font-family: Theme.serif;
+                                font-size: Theme.t-heading;
+                                color: Theme.fg;
+                                overflow: elide;
+                            }
+                            if BotsData.c-orb: Text {
+                                text: "★";
+                                font-size: 13px;
+                                color: Theme.warm;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        Line {
+                            text: BotsData.c-line;
+                            tone: BotsData.c-tone == "" ? "muted" : BotsData.c-tone;
+                            wrap: no-wrap;
+                            overflow: elide;
+                        }
+                    }
+                    if BotsData.c-busy: Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Stop";
+                        danger: true;
+                        clicked => { BotsData.stop-here(); }
+                    }
+                    if BotsData.c-busy: Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Work";
+                        clicked => { BotsData.work-here(); }
+                    }
+                    if BotsData.c-direct: Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Details";
+                        clicked => { BotsData.info-here(); }
+                    }
+                    if !BotsData.c-direct: Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Sum Up";
+                        clicked => { BotsData.sum-up(); }
+                    }
+                    if !BotsData.c-direct: Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "⋯";
+                        accessible-role: button;
+                        accessible-label: "Group chat settings";
+                        clicked => { BotsData.group-settings(); }
+                    }
+                }
+            }
+            // the messages, newest at the bottom (.thread: justify-content flex-end)
+            feed := Flickable {
+                vertical-stretch: 1;
+                content-height: max(msgs.preferred-height, self.height);
+                property <int> latest: BotsData.c-latest;
+                changed latest => { self.content-y = min(0px, self.height - self.content-height); }
+                changed content-height => { if (BotsData.c-latest > 0) { self.content-y = min(0px, self.height - self.content-height); } }
+                msgs := VerticalLayout {
+                    y: 0px;
+                    width: feed.width;
+                    height: max(self.preferred-height, feed.height);
+                    alignment: end;
+                    spacing: 14px;
+                    padding-top: 4px;
+                    padding-bottom: 8px;
+                    if BotsData.c-gone != "": Card { Line { text: BotsData.c-gone; small: false; } }
+                    if BotsData.c-messages.length == 0 && BotsData.c-direct: VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        padding-top: 40px;
+                        padding-bottom: 40px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Avatar {
+                                icon: BotsData.c-icon;
+                                orb: BotsData.c-orb;
+                                size: 64px;
+                            }
+                        }
+                        Text {
+                            text: BotsData.c-title;
+                            horizontal-alignment: center;
+                            font-family: Theme.serif;
+                            font-size: Theme.t-heading;
+                            color: Theme.fg;
+                        }
+                        Line {
+                            text: BotsData.c-empty;
+                            small: false;
+                            horizontal-alignment: center;
+                        }
+                        Line {
+                            text: "Tell it what you need. It works in the background and reports back here.";
+                            tone: "faint";
+                            horizontal-alignment: center;
+                        }
+                    }
+                    if BotsData.c-messages.length == 0 && !BotsData.c-direct: Line {
+                        text: BotsData.c-empty;
+                        small: false;
+                        horizontal-alignment: center;
+                    }
+                    for m in BotsData.c-messages: MessageView { m: m; }
+                }
+            }
+            // .convcompose: @mentions for a group, the box, Send, and "separate task" while it works
+            Card {
+                pad: 0px;
+                VerticalLayout {
+                    padding: 12px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 10px;
+                    if !BotsData.c-direct: HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        for n in BotsData.c-mentions: ChoiceChip {
+                            text: "@" + n;
+                            small: true;
+                            clicked => { BotsData.mention(n); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        TextArea {
+                            text <=> BotsData.composer;
+                            placeholder: BotsData.c-placeholder;
+                            lowest: 48px;
+                            send-on-enter: true;
+                            enter => { BotsData.send(); }
+                        }
+                        VerticalLayout {
+                            alignment: end;
+                            Btn {
+                                text: "Send";
+                                primary: true;
+                                clicked => { BotsData.send(); }
+                            }
+                        }
+                    }
+                    if BotsData.c-show-fresh: Check {
+                        on <=> BotsData.fresh;
+                        text: "Start this as a separate task (otherwise it redirects what it’s doing now)";
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================== a bot's Details
+    if BotsData.place == "info": ScrollPage {
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+            BackBtn {
+                text: "‹ Conversation";
+                small: false;
+                clicked => { BotsData.back(); }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 12px;
+            spacing: 16px;
+            AvatarDot {
+                y: (parent.height - self.height) / 2;
+                icon: BotsData.i-icon;
+                orb: BotsData.i-orb;
+                status: BotsData.i-dot;
+                size: 64px;
+                breath: Breath.value;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Title { text: BotsData.i-name; }
+                Line {
+                    text: BotsData.i-role;
+                    small: false;
+                }
+            }
+            Tag {
+                y: (parent.height - self.height) / 2;
+                text: BotsData.i-status;
+                tone: BotsData.i-tone;
+            }
+        }
+
+        SectionLabel { text: "ITS SCREEN"; }
+        Card {
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 4px;
+                    if BotsData.i-live-id != "": Text {
+                        text: "Working on: " + BotsData.i-live-goal;
+                        font-family: Theme.sans;
+                        font-size: Theme.t-body;
+                        color: Theme.fg;
+                        wrap: word-wrap;
+                    }
+                    Line {
+                        text: BotsData.i-live-id != "" ? "Watch its browser live, or take over (it pauses) for a sign-in, a code or a CAPTCHA, then hand it back." : "Nothing on its screen right now.";
+                        small: BotsData.i-live-id != "";
+                    }
+                }
+                if BotsData.i-live-id != "": Btn {
+                    y: (parent.height - self.height) / 2;
+                    text: "Watch or Take Over";
+                    primary: true;
+                    clicked => { BotsData.info-key("watch", BotsData.i-live-id); }
+                }
+            }
+        }
+
+        SectionLabel { text: "ROUTINES & TRIGGERS"; }
+        Card {
+            if BotsData.i-triggers.length == 0: Line {
+                text: "It starts when you (or Atlas) give it something. Add a schedule or an event to have it start by itself.";
+                small: false;
+            }
+            for t[i] in BotsData.i-triggers: VerticalLayout {
+                if i > 0: Hairline { }
+                HorizontalLayout {
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Serif { text: t.summary; }
+                        Line { text: t.then; }
+                        if t.problem != "": Line {
+                            text: t.problem;
+                            tone: "warn";
+                        }
+                    }
+                    ChoiceChip {
+                        y: (parent.height - self.height) / 2;
+                        text: t.enabled ? "On" : "Off";
+                        on: t.enabled;
+                        small: true;
+                        accessible-role: AccessibleRole.switch;
+                        clicked => { BotsData.info-key("toggle-trigger", t.id); }
+                    }
+                    if !BotsData.i-builtin: Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "✕";
+                        ghost: true;
+                        small: true;
+                        accessible-label: "Remove";
+                        clicked => { BotsData.info-key("remove-trigger", t.id); }
+                    }
+                }
+            }
+            if !BotsData.i-builtin: HorizontalLayout {
+                padding-top: 12px;
+                alignment: start;
+                Btn {
+                    text: "Add a Trigger";
+                    clicked => { BotsData.info-key("add-trigger", ""); }
+                }
+            }
+            if BotsData.i-awake != "": VerticalLayout {
+                padding-top: 8px;
+                Line {
+                    text: BotsData.i-awake + ".";
+                    tone: "faint";
+                }
+            }
+        }
+
+        SectionLabel { text: "SKILLS"; }
+        Card {
+            if BotsData.i-skills.length == 0: Line {
+                text: "No skills yet.";
+                small: false;
+            }
+            for s[i] in BotsData.i-skills: VerticalLayout {
+                if i > 0: Hairline { }
+                VerticalLayout {
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    spacing: 2px;
+                    Serif { text: s.title; }
+                    Line { text: s.note; }
+                }
+            }
+            VerticalLayout {
+                padding-top: 10px;
+                Line {
+                    text: "Skills are shared by all your bots. Save one from any finished mission (“Save as Skill” on its work page), or ask a bot to.";
+                    tone: "faint";
+                }
+            }
+        }
+
+        SectionLabel { text: "BUDGET & USAGE"; }
+        Card {
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: BotsData.i-usage;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-body;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                if !BotsData.i-usage-ok: Btn {
+                    text: "Give It More Today";
+                    clicked => { BotsData.info-key("give-more", ""); }
+                }
+            }
+            VerticalLayout {
+                padding-top: 10px;
+                Meter {
+                    pct: BotsData.i-usage-pct;
+                    warn: BotsData.i-usage-pct >= 1;
+                }
+            }
+            if BotsData.i-presets.length > 0: VerticalLayout {
+                padding-top: 12px;
+                Chips {
+                    items: BotsData.i-presets;
+                    small: true;
+                    picked(id) => { BotsData.info-key("budget", id); }
+                }
+            }
+            VerticalLayout {
+                padding-top: 8px;
+                Line {
+                    text: "Budgets are the only brakes: when today's is used, it stops and asks you. Plans have no fixed number of steps. Money is separate: every payment and every live trade still asks.";
+                    tone: "faint";
+                }
+            }
+        }
+
+        SectionLabel { text: "WHAT IT REMEMBERS"; }
+        Card {
+            if BotsData.i-notes.length == 0: Line {
+                text: "Nothing yet. It keeps lasting facts and your preferences as it works.";
+                small: false;
+            }
+            for n[i] in BotsData.i-notes: VerticalLayout {
+                if i > 0: Hairline { }
+                VerticalLayout {
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    Text {
+                        text: n;
+                        font-family: Theme.sans;
+                        font-size: Theme.t-body;
+                        color: Theme.fg;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-top: 10px;
+                Line {
+                    text: "To change what it remembers, tell it in its conversation: “remember that…”, “forget…”.";
+                    tone: "faint";
+                }
+            }
+        }
+
+        SectionLabel { text: "WORK"; }
+        if BotsData.i-missions.length == 0: Card {
+            Line {
+                text: "No missions yet. Give it one in its conversation, or turn on a trigger.";
+                small: false;
+            }
+        }
+        if BotsData.i-missions.length > 0: Card {
+            pad: 6px;
+            gap: 2px;
+            for mi in BotsData.i-missions: MissionItem { mi: mi; }
+        }
+        if BotsData.i-actions.length > 0: VerticalLayout {
+            padding-top: 12px;
+            Card {
+                gap: 2px;
+                CardLabel { text: "WHAT IT DID LATELY"; }
+                Rectangle { height: 4px; }
+                for a in BotsData.i-actions: HorizontalLayout {
+                    padding-top: 5px;
+                    padding-bottom: 5px;
+                    spacing: 10px;
+                    Line {
+                        width: 70px;
+                        text: a.ago;
+                        tone: "faint";
+                        wrap: no-wrap;
+                    }
+                    if a.dry: Tag { text: "dry run"; }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: a.what;
+                        font-family: Theme.sans;
+                        font-size: 14px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        SectionLabel { text: "SETTINGS"; }
+        if BotsData.i-instructions != "": Card {
+            CardLabel { text: "ITS JOB"; }
+            VerticalLayout {
+                padding-top: 6px;
+                Serif { text: BotsData.i-instructions; }
+            }
+        }
+        if !BotsData.i-builtin: VerticalLayout {
+            VerticalLayout {
+                padding-top: 16px;
+                padding-bottom: 8px;
+                padding-left: 4px;
+                CardLabel { text: "WHAT IT MAY DO"; }
+            }
+            Card {
+                Line {
+                    text: "Each kind of tool: off, look only, or act. Risky actions still ask you, whatever this says.";
+                    height: self.preferred-height + 10px;
+                    vertical-alignment: top;
+                }
+                AccessGrid {
+                    rows: BotsData.i-access;
+                    set(cap, lv) => { BotsData.set-access(cap, lv); }
+                }
+            }
+            Rectangle { height: 12px; }
+            Card {
+                CardLabel { text: "WHERE IT WORKS"; }
+                VerticalLayout {
+                    padding-top: 8px;
+                    Chips {
+                        items: BotsData.i-homes;
+                        picked(id) => { BotsData.info-key("home", id); }
+                    }
+                }
+                VerticalLayout {
+                    padding-top: 8px;
+                    Line {
+                        text: BotsData.i-awake != "" ? BotsData.i-awake : "It works when you or Atlas give it something.";
+                        tone: "faint";
+                    }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 14px;
+                spacing: 8px;
+                alignment: start;
+                Btn {
+                    text: "Edit Job";
+                    clicked => { BotsData.info-key("edit", ""); }
+                }
+                if BotsData.i-paused: Btn {
+                    text: "Resume";
+                    primary: true;
+                    clicked => { BotsData.info-key("resume", ""); }
+                }
+                if !BotsData.i-paused: Btn {
+                    text: "Pause";
+                    clicked => { BotsData.info-key("pause", ""); }
+                }
+                Btn {
+                    text: "Duplicate";
+                    clicked => { BotsData.info-key("duplicate", ""); }
+                }
+                Btn {
+                    text: "Delete";
+                    danger: true;
+                    clicked => { BotsData.info-key("delete", ""); }
+                }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    // =========================================================== New Bot / Edit Job
+    if BotsData.place == "newbot": ScrollPage {
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+            BackBtn {
+                text: "‹ Back";
+                small: false;
+                clicked => { BotsData.back(); }
+            }
+        }
+        PageTitle { title: BotsData.n-editing != "" ? "Edit " + BotsData.n-editing : "New Bot"; }
+        if BotsData.n-templates.length > 0: SectionLabel { text: "ONE TAP: A READY-MADE BOT"; }
+        if BotsData.n-templates.length > 0: Card {
+            pad: 6px;
+            gap: 2px;
+            for t in BotsData.n-templates: RowButton {
+                label: t.name;
+                on: t.on;
+                clicked => { BotsData.template(t.id); }
+                Avatar {
+                    y: (parent.height - self.height) / 2;
+                    icon: t.icon;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: t.name;
+                        font-family: Theme.sans;
+                        font-weight: 500;
+                        font-size: 16px;
+                        color: Theme.fg;
+                    }
+                    Line { text: t.role; }
+                }
+                if t.on: Tag {
+                    y: (parent.height - self.height) / 2;
+                    text: "Chosen";
+                    tone: "accent";
+                }
+            }
+        }
+        if BotsData.n-asks.length > 0 || BotsData.n-setup.length > 0: VerticalLayout {
+            padding-top: 12px;
+            Card {
+                gap: 3px;
+                if BotsData.n-asks.length > 0: CardLabel { text: "IT ALWAYS ASKS YOU FIRST"; }
+                for a in BotsData.n-asks: Line { text: "•  " + a; }
+                if BotsData.n-setup.length > 0: VerticalLayout {
+                    padding-top: 10px;
+                    CardLabel { text: "YOU'LL NEED"; }
+                }
+                for s in BotsData.n-setup: Line { text: "•  " + s; }
+            }
+        }
+        if BotsData.n-editing == "": SectionLabel { text: "OR DESCRIBE YOUR OWN"; }
+        Card {
+            gap: 10px;
+            HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    width: 70px;
+                    text <=> BotsData.f-icon;
+                    placeholder: "🤖";
+                }
+                Field {
+                    text <=> BotsData.f-name;
+                    placeholder: "Name (e.g. Reel Poster)";
+                }
+            }
+            Field {
+                text <=> BotsData.f-role;
+                placeholder: "Its job, in a line";
+            }
+            TextArea {
+                text <=> BotsData.f-instructions;
+                placeholder: "How it should work: what to do, what to watch out for, how to report back";
+                lowest: 150px;
+            }
+            VerticalLayout {
+                padding-top: 6px;
+                spacing: 8px;
+                CardLabel { text: "WHERE IT WORKS"; }
+                Chips {
+                    items: BotsData.n-homes;
+                    picked(id) => { BotsData.draft-choice("home", id, ""); }
+                }
+            }
+            VerticalLayout {
+                padding-top: 6px;
+                spacing: 8px;
+                CardLabel { text: "DAILY BUDGET"; }
+                Chips {
+                    items: BotsData.n-presets;
+                    picked(id) => { BotsData.draft-choice("budget", id, ""); }
+                }
+                Line {
+                    text: "When it's used, the bot stops and asks you. Money is separate: every payment and every live trade still asks.";
+                    tone: "faint";
+                }
+            }
+            HorizontalLayout {
+                padding-top: 8px;
+                alignment: end;
+                Btn {
+                    text: BotsData.n-editing != "" ? "Save" : "Create Bot";
+                    primary: true;
+                    clicked => { BotsData.save-bot(); }
+                }
+            }
+        }
+        if BotsData.n-editing == "": SectionLabel { text: "WHAT IT MAY DO"; }
+        if BotsData.n-editing == "": Card {
+            Line {
+                text: "Each kind of tool: off, look only, or act. Money starts at look-only; risky actions always ask you.";
+                height: self.preferred-height + 10px;
+                vertical-alignment: top;
+            }
+            AccessGrid {
+                rows: BotsData.n-access;
+                set(cap, lv) => { BotsData.draft-choice("access", cap, lv); }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    // =========================================================== New Group
+    if BotsData.place == "newgroup": ScrollPage {
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+            BackBtn {
+                text: "‹ Bots";
+                small: false;
+                clicked => { BotsData.back(); }
+            }
+        }
+        PageTitle { title: "New Group Chat"; }
+        Card {
+            Field {
+                text <=> BotsData.f-title;
+                placeholder: "What it's about (e.g. Launch week)";
+            }
+            VerticalLayout {
+                padding-top: 16px;
+                padding-bottom: 8px;
+                CardLabel { text: "WHO'S IN IT (UP TO SIX BOTS)"; }
+            }
+            if BotsData.members.length == 0: Line {
+                text: "Make a bot or two first (New Bot).";
+                small: false;
+            }
+            Chips {
+                items: BotsData.members;
+                picked(id) => { BotsData.pick(id); }
+            }
+            VerticalLayout {
+                padding-top: 8px;
+                Line {
+                    text: "Atlas is always there: say @Atlas to ask it, or Sum Up for a summary. Bots can hand work to each other here, within limits, and you see everything.";
+                    tone: "faint";
+                }
+            }
+            HorizontalLayout {
+                padding-top: 18px;
+                alignment: end;
+                Btn {
+                    text: "Start";
+                    primary: true;
+                    clicked => { BotsData.start-group(); }
+                }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    // =========================================================== a mission's work page
+    if BotsData.place == "mission": ScrollPage {
+        HorizontalLayout {
+            padding-top: 4px;
+            padding-bottom: 14px;
+            alignment: start;
+            BackBtn {
+                text: BotsData.m-agent ? "‹ Back to Its Bot" : "‹ Conversation";
+                small: false;
+                clicked => { BotsData.back(); }
+            }
+        }
+        Text {
+            text: BotsData.m-goal;
+            font-family: Theme.serif;
+            font-size: 30px;
+            color: Theme.fg;
+            wrap: word-wrap;
+        }
+        if BotsData.m-details != "": VerticalLayout {
+            padding-top: 6px;
+            padding-bottom: 8px;
+            Line {
+                text: BotsData.m-details;
+                small: false;
+            }
+        }
+        Line {
+            text: BotsData.m-now;
+            tone: BotsData.m-tone == "" ? "fg" : BotsData.m-tone;
+            small: false;
+            font-weight: 500;
+        }
+        Line { text: BotsData.m-stats; }
+        if BotsData.m-approval != "": VerticalLayout {
+            padding-top: 14px;
+            Card {
+                warm: true;
+                pad: 14px;
+                Serif {
+                    text: BotsData.m-approval;
+                    size: 18px;
+                }
+                if BotsData.m-approval-open: ApprovalKeys {
+                    mission: BotsData.m-id;
+                    approval: BotsData.m-approval-id;
+                    wider: BotsData.m-wider;
+                }
+                if !BotsData.m-approval-open: VerticalLayout {
+                    padding-top: 6px;
+                    Line { text: BotsData.m-approval-answered; }
+                }
+            }
+        }
+        if BotsData.m-question != "": VerticalLayout {
+            padding-top: 14px;
+            Card {
+                gap: 4px;
+                Line {
+                    text: "It asks:";
+                    tone: "warn";
+                    strong: true;
+                }
+                Serif {
+                    text: BotsData.m-question;
+                    size: Theme.t-subhead;
+                }
+                VerticalLayout {
+                    padding-top: 8px;
+                    TextArea {
+                        text <=> BotsData.f-answer;
+                        placeholder: "Your answer";
+                        send-on-enter: true;
+                        enter => { BotsData.answer(); }
+                    }
+                }
+                HorizontalLayout {
+                    padding-top: 6px;
+                    alignment: end;
+                    Btn {
+                        text: "Send";
+                        primary: true;
+                        clicked => { BotsData.answer(); }
+                    }
+                }
+            }
+        }
+        if BotsData.m-review != "": VerticalLayout {
+            padding-top: 14px;
+            Card {
+                Text {
+                    text: "Atlas was closed while the bot was doing: " + BotsData.m-review + ". It may or may not have happened. Check, then carry on or stop.";
+                    font-family: Theme.sans;
+                    font-size: Theme.t-body;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    padding-top: 12px;
+                    spacing: 8px;
+                    Btn {
+                        horizontal-stretch: 1;
+                        text: "Stop";
+                        clicked => { BotsData.mission-key("stop"); }
+                    }
+                    Btn {
+                        horizontal-stretch: 1;
+                        text: "Carry On";
+                        primary: true;
+                        clicked => { BotsData.mission-key("carry-on"); }
+                    }
+                }
+            }
+        }
+        if BotsData.m-paused || BotsData.m-can-pause: HorizontalLayout {
+            padding-top: 14px;
+            spacing: 8px;
+            if BotsData.m-paused: Btn {
+                horizontal-stretch: 1;
+                text: "Stop";
+                clicked => { BotsData.mission-key("stop"); }
+            }
+            if BotsData.m-paused: Btn {
+                horizontal-stretch: 1;
+                text: "Resume";
+                primary: true;
+                clicked => { BotsData.mission-key("resume"); }
+            }
+            if !BotsData.m-paused: Btn {
+                horizontal-stretch: 1;
+                text: "Pause";
+                clicked => { BotsData.mission-key("pause"); }
+            }
+            if !BotsData.m-paused: Btn {
+                horizontal-stretch: 1;
+                text: "Stop";
+                clicked => { BotsData.mission-key("stop"); }
+            }
+        }
+        if BotsData.m-dry: VerticalLayout {
+            padding-top: 14px;
+            Card {
+                HorizontalLayout {
+                    spacing: 8px;
+                    Tag { text: "Dry run"; }
+                    Line {
+                        horizontal-stretch: 1;
+                        text: "Nothing that sends, buys, posts, signs in or changes accounts actually happens; it says what it would do.";
+                    }
+                }
+            }
+        }
+        if BotsData.m-checker != "": VerticalLayout {
+            padding-top: 14px;
+            Card {
+                CardLabel { text: "CHECKER"; }
+                Line {
+                    text: BotsData.m-checker;
+                    tone: BotsData.m-checker-tone == "" ? "fg" : BotsData.m-checker-tone;
+                    small: false;
+                    font-weight: 500;
+                }
+                for n in BotsData.m-checker-notes: Line { text: "· " + n; }
+            }
+        }
+        if BotsData.m-agents.length > 0: SectionLabel { text: "ITS AGENTS"; }
+        if BotsData.m-agents.length > 0: Card {
+            pad: 6px;
+            for a in BotsData.m-agents: MissionItem { mi: a; }
+        }
+        if BotsData.m-made != "": VerticalLayout {
+            padding-top: 14px;
+            Card {
+                CardLabel { text: "FILES IT MADE"; }
+                Line {
+                    text: BotsData.m-made;
+                    tone: "fg";
+                    small: false;
+                }
+            }
+        }
+        if BotsData.m-report != "": SectionLabel { text: "REPORT"; }
+        if BotsData.m-report != "": Serif { text: BotsData.m-report; }
+        if BotsData.m-plan.length > 0: SectionLabel { text: "PLAN"; }
+        // .botplan: ✓ done (muted, the tick green), ○ to do
+        for p in BotsData.m-plan: HorizontalLayout {
+            padding-top: 5px;
+            padding-bottom: 5px;
+            padding-left: 2px;
+            spacing: 10px;
+            Text {
+                width: 18px;
+                text: p.done ? "✓" : "○";
+                font-family: Theme.sans;
+                font-weight: 600;
+                color: p.done ? Theme.done : Theme.muted;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: p.text;
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: p.done ? Theme.muted : Theme.fg;
+                wrap: word-wrap;
+            }
+        }
+        if BotsData.m-steps.length > 0: SectionLabel { text: "WHAT IT DID"; }
+        if BotsData.m-earlier != "": Line { text: BotsData.m-earlier; }
+        for s in BotsData.m-steps: HorizontalLayout {
+            padding-top: 5px;
+            padding-bottom: 5px;
+            padding-left: 2px;
+            Text {
+                horizontal-stretch: 1;
+                text: "· " + s;
+                font-family: Theme.sans;
+                font-size: 14px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+        if BotsData.m-cost != "": VerticalLayout {
+            padding-top: 12px;
+            Line { text: BotsData.m-cost; }
+        }
+        if BotsData.m-done: HorizontalLayout {
+            padding-top: 22px;
+            alignment: start;
+            Btn {
+                text: "Remove From List";
+                clicked => { BotsData.mission-key("remove"); }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    // =========================================================== sheets
+    if BotsData.sheet == "group": Sheet {
+        title: "Group Chat";
+        primary: "Save";
+        yes => { BotsData.yes(); }
+        no => { BotsData.dismiss(); }
+        dismiss => { BotsData.dismiss(); }
+        Field {
+            text <=> BotsData.f-title;
+            placeholder: "Title";
+        }
+        VerticalLayout {
+            padding-top: 6px;
+            CardLabel { text: "WHO'S IN IT (UP TO SIX BOTS)"; }
+        }
+        Chips {
+            items: BotsData.members;
+            picked(id) => { BotsData.pick(id); }
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            alignment: start;
+            Btn {
+                text: "Delete This Group Chat";
+                danger: true;
+                clicked => { BotsData.ask-delete-group(); }
+            }
+        }
+    }
+    if BotsData.sheet == "delete-group": Sheet {
+        title: "Delete This Group Chat?";
+        body: "On both your devices. Missions it started carry on.";
+        primary: "Delete";
+        danger: true;
+        yes => { BotsData.yes(); }
+        no => { BotsData.dismiss(); }
+        dismiss => { BotsData.dismiss(); }
+    }
+    if BotsData.sheet == "trigger": Sheet {
+        title: "Start " + BotsData.about + " When…";
+        primary: "Add";
+        status: BotsData.status;
+        status-tone: "warn";
+        yes => { BotsData.yes(); }
+        no => { BotsData.dismiss(); }
+        dismiss => { BotsData.dismiss(); }
+        Chips {
+            items: BotsData.t-kinds;
+            per: 4;
+            small: true;
+            picked(id) => { BotsData.trigger-choice("kind", id); }
+        }
+        if BotsData.t-kind == "file": HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for src in [{ id: "downloads", t: "Downloads" }, { id: "screenshots", t: "Screenshots" }, { id: "folder", t: "A folder" }]: ChoiceChip {
+                text: src.t;
+                small: true;
+                on: BotsData.t-source == src.id;
+                clicked => { BotsData.trigger-choice("source", src.id); }
+            }
+        }
+        if BotsData.t-kind == "manual": Line {
+            text: "Only when you start it.";
+            small: false;
+        }
+        if BotsData.t-fields.length > 0: Field {
+            text <=> BotsData.t-f1;
+            placeholder: BotsData.t-fields[0];
+        }
+        if BotsData.t-fields.length > 1: HorizontalLayout {
+            spacing: 8px;
+            Field {
+                text <=> BotsData.t-f2;
+                placeholder: BotsData.t-fields[1];
+            }
+            if BotsData.t-fields.length > 2: Field {
+                text <=> BotsData.t-f3;
+                placeholder: BotsData.t-fields[2];
+            }
+            if BotsData.t-fields.length > 3: Field {
+                text <=> BotsData.t-f4;
+                placeholder: BotsData.t-fields[3];
+            }
+        }
+        TextArea {
+            text <=> BotsData.t-goal;
+            placeholder: "What it should do then (optional: otherwise it does its usual job)";
+        }
+        Line {
+            text: "Phone notifications and opening an app are watched on your phone. A trigger only starts its job: risky steps still ask you.";
+            tone: "faint";
+        }
+    }
+    if BotsData.sheet == "give-more": Sheet {
+        title: "Give It More Today?";
+        body: "Another half of today's budget, for today only.";
+        primary: "Give More";
+        yes => { BotsData.yes(); }
+        no => { BotsData.dismiss(); }
+        dismiss => { BotsData.dismiss(); }
+    }
+    if BotsData.sheet == "delete-bot": Sheet {
+        title: "Delete " + BotsData.about + "?";
+        body: "Its memory, triggers and work log go too. Missions it already finished stay in their conversations.";
+        primary: "Delete";
+        danger: true;
+        yes => { BotsData.yes(); }
+        no => { BotsData.dismiss(); }
+        dismiss => { BotsData.dismiss(); }
+    }
+}

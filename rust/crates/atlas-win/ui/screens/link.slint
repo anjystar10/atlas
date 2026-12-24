@@ -1,0 +1,296 @@
+// The Link screen (Me → Your Devices): the sync link with your phone (app.js "Your Devices") and control across
+// devices (linkui.js). Everything it shows comes from LinkData, which src/screens/link.rs fills.
+
+import { Theme } from "../shell/theme.slint";
+import { Btn, Field } from "../shell/widgets.slint";
+import { Shell } from "../shell/globals.slint";
+import { Card, Line, Serif, Sheet, TapSettingRow, BackBtn, ScrollPage, Undim, PageTitle } from "bots/kit.slint";
+
+// A small line, muted or warm (needs you).
+export struct LinkNote {
+    text: string,
+    warn: bool,
+}
+
+// A device in Control Across Devices.
+export struct LinkPeer {
+    id: string,
+    name: string,
+    seen: string,
+    online: bool,
+    kind: string,
+    phone: bool,
+    allow-title: string,
+    may-control: bool,
+}
+
+export global LinkData {
+    in property <bool> linked;
+    // shown on purpose, only on this page, only while linked
+    in property <string> code;
+    in property <string> code-note;
+    in property <string> headline;
+    in property <bool> headline-warn;
+    in property <[LinkNote]> lines;
+    in property <bool> share-keys;
+    in property <[LinkPeer]> peers;
+    in property <string> controlled;
+    in property <[string]> outgoing;
+    in property <string> pc-name;
+    in property <string> relay-error;
+    // "", unlink, name
+    in property <string> sheet;
+    in-out property <string> f-code;
+    in-out property <string> f-name;
+    callback link();
+    callback new-link();
+    callback sync-now();
+    callback unlink();
+    callback rename();
+    callback yes();
+    callback dismiss();
+    callback share-keys-changed(bool);
+    callback allow(string, bool);
+    callback control(string);
+}
+
+export component LinkScreen inherits Rectangle {
+    Undim { sheet: LinkData.sheet; }
+    ScrollPage {
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+            BackBtn {
+                text: "‹ Me";
+                small: false;
+                clicked => { Shell.navigate("me"); }
+            }
+        }
+        PageTitle {
+            title: "Your Devices";
+            sub: "Your phone and this PC, linked: the same reminders, memories, Log and conversation on both.";
+        }
+
+        // ---- the sync link
+        Card {
+            Serif {
+                text: LinkData.linked ? "Linked" : "Not linked";
+                size: Theme.t-heading;
+            }
+            if LinkData.code-note != "": Line {
+                text: LinkData.code-note;
+                tone: "warn";
+            }
+            if !LinkData.linked: VerticalLayout {
+                spacing: 12px;
+                padding-top: 6px;
+                Line {
+                    text: "Link Atlas on your phone and they share everything: reminders, memories, the Log and your conversation. It's encrypted with a private code before it leaves either device. On the phone: Atlas → Me → Your Devices.";
+                    small: false;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> LinkData.f-code;
+                        placeholder: "ATLS-XXXX-XXXX-XXXX-XXXX-XXXX";
+                        accepted => { LinkData.link(); }
+                    }
+                    Btn {
+                        text: "Link";
+                        primary: true;
+                        clicked => { LinkData.link(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Btn {
+                        text: "Start a New Link Here Instead";
+                        clicked => { LinkData.new-link(); }
+                    }
+                }
+            }
+            if LinkData.linked: VerticalLayout {
+                spacing: 4px;
+                padding-top: 4px;
+                Text {
+                    text: LinkData.headline;
+                    font-family: Theme.sans;
+                    font-size: Theme.t-body;
+                    color: LinkData.headline-warn ? Theme.warm : Theme.muted;
+                    wrap: word-wrap;
+                }
+                for n in LinkData.lines: Line {
+                    text: n.text;
+                    tone: n.warn ? "warn" : "muted";
+                }
+                Rectangle { height: 8px; }
+                Line { text: "Your link code (keep it private):"; }
+                // .field.mono, user-select: all: the code, selectable, in a field-shaped box
+                Rectangle {
+                    height: 48px;
+                    border-radius: Theme.r-field;
+                    background: Theme.field;
+                    border-width: 1px;
+                    border-color: Theme.rim-low;
+                    code := TextInput {
+                        width: min(self.preferred-width, parent.width - 32px);
+                        text: LinkData.code;
+                        read-only: true;
+                        single-line: true;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        font-family: Theme.mono;
+                        font-size: 17px;
+                        color: Theme.fg;
+                        selection-background-color: Theme.select;
+                        accessible-label: "Your link code";
+                    }
+                }
+                TapSettingRow {
+                    title: "Share My AI Keys";
+                    note: "Your AI keys go to your phone too, inside the encrypted sync (scrambled with your link code; the cloud can't read them). Turn it on on both devices.";
+                    on: LinkData.share-keys;
+                    toggled(v) => { LinkData.share-keys-changed(v); }
+                }
+                HorizontalLayout {
+                    padding-top: 6px;
+                    spacing: 8px;
+                    alignment: start;
+                    Btn {
+                        text: "Copy Code";
+                        clicked => {
+                            code.select-all();
+                            code.copy();
+                            code.clear-selection();
+                            Shell.toast("Copied");
+                        }
+                    }
+                    Btn {
+                        text: "Sync Now";
+                        clicked => { LinkData.sync-now(); }
+                    }
+                    Btn {
+                        text: "Unlink This PC";
+                        danger: true;
+                        clicked => { LinkData.unlink(); }
+                    }
+                }
+            }
+        }
+
+        // ---- control across devices (Device Link)
+        if LinkData.linked: VerticalLayout {
+            padding-top: 12px;
+            Card {
+                Serif {
+                    text: "Control Across Devices";
+                    size: 20px;
+                }
+                VerticalLayout {
+                    padding-top: 4px;
+                    padding-bottom: 10px;
+                    Line {
+                        text: "Drive your phone from here, let your phone drive this PC, or just ask Atlas: “on my phone, …”. Everything goes encrypted with your link code.";
+                        small: false;
+                    }
+                }
+                if LinkData.peers.length == 0: Line { text: "Waiting to hear from your phone… (open Atlas there once, after updating it)."; }
+                for p in LinkData.peers: VerticalLayout {
+                    // .setting: the device, where it stands, Control Phone
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text {
+                                    text: p.name;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.t-body;
+                                    color: Theme.fg;
+                                }
+                                Line {
+                                    text: p.seen;
+                                    tone: p.online ? "ok" : "muted";
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Line { text: p.kind; }
+                        }
+                        if p.phone: Btn {
+                            y: (parent.height - self.height) / 2;
+                            text: "Control Phone";
+                            primary: p.online;
+                            opacity: p.online ? 1 : 0.5;
+                            clicked => { if (p.online) { LinkData.control(p.id); } }
+                        }
+                    }
+                    TapSettingRow {
+                        title: p.allow-title;
+                        note: "See this screen, click and type. A bar with Stop shows while it does.";
+                        on: p.may-control;
+                        toggled(v) => { LinkData.allow(p.id, v); }
+                    }
+                }
+                if LinkData.controlled != "": Line {
+                    text: LinkData.controlled;
+                    tone: "warn";
+                }
+                for o in LinkData.outgoing: Line { text: o; }
+                // .setting: This PC's Name
+                HorizontalLayout {
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: "This PC's Name";
+                            font-family: Theme.sans;
+                            font-size: Theme.t-body;
+                            color: Theme.fg;
+                        }
+                        Line { text: LinkData.pc-name; }
+                    }
+                    Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Change";
+                        clicked => { LinkData.rename(); }
+                    }
+                }
+                if LinkData.relay-error != "": Line { text: LinkData.relay-error; }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    if LinkData.sheet == "unlink": Sheet {
+        title: "Unlink This PC?";
+        body: "It stops syncing. Everything stays on this PC; the phone keeps its copy.";
+        primary: "Unlink";
+        danger: true;
+        yes => { LinkData.yes(); }
+        no => { LinkData.dismiss(); }
+        dismiss => { LinkData.dismiss(); }
+    }
+
+    if LinkData.sheet == "name": Sheet {
+        title: "This PC's Name";
+        body: "How your phone shows this PC.";
+        primary: "Save";
+        yes => { LinkData.yes(); }
+        no => { LinkData.dismiss(); }
+        dismiss => { LinkData.dismiss(); }
+        Field {
+            text <=> LinkData.f-name;
+            accepted => { LinkData.yes(); }
+        }
+    }
+}

@@ -1,0 +1,178 @@
+// The Email screen (Me → Email): one inbox, connected with an app password, as desktop/renderer/mailui.js draws it.
+// Everything it shows comes from EmailData, which src/screens/email.rs fills.
+
+import { Theme } from "../shell/theme.slint";
+import { Btn, Field } from "../shell/widgets.slint";
+import { Shell } from "../shell/globals.slint";
+import { Card, Line, Serif, Sheet, SecretField, FieldLabel, BackBtn, ScrollPage, Undim, PageTitle } from "bots/kit.slint";
+
+export global EmailData {
+    in property <bool> connected;
+    in property <string> heading: "Not connected";
+    in property <string> about;
+    in property <bool> can-check;
+    // "", connect, remove
+    in property <string> sheet;
+    in property <string> status;
+    // what you type (the password is emptied as soon as it has been handed over, or the sheet closes)
+    in-out property <string> f-email;
+    in-out property <string> f-password;
+    in-out property <string> f-name;
+    in-out property <string> f-imap-host;
+    in-out property <string> f-imap-port;
+    in-out property <string> f-smtp-host;
+    in-out property <string> f-smtp-port;
+    in-out property <string> f-user;
+    callback connect();
+    callback check();
+    callback remove();
+    callback yes();
+    callback dismiss();
+}
+
+export component EmailScreen inherits Rectangle {
+    Undim { sheet: EmailData.sheet; }
+    // "Other provider? Server settings" is open
+    property <bool> servers: false;
+
+    ScrollPage {
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+            BackBtn {
+                text: "‹ Me";
+                small: false;
+                clicked => { Shell.navigate("me"); }
+            }
+        }
+        PageTitle {
+            title: "Email";
+            sub: "Your inbox, for Atlas to read when you ask.";
+        }
+        Card {
+            Serif {
+                text: EmailData.heading;
+                size: Theme.t-heading;
+            }
+            VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 12px;
+                Line {
+                    text: EmailData.about;
+                    small: false;
+                }
+            }
+            if !EmailData.connected: HorizontalLayout {
+                alignment: start;
+                Btn {
+                    text: "Connect Email";
+                    primary: true;
+                    clicked => { EmailData.connect(); }
+                }
+            }
+            if EmailData.connected: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                if EmailData.can-check: Btn {
+                    text: "Check Again";
+                    clicked => { EmailData.check(); }
+                }
+                Btn {
+                    text: "Change";
+                    clicked => { EmailData.connect(); }
+                }
+                Btn {
+                    text: "Remove";
+                    danger: true;
+                    clicked => { EmailData.remove(); }
+                }
+            }
+        }
+        Rectangle { height: 40px; }
+    }
+
+    if EmailData.sheet == "connect": Sheet {
+        title: "Connect Email";
+        body: "Use an app password, not your normal password. Gmail: turn on 2-Step Verification, then make one at myaccount.google.com/apppasswords. Yahoo, iCloud, AOL, Zoho and Fastmail have the same thing in their security settings.";
+        primary: "Connect";
+        status: EmailData.status;
+        status-tone: "bad";
+        yes => { EmailData.yes(); }
+        no => { EmailData.dismiss(); }
+        dismiss => { EmailData.dismiss(); }
+        VerticalLayout {
+            spacing: 8px;
+            Field {
+                text <=> EmailData.f-email;
+                placeholder: "you@gmail.com";
+            }
+            SecretField {
+                text <=> EmailData.f-password;
+                placeholder: "App password";
+            }
+            Field {
+                text <=> EmailData.f-name;
+                placeholder: "Your name on sent emails (optional)";
+            }
+            // <details><summary>: the server settings, folded away until you need them
+            HorizontalLayout {
+                alignment: start;
+                Text {
+                    text: (root.servers ? "▾ " : "▸ ") + "Other provider? Server settings";
+                    font-family: Theme.sans;
+                    font-size: Theme.t-label;
+                    color: Theme.muted;
+                    accessible-role: button;
+                    accessible-label: "Other provider? Server settings";
+                    accessible-expanded: root.servers;
+                    accessible-action-default => { root.servers = !root.servers; }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.servers = !root.servers; }
+                    }
+                }
+            }
+            if root.servers: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> EmailData.f-imap-host;
+                        placeholder: "IMAP server (imap.…)";
+                    }
+                    Field {
+                        width: 90px;
+                        text <=> EmailData.f-imap-port;
+                        placeholder: "993";
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> EmailData.f-smtp-host;
+                        placeholder: "SMTP server (smtp.…)";
+                    }
+                    Field {
+                        width: 90px;
+                        text <=> EmailData.f-smtp-port;
+                        placeholder: "465";
+                    }
+                }
+                Field {
+                    text <=> EmailData.f-user;
+                    placeholder: "Username, if not the email address";
+                }
+            }
+        }
+    }
+
+    if EmailData.sheet == "remove": Sheet {
+        title: "Remove this email account?";
+        body: "Atlas stops reading it. The password is deleted from this PC.";
+        primary: "Remove";
+        danger: true;
+        yes => { EmailData.yes(); }
+        no => { EmailData.dismiss(); }
+        dismiss => { EmailData.dismiss(); }
+    }
+}
