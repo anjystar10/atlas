@@ -271,6 +271,39 @@ fn a_prop_firm_entry_whose_brackets_are_refused() {
             &json!({ "orderId": null, "success": false, "errorCode": 2, "errorMessage": "Brackets need Auto OCO" })
                 .to_string(),
         ),
+    ];
+    // nothing is sent instead: a stop or target on its own could later open a new position (R26-R11). It isn't counted
+    let off = "This prop firm account doesn't take a stop loss or target with an order yet, so nothing was sent. Turn on \"Auto OCO Brackets\" on the prop firm's trading platform (Settings, then Risk Settings), then try again.";
+    let rec = record(
+        "trade_order",
+        json!({ "symbol": "NQ", "side": "buy", "qty": 1, "stop_loss": 20990, "take_profit": 21020 }),
+        json!({ "accounts": [account("p", "Prop", "projectx", "paper")] }),
+        json!([{ "account": "p", "keys": true, "cache": { "contracts": {} }, "exchanges": ex }]),
+        json!({ "res": res_out(&format!("Error: {off}")), "notes": { "error": { "crash": false } } }),
+    );
+    let mut rec = with_rust_notes(rec, &["st", "verdict"]);
+    assert_eq!(differences(&rec), Vec::<String>::new());
+    assert_eq!(compare(&rec.to_string()).orders, 1, "the bracketed order, and no other");
+    // had Kotlin still counted it, that would be a difference
+    rec["kotlin"]["notes"]["counted"] = json!({ "orders": true, "plan": false });
+    assert_eq!(fields(&rec), ["counted"]);
+}
+
+#[test]
+fn a_live_cancel_keeps_the_stop_that_guards_a_position() {
+    let pos =
+        json!({ "positions": [{ "contractId": "CON.F.US.ENQ.Z26", "type": 1, "size": 1, "averagePrice": 21000 }] });
+    let orders = json!({ "orders": [
+        { "id": 31, "contractId": "CON.F.US.ENQ.Z26", "type": 4, "side": 1, "size": 1, "stopPrice": 20950 },
+        { "id": 32, "contractId": "CON.F.US.ENQ.Z26", "type": 1, "side": 0, "size": 1, "limitPrice": 20800 } ] });
+    let ex = vec![
+        login(),
+        post(
+            "px.accounts",
+            "/api/Account/search",
+            &json!({ "onlyActiveAccounts": true }),
+            &px(json!({ "accounts": [{ "id": 465, "name": "PRAC", "balance": 50000 }] })),
+        ),
         post("px.positions", "/api/Position/searchOpen", &json!({ "accountId": 465 }), &px(pos)),
         post("px.orders", "/api/Order/searchOpen", &json!({ "accountId": 465 }), &px(orders)),
         post("px.cancel", "/api/Order/cancel", &json!({ "accountId": 465, "orderId": 32 }), &px(json!({}))),
