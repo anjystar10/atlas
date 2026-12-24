@@ -185,7 +185,7 @@ const APART = 1.2;
 
 function check(order, inst, market, account, state, plan) {
   const L = limitsFor(account), live = account.mode === 'live';
-  const reasons = [], no = (code, text) => reasons.push({ code, text });
+  const reasons = [], no = (code, text) => { if (code !== 'bad_instrument' || !reasons.some((r) => r.code === code)) reasons.push({ code, text }); };   // (one unreadable step can be behind several prices: said once)
   const side = String(order.side || '').toLowerCase();
   const type = String(given(order.type) ? order.type : 'market').toLowerCase();
   const sym = String(order.symbol || '').toUpperCase();
@@ -257,10 +257,10 @@ function check(order, inst, market, account, state, plan) {
     const p = usable(numberOf(v)) ? roundTo(v, inst.tickSize) : null;
     if (p != null && usable(Number(p))) {
       if (Math.abs(Number(p) - numberOf(v)) <= numberOf(v) * 0.01) return p;
-      if (!reasons.some((r) => r.code === 'bad_instrument')) no('bad_instrument', `This instrument's price step can't be right: it would move the ${what} to ${p}.`);
+      no('bad_instrument', `This instrument's price step can't be right: it would move the ${what} to ${p}.`);
       return null;
     }
-    if (usable(numberOf(v)) && !usable(numberOf(inst.tickSize))) { if (!reasons.some((r) => r.code === 'bad_instrument')) no('bad_instrument', "This instrument's price step isn't a readable number, so the order's prices can't be set."); }
+    if (usable(numberOf(v)) && !usable(numberOf(inst.tickSize))) no('bad_instrument', "This instrument's price step isn't a readable number, so the order's prices can't be set.");
     else no('bad_price', `The ${what} isn't a price that can be used, so nothing was sent.`);
     return null;
   };

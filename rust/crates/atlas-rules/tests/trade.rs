@@ -124,6 +124,26 @@ fn absurd_numbers_match_every_case() {
         };
         r.eq(&format!("guards {c}"), &c["out"], &json!(got));
     }
+    let or_error = |x: Result<Value, String>, k: &str| x.map_or_else(|e| json!({ "error": e }), |v| json!({ k: v }));
+    for c in cases(&fx, "asked") {
+        let mut want = c.clone();
+        want.as_object_mut().unwrap().shift_remove("args");
+        r.eq(&format!("asked {}", c["args"]), &want, &or_error(t::asked_order(&c["args"]), "order"));
+    }
+    for c in cases(&fx, "closes") {
+        r.eq(&format!("close {}", c["args"]), &c["error"], &json!(t::unknown_args("trade_close", &c["args"])));
+    }
+    for c in cases(&fx, "plans") {
+        let got = t::plan_of(&c["args"], &c["account"], 1000.0);
+        if let Ok(p) = &got {
+            r.eq(&format!("plan text {}", c["args"]), &c["text"], &json!(t::plan_text(p, "LIVE · Bybit", 1000.0)));
+        }
+        let want = if c["plan"].is_null() { json!({ "error": c["error"] }) } else { json!({ "plan": c["plan"] }) };
+        r.eq(&format!("plan {}", c["args"]), &want, &or_error(got, "plan"));
+    }
+    for c in cases(&fx, "days") {
+        r.eq(&format!("day {c}"), &c["out"], &t::roll_day(&c["state"], "d", &c["equity"]));
+    }
     for c in cases(&fx, "sendable") {
         r.eq(&format!("sendable {}", c["o"]), &c["out"], &json!(t::sendable(&c["o"])));
     }

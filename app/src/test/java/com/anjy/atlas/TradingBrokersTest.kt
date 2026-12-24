@@ -124,6 +124,13 @@ class TradingBrokersTest {
         failing(no, null, lost) { p.place(o, "t") }.let { assertTrue(it.traded); assertTrue(it.message!!, it.message!!.contains("closed the position")) }
     }
 
+    /** Stop, while the prop firm turns down the attached stop loss: the entry isn't sent again on its own (R26-R8). */
+    @Test fun aStopBetweenTheTwoTriesIsSeen() {
+        val p = Trading.ProjectX("jane", "pk1", base, 465); bracketsMode = false; orders.clear()
+        try { p.place(nq.put("stopLoss", "20990"), "t") { throw Trading.TradeError("stopped") }; fail() } catch (e: Trading.TradeError) { assertEquals("stopped", e.message) }
+        assertTrue(orders.isEmpty())
+    }
+
     @Test fun bybitSignsReadsAndPlacesPlainSpot() {
         val b = Trading.Bybit("k1", "s1", base)
         val inst = b.inst("btcusdt")
@@ -192,6 +199,10 @@ class TradingBrokersTest {
             pxPositions = """[{"contractId":"CON.F.US.ENQ.Z26","size":$size,"type":$type}]"""; val p = Trading.ProjectX("jane", "pk1", base, 465); p.inst("NQ")
             assertEquals("$size $type", "unsure", TradeRules.guardOf(JSONObject("""{"symbol":"NQZ6","side":"sell"}"""), p.account().getJSONArray("positions")))
         }
+        // R26-R7: never more than is held, and a holding its broker values at 0 is still found
+        for (locked in listOf("-5", "x", "1,000")) { btc = """"walletBalance":"0.002","locked":"$locked","usdValue":"134""""; assertEquals(locked, listOf("bad_holding"), close().reasons.map { it.code }) }
+        btc = """"walletBalance":"0.002","locked":"0","usdValue":"0""""; assertEquals("0.002000", close().order!!.getString("qty"))
+        btc = """"walletBalance":"0","locked":"0","usdValue":"0""""; assertEquals(null, b.closeOrder("BTCUSDT"))
         for (t in listOf(""""tickSize":0,"tickValue":5""", """"tickSize":0.25,"tickValue":"1e309"""", """"tickSize":0.25,"tickValue":1e-300""")) {
             nqTick = t; val p = Trading.ProjectX("jane", "pk1", base, 465)
             val v = TradeRules.check(JSONObject("""{"symbol":"NQZ6","side":"buy","qty":1,"stopLoss":20990}"""), p.inst("NQ"), JSONObject("""{"ask":21000}"""), account, state, null)

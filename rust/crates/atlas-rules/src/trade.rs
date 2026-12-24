@@ -189,6 +189,12 @@ fn known(x: Option<&Value>) -> bool {
     sane(number_of(x))
 }
 
+/// An equity a day can start from: one of 0 (a broker that didn't answer properly) would make today's loss look like 0
+/// all day (R26-R10).
+fn starts(x: Option<&Value>) -> bool {
+    known(x) && number_of(x) > 0.0
+}
+
 /// A new day: start equity is now, order count back to 0 (`day`: the user's local date). With no equity when the
 /// day began, the first real reading that day starts it, so the loss limit still counts.
 pub fn roll_day(state: &Value, day: &str, equity: &Value) -> Value {
@@ -197,13 +203,16 @@ pub fn roll_day(state: &Value, day: &str, equity: &Value) -> Value {
         _ => Obj::new(),
     };
     if state.get("day").and_then(Value::as_str) == Some(day) {
-        if !known(state.get("dayStartEquity")) && known(Some(equity)) {
+        if !starts(state.get("dayStartEquity")) && starts(Some(equity)) {
             s.insert("dayStartEquity".into(), js::num(number_of(Some(equity))));
         }
         return Value::Object(s);
     }
     s.insert("day".into(), json!(day));
-    s.insert("dayStartEquity".into(), if known(Some(equity)) { js::num(number_of(Some(equity))) } else { Value::Null });
+    s.insert(
+        "dayStartEquity".into(),
+        if starts(Some(equity)) { js::num(number_of(Some(equity))) } else { Value::Null },
+    );
     s.insert("ordersToday".into(), json!(0));
     Value::Object(s)
 }
@@ -268,6 +277,162 @@ fn bad_limits(l: &Value, futures: bool) -> Vec<&'static str> {
 /// What he sees when a position can't be closed from here, and what he can do: he must never be left thinking it's closed.
 const CLOSE_YOURSELF: &str = "Nothing was sent, so the position is still open. Try again in a moment; if it stays like this, close it in your broker's own app.";
 
+// ---------------------------------------------------------------- what the AI asked for (R26-R1, R26-R2)
+//
+// What the AI puts in a field Atlas doesn't know, or can't read, must never be dropped without a word: that is how an
+// order goes out without its stop loss, and how a plan covers more than he was shown. Same as `traderules.js`.
+
+const ORDER_ARGS: &[&str] =
+    &["account", "symbol", "side", "qty", "notional", "type", "limit", "stop", "stop_loss", "take_profit"];
+const CLOSE_ARGS: &[&str] = &["account", "symbol"];
+const PLAN_ARGS: &[&str] =
+    &["account", "summary", "symbols", "sides", "max_orders", "max_order_usd", "max_contracts", "hours"];
+
+/// Fields `tool` (`trade_order`, `trade_close` or `trade_plan`) doesn't have, said so the AI can ask again; or `None`.
+pub fn unknown_args(tool: &str, args: &Value) -> Option<String> {
+    let fields = match tool {
+        "trade_order" => ORDER_ARGS,
+        "trade_close" => CLOSE_ARGS,
+        _ => PLAN_ARGS,
+    };
+    let mut odd: Vec<&str> = args
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, v)| !fields.contains(&k.as_str()) && given(Some(v)))
+        .map(|(k, _)| k.as_str())
+        .collect();
+    if odd.is_empty() {
+        return None;
+    }
+    odd.sort_unstable();
+    Some(format!(
+        "Nothing was sent: {tool} has no field called {}. Its fields are {}. Ask again with the right one.",
+        odd.join(", "),
+        fields.join(", ")
+    ))
+}
+
+/// The order in `trade_order`'s fields, as [`check`] takes it, or what to tell the AI.
+pub fn asked_order(args: &Value) -> Result<Value, String> {
+    if let Some(e) = unknown_args("trade_order", args) {
+        return Err(e);
+    }
+    let field = |k: &str| args.get(k).filter(|v| given(Some(v))).cloned();
+    let symbol = args.get("symbol").and_then(Value::as_str).filter(|s| !js::trim(s).is_empty());
+    let Some(symbol) = symbol else { return Err("Nothing was sent: say which symbol.".into()) };
+    let kind = field("type").unwrap_or_else(|| json!(if field("limit").is_some() { "limit" } else { "market" }));
+    let mut order = json!({ "symbol": symbol, "side": field("side").unwrap_or_else(|| json!("")), "type": kind });
+    for (from, to) in [
+        ("qty", "qty"),
+        ("notional", "notional"),
+        ("limit", "limit"),
+        ("stop", "stop"),
+        ("stop_loss", "stopLoss"),
+        ("take_profit", "takeProfit"),
+    ] {
+        if let Some(v) = field(from) {
+            order[to] = v;
+        }
+    }
+    Ok(order)
+}
+
+/// A list of words the AI gave (none when it gave none), or `None` when it can't be read: read as "none" it would mean
+/// "any".
+fn words_of(v: Option<&Value>) -> Option<Vec<String>> {
+    if !given(v) {
+        return Some(vec![]);
+    }
+    let mut out: Vec<String> = vec![];
+    for x in v?.as_array()? {
+        let word = js::upper(js::trim(x.as_str()?));
+        if word.is_empty() {
+            return None;
+        }
+        if !out.contains(&word) {
+            out.push(word);
+        }
+    }
+    Some(out)
+}
+
+/// The plan in `trade_plan`'s fields, exactly as it would be saved, or what to tell the AI. [`plan_text`] says it from
+/// there. `now`: milliseconds.
+pub fn plan_of(args: &Value, account: &Value, now: f64) -> Result<Value, String> {
+    let l = limits_for(account);
+    if let Some(e) = unknown_args("trade_plan", args) {
+        return Err(e);
+    }
+    let Some(summary) = args.get("summary").and_then(Value::as_str).filter(|s| !js::trim(s).is_empty()) else {
+        return Err("Describe the plan (strategy, entries and exits, risk per trade) in summary.".into());
+    };
+    // a number that can't be read would fall back to the most the account allows
+    for k in ["max_orders", "max_order_usd", "max_contracts", "hours"] {
+        if given(args.get(k)) && !usable(number_of(args.get(k))) {
+            return Err(format!("{k} isn't a number that can be used."));
+        }
+    }
+    let Some(symbols) = words_of(args.get("symbols")).filter(|s| s.len() <= 10) else {
+        return Err("symbols must be a list of up to 10 symbols, like [\"BTCUSDT\"].".into());
+    };
+    let Some(sides) = words_of(args.get("sides")).filter(|s| s.iter().all(|x| x == "BUY" || x == "SELL")) else {
+        return Err("sides must be a list with \"buy\", \"sell\" or both.".into());
+    };
+    let mut bad = bad_limits(&l, false);
+    for k in bad_limits(&l, true) {
+        if !bad.contains(&k) {
+            bad.push(k);
+        }
+    }
+    if !bad.is_empty() {
+        return Err(format!(
+            "This account's limits can't be read ({}). The user can set them again in Me → Trading.",
+            bad.join(", ")
+        ));
+    }
+    let or = |k: &str, none: f64| if given(args.get(k)) { number_of(args.get(k)) } else { none };
+    let most = |k: &str| num(l.get(k));
+    Ok(json!({
+        "accountId": account.get("id").cloned().unwrap_or(Value::Null),
+        "summary": js::take(summary, 1200),
+        "symbols": symbols,
+        "sides": sides.iter().map(|s| js::lower(s)).collect::<Vec<_>>(),
+        "maxOrders": js::num(or("max_orders", 1.0).min(most("maxOrdersPerDay")).floor().max(1.0)),
+        "maxOrderUsd": js::num(or("max_order_usd", most("maxOrderUsd")).min(most("maxOrderUsd"))),
+        "maxContracts": js::num(or("max_contracts", most("maxContracts")).min(most("maxContracts")).floor()),
+        "expiresAt": js::num(now + (or("hours", 24.0).clamp(1.0, 168.0) * 3_600_000.0).floor()),
+        "used": 0,
+        "confirmed": false,
+    }))
+}
+
+/// What he approves, in words: made from the plan as it is saved and nothing else, so what he reads is what holds.
+pub fn plan_text(p: &Value, label: &str, now: f64) -> String {
+    let each =
+        format!("{} (spot) or {} contract(s) (futures)", money_of(p.get("maxOrderUsd")), s(p.get("maxContracts")));
+    let words = |k: &str| js::arr(p.get(k)).iter().map(|x| s(Some(x))).collect::<Vec<_>>();
+    let (symbols, sides) = (words("symbols"), words("sides"));
+    let place = if symbols.is_empty() {
+        "in any symbol the account allows".into()
+    } else {
+        format!("only in {}", symbols.join(", "))
+    };
+    let which = if sides.len() == 1 { format!("{} only", sides[0]) } else { "buy or sell".into() };
+    let (orders, summary) = (s(p.get("maxOrders")), s(p.get("summary")));
+    let hours = js::num_str(js::round((num(p.get("expiresAt")) - now) / 360_000.0) / 10.0);
+    format!(
+        "Covers up to {orders} LIVE order(s), each up to {each}.\n\n{label}\n{summary}\n\nWhat Atlas will hold it to: up to {orders} order(s) {place} ({which}), each at most {each}, for {hours} hours. Every account limit still applies. Losses are possible; nothing is guaranteed."
+    )
+}
+
+/// A futures contract worth less than this, or whose price step is worth less than a cent, can't be real: its risk
+/// would read as nothing.
+const CONTRACT_MIN_USD: f64 = 100.0;
+const TICK_MIN_USD: f64 = 0.01;
+/// Prices further apart than this (the dearest over the cheapest) can't all be right, so LIVE asks.
+const APART: f64 = 1.2;
+
 /// Checks one order against the account's limits, the user's plan and today's state.
 /// `order`: `{symbol, side, qty?, notional?, type, limit?, stop?, stopLoss?, takeProfit?, closing?}`;
 /// `inst`: `{tickSize, qtyStep, minQty, minNotional, pointValue, integerQty, futures}`; `market`: `{bid, ask, last}`;
@@ -287,7 +452,7 @@ pub fn check(
     let mut reasons: Vec<Reason> = Vec::new();
     let mut no = |code: &'static str, text: String| reasons.push(Reason { code, text });
     let side = js::lower(&js::str_or_empty(order.get("side")));
-    let ty = js::lower(&if js::truthy(order.get("type")) { s(order.get("type")) } else { "market".into() });
+    let ty = js::lower(&if given(order.get("type")) { s(order.get("type")) } else { "market".into() });
     let sym = js::upper(&js::str_or_empty(order.get("symbol")));
     let closing = js::truthy(order.get("closing"));
     let futures = js::truthy(inst.get("futures"));
@@ -302,6 +467,28 @@ pub fn check(
     }
     if !matches!(ty.as_str(), "market" | "limit" | "stop") {
         no("type", "The order type must be market, limit or stop.".into());
+    } else {
+        // a price in a field this order doesn't use was meant for something: never dropped without a word (R26-R2)
+        if given(order.get("limit")) && ty != "limit" {
+            no(
+                "unused_price",
+                format!("A limit price was given, but this is a {ty} order. Use type limit, or leave limit out."),
+            );
+        }
+        if given(order.get("stop")) && ty != "stop" {
+            no(
+                "unused_price",
+                format!(
+                    "A stop price was given, but this is a {ty} order. For a stop loss use stop_loss; to enter at a stop price use type stop."
+                ),
+            );
+        }
+    }
+    if given(order.get("qty")) && given(order.get("notional")) {
+        no("two_sizes", "Give a quantity or an amount in dollars, not both.".into());
+    }
+    if js::trim(&sym).is_empty() {
+        no("no_symbol", "Say which symbol.".into());
     }
     if js::truthy(state.get("killed")) && !closing {
         no(
@@ -372,6 +559,24 @@ pub fn check(
     if !usable(reference) {
         reference = f64::NAN; // (closing at market: its value is shown as unknown)
     }
+    // the price that is sent, so the value and the risk are worked out from it
+    if ty != "market" {
+        let sent = round_to(&js::num(reference), inst.get("tickSize").unwrap_or(&Value::Null));
+        reference = sent.map(|p| js::str_to_num(&p)).filter(|p| usable(*p)).unwrap_or(reference);
+    }
+    // The price its size is judged by: the dearest of its own and the market's, whichever is wrong. A buy limit can't
+    // cost more than its limit, so that one counts as it is.
+    let quotes = [mk("bid"), mk("ask"), mk("last")];
+    let seen: Vec<f64> = quotes.iter().map(|q| number_of(*q)).filter(|q| usable(*q)).collect();
+    let (dearest, cheapest) =
+        seen.iter().fold(
+            (reference, reference),
+            |(hi, lo), q| if reference.is_nan() { (hi, lo) } else { (hi.max(*q), lo.min(*q)) },
+        );
+    let at = if ty == "limit" && side == "buy" { reference } else { dearest };
+    // LIVE asks when that can't be trusted: a price is missing or unreadable, or they are far apart
+    let garbled = quotes.iter().any(|q| given(*q) && number_of(*q) != 0.0 && !usable(number_of(*q)));
+    let doubt = !closing && (seen.len() < 2 || garbled || dearest > cheapest * APART);
     let mut no = |code: &'static str, text: String| {
         // one unreadable price step can be behind several prices: said once
         if code != "bad_instrument" || !reasons.iter().any(|r| r.code == code) {
@@ -383,7 +588,7 @@ pub fn check(
     let qty = if given(order.get("qty")) {
         number_of(order.get("qty"))
     } else if given(order.get("notional")) && !futures {
-        number_of(order.get("notional")) / reference
+        number_of(order.get("notional")) / at
     } else {
         f64::NAN
     };
@@ -437,7 +642,7 @@ pub fn check(
         return Err(reasons);
     };
     let qn = js::str_to_num(&q);
-    let est_usd = qn * reference * pv;
+    let est_usd = qn * at * pv;
     let least = |k: &str| match inst.get(k) {
         v if !given(v) => 0.0,
         v if known(v) => number_of(v),
@@ -463,11 +668,23 @@ pub fn check(
         );
     }
     let tick = inst.get("tickSize").cloned().unwrap_or(Value::Null);
+    if !closing && futures && (at * pv < CONTRACT_MIN_USD || number_of(Some(&tick)) * pv < TICK_MIN_USD) {
+        no("bad_instrument", "This contract's size can't be right (a contract would be worth almost nothing), so what the order can lose can't be known.".into());
+    }
     // a price that was asked for and can't be read refuses the order: it must never go out without its stop loss or its limit
     let mut px = |wanted: bool, k: &str, what: &str| -> Option<String> {
         let v = order.get(k).filter(|_| wanted)?;
         let readable = usable(number_of(Some(v)));
         let p = if readable { round_to(v, &tick).filter(|p| usable(js::str_to_num(p))) } else { None };
+        if let Some(moved) =
+            p.as_ref().filter(|p| (js::str_to_num(p) - number_of(Some(v))).abs() > number_of(Some(v)) * 0.01)
+        {
+            no(
+                "bad_instrument",
+                format!("This instrument's price step can't be right: it would move the {what} to {moved}."),
+            );
+            return None;
+        }
         if p.is_none() {
             if readable && !usable(number_of(Some(&tick))) {
                 no(
@@ -576,7 +793,7 @@ pub fn check(
         let lost = loss_today(state, state.get("equity"));
         // (PAPER may go without one, but not with one that can't be right)
         let unread = |k: &str| (live || given(state.get(k))) && !known(state.get(k));
-        if unread("dayStartEquity") || unread("equity") {
+        if unread("dayStartEquity") || unread("equity") || (live && !starts(state.get("dayStartEquity"))) {
             no("no_equity", "Couldn't read this account's equity, so today's loss can't be checked against the daily limit. Try again in a moment.".into());
         } else if lost >= lim("maxDailyLossUsd") - 1e-9 {
             no(
@@ -608,8 +825,9 @@ pub fn check(
         "symbol": sym, "side": side, "type": ty, "qty": q, "price": opt(&price), "stop": opt(&stop_px),
         "stopLoss": opt(&sl), "takeProfit": opt(&tp), "closing": closing,
     });
-    let by_plan = live && plan_covers(plan, account, &norm, est_usd, futures, state);
+    let by_plan = live && !doubt && plan_covers(plan, account, &norm, est_usd, futures, state);
     let by_limits = live
+        && !doubt
         && !by_plan
         && standing_covers(
             state.get("standing").unwrap_or(&Value::Null),
@@ -620,7 +838,10 @@ pub fn check(
             futures,
             state,
         );
-    let summary = summary(account, &norm, est_usd, worst, futures);
+    let mut summary = summary(account, &norm, est_usd, worst, futures);
+    if live && doubt {
+        summary.push_str(" Atlas couldn't confirm the current price, so check it before you approve.");
+    }
     Ok(Checked {
         order: norm,
         needs_approval: live && !by_plan && !by_limits,
@@ -729,6 +950,11 @@ pub fn sendable(o: &Value) -> bool {
         && ((none("stopLoss") && none("takeProfit")) || usable(number_of(o.get("refPrice"))))
 }
 
+/// An amount he decides on: one that is there but under a cent never reads "$0.00".
+fn shown(x: f64) -> String {
+    if x > 0.0 && x < 0.005 { "less than $0.01".into() } else { money(x) }
+}
+
 /// The order in one line for the user (and the approval card).
 pub fn summary(account: &Value, o: &Value, est_usd: f64, worst: Option<f64>, futures: bool) -> String {
     let mode = if account.get("mode").and_then(Value::as_str) == Some("live") { "LIVE" } else { "PAPER" };
@@ -740,7 +966,7 @@ pub fn summary(account: &Value, o: &Value, est_usd: f64, worst: Option<f64>, fut
         Some("stop") => format!("stop {}", s(o.get("stop"))),
         _ => "at market".into(),
     };
-    let about = if futures { format!("{} of contract value", money(est_usd)) } else { money(est_usd) };
+    let about = if futures { format!("{} of contract value", shown(est_usd)) } else { shown(est_usd) };
     let mut parts = vec![format!("{mode} · {}: {what} {at} (about {about}).", s(account.get("name")))];
     if js::truthy(o.get("stopLoss")) {
         parts.push(format!("Stop loss {}.", s(o.get("stopLoss"))));
@@ -754,9 +980,9 @@ pub fn summary(account: &Value, o: &Value, est_usd: f64, worst: Option<f64>, fut
         match worst {
             None => "Worst case: no stop, so the loss isn't capped.".into(),
             Some(w) if js::truthy(o.get("stopLoss")) => {
-                format!("Worst case: about {} lost if the stop is hit (more if the price jumps past it).", money(w))
+                format!("Worst case: about {} lost if the stop is hit (more if the price jumps past it).", shown(w))
             }
-            Some(w) => format!("Worst case: the whole {} if the price went to zero; there's no stop.", money(w)),
+            Some(w) => format!("Worst case: the whole {} if the price went to zero; there's no stop.", shown(w)),
         }
     });
     parts.join(" ")
