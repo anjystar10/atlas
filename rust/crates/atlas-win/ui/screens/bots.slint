@@ -1503,12 +1503,13 @@ export component BotsScreen inherits Rectangle {
                 }
             }
         }
-        if BotsData.m-paused || BotsData.m-can-pause: HorizontalLayout {
+        if BotsData.m-paused || BotsData.m-can-pause: keys := HorizontalLayout {
             padding-top: 14px;
             spacing: 8px;
-            // Stop never moves and is never made anew: whatever the mission does meanwhile, a press meant for Stop stops
+            // Stop never moves and is never made anew: whatever the mission does meanwhile, a press meant for Stop stops.
+            // (Halves by hand: left to the layout, the longer word "Resume" would push it aside by a few pixels)
             if BotsData.m-paused: YesBtn {
-                horizontal-stretch: 1;
+                width: (keys.width - 8px) / 2;
                 text: "Resume";
                 primary: true;
                 key: "resume:" + BotsData.m-id;
@@ -1516,12 +1517,12 @@ export component BotsScreen inherits Rectangle {
                 yes => { BotsData.mission-key("resume"); }
             }
             if !BotsData.m-paused: Btn {
-                horizontal-stretch: 1;
+                width: (keys.width - 8px) / 2;
                 text: "Pause";
                 clicked => { BotsData.mission-key("pause"); }
             }
             Btn {
-                horizontal-stretch: 1;
+                width: (keys.width - 8px) / 2;
                 text: "Stop";
                 clicked => { BotsData.mission-key("stop"); }
             }

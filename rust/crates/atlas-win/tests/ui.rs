@@ -411,12 +411,20 @@ fn stop_never_becomes_resume() {
     d.invoke_open_mission("m-research".into());
     w.pass(200);
     let (stop, pause) = (w.at("Stop"), w.at("Pause"));
+    // to the pixel in the same place, whatever stands beside it
+    d.invoke_mission_key("pause".into());
+    w.pass(100);
+    assert_eq!(w.at("Stop"), stop, "Stop moved when Resume came");
+    assert_eq!(w.at("Resume"), pause, "Resume stands where Pause was");
+    w.pass(1000);
+    w.click(w.at("Resume"));
+    w.pass(200);
+    assert!(!d.get_m_paused());
     // what the page does when the mission pauses by itself: it is drawn again, paused
     w.press(stop);
     d.invoke_mission_key("pause".into());
     w.pass(100);
     assert!(d.get_m_paused());
-    assert_eq!(w.at("Stop"), stop, "Stop moved");
     w.release(stop);
     assert!(!d.get_m_paused() || d.get_m_done(), "the press on Stop was lost");
     // Resume comes where Pause was: a press meant for Pause doesn't resume
