@@ -37,7 +37,8 @@ sheet's two buttons, the switches on the Link page). Its `key` names what it ans
   the wait again.
 - **A no** needs no waiting, but answers only the request it was pressed on.
 - **Nothing goes round it.** In `guarded!` blocks, what says yes is marked `yes`: the gate lets it through only while an
-  accepted press on that button is being handled. A new button that calls such a method directly does nothing and says so.
+  accepted press on that button is being handled, and only for what the button's key names (`for (request)`). A new button
+  that calls such a method directly, or whose key names something else, does nothing and says so.
   A test fails when a service method whose name says yes (`approve`, `allow…`, `confirm`, `resume`, `carry_on`, `answer`,
   `give…`, `grant…`…) isn't marked `yes`.
 - Carry On, Resume, an answer to a bot's question, "Let … Control This PC", Share My AI Keys, giving a bot Act, switching a

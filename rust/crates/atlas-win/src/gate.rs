@@ -28,13 +28,16 @@ use crate::services::{
     Projects, Services, Trade, Upcoming, Voice,
 };
 
+/// Is a yes being given right now, and to this (an id)?
+type Yes = Arc<dyn Fn(Option<&str>) -> bool + Send + Sync>;
+
 /// Asks the platform whether a press may be a bot's, and tells you when one was refused.
 #[derive(Clone)]
 pub struct Gate {
     locked: Arc<dyn Fn() -> bool + Send + Sync>,
     stop: Arc<dyn Fn() + Send + Sync>,
-    /// Is an accepted press on the one yes button being handled?
-    yes: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Is an accepted press on the one yes button being handled, and is it a yes to this?
+    yes: Yes,
     hub: Hub,
 }
 
@@ -53,13 +56,13 @@ impl Gate {
     /// A gate that is shut, or open, whatever the platform says (tests in the screens' own files).
     #[cfg(test)]
     pub(crate) fn fixed(shut: bool) -> Self {
-        Self { locked: Arc::new(move || shut), stop: Arc::new(|| {}), yes: Arc::new(|| true), hub: Hub::new() }
+        Self { locked: Arc::new(move || shut), stop: Arc::new(|| {}), yes: Arc::new(|_| true), hub: Hub::new() }
     }
 
     /// The same, but nobody has pressed the yes button.
     #[cfg(test)]
     pub(crate) fn without_a_yes(self) -> Self {
-        Self { yes: Arc::new(|| false), ..self }
+        Self { yes: Arc::new(|_| false), ..self }
     }
 
     /// Call first in anything that approves, turns something risky on, widens what Atlas may do, or sends words as
@@ -74,13 +77,14 @@ impl Gate {
     }
 
     /// For what says yes to a request, a question or a power: the gate is open, and the call comes from an accepted press
-    /// on the one yes button (`YesArea`, judged in [`crate::steady`]). A button that skips it gets nothing through.
+    /// on the one yes button (`YesArea`, judged in [`crate::steady`]) whose key names `to`, the id of what is answered. A
+    /// button that skips it, or names something else, gets nothing through.
     #[must_use]
-    pub fn said_yes(&self) -> bool {
+    pub fn said_yes(&self, to: Option<&str>) -> bool {
         if !self.open() {
             return false;
         }
-        let yes = (self.yes)();
+        let yes = (self.yes)(to);
         if !yes {
             self.hub.emit(Event::Notice("Nothing was allowed: that button isn't one that can say yes".into()));
         }
@@ -145,7 +149,8 @@ impl<P> Guarded<P> {
 ///   gets then. `asks if (condition)` asks only for the widening half (`allow`, `on`).
 /// - `yes`: like `asks`, and it says yes to a request, answers a question or gives something away. It gets through only
 ///   while an accepted press on the one yes button is being handled ([`Gate::said_yes`]). `yes if (condition)` for the
-///   half that does; `yes if (condition) else asks` when the other half asks too.
+///   half that does; `yes if (condition) else asks` when the other half asks too. `for (id)` names what is answered: the
+///   button's key must name the same.
 /// - `narrows`: does something, but only stops, denies, narrows, or changes how things look. Always works.
 /// - `stops`: the same, and it also ends the screen control itself.
 ///
@@ -154,45 +159,47 @@ impl<P> Guarded<P> {
 #[macro_export]
 macro_rules! guarded {
     (impl $service:ident for $ptr:ident {
-        $( $kind:ident $(if ($when:expr))? $(else $other:ident)? fn $name:ident(&$me:ident $(, $arg:ident: $ty:ty)* $(,)?) $(-> $ret:ty)? $(=> $refused:expr)?; )*
+        $( $kind:ident $(if ($when:expr))? $(else $other:ident)? $(for ($to:expr))? fn $name:ident(&$me:ident $(, $arg:ident: $ty:ty)* $(,)?) $(-> $ret:ty)? $(=> $refused:expr)?; )*
     }) => {
         impl $service for $crate::gate::Guarded<$ptr<dyn $service>> {
             $( fn $name(&$me $(, $arg: $ty)*) $(-> $ret)? {
-                $crate::guarded!(@$kind $($other)? $me, [$($when)?], [$($refused)?], $name($($arg),*))
+                $crate::guarded!(@$kind $($other)? [$($to)?] $me, [$($when)?], [$($refused)?], $name($($arg),*))
             } )*
         }
     };
-    (@yes $me:ident, [], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
-        if !$me.gate().said_yes() {
+    (@to) => { None };
+    (@to $to:expr) => { Some($to) };
+    (@yes [$($to:expr)?] $me:ident, [], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if !$me.gate().said_yes($crate::guarded!(@to $($to)?)) {
             return $($refused)?;
         }
         $me.unguarded().$name($($arg),*)
     }};
-    (@yes $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
-        if $when && !$me.gate().said_yes() {
+    (@yes [$($to:expr)?] $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if $when && !$me.gate().said_yes($crate::guarded!(@to $($to)?)) {
             return $($refused)?;
         }
         $me.unguarded().$name($($arg),*)
     }};
-    (@yes asks $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
-        if !(if $when { $me.gate().said_yes() } else { $me.gate().open() }) {
+    (@yes asks [$($to:expr)?] $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if !(if $when { $me.gate().said_yes($crate::guarded!(@to $($to)?)) } else { $me.gate().open() }) {
             return $($refused)?;
         }
         $me.unguarded().$name($($arg),*)
     }};
-    (@reads $me:ident, [], [], $name:ident($($arg:ident),*)) => { $me.unguarded().$name($($arg),*) };
-    (@narrows $me:ident, [], [], $name:ident($($arg:ident),*)) => { $me.unguarded().$name($($arg),*) };
-    (@stops $me:ident, [], [], $name:ident($($arg:ident),*)) => {{
+    (@reads [] $me:ident, [], [], $name:ident($($arg:ident),*)) => { $me.unguarded().$name($($arg),*) };
+    (@narrows [] $me:ident, [], [], $name:ident($($arg:ident),*)) => { $me.unguarded().$name($($arg),*) };
+    (@stops [] $me:ident, [], [], $name:ident($($arg:ident),*)) => {{
         $me.gate().stop_screen_control();
         $me.unguarded().$name($($arg),*)
     }};
-    (@asks $me:ident, [], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+    (@asks [] $me:ident, [], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
         if !$me.gate().open() {
             return $($refused)?;
         }
         $me.unguarded().$name($($arg),*)
     }};
-    (@asks $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+    (@asks [] $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
         if $when && !$me.gate().open() {
             return $($refused)?;
         }
@@ -233,8 +240,8 @@ guarded! {
     impl Bots for Arc {
         reads fn jobs(&self) -> Vec<Job>;
         reads fn bots(&self) -> Vec<Bot>;
-        yes if (allow) fn approve(&self, job: &str, request: &str, allow: bool);
-        yes fn answer(&self, job: &str, question: &str, text: &str);
+        yes if (allow) for (request) fn approve(&self, job: &str, request: &str, allow: bool);
+        yes for (question) fn answer(&self, job: &str, question: &str, text: &str);
         reads fn summary(&self) -> Option<String>;
     }
 }
@@ -501,7 +508,7 @@ mod tests {
             stop: Arc::new(move || {
                 AtomicUsize::fetch_add(&st, 1, Ordering::SeqCst);
             }),
-            yes: Arc::new(move || y.load(Ordering::SeqCst)),
+            yes: Arc::new(move |to| y.load(Ordering::SeqCst) && to != Some("another")),
             hub,
         };
         let raw = Services {
@@ -544,6 +551,10 @@ mod tests {
         w.services.bots.answer("j", "q", "yes");
         assert_eq!(w.spy.take(), Vec::<String>::new());
         assert_eq!(w.notices.load(Ordering::SeqCst), 2);
+        // pressed, but on a button for something else
+        w.yes.store(true, Ordering::SeqCst);
+        w.services.bots.approve("j", "another", true);
+        assert_eq!(w.spy.take(), Vec::<String>::new());
         w.services.bots.approve("j", "r", false);
         assert_eq!(w.spy.take(), ["deny"], "a no needs nothing");
     }

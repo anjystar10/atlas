@@ -38,8 +38,8 @@ impl From<&str> for Refusal {
 guarded! {
     impl Crew for Arc {
         // (an answer to a waiting question is a yes; any other message is only words, but yours)
-        yes if (!question.is_empty()) else asks fn post(&self, thread: &str, text: &str, fresh: bool, question: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
-        yes fn answer(&self, mission: &str, question: &str, text: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes if (!question.is_empty()) else asks for (question) fn post(&self, thread: &str, text: &str, fresh: bool, question: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes for (question) fn answer(&self, mission: &str, question: &str, text: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         asks fn sum_up(&self, thread: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         asks fn new_group(&self, title: &str, bots: &[String]) -> Result<String, Refusal> => Err(Refusal::Locked);
         asks fn edit_group(&self, thread: &str, title: &str, bots: &[String]) -> Result<(), Refusal> => Err(Refusal::Locked);
@@ -47,13 +47,13 @@ guarded! {
         asks fn add_trigger(&self, bot: &str, t: &TriggerDraft) -> Result<String, Refusal> => Err(Refusal::Locked);
         yes fn give_more(&self, bot: &str) -> Result<String, Refusal> => Err(Refusal::Locked);
         asks fn set_budget(&self, bot: &str, preset: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
-        yes if (level == "write") else asks fn set_access(&self, bot: &str, cap: &str, level: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes if (level == "write") else asks for (cap) fn set_access(&self, bot: &str, cap: &str, level: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         asks fn set_home(&self, bot: &str, home: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         asks fn duplicate(&self, bot: &str) -> Result<String, Refusal> => Err(Refusal::Locked);
         asks fn delete_bot(&self, bot: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         asks fn save_bot(&self, editing: &str, d: &Draft) -> Result<String, Refusal> => Err(Refusal::Locked);
-        yes fn resume(&self, mission: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
-        yes fn carry_on(&self, mission: &str, step: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes for (mission) fn resume(&self, mission: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes for (step) fn carry_on(&self, mission: &str, step: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         asks fn remove(&self, mission: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         reads fn roster(&self) -> Vec<Entry>;
         reads fn groups(&self) -> Vec<Group>;
@@ -69,8 +69,8 @@ guarded! {
         reads fn mission(&self, id: &str) -> Option<Mission>;
         narrows fn pause(&self, mission: &str);
         stops fn stop(&self, mission: &str);
-        yes if (allow) fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
-        yes if (on) fn set_trigger(&self, bot: &str, trigger: &str, on: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes if (allow) for (approval) fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes if (on) for (trigger) fn set_trigger(&self, bot: &str, trigger: &str, on: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
         yes if (!paused) fn set_paused(&self, bot: &str, paused: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
     }
 }
@@ -87,7 +87,7 @@ guarded! {
         stops fn stop_all(&self, reason: &str) -> Outcome;
         // turning pre-approval off always works
         yes if (form.is_some()) fn set_standing(&self, account: &str, form: Option<&StandingForm>) -> Outcome => Outcome::Locked;
-        yes if (yes) fn confirm(&self, ticket: &str, yes: bool) -> Outcome => Outcome::Locked;
+        yes if (yes) for (ticket) fn confirm(&self, ticket: &str, yes: bool) -> Outcome => Outcome::Locked;
     }
 }
 
@@ -102,7 +102,7 @@ guarded! {
         narrows fn sync_now(&self) -> String;
         yes if (on) fn set_share_keys(&self, on: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
         // taking control back always works
-        yes if (on) fn allow_control(&self, device: &str, on: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes if (on) for (device) fn allow_control(&self, device: &str, on: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
     }
 }
 
@@ -343,21 +343,23 @@ mod tests {
     /// nothing in `NEVER` may ask.
     #[test]
     fn the_marks_are_pinned() {
-        const ONLY_IF: [(&str, &str); 10] = [
-            ("Crew::post", "yes if (!question.is_empty()) else asks"),
-            ("Crew::set_access", "yes if (level == \"write\") else asks"),
-            ("Crew::approve", "yes if (allow)"),
-            ("Crew::set_trigger", "yes if (on)"),
+        const ONLY_IF: [(&str, &str); 13] = [
+            ("Crew::answer", "yes for (question)"),
+            ("Crew::resume", "yes for (mission)"),
+            ("Crew::carry_on", "yes for (step)"),
+            ("Crew::post", "yes if (!question.is_empty()) else asks for (question)"),
+            ("Crew::set_access", "yes if (level == \"write\") else asks for (cap)"),
+            ("Crew::approve", "yes if (allow) for (approval)"),
+            ("Crew::set_trigger", "yes if (on) for (trigger)"),
             ("Crew::set_paused", "yes if (!paused)"),
             ("TradeDesk::set_standing", "yes if (form.is_some())"),
-            ("TradeDesk::confirm", "yes if (yes)"),
+            ("TradeDesk::confirm", "yes if (yes) for (ticket)"),
             ("Devices::set_share_keys", "yes if (on)"),
-            ("Devices::allow_control", "yes if (on)"),
+            ("Devices::allow_control", "yes if (on) for (device)"),
             ("Workshop::open", "asks if (how != Open::Stop)"),
         ];
         // what says yes to something: only a press on the one yes button gets it through (src/steady.rs)
-        const YES: [&str; 5] =
-            ["Crew::answer", "Crew::give_more", "Crew::resume", "Crew::carry_on", "TradeDesk::resume"];
+        const YES: [&str; 2] = ["Crew::give_more", "TradeDesk::resume"];
         const STOPS: [&str; 2] = ["Crew::stop", "TradeDesk::stop_all"];
         let asks: Vec<&str> = asks().into_iter().map(|(n, _)| n).collect();
         // one space between words, so neither rustfmt nor Windows' line ends matter

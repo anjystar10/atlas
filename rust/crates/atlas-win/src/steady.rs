@@ -25,8 +25,9 @@
 //!   asks the system whether those points show Atlas. The time counts from the first frame drawn after the button came,
 //!   not from the report. When the window moves, changes size or is hidden, everything starts again ([`clear`]).
 //!
-//! **Nothing can go round it.** While an accepted yes is being handled, [`saying_yes`] is true, and only then does the
-//! gate let a service's `yes` methods through (`src/gate.rs`). A button that calls one without this rule does nothing.
+//! **Nothing can go round it.** While an accepted yes is being handled, [`saying_yes`] knows what it was given to, and only
+//! then, and only for that, does the gate let a service's `yes` methods through (`src/gate.rs`). A button that calls one
+//! without this rule does nothing, and neither does one whose key names something else than it answers.
 //!
 //! This protects you from yourself. That a press may be a bot's is the gate's other question.
 
@@ -216,8 +217,8 @@ thread_local! {
     /// The window's tracker (one window, on the UI thread).
     static TRACKER: RefCell<Tracker> = RefCell::default();
     static PASSES: Cell<Passes> = const { Cell::new(Passes { began: None, ended: None, earliest: None }) };
-    /// An accepted yes is being handled.
-    static YES: Cell<bool> = const { Cell::new(false) };
+    /// The accepted yes being handled: the key of its button.
+    static YES: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 static DROPPED: AtomicU64 = AtomicU64::new(0);
@@ -258,7 +259,7 @@ pub fn loop_ended() {
     let mut p = PASSES.get();
     p.ended = Some(Instant::now());
     PASSES.set(p);
-    YES.set(false); // whatever happened, a yes never outlives its press
+    YES.set(None); // whatever happened, a yes never outlives its press
 }
 
 /// When the input now being handled was made; at the latest now, and rather too early than too late.
@@ -277,11 +278,17 @@ pub fn pointer_down(at: Place) {
     TRACKER.with_borrow_mut(|t| t.pointer_down(at, made(now), now));
 }
 
-/// Is a press on a yes button being handled right now that this rule has accepted? The gate asks before anything that
-/// says yes.
+/// Is a press on a yes button being handled right now that this rule has accepted, and was it a yes to this? `to`: the id
+/// of the request, question, step or device about to be answered, which has to be one of the parts of the button's key;
+/// `None` where there is only one thing it can mean. The gate asks before anything that says yes.
 #[must_use]
-pub fn saying_yes() -> bool {
-    YES.get()
+pub fn saying_yes(to: Option<&str>) -> bool {
+    YES.with_borrow(|key| key.as_deref().is_some_and(|key| names(key, to)))
+}
+
+/// Does a button's key ("allow:job:request") name this?
+fn names(key: &str, to: Option<&str>) -> bool {
+    to.is_none_or(|to| !to.is_empty() && format!(":{key}:").contains(&format!(":{to}:")))
 }
 
 /// Connects the markup's `Steady` global. `say` is told why a press didn't count.
@@ -322,10 +329,10 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             say(verdict);
         }
-        YES.set(waits && verdict == Verdict::Counts);
+        YES.set((waits && verdict == Verdict::Counts).then(|| key.to_string()));
         verdict == Verdict::Counts
     });
-    s.on_done(|| YES.set(false));
+    s.on_done(|| YES.set(None));
 }
 
 #[cfg(test)]
@@ -558,6 +565,18 @@ mod tests {
         assert_eq!(w.t.key("a", Some(A), true, w.now), Verdict::TooSoon);
         w.pass(700, &[("a", A)]);
         assert_eq!(w.t.key("a", Some(A), true, w.now), Verdict::Counts);
+    }
+
+    #[test]
+    fn a_yes_is_a_yes_to_what_its_button_names() {
+        for key in ["allow:pay:p-1", "home:pay:p-1", "sheet:confirm:Really?:p-1", "allow:m:p-1:today"] {
+            assert!(names(key, Some("p-1")) && names(key, None), "{key}");
+        }
+        for key in ["allow:pay:p-10", "allow:pay:p-2", "allow:pay:", "allow"] {
+            assert!(!names(key, Some("p-1")), "{key}");
+        }
+        assert!(!names("allow:pay:", Some("")), "a request without an id can't be allowed");
+        assert!(!saying_yes(None), "nobody has pressed anything");
     }
 
     /// Where the system's own times are lost: what is read after a busy pass may be as old as that pass.
