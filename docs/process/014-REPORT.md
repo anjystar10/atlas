@@ -26,13 +26,13 @@ Every Rust test above fails with its fix undone (tried, all at once).
 
 | Finding | Now | Proof |
 |---|---|---|
-| 014-R1 (high) | `rewrite-013` at `9e9265b3` (0.13.0 on 0.12.6) is merged. It has R13 whole (`63c3211f`), and R26 and R27 as `v126-trial` has them | their own reviews; CI on this commit |
+| 014-R1 (high) | `rewrite-013` at `182d9bcd` (0.13.0 on 0.12.6) is merged. It has R13 whole (`63c3211f`), and R26 and R27 as `v126-trial` has them | their own reviews; CI on this commit |
 | 014-R2 (medium) | A bot whose record doesn't say what it may do gets only its own bookkeeping tools and the smallest budget, and he's told. A damaged budget is the smallest. An agent whose mission is gone waits | `atlas-agents/tests/strictest.rs` |
 | 014-R3 (medium) | While `botx.json` can't be read the phone answers "I can't say", after trying it again. A bot's job waits, for as long as it takes, and carries on by itself | `strictest.rs`, `RustBotsTest.whileTheBotsFileIsHeldHisBotsJobsWait` |
 | 014-R4 (medium) | R26's `bots.rs` (`8f8bbe86`) with its shared cases, and `crew.js`, `Crew.kt` and their two call sites, because the phone asks the same Rust rule: `bots.rs` alone would have taken every tool from the general Atlas Bot in the app as it runs today. `atlas-agents` calls `may_use` and `record_missing` | the 21 tests, unchanged; `bots2-fixtures.json` on all three |
 | 014-R5 (low) | At the length limit, a last call with nothing written for its arguments is refused. The end marker and a key quoted in a stream's error have tests that can fail | `…_014r5` (three) |
 | 014-R6 (low) | What is secret in an address is masked like a key in a header, also in "that address isn't valid" | `…_014r6`, `what_in_an_address_is_secret` |
-| 014-R8 (low) | Measured: section 4c. Over the 2 MB budget | run 51641837675 |
+| 014-R8 (low) | Measured: section 4c. Over the 2 MB budget | run 51683258130 |
 | 014-R7 (low) | One failed connection counts once, and Rust is tried again ten minutes after it. A core that doesn't load counts for the voice. Me → About says that Hey Atlas isn't counted | `RustBrainTest`, `RustPartsTest.aVoiceWithoutTheCoreIsCountedOncePerStart` |
 
 **What this changes for him now, with every switch as it is:** a bot that goes by its old tool groups (the four built-in ones)
@@ -83,17 +83,21 @@ Still only in Kotlin and JavaScript: whether a yes counts (`mayApprove`, `plainY
 
 ## 4c. The app's size (014-R8)
 
-At `76f93c09`, before 0.12.6 came in ([run 51641837675](https://github.com/anjystar10/atlas/actions/runs/51641837675)), a debug build for arm64:
+Debug builds for arm64, built the same way in CI:
 
-| | Bytes |
-|---|---|
-| This branch | 32,774,753 |
-| 0.13.0's candidate (`0424021d`, run 51220656082) | 31,821,431: this one is **0.95 MB bigger** |
-| 0.12.3 (`3faa513`, the same run) | 29,419,091: this one is **3.36 MB bigger**, over the 2 MB budget |
-| `libatlas_ffi.so`, compressed in the app | 4,177,980 (0.13.0: 3,608,163) |
+| Build | Bytes | Against 0.12.3 (29,419,091) |
+|---|---|---|
+| 0.13.0's candidate without 0.12.6 (`0424021d`, run 51220656082) | 31,821,431 | +2.40 MB |
+| This branch without 0.12.6 (`76f93c09`, [run 51641837675](https://github.com/anjystar10/atlas/actions/runs/51641837675)) | 32,774,753 | +3.36 MB |
+| This branch with it (`26635de7`, [run 51683258130](https://github.com/anjystar10/atlas/actions/runs/51683258130)) | 47,941,471 | +18.52 MB |
 
-The core's first call at start took 258 to 670 ms on the emulator (0.13.0: 141 to 551). That run's own "difference" line (-42 MB)
-means nothing: it compared with a commit whose old build kept its libraries' debug symbols. Give the workflow `base=3faa513`.
+**The Rust work costs 3.36 MB, over its 2 MB budget; 0.95 MB of that is this branch's own.** The other 15,166,718 bytes came with
+0.12.6: about 13.9 MB is ONNX Runtime, the engine of the downloadable voices (`docs/design/voices/PHONE.md`), 0.79 MB is Kotlin and
+Java code, 0.38 MB the voice samples, and 0.04 MB Rust. ONNX Runtime is in the app once: `libonnxruntime.so` (34,208,672 bytes
+unpacked) and its Java bridge (92,064). `atlas-engines` is built without its `sherpa-onnx` feature, so it brings none.
+
+`libatlas_ffi.so` is 8,783,840 bytes, 4,214,979 compressed (0.13.0 without 0.12.6: 3,608,163). Give the workflow `base=3faa513`:
+its default is a commit whose build kept its libraries' debug symbols, so the difference it prints means nothing.
 
 ## 5. Not done / Next
 

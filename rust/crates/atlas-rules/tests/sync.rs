@@ -46,6 +46,16 @@ fn sync_plan_matches_every_case() {
         r.eq(&format!("stamp sent: {}", c["name"]), &c["expectSent"], &Value::Object(sent));
         r.eq(&format!("stamp dirty: {}", c["name"]), &c["expectDirty"], &Value::Object(dirty));
     }
+    for c in cases(&fx, "threadNotes") {
+        let thread: Value = serde_json::from_str(c["json"].as_str().unwrap()).unwrap();
+        let name = c["name"].as_str().unwrap();
+        r.eq(&format!("threadNotes fp: {name}"), &c["fp"], &json!(s::fingerprint(&s::canonical(&thread))));
+        r.eq(
+            &format!("threadNotes: {name}"),
+            &c["same"],
+            &json!(s::noted_with_links(c["sent"].as_str().unwrap(), &thread)),
+        );
+    }
     for c in both(&fx, "mineWins") {
         let got = s::mine_wins(
             c["myAt"].as_f64().unwrap(),

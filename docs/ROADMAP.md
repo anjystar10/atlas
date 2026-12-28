@@ -85,6 +85,9 @@ These are not up for trade-offs. A milestone that breaks one of them isn't done.
     [PROGRESS.md](rewrite/PROGRESS.md) and this file.
 12. **The new desktop app and approvals** (your rule, 2026-12-22). It handles no real approvals until review finding R10-R15 is
     closed: a click must always count for the button it was on. Until then its approvals stay on stand-in data.
+13. **Rust moves along with everything else (King Anjy, 2026-12-24).** Fixes and features don't wait for the rewrite, and the rewrite doesn't
+   wait for them: each release's work goes into the Rust branches straight away, and new shared logic is written once, in the Rust core,
+   wherever that part of the core already ships. Where it doesn't ship yet, the shared fixtures keep Kotlin, JS and Rust identical.
 
 ## 3. How I run this without being prompted
 
@@ -162,7 +165,7 @@ the order doesn't.
 | Reminders | Alarms and notifications offer "Doing it now", "I'll do it", "Snooze" and "Not doing it". They are rebuilt after a reboot, an app update or a time-zone change. | Never verified on the OPPO itself (AT-02, AT-03). There are no follow-up check-ins (see §9). |
 | Memory | You can view and forget memories. | No export yet (FR-010, AT-16). |
 | Email, laptop projects, trading | Shipped. Trading runs on demo first, and every money path fails closed. | |
-| Voice | The ElevenLabs butler voice, Gemini speech, and Atlas Voice on the laptop (a Python server). "Hey Atlas" runs on the phone (Vosk). | No wake word on the PC yet. Your choice between voices A, B, C and A-Chatterbox is still open. |
+| Voice | The ElevenLabs butler voice, Gemini speech, and Atlas Voice on the laptop (a Python server). "Hey Atlas" runs on the phone (Vosk). | No wake word on the PC yet. The voice is settled (2026-12-24, see M4). |
 | Rust core | Phases 0–1 are done. Every shared rule runs in Rust on the phone (132 entry points), and the old Kotlin copy takes over automatically if the core fails. | The ARM core has only run in the emulator, through translation. It has never been confirmed on your phone. |
 | Windows app | Electron. With the window open it uses about 395 MB of RAM and 67–73 % of a CPU core; hidden, it uses 10–11 %. These were measured on a Linux stand-in. | Replaced in M7. |
 | Secrets | Email, exchange, connection and sign-in secrets are encrypted on both devices (Android Keystore on the phone, Windows DPAPI on the PC). **Your AI keys and the sync code are stored unencrypted on both devices**: in the phone's app settings, and in `prefs.json` on the PC. | The biggest security debt. Fixed first, in M1. |
@@ -380,7 +383,15 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
   holds up in a blind listening test.
 - [ ] **The default voice is George** (King Anjy, 2026-12-23: "it could still be improved but for now just use George"): Kokoro's
   `bm_george`, chosen from samples of its four British men. It replaces the choice between A, B, C and A-Chatterbox for now.
-- [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices:** a list of free voices to hear, download, choose and
+  **Changed on 2026-12-24:** his devices keep the current voice (next item).
+- [x] **The voice is settled (King Anjy, 2026-12-24): Atlas's current voice stays.** An update never switches it, so George
+  doesn't replace it. No more voice work or fine-tuning unless he asks.
+  - **Backup: K1**, an original voice designed with Qwen3-TTS from a written description. It can be made again from
+    `tools/voicelab` at commit `cfb8d98` (branch `voice-lab-spread`), take `K1`, seed 2124.
+  - **The backup that always runs: Lewis** (Kokoro), on the processor. K1 needs the graphics card that hearing uses.
+  - **Heart, Bella and Nicole** (Kokoro) stay in the Voices list.
+- [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices** (in 0.12.6, prepared, waiting for his yes: twelve Kokoro voices, none
+  put forward, and Atlas's own voice stays until he presses Use; the phone app grows by about 14.7 MB)**:** a list of free voices to hear, download, choose and
   delete, with one good calm voice as the default. They run on the device, with no key and no internet once downloaded.
   - **Engine:** sherpa-onnx, already coming for the wake word. First choice Kokoro (Apache-2.0; about 90 MB in its small form,
     many voices in one download, four of them British men); then Piper voices (about 60 MB each).
@@ -393,10 +404,32 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
   - **Improving George:** teach it his name and other names, tune the pace, try the larger versions of the model, and offer the
     light "AI system" sound. He compares before and after by ear.
 - [ ] **Hearing you as clearly as the Claude app does (King Anjy, 2026-12-24).** His dictation there comes out without mistakes; Atlas's should
-  too, on both devices. First research and a design (engines, his own words and names, text while he speaks, light clean-up), then a test
-  on his own recordings. Clean-up never changes a yes or no, a name, an amount or a trading instruction without showing him.
-- [ ] **Cloud speech recognition stays first**, because it handles accents, stammers and languages best. Offline
-  recognition takes over when there's no network.
+  too, on both devices. First research and a design (engines, his own words and names, text while he speaks), then a test
+  on his own recordings. No second model rewrites his words (King Anjy, 2026-12-24).
+- [ ] **Atlas hears on the laptop first, with the cloud as backup** (King Anjy, 2026-12-24; this replaces "cloud speech
+  recognition stays first"). The order, on both devices:
+  1. **Qwen3-ASR** on the laptop's graphics card: free, and what it hears surely stays on his devices. When it isn't sure, a cloud
+     service listens to that recording too.
+     The phone reaches it through the Device Link.
+  2. **The cloud speech models**, when the laptop is off, busy or fails. **Hausa, Yoruba and Igbo always go to the cloud**:
+     Qwen3-ASR doesn't know them.
+  3. **Android's own recogniser**, last, on the phone.
+  - **The check, done on 2026-12-24:** fifty lines in his own voice, both models run on his laptop. **Slightly better, and close:**
+
+    | Model | Words wrong | Lines perfect |
+    |---|---|---|
+    | Qwen3-ASR (the laptop's) | 11.8% | 33 of 50 |
+    | Whisper large-v3 (the model Groq uses) | 13.7% | 23 of 50 |
+
+    Part of Whisper's gap is only spelling, such as "6.30" for "six thirty". Qwen3-ASR got every yes, no and stop right; Whisper wrote
+    "No." as "NOOB". Groq's own service wasn't tested, only the same model. So he can turn it on; it stays optional, and training goes on.
+  - **In 0.12.6** (prepared, waiting for his yes): Me → Voice → Set Up Hearing on the PC, and the phone through the Device Link.
+  - **Measured on his laptop (RTX 3060, 6 GB):** 37 s to load, 4.8 GB of the card, about half a second for a sentence, 1.6% of words wrong
+    and every name right on the computer-made voices.
+  - **Fine-tuned on his own voice (King Anjy, 2026-12-24):** 300 lines he records train a small add-on on his own laptop. It replaces the
+    plain model only if it hears his fifty test lines better and ordinary speech, amounts and yes or no no worse. His recordings never leave
+    the laptop or enter this public repo.
+  - **Its confidence score is not trusted for approvals**: in tests it was just as sure when it was wrong.
 - [ ] **Live conversation (cloud).** Talk to Atlas the way you'd talk to a person: interrupt it, and it stops and
   listens. Google's Gemini Live API does this today with your existing Gemini keys.
   - **Cost:** a rate-limited free tier, or about $0.005 a minute in and $0.018 a minute out on the paid tier
@@ -418,7 +451,8 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 **Needs you:** about 10 minutes of recordings ("Hey Atlas" plus ordinary talk and background noise), and one blind
 listening test.
 
-**Decision:** made on 2026-12-23: George, for now. Today's voice stays until the Voices section ships.
+**Decisions:** made on 2026-12-24: Atlas's current voice stays, with K1 and Lewis as backups (before that, on 2026-12-23: George, for
+now). Hearing runs on the laptop first, with the cloud as backup.
 
 ### M5: Shared space and device security (M)
 
@@ -524,10 +558,19 @@ built.
   cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map is not part of it
   (`docs/design/living-map.html`); see "The living map, later" below. Atlas's own cursor is part of the design and follows in the release after, because it touches
   the 0.12.3 protections.
+- [ ] **The Atlas Brain: everything Atlas knows as one 3D structure (King Anjy, 2026-12-24), first part of the 3D HUD's version 3, after 0.12.6.**
+  Inspired by the "second brain" in Zubair Trabzada's JARVIS videos: hundreds of glowing balls in colours by kind, joined by lines, floating
+  in space; you fly in, and touching or asking for one brings it and what it's linked to forward. Atlas's own version, not a copy:
+  - **Every ball is something real:** a memory, a chat, a reminder, a bot and its jobs, a trade, an app, a file, a person. Lines are real links.
+  - **It moves with Atlas:** when he asks something, light runs to the balls Atlas uses, and they come forward with their names.
+  - **One structure with a shape:** the kinds grow as lobes around the Mind at the centre, so it reads as one brain, not a loose cloud.
+  - **Everything cool we find joins it** (his words: "we're implementing everything, anything we can find just to make it look cool"): the 3D
+    places of version 2, the globe, and the Workshop that builds things in 3D are all reached by flying out from it.
+  - Shown to him as a mock-up first; lighter than version 2 (which used about 50% of one core in the test window, an empty page 30%).
 - [ ] **The living map, later (King Anjy, 2026-12-23: "this isn't a bad idea, we'll just find a way to integrate it into Atlas later").**
   Nobody works on it until he says so. One way in: a view he opens from the Mind to explore everything Atlas keeps, not a replacement
   for the Mind or Home. Design: `docs/design/living-map.html`.
-- [ ] **Erase Atlas: one button that resets it completely (asked for by King Anjy, 2026-12-23), after 0.12.5, on both devices.** At the
+- [ ] **Erase Atlas: one button that resets it completely (asked for by King Anjy, 2026-12-23), after 0.12.5, on both devices.** In 0.12.6 (prepared, waiting for his yes). At the
   very bottom of Me. It erases the chat, memories, reminders, Log, bots, keys, sign-ins, trading setup, voices and settings on that device.
   - **Only he can do it:** Atlas's AI, bots, web pages, the other device and voice can never start it or press anything in it.
   - **Guardrails, in order:** a page that lists what goes and what stays, with real numbers; an offer to save a backup first, which is

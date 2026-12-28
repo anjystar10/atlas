@@ -213,7 +213,8 @@ export function briefLines(max = 6) {
 // ------------------------------------------------------------------ sync (kind "thread", last 200 messages)
 sync.registerKind('thread', {
   saved,
-  list: () => (ready ? Object.fromEntries(data.threads.map((t) => [t.id, { ...t, links: undefined, messages: t.messages.slice(-200) }])) : null),
+  // links stay out altogether: as `undefined` they counted as a change, and every conversation was sent again as a new edit (SY-R5)
+  list: () => (ready ? Object.fromEntries(data.threads.map(({ links, ...t }) => [t.id, { ...t, messages: t.messages.slice(-200) }])) : null),
   apply: (id, rec) => {
     const i = data.threads.findIndex((t) => t.id === id);
     if (!rec) { if (i >= 0) { data.threads.splice(i, 1); persist(); emit(null, null); } return; }
