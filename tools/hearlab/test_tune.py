@@ -159,6 +159,12 @@ def test_what_learns():
 
 
 def test_not_while_he_records(monkeypatch):
+    monkeypatch.setattr(common, "on_mains", lambda: False)
+    with pytest.raises(SystemExit, match="on battery"):
+        common.card_free_or_stop()
+    monkeypatch.setitem(common.__dict__, "_looked", [-99.0])
+    assert "battery" in common.card_wanted()
+    monkeypatch.setattr(common, "on_mains", lambda: True)
     monkeypatch.setattr(common, "recording_now", lambda: True)
     with pytest.raises(SystemExit, match="recorder is open"):
         common.card_free_or_stop()

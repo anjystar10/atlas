@@ -98,7 +98,9 @@ def rate(step, steps, top):
 
 def save(path, data):
     import torch
-    torch.save(data, str(path) + ".part"); os.replace(str(path) + ".part", path)
+    with open(str(path) + ".part", "wb") as f:
+        torch.save(data, f); f.flush(); os.fsync(f.fileno())  # on the disk before it takes the old one's place
+    os.replace(str(path) + ".part", path)
 
 
 def save_adapter(folder, learn, args, extra):
@@ -192,8 +194,8 @@ def main():
             keep()
             print(f"step {step}/{steps}: training {got:.4f}, kept apart {h:.4f}{'  (best so far)' if better else ''}, "
                   f"{(time.time() - began) / (step - start):.1f} s a step", flush=True)
-        elif step % 50 == 0:
-            keep()                                           # a crash or a flat battery costs a few minutes, not the night
+        elif step % 10 == 0:
+            keep()                                           # a shutdown costs a minute or two, not the night
         if (why := common.card_wanted(torch.cuda.memory_reserved())):
             paused = f"{why} Training stopped."
         elif args.stop_after and step - start >= args.stop_after:

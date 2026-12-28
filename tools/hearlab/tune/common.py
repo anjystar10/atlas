@@ -61,6 +61,8 @@ def card_used():
 
 
 def card_free_or_stop():
+    if not on_mains():
+        stop("The laptop is on battery. Plug it in, then run this again.")
     if PAUSE.exists():
         stop(f"Paused: {PAUSE} is there. Delete it to let this run.")
     if recording_now():
@@ -82,6 +84,15 @@ def gently():
     torch.set_num_threads(2)
 
 
+def on_mains():
+    """Is the laptop plugged in? True where that can't be told (a desktop, or not Windows)."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    s = (ctypes.c_ubyte * 12)()                              # SYSTEM_POWER_STATUS: the first byte is 0 battery, 1 mains, 255 unknown
+    return not ctypes.windll.kernel32.GetSystemPowerStatus(s) or s[0] != 0
+
+
 _looked = [0.0]
 
 
@@ -90,6 +101,8 @@ def card_wanted(ours=0):
     if time.monotonic() - _looked[0] < 10:
         return None
     _looked[0] = time.monotonic()
+    if not on_mains():
+        return "The laptop is on battery."
     if PAUSE.exists():
         return f"{PAUSE} is there."
     if recording_now():
