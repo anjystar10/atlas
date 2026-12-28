@@ -154,18 +154,23 @@ it are still on the phone.
 
 ## 5. Proof
 
-**On 0.12.6's joined code, `9e9265b`** (what came after changes only the PC, the version and documents):
+**On 0.12.6's joined code, `9e9265b`.** After it came only the PC's last fixes, the version, documents, and SY-R5 and SY-R8 in the Rust
+sync. The `DONE` commit runs all of these again except files and taps:
 
 | Check | Result |
 |---|---|
 | [Compile check](https://github.com/anjystar10/atlas/actions/runs/51681964215): the phone's unit tests and the PC's tests | green |
 | [Rust core](https://github.com/anjystar10/atlas/actions/runs/51681964162) | green |
 | [Emulators](https://github.com/anjystar10/atlas/actions/runs/51681964161), Android 13 and 14: import, second start, an edit after a rollback, HTTPS, two fingers | pass |
+| [Files and taps](https://github.com/anjystar10/atlas/actions/runs/51685632906), Android 13 and 14, on `4627a49` | pass |
 
 - **The loss tests run on three set-ups:** the Kotlin sync, the Rust sync, and the Rust sync with the Rust store (`SyncLostTest`). They
   kill Atlas at every use of a file, block files, and lose sync's place.
 - **In Rust alone** (`tests/loss.rs`): the same cases, plus 60 random runs with two devices. Ten rules were taken out one at a time;
   each time a test failed.
+- **SY-R5 and SY-R8 in Rust** have shared cases and a two-device test; they weren't run without the fix.
+- **One Windows test failed twice by chance** ("another app coming to the front ends it"): its own second window didn't come to the front.
+  It now tries its setup again, up to five times, and checks each time that no key went astray (`957dc75`).
 - **The trading shadow** decides as the real `Trading.kt` in every run of `RustTradeShadowTest`. The recorded broker answers
   (`tools/trade-recorded.json`) were updated by hand and pass on both the Kotlin and the Rust clients.
 
@@ -233,7 +238,6 @@ test found none on 14 and the one in §4 on 15.
 
 ## 6. Not done / Next
 
-- Files and taps on the emulators, on the commit that carries this report.
 - The independent review.
 - For later, low, in both apps and so in Rust too: SY-R3 in part, SY-R4, SY-R6, SY-R7 (`REVIEW.md`).
 - The app's size after 0.12.6 hasn't been measured (§4 has the last figure).
