@@ -35,9 +35,11 @@ test('a key counts only from hardware, and on a button he went to himself', () =
   assert.equal(ok([n(KD, 20, { key: 13 })], enter), true); assert.equal(ok([n(KD, 20, { key: 1 })], enter), false, 'another key'); assert.equal(ok([], enter), false);
   for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(KD, 20, { key: 13, origin })], enter), false);
   assert.equal(ok([n(KD, 2000, { key: 32 }), n(KU, 10, { key: 32 })], { kind: 'key', key: 32, held: true }), true);
-  assert.equal(ok([n(KD, 3000, { key: 9 }), n(KD, 20, { key: 13 })], { ...enter, focusAgo: 2990 }), true, 'he pressed Tab, then Enter');
-  assert.equal(H.judge([n(KD, 20, { key: 13 })], { ...enter, focusAgo: 2990 }, at).why, 'focus', 'something else put the keyboard there');
-  assert.equal(ok([n(DOWN, 3100, { x: 9 }), n(UP, 3050, { x: 9 }), n(KD, 20, { key: 13 })], { ...enter, focusAgo: Infinity }), false, 'just after his click elsewhere');
+  // how the keyboard came to a control is asked as it gets there: his own Tab or press, just now
+  const went = { kind: 'focus' }; assert.equal(ok([n(KD, 20, { key: 9 })], went), true); assert.equal(ok([n(DOWN, 20)], went), true);
+  assert.equal(ok([n(KD, 900, { key: 9 })], went), false); assert.equal(ok([n(KD, 20, { key: 13 })], went), false); assert.equal(ok([], went), false);
+  for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(KD, 20, { key: 9, origin })], went), false);
+  assert.equal(ok([n(KD, 20, { key: 13 })], { ...enter, reached: true }), true); assert.equal(H.judge([n(KD, 20, { key: 13 })], { ...enter, reached: false }, at).why, 'focus', 'something else put the keyboard there');
 });
 test("a question box: his hand on the button that was answered", () => {
   const b = (kind, ago, o = {}) => n(kind, ago, { box: 1, root: 9, text: 'Make It LIVE', ...o }), yes = (notes, l = 'Make It LIVE') => H.judgeBox(notes, l).ok;
@@ -95,19 +97,36 @@ test('in the page: a press that is not his is dropped, with a reason; a no is ne
   assert.equal(p.fire('click', deny, { pointerType: 'mouse' }), true); assert.equal(p.fire('click', plain, { pointerType: 'mouse' }), true); assert.equal(p.fire('keydown', allow, { key: 'Enter' }), false); assert.equal(p.fire('keydown', deny, { key: 'Enter' }), true);
   const y = page(YES); assert.equal(y.fire('click', allow, { pointerType: 'mouse' }), true); assert.equal(y.fire('click', allow, { isTrusted: false }), false, 'made by a script');
   y.fire('keydown', allow, { key: ' ' }); y.tick(80); assert.equal(y.fire('click', allow), true); assert.equal(y.asked.at(-1).kind, 'key');
-  // how the keyboard got there: his Tab, the page's own choice, or something else
-  const how = (f) => { const q = page(YES); f(q); q.tick(900); q.fire('keydown', allow, { key: 'Enter' }); return q.asked.at(-1).focusAgo; }, other = new El('button', {}, chat);
-  assert.equal(how((q) => { q.fire('keydown', other, { key: 'Tab' }); q.fire('focusin', allow); }), 900); assert.equal(how((q) => q.hand.own(() => q.fire('focusin', allow))), undefined);
-  assert.equal(how((q) => q.fire('focusin', allow)), Infinity); assert.equal(how((q) => { q.fire('pointerdown', other); q.fire('focusin', allow); }), Infinity); assert.equal(how((q) => { q.fire('pointerdown', allow); q.fire('focusin', allow); }), 900);
   y.tick(9000); y.fire('click', allow); assert.equal(y.asked.at(-1).kind, 'none', 'no key and no pointer: nobody pressed it');
 });
+test('a key works a control only when he went there himself: a yes button, and anything in a box, on Bots or on Me', () => {
+  const other = new El('button', {}, chat), sheet = new El('button', {}, box), field = new El('input', {}, me);
+  for (const el of [new El('button', { 'data-yes': 'a' }, chat), sheet, new El('button', {}, me), new El('div', { role: 'button' }, me), field]) for (const key of ['Enter', ' ']) {
+    if (el === field && key === ' ') continue;   // a space typed in a field
+    const how = (f, says = YES) => { const q = page((p) => (p.kind === 'focus' ? says : YES)); f(q); q.tick(900); q.fire('keydown', el, { key }); return q.asked.filter((p) => p.kind === 'key').at(-1)?.reached; };
+    assert.equal(how((q) => { q.fire('keydown', other, { key: 'Tab' }); q.fire('focusin', el); }), true); assert.equal(how((q) => { q.fire('pointerdown', el); q.fire('focusin', el); }), true);
+    assert.equal(how((q) => { q.fire('keydown', other, { key: 'Tab' }); q.fire('focusin', el); }, NO), false, 'that Tab was not his');
+    assert.equal(how((q) => q.hand.own(() => q.fire('focusin', el))), true, "the page's own choice"); assert.equal(how((q) => q.fire('focusin', el)), false); assert.equal(how(() => {}), false);
+    assert.equal(how((q) => { q.fire('pointerdown', other); q.fire('focusin', el); }), false, 'after his press elsewhere');
+    // a redraw puts the keyboard back where it was: that is as good as it was before, no better
+    assert.equal(how((q) => { q.fire('focusin', other); q.hand.own(() => q.fire('focusin', el), true); }), false); assert.equal(how((q) => { q.fire('pointerdown', el); q.fire('focusin', el); q.hand.own(() => q.fire('focusin', el), true); }), true);
+  }
+});
 test('a typed message counts only when every part of it was typed or pasted by hand, and he sent it', () => {
-  const ta = new El('textarea', {}, null), type = (p, c, key = true) => { if (key) p.fire('keydown', ta, { key: c }); p.fire('beforeinput', ta); ta.value += c; p.fire('input', ta, { inputType: 'insertText' }); p.tick(60); };
-  let p = page(YES); ta.value = ''; for (const c of 'yes') type(p, c); p.fire('keydown', ta, { key: 'Enter' }); assert.equal(p.hand.typed(true), true); assert.ok(p.asked.at(-1).quiet >= 180, 'nothing made up since it was begun');
-  p = page(YES); ta.value = ''; type(p, 'y'); type(p, 'e', false); p.fire('keydown', ta, { key: 'Enter' }); assert.equal(p.hand.typed(true), false, 'a letter came by itself');
-  p = page(YES); ta.value = 'yes'; p.fire('input', ta, {}); p.fire('keydown', ta, { key: 'Enter' }); assert.equal(p.hand.typed(true), false, 'filled in by something else');
-  p = page(NO); ta.value = ''; type(p, 'y'); p.fire('keydown', ta, { key: 'Enter' }); assert.equal(p.hand.typed(true), false);
-  p = page(YES); assert.equal(p.hand.typed(true), false, 'nobody pressed anything');
+  const ta = new El('textarea', {}, null), other = new El('button', {}, chat);
+  const press = (p, key, o = {}) => p.fire('keydown', o.on || ta, { key, ...o }), put = (p, text, inputType, data = text) => { p.fire('beforeinput', ta, { inputType }); ta.value += text; p.fire('input', ta, { inputType, data }); p.tick(60); };
+  const type = (p, c) => { press(p, c); put(p, c, 'insertText'); };
+  const said = (f, { answer = YES, go = true } = {}) => { const p = page(answer); ta.value = ''; if (go) { p.fire('pointerdown', ta); p.fire('focusin', ta); } f(p); press(p, 'Enter'); return [p.hand.typed(true), p]; };
+  const [good, p] = said((q) => { for (const c of 'yes') type(q, c); }); assert.equal(good, true); assert.ok(p.asked.at(-1).quiet >= 180, 'nothing made up since it was begun');
+  assert.equal(said((q) => { press(q, 'v', { ctrlKey: true }); put(q, 'yes', 'insertFromPaste'); })[0], true, 'pasted by hand');
+  assert.equal(said((q) => { type(q, 'y'); press(q, 'Backspace'); q.fire('beforeinput', ta, {}); ta.value = 'x'; q.fire('input', ta, { inputType: 'deleteContentBackward' }); type(q, 'e'); })[0], true);
+  assert.equal(said((q) => { press(q, 'Process'); put(q, 'y', 'insertCompositionText'); put(q, 'e', 'insertCompositionText'); })[0], true, 'composed');
+  const bad = (f, why, o) => assert.equal(said(f, o)[0], false, why);
+  bad((q) => { type(q, 'y'); put(q, 'e', 'insertText'); }, 'a letter came by itself'); bad((q) => { press(q, 'y'); put(q, 'yes', 'insertText'); }, 'one key, three letters'); bad((q) => { press(q, 'Shift'); put(q, 'y', 'insertText'); }, 'a key that writes nothing');
+  bad((q) => { press(q, 'y', { on: other }); put(q, 'y', 'insertText'); }, 'a key pressed elsewhere'); bad((q) => { q.fire('pointerdown', ta); put(q, 'y', 'insertText'); }, 'a click writes nothing'); bad((q) => { press(q, 'y'); q.tick(2000); put(q, 'y', 'insertText'); }, 'long after the key');
+  bad((q) => { press(q, 'y'); put(q, 'yes', 'insertFromPaste'); }, 'pasted by nobody'); bad((q) => { ta.value = 'yes'; q.fire('input', ta, {}); }, 'filled in'); bad((q) => { press(q, 'y'); ta.value = 'yes'; q.fire('input', ta, {}); }, 'filled in as he pressed a key');
+  bad((q) => { for (const c of 'yes') type(q, c); }, 'the keyboard was put there by something else', { go: false }); bad((q) => type(q, 'y'), 'not his', { answer: NO });
+  assert.equal(page(YES).hand.typed(true), false, 'nobody pressed anything');
 });
 
 // ---- every place a yes is taken
@@ -135,10 +154,14 @@ test('a new place that takes a yes has to pass here first', () => {
   // and in the main process, a question is asked only through the guarded dialog
   for (const f of fs.readdirSync(desk).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(src(f), /showMessageBoxSync\(/, f);
   const main = src('main.js'); assert.ok(main.indexOf('realhand.guardDialogs(dialog, hand)') > 0 && main.indexOf('realhand.guardDialogs(dialog, hand)') < main.indexOf('dialog.showMessageBox('));
+  // the page moves the keyboard through hand.own, so that nobody else's move is taken for its own
+  for (const f of files) for (const line of src('renderer/' + f).split('\n')) if (/\.focus\(/.test(line)) assert.ok(/hand\.own|const start = /.test(line) || KNOWN.focus.some((x) => line.includes(x)), `${f}: ${line.trim().slice(0, 120)}`);
   const pre = src('preload.js'); assert.ok(pre.indexOf("require('./realhand').filter(window") > 0 && pre.indexOf("require('./realhand').filter(window") < pre.indexOf('exposeInMainWorld'));
 });
 const KNOWN = {
   approve: { 'allow.js': 1, 'aware.js': 1, 'botsui.js': 1, 'crewface.js': 1, 'crewui.js': 2, 'hud.js': 1, 'linkwire.js': 1 }, approveAll: { 'aware.js': 1, 'botwire.js': 1 },
   level: { 'aware.js': 2, 'autonomyui.js': 1, 'orb-float.js': 1 }, more: { 'aware.js': 1, 'bots.js': 2, 'botwire.js': 1, 'crewface.js': 1, 'crewui.js': 1 }, control: { 'linkui.js': 1, 'linkwire.js': 2 },
-  trading: { 'trade.js': 5 }, free: { 'app.js': 6, 'autonomyui.js': 1 }, later: ['app.js:Allow'],   // later: gets its data-yes on the next line
+  trading: { 'trade.js': 5 }, free: { 'app.js': 6, 'autonomyui.js': 1 }, later: ['app.js:Allow'],
+  focus: ['data-at=', 'o.tabIndex = -1', '[data-k=no]', '#hudcore', "b.querySelector('button')", 'img.focus()'],   // Home, a photo, a No, the HUD: nothing there needs it
+     // later: gets its data-yes on the next line
 };

@@ -53,10 +53,20 @@ app.whenReady().then(async () => {
   w.maximize(); await sleep(1200); await hisYes('in a maximised window'); w.unmaximize(); await sleep(1200);
   // the pages where he decides, and a label's switch: any press there needs his hand
   await js("document.querySelector('.nav[data-tab=me]').click(), 0"); await sleep(1500);
-  await js("import('./autonomy.js').then(() => { const p = document.querySelector('#page'); p.scrollTop = 0; const b = document.createElement('div'); b.id = 'probe'; b.style.cssText = 'position:fixed;left:300px;top:200px;width:120px;height:60px;z-index:999;background:#333'; window.__p = 0; b.onclick = () => window.__p++; p.appendChild(b); }), 0"); await sleep(300);
-  H.standIn = null; await press('made', 'click', { on: '#probe' }); assert.equal(await js('window.__p'), 0, 'a setting took it'); await sleep(1100); H.standIn = HAND; await press('made', 'click', { on: '#probe' }); assert.equal(await js('window.__p'), 1); console.log('ok: a plain control on Me needs his hand');
+  await js("window.__p = 0; window.__add = (to) => { document.querySelector('#probes')?.remove(); const d = document.createElement('div'); d.id = 'probes'; d.style.cssText = 'position:fixed;left:300px;top:200px;z-index:999;background:#333'; for (const id of ['before', 'probe']) { const b = document.createElement('button'); b.id = id; b.textContent = id; b.style.cssText = 'width:120px;height:60px'; d.appendChild(b); } d.lastChild.onclick = () => { window.__p++; }; document.querySelector(to).appendChild(d); }, 0");
+  const got = () => js('window.__p');
+  for (const [where, to, open] of [['on Me', '#page', "document.querySelector('.nav[data-tab=me]').click(), 0"], ['on Bots', '#page', "document.querySelector('.nav[data-tab=bots]').click(), 0"], ['in a sheet', '.overlay .sheet', "import('./brain.js').then((b) => { b.ui.confirm('A box', 'Made up', 'OK'); }), 0"]]) {
+    await js(open); await sleep(1500); const fresh = async () => { await js(`window.__p = 0, window.__add('${to}'), 0`); await sleep(300); };
+    await fresh(); H.standIn = null; await press('made', 'click', { on: '#probe' }); assert.equal(await got(), 0, where + ': another program worked it'); await sleep(1100);
+    H.standIn = HAND; await press('made', 'click', { on: '#probe' }); assert.equal(await got(), 1, where + ': his click');
+    // by keyboard: only when he went there himself
+    for (const what of ['enter', 'space']) { await fresh(); await js("document.querySelector('#probe').focus(), 0"); await sleep(900); await press('made', what, { on: '#probe' }); if ((await got()) !== 0) bad.push(`${what} ${where}`); }
+    await fresh(); await js("document.querySelector('#before').focus(), 0"); await out({ how: 'made', what: 'tab' }); await sleep(900); await press('made', 'enter', { on: '#probe' }); assert.equal(await got(), 1, where + ': his Tab, then Enter');
+    console.log('ok: a plain control needs his hand, ' + where);
+  }
+  assert.deepEqual(bad, [], 'the keyboard was put there by something else'); await js("document.querySelectorAll('.overlay').forEach((o) => o.remove()), 0");
   // 3. a yes typed in the chat
-  const typed = async (what) => { await js("document.querySelector('.nav[data-tab=atlas]').click(), 0"); await sleep(500); await js("document.querySelectorAll('.overlay').forEach((o) => o.remove()), document.querySelector('#ask').value = '', document.querySelector('#ask').focus(), 0"); await out({ how: what, what: 'yes' }); await sleep(900); return js("Promise.all([import('./aware.js'), import('./store.js')]).then(([a, s]) => ({ yes: a.consent().yes, said: s.db.chat.filter((m) => m.user).length }))"); };
+  const typed = async (what) => { await js("document.querySelector('.nav[data-tab=atlas]').click(), 0"); await sleep(500); await js("document.querySelectorAll('.overlay').forEach((o) => o.remove()), document.querySelector('#ask').value = '', 0"); await press('made', 'click', { on: '#ask' }); await out({ how: what, what: 'yes' }); await sleep(900); return js("Promise.all([import('./aware.js'), import('./store.js')]).then(([a, s]) => ({ yes: a.consent().yes, said: s.db.chat.filter((m) => m.user).length }))"); };
   H.standIn = null; const a = await typed('made'); assert.deepEqual(a, { yes: false, said: 1 }, 'the message goes, its yes does not count'); await sleep(1200);
   H.standIn = HAND; const b = await typed('made'); assert.deepEqual(b, { yes: true, said: 2 }); console.log('ok: a typed yes, the same');
   // 4. Atlas's own question boxes
