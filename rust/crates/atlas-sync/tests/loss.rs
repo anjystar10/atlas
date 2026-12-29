@@ -110,6 +110,8 @@ struct Device {
     began: Cell<u32>,
     /// Nothing can be taken in just now: every record is parked.
     parks: Cell<bool>,
+    /// What a record this device can't keep is called: it takes it in, and it isn't there afterwards.
+    refuses: Cell<Option<&'static str>>,
     /// This device's clock minus the real one.
     clock: Cell<i64>,
     /// Atlas is killed at this step (a use of the disk) of the sync; 0: never.
@@ -129,6 +131,7 @@ impl Device {
             resets: Cell::new(0),
             began: Cell::new(0),
             parks: Cell::new(false),
+            refuses: Cell::new(None),
             clock: Cell::new(0),
             kill_at: Cell::new(0),
             steps: Cell::new(0),
@@ -238,6 +241,9 @@ impl Host for Device {
         for c in changes {
             self.step()?;
             let k = format!("{}:{}", c.kind, c.id);
+            if self.refuses.get() == Some(k.as_str()) {
+                continue;
+            }
             match c.json {
                 Some(v) => self.recs.borrow_mut().insert(k, v),
                 None => self.recs.borrow_mut().remove(&k),
@@ -535,6 +541,42 @@ fn a_bots_conversation_isnt_sent_again_because_of_its_links() {
         assert_eq!(pc.keys(), set(&["thread:t2"]), "{given:?}");
         assert_eq!(phone.keys(), set(&["thread:t2"]), "{given:?}");
     }
+}
+
+/// SY-R5 by itself (R19-S2): a conversation that has links on this device. It goes without them, and two quiet devices
+/// send nothing.
+#[test]
+fn links_never_leave_the_device_and_nothing_is_sent_for_them() {
+    let (line, phone, pc) = both(&[]);
+    pc.put("thread:t1", "hello");
+    pc.recs.borrow_mut().get_mut("thread:t1").unwrap()["links"] = json!({"x1": {"bot": "sp1"}});
+    pc.syncs(&line, 2);
+    phone.syncs(&line, 1);
+    let sent = LinkKey::new(&Secret::from(CODE)).decrypt(line.row("thread:t1").unwrap()["payload"].as_str().unwrap());
+    assert!(!sent.unwrap().contains("links"));
+    assert!(phone.recs.borrow()["thread:t1"].get("links").is_none());
+    // only what's here changes: an answer was linked
+    for round in 0..3 {
+        pc.recs.borrow_mut().get_mut("thread:t1").unwrap()["links"] = json!({"x1": {"bot": "sp1", "a": round}});
+        for d in [&pc, &phone] {
+            let r = d.sync(&line);
+            assert_eq!((r.problem, r.got, r.put), (None, 0, 0), "round {round}, {}", d.name);
+        }
+    }
+}
+
+/// A record that was taken in but isn't here afterwards (this device can't keep it) wasn't deleted by him.
+#[test]
+fn a_record_that_didnt_stay_here_is_no_deletion() {
+    let (line, phone, pc) = both(&["memory:m1"]);
+    phone.refuses.set(Some("memory:p1"));
+    pc.put("memory:p1", "too much for the phone");
+    pc.syncs(&line, 1);
+    phone.syncs(&line, 3);
+    assert_eq!(phone.keys(), set(&["memory:m1"]));
+    assert_eq!(line.deleted(), set(&[]));
+    pc.syncs(&line, 2);
+    assert_eq!(pc.keys(), set(&["memory:m1", "memory:p1"]));
 }
 
 /// SY-R3: a phone whose clock is an hour slow, or fast, and that lost sync's place: its own later edit still wins, and

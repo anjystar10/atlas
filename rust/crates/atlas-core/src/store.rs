@@ -1265,6 +1265,53 @@ mod tests {
         assert_eq!(s.list_records("task").unwrap().len(), 3, "and the store lost nothing");
     }
 
+    /// R19-S1, part 2: a file that is newer but doesn't have everything is taken in, and what the store had is kept as a
+    /// copy first, also when nothing waited to be mirrored. No copy (a full disk), no import.
+    #[test]
+    fn an_import_that_would_drop_records_keeps_a_copy_first() {
+        let dir = tmp("drops");
+        let file = dir.join("atlas-state.json");
+        std::fs::write(&file, with_tasks(3).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        std::fs::write(&file, with_tasks(1).to_string()).unwrap();
+        let blocked = dir.join("atlas-state.store-7.json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(s.attach_legacy(&file, 7).is_err());
+        assert_eq!(s.list_records("task").unwrap().len(), 3, "nothing was taken in");
+        std::fs::remove_dir(&blocked).unwrap();
+        assert_eq!(s.attach_legacy(&file, 7).unwrap().action, Attach::Reimported);
+        assert_eq!(s.list_records("task").unwrap().len(), 1);
+        let kept: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("atlas-state.store-7.json")).unwrap()).unwrap();
+        assert_eq!(kept["tasks"].as_array().unwrap().len(), 3);
+        // one that only adds needs no copy
+        std::fs::write(&file, with_tasks(4).to_string()).unwrap();
+        assert_eq!(s.attach_legacy(&file, 8).unwrap().action, Attach::Reimported);
+        assert!(!dir.join("atlas-state.store-8.json").exists());
+        // and one that has an older version of something does
+        let mut newer = with_tasks(4);
+        newer["tasks"][0]["updatedAt"] = json!(9);
+        std::fs::write(&file, newer.to_string()).unwrap();
+        s.attach_legacy(&file, 9).unwrap();
+        std::fs::write(&file, with_tasks(4).to_string()).unwrap();
+        s.attach_legacy(&file, 10).unwrap();
+        assert!(dir.join("atlas-state.store-10.json").exists());
+    }
+
+    /// The old file is what the old code starts from, so a mirror that is asked for writes it when it's gone.
+    #[test]
+    fn a_missing_file_is_written_by_the_next_flush() {
+        let dir = tmp("gone");
+        let file = dir.join("atlas-state.json");
+        std::fs::write(&file, with_tasks(2).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(matches!(s.flush_mirror().unwrap(), Mirror::Written(_)));
+        assert_eq!(s.flush_mirror().unwrap(), Mirror::Clean);
+    }
+
     /// R27-R4: a file with a part missing is damaged. Importing it would drop his memories from the store as well.
     #[test]
     fn a_file_with_a_part_missing_is_damage_and_never_imported() {

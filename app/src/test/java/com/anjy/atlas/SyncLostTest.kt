@@ -151,6 +151,16 @@ open class SyncLostTest {
         for (f in listOf("Tools.kt", "MainActivity.kt")) { val t = File(src, "app/src/main/java/com/anjy/atlas/$f").readText(); assertEquals(f, Regex("Engine\\.(forget|delete)\\(").findAll(t).count(), Regex("Engine\\.(forget|delete)\\([^\n]*Sync\\.noteDeleted\\(").findAll(t).count()) }   // on the same line after the save, which throws when it fails
     }
 
+    /** R19-S1 on a linked phone: the database can't be opened and the old file is gone. No sync goes on without it, and nothing is deleted. */
+    @Test fun aDatabaseThatCantBeOpenedStopsTheSync() {
+        if (fileIsTheStore) return
+        remember("tea"); remember("chess"); sync(2); val late = remember("not sent yet"); Store.settle(ctx); afresh()
+        val db = File(dir, "atlas.db"); assertTrue(db.setReadable(false, false) && db.setWritable(false, false)); assertTrue(state.delete())
+        repeat(2) { assertFalse(Sync.runOnce(ctx).startsWith("Synced")); afresh() }
+        assertFalse(state.exists()); db.setReadable(true); db.setWritable(true); sync(3)
+        assertEquals(listOf("chess", "not sent yet", "tea"), memories()); assertEquals(emptyList<String>(), deleted()); assertTrue("memory:$late" in cloud.rows)
+    }
+
     @Test fun aDamagedBotsFileGetsItsSkillsAndBotsBack() {
         val f = File(dir, "botx.json"); val t = System.currentTimeMillis() - 1000
         f.writeText("""{"skills":[{"id":"sk1","name":"Skill","steps":"x","updatedAt":$t}],"routines":[],"specialists":[{"id":"sp1","v":2,"name":"Scout","access":{"web":"read","trading":"off"},"updatedAt":$t},{"id":"sp-finance","v":2,"name":"Finance Bot","access":{"web":"write","trading":"off"},"updatedAt":$t}],"policy":{"level":"careful","modes":{},"rules":[],"updatedAt":$t},"seeded":true}""")
