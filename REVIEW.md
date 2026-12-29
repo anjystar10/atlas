@@ -3678,6 +3678,26 @@ Only the difference from `cb8ecab9`, all of it read; nothing built or run here. 
 REVIEWED voices-phone fd993dc4eff137b4a85e634e1f16dbb20c0bc7c1: 2 open (R21-R19 what is left, R21-R20, both low)
 Verdict: ship the voices. The candidate itself needs green runs at the commit he installs.
 
+### R21, the phone half: wanted again while the old process is ending (`fix-0126-last` at `f3d575c9`), 2026-12-29
+
+Only `LocalVoice.kt` and `VoicesOnDevice.kt` in that commit, read against `957dc75c`; nothing run here. The R12 half (`Bots.kt`, `bots.js`) has its own reviewer.
+
+- **The cause fits the code:** `release()` unbinds, `VoiceService.onDestroy` ends its own process a moment later, and a `connect()` in between lands in that dying process.
+- **Can `afresh()` end a process that is in use? No.** It ends one only while `loaded` is false. The only thing that makes it true is `connect()`, which only `afresh()` calls, under `starting`. `release()` clears `binding` and unbinds under one lock, so `afresh()` sees "not loaded" only once Android has been told. The other processes (`:hotword`, `:brain`) never reach `LocalVoice`; the wake word hands over to the main one.
+- **Can it run on the main thread? No.** `request()` is called from `getReady`'s thread and from `speech()`, which runs on the threads of `speakParts`, `testAll` and the bots' memo. The main thread never takes `starting`, and `afresh()` doesn't hold the other lock while it waits. The locks are always taken in the same order, so they can't block each other.
+- `pid = 0` in `release()` is safe: `kill()` takes the number first.
+
+**R21-R21 (low), for later:**
+
+- `VoicesOnDevice.kt`, `again() <= before`: if Android's log drops old lines meanwhile, the count goes down and the check passes wrongly. Clear the log first (`logcat -c`), or look only at lines newer than the start.
+- `LocalVoice.kt:94`: a late answer from the old process can set `pid` back to it. If the new one hangs before its own first answer, `kill()` aims at the old number. Harmless now, since the next `afresh()` ends whatever is left.
+- `LocalVoice.kt:142`: after 2 s it connects anyway, so on a very slow phone the old fault can still happen. Acceptable.
+- Status: open, for a later release.
+
+**CI when this was written:** still running at `f3d575c9` (52520440264, 52520443018) and at the tests-only commit `5293786c` (52520354351, 52520358352).
+
+Verdict for this half: ship once `Files on device` is green at `f3d575c9` and the new checks are seen to fail at `5293786c`.
+
 ## R28 local hearing
 
 Atlas Hearing, the Qwen3-ASR server on branch `hear-engine`, reviewed at `ba153ffc` against `origin/main` on 2026-12-24. All ten changed files read, plus the parts of `qwen-asr` 0.0.6 it calls. "Run" means on this Windows laptop with a stand-in model: no graphics card, no model download. Some of this is already being fixed on `hear-local`; its server changes at `527a2946` were read too, but the rest of that branch isn't reviewed here.
