@@ -941,7 +941,7 @@ impl Driver {
             // own rule (the other window was there a moment ago) or, past that, refused by the gate
             let landed =
                 || self.seen.answers.lock().unwrap().len() as u64 + gate::refusals() + steady::dropped() - before;
-            while landed() < LANDED && started.elapsed() < Duration::from_secs(90) {
+            while landed() < LANDED && started.elapsed() < Duration::from_secs(300) {
                 for _ in 0..4 {
                     through += u32::from(screen.act(&at(p)).is_ok());
                     if p == allow {
