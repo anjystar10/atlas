@@ -20,8 +20,20 @@ export const LOW = -0.7;
 /** Punctuation tokens say nothing about the words. */
 const wordy = (t) => /[\p{L}\p{N}]/u.test(String(t || ''));
 
+/**
+ * A part of the answer that says how sure it was is there but can't be read: a part that is nothing, a score that is text, a
+ * word without one. Then nobody knows what it said, which is never "sure" (014-R10).
+ */
+export function damaged(o) {
+  const there = (x) => x !== undefined && x !== null, thing = (x) => there(x) && typeof x === 'object' && !Array.isArray(x);
+  const s = o && o.segments, l = o && o.logprobs;
+  if (there(s) && (!Array.isArray(s) || s.some((g) => !thing(g) || ['avg_logprob', 'compression_ratio', 'no_speech_prob'].some((k) => there(g[k]) && !Number.isFinite(g[k]))))) return true;
+  return there(l) && (!Array.isArray(l) || l.some((t) => !thing(t) || typeof t.token !== 'string' || ((wordy(t.token) || there(t.logprob)) && !Number.isFinite(t.logprob))));
+}
+
 /** How far an OpenAI-style answer (Groq's Whisper, OpenAI) can be trusted: by its worst part, not its average. */
 export function trustOf(o) {
+  if (damaged(o)) return UNSURE;
   const segs = Array.isArray(o && o.segments) ? o.segments : [];
   const scored = segs.filter((g) => g && typeof g.avg_logprob === 'number');
   if (scored.length) {

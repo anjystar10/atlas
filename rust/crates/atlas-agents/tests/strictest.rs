@@ -2,7 +2,6 @@
 //! jobs never end for good because of it (014-R3).
 //!
 //! The model asks for reading email, an order and a web search; the fake app would allow everything.
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::many_single_char_names)]
 
 mod common;

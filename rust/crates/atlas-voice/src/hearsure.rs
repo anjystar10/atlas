@@ -46,6 +46,30 @@ fn num(o: &Value, k: &str) -> Option<f64> {
     o.get(k).and_then(Value::as_f64)
 }
 
+/// Whether a part of the answer that says how sure it was is there but can't be read: a part that is nothing, a score that is
+/// text, a word without one. Then nobody knows what it said, which is never "sure" (014-R10).
+pub fn damaged(o: &Value) -> bool {
+    let there = |x: Option<&Value>| x.is_some_and(|x| !x.is_null());
+    let unreadable = |g: &Value, k: &str| there(g.get(k)) && num(g, k).is_none();
+    let parts = match o.get("segments") {
+        None | Some(Value::Null) => false,
+        Some(Value::Array(list)) => list.iter().any(|g| {
+            !g.is_object() || ["avg_logprob", "compression_ratio", "no_speech_prob"].iter().any(|k| unreadable(g, k))
+        }),
+        Some(_) => true,
+    };
+    let words = match o.get("logprobs") {
+        None | Some(Value::Null) => false,
+        Some(Value::Array(list)) => list.iter().any(|t| match t.get("token").and_then(Value::as_str) {
+            Some(w) if w.chars().any(char::is_alphanumeric) => num(t, "logprob").is_none(),
+            Some(_) => unreadable(t, "logprob"),
+            None => true,
+        }),
+        Some(_) => true,
+    };
+    parts || words
+}
+
 /// The scores of an OpenAI answer's words (punctuation says nothing about them).
 fn tokens(o: &Value) -> Vec<f64> {
     let list = o.get("logprobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -57,6 +81,9 @@ fn tokens(o: &Value) -> Vec<f64> {
 
 /// How far an OpenAI-style answer (Groq's Whisper, OpenAI) can be trusted: by its worst part, not its average.
 pub fn trust_of(o: &Value) -> Trust {
+    if damaged(o) {
+        return Trust::Unsure;
+    }
     if let Some(segs) = o.get("segments").and_then(Value::as_array) {
         let scored: Vec<&Value> = segs.iter().filter(|s| num(s, "avg_logprob").is_some()).collect();
         if !scored.is_empty() {

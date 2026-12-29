@@ -1046,7 +1046,7 @@ impl Inner {
         }
         if j.budget_stop {
             // "stop" (any no): it writes the report with what it has; anything else gives it a little more for today
-            if atlas_rules::user_said(text_in) == Some(atlas_rules::Said::No) {
+            if atlas_rules::refused(text_in) {
                 let j = me.with_state(id, AWAITING_ANSWER, |j| {
                     j.budget_stop = false;
                     j.question = None;

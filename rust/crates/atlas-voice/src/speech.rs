@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::hearsure::{Trust, fix_hey, trust_of, unsure_tokens};
+use crate::hearsure::{Trust, damaged, fix_hey, trust_of, unsure_tokens};
 use crate::text::{is_word_char, strip_ascii_ci_prefix};
 
 /// Natural voices: shorter first chunk so audio starts fast, longer subsequent chunks to reduce requests.
@@ -39,6 +39,9 @@ pub struct Transcript {
 /// Parses Groq Whisper `verbose_json` or OpenAI `gpt-transcribe` JSON (`Speech.heardFrom`).
 pub fn heard_from(json: &str) -> Result<Transcript, String> {
     let o: Value = serde_json::from_str(json).map_err(|e| format!("invalid transcript json: {e}"))?;
+    if !o.is_object() {
+        return Err("invalid transcript json: not an object".into());
+    }
     let text = o.get("text").and_then(Value::as_str).unwrap_or("").trim().to_owned();
     let mut lang = o.get("language").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     if lang.is_none() {
@@ -72,6 +75,7 @@ pub fn heard_from(json: &str) -> Result<Transcript, String> {
         }
         unsure = (weight > 0.0 && lp / weight < -0.7) || rep || silent;
     }
+    let unsure = unsure || damaged(&o);
     let trust = if unsure { Trust::Unsure } else { trust_of(&o) };
     Ok(Transcript { text, language: iso_name(lang), unsure, trust })
 }

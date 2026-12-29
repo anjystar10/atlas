@@ -1,6 +1,6 @@
 // The parts of hearing and speaking that are plain logic (no microphone, no network), so they can be tested.
 // The phone has the same rules in Speech.kt; keep the two in step.
-import { trustOf, unsureTokens, fixName, UNSURE } from './hearsure.js';
+import { damaged, trustOf, unsureTokens, fixName, UNSURE } from './hearsure.js';
 import { LONGEST_MS, easyPause } from './hearlong.js';
 
 export const FRAME_MS = 20;
@@ -78,7 +78,8 @@ export function heardFrom(json) {
   let lang = String(o.language || '').trim() || ((o.languages || [])[0] || {}).code || null;
   let unsure = unsureTokens(o);
   const segs = Array.isArray(o.segments) ? o.segments : [];
-  if (segs.length) {
+  if (damaged(o)) unsure = true;
+  else if (segs.length) {
     let weight = 0, lp = 0, rep = false, silent = true;
     for (const g of segs) {
       const d = Math.max(0.1, (g.end || 0) - (g.start || 0)); weight += d; lp += d * (g.avg_logprob || 0);

@@ -1,5 +1,6 @@
 package com.anjy.atlas
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -15,6 +16,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import java.io.File
 import java.util.concurrent.CompletableFuture
@@ -113,7 +115,7 @@ object LocalVoice {
         main.removeCallbacks(idle); asked.drop(InterruptedException("stopped"))   // (Android says nothing more about a process we let go of, so nor will it)
         binding?.completeExceptionally(InterruptedException("stopped"))
         val a = app ?: return
-        app = null; remote = null; binding = null
+        app = null; remote = null; binding = null; pid = 0
         try { a.unbindService(conn) } catch (_: Exception) {}
         try { a.unregisterReceiver(dark) } catch (_: Exception) {}
     }
@@ -126,8 +128,25 @@ object LocalVoice {
     val loaded: Boolean @Synchronized get() = binding != null
     internal val asking get() = !asked.none
 
+    private val starting = Any()
+    /**
+     * [connect], once the process that was put away is really gone. It ends itself a moment after it's let go of; asked again in that
+     * moment, Android starts the voice inside the dying process, sees it die, and tries again only a second to half a minute later. He
+     * would be given up on as too slow, and rest ten minutes. Not on the main thread.
+     */
+    private fun afresh(ctx: Context): CompletableFuture<Messenger> = synchronized(starting) {
+        val by = SystemClock.uptimeMillis() + 2_000
+        while (!loaded) {   // (nobody holds it, so whatever still runs is the old one)
+            val old = ctx.getSystemService(ActivityManager::class.java).runningAppProcesses?.firstOrNull { it.processName.endsWith(":voice") } ?: break
+            android.os.Process.killProcess(old.pid)
+            if (SystemClock.uptimeMillis() > by) break
+            Thread.sleep(20)
+        }
+        connect(ctx)
+    }
+
     private fun request(ctx: Context, what: Int, v: VoiceList.Item, more: Bundle): Pair<Int, CompletableFuture<Bundle>> {
-        val m = connect(ctx).get(10, TimeUnit.SECONDS); val st = store(ctx)
+        val m = afresh(ctx).get(10, TimeUnit.SECONDS); val st = store(ctx)
         more.putString("voice", v.id); more.putString("engine", v.engine); more.putBoolean("british", v.british)
         more.putStringArrayList("files", ArrayList(v.files.map { st.file(it).path })); more.putStringArrayList("shas", ArrayList(v.files.map { it.sha })); more.putInt("threads", VoiceRules.threads(DeviceProfiler.read(ctx).bigCores))
         val (id, f) = synchronized(this) {

@@ -1223,6 +1223,7 @@ async fn arguments_changed_between_the_yes_and_the_run_are_not_run() {
         let what = "Run this command on your PC: Remove-Item a";
         let mut a = Approval::new(what, Some("run_command".into()), Some(json!({"command": "Remove-Item a"})));
         a.req = Some("r1".into());
+        a.asked_at = 900;
         a.ok = token_of(&a);
         a.decision = Some("approved".into());
         if changed {

@@ -35,6 +35,18 @@ Every Rust test above fails with its fix undone (tried, all at once).
 | 014-R8 (low) | Measured: section 4c. Over the 2 MB budget | run 51683258130 |
 | 014-R7 (low) | One failed connection counts once, and Rust is tried again ten minutes after it. A core that doesn't load counts for the voice. Me → About says that Hey Atlas isn't counted | `RustBrainTest`, `RustPartsTest.aVoiceWithoutTheCoreIsCountedOncePerStart` |
 
+### The review at `26635de7` (2026-12-29)
+
+| Finding | Now | Proof |
+|---|---|---|
+| 014-R9 (medium) | `rewrite-013` at `182d9bcd` is in, with SY-R5, SY-R8 and the Erase page's fix | their own tests |
+| 014-R10 (low) | A score that is there but can't be read makes the hearing unsure, in Rust, Kotlin and on the PC. An answer only Android's reader can read goes to Kotlin, and is counted | 12 new cases in `hearing-fixtures.json`; `RustVoiceTest.anAnswerRustCantReadGoesToKotlin` |
+| 014-R11 (low) | Both protections have a test that fails without them (tried in `8923645b`) | `strictest.rs`, the two `014-R11` tests |
+| 014-R12 (low) | A yes lapses 12 hours after it was asked for, like a request nobody answered. The bot is told it wasn't done and may ask again. In Rust, Kotlin and on the PC | `strictest.rs`, `botgate.test.mjs`, `AutonomyTest` |
+
+**0.12.6 still has 014-R12:** it's frozen, so there a yes given just before his bots' settings became unreadable is acted on whenever
+they come back. Trading is held to its own ticket there too.
+
 **What this changes for him now, with every switch as it is:** a bot that goes by its old tool groups (the four built-in ones)
 can't place orders, PAPER ones included, until he turns Trading on for it. That is R13-R14's rule, which is in 0.12.6 too.
 
@@ -91,7 +103,8 @@ Debug builds for arm64, built the same way in CI:
 | This branch without 0.12.6 (`76f93c09`, [run 51641837675](https://github.com/anjystar10/atlas/actions/runs/51641837675)) | 32,774,753 | +3.36 MB |
 | This branch with it (`26635de7`, [run 51683258130](https://github.com/anjystar10/atlas/actions/runs/51683258130)) | 47,941,471 | +18.52 MB |
 
-**The Rust work costs 3.36 MB, over its 2 MB budget; 0.95 MB of that is this branch's own.** The other 15,166,718 bytes came with
+**The Rust work costs 3.36 MB, over its 2 MB budget; 0.95 MB of that is this branch's own.** The main session accepted that for now
+(2026-12-29); trimming is a later item (section 5). The other 15,166,718 bytes came with
 0.12.6: about 13.9 MB is ONNX Runtime, the engine of the downloadable voices (`docs/design/voices/PHONE.md`), 0.79 MB is Kotlin and
 Java code, 0.38 MB the voice samples, and 0.04 MB Rust. ONNX Runtime is in the app once: `libonnxruntime.so` (34,208,672 bytes
 unpacked) and its Java bridge (92,064). `atlas-engines` is built without its `sherpa-onnx` feature, so it brings none.
@@ -101,6 +114,7 @@ its default is a commit whose build kept its libraries' debug symbols, so the di
 
 ## 5. Not done / Next
 
+0. Trim the Rust library: 3.36 MB against the 2 MB budget.
 1. Merge `rewrite-013` again when it moves, and `main` after 0.13.0 is out.
 2. King Anjy turns "New Engine for Thinking" on for a few days, then reads the count in Me → About.
 3. Phase 4: the bots runtime in the deep rig with its switch on (`docs/rewrite/phase-4.md`, Not done).

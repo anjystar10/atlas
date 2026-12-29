@@ -1192,6 +1192,20 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
         me.persist();
         return;
     }
+    // a yes is for now. It can have waited: while his bots' settings can't be read nothing runs (014-R12). One that doesn't
+    // say when it was asked has no time left either
+    if a.asked_at <= 0 || atlas_rules::autonomy::expired(a.asked_at, me.now(), "bot") {
+        let hours = atlas_rules::autonomy::ask_ttl_ms("bot") / 3_600_000;
+        me.with_job(id, |j| {
+            j.note(format!(
+                "The user approved: {}, but that was over {hours} hours ago, before it could be done, so it was NOT done. Ask again if it's still needed.",
+                a.what
+            ));
+            j.step(format!("Your OK ran out before it could be done: {}", a.what));
+        });
+        me.persist();
+        return;
+    }
     if !a.auto {
         me.with_job(id, |j| j.step(format!("You approved: {}", a.what)));
     }
@@ -1369,6 +1383,7 @@ async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
         );
         a.auto = act != "undone";
         a.ok = askid::token_of(&a);
+        a.asked_at = me.now();
         let step = match act.as_str() {
             "go" => format!("Did it on its own ({}): {}", d.why, a.what),
             "deny" => {

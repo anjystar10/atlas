@@ -87,7 +87,8 @@ object RustVoice {
         return try {
             said(voiceHeardFrom(json))
         } catch (e: VoiceException.InvalidInput) {
-            throw IllegalArgumentException(e.why, e)
+            // Android's reader takes some answers Rust's refuses (half an emoji, NaN). It's counted only when Kotlin can read it (014-R10)
+            kotlin().also { recordFallback("heardFrom.read", e) }
         } catch (t: Throwable) {
             recordFallback("heardFrom", t)
             kotlin()

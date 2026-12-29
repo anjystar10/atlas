@@ -30,6 +30,19 @@ object HearSure {
     const val LOW = -0.7
 
     private fun num(o: JSONObject, k: String): Double? = (o.opt(k) as? Number)?.toDouble()
+    /**
+     * A part of the answer that says how sure it was is there but can't be read: a part that is nothing, a score that is text
+     * or no number, a word without one. Then nobody knows what it said, which is never "sure" (014-R10).
+     */
+    fun damaged(o: JSONObject): Boolean {
+        fun there(x: Any?) = x != null && x != JSONObject.NULL
+        fun good(x: Any?) = x is Number && x.toDouble().isFinite()
+        val s = o.opt("segments"); val l = o.opt("logprobs")
+        if (there(s) && (s !is org.json.JSONArray || (0 until s.length()).any { i -> val g = s.opt(i)
+                g !is JSONObject || listOf("avg_logprob", "compression_ratio", "no_speech_prob").any { there(g.opt(it)) && !good(g.opt(it)) } })) return true
+        return there(l) && (l !is org.json.JSONArray || (0 until l.length()).any { i -> val t = l.opt(i) as? JSONObject; val w = t?.opt("token") as? String
+            w == null || (if (w.any { it.isLetterOrDigit() }) !good(t.opt("logprob")) else there(t.opt("logprob")) && !good(t.opt("logprob"))) })
+    }
     private fun tokens(o: JSONObject): List<Double> = o.optJSONArray("logprobs")?.let { a ->
         // punctuation tokens say nothing about the words
         (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { t -> t.optString("token").any { it.isLetterOrDigit() } }.mapNotNull { num(it, "logprob") }
@@ -37,6 +50,7 @@ object HearSure {
 
     /** How far an OpenAI-style answer (Groq's Whisper, OpenAI) can be trusted: by its worst part, not its average. */
     fun trustOf(o: JSONObject): Trust {
+        if (damaged(o)) return Trust.UNSURE
         val segs = o.optJSONArray("segments")
         val scored = if (segs == null) emptyList() else (0 until segs.length()).mapNotNull { segs.optJSONObject(it) }.filter { num(it, "avg_logprob") != null }
         if (scored.isNotEmpty()) {

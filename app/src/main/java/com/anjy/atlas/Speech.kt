@@ -149,6 +149,7 @@ object Speech {
             }
             unsure = (weight > 0 && lp / weight < -0.7) || rep || silent
         }
+        unsure = unsure || HearSure.damaged(o)
         return Transcript(text, isoName(lang), unsure, if (unsure) HearSure.Trust.UNSURE else HearSure.trustOf(o))
     }
 

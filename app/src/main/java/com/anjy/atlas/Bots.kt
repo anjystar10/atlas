@@ -800,6 +800,11 @@ object Bots {
             if (!a.auto) j.step("You said no to: ${a.what}")
             persist(); return
         }
+        // a yes is for now. It can have waited: while his bots' settings can't be read nothing runs (014-R12)
+        if (a.askedAt <= 0 || AutonomyRules.expired(a.askedAt, System.currentTimeMillis(), "bot")) {
+            j.notes.add("The user approved: ${a.what}, but that was over ${AutonomyRules.ASK_TTL_MS.getValue("bot") / 3_600_000} hours ago, before it could be done, so it was NOT done. Ask again if it's still needed.")
+            j.step("Your OK ran out before it could be done: ${a.what}"); persist(); return
+        }
         if (!stillShown(j, a)) {
             j.notes.add("The user approved: ${a.what}, but it isn't what it was when they saw it, so it was NOT done. Look again; ask again if it's still needed.")
             j.step("Not done, it changed after your OK: ${a.what}"); persist(); return
@@ -855,7 +860,7 @@ object Bots {
             if (j.state != BotRules.RUNNING) { j.current = null; persist(); changed(); return }
         }
         if (act != "ask") {
-            a.decision = when (act) { "go" -> "approved"; "deny" -> "denied"; else -> "undone" }; a.auto = act != "undone"; a.ok = ApprovalId.token(a)
+            a.decision = when (act) { "go" -> "approved"; "deny" -> "denied"; else -> "undone" }; a.auto = act != "undone"; a.ok = ApprovalId.token(a); a.askedAt = System.currentTimeMillis()
             j.approval = a; j.current = null
             j.step(when (act) {
                 "go" -> "Did it on its own (${d.why}): ${a.what}"
