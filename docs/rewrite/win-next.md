@@ -83,6 +83,25 @@ counted for ALLOW, and the other way round. (Held presses are lost instead: pres
 other.) With a real mouse Windows sends the move first, so this needs a pointer moved by software: remote desktop, a shared
 mouse, "snap to the default button".
 
+### The hostile cases (R25-R1 to R5)
+
+The reviewer's cases, kept in `tests/gate_app.rs`. Runs 52410993657 (`e7afa91`) and 52415176524 (`9dc8d5f`, the final code), the same on Windows and Linux:
+
+| Case | What happened |
+|---|---|
+| 300 clicks each at ALLOW and DENY, quick and held 150 ms | 1,200 right, 0 wrong, 0 lost |
+| A second click on the next request, app busy 0, 750, 800, 850, 1500 ms | the first counts, the second doesn't |
+| Pressed too early, then held 100, 700, 1000 ms | nothing |
+| The window jumps or changes size just before the click | nothing |
+| Another window over the button, over the words, or gone for 60 ms | nothing |
+| DENY held while its request changes, or while the card above goes | nothing answered |
+| Enter 150 ms after a new request, app busy 0 and 800 ms | nothing |
+| 60 finger taps at each button (Windows) | all counted |
+| A new request swapped in under the pointer (Linux) | 10 clicks reached Atlas, 0 approved |
+
+Windows never lets made-up input approve, so there "counts" means that the button's rule let the press through and the gate
+then refused it as made up. No test on Windows shows a yes arriving.
+
 ## Measuring on the laptop (P7-R2), later, not while he works
 
 ```
@@ -105,9 +124,31 @@ What it said on CI's **simulated** chip, 12 s a run (run 51585565070; not his la
 So the rings are what makes the graphics path's memory climb, as the review suspected; without them it still holds about
 160 MB, twice the target. Whether a real chip does the same is for the laptop to say.
 
+**The rings' growth is stopped.** Each frame drew new outlines, and the graphics path keeps data for every outline it meets
+(branch `win-rings-exp`, run 51677686386: 164 to 647 MB in 16 s; one fixed circle, only turned and scaled: 171 to 178). The
+rings now use a fixed set of shapes. Same simulated chip, 20 s a run (run 52410993715, `e7afa91`):
+
+| | MB committed after 1 s, halfway, at the end | % of one core |
+|---|---|---|
+| graphics path, as it is | 164, 182, 182 | 356 |
+| graphics path, less motion | 157, 154, 155 | 17 |
+| graphics path, no rings | 158, 168, 169 | 356 |
+| processor, as it is | 12, 12, 12 | 47 |
+| processor, less motion | 12, 11, 11 | 0 |
+| processor, no rings | 12, 14, 12 | 37 |
+
+The final code (`9dc8d5f`, run 52415176472) gave 168, 181, 183 as it is. CI fails when memory grows by more than 40 MB in a run. 20 s can't rule out a slow leak, and the graphics path still holds
+twice the 80 MB target.
+
 ## Not done / Next
 
-1. A second reviewer has to confirm R10-R15 before any real approval goes near this app.
-2. Sheet, Tag, SecretField and the yes button are shared now; the two screens' kits still have doubles of smaller parts (a
+1. A second reviewer has to confirm R25-R1 to R5, and with them R10-R15, before any real approval goes near this app.
+   After that, ten clicks with King Anjy's own hand (R25-R6): no test on Windows can show a yes arriving.
+2. P7-R2 stays open until `measure-laptop.ps1` has run on his laptop, with his OK, for both renderers. The default renderer
+   is unchanged until then.
+3. When real bots are connected, `atlas-agents` itself has to refuse an answer to a request, question or step that has passed.
+4. Never tried: two screens with different scales, a screen reader, a real touch screen. Wayland doesn't tell an app what
+   covers it, so there a covering window isn't noticed; on Windows, neither is an overlay that lets clicks through.
+5. Sheet, Tag, SecretField and the yes button are shared now; the two screens' kits still have doubles of smaller parts (a
    text area, choice chips, full-width buttons).
-3. The Mind's drawing, the HUD on the Mind, the small Mind, the other pages in the new style (the review's steps 5 to 8).
+6. The Mind's drawing, the HUD on the Mind, the small Mind, the other pages in the new style (the review's steps 5 to 8).
