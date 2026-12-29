@@ -74,6 +74,15 @@ It has a similar gap. An app he gave accessibility access can press Atlas's Appr
 press it on a notification. Atlas's own screen control refuses Atlas's windows. Android 12 and later block most taps
 through another app's overlay; only Erase refuses covered taps itself. Nothing was changed there.
 
+## Proof (CI, a real Windows desktop, the whole app)
+
+`desktop/test/realhand.e2e.js`, workflow "Real hand", at 100 % and 150 %. Against the app as it was, 14 of 16 kinds of made-up press
+said yes ([run](https://github.com/anjystar10/atlas/actions/runs/52620320610)). With the fix all are refused, also right
+after a stood-in press of his own. The packed app is checked too: the native part is in it and runs.
+
 ## Not done / Next
 
-NEXT
+- Never seen: what Windows says about his real mouse, touchpad, touch screen, pen and keyboard. CI has none, so the checks above decide.
+- Not tried: two screens with different scales, a real screen reader, Remote Desktop.
+- The phone's gap needs its own item.
+- An independent review.
