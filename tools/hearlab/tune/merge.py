@@ -64,7 +64,7 @@ def merge(base, adapter, out, extra=None):
         if p.is_file() and p.suffix in (".json", ".txt") and p.name != "model.safetensors.index.json":
             shutil.copy2(p, part / p.name)
     common.write_json(part / "atlas-tune.json", {"base": str(base), "changed": len(done), "adapter": info,
-                                                 "note": "Tuned on King Anjy's own voice. Stays on this laptop.", **(extra or {})})
+                                                 "note": "Tuned in the hearing lab; report.json of the same run says on whose speech. Stays on this laptop.", **(extra or {})})
     os.replace(part, out)
     return len(done)
 
