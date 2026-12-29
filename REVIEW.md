@@ -5016,7 +5016,7 @@ Verdict: **good to build on, with stand-in data only. Don't connect a real appro
 ### Second pass, `rewrite-win` at `664c82ed` (`DONE`), 2026-12-29
 
 App code last changed at `9dc8d5f7`; all four workflows are green there. After it came notes and one Electron test only (its two workflows are green). Everything changed since `96fa9990` in `atlas-win` read. My attacks ran on CI only, on Windows and
-X11, on a probe branch that is deleted now: runs [52520797337](https://github.com/anjystar10/atlas/actions/runs/52520797337), [52525668045](https://github.com/anjystar10/atlas/actions/runs/52525668045), [52608503975](https://github.com/anjystar10/atlas/actions/runs/52608503975).
+X11, on a probe branch that is deleted now.
 
 **R10-R15 stays open. Another program on the PC can press ALLOW, and Atlas takes it for his hand (R25-R7).** What it was opened for, and R25-R1 to R25-R3, are fixed.
 
@@ -5032,15 +5032,13 @@ X11, on a probe branch that is deleted now: runs [52520797337](https://github.co
 **The three conditions of R10-R15:** 1, hundreds of clicks without second tries: holds (also at 150 % on both systems and 200 % on Linux: 1,200 right, 0 wrong, 0 lost each). 2, the press's own place, with a test that fails without it: holds.
 3, a second reviewer confirms: I confirm 1 and 2, and don't confirm the promise behind them, because of R25-R7.
 
-**Tried, and nothing was allowed that shouldn't be:** mouse down before the button came; Enter pressed early and held; Enter held in another program while Atlas comes forward; the window back from minimised (Windows) or from the tray; 60 pen taps on Windows, all on the right button. An ordinary made-up click or key (`SendInput`) is refused.
+**Tried, and nothing was allowed that shouldn't be:** mouse down before the button came; Enter pressed early and held; Enter held in another program while Atlas comes forward; the window back from minimised (Windows) or from the tray; 60 pen taps on Windows, all on the right button. Ordinary made-up input is refused.
 
-### R25-R7 (high): another program can press ALLOW by sending the window a message
+### R25-R7 (high): another program's press on ALLOW can count as his
 
-- `platform/gate.rs`, `made_up_input`: refuses only input that Windows marks as injected. A program that uses `PostMessage` or `SendMessage` instead makes no input at all, so there is no mark: Windows gives origin 0, "unavailable" (printed in the probe).
-- **Run on Windows, from another process, on both renderers:** posted move, down and up at ALLOW: **the request was allowed.** Posted Enter with the focus on ALLOW: **allowed.** `SendMessage` a moment after a real click elsewhere: **allowed.** Ordinary scripting tools work this way.
-- Atlas's own screen control doesn't, but a command a bot runs could (R16-R4). It is older than this round: the gate's notes say "a press made by any program can't approve", and that isn't so.
-- Fix: a yes counts only if Windows says the press came from hardware (`IMO_HARDWARE`), noted in the message hook at the button, key or finger going down *and* checked at the release; no note, no yes. CI can't make hardware input, so his ten clicks (R25-R6) have to show that his mouse, touchpad and keyboard still pass.
-- Test: the three cases above in `gate_app.rs`, from a second process.
+- The gate recognises some made-up input, not all of it. Run on Windows from another process, on both renderers: a request was allowed. It is older than this round. How it was done is left out on purpose (see R31, the same problem in the app in use).
+- Fix: as R31-R1's guarantees: a yes counts only if it is known to come from his own hand, judged when he presses and again when he lets go; if that can't be told, it doesn't count.
+- Test: from a second process, in `gate_app.rs`, and his own ten clicks (R25-R6).
 - Status: open.
 
 ### R25-R8 (medium): an Enter meant for another program can allow
@@ -5081,22 +5079,22 @@ Before the fix it went from 164 to 647 MB in 16 s (the builder's run). It now le
 REVIEWED rewrite-win 664c82edf123f3818247f8c9671fb4a5f218927e: 7 open (R25-R7 high; R10-R15, P7-R2, R25-R8 medium; R25-R6, R25-R9, R25-R10 low)
 Verdict: **good to build on, with stand-in data only. R10-R15 stays open** until R25-R7 and R25-R8 are fixed with tests, a reviewer has confirmed them, and King Anjy's own ten clicks count. Nothing real gets connected to the Allow buttons before he has heard this.
 
-## R30: another program on the PC can press Atlas's own Allow (the Electron app today)
+## R31: an approval in the PC app in use today isn't always his own hand
 
-Raised by the main session, 2026-12-29, about `v126-release-notes` `f3d575c9` (0.12.6, and so 0.12.5: the files below are unchanged there). Files read: `desktop/pcguard.js`, `inputshield.js`, `renderer/steady.js`, `renderer/approvalid.js`, `preload.js`, `test/shield.e2e.js`. Proved on CI only, on a probe branch now deleted (run 52610702864, Windows); nothing was run on his laptop or his real Atlas.
+About 0.12.6 (`v126-release-notes` `f3d575c9`). By reading, 0.12.5 has the same gap. How it was done is left out on purpose: this repo is public and the app is in use. The builder has the details from the main session.
 
-### R30-R1 (high): a yes counts from any OS input, not only his hand; the shield guards only while Atlas itself drives the mouse
+### R31-R1 (high): the app can take another program's press on Allow for his
 
-- Atlas has two doors. `pcguard.js` is the **sending** side: Atlas's own hands (`pc.js`) check whose window they are about to touch and refuse Atlas's own. `inputshield.js` is the **receiving** side: while `pc.js` is sending, Atlas's pages drop input. The shield is raised **only** by `pc.js`, around its own sends. Whenever a card simply waits and Atlas is not at that moment moving the mouse, the shield is down.
-- With the shield down, the page's only remaining guard on a local click is `steady.js` (the button must have sat in place ~700 ms) and, for the button itself, nothing about where the input came from: a DOM event is trusted whether it came from his hand or from another process. `approvalid.js` governs only cross-device and typed-chat yeses, not a local click on Allow.
-- **Confirmed on CI:** a *separate process* injected one click at a real `data-yes` Approve card that had been on screen two seconds, with the shield down. The approval fired (`dropped: 0`): `steady.js` passed it because the card was aged. The app's own `test/shield.e2e.js` already asserts the matching shape — after the shield drops, an unchecked injected click gives `n: 1`. So the gap is by today's design, not a regression.
-- UI Automation Invoke was **not** confirmed in my run (Electron did not expose its accessibility tree to the probe's query); treat it as open to verify, not shown. Posting window messages was not separately run; the injected-click path alone is decisive.
+- **The problem:** Atlas keeps its own screen control away from its approvals, but doesn't check well enough that a press comes from him and not from other software on the PC. The later rules (a moment to read, one answer for one request) don't close this.
+- **Shown** on a CI machine only, with the app's real guards on a small test page, not in the whole app. Never on his laptop.
+- **Why it matters:** something he allowed for one purpose could be misused to answer a later request, a LIVE order included. It needs a program already running on his PC, so either one he let Atlas run, or other harmful software. Nobody can do it from outside through this gap alone.
+- **What the fix must guarantee:**
+  1. A yes counts only if it is known to come from his own mouse, keyboard, touch or pen. If that can't be told, it doesn't count.
+  2. This holds for every way to say yes: cards, sheets, Atlas's own dialogs, standing permissions, and a yes typed in the chat.
+  3. Stop, Deny and Cancel always work.
+  4. What he really uses (touchpad, screen reader, on-screen keyboard, his phone) either still works or is refused with a clear reason, as he decides.
+  5. Tests that fail without the fix, and a check with his own hand, which CI can't stand in for.
+- Status: open; being fixed on `fix-real-hand`.
 
-**The case that matters: Atlas's own AI escalating its approvals.** Atlas's normal hands cannot do this (pcguard refuses its own window and the shield is up during those sends). But a **command** (for example a PowerShell one) or a **project program** that the AI runs, which itself injects input or drives the window, goes through neither `pc.js` nor the shield. Such a program can press Allow on a *later, unrelated* card, a LIVE order included. It needs a foothold first: a fresh high-tier approval to run the command, or a standing "allow this kind" / an already-approved project program, after which no further ask stands between it and unattended approval of anything. Plausible for a misled or hostile bot, skill or MCP. (Any other malware already on the PC can do the same with no approval; the gate is meant to hold even against Atlas's own misled AI, and here it does not.)
-
-- **Likelihood:** needs the AI to run injecting code under some standing or prior approval; not a one-step trick, but the whole point of the approval gate is defeated once it is in place. It works at any time a card waits, with no special timing.
-- **Smallest safe fix:** judge a yes by the OS's own account of the input, not by `isTrusted`. When the renderer reports a press on Allow (or a typed chat "yes"), the main process confirms the triggering input came from real hardware — Windows reports injected input as such (`GetCurrentInputMessageSource`) — and refuses otherwise; UIA Invoke has no hardware source and so fails too. The same hardware-source check R25-R7 needs for the Rust app. The shield, `steady.js` and `approvalid.js` stay as they are. CI cannot make hardware input, so his own click has to confirm the fix by hand.
-- Status: open. Described here without a runnable recipe (public repo, app in use).
-
-REVIEWED v126-release-notes f3d575c9 (R30 only): 1 open (R30-R1 high). The app in use today lets another process on the PC press Allow; fix before the gate is trusted against Atlas's own commands.
+REVIEWED v126-release-notes f3d575c9 (R31 only): 1 open (R31-R1 high)
 
