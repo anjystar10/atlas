@@ -40,13 +40,17 @@ when a new one appears.
 - A program could put something misleading over or around Atlas's window and get him to press Allow with his own hand.
 - A driver that pretends to be a keyboard counts as hardware. Installing one needs administrator rights.
 
-LAYERTWO
+## A second layer, tried and not used
+
+Windows can put the programs Atlas starts in a group that can't touch other programs' windows. On CI it stopped sent
+messages, but not made-up mouse and keyboard input, which is the main danger. And it broke ordinary use for anything started
+from a command: no icon by the clock, no bringing a window forward. It cost more than it gave, so it isn't in.
 
 ## Why a native part
 
 Electron has no way to ask Windows this, and Windows answers only inside the program and at the moment the press is
 handled, so a separate helper can't ask. The other way, a helper that watches every key on the PC, is what a
-keylogger does: antivirus would be right to stop it, and it could be killed. So: 200 lines of our own C, built by
+keylogger does: antivirus would be right to stop it, and it could be killed. So: 150 lines of our own C, built by
 `npm ci` with Microsoft's compiler. No admin rights and nothing new in the installer but that file. `node-api-headers`
 (from the Node project, pinned) is used only to build it.
 

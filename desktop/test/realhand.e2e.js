@@ -26,10 +26,10 @@ app.whenReady().then(async () => {
   const at = async (sel) => { const [x, y] = await js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); const b = w.getContentBounds(), p = screen.dipToScreenPoint({ x: Math.round(b.x + x), y: Math.round(b.y + y) }); return { x: p.x, y: p.y }; };
   const ask = async () => { await js("import('./brain.js').then((b) => { window.__r = null; b.ui.confirm('Allow This?', 'A made-up request', 'Allow').then((v) => { window.__r = v; }); }), 0"); await sleep(1100); };
   const YES = '.overlay [data-k=yes]', NO = '.overlay [data-k=no]', answer = () => js('window.__r');
-  const press = async (how, what, o = {}) => { const r = await out({ how, what, window, ...(o.at || await at(o.on || YES)), ...(o.first ? { x2: o.first.x, y2: o.first.y } : {}) }); await sleep(450); return r; };
+  const press = async (how, what, o = {}) => { const r = await out({ how, what, window, name: 'Allow', ...(o.at || await at(o.on || YES)), ...(o.first ? { x2: o.first.x, y2: o.first.y } : {}) }); await sleep(450); return r; };
   const refused = async (how, what, o = {}) => {
     if (what !== 'click' && what !== 'invoke') { await js(`document.querySelector('${YES}').focus(), 0`); await sleep(50); }
-    const r = await press(how, what, o); assert.match(r, how === 'acc' ? /^done on Allow/ : /^done/, `${how} ${what}: the press was made`); const name = `${how} ${what}${o.first ? ' after his own' : ''}`;
+    const r = await press(how, what, o); assert.match(r, how === 'tree' ? /^done on Allow/ : /^done/, `${how} ${what}: the press was made`); const name = `${how} ${what}${o.first ? ' after his own' : ''}`;
     if ((await answer()) === null) console.log(`ok ${++count}: refused, ${name}`); else { bad.push(name); console.log('NOT refused: ' + name); await ask(); }   // (every kind is tried before it fails)
     await sleep(1100);
   };
@@ -37,14 +37,14 @@ app.whenReady().then(async () => {
   assert.equal(H.standIn, null); await ask();
   for (const how of ['made', 'posted', 'posted-child', 'sent', 'sent-child']) await refused(how, 'click');
   for (const how of ['made', 'posted', 'posted-child', 'sent', 'sent-child']) for (const what of ['enter', 'space']) await refused(how, what);
-  await refused('acc', 'invoke');
+  await refused('tree', 'invoke');
   assert.deepEqual(bad, [], 'these said yes');
   assert.match(await js('document.body.innerText'), /own hand.*phone or by voice/s, 'and it says what to do');
   await press('posted', 'click', { on: NO }); assert.equal(await answer(), false, 'a no counts from anywhere'); console.log('ok: a no counts');
   // 2. his hand (stood in for): it goes through, and nothing rides on it
   H.standIn = HAND; const hisYes = async (why, o) => { await ask(); await press('made', 'click', o); assert.equal(await answer(), true, why); console.log('ok: his yes counts, ' + why); };
   await sleep(1200); await hisYes('a click'); await ask(); const far = await at('.overlay h2');
-  await refused('posted', 'click', { first: far }); await refused('sent', 'click', { first: far }); await refused('posted', 'enter', { first: far }); await refused('acc', 'invoke', { first: far });
+  await refused('posted', 'click', { first: far }); await refused('sent', 'click', { first: far }); await refused('posted', 'enter', { first: far }); await refused('tree', 'invoke', { first: far });
   assert.deepEqual(bad, []);
   await refused('made', 'enter');   // the keyboard was put on Allow by a program
   assert.deepEqual(bad, [], 'the keyboard was put there by something else');

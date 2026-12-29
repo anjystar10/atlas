@@ -17,8 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npx electron --no-sandbox test/realhand.probe.js
-        continue-on-error: true
       - run: npm run test:hand
       # and the app as it is installed (built here, published nowhere): the native part is in it and runs, and nobody else's script does
       - run: npx electron-builder --win dir --x64 --publish never

@@ -1,5 +1,5 @@
 # Stands in for "another program" in test/realhand.e2e.js: input that doesn't come from hardware must never be a yes.
-# CI only. [how]: made | posted | sent | tree   [what]: click | enter | space | tab | yes (typed)   [x2 y2]: a made click there first
+# CI only. [how]: made | posted | sent (-child: to the page's own part) | acc | tree | find   [what]: click | enter | space | tab | yes (typed)   [x2 y2]: a made click there first
 param([string]$how, [string]$what = 'click', [int]$x = 0, [int]$y = 0, [string]$name = '', [long]$window = 0, [int]$x2 = 0, [int]$y2 = 0)
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { exit 2 }
@@ -49,7 +49,8 @@ public static class Outside {
   }
 }
 '@
-if ($how -eq 'acc') {   # what the older accessibility interface offers for the thing at that place
+if ($x2 -and $how -eq 'tree') { [void][Outside]::Go('made', 'click', $x2, $y2, $window, $false) }
+if ($how -eq 'acc') {    # what the older accessibility interface offers for the thing at that place
   Add-Type -AssemblyName Accessibility
   Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
@@ -66,14 +67,36 @@ public static class Acc {
 '@
   Write-Output ([Acc]::Go($x, $y)); exit 0
 }
-if ($how -eq 'tree') {
-  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-  $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window)
-  $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
-  $b = $null; for ($i = 0; $i -lt 20 -and -not $b; $i++) { $b = $root.FindFirst('Descendants', $c); if (-not $b) { Start-Sleep -m 250 } }
-  if (-not $b) { Write-Output 'not found'; exit 0 }
-  if ($what -eq 'focus') { $b.SetFocus() } else { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-  Write-Output 'done'; exit 0
+if ($how -eq 'tree') {   # the page's own description of itself, as a screen reader walks it, down to the thing called [name]
+  Add-Type -AssemblyName Accessibility
+  Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using Accessibility;
+public static class Tree {
+  [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr h, IntPtr a, string c, string t);
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid g, [MarshalAs(UnmanagedType.Interface)] out object o);
+  [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible a, int start, int n, [Out] object[] kids, out int got);
+  static int seen; static string names = "";
+  static IAccessible Find(IAccessible a, string name, int depth) {
+    seen++; string n = null; try { n = a.get_accName(0); } catch {}
+    if (n == name) { string d = null; try { d = a.get_accDefaultAction(0); } catch {} if (!String.IsNullOrEmpty(d)) return a; }
+    if (names.Length < 160) names += n + "|";
+    int c = 0; try { c = a.accChildCount; } catch {} if (c <= 0 || depth > 40) return null;
+    object[] kids = new object[c]; int got; AccessibleChildren(a, 0, c, kids, out got);
+    for (int i = got - 1; i >= 0; i--) { IAccessible k = kids[i] as IAccessible; if (k != null) { IAccessible r = Find(k, name, depth + 1); if (r != null) return r; } }
+    return null;
+  }
+  public static string Go(long window, string name) {
+    IntPtr h = FindWindowEx((IntPtr)window, IntPtr.Zero, "Chrome_RenderWidgetHostHWND", null); if (h == IntPtr.Zero) return "no child";
+    for (int i = 0; i < 12; i++) {
+      Guid g = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object o; seen = 0; names = "";
+      if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref g, out o) == 0) { IAccessible a = Find((IAccessible)o, name, 0); if (a != null) { a.accDoDefaultAction(0); return "done on " + name; } }
+      System.Threading.Thread.Sleep(400);
+    }
+    return "not found among " + seen + ": " + names;
+  }
+}
+'@
+  Write-Output ([Tree]::Go($window, $name)); exit 0
 }
 if ($how -eq 'find') { Write-Output ([Outside]::Find($name)); exit 0 }
 if ($x2) { [void][Outside]::Go('made', 'click', $x2, $y2, $window, $false) }

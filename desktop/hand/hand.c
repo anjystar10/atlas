@@ -134,20 +134,10 @@ static napi_value Strange(napi_env e, napi_callback_info i) {
 }
 /** far(): is this Windows session being used from another computer? */
 static napi_value Far(napi_env e, napi_callback_info i) { (void)i; return yes(e, GetSystemMetrics(SM_REMOTESESSION)); }
-/** fence(pid): that program, and what it starts, can't reach the windows of programs outside its own group. True when done. */
-static napi_value Fence(napi_env e, napi_callback_info info) {
-  size_t n = 1; napi_value a; uint32_t pid = 0; HANDLE job, p; BOOL ok = FALSE; JOBOBJECT_BASIC_UI_RESTRICTIONS ui;
-  napi_get_cb_info(e, info, &n, &a, NULL, NULL); if (n < 1 || napi_get_value_uint32(e, a, &pid) != napi_ok || !pid) return yes(e, FALSE);
-  ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_HANDLES; job = CreateJobObjectW(NULL, NULL); if (!job) return yes(e, FALSE);
-  p = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, pid);
-  if (p) { ok = SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui) && AssignProcessToJobObject(job, p); CloseHandle(p); }
-  CloseHandle(job);   // the group lives as long as a program is in it
-  return yes(e, ok);
-}
 static napi_value Init(napi_env e, napi_value x) {
   napi_property_descriptor d[] = {
     { "start", 0, Start, 0, 0, 0, napi_enumerable, 0 }, { "watchBoxes", 0, WatchBoxes, 0, 0, 0, napi_enumerable, 0 }, { "notes", 0, Notes, 0, 0, 0, napi_enumerable, 0 },
-    { "strange", 0, Strange, 0, 0, 0, napi_enumerable, 0 }, { "far", 0, Far, 0, 0, 0, napi_enumerable, 0 }, { "fence", 0, Fence, 0, 0, 0, napi_enumerable, 0 } };
+    { "strange", 0, Strange, 0, 0, 0, napi_enumerable, 0 }, { "far", 0, Far, 0, 0, 0, napi_enumerable, 0 } };
   GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)Init, &self);
   napi_define_properties(e, x, sizeof d / sizeof *d, d); return x;
 }
