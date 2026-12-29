@@ -53,6 +53,8 @@ class RustPartsTest {
     }
 
     private lateinit var dir: File
+    /** Called each time Atlas is about to use its folder. */
+    @Volatile private var onFiles: (() -> Unit)? = null
     private lateinit var ctx: Context
     private val prefs = HashMap<String, Prefs>()
     private val counts get() = prefs.getValue("rust_counts").m
@@ -60,7 +62,7 @@ class RustPartsTest {
     @Before fun up() {
         dir = Files.createTempDirectory("atlas-rust-parts").toFile()
         ctx = object : ContextWrapper(null) {
-            override fun getFilesDir(): File = dir
+            override fun getFilesDir(): File { onFiles?.invoke(); return dir }
             override fun getApplicationContext(): Context = this
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = prefs.getOrPut(name) { Prefs() }
         }
@@ -70,7 +72,7 @@ class RustPartsTest {
             .put("tasks", JSONArray()).put("log", JSONArray()).put("memories", JSONArray().put(memory("m0"))).toString())
         restart()
     }
-    @After fun down() { restart(); RustParts.restartForTests(); RustParts.forTests = false; RustStore.fallbacks.set(0); dir.deleteRecursively() }
+    @After fun down() { onFiles = null; openDb(); restart(); RustParts.restartForTests(); RustParts.forTests = false; RustStore.fallbacks.set(0); dir.deleteRecursively() }
 
     /** Atlas starts again: nothing in memory. */
     private fun restart() {
@@ -154,6 +156,108 @@ class RustPartsTest {
         assertTrue(file().readBytes().contentEquals(old))
         assertEquals(listOf("m0", "m1", "m3"), Store.read(ctx) { s -> s.memories.map { it.id } })
         RustStore.fallbacks.set(0)
+    }
+
+    // ---------------------------------------------------------------- R19-S1: the database can't be opened
+
+    private fun db(side: String = "") = File(dir, "atlas.db$side")
+    /** The database can't be opened: this process may not read it. */
+    private fun shutDb() { restart(); assertTrue(db().setReadable(false, false)); assertTrue(db().setWritable(false, false)); assertFalse("this test needs a file it can't read (is it running as root?)", db().canRead()) }
+    /** As after a kill: the newest edit is only in atlas.db-wal, which a database that is closed properly wouldn't leave. */
+    private fun killedAndShut() {
+        fromPc("w1"); val d = db().readBytes(); val w = db("-wal").readBytes(); assertTrue("an edit must be in the side file", w.isNotEmpty())
+        restart(); db().writeBytes(d); db("-wal").writeBytes(w); shutDb()
+    }
+    private fun openDb() { if (::dir.isInitialized) (dir.walk().filter { it.isFile && it.name.startsWith("atlas.db") }).forEach { it.setReadable(true); it.setWritable(true) } }
+    private fun memories() = Store.read(ctx) { s -> s.memories.map { it.id } }
+    private fun backup(vararg ids: String) = JSONObject().put("schema", 1).put("deviceId", "phone").put("settings", JSONObject().put("name", "A"))
+        .put("tasks", JSONArray()).put("log", JSONArray()).put("memories", JSONArray(ids.map { memory(it) })).toString()
+    /** Every memory that is still somewhere on the phone: in Atlas, or in a copy or a database that was set aside. */
+    private fun anywhere(): Set<String> {
+        openDb(); val all = memories().toMutableSet()
+        dir.walk().filter { it.isFile && it.name.startsWith("atlas-state.store-") && it.name.endsWith(".json") }.forEach { f -> all += Store.fromJson(JSONObject(f.readText())).memories.map { it.id } }
+        File(dir, "unopened").listFiles()?.filter { Regex("atlas\\.db\\.\\d+").matches(it.name) }?.forEach { f ->
+            com.anjy.atlas.rust.AtlasStore.open(f.path, File(dir, "none.json").path).use { s -> all += Store.fromJson(JSONObject(s.loadState())).memories.map { it.id } } }
+        return all
+    }
+
+    /** Part 1: no old file, but a database that can't be opened, is "can't be read", never "nothing saved yet". */
+    @Test fun aDatabaseThatCantBeOpenedWithoutTheOldFileIsNotEmpty() {
+        fromPc("m1"); Store.settle(ctx); shutDb(); assertTrue(file().delete())
+        repeat(2) {
+            assertEquals(emptyList<String>(), memories())
+            assertNotNull("he is told", Store.notice(ctx))
+            assertThrows(Store.Unread::class.java) { fromPc("m2") }
+            assertThrows(Store.Unread::class.java) { Store.settle(ctx) }
+            assertThrows(Store.Unread::class.java) { Store.importJson(ctx, backup("b1")) }
+            assertThrows(Store.Unread::class.java) { Sync.records(ctx) }
+            assertFalse("nothing is written", file().exists())
+            restart()                                                 // also after a restart
+        }
+        assertEquals(emptyList<String>(), memories())
+        openDb()
+        assertEquals("back by itself", listOf("m0", "m1"), memories()); assertNull(Store.notice(ctx))
+        fromPc("m2"); restart(); assertEquals(listOf("m0", "m1", "m2"), memories())
+    }
+
+    /** Only its side files are left, with edits in them: that isn't "nothing saved" either. */
+    @Test fun theSideFilesOfTheDatabaseCountToo() {
+        fromPc("m1"); Store.settle(ctx); restart(); assertTrue(file().delete()); assertTrue(db().delete() || !db().exists())
+        db("-wal").writeText("edits"); RustStore.forceKotlin = true
+        assertThrows(Store.Unread::class.java) { fromPc("m2") }
+        assertFalse(file().exists()); assertEquals("edits", db("-wal").readText())
+    }
+
+    /** Part 2, and the reviewer's second way in: the file is damaged and the database can't be opened. What was in it is kept. */
+    @Test fun whatAnImportWouldDropIsKept() {
+        fromPc("m1"); Store.settle(ctx); shutDb(); file().writeText(file().readText().dropLast(30))
+        fromPc("m2"); assertEquals(listOf("m2"), memories())
+        restart(); openDb(); assertEquals("the newer file is taken in", listOf("m2"), memories())
+        assertEquals("and what it didn't have is still there", setOf("m0", "m1", "m2"), anywhere())
+        // and he's told, and can put it back
+        assertTrue(Store.damage(ctx), Store.damage(ctx)!!.contains("Put Back What Was Kept")); assertTrue(Store.canPutBack(ctx))
+        fromPc("p1"); assertNotNull("what sync brings doesn't put the message away", Store.damage(ctx))
+        assertTrue(Store.askPutBack(ctx).words.contains("0 reminders and 2 memories"))
+        assertEquals(2, Store.putBack(ctx)); assertEquals(setOf("m0", "m1", "m2", "p1"), memories().toSet())
+        assertNull(Store.damage(ctx)); assertFalse(Store.canPutBack(ctx)); assertEquals(0, Store.putBack(ctx))
+        restart(); assertEquals(setOf("m0", "m1", "m2", "p1"), memories().toSet())
+    }
+
+    /** Part 3: "Restore Anyway?" sets the database aside with its side files, and deletes nothing. */
+    @Test fun restoringAnywayMovesTheDatabaseAside() {
+        fromPc("m1"); Store.settle(ctx); killedAndShut(); db("-shm").writeText("x"); assertTrue(file().delete())
+        assertEquals(0, Store.importJson(ctx, backup("b1"), setAside = true)); assertEquals(listOf("b1"), memories()); assertNull(Store.notice(ctx))
+        assertFalse("moved", db().exists()); assertFalse(db("-shm").exists())
+        fromPc("m2"); restart(); assertEquals(listOf("b1", "m2"), memories())
+        assertEquals(setOf("b1", "m2", "m0", "m1", "w1"), anywhere())
+    }
+
+    /** Killed at every use of the folder during it, and nothing can be moved (a full disk): whatever was saved is still somewhere. */
+    @Test fun restoringAnywayLosesNothingWhereverItStops() {
+        var n = 0; var killed = true
+        while (killed) {
+            n++; assertTrue("it never got to the end", n < 300); down(); up()
+            fromPc("m1"); Store.settle(ctx); killedAndShut(); assertTrue(file().delete())
+            var seen = 0; killed = false; onFiles = { if (++seen >= n) throw Error("killed") }
+            try { Store.importJson(ctx, backup("b1"), setAside = true) } catch (e: Error) { if (e.message != "killed") throw e; killed = true }
+            onFiles = null; restart(); memories()                     // the next start: the database still can't be opened
+            restart(); openDb(); assertTrue("step $n: ${anywhere()}", anywhere().containsAll(listOf("m0", "m1", "w1")))
+            restart(); assertTrue("step $n, once more", anywhere().containsAll(listOf("m0", "m1", "w1")))
+        }
+        assertTrue("too few steps: $n", n > 5)
+        down(); up(); fromPc("m1"); Store.settle(ctx); shutDb(); assertTrue(file().delete()); File(dir, "unopened").writeText("nothing can go in here")
+        try { Store.importJson(ctx, backup("b1"), setAside = true) } catch (_: Exception) {}
+        restart(); openDb(); assertTrue(anywhere().containsAll(listOf("m0", "m1")))
+    }
+
+    /** R27-R11: what a restore replaces is kept first, and a yes to "move it aside" is no yes once it can be read again. */
+    @Test fun aRestoreKeepsWhatItReplaces() {
+        fromPc("m1"); restart(); assertTrue(file().setReadable(false)); assertTrue(Store.askRestore(ctx, backup("b1")).setAside); file().setReadable(true)
+        assertThrows(IllegalStateException::class.java) { Store.importJson(ctx, backup("b1"), setAside = true) }
+        assertEquals(listOf("m0", "m1"), memories())
+        assertTrue(Store.askRestore(ctx, backup("b1")).words.contains("A copy of what's here now is kept first"))
+        Store.importJson(ctx, backup("b1")); assertEquals(listOf("b1"), memories()); assertNull("he was told on the sheet", Store.damage(ctx))
+        assertEquals(2, Store.putBack(ctx)); assertEquals(setOf("b1", "m0", "m1"), memories().toSet())
     }
 
     @Test fun switchingBackWaitsUntilTheOldCodesFileIsCurrent() {

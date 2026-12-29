@@ -44,15 +44,16 @@ Every Rust test above fails with its fix undone (tried, all at once).
 | 014-R11 (low) | Both protections have a test that fails without them (tried in `8923645b`) | `strictest.rs`, the two `014-R11` tests |
 | 014-R12 (low) | A yes lapses 12 hours after it was asked for, like a request nobody answered. The bot is told it wasn't done and may ask again. In Rust, Kotlin and on the PC | `strictest.rs`, `botgate.test.mjs`, `AutonomyTest` |
 
+**`rewrite-013` at `c4f4b2ba` is in too** (R19-S1 to S3: a database that can't be opened is never taken for nothing saved).
+
 **The voice that "took too long to answer"** (Files on device, Android 13, run 52412409850) wasn't a slow machine. A voice that is put
 away ends its own process a moment later. Asked again in that moment, Android started it inside the dying process, saw it die, and
 scheduled the next try 1 to 30 seconds later (longer when memory is short). After 10 seconds Atlas gave up on it, and it rested for ten
 minutes. On his phone that is: the screen goes off, he turns it on and speaks at once. The phone's own log shows it in every round of
 the new check on the code before the fix (run 52417522731). `LocalVoice` now waits until the old process is gone, for at most 2 seconds.
-No limit was raised. **0.12.6 has this too.**
+No limit was raised. **0.12.6 gets this fix and 014-R12 too, from `fix-0126-last`.**
 
-**0.12.6 still has 014-R12:** it's frozen, so there a yes given just before his bots' settings became unreadable is acted on whenever
-they come back. Trading is held to its own ticket there too.
+**014-R13 (low) is open:** if the phone's clock ran ahead when he was asked, the 12 hours last that much longer.
 
 **What this changes for him now, with every switch as it is:** a bot that goes by its old tool groups (the four built-in ones)
 can't place orders, PAPER ones included, until he turns Trading on for it. That is R13-R14's rule, which is in 0.12.6 too.

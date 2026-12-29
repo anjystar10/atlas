@@ -49,10 +49,10 @@ All in `cargo test -p atlas-trade -p atlas-ffi` (Linux and Windows in `rust.yml`
 | What | Where | Result |
 |---|---|---|
 | `trade-fixtures` (the risk rule both apps share) | `atlas-rules/tests/trade.rs` (unchanged, phase 1) | every case, as before |
-| 53 recorded Bybit / ProjectX replies: retCodes, 401/403/429, HTML 5xx, empty and truncated bodies, no connection, the 10002 clock retry, partial fills (`PartiallyFilled`, `fillVolume`), dust and unreadable values, `""`/`NaN` prices, the bracket fallback (all ok; stop refused → close; target refused → note; limit entry refused) | `tools/trade-recorded.json` through `tests/recorded.rs` (Rust) **and** `TradeRecordedTest.kt` (Kotlin's own `Bybit`/`ProjectX`) | 53/53 in Rust and 53/53 in Kotlin |
+| 53 recorded Bybit / ProjectX replies: retCodes, 401/403/429, HTML 5xx, empty and truncated bodies, no connection, the 10002 clock retry, partial fills (`PartiallyFilled`, `fillVolume`), dust and unreadable values, `""`/`NaN` prices, an account that doesn't take a stop and target attached (nothing is sent, no second try) | `tools/trade-recorded.json` through `tests/recorded.rs` (Rust) **and** `TradeRecordedTest.kt` (Kotlin's own `Bybit`/`ProjectX`) | 53/53 in Rust and 53/53 in Kotlin |
 | The shadow end to end: matching runs report nothing; a different order body, an order Rust would refuse, an uncounted unsure order, a wrong ticket are each reported under their field; records that could carry a credential (a header, a token, the sign-in request, a missing body, a newer format) are refused | `tests/shadow.rs` (12) | pass |
-| **The phone's recorder with the real core**: `Trading.run` and the real broker classes trade against a stand-in for both exchanges (opens with stops, brackets and their fallback, LIVE approvals, refusals, partly filled orders, unreadable replies, closes, cancels, plans, stop-all); `RustTrade` records; its exact bytes go to `trade_shadow` in the library built from the same commit. Every altered order body, unsent order, flipped verdict and changed answer is reported. No fake key or session token is in any record or kept file, even when the exchange echoes it back | `RustTradeShadowTest.kt` (nothing committed as a fixture, so nothing to go stale) | 40 records: 0 refused, 0 different |
-| Every money path fails closed: 3,000 fuzzed runs (garbage in any reply field, limits, arguments, state, tickets; the exchange's refusals) + 3,000 with one unreadable read; and a check that the fuzzer really reaches opens (234), closes (132), cancels (521), LIVE sends (115) and bracket fallbacks (33) | `tests/properties.rs` | pass |
+| **The phone's recorder with the real core**: `Trading.run` and the real broker classes trade against a stand-in for both exchanges (opens with stops, brackets, and an account that refuses them, LIVE approvals, refusals, partly filled orders, unreadable replies, closes, cancels, plans, stop-all); `RustTrade` records; its exact bytes go to `trade_shadow` in the library built from the same commit. Every altered order body, unsent order, flipped verdict and changed answer is reported. No fake key or session token is in any record or kept file, even when the exchange echoes it back | `RustTradeShadowTest.kt` (nothing committed as a fixture, so nothing to go stale) | 40 records: 0 refused, 0 different |
+| Every money path fails closed: 3,000 fuzzed runs (garbage in any reply field, limits, arguments, state, tickets; the exchange's refusals) + 3,000 with one unreadable read; and a check that the fuzzer really reaches opens (234), closes (132), cancels (521), LIVE sends (115) | `tests/properties.rs` | pass |
 | Rust can't place an order: every exchange path in the source is a read; one URL maker taking `&'static str`; `net.rs` never mentions an order; `MutOp` has no path; only the tape answers an order | `atlas-trade/tests/no_order_path.rs` (a planted order path makes it fail) | pass |
 | …and in the built library's bytes: the read paths are there, no order path is (the host debug build CI tests; the arm64 release `.so` comes from the same source but isn't scanned itself) | `atlas-ffi/tests/p6_no_order_path.rs` (scans the built `libatlas_ffi.so` / `atlas_ffi.dll`) | pass |
 | A stand-in exchange sees no order request, for order, cancel and stop on both brokers, through the real network transport | `net.rs` unit test | pass |
@@ -132,6 +132,9 @@ position at once and reports an error. That error isn't "unsure", so the order i
 order limit (`Trading.send` counts only sent and unsure orders), although an entry did fill and was closed. The shadow
 reproduces this exactly; changing it (counting it) is a product decision for the main session.
 
+**No longer so since R26-R11:** the stop never goes as an order of its own. An account that doesn't take it attached gets no
+order at all, and an order is counted before it goes out.
+
 ### 2026-12-21: closing orders with an unknown value
 
 The shared risk rule lets an order that only closes a position through even when its value can't be worked out (an
@@ -162,5 +165,10 @@ a hole.
 - [ ] Known shadow blind spots, all rare, all reported as differences rather than hidden: two tool runs at once on
       the same account (each records its own "before" state); Android `org.json` leniency on non-JSON bodies
       (unquoted keys, octal literals) that serde refuses; a cut through an emoji in a 1,200-character plan summary.
+- [ ] **Before Rust may send any order: the last look (R26-R8, R19-R5).** Right before an order goes out, `send` must look again
+      at the stop switch and at the account and its limits as they are saved then, and count the order first, as
+      `Trading.kt` does (`still` and `reserve`). The shadow sends nothing and only sees what Kotlin recorded, so it can't
+      do this yet. The execution wave can't start without it, and without a test that turns the stop switch on between the
+      check and the send.
 - [ ] After the shadow period with 0 differences: the execution wave (typed `Keys` constructor in FFI, `Net` as the
       transport, orders sent by Rust behind a switch with Kotlin as the fallback; LIVE stays behind the user's tap).

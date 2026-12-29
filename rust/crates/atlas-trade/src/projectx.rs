@@ -8,10 +8,9 @@
 //!   "unreadable" (unsure); `success: false` or an `errorCode` other than 0 is the firm's own refusal, in its words;
 //! - contracts are looked up once per connection and cached under both the name asked for and the contract's name;
 //! - a position's symbol comes from that cache (a contract id this connection never looked up stays an id);
-//! - **placing an order with a stop and target**: first as one order with brackets, in ticks from the price it will
-//!   fill at. If the account refuses brackets (error 2, "Position Brackets" mode): a limit or stop entry is refused
-//!   outright (its protection would rest without a position); a market entry goes alone, then the stop as its own
-//!   order, and if that stop is refused the position is closed straight away.
+//! - **placing an order with a stop and target**: one order with both attached as brackets, in ticks from the price it will
+//!   fill at. If the account doesn't take them (error 2, "Position Brackets" mode) nothing is sent, and he is told what
+//!   to turn on. There is no second try: a stop as an order of its own would outlive its position (R26-R11).
 
 use std::collections::BTreeMap;
 
@@ -297,7 +296,7 @@ impl ProjectX {
         Ok(out)
     }
 
-    /// Places `o` (`place`), with the bracket fallback in the module docs: the entry's id and notes.
+    /// Places `o` (`place`), with its stop and target attached: the entry's id and notes.
     pub fn place(&mut self, io: &mut dyn Reads, o: &Obj, tag: &str) -> Result<(String, Vec<String>), Stop> {
         let id = self.acct()?;
         let c = self.contract(io, &opt_string(o, "symbol"))?;

@@ -77,6 +77,7 @@ object RustStore {
     private fun store(ctx: Context): AtlasStore? = synchronized(lock) {
         val dir = ctx.filesDir
         handle?.takeIf { openedFor == dir.path }?.let { return it }
+        undoHalfMove(ctx)
         val s = AtlasStore.open(File(dir, "atlas.db").path, File(dir, "atlas-state.json").path)
         handle = s; openedFor = dir.path
         try {
@@ -93,7 +94,7 @@ object RustStore {
 
     /** The state document from the store, or null: then [Store] reads the file itself, for the whole process. */
     fun loadState(ctx: Context): JSONObject? {
-        if (!storeOn(ctx)) { rustThisProcess = false; return null }
+        if (!storeOn(ctx) || movedAside == ctx.filesDir.path) { rustThisProcess = false; return null }
         val doc = try {
             if (!core()) throw IllegalStateException("the core library didn't load")
             val s = store(ctx) ?: throw IllegalStateException("the store didn't open")
@@ -136,6 +137,48 @@ object RustStore {
      */
     fun tryAgain() { stopMirror(); rustThisProcess = null }
 
+    // ---------------------------------------------------------------- the database itself (R19-S1)
+
+    private const val DB = "atlas.db"
+    /** SQLite's own files beside the database. The newest edits can be in the first, so it goes with its database or not at all. */
+    private val SIDES = listOf("-wal", "-shm", "-journal")
+    /** The folder whose database was set aside in this process: Kotlin goes on there, and the next start makes a new one. */
+    @Volatile private var movedAside: String? = null
+
+    /** Whether there is a database here, or a part of one, that may hold what he saved. Says nothing about whether it opens. */
+    fun databaseThere(ctx: Context): Boolean { val dir = ctx.filesDir; return File(dir, DB).length() > 0 || File(dir, "$DB-wal").length() > 0 || File(dir, "$DB-journal").length() > 0 }
+
+    /**
+     * Moves the database to unopened/atlas.db.<[t]>, with its side files; nothing is deleted. The side files go first and the
+     * database last, so a move that was cut short shows: [undoHalfMove] puts them back before anything opens the database.
+     * Throws when it can't be moved: then it's all where it was.
+     */
+    fun setAside(ctx: Context, t: Long) = synchronized(lock) {
+        stopMirror(); movedAside = ctx.filesDir.path; rustThisProcess = false
+        // closed first: SQLite removes "atlas.db-wal" by name when a database is closed, whichever file has that name then
+        try { handle?.destroy() } finally { handle = null; openedFor = null }
+        undoHalfMove(ctx)
+        val dir = File(ctx.filesDir, SealedFile.PARKED_DIR).apply { mkdirs() }
+        // side files with no database: named so that they are never put beside another one
+        val whole = File(ctx.filesDir, DB).exists()
+        for (side in SIDES + "") {
+            val f = File(ctx.filesDir, DB + side)
+            if (f.exists() && !f.renameTo(File(dir, if (whole) "$DB.$t$side" else "$DB.$t.alone$side"))) {
+                undoHalfMove(ctx); throw java.io.IOException("the database couldn't be moved aside")
+            }
+        }
+    }
+
+    /** Side files in unopened/ whose database never followed go back beside it. Throws when they can't: it must not be opened without them. */
+    private fun undoHalfMove(ctx: Context) {
+        val dir = File(ctx.filesDir, SealedFile.PARKED_DIR)
+        for (name in dir.list() ?: return) {
+            val m = Regex("(atlas\\.db\\.\\d+)(-wal|-shm|-journal)").matchEntire(name) ?: continue
+            if (File(dir, m.groupValues[1]).exists() || !File(ctx.filesDir, DB).exists()) continue
+            if (!File(dir, name).renameTo(File(ctx.filesDir, DB + m.groupValues[2]))) throw java.io.IOException("$DB${m.groupValues[2]} couldn't be put back")
+        }
+    }
+
     /** Kotlin writes atlas-state.json itself from here on: when this returns, no mirror is on its way over it (R19-R2). */
     private fun stopMirror() { attached = null; try { handle?.stopMirror() } catch (t: Throwable) { log("the mirror couldn't be stopped: ${t.javaClass.simpleName}") } }
 
@@ -167,7 +210,7 @@ object RustStore {
         if (storeOn(ctx) && rustThisProcess == false) "Storage: old code since Atlas started (${failure ?: "the new engine couldn't load your data"})." else null
 
     /** For tests: forget the open store (the next call opens it again). */
-    internal fun closeForTests() = synchronized(lock) { handle = null; openedFor = null; attached = null; failure = null; rustThisProcess = null; loadCounted = false }
+    internal fun closeForTests() = synchronized(lock) { try { handle?.destroy() } catch (_: Throwable) {}; movedAside = null; handle = null; openedFor = null; attached = null; failure = null; rustThisProcess = null; loadCounted = false }
 
     // ---------------------------------------------------------------- the sync crypto
 

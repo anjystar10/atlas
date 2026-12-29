@@ -16,16 +16,14 @@ import java.io.IOException
  * through, Rust was the problem: it's counted ([fellBack]). If Kotlin can't connect either, the phone is offline, and
  * that is the answer. When Rust did send but got no answer, nobody sends again: that is the answer too.
  */
-internal class LinkPath<R : Any>(private val fellBack: (op: String) -> Unit = {}, private val make: (code: String) -> R?) {
+internal class LinkPath<R : Any>(private val fellBack: (op: String) -> Unit = {}, private val ready: (R) -> Unit = {}, private val make: (code: String) -> R?) {
     private var code: String? = null
     private var client: R? = null
 
-    /** The client for [forCode], made on the first ask; null: this code uses the Kotlin calls. */
+    /** The client for [forCode], made on the first ask and made [ready] at each use; null: this code uses the Kotlin calls. */
     @Synchronized fun get(forCode: String): R? {
-        if (code == forCode) return client
-        val made = make(forCode)
-        client = made; code = forCode
-        return made
+        if (code != forCode) { client = make(forCode); code = forCode }
+        return client?.also { try { ready(it) } catch (_: Exception) {} }
     }
 
     /** [gone] can't go on: the Kotlin calls take over for its code, and stay. */

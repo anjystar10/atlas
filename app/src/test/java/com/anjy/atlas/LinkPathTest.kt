@@ -46,6 +46,16 @@ class LinkPathTest {
         assertEquals("'no Rust client' is decided once too", 3, made.get())
     }
 
+    /** R19-S3: this phone's id can change while Atlas runs, so each use says it, on the same client. */
+    @Test
+    fun everyUseSaysWhoThisPhoneIs() {
+        var me = "a"; val said = mutableListOf<String>(); var made = 0
+        val path = LinkPath<Any>(ready = { said.add(me) }) { made++; Any() }
+        path.call("ATLS-1", "beat", {}, {}); me = "b"
+        path.call("ATLS-1", "send", {}, {}); path.pull("ATLS-1", {}, { 0L }, { 0L }, {}, {})
+        assertEquals(listOf("a", "b", "b"), said); assertEquals(1, made)
+    }
+
     private val cantConnect = StoreException.CantConnect("No connection")
 
     @Test
