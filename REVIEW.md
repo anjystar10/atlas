@@ -2214,6 +2214,36 @@ CI on `1e10912`: Compile check 51220894125 and Rust core 51220894182 are green. 
 REVIEWED rewrite-013 1e10912: 4 open (R19-R1 medium; R19-R2, R3, R4 low)
 Verdict: ship after R19-R1.
 
+### Trading in 0.13.0 at `182d9bcd` (2026-12-29)
+
+Only trading; storage and sync have their own reviewer. All of `atlas-trade`'s source, `RustTrade.kt`, the changes to `Trading.kt` and `Store.kt`/`RustStore.kt` (for the stop) read. CI is green on this commit. No broker was contacted.
+
+- **`Trading.kt`: nothing of R26 or R13 is lost.** Compared with 0.12.6 (`c8aebb13`), every change is a note for the shadow; no check, count or answer is removed. From R26's `a3d9d2e9` to 0.12.6 only the key masking (R24) and the notification numbers changed. The trading tests and shared cases are the same files as 0.12.6's, and so is the PC's trading code.
+- **The shadow can't change a trade.** Every hook catches everything, and what could fail is computed inside the hook. **Run in CI** ([52414195302](https://github.com/anjystar10/atlas/actions/runs/52414195302)): with the hooks throwing out-of-memory and stack errors, and with its folder blocked, each order still went once and was counted once.
+- **Rust can't send an order.** An order there has no address; the only thing that can answer one is the recording of what Kotlin already did; otherwise the run ends as "not sent". The phone can call two functions, "compare" and "counts", and neither reaches the network code. The switch only turns recording on or off. A panic becomes an exception after the trade is over. The library itself is scanned for order addresses, and passes.
+- **The second try is gone in Rust too**, with the separate stop and target. One request, then "turn on Auto OCO Brackets".
+- **R26-REPORT section 4** is in, except R8's care (R19-R5): `asked_order`, `unknown_args`, `plan_of`, `plan_text`, `guard_of` with "unsure" said, `sendable`, `held_match`, missing lists as errors, closing without a price, free never above held.
+- **`tools/trade-recorded.json`: every changed answer is right.** 53 cases became 62: 5 changed, 12 were replaced and 21 are new. I judged each against the rules, not the code:
+  - HTTP 5xx is the broker's own fault and unsure; code 7 and an order that is already gone are unsure.
+  - A missing price is left out, an unreadable one stays as text and is refused; a missing equity is never 0.
+  - A holding with an unreadable value is still held; one valued at 0 can be closed; an unreadable or negative "locked" gives no size, never 0 and never everything.
+  - "btc", an earlier month and two months behave as in R26-R13; a missing list is an error.
+  - Brackets refused: one request, nothing after it. Another code 2 keeps the firm's words.
+  - The same file runs through the real Kotlin classes, so it isn't only Rust's opinion.
+- **`RustTrade.kt` writes only its two names**, `bot/Trading/trading-shadow.json` and `.jsonl`: both fixed in the code, and in CI with names like "../../../evil" nothing else appeared.
+- **The stop and his limits don't use the database.** They live in `trading.json`. In CI, with `atlas.db` damaged and `atlas-state.json` unreadable: an order over his limit was refused, a stop from the other device took hold, and both stops held after a restart.
+
+### R19-R5 (low): for the wave in which Rust sends orders
+
+- `engine.rs` `send` doesn't look at the account and the stop switch again right before sending (R26-R8); the phone does. Harmless now. Put it on `phase-6.md`'s list for that wave, as something it can't start without.
+- Four places still describe the removed second try: `projectx.rs` lines 10-14, `engine.rs`'s opening, `wire.rs` `PxPlace`, and `phase-6.md`'s test table. Someone could build it again from those.
+- Status: open.
+
+**Not tested by anyone:** a real broker, not even a demo account; a real phone; the shadow on a phone, with Android's own JSON reader.
+
+REVIEWED rewrite-013 182d9bcd, trading only: 1 open (R19-R5 low)
+Verdict for trading: **ship.** The whole of 0.13.0 also needs the storage and sync verdict.
+
 ## R18: the AI's file tools and Atlas's own folders (`fix-own-folder`, for 0.12.4)
 
 **The bar, written 2026-12-23 before reading the branch's design**, from 0.12.3's code. No tool the AI can reach may write, move, delete or start anything in
