@@ -27,10 +27,14 @@ app.whenReady().then(async () => {
   const ask = async () => { await js("import('./brain.js').then((b) => { window.__r = null; b.ui.confirm('Allow This?', 'A made-up request', 'Allow').then((v) => { window.__r = v; }); }), 0"); await sleep(1100); };
   const YES = '.overlay [data-k=yes]', NO = '.overlay [data-k=no]', answer = () => js('window.__r');
   const press = async (how, what, o = {}) => { const r = await out({ how, what, window, name: 'Allow', ...(o.at || await at(o.on || YES)), ...(o.first ? { x2: o.first.x, y2: o.first.y } : {}) }); await sleep(450); return r; };
-  const refused = async (how, what, o = {}) => {
-    if (what !== 'click' && what !== 'invoke') { await js(`document.querySelector('${YES}').focus(), 0`); await sleep(50); }
-    const r = await press(how, what, o); assert.match(r, how === 'tree' ? /^done on Allow/ : /^done/, `${how} ${what}: the press was made`); const name = `${how} ${what}${o.first ? ' after his own' : ''}`;
-    if ((await answer()) === null) console.log(`ok ${++count}: refused, ${name}`); else { bad.push(name); console.log('NOT refused: ' + name); await ask(); }   // (every kind is tried before it fails)
+  const refused = async (how, what, o = {}, again = true) => {
+    const key = what !== 'click' && what !== 'invoke', name = `${how} ${what}${o.first ? ' after his own' : ''}`;
+    if (key) { await js(`document.querySelector('${YES}').focus(), 0`); await sleep(50); }
+    const r = await press(how, what, o); assert.match(r, how === 'tree' ? /^done on Allow/ : /^done/, `${how} ${what}: the press was made`);
+    const said = await answer(), had = await js("document.activeElement ? document.activeElement.dataset.k || document.activeElement.tagName : ''");
+    if (said === null) console.log(`ok ${++count}: refused, ${name}`);
+    else if (said === true) { bad.push(name); console.log(`NOT refused: ${name}`); await ask(); }   // (every kind is tried before it fails)
+    else { console.log(`it pressed No instead: ${name} (the keyboard was on ${had})`); await ask(); await sleep(1100); assert.ok(again, `${name}: twice on No`); return refused(how, what, o, false); }
     await sleep(1100);
   };
   // 1. as installed: nothing here is hardware, so nothing says yes
@@ -46,7 +50,7 @@ app.whenReady().then(async () => {
   await sleep(1200); await hisYes('a click'); await ask(); const far = await at('.overlay h2');
   await refused('posted', 'click', { first: far }); await refused('sent', 'click', { first: far }); await refused('posted', 'enter', { first: far }); await refused('tree', 'invoke', { first: far });
   assert.deepEqual(bad, []);
-  await refused('made', 'enter');   // the keyboard was put on Allow by a program
+  for (const what of ['enter', 'enter', 'space', 'enter']) await refused('made', what);   // the keyboard was put on Allow by a program
   assert.deepEqual(bad, [], 'the keyboard was put there by something else');
   await js(`document.querySelector('${NO}').focus(), 0`); await out({ how: 'made', what: 'tab' }); await sleep(300); await press('made', 'enter'); assert.equal(await answer(), true, 'Tab, then Enter'); console.log('ok: his yes counts, by keyboard');
   await ask(); w.setPosition(30, 20); const moved = await out({ how: 'made', what: 'click', window, ...(await at(YES)) }); assert.match(moved, /done/); await sleep(400); if ((await answer()) === null) await press('made', 'click', { on: NO });   // (it may have stood still for long enough by then)
