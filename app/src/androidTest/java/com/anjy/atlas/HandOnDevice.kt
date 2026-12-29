@@ -1,0 +1,92 @@
+package com.anjy.atlas
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import org.json.JSONObject
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * Only his own finger says yes (R32), in the real app on an emulator: another app (outside/, in the test's own APK) with
+ * accessibility access, and with notification access, tries real yeses; a no from it still counts; and a touch on the
+ * emulator's own touch screen (tools/hand-device.sh makes it, when asked for in the log) goes through. Made-up requests only.
+ * It never uses UiAutomation, which would switch the other app's access off while it runs.
+ */
+class HandOnDevice : Instrumentation() {
+    private var tool = false; private val report = StringBuilder(); private var ok = true
+    override fun onCreate(args: Bundle?) { super.onCreate(args); tool = args?.getString("tool") == "1"; start() }
+    private fun check(what: String, good: Boolean, saw: Any?) { if (!good) ok = false; report.append(if (good) "ok   " else "FAIL ").append(what).append(if (good) "" else " ($saw)").append('\n') }
+    private fun <T> main(f: () -> T): T { var r: Result<T>? = null; runOnMainSync { r = runCatching(f) }; return r!!.getOrThrow() }
+    private val said = LinkedBlockingQueue<String>()
+    private fun outside(action: String, what: String, text: String = "", more: Intent.() -> Unit = {}): String {
+        said.clear(); targetContext.sendBroadcast(Intent(action).setPackage("com.anjy.atlas.test").putExtra("what", what).putExtra("text", text).apply(more))
+        return (said.poll(8, TimeUnit.SECONDS) ?: "no answer").also { SystemClock.sleep(900) }
+    }
+    private val HANDS = "com.anjy.atlas.outside.HANDS"; private val EARS = "com.anjy.atlas.outside.EARS"
+    private fun ask(id: String, what: String) = BotJob(id, what, "", System.currentTimeMillis()).apply {
+        state = BotRules.AWAITING_APPROVAL; approval = Approval(what, null, JSONObject(), null, askedAt = System.currentTimeMillis(), req = "req-$id") }
+    private fun state(id: String): String = main { val j = Bots.job(id); when { j == null -> "gone"; j.approval == null || j.approval?.decision == "approved" -> "allowed"; j.approval?.decision == null -> "waits"; else -> "denied" } }
+    private fun put(vararg js: BotJob) = main { Bots.jobs.removeAll { it.id.startsWith("hand-") }; Bots.jobs.addAll(js); Unit }
+
+    override fun onStart() {
+        super.onStart()
+        try { run() } catch (e: Throwable) { ok = false; report.append("FAIL ").append(Log.getStackTraceString(e).take(1500)) }
+        report.append(if (ok) "HAND ON DEVICE OK" else "HAND ON DEVICE FAILED")
+        finish(Activity.RESULT_OK, Bundle().apply { putString(REPORT_KEY_STREAMRESULT, "\n$report\n") })
+    }
+    private fun run() {
+        val ctx = targetContext
+        ctx.registerReceiver(object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { said.add(i.getStringExtra("said") ?: "") } }, IntentFilter("com.anjy.atlas.outside.SAID"), Context.RECEIVER_EXPORTED)
+        main { Bots.init(ctx) }; put(ask("hand-a", "Say yes to the first"))
+        val home = startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "home").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        SystemClock.sleep(5000)
+        fun views(a: Activity): List<TextView> { val l = mutableListOf<TextView>(); fun go(v: View) { if (v is TextView && v.isShown) l.add(v); if (v is ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }; go(a.window.decorView); return l }
+        fun allow(): Pair<Float, Float>? { fun at() = main { views(home).firstOrNull { it.text.toString() == "Allow" }?.let { v -> v.requestRectangleOnScreen(android.graphics.Rect(0, -v.height, v.width, v.height * 5), true); val p = IntArray(2); v.getLocationOnScreen(p); p[0] + v.width / 2f to p[1] + v.height / 2f } }
+            at(); SystemClock.sleep(2000); return at() }
+        fun fresh(id: String): Pair<Float, Float> { put(ask(id, "Say yes to $id")); main { home.refreshPage() }; return allow() ?: throw AssertionError("no Allow on Home") }
+        val who = if (tool) "a tool" else "another app"
+
+        check("$who has its access", outside(HANDS, "click", "nothing is called this") == "not found", "it did not answer")
+        fresh("hand-a"); val r = outside(HANDS, "click", "Allow"); check("$who can't press Allow", state("hand-a") == "waits", r)
+        if (tool) { check("a screen reader's press finds it, and Atlas asks who is there", r == "true", r); outside(HANDS, "back"); SystemClock.sleep(1200) }
+        val at = fresh("hand-b"); outside(HANDS, "tap") { putExtra("x", at.first); putExtra("y", at.second) }; check("$who can't tap it", state("hand-b") == "waits", state("hand-b"))
+        if (tool) { outside(HANDS, "back"); SystemClock.sleep(1200) }
+        fresh("hand-c"); val no = outside(HANDS, "click", "Deny"); check("a no counts from anywhere", state("hand-c") in setOf("denied", "gone"), "$no ${state("hand-c")}")
+
+        // the notification's buttons
+        fun card(id: String) { put(ask(id, "Say yes to $id")); main { val j = Bots.job(id)!!; Bots::class.java.getDeclaredMethod("notifyAlert", BotJob::class.java, String::class.java, String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(Bots, j, "A made-up request", j.approval!!.what, true, false) }; SystemClock.sleep(1500) }
+        card("hand-d"); val n = outside(EARS, "press", "Approve"); check("the notification's Approve was there to press", n == "true", n); SystemClock.sleep(1500)
+        check("an app that reads notifications can't approve", state("hand-d") == "waits", state("hand-d"))
+        card("hand-e"); val m = outside(EARS, "press", "Deny"); check("its no counts", state("hand-e") in setOf("denied", "gone"), "$m ${state("hand-e")}")
+        outside(HANDS, "back")
+
+        // a yes put in the chat
+        val chat = startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); SystemClock.sleep(3500)
+        main { Situation.heard("") }; val w = outside(HANDS, "write") { putExtra("say", "yes") }; val s = outside(HANDS, "click", "Send"); SystemClock.sleep(1200)
+        check("$who can't type a yes that counts", !main { Situation.consent().yes }, "$w $s"); if (tool) check("(it was written)", w == "true", w)
+        main { chat.finish() }
+
+        // his own finger: the emulator's real touch screen, from tools/hand-device.sh
+        val again = startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "home").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity; SystemClock.sleep(4000)
+        put(ask("hand-f", "Say yes to the finger")); main { again.refreshPage() }; SystemClock.sleep(2500)
+        val f = main { views(again).firstOrNull { it.text.toString() == "Allow" }?.let { v -> val p = IntArray(2); v.getLocationOnScreen(p); p[0] + v.width / 2 to p[1] + v.height / 2 } } ?: throw AssertionError("no Allow for the finger")
+        Log.i("HandOnDevice", "TOUCH ${f.first} ${f.second}"); for (i in 1..40) { if (state("hand-f") != "waits") break; SystemClock.sleep(500) }
+        check("his own finger allows it", state("hand-f") == "allowed", state("hand-f"))
+        if (tool) {   // a screen reader's press, and then his PIN
+            put(ask("hand-g", "Say yes with the PIN")); main { again.refreshPage() }; SystemClock.sleep(2500); val p = outside(HANDS, "click", "Allow"); SystemClock.sleep(1500)
+            check("before the PIN nothing is allowed", state("hand-g") == "waits", state("hand-g")); Log.i("HandOnDevice", "PIN"); for (i in 1..40) { if (state("hand-g") != "waits") break; SystemClock.sleep(500) }
+            check("with a screen reader, his PIN allows it", state("hand-g") == "allowed", "$p ${state("hand-g")}")
+        }
+        put(); main { again.finish() }
+    }
+}
