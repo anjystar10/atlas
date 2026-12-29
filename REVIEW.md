@@ -2244,6 +2244,57 @@ Only trading; storage and sync have their own reviewer. All of `atlas-trade`'s s
 REVIEWED rewrite-013 182d9bcd, trading only: 1 open (R19-R5 low)
 Verdict for trading: **ship.** The whole of 0.13.0 also needs the storage and sync verdict.
 
+### R19 at `182d9bcd` (2026-12-29): storage, sync and Device Link. One high open
+
+Read in full: `013-REPORT.md`, `engine.rs`, `store.rs` (without its tests), `link.rs`, `RustStore`, `RustSync`, `RustParts`, `LinkPath`, `FallbackCounts`, `disk.rs`, and every change to `Sync.kt`, `Store.kt` and `Link.kt`
+since 0.12.6. Trading is another reviewer's. Compile check 52410905944 and Rust core 52410905919 are green. My probes: CI runs 52414191367, 52416034644 and the ones after it on `review-013-probe` (deleted). Made-up data only.
+
+R19-R1 to R19-R4: **closed**, by reading and by the builder's tests.
+
+### R19-R5 (high): the database can't be opened and the old file is missing: his data can be lost for good, without a word
+
+- `Store.kt`, `load`: `RustStore.loadState` fails, the file isn't there, so that counts as "nothing saved yet". Atlas starts empty. **He is told nothing** (`notice` and `damage` are both null; run).
+- **The next change makes it permanent.** The old code writes a new, almost empty `atlas-state.json`. When the database opens again, `attach_legacy` finds a file it didn't write, takes it for newer, and imports it over the good data. A copy is kept only when `mirror_dirty` is set, and here it isn't. **Run, phone not linked:** two memories, both gone, no copy anywhere.
+- **Linked phone:** the report is right that sync deletes nothing on the PC or in the cloud. **Run:** what was synced comes back by itself. What wasn't synced yet is gone, also without a word.
+- If nothing is changed meanwhile, everything is there again once the database opens (run).
+- **A second way in:** the file is damaged and the database can't be opened. He is told about the damage, but the database's good copy is then overwritten in the same way (run).
+- Rare: two failures at once. But it is silent and final, and the fix is small.
+- Fix, two parts:
+  1. In `load`: no file, but `atlas.db` is there and the store is on, means **can't be read** (closed, he is told, tried again), not "nothing saved". **Tried:** nothing is lost, he is told, changes are refused until it opens, and all 78 other tests I ran pass. "Restore Anyway?" must then also move `atlas.db` (with `-wal` and `-shm`) aside, or a database that never opens leaves him no way on: today `moveAside` needs the old file to be there.
+  2. In `attach_legacy`: whenever an import would drop records the store has, keep the store's document aside first, dirty or not. This covers the second way in.
+- Status: open.
+
+### R19-R6 (low): the test for SY-R5 in Rust can't fail
+
+- The builder's doubt was right. With `o.shift_remove("links")` taken out, **no test fails**: the SY-R8 rule hides it in that test. With the SY-R8 line taken out, the test does fail.
+- The rule itself works. My test (a conversation that has links, two quiet devices): nothing sent in six rounds with the rule; without it, it is sent and `links` goes to the cloud.
+- Also without a test that fails: "it didn't stay here: that is no deletion".
+- Harmless on the phone, whose conversations carry no `links` in what they sync. Add both tests before the Rust desktop app uses this engine.
+- Status: open.
+
+### R19-R7 (low): smaller things
+
+- **Device Link keeps the old device id** until Atlas restarts, after damage or a restore gave the phone a new one: `LinkRelay` takes the id once. It still works, because it sends and listens as the old id; the PC lists the phone twice.
+- **`atlas-state.store-*.json`**, the copy kept when edits are replaced, is mentioned nowhere he can see.
+- **A database that is broken for good** is never repaired: the old code does the storage from then on. Nothing is lost, and Me → About shows it.
+- R27-R11's two promises on the restore sheet are still open (run again here).
+- Status: open.
+
+### What holds
+
+- **The rules approved in 0.12.6 are in Rust.** 13 rules taken out of `engine.rs` one at a time: 11 are caught by the builder's tests; the other two are R19-R6.
+- **Random mixes.** Rust engine: 3,001 runs with kills, losses, backups and broken connections: nothing deleted that nobody deleted, nothing lost, both devices equal. Phone code on all three set-ups (old sync, Rust sync, Rust sync and store): 200 runs each with about 850 losses and 950 kills, and 150 runs each of unlinking, damage and relinking: the same result. In 5 and 1 runs a deletion came back; the ones I traced were all things the cloud never knew, in an old backup that was then restored.
+- **First start after updating:** 310 kills with `kill -9`, 97 of them before the import was done: every edit reported as saved was there, and the old file matched. **A really full disk** at seven levels: a failed import changes nothing in the old file, works once there is space, and no saved edit is lost.
+- **A damaged old file** with a good database: nothing is lost (737 of 737).
+- **The way back** (the switch, and an edit made by the old code): by reading, and by the builder's runs on Android 13 and 14.
+- **The guard for the live cloud** can't block the real app: `AtlasApp` is its only application class. If it ever did, the old code would do the work.
+- **On by default:** storage, sync, Device Link and the trading shadow. If Rust fails halfway, the old code carries on from the same files, and it is counted. A send that got no answer isn't repeated by the other engine.
+
+**Not tested by anyone:** a real phone, his real data, a real power cut, Rust against the real cloud.
+
+REVIEWED rewrite-013 182d9bcd (storage, sync, Device Link): 3 open (R19-R5 high; R19-R6, R19-R7 low)
+Verdict: **ship after R19-R5.**
+
 ## R18: the AI's file tools and Atlas's own folders (`fix-own-folder`, for 0.12.4)
 
 **The bar, written 2026-12-23 before reading the branch's design**, from 0.12.3's code. No tool the AI can reach may write, move, delete or start anything in
