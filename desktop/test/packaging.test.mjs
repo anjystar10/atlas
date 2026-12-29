@@ -39,7 +39,8 @@ test('everything main.js loads is inside the installer', () => {
     const f = queue.shift();
     if (seen.has(f)) continue;
     seen.add(f);
-    assert.ok(fs.existsSync(path.join(root, f)), `${f} is required but does not exist`);
+    // (the native part is built by `npm ci` on Windows; the last test here checks it)
+    if (!f.startsWith('hand/build/')) assert.ok(fs.existsSync(path.join(root, f)), `${f} is required but does not exist`);
     if (!packed(f)) missing.push(f);
     if (f.endsWith('.js')) queue.push(...localRequires(f));
   }

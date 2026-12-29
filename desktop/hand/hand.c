@@ -25,7 +25,8 @@ enum { DOWN = 1, UP, KEYDOWN, KEYUP, COMMAND };
 enum { SENT = 100 };   // [origin] of a message another thread or program sent straight to the window: never input
 typedef struct { LONGLONG seq; ULONGLONG t; int kind, key, x, y, origin, device, box; HWND root; WCHAR text[64]; } NOTE;
 #define NOTES 128
-static NOTE notes[NOTES]; static LONGLONG count; static ULONGLONG strangeAt;   // the last press that was not real input static SRWLOCK lock = SRWLOCK_INIT;
+static NOTE notes[NOTES]; static LONGLONG count; static SRWLOCK lock = SRWLOCK_INIT;
+static ULONGLONG strangeAt;   // the last press that was not real input
 static DWORD uiThread; static HHOOK uiHooks[2]; static HMODULE self;
 #define BOXES 32
 static DWORD boxThreads[BOXES]; static HHOOK boxHooks[BOXES][2];

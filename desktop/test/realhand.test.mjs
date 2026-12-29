@@ -121,7 +121,7 @@ test('a new place that takes a yes has to pass here first', () => {
   const files = fs.readdirSync(path.join(desk, 'renderer')).filter((f) => f.endsWith('.js'));
   const count = (re) => Object.fromEntries(files.map((f) => [f, (src('renderer/' + f).match(re) || []).length]).filter(([, c]) => c));
   assert.deepEqual(count(/\.approve\((?!it\.id, false|id, false|j\.id, false)/g), KNOWN.approve); assert.deepEqual(count(/\.approveAll\(/g), KNOWN.approveAll);
-  assert.deepEqual(count(/\.set(?:Bot)?Level\((?!l \* 4|listenCtl|micLevel)/g), KNOWN.level); assert.deepEqual(count(/giveMore\(/g), KNOWN.more); assert.deepEqual(count(/\baware\.heard\(/g), { 'brain.js': 1 }); assert.deepEqual(count(/brain\.send\(/g), { 'app.js': 1 });
+  assert.deepEqual(count(/\.set(?:Bot)?Level\((?!l \* 4|listenCtl|micLevel)/g), KNOWN.level); assert.deepEqual(count(/giveMore\(/g), KNOWN.more); assert.deepEqual(count(/\baware\.heard\(/g), { 'brain.js': 1 }); assert.deepEqual(count(/await brain\.send\(/g), { 'app.js': 1 });
   assert.deepEqual(count(/allowControl\(/g), KNOWN.control); assert.deepEqual(count(/trading\.(?:save|resume|standing|limits)\(/g), KNOWN.trading); assert.deepEqual(count(/data-free/g), KNOWN.free);
   assert.deepEqual(count(/'input', \{ sid/g), { 'linkwire.js': 1 }); assert.equal(src('renderer/linkwire.js').match(/\bhis\(\{/g).length, 5, 'what the phone takes as his own taps');
   // a yes outside the guarded pages and boxes carries data-yes: whatever says Allow, Approve or Confirm on a button

@@ -10,7 +10,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { spawn, spawnSync } = require('node:child_process');
-const skip = process.platform !== 'win32' && 'needs Windows';
+// it opens windows and sends real clicks and keys: never on a PC someone is using
+const skip = process.platform !== 'win32' ? 'needs Windows' : !process.env.CI && 'only in CI: it moves the pointer and types';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-r16-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
