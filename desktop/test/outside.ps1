@@ -1,0 +1,45 @@
+# Stands in for "another program" in test/realhand.e2e.js: input that doesn't come from hardware must never be a yes.
+# CI only. [how]: made | posted | sent | tree   [what]: click | enter | space | tab
+param([string]$how, [string]$what = 'click', [int]$x = 0, [int]$y = 0, [string]$name = '', [long]$window = 0)
+$ErrorActionPreference = 'Stop'
+if (-not $env:CI) { exit 2 }
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Outside {
+  public struct P { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, int d, UIntPtr e);
+  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref P p);
+  [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr h, IntPtr a, string c, string t);
+  static bool Give(bool post, IntPtr h, uint m, int w, int l) { IntPtr r; return post ? PostMessage(h, m, (IntPtr)w, (IntPtr)l) : SendMessageTimeout(h, m, (IntPtr)w, (IntPtr)l, 2, 3000, out r) != IntPtr.Zero; }
+  public static string Go(string how, string what, int x, int y, long window, bool child) {
+    SetProcessDPIAware(); IntPtr h = (IntPtr)window; bool ok = true;
+    int k = what == "enter" ? 13 : what == "space" ? 32 : what == "tab" ? 9 : 0;
+    if (how == "made") {
+      if (k != 0) { keybd_event((byte)k, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); keybd_event((byte)k, 0, 2, UIntPtr.Zero); }
+      else { ok = SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+      return ok ? "done" : "failed";
+    }
+    if (child) { h = FindWindowEx(h, IntPtr.Zero, "Chrome_RenderWidgetHostHWND", null); if (h == IntPtr.Zero) return "no child"; }
+    bool post = how == "posted";
+    if (k != 0) { ok = Give(post, h, 0x100, k, 1); ok &= Give(post, h, 0x101, k, 1); }
+    else { P p; p.X = x; p.Y = y; ScreenToClient(h, ref p); int l = (p.Y << 16) | (p.X & 0xffff); ok = Give(post, h, 0x200, 0, l); ok &= Give(post, h, 0x201, 1, l); System.Threading.Thread.Sleep(40); ok &= Give(post, h, 0x202, 0, l); }
+    return ok ? "done" : "failed";
+  }
+}
+'@
+if ($how -eq 'tree') {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window)
+  $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
+  $b = $null; for ($i = 0; $i -lt 20 -and -not $b; $i++) { $b = $root.FindFirst('Descendants', $c); if (-not $b) { Start-Sleep -m 250 } }
+  if (-not $b) { Write-Output 'not found'; exit 0 }
+  if ($what -eq 'focus') { $b.SetFocus() } else { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+  Write-Output 'done'; exit 0
+}
+$child = $how -like '*-child'
+Write-Output ([Outside]::Go(($how -replace '-child', ''), $what, $x, $y, $window, $child))

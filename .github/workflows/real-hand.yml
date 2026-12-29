@@ -1,0 +1,20 @@
+name: Real hand
+
+# Only King Anjy's own hand may say yes on the PC (desktop/realhand.js): input that isn't from real hardware, tried on the
+# real app on a real Windows desktop. It never publishes anything.
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/real-hand.yml']
+    branches-ignore: [main, v08]
+
+jobs:
+  pc:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx electron --no-sandbox test/realhand.probe.js
