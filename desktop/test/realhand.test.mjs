@@ -36,7 +36,8 @@ test('a key counts only from hardware, and on a button he went to himself', () =
   for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(KD, 20, { key: 13, origin })], enter), false);
   assert.equal(ok([n(KD, 2000, { key: 32 }), n(KU, 10, { key: 32 })], { kind: 'key', key: 32, held: true, reached: true }), true);
   // how the keyboard came to a control is asked as it gets there: his own Tab or press, just now
-  const went = { kind: 'focus' }; assert.equal(ok([n(KD, 20, { key: 9 })], went), true); assert.equal(ok([n(DOWN, 20)], went), true);
+  const went = { kind: 'focus' }, there = { kind: 'focus', x: 200, y: 300, scale: 1 }; assert.equal(ok([n(KD, 20, { key: 9 })], went), true); assert.equal(ok([n(DOWN, 20)], there), true);
+  assert.equal(ok([n(DOWN, 20, { x: 500 })], there), false, 'he pressed somewhere else'); assert.equal(ok([n(DOWN, 20)], went), false, 'a press has a place'); assert.equal(ok([n(KD, 20, { key: 9 })], there), false);
   assert.equal(ok([n(KD, 900, { key: 9 })], went), false); assert.equal(ok([n(KD, 20, { key: 13 })], went), false); assert.equal(ok([], went), false);
   for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(KD, 20, { key: 9, origin })], went), false);
   assert.equal(ok([n(KD, 20, { key: 13 })], enter), true); assert.equal(H.judge([n(KD, 20, { key: 13 })], { ...enter, reached: false }, at).why, 'focus', 'something else put the keyboard there');
@@ -108,6 +109,7 @@ test('a key works a control only when he went there himself: a yes button, and a
     assert.equal(how((q) => { q.fire('keydown', other, { key: 'Tab' }); q.fire('focusin', el); }, NO), false, 'that Tab was not his');
     assert.equal(how((q) => q.hand.own(() => q.fire('focusin', el))), true, "the page's own choice"); assert.equal(how((q) => q.fire('focusin', el)), false); assert.equal(how(() => {}), false);
     assert.equal(how((q) => { q.fire('pointerdown', other); q.fire('focusin', el); }), false, 'after his press elsewhere');
+    { const q = page(YES); q.fire('pointerdown', el, { clientX: 7, clientY: 8 }); q.fire('focusin', el); assert.deepEqual(q.asked.at(-1), { kind: 'focus', x: 7, y: 8, scale: 1, touch: false }, 'it says where'); }
     assert.equal(how((q) => { q.fire('focusin', el); q.fire('pointerdown', el); }), true, 'it was there already, and then he pressed it himself');
     // a redraw puts the keyboard back where it was: that is as good as it was before, no better
     assert.equal(how((q) => { q.fire('focusin', other); q.hand.own(() => q.fire('focusin', el), true); }), false); assert.equal(how((q) => { q.fire('pointerdown', el); q.fire('focusin', el); q.hand.own(() => q.fire('focusin', el), true); }), true);

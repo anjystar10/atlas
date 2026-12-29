@@ -42,7 +42,7 @@ const made = (n) => n.origin !== HARDWARE && n.origin !== SYSTEM;
 /**
  * Was [press] his own hand? Pure. [notes]: hand.c's, oldest first. [press]:
  *   { kind: 'click', x, y (px in the window), scale, touch } | { kind: 'key', key, held, reached } | { kind: 'any' }
- *   | { kind: 'focus' } (the keyboard has just come to a control: by his Tab or his press?), and quiet (ms in which
+ *   | { kind: 'focus' } (the keyboard has just come to a control: by his Tab, or with x, y by his press there?), and quiet (ms in which
  *   nothing made up may have been pressed). [reached]: what the answer to 'focus' was for the control this key works.
  * [at]: { root: Atlas's window, movedAgo, far }. Returns { ok, why, seq }: which press it was.
  */
@@ -55,10 +55,10 @@ function judge(notes, press, at) {
   if (at.strangeAgo <= quiet || mine.some((n) => made(n) && n.ago <= quiet)) return no('hand');
   const real = (n, age) => !!n && n.origin === HARDWARE && n.ago <= age && n.root === at.root;
   let hit;
-  if (press.kind === 'focus') { hit = last((n) => n.kind === DOWN || n.kind === KEYDOWN); return real(hit, REACH) && (hit.kind === DOWN || hit.key === TAB) ? { ok: true } : no('focus'); }
+  const near = (n) => Math.hypot(n.x - press.x, n.y - press.y) <= (press.touch ? NEAR_TOUCH : NEAR) * (press.scale || 1) + 1;
+  if (press.kind === 'focus') { hit = last((n) => n.kind === DOWN || n.kind === KEYDOWN); return real(hit, REACH) && (press.x == null ? hit.kind === KEYDOWN && hit.key === TAB : hit.kind === DOWN && near(hit)) ? { ok: true } : no('focus'); }
   if (press.kind === 'click') {
     hit = last((n) => n.kind === UP); const down = hit && last((n) => n.kind === DOWN && n.seq < hit.seq);
-    const near = (n) => Math.hypot(n.x - press.x, n.y - press.y) <= (press.touch ? NEAR_TOUCH : NEAR) * (press.scale || 1) + 1;
     if (!real(hit, FRESH) || !real(down, HOLD) || !near(hit)) return no('hand');
     if (mine.some((n) => made(n) && n.seq > down.seq)) return no('hand');
   } else if (press.kind === 'key') {
@@ -185,15 +185,15 @@ function filter(target, now, ask, say = () => {}) {
     let ok = false;
     if (own) ok = own.kept ? !!was && was.ok : true;
     else if (TEXT(t) && was && was.el === t && was.ok) ok = true;
-    else if (went && now() - went.at < 200 && (went.tab || within(t, went.el))) ok = ask({ kind: 'focus' }).ok === true;
+    else if (went && now() - went.at < 200 && (went.tab || within(t, went.el))) ok = ask({ ...went.press, kind: 'focus' }).ok === true;
     focus = { el: t, ok };
   });
   const reached = (t) => !!focus && within(focus.el, t) && focus.ok;
   on('pointerup', (e) => { if (e.isTrusted) last = { press: place(e), el: e.target, at: now() }; });
   on('pointerdown', (e) => {
-    if (!e.isTrusted) return; const t = e.target; went = { el: t, at: now() };
+    if (!e.isTrusted) return; const t = e.target; went = { el: t, at: now(), press: place(e) };
     // the keyboard was there already, nobody knows why; now he has pressed it himself
-    if (focus && !focus.ok && within(focus.el, t) && (needsHand(focus.el) || TEXT(focus.el))) focus.ok = ask({ kind: 'focus' }).ok === true;
+    if (focus && !focus.ok && within(focus.el, t) && (needsHand(focus.el) || TEXT(focus.el))) focus.ok = ask({ ...went.press, kind: 'focus' }).ok === true;
   });
   on('click', (e) => {
     const t = e.target, need = needsHand(t);
