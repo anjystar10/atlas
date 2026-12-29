@@ -2251,7 +2251,7 @@ since 0.12.6. Trading is another reviewer's. Compile check 52410905944 and Rust 
 
 R19-R1 to R19-R4: **closed**, by reading and by the builder's tests.
 
-### R19-R5 (high): the database can't be opened and the old file is missing: his data can be lost for good, without a word
+### R19-S1 (high): the database can't be opened and the old file is missing: his data can be lost for good, without a word
 
 - `Store.kt`, `load`: `RustStore.loadState` fails, the file isn't there, so that counts as "nothing saved yet". Atlas starts empty. **He is told nothing** (`notice` and `damage` are both null; run).
 - **The next change makes it permanent.** The old code writes a new, almost empty `atlas-state.json`. When the database opens again, `attach_legacy` finds a file it didn't write, takes it for newer, and imports it over the good data. A copy is kept only when `mirror_dirty` is set, and here it isn't. **Run, phone not linked:** two memories, both gone, no copy anywhere.
@@ -2264,7 +2264,7 @@ R19-R1 to R19-R4: **closed**, by reading and by the builder's tests.
   2. In `attach_legacy`: whenever an import would drop records the store has, keep the store's document aside first, dirty or not. This covers the second way in.
 - Status: open.
 
-### R19-R6 (low): the test for SY-R5 in Rust can't fail
+### R19-S2 (low): the test for SY-R5 in Rust can't fail
 
 - The builder's doubt was right. With `o.shift_remove("links")` taken out, **no test fails**: the SY-R8 rule hides it in that test. With the SY-R8 line taken out, the test does fail.
 - The rule itself works. My test (a conversation that has links, two quiet devices): nothing sent in six rounds with the rule; without it, it is sent and `links` goes to the cloud.
@@ -2272,7 +2272,7 @@ R19-R1 to R19-R4: **closed**, by reading and by the builder's tests.
 - Harmless on the phone, whose conversations carry no `links` in what they sync. Add both tests before the Rust desktop app uses this engine.
 - Status: open.
 
-### R19-R7 (low): smaller things
+### R19-S3 (low): smaller things
 
 - **Device Link keeps the old device id** until Atlas restarts, after damage or a restore gave the phone a new one: `LinkRelay` takes the id once. It still works, because it sends and listens as the old id; the PC lists the phone twice.
 - **`atlas-state.store-*.json`**, the copy kept when edits are replaced, is mentioned nowhere he can see.
@@ -2282,7 +2282,7 @@ R19-R1 to R19-R4: **closed**, by reading and by the builder's tests.
 
 ### What holds
 
-- **The rules approved in 0.12.6 are in Rust.** 13 rules taken out of `engine.rs` one at a time: 11 are caught by the builder's tests; the other two are R19-R6.
+- **The rules approved in 0.12.6 are in Rust.** 13 rules taken out of `engine.rs` one at a time: 11 are caught by the builder's tests; the other two are R19-S2.
 - **Random mixes.** Rust engine: 3,001 runs with kills, losses, backups and broken connections: nothing deleted that nobody deleted, nothing lost, both devices equal. Phone code on all three set-ups (old sync, Rust sync, Rust sync and store): 200 runs each with about 850 losses and 950 kills, and 150 runs each of unlinking, damage and relinking: the same result. In 5 and 1 runs a deletion came back; the ones I traced were all things the cloud never knew, in an old backup that was then restored.
 - **First start after updating:** 310 kills with `kill -9`, 97 of them before the import was done: every edit reported as saved was there, and the old file matched. **A really full disk** at seven levels: a failed import changes nothing in the old file, works once there is space, and no saved edit is lost.
 - **A damaged old file** with a good database: nothing is lost (737 of 737).
@@ -2292,8 +2292,8 @@ R19-R1 to R19-R4: **closed**, by reading and by the builder's tests.
 
 **Not tested by anyone:** a real phone, his real data, a real power cut, Rust against the real cloud.
 
-REVIEWED rewrite-013 182d9bcd (storage, sync, Device Link): 3 open (R19-R5 high; R19-R6, R19-R7 low)
-Verdict: **ship after R19-R5.**
+REVIEWED rewrite-013 182d9bcd (storage, sync, Device Link): 3 open (R19-S1 high; R19-S2, R19-S3 low)
+Verdict: **ship after R19-S1.**
 
 ## R18: the AI's file tools and Atlas's own folders (`fix-own-folder`, for 0.12.4)
 
