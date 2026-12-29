@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -71,4 +72,9 @@ test('every file of the app can be read as JavaScript', async () => {
     console.log(JSON.stringify(bad));`;
   const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-vm-modules', '-e', read], { cwd: root, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr); assert.deepEqual(JSON.parse(r.stdout), []);
+});
+
+test('the check for his own hand is built and goes into the installer (R31)', { skip: process.platform !== 'win32' || !process.env.CI ? 'built on Windows, in CI' : false }, () => {
+  const f = 'hand/build/atlas_hand.node'; assert.ok(pkg.build.files.includes(f) && pkg.build.asarUnpack.includes(f));
+  const n = createRequire(import.meta.url)(path.join(root, f)); assert.equal(n.start(), true); assert.deepEqual(n.notes(), []);
 });

@@ -1,0 +1,138 @@
+// Only his own hand says yes (R31): the rules, on made-up notes. What Windows really says about a press is tried in
+// test/realhand.e2e.js, on CI. Pure: runs anywhere.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs'; import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url), H = require('../realhand.js'), here = import.meta.dirname, desk = path.join(here, '..');
+const REAL = 1, MADE = 2, SYSTEM = 4, NONE = 0, GIVEN = 100, DOWN = 1, UP = 2, KD = 3, KU = 4;
+let seq = 0; const n = (kind, ago, o = {}) => ({ seq: ++seq, kind, ago, key: 0, x: 200, y: 300, origin: REAL, device: 2, box: 0, root: 7, text: '', ...o });
+const at = { root: 7, movedAgo: 1e9, far: false, strangeAgo: Infinity };
+const click = { kind: 'click', x: 200, y: 300, scale: 1 }, real = () => [n(DOWN, 120), n(UP, 30)];
+const ok = (notes, p, a = {}) => H.judge(notes, p, { ...at, ...a }).ok;
+
+test('a click counts only when that very press came from hardware', () => {
+  assert.equal(ok(real(), click), true);
+  assert.equal(ok([], click), false, 'no press at all: a tool worked the button');
+  for (const origin of [MADE, NONE, GIVEN]) {
+    assert.equal(ok([n(DOWN, 120, { origin }), n(UP, 30, { origin })], click), false);
+    assert.equal(ok([n(DOWN, 120), n(UP, 30, { origin })], click), false, 'half of it');
+    assert.equal(ok([...real(), n(DOWN, 20, { origin, x: 5 }), n(UP, 10, { origin, x: 5 })], click), false, 'something made up beside it');
+    assert.equal(ok([n(DOWN, 900, { x: 5 }), n(UP, 800, { x: 5 }), n(DOWN, 120, { origin }), n(UP, 30, { origin })], click), false, 'just after a real one elsewhere');
+  }
+  assert.equal(ok([n(DOWN, 120, { origin: SYSTEM }), n(UP, 30, { origin: SYSTEM })], click), false, 'made by Windows itself: not a hand');
+  assert.equal(ok([n(DOWN, 120), n(UP, 30, { x: 260 })], click), false, 'a real one, somewhere else');
+  assert.equal(ok([n(DOWN, 1500), n(UP, 1300)], click), false, 'an old one');
+  assert.equal(ok([n(DOWN, 120, { root: 8 }), n(UP, 30, { root: 8 })], click), false, 'in another window');
+  assert.equal(ok(real(), click, { strangeAgo: 500 }), false); assert.equal(ok(real(), click, { strangeAgo: 5000 }), true);
+  assert.equal(ok(real(), click, { movedAgo: 200 }), false, 'the window had only just come there'); assert.equal(ok(real(), click, { far: true }), false);
+  assert.equal(ok([n(DOWN, 3000), n(UP, 30)], click), true, 'pressed slowly');
+  assert.equal(ok([n(DOWN, 120, { device: 4, x: 225 }), n(UP, 30, { device: 4, x: 225 })], { ...click, touch: true }), true, 'a finger lands a little beside');
+  assert.equal(ok(real().map((x) => ({ ...x, x: 300, y: 450 })), { ...click, x: 300, y: 450, scale: 1.5 }), true);
+});
+test('a key counts only from hardware, and on a button he went to himself', () => {
+  const enter = { kind: 'key', key: 13 };
+  assert.equal(ok([n(KD, 20, { key: 13 })], enter), true); assert.equal(ok([n(KD, 20, { key: 1 })], enter), false, 'another key'); assert.equal(ok([], enter), false);
+  for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(KD, 20, { key: 13, origin })], enter), false);
+  assert.equal(ok([n(KD, 2000, { key: 32 }), n(KU, 10, { key: 32 })], { kind: 'key', key: 32, held: true }), true);
+  assert.equal(ok([n(KD, 3000, { key: 9 }), n(KD, 20, { key: 13 })], { ...enter, focusAgo: 2990 }), true, 'he pressed Tab, then Enter');
+  assert.equal(H.judge([n(KD, 20, { key: 13 })], { ...enter, focusAgo: 2990 }, at).why, 'focus', 'something else put the keyboard there');
+});
+test("a question box: his hand on the button that was answered", () => {
+  const b = (kind, ago, o = {}) => n(kind, ago, { box: 1, root: 9, text: 'Make It LIVE', ...o }), yes = (notes, l = 'Make It LIVE') => H.judgeBox(notes, l).ok;
+  assert.equal(yes([b(DOWN, 90), b(UP, 20)]), true); assert.equal(yes([b(KD, 20, { key: 13 })]), true); assert.equal(yes([]), false);
+  assert.equal(yes([b(DOWN, 90, { text: '' }), b(UP, 20, { text: '' })]), false, 'beside the buttons'); assert.equal(yes([b(DOWN, 90, { text: 'Cancel' }), b(UP, 20, { text: 'Cancel' })]), false);
+  for (const origin of [MADE, NONE, GIVEN]) { assert.equal(yes([b(DOWN, 90, { origin }), b(UP, 20, { origin })]), false); assert.equal(yes([b(KD, 20, { key: 13, origin })]), false); }
+  assert.equal(yes([b(DOWN, 90), b(UP, 20), b(5, 10, { origin: GIVEN, text: '' })]), false); assert.equal(H.judgeBox([b(DOWN, 90), b(UP, 20)], 'Make It LIVE', true).ok, false);
+  assert.equal(yes([n(DOWN, 90, { text: 'Make It LIVE' }), n(UP, 20, { text: 'Make It LIVE' })]), false, 'a press on the window is not one on the box');
+});
+const native = (notes, o = {}) => ({ start: () => true, notes: () => notes, strange: () => Infinity, far: () => false, watchBoxes: () => 0, ...o });
+test('it fails closed, and one press is one yes', () => {
+  for (const nat of [null, native(real(), { start: () => false }), native(real(), { start: () => { throw new Error('x'); } }), native(real(), { notes: () => { throw new Error('x'); } })]) {
+    const h = H.createHand({ native: nat }); const r = h.press(click); assert.equal(r.ok, false); assert.match(r.why, /phone or by voice/); assert.equal(h.box('Allow').ok, false);
+  }
+  let t = 1000; const h = H.createHand({ native: native([]), now: () => t }), notes = real(); const h2 = H.createHand({ native: native(notes), now: () => t });
+  h2.window({ getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(7n); return b; }, on() {} }); assert.equal(h.press(click).ok, false);
+  assert.equal(h2.press(click).ok, true); t += 50; assert.equal(h2.press(click).ok, true, 'the same press, asked about twice while it is handled'); t += 400; assert.equal(h2.press(click).ok, false, 'later it is used up');
+});
+test('the installed app has no stand-in', () => {
+  H.standIn = { all: true };
+  try { assert.equal(H.createHand({ native: null, packaged: true }).press(click).ok, false); assert.equal(H.createHand({ native: null }).press(click).ok, false, 'installed unless told otherwise'); assert.equal(H.createHand({ native: null, packaged: false }).press(click).ok, true); } finally { H.standIn = null; }
+  assert.match(fs.readFileSync(path.join(desk, 'main.js'), 'utf8'), /createHand\(\{ packaged: app\.isPackaged,/);
+  for (const f of fs.readdirSync(desk).filter((x) => x.endsWith('.js') && x !== 'realhand.js')) assert.doesNotMatch(fs.readFileSync(path.join(desk, f), 'utf8'), /standIn/, f);
+});
+test('a box is asked again until his hand answers; Cancel always counts', async () => {
+  const asked = []; const answers = [0, 0, 0]; const dialog = { showMessageBox: async (...a) => { asked.push(a[a.length - 1].detail); return { response: answers.shift() ?? 1 }; } };
+  let left = 2; H.guardDialogs(dialog, { watchBox: () => () => {}, box: (l) => (l === 'Add It' && left-- <= 0 ? { ok: true } : { ok: false, why: 'WHY' }) });
+  assert.equal((await dialog.showMessageBox({}, { buttons: ['Add It', 'Cancel'], cancelId: 1, detail: 'D' })).response, 0); assert.deepEqual(asked, ['D', 'D\n\nWHY', 'D\n\nWHY']);
+  left = 99; assert.equal((await dialog.showMessageBox({ buttons: ['Add It', 'Cancel'], cancelId: 1 })).response, 1);
+  assert.equal((await dialog.showMessageBox({ buttons: ['OK'] })).response, 1, 'one button asks nothing');
+});
+
+// ---- the page's side, on a small stand-in for a page
+
+class El {
+  constructor(tag, attrs = {}, parent = null) { this.tagName = tag.toUpperCase(); this.attrs = attrs; this.parent = parent; this.type = attrs.type || ''; this.value = attrs.value || ''; this.labels = []; }
+  is(sel) { return sel.split(',').some((s) => { s = s.trim(); return s[0] === '[' ? s.slice(1, -1) in this.attrs : s[0] === '.' ? (this.attrs.class || '').split(' ').includes(s.slice(1)) : s[0] === '#' && this.attrs.id === s.slice(1); }); }
+  closest(sel) { for (let e = this; e; e = e.parent) if (e.is(sel)) return e; return null; }
+  contains(x) { for (let e = x; e; e = e.parent) if (e === this) return true; return false; }
+}
+function page(answer) {
+  let t = 0; const f = {}, asked = [], said = []; const target = { devicePixelRatio: 1, addEventListener: (k, fn) => { (f[k] = f[k] || []).push(fn); } };
+  const hand = H.filter(target, () => t, (p) => { asked.push(p); return typeof answer === 'function' ? answer(p) : answer; }, (w) => said.push(w));
+  const fire = (type, el, o = {}) => { let stopped = false; const e = { type, target: el, isTrusted: true, clientX: 1, clientY: 2, preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...o }; for (const fn of f[type] || []) fn(e); return !stopped; };
+  return { hand, fire, asked, said, tick: (ms) => { t += ms; } };
+}
+const NO = { ok: false, why: 'no' }, YES = { ok: true }, box = new El('div', { class: 'overlay' }), me = new El('div', { id: 'page' }), chat = new El('div', { id: 'page', 'data-free': '' });
+test('what needs his hand: every box and the pages where he decides, and data-yes anywhere', () => {
+  for (const [el, need] of [[new El('button', {}, box), true], [new El('button', { 'data-safe': '' }, box), false], [new El('button', {}, me), true], [new El('button', { 'data-free': '' }, me), false],
+    [new El('button', {}, chat), false], [new El('button', { 'data-yes': 'x' }, chat), true], [new El('button', {}), false], [new El('button', { 'data-yes': 'x' }), true]]) assert.equal(H.needsHand(el), need, JSON.stringify(el.attrs));
+});
+test('in the page: a press that is not his is dropped, with a reason; a no is never dropped', () => {
+  const p = page(NO), allow = new El('button', { 'data-yes': 'a' }, chat), deny = new El('button', { 'data-safe': '' }, box), plain = new El('button', {}, chat);
+  assert.equal(p.fire('click', allow, { pointerType: 'mouse' }), false); assert.deepEqual(p.said, ['no']);
+  assert.equal(p.fire('click', deny, { pointerType: 'mouse' }), true); assert.equal(p.fire('click', plain, { pointerType: 'mouse' }), true); assert.equal(p.fire('keydown', allow, { key: 'Enter' }), false); assert.equal(p.fire('keydown', deny, { key: 'Enter' }), true);
+  const y = page(YES); assert.equal(y.fire('click', allow, { pointerType: 'mouse' }), true); assert.equal(y.fire('click', allow, { isTrusted: false }), false, 'made by a script');
+  y.fire('keydown', allow, { key: ' ' }); y.tick(80); assert.equal(y.fire('click', allow), true); assert.equal(y.asked.at(-1).kind, 'key');
+  y.tick(9000); y.fire('click', allow); assert.equal(y.asked.at(-1).kind, 'none', 'no key and no pointer: nobody pressed it');
+});
+test('a typed message counts only when every part of it was typed or pasted by hand, and he sent it', () => {
+  const ta = new El('textarea', {}, null), type = (p, c, key = true) => { if (key) p.fire('keydown', ta, { key: c }); p.fire('beforeinput', ta); ta.value += c; p.fire('input', ta, { inputType: 'insertText' }); p.tick(60); };
+  let p = page(YES); ta.value = ''; for (const c of 'yes') type(p, c); p.fire('keydown', ta, { key: 'Enter' }); assert.equal(p.hand.typed(true), true); assert.ok(p.asked.at(-1).quiet >= 180, 'nothing made up since it was begun');
+  p = page(YES); ta.value = ''; type(p, 'y'); type(p, 'e', false); p.fire('keydown', ta, { key: 'Enter' }); assert.equal(p.hand.typed(true), false, 'a letter came by itself');
+  p = page(YES); ta.value = 'yes'; p.fire('input', ta, {}); p.fire('keydown', ta, { key: 'Enter' }); assert.equal(p.hand.typed(true), false, 'filled in by something else');
+  p = page(NO); ta.value = ''; type(p, 'y'); p.fire('keydown', ta, { key: 'Enter' }); assert.equal(p.hand.typed(true), false);
+  p = page(YES); assert.equal(p.hand.typed(true), false, 'nobody pressed anything');
+});
+
+// ---- every place a yes is taken
+
+const src = (f) => fs.readFileSync(path.join(desk, f), 'utf8');
+test('a typed yes that is not from his hand approves nothing, and a no still counts', async () => {
+  const aware = await import('../renderer/aware.js');
+  aware.heard('yes', { hand: false }); assert.equal(aware.consent().yes, false); assert.match(aware.consent().why, /own hand/);
+  aware.heard('yes, always allow it', { hand: false }); assert.equal(aware.consent().always, false); aware.heard('yes', { hand: true }); assert.equal(aware.consent().yes, true); aware.heard('yes'); 
+  assert.match(src('renderer/brain.js'), /can = null, hand = false \} = \{\}/, 'without a word about the hand, it was not his');
+});
+test('a new place that takes a yes has to pass here first', () => {
+  // each of these lets something happen that needs his OK. The files (and how many times) are known, and each way in is
+  // guarded: a press in a box, on Bots or Me, or on data-yes (needsHand); a typed or spoken yes (aware.consent); his phone
+  // (approvalid.js). A new one fails here until it's guarded and counted.
+  const files = fs.readdirSync(path.join(desk, 'renderer')).filter((f) => f.endsWith('.js'));
+  const count = (re) => Object.fromEntries(files.map((f) => [f, (src('renderer/' + f).match(re) || []).length]).filter(([, c]) => c));
+  assert.deepEqual(count(/\.approve\((?!it\.id, false|id, false|j\.id, false)/g), KNOWN.approve); assert.deepEqual(count(/\.approveAll\(/g), KNOWN.approveAll);
+  assert.deepEqual(count(/\.set(?:Bot)?Level\((?!l \* 4|listenCtl|micLevel)/g), KNOWN.level); assert.deepEqual(count(/giveMore\(/g), KNOWN.more); assert.deepEqual(count(/\baware\.heard\(/g), { 'brain.js': 1 }); assert.deepEqual(count(/brain\.send\(/g), { 'app.js': 1 });
+  assert.deepEqual(count(/allowControl\(/g), KNOWN.control); assert.deepEqual(count(/trading\.(?:save|resume|standing|limits)\(/g), KNOWN.trading); assert.deepEqual(count(/data-free/g), KNOWN.free);
+  assert.deepEqual(count(/'input', \{ sid/g), { 'linkwire.js': 1 }); assert.equal(src('renderer/linkwire.js').match(/\bhis\(\{/g).length, 5, 'what the phone takes as his own taps');
+  // a yes outside the guarded pages and boxes carries data-yes: whatever says Allow, Approve or Confirm on a button
+  for (const f of files) for (const m of src('renderer/' + f).matchAll(/<button([^>]*)>(?:\$\{[^}]*\})?\s*(Allow|Always Allow|Approve|Confirm|Use It|Turn On)\b[^<]*</g)) assert.ok(/data-yes/.test(m[1]) || KNOWN.later.includes(f + ':' + m[2]), `${f}: "${m[2]}" without data-yes`);
+  // and in the main process, a question is asked only through the guarded dialog
+  for (const f of fs.readdirSync(desk).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(src(f), /showMessageBoxSync\(/, f);
+  const main = src('main.js'); assert.ok(main.indexOf('realhand.guardDialogs(dialog, hand)') > 0 && main.indexOf('realhand.guardDialogs(dialog, hand)') < main.indexOf('dialog.showMessageBox('));
+  const pre = src('preload.js'); assert.ok(pre.indexOf("require('./realhand').filter(window") > 0 && pre.indexOf("require('./realhand').filter(window") < pre.indexOf('exposeInMainWorld'));
+});
+const KNOWN = {
+  approve: { 'allow.js': 1, 'aware.js': 1, 'botsui.js': 1, 'crewface.js': 1, 'crewui.js': 2, 'hud.js': 1, 'linkwire.js': 1 }, approveAll: { 'aware.js': 1, 'botwire.js': 1 },
+  level: { 'aware.js': 2, 'autonomyui.js': 1, 'orb-float.js': 1 }, more: { 'aware.js': 1, 'bots.js': 2, 'botwire.js': 1, 'crewface.js': 1, 'crewui.js': 1 }, control: { 'linkui.js': 1, 'linkwire.js': 2 },
+  trading: { 'trade.js': 5 }, free: { 'app.js': 7, 'autonomyui.js': 1 }, later: ['app.js:Allow'],   // later: gets its data-yes on the next line
+};

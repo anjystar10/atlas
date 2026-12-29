@@ -11,6 +11,7 @@
 // key it keeps which one it was only when that matters for a yes (Enter, Space, Tab); any other is just "a key".
 // It decides nothing. If it can't start, nothing is noted, and realhand.js takes no yes.
 #include <windows.h>
+#include <math.h>
 #include <delayimp.h>
 #include <node_api.h>
 
@@ -23,8 +24,8 @@ const PfnDliHook __pfnDliNotifyHook2 = host;
 enum { DOWN = 1, UP, KEYDOWN, KEYUP, COMMAND };
 enum { SENT = 100 };   // [origin] of a message another thread or program sent straight to the window: never input
 typedef struct { LONGLONG seq; ULONGLONG t; int kind, key, x, y, origin, device, box; HWND root; WCHAR text[64]; } NOTE;
-#define NOTES 512
-static NOTE notes[NOTES]; static LONGLONG count; static SRWLOCK lock = SRWLOCK_INIT;
+#define NOTES 128
+static NOTE notes[NOTES]; static LONGLONG count; static ULONGLONG strangeAt;   // the last press that was not real input static SRWLOCK lock = SRWLOCK_INIT;
 static DWORD uiThread; static HHOOK uiHooks[2]; static HMODULE self;
 #define BOXES 32
 static DWORD boxThreads[BOXES]; static HHOOK boxHooks[BOXES][2];
@@ -44,13 +45,15 @@ static void note(HWND h, UINT m, WPARAM w, LPARAM l, int kind, int origin, int d
   if (kind == DOWN || kind == UP) {
     POINT p; p.x = (short)LOWORD(l); p.y = (short)HIWORD(l);   // the message's own place, not the pointer's
     if (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_LBUTTONUP) ClientToScreen(h, &p);
+    if (n.root) ScreenToClient(n.root, &p);   // as the page counts: from the window's own corner
     n.x = p.x; n.y = p.y;
   } else if (kind != COMMAND) n.key = (w == VK_RETURN || w == VK_SPACE || w == VK_TAB) ? (int)w : 1;
   if (GetCurrentThreadId() != uiThread) {   // one of Atlas's question boxes: which button
     WCHAR c[16]; n.box = 1;
     if (GetClassNameW(h, c, 16) && !lstrcmpiW(c, L"Button")) InternalGetWindowText(h, n.text, 64);
   }
-  AcquireSRWLockExclusive(&lock); n.seq = ++count; notes[n.seq % NOTES] = n; ReleaseSRWLockExclusive(&lock);
+  AcquireSRWLockExclusive(&lock); if (!n.box && origin != IMO_HARDWARE && origin != IMO_SYSTEM) strangeAt = n.t;
+  n.seq = ++count; notes[n.seq % NOTES] = n; ReleaseSRWLockExclusive(&lock);
 }
 /** A message taken from the queue: all real input comes this way. */
 static LRESULT CALLBACK taken(int code, WPARAM removed, LPARAM l) {
@@ -123,6 +126,11 @@ static napi_value Notes(napi_env e, napi_callback_info info) {
   }
   return out;
 }
+/** strange(): ms since the last press on Atlas's window that wasn't real input; Infinity when there was none. */
+static napi_value Strange(napi_env e, napi_callback_info i) {
+  ULONGLONG at; (void)i; AcquireSRWLockShared(&lock); at = strangeAt; ReleaseSRWLockShared(&lock);
+  return num(e, at ? (double)(GetTickCount64() - at) : HUGE_VAL);
+}
 /** far(): is this Windows session being used from another computer? */
 static napi_value Far(napi_env e, napi_callback_info i) { (void)i; return yes(e, GetSystemMetrics(SM_REMOTESESSION)); }
 /** fence(pid): that program, and what it starts, can't reach the windows of programs outside its own group. True when done. */
@@ -138,7 +146,7 @@ static napi_value Fence(napi_env e, napi_callback_info info) {
 static napi_value Init(napi_env e, napi_value x) {
   napi_property_descriptor d[] = {
     { "start", 0, Start, 0, 0, 0, napi_enumerable, 0 }, { "watchBoxes", 0, WatchBoxes, 0, 0, 0, napi_enumerable, 0 }, { "notes", 0, Notes, 0, 0, 0, napi_enumerable, 0 },
-    { "far", 0, Far, 0, 0, 0, napi_enumerable, 0 }, { "fence", 0, Fence, 0, 0, 0, napi_enumerable, 0 } };
+    { "strange", 0, Strange, 0, 0, 0, napi_enumerable, 0 }, { "far", 0, Far, 0, 0, 0, napi_enumerable, 0 }, { "fence", 0, Fence, 0, 0, 0, napi_enumerable, 0 } };
   GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)Init, &self);
   napi_define_properties(e, x, sizeof d / sizeof *d, d); return x;
 }

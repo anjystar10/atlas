@@ -1,6 +1,6 @@
 # Stands in for "another program" in test/realhand.e2e.js: input that doesn't come from hardware must never be a yes.
-# CI only. [how]: made | posted | sent | tree   [what]: click | enter | space | tab
-param([string]$how, [string]$what = 'click', [int]$x = 0, [int]$y = 0, [string]$name = '', [long]$window = 0)
+# CI only. [how]: made | posted | sent | tree   [what]: click | enter | space | tab | yes (typed)   [x2 y2]: a made click there first
+param([string]$how, [string]$what = 'click', [int]$x = 0, [int]$y = 0, [string]$name = '', [long]$window = 0, [int]$x2 = 0, [int]$y2 = 0)
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { exit 2 }
 Add-Type -TypeDefinition @'
@@ -15,10 +15,27 @@ public static class Outside {
   [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
   [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref P p);
   [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr h, IntPtr a, string c, string t);
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder b, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder b, int n);
+  struct R { public int L, T, Ri, B; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  /** Where the button [name] of a question box is, and its window. */
+  public static string Find(string name) {
+    SetProcessDPIAware(); string at = "none";
+    EnumWindows((h, l) => { var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+      if (c.ToString() == "#32770" && IsWindowVisible(h)) EnumChildWindows(h, (k, m) => { var t = new System.Text.StringBuilder(64); GetWindowText(k, t, 64);
+        if (t.ToString() == name && IsWindowVisible(k)) { R r; GetWindowRect(k, out r); at = (r.L + r.Ri) / 2 + " " + (r.T + r.B) / 2 + " " + (long)k; } return true; }, IntPtr.Zero); return true; }, IntPtr.Zero);
+    return at;
+  }
   static bool Give(bool post, IntPtr h, uint m, int w, int l) { IntPtr r; return post ? PostMessage(h, m, (IntPtr)w, (IntPtr)l) : SendMessageTimeout(h, m, (IntPtr)w, (IntPtr)l, 2, 3000, out r) != IntPtr.Zero; }
   public static string Go(string how, string what, int x, int y, long window, bool child) {
     SetProcessDPIAware(); IntPtr h = (IntPtr)window; bool ok = true;
     int k = what == "enter" ? 13 : what == "space" ? 32 : what == "tab" ? 9 : 0;
+    if (what == "yes") { foreach (int c in new int[] { 0x59, 0x45, 0x53, 13 }) { keybd_event((byte)c, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(30); keybd_event((byte)c, 0, 2, UIntPtr.Zero); System.Threading.Thread.Sleep(60); } return "done"; }
     if (how == "made") {
       if (k != 0) { keybd_event((byte)k, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); keybd_event((byte)k, 0, 2, UIntPtr.Zero); }
       else { ok = SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
@@ -32,6 +49,23 @@ public static class Outside {
   }
 }
 '@
+if ($how -eq 'acc') {   # what the older accessibility interface offers for the thing at that place
+  Add-Type -AssemblyName Accessibility
+  Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Acc {
+  public struct P { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromPoint(P p, out Accessibility.IAccessible a, out object child);
+  public static string Go(int x, int y) {
+    SetProcessDPIAware(); P p; p.X = x; p.Y = y; Accessibility.IAccessible a; object c;
+    if (AccessibleObjectFromPoint(p, out a, out c) != 0) return "not found";
+    string name = a.get_accName(c); a.accDoDefaultAction(c); return "done on " + name;
+  }
+}
+'@
+  Write-Output ([Acc]::Go($x, $y)); exit 0
+}
 if ($how -eq 'tree') {
   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
   $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window)
@@ -41,5 +75,7 @@ if ($how -eq 'tree') {
   if ($what -eq 'focus') { $b.SetFocus() } else { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
   Write-Output 'done'; exit 0
 }
+if ($how -eq 'find') { Write-Output ([Outside]::Find($name)); exit 0 }
+if ($x2) { [void][Outside]::Go('made', 'click', $x2, $y2, $window, $false) }
 $child = $how -like '*-child'
 Write-Output ([Outside]::Go(($how -replace '-child', ''), $what, $x, $y, $window, $child))
