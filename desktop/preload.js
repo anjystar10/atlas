@@ -22,8 +22,8 @@ const hand = require('./realhand').filter(window, () => performance.now(),
   (press) => { try { const r = ipcRenderer.sendSync('hand:press', press); return r && typeof r === 'object' ? r : { ok: false }; } catch { return { ok: false }; } }, (why) => tell(why, 9000));
 
 contextBridge.exposeInMainWorld('atlasHost', {
-  // >>> his own hand (realhand.js): now(): was the press being handled his? typed(inField): that, and was the message typed by hand?
-  hand: { now: () => hand.now(), typed: (inField) => hand.typed(inField) },
+  // >>> his own hand (realhand.js): now(): was the press being handled his? typed(inField): that, and was the message typed by hand? own(f): the page itself moves the keyboard
+  hand: { now: () => hand.now(), typed: (inField) => hand.typed(inField), own: (f) => hand.own(f) },
   // <<< his own hand
   read: (name) => ipcRenderer.invoke('store:read', name),
   write: (name, text) => ipcRenderer.invoke('store:write', name, text),

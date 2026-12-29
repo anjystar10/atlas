@@ -61,9 +61,9 @@ let boxes = 0;
 /** [stops]: its yes only makes Atlas do less (Stop All Trading), so it counts from any source; every other box needs his own hand (realhand.js). */
 function sheet({ title, body = '', html = '', primary = 'OK', danger = false, secondary = 'Cancel', onPrimary = () => true, onOpen, safe = false, stops = false }) {
   return new Promise((resolve) => {
-    const yes = safe || danger ? ` data-yes="box:${++boxes}"` : '';   // an approval's or a deletion's box: its yes counts once it has been seen (steady.js)
+    const yes = stops ? ' data-free' : safe || danger ? ` data-yes="box:${++boxes}"` : '';   // an approval's or a deletion's box: its yes counts once it has been seen (steady.js)
     const o = h(`<div class="overlay"><div class="card sheet"><h2>${esc(title)}</h2>${body ? `<p class="muted">${esc(body)}</p>` : ''}${html}
-      <div class="actions">${secondary ? `<button class="btn" data-k="no" data-safe>${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes"${stops ? ' data-free' : yes}>${esc(primary)}</button>` : ''}</div></div></div>`);
+      <div class="actions">${secondary ? `<button class="btn" data-k="no" data-safe>${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes"${yes}>${esc(primary)}</button>` : ''}</div></div></div>`);
     document.body.appendChild(o);
     const close = (v) => { o.remove(); resolve(v); };
     o.addEventListener('click', async (e) => {
@@ -79,7 +79,8 @@ function sheet({ title, body = '', html = '', primary = 'OK', danger = false, se
       o.addEventListener('keyup', (e) => { if (!down.delete(e.code)) e.preventDefault(); }, true);
     }
     // an approval starts on its No: an Enter meant for the composer ("no wait") mustn't say yes to it
-    setTimeout(() => (o.querySelector('input,textarea') || o.querySelector(safe ? '[data-k=no]' : '[data-k=yes]'))?.focus(), 30);
+    const start = () => (o.querySelector('input,textarea') || o.querySelector(safe ? '[data-k=no]' : '[data-k=yes]'))?.focus();
+    setTimeout(() => (host.hand ? host.hand.own(start) : start()), 30);
   });
 }
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

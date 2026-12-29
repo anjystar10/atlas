@@ -21,7 +21,7 @@
 
 const HARDWARE = 1, MADE = 2, SYSTEM = 4;        // Windows' INPUT_MESSAGE_ORIGIN_ID; 0: none, 100: given straight to the window
 const DOWN = 1, UP = 2, KEYDOWN = 3, KEYUP = 4;  // hand.c's kinds
-const ENTER = 13, SPACE = 32;
+const TAB = 9, ENTER = 13, SPACE = 32;
 const FRESH = 1000;    // ms: how old the press behind a yes may be
 const HOLD = 4000;     // a button or Space may be held this long before it's let go
 const QUIET = 1000;    // nothing made up may have been pressed this shortly before
@@ -41,7 +41,7 @@ const made = (n) => n.origin !== HARDWARE && n.origin !== SYSTEM;
 /**
  * Was [press] his own hand? Pure. [notes]: hand.c's, oldest first. [press]:
  *   { kind: 'click', x, y (px in the window), scale, touch } | { kind: 'key', key, held } | { kind: 'any' }
- *   and focusAgo (ms since the button got the keyboard), quiet (ms in which nothing made up may have been pressed).
+ *   and focusAgo (ms since the button got the keyboard by his Tab or click; Infinity: by something else), quiet (ms in which nothing made up may have been pressed).
  * [at]: { root: Atlas's window, movedAgo, far }. Returns { ok, why, seq }: which press it was.
  */
 function judge(notes, press, at) {
@@ -63,7 +63,7 @@ function judge(notes, press, at) {
     if (!real(hit, press.held ? HOLD : FRESH)) return no('hand');
     if (mine.some((n) => made(n) && n.seq > hit.seq)) return no('hand');
     const f = press.focusAgo;
-    if (f != null && !mine.some((n) => n.origin === HARDWARE && n.root === at.root && n.ago >= f - 60 && n.ago <= f + 500)) return no('focus');
+    if (f != null && !mine.some((n) => n.origin === HARDWARE && n.root === at.root && n.ago >= f - 60 && n.ago <= f + 200 && (n.kind === DOWN || (n.kind === KEYDOWN && n.key === TAB)))) return no('focus');
   } else { hit = last(() => true); if (!real(hit, 2 * FRESH)) return no('hand'); }
   if (at.movedAgo < STILL) return no('moved');
   return { ok: true, seq: hit.seq };
@@ -159,16 +159,17 @@ function needsHand(el) {
  * and was what's in the text field he last wrote in typed by hand, all of it?).
  */
 function filter(target, now, ask, say = () => {}) {
-  let last = null, key = null, focus = null, field = null, cause = false;
+  let last = null, key = null, focus = null, field = null, cause = false, own = false, went = null;
   const drafts = new WeakMap();
   const check = (extra) => (last && now() - last.at <= 1500 ? ask({ ...last.press, ...extra }) : { ok: false, why: WHY.hand });
   const drop = (e, r) => { e.preventDefault(); e.stopImmediatePropagation(); say((r && r.why) || WHY.hand); };
   const on = (n, f) => target.addEventListener(n, f, { capture: true, passive: false });
   const place = (e) => { const s = target.devicePixelRatio || 1; return { kind: 'click', x: e.clientX * s, y: e.clientY * s, scale: s, touch: e.pointerType === 'touch' || e.pointerType === 'pen' }; };
   const within = (a, b) => !!a && (a === b || (!!a.contains && a.contains(b)));
-  on('focusin', (e) => { focus = { el: e.target, at: now() }; });
+  // how the keyboard came to a button: his Tab, his press on it, or the page's own choice (own()); anything else isn't him
+  on('focusin', (e) => { const his = !!went && now() - went.at < 200 && (went.tab || within(e.target, went.el)); focus = { el: e.target, at: now(), own, his }; });
   on('pointerup', (e) => { if (e.isTrusted) last = { press: place(e), el: e.target, at: now() }; });
-  on('pointerdown', (e) => { if (e.isTrusted) cause = true; });
+  on('pointerdown', (e) => { if (e.isTrusted) { cause = true; went = { el: e.target, at: now() }; } });
   on('click', (e) => {
     const t = e.target, need = needsHand(t);
     if (!e.isTrusted) { if (t.closest && t.closest('[data-yes]')) drop(e); return; }   // made by a script
@@ -177,10 +178,10 @@ function filter(target, now, ask, say = () => {}) {
     else if (!(last && last.press.kind !== 'none' && now() - last.at < 100 && [...(t.labels || [])].some((l) => within(l, last.el)))) last = { press: { kind: 'none' }, el: t, at: now() };   // (a press on a label works its switch)
     if (need) { const r = check(); if (!r.ok) drop(e, r); }
   });
-  const focused = (t) => (t.closest && t.closest('[data-yes]') && focus && within(focus.el, t) ? { focusAgo: now() - focus.at } : {});
+  const focused = (t) => (t.closest && t.closest('[data-yes]') && focus && within(focus.el, t) && !focus.own ? { focusAgo: focus.his ? now() - focus.at : Infinity } : {});
   on('keydown', (e) => {
     if (!e.isTrusted) return;
-    cause = true;
+    cause = true; if (e.key === 'Tab') went = { tab: true, at: now() };
     const k = e.key === 'Enter' ? ENTER : e.key === ' ' ? SPACE : 0, t = e.target;
     if (!e.repeat) key = k ? { el: t, key: k, at: now() } : null;
     last = { press: k ? { kind: 'key', key: k, ...focused(t) } : { kind: 'any' }, el: t, at: now() };
@@ -198,6 +199,8 @@ function filter(target, now, ask, say = () => {}) {
   });
   return {
     now: () => { const r = check(); if (!r.ok) say(r.why); return r.ok === true; },
+    /** The page itself puts the keyboard somewhere ([f] does it). */
+    own: (f) => { own = true; try { f(); } finally { own = false; } },
     typed: (inField) => {
       const d = inField === false ? null : drafts.get(last && TEXT(last.el) ? last.el : field);
       return !(d && d.stray) && check(d ? { quiet: now() - d.at } : {}).ok === true;

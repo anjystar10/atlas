@@ -338,7 +338,7 @@ async function botsTool(a) {
     case 'stop': b.stop(j.id); return { out: 'Stopped.', step: 'Stopped ' + name };
     case 'answer': { const t = String(a.text || '').trim(); if (j.state !== S.AWAITING_ANSWER || !t) return { out: "Error: that bot isn't waiting for an answer." };
       if (j.budgetStop) return approveTool({ ref: 'bot:' + j.id, yes: true, answer: t });   // more budget is a yes: the same checks
-      if (unsureAnswer(t)) return { out: UNSURE_ANSWER }; b.answer(j.id, t); return { out: 'Answered the bot.', step: 'Answered ' + name }; }
+      if (unsureAnswer(t)) return { out: heardHand ? UNSURE_ANSWER : `Error: not passed on: ${NOT_HAND}.` }; b.answer(j.id, t); return { out: 'Answered the bot.', step: 'Answered ' + name }; }
     default: return { out: 'Error: unknown action ' + a.action };
   }
 }
@@ -366,7 +366,7 @@ function autonomyTool(a) {
 
 /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
 const unsureAnswer = (t) => (heardTrust === UNSURE || !heardHand) && userSaid(t) !== 'no' && userSaid(heardText) !== 'no';
-const UNSURE_ANSWER = "Error: not passed on: Atlas can't be sure these are the user's own words (heard unclearly, or not typed by hand on this PC). Say what you heard and ask them to say it again, or to type it.";
+const UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it.";
 
 async function approveTool(a) {
   // >>> autonomy: "approve all" — every waiting bot action that may be bulk-approved (never money or the always-ask kinds)
@@ -392,7 +392,7 @@ async function approveTool(a) {
     const no = notTold(p); if (no) return { out: 'Error: not allowed: ' + no };
     always = c.always && !!a.always;
   }
-  if (kind === 'bot' && p.question) { const t = String(a.answer || '').trim(); if (!t) return { out: `Error: the bot asked “${p.what}”; give the user's answer in answer.` }; if (!moreBudget && unsureAnswer(t)) return { out: UNSURE_ANSWER }; src.bots.answer(id, t); return { out: 'Gave the bot the answer.', step: 'Answered the bot' }; }
+  if (kind === 'bot' && p.question) { const t = String(a.answer || '').trim(); if (!t) return { out: `Error: the bot asked “${p.what}”; give the user's answer in answer.` }; if (!moreBudget && unsureAnswer(t)) return { out: heardHand ? UNSURE_ANSWER : `Error: not passed on: ${NOT_HAND}.` }; src.bots.answer(id, t); return { out: 'Gave the bot the answer.', step: 'Answered the bot' }; }
   if (kind === 'bot') { if (!src.bots.approve(id, yes, yes && always, yes && ['today', 'bot', 'plan'].includes(a.scope) ? a.scope : null, p.token)) return { out: 'Error: that request changed or was already answered, so nothing was allowed. Look at what is waiting now.' }; return { out: yes ? 'Allowed; the bot carries on.' : 'Denied; the bot will find another way or stop.', step: (yes ? 'Allowed: ' : 'Denied: ') + String(p.what).slice(0, 60) }; }
   if (kind === 'phone') { const ok = await src.link.answerTask(id, yes, p.token); return ok ? { out: yes ? 'Allowed on the phone.' : 'Denied on the phone.', step: yes ? 'Allowed on your phone: ' + String(p.what).slice(0, 50) : 'Denied on your phone' } : { out: 'It was already answered on the phone.' }; }
   const ask = asks.get(p.ref); asks.delete(p.ref);

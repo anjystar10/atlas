@@ -37,6 +37,7 @@ test('a key counts only from hardware, and on a button he went to himself', () =
   assert.equal(ok([n(KD, 2000, { key: 32 }), n(KU, 10, { key: 32 })], { kind: 'key', key: 32, held: true }), true);
   assert.equal(ok([n(KD, 3000, { key: 9 }), n(KD, 20, { key: 13 })], { ...enter, focusAgo: 2990 }), true, 'he pressed Tab, then Enter');
   assert.equal(H.judge([n(KD, 20, { key: 13 })], { ...enter, focusAgo: 2990 }, at).why, 'focus', 'something else put the keyboard there');
+  assert.equal(ok([n(DOWN, 3100, { x: 9 }), n(UP, 3050, { x: 9 }), n(KD, 20, { key: 13 })], { ...enter, focusAgo: Infinity }), false, 'just after his click elsewhere');
 });
 test("a question box: his hand on the button that was answered", () => {
   const b = (kind, ago, o = {}) => n(kind, ago, { box: 1, root: 9, text: 'Make It LIVE', ...o }), yes = (notes, l = 'Make It LIVE') => H.judgeBox(notes, l).ok;
@@ -94,6 +95,10 @@ test('in the page: a press that is not his is dropped, with a reason; a no is ne
   assert.equal(p.fire('click', deny, { pointerType: 'mouse' }), true); assert.equal(p.fire('click', plain, { pointerType: 'mouse' }), true); assert.equal(p.fire('keydown', allow, { key: 'Enter' }), false); assert.equal(p.fire('keydown', deny, { key: 'Enter' }), true);
   const y = page(YES); assert.equal(y.fire('click', allow, { pointerType: 'mouse' }), true); assert.equal(y.fire('click', allow, { isTrusted: false }), false, 'made by a script');
   y.fire('keydown', allow, { key: ' ' }); y.tick(80); assert.equal(y.fire('click', allow), true); assert.equal(y.asked.at(-1).kind, 'key');
+  // how the keyboard got there: his Tab, the page's own choice, or something else
+  const how = (f) => { const q = page(YES); f(q); q.tick(900); q.fire('keydown', allow, { key: 'Enter' }); return q.asked.at(-1).focusAgo; }, other = new El('button', {}, chat);
+  assert.equal(how((q) => { q.fire('keydown', other, { key: 'Tab' }); q.fire('focusin', allow); }), 900); assert.equal(how((q) => q.hand.own(() => q.fire('focusin', allow))), undefined);
+  assert.equal(how((q) => q.fire('focusin', allow)), Infinity); assert.equal(how((q) => { q.fire('pointerdown', other); q.fire('focusin', allow); }), Infinity); assert.equal(how((q) => { q.fire('pointerdown', allow); q.fire('focusin', allow); }), 900);
   y.tick(9000); y.fire('click', allow); assert.equal(y.asked.at(-1).kind, 'none', 'no key and no pointer: nobody pressed it');
 });
 test('a typed message counts only when every part of it was typed or pasted by hand, and he sent it', () => {
