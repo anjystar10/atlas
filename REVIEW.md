@@ -4204,7 +4204,7 @@ and the access, budget and approval paths of `atlas-agents`. **Not read again:**
   the unfixed versions, and those are the runtimes that work today. 0.12.5 has the same gap.
 - It also holds `f5e89795` (R27), with R27-R1 to R27-R3 (medium) open.
 - Fix: merge `rewrite-013` again once R13-R9 to R13-R11 and R27-R1 to R27-R3 are closed there. Tried with git: at `3124ab29` only `desktop/package.json` conflicts (the list of tests; keep both sides).
-- Status: open.
+- Status: fixed at `26635de7` (second review below).
 
 ### 014-R2 (medium; high the day the bots switch is on): the Rust bots runtime follows R13-R1's rule only in part
 
@@ -4222,7 +4222,7 @@ and the access, budget and approval paths of `atlas-agents`. **Not read again:**
 - No access list is also how a real v1 bot looks, so the third row needs a decision: a record that says `v: 2` without a list is damaged, and should get nothing. `allowsKt` and `crew.js` have the same gap.
 - An agent of a standing bot carries that bot's id, so the fourth row is about agents of the general bot, and old journals.
 - Fix: use R26's `bots::may_use` and `record_missing` in `work.rs` (see 014-R4), and treat v2 without a list, and a damaged budget, as the strictest.
-- Status: open.
+- Status: fixed at `26635de7` (second review below).
 
 ### 014-R3 (medium, behind the bots switch): while `botx.json` is held, the Rust runtime ends his bots' jobs for good
 
@@ -4230,7 +4230,7 @@ and the access, budget and approval paths of `atlas-agents`. **Not read again:**
 - **Run** with an empty list: `failed`, "Its bot isn't there any more.", nothing ran. With null it waits and carries on, which the branch's own test shows. The phone half is from reading.
 - So it fails closed, but a file held for a moment at start throws away every job of a standing bot. Kotlin's R13 fix waits.
 - Fix: answer null while `BotExtras.isClosed()`, after trying the file again. After damage, wait as Kotlin does, don't fail. Test it through `RustBots`.
-- Status: open.
+- Status: fixed at `26635de7` (second review below).
 
 ### 014-R4 (medium, for the merge): R26's new `bots.rs` takes every tool from the general Atlas Bot in the Rust runtime
 
@@ -4238,7 +4238,7 @@ and the access, budget and approval paths of `atlas-agents`. **Not read again:**
 - **Run** with R26's `bots.rs` in this branch: 21 of `atlas-agents`' tests fail. Git merges the two files without a conflict, so only the tests say so.
 - **Does this branch still need R26? Yes:** its `bots.rs` is the old one. And R26 alone isn't enough: `atlas-agents` isn't on R26's branch, so nothing there calls the new rule.
 - Fix, in the merge commit: `may_use` and `bots_ready` in `work.rs` call `bots::may_use` and `bots::record_missing` with the job's chain.
-- Status: open.
+- Status: fixed at `26635de7` (second review below).
 
 ### 014-R5 (low while nothing streams): a tool call cut off before its first argument still runs empty
 
@@ -4246,26 +4246,26 @@ and the access, budget and approval paths of `atlas-agents`. **Not read again:**
 - **Run,** the length limit right after the name: `send_message {}` comes back as a call to run, for OpenAI (`length`) and Anthropic (`max_tokens`).
 - Fix: when the answer ended at the length limit, refuse the last call if its arguments are empty.
 - Two protections here have no test that can fail: stopping at the end marker (without it he waits out the idle limit, 120 s) and `clean_error_event`.
-- Status: open.
+- Status: fixed at `26635de7` (second review below).
 
 ### 014-R6 (low): a key inside a custom service's address is still shown by the Rust brain
 
 - `http.rs` `sent_keys` looks only at three headers. Kotlin's `secretsIn` also takes a password or `?token=` out of the address.
 - **Run:** address `…/v1?token=<made-up>`, and a 401 that quotes it: "OpenAI turned the key down: bad token <the whole token>". Behind the brain's switch, which is off.
 - Fix: add the address's secrets to `keys`, by the same rule as `KeyEcho.secretsIn`.
-- Status: open.
+- Status: fixed at `26635de7` (second review below).
 
 ### 014-R7 (low): the counts that decide when the old code may go aren't right for the brain and the voice
 
 - **Brain, too many:** after one failed connection Kotlin goes first for ten minutes, but each answer starts the ten minutes again (`RustBrain.kt` `throughKotlin`), and each counts as a fallback. While he keeps chatting, Rust is never tried again, and one bad moment reads as dozens.
 - **Voice, too few:** if the Rust library doesn't load, nothing counts it for the voice (`RustParts.notLoaded` is never called with "voice"). In the Hey Atlas process no count is kept at all, because `RustParts.init` runs only in the main one, and that is where the wake word checks run.
 - Fix: set the ten minutes only when Rust itself failed, and count that once; count a failed load for the voice; say in Me → About that Hey Atlas isn't counted, or pass its count over.
-- Status: open.
+- Status: fixed at `26635de7` (second review below).
 
 ### 014-R8 (low): the app's size isn't measured
 
 - 0.13.0 was already 2.4 MB bigger, over the 2 MB budget. This branch adds the brain, the voice helpers and the bots runtime, and the report gives no size. Measure it (`rewrite-apk.yml`) before the release.
-- Status: open.
+- Status: fixed at `26635de7` (second review below).
 
 ### What holds, and how it was checked
 
@@ -4285,6 +4285,70 @@ it must let Kotlin answer `heardFrom`, `fixHeard` and `dropWakeLeftover`, with `
 
 REVIEWED rewrite-014 d821189d: 8 open (014-R1 high; 014-R2 to 014-R4 medium; 014-R5 to 014-R8 low)
 Verdict: **don't ship as it is. Ship after 014-R1.** 014-R2 to 014-R4 must be closed before the bots switch is ever turned on, and 014-R4 in the same merge that brings R26 in.
+
+### Second review: `26635de7` (2026-12-29)
+
+A new reviewer, not the builder. **Read:** every hand-made change in the three merges since `d821189d` (each compared with git's own automatic merge), the branch's own commits in full, `hearsure.rs`, `access.rs`, the changed paths of `work.rs` and `engine.rs`, `RustVoice`, `RustParts`, `RustStore`,
+`Store.kt`, `RustBots`, the fallback half of `RustBrain`, and what changed in the Rust sync, store and `Trading.kt`/`TradeRules.kt`. **Skimmed only:** the rest of the trade shadow, 0.12.6's voices and screens (their own reviews). 0.13.0's own code at its new head still needs R19's re-review: this section doesn't replace it.
+"Run" means CI on two throwaway branches, never merged, deleted after: hostile tests and mutations ([52411588403](https://github.com/anjystar10/atlas/actions/runs/52411588403), [52413757661](https://github.com/anjystar10/atlas/actions/runs/52413757661), [52415458876](https://github.com/anjystar10/atlas/actions/runs/52415458876)),
+and this commit joined with `rewrite-013` `182d9bcd` ([52411646373](https://github.com/anjystar10/atlas/actions/runs/52411646373), [52411646393](https://github.com/anjystar10/atlas/actions/runs/52411646393)).
+
+| Finding | Now | Evidence |
+|---|---|---|
+| P3-R19 | **Fixed**, still | the rule is unchanged; 014-R7's fix only stops the ten minutes from starting again |
+| 014-R1 (high) | **Fixed** | `63c3211f` (R13 whole) is in it, and everything of `fix-state-file` and `fix-trade-numbers` but a merge commit |
+| 014-R2 | **Fixed** | `strictest.rs`: all six tests failed at `0fea697c` (run 51638733964). My own: eight odd values for `trading`, two records with one id, an agent with a wider list than its bot, a ring of parents: no order |
+| 014-R3 | **Fixed** | `whileTheBotsFileIsHeldHisBotsJobsWait` failed at `0fea697c` (run 51638733836). A record that vanishes in the middle of a mission stops the next tool, on both devices |
+| 014-R4 | **Fixed** | `work.rs` asks `bots::may_use` and `record_missing` through `access.rs`; with `record_missing` taken out three tests fail |
+| 014-R5 | **Fixed** | its test failed at `0fea697c`, and fails again with the length check taken out |
+| 014-R6 | **Fixed** | the same, with the address left out of the secrets |
+| 014-R7 | **Fixed** | `RustBrainTest` (10 counted, 1 expected) and `RustPartsTest` failed at `0fea697c` |
+| 014-R8 | **Fixed** (it asked for a measurement) | but the number in the report is old: this commit is **47.9 MB, 18.5 MB more than 0.12.3** (run 51683258130), as 0.12.6's voices came in. Put that in the report |
+
+### 014-R9 (medium): three fixes that 0.12.6 has aren't in this commit
+
+- `c8aebb13` is **not** an ancestor. Missing: SY-R5 (medium: the PC sends its bots' conversations again, which undoes a deletion or a new name made on the phone), SY-R8, and `940aaf23`: `desktop/renderer/erase.js:138` still has `if (ended) return;` inside a comment,
+  so when he closes the Erase page while Windows Hello asks, and then passes Hello, the page goes on to the countdown.
+- 0.14.0 from this commit would take those back from him.
+- Fix: merge `rewrite-013` at `182d9bcd` (it has `c8aebb13`, and the same sync rule in Rust). **Tried:** no conflict, and Rust core and Compile check are green on the result.
+- Status: open.
+
+### 014-R10 (low): when a speech service's scores can't be read, Rust trusts the words more than Kotlin does
+
+- `hearsure.rs` `tokens`, and `speech.rs` `heard_from`. **Run,** 200,000 made-up answers: where every score has the right type, no difference. With damaged ones Rust is looser: `"segments":[null]` and "yes" is "no score" in Rust and "unsure" in Kotlin, so the yes counts; a low score on a token that isn't text is
+  skipped, and the answer is "sure".
+- No service is known to answer like that, so low. But this rule should fail closed, and Rust answers first.
+- Also: an answer that Rust's JSON reader refuses and Android's takes (half an emoji, `NaN`) is an error, and Kotlin isn't asked (`RustVoice.heardFrom` throws `InvalidInput` on). That engine's hearing is lost, not misread.
+- Fix: a segment or score that is there but unreadable makes it `Unsure`, with cases for it in `hearing-fixtures.json`; on `InvalidInput` ask Kotlin.
+- Status: open.
+
+### 014-R11 (low): two protections have no test that can fail
+
+- `engine.rs` `answer`: with `refused` put back to a plain no, everything stays green. Then "ok but don't go over" gives a bot more budget.
+- `access.rs:123-126`: without the second look, an agent of an old bot (tool groups) could get past them with a list of its own. All green too.
+- Fix: one engine test for each. Status: open.
+
+### 014-R12 (low, in both runtimes, so in 0.12.6 too): a yes has no time limit once it's given
+
+- **Run:** he approves an email, the bots' settings can't be read, they come back later: it is sent then, without asking again. My test waited two minutes; by reading, nothing limits it (the 12 hours only count until he answers). Trading is held to its own ticket.
+- Fix: in `take_decisions` / `takeDecisions`, ask again when the yes is older than the limit for asking. Status: open.
+
+### What holds
+
+- **Heard speech.** From a service's answer to `Situation.consent`, with Rust on and off: an unsure hearing never approves, "yes, but not Bob" never does at any trust, without a score only a short plain yes does, and a no always counts. The laptop is never trusted past that (100,000 made-up answers, the same in both).
+  300,000 made-up sentences come out of `fixHeard` and `dropWakeLeftover` alike, and 400,000 through `consent` and `userSaid`. The three trust mutations and the laptop's each make a test fail.
+- **When Rust fails or is off,** Kotlin answers and it's counted. Who may approve (`mayApprove`, `plainYes`, `settle`) is still Kotlin alone.
+- **`RustStore`:** both early returns in `Store.kt` (`:136`, `:167`) call `Notes.keep`, and a load that recovers calls `whenBack`.
+- **Money.** No order leaves from Rust. A bot without its settings, or without `trading: write`, places none; an approved action is dropped when its bot may not do it any more.
+- **Logs.** I found no key, address or heard words in a new log line, by reading.
+- **Switches and what is on.** "Use the New Engine" (storage, sync, Device Link, voice helpers): **on**, with Kotlin behind each. "New Engine for Thinking": **off**. Bots runtime: **off**, and nothing in the app turns it on. Trading shadow: on, it only records. The shared rules: on, with an automatic fallback but no switch for him.
+- Taking out `look_at_held` also leaves everything green: a held job then carries on at its next look, a minute later at most. Not a finding.
+- **CI on `26635de7`:** Rust core 51683225160 and Compile check 51683225322 are green.
+
+**Not checked:** a real phone, how it sounds, a real key through the Rust brain, the bots runtime on a device, an upgrade with his real data, this commit on an emulator (only its start was measured there).
+
+REVIEWED rewrite-014 26635de7: 4 open (014-R9 medium; 014-R10 to 014-R12 low)
+Verdict: **ship after 014-R9,** which is one merge without conflicts, and after 0.13.0 itself is reviewed at `182d9bcd`. Close 014-R11 before the bots switch is ever turned on.
 
 ## R23: Erase Atlas (`erase-atlas`)
 
