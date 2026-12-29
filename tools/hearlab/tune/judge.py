@@ -104,6 +104,7 @@ def listen(model, jobs, out, tag):
             port = p.stdout.readline().split()[-1]; ready = p.stdout.readline().strip()
             if not ready.startswith("ready"):
                 stop(f"The hearing server could not load {model}: {ready or 'see ' + err.name}")
+            common.full_speed(p.pid)
             for name, clips, lines in jobs:
                 r = subprocess.run([sys.executable, str(guard.LAB / "score.py"), str(clips), str(out), "--url", f"http://127.0.0.1:{port}",
                                     "--token", token, "--hint-file", str(guard.LAB / "hint.txt"), "--lines", str(lines), "--tag", f"{name}-{tag}"],

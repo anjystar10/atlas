@@ -334,3 +334,14 @@ def test_a_one_word_test_recording(tmp_path):
     assert guard.check_audio([save(tmp_path / "other.wav", hum)], [tests]) == 1
     with pytest.raises(guard.Leak):
         guard.check_audio([save(tmp_path / "copy.wav", np.concatenate([pad[:3000], 1.5 * word, pad]))], [tests])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_full_speed_is_asked_for_our_own_program():
+    pytest.importorskip("psutil"); import subprocess
+    p = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        assert common.full_speed() and common.full_speed(p.pid)
+    finally:
+        p.stdin.close(); p.wait(20)
+    assert not common.full_speed(p.pid)                      # gone: no error, just no

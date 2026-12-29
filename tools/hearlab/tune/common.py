@@ -76,8 +76,29 @@ def card_free_or_stop():
 PAUSE = RUNS.parent / "PAUSE"                               # while this file exists, nothing here uses the card
 
 
+def full_speed(pid=None):
+    """Windows slows a program without a window down to save power: measured on 2026-12-29, 7 s a step without that and more than
+    three times as long with it. This asks it not to, for one program of ours only (default this one) and what it started. No
+    Windows setting is changed. True if Windows agreed."""
+    if os.name != "nt":
+        return False
+    import ctypes, psutil
+    k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = ctypes.c_void_p; done = []
+    try:
+        me = psutil.Process(pid); all_of_us = [me] if pid is None else [me, *me.children(recursive=True)]
+    except psutil.Error:
+        return False
+    for p in all_of_us:
+        h = ctypes.c_void_p(k.OpenProcess(0x0200, False, p.pid))                # PROCESS_SET_INFORMATION
+        if h.value:
+            want = (ctypes.c_ulong * 3)(1, 1, 0)                                # version 1; execution speed: not slowed
+            done.append(bool(k.SetProcessInformation(h, 4, want, 12))); k.CloseHandle(h)   # 4: ProcessPowerThrottling
+    return bool(done) and all(done)
+
+
 def gently():
     """The laptop stays usable: everything else goes first."""
+    full_speed()
     import psutil, torch
     if os.name == "nt":
         psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
