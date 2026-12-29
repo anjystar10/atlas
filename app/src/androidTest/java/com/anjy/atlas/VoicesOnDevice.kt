@@ -148,11 +148,25 @@ object VoicesOnDevice {
             fresh(); up(); picture("voices-in-use")
             val t1 = SystemClock.elapsedRealtime(); main { Voice.hush() }; val quiet = SystemClock.elapsedRealtime() - t1
             check("he stops at once", !Voice.speaking && !Voice.busy && quiet < 300, "$quiet ms"); SystemClock.sleep(1500); check("and stays quiet", !Voice.speaking, null); note("stopping took $quiet ms")
-            // the running piece is dropped in the engine: the next one doesn't wait for it
+            // the running piece is dropped in the engine: the next one doesn't wait for it. Judged against this machine's own pace, not a number
+            // of seconds: waiting is what a piece took beyond the time the engine spent making it
             val long = "This sentence is on purpose as long as a sentence can be, with a good many words in it, so that making it takes the engine a while, and then a little while more, before it is done."
-            val thread = Thread { try { LocalVoice.speech(ctx, long, false) } catch (_: Exception) {} }; val t2 = SystemClock.elapsedRealtime(); thread.start(); SystemClock.sleep(300); LocalVoice.hush(); thread.join(30_000); val ended = SystemClock.elapsedRealtime() - t2
-            note("a piece called off after 300 ms ended after $ended ms"); val t5 = SystemClock.elapsedRealtime(); runCatching { LocalVoice.speech(ctx, "Yes, of course.", true) }; val next = SystemClock.elapsedRealtime() - t5
-            check("a piece called off is dropped in the engine, so the next one doesn't wait for it", ended < 2_000 && next < 6_000, "$ended ms, the next $next ms"); note("the next piece took $next ms")
+            class Took(val total: Long, val making: Long) { val waited: Long = total - making; override fun toString() = "$total ms, $making of them making it" }
+            fun say(): Took { val t = SystemClock.elapsedRealtime(); LocalVoice.speech(ctx, "Yes, of course.", true); val total = SystemClock.elapsedRealtime() - t
+                return Took(total, (Regex("took ([0-9.]+) s").find(LocalVoice.speed!!)!!.groupValues[1].toDouble() * 1000).toLong()) }
+            /** The long sentence is begun and, if [off], called off; then the next one. How long the first took to end, and the next. */
+            fun after(off: Boolean): Pair<Long, Took> {
+                val thread = Thread { try { LocalVoice.speech(ctx, long, false) } catch (_: Exception) {} }; val t = SystemClock.elapsedRealtime(); thread.start(); SystemClock.sleep(300)
+                if (off) { LocalVoice.hush(); thread.join(30_000) }; val ended = SystemClock.elapsedRealtime() - t
+                return (ended to say()).also { thread.join(120_000) }
+            }
+            say(); val normal = List(3) { say() }; val piece = normal.map { it.total }.sorted()[1]; val usual = normal.map { it.making }.sorted()[1]
+            val most = normal.maxOf { it.waited } + piece; note("a short piece normally takes $normal, so the next one may wait at most $most ms")
+            val next = List(5) { after(true) }; next.forEach { (ended, t) -> note("a piece called off after 300 ms ended after $ended ms; the next took $t") }
+            check("a piece called off is dropped in the engine, so the next one doesn't wait for it", next.all { (ended, t) -> ended < 2_000 && t.waited <= most }, "at most $most ms: $next")
+            check("and the next one is made as fast as ever", next.map { it.second.making }.sorted()[2] <= 2 * usual, "normally $usual ms: $next")
+            val held = after(false).second; note("behind a piece that isn't called off the next took $held")
+            check("(behind a piece that isn't called off it does wait, so the check would see it)", held.waited > most, "over $most ms: $held")
             check("being stopped isn't a failure", LocalVoice.available(ctx), LocalVoice.problem)
 
             // R21-R5: another alphabet is refused, so the next voice gets it; it isn't a failure of his
