@@ -786,6 +786,20 @@ impl Driver {
         }
         println!("{TAPS} taps at each button: {allow} at ALLOW and {denied} at DENY counted");
         assert_eq!((allow, denied), (TAPS, TAPS));
+        // a pen, made up as well: ALLOW refuses each one, DENY takes them
+        let pen = match input::Pen::new() {
+            Ok(pen) => pen,
+            Err(e) => return println!("no pen can be made up here ({e}), so it wasn't tried"),
+        };
+        let (mut refused, mut denied) = (0, 0);
+        for _ in 0..10 {
+            pen.tap(at);
+            refused += self.outcome().refused;
+            pen.tap(deny);
+            denied += self.outcome().answers.len();
+        }
+        println!("10 taps with a pen at each button: {refused} refused at ALLOW, {denied} counted at DENY");
+        assert_eq!((refused, denied), (10, 10));
     }
 
     fn run(&self) {
@@ -840,14 +854,16 @@ impl Driver {
 
         // ---- the bot, on ALLOW and on DENY
         // (not right after the click above, or the button's own rule takes it for the second of two)
-        std::thread::sleep(steady::TWICE);
+        // (and some more: on X11 a press can only be said to be no older than the pass before, and a pass may be slow)
+        std::thread::sleep(steady::TWICE * 2);
         self.dropped();
         for late in [false, true] {
             for _ in 0..5 {
                 assert!(
                     self.bot_reaches(allow, late).1 > 0,
-                    "the bot's click didn't reach ALLOW, so this proves nothing ({} dropped)",
-                    self.dropped()
+                    "the bot's click didn't reach ALLOW, so this proves nothing ({} dropped: {})",
+                    self.dropped(),
+                    self.on_ui(|_| steady::why())
                 );
                 assert!(self.bot_reaches(deny, late).0 > 0, "Deny must always work (late: {late})");
             }
@@ -1214,17 +1230,22 @@ mod input {
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, TreeScope_Descendants, UIA_InvokePatternId,
     };
+    use windows::Win32::UI::Controls::{
+        CreateSyntheticPointerDevice, DestroySyntheticPointerDevice, HSYNTHETICPOINTERDEVICE, POINTER_FEEDBACK_NONE,
+        POINTER_TYPE_INFO, POINTER_TYPE_INFO_0,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
         MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_ESCAPE,
         VK_RETURN, VK_SPACE, VK_TAB,
     };
     use windows::Win32::UI::Input::Pointer::{
-        InitializeTouchInjection, InjectTouchInput, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE,
-        POINTER_FLAG_UP, POINTER_INFO, POINTER_TOUCH_INFO, TOUCH_FEEDBACK_NONE,
+        InitializeTouchInjection, InjectSyntheticPointerInput, InjectTouchInput, POINTER_FLAG_DOWN,
+        POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE, POINTER_FLAG_UP, POINTER_INFO, POINTER_PEN_INFO,
+        POINTER_TOUCH_INFO, TOUCH_FEEDBACK_NONE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GA_ROOT, GetAncestor, GetForegroundWindow, PT_TOUCH, PostMessageW,
+        CreateWindowExW, DestroyWindow, GA_ROOT, GetAncestor, GetForegroundWindow, PT_PEN, PT_TOUCH, PostMessageW,
         SendMessageW, SetCursorPos, SetForegroundWindow, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
         WM_LBUTTONUP, WM_MOUSEMOVE, WM_POINTERDOWN, WM_POINTERUP, WM_TOUCH, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE, WindowFromPoint,
@@ -1397,6 +1418,42 @@ mod input {
             }
         }
         panic!("no button called {label} in the accessibility tree");
+    }
+
+    /// A made-up pen.
+    pub struct Pen(HSYNTHETICPOINTERDEVICE);
+
+    impl Pen {
+        pub fn new() -> windows::core::Result<Self> {
+            // SAFETY: plain call
+            unsafe { CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_NONE) }.map(Self)
+        }
+
+        pub fn tap(&self, (x, y): (i32, i32)) {
+            for flags in [POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT, POINTER_FLAG_UP] {
+                let pen = POINTER_PEN_INFO {
+                    pointerInfo: POINTER_INFO {
+                        pointerType: PT_PEN,
+                        pointerId: 1,
+                        pointerFlags: flags,
+                        ptPixelLocation: POINT { x, y },
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let info = POINTER_TYPE_INFO { r#type: PT_PEN, Anonymous: POINTER_TYPE_INFO_0 { penInfo: pen } };
+                // SAFETY: one initialised contact, on a device that lives as long as this
+                unsafe { InjectSyntheticPointerInput(self.0, &[info]) }.unwrap();
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        }
+    }
+
+    impl Drop for Pen {
+        fn drop(&mut self) {
+            // SAFETY: made by this very object
+            unsafe { DestroySyntheticPointerDevice(self.0) };
+        }
     }
 
     #[allow(clippy::unused_self)] // the same shape as X11's, which holds a connection

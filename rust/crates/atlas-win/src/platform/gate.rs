@@ -14,8 +14,10 @@
 //!    had been delivered ([`round_began`], [`round_ended`]): such a pass has read everything there was. Posting a
 //!    job to the UI thread wouldn't do: winit runs posted jobs, and jobs posted by those, in one pass, whose input
 //!    was read before them.
-//! 3. **The OS's own mark** (Windows): made-up input is recognisable per event ([`made_up_input`]), so a press or an
-//!    Enter made by *any* program can't approve, however late it comes: the Electron Atlas's bots included.
+//! 3. **The OS's own word** (Windows): where each press comes from is known per event ([`made_up_input`]). Made-up input is
+//!    marked; a message that a program posts or sends isn't, so only what Windows says a device made counts
+//!    (`crate::presses`). A press or an Enter made by another program can't approve, however late it comes: the Electron
+//!    Atlas's bots included. (Except a program with Windows' "UI access" right, which counts as a device.)
 //!
 //! **Stop, Deny and Cancel always work.** They never ask the gate: a bot that stops itself does no harm, and you must
 //! be able to stop one at any moment. [`stop`] also ends whatever screen control is doing, before its next event.

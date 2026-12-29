@@ -118,6 +118,12 @@ jobs:
           workspaces: rust
           key: atlas-win
           save-if: false
+      - name: A screen big enough for the enlarged window
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-DisplayResolution
       - name: The real app, clicked at (tests/gate_app.rs)
         env:
           ATLAS_GATE_APP: '1'
