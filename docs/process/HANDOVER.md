@@ -96,8 +96,8 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 **0.13.0, before it can go out** (written 2026-12-29; not approved, not released):
 
 1. **0.12.6 is out and has worked on both his devices.** 0.13.0 contains it and changes how his data is stored.
-2. R19-S1 (high: a database that doesn't open while the old file is missing) is `DONE` on `rewrite-013`, reviewed and closed, with R19-S2 and R19-S3. Then merge that
-   commit into `v130-release-notes` and read each changelog line against it again: the last three storage lines rest on it.
+2. R19-S1 (high: a database that doesn't open while the old file is missing), R19-S2, R19-S3 and R19-R5 are `DONE` at `c4f4b2ba`, which this branch holds. A
+   reviewer must close them. The changelog's lines about restoring a backup and about a database that can't be opened rest on that code.
 3. CI green on that exact commit: Compile check, Rust core, the emulator checks (import, second start, going back, HTTPS, two fingers), Files on device.
 4. Measure the app's size again: the last figure, 2.4 MB more, is from before 0.12.6. Tell him the new one.
 5. Set the entry's `date`, and `released` to `true`, on the day it goes out. No code acts on `released`; it is false so nobody takes this for a released version.
