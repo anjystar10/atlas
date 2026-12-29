@@ -4432,6 +4432,7 @@ Verdict: **ship after 014-R9,** which is one merge without conflicts, and after 
   Atlas's own decisions get a time too. On the phone the Kotlin half is only read as text by its test, never run.
 - **The voice's wait: holds, by reading.** At most 2 seconds, then it connects anyway; the 10 seconds for connecting are as before. It runs only on background threads. Stop, `hush` and `release` never take its lock, so nothing waits for it there, and reminders don't use this voice. It ends only Atlas's own `:voice` process, and only while nobody holds it.
   **Its test:** the four "he answers" rounds also passed before the fix, so they prove nothing. The check that counts, "never in the process that was ending", was added after it and never ran on the old code. But the old code's own phone log (run 52417522731, Android 13) has 13 restarts of the dying service, and `74f46a22` (52421001347) has none on Android 13 or 14.
+  **Later the same day** the new check did run on old code, on 0.12.6's branch (52520358352): it failed on Android 13 (10 times) and 14 (4 times). The same `LocalVoice.kt` then passes.
 
 ### 014-R13 (low, older, in all three runtimes): a request dated in the future doesn't lapse
 
@@ -4440,6 +4441,22 @@ Verdict: **ship after 014-R9,** which is one merge without conflicts, and after 
 
 REVIEWED rewrite-014 74f46a22: 1 open (014-R13 low)
 Verdict: **ship, once `rewrite-013`'s R19-S1 fix is merged and reviewed.**
+
+## 0.12.6's last two fixes (`fix-0126-last`, on `957dc75c`)
+
+Reviewed at `f3d575c9`, 2026-12-29. **Read in full:** both commits, and `957dc75c`, which changes one Windows test only (it tries its own setup again, at most five times, and still checks every key).
+
+- **014-R12, a yes lapses after 12 hours: fixed,** on the phone and the PC. The PC's test runs the real `bots.js`: done after 1 hour, not after 13. It failed on the tests-only commit `5293786c` (52520354351). The phone's test failed there too, but it only reads `Bots.kt` as text: nothing runs the phone's half.
+- Counting from the asking, not from his yes, is right: it fails closed, it's the same limit as for a request nobody answered, and at worst he is asked again. The same goes for a yes saved without a time.
+- **The voice wanted again at once: fixed.** `LocalVoice.kt` is byte for byte `rewrite-014`'s; what holds about its wait is in that section (at most 2 seconds, never on the main thread, Stop never waits for it). "Never in the process that was ending" failed on `5293786c`
+  (52520358352: 10 times on Android 13, 4 on 14) and passes on `f3d575c9` with none (52520443018).
+- Still there, and older: 014-R13 (low), a request dated in the future.
+- CI on `f3d575c9`: Compile check 52520440264 and Files on device 52520443018 are green.
+
+**Not checked:** a real phone.
+
+REVIEWED fix-0126-last f3d575c9: 1 open (014-R13 low, older)
+Verdict: **ship.**
 
 ## R23: Erase Atlas (`erase-atlas`)
 
