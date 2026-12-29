@@ -2223,7 +2223,7 @@ Only trading; storage and sync have their own reviewer. All of `atlas-trade`'s s
 - **Rust can't send an order.** An order there has no address; the only thing that can answer one is the recording of what Kotlin already did; otherwise the run ends as "not sent". The phone can call two functions, "compare" and "counts", and neither reaches the network code. The switch only turns recording on or off. A panic becomes an exception after the trade is over. The library itself is scanned for order addresses, and passes.
 - **The second try is gone in Rust too**, with the separate stop and target. One request, then "turn on Auto OCO Brackets".
 - **R26-REPORT section 4** is in, except R8's care (R19-R5): `asked_order`, `unknown_args`, `plan_of`, `plan_text`, `guard_of` with "unsure" said, `sendable`, `held_match`, missing lists as errors, closing without a price, free never above held.
-- **`tools/trade-recorded.json`: every changed answer is right.** 53 cases became 62: 5 changed, 12 were replaced and 21 are new. I judged each against the rules, not the code:
+- **`tools/trade-recorded.json`: every changed answer is right.** 53 cases became 62: 5 changed, 14 were replaced and 23 are new. I judged each against the rules, not the code:
   - HTTP 5xx is the broker's own fault and unsure; code 7 and an order that is already gone are unsure.
   - A missing price is left out, an unreadable one stays as text and is refused; a missing equity is never 0.
   - A holding with an unreadable value is still held; one valued at 0 can be closed; an unreadable or negative "locked" gives no size, never 0 and never everything.
