@@ -129,9 +129,9 @@ object Store {
     /** What a restore is about to replace, kept first (R27-R11). Without room for the copy there's no restore. */
     private fun keepBeforeRestore(ctx: Context, s: AtlasState) {
         if (s.tasks.isEmpty() && s.memories.isEmpty() && s.log.isEmpty()) return
-        var t = System.currentTimeMillis(); while (java.io.File(ctx.filesDir, "$STORE_COPY$t.json").exists()) t++
-        FilesDisk(ctx.filesDir).write("$STORE_COPY$t.json", toJson(s).toString().toByteArray(Charsets.UTF_8))
-        Notes.told(ctx, "$STORE_COPY$t.json")   // he's told on the sheet
+        var t = System.currentTimeMillis(); while (java.io.File(ctx.filesDir, "atlas-state.store-$t.json").exists()) t++
+        FilesDisk(ctx.filesDir).write("atlas-state.store-$t.json", toJson(s).toString().toByteArray(Charsets.UTF_8))
+        Notes.told(ctx, "atlas-state.store-$t.json")   // he's told on the sheet
     }
 
     /**

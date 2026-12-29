@@ -165,6 +165,19 @@ it are still on the phone.
 
 ## 5. Proof
 
+**R19-S1 to S3 and R19-R5.** The tests were pushed before the fix, so CI shows them failing on this branch:
+
+| Commit | What was missing | What failed |
+|---|---|---|
+| `8353f7a` ([phone](https://github.com/anjystar10/atlas/actions/runs/52419722880), [Rust](https://github.com/anjystar10/atlas/actions/runs/52419722873)) | The whole fix | Five `RustPartsTest` tests for the three parts of R19-S1 (killed at every step, a folder that can't be written); in `store.rs` the copy before an import, and the old file written again |
+| `ec061f2` ([Rust](https://github.com/anjystar10/atlas/actions/runs/52420513089)) | The two sync rules of R19-S2 | Exactly its two new tests in `loss.rs` |
+| `f747689` ([phone](https://github.com/anjystar10/atlas/actions/runs/52421035296), second attempt) | Only the line of part 1 | The four tests that need it, and the linked phone's (`SyncLostTest`) |
+
+With everything in, they all pass ([Rust](https://github.com/anjystar10/atlas/actions/runs/52441163511) on `4f1d9e3`, the phone's on the `DONE` commit). The tests for Device Link's new id,
+the full Log, a closed store and a restore's own copy came with the fix; they weren't run without it. The full disk is a
+write that is refused, not a disk that is really full.
+
+
 **On 0.12.6's joined code, `9e9265b`.** After it came only the PC's last fixes, the version, documents, and SY-R5 and SY-R8 in the Rust
 sync. The `DONE` commit runs all of these again except files and taps:
 
