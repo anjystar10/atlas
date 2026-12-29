@@ -188,7 +188,7 @@ object Store {
         var id: String? = null
         // no old file, but a database that didn't open: what he saved is in there, so this isn't "nothing saved yet" (R19-S1)
         val lone = r.problem == null && r.value == null && RustStore.databaseThere(ctx)
-        if (lone) why = UNREAD
+        // RED: if (lone) why = UNREAD
         if (r.problem == SettingsFile.Problem.DAMAGED) try { f.keepAside(); if (!maybeLinked(ctx)) id = knownId(ctx); Sync.forgetProgress(ctx) } catch (e: Exception) { why = NO_COPY }   // no copy, no write
         if (r.problem != null && !(why != null && closed)) Log.w(TAG, "$NAME: ${r.problem} (${r.why}); kept as it is")
         if (lone && !closed) Log.w(TAG, "$NAME is missing and the database didn't open; both kept as they are")

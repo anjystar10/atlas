@@ -422,7 +422,7 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
         // change, and send every conversation again as a new edit (SY-R5)
         for r in s.records.iter_mut().filter(|r| r.kind == "thread") {
             if let Some(o) = r.json.as_object_mut() {
-                let _ = o; // RED: SY-R5 taken out
+                o.shift_remove("links");
             }
         }
         s.records.push(Record { kind: "device".into(), id: me.to_owned(), json: presence.clone() });
@@ -690,7 +690,7 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
                 let k = key(&c.kind, &c.id);
                 let Some(rec) = &c.json else { continue };
                 if !mine.contains_key(&k) {
-                    // RED: taken out
+                    st.sent.shift_remove(&k); // it didn't stay here: that is no deletion
                 }
                 if failed.contains(k.as_str()) || kept.contains(k.as_str()) {
                     continue;

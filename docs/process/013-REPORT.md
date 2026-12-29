@@ -49,8 +49,19 @@ old code took over and did the same.
 | can't be read | Everything looks empty but nothing is written: every change, restore, backup and sync is refused in plain words. Home, Me and the AI say so. Reminders are looked at again every minute. It comes back by itself, from the new engine first, which may hold an edit the file never got |
 | is damaged | Copied aside first; if that fails, nothing is written. He is told for a week, also after a restart. With the new engine on, its own copy of the data is used and nothing is lost |
 
-One gap is left: if the database can't be opened **and** the old file is missing, Atlas starts empty. The sync's own check keeps
-that from deleting anything on the PC.
+## 1c-2. The database can't be opened and the old file is gone (R19-S1), and what goes with it
+
+| What happens | Before | Now |
+|---|---|---|
+| The database doesn't open and there is no old file | Atlas started empty, said nothing, and the next change later replaced the good database | It counts as "can't be read": he is told, nothing is written, and everything comes back by itself when the database opens |
+| The store takes in a newer file that lacks something it has | A copy was kept only while an edit waited to be mirrored | Always copied first. No room for the copy: nothing is taken in. He is told, and Me → **Put Back What Was Kept** adds what is missing, after asking |
+| "Restore Anyway?" | Moved only the old file, and failed without one | Moves the database too, with `-wal` and `-shm`, to `unopened/`. Nothing is deleted. A move that was cut short is undone before the database is opened again |
+| An ordinary restore (R27-R11) | What it replaced was gone | A copy is kept first. "Move it aside" is no longer a yes once the file reads again |
+| The old file disappears while Atlas runs | Written again at the next edit or start | Written again at the next save of the mirror |
+| Device Link after damage or a restore (R19-S3) | Used the old device id until the next start | Uses the new one at once and reads on from the same place |
+
+Not solved: a database that is broken for good is not repaired. With the old file there, the old code does the storage and Me → About says
+so; without it, Atlas stays closed until he restores a backup.
 
 ## 1d. On top of 0.12.6: what Rust had to follow
 
@@ -238,7 +249,9 @@ test found none on 14 and the one in §4 on 15.
 
 ## 6. Not done / Next
 
-- The independent review.
+- The re-review of R19-S1 to S3 and R19-R5.
+- Before Rust may send an order it needs the last look (R26-R8): on `phase-6.md`'s list as a condition.
+- The button "Put Back What Was Kept" is new and nobody has seen it on a real phone.
 - For later, low, in both apps and so in Rust too: SY-R3 in part, SY-R4, SY-R6, SY-R7 (`REVIEW.md`).
 - The app's size after 0.12.6 hasn't been measured (§4 has the last figure).
 - §3, on his own devices.

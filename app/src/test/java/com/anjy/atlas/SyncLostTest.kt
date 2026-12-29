@@ -8,6 +8,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -156,6 +157,8 @@ open class SyncLostTest {
         if (fileIsTheStore) return
         remember("tea"); remember("chess"); sync(2); val late = remember("not sent yet"); Store.settle(ctx); afresh()
         val db = File(dir, "atlas.db"); assertTrue(db.setReadable(false, false) && db.setWritable(false, false)); assertTrue(state.delete())
+        // a change of his in between is what used to start a new file and lose what wasn't sent
+        assertThrows(Store.Unread::class.java) { remember("in between") }
         repeat(2) { assertFalse(Sync.runOnce(ctx).startsWith("Synced")); afresh() }
         assertFalse(state.exists()); db.setReadable(true); db.setWritable(true); sync(3)
         assertEquals(listOf("chess", "not sent yet", "tea"), memories()); assertEquals(emptyList<String>(), deleted()); assertTrue("memory:$late" in cloud.rows)
