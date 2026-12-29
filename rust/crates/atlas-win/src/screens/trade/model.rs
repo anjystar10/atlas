@@ -126,6 +126,8 @@ pub struct AccountRow {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 #[allow(clippy::struct_excessive_bools)] // plain facts for the window to draw, not a state machine
 pub struct View {
+    /// What a yes in the open sheet answers: the question's ticket, or the account that is pre-approved.
+    pub answers: String,
     /// "2 accounts", "Trading is stopped", "No accounts yet".
     pub heading: String,
     /// The stop switch is on.
@@ -379,7 +381,7 @@ impl TradeModel {
     pub fn resume(&mut self) -> Effect {
         self.open(Sheet::None, None);
         let out = self.desk.resume();
-        self.outcome(out)
+        self.outcome(out.into())
     }
 
     fn form(&self, f: &Fields) -> AccountForm {
@@ -619,6 +621,11 @@ impl TradeModel {
             } else {
                 "Cancel".into()
             },
+            answers: match self.sheet {
+                Sheet::Confirm => self.confirm.ticket.clone(),
+                Sheet::Standing => self.account.clone().unwrap_or_default(),
+                _ => String::new(),
+            },
             confirm: self.confirm.clone(),
         }
     }
@@ -626,6 +633,7 @@ impl TradeModel {
 
 #[cfg(test)]
 mod tests {
+    use super::super::desk::Asked;
     use super::super::mock::MockDesk;
     use super::*;
 
@@ -639,6 +647,20 @@ mod tests {
         let d = Arc::new(MockDesk::demo());
         let m = TradeModel::new(d.clone());
         (d, m)
+    }
+
+    /// R25-R9: "Turn Trading Back On" names no account or order, so all it can bring is a question, with a ticket.
+    #[test]
+    fn turning_trading_back_on_only_ever_asks() {
+        let (d, mut m) = model();
+        let _ = d.stop_all("a test");
+        assert_eq!(m.resume().toast, None);
+        let v = m.view();
+        assert!(v.sheet == Sheet::Confirm && !v.confirm.ticket.is_empty() && v.answers == v.confirm.ticket);
+        assert!(v.killed, "nothing is on before that question is answered");
+        // a question that can't be named can't be answered, so it isn't shown
+        let nameless = Asked::Question(Confirm::default());
+        assert!(matches!(Outcome::from(nameless), Outcome::Refused(_)));
     }
 
     #[test]
@@ -824,8 +846,7 @@ mod tests {
     #[test]
     fn while_locked_nothing_is_saved_or_confirmed_but_no_and_stop_work() {
         let d = Arc::new(MockDesk::demo());
-        let guarded: Arc<dyn TradeDesk> =
-            crate::gate::Gate::fixed(true).wrap(d.clone() as Arc<dyn TradeDesk>);
+        let guarded: Arc<dyn TradeDesk> = crate::gate::Gate::fixed(true).wrap(d.clone() as Arc<dyn TradeDesk>);
         let mut m = TradeModel::new(d.clone());
         let f = m.connect().fill.unwrap_or_default();
         let typed = Fields { key: Hidden("k".into()), secret: Hidden("s".into()), ..f };

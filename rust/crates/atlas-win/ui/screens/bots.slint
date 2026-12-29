@@ -72,6 +72,8 @@ export global BotsData {
     in-out property <string> composer;
     in-out property <bool> fresh;
     // ---- a bot's Details
+    // the bot's own id, for what is given to it
+    in property <string> i-id;
     in property <string> i-name;
     in property <string> i-icon;
     in property <bool> i-orb;
@@ -306,6 +308,7 @@ component ApprovalKeys inherits VerticalLayout {
             text: w.label;
             small: true;
             key: "allow:" + root.mission + ":" + root.approval + ":" + w.id;
+            answers: root.approval;
             in-view: root.in-view;
             card-x: root.card-x;
             card-y: root.card-y;
@@ -318,6 +321,7 @@ component ApprovalKeys inherits VerticalLayout {
             small: true;
             gold: true;
             key: "allow:" + root.mission + ":" + root.approval;
+            answers: root.approval;
             in-view: root.in-view;
             card-x: root.card-x;
             card-y: root.card-y;
@@ -538,7 +542,8 @@ component AccessGrid inherits VerticalLayout {
                     on: a.level == lv.id;
                     clicked => { root.set(a.cap, lv.id); }
                     if root.gives-to != "" && lv.id == "write" && a.level != "write": YesArea {
-                        key: "access:" + root.gives-to + ":" + a.cap;
+                        key: "access:" + root.gives-to + "/" + a.cap;
+                        answers: root.gives-to + "/" + a.cap;
                         yes => { root.set(a.cap, lv.id); }
                     }
                 }
@@ -827,6 +832,7 @@ export component BotsScreen inherits Rectangle {
                                 text: "Send";
                                 primary: true;
                                 key: "send:" + BotsData.c-question;
+                                answers: BotsData.c-question;
                                 waits: BotsData.c-question != "";
                                 in-view: !Shell.dim;
                                 yes => { BotsData.send(BotsData.c-question); }
@@ -944,7 +950,8 @@ export component BotsScreen inherits Rectangle {
                         accessible-role: AccessibleRole.switch;
                         // turning it on lets the bot start by itself
                         YesArea {
-                            key: "trigger:" + t.id + (t.enabled ? ":off" : ":on");
+                            key: "trigger:" + BotsData.i-id + "/" + t.id + (t.enabled ? ":off" : ":on");
+                            answers: BotsData.i-id + "/" + t.id;
                             waits: !t.enabled;
                             yes => { BotsData.info-key("toggle-trigger", t.id); }
                         }
@@ -1136,7 +1143,7 @@ export component BotsScreen inherits Rectangle {
                 }
                 AccessGrid {
                     rows: BotsData.i-access;
-                    gives-to: BotsData.i-name;
+                    gives-to: BotsData.i-id;
                     set(cap, lv) => { BotsData.set-access(cap, lv); }
                 }
             }
@@ -1169,7 +1176,8 @@ export component BotsScreen inherits Rectangle {
                 if BotsData.i-paused: YesBtn {
                     text: "Resume";
                     primary: true;
-                    key: "bot-resume:" + BotsData.i-name;
+                    key: "bot-resume:" + BotsData.i-id;
+                    answers: BotsData.i-id;
                     yes => { BotsData.info-key("resume", ""); }
                 }
                 if !BotsData.i-paused: Btn {
@@ -1459,6 +1467,7 @@ export component BotsScreen inherits Rectangle {
                         text: "Send";
                         primary: true;
                         key: "answer:" + BotsData.m-id + ":" + BotsData.m-question-id;
+                        answers: BotsData.m-question-id;
                         in-view: !Shell.dim;
                         card-x: asked.absolute-position.x;
                         card-y: asked.absolute-position.y;
@@ -1493,6 +1502,7 @@ export component BotsScreen inherits Rectangle {
                         text: "Carry On";
                         primary: true;
                         key: "carry-on:" + BotsData.m-id + ":" + BotsData.m-review-id;
+                        answers: BotsData.m-review-id;
                         in-view: !Shell.dim;
                         card-x: unsure.absolute-position.x;
                         card-y: unsure.absolute-position.y;
@@ -1513,6 +1523,7 @@ export component BotsScreen inherits Rectangle {
                 text: "Resume";
                 primary: true;
                 key: "resume:" + BotsData.m-id;
+                answers: BotsData.m-id;
                 in-view: !Shell.dim;
                 yes => { BotsData.mission-key("resume"); }
             }
@@ -1729,8 +1740,10 @@ export component BotsScreen inherits Rectangle {
         }
     }
     if BotsData.sheet == "give-more": Sheet {
-        title: "Give It More Today?";
-        body: "Another half of today's budget, for today only.";
+        title: "Give " + BotsData.i-name + " More Today?";
+        body: "Another half of its budget for today, for today only.";
+        key: "give-more:" + BotsData.i-id;
+        answers: BotsData.i-id;
         primary: "Give More";
         yes => { BotsData.yes(); }
         no => { BotsData.dismiss(); }

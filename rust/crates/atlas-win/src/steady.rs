@@ -29,7 +29,11 @@
 //! then, and only for that, does the gate let a service's `yes` methods through (`src/gate.rs`). A button that calls one
 //! without this rule does nothing, and neither does one whose key names something else than it answers.
 //!
-//! This protects you from yourself. That a press may be a bot's is the gate's other question.
+//! **Coming back.** When Atlas gets the keyboard back from another window everything starts again too, and an answering
+//! button that had the focus has given it up: an Enter or a click meant for that window mustn't answer here (R25-R8).
+//!
+//! This protects you from yourself. That a press may be a bot's, or another program's, is the gate's other question; on
+//! Windows a yes also has to come from a device (`src/presses.rs`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -78,8 +82,8 @@ struct Seen {
 struct Down {
     key: String,
     at: Option<Place>,
-    /// Had a yes there been seen long enough, when the mouse went down?
-    calm: bool,
+    /// Why a yes there didn't count, judged when the mouse went down. `None`: it had been seen long enough.
+    hasty: Option<String>,
 }
 
 /// What became of a press.
@@ -104,14 +108,26 @@ pub struct Tracker {
     /// The press now being handed out: when it was made, and whether it is the second click of two. `None`: nobody saw
     /// it arrive.
     arriving: Option<(Instant, bool)>,
+    /// Why the last button lost its time, and why the last press didn't count (for the click test's report).
+    lost: String,
+    why: String,
 }
 
 impl Tracker {
     /// The button for `key` is at `at` (its middle), or can't be seen (`None`).
     pub fn look(&mut self, key: &str, at: Option<Place>, now: Instant) {
-        self.seen.retain(|_, s| now.saturating_duration_since(s.last) < GAP);
+        let lost = &mut self.lost;
+        self.seen.retain(|k, s| {
+            let gap = now.saturating_duration_since(s.last);
+            if gap >= GAP {
+                *lost = format!("{k} wasn't heard of for {} ms", gap.as_millis());
+            }
+            gap < GAP
+        });
         let Some(at) = at else {
-            self.seen.remove(key);
+            if self.seen.remove(key).is_some() {
+                self.lost = format!("{key} couldn't be seen");
+            }
             return;
         };
         match self.seen.get_mut(key) {
@@ -122,7 +138,10 @@ impl Tracker {
                     s.since = Some(now);
                 }
             }
-            _ => {
+            was => {
+                if let Some(s) = was {
+                    self.lost = format!("{key} moved from {:?} to {at:?}", s.at);
+                }
                 self.seen.insert(key.to_owned(), Seen { at, before: self.frames, since: None, last: now });
             }
         }
@@ -141,15 +160,33 @@ impl Tracker {
 
     /// Nothing has been seen yet: the window was put away, covered, moved, or changed size.
     pub fn clear(&mut self) {
+        if !self.seen.is_empty() {
+            self.lost = "the window moved, changed size, was put away or came back".into();
+        }
         self.seen.clear();
         self.down = None;
     }
 
-    /// Had the button for `key`, at `at`, been seen for long enough at `made`?
-    fn calm(&self, key: &str, at: Option<Place>, made: Instant) -> bool {
-        let (Some(at), Some(s)) = (at, self.seen.get(key)) else { return false };
-        let long_enough = s.since.is_some_and(|t| made.checked_duration_since(t).is_some_and(|d| d >= WAIT));
-        long_enough && s.at.within(at, NEAR) && made.saturating_duration_since(s.last) < GAP
+    /// Had the button for `key`, at `at`, been seen for long enough at `made`? `None`: yes. Otherwise why not.
+    fn hasty(&self, key: &str, at: Option<Place>, made: Instant) -> Option<String> {
+        let Some(at) = at else { return Some("it can't be seen now".into()) };
+        let Some(s) = self.seen.get(key) else { return Some(format!("not seen before; last: {}", self.lost)) };
+        let Some(t) = s.since else { return Some(format!("not drawn yet; last: {}", self.lost)) };
+        let seen = made.saturating_duration_since(t);
+        if seen < WAIT {
+            return Some(format!("in view for {} ms; last: {}", seen.as_millis(), self.lost));
+        }
+        if !s.at.within(at, NEAR) {
+            return Some(format!("it was at {:?} and is at {at:?}", s.at));
+        }
+        let gap = made.saturating_duration_since(s.last);
+        (gap >= GAP).then(|| format!("not heard of for {} ms", gap.as_millis()))
+    }
+
+    /// Why the last press that didn't count didn't.
+    #[must_use]
+    pub fn why(&self) -> &str {
+        &self.why
     }
 
     /// The mouse went down somewhere in the window, whatever is there: `made` then, handled `now`. Comes before the
@@ -166,23 +203,42 @@ impl Tracker {
     /// That press is on the button for `key`, now at `at`.
     pub fn down(&mut self, key: &str, at: Option<Place>) {
         // a press nobody saw arrive isn't calm
-        let calm = self.arriving.take().is_some_and(|(made, second)| !second && self.calm(key, at, made));
-        self.down = Some(Down { key: key.to_owned(), at, calm });
+        let hasty = match self.arriving.take() {
+            None => Some("nobody saw the press arrive".into()),
+            Some((_, true)) => Some("the second click of two".into()),
+            Some((made, false)) => self.hasty(key, at, made),
+        };
+        self.down = Some(Down { key: key.to_owned(), at, hasty });
     }
 
     /// The mouse came up on the button for `key`, now at `at`. `waits`: it says yes.
     pub fn released(&mut self, key: &str, at: Option<Place>, waits: bool) -> Verdict {
-        let Some(d) = self.down.take() else { return Verdict::TooSoon };
+        let Some(d) = self.down.take() else {
+            self.why = format!("nobody saw it pressed; last: {}", self.lost);
+            return Verdict::TooSoon;
+        };
         if d.key != key {
+            self.why = format!("pressed on {}, released on {key}", d.key);
             return Verdict::Changed;
         }
+        if !waits {
+            return Verdict::Counts;
+        }
         let stayed = matches!((at, d.at), (Some(a), Some(b)) if a.within(b, NEAR));
-        if !waits || (d.calm && stayed) { Verdict::Counts } else { Verdict::TooSoon }
+        let why = d.hasty.or_else(|| (!stayed).then(|| format!("pressed at {:?}, released at {at:?}", d.at)));
+        self.judged(why)
     }
 
     /// The button for `key`, now at `at`, was pressed with a key of the keyboard, at `made`.
     pub fn key(&mut self, key: &str, at: Option<Place>, waits: bool, made: Instant) -> Verdict {
-        if !waits || self.calm(key, at, made) { Verdict::Counts } else { Verdict::TooSoon }
+        let why = if waits { self.hasty(key, at, made) } else { None };
+        self.judged(why)
+    }
+
+    fn judged(&mut self, why: Option<String>) -> Verdict {
+        let Some(why) = why else { return Verdict::Counts };
+        self.why = why;
+        Verdict::TooSoon
     }
 
     /// Where the button for `key` was last seen, once its time has begun.
@@ -217,7 +273,7 @@ thread_local! {
     /// The window's tracker (one window, on the UI thread).
     static TRACKER: RefCell<Tracker> = RefCell::default();
     static PASSES: Cell<Passes> = const { Cell::new(Passes { began: None, ended: None, earliest: None }) };
-    /// The accepted yes being handled: the key of its button.
+    /// The accepted yes being handled: what its button answers.
     static YES: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
@@ -227,6 +283,12 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
 #[must_use]
 pub fn dropped() -> u64 {
     DROPPED.load(Ordering::Relaxed)
+}
+
+/// Why the last press on an answering button that didn't count didn't (for the click test). UI thread only.
+#[must_use]
+pub fn why() -> String {
+    TRACKER.with_borrow(|t| t.why().to_owned())
 }
 
 /// Where the window's button for `key` is, once it has been drawn (for the click test). UI thread only.
@@ -260,6 +322,8 @@ pub fn loop_ended() {
     p.ended = Some(Instant::now());
     PASSES.set(p);
     YES.set(None); // whatever happened, a yes never outlives its press
+    #[cfg(windows)]
+    crate::presses::over();
 }
 
 /// When the input now being handled was made; at the latest now, and rather too early than too late.
@@ -279,16 +343,33 @@ pub fn pointer_down(at: Place) {
 }
 
 /// Is a press on a yes button being handled right now that this rule has accepted, and was it a yes to this? `to`: the id
-/// of the request, question, step or device about to be answered, which has to be one of the parts of the button's key;
-/// `None` where there is only one thing it can mean. The gate asks before anything that says yes.
+/// of the request, question, step, bot or device about to be answered, which has to be exactly what the button says it
+/// `answers`. The gate asks before anything that says yes.
 #[must_use]
-pub fn saying_yes(to: Option<&str>) -> bool {
-    YES.with_borrow(|key| key.as_deref().is_some_and(|key| names(key, to)))
+pub fn saying_yes(to: &str) -> bool {
+    !to.is_empty() && YES.with_borrow(|answers| answers.as_deref() == Some(to))
 }
 
-/// Does a button's key ("allow:job:request") name this?
-fn names(key: &str, to: Option<&str>) -> bool {
-    to.is_none_or(|to| !to.is_empty() && format!(":{key}:").contains(&format!(":{to}:")))
+/// Is what a button answers one of the parts of its key ("allow:job:request")? The key is what is followed from the press
+/// to the release, so a button whose key doesn't name it could change what it answers under a finger.
+fn names(key: &str, answers: &str) -> bool {
+    !answers.is_empty() && format!(":{key}:").contains(&format!(":{answers}:"))
+}
+
+/// Did a mouse, a key or a finger make the press being handled, as far as the system can say? On Windows it has to say so
+/// (`src/presses.rs`). X11 and Wayland don't tell. A window that isn't the system's (the tests' own) gets no input from it.
+fn by_a_device(ui: &crate::AppWindow) -> bool {
+    #[cfg(windows)]
+    {
+        use slint::ComponentHandle;
+        use slint::winit_030::WinitWindowAccessor;
+        !ui.window().has_winit_window() || crate::presses::hand() == Some(crate::presses::Hand::Yours)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = ui;
+        true
+    }
 }
 
 /// Connects the markup's `Steady` global. `say` is told why a press didn't count.
@@ -320,7 +401,8 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
         let at = sight(&s);
         TRACKER.with_borrow_mut(|t| t.down(&key, at));
     });
-    s.on_press(move |key, s, by_mouse, waits| {
+    let weak = ui.as_weak();
+    s.on_press(move |key, answers, s, by_mouse, waits| {
         let at = see(&s);
         let verdict = TRACKER.with_borrow_mut(|t| {
             if by_mouse { t.released(&key, at, waits) } else { t.key(&key, at, waits, made(Instant::now())) }
@@ -329,7 +411,9 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             say(verdict);
         }
-        YES.set((waits && verdict == Verdict::Counts).then(|| key.to_string()));
+        let named = waits && verdict == Verdict::Counts && names(&key, &answers);
+        let real = named && weak.upgrade().is_some_and(|ui| by_a_device(&ui));
+        YES.set(real.then(|| answers.to_string()));
         verdict == Verdict::Counts
     });
     s.on_done(|| YES.set(None));
@@ -570,13 +654,18 @@ mod tests {
     #[test]
     fn a_yes_is_a_yes_to_what_its_button_names() {
         for key in ["allow:pay:p-1", "home:pay:p-1", "sheet:confirm:Really?:p-1", "allow:m:p-1:today"] {
-            assert!(names(key, Some("p-1")) && names(key, None), "{key}");
+            assert!(names(key, "p-1"), "{key}");
         }
         for key in ["allow:pay:p-10", "allow:pay:p-2", "allow:pay:", "allow"] {
-            assert!(!names(key, Some("p-1")), "{key}");
+            assert!(!names(key, "p-1"), "{key}");
         }
-        assert!(!names("allow:pay:", Some("")), "a request without an id can't be allowed");
-        assert!(!saying_yes(None), "nobody has pressed anything");
+        assert!(!names("allow:pay:", ""), "a request without an id can't be allowed");
+        assert!(!saying_yes("p-1"), "nobody has pressed anything");
+        // a bot called like the tool it is given (R25-R9): only the exact answer counts
+        YES.set(Some("trading/trading".into()));
+        assert!(saying_yes("trading/trading"));
+        assert!(!saying_yes("trading") && !saying_yes("mail/trading") && !saying_yes(""));
+        YES.set(None);
     }
 
     /// Where the system's own times are lost: what is read after a busy pass may be as old as that pass.

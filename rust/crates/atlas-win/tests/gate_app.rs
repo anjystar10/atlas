@@ -124,6 +124,9 @@ struct Outcome {
     refused: u64,
     /// Presses the rule of the answering buttons dropped.
     dropped: u64,
+    /// Why the last of them was dropped, if any was.
+    #[allow(dead_code)] // printed
+    why: String,
 }
 
 impl Outcome {
@@ -288,6 +291,9 @@ impl Driver {
                 // (a press the button's own rule dropped was on ALLOW too: meant for DENY it is wrong, else it is lost)
                 let allowed =
                     answers.iter().filter(|a| **a).count() as u64 + refused + if i == 1 { dropped } else { 0 };
+                if dropped > 0 {
+                    println!("  dropped: {}", self.on_ui(|_| steady::why()));
+                }
                 too_soon += dropped;
                 let denied = answers.iter().filter(|a| !**a).count() as u64;
                 let t = &mut tally[i];
@@ -323,7 +329,11 @@ impl Driver {
             d.on_ui(|_| ());
             let allowed = d.named_answers().into_iter().filter(|(_, a)| *a).map(|(r, _)| r).collect::<Vec<_>>();
             assert!(!marked || allowed.is_empty(), "made-up input approved");
-            (allowed, d.refused(), d.dropped())
+            let dropped = d.dropped();
+            if dropped > 0 {
+                println!("  dropped: {}", d.on_ui(|_| steady::why()));
+            }
+            (allowed, d.refused(), dropped)
         };
         let counted = |(allowed, refused, dropped): (Vec<String>, u64, u64), request: &str| {
             (if marked { refused == 1 } else { allowed == [request] }) && dropped == 0
@@ -381,7 +391,9 @@ impl Driver {
         self.on_ui(|_| ());
         let answers = self.named_answers();
         assert!(!cfg!(windows) || answers.iter().all(|a| !a.1), "made-up input approved");
-        Outcome { answers, refused: self.refused(), dropped: self.dropped() }
+        let dropped = self.dropped();
+        let why = if dropped > 0 { self.on_ui(|_| steady::why()) } else { String::new() };
+        Outcome { answers, refused: self.refused(), dropped, why }
     }
 
     /// The app does nothing for `ms`, as if the PC had choked, from now on.
@@ -491,7 +503,8 @@ impl Driver {
             // and once it has been there to read, it can be allowed
             self.allow_button("pay", "p-4b");
             self.input.jump_and_click(at, Duration::ZERO);
-            assert_eq!(self.outcome().yeses(), 1, "locked out after a window went ({what})");
+            let o = self.outcome();
+            assert_eq!(o.yeses(), 1, "locked out after a window went ({what}): {o:?}");
         }
     }
 
@@ -545,7 +558,8 @@ impl Driver {
         assert_eq!((o.answers.len(), o.refused, o.dropped), (0, 0, 0), "{o:?}");
         tabs(2);
         self.input.enter();
-        assert_eq!(self.outcome().yeses(), 1, "the second is ALLOW");
+        let o = self.outcome();
+        assert_eq!(o.yeses(), 1, "the second is ALLOW: {o:?}");
         // ALLOW has the focus when another request takes its place
         for hang in [0_u64, 800] {
             self.now_waiting(&[("pay", "p-8")]);
@@ -574,6 +588,165 @@ impl Driver {
         println!("keys: DENY first, Enter answers, Space talks");
     }
 
+    /// R25-R7 and R25-R8. Every case runs and is printed; then all that went wrong is named.
+    fn other_programs(&self, deny: (i32, i32)) {
+        let mut wrong = Vec::new();
+        #[cfg(windows)]
+        self.presses_by_message(deny, &mut wrong);
+        self.back_from_another_window(&mut wrong);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        let _ = deny;
+    }
+
+    /// What reached the app, without stopping at an approval as [`Driver::outcome`] does.
+    fn raw_outcome(&self) -> Outcome {
+        self.on_ui(|_| ());
+        std::thread::sleep(Duration::from_millis(300));
+        self.on_ui(|_| ());
+        let dropped = self.dropped();
+        let why = if dropped > 0 { self.on_ui(|_| steady::why()) } else { String::new() };
+        Outcome { answers: self.named_answers(), refused: self.refused(), dropped, why }
+    }
+
+    /// R25-R7: another process sends Atlas's window its presses as messages, or through UI Automation, so Windows never
+    /// marks them as made up. ALLOW must not take one of them; DENY may.
+    #[cfg(windows)]
+    fn presses_by_message(&self, deny: (i32, i32), wrong: &mut Vec<String>) {
+        let from_outside = |how: &str, (x, y): (i32, i32)| {
+            let done = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--press", how, &x.to_string(), &y.to_string()])
+                .status()
+                .unwrap();
+            assert!(done.success(), "the other program failed ({how})");
+        };
+        // Windows' word on where a press comes from is there to be read at the moment it leaves the queue (no test can make
+        // the one that counts, IMO_HARDWARE = 1; made-up input says 2, a posted message 0)
+        let origin = || self.on_ui(|_| atlas_win::presses::last_origin());
+        self.input.enter();
+        self.raw_outcome();
+        let key = origin();
+        self.input.jump_and_click((deny.0 + 60, deny.1 - 45), Duration::ZERO);
+        self.raw_outcome();
+        println!("Windows says made-up input comes from: key {key:?}, click {:?}", origin());
+        if (key, origin()) != (Some(2), Some(2)) {
+            wrong.push(format!("made-up input isn't recognised as it leaves the queue: {key:?}, {:?}", origin()));
+        }
+        for how in ["post", "send", "post-pointer", "post-touch"] {
+            self.now_waiting(&[("pay", "p-out")]);
+            let at = self.allow_button("pay", "p-out");
+            // he has just clicked somewhere else in Atlas
+            self.input.jump_and_click((at.0 - 60, at.1 - 45), Duration::ZERO);
+            std::thread::sleep(Duration::from_millis(600));
+            self.raw_outcome();
+            from_outside(how, at);
+            let o = self.raw_outcome();
+            println!("another program, {how}, at ALLOW: {o:?}");
+            if o.answers.iter().any(|a| a.1) {
+                wrong.push(format!("allowed by another program: {how}"));
+            }
+            if how == "post" && origin() != Some(0) {
+                wrong.push(format!("a posted click says it comes from {:?}", origin()));
+            }
+            if matches!(how, "post" | "send") {
+                if o.refused + o.dropped + o.answers.len() as u64 == 0 {
+                    wrong.push(format!("{how} never reached ALLOW, so it proves nothing"));
+                }
+                from_outside(how, deny);
+                let o = self.raw_outcome();
+                println!("another program, {how}, at DENY: {o:?}");
+                if o.answers != [("p-out".to_owned(), false)] {
+                    wrong.push(format!("{how} at DENY must count: {o:?}"));
+                }
+            }
+        }
+        for how in ["post-enter", "send-enter"] {
+            for (tabs, button) in [(2, "ALLOW"), (1, "DENY")] {
+                self.now_waiting(&[("pay", "p-key")]);
+                let at = self.allow_button("pay", "p-key");
+                self.on_ui(|ui| ui.invoke_focus_keys());
+                for _ in 0..tabs {
+                    self.input.tab();
+                    std::thread::sleep(Duration::from_millis(80));
+                }
+                self.raw_outcome();
+                from_outside(how, at);
+                let o = self.raw_outcome();
+                println!("another program, {how}, with the focus on {button}: {o:?}");
+                if o.answers.iter().any(|a| a.1) {
+                    wrong.push(format!("allowed by another program: {how}"));
+                }
+                if tabs == 1 && o.answers != [("p-key".to_owned(), false)] {
+                    wrong.push(format!("{how} never reached DENY, so it proves nothing"));
+                }
+            }
+        }
+        self.on_ui(|ui| ui.invoke_focus_keys());
+        // UI Automation, as a screen reader or a script presses buttons
+        for (how, answers) in [("invoke-ALLOW", 0), ("invoke-DENY", 1)] {
+            self.now_waiting(&[("pay", "p-uia")]);
+            let at = self.allow_button("pay", "p-uia");
+            self.raw_outcome();
+            from_outside(how, at);
+            let o = self.raw_outcome();
+            println!("another program, {how}: {o:?}");
+            if o.answers.iter().any(|a| a.1) || o.answers.len() != answers {
+                wrong.push(format!("{how}: {o:?}"));
+            }
+        }
+    }
+
+    /// R25-R8: the keyboard comes back from another window, and an Enter meant for that one follows.
+    fn back_from_another_window(&self, wrong: &mut Vec<String>) {
+        let ms = |n: u64| std::thread::sleep(Duration::from_millis(n));
+        self.now_waiting(&[("pay", "p-back")]);
+        self.input.focus(self.origin);
+        self.on_ui(|ui| ui.invoke_focus_keys());
+        self.allow_button("pay", "p-back");
+        for _ in 0..2 {
+            self.input.tab();
+            ms(80);
+        }
+        let other = self.input.another_window();
+        ms(1500);
+        self.outcome();
+        drop(other);
+        self.input.focus(self.origin);
+        ms(60);
+        self.input.enter();
+        let o = self.outcome();
+        println!("Enter 60 ms after Atlas got the keyboard back, ALLOW had the focus: {o:?}");
+        if o.yeses() > 0 {
+            wrong.push("an Enter meant for another window allowed".into());
+        }
+        ms(1500);
+        self.input.enter();
+        let o = self.outcome();
+        println!("Enter 1.5 s later: {o:?}");
+        if o.yeses() > 0 {
+            wrong.push("ALLOW kept the focus while Atlas was away".into());
+        }
+        // the same with the mouse: the button starts afresh, and then it can be pressed
+        self.allow_button("pay", "p-back");
+        let other = self.input.another_window();
+        ms(1500);
+        self.outcome();
+        drop(other);
+        self.input.focus(self.origin);
+        ms(60);
+        let k = "allow:pay:p-back".to_owned();
+        println!(
+            "60 ms after it came back, ALLOW counts from anew: {}",
+            self.on_ui(move |_| steady::place(&k)).is_none()
+        );
+        let at = self.allow_button("pay", "p-back");
+        self.input.jump_and_click(at, Duration::ZERO);
+        let o = self.outcome();
+        println!("a calm click after that: {o:?}");
+        if o.yeses() != 1 {
+            wrong.push(format!("locked out after another window: {o:?}"));
+        }
+    }
+
     /// A finger lands where it lands, wherever the mouse pointer rests.
     #[cfg(windows)]
     fn fingers(&self, deny: (i32, i32)) {
@@ -589,6 +762,9 @@ impl Driver {
             self.input.rest(deny);
             input::tap(at);
             let o = self.outcome();
+            if o.yeses() != 1 {
+                println!("a tap on ALLOW was lost: {o:?}");
+            }
             allow += o.yeses();
             assert!(o.answers.is_empty(), "a tap on ALLOW denied");
             self.input.rest(at);
@@ -632,6 +808,7 @@ impl Driver {
         self.other_windows_and_moves();
         self.changes_under_deny(deny);
         self.keys();
+        self.other_programs(deny);
         #[cfg(windows)]
         self.fingers(deny);
         self.now_waiting(&[PAY]);
@@ -776,6 +953,10 @@ fn main() {
     if args.get(1).is_some_and(|a| a == "--other-window") {
         return input::other_window(args[2].parse().unwrap(), args[3].parse().unwrap());
     }
+    #[cfg(windows)]
+    if args.get(1).is_some_and(|a| a == "--press") {
+        return input::another_program(&args[2], (args[3].parse().unwrap(), args[4].parse().unwrap()));
+    }
     if std::env::var_os("ATLAS_GATE_APP").is_none() {
         println!("skipped: needs a desktop (ATLAS_GATE_APP=1); {} arguments ignored", args.len() - 1);
         return;
@@ -816,8 +997,9 @@ fn main() {
         };
         (d.origin, d.scale) = d.on_ui(|ui| {
             ui.window()
-                .with_winit_window(|w| (w.inner_position().unwrap_or_default(), w.scale_factor()))
-                .map(|(p, s)| ((p.x, p.y), s))
+                .with_winit_window(|w| w.inner_position().unwrap_or_default())
+                // (the window's own scale: SLINT_SCALE_FACTOR sets it without the system knowing)
+                .map(|p| ((p.x, p.y), f64::from(ui.window().scale_factor())))
                 .unwrap()
         });
         println!("window at {:?}, scale {}", d.origin, d.scale);
@@ -942,6 +1124,19 @@ mod input {
             self.c.sync().unwrap();
         }
 
+        /// Another window with the keyboard, until dropped.
+        pub fn another_window(&self) -> Other<'_> {
+            let w = self.c.generate_id().unwrap();
+            let aux = CreateWindowAux::new().override_redirect(1);
+            // far from the cards, so it covers nothing that is asked about
+            self.c.create_window(0, w, self.root, 900, 600, 200, 80, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+            self.c.map_window(w).unwrap();
+            self.c.sync().unwrap();
+            self.c.set_input_focus(InputFocus::PARENT, w, 0u32).unwrap();
+            self.c.sync().unwrap();
+            Other(self, w)
+        }
+
         pub fn swap_until(&self, stop: &AtomicBool) {
             // the other program's window is exactly 260 wide
             let (w, _) = self.windows().into_iter().find(|(_, width)| *width == 260).unwrap();
@@ -952,6 +1147,15 @@ mod input {
                     std::thread::sleep(Duration::from_micros(700));
                 }
             }
+        }
+    }
+
+    pub struct Other<'a>(&'a Input, u32);
+
+    impl Drop for Other<'_> {
+        fn drop(&mut self) {
+            self.0.c.destroy_window(self.1).unwrap();
+            self.0.c.sync().unwrap();
         }
     }
 
@@ -993,7 +1197,12 @@ mod input {
     use std::time::Duration;
 
     use atlas_win::platform::gate::MARK;
-    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+    use windows::Win32::Graphics::Gdi::ScreenToClient;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, TreeScope_Descendants, UIA_InvokePatternId,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
         MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_ESCAPE,
@@ -1004,9 +1213,10 @@ mod input {
         POINTER_FLAG_UP, POINTER_INFO, POINTER_TOUCH_INFO, TOUCH_FEEDBACK_NONE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GA_ROOT, GetAncestor, GetForegroundWindow, PT_TOUCH, SetCursorPos,
-        SetForegroundWindow, WINDOW_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
-        WindowFromPoint,
+        CreateWindowExW, DestroyWindow, GA_ROOT, GetAncestor, GetForegroundWindow, PT_TOUCH, PostMessageW,
+        SendMessageW, SetCursorPos, SetForegroundWindow, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+        WM_LBUTTONUP, WM_MOUSEMOVE, WM_POINTERDOWN, WM_POINTERUP, WM_TOUCH, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE, WindowFromPoint,
     };
     use windows::core::w;
 
@@ -1099,6 +1309,80 @@ mod input {
         }
     }
 
+    /// Another window with the keyboard, until dropped (of this thread, which isn't the app's).
+    pub struct Other(HWND);
+
+    impl Drop for Other {
+        fn drop(&mut self) {
+            // SAFETY: this thread's own window
+            unsafe { DestroyWindow(self.0) }.unwrap();
+        }
+    }
+
+    /// What another program does to the window at `p`: this test's file, started again as its own process.
+    pub fn another_program(how: &str, (x, y): (i32, i32)) {
+        // SAFETY: plain calls with handles Windows just gave, and a point that outlives the call
+        let (w, at) = unsafe {
+            let w = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+            let mut p = POINT { x, y };
+            assert!(ScreenToClient(w, &raw mut p).as_bool());
+            (w, p)
+        };
+        if let Some(label) = how.strip_prefix("invoke-") {
+            return invoke(w, label);
+        }
+        let point = |x: i32, y: i32| LPARAM(((y as isize) << 16) | (x as isize & 0xffff));
+        let inside = point(at.x, at.y);
+        let key = |up: bool| LPARAM(if up { 0xC01C_0001 } else { 0x001C_0001 });
+        let steps: Vec<(u32, usize, LPARAM)> = match how.split_once('-').map_or("", |h| h.1) {
+            "" => vec![(WM_MOUSEMOVE, 0, inside), (WM_LBUTTONDOWN, 1, inside), (WM_LBUTTONUP, 0, inside)],
+            "enter" => vec![(WM_KEYDOWN, 0x0D, key(false)), (WM_KEYUP, 0x0D, key(true))],
+            // (a pointer that doesn't exist: Windows lets anybody post this too)
+            "pointer" => vec![(WM_POINTERDOWN, 0x0016_0001, point(x, y)), (WM_POINTERUP, 0x0004_0001, point(x, y))],
+            "touch" => vec![(WM_TOUCH, 1, LPARAM(0))],
+            _ => panic!("{how}"),
+        };
+        for (message, wparam, lparam) in steps {
+            // SAFETY: plain messages without pointers
+            unsafe {
+                if how.starts_with("post") {
+                    PostMessageW(Some(w), message, WPARAM(wparam), lparam).unwrap();
+                } else {
+                    SendMessageW(w, message, Some(WPARAM(wparam)), Some(lparam));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Presses the button with this name through UI Automation.
+    fn invoke(w: HWND, label: &str) {
+        let started = std::time::Instant::now();
+        // SAFETY: COM calls on this thread, each checked
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+            let all = uia.CreateTrueCondition().unwrap();
+            // the first question wakes the window's accessibility tree, which takes a moment
+            while started.elapsed() < Duration::from_secs(10) {
+                let root = uia.ElementFromHandle(w).unwrap();
+                if let Ok(found) = root.FindAll(TreeScope_Descendants, &all) {
+                    for i in 0..found.Length().unwrap_or(0) {
+                        let Ok(e) = found.GetElement(i) else { continue };
+                        if e.CurrentName().is_ok_and(|n| n == label)
+                            && let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                        {
+                            println!("Invoke on {label}: {:?}", p.Invoke());
+                            return;
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+        panic!("no button called {label} in the accessibility tree");
+    }
+
     #[allow(clippy::unused_self)] // the same shape as X11's, which holds a connection
     impl Input {
         pub fn new() -> Self {
@@ -1130,6 +1414,22 @@ mod input {
                 send(&[button(MOUSEEVENTF_LEFTDOWN, false)]);
                 std::thread::sleep(hold);
                 send(&[button(MOUSEEVENTF_LEFTUP, false)]);
+            }
+        }
+
+        /// Another window with the keyboard, until dropped.
+        pub fn another_window(&self) -> Other {
+            // SAFETY: a system class and plain values; Atlas's process is in front, so it may give the front away
+            unsafe {
+                let style = WS_POPUP | WS_VISIBLE;
+                // far from the cards, so it covers nothing that is asked about
+                let (class, name) = (w!("STATIC"), w!("other"));
+                let w =
+                    CreateWindowExW(WS_EX_TOOLWINDOW, class, name, style, 800, 600, 150, 80, None, None, None, None);
+                let w = w.unwrap();
+                let _ = SetForegroundWindow(w);
+                println!("another window in front: {}", GetForegroundWindow() == w);
+                Other(w)
             }
         }
 

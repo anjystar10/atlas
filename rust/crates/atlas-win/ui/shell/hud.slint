@@ -68,6 +68,7 @@ export component HudBtn inherits Rectangle {
 // read it. Space is the HUD's TALK key, so only Enter presses these.
 component HudYes inherits HudBtn {
     in property <string> key;
+    in property <string> answers;
     in property <bool> in-view: true;
     in property <length> card-x;
     in property <length> card-y;
@@ -79,6 +80,7 @@ component HudYes inherits HudBtn {
     hovered: area.has-hover;
     area := YesArea {
         key: root.key;
+        answers: root.answers;
         in-view: root.in-view;
         space: false;
         card-x: root.card-x;
@@ -221,6 +223,7 @@ component Card inherits Rectangle {
             allow := HudYes {
                 text: "ALLOW";
                 key: "allow:" + card.id + ":" + card.request;
+                answers: card.request;
                 in-view: allow.absolute-position.y + allow.height <= root.floor;
                 card-x: root.absolute-position.x;
                 card-y: root.absolute-position.y;

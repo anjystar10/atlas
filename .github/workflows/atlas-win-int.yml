@@ -93,6 +93,43 @@ jobs:
         run: |
           cargo test -p atlas-win --lib --locked -- platform:: --ignored --test-threads=1 --nocapture --skip e2e_installed_copy
 
+  scaled:
+    # the click test again on an enlarged display, as laptops use them (REVIEW.md R25-R10)
+    name: clicks at ${{ matrix.scale }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        scale: ['1.5', '2']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust/rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - name: Linux libraries and a screen to test on
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
+            libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 xvfb xauth dbus-x11
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: atlas-win
+          save-if: false
+      - name: The real app, clicked at (tests/gate_app.rs)
+        env:
+          ATLAS_GATE_APP: '1'
+          SLINT_BACKEND: winit-skia-software
+          SLINT_SCALE_FACTOR: ${{ matrix.scale }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            timeout 2700 xvfb-run -a -s "-screen 0 2560x1800x24" dbus-run-session -- cargo test -p atlas-win --locked --test gate_app
+          else
+            timeout 2700 cargo test -p atlas-win --locked --test gate_app
+          fi
+
   installer-windows:
     # Packs two versions with Velopack, installs the first next to a pretend Electron Atlas, updates it through a
     # local feed signed with a key made for this run (the release key never leaves the release step), checks a

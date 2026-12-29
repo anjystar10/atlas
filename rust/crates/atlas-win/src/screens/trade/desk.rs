@@ -267,6 +267,32 @@ pub enum Outcome {
     Confirm(Confirm),
 }
 
+/// What comes back when you ask for trading to be turned on again. There is no "done" here on purpose: the button names no
+/// account or order, so it may only bring up the question, and that has a ticket of its own (REVIEW.md R25-R9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// The question, with its own ticket.
+    Question(Confirm),
+    /// It can't be asked now, and why, in words.
+    Refused(String),
+    /// As [`Outcome::Locked`].
+    Locked,
+}
+
+impl From<Asked> for Outcome {
+    fn from(a: Asked) -> Self {
+        match a {
+            // an answer has to be able to say which question it answers
+            Asked::Question(c) if c.ticket.is_empty() => {
+                Self::Refused("Something went wrong. Trading is still stopped.".into())
+            }
+            Asked::Question(c) => Self::Confirm(c),
+            Asked::Refused(why) => Self::Refused(why),
+            Asked::Locked => Self::Locked,
+        }
+    }
+}
+
 /// The trading core, as the Trade screen sees it (wave 2: `atlas-trade`). Every method returns at once.
 ///
 /// While the shell's lock is on, `save`, `set_limits`, `set_standing(Some)`, `resume` and `confirm(yes)` answer
@@ -288,7 +314,7 @@ pub trait TradeDesk: Send + Sync {
     /// The stop switch: cancels open orders and refuses new ones on every account.
     fn stop_all(&self, reason: &str) -> Outcome;
     /// Turn trading back on (asks you first).
-    fn resume(&self) -> Outcome;
+    fn resume(&self) -> Asked;
     /// Your answer to a [`Confirm`].
     fn confirm(&self, ticket: &str, yes: bool) -> Outcome;
 }

@@ -696,6 +696,8 @@ impl App {
                 let scale = f64::from(window.scale_factor());
                 steady::pointer_down(steady::Place { x: (x / scale) as f32, y: (y / scale) as f32 });
             };
+            #[cfg(windows)]
+            crate::presses::event(ev);
             match ev {
                 WindowEvent::CursorMoved { position, .. } => pointer.set((position.x, position.y)),
                 WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
@@ -706,6 +708,8 @@ impl App {
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     steady::clear();
                 }
+                // the keyboard comes back from another window: the next Enter or click may have been meant for that one
+                WindowEvent::Focused(true) => steady::clear(),
                 WindowEvent::Occluded(o) => {
                     vis.occluded.set(*o);
                     set_live(vis.live());

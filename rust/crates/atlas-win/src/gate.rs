@@ -29,7 +29,7 @@ use crate::services::{
 };
 
 /// Is a yes being given right now, and to this (an id)?
-type Yes = Arc<dyn Fn(Option<&str>) -> bool + Send + Sync>;
+type Yes = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// Asks the platform whether a press may be a bot's, and tells you when one was refused.
 #[derive(Clone)]
@@ -71,16 +71,16 @@ impl Gate {
     pub fn open(&self) -> bool {
         let open = !(self.locked)();
         if !open {
-            self.hub.emit(Event::Notice("Atlas is using the screen. Press Stop, or try again in a moment".into()));
+            self.hub.emit(Event::Notice("That didn't count: Atlas is using the screen (press Stop, or wait a moment), or a program made the press".into()));
         }
         open
     }
 
     /// For what says yes to a request, a question or a power: the gate is open, and the call comes from an accepted press
-    /// on the one yes button (`YesArea`, judged in [`crate::steady`]) whose key names `to`, the id of what is answered. A
+    /// on the one yes button (`YesArea`, judged in [`crate::steady`]) that answers exactly `to`, an id. A
     /// button that skips it, or names something else, gets nothing through.
     #[must_use]
-    pub fn said_yes(&self, to: Option<&str>) -> bool {
+    pub fn said_yes(&self, to: &str) -> bool {
         if !self.open() {
             return false;
         }
@@ -149,8 +149,8 @@ impl<P> Guarded<P> {
 ///   gets then. `asks if (condition)` asks only for the widening half (`allow`, `on`).
 /// - `yes`: like `asks`, and it says yes to a request, answers a question or gives something away. It gets through only
 ///   while an accepted press on the one yes button is being handled ([`Gate::said_yes`]). `yes if (condition)` for the
-///   half that does; `yes if (condition) else asks` when the other half asks too. `for (id)` names what is answered: the
-///   button's key must name the same.
+///   half that does; `yes if (condition) else asks` when the other half asks too. `for (id)` names what is answered,
+///   and the button must answer exactly that; a yes without it doesn't compile.
 /// - `narrows`: does something, but only stops, denies, narrows, or changes how things look. Always works.
 /// - `stops`: the same, and it also ends the screen control itself.
 ///
@@ -167,22 +167,20 @@ macro_rules! guarded {
             } )*
         }
     };
-    (@to) => { None };
-    (@to $to:expr) => { Some($to) };
-    (@yes [$($to:expr)?] $me:ident, [], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
-        if !$me.gate().said_yes($crate::guarded!(@to $($to)?)) {
+    (@yes [$to:expr] $me:ident, [], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if !$me.gate().said_yes($to) {
             return $($refused)?;
         }
         $me.unguarded().$name($($arg),*)
     }};
-    (@yes [$($to:expr)?] $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
-        if $when && !$me.gate().said_yes($crate::guarded!(@to $($to)?)) {
+    (@yes [$to:expr] $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if $when && !$me.gate().said_yes($to) {
             return $($refused)?;
         }
         $me.unguarded().$name($($arg),*)
     }};
-    (@yes asks [$($to:expr)?] $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
-        if !(if $when { $me.gate().said_yes($crate::guarded!(@to $($to)?)) } else { $me.gate().open() }) {
+    (@yes asks [$to:expr] $me:ident, [$when:expr], [$($refused:expr)?], $name:ident($($arg:ident),*)) => {{
+        if !(if $when { $me.gate().said_yes($to) } else { $me.gate().open() }) {
             return $($refused)?;
         }
         $me.unguarded().$name($($arg),*)
@@ -508,7 +506,7 @@ mod tests {
             stop: Arc::new(move || {
                 AtomicUsize::fetch_add(&st, 1, Ordering::SeqCst);
             }),
-            yes: Arc::new(move |to| y.load(Ordering::SeqCst) && to != Some("another")),
+            yes: Arc::new(move |to| y.load(Ordering::SeqCst) && to != "another"),
             hub,
         };
         let raw = Services {

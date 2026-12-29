@@ -419,6 +419,7 @@ export component Check inherits HorizontalLayout {
 export component TapSettingRow inherits HorizontalLayout {
     // what it gives, and to whom, by its id
     in property <string> key;
+    in property <string> answers;
     in property <string> title;
     in property <string> note;
     in property <bool> on;
@@ -448,6 +449,7 @@ export component TapSettingRow inherits HorizontalLayout {
             // other; turning it off always counts
             YesArea {
                 key: root.key + (root.on ? ":off" : ":on");
+                answers: root.answers;
                 waits: !root.on;
                 in-view: !Shell.dim;
                 card-x: root.absolute-position.x;

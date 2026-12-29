@@ -239,7 +239,8 @@ pub fn drop_key(escape: bool) -> bool {
     !escape && if cfg!(windows) { atlas_made() } else { closed() }
 }
 
-/// Was the message this thread is handling made by a program rather than by a mouse or keyboard?
+/// Was the message this thread is handling made by a program rather than by a mouse or keyboard? Also yes when it is a
+/// press on Atlas's window that Windows doesn't say a device made (`crate::presses`): posted, sent, or unknown.
 #[cfg(windows)]
 #[must_use]
 #[allow(unsafe_code)] // one Win32 call about the current message
@@ -248,7 +249,9 @@ pub fn made_up_input() -> bool {
     let mut from = INPUT_MESSAGE_SOURCE::default();
     // SAFETY: an out-parameter that outlives the call
     let known = unsafe { GetCurrentInputMessageSource(&raw mut from) }.is_ok();
-    atlas_made() || (known && from.originId == IMO_INJECTED)
+    atlas_made()
+        || (known && from.originId == IMO_INJECTED)
+        || crate::presses::hand() == Some(crate::presses::Hand::Unproven)
 }
 
 /// Did Atlas's own screen control make it?

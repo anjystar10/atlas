@@ -112,6 +112,7 @@ component Row inherits Rectangle {
                 small: true;
                 gold: true;
                 key: "home:" + r.id + ":" + r.request;
+                answers: r.request;
                 // the whole line, its words included
                 in-view: !Shell.dim && root.absolute-position.y >= root.view-top
                     && root.absolute-position.y + root.height <= root.view-bottom;
@@ -284,6 +285,7 @@ export component HomeScreen inherits Rectangle {
         guarded: true;
         secondary: "Not Now";
         key: "home-whole:" + root.asked.id + ":" + root.asked.request;
+        answers: root.asked.request;
         primary-clicked => {
             root.asking = false;
             // if the job waits on something else by now, this answers nothing

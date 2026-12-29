@@ -159,6 +159,14 @@ export component AppWindow inherits Window {
         }
     }
 
+    // another window took the keyboard from an answering button: it doesn't get it back by itself (R25-R8)
+    property <int> let-go: Steady.let-go;
+    changed let-go => {
+        if (!Shell.dim) {
+            keys.focus();
+        }
+    }
+
     // ---- keys that work everywhere in the window (hud.js onKey)
     keys := FocusScope {
         key-pressed(event) => {

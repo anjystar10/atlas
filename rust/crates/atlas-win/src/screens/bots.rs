@@ -176,6 +176,7 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     d.set_c_gone(conv.gone.into());
 
     let det = v.details.unwrap_or_default();
+    d.set_i_id(det.bot.id.as_str().into());
     d.set_i_name(det.bot.name.as_str().into());
     d.set_i_icon(det.bot.icon.into());
     d.set_i_orb(det.bot.chief);

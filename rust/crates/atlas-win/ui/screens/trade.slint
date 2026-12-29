@@ -42,6 +42,8 @@ export global TradeData {
     in property <string> standing-note;
     in property <string> secondary: "Cancel";
     in property <string> confirm-ticket;
+    // what a yes in the open sheet answers: a question's ticket, or the account that is pre-approved
+    in property <string> answers;
     in property <string> confirm-message;
     in property <string> confirm-detail;
     in property <string> confirm-yes;
@@ -180,6 +182,7 @@ export component TradeScreen inherits Rectangle {
                 if TradeData.killed: YesBtn {
                     text: "Turn Trading Back On";
                     key: "trading-on";
+                    answers: "trading-on";
                     in-view: !Shell.dim;
                     yes => { TradeData.resume(); }
                 }
@@ -202,7 +205,8 @@ export component TradeScreen inherits Rectangle {
         status: TradeData.status;
         status-tone: TradeData.status-tone;
         // a confirm is known by the core's own ticket: the next question in the same place is another one
-        key: TradeData.sheet + ":" + TradeData.title + ":" + TradeData.confirm-ticket;
+        key: TradeData.sheet + ":" + TradeData.title + ":" + TradeData.answers;
+        answers: TradeData.answers;
         yes => { TradeData.yes(TradeData.confirm-ticket); }
         no => { TradeData.no(); }
         dismiss => { TradeData.dismiss(); }

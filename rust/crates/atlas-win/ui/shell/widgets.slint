@@ -118,6 +118,8 @@ export component YesArea inherits Rectangle {
     in property <bool> waits: true;
     // Space presses it too (not in the HUD, where Space talks)
     in property <bool> space: true;
+    // the id of what a yes here answers, exactly as the service knows it. The key has to name it too
+    in property <string> answers;
     // Tab reaches it (not the ground behind a sheet)
     in property <bool> takes-keys: true;
     in property <MouseCursor> cursor: pointer;
@@ -143,7 +145,7 @@ export component YesArea inherits Rectangle {
         };
     }
     function answer(by-mouse: bool) {
-        if (Steady.press(root.key, root.sight(), by-mouse, root.waits)) {
+        if (Steady.press(root.key, root.answers, root.sight(), by-mouse, root.waits)) {
             root.yes();
             Steady.done();
         }
@@ -178,6 +180,12 @@ export component YesArea inherits Rectangle {
     keys := FocusScope {
         enabled: root.takes-keys;
         focus-on-click: false;
+        // (not here and now: Slint is still telling this very button about it)
+        focus-lost(reason) => {
+            if (reason == FocusReason.window-activation) {
+                Steady.let-go += 1;
+            }
+        }
         key-pressed(e) => {
             if (e.text == Key.Return || (root.space && e.text == " ")) {
                 if (!e.repeat) {
@@ -209,6 +217,7 @@ export component FocusRing inherits Rectangle {
 // The yes of a request or of a sheet, as a pill (see YesArea).
 export component YesBtn inherits Btn {
     in property <string> key;
+    in property <string> answers;
     in property <bool> in-view: true;
     // false while a press on it says yes to nothing (Send, when no question waits)
     in property <bool> waits: true;
@@ -222,6 +231,7 @@ export component YesBtn inherits Btn {
     held: area.pressed;
     area := YesArea {
         key: root.key;
+        answers: root.answers;
         in-view: root.in-view;
         waits: root.waits;
         card-x: root.card-x;

@@ -15,7 +15,7 @@ use std::time::Duration;
 use atlas_win::app::{App, Options};
 use atlas_win::mock::{MockAtlas, Scenario};
 use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services, Voice};
-use atlas_win::{BotsData, ChatData, HomeData, LinkData, Shell, steady};
+use atlas_win::{BotsData, ChatData, HomeData, LinkData, Shell, TradeData, steady};
 use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
@@ -227,6 +227,30 @@ fn a_press_survives_a_new_reading_of_the_jobs() {
     assert!(w.notes.answers().is_empty(), "it was covered a moment ago");
 }
 
+/// R25-R8: Atlas loses the keyboard to another window while ALLOW has the focus. It doesn't get it back by itself.
+fn allow_gives_up_the_focus_when_another_window_comes() {
+    let w = World::new(None, None);
+    w.app.ui.invoke_focus_keys();
+    w.pass(900);
+    for _ in 0..2 {
+        w.key(Key::Tab);
+    }
+    w.event(WindowEvent::WindowActiveChanged(false));
+    w.pass(100);
+    w.event(WindowEvent::WindowActiveChanged(true));
+    w.pass(1000);
+    w.key(Key::Return);
+    assert!(w.notes.answers().is_empty(), "an Enter meant for another window answered");
+    // the window's own keys work at once, and Tab comes to ALLOW as before
+    w.key(" ");
+    assert_eq!(*w.notes.listened.lock().unwrap(), 1, "Space talks");
+    for _ in 0..2 {
+        w.key(Key::Tab);
+    }
+    w.key(Key::Return);
+    assert_eq!(w.notes.answers(), [("p-1".to_owned(), true)]);
+}
+
 /// P7-R11: Space held down in the HUD is one press.
 fn holding_space_listens_once() {
     let w = World::new(None, None);
@@ -403,6 +427,62 @@ fn no_callback_says_yes_by_itself() {
     assert!(bots.get_m_paused(), "a callback alone resumed a mission");
 }
 
+/// R25-R9: a yes names exactly what it is for, the bot or the question too; and his calm press still gets through.
+fn every_yes_says_to_what_and_still_counts() {
+    let w = World::new(Some("bots"), None);
+    w.app.ui.window().set_size(LogicalSize::new(1180.0, 2600.0));
+    let d = w.app.ui.global::<BotsData>();
+    d.invoke_open_row("developer".into(), false);
+    d.invoke_info_here();
+    w.pass(1000);
+    assert!(d.get_i_paused() && d.get_i_id() == "developer");
+    w.click(w.at("Resume"));
+    w.pass(100);
+    assert!(!d.get_i_paused(), "a paused bot didn't start again");
+    // one more thing it may do
+    let level = |i: usize| d.get_i_access().row_data(i).unwrap().level;
+    let row = (0..d.get_i_access().row_count()).find(|i| level(*i) != "write").unwrap();
+    let mut chips: Vec<LogicalPosition> = Vec::new();
+    for e in ElementHandle::find_by_accessible_label(&w.app.ui, "Act") {
+        let (p, s) = (e.absolute_position(), e.size());
+        let middle = LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0);
+        if chips.iter().all(|c| (c.y - middle.y).abs() > 5.0) {
+            chips.push(middle);
+        }
+    }
+    chips.sort_by(|a, b| a.y.total_cmp(&b.y));
+    w.pass(1000);
+    w.click(chips[row]);
+    w.pass(100);
+    assert_eq!(level(row), "write");
+    // more of today's budget: the question says for whom
+    d.invoke_info_key("give-more".into(), "".into());
+    w.pass(1000);
+    let title = format!("Give {} More Today?", d.get_i_name());
+    assert!(w.find(&title).is_some(), "the sheet doesn't say {title:?}");
+    w.click(w.at("Give More"));
+    w.pass(100);
+    assert_eq!(d.get_sheet(), "", "a calm yes was lost");
+
+    // trading: the first press only brings the question, which has a ticket of its own
+    let w = World::new(Some("trade"), None);
+    w.app.ui.window().set_size(LogicalSize::new(1180.0, 1700.0));
+    let d = w.app.ui.global::<TradeData>();
+    d.invoke_stop();
+    w.pass(1000);
+    w.click(w.at("Stop Trading"));
+    w.pass(1000);
+    assert!(d.get_killed());
+    w.click(w.at("Turn Trading Back On"));
+    w.pass(1000);
+    assert!(d.get_killed() && d.get_sheet() == "confirm" && !d.get_answers().is_empty());
+    let yes = ElementHandle::find_by_accessible_label(&w.app.ui, "Turn Trading Back On").last().unwrap();
+    let (p, s) = (yes.absolute_position(), yes.size());
+    w.click(LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0));
+    w.pass(100);
+    assert!(!d.get_killed(), "a calm yes was lost");
+}
+
 /// R25-R4: Stop stays where it is and is never made anew: he presses it, the mission pauses by itself, he lets go.
 fn stop_never_becomes_resume() {
     let w = World::new(Some("bots"), None);
@@ -512,7 +592,9 @@ fn the_same_words_go_out_once() {
 #[test]
 fn clicks_and_keys() {
     init_no_event_loop();
-    let cases: [(&str, fn()); 12] = [
+    let cases: [(&str, fn()); 14] = [
+        ("ALLOW gives up the focus", allow_gives_up_the_focus_when_another_window_comes),
+        ("every yes says to whom", every_yes_says_to_what_and_still_counts),
         ("a press survives a new reading of the jobs", a_press_survives_a_new_reading_of_the_jobs),
         ("holding Space listens once", holding_space_listens_once),
         ("a message to a bot is typed and sent", a_message_to_a_bot_is_typed_and_sent),

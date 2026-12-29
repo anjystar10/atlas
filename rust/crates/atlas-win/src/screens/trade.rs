@@ -126,6 +126,7 @@ fn show(ui: &AppWindow, m: &TradeModel) {
     d.set_per_order_label(v.per_order_label.into());
     d.set_standing_note(v.standing_note.into());
     d.set_secondary(v.secondary.into());
+    d.set_answers(v.answers.into());
     d.set_confirm_ticket(v.confirm.ticket.into());
     d.set_confirm_message(v.confirm.message.into());
     d.set_confirm_detail(v.confirm.detail.into());

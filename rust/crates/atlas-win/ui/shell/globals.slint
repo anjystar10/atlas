@@ -48,11 +48,14 @@ export global Steady {
     callback look(string, Sight);
     // the mouse went down on it
     callback down(string, Sight);
-    // it was pressed. The third value: with the mouse. The last: it says yes, so it has to have been seen long enough.
+    // it was pressed. The second value: the id of what it answers. The fourth: with the mouse. The last: it says yes, so it has to have been seen long enough.
     // Does that count?
-    callback press(string, Sight, bool, bool) -> bool;
+    callback press(string, string, Sight, bool, bool) -> bool;
     // what followed from a press that counted has been done
     callback done();
+    // counts how often an answering button had the focus when another window took the keyboard: whoever holds the
+    // window's keys then takes the focus back (app.slint, or the open sheet)
+    in-out property <int> let-go;
 }
 
 // The orb's frames (src/orb.rs), shared by every orb on screen so they are rendered once.

@@ -9,8 +9,8 @@
 use std::sync::Mutex;
 
 use super::desk::{
-    Account, AccountForm, Broker, CheckResult, Confirm, Desk, Keys, Limits, LimitsForm, Mode, Outcome, RemoteAccount,
-    Standing, StandingForm, TradeDesk,
+    Account, AccountForm, Asked, Broker, CheckResult, Confirm, Desk, Keys, Limits, LimitsForm, Mode, Outcome,
+    RemoteAccount, Standing, StandingForm, TradeDesk,
 };
 
 /// What is waiting for your tap.
@@ -309,11 +309,11 @@ impl TradeDesk for MockDesk {
         .unwrap_or_else(|| Outcome::Refused("Something went wrong.".into()))
     }
 
-    fn resume(&self) -> Outcome {
+    fn resume(&self) -> Asked {
         self.with(|s| {
             s.calls.push("resume".into());
             let t = ticket(s, Pending::Resume);
-            Outcome::Confirm(Confirm {
+            Asked::Question(Confirm {
                 ticket: t,
                 title: "Trading".into(),
                 message: "Turn trading back on?".into(),
@@ -322,7 +322,7 @@ impl TradeDesk for MockDesk {
                 no: "Keep It Stopped".into(),
             })
         })
-        .unwrap_or_else(|| Outcome::Refused("Something went wrong.".into()))
+        .unwrap_or_else(|| Asked::Refused("Something went wrong.".into()))
     }
 
     fn confirm(&self, ticket: &str, yes: bool) -> Outcome {
