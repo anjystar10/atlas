@@ -1890,7 +1890,7 @@ nothing was rerun):
   3. A reviewer who didn't build it confirms both.
 - **Hard rule (King Anjy, 2026-12-22; `docs/ROADMAP.md` §2, rule 12): the new desktop app handles no real approvals until this is closed.**
   Its approvals stay on stand-in data. No build that connects it to real bots, chat, trading or Device Link approvals may ship before then.
-- Status: **open, and blocks real approvals in the new desktop app.** Conditions 1 and 2 are met at `rewrite-win` `96fa9990`; what is left is R25-R1 to R25-R4 (section R25).
+- Status: **open, and blocks real approvals in the new desktop app.** Conditions 1 and 2 are met at `rewrite-win` `96fa9990`; at `664c82ed` what is left is R25-R7 and R25-R8 (section R25, second pass).
 
 ### Pass at `728ca18`, 2026-12-24: R10-R15 is still open
 
@@ -5012,3 +5012,71 @@ Windows' simulated graphics chip. **On Windows a made-up click can't approve, so
 
 REVIEWED rewrite-win 96fa99900a8debb75f7098e70f64656f92db82d8: 8 open (R10-R15, P7-R2, R25-R1 to R25-R4 medium; R25-R5, R25-R6 low)
 Verdict: **good to build on, with stand-in data only. Don't connect a real approval: R10-R15 stays open** until R25-R1 to R25-R4 are fixed with tests and a second reviewer has confirmed them. Not to King Anjy as his app before P7-R2 is measured on his laptop.
+
+### Second pass, `rewrite-win` at `664c82ed` (`DONE`), 2026-12-29
+
+App code last changed at `9dc8d5f7`; all four workflows are green there. After it came notes and one Electron test only (its two workflows are green). Everything changed since `96fa9990` in `atlas-win` read. My attacks ran on CI only, on Windows and
+X11, on a probe branch that is deleted now: runs [52520797337](https://github.com/anjystar10/atlas/actions/runs/52520797337), [52525668045](https://github.com/anjystar10/atlas/actions/runs/52525668045), [52608503975](https://github.com/anjystar10/atlas/actions/runs/52608503975).
+
+**R10-R15 stays open. Another program on the PC can press ALLOW, and Atlas takes it for his hand (R25-R7).** What it was opened for, and R25-R1 to R25-R3, are fixed.
+
+| Finding | Now | The test, and what happened when I took the fix out |
+|---|---|---|
+| R25-R1 freeze, slow press | **Fixed** | With the press's own time ignored, a click and an Enter made 300 or 400 ms after the request came were allowed after an 800 ms freeze; with the fix, never. The branch's own click case is too weak on Windows: without the fix it passed once and failed once. Freeze 300 ms after the request, not 130 |
+| R25-R2 moved, covered | **Fixed** | `gate_app` fails without the look at what is on the screen (both systems), and without the fresh start on a move |
+| R25-R3 DENY | **Fixed** | `gate_app` and a unit test fail without it |
+| R25-R4 other yeses | **Fixed** | `ui.rs` and `gate_app` fail when the gate stops asking for an accepted yes; a unit test fails when the name isn't compared |
+| R25-R5 keys | **Fixed** for Tab order and Space | `ui.rs`, `gate_app` (read). See R25-R8 |
+| R25-R6 his own hand | Open | as before |
+
+**The three conditions of R10-R15:** 1, hundreds of clicks without second tries: holds (also at 150 % on both systems and 200 % on Linux: 1,200 right, 0 wrong, 0 lost each). 2, the press's own place, with a test that fails without it: holds.
+3, a second reviewer confirms: I confirm 1 and 2, and don't confirm the promise behind them, because of R25-R7.
+
+**Tried, and nothing was allowed that shouldn't be:** mouse down before the button came; Enter pressed early and held; Enter held in another program while Atlas comes forward; the window back from minimised (Windows) or from the tray; 60 pen taps on Windows, all on the right button. An ordinary made-up click or key (`SendInput`) is refused.
+
+### R25-R7 (high): another program can press ALLOW by sending the window a message
+
+- `platform/gate.rs`, `made_up_input`: refuses only input that Windows marks as injected. A program that uses `PostMessage` or `SendMessage` instead makes no input at all, so there is no mark: Windows gives origin 0, "unavailable" (printed in the probe).
+- **Run on Windows, from another process, on both renderers:** posted move, down and up at ALLOW: **the request was allowed.** Posted Enter with the focus on ALLOW: **allowed.** `SendMessage` a moment after a real click elsewhere: **allowed.** Ordinary scripting tools work this way.
+- Atlas's own screen control doesn't, but a command a bot runs could (R16-R4). It is older than this round: the gate's notes say "a press made by any program can't approve", and that isn't so.
+- Fix: a yes counts only if Windows says the press came from hardware (`IMO_HARDWARE`), noted in the message hook at the button, key or finger going down *and* checked at the release; no note, no yes. CI can't make hardware input, so his ten clicks (R25-R6) have to show that his mouse, touchpad and keyboard still pass.
+- Test: the three cases above in `gate_app.rs`, from a second process.
+- Status: open.
+
+### R25-R8 (medium): an Enter meant for another program can allow
+
+- Run on both: ALLOW had the focus (after Tab), he works in another window, that window goes and Atlas gets the keyboard; an Enter 60 ms later is allowed. The request had been in view, so the 0.7 s rule is content. A second Enter on a dialog is enough.
+- Fix: when the window loses the keyboard, give the focus back to the window and start afresh when it returns. Test: as above.
+- Status: open.
+
+### R25-R9 (low): the name check, and the yeses without an id
+
+- **"Turn Trading Back On" and "Give It More Today?" without an id: acceptable, with one condition each.** Both still need an accepted press.
+  - Trading's Resume only gets a *question* back, and that has its own ticket, which is checked. There is one switch, so nothing to mix up. Condition: the real trading core must always answer with a question, never "done".
+  - Give More: the bot can't change while the sheet is up (going anywhere closes it). But neither the sheet nor its key says which bot. Condition: before real bots, put the bot's id in the key and the check, and its name in the words.
+- The note names two; there are more. Turning a paused bot back on, pre-approving trades and sharing his keys also carry no id, and access is checked for the tool, not the bot. I found no way to answer the wrong one: the page's bot or account can't change under a press. Same fix, before real services.
+- The check asks only whether the id is *somewhere* in the key, so a bot called "trading" would match the tool "trading". It takes a mistake in the code to matter. Compare the exact part.
+- Status: open.
+
+### R25-R10 (low): smaller things
+
+- **A calm yes is sometimes lost.** At 150 % on Windows the branch's own test failed twice out of twice on a calm click; at 200 % on Linux twice, at different places; one of 60 finger taps once. Six calm clicks in a row at 125, 150 and 200 % all counted. Nothing wrong was allowed. Cause not found. His laptop may well use such a scale, so run `gate_app` at 150 % in CI.
+- **A sleeping screen** isn't noticed: a request that comes while the display is off counts as seen, and the click that wakes it could land on ALLOW if the pointer was left there. By reading.
+- Status: open.
+
+### P7-R2 (memory): the growth is gone; the size is still for his laptop to say
+
+Four minutes a run on CI's simulated chip, MB committed:
+
+| | 1 s | 20 s | 60 s | 120 s | 240 s |
+|---|---|---|---|---|---|
+| HUD as it is | 169 | 187 | 195 | 197 | 196 |
+| less motion | 152 | 155 | 154 | 154 | 153 |
+| no rings | 159 | 169 | 171 | 171 | 171 |
+
+Before the fix it went from 164 to 647 MB in 16 s (the builder's run). It now levels off after about a minute. Still more than twice the 80 MB target, and never measured on a real chip: **open** until `measure-laptop.ps1` has run on his laptop with his OK.
+
+**Not checked:** two screens (my X11 try didn't get its clicks through, so it shows nothing), a real mouse, pen, touch screen or screen reader, Wayland.
+
+REVIEWED rewrite-win 664c82edf123f3818247f8c9671fb4a5f218927e: 7 open (R25-R7 high; R10-R15, P7-R2, R25-R8 medium; R25-R6, R25-R9, R25-R10 low)
+Verdict: **good to build on, with stand-in data only. R10-R15 stays open** until R25-R7 and R25-R8 are fixed with tests, a reviewer has confirmed them, and King Anjy's own ten clicks count. Nothing real gets connected to the Allow buttons before he has heard this.
