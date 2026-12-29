@@ -47,7 +47,7 @@ guarded! {
         asks fn add_trigger(&self, bot: &str, t: &TriggerDraft) -> Result<String, Refusal> => Err(Refusal::Locked);
         yes for (bot) fn give_more(&self, bot: &str) -> Result<String, Refusal> => Err(Refusal::Locked);
         asks fn set_budget(&self, bot: &str, preset: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
-        yes if (level == "write") else asks for (&format!("{bot}/{cap}")) fn set_access(&self, bot: &str, cap: &str, level: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes if (level == "write") else asks for (&[bot, cap].join("/")) fn set_access(&self, bot: &str, cap: &str, level: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         asks fn set_home(&self, bot: &str, home: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
         asks fn duplicate(&self, bot: &str) -> Result<String, Refusal> => Err(Refusal::Locked);
         asks fn delete_bot(&self, bot: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
@@ -70,7 +70,7 @@ guarded! {
         narrows fn pause(&self, mission: &str);
         stops fn stop(&self, mission: &str);
         yes if (allow) for (approval) fn approve(&self, mission: &str, approval: &str, allow: bool, scope: &str) -> Result<(), Refusal> => Err(Refusal::Locked);
-        yes if (on) for (&format!("{bot}/{trigger}")) fn set_trigger(&self, bot: &str, trigger: &str, on: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
+        yes if (on) for (&[bot, trigger].join("/")) fn set_trigger(&self, bot: &str, trigger: &str, on: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
         yes if (!paused) for (bot) fn set_paused(&self, bot: &str, paused: bool) -> Result<(), Refusal> => Err(Refusal::Locked);
     }
 }
@@ -351,9 +351,9 @@ mod tests {
             ("Crew::resume", "yes for (mission)"),
             ("Crew::carry_on", "yes for (step)"),
             ("Crew::post", "yes if (!question.is_empty()) else asks for (question)"),
-            ("Crew::set_access", "yes if (level == \"write\") else asks for (&format!(\"{bot}/{cap}\"))"),
+            ("Crew::set_access", "yes if (level == \"write\") else asks for (&[bot, cap].join(\"/\"))"),
             ("Crew::approve", "yes if (allow) for (approval)"),
-            ("Crew::set_trigger", "yes if (on) for (&format!(\"{bot}/{trigger}\"))"),
+            ("Crew::set_trigger", "yes if (on) for (&[bot, trigger].join(\"/\"))"),
             ("Crew::set_paused", "yes if (!paused) for (bot)"),
             ("TradeDesk::set_standing", "yes if (form.is_some()) for (account)"),
             ("TradeDesk::confirm", "yes if (yes) for (ticket)"),

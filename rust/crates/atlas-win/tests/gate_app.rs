@@ -345,8 +345,7 @@ impl Driver {
         self.now_waiting(&[("reply", "r-1"), ("pay", "p-1")]);
         let at = self.allow_button("reply", "r-1");
         outcome(self);
-        self.input.jump_and_click(at, Duration::ZERO);
-        std::thread::sleep(Duration::from_millis(40));
+        self.click_and_land(at);
         self.now_waiting(&[("pay", "p-1")]);
         std::thread::sleep(Duration::from_millis(80));
         assert!(counted(outcome(self), "r-1"), "the first, calm click counts");
@@ -384,6 +383,18 @@ impl Driver {
         self.dropped();
     }
 
+    /// Clicks, and waits until the app has handled it: a request goes because it was answered, never before the click that
+    /// answers it has been read, however slowly this machine draws.
+    fn click_and_land(&self, at: (i32, i32)) {
+        let done = |d: &Self| d.seen.answers.lock().unwrap().len() as u64 + gate::refusals() + steady::dropped();
+        let before = done(self);
+        self.input.jump_and_click(at, Duration::ZERO);
+        let started = Instant::now();
+        while done(self) == before && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// What the clicks since last asked have done.
     fn outcome(&self) -> Outcome {
         self.on_ui(|_| ());
@@ -412,10 +423,9 @@ impl Driver {
             let at = self.allow_button("reply", "r-1");
             ms(600);
             self.outcome();
-            self.input.jump_and_click(at, Duration::ZERO);
-            ms(30);
+            self.click_and_land(at);
             self.now_waiting(&[("pay", "p-1")]);
-            ms(130);
+            ms(300);
             if hang > 0 {
                 self.freeze(hang);
             }
@@ -599,6 +609,7 @@ impl Driver {
     }
 
     /// What reached the app, without stopping at an approval as [`Driver::outcome`] does.
+    #[cfg(windows)]
     fn raw_outcome(&self) -> Outcome {
         self.on_ui(|_| ());
         std::thread::sleep(Duration::from_millis(300));

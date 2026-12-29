@@ -51,6 +51,12 @@ pub fn shows(ui: &AppWindow, s: &Sight) -> bool {
     window.with_winit_window(|w| ours_at(w, scale, &points)).unwrap_or(true)
 }
 
+/// Where the window is on the desktop, in the desktop's pixels. `None`: there is no such window (the tests' own backend),
+/// or the system doesn't say (Wayland).
+pub fn origin(ui: &AppWindow) -> Option<(i32, i32)> {
+    ui.window().with_winit_window(|w| w.inner_position().ok()).flatten().map(|p| (p.x, p.y))
+}
+
 /// Is Atlas's window the topmost one at every one of these points?
 fn ours_at(window: &Window, scale: f32, points: &[(f32, f32)]) -> bool {
     // only Wayland can't say where its window is

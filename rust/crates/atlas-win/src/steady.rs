@@ -272,6 +272,8 @@ impl Passes {
 thread_local! {
     /// The window's tracker (one window, on the UI thread).
     static TRACKER: RefCell<Tracker> = RefCell::default();
+    /// Where the window was on the desktop when last asked.
+    static ORIGIN: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     static PASSES: Cell<Passes> = const { Cell::new(Passes { began: None, ended: None, earliest: None }) };
     /// The accepted yes being handled: what its button answers.
     static YES: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -380,6 +382,11 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     // where the button is, if it and its card can really be seen
     let see = move |s: &crate::Sight| {
         let ui = weak.upgrade()?;
+        // it may have moved without a word from the toolkit: winit says so on X11 only if a window manager does
+        let origin = crate::onscreen::origin(&ui);
+        if ORIGIN.replace(origin) != origin {
+            clear();
+        }
         let shows = s.in_view && crate::onscreen::shows(&ui, s);
         shows.then_some(Place { x: s.x, y: s.y })
     };
