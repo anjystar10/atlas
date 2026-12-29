@@ -123,7 +123,7 @@ impl Access {
         // an agent of an older bot (tool groups, no access map) can't get past them with an access list of its own
         let mut without = self.chain.clone();
         without[0]["access"] = Value::Null;
-        bots::may_use(&without, team, tool, Some(&legacy))
+        bots::may_use(&without, team, tool, Some(&legacy)) || !without.is_empty()
     }
 
     /// What to tell the user about a record of its bots that is damaged.

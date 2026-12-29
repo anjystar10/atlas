@@ -73,6 +73,8 @@ pub struct Fake {
     pub shows: Mutex<String>,
     /// The app can't answer for its bots and policy.
     pub silent: AtomicBool,
+    /// What a bot's tool groups allow.
+    pub legacy: fn(&str) -> bool,
     /// Runs once, in the middle of the next approval (where another answer could come in).
     pub on_counts: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -112,6 +114,7 @@ impl Fake {
             said: Mutex::new(None),
             shows: Mutex::new(String::new()),
             silent: AtomicBool::new(false),
+            legacy: |_| true,
             brain: None,
         }
     }
@@ -244,6 +247,9 @@ impl Host for Host2 {
     }
     fn add_bot_log(&self, bot_id: &str, _at: i64, _mission: &str, text: &str) {
         self.0.rec.lock().unwrap().logs.push(format!("{bot_id}: {text}"));
+    }
+    fn legacy_allows(&self, _bot: &Value, tool: &str) -> bool {
+        (self.0.legacy)(tool)
     }
     fn policy(&self) -> Option<Value> {
         (!self.0.silent.load(Ordering::SeqCst)).then(|| self.0.policy.lock().unwrap().clone())

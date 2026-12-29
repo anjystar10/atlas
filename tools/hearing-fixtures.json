@@ -55,7 +55,19 @@
     { "name": "OpenAI, every word sure", "answer": { "text": "Yes.", "logprobs": [{ "token": "Yes", "logprob": -0.01 }, { "token": ".", "logprob": -2.5 }] }, "trust": "sure", "unsure": false },
     { "name": "OpenAI, one word unsure", "answer": { "text": "yes buy fifty", "logprobs": [{ "token": "yes", "logprob": -0.01 }, { "token": " buy", "logprob": -0.02 }, { "token": " fifty", "logprob": -1.2 }] }, "trust": "unsure", "unsure": false },
     { "name": "OpenAI, unsure of it all", "answer": { "text": "yes", "logprobs": [{ "token": "yes", "logprob": -1.6 }] }, "trust": "unsure", "unsure": true },
-    { "name": "no scores", "answer": { "text": "yes", "languages": [{ "code": "en" }] }, "trust": "none", "unsure": false }
+    { "name": "no scores", "answer": { "text": "yes", "languages": [{ "code": "en" }] }, "trust": "none", "unsure": false },
+    { "name": "a part that is nothing", "answer": { "text": "yes", "segments": [null] }, "trust": "unsure", "unsure": true },
+    { "name": "a part that is nothing, behind a good one", "answer": { "text": "yes", "segments": [{ "start": 0, "end": 1, "avg_logprob": -0.1, "compression_ratio": 1, "no_speech_prob": 0.01 }, null] }, "trust": "unsure", "unsure": true },
+    { "name": "parts that are no list", "answer": { "text": "yes", "segments": "x" }, "trust": "unsure", "unsure": true },
+    { "name": "a score that is text", "answer": { "text": "yes", "segments": [{ "start": 0, "end": 1, "avg_logprob": "-0.1", "compression_ratio": 1, "no_speech_prob": 0.01 }] }, "trust": "unsure", "unsure": true },
+    { "name": "a repetition that is text", "answer": { "text": "yes", "segments": [{ "start": 0, "end": 1, "avg_logprob": -0.1, "compression_ratio": "3.1", "no_speech_prob": 0.01 }] }, "trust": "unsure", "unsure": true },
+    { "name": "a silence that is a list", "answer": { "text": "yes", "segments": [{ "start": 0, "end": 1, "avg_logprob": -0.1, "compression_ratio": 1, "no_speech_prob": [0.9] }] }, "trust": "unsure", "unsure": true },
+    { "name": "a word that is nothing", "answer": { "text": "yes", "logprobs": [{ "token": "yes", "logprob": -0.01 }, null] }, "trust": "unsure", "unsure": true },
+    { "name": "a word that is no text", "answer": { "text": "yes", "logprobs": [{ "token": "yes", "logprob": -0.01 }, { "token": 50, "logprob": -2.5 }] }, "trust": "unsure", "unsure": true },
+    { "name": "a word without its score", "answer": { "text": "yes", "logprobs": [{ "token": "yes", "logprob": -0.01 }, { "token": " fifty" }] }, "trust": "unsure", "unsure": true },
+    { "name": "a word whose score is text", "answer": { "text": "yes", "logprobs": [{ "token": "yes", "logprob": "-2.5" }] }, "trust": "unsure", "unsure": true },
+    { "name": "words that are no list", "answer": { "text": "yes", "logprobs": { "yes": -0.01 } }, "trust": "unsure", "unsure": true },
+    { "name": "scores that are simply not there", "answer": { "text": "yes", "segments": null, "logprobs": null }, "trust": "none", "unsure": false }
   ],
   "gemini": [
     { "candidate": { "avgLogprobs": -1.1 }, "trust": "unsure" },

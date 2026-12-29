@@ -54,6 +54,19 @@ class RustVoiceTest {
         }
     }
 
+    /** 014-R10: Android's reader takes some answers Rust's refuses. Then Kotlin reads them, as strictly. */
+    @Test
+    fun anAnswerRustCantReadGoesToKotlin() {
+        val half = Speech.heardFrom("""{"text":"call Ada \\ud83d","language":"en"}""")
+        assertTrue(half.text, half.text.startsWith("call Ada")); assertEquals("en", half.language)
+        val nan = Speech.heardFrom("""{"text":"yes","segments":[{"start":0,"end":1,"avg_logprob":NaN,"compression_ratio":1,"no_speech_prob":0.01}]}""")
+        assertEquals("yes", nan.text); assertEquals("a score that is no number is no good score", HearSure.Trust.UNSURE, nan.trust); assertTrue(nan.unsure)
+        assertEquals("the old code stepped in", 2, RustVoice.fallbacks.get())
+        for (bad in listOf("", "no", "[]")) assertTrue(bad, runCatching { Speech.heardFrom(bad) }.isFailure)
+        assertEquals("nobody could read those", 2, RustVoice.fallbacks.get())
+        RustVoice.resetCounters(); RustCore.fallbacks.set(0)
+    }
+
     @Test
     fun engineInfoReportsVoskRemainsDefault() {
         val info = RustVoice.engineInfo()

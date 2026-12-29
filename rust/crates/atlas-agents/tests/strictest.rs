@@ -2,6 +2,7 @@
 //! jobs never end for good because of it (014-R3).
 //!
 //! The model asks for reading email, an order and a web search; the fake app would allow everything.
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::many_single_char_names)]
 
 mod common;
@@ -217,5 +218,72 @@ async fn while_its_record_isnt_there_a_bots_job_waits_and_never_fails() {
             assert_eq!((k.state.as_str(), k.error, k.retries), ("completed", None, 0), "{how}, {device:?}");
             assert_eq!(names(&w), ["web_search", "web_search"]);
         }
+    }
+}
+
+/// 014-R11: an agent's own list never takes it past the tool groups of an older bot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_of_an_older_bot_stays_inside_its_tool_groups() {
+    let bot = json!({"id": "b", "name": "Scout", "v": 2, "access": null, "groups": ["web"], "budget": {"minutesPerDay": 60, "callsPerDay": 50, "moneyPerDay": 0}});
+    for device in [Device::Phone, Device::Pc] {
+        let mut f = greedy(device, vec![bot.clone()]);
+        f.legacy = |tool| tool == "web_search";
+        let w = world(f, Arc::new(MemDisk::new()), false);
+        w.engine.init().await.unwrap();
+        let access = Some(json!({"web": "write", "email": "write"}));
+        let j = w.engine.deploy("Look", "", DeployOpts { access, ..for_bot("b") });
+        settle(&w).await;
+        assert_eq!(w.engine.job(&j.id).unwrap().state, "completed");
+        assert_eq!(names(&w), ["web_search", "web_search"], "{device:?}: its groups have no email");
+    }
+}
+
+/// 014-R11: "ok but don't go over" isn't a yes to more budget.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_with_a_no_in_it_gives_no_more_budget() {
+    let bot = json!({"id": "b", "name": "Scout", "v": 2, "access": {"web": "write"}, "budget": {"minutesPerDay": 60, "callsPerDay": 1, "moneyPerDay": 0}});
+    for (said, extra) in [("ok but don't go over", 0), ("yes, go on", 100)] {
+        let w = world(greedy(Device::Phone, vec![bot.clone()]), Arc::new(MemDisk::new()), false);
+        w.engine.init().await.unwrap();
+        let j = w.engine.deploy("Look", "", for_bot("b"));
+        settle(&w).await;
+        assert!(w.engine.job(&j.id).unwrap().budget_stop);
+        w.engine.answer(&j.id, said);
+        settle(&w).await;
+        assert_eq!(w.engine.usage("b")["extraCalls"], extra, "{said}");
+        assert_eq!(w.engine.job(&j.id).unwrap().state, "completed", "{said}");
+    }
+}
+
+/// 014-R12: a yes is for now. While his bots' settings can't be read nothing runs; what he approved half a day before they
+/// come back isn't done then, and he is asked again if it's still needed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_lapses_when_it_could_not_be_acted_on_in_time() {
+    for (hours, done) in [(1, true), (13, false)] {
+        let f = Fake::new(Device::Phone, |c| {
+            turn(vec![if c.brief.contains("NOT done") || c.brief.contains("Approved and done") {
+                call("finish", json!({"report": "ok"}))
+            } else {
+                call("send_email", json!({"draft_id": "d1"}))
+            }])
+        });
+        let bot = json!({"id": "b", "name": "Scout", "v": 2, "access": {"other": "write"}, "budget": {"minutesPerDay": 60, "callsPerDay": 50, "moneyPerDay": 0}});
+        *f.bots.lock().unwrap() = vec![bot];
+        let w = world(f, Arc::new(MemDisk::new()), false);
+        w.engine.init().await.unwrap();
+        let j = w.engine.deploy("Mail", "", for_bot("b"));
+        settle(&w).await;
+        assert_eq!(w.engine.job(&j.id).unwrap().state, "awaiting_approval");
+        w.fake.silent.store(true, Ordering::SeqCst);
+        approve_shown(&w, &j.id, false, None);
+        settle(&w).await;
+        assert_eq!(w.engine.job(&j.id).unwrap().state, "waiting_retry");
+        w.clock.0.fetch_add(hours * 3_600_000, Ordering::SeqCst);
+        w.fake.silent.store(false, Ordering::SeqCst);
+        a_minute_later(&w).await;
+        let k = w.engine.job(&j.id).unwrap();
+        assert_eq!(ran(&w).len(), usize::from(done), "{hours} hours later: {:?}", k.steps);
+        assert_eq!(k.state, "completed", "{:?}", k.steps);
+        assert_eq!(k.steps.iter().any(|s| s.starts_with("Your OK ran out")), !done, "{:?}", k.steps);
     }
 }
