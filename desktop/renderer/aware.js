@@ -42,9 +42,10 @@ export const src = {};
 export function use(parts) { Object.assign(src, parts); }
 
 // ---- only the user's own words authorize (docs/BOTS_V2.md §8): brain.send() records the raw message the user typed or said
-let heardText = '', heardAt = 0, heardTrust = TYPED;
-/** [trust]: how far the words can be trusted (hearsure.js); spoken words nobody vouched for count as unscored. [spoken]: it was said, so it answers what had been asked when they began to speak. [can]: a button that showed one request: only that. */
-export function heard(text, { spoken = false, can = null, trust = spoken && !can ? NONE : TYPED } = {}) {
+let heardText = '', heardAt = 0, heardTrust = TYPED, heardHand = true;
+/** [trust]: how far the words can be trusted (hearsure.js); spoken words nobody vouched for count as unscored. [spoken]: it was said, so it answers what had been asked when they began to speak. [can]: a button that showed one request: only that. [hand]: his own hand typed it, not another program (realhand.js). */
+export function heard(text, { spoken = false, can = null, trust = spoken && !can ? NONE : TYPED, hand = true } = {}) {
+  heardHand = hand === true;
   heardTrust = trust;
   heardText = String(text || ''); heardAt = Date.now(); answerable = can || (spoken && atListen) || told; atListen = null; naming = null;
 }
@@ -73,9 +74,11 @@ function notTold(p) {
 export function consent(text) {
   if (text != null) return crewConsent(text);
   const c = crewConsent(heardText); if (!c.yes) return c;
+  if (!heardHand) return { yes: false, always: false, why: NOT_HAND };
   if (!mayApprove(heardTrust, heardText)) return { yes: false, always: false, why: whyNot(heardTrust), unsure: true };
   return { ...c, always: c.always && mayAlways(heardTrust) };
 }
+const NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this PC (another program can type too). Tell them so: they can press Allow on its card with the PC's own mouse or keyboard, or answer on their phone or by voice";
 /** Their yes was unsure: Atlas's reply will name [p], so a clear yes to it can count. */
 function askAgain(p, why) {
   naming = p.token;
@@ -362,8 +365,8 @@ function autonomyTool(a) {
 // <<< autonomy
 
 /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
-const unsureAnswer = (t) => heardTrust === UNSURE && userSaid(t) !== 'no' && userSaid(heardText) !== 'no';
-const UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it.";
+const unsureAnswer = (t) => (heardTrust === UNSURE || !heardHand) && userSaid(t) !== 'no' && userSaid(heardText) !== 'no';
+const UNSURE_ANSWER = "Error: not passed on: Atlas can't be sure these are the user's own words (heard unclearly, or not typed by hand on this PC). Say what you heard and ask them to say it again, or to type it.";
 
 async function approveTool(a) {
   // >>> autonomy: "approve all" — every waiting bot action that may be bulk-approved (never money or the always-ask kinds)

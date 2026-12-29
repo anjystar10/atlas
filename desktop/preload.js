@@ -4,20 +4,27 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // first of all: drop clicks and keys made while Atlas's AI is sending some to this PC (inputshield.js), and say so
 let note = null, noteTimer = 0;
-function typingNote() {
+function typingNote() { tell('Atlas is typing or clicking on this PC. Stop still works.'); }
+function tell(text, ms = 2000) {
   if (!document.body || innerWidth < 300) return;   // (not on the little orb)
   if (!note) {
-    note = document.createElement('div'); note.textContent = 'Atlas is typing or clicking on this PC. Stop still works.'; note.setAttribute('role', 'status');
-    Object.assign(note.style, { position: 'fixed', left: '50%', top: '46px', transform: 'translateX(-50%)', zIndex: 99999, padding: '9px 18px', borderRadius: '999px', pointerEvents: 'none',
+    note = document.createElement('div'); note.setAttribute('role', 'status');
+    Object.assign(note.style, { position: 'fixed', left: '50%', top: '46px', transform: 'translateX(-50%)', zIndex: 99999, padding: '10px 20px', borderRadius: '22px', maxWidth: 'min(620px, 86vw)', textAlign: 'center', lineHeight: '1.45', pointerEvents: 'none',
       background: 'rgba(23,26,58,.92)', border: '1px solid rgba(160,170,255,.45)', color: '#fff', font: '600 13px Segoe UI, system-ui, sans-serif', boxShadow: '0 6px 28px rgba(90,100,255,.35)' });
   }
-  document.body.appendChild(note); clearTimeout(noteTimer); noteTimer = setTimeout(() => note.remove(), 2000);
+  note.textContent = text; document.body.appendChild(note); clearTimeout(noteTimer); noteTimer = setTimeout(() => note.remove(), ms);
 }
 const shield = require('./inputshield').filter(window, () => performance.now(), { onDrop: typingNote });
 ipcRenderer.on('input-shield', (_e, on, id) => { shield(on === true); ipcRenderer.send('input-shield:ack', id); });
 if (ipcRenderer.sendSync('input-shield:state') === true) shield(true);
+// then: what needs his own hand takes nothing else (realhand.js). The main process judges each press; no answer is a no
+const hand = require('./realhand').filter(window, () => performance.now(),
+  (press) => { try { const r = ipcRenderer.sendSync('hand:press', press); return r && typeof r === 'object' ? r : { ok: false }; } catch { return { ok: false }; } }, (why) => tell(why, 9000));
 
 contextBridge.exposeInMainWorld('atlasHost', {
+  // >>> his own hand (realhand.js): now(): was the press being handled his? typed(inField): that, and was the message typed by hand?
+  hand: { now: () => hand.now(), typed: (inField) => hand.typed(inField) },
+  // <<< his own hand
   read: (name) => ipcRenderer.invoke('store:read', name),
   write: (name, text) => ipcRenderer.invoke('store:write', name, text),
   // >>> secrets: how the saved AI keys and sync code stand (names and reasons only, never a value)
