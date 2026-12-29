@@ -21,6 +21,8 @@
 //! - The answer is noted for each press and release as it leaves the queue, and it is good for that one event only.
 //! - A message *sent* by another program never passes the queue; `InSendMessageEx` tells.
 //! - A click needs both: the button (or finger) went down by hand, and came up by hand.
+//! - For a second after a press that wasn't proven, nothing of his counts as a yes either ([`DOUBT`]): a program could have
+//!   put the focus on ALLOW just before his own Enter.
 //! - UI Automation's Invoke makes no input at all, so there is nothing to note, and it is no yes either.
 //!
 //! What this can't tell apart: Windows counts programs with the "UI access" right as hardware. That takes a signature
@@ -95,6 +97,9 @@ impl Press {
     }
 }
 
+/// How long after an unproven press yours don't count either.
+const DOUBT: Duration = Duration::from_secs(1);
+
 /// Whose hand made the press being handled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hand {
@@ -113,6 +118,8 @@ struct Hands {
     down: Option<(Press, bool)>,
     /// The press being handled.
     now: Option<Hand>,
+    /// When the last unproven press came.
+    unproven: Option<Instant>,
 }
 
 impl Hands {
@@ -126,7 +133,7 @@ impl Hands {
 
     /// winit's window reports an event. `sent`: while it is answering a message that another thread or program sent
     /// straight to it, so what left the queue last has nothing to do with it.
-    fn event(&mut self, press: Option<Press>, sent: bool) {
+    fn event(&mut self, press: Option<Press>, sent: bool, at: Instant) {
         let Some(press) = press else {
             self.now = None;
             return;
@@ -144,7 +151,11 @@ impl Hands {
         if matches!(press, Press::ButtonUp | Press::FingerUp) {
             self.down = None;
         }
-        self.now = Some(if yours { Hand::Yours } else { Hand::Unproven });
+        if !by_device {
+            self.unproven = Some(at);
+        }
+        let doubt = self.unproven.is_some_and(|t| at.saturating_duration_since(t) < DOUBT);
+        self.now = Some(if yours && !doubt { Hand::Yours } else { Hand::Unproven });
     }
 }
 
@@ -154,7 +165,7 @@ thread_local! {
     /// that one gets its time when Atlas gets round to the key.
     static TIME: Cell<Option<u32>> = const { Cell::new(None) };
     static ORIGIN: Cell<Option<i32>> = const { Cell::new(None) };
-    static HANDS: RefCell<Hands> = const { RefCell::new(Hands { noted: None, down: None, now: None }) };
+    static HANDS: RefCell<Hands> = const { RefCell::new(Hands { noted: None, down: None, now: None, unproven: None }) };
 }
 
 /// Whose hand made the press that is being handled right now; `None` if none is. UI thread only.
@@ -167,7 +178,7 @@ pub fn hand() -> Option<Hand> {
 pub fn event(event: &WindowEvent) {
     // SAFETY: a plain question about the message this thread is answering
     let sent = unsafe { InSendMessageEx(None) } != 0;
-    HANDS.with_borrow_mut(|h| h.event(Press::of_event(event), sent));
+    HANDS.with_borrow_mut(|h| h.event(Press::of_event(event), sent, Instant::now()));
 }
 
 /// The event loop's pass is over, and with it every press. UI thread only.
@@ -248,21 +259,42 @@ mod tests {
     const DOWN: &[Press] = &[Press::ButtonDown];
     const UP: &[Press] = &[Press::ButtonUp];
 
+    /// A tracker with a clock that has moved past the doubt before every press, unless a test says otherwise.
+    struct World(Hands, Instant);
+
+    impl World {
+        fn new() -> Self {
+            Self(Hands::default(), Instant::now())
+        }
+        fn calm(&mut self) {
+            self.1 += DOUBT;
+        }
+        fn left_the_queue(&mut self, presses: &'static [Press], hardware: bool) {
+            self.0.left_the_queue(presses, hardware);
+        }
+        fn event(&mut self, press: Option<Press>, sent: bool) {
+            self.0.event(press, sent, self.1);
+        }
+        fn now(&self) -> Option<Hand> {
+            self.0.now
+        }
+    }
+
     /// One press by hand, then what it may be used for.
-    fn click(h: &mut Hands, down: bool, up: bool) -> Option<Hand> {
+    fn click(h: &mut World, down: bool, up: bool) -> Option<Hand> {
         h.left_the_queue(DOWN, down);
         h.event(Some(Press::ButtonDown), false);
         h.event(None, false); // the pointer moves a little
         h.left_the_queue(UP, up);
         h.event(Some(Press::ButtonUp), false);
-        h.now
+        h.now()
     }
 
     /// R25-R7: only what Windows says a device made, from the press to the release.
     #[test]
     fn a_click_is_yours_only_if_a_device_made_both_halves() {
-        let mut h = Hands::default();
-        assert_eq!(h.now, None, "nobody has pressed anything");
+        let mut h = World::new();
+        assert_eq!(h.now(), None, "nobody has pressed anything");
         for (down, up, hand) in [
             (true, true, Hand::Yours),
             (false, false, Hand::Unproven),
@@ -270,61 +302,78 @@ mod tests {
             (true, false, Hand::Unproven),
             (true, true, Hand::Yours),
         ] {
+            h.calm();
             assert_eq!(click(&mut h, down, up), Some(hand), "down {down}, up {up}");
         }
         // it is good for that one event
         h.left_the_queue(&[], false);
-        assert_eq!(h.now, None);
+        assert_eq!(h.now(), None);
     }
 
     /// Another program hands the window its own click right after, or in the middle of, one of yours.
     #[test]
     fn a_sent_press_never_borrows_yours() {
-        let mut h = Hands::default();
+        let mut h = World::new();
         assert_eq!(click(&mut h, true, true), Some(Hand::Yours));
         for press in [Press::ButtonDown, Press::ButtonUp, Press::Enter] {
             h.event(Some(press), true);
-            assert_eq!(h.now, Some(Hand::Unproven), "{press:?} after a click of yours");
+            assert_eq!(h.now(), Some(Hand::Unproven), "{press:?} after a click of yours");
         }
         // yours has left the queue, and before the window hears of it a sent one arrives
         h.left_the_queue(&[Press::Enter], true);
         h.event(Some(Press::Enter), true);
-        assert_eq!(h.now, Some(Hand::Unproven));
+        assert_eq!(h.now(), Some(Hand::Unproven));
+        h.calm();
         h.event(Some(Press::Enter), false);
-        assert_eq!(h.now, Some(Hand::Yours), "yours still counts, once");
+        assert_eq!(h.now(), Some(Hand::Yours), "yours still counts, once");
         h.event(Some(Press::Enter), false);
-        assert_eq!(h.now, Some(Hand::Unproven), "an event without a message of its own");
+        assert_eq!(h.now(), Some(Hand::Unproven), "an event without a message of its own");
         // your button is down, a sent one comes up
         h.left_the_queue(DOWN, true);
         h.event(Some(Press::ButtonDown), false);
         h.event(Some(Press::ButtonUp), true);
-        assert_eq!(h.now, Some(Hand::Unproven));
+        assert_eq!(h.now(), Some(Hand::Unproven));
     }
 
     #[test]
     fn a_note_is_good_only_for_the_key_or_button_it_was_made_for() {
-        let mut h = Hands::default();
+        let mut h = World::new();
         // you type an "a"; what comes out is an Enter
         h.left_the_queue(Press::of_message(WM_KEYDOWN, 0x41), true);
         h.event(Some(Press::Enter), false);
-        assert_eq!(h.now, Some(Hand::Unproven));
+        assert_eq!(h.now(), Some(Hand::Unproven));
+        h.calm();
         h.left_the_queue(Press::of_message(WM_KEYDOWN, 0x0D), true);
         h.left_the_queue(&[], false); // its WM_CHAR, with which winit hands the key on
         h.event(Some(Press::Enter), false);
-        assert_eq!(h.now, Some(Hand::Yours));
+        assert_eq!(h.now(), Some(Hand::Yours));
         // a finger, by either kind of message
         for (down, up) in [(WM_POINTERDOWN, WM_POINTERUP), (WM_TOUCH, WM_TOUCH)] {
             h.left_the_queue(Press::of_message(down, 0), true);
             h.event(Some(Press::FingerDown), false);
             h.left_the_queue(Press::of_message(up, 0), true);
             h.event(Some(Press::FingerUp), false);
-            assert_eq!(h.now, Some(Hand::Yours));
+            assert_eq!(h.now(), Some(Hand::Yours));
         }
         // a finger went down, a button comes up
         h.left_the_queue(Press::of_message(WM_POINTERDOWN, 0), true);
         h.event(Some(Press::FingerDown), false);
         h.left_the_queue(UP, true);
         h.event(Some(Press::ButtonUp), false);
-        assert_eq!(h.now, Some(Hand::Unproven));
+        assert_eq!(h.now(), Some(Hand::Unproven));
+    }
+
+    /// A program moves the focus to ALLOW; his own Enter, meant for something else, follows.
+    #[test]
+    fn for_a_second_after_a_programs_press_yours_is_no_yes() {
+        let mut h = World::new();
+        h.left_the_queue(Press::of_message(WM_KEYDOWN, 0x09), false);
+        h.event(Some(Press::OtherKey), false);
+        for (after, hand) in [(300, Hand::Unproven), (600, Hand::Unproven), (200, Hand::Yours)] {
+            h.1 += Duration::from_millis(after);
+            h.left_the_queue(&[Press::Enter], true);
+            h.event(Some(Press::Enter), false);
+            assert_eq!(h.now(), Some(hand));
+        }
     }
 }
