@@ -151,7 +151,7 @@ object VoicesOnDevice {
             // the running piece is dropped in the engine: the next one doesn't wait for it. Judged against this machine's own pace, not a number
             // of seconds: waiting is what a piece took beyond the time the engine spent making it
             val long = "This sentence is on purpose as long as a sentence can be, with a good many words in it, so that making it takes the engine a while, and then a little while more, before it is done."
-            class Took(val all: Long, val made: Long) { val waited get() = all - made; override fun toString() = "$all ms, $made of them making it" }
+            class Took(val all: Long, val made: Long) { val waited: Long get() = all - made; override fun toString() = "$all ms, $made of them making it" }
             fun say(): Took { val t = SystemClock.elapsedRealtime(); LocalVoice.speech(ctx, "Yes, of course.", true); val all = SystemClock.elapsedRealtime() - t
                 return Took(all, (Regex("took ([0-9.]+) s").find(LocalVoice.speed!!)!!.groupValues[1].toDouble() * 1000).toLong()) }
             /** The long sentence is begun and, if [off], called off; then the next one. How long the first took to end, and the next. */
