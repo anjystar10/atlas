@@ -96,8 +96,8 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 **0.13.0, before it can go out** (written 2026-12-29; not approved, not released):
 
 1. **0.12.6 is out and has worked on both his devices.** 0.13.0 contains it and changes how his data is stored.
-2. R19-S1 (high: a database that doesn't open while the old file is missing), R19-S2, R19-S3 and R19-R5 are `DONE` at `c4f4b2ba`, which this branch holds. A
-   reviewer must close them. The changelog's lines about restoring a backup and about a database that can't be opened rest on that code.
+2. The final code is `rewrite-013` at `59c2a0e5`, which this branch holds. Storage, sync and Device Link are reviewed at `1795406f`: "ship", R19-S1 to S3 closed, one
+   low left (R19-S4). Still to be reviewed: the trading part (R19-R5), and `fix-voice-drop` (`5c7470c3`), which came after that review and isn't in 0.12.6.
 3. CI green on that exact commit: Compile check, Rust core, the emulator checks (import, second start, going back, HTTPS, two fingers), Files on device.
 4. Measure the app's size again: the last figure, 2.4 MB more, is from before 0.12.6. Tell him the new one.
 5. Set the entry's `date`, and `released` to `true`, on the day it goes out. No code acts on `released`; it is false so nobody takes this for a released version.
