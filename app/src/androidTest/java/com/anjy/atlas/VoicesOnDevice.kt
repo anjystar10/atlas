@@ -148,11 +148,25 @@ object VoicesOnDevice {
             fresh(); up(); picture("voices-in-use")
             val t1 = SystemClock.elapsedRealtime(); main { Voice.hush() }; val quiet = SystemClock.elapsedRealtime() - t1
             check("he stops at once", !Voice.speaking && !Voice.busy && quiet < 300, "$quiet ms"); SystemClock.sleep(1500); check("and stays quiet", !Voice.speaking, null); note("stopping took $quiet ms")
-            // the running piece is dropped in the engine: the next one doesn't wait for it
+            // the running piece is dropped in the engine: the next one doesn't wait for it. Judged against this machine's own pace, not a number
+            // of seconds: waiting is what a piece took beyond the time the engine spent making it
             val long = "This sentence is on purpose as long as a sentence can be, with a good many words in it, so that making it takes the engine a while, and then a little while more, before it is done."
-            val thread = Thread { try { LocalVoice.speech(ctx, long, false) } catch (_: Exception) {} }; val t2 = SystemClock.elapsedRealtime(); thread.start(); SystemClock.sleep(300); LocalVoice.hush(); thread.join(30_000); val ended = SystemClock.elapsedRealtime() - t2
-            note("a piece called off after 300 ms ended after $ended ms"); val t5 = SystemClock.elapsedRealtime(); runCatching { LocalVoice.speech(ctx, "Yes, of course.", true) }; val next = SystemClock.elapsedRealtime() - t5
-            check("a piece called off is dropped in the engine, so the next one doesn't wait for it", ended < 2_000 && next < 6_000, "$ended ms, the next $next ms"); note("the next piece took $next ms")
+            class Took(val total: Long, val making: Long) { val waited: Long = total - making; override fun toString() = "$total ms, $making of them making it" }
+            fun say(): Took { val t = SystemClock.elapsedRealtime(); LocalVoice.speech(ctx, "Yes, of course.", true); val total = SystemClock.elapsedRealtime() - t
+                return Took(total, (Regex("took ([0-9.]+) s").find(LocalVoice.speed!!)!!.groupValues[1].toDouble() * 1000).toLong()) }
+            /** The long sentence is begun and, if [off], called off; then the next one. How long the first took to end, and the next. */
+            fun after(off: Boolean): Pair<Long, Took> {
+                val thread = Thread { try { LocalVoice.speech(ctx, long, false) } catch (_: Exception) {} }; val t = SystemClock.elapsedRealtime(); thread.start(); SystemClock.sleep(300)
+                if (off) { LocalVoice.hush(); thread.join(30_000) }; val ended = SystemClock.elapsedRealtime() - t
+                return (ended to say()).also { thread.join(120_000) }
+            }
+            say(); val normal = List(3) { say() }; val piece = normal.map { it.total }.sorted()[1]; val usual = normal.map { it.making }.sorted()[1]
+            val most = normal.maxOf { it.waited } + piece; note("a short piece normally takes $normal, so the next one may wait at most $most ms")
+            val next = List(5) { after(true) }; next.forEach { (ended, t) -> note("a piece called off after 300 ms ended after $ended ms; the next took $t") }
+            check("a piece called off is dropped in the engine, so the next one doesn't wait for it", next.all { (ended, t) -> ended < 2_000 && t.waited <= most }, "at most $most ms: $next")
+            check("and the next one is made as fast as ever", next.map { it.second.making }.sorted()[2] <= 2 * usual, "normally $usual ms: $next")
+            val held = after(false).second; note("behind a piece that isn't called off the next took $held")
+            check("(behind a piece that isn't called off it does wait, so the check would see it)", held.waited > most, "over $most ms: $held")
             check("being stopped isn't a failure", LocalVoice.available(ctx), LocalVoice.problem)
 
             // R21-R5: another alphabet is refused, so the next voice gets it; it isn't a failure of his
@@ -175,7 +189,18 @@ object VoicesOnDevice {
             LocalVoice.release(); LocalVoice.use(ctx, george.id); until(8_000) { memory() == 0 }; LocalVoice.getReady(ctx); val end = SystemClock.uptimeMillis() + 20_000
             while (!LocalVoice.asking && SystemClock.uptimeMillis() < end) SystemClock.sleep(5); val early = LocalVoice.asking; LocalVoice.release()
             check("put away early, no question stays open", early && !LocalVoice.asking && LocalVoice.available(ctx), "$early ${LocalVoice.asking} ${LocalVoice.problem}"); until(8_000) { memory() == 0 }
-            LocalVoice.use(ctx, george.id); LocalVoice.speech(ctx, "Good evening.", true); val t4 = SystemClock.elapsedRealtime()
+            // put away and wanted again in the same breath (the screen goes off and on), while the old process is still ending: a new one answers, and he doesn't rest
+            // (Android writes down when it starts a service again that died in its hands; in 8923645b, before the fix, it did so in every round, 1 to 30 s later)
+            fun again() = ins.uiAutomation.executeShellCommand("logcat -d -s ActivityManager:W").let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { i -> String(i.readBytes()) } }.lines().count { "restart of crashed service" in it && "VoiceService" in it }
+            LocalVoice.use(ctx, george.id); val before = again()
+            for (round in 1..4) {
+                if (round % 2 == 0) { LocalVoice.getReady(ctx); val by = SystemClock.uptimeMillis() + 20_000; while (!LocalVoice.asking && SystemClock.uptimeMillis() < by) SystemClock.sleep(1) }
+                else runCatching { LocalVoice.speech(ctx, "Good evening.", true) }
+                LocalVoice.release(); val t = SystemClock.elapsedRealtime(); val r = runCatching { LocalVoice.speech(ctx, "Good evening.", true) }; val took = SystemClock.elapsedRealtime() - t
+                note("put away${if (round % 2 == 0) " early" else ""} and wanted again at once: $took ms, ${r.exceptionOrNull()?.message ?: "he spoke"}, ${LocalVoice.speed}")
+                check("put away and wanted again at once, he answers (round $round)", r.isSuccess && LocalVoice.available(ctx), "$took ms, ${LocalVoice.problem}"); LocalVoice.use(ctx, george.id)
+            }
+            check("and never in the process that was ending", again() <= before, "${again() - before} times"); LocalVoice.speech(ctx, "Good evening.", true); val t4 = SystemClock.elapsedRealtime()
             check("a minute after the last word its process is gone", memory() > 0 && until(75_000) { memory() == 0 }, "${memory()} MB"); note("put away ${SystemClock.elapsedRealtime() - t4} ms after the last word")
             fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { i -> i.readBytes() } } }
             LocalVoice.getReady(ctx); val up = until(30_000) { memory() > 0 }; shell("input keyevent 223")

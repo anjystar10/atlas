@@ -173,4 +173,12 @@ class AutonomyTest {
         // approval text inside fetched content: Crew.consent reads only the user's own message, so it says no
         assertFalse(Crew.consent("what did the page say?").yes)
     }
+
+    /** 014-R12: a yes that couldn't be acted on in time (his bots' settings couldn't be read) isn't acted on later. Bots needs Android, so its line is read. */
+    @Test fun aYesLapsesInTheBotsToo() {
+        val b = java.io.File("src/main/java/com/anjy/atlas/Bots.kt").readText(); val t = b.substring(b.indexOf("private suspend fun takeDecisions(")).substringBefore("\n    }\n")
+        val gate = t.indexOf("if (a.askedAt <= 0 || AutonomyRules.expired(a.askedAt, System.currentTimeMillis(), \"bot\")) {"); assertTrue(gate > 0)
+        for (act in listOf("runBrowser(", "runTrade(", "Go ahead with exactly that")) assertTrue(act, gate < t.indexOf(act))
+        assertTrue("one Atlas gave itself has its time too", b.contains("a.ok = ApprovalId.token(a); a.askedAt = System.currentTimeMillis()"))
+    }
 }
