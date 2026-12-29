@@ -20,3 +20,24 @@ jobs:
       - run: npx electron --no-sandbox test/realhand.probe.js
         continue-on-error: true
       - run: npm run test:hand
+      # and the app as it is installed (built here, published nowhere): the native part is in it and runs, and nobody else's script does
+      - run: npx electron-builder --win dir --x64 --publish never
+      - name: The packed app
+        shell: pwsh
+        env:
+          ATLAS_SHOT: ${{ github.workspace }}\desktop\shots\shot.png
+          ATLAS_DATA: ${{ runner.temp }}\atlas-packed
+          ATLAS_STEPS: '["document.querySelector(\"[data-tab=log]\").click()","console.error(\"a script ran\")"]'
+        run: |
+          New-Item -ItemType Directory -Force shots, $env:ATLAS_DATA | Out-Null
+          if (-not (Test-Path dist\win-unpacked\resources\app.asar.unpacked\hand\build\atlas_hand.node)) { throw 'the native part is not in the app' }
+          $p = Start-Process dist\win-unpacked\Atlas.exe -PassThru -RedirectStandardOutput shots\out.txt -RedirectStandardError shots\err.txt
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'it did not finish' }
+          $said = (Get-ChildItem shots\*.txt | Get-Content) -join "`n"; $said
+          if (-not (Test-Path shots\shot-1.png)) { throw 'the page never opened' }
+          if ($said -match '\[hand\]') { throw 'the check does not run in the packed app' }
+          if ($said -match 'a script ran') { throw 'a script of someone else ran in the page' }
+          Remove-Item env:ATLAS_SHOT
+          $p = Start-Process dist\win-unpacked\Atlas.exe '--remote-debugging-port=9333' -PassThru
+          if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; throw 'it runs with a way in for scripts' }
+          'ok: the packed app'
