@@ -142,6 +142,10 @@ twice the 80 MB target.
 
 ## Not done / Next
 
+(Compile check failed once on the notes-only commit `6715e37`, run 52419740255: in the Electron test `selfapprove.win` Windows
+kept the test's own second window behind. The same commit passed on a second run; the fix from `rewrite-013`, `957dc75c`, is
+in here too.)
+
 1. A second reviewer has to confirm R25-R1 to R5, and with them R10-R15, before any real approval goes near this app.
    After that, ten clicks with King Anjy's own hand (R25-R6): no test on Windows can show a yes arriving.
 2. P7-R2 stays open until `measure-laptop.ps1` has run on his laptop, with his OK, for both renderers. The default renderer
