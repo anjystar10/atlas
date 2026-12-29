@@ -4362,7 +4362,7 @@ and this commit joined with `rewrite-013` `182d9bcd` ([52411646373](https://gith
   so when he closes the Erase page while Windows Hello asks, and then passes Hello, the page goes on to the countdown.
 - 0.14.0 from this commit would take those back from him.
 - Fix: merge `rewrite-013` at `182d9bcd` (it has `c8aebb13`, and the same sync rule in Rust). **Tried:** no conflict, and Rust core and Compile check are green on the result.
-- Status: open.
+- Status: fixed in `74f46a22` (third review below).
 
 ### 014-R10 (low): when a speech service's scores can't be read, Rust trusts the words more than Kotlin does
 
@@ -4371,18 +4371,18 @@ and this commit joined with `rewrite-013` `182d9bcd` ([52411646373](https://gith
 - No service is known to answer like that, so low. But this rule should fail closed, and Rust answers first.
 - Also: an answer that Rust's JSON reader refuses and Android's takes (half an emoji, `NaN`) is an error, and Kotlin isn't asked (`RustVoice.heardFrom` throws `InvalidInput` on). That engine's hearing is lost, not misread.
 - Fix: a segment or score that is there but unreadable makes it `Unsure`, with cases for it in `hearing-fixtures.json`; on `InvalidInput` ask Kotlin.
-- Status: open.
+- Status: fixed in `74f46a22` (third review below).
 
 ### 014-R11 (low): two protections have no test that can fail
 
 - `engine.rs` `answer`: with `refused` put back to a plain no, everything stays green. Then "ok but don't go over" gives a bot more budget.
 - `access.rs:123-126`: without the second look, an agent of an old bot (tool groups) could get past them with a list of its own. All green too.
-- Fix: one engine test for each. Status: open.
+- Fix: one engine test for each. Status: fixed in `74f46a22` (third review below).
 
 ### 014-R12 (low, in both runtimes, so in 0.12.6 too): a yes has no time limit once it's given
 
 - **Run:** he approves an email, the bots' settings can't be read, they come back later: it is sent then, without asking again. My test waited two minutes; by reading, nothing limits it (the 12 hours only count until he answers). Trading is held to its own ticket.
-- Fix: in `take_decisions` / `takeDecisions`, ask again when the yes is older than the limit for asking. Status: open.
+- Fix: in `take_decisions` / `takeDecisions`, ask again when the yes is older than the limit for asking. Status: fixed in `74f46a22` (third review below).
 
 ### What holds
 
@@ -4400,6 +4400,26 @@ and this commit joined with `rewrite-013` `182d9bcd` ([52411646373](https://gith
 
 REVIEWED rewrite-014 26635de7: 4 open (014-R9 medium; 014-R10 to 014-R12 low)
 Verdict: **ship after 014-R9,** which is one merge without conflicts, and after 0.13.0 itself is reviewed at `182d9bcd`. Close 014-R11 before the bots switch is ever turned on.
+
+### Third review: `74f46a22`, only what changed since `26635de7` (2026-12-29)
+
+**Read in full:** the hand-made part of the merge with `182d9bcd` (only the report), the three commits after it, and all of `LocalVoice`'s line to its process. "Failed first" is from CI on `8923645b` (Rust core 52417521255, Compile check 52417521261).
+
+- **014-R9: fixed.** `182d9bcd` is in, with SY-R5, SY-R8 and the Erase page's fix. R19-S1 comes with a later merge, not looked at here.
+- **014-R10: fixed.** A score that is there but can't be read is "unsure", in Rust, Kotlin and on the PC. `how_sure_it_was`, `HearingTest`, `RustVoiceTest` (two) and the PC's "fixtures: tidying, trust, approvals" failed first. What Rust's reader refuses goes to Kotlin and is counted.
+- **014-R11: fixed.** With the two protections taken out in `8923645b`, `an_agent_of_an_older_bot_stays_inside_its_tool_groups` and `a_yes_with_a_no_in_it_gives_no_more_budget` failed. Both protections are back, word for word.
+- **014-R12: fixed.** `a_yes_lapses_when_it_could_not_be_acted_on_in_time` and the PC's test failed first. The request is taken off the mission before the time is looked at, and a crash in between brings it back with the same time, so a yes that lapsed never counts later.
+  Atlas's own decisions get a time too. On the phone the Kotlin half is only read as text by its test, never run.
+- **The voice's wait: holds, by reading.** At most 2 seconds, then it connects anyway; the 10 seconds for connecting are as before. It runs only on background threads. Stop, `hush` and `release` never take its lock, so nothing waits for it there, and reminders don't use this voice. It ends only Atlas's own `:voice` process, and only while nobody holds it.
+  **Its test:** the four "he answers" rounds also passed before the fix, so they prove nothing. The check that counts, "never in the process that was ending", was added after it and never ran on the old code. But the old code's own phone log (run 52417522731, Android 13) has 13 restarts of the dying service, and `74f46a22` (52421001347) has none on Android 13 or 14.
+
+### 014-R13 (low, older, in all three runtimes): a request dated in the future doesn't lapse
+
+- `autonomy.rs:497`, `AutonomyRules.kt:287`, `autonomy.js:266`: only `now - askedAt > 12 h` is looked at. If the clock was ahead when the bot asked and is put right later, the request, and now the yes, last that much longer. By reading.
+- Fix: one more than a few minutes in the future has lapsed. Status: open.
+
+REVIEWED rewrite-014 74f46a22: 1 open (014-R13 low)
+Verdict: **ship, once `rewrite-013`'s R19-S1 fix is merged and reviewed.**
 
 ## R23: Erase Atlas (`erase-atlas`)
 
