@@ -18,7 +18,7 @@ it knows whether real hardware made it. So Atlas now asks Windows before a yes c
 
 | Where | What |
 |---|---|
-| Any box or sheet; everything on Bots and Me | every control, unless marked `data-free` or `data-safe` |
+| Any box or sheet; everything on Bots and Me | every control, unless marked `data-free`, `data-safe` or `data-stops` |
 | Home, Chat, the Log, the HUD | whatever is marked `data-yes` |
 | Atlas's own question boxes (open a program, add a connection, LIVE, trading back on, install) | the press must be on the very button that was answered |
 | A yes typed in the chat or the HUD's terminal | sent by his hand, and all of it typed or pasted by his hand. Otherwise the message still goes, but approves nothing |

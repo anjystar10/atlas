@@ -12,7 +12,7 @@
 // own question boxes are checked the same way (guardDialogs): the press must be on the button that was answered.
 //
 // What needs his hand is the rule, not a list: in a box or sheet, and on the pages where he decides things (Bots, Me),
-// everything does, unless it's marked data-free (any source is fine) or data-safe (it only makes Atlas do less).
+// everything does, unless it's marked data-free (any source is fine), data-safe or data-stops (it only makes Atlas do less).
 // Elsewhere (Home, Chat, the Log, the HUD) what's marked data-yes does. So a new button there is guarded by itself.
 //
 // It fails closed: no native part, no answer, or no matching press means no yes. He is never stuck: his phone and his
@@ -148,7 +148,7 @@ const TEXT = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPU
 /** Does a press on [el] need his hand? */
 function needsHand(el) {
   if (!el || !el.closest) return false;
-  if (el.closest('[data-safe]')) return false;
+  if (el.closest('[data-safe], [data-stops]')) return false;
   if (el.closest('[data-yes]')) return true;
   if (el.closest('[data-free]')) return false;
   return !!el.closest('.overlay, #page');

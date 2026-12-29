@@ -87,7 +87,7 @@ function page(answer) {
 const NO = { ok: false, why: 'no' }, YES = { ok: true }, box = new El('div', { class: 'overlay' }), me = new El('div', { id: 'page' }), chat = new El('div', { id: 'page', 'data-free': '' });
 test('what needs his hand: every box and the pages where he decides, and data-yes anywhere', () => {
   for (const [el, need] of [[new El('button', {}, box), true], [new El('button', { 'data-safe': '' }, box), false], [new El('button', {}, me), true], [new El('button', { 'data-free': '' }, me), false],
-    [new El('button', {}, chat), false], [new El('button', { 'data-yes': 'x' }, chat), true], [new El('button', {}), false], [new El('button', { 'data-yes': 'x' }), true]]) assert.equal(H.needsHand(el), need, JSON.stringify(el.attrs));
+    [new El('button', {}, chat), false], [new El('button', { 'data-yes': 'x', 'data-stops': '' }, box), false], [new El('button', { 'data-yes': 'x' }, chat), true], [new El('button', {}), false], [new El('button', { 'data-yes': 'x' }), true]]) assert.equal(H.needsHand(el), need, JSON.stringify(el.attrs));
 });
 test('in the page: a press that is not his is dropped, with a reason; a no is never dropped', () => {
   const p = page(NO), allow = new El('button', { 'data-yes': 'a' }, chat), deny = new El('button', { 'data-safe': '' }, box), plain = new El('button', {}, chat);
@@ -128,6 +128,7 @@ test('a new place that takes a yes has to pass here first', () => {
   assert.deepEqual(count(/\.approve\((?!it\.id, false|id, false|j\.id, false)/g), KNOWN.approve); assert.deepEqual(count(/\.approveAll\(/g), KNOWN.approveAll);
   assert.deepEqual(count(/\.set(?:Bot)?Level\((?!l \* 4|listenCtl|micLevel)/g), KNOWN.level); assert.deepEqual(count(/giveMore\(/g), KNOWN.more); assert.deepEqual(count(/\baware\.heard\(/g), { 'brain.js': 1 }); assert.deepEqual(count(/await brain\.send\(/g), { 'app.js': 1 });
   assert.deepEqual(count(/allowControl\(/g), KNOWN.control); assert.deepEqual(count(/trading\.(?:save|resume|standing|limits)\(/g), KNOWN.trading); assert.deepEqual(count(/data-free/g), KNOWN.free);
+  assert.deepEqual(count(/data-stops|stops: true/g), { 'app.js': 1, 'trade.js': 1 }, 'only Stop All Trading'); assert.match(src('renderer/trade.js'), /'Stop All Trading\?', stops: true/);
   assert.deepEqual(count(/'input', \{ sid/g), { 'linkwire.js': 1 }); assert.equal(src('renderer/linkwire.js').match(/\bhis\(\{/g).length, 5, 'what the phone takes as his own taps');
   // a yes outside the guarded pages and boxes carries data-yes: whatever says Allow, Approve or Confirm on a button
   for (const f of files) for (const m of src('renderer/' + f).matchAll(/<button([^>]*)>(?:\$\{[^}]*\})?\s*(Allow|Always Allow|Approve|Confirm|Use It|Turn On)\b[^<]*</g)) assert.ok(/data-yes/.test(m[1]) || KNOWN.later.includes(f + ':' + m[2]), `${f}: "${m[2]}" without data-yes`);
@@ -139,5 +140,5 @@ test('a new place that takes a yes has to pass here first', () => {
 const KNOWN = {
   approve: { 'allow.js': 1, 'aware.js': 1, 'botsui.js': 1, 'crewface.js': 1, 'crewui.js': 2, 'hud.js': 1, 'linkwire.js': 1 }, approveAll: { 'aware.js': 1, 'botwire.js': 1 },
   level: { 'aware.js': 2, 'autonomyui.js': 1, 'orb-float.js': 1 }, more: { 'aware.js': 1, 'bots.js': 2, 'botwire.js': 1, 'crewface.js': 1, 'crewui.js': 1 }, control: { 'linkui.js': 1, 'linkwire.js': 2 },
-  trading: { 'trade.js': 5 }, free: { 'app.js': 7, 'autonomyui.js': 1 }, later: ['app.js:Allow'],   // later: gets its data-yes on the next line
+  trading: { 'trade.js': 5 }, free: { 'app.js': 6, 'autonomyui.js': 1 }, later: ['app.js:Allow'],   // later: gets its data-yes on the next line
 };
