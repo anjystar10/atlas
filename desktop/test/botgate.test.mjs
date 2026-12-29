@@ -9,13 +9,15 @@ import * as A from '../renderer/autonomy.js';
 import { autonomyCard } from '../renderer/autonomyui.js';
 import { DEFAULT_SPECIALISTS, categoryLabel, specialistPrompt } from '../renderer/botx.js';
 import { startAccess } from '../renderer/crew.js';
+import { tokenOf } from '../renderer/bots.js';
+import { detailOf } from '../renderer/approvalid.js';
 import fs from 'node:fs';
 
 const NOACCESS = { trading: 'off', web: 'write', other: 'off' };
 const BOTX = { seeded: true, skills: [], routines: [], policy: { level: 'autopilot', modes: {}, rules: [], updatedAt: 5 }, specialists: [{ id: 'sp1', name: 'Scout', v: 2, access: NOACCESS, budget: { minutesPerDay: 60, callsPerDay: 60, moneyPerDay: 0 }, updatedAt: 5 }] };
 const saved = (more = {}) => ({ id: 'j1', goal: 'g', details: '', state: 'running', createdAt: 1, updatedAt: 1, history: [], plan: [], notes: [], steps: [], recent: [], sources: [], children: [], inbox: [], retries: 0, toolCalls: 0, workMs: 0, bot: 'sp1', specialist: 'sp1', ...more });
 
-function world({ botx, jobs }) {
+function world({ botx, jobs, tool }) {
   const w = { ran: [], offered: [], told: [], now: 1_000_000, timers: [], saves: [], sessions: 0 };
   let n = 0;
   w.extras = createExtras({ load: async () => botx(), save: async (t) => { w.saves.push(['botx', t]); }, now: () => w.now, uid: () => 'u' + ++n, deviceId: () => 'pc', setTimer: () => 0, clearTimer: () => {}, fire: (r) => w.bots.deploy(r.goal, '', { specialist: r.specialist, routine: r.id }) });
@@ -23,7 +25,7 @@ function world({ botx, jobs }) {
     load: async () => JSON.stringify(jobs), save: async (t) => { w.saves.push(['bots', t]); }, provider: () => ({ id: 'p', name: 'P' }),
     session: (p, brief, tools) => { w.sessions++; w.offered.push(tools.map((t) => t.name)); let turn = 0; return { call: async () => (turn++ === 0 ? { text: '', calls: [{ name: 'trade_order', args: { symbol: 'BTCUSDT' } }] } : { text: '', calls: [{ name: 'finish', args: { report: 'done' } }] }), results() {} }; },
     callWithKeys: (p, s, call) => call(), isSwitch: () => false, isRetryable: () => false,
-    tools: [{ name: 'trade_order' }, { name: 'web_search' }], runTool: async (c) => { w.ran.push(c.name); return { out: 'ok' }; },
+    tools: [{ name: 'trade_order' }, { name: 'web_search' }, ...(tool ? [{ name: tool }] : [])], extraApproval: (n) => (tool && n === tool ? 'Do it' : null), runTool: async (c) => { w.ran.push(c.name); return { out: 'ok' }; },
     systemPrompt: () => '', notify: (t, b) => w.told.push(b), post() {}, plainReply: (s) => s, plainMemory: (s) => s, now: () => w.now, uid: () => 'u' + ++n, deviceId: () => 'pc',
     setTimer: (f, ms) => { w.timers.push([f, ms]); return w.timers.length; }, clearTimer() {}, extras: w.extras,
   });
@@ -189,4 +191,14 @@ test('a built-in bot places no orders until he turns Trading on for it, and says
   // turned on, from what the page shows him: orders, and none of the kinds of tool it never had
   w.extras.updateBot(FIN, { access: { ...startAccess(fin()), trading: 'write' } }); assert.equal(fin().access.device, 'off'); assert.equal(fin().access.files, 'off'); assert.equal(fin().access.web, 'write'); assert.ok(!specialistPrompt(fin()).includes(OFF));
   w.bots.deploy('trade', '', { specialist: FIN }); await w.settle(); assert.deepEqual(w.ran, ['trade_order']);
+});
+
+test('a yes that couldn\'t be acted on in time isn\'t acted on when the bot\'s settings come back (014-R12)', async () => {
+  for (const [hours, done] of [[1, true], [13, false]]) {
+    const ACTS = { ...BOTX.specialists[0], access: { other: 'write' } }; const ask = { what: 'Do it', tool: 'odd_job', args: {}, detail: detailOf('odd_job', {}, 'Do it', ''), req: 'r', askedAt: 1_000_000 };
+    const w = world({ botx: () => JSON.stringify({ policy: { level: 'careful', updatedAt: 9 }, local: { held: { aside: 'botx.json.1' } } }), jobs: [saved({ state: 'queued', approval: { ...ask, decision: 'approved', ok: tokenOf(ask) } })], tool: 'odd_job' });
+    await w.start(); const j = w.bots.job('j1'); assert.equal(j.state, 'waiting_retry');
+    w.now += hours * 3600e3; w.extras.applySynced('specialist', 'sp1', ACTS); w.bots.pump(); await w.settle();
+    assert.equal(w.ran.includes('odd_job'), done, `${hours} hours later: ${j.steps.join(' | ')}`); assert.equal(j.steps.some((s) => s.startsWith('Your OK ran out')), !done);
+  }
 });
