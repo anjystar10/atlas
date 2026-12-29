@@ -5132,3 +5132,23 @@ About 0.12.6 (`v126-release-notes` `f3d575c9`). By reading, 0.12.5 has the same 
 
 REVIEWED v126-release-notes f3d575c9 (R31 only): 1 open (R31-R1 high)
 
+### `fix-real-hand` at `2f718475`, 2026-12-29: a reading, not a full pass
+
+The code, its notes and its tests were read. Both workflows are green on this commit. **I ran no tests of my own**, so this doesn't confirm R31-R1 closed.
+
+- **Good, by reading:** the design meets guarantee 1: a yes needs a sign that it is his, and no answer means no. Stop, Deny and Cancel stay free. The stand-in that tests use is off in the installed app.
+- **Good, from the branch's own CI run:** in the real app, at two scales, every kind it tries is refused, and Atlas's own question boxes are covered. Its notes say 14 of 16 kinds passed before the fix; I didn't check that run's log.
+
+### R31-R2 (medium): one of the keyboard rules covers fewer controls than the rest
+
+- The rule that he reached a button himself holds for marked yes buttons only, not for every control that needs his hand. By reading. Fix: the same rule for all of them, with a test on Bots, on Me and in a sheet.
+- Status: open.
+
+### R31-R3 (low): the check on typed text is looser than the one on buttons
+
+- By reading. It should tie each change in the text to the key or paste that made it. Status: open.
+
+**Still needed before a release:** an independent test pass by someone else, and the seven checks with his own hand in `real-hand.md`. No machine has yet seen what Windows says about his real mouse, touchpad and keyboard, so it could also refuse him.
+
+Partial review of fix-real-hand 2f718475 (no REVIEWED line yet): 3 open (R31-R1 high, fix not independently confirmed; R31-R2 medium; R31-R3 low)
+
