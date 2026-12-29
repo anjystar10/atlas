@@ -78,8 +78,8 @@ struct Seen {
 struct Down {
     key: String,
     at: Option<Place>,
-    /// Had a yes there been seen long enough, when the mouse went down?
-    calm: bool,
+    /// Why a yes there didn't count, judged when the mouse went down. `None`: it had been seen long enough.
+    hasty: Option<String>,
 }
 
 /// What became of a press.
@@ -104,14 +104,26 @@ pub struct Tracker {
     /// The press now being handed out: when it was made, and whether it is the second click of two. `None`: nobody saw
     /// it arrive.
     arriving: Option<(Instant, bool)>,
+    /// Why the last button lost its time, and why the last press didn't count (for the click test's report).
+    lost: String,
+    why: String,
 }
 
 impl Tracker {
     /// The button for `key` is at `at` (its middle), or can't be seen (`None`).
     pub fn look(&mut self, key: &str, at: Option<Place>, now: Instant) {
-        self.seen.retain(|_, s| now.saturating_duration_since(s.last) < GAP);
+        let lost = &mut self.lost;
+        self.seen.retain(|k, s| {
+            let gap = now.saturating_duration_since(s.last);
+            if gap >= GAP {
+                *lost = format!("{k} wasn't heard of for {} ms", gap.as_millis());
+            }
+            gap < GAP
+        });
         let Some(at) = at else {
-            self.seen.remove(key);
+            if self.seen.remove(key).is_some() {
+                self.lost = format!("{key} couldn't be seen");
+            }
             return;
         };
         match self.seen.get_mut(key) {
@@ -122,7 +134,10 @@ impl Tracker {
                     s.since = Some(now);
                 }
             }
-            _ => {
+            was => {
+                if let Some(s) = was {
+                    self.lost = format!("{key} moved from {:?} to {at:?}", s.at);
+                }
                 self.seen.insert(key.to_owned(), Seen { at, before: self.frames, since: None, last: now });
             }
         }
@@ -141,15 +156,33 @@ impl Tracker {
 
     /// Nothing has been seen yet: the window was put away, covered, moved, or changed size.
     pub fn clear(&mut self) {
+        if !self.seen.is_empty() {
+            self.lost = "the window moved, changed size, was put away or came back".into();
+        }
         self.seen.clear();
         self.down = None;
     }
 
-    /// Had the button for `key`, at `at`, been seen for long enough at `made`?
-    fn calm(&self, key: &str, at: Option<Place>, made: Instant) -> bool {
-        let (Some(at), Some(s)) = (at, self.seen.get(key)) else { return false };
-        let long_enough = s.since.is_some_and(|t| made.checked_duration_since(t).is_some_and(|d| d >= WAIT));
-        long_enough && s.at.within(at, NEAR) && made.saturating_duration_since(s.last) < GAP
+    /// Had the button for `key`, at `at`, been seen for long enough at `made`? `None`: yes. Otherwise why not.
+    fn hasty(&self, key: &str, at: Option<Place>, made: Instant) -> Option<String> {
+        let Some(at) = at else { return Some("it can't be seen now".into()) };
+        let Some(s) = self.seen.get(key) else { return Some(format!("not seen before; last: {}", self.lost)) };
+        let Some(t) = s.since else { return Some(format!("not drawn yet; last: {}", self.lost)) };
+        let seen = made.saturating_duration_since(t);
+        if seen < WAIT {
+            return Some(format!("in view for {} ms; last: {}", seen.as_millis(), self.lost));
+        }
+        if !s.at.within(at, NEAR) {
+            return Some(format!("it was at {:?} and is at {at:?}", s.at));
+        }
+        let gap = made.saturating_duration_since(s.last);
+        (gap >= GAP).then(|| format!("not heard of for {} ms", gap.as_millis()))
+    }
+
+    /// Why the last press that didn't count didn't.
+    #[must_use]
+    pub fn why(&self) -> &str {
+        &self.why
     }
 
     /// The mouse went down somewhere in the window, whatever is there: `made` then, handled `now`. Comes before the
@@ -166,23 +199,42 @@ impl Tracker {
     /// That press is on the button for `key`, now at `at`.
     pub fn down(&mut self, key: &str, at: Option<Place>) {
         // a press nobody saw arrive isn't calm
-        let calm = self.arriving.take().is_some_and(|(made, second)| !second && self.calm(key, at, made));
-        self.down = Some(Down { key: key.to_owned(), at, calm });
+        let hasty = match self.arriving.take() {
+            None => Some("nobody saw the press arrive".into()),
+            Some((_, true)) => Some("the second click of two".into()),
+            Some((made, false)) => self.hasty(key, at, made),
+        };
+        self.down = Some(Down { key: key.to_owned(), at, hasty });
     }
 
     /// The mouse came up on the button for `key`, now at `at`. `waits`: it says yes.
     pub fn released(&mut self, key: &str, at: Option<Place>, waits: bool) -> Verdict {
-        let Some(d) = self.down.take() else { return Verdict::TooSoon };
+        let Some(d) = self.down.take() else {
+            self.why = format!("nobody saw it pressed; last: {}", self.lost);
+            return Verdict::TooSoon;
+        };
         if d.key != key {
+            self.why = format!("pressed on {}, released on {key}", d.key);
             return Verdict::Changed;
         }
+        if !waits {
+            return Verdict::Counts;
+        }
         let stayed = matches!((at, d.at), (Some(a), Some(b)) if a.within(b, NEAR));
-        if !waits || (d.calm && stayed) { Verdict::Counts } else { Verdict::TooSoon }
+        let why = d.hasty.or_else(|| (!stayed).then(|| format!("pressed at {:?}, released at {at:?}", d.at)));
+        self.judged(why)
     }
 
     /// The button for `key`, now at `at`, was pressed with a key of the keyboard, at `made`.
     pub fn key(&mut self, key: &str, at: Option<Place>, waits: bool, made: Instant) -> Verdict {
-        if !waits || self.calm(key, at, made) { Verdict::Counts } else { Verdict::TooSoon }
+        let why = if waits { self.hasty(key, at, made) } else { None };
+        self.judged(why)
+    }
+
+    fn judged(&mut self, why: Option<String>) -> Verdict {
+        let Some(why) = why else { return Verdict::Counts };
+        self.why = why;
+        Verdict::TooSoon
     }
 
     /// Where the button for `key` was last seen, once its time has begun.
@@ -227,6 +279,12 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
 #[must_use]
 pub fn dropped() -> u64 {
     DROPPED.load(Ordering::Relaxed)
+}
+
+/// Why the last press on an answering button that didn't count didn't (for the click test). UI thread only.
+#[must_use]
+pub fn why() -> String {
+    TRACKER.with_borrow(|t| t.why().to_owned())
 }
 
 /// Where the window's button for `key` is, once it has been drawn (for the click test). UI thread only.
