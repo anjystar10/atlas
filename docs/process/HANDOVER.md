@@ -76,7 +76,7 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 | Next release | State | What it needs |
 |---|---|---|
 | **0.12.6** hearing on the laptop, extra voices, Erase Atlas, safer files, sync, trading and notifications | Joined on `v126-trial`; version, changelog and his test list ([TEST-0.12.6.md](TEST-0.12.6.md)) on `v126-release-notes` | The list under this table, then his yes |
-| **0.13.0** storage, sync and trading shadow in Rust on the phone (R19) | `rewrite-013`: R19-R1 to R4 fixed at `295c187`, 0.12.5 merged in | `DONE`, a review, his yes; he backs up first |
+| **0.13.0** storage, sync and Device Link in Rust on the phone, and trading compared in shadow (R19) | Code on `rewrite-013`, on top of 0.12.6; version, changelog and his test list ([TEST-0.13.0.md](TEST-0.13.0.md)) on `v130-release-notes` | 0.12.6 out first, then the list under this table, then his yes |
 | **0.14.0** brain, bots and voice engines | `rewrite-014`: being put together from `rewrite-p3`, `-p4`, `-p5` and `-glob`, all reviewed on 2026-12-24 | P3-R19 (medium), then review |
 | **The new Windows app** | `rewrite-win`: joins `rewrite-p7-int`, `-ui-a`, `-ui-b` and 0.12.5 | R10-R15, P7-R8, P7-R9; no real approvals before R10-R15 is closed |
 
@@ -92,6 +92,22 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 
 **After it is out:** make "Published" above say 0.12.6 with its commit and date, take 0.12.6 out of the table, tick the Voices section, Erase Atlas and
 "Atlas hears on the laptop first" in the roadmap (its training goes on), and update the board.
+
+**0.13.0, before it can go out** (written 2026-12-29; not approved, not released):
+
+1. **0.12.6 is out and has worked on both his devices.** 0.13.0 contains it and changes how his data is stored.
+2. R19-S1 (high: a database that doesn't open while the old file is missing) is `DONE` on `rewrite-013`, reviewed and closed, with R19-S2 and R19-S3. Then merge that
+   commit into `v130-release-notes` and read each changelog line against it again: the last three storage lines rest on it.
+3. CI green on that exact commit: Compile check, Rust core, the emulator checks (import, second start, going back, HTTPS, two fingers), Files on device.
+4. Measure the app's size again: the last figure, 2.4 MB more, is from before 0.12.6. Tell him the new one.
+5. Set the entry's `date`, and `released` to `true`, on the day it goes out. No code acts on `released`; it is false so nobody takes this for a released version.
+6. **He makes a backup first**, and **his yes**.
+
+**Going back** is the switch Use the New Engine in Me → About, then a force stop. Android doesn't install an older version over a newer one without removing Atlas,
+which deletes its data. So never tell him to reinstall 0.12.6.
+
+**After it is out:** move "Published", tick `atlas-core` and "Sync and Device Link move into Rust" in the roadmap (M1), and start counting two weeks without the old code
+stepping in (Me → About). The trading shadow needs a practice account run before its own two weeks count.
 
 **Voice** (`rewrite-p5` `8fa3941`): fixes for P5-R7 and P5-R8 pushed, CI green, needs a last review. The new engine heard
 "Hey Atlas" in 1 of 5 test clips, so the old one (Vosk) stays. Later it needs about 10 minutes of his recordings.

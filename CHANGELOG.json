@@ -2,6 +2,28 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
+    "version": "0.13.0",
+    "versionCode": 36,
+    "date": "2026-12-29",
+    "released": false,
+    "notes": [
+      "**Your phone now keeps your reminders, memories, Log and settings in a database.** A change writes only what changed, instead of the whole file. The first time Atlas opens after the update, it copies everything over, checks the copy against the original, and leaves your old file in place. After that, the old file is kept up to date as a safety copy.",
+      "**Syncing and Device Link on your phone run on Atlas's new engine**, written in Rust. If it can't do something, the old code does it instead, and Atlas counts that.",
+      "**What you'll notice: very little.** Everything should look and work as before. Me has a new part near the bottom, About, which shows what runs on the new engine and how often the old code stepped in. Your PC app works as before.",
+      "**How to go back:** in Me → About, turn off Use the New Engine. Then force stop Atlas in your phone's App Info and open it again. The old code carries on with the same data.",
+      "**The new engine now checks trading, but only by comparing.** After each trading action on your phone, it works out what it would have done and counts any difference, which you can see in Me → About. It can't place, change or stop an order.",
+      "**Restoring a backup on your phone keeps a copy first** of the reminders, memories and Log you have now. If something is missing afterwards, Me → Put Back What Was Kept adds it again. It asks first, because it can also bring back things you deleted.",
+      "If your phone can't open the database and the old file is missing too, Atlas says so and changes nothing, instead of starting empty.",
+      "Fixed: Atlas on your phone could crash when a second finger touched the screen while you swiped between pages."
+    ],
+    "abilities": [
+      "On the phone, the user's reminders, memories, Log and settings are kept in a database, and the old file is kept up to date as a safety copy. Chats and bots are still in files of their own.",
+      "Me → About on the phone shows which parts of you run on the new engine and how often the old code stepped in. To go back, the user turns off Use the New Engine there, force stops Atlas and opens it again; the data stays the same.",
+      "On the phone, the new engine compares each trading action with what it would have done, and Me → About shows the count. It only compares: it can't place, change or stop an order. If a difference is counted, tell the user plainly.",
+      "If something is missing after a restore on the phone, Me → Put Back What Was Kept can add it again. Only the user can press it, and it can bring back things they deleted."
+    ]
+  },
+  {
     "version": "0.12.6",
     "versionCode": 35,
     "date": "2026-12-25",
