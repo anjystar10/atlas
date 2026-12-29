@@ -5080,3 +5080,23 @@ Before the fix it went from 164 to 647 MB in 16 s (the builder's run). It now le
 
 REVIEWED rewrite-win 664c82edf123f3818247f8c9671fb4a5f218927e: 7 open (R25-R7 high; R10-R15, P7-R2, R25-R8 medium; R25-R6, R25-R9, R25-R10 low)
 Verdict: **good to build on, with stand-in data only. R10-R15 stays open** until R25-R7 and R25-R8 are fixed with tests, a reviewer has confirmed them, and King Anjy's own ten clicks count. Nothing real gets connected to the Allow buttons before he has heard this.
+
+## R30: another program on the PC can press Atlas's own Allow (the Electron app today)
+
+Raised by the main session, 2026-12-29, about `v126-release-notes` `f3d575c9` (0.12.6, and so 0.12.5: the files below are unchanged there). Files read: `desktop/pcguard.js`, `inputshield.js`, `renderer/steady.js`, `renderer/approvalid.js`, `preload.js`, `test/shield.e2e.js`. Proved on CI only, on a probe branch now deleted (run 52610702864, Windows); nothing was run on his laptop or his real Atlas.
+
+### R30-R1 (high): a yes counts from any OS input, not only his hand; the shield guards only while Atlas itself drives the mouse
+
+- Atlas has two doors. `pcguard.js` is the **sending** side: Atlas's own hands (`pc.js`) check whose window they are about to touch and refuse Atlas's own. `inputshield.js` is the **receiving** side: while `pc.js` is sending, Atlas's pages drop input. The shield is raised **only** by `pc.js`, around its own sends. Whenever a card simply waits and Atlas is not at that moment moving the mouse, the shield is down.
+- With the shield down, the page's only remaining guard on a local click is `steady.js` (the button must have sat in place ~700 ms) and, for the button itself, nothing about where the input came from: a DOM event is trusted whether it came from his hand or from another process. `approvalid.js` governs only cross-device and typed-chat yeses, not a local click on Allow.
+- **Confirmed on CI:** a *separate process* injected one click at a real `data-yes` Approve card that had been on screen two seconds, with the shield down. The approval fired (`dropped: 0`): `steady.js` passed it because the card was aged. The app's own `test/shield.e2e.js` already asserts the matching shape — after the shield drops, an unchecked injected click gives `n: 1`. So the gap is by today's design, not a regression.
+- UI Automation Invoke was **not** confirmed in my run (Electron did not expose its accessibility tree to the probe's query); treat it as open to verify, not shown. Posting window messages was not separately run; the injected-click path alone is decisive.
+
+**The case that matters: Atlas's own AI escalating its approvals.** Atlas's normal hands cannot do this (pcguard refuses its own window and the shield is up during those sends). But a **command** (for example a PowerShell one) or a **project program** that the AI runs, which itself injects input or drives the window, goes through neither `pc.js` nor the shield. Such a program can press Allow on a *later, unrelated* card, a LIVE order included. It needs a foothold first: a fresh high-tier approval to run the command, or a standing "allow this kind" / an already-approved project program, after which no further ask stands between it and unattended approval of anything. Plausible for a misled or hostile bot, skill or MCP. (Any other malware already on the PC can do the same with no approval; the gate is meant to hold even against Atlas's own misled AI, and here it does not.)
+
+- **Likelihood:** needs the AI to run injecting code under some standing or prior approval; not a one-step trick, but the whole point of the approval gate is defeated once it is in place. It works at any time a card waits, with no special timing.
+- **Smallest safe fix:** judge a yes by the OS's own account of the input, not by `isTrusted`. When the renderer reports a press on Allow (or a typed chat "yes"), the main process confirms the triggering input came from real hardware — Windows reports injected input as such (`GetCurrentInputMessageSource`) — and refuses otherwise; UIA Invoke has no hardware source and so fails too. The same hardware-source check R25-R7 needs for the Rust app. The shield, `steady.js` and `approvalid.js` stay as they are. CI cannot make hardware input, so his own click has to confirm the fix by hand.
+- Status: open. Described here without a runnable recipe (public repo, app in use).
+
+REVIEWED v126-release-notes f3d575c9 (R30 only): 1 open (R30-R1 high). The app in use today lets another process on the PC press Allow; fix before the gate is trusted against Atlas's own commands.
+
