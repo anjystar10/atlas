@@ -180,7 +180,7 @@ pub fn over() {
 fn origin() -> Option<i32> {
     let mut from = INPUT_MESSAGE_SOURCE::default();
     // SAFETY: an out-parameter that outlives the call
-    unsafe { GetCurrentInputMessageSource(&raw mut from) }.ok().ok().map(|()| from.originId.0)
+    unsafe { GetCurrentInputMessageSource(&raw mut from) }.ok().map(|()| from.originId.0)
 }
 
 /// What Windows said about the last press or release that left the queue (for the click test). UI thread only.
