@@ -2237,12 +2237,17 @@ Only trading; storage and sync have their own reviewer. All of `atlas-trade`'s s
 
 - `engine.rs` `send` doesn't look at the account and the stop switch again right before sending (R26-R8); the phone does. Harmless now. Put it on `phase-6.md`'s list for that wave, as something it can't start without.
 - Four places still describe the removed second try: `projectx.rs` lines 10-14, `engine.rs`'s opening, `wire.rs` `PxPlace`, and `phase-6.md`'s test table. Someone could build it again from those.
-- Status: open.
+- Status: closed at `1795406f`: a written condition in `phase-6.md`, with the test it needs, and the old descriptions are corrected.
 
 **Not tested by anyone:** a real broker, not even a demo account; a real phone; the shadow on a phone, with Android's own JSON reader.
 
 REVIEWED rewrite-013 182d9bcd, trading only: 1 open (R19-R5 low)
 Verdict for trading: **ship.** The whole of 0.13.0 also needs the storage and sync verdict.
+
+**`1795406f` (2026-12-29), trading only, by reading the changes since `182d9bcd`.** In `atlas-trade` only comments changed; the phone's and PC's trading code and the two functions the phone can call are the same, so Rust still can't send an order. An approval of a bot's step now lapses after 12 hours, on both devices, which is stricter; a LIVE order's own approval still lasts 3 minutes. The Rust, compile and measuring runs are green on it (52608535534, 52608535744, 52608535516). I ran nothing new.
+
+REVIEWED rewrite-013 1795406f, trading only: 0 open
+Verdict for trading: **ship.**
 
 ### R19 at `182d9bcd` (2026-12-29): storage, sync and Device Link. One high open
 
