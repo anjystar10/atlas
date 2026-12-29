@@ -190,7 +190,11 @@ function filter(target, now, ask, say = () => {}) {
   });
   const reached = (t) => !!focus && within(focus.el, t) && focus.ok;
   on('pointerup', (e) => { if (e.isTrusted) last = { press: place(e), el: e.target, at: now() }; });
-  on('pointerdown', (e) => { if (e.isTrusted) went = { el: e.target, at: now() }; });
+  on('pointerdown', (e) => {
+    if (!e.isTrusted) return; const t = e.target; went = { el: t, at: now() };
+    // the keyboard was there already, nobody knows why; now he has pressed it himself
+    if (focus && !focus.ok && within(focus.el, t) && (needsHand(focus.el) || TEXT(focus.el))) focus.ok = ask({ kind: 'focus' }).ok === true;
+  });
   on('click', (e) => {
     const t = e.target, need = needsHand(t);
     if (!e.isTrusted) { if (t.closest && t.closest('[data-yes]')) drop(e); return; }   // made by a script

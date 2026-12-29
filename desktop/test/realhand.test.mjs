@@ -108,6 +108,7 @@ test('a key works a control only when he went there himself: a yes button, and a
     assert.equal(how((q) => { q.fire('keydown', other, { key: 'Tab' }); q.fire('focusin', el); }, NO), false, 'that Tab was not his');
     assert.equal(how((q) => q.hand.own(() => q.fire('focusin', el))), true, "the page's own choice"); assert.equal(how((q) => q.fire('focusin', el)), false); assert.equal(how(() => {}), false);
     assert.equal(how((q) => { q.fire('pointerdown', other); q.fire('focusin', el); }), false, 'after his press elsewhere');
+    assert.equal(how((q) => { q.fire('focusin', el); q.fire('pointerdown', el); }), true, 'it was there already, and then he pressed it himself');
     // a redraw puts the keyboard back where it was: that is as good as it was before, no better
     assert.equal(how((q) => { q.fire('focusin', other); q.hand.own(() => q.fire('focusin', el), true); }), false); assert.equal(how((q) => { q.fire('pointerdown', el); q.fire('focusin', el); q.hand.own(() => q.fire('focusin', el), true); }), true);
   }
