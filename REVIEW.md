@@ -2295,6 +2295,35 @@ R19-R1 to R19-R4: **closed**, by reading and by the builder's tests.
 REVIEWED rewrite-013 182d9bcd (storage, sync, Device Link): 3 open (R19-S1 high; R19-S2, R19-S3 low)
 Verdict: **ship after R19-S1.**
 
+### R19 at `c4f4b2ba` (2026-12-29): storage, sync and Device Link. R19-S1, S2 and S3 are fixed
+
+Range: `182d9bcd..c4f4b2ba` without the trading files; all of it read. The tip is now `1795406f`, which only merges 0.12.6's last two fixes (voice, and a yes that lapses) and changes nothing in storage, sync or Link.
+Compile check, Rust core and the emulator run are green on `1795406f` (52608535744, 52608535534, 52608535516); "Files on device" (52608537397) was still running. My probes: CI 52608696277, 52610596972, 52611959134, made-up data, branch deleted.
+
+| Finding | Status |
+|---|---|
+| R19-S1 (high) | **fixed, both parts.** With the database shut and the old file gone: he is told, a change is refused, sync does nothing, and everything is there once it opens, also what was never sent. With the file damaged as well: the database's data is kept as a copy, he is told, and "Put Back What Was Kept" brings all of it back |
+| R19-S1, "Restore Anyway?" | **fixed.** It moves the database aside with its side files. Stopped at every use of a file (27 places): what he had was always still in a file, and Atlas always started |
+| R19-S2 (low) | **fixed.** Each of the two rules, and SY-R8, taken out by itself makes exactly its own test fail |
+| R19-S3 (low) | **fixed:** Device Link takes the new id at once and reads on from the same place (by reading, and the builder's test); the copies are named, with a button. A database broken for good is still not repaired: left open on purpose |
+| R27-R11 (low) | **fixed.** If the file reads again while the sheet is open, the restore stops and says so (run). The sheet now says that only what reached the other devices comes back, and a copy is kept first |
+
+**Also run again:** 200 random mixes on the phone's code with the Rust sync and store (857 losses, 953 kills) and 150 of unlinking and relinking (737 damages): nothing deleted that nobody deleted, nothing lost. The one deletion that came back is the harmless case from last
+time (never sent, and in an old backup). **Putting back while linked:** the unsent memory came back, reached the cloud, and nothing was deleted.
+
+### R19-S4 (low): the new messages and copies
+
+- **A loss that isn't one.** If he deletes something while the old engine is on and then switches back, Atlas says it "went on with a newer file that didn't have everything" (run). Putting it back would undo his own deletion; the sheet does say so.
+- **"Put back 2"** when the sheet announced one memory: Log entries are counted afterwards but not named before (run).
+- **Copies are never cleaned up.** Every restore keeps one, and the button stays as long as there is one. By reading.
+- **A new install that never saved anything**, whose database then doesn't open, is told that his reminders couldn't be read, and stays shut until a restore (run). Very rare.
+- Status: open, for later.
+
+**Not tested by anyone:** a real phone, a really full disk through the app, a real power cut, Rust against the real cloud, the new sheet and button on a screen.
+
+REVIEWED rewrite-013 1795406f (storage, sync, Device Link): 1 open, low (R19-S4)
+Verdict: **ship** this part. The trading part (R19-R5) has its own reviewer.
+
 ## R18: the AI's file tools and Atlas's own folders (`fix-own-folder`, for 0.12.4)
 
 **The bar, written 2026-12-23 before reading the branch's design**, from 0.12.3's code. No tool the AI can reach may write, move, delete or start anything in
