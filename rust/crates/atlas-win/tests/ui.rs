@@ -432,10 +432,11 @@ fn every_yes_says_to_what_and_still_counts() {
     let w = World::new(Some("bots"), None);
     w.app.ui.window().set_size(LogicalSize::new(1180.0, 2600.0));
     let d = w.app.ui.global::<BotsData>();
-    d.invoke_open_row("developer".into(), false);
+    d.invoke_open_row("research".into(), false);
     d.invoke_info_here();
+    d.invoke_info_key("pause".into(), "".into());
     w.pass(1000);
-    assert!(d.get_i_paused() && d.get_i_id() == "developer");
+    assert!(d.get_i_paused() && d.get_i_id() == "research");
     w.click(w.at("Resume"));
     w.pass(100);
     assert!(!d.get_i_paused(), "a paused bot didn't start again");

@@ -1357,7 +1357,12 @@ mod input {
             // SAFETY: plain messages without pointers
             unsafe {
                 if how.starts_with("post") {
-                    PostMessageW(Some(w), message, WPARAM(wparam), lparam).unwrap();
+                    let posted = PostMessageW(Some(w), message, WPARAM(wparam), lparam);
+                    // a finger that isn't there: Windows itself turns that away
+                    if let ("post-pointer" | "post-touch", Err(e)) = (how, &posted) {
+                        return println!("Windows doesn't let a program post this ({how}): {e}");
+                    }
+                    posted.unwrap();
                 } else {
                     SendMessageW(w, message, Some(WPARAM(wparam)), Some(lparam));
                 }
