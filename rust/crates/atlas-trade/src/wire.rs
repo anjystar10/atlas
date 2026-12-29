@@ -151,7 +151,7 @@ pub enum MutOp {
     BybitCreate,
     /// Cancel a Bybit order.
     BybitCancel,
-    /// Place a ProjectX order (an entry, or a stop or target as its own order).
+    /// Place a ProjectX order. A stop and target only go attached to it, never as orders of their own (R26-R11).
     PxPlace,
     /// Cancel a ProjectX order.
     PxCancel,

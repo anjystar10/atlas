@@ -437,11 +437,15 @@ impl Store {
                 } else if let Some(doc) = parse_state(&bytes) {
                     // their file is newer and wins, but edits the file never got (made in the mirror's last moments)
                     // aren't dropped without a trace: the store's document is kept aside first (P2-R12). If it can't
-                    // be, nothing is imported: the caller's fallback uses the file, and the store keeps its edits.
-                    if imported && meta_get(&conn, "mirror_dirty")?.as_deref() == Some("1") {
+                    // be, nothing is imported: the caller's fallback uses the file, and the store keeps its edits. The same
+                    // when the file lacks something the store has, mirrored or not: Atlas may have written it while it
+                    // couldn't open this database (R19-S1).
+                    if imported
+                        && (meta_get(&conn, "mirror_dirty")?.as_deref() == Some("1") || would_drop(&conn, &doc)?)
+                    {
                         let aside = path.with_file_name(format!("atlas-state.store-{now}.json"));
                         write_atomic(&aside, export_doc(&conn)?.to_string().as_bytes())?;
-                        tracing::warn!(target: "atlas::store", "someone else wrote the state file while the store had unmirrored edits: the store's copy was kept aside");
+                        tracing::warn!(target: "atlas::store", "someone else wrote the state file, and the store had things it lacks: the store's copy was kept aside");
                     }
                     import(&mut conn, &doc, &hash, path, now)?;
                     if imported { Attach::Reimported } else { Attach::Imported }
@@ -507,7 +511,10 @@ impl Store {
         if !self.inner.legacy.lock().ok().is_some_and(|l| l.is_some()) {
             return Ok(Mirror::NotAttached);
         }
-        if meta_get(&conn, "mirror_dirty")?.as_deref() != Some("1") {
+        // a file that is gone is written again: the old code starts from it, and it's the second copy of what he saved
+        let gone = matches!(std::fs::metadata(&path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        let holds = meta_get(&conn, "has_legacy")?.as_deref() == Some("1");
+        if meta_get(&conn, "mirror_dirty")?.as_deref() != Some("1") && !(gone && holds) {
             return Ok(Mirror::Clean);
         }
         let mut on_disk = None; // the hash of the mirror that is there now
@@ -600,11 +607,15 @@ impl Store {
         if self.inner.mirror_scheduled.swap(true, Ordering::AcqRel) {
             return; // a write is already coming and will include this change
         }
-        let me = self.clone();
+        // a store that was closed meanwhile stays closed: its database may be moved, and SQLite removes "-wal" by name when
+        // the last connection goes (R19-S1). What wasn't mirrored yet is noted, and written at the next attach.
+        let inner = Arc::downgrade(&self.inner);
         match rt::runtime() {
             Ok(runtime) => {
                 runtime.spawn(async move {
                     tokio::time::sleep(delay).await;
+                    let Some(inner) = inner.upgrade() else { return };
+                    let me = Store { inner };
                     let res = rt::blocking(move || {
                         me.inner.mirror_scheduled.store(false, Ordering::Release);
                         me.flush_mirror()
@@ -1094,6 +1105,38 @@ fn verify(conn: &Connection, doc: &Value) -> Result<(), Failure> {
     Ok(())
 }
 
+/// How many entries the phone's Log keeps (`Engine.kt`).
+const LOG_MAX: usize = 500;
+
+/// Whether importing `doc` would lose something the store has: a record it lacks, or has an older version of.
+fn would_drop(conn: &Connection, doc: &Value) -> Result<bool, Failure> {
+    let time = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64);
+    for (field, kind) in LEGACY_ARRAYS {
+        let theirs = doc.get(field).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let by_id: HashMap<String, &Value> = row_ids(theirs).into_iter().zip(theirs).collect();
+        // the Log keeps its newest LOG_MAX entries, so an old one that is gone from a full Log was only its turn
+        let oldest = if kind == "log" && theirs.len() >= LOG_MAX {
+            theirs.iter().filter_map(|v| time(v, "at")).reduce(f64::min)
+        } else {
+            None
+        };
+        for (id, body) in list_kind(conn, kind)? {
+            let lost = match by_id.get(&id) {
+                None => !matches!((oldest, time(&body, "at")), (Some(o), Some(at)) if at <= o),
+                Some(v) if **v == body => false,
+                Some(v) => match (time(v, "updatedAt"), time(&body, "updatedAt")) {
+                    (Some(their), Some(own)) => their < own,
+                    _ => true,
+                },
+            };
+            if lost {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// Copies a damaged file aside (`atlas-state.unreadable-<ms>.json`); never moves it. No copy, no write: when it can't
 /// be copied, the caller stops, and the file stays as it is (the rule of the phone's `SettingsFile`, R13).
 fn copy_aside(path: &Path, now: i64) -> Result<(), Failure> {
@@ -1297,6 +1340,48 @@ mod tests {
         std::fs::write(&file, with_tasks(4).to_string()).unwrap();
         s.attach_legacy(&file, 10).unwrap();
         assert!(dir.join("atlas-state.store-10.json").exists());
+    }
+
+    /// A full Log drops its oldest entries by itself: that is no loss, and he isn't told of one.
+    #[test]
+    fn a_log_that_only_moved_on_needs_no_copy() {
+        let dir = tmp("log");
+        let file = dir.join("atlas-state.json");
+        let log = |from: usize| {
+            let mut d = with_tasks(1);
+            d["log"] = (from..from + LOG_MAX).map(|i| json!({"id": format!("l{i}"), "at": i})).collect();
+            d
+        };
+        std::fs::write(&file, log(0).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        std::fs::write(&file, log(9).to_string()).unwrap();
+        assert_eq!(s.attach_legacy(&file, 2).unwrap().action, Attach::Reimported);
+        assert!(!dir.join("atlas-state.store-2.json").exists());
+        let mut gap = log(9);
+        gap["log"].as_array_mut().unwrap().remove(100);
+        std::fs::write(&file, gap.to_string()).unwrap();
+        s.attach_legacy(&file, 3).unwrap();
+        assert!(dir.join("atlas-state.store-3.json").exists());
+    }
+
+    /// A store that is closed lets go of its database at once, also with a mirror still to come.
+    #[test]
+    fn a_closed_store_lets_go_at_once() {
+        let dir = tmp("closed");
+        let file = dir.join("atlas-state.json");
+        std::fs::write(&file, with_tasks(2).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.set_mirror_delay(Some(Duration::from_secs(30)));
+        s.attach_legacy(&file, 1).unwrap();
+        s.save_legacy_state(&with_tasks(3)).unwrap();
+        assert!(dir.join("atlas.db-wal").exists());
+        drop(s);
+        assert!(!dir.join("atlas.db-wal").exists(), "the last connection is closed");
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 2).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(v["tasks"].as_array().unwrap().len(), 3, "the edit is written at the next start");
     }
 
     /// The old file is what the old code starts from, so a mirror that is asked for writes it when it's gone.

@@ -480,6 +480,11 @@ impl LinkRelay {
         Arc::new(LinkRelay { client: atlas_sync::link::LinkClient::new(cloud, &Secret::from(code), &me) })
     }
 
+    /// This device's id from here on (it changes after damage or a restore); the place in the relay stays.
+    pub fn set_me(&self, me: String) {
+        self.client.set_me(&me);
+    }
+
     /// Says this device is here (`info_json`: name, platform, caps…) and learns who else is.
     pub fn beat(&self, info_json: String) -> Result<Vec<LinkPeer>, StoreError> {
         let Ok(Value::Object(info)) = serde_json::from_str::<Value>(&info_json) else {

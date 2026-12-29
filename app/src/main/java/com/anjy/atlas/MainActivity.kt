@@ -2984,6 +2984,8 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT)
         }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(8) })
         bk.add(bkr, 14)
+        // what the database held before a newer file or a restore replaced it (R19-S3): only while there is such a copy
+        if (Store.canPutBack(this)) bk.add(secondary("Put Back What Was Kept") { scope.launch { try { askPutBack() } catch (e: Exception) { showBanner(Store.words(e).take(160), MISS) } } }, 8)
         body.add(bk, 8)
 
         // About: the parts that run in the Rust core, and the way back to the old code (RustParts)
@@ -3057,6 +3059,18 @@ class MainActivity : Activity() {
                 val n = withContext(Dispatchers.IO) { Store.importJson(applicationContext, text, q.setAside).also { Reminders.tickAndSchedule(applicationContext) } }
                 showBanner("Restored $n reminders", DONE)
             } catch (e: Exception) { showBanner("Restore failed: ${Store.words(e).take(160)}", MISS) }
+            render(keepScroll = true)
+        } })
+    }
+
+    /** Adds what a copy has and this phone doesn't. It can bring back something he deleted, so it asks first. */
+    private suspend fun askPutBack() {
+        val q = withContext(Dispatchers.IO) { Store.askPutBack(applicationContext) }
+        sheet(null, q.title, q.words, primaryLabel = q.button, secondaryLabel = "Not Now", onPrimary = { scope.launch {
+            try {
+                val n = withContext(Dispatchers.IO) { Store.putBack(applicationContext).also { Reminders.tickAndSchedule(applicationContext) } }
+                showBanner(if (n == 0) "Nothing was missing" else "Put back $n", DONE)
+            } catch (e: Exception) { showBanner(Store.words(e).take(160), MISS) }
             render(keepScroll = true)
         } })
     }

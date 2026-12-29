@@ -6,7 +6,7 @@
 //! plan or pre-approved limits), or send. Also closing a position, cancelling orders, the stop switch and plans.
 //!
 //! What this module adds over the risk rule is everything around it that also decides money: which account an order
-//! lands on, which price it is measured from, the exact order body, the bracket fallback, whether an order with no
+//! lands on, which price it is measured from, the exact order body, that a stop and target only go attached to it, whether an order with no
 //! readable answer counts against today's limits (it does: fail closed), which open orders a cancel or the stop switch
 //! may touch (never one that guards an open position, on LIVE), and what a plan may cover.
 //!

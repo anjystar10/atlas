@@ -163,6 +163,11 @@ class RustPartsTest {
     private fun db(side: String = "") = File(dir, "atlas.db$side")
     /** The database can't be opened: this process may not read it. */
     private fun shutDb() { restart(); assertTrue(db().setReadable(false, false)); assertTrue(db().setWritable(false, false)); assertFalse("this test needs a file it can't read (is it running as root?)", db().canRead()) }
+    /** As after a kill: the newest edit is only in atlas.db-wal, which a database that is closed properly wouldn't leave. */
+    private fun killedAndShut() {
+        fromPc("w1"); val d = db().readBytes(); val w = db("-wal").readBytes(); assertTrue("an edit must be in the side file", w.isNotEmpty())
+        restart(); db().writeBytes(d); db("-wal").writeBytes(w); shutDb()
+    }
     private fun openDb() { if (::dir.isInitialized) (dir.walk().filter { it.isFile && it.name.startsWith("atlas.db") }).forEach { it.setReadable(true); it.setWritable(true) } }
     private fun memories() = Store.read(ctx) { s -> s.memories.map { it.id } }
     private fun backup(vararg ids: String) = JSONObject().put("schema", 1).put("deviceId", "phone").put("settings", JSONObject().put("name", "A"))
@@ -172,7 +177,7 @@ class RustPartsTest {
         openDb(); val all = memories().toMutableSet()
         dir.walk().filter { it.isFile && it.name.startsWith("atlas-state.store-") && it.name.endsWith(".json") }.forEach { f -> all += Store.fromJson(JSONObject(f.readText())).memories.map { it.id } }
         File(dir, "unopened").listFiles()?.filter { Regex("atlas\\.db\\.\\d+").matches(it.name) }?.forEach { f ->
-            all += Store.fromJson(JSONObject(com.anjy.atlas.rust.AtlasStore.open(f.path, File(dir, "none.json").path).loadState())).memories.map { it.id } }
+            com.anjy.atlas.rust.AtlasStore.open(f.path, File(dir, "none.json").path).use { s -> all += Store.fromJson(JSONObject(s.loadState())).memories.map { it.id } } }
         return all
     }
 
@@ -209,15 +214,22 @@ class RustPartsTest {
         fromPc("m2"); assertEquals(listOf("m2"), memories())
         restart(); openDb(); assertEquals("the newer file is taken in", listOf("m2"), memories())
         assertEquals("and what it didn't have is still there", setOf("m0", "m1", "m2"), anywhere())
+        // and he's told, and can put it back
+        assertTrue(Store.damage(ctx), Store.damage(ctx)!!.contains("Put Back What Was Kept")); assertTrue(Store.canPutBack(ctx))
+        fromPc("p1"); assertNotNull("what sync brings doesn't put the message away", Store.damage(ctx))
+        assertTrue(Store.askPutBack(ctx).words.contains("0 reminders and 2 memories"))
+        assertEquals(2, Store.putBack(ctx)); assertEquals(setOf("m0", "m1", "m2", "p1"), memories().toSet())
+        assertNull(Store.damage(ctx)); assertFalse(Store.canPutBack(ctx)); assertEquals(0, Store.putBack(ctx))
+        restart(); assertEquals(setOf("m0", "m1", "m2", "p1"), memories().toSet())
     }
 
     /** Part 3: "Restore Anyway?" sets the database aside with its side files, and deletes nothing. */
     @Test fun restoringAnywayMovesTheDatabaseAside() {
-        fromPc("m1"); Store.settle(ctx); shutDb(); db("-shm").writeText("x"); assertTrue(file().delete())
+        fromPc("m1"); Store.settle(ctx); killedAndShut(); db("-shm").writeText("x"); assertTrue(file().delete())
         assertEquals(0, Store.importJson(ctx, backup("b1"), setAside = true)); assertEquals(listOf("b1"), memories()); assertNull(Store.notice(ctx))
         assertFalse("moved", db().exists()); assertFalse(db("-shm").exists())
         fromPc("m2"); restart(); assertEquals(listOf("b1", "m2"), memories())
-        assertEquals(setOf("b1", "m2", "m0", "m1"), anywhere())
+        assertEquals(setOf("b1", "m2", "m0", "m1", "w1"), anywhere())
     }
 
     /** Killed at every use of the folder during it, and nothing can be moved (a full disk): whatever was saved is still somewhere. */
@@ -225,17 +237,27 @@ class RustPartsTest {
         var n = 0; var killed = true
         while (killed) {
             n++; assertTrue("it never got to the end", n < 300); down(); up()
-            fromPc("m1"); Store.settle(ctx); shutDb(); assertTrue(file().delete())
+            fromPc("m1"); Store.settle(ctx); killedAndShut(); assertTrue(file().delete())
             var seen = 0; killed = false; onFiles = { if (++seen >= n) throw Error("killed") }
             try { Store.importJson(ctx, backup("b1"), setAside = true) } catch (e: Error) { if (e.message != "killed") throw e; killed = true }
             onFiles = null; restart(); memories()                     // the next start: the database still can't be opened
-            restart(); openDb(); assertTrue("step $n: ${anywhere()}", anywhere().containsAll(listOf("m0", "m1")))
-            restart(); assertTrue("step $n, once more", anywhere().containsAll(listOf("m0", "m1")))
+            restart(); openDb(); assertTrue("step $n: ${anywhere()}", anywhere().containsAll(listOf("m0", "m1", "w1")))
+            restart(); assertTrue("step $n, once more", anywhere().containsAll(listOf("m0", "m1", "w1")))
         }
         assertTrue("too few steps: $n", n > 5)
         down(); up(); fromPc("m1"); Store.settle(ctx); shutDb(); assertTrue(file().delete()); File(dir, "unopened").writeText("nothing can go in here")
         try { Store.importJson(ctx, backup("b1"), setAside = true) } catch (_: Exception) {}
         restart(); openDb(); assertTrue(anywhere().containsAll(listOf("m0", "m1")))
+    }
+
+    /** R27-R11: what a restore replaces is kept first, and a yes to "move it aside" is no yes once it can be read again. */
+    @Test fun aRestoreKeepsWhatItReplaces() {
+        fromPc("m1"); restart(); assertTrue(file().setReadable(false)); assertTrue(Store.askRestore(ctx, backup("b1")).setAside); file().setReadable(true)
+        assertThrows(IllegalStateException::class.java) { Store.importJson(ctx, backup("b1"), setAside = true) }
+        assertEquals(listOf("m0", "m1"), memories())
+        assertTrue(Store.askRestore(ctx, backup("b1")).words.contains("A copy of what's here now is kept first"))
+        Store.importJson(ctx, backup("b1")); assertEquals(listOf("b1"), memories()); assertNull("he was told on the sheet", Store.damage(ctx))
+        assertEquals(2, Store.putBack(ctx)); assertEquals(setOf("b1", "m0", "m1"), memories().toSet())
     }
 
     @Test fun switchingBackWaitsUntilTheOldCodesFileIsCurrent() {

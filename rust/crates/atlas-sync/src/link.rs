@@ -72,7 +72,8 @@ pub struct LinkClient {
     cloud: Arc<dyn Cloud>,
     key: LinkKey,
     owner: String,
-    me: String,
+    /// This device's id. It changes while Atlas runs after damage or a restore (R19-S3); the position stays.
+    me: Mutex<String>,
     /// The newest relay id seen; -1 before the first pull (then it starts at the relay's head: old messages are
     /// for a previous session).
     cursor: Mutex<i64>,
@@ -119,10 +120,22 @@ impl LinkClient {
             cloud,
             key: LinkKey::new(code),
             owner: owner(code),
-            me: me.to_owned(),
+            me: Mutex::new(me.to_owned()),
             cursor: Mutex::new(-1),
             seen: Mutex::new((VecDeque::new(), HashSet::new())),
         }
+    }
+
+    /// This device goes by `me` from here on. What was read stays read, and nothing is skipped.
+    pub fn set_me(&self, me: &str) {
+        let mut own = self.me.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *own != me {
+            me.clone_into(&mut own);
+        }
+    }
+
+    fn me(&self) -> String {
+        self.me.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     fn rpc(&self, function: &str, body: &Value, wait_ms: i64) -> Result<String, LinkError> {
@@ -139,15 +152,16 @@ impl LinkClient {
 
     /// Says this device is here (`info`: name, platform, caps, reachable…; `at` is added) and learns who else is.
     pub fn beat(&self, info: Map<String, Value>) -> Result<Vec<Peer>, LinkError> {
+        let me = self.me();
         let mut info = info;
         info.shift_insert(0, "at".into(), json!(now_ms()));
-        let body = json!({"p_owner": self.owner, "p_device": self.me, "p_info": self.seal(&Value::Object(info))?});
+        let body = json!({"p_owner": self.owner, "p_device": me, "p_info": self.seal(&Value::Object(info))?});
         let rows: Value = serde_json::from_str(&self.rpc("link_beat", &body, 0)?)
             .map_err(|_| Failure::new(atlas_core::Kind::ServiceDown).service("Device Link"))?;
         let mut peers = Vec::new();
         for r in rows.as_array().map(Vec::as_slice).unwrap_or_default() {
             let device = text(r.get("device"));
-            if device == self.me {
+            if device == me {
                 continue;
             }
             // a peer whose note doesn't open is on another code: not ours
@@ -180,7 +194,8 @@ impl LinkClient {
             }
         }
         let wait = wait_ms.clamp(0, WAIT_MAX_MS);
-        let body = json!({"p_owner": self.owner, "p_device": self.me, "p_since": cursor, "p_wait_ms": wait});
+        let me = self.me();
+        let body = json!({"p_owner": self.owner, "p_device": me, "p_since": cursor, "p_wait_ms": wait});
         let rows: Value = serde_json::from_str(&self.rpc("link_pull", &body, wait)?)
             .map_err(|_| Failure::new(atlas_core::Kind::ServiceDown).service("Device Link"))?;
         let mut out = Vec::new();
@@ -191,7 +206,7 @@ impl LinkClient {
             else {
                 continue;
             };
-            if !rules::accept(&m, &self.me) {
+            if !rules::accept(&m, &me) {
                 continue;
             }
             if self.first_time(&text(m.get("id"))) {
@@ -228,6 +243,7 @@ impl LinkClient {
 
     /// Sends one message of kind `k` to device `to` ("*": every device), with `fields`. Returns the message as sent.
     pub fn send(&self, to: &str, k: &str, fields: Map<String, Value>) -> Result<Value, LinkError> {
+        let me = self.me();
         let mut msg = fields;
         msg.insert("v".into(), json!(rules::VERSION));
         // a caller that may send this again another way gives the id: the receiver takes each id once
@@ -235,18 +251,18 @@ impl LinkClient {
             msg.insert("id".into(), json!(uuid4()?));
         }
         msg.insert("k".into(), json!(k));
-        msg.insert("from".into(), json!(self.me));
+        msg.insert("from".into(), json!(me));
         msg.insert("to".into(), json!(to));
         msg.insert("at".into(), json!(now_ms()));
         let msg = Value::Object(msg);
-        let body = json!({"p_owner": self.owner, "p_from": self.me, "p_to": to, "p_payload": self.seal(&msg)?});
+        let body = json!({"p_owner": self.owner, "p_from": me, "p_to": to, "p_payload": self.seal(&msg)?});
         self.rpc("link_send", &body, 0)?;
         Ok(msg)
     }
 
     /// Puts this device's newest screen frame (the relay keeps only the newest).
     pub fn frame_put(&self, seq: i64, frame: &Value) -> Result<(), LinkError> {
-        let body = json!({"p_owner": self.owner, "p_device": self.me, "p_seq": seq, "p_payload": self.seal(frame)?});
+        let body = json!({"p_owner": self.owner, "p_device": self.me(), "p_seq": seq, "p_payload": self.seal(frame)?});
         self.rpc("link_frame_put", &body, 0).map(|_| ())
     }
 
@@ -264,5 +280,64 @@ impl LinkClient {
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .ok_or_else(|| Failure::new(atlas_core::Kind::ServiceDown).service("Device Link"))?;
         Ok(Some((long(r.get("seq")), frame)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cloud::CloudError;
+
+    /// A relay with two messages, one to each id this device had, that notes who asks.
+    struct Relay {
+        key: LinkKey,
+        asked: Mutex<Vec<(String, Value)>>,
+    }
+
+    impl Cloud for Relay {
+        fn rpc(&self, function: &str, body: &Value, _wait: Duration) -> Result<String, CloudError> {
+            self.asked.lock().unwrap().push((function.to_owned(), body.clone()));
+            let since = body["p_since"].as_i64().unwrap_or(0);
+            let to = body["p_device"].as_str().unwrap_or_default();
+            let row = |id: i64, whom: &str| {
+                let m = json!({"v": rules::VERSION, "id": format!("m{id}"), "k": "chat", "from": "pc", "to": whom, "at": now_ms()});
+                json!({"id": id, "payload": self.key.encrypt(&m.to_string()).unwrap()})
+            };
+            Ok(match function {
+                "link_head" => "5".to_owned(),
+                "link_pull" => {
+                    let all = [(6, "old-id"), (7, "new-id")];
+                    let rows: Vec<Value> = all
+                        .iter()
+                        .filter(|(id, whom)| *id > since && *whom == to)
+                        .map(|(id, whom)| row(*id, whom))
+                        .collect();
+                    Value::Array(rows).to_string()
+                }
+                _ => "[]".to_owned(),
+            })
+        }
+    }
+
+    /// R19-S3: after damage or a restore this device has a new id at once, and the relay is read on from the same place.
+    #[test]
+    fn a_new_id_holds_at_once_and_skips_nothing() {
+        let code = Secret::from("ABCD-EFGH-JKMN-PQRS-TVWX");
+        let relay = Arc::new(Relay { key: LinkKey::new(&code), asked: Mutex::new(Vec::new()) });
+        let link = LinkClient::new(relay.clone(), &code, "old-id");
+        assert_eq!(link.pull(0).unwrap().len(), 1);
+        link.set_me("new-id");
+        let got = link.pull(0).unwrap();
+        assert_eq!(got.iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["m7"]);
+        assert_eq!(link.cursor(), 7);
+        assert_eq!(link.send("pc", "chat", Map::new()).unwrap()["from"], "new-id");
+        link.beat(Map::new()).unwrap();
+        link.frame_put(1, &json!({})).unwrap();
+        let asked = relay.asked.lock().unwrap();
+        assert_eq!(asked.iter().filter(|(f, _)| f == "link_head").count(), 1, "it doesn't start over");
+        for (f, body) in asked.iter().rev().take(3) {
+            let who = body.get("p_device").or_else(|| body.get("p_from")).unwrap();
+            assert_eq!(who, "new-id", "{f}");
+        }
     }
 }
