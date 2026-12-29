@@ -175,7 +175,18 @@ object VoicesOnDevice {
             LocalVoice.release(); LocalVoice.use(ctx, george.id); until(8_000) { memory() == 0 }; LocalVoice.getReady(ctx); val end = SystemClock.uptimeMillis() + 20_000
             while (!LocalVoice.asking && SystemClock.uptimeMillis() < end) SystemClock.sleep(5); val early = LocalVoice.asking; LocalVoice.release()
             check("put away early, no question stays open", early && !LocalVoice.asking && LocalVoice.available(ctx), "$early ${LocalVoice.asking} ${LocalVoice.problem}"); until(8_000) { memory() == 0 }
-            LocalVoice.use(ctx, george.id); LocalVoice.speech(ctx, "Good evening.", true); val t4 = SystemClock.elapsedRealtime()
+            // put away and wanted again in the same breath (the screen goes off and on), while the old process is still ending: a new one answers, and he doesn't rest
+            // (Android writes down when it starts a service again that died in its hands; in 8923645b, before the fix, it did so in every round, 1 to 30 s later)
+            fun again() = ins.uiAutomation.executeShellCommand("logcat -d -s ActivityManager:W").let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { i -> String(i.readBytes()) } }.lines().count { "restart of crashed service" in it && "VoiceService" in it }
+            LocalVoice.use(ctx, george.id); val before = again()
+            for (round in 1..4) {
+                if (round % 2 == 0) { LocalVoice.getReady(ctx); val by = SystemClock.uptimeMillis() + 20_000; while (!LocalVoice.asking && SystemClock.uptimeMillis() < by) SystemClock.sleep(1) }
+                else runCatching { LocalVoice.speech(ctx, "Good evening.", true) }
+                LocalVoice.release(); val t = SystemClock.elapsedRealtime(); val r = runCatching { LocalVoice.speech(ctx, "Good evening.", true) }; val took = SystemClock.elapsedRealtime() - t
+                note("put away${if (round % 2 == 0) " early" else ""} and wanted again at once: $took ms, ${r.exceptionOrNull()?.message ?: "he spoke"}, ${LocalVoice.speed}")
+                check("put away and wanted again at once, he answers (round $round)", r.isSuccess && LocalVoice.available(ctx), "$took ms, ${LocalVoice.problem}"); LocalVoice.use(ctx, george.id)
+            }
+            check("and never in the process that was ending", again() <= before, "${again() - before} times"); LocalVoice.speech(ctx, "Good evening.", true); val t4 = SystemClock.elapsedRealtime()
             check("a minute after the last word its process is gone", memory() > 0 && until(75_000) { memory() == 0 }, "${memory()} MB"); note("put away ${SystemClock.elapsedRealtime() - t4} ms after the last word")
             fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { i -> i.readBytes() } } }
             LocalVoice.getReady(ctx); val up = until(30_000) { memory() > 0 }; shell("input keyevent 223")

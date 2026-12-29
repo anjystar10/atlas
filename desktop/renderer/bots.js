@@ -538,7 +538,7 @@ export function createBots(deps) {
         act = act === 'allow' ? 'go' : act;
       }
       if (act !== 'ask') {
-        j.approval = { ...a, decision: act === 'go' ? 'approved' : act === 'deny' ? 'denied' : 'undone', auto: act !== 'undone', ok: tokenOf(a) };
+        j.approval = { ...a, decision: act === 'go' ? 'approved' : act === 'deny' ? 'denied' : 'undone', auto: act !== 'undone', ok: tokenOf(a), askedAt: now() };
         step(j, act === 'go' ? `Did it on its own${why ? ` (${why})` : ''}: ${a.what}` : act === 'deny' ? `Not done: you never allow ${ex.label(a.category).toLowerCase()}: ${a.what}` : 'You tapped Undo: ' + a.what);
         if (act === 'go' && ex.autonomy) ex.autonomy.noteDone(a.what, a.kind);
         // straight back in the queue: the decision is acted on at the start of its next turn, like a tapped one
@@ -649,6 +649,11 @@ export function createBots(deps) {
       j.notes.push(a.auto ? `The user never allows this kind of action (${a.what}). Don't do it; find another way or finish without it.` : `The user said NO to: ${a.what}. Don't do it; find another way or finish without it.`);
       if (!a.auto) step(j, 'You said no to: ' + a.what);
       persist(); return;
+    }
+    // a yes is for now. It can have waited: while his bots' settings can't be read nothing runs (014-R12)
+    if (!(a.askedAt > 0) || autonomyExpired(a.askedAt, now(), 'bot')) {
+      j.notes.push(`The user approved: ${a.what}, but that was over 12 hours ago, before it could be done, so it was NOT done. Ask again if it's still needed.`);
+      step(j, 'Your OK ran out before it could be done: ' + a.what); persist(); return;
     }
     if (!(await stillShown(j, a))) {
       j.notes.push(`The user approved: ${a.what}, but it isn't what it was when they saw it, so it was NOT done. Look again; ask again if it's still needed.`);
