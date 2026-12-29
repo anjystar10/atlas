@@ -154,8 +154,8 @@ open class SyncLostTest {
 
     /** R19-S1 on a linked phone: the database can't be opened and the old file is gone. No sync goes on without it, and nothing is deleted. */
     @Test fun aDatabaseThatCantBeOpenedStopsTheSync() {
-        if (fileIsTheStore) return
-        remember("tea"); remember("chess"); sync(2); val late = remember("not sent yet"); Store.settle(ctx); afresh()
+        remember("tea"); remember("chess"); sync(2); if (fileIsTheStore) return   // (no database there)
+        val late = remember("not sent yet"); Store.settle(ctx); afresh()
         val db = File(dir, "atlas.db"); assertTrue(db.setReadable(false, false) && db.setWritable(false, false)); assertTrue(state.delete())
         // a change of his in between is what used to start a new file and lose what wasn't sent
         assertThrows(Store.Unread::class.java) { remember("in between") }
