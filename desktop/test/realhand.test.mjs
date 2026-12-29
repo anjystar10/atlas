@@ -31,15 +31,15 @@ test('a click counts only when that very press came from hardware', () => {
   assert.equal(ok(real().map((x) => ({ ...x, x: 300, y: 450 })), { ...click, x: 300, y: 450, scale: 1.5 }), true);
 });
 test('a key counts only from hardware, and on a button he went to himself', () => {
-  const enter = { kind: 'key', key: 13 };
+  const enter = { kind: 'key', key: 13, reached: true };
   assert.equal(ok([n(KD, 20, { key: 13 })], enter), true); assert.equal(ok([n(KD, 20, { key: 1 })], enter), false, 'another key'); assert.equal(ok([], enter), false);
   for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(KD, 20, { key: 13, origin })], enter), false);
-  assert.equal(ok([n(KD, 2000, { key: 32 }), n(KU, 10, { key: 32 })], { kind: 'key', key: 32, held: true }), true);
+  assert.equal(ok([n(KD, 2000, { key: 32 }), n(KU, 10, { key: 32 })], { kind: 'key', key: 32, held: true, reached: true }), true);
   // how the keyboard came to a control is asked as it gets there: his own Tab or press, just now
   const went = { kind: 'focus' }; assert.equal(ok([n(KD, 20, { key: 9 })], went), true); assert.equal(ok([n(DOWN, 20)], went), true);
   assert.equal(ok([n(KD, 900, { key: 9 })], went), false); assert.equal(ok([n(KD, 20, { key: 13 })], went), false); assert.equal(ok([], went), false);
   for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(KD, 20, { key: 9, origin })], went), false);
-  assert.equal(ok([n(KD, 20, { key: 13 })], { ...enter, reached: true }), true); assert.equal(H.judge([n(KD, 20, { key: 13 })], { ...enter, reached: false }, at).why, 'focus', 'something else put the keyboard there');
+  assert.equal(ok([n(KD, 20, { key: 13 })], enter), true); assert.equal(H.judge([n(KD, 20, { key: 13 })], { ...enter, reached: false }, at).why, 'focus', 'something else put the keyboard there');
 });
 test("a question box: his hand on the button that was answered", () => {
   const b = (kind, ago, o = {}) => n(kind, ago, { box: 1, root: 9, text: 'Make It LIVE', ...o }), yes = (notes, l = 'Make It LIVE') => H.judgeBox(notes, l).ok;

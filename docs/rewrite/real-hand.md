@@ -24,13 +24,16 @@ it knows whether real hardware made it. So Atlas now asks Windows before a yes c
 | A yes typed in the chat or the HUD's terminal | sent by his hand, and all of it typed or pasted by his hand. Otherwise the message still goes, but approves nothing |
 | "Control Phone" on the PC | taps and keys passed on to the phone |
 
+A key works one of these controls only when he went there himself, by his own Tab or press (or the page put the keyboard
+there). In typed text, each change is tied to the key that made it: one key, one change. (R31-R2, R31-R3)
+
 A no, Stop, Deny and Cancel count from anywhere. `test/realhand.test.mjs` counts every place a yes is taken and fails
 when a new one appears.
 
 ## What still works, and what doesn't
 
 - As before: his linked phone, spoken yeses, Windows Hello.
-- **Refused, with a message:** on-screen and touch keyboards typing a yes, remote-control programs, Remote Desktop, "Control PC"
+- **Refused, with a message:** Windows dictation and the emoji panel in a typed yes, on-screen and touch keyboards typing a yes, remote-control programs, Remote Desktop, "Control PC"
   from the phone pressing Atlas's buttons, tools that remap a mouse button or key. He answers on the phone or by voice.
 - **Screen readers:** the reader's own "press this" command is refused. Tab to the button and press Space.
 
@@ -85,4 +88,4 @@ after a stood-in press of his own. The packed app is checked too: the native par
 - Never seen: what Windows says about his real mouse, touchpad, touch screen, pen and keyboard. CI has none, so the checks above decide.
 - Not tried: two screens with different scales, a real screen reader, Remote Desktop.
 - The phone's gap needs its own item.
-- An independent review.
+- An independent test pass by a reviewer.

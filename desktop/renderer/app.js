@@ -80,7 +80,7 @@ function sheet({ title, body = '', html = '', primary = 'OK', danger = false, se
     }
     // an approval starts on its No: an Enter meant for the composer ("no wait") mustn't say yes to it
     const start = () => (o.querySelector('input,textarea') || o.querySelector(safe ? '[data-k=no]' : '[data-k=yes]'))?.focus();
-    setTimeout(() => (host.hand ? host.hand.own(start) : start()), 30);
+    setTimeout(() => host.hand.own(start), 30);
   });
 }
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -116,7 +116,7 @@ function render(keepScroll, keepInputs) {
   for (const k of kept) {
     const el = page.querySelector('#' + CSS.escape(k.id)); if (!el) continue;
     if (k.v && !el.value) el.value = k.v;
-    if (k.f) { el.focus(); try { el.setSelectionRange(k.s, k.e); } catch {} }
+    if (k.f) { host.hand.own(() => el.focus(), true); try { el.setSelectionRange(k.s, k.e); } catch {} }
   }
   if (keepScroll) page.scrollTop = y;
   else if (tab === 'atlas' && db.chat.length) toLatest();
@@ -253,7 +253,7 @@ function renderAtlas(page) {
     hello.appendChild(h('<h1>What can I help with?</h1>'));
     const ideas = h('<div class="ideas"></div>');
     for (const idea of ['Remind me to call mum tomorrow at 6pm', 'Open Spotify and play something chill', 'What can you do on my PC?'])
-      ideas.appendChild(Object.assign(h(`<button class="idea">${esc(idea)}</button>`), { onclick: () => { const ta = $('#ask'); ta.value = idea; ta.focus(); autosize(); updateSend(); } }));
+      ideas.appendChild(Object.assign(h(`<button class="idea">${esc(idea)}</button>`), { onclick: () => { const ta = $('#ask'); ta.value = idea; host.hand.own(() => ta.focus()); autosize(); updateSend(); } }));
     hello.appendChild(ideas); needBrain(hello);
     return;
   }
@@ -1240,7 +1240,7 @@ async function main() {
         // keep whatever box is being typed in (a bot's conversation, an answer) focused through the redraw
         const a = document.activeElement; const id = a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.id ? a.id : null; const pos = id ? a.selectionStart : 0;
         render(true, true);
-        if (id) { const t = $('#' + id); if (t) { t.focus(); try { t.selectionStart = t.selectionEnd = pos; } catch {} } }
+        if (id) { const t = $('#' + id); if (t) { host.hand.own(() => t.focus(), true); try { t.selectionStart = t.selectionEnd = pos; } catch {} } }
       }
       if (tab === 'home') render(true, true);
       if (tab === 'atlas') { const line = botSummary(bots.jobs, Date.now()); const st = $('#botstrip'); if (!!st !== !!line) render(true); else if (st) st.querySelector('span').textContent = line; }

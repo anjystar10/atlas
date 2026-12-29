@@ -478,7 +478,7 @@ function term(open) {
   if (!root) return;
   termOpen = !!open; const t = $('#hudterm'); t.hidden = !termOpen;
   root.querySelector('[data-k=text]')?.classList.toggle('lit', termOpen);
-  if (termOpen) { setTimeout(() => $('#termin')?.focus(), 30); const o = $('#termout'); o.scrollTop = o.scrollHeight; }
+  if (termOpen) { setTimeout(() => host.hand.own(() => $('#termin')?.focus()), 30); const o = $('#termout'); o.scrollTop = o.scrollHeight; }
   else $('#hudcore')?.focus();
 }
 function termPrint(kind, text, html) {
