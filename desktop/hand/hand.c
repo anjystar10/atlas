@@ -11,7 +11,14 @@
 // key it keeps which one it was only when that matters for a yes (Enter, Space, Tab); any other is just "a key".
 // It decides nothing. If it can't start, nothing is noted, and realhand.js takes no yes.
 #include <windows.h>
+#include <delayimp.h>
 #include <node_api.h>
+
+/** The Node functions live in the program that loads this: Atlas.exe, not node.exe. */
+static FARPROC WINAPI host(unsigned int what, PDelayLoadInfo info) {
+  return what == dliNotePreLoadLibrary && !lstrcmpiA(info->szDll, "node.exe") ? (FARPROC)GetModuleHandleW(NULL) : NULL;
+}
+const PfnDliHook __pfnDliNotifyHook2 = host;
 
 enum { DOWN = 1, UP, KEYDOWN, KEYUP, COMMAND };
 enum { SENT = 100 };   // [origin] of a message another thread or program sent straight to the window: never input

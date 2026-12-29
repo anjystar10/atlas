@@ -2,7 +2,7 @@
 'use strict';
 const { app, BrowserWindow, dialog, screen } = require('electron');
 const { spawn } = require('child_process'); const path = require('path');
-const hand = require('../hand/build/Release/atlas_hand.node');
+const hand = require('../hand/build/atlas_hand.node');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => { console.log('FAILED: too long'); app.exit(1); }, 240000);
 let seq = 0;
